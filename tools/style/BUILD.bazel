@@ -369,4 +369,15 @@ cc_test(
     ],
 )
 
+# Every C++ source of this package, for the checks of other modules
+# that read what they are linked with.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "**/*.cc",
+        "**/*.h",
+    ]),
+    visibility = ["//visibility:public"],
+)
+
 style_findings_here()

@@ -143,6 +143,8 @@ bazel test //...
 cd test/other_module && bazel test //...
 ```
 
+CI (`.github/workflows/ci.yml`) runs both on each push and pull request.
+
 The tests of the libraries that need root, a kernel of their own or code of
 dircachefs are in dircachefs still, whose tests run in a virtual machine:
 `syscalls_test`, `syscalls_process_test`, `proc_status_test` and, of
