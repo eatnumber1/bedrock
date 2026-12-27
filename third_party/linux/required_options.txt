@@ -54,16 +54,16 @@ CONFIG_PARAVIRT=y
 CONFIG_KVM_GUEST=y
 CONFIG_HIGH_RES_TIMERS=y
 # PVH direct boot: lets qboot start the kernel with no firmware real-mode
-# dance at all (test/qemu/scripts/run-qemu.sh, test/qemu/README.md "Fast
+# dance at all (test/qemu/run_qemu_main.cc, test/qemu/README.md "Fast
 # boot").
 CONFIG_PVH=y
 CONFIG_VIRTIO_MMIO=builtin
-# microvm has no ACPI (run-qemu.sh's acpi=off); the kernel instead learns
+# microvm has no ACPI (run_qemu's acpi=off); the kernel instead learns
 # about its virtio-mmio devices from a virtio_mmio.device= kernel command
 # line parameter QEMU appends automatically -- this symbol parses it.
 CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=builtin
 # Scratch/source disks every qemu_test with a `disks =` attribute attaches
-# (test/qemu/qemu_test.bzl, test/qemu/scripts/run-qemu.sh).
+# (test/qemu/qemu_test.bzl, test/qemu/run_qemu_main.cc).
 CONFIG_VIRTIO_BLK=y
 # nfs_test's loopback networking inside the Debian chroot
 # (test/qemu/guest/nfs.sh) needs a network stack; kept as virtio-net even
@@ -72,7 +72,7 @@ CONFIG_VIRTIO_BLK=y
 CONFIG_VIRTIO_NET=y
 CONFIG_VIRTIO_CONSOLE=y
 CONFIG_SERIAL_8250=builtin
-# run-qemu.sh's `-serial stdio` console=ttyS0.
+# run_qemu's `-serial stdio` console=ttyS0.
 CONFIG_SERIAL_8250_CONSOLE=builtin
 # Kernel boot diagnostics: README.md's boot-time measurement reads a pr_info
 # timestamp, and every test's serial.log capture depends on dmesg/boot

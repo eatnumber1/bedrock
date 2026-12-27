@@ -26,7 +26,7 @@ host script against HOST_TOOL_APPLETS, and //tools:host_sh_structure_test
 fails an sh_test that does not use this macro.
 
 The macro lives beside host_tools.bzl, which it depends on, and not in
-//tools: the qemu_test macros and run-qemu.sh, which it was made for, are
+//tools: the qemu_test macros and run_qemu, which it was made for, are
 here.
 """
 
@@ -41,7 +41,7 @@ HOST_SH_TAG = "dcfs-host-sh"
 # no line to a report, since .bazelrc's instrumentation filter leaves out
 # //test/qemu. What a guest test's coverage needs is `_lcov_merger` and
 # `_collect_cc_coverage` below: the rule must name them, as sh_test does, or
-# `bazel coverage` gathers no .dat file that run-qemu.sh leaves in
+# `bazel coverage` gathers no .dat file that run_qemu leaves in
 # COVERAGE_DIR (measured: no dcfs line at all, F1544).
 def _host_sh_test_impl(ctx):
     launcher = ctx.actions.declare_file(ctx.label.name)
@@ -90,7 +90,7 @@ _host_sh_test = rule(
         ),
         "_tools": attr.label(default = "//test/qemu:host_tools"),
         # What a test rule needs for `bazel coverage` to gather the .dat files
-        # a test leaves in COVERAGE_DIR (run-qemu.sh's, from its guest) into
+        # a test leaves in COVERAGE_DIR (run_qemu's, from its guest) into
         # the combined report; sh_test has them, a Starlark test rule must
         # name them. //tools:host_sh_structure_test checks they stay.
         "_lcov_merger": attr.label(

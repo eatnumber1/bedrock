@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What scripts/run-qemu.sh says a run cost: the CPU time and the counts of the
+// What run_qemu says a run cost: the CPU time and the counts of the
 // disks and the daemon are reports, whatever they are, never a verdict
 // (docs/rules/style/load-agnostic-tests.md, deciding-measures.md); what the
 // host's own load took of the run is a mark beside the verdict.

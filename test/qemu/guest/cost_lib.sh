@@ -2,7 +2,7 @@
 # shellcheck shell=sh
 # What a test costs (step 26.17): budgets in counts and CPU time, not wall time,
 # which is the host's load as much as the test's. Sourced by guest/init, which
-# prints the result as the `COST` line run-qemu.sh reads beside the `MEM` line
+# prints the result as the `COST` line run_qemu reads beside the `MEM` line
 # (printed as reports, CPU included), and by the
 # guest scripts that check them (boot.sh, ram_disks.sh).
 #

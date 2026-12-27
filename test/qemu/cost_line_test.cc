@@ -49,7 +49,7 @@ TEST(CostReportTest, FormatCostLineReadsWithoutInserting) {
 }
 
 // A shard's COST line says which shard it is of (gtest's own variables, which
-// run-qemu.sh gives the guest), counted from 1 as the verdict is, so that the
+// run_qemu gives the guest), counted from 1 as the verdict is, so that the
 // lines of one target's shards are not summed as one run's.
 TEST(CostReportTest, ShardWordNamesTheShardOrIsEmpty) {
   EXPECT_EQ(CostShardWord("5", "0"), " shard=1/5");

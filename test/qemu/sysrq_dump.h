@@ -3,7 +3,7 @@
 #define TEST_QEMU_SYSRQ_DUMP_H_
 
 // The host's side of a hung guest's dump. Ten seconds before the kill,
-// run-qemu.sh has the guest's console get a BREAK and sysrq keys, so that the
+// run_qemu has the guest's console get a BREAK and sysrq keys, so that the
 // guest kernel (not its userspace, which may be stuck) prints every task's
 // state and stack. QEMU reads the console from its standard input, a socket
 // this program holds the other end of; a mux on the console turns Ctrl-A b
@@ -79,7 +79,7 @@ absl::Duration SysrqWait(absl::Duration limit);
 // less a margin for the teardown and the log collection, the smaller of 60 s
 // and a quarter of it, so that the dump (SysrqWait), the guest's kill and
 // Bazel's come in that order. 3540 s, the margin of 3600, for no or a
-// non-numeric TEST_TIMEOUT (a manual run). run-qemu.sh asks for it through
+// non-numeric TEST_TIMEOUT (a manual run). run_qemu asks for it through
 // `pressure_probe --guest-limit`, uml_runner calls it: the one rule.
 int64_t GuestLimitSeconds(std::string_view test_timeout);
 
@@ -126,7 +126,7 @@ absl::StatusOr<std::vector<std::string>> CutLogAtLimit(
 // sysrq_hang_test): the limit passed (.at), the verdict was HANG-SUSPECTED
 // (.hung), the kernel's dump of its tasks came (.dump), and `log`, as cut at
 // the limit, has the test binary's gtest "[ RUN      ]" line and no kernel
-// failure (a line `kernel_failure`, run-qemu.sh's KERNEL_FAIL_RE, an RE2
+// failure (a line `kernel_failure`, run_qemu's KERNEL_FAIL_RE, an RE2
 // pattern, matches) or dcfs invariant violation: a panic, a boot that died, or
 // a guest stuck before its test ran is no hang as meant.
 bool HungAsExpected(std::string_view timed_out, std::string_view log,

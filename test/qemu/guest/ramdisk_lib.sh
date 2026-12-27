@@ -3,18 +3,18 @@
 # RAM disks for the guest (step 26.17): a block device whose blocks are a
 # sparse file in a tmpfs, made the one way both users make them. guest/init
 # sources it to make the disks of a test that declared `ram_disks` (the
-# dcfs_ramdisks= kernel command-line word, from run-qemu.sh --ram-disks), and
+# dcfs_ramdisks= kernel command-line word, from run_qemu --ram-disks), and
 # guest/sqlite_durability.sh for the log, replay and copy-on-write devices
 # it keeps beside its two virtio disks. brd, the kernel's RAM disk driver, is
 # not in the guest kernel (CONFIG_BLK_DEV_RAM is off), so it is the loop
 # driver (the `loop` module, which the test declares) over a tmpfs file; a loop
 # device exists as soon as losetup returns, so nothing waits for it.
 #
-# Sizes are bytes, everywhere: run-qemu.sh turns the target's "320M" into
+# Sizes are bytes, everywhere: run_qemu turns the target's "320M" into
 # 335544320 (its one parser), so the guest parses nothing that truncate might
 # read differently.
 
-# The mkfs tools, their loader and libraries: the archive run-qemu.sh appended
+# The mkfs tools, their loader and libraries: the archive run_qemu appended
 # (fstools_archive.h). They are linked against glibc, so they run through its
 # loader, as debian_tool runs them on the host.
 RAM_DISK_FSTOOLS=/opt/fstools
@@ -45,7 +45,7 @@ ram_disk_attach() {
 		echo 1 >"/sys/block/${rd_dev#/dev/}/queue/rotational" && echo "$rd_dev"
 }
 
-# ram_disk_mkfs FSTYPE FILE: formats the file, as run-qemu.sh formats an image
+# ram_disk_mkfs FSTYPE FILE: formats the file, as run_qemu formats an image
 # (the same tools, options and checked-in mke2fs profile, and the same kind of
 # input: a regular file). On the loop device instead, mke2fs would see a block
 # device that does not read as zeros after a discard, and with ext4 loaded
@@ -89,7 +89,7 @@ ram_disks_make() {
 		rd_size=${rd_rest#*:}
 		rd_img=/ramdisks/$rd_name.img
 		# The name is taken when two specs share it, or when a virtio disk has
-		# it: under `bazel coverage` run-qemu.sh attaches the profile disk as
+		# it: under `bazel coverage` run_qemu attaches the profile disk as
 		# the first virtio disk, /dev/vda (qemu_test refuses a RAM disk named
 		# vda).
 		if [ -e "/dev/$rd_name" ]; then

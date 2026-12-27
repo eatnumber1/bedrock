@@ -14,7 +14,7 @@ namespace dcfs {
 //                     (or "WARNING: at FUNC+0x../0x.., CPU#N: COMM/PID").
 // Not absl's "WARNING: All log messages before ...", nor the CPU mitigation
 // advisories ("Spectre V2 : WARNING: ...") that a line may end in.
-// test/qemu/scripts/run-qemu.sh's KERNEL_FAIL_RE spells the same two forms
+// test/qemu/run_qemu_report.h's kKernelFailure spells the same two forms
 // as a regular expression; kernel_failure_patterns_test checks the two agree.
 bool StartsWithKernelWarning(std::string_view text);
 

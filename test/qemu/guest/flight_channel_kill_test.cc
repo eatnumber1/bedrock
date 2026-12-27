@@ -2,7 +2,7 @@
 // The second of S1.1's red tests
 // (docs/plan/notes/kernel-tracing-2026-10-31.md): the channel's file survives
 // the end of QEMU. The guest sends the pattern, waits for the output to drain,
-// prints a marker on the console and blocks; run-qemu.sh (--kill-on) kills QEMU
+// prints a marker on the console and blocks; run_qemu (--kill-on) kills QEMU
 // with SIGKILL when it reads the marker, and the host check then requires the
 // whole pattern in the file. That shows that the bytes were in QEMU's file when
 // the guest's write and drain returned (a byte still in the guest at the kill
@@ -34,7 +34,7 @@ constexpr time_t kWaitForTheKillSeconds = 600;
 
 using ::absl_testing::IsOk;
 
-// The line run-qemu.sh waits for (--kill-on in this test's BUILD rule).
+// The line run_qemu waits for (--kill-on in this test's BUILD rule).
 constexpr std::string_view kMarker = "DCFS-FLIGHT-CUT-NOW";
 
 TEST(FlightChannelKillTest, TheFileSurvivesAKillAfterTheDrain) {

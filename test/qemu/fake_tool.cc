@@ -2,7 +2,7 @@
 // A host command that fails: linked under the command's name, it records that
 // it was run (it creates the file of that name in the directory
 // FAKE_TOOL_MARKERS names) and exits 1. A test puts a directory of them first
-// on PATH to show that scripts/run-qemu.sh takes its commands from the
+// on PATH to show that run_qemu takes its commands from the
 // declared busybox, not from the machine's PATH.
 #include <cstdio>
 #include <string>

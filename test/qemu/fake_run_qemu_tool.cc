@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The stand-in for every program scripts/run-qemu.sh starts by a path it is
+// The stand-in for every program run_qemu starts by a path it is
 // given, chosen by the name it is linked under in <dir>/bin
 // (run_qemu_calls.h; <dir> is $FAKE_RUN_QEMU_DIRECTORY, as a program found
 // through PATH has no directory in its name). It notes its name and arguments,
@@ -41,7 +41,7 @@ namespace {
 
 constexpr int kMillisecondsPerSecond = 1000;
 
-// The calls come one after another: run-qemu.sh waits for each.
+// The calls come one after another: run_qemu waits for each.
 absl::Status AppendLine(const std::string &path, std::string_view line) {
   ASSIGN_OR_RETURN(std::string before, ReadFileToString(path));
   return WriteStringToFile(path, absl::StrCat(before, line, "\n"));

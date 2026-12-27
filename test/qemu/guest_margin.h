@@ -81,7 +81,7 @@ struct MarginArchiveSize {
 // the name a size is known by (BUILD.bazel).
 struct MarginGuest {
   std::string target;
-  // run-qemu.sh --mem of the default configuration.
+  // run_qemu --mem of the default configuration.
   int mem_mib = 0;
   int cpus = 0;
   std::string image;

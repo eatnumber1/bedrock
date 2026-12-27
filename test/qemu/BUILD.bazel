@@ -43,7 +43,6 @@ exports_files([
     "guest/cost_lib.sh",
     "guest/init",
     "scripts/mkinitramfs.sh",
-    "scripts/run-qemu.sh",
     "scripts/cov-lcov.sh",
     "guest_limits.bzl",
     "need_kernel_config.txt",
@@ -94,7 +93,7 @@ guest_initramfs(
 
 # A guest that hangs on purpose, with a timer and a short limit: the run passes
 # if the limit killed it and the log has the kernel's dump of its tasks, which
-# run-qemu.sh has the real guest kernel print through the console's BREAK and
+# run_qemu has the real guest kernel print through the console's BREAK and
 # sysrq keys (sysrq_dump.h) before the kill, and uml_runner through the UML
 # guest's management console (uml_mconsole.h). It waits in a timed poll, so
 # that the guest's deadlock detector leaves it to the limit
@@ -932,7 +931,7 @@ cc_library(
     hdrs = ["flight_channel_pattern.h"],
 )
 
-# Run on the host by run-qemu.sh inside a test, so, like pressure_probe, it
+# Run on the host by run_qemu inside a test, so, like pressure_probe, it
 # must not write a coverage profile into the run's COVERAGE_DIR.
 cc_binary(
     name = "flight_channel_check",
@@ -949,7 +948,7 @@ cc_binary(
     ],
 )
 
-# The two calls run-qemu.sh makes of a flight check binary (--flight-check),
+# The two calls run_qemu makes of a flight check binary (--flight-check),
 # with the naming of the boot's file: shared by flight_channel_check and
 # flight_recorder_check.
 cc_library(
@@ -1251,7 +1250,7 @@ cc_library(
     ],
 )
 
-# Run on the host by run-qemu.sh inside a test: no coverage profile (see
+# Run on the host by run_qemu inside a test: no coverage profile (see
 # flight_channel_check).
 cc_binary(
     name = "flight_recorder_check",
@@ -1397,7 +1396,7 @@ cc_library(
     ],
 )
 
-# run-qemu.sh's KERNEL_FAIL_RE and KERNEL_OOPS_ONLY, the copy of the first in
+# run_qemu's kKernelFailure and kKernelOopsOnly, the copy of the first in
 # pressure_probe_test, and kernel_warning, against the lines of both warning forms.
 cc_test(
     name = "kernel_failure_patterns_test",
@@ -1406,11 +1405,11 @@ cc_test(
     srcs = ["kernel_failure_patterns_test.cc"],
     data = [
         "pressure_probe_test.cc",
-        "scripts/run-qemu.sh",
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":kernel_warning",
+        ":run_qemu_report",
         ":test_environment_value",
         "//bedrock/testonly:files",
         "@absl//absl/status:statusor",
@@ -2316,7 +2315,143 @@ cc_test(
     ],
 )
 
-# The stand-in for the programs run-qemu.sh is given, and the fixture that
+# The runner of the guests (README.md, "The runner"), from the options to the
+# verdict. Like pressure_probe it runs on the host inside a test, so it must not
+# write a coverage profile into the run's COVERAGE_DIR.
+cc_library(
+    name = "run_qemu_options",
+    testonly = 1,
+    srcs = ["run_qemu_options.cc"],
+    hdrs = ["run_qemu_options.h"],
+    features = ["-coverage"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "run_qemu_host",
+    testonly = 1,
+    srcs = ["run_qemu_host.cc"],
+    hdrs = ["run_qemu_host.h"],
+    features = ["-coverage"],
+    deps = [
+        ":environment",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_library(
+    name = "run_qemu_disks",
+    testonly = 1,
+    srcs = ["run_qemu_disks.cc"],
+    hdrs = ["run_qemu_disks.h"],
+    features = ["-coverage"],
+    deps = [
+        ":run_qemu_host",
+        ":run_qemu_options",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "run_qemu_guest",
+    testonly = 1,
+    srcs = ["run_qemu_guest.cc"],
+    hdrs = ["run_qemu_guest.h"],
+    features = ["-coverage"],
+    deps = [
+        ":run_qemu_host",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:syscalls_extra",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "run_qemu_report",
+    testonly = 1,
+    srcs = ["run_qemu_report.cc"],
+    hdrs = ["run_qemu_report.h"],
+    features = ["-coverage"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/types:optional_ref",
+        "@re2",
+    ],
+)
+
+cc_binary(
+    name = "run_qemu",
+    testonly = 1,
+    srcs = ["run_qemu_main.cc"],
+    features = ["-coverage"] + select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    visibility = ["//visibility:public"],
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        ":run_qemu_disks",
+        ":run_qemu_guest",
+        ":run_qemu_host",
+        ":run_qemu_options",
+        ":run_qemu_report",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+        "@re2",
+    ],
+)
+
+# The stand-in for the programs run_qemu is given, and the fixture that
 # reads what each was asked.
 cc_binary(
     name = "fake_run_qemu_tool",
@@ -2369,7 +2504,7 @@ RUN_QEMU_CALLS_DATA = [
     ":host_sh_launcher",
     ":host_tools",
     ":pressure_probe",
-    "scripts/run-qemu.sh",
+    ":run_qemu",
 ]
 
 RUN_QEMU_CALLS_ENV = {
@@ -2379,10 +2514,10 @@ RUN_QEMU_CALLS_ENV = {
     "FAKE_RUN_QEMU_TOOL": "$(rootpath :fake_run_qemu_tool)",
     "FAKE_TASKSET": "$(rootpath :fake_taskset)",
     "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
-    "RUN_QEMU": "$(rootpath scripts/run-qemu.sh)",
+    "RUN_QEMU": "$(rootpath :run_qemu)",
 }
 
-# The disks run-qemu.sh makes: the pinned mkfs tools it is given, a host's
+# The disks run_qemu makes: the pinned mkfs tools it is given, a host's
 # refused, and the device each disk is.
 cc_test(
     name = "run_qemu_mkfs_test",
@@ -2402,7 +2537,7 @@ cc_test(
     ],
 )
 
-# run-qemu.sh --ram-disks: nothing is made on the host, and what cannot be
+# run_qemu --ram-disks: nothing is made on the host, and what cannot be
 # RAM-backed is refused.
 cc_test(
     name = "run_qemu_ram_disks_test",
@@ -2419,7 +2554,7 @@ cc_test(
     ],
 )
 
-# The verdict run-qemu.sh reads from a guest's console, and what a power cut,
+# The verdict run_qemu reads from a guest's console, and what a power cut,
 # several boots, a systemd image and a noisy run change.
 cc_test(
     name = "run_qemu_verdict_test",
@@ -2438,7 +2573,7 @@ cc_test(
     ],
 )
 
-# What run-qemu.sh reports of a run's cost, which decides nothing, and its mark
+# What run_qemu reports of a run's cost, which decides nothing, and its mark
 # for a run that the host's load starved.
 cc_test(
     name = "run_qemu_cost_test",
@@ -2596,14 +2731,14 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "scripts/run-qemu.sh",
+        ":run_qemu",
     ],
     env = {
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
-        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+        "RUN_QEMU": "$(rootpath :run_qemu)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -2624,14 +2759,14 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "scripts/run-qemu.sh",
+        ":run_qemu",
     ],
     env = {
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
-        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+        "RUN_QEMU": "$(rootpath :run_qemu)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -2652,14 +2787,14 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "scripts/run-qemu.sh",
+        ":run_qemu",
     ],
     env = {
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
-        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+        "RUN_QEMU": "$(rootpath :run_qemu)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -2712,14 +2847,14 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "scripts/run-qemu.sh",
+        ":run_qemu",
     ],
     env = {
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
-        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+        "RUN_QEMU": "$(rootpath :run_qemu)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -2732,7 +2867,7 @@ cc_test(
     ],
 )
 
-# run-qemu.sh's command line: its disks, no word turning event_idx off
+# run_qemu's command line: its disks, no word turning event_idx off
 # (F1499), and the -smp words for TCG and KVM.
 cc_test(
     name = "run_qemu_disks_test",
@@ -2744,7 +2879,7 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "scripts/run-qemu.sh",
+        ":run_qemu",
     ],
     # The noisy job exports this to every test; the fixture must not pass it
     # on to the script, whose -smp the test pins (CI run 50808140897).
@@ -2754,7 +2889,7 @@ cc_test(
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
-        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+        "RUN_QEMU": "$(rootpath :run_qemu)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -2769,7 +2904,7 @@ cc_test(
     ],
 )
 
-# run-qemu.sh picks KVM when the KVM device is usable and TCG, saying so,
+# run_qemu picks KVM when the KVM device is usable and TCG, saying so,
 # otherwise (what the deleted kvm_boot_test showed from inside a guest, on a
 # KVM host only).
 cc_test(
@@ -2782,14 +2917,14 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "scripts/run-qemu.sh",
+        ":run_qemu",
     ],
     env = {
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
-        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+        "RUN_QEMU": "$(rootpath :run_qemu)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -2799,7 +2934,7 @@ cc_test(
     ],
 )
 
-# The archives run-qemu.sh appends to the initramfs: --modules and --scripts
+# The archives run_qemu appends to the initramfs: --modules and --scripts
 # (row F1479), all of them, in the order given.
 cc_test(
     name = "run_qemu_archives_test",
@@ -2811,14 +2946,14 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "scripts/run-qemu.sh",
+        ":run_qemu",
     ],
     env = {
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
-        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+        "RUN_QEMU": "$(rootpath :run_qemu)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -2844,7 +2979,7 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "scripts/run-qemu.sh",
+        ":run_qemu",
     ],
     env = {
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
@@ -2854,7 +2989,7 @@ cc_test(
         "FAKE_TIMEOUT": "$(rootpath :fake_timeout)",
         "FAKE_TOOL": "$(rootpath :fake_tool)",
         "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
-        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+        "RUN_QEMU": "$(rootpath :run_qemu)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -3359,7 +3494,7 @@ memory_test(
     sanitized = 640,
 )
 
-# The commands run-qemu.sh runs on the host, links to the declared busybox
+# The commands run_qemu runs on the host, links to the declared busybox
 # (row F1523): its PATH is this directory alone (DCFS_HOST_TOOLS).
 host_tools(
     name = "host_tools",
@@ -3412,7 +3547,7 @@ cc_library(
 )
 
 # The kernel command-line word of `bazel test --test_filter` (F1560), for
-# run-qemu.sh's pressure_probe and for uml_runner.
+# run_qemu's pressure_probe and for uml_runner.
 cc_library(
     name = "gtest_filter_word",
     srcs = ["gtest_filter_word.cc"],
@@ -3525,7 +3660,7 @@ cc_test(
     ],
 )
 
-# The host's side of a hung guest's sysrq dump (run-qemu.sh, pressure_probe),
+# The host's side of a hung guest's sysrq dump (run_qemu, pressure_probe),
 # with QEMU's own view of its virtio-blk queues (qemu_monitor.h).
 cc_library(
     name = "sysrq_dump",
@@ -3562,7 +3697,7 @@ cc_library(
 )
 
 # Which checks a guest skipped and whether its target lists them: the one rule
-# of pressure_probe --skips (run-qemu.sh) and of uml_verdict (uml_runner).
+# of pressure_probe --skips (run_qemu) and of uml_verdict (uml_runner).
 cc_library(
     name = "skip_check",
     srcs = ["skip_check.cc"],
@@ -3573,7 +3708,7 @@ cc_library(
     ],
 )
 
-# F317: the host's CPU and IO pressure notes for run-qemu.sh's verdicts.
+# F317: the host's CPU and IO pressure notes for run_qemu's verdicts.
 cc_binary(
     name = "pressure_probe",
     testonly = True,
@@ -3850,7 +3985,7 @@ cc_test(
 
 # The host's half of a guest test's coverage (rows F1598, F1540): the profiles
 # the guest tars onto a disk become the test's lcov file in COVERAGE_DIR. Both
-# runners call it, run-qemu.sh as cov_collect and uml_runner as a program.
+# runners call it, run_qemu as cov_collect and uml_runner as a program.
 cc_library(
     name = "cov_collect_lib",
     testonly = 1,
@@ -4745,7 +4880,7 @@ qemu_cc_test(
 
 # F317: the verdict of a power cut's first boot names the watchdog that killed
 # it and carries the host's CPU and IO pressure (fake qemu printing a canned
-# serial log; no guest). The rest of run-qemu.sh's verdicts are in
+# serial log; no guest). The rest of run_qemu's verdicts are in
 # run_qemu_verdict_test.
 qemu_cc_test(
     name = "run_qemu_verdict_cc_test",
@@ -4763,7 +4898,7 @@ qemu_cc_test(
         ":cov_collect",
         ":fake_clock",
         ":pressure_probe",
-        "scripts/run-qemu.sh",
+        ":run_qemu",
     ],
     deps = [
         "//bedrock:subprocess",
@@ -4910,10 +5045,12 @@ cc_binary(
         ":environment",
         ":environment_of_this_process",
         ":host_tools_link",
+        "//bedrock:backing_syscalls",
         "//bedrock:span_of",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",

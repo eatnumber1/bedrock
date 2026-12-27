@@ -5,7 +5,7 @@
 #   cov-lcov.sh <llvm-profdata> <llvm-cov> <profraw-dir> <out.lcov> <object>...
 #
 # <object> are the instrumented binaries that wrote the profiles. Files under
-# external/, tests (*_test.cc) and testonly/ are left out (our code only). Used by run-qemu.sh on the profiles
+# external/, tests (*_test.cc) and testonly/ are left out (our code only). Used by run_qemu on the profiles
 # the guest ships, and by //test/qemu:coverage_pipeline_test.
 set -eu
 

@@ -168,7 +168,7 @@ std::string UmlMakeImage(const UmlMkfsTools &tools,
   }
   if (disk.fstype == "xfs") {
     // --mkfs-xfs-options (xfs_mkfs_options.bzl): the features xfsprogs 7.0
-    // made by default and 6.13 (trixie) does not (run-qemu.sh makes the same
+    // made by default and 6.13 (trixie) does not (run_qemu makes the same
     // file system).
     std::vector<std::string> argv = {tools.mkfs_xfs, "-q", "-f"};
     for (std::string_view word :

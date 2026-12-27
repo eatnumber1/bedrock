@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // No kernel timer judges a guest test (docs/rules/style/no-timers.md):
-// run-qemu.sh's command line turns off RCU stall warnings (rcu_cpu_stall_
+// run_qemu's command line turns off RCU stall warnings (rcu_cpu_stall_
 // suppress, rcu_task_stall_timeout in kernel/rcu/), the clocksource watchdog
 // (tsc=reliable: arch/x86/kernel/tsc.c); this reads them back on each kernel
 // (F4064).

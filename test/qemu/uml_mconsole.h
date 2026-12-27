@@ -2,7 +2,7 @@
 #ifndef TEST_QEMU_UML_MCONSOLE_H_
 #define TEST_QEMU_UML_MCONSOLE_H_
 
-// The dump of a hung UML guest's tasks, as run-qemu.sh gets a QEMU guest's
+// The dump of a hung UML guest's tasks, as run_qemu gets a QEMU guest's
 // (sysrq_dump.h): at the limit, when the verdict is already HANG-SUSPECTED,
 // the runner sends the sysrq keys through the guest's management console
 // (mconsole), a Unix datagram socket `<uml_dir>/<umid>/mconsole` the kernel

@@ -20,7 +20,7 @@ Builds:
     /test/args)`), and -- if `disks` is given -- a /test/disk0 marker so
     guest/init mounts the first disk at /tmp/test_tmpdir instead of
     tmpfs.
-  - `<name>`: a host_sh_test (host_sh.bzl) running scripts/run-qemu.sh
+  - `<name>`: a host_sh_test (host_sh.bzl) running run_qemu
     --unit, which passes iff the serial log's last DCFS-TEST-EXIT= line is =0.
 
 fully_static_link: normal builds link `<name>_bin` fully statically (no
@@ -159,7 +159,7 @@ def qemu_cc_test(
             image is a sparse file of the size), e.g.
             [("vdb", "ext4", "64M")]; the first one is mounted at
             /tmp/test_tmpdir (so TEST_TMPDIR is a real disk instead of
-            tmpfs) by guest/init. See run-qemu.sh for the device-letter
+            tmpfs) by guest/init. See run_qemu for the device-letter
             convention (sd<letter> names a SCSI disk).
         size: required sh_test size, the test's tier (small, medium,
             large, enormous; see test/qemu/README.md "Test tiers").
@@ -189,9 +189,9 @@ def qemu_cc_test(
             that `bazel coverage` reads their profiles too (the test binary
             always is, and `programs` are).
         env: environment variables of the test run on the host, so of
-            run-qemu.sh (e.g. DCFS_FORCE_TCG=1 to boot under TCG).
+            run_qemu (e.g. DCFS_FORCE_TCG=1 to boot under TCG).
         flight_check: label of a host binary (the flight recorder's channel
-            test, S1.1): the guest gets a virtio console whose file run-qemu.sh
+            test, S1.1): the guest gets a virtio console whose file run_qemu
             passes to it after QEMU exits, and a failing check fails the run.
             The device takes one of the microvm's four virtio-mmio slots.
         flight_recorder: what the flight recorder that guest/init starts in a
@@ -200,7 +200,7 @@ def qemu_cc_test(
             started (the channel tests, which send their own bytes through the
             port); "fail", it fails at once, to show that it does not change
             the verdict (the kernel command-line word dcfs_flight_recorder).
-        kill_on: one word the guest prints on a line of its own (run-qemu.sh
+        kill_on: one word the guest prints on a line of its own (run_qemu
             --kill-on; Bazel splits args on spaces): QEMU is killed with
             SIGKILL when it is read, as in a power cut, and the run passes
             if QEMU died of the kill and no TEST line failed before it (a
@@ -209,7 +209,7 @@ def qemu_cc_test(
             the channel kept.
         expect_hang: the guest hangs on purpose (DCFS_EXPECT_HANG for
             pressure_probe --failed-status; set env TIMEOUT, over 20 s, to
-            its limit): the run passes if the time limit passed (run-qemu.sh's
+            its limit): the run passes if the time limit passed (run_qemu's
             `timed-out`), the kernel's dump of the guest's tasks came after it,
             and the log as of the limit has the test's gtest line and no
             kernel failure or dcfs invariant violation. With `uml`, the same
@@ -238,17 +238,17 @@ def qemu_cc_test(
             so that every guest begins with the same fusectl state. For a test
             that needs no other holder of fusectl. The QEMU target's only.
         block_size: the logical and physical block size, in bytes, of the
-            virtio-blk disks of `disks` (run-qemu.sh $DCFS_BLOCK_SIZE), which a
+            virtio-blk disks of `disks` (run_qemu $DCFS_BLOCK_SIZE), which a
             guest reads as the disk's direct I/O alignment; None leaves
             QEMU's 512. Refused unless every disk is btrfs, and with `uml`
             (block_size_refusal).
-        cpus: the guest's vCPU count (run-qemu.sh --cpus; the test's
+        cpus: the guest's vCPU count (run_qemu --cpus; the test's
             `cpu:N` tag reserves as many host CPUs). The flight recorder's
             per-CPU page test needs two.
         needs: same as qemu_test's: "smp" tags the test `no-remote-exec` and
             `needs-smp` and requires cpus of at least 2.
         rootfs: optional label of an ext4 image (//test/qemu:sqlite_rootfs):
-            run-qemu.sh attaches a copy of it as the disk after `disks` and
+            run_qemu attaches a copy of it as the disk after `disks` and
             names it on the kernel command line as dcfs_rootfs=/dev/vd<letter>
             (guest/init does not mount it in --unit mode; the test does, as
             sqlite_guest_test.cc does).
@@ -304,13 +304,13 @@ def qemu_cc_test(
             of 2 or more.
         expected_skips: the checks that may skip, each with its reason (a
             string that must not be empty): a guest check's name, or a gtest
-            test's `Suite.Test` as gtest prints it. run-qemu.sh
+            test's `Suite.Test` as gtest prints it. run_qemu
             --expected-skips, always passed; a run whose skipped checks are
             not exactly these fails.
         expected_skips_asan: more expected skips under the ASan build only.
         expected_skips_msan: more expected skips under the MSan build only.
         shard_count: run the test as that many Bazel shards, in guests of
-            their own at once. run-qemu.sh touches TEST_SHARD_STATUS_FILE
+            their own at once. run_qemu touches TEST_SHARD_STATUS_FILE
             and gives the guest GTEST_TOTAL_SHARDS and GTEST_SHARD_INDEX,
             so gtest runs its share of the cases; a shard with none passes,
             and its verdict and COST line name the shard. Expected skips are
@@ -525,7 +525,7 @@ def qemu_cc_test(
     variants = series["variants"]
 
     # Step 4.4: the Debian QEMU and qboot ROM, passed explicitly --
-    # run-qemu.sh does no host lookup of its own.
+    # run_qemu does no host lookup of its own.
     qemu_data = [
         own("//test/env:qemu_system"),
         own("//test/env:qboot"),
@@ -556,7 +556,7 @@ def qemu_cc_test(
     sanitizer_default = UNIT_PROGRAM_ASAN_MEM if programs else UNIT_ASAN_MEM
     mem, asan_mem = resolve_mem(mem, asan_mem, UNIT_MEM, sanitizer_default)
 
-    # The flight recorder's channel check (S1.1): a host binary run-qemu.sh
+    # The flight recorder's channel check (S1.1): a host binary run_qemu
     # calls twice, for the QEMU arguments and for the check after QEMU exits.
     flight_data = [flight_check] if flight_check else []
     flight_args = []
@@ -611,7 +611,7 @@ def qemu_cc_test(
         host_sh_test(
             name = target["name"],
             exec_properties = GUEST_TEST_EXEC_PROPERTIES,
-            srcs = [own("//test/qemu:scripts/run-qemu.sh")],
+            srcs = [own("//test/qemu:run_qemu")],
             data = [own(target["kernel"]), modules_archive] + qemu_data +
                    disk_data + [
                 ":" + initramfs_out,
@@ -624,7 +624,7 @@ def qemu_cc_test(
                 own_location(target["kernel"]),
                 "$(location :" + initramfs_out + ")",
             ] + disk_args,
-            # run-qemu.sh --unit: -smp 1, or --cpus N, and the allowance above.
+            # run_qemu --unit: -smp 1, or --cpus N, and the allowance above.
             tags = [
                 cpu_tag,
                 "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),

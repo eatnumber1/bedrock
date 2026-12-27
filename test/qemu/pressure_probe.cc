@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What run-qemu.sh asks of the host's pressure stall information (PSI), in
+// What run_qemu asks of the host's pressure stall information (PSI), in
 // the modes of main() below. The CPU file is $DCFS_PRESSURE_FILE (else
 // /proc/pressure/cpu), the IO file $DCFS_IO_PRESSURE_FILE (else
 // /proc/pressure/io); --taskset reads the sysfs directory it is given. A usage
@@ -74,8 +74,8 @@ constexpr size_t kMaxDiedLines = 5;
 // A kernel oops block (registers, Code:, Call Trace) is about 60 lines;
 // twice that bounds a log that never prints the end marker.
 constexpr size_t kMaxOopsBlockLines = 120;
-// BootCheck's statuses: out of memory (run-qemu.sh tests for this one) and a
-// guest that died or printed no MEM line (run-qemu.sh's failed()).
+// BootCheck's statuses: out of memory (run_qemu tests for this one) and a
+// guest that died or printed no MEM line (run_qemu's failed()).
 constexpr int kExitOutOfMemory = 10;
 constexpr int kExitNoVerdict = 11;
 
@@ -210,7 +210,7 @@ std::string Note(std::string_view label, const std::string &path,
                          *share);
 }
 
-// The file run-qemu.sh makes when a run's limit passes (sysrq_dump.h): beside
+// The file run_qemu makes when a run's limit passes (sysrq_dump.h): beside
 // STATE.
 std::string TimedOutOf(const std::string &state) {
   return absl::StrCat(state.substr(0, state.rfind('/')), "/timed-out");
@@ -236,7 +236,7 @@ int Begin(const Environment &env, const std::string &state) {
 int End(const Environment &env, const std::string &state, double start,
         double end, const std::string &log) {
   // A run that timed out is judged by its log as of the limit (sysrq_dump.h);
-  // the lines of what is cut off that run-qemu.sh must still see go back at
+  // the lines of what is cut off that run_qemu must still see go back at
   // the end, with the starved note.
   std::vector<std::string> kept;
   absl::StatusOr<std::vector<std::string>> cut =
@@ -327,7 +327,7 @@ int ShardWordsOfRun(const Environment &env) {
 
 // --shard unit=0|unit=1: the words Bazel's sharding and `bazel test
 // --test_filter` (TESTBRIDGE_TEST_ONLY, F1560) add to the guest's kernel
-// command line, a leading space on each; the operand is run-qemu.sh's UNIT,
+// command line, a leading space on each; the operand is run_qemu's UNIT,
 // and unit=0 is a script guest (a filter then has nothing to filter). Status 1
 // and the reason on standard error when the run cannot be given them.
 int ShardWords(const Environment &env, std::string_view guest) {
@@ -375,7 +375,7 @@ int BootLine(std::string_view line) {
   return 0;
 }
 
-// run-qemu.sh's plain "FAIL (see LOG)" for a log in which the guest found its
+// run_qemu's plain "FAIL (see LOG)" for a log in which the guest found its
 // own deadlock says so, with the tasks and what to do (deadlock_verdict.h); any
 // other failure keeps its words.
 std::string WithDeadlock(const Environment &env, std::string text) {
@@ -443,7 +443,7 @@ bool OnPath(const Environment &env, std::string_view program) {
   });
 }
 
-// The taskset to pin with: the file $DCFS_TASKSET names (run-qemu.sh's PATH
+// The taskset to pin with: the file $DCFS_TASKSET names (run_qemu's PATH
 // is a directory of the declared busybox's applets, which has no taskset), or
 // "taskset" when $PATH has one; empty when there is none.
 std::string TasksetProgram(const Environment &env) {
@@ -580,7 +580,7 @@ void ScanSkipLog(const std::string &file, dcfs::SkipReport *seen,
 }
 
 // --skips ARGS LOG|DIR...: whether the checks the logs say they skipped (see
-// SkippedCheck) are the names run-qemu.sh's own arguments, ARGS, give in
+// SkippedCheck) are the names run_qemu's own arguments, ARGS, give in
 // `--expected-skips=A,B` (none if absent; a "?A" may also not skip, which
 // is reported). A DIR stands for its boot*.log
 // files. Status 0 if so, else 1 and on standard error what differs, with the
@@ -693,7 +693,7 @@ void ReportDied(const std::string &mem, const BootLog &boot) {
   }
 }
 
-// --boot-check MEM LOG: run-qemu.sh's checks that the guest got to its
+// --boot-check MEM LOG: run_qemu's checks that the guest got to its
 // verdict. Status 10 for a guest that ran out of memory (the lines are on
 // standard error; the caller says FAIL), 11 for one that died booting or
 // printed no MEM line (the same; the caller's failed()), else 0. A guest
@@ -723,7 +723,7 @@ int BootCheck(const std::string &mem, const std::string &log) {
 }
 
 // --guest-limit TEST_TIMEOUT: the guest's time limit in seconds
-// (GuestLimitSeconds), which run-qemu.sh takes for its own.
+// (GuestLimitSeconds), which run_qemu takes for its own.
 constexpr size_t kGuestLimitArgc = 3;
 
 // --limit-wrapper LIMIT: the words of the `timeout` that wraps the guest's
@@ -855,7 +855,7 @@ std::optional<int> RunFileModes(const Environment &env, std::string_view mode,
 // as meant (HungAsExpected), or DCFS_EXPECT_DEADLOCK is set and the guest found
 // a deadlock; --sysrq-at LIMIT COMMAND...: COMMAND, with the
 // guest's sysrq dump sent to it before the end of LIMIT seconds (see
-// sysrq_dump.h; the files are $WORKDIR/timed-out and $LOG, which run-qemu.sh
+// sysrq_dump.h; the files are $WORKDIR/timed-out and $LOG, which run_qemu
 // exports, and none are made without them); nothing if `mode` is neither or
 // its operands do not fit.
 std::optional<int> RunSysrqMode(const Environment &env, std::string_view mode,

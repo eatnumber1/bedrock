@@ -2,7 +2,7 @@
 // The kernel facts `bazel test --test_filter` (F1560) rests on: a
 // GTEST_FILTER=<filter> word of the kernel command line is in the environment
 // of the test binary, whole, and gtest runs the cases it names. The target
-// sets TESTBRIDGE_TEST_ONLY, as --test_filter does, so that run-qemu.sh and
+// sets TESTBRIDGE_TEST_ONLY, as --test_filter does, so that run_qemu and
 // uml_runner pass the word; the Dropped cases fail if they run.
 #include <string>
 

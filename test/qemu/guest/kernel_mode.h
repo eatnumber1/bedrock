@@ -16,7 +16,7 @@ enum class KernelMode {
   // guest/init set the sysctls that take the kernel's spontaneous activity away
   // (guest/quiet_kernel_main.cc), and the guest has one vCPU.
   kQuiet,
-  // DCFS_NOISY=1 reached run-qemu.sh, which put dcfs_noisy=1 on the kernel
+  // DCFS_NOISY=1 reached run_qemu, which put dcfs_noisy=1 on the kernel
   // command line and gave the guest two vCPUs; guest/init left the sysctls at
   // the kernel's defaults.
   kNoisy,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// scripts/run-qemu.sh's verdict when the serial log holds a NUL byte (a guest
+// run_qemu's verdict when the serial log holds a NUL byte (a guest
 // can print one: a test that dumps a file, a kernel line cut short). The
 // host's grep is GNU grep, which calls such a file binary: without -a it
 // prints "binary file matches" in place of the line, so a passed unit test
