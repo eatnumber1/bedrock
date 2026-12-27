@@ -168,8 +168,9 @@ a header.
 - A test asks for at most 13 values, or the native run fails.
 - crux runs one thread. It proves no interleaving, only steps in a row.
 - A system call, and what crux cannot run, needs a stand-in that you write
-  (`stubs`). The bodies of libc++'s own library, such as those of a long
+  (`stubs`). `//bedrock/proof:errno_stubs` is one for the errno in a status. The bodies of libc++'s own library, such as those of a long
   `std::string`, are not there: a proof that reaches one is red.
+- A coroutine needs `strategy = "split-dfs"` (`count_test`, in the same place).
 - To fix a value that makes a run too big, call one function from several
   `PROOF`s, each with its own constant.
 

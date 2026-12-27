@@ -18,7 +18,10 @@ exports_files([
 # The sources that are proved, copied with one break planted for each canary of
 # tools/parser_proof.
 exports_files(
-    ["escape.cc"],
+    [
+        "escape.cc",
+        "status.cc",
+    ],
     visibility = ["//visibility:public"],
 )
 
