@@ -61,6 +61,12 @@ _REWRITE = ("-e 's/(insertvalue \\{[^}]*\\}) poison,/\\1 undef,/' " +
             "i64 (%[A-Za-z0-9_.]+), i1 (false|true)\\)/" +
             "call void @proof_\\1_n(ptr \\3, ptr \\5, i64 \\6)/'")
 
+# The C library's syscall takes any arguments, which crux-llvm 0.12 cannot read
+# in a function of ours: its call for setgroups (116 on x86-64, <sys/syscall.h>)
+# is one of a function with those of that call (credential_stubs.cc).
+SETGROUPS_REWRITE = ("-e 's/call i64 \\(i64, \\.\\.\\.\\) @syscall\\(" +
+                     "i64 noundef 116, /call i64 @proof_setgroups(/' ")
+
 def crux_module(name, bc, extract = True, rewrite = ""):
     """The module crux-llvm reads, from the bitcode `bc`.
 
