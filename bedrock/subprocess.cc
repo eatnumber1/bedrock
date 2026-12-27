@@ -193,21 +193,31 @@ absl::StatusOr<absl::Duration> Uptime() {
   return absl::DurationFromTimespec(now);
 }
 
-// Kills `child`, which is not yet waited for, so that the pid is its own, and
-// its process group. The child has none if it was forked only now: that one
-// starts nothing, being killed itself.
-void KillGroup(pid_t child) {
-  for (pid_t target : {child, -child}) {
-    absl::Status killed = syscalls::kill(target, SIGKILL);
-    if (killed.ok() || StatusToErrno(killed) == ESRCH) continue;
-    LOG(ERROR) << "Could not kill " << target << ": " << killed;
-  }
+// Kills `target`, as kill(2) has it, if there is one.
+void Kill(pid_t target) {
+  absl::Status killed = syscalls::kill(target, SIGKILL);
+  if (killed.ok() || StatusToErrno(killed) == ESRCH) return;
+  LOG(ERROR) << "Could not kill " << target << ": " << killed;
 }
 
-// Kills what is left of the group of a child with a limit, which has ended or
-// can no longer be watched.
-void EndLimitedGroup(pid_t child, const ProgramSetting &setting) {
-  if (setting.limit.has_value()) KillGroup(child);
+// Kills `child`, which has not ended, so that the pid is its own, and its
+// process group. The child has none if it was forked only now: that one starts
+// nothing, being killed itself.
+void KillGroup(pid_t child) {
+  Kill(child);
+  Kill(-child);
+}
+
+// Kills what is left of the group of a child with a limit, and the child if it
+// can no longer be watched. One that has `ended` is not killed: if SIGCHLD is
+// ignored, its pid may be another process's by now.
+void EndLimitedGroup(pid_t child, const ProgramSetting &setting, bool ended) {
+  if (!setting.limit.has_value()) return;
+  if (ended) {
+    Kill(-child);
+  } else {
+    KillGroup(child);
+  }
 }
 
 // The signals to send, and the child to send them to (a pidfd: a signal never
@@ -540,7 +550,7 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                   .deadline = deadline,
                   .child = child};
   absl::Status exchanged = watched.ok() ? Exchange(streams) : watched;
-  EndLimitedGroup(child, setting);
+  EndLimitedGroup(child, setting, /*ended=*/exchanged.ok());
   absl::Status read = absl::OkStatus();
   if (!exchanged.ok()) {
     read = exchanged;
