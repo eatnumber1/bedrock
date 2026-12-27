@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What a build of `//...` and a run of the tests take from the proofs: no
 // native code of a library that only a proof's `bitcode` reads, as nothing
-// reads it, and no verdict that looks quick though its proof takes minutes. The
+// reads it, no verdict that looks quick though its proof takes minutes, and no
+// clang-tidy over a copy of a source with a defect planted in it. The
 // genqueries of BUILD.bazel list the targets.
 #include <string>
 #include <string_view>
@@ -43,6 +44,19 @@ TEST(ProofLibrariesTest, EachVerdictHasTheTagOfASlowBuild) {
   EXPECT_THAT(untagged, IsEmpty())
       << "verdicts without the tag `slow-build`; fix: make each with "
          "verdict_test (verdict_test.bzl)";
+}
+
+// Such a copy differs from its source, which clang-tidy reads, by the planted
+// defect alone.
+TEST(ProofLibrariesTest, ClangTidyReadsNoPlantedSource) {
+  ASSERT_OK_AND_ASSIGN(std::string planted, Listed("PLANTED_SOURCES"));
+  ASSERT_OK_AND_ASSIGN(std::string targets, Listed("TARGETS_READ"));
+  ASSERT_OK_AND_ASSIGN(std::string read, Listed("PLANTED_SOURCES_READ"));
+  EXPECT_THAT(planted, Not(IsEmpty())) << "the query finds no planted source";
+  EXPECT_THAT(targets, Not(IsEmpty())) << "the query finds no target";
+  EXPECT_THAT(read, IsEmpty())
+      << "copies that clang-tidy reads; fix: style_findings_here "
+         "(tools/style_checks.bzl) has to leave out the target of each";
 }
 
 }  // namespace
