@@ -747,6 +747,30 @@ PROOF_ROOTS = [
         ("native_proof_libraries", "$read except attr(tags, '[\\[ ]manual[,\\]]', $read)"),
         ("verdicts", "$verdicts"),
         ("untagged_verdicts", "$verdicts except attr(tags, '[\\[ ]slow-build[,\\]]', $verdicts)"),
+        ("planted_sources", "kind('^plant_source rule', $all)"),
+    ]
+]
+
+STYLE_ROOTS = [
+    "//bedrock/proof:style_findings",
+    "//bedrock/syscalls_proof:style_findings",
+]
+
+# For the same test: the targets that clang-tidy reads in the packages with
+# proofs, and the sources with a planted defect among theirs.
+[
+    genquery(
+        name = name,
+        testonly = True,
+        expression = (
+            "let targets = labels(targets, set(%s)) in " + result
+        ) % " ".join(STYLE_ROOTS),
+        opts = ["--output=label"],
+        scope = STYLE_ROOTS,
+    )
+    for name, result in [
+        ("targets_that_style_reads", "$targets"),
+        ("planted_sources_that_style_reads", "kind('^plant_source rule', labels(srcs, $targets))"),
     ]
 ]
 
@@ -757,13 +781,19 @@ cc_test(
     srcs = ["proof_libraries_test.cc"],
     data = [
         ":native_proof_libraries",
+        ":planted_sources",
+        ":planted_sources_that_style_reads",
         ":proof_libraries",
+        ":targets_that_style_reads",
         ":untagged_verdicts",
         ":verdicts",
     ],
     env = {
         "BUILT_NATIVELY": "$(rootpath :native_proof_libraries)",
+        "PLANTED_SOURCES": "$(rootpath :planted_sources)",
+        "PLANTED_SOURCES_READ": "$(rootpath :planted_sources_that_style_reads)",
         "PROOF_LIBRARIES": "$(rootpath :proof_libraries)",
+        "TARGETS_READ": "$(rootpath :targets_that_style_reads)",
         "UNTAGGED": "$(rootpath :untagged_verdicts)",
         "VERDICTS": "$(rootpath :verdicts)",
     },
