@@ -23,6 +23,7 @@ exports_files(
         "dirents.h",
         "escape.cc",
         "mountinfo.cc",
+        "proc_status.cc",
         "status.cc",
         "subprocess.cc",
         "syscalls.cc",

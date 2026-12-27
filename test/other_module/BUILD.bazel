@@ -7,6 +7,12 @@ cc_test(
     name = "bedrock_test",
     size = "small",
     srcs = ["bedrock_test.cc"],
+    # What dircachefs reads: a source that it proves, and the toolchain's pins,
+    # which its SBOM lists.
+    data = [
+        "@bedrock//bedrock:proc_status.cc",
+        "@bedrock//third_party/llvm:toolchain.bzl",
+    ],
     deps = [
         "@bedrock//bedrock:capability_set",
         "@bedrock//bedrock:clock_reading",
