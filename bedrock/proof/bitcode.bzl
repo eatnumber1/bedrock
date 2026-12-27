@@ -179,31 +179,20 @@ def replaced_names(name, bc):
             srcs = [bc],
             output_group = part,
         )
-    nm = ("$(location " + str(Label("@llvm_release//:bin/llvm-nm")) + ") --defined-only " +
-          "--extern-only --format=just-symbols ")
-    symbols = {
-        (part, weak): "<(%s%s $(location :%s_%s) | sort -u)" %
-                      (nm, weak, name, part)
-        for part in ["roots", "all"]
-        for weak in ["", "--no-weak"]
-    }
+    program = str(Label("//bedrock/proof:replaced_names"))
+    nm = str(Label("@llvm_release//:bin/llvm-nm"))
     native.genrule(
         name = name,
+        testonly = True,
         srcs = [
             ":" + name + "_roots",
             ":" + name + "_all",
             str(Label("@llvm_release//:lib")),
-            str(Label("@llvm_release//:bin/llvm-nm")),
+            nm,
         ],
         outs = [name + ".txt"],
-        cmd = ("export LC_ALL=C; { " +
-               "comm -12 %s %s; " % (
-                   symbols[("roots", "--no-weak")],
-                   symbols[("all", "")],
-               ) +
-               "comm -12 %s %s; } | sort -u > $@" % (
-                   symbols[("roots", "")],
-                   symbols[("all", "--no-weak")],
-               )),
+        cmd = "$(execpath %s) $(execpath %s) $(execpath :%s_roots) $(execpath :%s_all) $@" %
+              (program, nm, name, name),
+        tools = [program],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )

@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "bedrock/proof/crux_module.h"
+
+#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WIFEXITED here
+
+#include <cstddef>
+#include <initializer_list>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/base/no_destructor.h"
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "bedrock/proof/guid_list.h"
+#include "bedrock/proof/narrow_integers.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
+#include "re2/re2.h"
+
+namespace bedrock {
+namespace {
+
+// What the module must keep of the linked bitcode: what `main` reaches, the
+// variant's dispatchers and the aliases of constructors and destructors that
+// llvm-extract does not follow, and the stubs' own state (stubs.cc names them
+// proof_).
+constexpr std::initializer_list<std::string_view> kExtract = {
+    "--recursive",
+    "--keep-const-init",
+    "--func=main",
+    "--rglob=proof_.*",
+    "--rfunc=proof_.*",
+    "--rfunc=_ZNSt3__116__variant_detail.*",
+    "--rfunc=_ZN4absl.*StatusBuilder3Rep[CD]2.*",
+    "--ralias=_ZN4absl.*StatusBuilder3Rep[CD]1.*",
+    "--rfunc=_ZNSt3__112basic_string.*D2Ev",
+    "--ralias=_ZNSt3__112basic_string.*D1Ev",
+};
+
+// The copies of a length that is a value go to the stubs' loop (stubs.cc, 5).
+void RewriteCopies(std::string &line) {
+  static const absl::NoDestructor<RE2> kCopy(
+      R"re(call void @llvm\.(memmove|memcpy)\.p0\.p0\.i64\()re"
+      R"re(ptr ([^%,]*)(%[A-Za-z0-9_.]+|null), )re"
+      R"re(ptr ([^%,]*)(%[A-Za-z0-9_.]+|null), )re"
+      R"re(i64 (%[A-Za-z0-9_.]+), i1 (false|true)\))re");
+  RE2::Replace(&line, *kCopy,
+               R"(call void @proof_\1_n(ptr \3, ptr \5, i64 \6))");
+}
+
+// A struct that a function returns in registers starts as undef, any value,
+// where LLVM starts it, or one field, as poison, which crux-llvm refuses to
+// touch (a field that is then never set stays unknown, and a check of it is
+// disproved).
+void RewritePoison(std::string &line) {
+  static const absl::NoDestructor<RE2> kWhole(
+      R"((insertvalue \{[^}]*\}) poison,)");
+  static const absl::NoDestructor<RE2> kField(
+      R"((insertvalue \{[^}]*\} \{[^}]*) poison( \}))");
+  static const absl::NoDestructor<RE2> kTakesPoison(
+      R"((= (insertelement|shufflevector)|^ .*call) )");
+  static const absl::NoDestructor<RE2> kPoison(R"(\bpoison\b)");
+  RE2::Replace(&line, *kWhole, R"(\1 undef,)");
+  RE2::Replace(&line, *kField, R"(\1 undef\2)");
+  if (RE2::PartialMatch(line, *kTakesPoison)) {
+    RE2::GlobalReplace(&line, *kPoison, "undef");
+  }
+}
+
+void RewriteLine(std::string &line) {
+  // An empty asm that hands back its operand (absl's barrier against an
+  // optimization) is that operand.
+  static const absl::NoDestructor<RE2> kBarrier(
+      R"re(call noundef (i[0-9]+) asm "", "=r,0,[^"]*")re"
+      R"re(\(i[0-9]+ (%[A-Za-z0-9_.]+)\).*)re");
+  static const absl::NoDestructor<RE2> kTailOr("= tail or ");
+  // An "align" operand bundle of llvm.assume is dropped: an assumption less, so
+  // a weaker proof.
+  static const absl::NoDestructor<RE2> kAlign(R"re( \[ "align"\([^)]*\) \])re");
+  RewritePoison(line);
+  RE2::Replace(&line, *kBarrier, R"(or \1 \2, 0)");
+  RE2::Replace(&line, *kTailOr, "= or ");
+  RE2::Replace(&line, *kAlign, "");
+  RewriteCopies(line);
+}
+
+void RewriteLineFromLlvm23(std::string &line) {
+  // ptrtoaddr is ptrtoint, the same number: what ptrtoint does besides,
+  // exposing the pointer, only takes assumptions from the optimizer.
+  static const absl::NoDestructor<RE2> kAddress(
+      R"(^(  %[A-Za-z0-9_.]+) = ptrtoaddr ptr )");
+  // An exchange of a pointer is one of its 64 bits.
+  static const absl::NoDestructor<RE2> kExchange(
+      R"(^  %([A-Za-z0-9_.]+) = atomicrmw xchg ptr (.*), ptr )"
+      R"(([^ ]+) ([a-z_]+), align 8(, .*)?$)");
+  // Dropped as an "align" one is.
+  static const absl::NoDestructor<RE2> kNonNull(
+      R"re( \[ "nonnull"\([^)]*\) \])re");
+  // The module's asm, which crux-llvm skips, is not said to be of a processor.
+  static const absl::NoDestructor<RE2> kAsm(
+      R"re(^module asm\([^"]*"[^"]*"(, [a-z_]+: "[^"]*")*\)$)re");
+  RE2::Replace(&line, *kAddress, R"(\1 = ptrtoint ptr )");
+  RE2::Replace(&line, *kExchange,
+               "  %proof_in.\\1 = ptrtoint ptr \\3 to i64\n"
+               "  %proof_out.\\1 = atomicrmw xchg ptr \\2, i64 "
+               "%proof_in.\\1 \\4, align 8\n"
+               "  %\\1 = inttoptr i64 %proof_out.\\1 to ptr");
+  RE2::Replace(&line, *kNonNull, "");
+  RE2::Replace(&line, *kAsm, "module asm");
+}
+
+std::string EachLine(std::string_view module,
+                     absl::FunctionRef<void(std::string &)> rewrite) {
+  std::string rewritten;
+  std::string_view between;
+  for (std::string_view line : absl::StrSplit(module, '\n')) {
+    std::string made(line);
+    rewrite(made);
+    absl::StrAppend(&rewritten, between, made);
+    between = "\n";
+  }
+  return rewritten;
+}
+
+// What the program argv[0] writes to its standard output.
+absl::StatusOr<std::string> OutputOf(const std::vector<std::string> &argv) {
+  ASSIGN_OR_RETURN(ProgramRun run,
+                   RunProgram(argv.front(), argv, Capture::kStdout));
+  if (!WIFEXITED(run.wait_status) || WEXITSTATUS(run.wait_status) != 0) {
+    return InternalErrorBuilder()
+           << argv.front() << " " << DescribeWaitStatus(run.wait_status);
+  }
+  return std::move(run).output;
+}
+
+// The path of the bitcode whose text is read: `input`, or what is cut from it
+// or linked with it.
+absl::StatusOr<std::string> Prepare(const CruxModule &module) {
+  std::vector<std::string> argv;
+  std::string prepared = absl::StrCat(module.output, ".needed.bc");
+  if (!module.extract.empty()) {
+    argv = {module.extract, "-o", prepared};
+    argv.insert(argv.end(), kExtract.begin(), kExtract.end());
+    argv.push_back(module.input);
+  } else if (!module.library.empty()) {
+    argv = {module.link, "--only-needed", "-o",
+            prepared,    module.input,    module.library};
+  } else {
+    return module.input;
+  }
+  RETURN_IF_ERROR(OutputOf(argv).status());
+  return prepared;
+}
+
+}  // namespace
+
+absl::StatusOr<Rewrite> ParseRewrite(std::string_view argument) {
+  std::vector<std::string> sides = absl::StrSplit(argument, "=>");
+  if (sides.size() != 2 || sides.front().empty()) {
+    return InvalidArgumentErrorBuilder()
+           << "'" << argument << "' is not PATTERN=>REPLACEMENT";
+  }
+  RE2 pattern(sides.front(), RE2::Quiet);
+  std::string error = pattern.error();
+  if (!pattern.ok() || !pattern.CheckRewriteString(sides.back(), &error)) {
+    return InvalidArgumentErrorBuilder() << "'" << argument << "': " << error;
+  }
+  return Rewrite{.pattern = sides.front(), .replacement = sides.back()};
+}
+
+std::string RewriteForCrux(std::string_view module,
+                           std::span<const Rewrite> rewrites) {
+  std::vector<std::unique_ptr<RE2>> patterns;
+  patterns.reserve(rewrites.size());
+  for (const Rewrite &rewrite : rewrites) {
+    patterns.push_back(std::make_unique<RE2>(rewrite.pattern));
+  }
+  return EachLine(module, [&](std::string &line) {
+    for (size_t i = 0; i < rewrites.size(); ++i) {
+      RE2::Replace(&line, *patterns[i], rewrites[i].replacement);
+    }
+    RewriteLine(line);
+  });
+}
+
+std::string RewriteFromLlvm23(std::string_view module) {
+  return EachLine(module, RewriteLineFromLlvm23);
+}
+
+absl::Status MakeCruxModule(const CruxModule &module) {
+  ASSIGN_OR_RETURN(std::string prepared, Prepare(module));
+  ASSIGN_OR_RETURN(std::string text,
+                   OutputOf({module.dis, prepared, "-o", "-"}));
+  if (!module.ready) text = RewriteForCrux(text, module.rewrites);
+  text = RewriteFromLlvm23(text);
+  if (!module.ready) text = WidenNarrowIntegers(text);
+
+  std::string rewritten = absl::StrCat(module.output, ".ll");
+  std::string assembled = absl::StrCat(module.output, ".llvm23");
+  RETURN_IF_ERROR(WriteStringToFile(rewritten, text));
+  RETURN_IF_ERROR(OutputOf({module.as, rewritten, "-o", assembled}).status());
+  ASSIGN_OR_RETURN(std::string bitcode, ReadFileToString(assembled));
+  ASSIGN_OR_RETURN(bitcode, HideGuidList(std::move(bitcode)));
+  return WriteStringToFile(module.output, bitcode);
+}
+
+}  // namespace bedrock

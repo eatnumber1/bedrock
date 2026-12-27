@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Running crux-llvm (a prebuilt test tool, fetched with a hash) on bitcode.
 
-Two actions, both plain genrules so that the verdict is a build output Bazel
-caches by its inputs: `crux_module` turns the linked bitcode into the module
-crux-llvm reads, and `crux_run` runs the tool on it. The verdict is read, and
-judged, by verdict_main.cc.
+Two actions, both a genrule that runs one program, so that the verdict is a
+build output Bazel caches by its inputs: `crux_module` turns the linked bitcode
+into the module crux-llvm reads (crux_module.h), and `crux_run` runs the tool on
+it (crux_run.h). The verdict is read, and judged, by verdict_main.cc.
 """
 
 CRUX = str(Label("@crux_llvm//:crux-llvm-0.12-ubuntu-24.04-X64"))
@@ -22,136 +22,77 @@ TARGETS = select({
 # pointers), --skip-report (no HTML report: nobody reads it, what failed is in
 # the text, and with many goals under many assumptions it takes gigabytes and
 # most of the time), and its own clocks set so far off that they never decide: a
-# run ends by its verdict or by the `timeout -s KILL` below, which makes the run
-# red.
+# run ends by its verdict or by the limit of crux_run, which makes the run red.
 _FLAGS = ("-x --path-sat --path-strategy=%s --lax-pointers " +
           "--skip-report --timeout=1000000 --goal-timeout=1000000")
 
-# What the module must keep of the linked bitcode: what `main` reaches, the
-# variant's dispatchers and the aliases of constructors and destructors that
-# llvm-extract does not follow, and the stubs' own state (stubs.cc names them
-# proof_).
-_EXTRACT = ("--recursive --keep-const-init --func=main --rglob=proof_.* " +
-            "--rfunc=proof_.* --rfunc=_ZNSt3__116__variant_detail.* " +
-            "--rfunc=_ZN4absl.*StatusBuilder3Rep[CD]2.* " +
-            "--ralias=_ZN4absl.*StatusBuilder3Rep[CD]1.* " +
-            "--rfunc=_ZNSt3__112basic_string.*D2Ev " +
-            "--ralias=_ZNSt3__112basic_string.*D1Ev")
+# A `rewrite`. The C library's syscall takes any arguments, which crux-llvm 0.12
+# cannot read in a function of ours: its call for setgroups (116 on x86-64,
+# <sys/syscall.h>) is one of a function with those of that call.
+SETGROUPS_REWRITE = [(
+    "call i64 \\(i64, \\.\\.\\.\\) @syscall\\(i64 noundef 116, ",
+    "call i64 @proof_setgroups(",
+)]
 
-# Of the text of the module: the "align" operand bundles of llvm.assume that
-# crux-llvm's reader does not read are dropped (an assumption less, so a
-# weaker proof), a struct that a function returns in registers starts as undef,
-# any value, where LLVM starts it, or one field, as poison, which crux-llvm
-# refuses to touch (a field that is then never set stays unknown, and a check of
-# it is disproved), an empty asm that hands back its operand (absl's barrier
-# against an optimization) is that operand,
-# and a copy of a length that is a value goes to the stubs' loop (stubs.cc, 5).
-_REWRITE = ("-e 's/(insertvalue \\{[^}]*\\}) poison,/\\1 undef,/' " +
-            "-e 's/(insertvalue \\{[^}]*\\} \\{[^}]*)" +
-            " poison( \\})/\\1 undef\\2/' " +
-            "-e '/(= (insertelement|shufflevector)|^ .*call) /" +
-            "s/\\bpoison\\b/undef/g' " +
-            "-e 's/call noundef (i[0-9]+) asm \"\", \"=r,0,[^\"]*\"" +
-            "\\(i[0-9]+ (%[A-Za-z0-9_.]+)\\).*/or \\1 \\2, 0/' " +
-            "-e 's/= tail or /= or /' " +
-            "-e 's/ \\[ \"align\"\\([^)]*\\) \\]//' " +
-            "-e 's/call void @llvm\\.(memmove|memcpy)\\.p0\\.p0\\.i64\\(ptr " +
-            "([^%,]*)(%[A-Za-z0-9_.]+|null), ptr " +
-            "([^%,]*)(%[A-Za-z0-9_.]+|null), " +
-            "i64 (%[A-Za-z0-9_.]+), i1 (false|true)\\)/" +
-            "call void @proof_\\1_n(ptr \\3, ptr \\5, i64 \\6)/'")
+def _tool(label):
+    return str(Label(label))
 
-# The C library's syscall takes any arguments, which crux-llvm 0.12 cannot read
-# in a function of ours: its call for setgroups (116 on x86-64, <sys/syscall.h>)
-# is one of a function with those of that call (credential_stubs.cc).
-SETGROUPS_REWRITE = ("-e 's/call i64 \\(i64, \\.\\.\\.\\) @syscall\\(" +
-                     "i64 noundef 116, /call i64 @proof_setgroups(/' ")
-
-# What LLVM 23 writes and crux-llvm 0.12 refuses, as LLVM 22 wrote it: ptrtoaddr
-# is ptrtoint, the same number (what ptrtoint does besides, exposing the
-# pointer, only takes assumptions from the optimizer), an exchange of a pointer
-# is one of its 64 bits, a "nonnull" operand bundle of llvm.assume is dropped as
-# an "align" one is, and the module's asm, which crux-llvm skips, is not said to
-# be of a processor. A form that these do not match stays as it is, and
-# crux-llvm refuses the module.
-_FROM_LLVM_23 = ("-e 's/^(  %[A-Za-z0-9_.]+) = ptrtoaddr ptr /" +
-                 "\\1 = ptrtoint ptr /' " +
-                 "-e 's/^  %([A-Za-z0-9_.]+) = atomicrmw xchg ptr (.*), ptr " +
-                 "([^ ]+) ([a-z_]+), align 8(, .*)?$$/" +
-                 "  %proof_in.\\1 = ptrtoint ptr \\3 to i64\\n" +
-                 "  %proof_out.\\1 = atomicrmw xchg ptr \\2, i64 " +
-                 "%proof_in.\\1 \\4, align 8\\n" +
-                 "  %\\1 = inttoptr i64 %proof_out.\\1 to ptr/' " +
-                 "-e 's/ \\[ \"nonnull\"\\([^)]*\\) \\]//' " +
-                 "-e 's/^module asm\\([^\"]*\"[^\"]*\"(, [a-z_]+: \"[^\"]*\")*" +
-                 "\\)$$/module asm/'")
+def _path(label):
+    return "$(execpath " + label + ")"
 
 def crux_module(
         name,
         bc,
         extract = True,
-        rewrite = "",
+        rewrite = [],
         ready = False,
         library = None):
     """The module crux-llvm reads, from the bitcode `bc`.
 
     Unless `extract` is false: for bitcode that has only what is needed already
-    (bitcode.bzl, only_needed). `rewrite` is what sed does to its text besides
-    _REWRITE. Integers of less than a byte are widened (narrow_integers.h).
-    With `ready` it does none of this, only what LLVM 23 needs: for a module
-    that is made for crux-llvm in another way. `library` is bitcode of which
-    what `bc` needs is linked with it. Last, the record of LLVM 23 that
-    crux-llvm 0.12 refuses is hidden from it (guid_list.h).
+    (bitcode.bzl, only_needed). `rewrite` is a list of (pattern, replacement),
+    for the first match in each line of the module's text, before the rest is
+    rewritten (crux_module.h): a call of what crux-llvm cannot read becomes one
+    of a stand-in. Integers of less than a byte are widened
+    (narrow_integers.h). With `ready` it does none of this, only what LLVM 23
+    needs: for a module that is made for crux-llvm in another way. `library` is
+    bitcode of which what `bc` needs is linked with it. Last, the record of
+    LLVM 23 that crux-llvm 0.12 refuses is hidden from it (guid_list.h).
     """
-    cut = ("$(location " + str(Label("@llvm_release//:bin/llvm-extract")) + ") " + _EXTRACT + " -o - ")
-    read = "$(location " + str(Label("@llvm_release//:bin/llvm-dis")) + ") -o - "
-    bitcode = "$(location " + bc + ")"
+    if library and extract:
+        fail("%s: a module with a library is not cut" % name)
+    if ready and (extract or rewrite):
+        fail("%s: a module that is ready is not cut or rewritten" % name)
+    program = _tool("//bedrock/proof:crux_module")
+    tools = {
+        "as": _tool("@llvm_release//:bin/llvm-as"),
+        "dis": _tool("@llvm_release//:bin/llvm-dis"),
+    }
+    if extract:
+        tools["extract"] = _tool("@llvm_release//:bin/llvm-extract")
     if library:
-        if extract:
-            fail("%s: a module with a library is not cut" % name)
-        read = ("$(location " + str(Label("@llvm_release//:bin/llvm-link")) +
-                ") --only-needed -o - " + bitcode + " $(location " + library +
-                ") | " + read)
-        bitcode = ""
+        tools["link"] = _tool("@llvm_release//:bin/llvm-link")
+    files = {"input": bc}
+    if library:
+        files["library"] = library
     native.genrule(
         name = name,
         testonly = True,
-        tools = [
-            str(Label("//bedrock/proof:guid_list_main")),
-            str(Label("//bedrock/proof:narrow_integers")),
-        ],
-        srcs = [
-            bc,
-        ] + ([library] if library else []) + [
-            str(Label("@llvm_release//:bin")),
-            str(Label("@llvm_release//:lib")),
-            str(Label("@llvm_release//:bin/llvm-dis")),
-            str(Label("@llvm_release//:bin/llvm-as")),
-            str(Label("@llvm_release//:bin/llvm-extract")),
-            str(Label("@llvm_release//:bin/llvm-link")),
+        tools = [program],
+        srcs = files.values() + tools.values() + [
+            _tool("@llvm_release//:bin"),
+            _tool("@llvm_release//:lib"),
         ],
         outs = [name + ".bc"],
-        cmd = ((cut + bitcode + " | " + read if extract else read + bitcode) +
-               " | " +
-               "sed -E " + ("" if ready else rewrite + _REWRITE + " ") +
-               _FROM_LLVM_23 + " > $@.ll; " +
-               ("cat" if ready else "$(location " +
-                                    str(Label("//bedrock/proof:narrow_integers")) + ")") +
-               " $@.ll | " +
-               "$(location " + str(Label("@llvm_release//:bin/llvm-as")) + ") -o $@.llvm23 && " +
-               "$(location " + str(Label("//bedrock/proof:guid_list_main")) + ") $@.llvm23 $@"),
+        cmd = " ".join([_path(program)] + [
+            "--%s=%s" % (flag, _path(label))
+            for flag, label in (tools | files).items()
+        ] + (["--ready=true"] if ready else []) + ["--output=$@"] + [
+            "'%s=>%s'" % (old, new)
+            for old, new in rewrite
+        ]),
         target_compatible_with = TARGETS,
     )
-
-# Runs argv[2:], and writes to the file argv[1] how much memory and CPU time
-# the run took: a report for the note, in an output no test reads (it differs
-# from run to run, so it must not be in the verdict's).
-_MEASURE = ("import resource, subprocess, sys, time; t = time.monotonic(); " +
-            "p = subprocess.run(sys.argv[2:]); " +
-            "r = resource.getrusage(resource.RUSAGE_CHILDREN); " +
-            "open(sys.argv[1], \"w\").write(\"maxrss_kb %d user_s %.1f " +
-            "wall_s %.1f\\n\" % (r.ru_maxrss, r.ru_utime, " +
-            "time.monotonic() - t)); sys.exit(p.returncode)")
 
 def heap_name(config):
     """What the names of heap_canaries (proofs.bzl) of `config` start with."""
@@ -195,9 +136,8 @@ def crux_run(
 
     With `keep` (what a canary's verdict names: "memory" for the error of a read
     outside an allocation, "memory-store" for a write's) the output is cut to
-    the lines the verdict reads (verdict_main keep): a run that prints its whole
+    the lines the verdict reads (verdict.h): a run that prints its whole
     memory for each find wrote 36 MB, which every new run stores in the caches.
-    The status of the genrule is the tool's, as without it.
 
     `strategy` is crux's --path-strategy: split-dfs keeps paths apart (merged,
     the dispatch of the decoder's variant cannot be resolved); always-merge
@@ -223,43 +163,41 @@ def crux_run(
     if config:
         flags = flags.replace(
             "--lax-pointers",
-            "--config=$$PWD/$(location " + config + ")",
+            "--config=$$PWD/" + _path(config),
         )
     if entry:
         flags += " --entry-point=" + entry
-    run = ("(export PATH=" +
-           "$$(dirname $$PWD/$(location " + str(Label("@llvm_release//:bin/llvm-link")) + ")):" +
-           "$$(dirname $$PWD/$(location " + Z3 + ")):$$PATH; " +
-           "export BLDDIR=$$PWD/crux-build; mkdir -p $$BLDDIR; " +
-           "python3 -c '" + _MEASURE + "' $$PWD/$(location " + name +
-           ".measure) timeout -s KILL " + str(limit) +
-           " $$PWD/$(location " + CRUX +
-           "/bin/crux-llvm) --solver=z3 --no-compile " + flags +
-           " $$PWD/$(location " + module + ") || rc=$$?; " +
-           "echo exit $${rc:-0}; test $${rc:-0} -lt 128)")
-    out = "OUT=$$PWD/$(location " + name + ".txt); "
-    cmd = out + run + " > $$OUT 2>&1"
-    if keep:
-        # The whole output goes beside the kept one, in the sandbox, where no
-        # rule declares it.
-        cmd = (out + run + " > $$OUT.full 2>&1; status=$$?; " +
-               "$(location " + str(Label("//bedrock/proof:verdict_keep")) + ") keep " +
-               "$$OUT.full " + keep + " > $$OUT; exit $$status")
+    program = _tool("//bedrock/proof:crux_run")
+    link = _tool("@llvm_release//:bin/llvm-link")
     native.genrule(
         name = name,
         testonly = True,
-        tools = [str(Label("//bedrock/proof:verdict_keep"))] if keep else [],
+        tools = [program],
         srcs = [
             module,
-            str(Label("@crux_llvm//:all")),
+            _tool("@crux_llvm//:all"),
             CRUX + "/bin/crux-llvm",
             Z3,
-            str(Label("@llvm_release//:bin")),
-            str(Label("@llvm_release//:lib")),
-            str(Label("@llvm_release//:bin/llvm-link")),
+            _tool("@llvm_release//:bin"),
+            _tool("@llvm_release//:lib"),
+            link,
         ] + ([config] if config else []),
         outs = [name + ".txt", name + ".measure"],
         tags = tags,
-        cmd = cmd,
+        # Absolute paths: crux-llvm runs its programs elsewhere.
+        cmd = " ".join([
+            _path(program),
+            "--programs=$$PWD/%s,$$PWD/%s" % (_path(link), _path(Z3)),
+            "--limit=%ds" % limit,
+        ] + (["--keep=" + keep] if keep else []) + [
+            "--output=$$PWD/" + _path(":" + name + ".txt"),
+            "--measure=" + _path(":" + name + ".measure"),
+            "--",
+            "$$PWD/$(location " + CRUX + "/bin/crux-llvm)",
+            "--solver=z3",
+            "--no-compile",
+            flags,
+            "$$PWD/" + _path(module),
+        ]),
         target_compatible_with = TARGETS,
     )

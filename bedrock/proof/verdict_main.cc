@@ -30,7 +30,7 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
       bedrock::SpanOf(argv, static_cast<size_t>(argc));
   if (args.size() != kWithoutWhat && args.size() != kWithWhat) {
     absl::PrintF(
-        "usage: verdict_main valid|merged|empty|found|keep CRUX_OUTPUT "
+        "usage: verdict_main valid|merged|empty|found CRUX_OUTPUT "
         "[WHAT]\n");
     return kUsage;
   }
@@ -38,15 +38,6 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   if (!text.ok()) {
     absl::PrintF("%s\n", text.status().ToString());
     return kUsage;
-  }
-  if (std::string_view(args[kMode]) == "keep") {
-    // The lines the verdict reads, for crux_run's output of a canary that
-    // prints its whole memory (crux.bzl).
-    absl::PrintF("%s",
-                 bedrock::KeepScanned(*text, args.size() == kWithWhat
-                                                 ? std::string_view(args[kWhat])
-                                                 : ""));
-    return 0;
   }
   bedrock::Verdict verdict = bedrock::Judge(
       args[kMode], *text,

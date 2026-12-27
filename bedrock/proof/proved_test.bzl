@@ -207,7 +207,7 @@ def proof(
         replaced = [],
         last = [],
         not_inlined = [],
-        rewrite = "",
+        rewrite = [],
         asserts = True,
         strategy = "always-merge",
         errnos = False):

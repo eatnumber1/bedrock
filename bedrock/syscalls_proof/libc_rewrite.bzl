@@ -27,12 +27,18 @@ _NUMBERED = [
 
 def libc_rewrite(stubs):
     """`proof`'s `rewrite`, for the stand-ins that are defined: proof_NAME."""
-    return "".join([
-        "-e 's/call (noundef )?i32 \\(%s, \\.\\.\\.\\) @%s\\(/call i32 @proof_%s(/' " % (types, name, stub)
+    return [
+        (
+            "call (noundef )?i32 \\(%s, \\.\\.\\.\\) @%s\\(" % (types, name),
+            "call i32 @proof_%s(" % stub,
+        )
         for types, name, stub in _VARIADIC
         if stub in stubs
     ] + [
-        "-e 's/call i64 \\(i64, \\.\\.\\.\\) @syscall\\(i64 noundef %d, /call i64 @proof_%s(/' " % (number, stub)
+        (
+            "call i64 \\(i64, \\.\\.\\.\\) @syscall\\(i64 noundef %d, " % number,
+            "call i64 @proof_%s(" % stub,
+        )
         for number, stub in _NUMBERED
         if stub in stubs
-    ])
+    ]
