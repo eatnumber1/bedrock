@@ -5,6 +5,7 @@
 # the call.
 load("//bedrock/proof:proved_test.bzl", "planted", "proof")
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load(":libc_rewrite.bzl", "libc_rewrite")
 load("//tools:style_checks.bzl", "style_findings_here")
 
 package(default_testonly = True)
@@ -51,38 +52,69 @@ cc_library(
         "//bedrock/proof:crucible",
         "//bedrock/proof:proved_test",
         "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "processes",
+    srcs = ["processes.cc"],
+    hdrs = ["processes.h"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+    ],
+)
+
+cc_library(
+    name = "process_stubs",
+    srcs = ["proof_only/process_stubs.cc"],
+    deps = [
+        ":processes",
+        "//bedrock:span_of",
+        "//bedrock/proof:crucible",
+        "//bedrock/proof:proved_test",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
     ],
 )
 
-# The C library's functions that take any arguments, each as one of its own
-# (libc_stubs.cc), which crux-llvm 0.12 can read.
-LIBC_REWRITE = "".join([
-    "-e 's/call (noundef )?i32 \\(%s, \\.\\.\\.\\) @%s\\(/call i32 @proof_%s(/' " % (types, name, stub)
-    for types, name, stub in [
-        ("i32, i32", "fcntl64", "fcntl"),
-        ("ptr, i32", "open64", "open"),
-        ("i32, ptr, i32", "openat64", "openat"),
-        ("i32", "prctl", "prctl"),
-        ("i32, i64", "ioctl", "ioctl"),
-    ]
-] + [
-    # By their numbers on x86-64 (<sys/syscall.h>).
-    "-e 's/call i64 \\(i64, \\.\\.\\.\\) @syscall\\(i64 noundef %d, /call i64 @proof_%s(/' " % (number, stub)
-    for number, stub in [
-        (117, "setresuid"),
-        (119, "setresgid"),
-        (217, "getdents64"),
-        (424, "pidfd_send_signal"),
-        (434, "pidfd_open"),
-        (437, "openat2"),
-        (438, "pidfd_getfd"),
-        (452, "fchmodat2"),
-        (457, "statmount"),
-    ]
+cc_library(
+    name = "text_stubs",
+    srcs = ["proof_only/text_stubs.cc"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+# What libc_stubs.cc stands in for, and what process_stubs.cc does.
+LIBC_REWRITE = libc_rewrite([
+    "fchmodat2",
+    "fcntl",
+    "getdents64",
+    "ioctl",
+    "open",
+    "openat",
+    "openat2",
+    "pidfd_getfd",
+    "pidfd_open",
+    "pidfd_send_signal",
+    "prctl",
+    "setresgid",
+    "setresuid",
+    "statmount",
 ])
 
-# The symbols that //bedrock/proof:log_stubs and libc_stubs.cc define.
+PROCESS_REWRITE = libc_rewrite([
+    "pidfd_open",
+    "pidfd_send_signal",
+    "prctl",
+    "setgroups",
+    "setresgid",
+    "setresuid",
+])
+
+# The symbols that //bedrock/proof:log_stubs and text_stubs.cc define.
 LOG_STUBS = [
     "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21UntypedF" +
     "ormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
@@ -105,10 +137,13 @@ LOG_STUBS = [
     "ng_viewIcNS3_11char_traitsIcEEEE",
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basic_st" +
     "ringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIiEERS2_RKT_",
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
     "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
     "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    "_ZN4absl12lts_20260817lsERNSt3__113basic_ostreamIcNS1_11char_traitsIcE" +
+    "EEERKNS0_6StatusE",
     "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traits" +
     "IcEEEE",
 ]
@@ -144,7 +179,10 @@ OUTCOMES = {
             "!" + OUTCOMES.get(name, "status") + ".ok()",
         ],
         source = "syscalls_proof_test.cc",
-        stubs = [":libc_stubs"],
+        stubs = [
+            ":libc_stubs",
+            ":text_stubs",
+        ],
         test = "SyscallsProofTest." + test,
         deps = [
             ":expect",
@@ -522,6 +560,7 @@ cc_test(
         stubs = [
             ":libc_stubs",
             ":proc_path_stub",
+            ":text_stubs",
         ],
         test = "BackingSyscallsProofTest." + test,
         deps = [
@@ -684,5 +723,357 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+# What each of the proofs below reaches, where it is not success and failure. One
+# rare way is enough: crux looks for values on each path that has it.
+REACHED = {
+    "child_every_step": [
+        "status == kNotRedirected",
+        "status == kNotExecuted",
+    ],
+    "child_no_step_unasked": [
+        "status == kNotRedirected",
+        "status == kNotExecuted",
+    ],
+    "subprocess_forwards_and_reads": ["sent_on"],
+    "subprocess_forwards_signals": ["sent_on"],
+    "subprocess_reads_the_output": ["read_in_pieces"],
+    "subprocess_reads_to_the_childs_end": ["read_after_the_end"],
+    "subprocess_sends_and_reads": ["sent_and_read"],
+    "subprocess_sends_the_input": ["sent_in_pieces"],
+    "subprocess_sends_to_the_childs_end": ["ended_before_the_input"],
+}
+
+# Each PROOF of subprocess_proof_test.cc and subprocess_child_proof_test.cc, and
+# the breaks planted for it.
+[
+    proof(
+        name = name,
+        errnos = True,
+        last = ["//bedrock/proof:log_stubs"],
+        plants = [
+            planted(
+                name = plant,
+                src = "//bedrock:subprocess.cc",
+                check = check,
+                library = "//bedrock:subprocess",
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in plants
+        ],
+        replaced = LOG_STUBS + [
+            "_ZN4absl12lts_2026081715status_internal13MakeErrorImplILi9EEEN" +
+            "S0_6StatusENSt3__117basic_string_viewIcNS4_11char_traitsIcEEEE" +
+            "NS4_15source_locationE",
+        ],
+        rewrite = PROCESS_REWRITE,
+        sometimes = REACHED.get(name, [
+            "run.ok()",
+            "!run.ok()",
+        ]),
+        source = "subprocess_child_proof_test.cc" if name.startswith("child_") else "subprocess_proof_test.cc",
+        strategy = "split-dfs",
+        stubs = [
+            ":process_stubs",
+            ":text_stubs",
+        ],
+        test = test,
+        deps = [
+            ":processes",
+            "//bedrock:status",
+            "//bedrock:subprocess",
+            "//bedrock:syscalls",
+            "@absl//absl/status:statusor",
+            "@googletest//:gtest",
+        ],
+    )
+    for name, test, plants in [
+        ("subprocess_reads_all", "SubprocessProofTest.ReadsAll", [
+            (
+                "half_a_text",
+                "output.size() == g_processes.output_size",
+                "    text.append(buffer, n);",
+                "    text.append(buffer, n / 2);",
+            ),
+        ]),
+        ("subprocess_waits", "SubprocessProofTest.Waits", [
+            (
+                "another_status",
+                "run->wait_status == g_processes.wait_status",
+                "    if (reaped.ok()) break;",
+                "    if (reaped.ok()) {\n" +
+                "      run.wait_status = 0;\n" +
+                "      break;\n" +
+                "    }",
+            ),
+            (
+                "a_wait_cut_short",
+                "g_processes.waited == g_processes.forked",
+                "StatusToErrno(reaped.status()) != EINTR",
+                "StatusToErrno(reaped.status()) != 0",
+            ),
+        ]),
+        ("subprocess_reads_the_output", "SubprocessProofTest.ReadsTheOutput", [
+            (
+                "a_failure_forgotten",
+                "StatusToErrno(run.status()) == g_processes.failure",
+                "  RETURN_IF_ERROR(read);\n" +
+                "  return run;",
+                "  return run;",
+            ),
+            (
+                "a_poll_cut_short",
+                "StatusToErrno(run.status()) == g_processes.failure",
+                " == EINTR) continue;\n" +
+                "    RETURN_IF_ERROR(ready.status());",
+                " == -1) continue;\n" +
+                "    RETURN_IF_ERROR(ready.status());",
+            ),
+            (
+                "over_what_was_read",
+                "output[i] == g_processes.output[i]",
+                "std::span(streams.output).subspan(old_size);",
+                "std::span(streams.output).subspan(0);",
+            ),
+            (
+                "all_of_it_each_time",
+                "watcher.seen == g_processes.output_size",
+                "std::string_view(streams.output).substr(old_size));",
+                "std::string_view(streams.output).substr(0));",
+            ),
+            (
+                "a_wait_for_a_blocked_child",
+                "no wait for a child that waits for its parent",
+                "    LogIfFailed(pipe.first.Close(), \"the close of the child's output\");\n",
+                "",
+            ),
+            (
+                "the_first_piece_each_time",
+                "piece[i] == g_processes.output[seen + i]",
+                "std::string_view(streams.output).substr(old_size));",
+                "std::string_view(streams.output).substr(0, *got));",
+            ),
+        ]),
+        ("subprocess_sends_the_input", "SubprocessProofTest.SendsTheInput", [
+            (
+                "a_poll_of_nothing",
+                "a poll that something can end",
+                "  if (rest.empty()) EndInput(streams);",
+                "  if (rest.empty()) LogIfFailed(streams.input_socket.first.Close(), \"\");",
+            ),
+            (
+                "a_child_that_reads_no_more",
+                "StatusToErrno(run.status()) == g_processes.failure",
+                "if (error != EPIPE && error != ECONNRESET)",
+                "if (error != EPIPE)",
+            ),
+            (
+                "closed_twice",
+                "a close of an open descriptor",
+                "  LogIfFailed(streams.input_socket.first.Close(),\n",
+                "  LogIfFailed(const_cast<FileDescriptor &>(BorrowedFd(10).get()).Close(), \"\");\n" +
+                "  LogIfFailed(streams.input_socket.first.Close(),\n",
+            ),
+            (
+                "one_send_is_all",
+                "g_processes.sent == 2",
+                "    rest.remove_prefix(*sent);",
+                "    rest = {};",
+            ),
+            (
+                "the_same_bytes_again",
+                "the rest of the input",
+                "    rest.remove_prefix(*sent);\n",
+                "",
+            ),
+            (
+                "an_input_with_no_end",
+                "the child reads the end of its input",
+                "  LogIfFailed(streams.input_socket.first.Close(),\n",
+                "  LogIfFailed(absl::OkStatus(),\n",
+            ),
+        ]),
+        ("subprocess_sends_and_reads", "SubprocessProofTest.SendsAndReads", [
+            (
+                "the_child_keeps_an_end",
+                "no end of the child is left with its parent",
+                "  LogIfFailed(pipe.second.Close(), \"the close of the child's end\");\n",
+                "",
+            ),
+            (
+                "sent_on_the_outputs_pair",
+                "a send of the input",
+                "syscalls::send(\n" +
+                "      streams.input_socket.first,",
+                "syscalls::send(\n" +
+                "      streams.output_socket.first,",
+            ),
+            (
+                "read_from_the_inputs_pair",
+                "a read of the output",
+                "syscalls::read(streams.output_socket.first,",
+                "syscalls::read(streams.input_socket.first,",
+            ),
+            (
+                "an_input_that_is_not_ended",
+                "an input that was sent is ended before the next poll",
+                "  LogIfFailed(streams.input_socket.first.Close(),\n",
+                "  LogIfFailed(absl::OkStatus(),\n",
+            ),
+        ]),
+        ("subprocess_sends_to_the_childs_end", "SubprocessProofTest.SendsToTheChildsEnd", [
+            (
+                "an_end_of_no_output",
+                "an end of the output",
+                "  if (!streams.reading) return absl::OkStatus();\n",
+                "",
+            ),
+        ]),
+        ("subprocess_reads_to_the_childs_end", "SubprocessProofTest.ReadsToTheChildsEnd", [
+            (
+                "a_pidfd_left_open",
+                "g_processes.left_open == 0",
+                "    ASSIGN_OR_RETURN(ends_with, OpenChild(child));\n",
+                "    ASSIGN_OR_RETURN(ends_with, OpenChild(child));\n" +
+                "    std::move(ends_with).Leak();\n",
+            ),
+            (
+                "one_read_is_all",
+                "g_processes.output_ended",
+                "  while (streams.reading) RETURN_IF_ERROR(ReadSome(streams));",
+                "  if (streams.reading) RETURN_IF_ERROR(ReadSome(streams));",
+            ),
+        ]),
+        ("subprocess_forwards_signals", "SubprocessProofTest.ForwardsSignals", [
+            (
+                "left_to_run",
+                "g_processes.killed == g_processes.to_kill",
+                "syscalls::kill(child, SIGKILL);",
+                "absl::OkStatus();",
+            ),
+            (
+                "a_signal_kept",
+                "g_processes.signals == 0",
+                "syscalls::pidfd_send_signal(forwarding.child, signal);",
+                "absl::OkStatus();",
+            ),
+        ]),
+        ("subprocess_forwards_and_reads", "SubprocessProofTest.ForwardsAndReads", [
+            (
+                "another_signal",
+                "the signal that was read, once",
+                "syscalls::pidfd_send_signal(forwarding.child, signal);",
+                "syscalls::pidfd_send_signal(forwarding.child, 15);",
+            ),
+            (
+                "forwards_to_a_blocked_child",
+                "no wait for a child that waits for its parent",
+                "    read = exchanged;\n",
+                "    read = exchanged;\n" +
+                "    if (streams.forwarding.has_value()) ForwardUntilExit(*streams.forwarding);\n",
+            ),
+        ]),
+        ("child_every_step", "SubprocessChildProofTest.EveryStep", [
+            (
+                "the_user_before_the_group",
+                "the steps in their order",
+                "    changed.Update(syscalls::setresgid_of_this_thread(gid, gid, gid));\n" +
+                "    changed.Update(syscalls::setresuid_of_this_thread(uid, uid, uid));\n",
+                "    changed.Update(syscalls::setresuid_of_this_thread(uid, uid, uid));\n" +
+                "    changed.Update(syscalls::setresgid_of_this_thread(gid, gid, gid));\n",
+            ),
+            (
+                "no_look_for_the_caller",
+                "g_processes.identity == last",
+                "if (syscalls::getppid() != caller) {",
+                "if (caller == 0) {",
+            ),
+            (
+                "another_end",
+                "status == expected",
+                "      syscalls::_exit(kNotRedirected);",
+                "      syscalls::_exit(kNotRedirected + 1);",
+            ),
+            (
+                "a_refused_user_runs",
+                "!g_processes.refused",
+                "  if (!SetIdentity(setting, caller).ok()) syscalls::_exit(kNotExecuted);",
+                "  static_cast<void>(SetIdentity(setting, caller));",
+            ),
+            (
+                "entered_as_the_other_user",
+                "the directory is entered before the change of user",
+                "  if (plan.Enter() != 0) syscalls::_exit(kNotExecuted);\n",
+                "  if (!SetIdentity(setting, caller).ok()) syscalls::_exit(kNotExecuted);\n" +
+                "  if (plan.Enter() != 0) syscalls::_exit(kNotExecuted);\n",
+            ),
+            (
+                "signals_left_blocked",
+                "g_processes.unblocked == g_expected.every_step",
+                "    if (!syscalls::pthread_sigmask(SIG_SETMASK, none).ok()) {",
+                "    if (none.__val[0] != 0) {",
+            ),
+        ]),
+        ("child_no_step_unasked", "SubprocessChildProofTest.NoStepUnasked", [
+            (
+                "the_errors_too",
+                "g_processes.streams.error == g_expected.streams.error",
+                "  if (capture == Capture::kOutput) {",
+                "  if (capture != Capture::kNothing) {",
+            ),
+            (
+                "a_child_that_comes_back",
+                "!g_processes.forked",
+                "      syscalls::_exit(kNotRedirected);",
+                "      if (kNotRedirected != 0) return absl::FailedPreconditionError(\"\");",
+            ),
+            (
+                "runs_without_its_stream",
+                "!g_processes.not_redirected",
+                "    if (!Redirect(capture, pipe.second).ok() ||\n" +
+                "        !RedirectInput",
+                "    static_cast<void>(Redirect(capture, pipe.second));\n" +
+                "    if (!RedirectInput",
+            ),
+        ]),
+    ]
+]
+
+[
+    cc_test(
+        name = source,
+        size = "small",
+        srcs = [source + ".cc"],
+        deps = [":%s_named" % name for name in names] + [
+            ":processes",
+            "//bedrock:status",
+            "//bedrock:subprocess",
+            "//bedrock:syscalls",
+            "//bedrock/proof:proved_test",
+            "//bedrock/proof:proved_test_native",
+            "@absl//absl/status:statusor",
+            "@googletest//:gtest",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for source, names in [
+        ("subprocess_child_proof_test", [
+            "child_every_step",
+            "child_no_step_unasked",
+        ]),
+        ("subprocess_proof_test", [
+            "subprocess_forwards_and_reads",
+            "subprocess_forwards_signals",
+            "subprocess_reads_all",
+            "subprocess_reads_the_output",
+            "subprocess_reads_to_the_childs_end",
+            "subprocess_sends_and_reads",
+            "subprocess_sends_the_input",
+            "subprocess_sends_to_the_childs_end",
+            "subprocess_waits",
+        ]),
+    ]
+]
 
 style_findings_here()
