@@ -143,9 +143,13 @@ bazel test //...
 cd test/other_module && bazel test //...
 ```
 
-CI (`.github/workflows/ci.yml`) runs both on each push and pull request. The
-tests with the tag `requires-root` fail without root; CI runs them with
-`--strategy=TestRunner=local --run_under="sudo -E"`.
+Both run on BuildBuddy where `~/.bazelrc` has a key and `common --config=remote`
+([buildbuddy.bazelrc](buildbuddy.bazelrc)), and on the machine otherwise.
+
+CI (`.github/workflows/ci.yml`) runs both on each push and pull request, on
+BuildBuddy if the repository has the secret `BUILDBUDDY_API_KEY`. The tests with
+the tag `requires-root` need root, which they have there. On a machine, run them
+with `--strategy=TestRunner=local --run_under="sudo -E"`.
 
 The tests of the libraries that need root, a kernel of their own or code of
 dircachefs are in dircachefs still, whose tests run in a virtual machine:

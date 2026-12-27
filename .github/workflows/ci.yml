@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Runs every test on a runner of GitHub's. It has no secret, so a pull request
-# from a fork gets the same run as a push and there is nothing for it to read.
+# Runs every test: on BuildBuddy when the repository's secret BUILDBUDDY_API_KEY
+# is there, and else on the runner. GitHub gives no secret to a pull request from
+# a fork, so that one gets the same tests on the runner.
 name: CI
 
 on:
@@ -38,26 +39,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Into ~/.bazelrc, where buildbuddy.bazelrc looks for it, and nowhere else.
+      - name: Use BuildBuddy if there is a key
+        id: buildbuddy
+        env:
+          KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            (umask 077; printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=$KEY" "common:remote --bes_header=x-buildbuddy-api-key=$KEY" "common --config=remote" >"$HOME/.bazelrc")
+            echo "used=true" >>"$GITHUB_OUTPUT"
+          fi
+      - name: Test on BuildBuddy
+        if: ${{ steps.buildbuddy.outputs.used == 'true' }}
+        run: bazel test --noshow_progress --keep_going //...
+      # The rest is for a run without a key.
       - name: Restore Bazel's disk cache
+        if: ${{ steps.buildbuddy.outputs.used != 'true' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-disk
           key: bazel-${{ matrix.name }}-${{ github.sha }}
           restore-keys: bazel-${{ matrix.name }}-
       - name: Test
+        if: ${{ steps.buildbuddy.outputs.used != 'true' }}
         run: |
           bazel test --disk_cache="$HOME/.cache/bazel-disk" --noshow_progress --keep_going \
             --test_tag_filters=-requires-root //...
       # Outside the sandbox, in which sudo is refused.
       - name: Test as root
-        if: ${{ !cancelled() && matrix.name == 'bedrock' }}
+        if: ${{ !cancelled() && steps.buildbuddy.outputs.used != 'true' && matrix.name == 'bedrock' }}
         run: |
           bazel test --disk_cache="$HOME/.cache/bazel-disk" --noshow_progress --keep_going \
             --test_tag_filters=requires-root --build_tests_only --test_output=all \
             --strategy=TestRunner=local --run_under="sudo -E" //...
       # Only main writes it: what a pull request built is not for others to use.
       - name: Save Bazel's disk cache
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.buildbuddy.outputs.used != 'true' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-disk
