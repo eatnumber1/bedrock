@@ -53,8 +53,9 @@ jobs:
         if: ${{ !cancelled() && matrix.name == 'bedrock' }}
         run: |
           bazel test --disk_cache="$HOME/.cache/bazel-disk" --noshow_progress --keep_going \
-            --test_tag_filters=requires-root --build_tests_only \
+            --test_tag_filters=requires-root --build_tests_only --test_output=all \
             --strategy=TestRunner=local --run_under="sudo -E" //...
+          ls -la bazel-testlogs/bedrock/subprocess_test
       # Only main writes it: what a pull request built is not for others to use.
       - name: Save Bazel's disk cache
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
