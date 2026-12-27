@@ -65,6 +65,20 @@ build:ubsan --linkopt -fsanitize=vptr
 build:ubsan --linkopt -fsanitize-link-c++-runtime
 build:ubsan --linkopt -fno-sanitize-recover=all
 build:ubsan --//tools/build_settings:sanitizer=ubsan
+build:tsan --strip=never
+build:tsan --copt -fsanitize=thread
+build:tsan --copt -O1
+build:tsan --copt -g
+build:tsan --copt -fno-omit-frame-pointer
+build:tsan --linkopt -fsanitize=thread
+build:tsan --linkopt -fsanitize-link-c++-runtime
+build:tsan --//tools/build_settings:sanitizer=tsan
+# At once, so that a race also counts in a process that a signal ends.
+test:tsan --test_env=TSAN_OPTIONS=halt_on_error=1
+# Here, though BuildBuddy builds them: some of its executors randomize addresses
+# more than ThreadSanitizer can bear, and do not let it turn that off. About one
+# test in 50 ended there before it began.
+build:tsan --strategy=TestRunner=sandboxed,local
 
 import %workspace%/buildbuddy.bazelrc
 
