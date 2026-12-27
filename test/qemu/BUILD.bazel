@@ -3314,6 +3314,7 @@ cc_library(
     testonly = 1,
     srcs = ["environment_of_this_process.cc"],
     hdrs = ["environment_of_this_process.h"],
+    visibility = ["//visibility:public"],
     deps = [
         ":environment",
         "@absl//absl/status",
