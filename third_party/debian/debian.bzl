@@ -17,11 +17,11 @@ files of exactly the packages named: `:flat` is not used, because it holds
 everything a package depends on (xfsprogs depends on python3, which no tool
 here uses).
 
-debian_tree unpacks the data tars with `tar`, leaving out the `exclude`
-prefixes, and then runs tree_links over the result (tree_links.h: absolute
-symlinks into the tree made relative, links to nothing and empty directories
-dropped, and what it did listed in the `report` output group). There are no
-merged-usr links.
+debian_tree unpacks the data tars, leaving out the `exclude` prefixes
+(make_debian_tree.cc), and then changes the links of the result (tree_links.h:
+absolute symlinks into the tree made relative, links to nothing and empty
+directories dropped, and what it did listed in the `report` output group). There
+are no merged-usr links.
 
 debian_tool is a program that runs one program of the tree on a host whose
 glibc differs from the tree's (the host and the executors have 2.39, trixie
@@ -46,37 +46,23 @@ DEFAULT_EXCLUDES = [
     "usr/share/man",
 ]
 
-_UNPACK = """\
-set -eu
-out=$1
-report=$2
-tree_links=$3
-shift 3
-mkdir -p "$out"
-for data in "$@"; do
-  tar -xf "$data" -C "$out" --no-same-owner --no-same-permissions \\
-    --anchored $EXCLUDES
-done
-chmod -R u+rwX "$out"
-"$tree_links" "$out" "$report"
-"""
-
 def _tree_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
     report = ctx.actions.declare_file(ctx.label.name + ".report.txt")
     tars = [f for target in ctx.attr.debs for f in target.files.to_list()]
+    for path in ctx.attr.exclude:
+        if "*" in path or path.endswith("/"):
+            fail("exclude: %s is a pattern or ends in a slash; fix: name a path" % path)
     args = ctx.actions.args()
-    args.add(out.path)
-    args.add(report.path)
-    args.add(ctx.executable._tree_links)
+    args.add_all([out], expand_directories = False)
+    args.add(report)
+    args.add_all(ctx.attr.exclude, format_each = "--exclude=%s")
     args.add_all(tars)
-    ctx.actions.run_shell(
-        command = _UNPACK,
+    ctx.actions.run(
+        executable = ctx.executable._make_debian_tree,
         arguments = [args],
-        env = {"EXCLUDES": " ".join(["--exclude=./" + p for p in ctx.attr.exclude])},
         inputs = tars,
         outputs = [out, report],
-        tools = [ctx.executable._tree_links],
         mnemonic = "DebianTree",
         progress_message = "Unpacking %s" % ctx.label,
     )
@@ -91,15 +77,16 @@ debian_tree = rule(
         "debs": attr.label_list(
             mandatory = True,
             allow_files = True,
-            doc = "The packages' data targets (`@set//package:data`), later " +
-                  "ones over earlier ones.",
+            doc = "The packages' data targets (`@set//package:data`), tars that " +
+                  "are not compressed (deb_data.bzl makes one), later ones " +
+                  "over earlier ones.",
         ),
         "exclude": attr.string_list(
             default = DEFAULT_EXCLUDES,
-            doc = "Path prefixes not unpacked.",
+            doc = "Path prefixes not unpacked; no patterns.",
         ),
-        "_tree_links": attr.label(
-            default = "//third_party/debian:tree_links",
+        "_make_debian_tree": attr.label(
+            default = "//third_party/debian:make_debian_tree",
             executable = True,
             cfg = "exec",
         ),
@@ -197,9 +184,9 @@ debian_tool = rule(
 def _file_impl(ctx):
     tree = ctx.attr.tree[DefaultInfo].files.to_list()[0]
     out = ctx.actions.declare_file(ctx.label.name)
-    ctx.actions.run_shell(
-        command = 'cp "$1/$2" "$3"',
-        arguments = [tree.path, ctx.attr.path, out.path],
+    ctx.actions.run(
+        executable = ctx.executable._copy_file,
+        arguments = [tree.path + "/" + ctx.attr.path, out.path],
         inputs = [tree],
         outputs = [out],
         mnemonic = "DebianFile",
@@ -218,6 +205,11 @@ debian_file = rule(
             mandatory = True,
             providers = [DefaultInfo],
             doc = "The debian_tree.",
+        ),
+        "_copy_file": attr.label(
+            default = "//tools/copy_file",
+            executable = True,
+            cfg = "exec",
         ),
     },
     doc = "One file of a debian_tree as a target of its own (a consumer " +

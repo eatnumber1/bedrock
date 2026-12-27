@@ -42,6 +42,7 @@ cc_library(
         "//bedrock:fd_raw",
         "//bedrock:status",
         "//bedrock:syscalls",
+        "//bedrock:whole_file",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

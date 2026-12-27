@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// mkfstools TREE MKE2FS_CONF OUT: writes the archive of fstools_archive.h.
+// mkfstools TREE MKE2FS_CONF OUT: writes the archive of fstools_archive.h,
+// compressed with gzip.
 #include <cstddef>
 #include <cstdio>
 #include <span>
@@ -13,6 +14,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/testonly/files.h"
 #include "test/qemu/fstools_archive.h"
+#include "test/qemu/gzip_member.h"
 
 namespace {
 
@@ -20,7 +22,8 @@ absl::Status Write(std::string_view tree, std::string_view mke2fs_conf,
                    std::string_view out) {
   ASSIGN_OR_RETURN(std::string archive,
                    dcfs::FstoolsArchive(tree, mke2fs_conf));
-  return dcfs::WriteStringToFile(out, archive);
+  ASSIGN_OR_RETURN(std::string member, dcfs::GzipMember(archive));
+  return dcfs::WriteStringToFile(out, member);
 }
 
 }  // namespace

@@ -18,12 +18,16 @@ load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
 load("//third_party/debian:trixie.bzl", "TEST_HOST_PROGRAMS")
 load(":kernel_facts.bzl", "kernel_facts_test")
 load(":stripped.bzl", "stripped")
+load(":unsanitized.bzl", "unsanitized")
 load(":memory_test.bzl", "memory_test")
+load(":optimized.bzl", "optimized_binary")
 load(":qemu_cc_test.bzl", "qemu_cc_test")
 load(":qemu_test.bzl", "qemu_test", "uml_test_target")
 load(":kernel_variants_test.bzl", "kernel_variants_test_suite")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS")
+load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
+load("//tools:run_program.bzl", "run_program")
 load("//tools:style_checks.bzl", "style_findings_here")
 
 # Referenced cross-package by qemu_cc_test.bzl (loaded from dcfs/BUILD.bazel
@@ -68,6 +72,31 @@ GUEST_BIN = {
     "init": ":init",
     "testutil": "//tools/base:testutil",
 }.items()]
+
+# The steps that make what a guest holds do not run the machine's shell.
+unsanitized(
+    name = "copied_init",
+    testonly = 1,
+    files = ":init",
+    tags = ["manual"],
+)
+
+optimized_binary(
+    name = "optimized_init",
+    testonly = 1,
+    binary = ":init",
+    tags = ["manual"],
+)
+
+[no_host_shell_test(
+    name = name + "_no_host_shell_test",
+    target_under_test = ":" + name,
+) for name in [
+    "copied_init",
+    "fstools_cpio",
+    "init_stripped",
+    "optimized_init",
+]]
 
 # The image of a qemu_test that tests no program of ours.
 guest_initramfs(
@@ -5472,6 +5501,7 @@ cc_binary(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":fstools_archive",
+        ":gzip_member",
         "//bedrock:span_of",
         "//bedrock/testonly:files",
         "@absl//absl/base:nullability",
@@ -5492,6 +5522,7 @@ cc_test(
     deps = [
         ":cpio_newc",
         ":fstools_archive",
+        ":gzip_unpacked_size_lib",
         ":small_elf",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
@@ -5504,7 +5535,7 @@ cc_test(
     ],
 )
 
-genrule(
+run_program(
     name = "fstools_cpio",
     testonly = 1,
     srcs = [
@@ -5512,13 +5543,12 @@ genrule(
         "//test/env:fstools_root",
     ],
     outs = ["fstools.cpio.gz"],
-    cmd = " ".join([
-        "$(location :mkfstools)",
-        "$(location //test/env:fstools_root)",
-        "$(location //third_party/e2fsprogs:mke2fs.conf)",
-        "/dev/stdout | gzip -n -1 >$@",
-    ]),
-    tools = [":mkfstools"],
+    arguments = [
+        "$(execpath //test/env:fstools_root)",
+        "$(execpath //third_party/e2fsprogs:mke2fs.conf)",
+        "$(execpath fstools.cpio.gz)",
+    ],
+    program = ":mkfstools",
     visibility = ["//visibility:public"],
 )
 

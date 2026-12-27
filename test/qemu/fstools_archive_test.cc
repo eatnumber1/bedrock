@@ -15,6 +15,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/cpio_newc.h"
+#include "test/qemu/gzip_unpacked_size.h"
 #include "test/qemu/small_elf.h"
 #include "tools/script_test.h"
 
@@ -97,12 +98,13 @@ TEST_F(FstoolsArchiveTest, HoldsTheToolsWhatTheyNeedAndTheProfile) {
   // Not EXPECT_EQ, which would print both.
   EXPECT_TRUE(archive == expected);
 
-  std::string out = InTree("out.cpio");
+  std::string out = InTree("out.cpio.gz");
   EXPECT_THAT(RunScript(ScriptPathFromEnv("MKFSTOOLS"),
                         {root_, InTree("mke2fs.conf"), out}),
               IsOkAndHolds(FieldsAre(0, "")));
   ASSERT_OK_AND_ASSIGN(std::string written, ScriptReadFile(out));
-  EXPECT_TRUE(written == expected);
+  ASSERT_OK_AND_ASSIGN(std::string unpacked, MarginGunzip(written));
+  EXPECT_TRUE(unpacked == expected);
 }
 
 TEST_F(FstoolsArchiveTest, AMissingToolIsAnError) {

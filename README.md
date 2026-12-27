@@ -99,9 +99,9 @@ Without these lines Bazel takes the machine's compiler, without a word. Add
 `@llvm_release//:bin/clang-format`.
 
 The toolchain, the lint and the proofs run no program of the machine. The rules
-for guests declare no genrule in the package that uses them, but these still run
-its shell: `guest_helper_binary`, `qemu_cc_test` with `optimized`, the rules that
-unpack Debian packages and those that make kernels. Each tool of LLVM, crux-llvm
+for guests do not either, with two exceptions that still run its shell: the rules
+that make kernels, and `:flat` of rules_distroless, which `guest_rootfs` takes.
+Each tool of LLVM, crux-llvm
 and z3 is started by a small static program, `third_party/llvm/launcher.h`, with
 the C library of `@llvm_release`. So an action that runs
 `@llvm_release//:bin/llvm-nm` also needs the target `@llvm_release//:llvm-nm`:

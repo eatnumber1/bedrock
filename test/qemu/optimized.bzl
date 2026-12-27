@@ -20,10 +20,10 @@ _opt = transition(
 def _optimized_binary_impl(ctx):
     binary = ctx.attr.binary[DefaultInfo].files.to_list()[0]
     out = ctx.actions.declare_file(ctx.label.name)
-    ctx.actions.run_shell(
+    ctx.actions.run(
+        executable = ctx.executable._copy_file,
         inputs = [binary],
         outputs = [out],
-        command = "cp -f \"$1\" \"$2\"",
         arguments = [binary.path, out.path],
         mnemonic = "CopyOptimizedBinary",
     )
@@ -32,5 +32,12 @@ def _optimized_binary_impl(ctx):
 optimized_binary = rule(
     implementation = _optimized_binary_impl,
     cfg = _opt,
-    attrs = {"binary": attr.label(mandatory = True)},
+    attrs = {
+        "binary": attr.label(mandatory = True),
+        "_copy_file": attr.label(
+            default = "//tools/copy_file",
+            executable = True,
+            cfg = "exec",
+        ),
+    },
 )

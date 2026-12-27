@@ -471,13 +471,13 @@ debian_tree(
 debian_tool(name = "make", tree = ":trixie_host_tree", path = "usr/bin/make")
 ```
 
-`debian_tree` unpacks the data tars with `tar` and runs `tree_links` over the
-result (`tree_links.h`). Bazel judges symlinks in a tree against the
+`debian_tree` unpacks the data tars and changes the links of the result
+(`make_debian_tree.cc`, `tree_links.h`). Bazel judges symlinks in a tree against the
 executor's own file system, so absolute links into the tree become relative
 ones, links to nothing are dropped, and so are empty directories (a remote
 executor does not keep them, so a link to one would dangle there) and the
 links to them. Each rewrite and drop is listed in `NAME.report.txt` (output
-group `report`; `//third_party/debian:trixie_reports`). `tar` leaves out
+group `report`; `//third_party/debian:trixie_reports`). It leaves out
 documentation and translations, and the merged-usr links (`/bin`, `/lib`,
 `/lib64`) that base-files carries: a consumer of a tree artifact gets each
 directory link expanded into a copy, and a guest image makes them itself.

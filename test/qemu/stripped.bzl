@@ -8,6 +8,8 @@ the debug sections, which no guest reads, are not unpacked into its RAM.
 .symtab, the build ID and the coverage sections stay.
 """
 
+load("//tools:run_program.bzl", "run_program")
+
 def stripped(name, src, out, **kwargs):
     """Declares `out`, the program `src` less its .debug_* sections.
 
@@ -16,18 +18,21 @@ def stripped(name, src, out, **kwargs):
         src: the label of the program.
         out: the file name of the result (its path is what an installing
             script may match on).
-        **kwargs: for the genrule (visibility, tags).
+        **kwargs: for the rule (visibility, tags).
     """
-    native.genrule(
+    run_program(
         name = name,
         testonly = 1,
         srcs = [src],
         outs = [out],
-        cmd = "$(location @llvm_release//:bin/llvm-strip) --strip-debug -o $@ $<",
-        tools = [
-            "@llvm_release//:bin/llvm-strip",
-            "@llvm_release//:llvm-strip",
+        arguments = [
+            "--strip-debug",
+            "-o",
+            "$(execpath %s)" % out,
+            "$(execpath %s)" % src,
         ],
+        program = "@llvm_release//:bin/llvm-strip",
+        tools = ["@llvm_release//:llvm-strip"],
         **kwargs
     )
 
