@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//tools:refusals_test.bzl", "tools_refusals_test_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:style_checks_test.bzl", "style_checks_test")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
@@ -9,6 +10,7 @@ package(features = ["layering_check"])
 exports_files([
     "approved_macros.txt",
     "raw_syscalls_names.txt",
+    "style_checks.bzl",
 ])
 
 cc_library(
@@ -124,5 +126,7 @@ cc_test(
         "@re2",
     ],
 )
+
+tools_refusals_test_suite(name = "refusals_test")
 
 style_findings_here()
