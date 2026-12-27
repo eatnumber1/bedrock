@@ -30,7 +30,9 @@ class BlockingOnPurpose {
   BlockingOnPurpose() = default;
   BlockingOnPurpose(const BlockingOnPurpose &) = delete;
   BlockingOnPurpose &operator=(const BlockingOnPurpose &) = delete;
-  ~BlockingOnPurpose() { waits_ += WaitsOfThread() - before_; }
+  // Not added to `waits_`, which has the waits of a BlockOnPurpose in this one
+  // already.
+  ~BlockingOnPurpose() { waits_ = waits_before_ + WaitsOfThread() - before_; }
 
   static int64_t waits() { return waits_; }
 
@@ -44,6 +46,7 @@ class BlockingOnPurpose {
 
   static inline thread_local int64_t waits_ = 0;
   __rtsan::ScopedDisabler disabler_;
+  int64_t waits_before_ = waits_;
   int64_t before_ = WaitsOfThread();
 };
 #endif
