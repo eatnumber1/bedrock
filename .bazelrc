@@ -87,6 +87,22 @@ test:tsan --test_env=TSAN_OPTIONS=halt_on_error=1
 # test in 50 ended there before it began.
 build:tsan --strategy=TestRunner=sandboxed,local
 
+# `bazel coverage //...`: which lines and branches the tests run, with clang's
+# source-based coverage. CI compares the report with tools/coverage/floor.txt.
+# The sources that the lint and the proofs read are not run.
+coverage --combined_report=lcov
+coverage --instrumentation_filter=^//(bedrock|tools)[/:],-^//bedrock/syscalls_proof[/:],-^//tools/(style_matchers|warnings)[/:]
+# clang's own tools make the report: Bazel assumes gcov without these two.
+coverage --experimental_use_llvm_covmap
+coverage --experimental_generate_llvm_lcov
+# The counters are in the file's mapping, so that a killed process leaves them,
+# and atomic, because processes and threads share them.
+coverage --copt=-mllvm
+coverage --copt=-runtime-counter-relocation
+coverage --copt=-fprofile-update=atomic
+# The filter chooses what is reported, not what has counters.
+coverage --per_file_copt=external/.*@-fno-profile-instr-generate,-fno-coverage-mapping
+
 import %workspace%/buildbuddy.bazelrc
 
 try-import %workspace%/user.bazelrc

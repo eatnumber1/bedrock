@@ -308,6 +308,13 @@ with `--strategy=TestRunner=local --run_under="sudo -E"`.
 `--config=asan`, `--config=ubsan` and `--config=tsan` build with a sanitizer. CI
 runs the libraries' tests with each.
 
+`bazel coverage //bedrock/... //tools/...` measures which lines and branches the
+tests run. CI's check `coverage` fails if that falls below
+`tools/coverage/floor.txt`, if no test measures a file that the floor doesn't
+name, or if a change lowers the floor or adds such a name. When tests raise it,
+raise the floor to what the check prints. Another project can use the same
+program, `@bedrock//tools/coverage:coverage_floor`, on its own report.
+
 The tests of the libraries that need root, a kernel of their own or code of
 dircachefs are in dircachefs still, whose tests run in a virtual machine:
 `syscalls_test`, `syscalls_process_test`, `proc_status_test` and, of
@@ -321,10 +328,10 @@ and some of their links lead to files that are only there.
 
 Changes reach `main` through [Mergify](https://docs.mergify.com/merge-queue/)'s
 merge queue (`.mergify.yml`). When a pull request is reviewed and its checks
-`bedrock`, `guests` and `other-module` pass, put the label `submit` on it. The queue tests it on top of
-`main` and of the pull requests ahead of it, and submits its commits by a rebase:
-each keeps its message, but its id changes. So it holds only its own commits,
-each fit for `main`.
+`bedrock`, `guests`, `other-module` and `coverage` pass, put the label `submit`
+on it. The queue tests it on top of `main` and of the pull requests ahead of it,
+and submits its commits by a rebase: each keeps its message, but its id changes.
+So it holds only its own commits, each fit for `main`.
 
 - A push takes the label off (`.github/workflows/submit-label.yml`). Set it again
   once the new commits are reviewed and that run has ended. If the run failed, run

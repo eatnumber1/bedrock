@@ -106,6 +106,7 @@ style_checks_test(
         "//tools/blocking:style_findings",
         "//tools/capture:style_findings",
         "//tools/copy_file:style_findings",
+        "//tools/coverage:style_findings",
         "//tools/style:style_findings",
     ],
     own_findings = True,
