@@ -212,6 +212,26 @@ cc_library(
     ],
 )
 
+# A line of the mount table, taken apart.
+cc_library(
+    name = "mountinfo",
+    visibility = ["//visibility:public"],
+    hdrs = ["mountinfo.h"],
+    srcs = ["mountinfo.cc"],
+    deps = ["@absl//absl/strings"],
+)
+
+cc_test(
+    name = "mountinfo_test",
+    size = "small",
+    srcs = ["mountinfo_test.cc"],
+    deps = [
+        ":mountinfo",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A procfs file's whole text (mountinfo, a task's status).
 cc_library(
     name = "proc_file",
@@ -358,6 +378,21 @@ cc_library(
     alwayslink = True,
 )
 
+# How to wait for a thread's next switch off its CPU, or its exit.
+cc_library(
+    name = "context_switches",
+    srcs = ["context_switches.cc"],
+    hdrs = ["context_switches.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":status",
+        ":syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
 # Process-control wrappers (fork, execv, waitpid, dup2, _exit): the benchmark
 # driver (bench/) and the mount.dcfs wrapper, which forks the
 # daemon and runs mount(8). The daemon itself never serves from a process it
@@ -392,6 +427,7 @@ cc_library(
     deps = [
         "@absl//absl/algorithm:container",
       ":capability_set",
+      ":mountinfo",
       ":status",
       ":syscalls",
       "@absl//absl/status",

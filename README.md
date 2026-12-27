@@ -26,7 +26,9 @@ table says otherwise. The header has the details.
 | `termination_signals` | A flag that SIGHUP, SIGINT and SIGTERM set, for a daemon's loop, and a SIGPIPE that does not kill it |
 | `environment` | The process's environment as a map |
 | `proc_file` | A file of `/proc` or `/sys` as a string, and the mount table |
+| `mountinfo` | A line of the mount table, taken apart |
 | `proc_status` | A task's ids, groups and capabilities, from its `/proc` status file |
+| `context_switches` | How to wait until a thread goes to sleep, or ends |
 | `capability_set` | A set of `CAP_*` |
 | `clock_reading` | The time, or the errno of the failure to read it, in two registers |
 | `poll_timeout` | An `absl::Duration` as `poll(2)` takes it |
@@ -44,6 +46,7 @@ table says otherwise. The header has the details.
 | `files` | Reads, writes, lists and removes files. Also a device-mapper device (`dm_device.h`) |
 | `process` | Runs commands, and makes user namespaces |
 | `syscalls_extra` | Wrappers of the system calls that only tests make |
+| `process_in_call` | A child held at the start of a system call, as its `/proc` file shows it |
 | `thread_at_fsuid` | A thread with a given filesystem uid |
 | `wrapper_calls` | Fails a test whose `-Wl,--wrap` fake never ran, when the test runs with `--dcfs_wrappers=suite` or `=scenario` |
 | `own_filter` | Refuses a `--test_filter` that a target's own filter would override |
