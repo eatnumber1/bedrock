@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/container/btree_map.h"
 #include "absl/strings/str_cat.h"
@@ -44,6 +45,29 @@ void CpioAddEntry(std::string *archive, std::string_view name, unsigned mode,
 
 void CpioAddTrailer(std::string *archive) {
   CpioAddEntry(archive, "TRAILER!!!", 0, "");
+}
+
+void CpioWriter::AddDirectory(std::string_view path) {
+  if (directories_.contains(path)) return;
+  Add(path, kDirectory, "");
+  directories_.emplace(path);
+}
+
+void CpioWriter::Add(std::string_view path, unsigned mode,
+                     std::string_view data) {
+  for (size_t slash = path.find('/'); slash != std::string_view::npos;
+       slash = path.find('/', slash + 1)) {
+    std::string_view directory = path.substr(0, slash);
+    if (directories_.emplace(directory).second) {
+      CpioAddEntry(&archive_, directory, kDirectory, "");
+    }
+  }
+  CpioAddEntry(&archive_, path, mode, data);
+}
+
+std::string CpioWriter::Finish() && {
+  CpioAddTrailer(&archive_);
+  return std::move(archive_);
 }
 
 std::string ScriptsArchive(

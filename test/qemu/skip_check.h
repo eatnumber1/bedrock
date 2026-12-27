@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Which checks a guest skipped, and whether they are the checks its target
-// lists in expected_skips. One rule for both runners: run-qemu.sh asks
+// lists in expected_skips. One rule for both runners: run_qemu asks
 // pressure_probe --skips, and uml_runner asks UmlSkipsProblem (uml_verdict.h),
 // and both call CompareSkips.
 #ifndef TEST_QEMU_SKIP_CHECK_H_

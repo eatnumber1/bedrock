@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """guest_initramfs: the image of a guest that qemu_test boots."""
 
-load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
-load("//test/qemu:labels.bzl", "own", "own_location")
+load("//test/qemu:labels.bzl", "own")
 
 def guest_initramfs(
         name,
@@ -24,46 +23,63 @@ def guest_initramfs(
             such as "sbin/mount.NAME", to the program's name. One in sbin/ is in
             /sbin of a Debian root file system too, where mount(8) looks.
         srcs: labels of more files: a *.sh goes to /tests, a program of a
-            guest_bin directory to /bin (scripts/mkinitramfs.sh).
+            guest_bin directory to /bin (make_guest_image.cc).
         target_compatible_with: the target's.
         visibility: the target's.
     """
-    mkinitramfs = own("//test/qemu:scripts/mkinitramfs.sh")
-    busybox = own("//test/env:busybox")
-    testutil = own("//test/qemu:stripped/testutil")
-    init = own("//test/qemu:guest/init")
+    maker = own("//test/qemu:make_guest_image")
+    sysroot = own("@llvm_release//sysroot")
+    files = {
+        "bin/busybox": own("//test/env:busybox"),
+        "bin/testutil": own("//test/qemu:stripped/testutil"),
+        "init": own("//test/qemu:guest/init"),
+        "tests/cost_lib.sh": own("//test/qemu:guest/cost_lib.sh"),
+    } | {
+        "bin/" + program: own("//test/qemu:guest_bin/" + program)
+        for program in [
+            "cost_report",
+            "drop_caches",
+            "flight_recorder",
+            "kernel_oops",
+            "mem_sampler",
+            "quiet_kernel",
+        ]
+    }
+    debian_programs = {
+        "usr/bin/flock": own("//test/env:flock_root"),
+        "usr/bin/strace": own("//test/env:fstools_root"),
+        "usr/sbin/dmsetup": own("//test/env:fstools_root"),
+    }
     native.genrule(
         name = name,
         testonly = 1,
-        srcs = programs.values() + [
-            testutil,
-            own("//test/qemu:guest_bin/cost_report"),
-            own("//test/qemu:guest_bin/drop_caches"),
-            own("//test/qemu:guest_bin/flight_recorder"),
-            own("//test/qemu:guest_bin/kernel_oops"),
-            own("//test/qemu:guest_bin/mem_sampler"),
-            own("//test/qemu:guest_bin/quiet_kernel"),
-            busybox,
-            own("//test/env:fstools_root"),
-            own("//test/env:flock_root"),
-            init,
-            own("//test/qemu:guest/cost_lib.sh"),
-        ] + srcs,
+        srcs = {
+            native.package_relative_label(label): label
+            for label in programs.values() + files.values() +
+                         debian_programs.values() + srcs
+        }.values(),
         outs = [name + ".cpio.gz"],
         cmd = " ".join([
-            GUEST_LIBS_ENV,
-            own_location("//test/qemu:scripts/mkinitramfs.sh"),
+            "$(location %s)" % maker,
+            "--out $@",
+            "--sysroot $(location %s)" % sysroot,
         ] + [
-            "--program %s=$(location %s)" % (program, label)
+            "--directory " + directory
+            for directory in ["cache", "mnt", "sbin", "src"]
+        ] + [
+            "--file %s=$(location %s)" % (place, label)
+            for place, label in files.items()
+        ] + [
+            "--program bin/%s=$(location %s)" % (program, label)
             for program, label in programs.items()
         ] + [
             "--link %s=%s" % (link, program)
             for link, program in links.items()
-        ] + ["$@"] + [
-            "$(location %s)" % label
-            for label in [busybox, testutil, init]
-        ] + ["$(SRCS)"]),
+        ] + [
+            "--debian %s=$(location %s)" % (place, label)
+            for place, label in debian_programs.items()
+        ] + ["$(locations %s)" % label for label in srcs]),
         target_compatible_with = target_compatible_with,
-        tools = [mkinitramfs] + GUEST_LIBS_TOOLS,
+        tools = [maker, sysroot],
         visibility = visibility,
     )

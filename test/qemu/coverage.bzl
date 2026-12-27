@@ -3,7 +3,7 @@
 
 Under `bazel coverage` the test binaries and dcfs are built with clang's
 source-based coverage; the guest writes their .profraw files, tars them onto
-an extra virtio disk, and run-qemu.sh turns them into an lcov file in
+an extra virtio disk, and run_qemu turns them into an lcov file in
 COVERAGE_DIR (scripts/cov-lcov.sh). In any other build these return nothing.
 """
 
@@ -24,14 +24,14 @@ _TOOLS = [
 ]
 
 def coverage_data(objects):
-    """Runfiles for run-qemu.sh's coverage step: the LLVM tools and the instrumented binaries."""
+    """Runfiles for run_qemu's coverage step: the LLVM tools and the instrumented binaries."""
     return select({
         COVERAGE_BUILD: _TOOLS + objects,
         "//conditions:default": [],
     })
 
 def coverage_args(objects):
-    """run-qemu.sh flags naming the tools and the instrumented binaries."""
+    """run_qemu flags naming the tools and the instrumented binaries."""
     return select({
         COVERAGE_BUILD: [
             "--cov-collect",

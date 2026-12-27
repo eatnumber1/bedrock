@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // qemu_cc_test's shard_count, through a real guest: the target runs as two
-// Bazel shards, run-qemu.sh gives the guest's gtest GTEST_TOTAL_SHARDS and
+// Bazel shards, run_qemu gives the guest's gtest GTEST_TOTAL_SHARDS and
 // GTEST_SHARD_INDEX, and the three cases are shared between them (gtest deals
 // them out in turn). A shard that was not given its variables would run every
 // case without them and fail here.

@@ -85,7 +85,7 @@ absl::Status Run(Options options) {
   for (std::string &argument : options.command) {
     if (argument == kDiskArgument) argument = disk;
   }
-  // The names that run-qemu.sh, which boots tests, has for its directories.
+  // The names that run_qemu, which boots tests, has for its directories.
   std::vector<std::pair<std::string, std::string>> environment = {
       {"TEST_TMPDIR", directory}, {"TEST_UNDECLARED_OUTPUTS_DIR", logs}};
   ASSIGN_OR_RETURN(

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The archives scripts/run-qemu.sh appends to the initramfs (--modules, and
+// The archives run_qemu appends to the initramfs (--modules, and
 // --scripts, the guest scripts of the one test: row F1479): all of them, in
 // the order given, with the digest of each in the serial log and of the whole.
 // A fake qemu (fake_qemu.cc) stands for the guest; nothing here needs root or

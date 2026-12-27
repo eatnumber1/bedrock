@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The decisions of uml_runner.cc that need no UML: the verdict of a guest's
-// console (as test/qemu/scripts/run-qemu.sh --unit reads its serial log), the
+// console (as test/qemu/run_qemu --unit reads its serial log), the
 // refusals of a run, and the parsing of a disk-spec. Separate from the runner
 // so that a host test (uml_verdict_test.cc) feeds them canned logs.
 #ifndef TEST_QEMU_UML_VERDICT_H_
@@ -21,7 +21,7 @@
 
 namespace dcfs {
 
-// run-qemu.sh's disk-spec: <device>:<fstype>:<size>[:<mkfs options>].
+// run_qemu's disk-spec: <device>:<fstype>:<size>[:<mkfs options>].
 struct UmlDisk {
   char letter;
   std::string fstype;
@@ -35,7 +35,7 @@ std::optional<std::uint64_t> ParseUmlSize(std::string_view text);
 // Fills `disk`; on a bad spec returns false and says why in `error`.
 bool ParseUmlDisk(std::string_view spec, UmlDisk *disk, std::string *error);
 
-// run-qemu.sh's rootfs disk: the letter after the highest of `disks` (a, with
+// run_qemu's rootfs disk: the letter after the highest of `disks` (a, with
 // none). nullopt, and why in `error`, when the letters run out.
 std::optional<char> UmlRootfsLetter(const std::vector<UmlDisk> &disks,
                                     std::string *error);
@@ -59,10 +59,10 @@ std::string_view ShellOptionsRefusal(bool has_script, bool has_rootfs,
                                      bool has_append);
 
 // The words a shell test adds to the guest's kernel command line, in
-// run-qemu.sh's order: dcfs_test=<script> (when there is a script),
+// run_qemu's order: dcfs_test=<script> (when there is a script),
 // dcfs_rootfs=/dev/vd<letter> (when `rootfs_letter` is not '\0'), then the
 // words of `append` (split at spaces; empty words dropped), then
-// `filter_word` (GuestFilterWord's; "" for none), where run-qemu.sh puts it.
+// `filter_word` (GuestFilterWord's; "" for none), where run_qemu puts it.
 std::vector<std::string> UmlGuestWords(std::string_view script,
                                        char rootfs_letter,
                                        std::string_view append,
@@ -104,7 +104,7 @@ std::string TimeTravelRefusal(std::string_view label,
 // The words a test adds to the UML kernel's own command line: `time-travel`
 // (plain mode: the clock jumps over idle time, and CPU time is real) when
 // `time_travel` is set, and `dcfs_noisy=1` (guest/init then leaves the quiet
-// kernel's sysctls at the kernel's defaults, as run-qemu.sh's word does) when
+// kernel's sysctls at the kernel's defaults, as run_qemu's word does) when
 // `noisy` is.
 std::vector<std::string> UmlKernelWords(bool time_travel, bool noisy);
 
@@ -170,8 +170,8 @@ std::string UmlRunFailureReason(std::string_view guest_reason,
 
 // "" when the checks the boots skipped (`seen`, the UmlVerdict::Skips of every
 // boot, joined) are exactly the names of `expected` (the text of
-// --expected-skips=, as run-qemu.sh's: "A,B", with "?A" for a name that may
-// also not skip), else why not, worded as run-qemu.sh words it: an unlisted
+// --expected-skips=, as run_qemu's: "A,B", with "?A" for a name that may
+// also not skip), else why not, worded as run_qemu words it: an unlisted
 // skip with the guest's reason, then a listed name that never skipped. A
 // "?A" that did not skip is said in `notes` (if not null), not a failure. The
 // rule is CompareSkips (skip_check.h), pressure_probe --skips' too.
@@ -352,24 +352,24 @@ std::string_view UmlUnseededBootsProblem(
     const std::vector<std::vector<std::string>> &logs);
 
 // Whether DCFS_NOISY=1 is set (`get` is getenv): the weekly noisy run. UML
-// honours the sysctl half of it; its one CPU stays one (run-qemu.sh gives a
+// honours the sysctl half of it; its one CPU stays one (run_qemu gives a
 // noisy guest two).
 bool UmlNoisyRequested(
     absl::FunctionRef<std::optional<std::string>(std::string_view)> get);
 
-// "" when none of the environment knobs that run-qemu.sh turns into guest
+// "" when none of the environment knobs that run_qemu turns into guest
 // behaviour (DCFS_SEED, DCFS_FORCE_CPUS, DCFS_MEM, DCFS_WALFRAMES) is set,
 // else the one that is: this runner does not honour them. DCFS_NOISY is
 // honoured (UmlNoisyRequested). `get` is getenv.
 std::string UnsupportedKnob(
     absl::FunctionRef<std::optional<std::string>(std::string_view)> get);
 
-// How a guest test ends: a unit test (run-qemu.sh --unit) with a
+// How a guest test ends: a unit test (run_qemu --unit) with a
 // DCFS-TEST-EXIT= line, a shell-driven test with ALL-TESTS-PASSED or
 // TEST-FAILED.
 enum class UmlMode { kUnit, kShell };
 
-// What the guest's console showed, as run-qemu.sh reads the serial log.
+// What the guest's console showed, as run_qemu reads the serial log.
 class UmlVerdict {
  public:
   explicit UmlVerdict(UmlMode mode = UmlMode::kUnit) : mode_(mode) {}
@@ -415,7 +415,7 @@ class UmlVerdict {
   // guest could not write (its root tmpfs full), which fails a coverage run.
   const std::string &LostProfile() const { return lost_profile_; }
 
-  // "" for a pass, else why not. The checks and their order are run-qemu.sh's
+  // "" for a pass, else why not. The checks and their order are run_qemu's
   // after the guest ends (lines 1272-1404): out of memory, the MEM line (or a
   // failed unpack), a kernel failure, a violated invariant, a COST line
   // without disk counts (reads=?), then the last
@@ -435,7 +435,7 @@ class UmlVerdict {
 
   // "" for a guest that hung as meant, as of the limit (the console before
   // the dump): it did not restart or run out of memory, and showed no kernel
-  // failure or dcfs invariant violation (run-qemu.sh's DCFS_EXPECT_HANG rule,
+  // failure or dcfs invariant violation (run_qemu's DCFS_EXPECT_HANG rule,
   // HungAsExpected); with `require_run` (a unit guest hung on purpose), also
   // gtest's "[ RUN      ]" line. A shell test prints none, so it asks
   // without. Else why not.

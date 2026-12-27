@@ -2,7 +2,7 @@
 #ifndef TEST_QEMU_RUN_QEMU_FAKE_H_
 #define TEST_QEMU_RUN_QEMU_FAKE_H_
 
-// A fixture for host tests of scripts/run-qemu.sh's own decisions: it runs
+// A fixture for host tests of run_qemu's own decisions: it runs
 // the script with a fake qemu (fake_qemu.cc) that prints a canned serial
 // log. Nothing here needs root or a kernel. Environment, from BUILD.bazel:
 // RUN_QEMU, FAKE_QEMU, DCFS_HOST_TOOLS, HOST_SH_LAUNCHER.
@@ -48,14 +48,14 @@ class RunQemuFake : public testing::Test {
     }
   }
 
-  // Runs run-qemu.sh (with --unit, or a guest script's name) over `log` as
+  // Runs run_qemu (with --unit, or a guest script's name) over `log` as
   // the guest's serial output; returns what it printed and sets `status`.
   std::string Run(std::string_view mode, std::string_view log, int *status) {
     std::ofstream(work_ / "canned", std::ios::binary) << log;
-    // run-qemu.sh appends to the serial log: each run starts without one.
+    // run_qemu appends to the serial log: each run starts without one.
     std::filesystem::remove(work_ / "out" / "serial.log");
     std::string w = work_.string();
-    // The fake stands for the mkfs tools too, since run-qemu.sh refuses a
+    // The fake stands for the mkfs tools too, since run_qemu refuses a
     // host's path: a guest with disks runs it as them, and it makes nothing.
     std::string fake =
         std::filesystem::absolute(Variable("FAKE_QEMU")).string();
@@ -116,7 +116,7 @@ class RunQemuFake : public testing::Test {
     return value;
   }
 
-  // The names of the commands run-qemu.sh takes from DCFS_HOST_TOOLS, the
+  // The names of the commands run_qemu takes from DCFS_HOST_TOOLS, the
   // directory of the declared busybox's applets.
   static std::vector<std::string> HostToolNames() {
     std::ifstream in(Variable("DCFS_HOST_TOOLS"));

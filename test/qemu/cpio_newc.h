@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 
 namespace dcfs {
 
@@ -19,6 +20,36 @@ void CpioAddEntry(std::string *archive, std::string_view name, unsigned mode,
 
 // Appends the entry that ends an archive.
 void CpioAddTrailer(std::string *archive);
+
+// An archive being made, in which each directory comes before what is in it.
+// Paths are relative to the root.
+class CpioWriter {
+ public:
+  void AddDirectory(std::string_view path);
+  // A file with mode 0755.
+  void AddProgram(std::string_view path, std::string_view contents) {
+    Add(path, kProgram, contents);
+  }
+  // A file with mode 0644.
+  void AddText(std::string_view path, std::string_view contents) {
+    Add(path, kText, contents);
+  }
+  void AddLink(std::string_view path, std::string_view target) {
+    Add(path, kLink, target);
+  }
+  // The archive, with its trailer.
+  std::string Finish() &&;
+
+ private:
+  static constexpr unsigned kProgram = 0100755;
+  static constexpr unsigned kText = 0100644;
+  static constexpr unsigned kLink = 0120777;
+
+  void Add(std::string_view path, unsigned mode, std::string_view data);
+
+  std::string archive_;
+  absl::btree_set<std::string> directories_;
+};
 
 // The archive of a test's guest scripts, uncompressed: the directory /tests
 // and each script, by file name, as /tests/<name> with mode 0755; then, if

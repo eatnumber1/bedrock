@@ -7,7 +7,7 @@
 // waits for; this says whether QEMU has the request: last_avail_idx is how
 // far QEMU has taken the guest's requests, used_idx how far it has completed
 // them. The monitor is a socket pressure_probe --sysrq-at gives QEMU as the
-// descriptor kMonitorFd (run-qemu.sh: -chardev socket,fd=3 -mon), as a path
+// descriptor kMonitorFd (run_qemu: -chardev socket,fd=3 -mon), as a path
 // in the run's directory could pass a socket's 107 bytes.
 // The commands (hw/virtio/virtio-hmp-cmds.c, QEMU 10.0): info virtio, info
 // virtio-queue-status PATH N, info virtio-queue-element PATH N, info block

@@ -80,7 +80,7 @@ alias(
 )
 
 # The guest tools tree again, for the guest initramfs' strace and dmsetup
-# (mkinitramfs.sh's install_debian copies their closure at Debian paths).
+# (guest_image.h).
 alias(
     name = "strace_root",
     actual = "//third_party/debian:trixie_guest_tree",

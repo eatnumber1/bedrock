@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Guest test of pressure_probe, the program run-qemu.sh asks for a run's
+// Guest test of pressure_probe, the program run_qemu asks for a run's
 // pressure notes (--begin, --end, --verdict), and of how it reads the "some"
 // total of a PSI file through them.
 // include-cleaner looks for mkdtemp and the W* macros in <stdlib.h>, not
@@ -59,7 +59,7 @@ void MakeDirectory(const std::string &path) {
 
 // How the probe's streams are made, besides its standard error: `to_log`
 // appends its standard output to $LOG, as the console goes to the log in
-// run-qemu.sh (the Outcome has none then); `stdin_closed` has no standard
+// run_qemu (the Outcome has none then); `stdin_closed` has no standard
 // input at all.
 struct Streams {
   bool to_log = false;
@@ -141,7 +141,7 @@ std::string Psi(std::string_view total) {
 }
 
 // --begin STATE, --end STATE START END LOG and --verdict STATE TEXT are what
-// run-qemu.sh calls: the CPU file is $DCFS_PRESSURE_FILE and the IO file
+// run_qemu calls: the CPU file is $DCFS_PRESSURE_FILE and the IO file
 // $DCFS_IO_PRESSURE_FILE. A 10 s run in which the CPU pressure moved 4 s and
 // the IO pressure 2 s.
 class PressureRunTest : public PressureProbeTest {
@@ -195,7 +195,7 @@ TEST_F(PressureRunTest, AFileWithNoUsableTotalIsNotAvailable) {
   }
 }
 
-// What run-qemu.sh no longer calls: a bare file is not a mode.
+// What run_qemu no longer calls: a bare file is not a mode.
 TEST_F(PressureRunTest, ABareFileIsNotAMode) {
   Outcome outcome = Probe({Write(Psi("5"))});
   EXPECT_EQ(outcome.exit_code, 2);
@@ -227,7 +227,7 @@ TEST_F(PressureRunTest, EpochIsWholeSeconds) {
   EXPECT_GT(whole, kAfter2001);
 }
 
-// --mkfs FSTYPE IMAGE WORD... is what run-qemu.sh gives a mkfs tool for a
+// --mkfs FSTYPE IMAGE WORD... is what run_qemu gives a mkfs tool for a
 // scratch disk (row F4017): the file system's UUID (and ext4's directory hash
 // seed) is a function of the seed "dcf5" and the device named by the image
 // (UmlSeededUuid, the derivation the UML images use), never random, so a
@@ -272,7 +272,7 @@ TEST_F(PressureRunTest, Ext4WordsShareTheOneDashE) {
 }
 
 // xfs takes its UUID as -m uuid=, after the options of the dcfs_xfs_mkfs=
-// word, which run-qemu.sh hands over as one comma list.
+// word, which run_qemu hands over as one comma list.
 TEST_F(PressureRunTest, XfsWordsPinTheUuidAfterTheCommaList) {
   Outcome outcome = Probe({"--mkfs", "xfs", "/t/vdb.img", "-i,exchange=1"});
   EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
@@ -415,7 +415,7 @@ TEST_F(PressureRunTest, ARunWithoutAnActivityLineReportsNone) {
             "0.0 s (0% of the wall))\n");
 }
 
-// run-qemu.sh's plain FAIL for a log with the guest's deadlock verdict says
+// run_qemu's plain FAIL for a log with the guest's deadlock verdict says
 // what the deadlock is (deadlock_verdict.h); any other FAIL keeps its words.
 TEST_F(PressureRunTest, AFailThatIsADeadlockSaysSoWithTheTasks) {
   std::string log = Write(
@@ -505,7 +505,7 @@ TEST_F(PressureProbeTest, ALineTheWordsPushPastTheSizeIsRefused) {
   EXPECT_THAT(outcome.err, testing::HasSubstr("COMMAND_LINE_SIZE"));
 }
 
-// --taskset SYSFS LOG is what run-qemu.sh asks for the CPU pinning of QEMU
+// --taskset SYSFS LOG is what run_qemu asks for the CPU pinning of QEMU
 // (it used to be shell). It prints the `taskset -c LIST` prefix, or nothing,
 // and appends the affinity line of the serial log to LOG. Pinning is off
 // unless DCFS_PIN_NON_SMT=1, needs a taskset on PATH and a sysfs directory,
@@ -641,7 +641,7 @@ TEST_F(TasksetTest, ANonExecutableTasksetIsNoTaskset) {
   EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
 }
 
-// run-qemu.sh's PATH is the directory of the declared busybox's applets, with
+// run_qemu's PATH is the directory of the declared busybox's applets, with
 // no taskset: a person who pins names the file in DCFS_TASKSET.
 TEST_F(TasksetTest, ANamedTasksetNeedsNoPath) {
   Cpu("cpu0", "0-1");
@@ -950,7 +950,7 @@ exec cat >/dev/null)"});
 }
 
 // A limit of 20 s or less has no keys and no kill of its own: `timeout` is
-// run-qemu.sh's for it. A longer one is killed by --sysrq-at after the dump,
+// run_qemu's for it. A longer one is killed by --sysrq-at after the dump,
 // with no `timeout` to cut the dump at a time.
 TEST_F(PressureRunTest, OnlyALimitWithNoDumpIsWrappedInTimeout) {
   for (auto [limit, wrapper] :
@@ -978,7 +978,7 @@ done
 )sh";
 
 // At the limit QEMU's state is asked of the monitor on descriptor 3 (the
-// monitor run-qemu.sh gives QEMU) and printed, each line marked QEMU-STATE,
+// monitor run_qemu gives QEMU) and printed, each line marked QEMU-STATE,
 // whatever the keys wait for.
 TEST_F(SysrqAtTest, QemusStateFromTheMonitorIsPrintedAtTheLimit) {
   Outcome outcome =
@@ -1233,7 +1233,7 @@ TEST_F(SysrqAtTest, ALimitOfZeroSendsNoKeys) {
 
 // --end cuts the log of a run that timed out where the limit was, at a line,
 // before it reads it for anything else, notes whether the dump came after it
-// (timed-out.dump), and puts back at the end what run-qemu.sh must still see
+// (timed-out.dump), and puts back at the end what run_qemu must still see
 // of what it cut (a lost coverage profile).
 class CutLogTest : public PressureProbeTest {
  protected:
@@ -1390,7 +1390,7 @@ class FailedStatusTest : public PressureProbeTest {
   static constexpr std::string_view kRan =
       "[ RUN      ] SysrqHangGuest.Waits\n";
 
-  // The script's KERNEL_FAIL_RE, character for character (run-qemu.sh exports
+  // The script's KERNEL_FAIL_RE, character for character (run_qemu exports
   // it; kernel_failure_patterns_test fails if the two differ): an ERE, with a
   // "]" first in a bracket expression, which RE2 takes as it is.
   static constexpr std::string_view kKernelFailRe =

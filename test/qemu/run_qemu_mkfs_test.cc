@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// How scripts/run-qemu.sh lays out and formats the disks: with the Bazel-built
+// How run_qemu lays out and formats the disks: with the Bazel-built
 // mkfs tools it is given and logs, never a host's; and which device each disk
 // is. That it takes no command from PATH is run_qemu_limit_test's.
 #include <sys/types.h>
@@ -198,7 +198,7 @@ TEST_F(RunQemuMkfsTest, KeptImagesAreUsedAsTheyAre) {
   EXPECT_THAT(GuestArguments(), Contains(ScsiDisk("sdb", 1)).Times(1));
 }
 
-// The disks run-qemu.sh adds are lettered after the virtio-blk specs alone.
+// The disks run_qemu adds are lettered after the virtio-blk specs alone.
 TEST_F(RunQemuMkfsTest, AfterScsiDisksTheAddedDisksAreVdaAndVdb) {
   Write("image", "");
   ASSERT_THAT(MakeDirectory(Path("coverage")), IsOk());

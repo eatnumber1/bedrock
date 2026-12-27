@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// scripts/run-qemu.sh's verdict for a guest that ran out of memory, and its
+// run_qemu's verdict for a guest that ran out of memory, and its
 // message for a serial log with no MEM line (pressure_probe --boot-check).
 // The messages of a guest that died while booting are those of
 // run_qemu_verdict_cc_test. A fake qemu (fake_qemu.cc) prints the canned log.
@@ -73,7 +73,7 @@ TEST_F(RunQemuBootTest, ALogWithNoMemLineSaysSo) {
       << out;
 }
 
-// run-qemu.sh runs under the declared sh with PATH the declared tools alone
+// run_qemu runs under the declared sh with PATH the declared tools alone
 // (host_sh_launcher, row F1544), not under the machine's /bin/sh with
 // whatever environment the test has: what a hostile SHELL, PATH, BASH_ENV
 // and ENV hold does not reach the tools it starts.

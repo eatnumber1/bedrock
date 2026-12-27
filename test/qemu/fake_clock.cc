@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A pressure_probe for tests of scripts/run-qemu.sh whose clock moves only
+// A pressure_probe for tests of run_qemu whose clock moves only
 // when it is read: --now and --epoch answer the next line of the file
 // FAKE_CLOCK_FILE names (the last line again once it is the only one left),
 // as seconds with nine zeros after a point or as whole seconds. Every other

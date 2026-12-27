@@ -67,7 +67,7 @@ constexpr mode_t kImageMode = S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
 // of a pipe (pipe(7)), a size at which read(2) and write(2) calls are few.
 constexpr std::size_t kCopyBufferBytes = 65536;
 
-// run-qemu.sh's KERNEL_FAIL_RE: a line that starts with KERNEL-OOPS:, or has
+// run_qemu's KERNEL_FAIL_RE: a line that starts with KERNEL-OOPS:, or has
 // one of the kernel's failure words at its start or after a space or a closing
 // bracket (the console's timestamp), not inside a test's output.
 bool IsKernelFailure(std::string_view line) {
@@ -84,7 +84,7 @@ bool IsKernelFailure(std::string_view line) {
   return false;
 }
 
-// run-qemu.sh's OOM_RE.
+// run_qemu's OOM_RE.
 bool IsOutOfMemory(std::string_view line) {
   return absl::StartsWith(line, "MEM-OOM:") ||
          absl::StrContains(line, "System is deadlocked on memory") ||
@@ -1039,7 +1039,7 @@ bool UmlNoisyRequested(
 
 std::string UnsupportedKnob(
     absl::FunctionRef<std::optional<std::string>(std::string_view)> get) {
-  // DCFS_WALFRAMES is off at 0 (run-qemu.sh); the others are off when unset.
+  // DCFS_WALFRAMES is off at 0 (run_qemu); the others are off when unset.
   for (std::string_view knob :
        {"DCFS_SEED", "DCFS_FORCE_CPUS", "DCFS_MEM", "DCFS_WALFRAMES"}) {
     std::optional<std::string> value = get(knob);
@@ -1134,7 +1134,7 @@ void UmlVerdict::FeedDeadlockLine(std::string_view line) {
 }
 
 void UmlVerdict::FeedCostLine(std::string_view line) {
-  // run-qemu.sh judges the last `^COST ` line of the log.
+  // run_qemu judges the last `^COST ` line of the log.
   std::string plain = PlainLine(line);
   if (absl::StartsWith(plain, "COST ")) {
     cost_no_disk_counts_ = absl::StrContains(plain, " reads=?");
@@ -1152,7 +1152,7 @@ void UmlVerdict::FeedSkipLine(std::string_view line) {
 }
 
 void UmlVerdict::FeedCoverageLine(std::string_view line) {
-  // The profile runtime's error for a profile it could not write (run-qemu.sh
+  // The profile runtime's error for a profile it could not write (run_qemu
   // greps its serial log for the same words).
   if (lost_profile_.empty() && absl::StrContains(line, "LLVM Profile Error")) {
     lost_profile_ = std::string(line);
@@ -1278,7 +1278,7 @@ std::string UmlVerdict::FailureReason(int wait_status) const {
   if (!invariant_.empty()) {
     return absl::StrCat("dcfs invariant violated: ", invariant_);
   }
-  // run-qemu.sh's COST_FAIL: after the invariant, before the exit line.
+  // run_qemu's COST_FAIL: after the invariant, before the exit line.
   if (cost_no_disk_counts_) {
     return "the COST line has no disk counts (reads=?) for a test that names "
            "a disk: the counters found none (test/qemu/cost_report.cc)";
@@ -1286,14 +1286,14 @@ std::string UmlVerdict::FailureReason(int wait_status) const {
   if (std::string ended = WaitStatusFailure(wait_status); !ended.empty()) {
     return ended;
   }
-  // run-qemu.sh without --unit: `grep -q ^ALL-TESTS-PASSED && ! grep -q
+  // run_qemu without --unit: `grep -q ^ALL-TESTS-PASSED && ! grep -q
   // ^TEST-FAILED`.
   if (mode_ == UmlMode::kShell) {
     if (saw_failed_) return "the guest printed TEST-FAILED";
     if (!saw_passed_) return "no ALL-TESTS-PASSED line";
     return "";
   }
-  // run-qemu.sh: the last DCFS-TEST-EXIT= line, and it passes when that line
+  // run_qemu: the last DCFS-TEST-EXIT= line, and it passes when that line
   // starts with DCFS-TEST-EXIT=0 (so "DCFS-TEST-EXIT=0x" passes there too).
   // A NUL byte in the log is a byte of its line, there (grep -a) and here.
   if (last_exit_.empty()) return "no DCFS-TEST-EXIT line";

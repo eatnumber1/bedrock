@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// scripts/run-qemu.sh's --expected-skips: a guest check that prints "TEST
+// run_qemu's --expected-skips: a guest check that prints "TEST
 // NAME SKIP (reason)" is a decision someone reviewed (qemu_test's
 // expected_skips), so a run that would pass fails when the checks it skipped
 // are not the listed ones, in either direction, over all the boots of a test.

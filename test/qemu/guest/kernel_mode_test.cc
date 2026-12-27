@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Each mode accepts a guest in it and refuses one in the other, and each
 // departure alone: a mode half in effect is not the mode. The trees are what
-// guest/init and run-qemu.sh leave in a guest.
+// guest/init and run_qemu leave in a guest.
 #include "test/qemu/guest/kernel_mode.h"
 
 #include <string>

@@ -189,7 +189,7 @@ std::string AllocFailureLog(std::string_view prefix = "") {
 }
 
 // The advisory lines carry no timestamp and no space after the colon: the
-// host's KERNEL_FAIL_RE (scripts/run-qemu.sh) takes "Call Trace:" at the start
+// host's KERNEL_FAIL_RE (run_qemu) takes "Call Trace:" at the start
 // of a line, after a space or after the "]" of a timestamp.
 std::vector<std::string> AdvisoryLines() {
   std::vector<std::string> lines;
@@ -199,7 +199,7 @@ std::vector<std::string> AdvisoryLines() {
   return lines;
 }
 
-// run-qemu.sh's KERNEL_FAIL_RE: "^KERNEL-OOPS:" or one of the failure words at
+// run_qemu's KERNEL_FAIL_RE: "^KERNEL-OOPS:" or one of the failure words at
 // the start of the line or after "]" or a space.
 bool MatchesHostFailurePattern(std::string_view line) {
   if (line.starts_with("KERNEL-OOPS:")) return true;

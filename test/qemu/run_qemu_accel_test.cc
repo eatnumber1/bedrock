@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The accelerator scripts/run-qemu.sh gives a guest: KVM when the KVM device
+// The accelerator run_qemu gives a guest: KVM when the KVM device
 // is writable, TCG when it is not or when DCFS_FORCE_TCG is set, and a TCG run
 // says so. A fake qemu records its command line; DCFS_KVM_DEVICE names a
 // file for the device, so a host with no /dev/kvm (an executor) shows both
