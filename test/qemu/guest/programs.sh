@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # programs.sh: a program of guest_initramfs and its links, in the guest's Debian
-# root file system, where guest/init installs them (install_programs_into).
+# root file system, where guest/init installs them (guest/init_programs.h).
 
 expect() {
   want=$1

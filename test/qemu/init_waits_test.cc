@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What guest/init waits on and reports, with the order of the events the
-// test's to choose: dump_profraw, finish, mem_report and the wait for the root
-// partition's node are cut out of guest/init and run by busybox sh, as in the
-// guest, under fakes (fake_tools.cc). Each event is released only after the
-// code says it is waiting for it, so a wait that gives up after a count of
-// sleeps (sleep is a no-op here), or that does not wait, goes on before the
-// event and fails. Environment, from BUILD.bazel: BUSYBOX, FAKE_TOOLS,
-// FLIGHT_RECORDER, INIT, TESTUTIL.
+// What guest/init waits on and reports (guest/init_report.h), with the order of
+// the events the test's to choose. The programs it runs are fakes
+// (fake_tools.cc) but for the ones that wait. Each event is released only after
+// the code says it is waiting for it, so a wait that gives up, or that does not
+// wait, goes on before the event and fails. Environment, from BUILD.bazel:
+// BUSYBOX, FAKE_TOOLS, FLIGHT_RECORDER, TESTUTIL.
 #include <fcntl.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -20,6 +17,7 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -33,6 +31,8 @@
 #include "test/qemu/busybox_shell.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/guest/init_report.h"
+#include "test/qemu/guest/init_tools.h"
 #include "test/qemu/test_environment_value.h"
 
 namespace dcfs {
@@ -40,32 +40,10 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
-using ::testing::EndsWith;
 
 // The mode of the file a spawned process writes its output to.
 constexpr mode_t kOutputMode = 0644;
-
-// The part of guest/init from `from` up to `to`.
-std::string Init(std::string_view from, std::string_view to) {
-  absl::StatusOr<std::string> init =
-      ReadFileToString(TestEnvironmentValue("INIT"));
-  if (!init.ok()) {
-    ADD_FAILURE() << "guest/init: " << init.status();
-    return "";
-  }
-  size_t begin = init->find(from);
-  EXPECT_NE(begin, std::string::npos) << from;
-  size_t end = init->find(to, begin);
-  EXPECT_NE(end, std::string::npos) << to;
-  if (begin == std::string::npos || end == std::string::npos) return "";
-  return init->substr(begin, end - begin);
-}
-
-// guest/init's function `name`.
-std::string InitFunction(std::string_view name) {
-  return absl::StrCat(Init(absl::StrCat("\n", name, "() {\n"), "\n}\n"),
-                      "\n}\n");
-}
+constexpr mode_t kProgramMode = 0755;
 
 // The exit status of the child `pid`, once it has exited.
 absl::StatusOr<int> Reap(pid_t pid) {
@@ -78,9 +56,7 @@ absl::StatusOr<int> Reap(pid_t pid) {
 class InitWaitsTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(
-        BusyboxShell shell,
-        BusyboxShell::Create({"cat", "grep", "head", "ls", "sed"}));
+    ASSERT_OK_AND_ASSIGN(BusyboxShell shell, BusyboxShell::Create({"ls"}));
     shell_ = std::make_unique<BusyboxShell>(std::move(shell));
     ASSERT_OK_AND_ASSIGN(testutil_,
                          syscalls::realpath(TestEnvironmentValue("TESTUTIL")));
@@ -90,13 +66,10 @@ class InitWaitsTest : public testing::Test {
     ASSERT_OK_AND_ASSIGN(
         std::string fakes,
         syscalls::realpath(TestEnvironmentValue("FAKE_TOOLS")));
-    // Functions of the shell too: busybox sh runs its own applet of a name
-    // before a program on the PATH, and its killall and reboot are real.
-    for (std::string_view name : {"sleep", "sync", "flight_recorder", "reboot",
-                                  "killall", "pidof", "tar", "testutil"}) {
-      std::string link = Path(absl::StrCat("bin/", name));
-      ASSERT_THAT(syscalls::symlink(fakes, link), IsOk());
-      absl::StrAppend(&functions_, name, "() { ", link, " \"$@\"; }\n");
+    for (std::string_view name :
+         {"flight_recorder", "reboot", "pidof", "tar", "testutil"}) {
+      ASSERT_THAT(syscalls::symlink(fakes, Path(absl::StrCat("bin/", name))),
+                  IsOk());
     }
     ASSERT_OK_AND_ASSIGN(Environment environment, EnvironmentOfThisProcess());
     environment_ = std::make_unique<Environment>(
@@ -123,11 +96,28 @@ class InitWaitsTest : public testing::Test {
     return syscalls::posix_spawn(argv[0], actions, argv, environment);
   }
 
-  // Starts `script`, with the fakes, in the guest's shell, its output in `out`.
-  absl::StatusOr<pid_t> StartScript(std::string_view script) const {
-    return Start(
-        {Path("bin/busybox"), "sh", "-c", absl::StrCat(functions_, script)},
-        Path("out"));
+  InitTools Tools() const { return {Path("bin"), *environment_}; }
+
+  // Makes the program `name` of the guest a script of its shell.
+  absl::Status Script(std::string_view name, std::string_view body) const {
+    std::string file = absl::StrCat("bin/", name);
+    if (absl::Status written = shell_->WriteFile(
+            file, absl::StrCat("#!", Path("bin/busybox"), " sh\n", body, "\n"));
+        !written.ok()) {
+      return written;
+    }
+    return syscalls::chmod(Path(file), kProgramMode);
+  }
+
+  // A process that does `steps` and exits: its pid. guest/init's own work is so
+  // one that WaitsIn can see the end of.
+  static absl::StatusOr<pid_t> Fork(absl::FunctionRef<void()> steps) {
+    absl::StatusOr<pid_t> pid = syscalls::fork();
+    if (pid.ok() && *pid == 0) {
+      steps();
+      syscalls::_exit(0);
+    }
+    return pid;
   }
 
   // Waits, on the real testutil, until the code under test has started its
@@ -145,99 +135,121 @@ class InitWaitsTest : public testing::Test {
   absl_nullable std::unique_ptr<BusyboxShell> shell_;
   absl_nullable std::unique_ptr<Environment> environment_;
   std::string testutil_;
-  std::string functions_;  // the fakes, for the start of a script
 };
 
-TEST_F(InitWaitsTest, DumpProfrawWaitsForTheInstrumentedProcessToExit) {
+TEST_F(InitWaitsTest, DumpProfilesStopsTheProcessAndWaitsForItsExit) {
   // The instrumented process writes its profile when the test says, and exits.
+  ASSERT_OK_AND_ASSIGN(pid_t process,
+                       Start({Path("bin/busybox"), "sh", "-c",
+                              R"(trap 'echo x >"$WORK/terminated"' TERM
+                echo x >"$WORK/ready"
+                "$TESTUTIL" waitpath "$WORK/stop"
+                echo x >"$WORK/profile")"},
+                             Path("process.out")));
   ASSERT_OK_AND_ASSIGN(
-      pid_t process,
-      Start({Path("bin/busybox"), "sh", "-c",
-             R"("$TESTUTIL" waitpath "$WORK/stop"; echo x >"$WORK/profile")"},
-            Path("process.out")));
+      pid_t ready, Start({testutil_, "waitpath", Path("ready")}, Path("out")));
+  ASSERT_THAT(Reap(ready), IsOkAndHolds(0));
   ASSERT_THAT(shell_->WriteFile("pid", absl::StrCat(process, "\n")), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      pid_t shell,
-      StartScript(absl::StrCat("COV=$WORK/cov.tar PROGRAM_NAMES=daemon\n",
-                               InitFunction("dump_profraw"), "dump_profraw")));
-  EXPECT_THAT(WaitsIn("waitexit", shell), IsOkAndHolds(0))
-      << "dump_profraw finished with an instrumented process still running";
+  ASSERT_OK_AND_ASSIGN(pid_t init, Fork([this] {
+                         DumpProfiles(Tools(), {"daemon"}, shell_->work(),
+                                      Path("cov.tar"));
+                       }));
+  EXPECT_THAT(WaitsIn("waitexit", init), IsOkAndHolds(0))
+      << "DumpProfiles finished with an instrumented process still running";
   ASSERT_THAT(shell_->WriteFile("stop", ""), IsOk());
   EXPECT_THAT(Reap(process), IsOkAndHolds(0));
-  EXPECT_THAT(Reap(shell), IsOkAndHolds(0));
+  EXPECT_THAT(Reap(init), IsOkAndHolds(0));
   EXPECT_THAT(ReadFileToString(Path("cov.tar")), IsOkAndHolds("complete\n"))
-      << "dump_profraw read /cov before the process wrote its profile";
-  EXPECT_THAT(ReadFileToString(Path("calls.log")),
-              IsOkAndHolds("killall -TERM\n"));
+      << "the tar was made before the process wrote its profile";
+  EXPECT_THAT(ReadFileToString(Path("terminated")), IsOkAndHolds("x\n"));
 }
 
 TEST_F(InitWaitsTest, InitWaitsForTheRootPartitionNode) {
-  ASSERT_OK_AND_ASSIGN(
-      pid_t shell,
-      StartScript(absl::StrCat(
-          "SYSTEMD_ROOT=$WORK/vda1\n",
-          Init("  # The kernel finds the disk's partitions",
-               "  if ! mount -t ext4"),
-          R"(if [ -e "$SYSTEMD_ROOT" ]; then echo x >"$WORK/seen"; fi)")));
-  EXPECT_THAT(WaitsIn("waitpath", shell), IsOkAndHolds(0))
+  ASSERT_OK_AND_ASSIGN(pid_t init,
+                       Fork([this] { AwaitNode(Tools(), Path("vda1")); }));
+  EXPECT_THAT(WaitsIn("waitpath", init), IsOkAndHolds(0))
       << "init went on to mount the root partition before its node existed";
   ASSERT_THAT(shell_->WriteFile("vda1", ""), IsOk());
-  EXPECT_THAT(Reap(shell), IsOkAndHolds(0));
-  EXPECT_THAT(ReadFileToString(Path("seen")), IsOkAndHolds("x\n"));
+  EXPECT_THAT(Reap(init), IsOkAndHolds(0));
 }
 
 TEST_F(InitWaitsTest,
        FinishDrainsTheConsoleBetweenTheRecorderStopAndTheReboot) {
-  ASSERT_OK_AND_ASSIGN(
-      pid_t shell, StartScript(absl::StrCat(InitFunction("finish"), "finish")));
-  EXPECT_THAT(Reap(shell), IsOkAndHolds(0));
+  Finish(Tools());
   EXPECT_THAT(
       ReadFileToString(Path("calls.log")),
       IsOkAndHolds("flight_recorder stop\nflight_recorder drain\nreboot -f\n"));
 }
 
-// guest/init's report of the guest's memory and kernel log, its commands
-// replaced by functions of the shell that runs it.
-class MemReportTest : public InitWaitsTest {
- protected:
-  static constexpr std::string_view kMemLine =
-      "MEM total=1 min_avail=1 peak_used=1 peak_shmem=1 samples=1";
+// The UML runner's own: the busybox's would restart the UML kernel.
+TEST_F(InitWaitsTest, FinishRunsTheRebootThatTheRunnerNames) {
+  ASSERT_THAT(Script("runners_reboot", R"(echo "$*" >"$WORK/rebooted")"),
+              IsOk());
+  InitTools tools = Tools();
+  tools.Export("DCFS_REBOOT", Path("bin/runners_reboot"));
+  Finish(tools);
+  EXPECT_THAT(ReadFileToString(Path("rebooted")), IsOkAndHolds("-f\n"));
+  EXPECT_THAT(ReadFileToString(Path("calls.log")),
+              IsOkAndHolds("flight_recorder stop\nflight_recorder drain\n"));
+}
 
-  // What mem_report prints with `functions` in place of its commands.
-  absl::StatusOr<std::string> Report(std::string_view functions) const {
-    if (absl::Status written =
-            shell_->WriteFile("memstat", absl::StrCat(kMemLine, "\n"));
-        !written.ok()) {
-      return written;
+class SamplerTest : public InitWaitsTest {
+ protected:
+  // The guest's sampler, for which `script` stands in.
+  absl::StatusOr<MemorySampler> StartSampler(std::string_view script) const {
+    if (absl::Status made = Script("mem_sampler", script); !made.ok()) {
+      return made;
     }
-    absl::StatusOr<pid_t> shell =
-        StartScript(absl::StrCat("MEMSTAT=$WORK/memstat RECLAIM_BASE='0 0'\n"
-                                 "MEM_SAMPLER_PID=1\n",
-                                 InitFunction("mem_report"), functions,
-                                 "\ndmesg() { :; }\n"
-                                 "testutil() { echo reclaim_scans=0; }\n"
-                                 "mem_report"));
-    if (!shell.ok()) return shell.status();
-    EXPECT_THAT(Reap(*shell), IsOkAndHolds(0));
-    return ReadFileToString(Path("out"));
+    return MemorySampler::Start(Tools(), Path("memstat"), /*slow=*/true,
+                                {"0", "daemon"});
   }
 };
 
 // A sampler killed between truncating its file and writing it leaves it empty.
-TEST_F(MemReportTest, ReadsTheLastSampleBeforeItStopsTheSampler) {
-  EXPECT_THAT(Report("kill() { : >\"$MEMSTAT\"; }\nkernel_oops() { :; }"),
-              IsOkAndHolds(absl::StrCat(kMemLine, " reclaim_scans=0\n")));
+TEST_F(SamplerTest, TheLastLineIsReadBeforeTheSamplerIsStopped) {
+  ASSERT_OK_AND_ASSIGN(MemorySampler sampler, StartSampler(R"(
+      trap ': >"$WORK/memstat"; exit' TERM
+      echo "MEM total=1 samples=1" >"$WORK/memstat"
+      echo "$*" >"$WORK/arguments"
+      echo first
+      "$TESTUTIL" waitpath "$WORK/never" & wait)"));
+  EXPECT_EQ(sampler.LastLine(), "MEM total=1 samples=1");
+  EXPECT_THAT(ReadFileToString(Path("memstat")), IsOkAndHolds(""))
+      << "the sampler was not stopped";
+  EXPECT_THAT(ReadFileToString(Path("arguments")),
+              IsOkAndHolds(absl::StrCat("--announce --slow ", Path("memstat"),
+                                        " 0 daemon\n")));
+}
+
+// A test shorter than the first sample: the report waits for the sample.
+TEST_F(SamplerTest, AFirstLineThatIsLateIsWaitedFor) {
+  ASSERT_OK_AND_ASSIGN(MemorySampler sampler, StartSampler(R"(
+      echo waiting sample >>"$WORK/waiting.log"
+      "$TESTUTIL" waitpath "$WORK/go"
+      echo "MEM late" >"$WORK/memstat"
+      echo first
+      exec "$TESTUTIL" waitpath "$WORK/never")"));
+  EXPECT_THAT(WaitsIn("sample", syscalls::getpid()), IsOkAndHolds(0));
+  ASSERT_THAT(shell_->WriteFile("go", ""), IsOk());
+  EXPECT_EQ(sampler.LastLine(), "MEM late");
+}
+
+TEST_F(SamplerTest, ASamplerThatDiesWithoutALineLeavesNone) {
+  ASSERT_OK_AND_ASSIGN(MemorySampler sampler, StartSampler("exit 1"));
+  EXPECT_EQ(sampler.LastLine(), "");
 }
 
 // One that failed (127: not in the initramfs) scanned nothing, which must not
 // pass for a kernel log with no failure in it.
-TEST_F(MemReportTest, AFailedScanOfTheKernelLogIsAKernelFailure) {
-  for (int status : {1, 127}) {
-    EXPECT_THAT(Report(absl::StrCat("kill() { :; }\nkernel_oops() { return ",
-                                    status, "; }")),
-                IsOkAndHolds(EndsWith(absl::StrCat(
-                    "\nKERNEL-OOPS: kernel_oops status ", status, "\n"))));
-  }
+TEST_F(InitWaitsTest, AFailedScanOfTheKernelLogIsAKernelFailure) {
+  EXPECT_EQ(ScanKernelLog(Tools()), "KERNEL-OOPS: kernel_oops status 127");
+  ASSERT_THAT(Script("kernel_oops", "exit 1"), IsOk());
+  EXPECT_EQ(ScanKernelLog(Tools()), "KERNEL-OOPS: kernel_oops status 1");
+}
+
+TEST_F(InitWaitsTest, AScanThatWorksAddsNoLine) {
+  ASSERT_THAT(Script("kernel_oops", "exit 0"), IsOk());
+  EXPECT_EQ(ScanKernelLog(Tools()), "");
 }
 
 }  // namespace

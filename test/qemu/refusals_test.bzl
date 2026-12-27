@@ -1073,11 +1073,10 @@ def _block_size_impl(ctx):
 
 def _scripts_cpio_names_impl(ctx):
     env = unittest.begin(ctx)
-    asserts.equals(env, "scripts_cancel", scripts_cpio_name("cancel.sh", False, False))
-    asserts.equals(env, "scripts__none__systemd", scripts_cpio_name("", False, True))
-    asserts.equals(env, "scripts_idle__ram", scripts_cpio_name("idle.sh", True, False))
-    systemd_of_mount = scripts_cpio_name("mount_dcfs.sh", False, True)
-    plain_of_systemd_mount = scripts_cpio_name("mount_dcfs_systemd.sh", False, False)
+    asserts.equals(env, "scripts_cancel", scripts_cpio_name("cancel.sh", False))
+    asserts.equals(env, "scripts__none__systemd", scripts_cpio_name("", True))
+    systemd_of_mount = scripts_cpio_name("mount_dcfs.sh", True)
+    plain_of_systemd_mount = scripts_cpio_name("mount_dcfs_systemd.sh", False)
     asserts.equals(env, "scripts_mount_dcfs__systemd", systemd_of_mount)
     asserts.equals(env, "scripts_mount_dcfs_systemd", plain_of_systemd_mount)
     asserts.false(env, systemd_of_mount == plain_of_systemd_mount)

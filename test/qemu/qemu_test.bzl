@@ -117,21 +117,15 @@ E2E_CPUS = 1
 # were a plain one. Use fewer test jobs for ASan runs (--local_test_jobs).
 QEMU_OVERHEAD_MB = 100
 
-# Row F1479: the image holds guest/init and the script every guest sources,
-# and no test script; the scripts a test runs are an archive of their own,
-# appended to the image (run_qemu --scripts), so that a change to one
-# script is a change to the inputs of the tests that use it. guest/init names
-# three scripts: the image's own, and one for each guest it prepares further
-# (scripts_cpio checks that it names no other).
-IMAGE_SCRIPTS = ["cost_lib.sh"]
-
-def scripts_cpio(script, ram_disks, systemd, helpers, rare_helpers):
+# Row F1479: the image holds no test script; the scripts a test runs are an
+# archive of their own, appended to the image (run_qemu --scripts), so that a
+# change to one script is a change to the inputs of the tests that use it.
+def scripts_cpio(script, systemd, helpers, rare_helpers):
     """Declares (once per package) the archive of a test's guest scripts.
 
-    The action takes every guest script (guest/*.sh of the package, and this
-    repository's) and works out the test's: its script,
-    the scripts that one names and those name in turn, and what guest/init
-    adds for RAM disks and a systemd image, less what the image holds
+    The action takes every guest script of the package (guest/*.sh) and works
+    out the test's: its script, the scripts that one names and those name in
+    turn, and what guest/init runs for a systemd image
     (make_scripts_archive, test/qemu/guest_closure.h). Bazel keys a test on
     the archive's digest, so a change to a script the test does not need
     runs this action and no test. Beside the archive, `<name>.list` holds
@@ -141,7 +135,6 @@ def scripts_cpio(script, ram_disks, systemd, helpers, rare_helpers):
         script: the guest script's file name, e.g. "cancel.sh"; "" for a
             test whose program is a binary in its image (the archive then
             holds the systemd image's scripts alone, if it boots one).
-        ram_disks: whether the test's disks are the guest's RAM.
         systemd: whether the test boots a systemd image.
         helpers: the rare helpers of the guest, name to label; the archive
             holds them as /bin/<name>, and the action fails unless they are
@@ -151,28 +144,23 @@ def scripts_cpio(script, ram_disks, systemd, helpers, rare_helpers):
     Returns:
         The label of the archive.
     """
-    name = scripts_cpio_name(script, ram_disks, systemd)
+    name = scripts_cpio_name(script, systemd)
 
     # A guest with no script of its own gets the archive that
     # //test/qemu:rootfs_program_test has too: one that holds no script.
     here = native.package_relative_label(":" + name)
-    if not script and not systemd and not ram_disks and here != Label("//test/qemu:" + name):
+    if not script and not systemd and here != Label("//test/qemu:" + name):
         return own("//test/qemu:%s.cpio.gz" % name)
     cmd = " ".join([
         own_location("//test/qemu:make_scripts_archive"),
         "--list=$(location :" + name + ".list)",
     ] + (["--script=" + script] if script else []) + [
-        "--image=" + f
-        for f in IMAGE_SCRIPTS
-    ] + [
         "--rare=" + h
         for h in rare_helpers
     ] + [
         "--helper=" + h
         for h in helpers
-    ] + (
-        ["--ram-disks"] if ram_disks else []
-    ) + (["--systemd"] if systemd else []) + [
+    ] + (["--systemd"] if systemd else []) + [
         "$(SRCS) | gzip -n -1 >$(location :" + name + ".cpio.gz)",
     ])
     existing = native.existing_rule(name + "_cpio")
@@ -187,10 +175,7 @@ def scripts_cpio(script, ram_disks, systemd, helpers, rare_helpers):
         native.genrule(
             name = name + "_cpio",
             testonly = 1,
-            # :guest_scripts are among this package's own scripts.
-            srcs = [own("//test/qemu:guest/init")] + (
-                [] if here == Label("//test/qemu:" + name) else [own("//test/qemu:guest_scripts")]
-            ) + native.glob(["guest/*.sh"], allow_empty = True) + helpers.values(),
+            srcs = native.glob(["guest/*.sh"], allow_empty = True) + helpers.values(),
             outs = [name + ".cpio.gz", name + ".list"],
             cmd = cmd,
             visibility = ["//visibility:public"],
@@ -369,7 +354,7 @@ def uml_runner_args(
         "--mkfs-btrfs",
         own_rootpath("//test/env:mkfs_btrfs"),
         "--guest-init",
-        own_rootpath("//test/qemu:guest/init"),
+        own_rootpath("//test/qemu:stripped/init"),
         "--guest-wrapper",
         own_rootpath("//test/qemu:uml_guest"),
         "--label",
@@ -418,7 +403,7 @@ def uml_runner_data(
     return _UML_MKFS_DATA + [
         own("//third_party/linux:uml_6_18"),
         initramfs,
-        own("//test/qemu:guest/init"),
+        own("//test/qemu:stripped/init"),
         own("//test/qemu:uml_guest"),
         own("//test/qemu:test_needs.txt"),
         own("//test/qemu:uml_provides.txt"),
@@ -430,13 +415,7 @@ def uml_runner_data(
         [modules] if modules else []
     ) + (
         [own("//test/qemu:uml_time_travel_host")] if time_travel == "ext" else []
-    ) + coverage_data(cov_objects) + select({
-        # The declared tools cov_collect runs cov-lcov.sh with. Not in
-        # coverage_data: a run_qemu target has them already (host_sh),
-        # and a label twice in its data fails analysis.
-        COVERAGE_BUILD: [own("//test/qemu:host_tools")],
-        "//conditions:default": [],
-    })
+    ) + coverage_data(cov_objects)
 
 def uml_test_target(
         label_name,
@@ -566,15 +545,7 @@ def uml_test_target(
         exec_properties = GUEST_TEST_EXEC_PROPERTIES,
         size = size,
         timeout = guest_timeout(label_name + "_uml", tables = tables),
-        # A coverage run's cov_collect runs cov-lcov.sh with the declared host
-        # tools alone, as run_qemu does (row F1523).
-        env = select({
-            COVERAGE_BUILD: dict(
-                env,
-                DCFS_HOST_TOOLS = own_rootpath("//test/qemu:host_tools"),
-            ),
-            "//conditions:default": env,
-        }),
+        env = env,
         deps = [own("//test/qemu:uml_runner_lib")],
         data = uml_runner_data(
             initramfs,
@@ -976,7 +947,6 @@ def qemu_test(
     modules_archive = modules_cpio(test_modules(disks, modules + (["loop"] if ram_disks else []), rootfs != None or systemd_image != None))
     scripts_archive = scripts_cpio(
         guest_script_basename,
-        ram_disks,
         systemd_image != None,
         helpers,
         rare_helpers,

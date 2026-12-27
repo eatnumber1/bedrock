@@ -4,7 +4,7 @@
 Under `bazel coverage` the test binaries and dcfs are built with clang's
 source-based coverage; the guest writes their .profraw files, tars them onto
 an extra virtio disk, and run_qemu turns them into an lcov file in
-COVERAGE_DIR (scripts/cov-lcov.sh). In any other build these return nothing.
+COVERAGE_DIR (cov_collect). In any other build these return nothing.
 """
 
 load("//test/qemu:labels.bzl", "own", "own_rootpath")
@@ -17,7 +17,6 @@ def e2e_coverage_objects():
 
 _TOOLS = [
     own("//test/qemu:cov_collect"),
-    own("//test/qemu:scripts/cov-lcov.sh"),
     own("@llvm_release//:bin/llvm-cov"),
     own("@llvm_release//:bin/llvm-profdata"),
     own("@llvm_release//:llvm-cov"),
@@ -37,8 +36,6 @@ def coverage_args(objects):
         COVERAGE_BUILD: [
             "--cov-collect",
             own_rootpath("//test/qemu:cov_collect"),
-            "--cov-script",
-            own_rootpath("//test/qemu:scripts/cov-lcov.sh"),
             "--cov-llvm-profdata",
             own_rootpath("@llvm_release//:bin/llvm-profdata"),
             "--cov-llvm-cov",

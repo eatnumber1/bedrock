@@ -26,23 +26,9 @@ load(":refusals_test.bzl", "refusals_test_suite")
 load(":xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS")
 load("//tools:style_checks.bzl", "style_findings_here")
 
-# The guest scripts that guest/init runs in the guests that need them
-# (qemu_test.bzl, scripts_cpio).
-filegroup(
-    name = "guest_scripts",
-    srcs = [
-        "guest/cost_lib.sh",
-        "guest/ramdisk_lib.sh",
-    ],
-    visibility = ["//visibility:public"],
-)
-
 # Referenced cross-package by qemu_cc_test.bzl (loaded from dcfs/BUILD.bazel
 # and any other package with unit tests) to build each test's own initramfs.
 exports_files([
-    "guest/cost_lib.sh",
-    "guest/init",
-    "scripts/cov-lcov.sh",
     "guest_limits.bzl",
     "need_kernel_config.txt",
     "kernel_variants.bzl",
@@ -79,6 +65,7 @@ GUEST_BIN = {
     out = "stripped/" + name,
     visibility = ["//visibility:public"],
 ) for name, label in {
+    "init": ":init",
     "testutil": "//tools/base:testutil",
 }.items()]
 
@@ -261,9 +248,13 @@ cc_binary(
     deps = [
         ":cost_line",
         ":cost_cpu_stat",
+        ":environment",
+        ":environment_of_this_process",
+        "//bedrock:backing_syscalls",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "//bedrock/testonly:files",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -1416,9 +1407,92 @@ cc_test(
     ],
 )
 
+# The first process of a guest (guest/init_main.cc), and its parts, apart from
+# the program so that a host test can give them made-up programs.
+cc_library(
+    name = "init_parts",
+    testonly = 1,
+    srcs = [
+        "guest/init_programs.cc",
+        "guest/init_ram_disks.cc",
+        "guest/init_report.cc",
+        "guest/init_tools.cc",
+    ],
+    hdrs = [
+        "guest/init_programs.h",
+        "guest/init_ram_disks.h",
+        "guest/init_report.h",
+        "guest/init_tools.h",
+    ],
+    deps = [
+        ":environment",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:syscalls_extra",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "init_parts_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/init_parts_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment",
+        ":init_parts",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "init",
+    testonly = 1,
+    srcs = ["guest/init_main.cc"],
+    features = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    deps = [
+        ":cost_line",
+        ":cut_arm",
+        ":environment",
+        ":init_parts",
+        ":kernel_log",
+        ":null_terminated_span",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # What a guest test prints when it arms its target's power cut
 # (guest/cut_arm.h, row F1540 b2): the kernel log's out-of-memory and oops
-# lines, as guest/init's mem_report prints them, then the marker.
+# lines, as guest/init prints them, then the marker.
 cc_library(
     name = "cut_arm",
     testonly = 1,
@@ -1441,16 +1515,11 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["guest/cut_arm_test.cc"],
-    data = ["guest/init"],
-    env = {"GUEST_INIT": "$(rootpath guest/init)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":cut_arm",
         ":cut_boot",
-        ":test_environment_value",
         ":uml_verdict_lib",
-        "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:files",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -1652,7 +1721,7 @@ cc_binary(
     ],
 )
 
-# The binary guest/init (mem_report) and guest/lib.sh (a boot that is cut early)
+# The binary guest/init and guest/lib.sh (a boot that is cut early)
 # run: it reads the ring buffer with klogctl and prints the report. In /bin
 # of every initramfs that runs guest/init, as flight_recorder.
 #
@@ -2055,22 +2124,25 @@ qemu_cc_test(
     ],
 )
 
-# Step 26.17: the guest's cost accounting (guest/init: the CPU of the cgroup the
-# daemon runs in, and the program that puts it there) over canned cgroup files.
-host_sh_test(
-    name = "cost_report_test",
+# The program that puts a command in the cgroup of the test's cost.
+cc_test(
+    name = "cost_exec_test",
     size = "small",
     timeout = "short",
-    srcs = ["cost_report_test.sh"],
-    args = [
-        "$(location guest/init)",
-        "$(location guest/cost_lib.sh)",
+    srcs = ["cost_exec_test.cc"],
+    data = [":cost_report"],
+    env = {"COST_REPORT": "$(rootpath :cost_report)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment_value",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
     ],
-    data = [
-        "guest/cost_lib.sh",
-        "guest/init",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 # What guest/init waits on and reports, over fakes (init_waits_test.cc).
@@ -2082,7 +2154,6 @@ cc_test(
     data = [
         ":fake_tools",
         ":flight_recorder",
-        "guest/init",
         "//test/env:busybox",
         "//tools/base:testutil",
     ],
@@ -2090,7 +2161,6 @@ cc_test(
         "BUSYBOX": "$(rootpath //test/env:busybox)",
         "FAKE_TOOLS": "$(rootpath :fake_tools)",
         "FLIGHT_RECORDER": "$(rootpath :flight_recorder)",
-        "INIT": "$(rootpath guest/init)",
         "TESTUTIL": "$(rootpath //tools/base:testutil)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -2098,12 +2168,14 @@ cc_test(
         ":busybox_shell",
         ":environment",
         ":environment_of_this_process",
+        ":init_parts",
         ":test_environment_value",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -2121,22 +2193,21 @@ cc_test(
     timeout = "short",
     srcs = ["reclaim_counters_test.cc"],
     data = [
-        "guest/init",
         "//test/env:busybox",
         "//tools/base:testutil",
     ],
     env = {
         "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "INIT": "$(rootpath guest/init)",
         "TESTUTIL": "$(rootpath //tools/base:testutil)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
+        ":environment",
+        ":init_parts",
         ":test_environment_value",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:files",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -4085,7 +4156,7 @@ cc_test(
     srcs = ["uml_runner_coverage_test.cc"],
     data = [
         ":cov_collect",
-        ":fake_cov_script",
+        ":fake_llvm_tool",
         ":fake_qemu",
         ":fake_uml_host",
         ":uml_runner_main",
@@ -4093,7 +4164,7 @@ cc_test(
     ],
     env = {
         "COV_COLLECT": "$(rootpath :cov_collect)",
-        "FAKE_COV_SCRIPT": "$(rootpath :fake_cov_script)",
+        "FAKE_LLVM_TOOL": "$(rootpath :fake_llvm_tool)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "FAKE_UML_HOST": "$(rootpath :fake_uml_host)",
         "UML_RUNNER": "$(rootpath :uml_runner_main)",
@@ -4108,6 +4179,7 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],
 )
@@ -4123,9 +4195,29 @@ cc_library(
     features = ["-coverage"],
     visibility = ["//visibility:public"],
     deps = [
+        ":profile_export",
         "//bedrock:backing_syscalls",
-        "//bedrock:subprocess",
         "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_library(
+    name = "profile_export",
+    testonly = 1,
+    srcs = ["profile_export.cc"],
+    hdrs = ["profile_export.h"],
+    # For cov_collect, which must not be measured.
+    features = ["-coverage"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock/testonly:files",
+        "//bedrock:status",
+        "//bedrock:subprocess",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -4153,18 +4245,41 @@ cc_binary(
     ],
 )
 
-# Stands for scripts/cov-lcov.sh in the tests of cov_collect: writes its
-# arguments and the names of the profiles it is given to its lcov file.
-cc_binary(
-    name = "fake_cov_script",
-    testonly = 1,
-    srcs = ["fake_cov_script.cc"],
+# What becomes of the profiles of instrumented programs, with a stand-in for
+# llvm-profdata and llvm-cov.
+cc_test(
+    name = "profile_export_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["profile_export_test.cc"],
+    data = [":fake_llvm_tool"],
+    env = {"FAKE_LLVM_TOOL": "$(rootpath :fake_llvm_tool)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":environment",
-        ":environment_of_this_process",
+        ":profile_export",
+        ":test_environment_value",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "fake_llvm_tool",
+    testonly = 1,
+    srcs = ["fake_llvm_tool.cc"],
+    # Its stdout and COVERAGE_DIR are what a test looks at.
+    features = ["-coverage"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
         "//bedrock/testonly:files",
         "//bedrock:span_of",
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -4177,13 +4292,12 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["cov_collect_test.cc"],
-    data = [":fake_cov_script"],
-    env = {"FAKE_COV_SCRIPT": "$(rootpath :fake_cov_script)"},
+    data = [":fake_llvm_tool"],
+    env = {"FAKE_LLVM_TOOL": "$(rootpath :fake_llvm_tool)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":cov_collect_lib",
         ":test_environment_value",
-        "//bedrock:syscalls",
         "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -5277,7 +5391,7 @@ qemu_cc_test(
 )
 
 # The file system programs that a guest with RAM disks formats them with
-# (qemu_test.bzl, ram_disks; guest/ramdisk_lib.sh).
+# (qemu_test.bzl, ram_disks; guest/init_ram_disks.h).
 cc_library(
     name = "fstools_archive",
     testonly = 1,

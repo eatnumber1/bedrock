@@ -7,7 +7,6 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
@@ -23,8 +22,7 @@
 namespace dcfs {
 namespace {
 
-// What guest/init adds for the guests that need more than the image has.
-constexpr std::string_view kRamDisks = "ramdisk_lib.sh";
+// What guest/init runs to install a test in a systemd image.
 constexpr std::string_view kSystemd = "systemd_install.sh";
 
 // A character a file name does not start after or end before: the word the
@@ -54,10 +52,8 @@ std::vector<std::string> GuestClosureNames(std::string_view text,
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     line = absl::StripLeadingAsciiWhitespace(line);
     if (absl::StartsWith(line, "#")) continue;
-    // init has no extension, so any word of a line could be it: it is no one's
-    // dependency but the image's.
     for (const auto &[name, ignored] : texts) {
-      if (name != "init" && NamesHere(line, name)) names.insert(name);
+      if (NamesHere(line, name)) names.insert(name);
     }
   }
   return {names.begin(), names.end()};
@@ -67,7 +63,7 @@ absl::btree_map<std::string, std::vector<std::string>> GuestClosures(
     const GuestClosureTexts &texts) {
   absl::btree_map<std::string, std::vector<std::string>> direct;
   for (const auto &[name, text] : texts) {
-    if (name != "init") direct[name] = GuestClosureNames(text, texts);
+    direct[name] = GuestClosureNames(text, texts);
   }
   absl::btree_map<std::string, std::vector<std::string>> closures;
   for (const auto &[name, ignored] : direct) {
@@ -84,60 +80,6 @@ absl::btree_map<std::string, std::vector<std::string>> GuestClosures(
   }
   return closures;
 }
-
-namespace {
-
-// An error unless the names in guest/init are the image's scripts and the
-// ones for the guests it prepares further: a new name needs a decision here,
-// not a silent miss. With `systemd` the systemd image's must be there.
-absl::Status CheckRoles(const GuestClosureTexts &texts,
-                        const std::string &init_text,
-                        const std::vector<std::string> &image, bool systemd) {
-  bool has_systemd = texts.contains(std::string(kSystemd));
-  if (systemd && !has_systemd) {
-    return NotFoundErrorBuilder() << "a systemd image needs guest/" << kSystemd
-                                  << ", which the test's package does not have";
-  }
-  absl::btree_set<std::string> roles(image.begin(), image.end());
-  roles.insert(std::string(kRamDisks));
-  // A repository with no systemd image has not that image's script.
-  if (has_systemd) roles.insert(std::string(kSystemd));
-  std::vector<std::string> named = GuestClosureNames(init_text, texts);
-  if (absl::btree_set<std::string>(named.begin(), named.end()) != roles) {
-    return absl::FailedPreconditionError(absl::StrCat(
-        "guest/init names {", absl::StrJoin(named, " "),
-        "}, and the image, RAM disks and a systemd image account for {",
-        absl::StrJoin(roles, " "), "}"));
-  }
-  return absl::OkStatus();
-}
-
-// An error if a script of the image names another: the image holds each alone.
-absl::Status CheckImageNamesNothing(
-    const absl::btree_map<std::string, std::vector<std::string>> &closures,
-    const std::vector<std::string> &image) {
-  for (const std::string &held : image) {
-    if (!closures.at(held).empty()) {
-      return absl::FailedPreconditionError(
-          absl::StrCat(held, " is in the image and names ",
-                       absl::StrJoin(closures.at(held), " ")));
-    }
-  }
-  return absl::OkStatus();
-}
-
-}  // namespace
-
-namespace {
-
-// Whether `script` is a guest script that a test can run, or empty (a test
-// that runs a binary of its image).
-bool IsScript(const GuestClosureTexts &texts, std::string_view script) {
-  return script.empty() ||
-         (script != "init" && texts.contains(std::string(script)));
-}
-
-}  // namespace
 
 absl::btree_set<std::string> GuestHelpersNamed(
     const GuestClosureTexts &texts, const std::vector<std::string> &files,
@@ -218,33 +160,27 @@ absl::Status CheckGuestHelpers(const GuestClosureTexts &texts,
 }
 
 absl::StatusOr<GuestClosureScripts> GuestClosureScriptsFor(
-    const GuestClosureTexts &texts, std::string_view script, bool ram_disks,
-    bool systemd, const std::vector<std::string> &image,
+    const GuestClosureTexts &texts, std::string_view script, bool systemd,
     const absl::btree_map<std::string, std::string> &helpers) {
-  auto init = texts.find("init");
-  if (init == texts.end()) return absl::NotFoundError("no guest/init");
-  if (!IsScript(texts, script)) {
-    return absl::NotFoundError(absl::StrCat(script, " is not a guest script"));
-  }
-  absl::Status roles = CheckRoles(texts, init->second, image, systemd);
-  if (!roles.ok()) return roles;
+  std::vector<std::string> wanted;
+  if (!script.empty()) wanted.emplace_back(script);
+  if (systemd) wanted.emplace_back(kSystemd);
   auto closures = GuestClosures(texts);
-  absl::Status held = CheckImageNamesNothing(closures, image);
-  if (!held.ok()) return held;
   absl::btree_set<std::string> files;
-  for (const std::string &wanted :
-       {std::string(script), std::string(ram_disks ? kRamDisks : ""),
-        std::string(systemd ? kSystemd : "")}) {
-    if (wanted.empty()) continue;
-    files.insert(wanted);
-    files.insert(closures.at(wanted).begin(), closures.at(wanted).end());
+  for (const std::string &name : wanted) {
+    auto closure = closures.find(name);
+    if (closure == closures.end()) {
+      return NotFoundErrorBuilder()
+             << "the test needs guest/" << name << ", which its package does "
+             << "not have";
+    }
+    files.insert(name);
+    files.insert(closure->second.begin(), closure->second.end());
   }
   GuestClosureScripts scripts;
   scripts.list.assign(files.begin(), files.end());
   absl::btree_map<std::string, std::string> archived;
-  for (const std::string &file : files) {
-    if (!absl::c_linear_search(image, file)) archived[file] = texts.at(file);
-  }
+  for (const std::string &file : files) archived[file] = texts.at(file);
   scripts.archive = ScriptsArchive(archived, helpers);
   return scripts;
 }

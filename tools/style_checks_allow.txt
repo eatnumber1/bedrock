@@ -218,12 +218,9 @@ test/qemu/cost_line.cc|DaemonCountsReport|status_dropped|1
 test/qemu/cost_line.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 test/qemu/cost_report.cc|<file scope>|cppcoreguidelines-use-enum-class|2
 test/qemu/cost_report.cc|main|pointer_without_nullability|1
-test/qemu/cov_collect.cc|CollectCoverage|status_without_builder|1
 test/qemu/cov_collect.cc|ExtractProfiles|status_without_builder|2
 test/qemu/cov_collect.cc|ParseOctal|status_without_builder|1
-test/qemu/cov_collect.cc|ToolsDirectory|status_without_builder|1
 test/qemu/cov_collect_main.cc|ParseArguments|pointer_without_nullability|1
-test/qemu/cov_collect_main.cc|ReadEnvironment|pointer_without_nullability|1
 test/qemu/cov_collect_main.cc|main|pointer_without_nullability|1
 test/qemu/cpio_newc.cc|CpioAddEntry|pointer_without_nullability|1
 test/qemu/cpio_newc.cc|CpioAddTrailer|pointer_without_nullability|1
@@ -234,7 +231,6 @@ test/qemu/environment_probe.cc|main|pointer_without_nullability|1
 test/qemu/environment_probe_test.cc|Probe|status_dropped|1
 test/qemu/fake_clock.cc|main|pointer_without_nullability|1
 test/qemu/fake_clock.cc|main|status_dropped|1
-test/qemu/fake_cov_script.cc|main|pointer_without_nullability|1
 test/qemu/fake_qemu.cc|main|pointer_without_nullability|1
 test/qemu/fake_qemu.cc|main|status_dropped|1
 test/qemu/fake_taskset.cc|main|pointer_without_nullability|1
@@ -347,10 +343,7 @@ test/qemu/guest/time_travel_schedule_test.cc|main|pointer_without_nullability|1
 test/qemu/guest/time_travel_schedule_test.cc|operator()|pointer_without_nullability|1
 test/qemu/guest/time_travel_schedule_test.cc|RequestsCompleted|status_without_builder|2
 test/qemu/guest_closure.cc|CheckGuestHelpers|status_without_builder|3
-test/qemu/guest_closure.cc|CheckImageNamesNothing|status_without_builder|1
 test/qemu/guest_closure.cc|CheckNoBuiltNames|status_without_builder|1
-test/qemu/guest_closure.cc|CheckRoles|status_without_builder|1
-test/qemu/guest_closure.cc|GuestClosureScriptsFor|status_without_builder|2
 test/qemu/guest_margin.cc|FindOverhead|pointer_without_nullability|1
 test/qemu/guest_margin.cc|SizeOf|pointer_without_nullability|2
 test/qemu/guest_margin.cc|ParseMarginGuests|status_without_builder|4
@@ -777,9 +770,7 @@ third_party/linux/uml_smoke_init.cc|main|failure_dropped|1
 third_party/linux/uml_smoke_test.cc|RunChild|failure_dropped|5
 third_party/linux/uml_smoke_test.cc|Spawn|failure_dropped|2
 test/qemu/cost_line.cc|CostShardWordFromEnvironment|absent_value_default|2
-test/qemu/cov_collect_main.cc|ReadEnvironment|absent_value_default|1
 test/qemu/environment_of_this_process.cc|ValueInEnvironment|absent_value_default|1
-test/qemu/fake_cov_script.cc|main|absent_value_default|1
 test/qemu/fake_qemu.cc|AppendShellEnvironment|absent_value_default|1
 test/qemu/fake_taskset.cc|main|absent_value_default|1
 test/qemu/fake_tool.cc|main|absent_value_default|1

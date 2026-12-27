@@ -245,8 +245,8 @@ int main(int argc, char **argv, char **envp) {
   std::string_view base =
       slash == std::string_view::npos ? name : name.substr(slash + 1);
   if (base == "reboot") return PowerOff();
-  // guest/init's finish() runs this by its path: the shell would run its own
-  // reboot applet (a restart of the UML kernel) for the name.
+  // guest/init's Finish runs this by its path: the busybox's reboot would
+  // restart the UML kernel.
   std::vector<std::string> environment = {"DCFS_REBOOT=/bin/reboot"};
   for (std::string_view entry : dcfs::NullTerminatedSpan(envp)) {
     environment.emplace_back(entry);

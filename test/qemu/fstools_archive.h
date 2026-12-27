@@ -3,7 +3,7 @@
 // (qemu_test's `ram_disks`): mke2fs, mkfs.xfs and mkfs.btrfs, glibc's loader,
 // the libraries they need, and the mke2fs profile, all under /opt/fstools. The
 // guest runs each program through that loader with --library-path
-// (guest/ramdisk_lib.sh), so none of the guest's own libraries is needed.
+// (guest/init_ram_disks.h), so none of the guest's own libraries is needed.
 #ifndef TEST_QEMU_FSTOOLS_ARCHIVE_H_
 #define TEST_QEMU_FSTOOLS_ARCHIVE_H_
 

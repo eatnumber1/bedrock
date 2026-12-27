@@ -89,7 +89,7 @@ bool CopyToStdout(const std::string &path) {
 
 // Writes the file at `tar` over the start of the image of the coverage disk
 // the command line names (dcfs_cov=/dev/vd<letter>, with the ubd<n>= word of
-// that letter, as uml_runner gives it): what a guest's dump_profraw leaves.
+// that letter, as uml_runner gives it): what a guest's DumpProfiles leaves.
 // True too for a tool, which has no such word.
 bool WriteCoverageTar(const std::string &tar,
                       std::span<const std::string_view> args) {

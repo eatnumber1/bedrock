@@ -63,7 +63,7 @@ holds the time limits and reads the host's load (`//test/qemu:pressure_probe`).
 - `--flight-check PROGRAM`: `PROGRAM --qemu-args DIR` prints more arguments for
   QEMU, and `PROGRAM --check DIR` judges what the guest left in DIR.
 - `--keep-disks DIR`, `--log-name NAME`: where the disk images and the log go.
-- `--cov-script`, `--cov-llvm-profdata`, `--cov-llvm-cov`, `--cov-collect`,
+- `--cov-llvm-profdata`, `--cov-llvm-cov`, `--cov-collect`,
   `--cov-object`: what makes an lcov file of the guest's profiles
   ([coverage.bzl](coverage.bzl)).
 

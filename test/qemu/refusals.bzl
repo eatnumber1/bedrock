@@ -915,7 +915,7 @@ def device_refusal(label, devices, known):
         )
     return None
 
-def scripts_cpio_name(script, ram_disks, systemd):
+def scripts_cpio_name(script, systemd):
     """The name of the archive of a test's guest scripts (qemu_test.bzl).
 
     A double underscore, which no script's name holds, sets off each
@@ -926,15 +926,14 @@ def scripts_cpio_name(script, ram_disks, systemd):
     Args:
         script: the guest script's file name, e.g. "cancel.sh"; "" for a
             test whose program is a binary in its image.
-        ram_disks: whether the test's disks are the guest's RAM.
         systemd: whether the test boots a systemd image.
 
     Returns:
         The rule's name, without the `_cpio`.
     """
     return "scripts_" + (script[:-len(".sh")] if script else "_none") + (
-        "__ram" if ram_disks else ""
-    ) + ("__systemd" if systemd else "")
+        "__systemd" if systemd else ""
+    )
 
 def scripts_cpio_refusal(script, existing_cmd, cmd):
     """Why qemu_test refuses to share an archive rule, or None.

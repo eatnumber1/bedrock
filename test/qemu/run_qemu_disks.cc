@@ -326,14 +326,14 @@ absl::Status DiskMaker::MakeSystemd() {
 }
 
 // The disk that the guest writes a tar of its coverage profiles to
-// (guest/init, dump_profraw): the serial console moves about 8 KB/s, too slow
-// for profiles of a few MB. Only `bazel coverage` sets COVERAGE_DIR, and only
-// then are the tools given (coverage.bzl).
+// (guest/init_report.h, DumpProfiles): the serial console moves about 8 KB/s,
+// too slow for profiles of a few MB. Only `bazel coverage` sets COVERAGE_DIR,
+// and only then are the tools given (coverage.bzl).
 absl::Status DiskMaker::MakeCoverage() {
   constexpr int64_t kBytes = int64_t{256} << 20;
   if (host_.Get("COVERAGE_DIR").empty() || options_.cov_objects.empty() ||
       options_.cov_profdata.empty() || options_.cov_llvm_cov.empty() ||
-      options_.cov_script.empty() || options_.cov_collect.empty()) {
+      options_.cov_collect.empty()) {
     return absl::OkStatus();
   }
   disks_.coverage_image = absl::StrCat(directory_, "/coverage.img");

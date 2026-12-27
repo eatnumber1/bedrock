@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Prints KernelOopsReport (guest/kernel_oops.h) of the kernel's ring buffer,
-// for guest/init's mem_report and the guests that are cut early. Exit
+// for guest/init's report and the guests that are cut early. Exit
 // status 0 whether or not the log has a failure (the host's verdict reads
 // the KERNEL-OOPS: lines); 1 when the ring buffer cannot be read.
 #include <string>

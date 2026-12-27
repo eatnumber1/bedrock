@@ -3,8 +3,8 @@
 
 The guest is the one a qemu_test has, and its script runs as root. It finds the
 step's inputs in /in and leaves the outputs in /out, which goes to a disk as a
-tar once the script has succeeded (guest/init, write_out); guest_run_main.cc
-takes the files from there. A guest that fails fails the build, which prints the
+tar once the script has succeeded (guest/init_main.cc, WriteOutputs);
+guest_run_main.cc takes the files from there. A guest that fails fails the build, which prints the
 guest's console.
 """
 
@@ -200,7 +200,7 @@ def guest_run(
         testonly = True,
         archives = [
             modules_cpio(test_modules(disks, [], rootfs != None)),
-            scripts_cpio(script, False, False, {}, []),
+            scripts_cpio(script, False, {}, []),
         ] + ([name + "_inputs.cpio.gz"] if inputs else []),
         disk_mb = disk_mb,
         disks = [":".join(disk) for disk in disks],

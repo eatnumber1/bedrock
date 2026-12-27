@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// make_scripts_archive [--script=NAME] --list=FILE [--image=NAME]...
-// [--ram-disks] [--systemd] [--rare=NAME]... [--helper=NAME]... FILE...:
-// the guest scripts a test needs, from all of them (FILE..., guest/init among
-// them). Writes the archive of what the guest gets after the image to
-// standard output, for qemu_test.bzl's genrule to compress, and the names of
-// everything the test's scripts need to FILE. The archive holds the --helper
-// programs too (the rare helpers of row F2007: --rare names every one), which
-// have to be exactly the rare ones the scripts name; each is a FILE of that
-// name, and is not read as a script.
+// make_scripts_archive [--script=NAME] --list=FILE [--systemd] [--rare=NAME]...
+// [--helper=NAME]... FILE...:
+// the guest scripts a test needs, from all of them (FILE...). Writes the
+// archive of what the guest gets after the image to standard output, for
+// qemu_test.bzl's genrule to compress, and the names of everything the test's
+// scripts need to FILE. The archive holds the --helper programs too (the rare
+// helpers of row F2007: --rare names every one), which have to be exactly the
+// rare ones the scripts name; each is a FILE of that name, and is not read as a
+// script.
 #include <cstddef>
 #include <cstdio>
 #include <fstream>
@@ -41,11 +41,9 @@ int Fail(const std::string &what) {
 struct Options {
   std::string script;
   std::string list;
-  std::vector<std::string> image;
   std::vector<std::string> paths;
   absl::btree_set<std::string> rare;
   std::vector<std::string> helpers;
-  bool ram_disks = false;
   bool systemd = false;
 };
 
@@ -57,14 +55,10 @@ Options ParseArguments(const std::vector<std::string> &args) {
       options.script = argument;
     } else if (absl::ConsumePrefix(&argument, "--list=")) {
       options.list = argument;
-    } else if (absl::ConsumePrefix(&argument, "--image=")) {
-      options.image.emplace_back(argument);
     } else if (absl::ConsumePrefix(&argument, "--rare=")) {
       options.rare.emplace(argument);
     } else if (absl::ConsumePrefix(&argument, "--helper=")) {
       options.helpers.emplace_back(argument);
-    } else if (argument == "--ram-disks") {
-      options.ram_disks = true;
     } else if (argument == "--systemd") {
       options.systemd = true;
     } else {
@@ -117,8 +111,7 @@ int main(int argc, char **argv) {
     provided.insert(name);
   }
   absl::StatusOr<dcfs::GuestClosureScripts> scripts =
-      dcfs::GuestClosureScriptsFor(*texts, options.script, options.ram_disks,
-                                   options.systemd, options.image,
+      dcfs::GuestClosureScriptsFor(*texts, options.script, options.systemd,
                                    helper_bytes);
   if (!scripts.ok()) return Fail(scripts.status().ToString());
   absl::Status helpers =
