@@ -86,7 +86,7 @@ whatever depends on it, which gives Abseil's `RETURN_IF_ERROR` and
 ### The toolchain
 
 The libraries are C++20 and are built with the toolchain of this repository:
-LLVM 22, libc++ and Debian's glibc headers, all pinned. Linux on x86-64 only.
+LLVM 23, libc++ and Debian's glibc headers, all pinned. Linux on x86-64 only.
 
 ```starlark
 llvm = use_extension("@bedrock//third_party/llvm:toolchain.bzl", "toolchain")

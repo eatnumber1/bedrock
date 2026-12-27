@@ -97,8 +97,9 @@ absl::Status MarkProducedByDcfs(absl::Status status) {
   return error == 0 ? std::move(status) : OfErrno(kProduced, error);
 }
 
-// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names, as the
-// symbols they override.
+// The linker resolves the names, as the symbols they override, and each returns
+// the type that its symbol returns.
+// NOLINTBEGIN(misc-use-internal-linkage,modernize-use-string-view)
 
 // For an errno what absl::ErrnoToStatus, which the real ErrnoToStatus calls,
 // gives it.
@@ -178,6 +179,6 @@ NoMessage(uintptr_t inlined, std::string_view, std::source_location) __asm__(
 uintptr_t NoMessage(uintptr_t inlined, std::string_view, std::source_location) {
   return inlined;
 }
-// NOLINTEND(misc-use-internal-linkage)
+// NOLINTEND(misc-use-internal-linkage,modernize-use-string-view)
 
 }  // namespace bedrock
