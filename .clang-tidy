@@ -71,7 +71,6 @@ Checks: >
   cppcoreguidelines-macro-usage,
   cppcoreguidelines-avoid-capturing-lambda-coroutines,
   cppcoreguidelines-avoid-magic-numbers,
-  cppcoreguidelines-avoid-reference-coroutine-parameters,
   cppcoreguidelines-init-variables,
   cppcoreguidelines-interfaces-global-init,
   cppcoreguidelines-misleading-capture-default-by-value,

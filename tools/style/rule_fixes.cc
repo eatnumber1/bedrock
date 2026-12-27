@@ -89,6 +89,11 @@ constexpr MatcherFix kMatcherFixes[] = {
             "wait for an operation of your own with co::OnRing or "
             "co::Blocking; what is missing there belongs there",
      .rule_file = "one-coroutine-library.md"},
+    {.rule = "coroutine_reference",
+     .fix = "return ringwork's co::Co or co::Generator, whose caller waits, or "
+            "take the parameter by value; await such a coroutine where it is "
+            "called, or keep a co::Generator in a local variable",
+     .rule_file = "references-in-coroutines.md"},
     {.rule = "dcfs_qualified_inside_dcfs",
      .fix = "drop the dcfs:: qualifier inside namespace dcfs, and "
             "bedrock:: inside bedrock",
