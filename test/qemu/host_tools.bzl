@@ -7,8 +7,8 @@ runs the applet its argv[0] names. run_qemu and host_sh_launcher
 machine that runs the test.
 """
 
-# The commands the host scripts run by name (run_qemu, cov-lcov.sh,
-# the host_sh_test scripts).
+# The commands the host scripts run by name (run_qemu and the
+# host_sh_test scripts).
 # //test/qemu:host_script_commands_test fails when a host script names another.
 HOST_TOOL_APPLETS = [
     "awk",

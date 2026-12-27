@@ -35,7 +35,6 @@ struct RunQemuOptions {
   std::string log_name;
   std::string flight_check;
   std::string cmdline;  // the words of every --cmdline, joined by a space
-  std::string cov_script;
   std::string cov_profdata;
   std::string cov_llvm_cov;
   std::string cov_collect;
