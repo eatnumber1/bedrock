@@ -4,7 +4,10 @@
 #include <type_traits>
 
 #if __has_feature(realtime_sanitizer)
+#include <sys/resource.h>
 #include <unistd.h>
+
+#include <cstdint>
 #endif
 
 #include "gtest/gtest.h"
@@ -35,6 +38,20 @@ void Sleep() [[clang::nonblocking]] {
 TEST(BlockOnPurposeTest, IsNoFindingOfRealtimeSanitizerAndCountsItsWaits) {
   Sleep();
   EXPECT_GE(WaitsOnPurpose(), 1);
+}
+
+// A wait counted twice would hide one that is not on purpose.
+TEST(BlockOnPurposeTest, CountsAWaitOnceWhenOneIsInAnother) {
+  struct rusage usage = {};
+  ASSERT_EQ(getrusage(RUSAGE_THREAD, &usage), 0);
+  int64_t waited = usage.ru_nvcsw;
+  int64_t on_purpose = WaitsOnPurpose();
+  BlockOnPurpose("a test", [] {
+    Sleep();
+    Sleep();
+  });
+  ASSERT_EQ(getrusage(RUSAGE_THREAD, &usage), 0);
+  EXPECT_LE(WaitsOnPurpose() - on_purpose, usage.ru_nvcsw - waited);
 }
 #else
 TEST(BlockOnPurposeTest, CountsNothingWithoutRealtimeSanitizer) {
