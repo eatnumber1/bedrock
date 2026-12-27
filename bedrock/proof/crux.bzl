@@ -61,10 +61,11 @@ def crux_module(
     for the first match in each line of the module's text, before the rest is
     rewritten (crux_module.h): a call of what crux-llvm cannot read becomes one
     of a stand-in. Integers of less than a byte are widened
-    (narrow_integers.h). With `ready` it does none of this, only what LLVM 23
-    needs: for a module that is made for crux-llvm in another way. `library` is
-    bitcode of which what `bc` needs is linked with it. Last, the record of
-    LLVM 23 that crux-llvm 0.12 refuses is hidden from it (guid_list.h).
+    (narrow_integers.h). With `ready` it does none of this: for a module that is
+    made for crux-llvm in another way. `library` is bitcode of which what `bc`
+    needs is linked with it. In every module a function copies the structs it is
+    given by value (by_value.h), and what LLVM 23 writes is made what crux-llvm
+    0.12 reads; last, the record that it refuses is hidden (guid_list.h).
     """
     if library and extract:
         fail("%s: a module with a library is not cut" % name)
