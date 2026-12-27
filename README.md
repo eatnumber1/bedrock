@@ -205,6 +205,9 @@ BuildBuddy if the repository has the secret `BUILDBUDDY_API_KEY`. The tests with
 the tag `requires-root` need root, which they have there. On a machine, run them
 with `--strategy=TestRunner=local --run_under="sudo -E"`.
 
+`--config=asan`, `--config=ubsan` and `--config=tsan` build with a sanitizer. CI
+runs the libraries' tests with the last, ThreadSanitizer.
+
 The tests of the libraries that need root, a kernel of their own or code of
 dircachefs are in dircachefs still, whose tests run in a virtual machine:
 `syscalls_test`, `syscalls_process_test`, `proc_status_test` and, of
