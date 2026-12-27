@@ -7,8 +7,12 @@
 // stands for the mkfs tools, which run_qemu wants as built paths. A guest
 // whose command line has the word FAKE_QEMU_STAYS_AT names (dcfs_boot=1, the
 // boot a power cut kills) goes on running after its last line, until killed.
-// FAKE_QEMU_ENV names a file it appends its PATH and SHELL to.
+// FAKE_QEMU_ENV names a file it appends its PATH and SHELL to. With
+// FAKE_QEMU_LAST_WORDS its serial output comes only once it has ended. As a
+// flight check (--flight-check) it adds no device, and its check fails.
 #include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/types.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -18,8 +22,10 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -27,6 +33,8 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/span_of.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/files.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
@@ -114,6 +122,56 @@ bool WriteCoverageTar(const std::string &tar,
          dcfs::BackingPwrite(*disk, bytes->data(), bytes->size(), 0).ok();
 }
 
+// Writes what the tests that name a file for it ask to be told, and a guest's
+// coverage disk.
+bool TakeNotes(const dcfs::Environment &environment,
+               std::span<const std::string_view> args) {
+  // For a test of the command line (run_qemu_disks_test): the arguments, a
+  // guest's and a mkfs tool's alike, one to a line.
+  if (std::optional<std::string> list = environment.Get("FAKE_QEMU_ARGS")) {
+    if (!AppendArguments(*list, args)) return false;
+  }
+  // For a test of the shell that runs run_qemu (run_qemu_boot_test).
+  if (std::optional<std::string> list = environment.Get("FAKE_QEMU_ENV")) {
+    if (!AppendShellEnvironment(*list, environment)) return false;
+  }
+  // For a test of a guest's coverage disk (uml_runner_coverage_test).
+  if (std::optional<std::string> tar = environment.Get("FAKE_QEMU_COV_TAR")) {
+    if (!WriteCoverageTar(*tar, args)) return false;
+  }
+  return true;
+}
+
+// The exit status of a call that is no guest's: --version, or one of a flight
+// check's two.
+std::optional<int> Answer(std::span<const std::string_view> args) {
+  if (args.empty()) return std::nullopt;
+  if (args[0] == "--version") {
+    absl::PrintF("fake qemu 0\n");
+    return 0;
+  }
+  if (args[0] == "--qemu-args") return 0;
+  if (args[0] == "--check") return 1;
+  return std::nullopt;
+}
+
+// Leaves a process that returns true here once this one has ended; this one
+// returns false.
+absl::StatusOr<bool> OutliveThisProcess() {
+  ASSIGN_OR_RETURN(auto ends,
+                   dcfs::syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSIGN_OR_RETURN(pid_t child, dcfs::syscalls::fork());
+  if (child != 0) {
+    // Open until this process ends, however it does.
+    std::move(ends.first).Leak();
+    return false;
+  }
+  RETURN_IF_ERROR(ends.first.Close());
+  char none = 0;
+  RETURN_IF_ERROR(dcfs::BackingRead(ends.second, &none, 1).status());
+  return true;
+}
+
 // Goes on running until the harness kills it, if an argument has the word.
 void StayIfNamed(const std::optional<std::string> &stays_at,
                  std::span<const std::string_view> args) {
@@ -131,29 +189,25 @@ int main(int argc, char **argv) {
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::span<char *> rest = argv_span.subspan(1);
   std::vector<std::string_view> args(rest.begin(), rest.end());
-  if (!args.empty() && args[0] == "--version") {
-    absl::PrintF("fake qemu 0\n");
-    return 0;
-  }
+  if (std::optional<int> status = Answer(args)) return *status;
   absl::StatusOr<dcfs::Environment> environment =
       dcfs::EnvironmentOfThisProcess();
   if (!environment.ok()) return 1;
   std::optional<std::string> path = environment->Get("FAKE_QEMU_SERIAL");
   if (!path.has_value()) return 0;
-  // For a test of the command line (run_qemu_disks_test): the arguments, a
-  // guest's and a mkfs tool's alike, one to a line.
-  if (std::optional<std::string> list = environment->Get("FAKE_QEMU_ARGS")) {
-    if (!AppendArguments(*list, args)) return 1;
+  if (!TakeNotes(*environment, args)) return 1;
+  bool outlives = false;
+  if (environment->Get("FAKE_QEMU_LAST_WORDS").has_value()) {
+    absl::StatusOr<bool> outlived = OutliveThisProcess();
+    if (!outlived.ok()) {
+      absl::FPrintF(stderr, "fake_qemu: %v\n", outlived.status());
+      return 1;
+    }
+    outlives = *outlived;
+    if (!outlives) path.reset();
   }
-  // For a test of the shell that runs run_qemu (run_qemu_boot_test).
-  if (std::optional<std::string> list = environment->Get("FAKE_QEMU_ENV")) {
-    if (!AppendShellEnvironment(*list, *environment)) return 1;
-  }
-  // For a test of a guest's coverage disk (uml_runner_coverage_test).
-  if (std::optional<std::string> tar = environment->Get("FAKE_QEMU_COV_TAR")) {
-    if (!WriteCoverageTar(*tar, args)) return 1;
-  }
-  if (!CopyToStdout(BootLog(*path, args))) return 1;
+  if (path.has_value() && !CopyToStdout(BootLog(*path, args))) return 1;
+  if (outlives) return 0;
   StayIfNamed(environment->Get("FAKE_QEMU_STAYS_AT"), args);
   return 0;
 }
