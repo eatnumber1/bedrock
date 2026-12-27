@@ -974,20 +974,29 @@ static int cmd_waitmount(const char *mountpoint, const char *mode,
   }
 }
 
+/* An inotify descriptor that watches the directory of `path` for `events`; -1
+ * with the error printed. */
+static int watch_directory_of(const char *path, uint32_t events) {
+  char *copy = strdup(path); /* dirname(3) writes into it */
+  int ifd = copy == NULL ? -1 : inotify_init1(IN_CLOEXEC);
+
+  if (ifd == -1 || inotify_add_watch(ifd, dirname(copy), events) == -1) {
+    print_err(errno);
+    if (ifd != -1) close(ifd);
+    ifd = -1;
+  }
+  free(copy);
+  return ifd;
+}
+
 static int cmd_waitline(const char *file, const char *text,
                         const char *pid_str) {
   static char contents[1 << 20];
-  char *dir_copy = strdup(file);
-  int ifd, gone, pfd;
+  int ifd = watch_directory_of(
+      file, IN_MODIFY | IN_CLOSE_WRITE | IN_CREATE | IN_MOVED_TO);
+  int gone, pfd;
 
-  if (dir_copy == NULL) return 2;
-  ifd = inotify_init1(IN_CLOEXEC);
-  if (ifd == -1 || inotify_add_watch(ifd, dirname(dir_copy),
-                                     IN_MODIFY | IN_CLOSE_WRITE | IN_CREATE |
-                                         IN_MOVED_TO) == -1) {
-    print_err(errno);
-    return 2;
-  }
+  if (ifd == -1) return 2;
   pfd = watch_pid(pid_str, &gone);
   for (;;) {
     struct pollfd fds[2];
@@ -1018,17 +1027,11 @@ static int cmd_waitline(const char *file, const char *text,
 }
 
 static int cmd_waitpath(const char *path, const char *pid_str) {
-  char *dir_copy = strdup(path);
+  int ifd = watch_directory_of(path, IN_CREATE | IN_MOVED_TO);
   struct stat st;
-  int ifd, gone, pfd;
+  int gone, pfd;
 
-  if (dir_copy == NULL) return 2;
-  ifd = inotify_init1(IN_CLOEXEC);
-  if (ifd == -1 || inotify_add_watch(ifd, dirname(dir_copy),
-                                     IN_CREATE | IN_MOVED_TO) == -1) {
-    print_err(errno);
-    return 2;
-  }
+  if (ifd == -1) return 2;
   pfd = watch_pid(pid_str, &gone);
   for (;;) {
     struct pollfd fds[2];
