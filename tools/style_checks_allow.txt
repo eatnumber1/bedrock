@@ -460,7 +460,6 @@ test/qemu/uml_time_travel_host.cc|ApplyCut|status_without_builder|1
 test/qemu/uml_time_travel_host.cc|EndWithoutCut|status_without_builder|2
 test/qemu/uml_time_travel_host.cc|PairUmlTimeTravelHostDisks|status_without_builder|3
 test/qemu/uml_time_travel_host.h|<file scope>|pointer_without_nullability|4
-test/qemu/uml_time_travel_host_main.cc|ABSL_FLAG|pointer_without_nullability|12
 test/qemu/uml_time_travel_host_main.cc|main|pointer_without_nullability|1
 test/qemu/uml_time_travel_host_main.cc|main|status_without_builder|1
 test/qemu/uml_time_travel_host_test.cc|TEST_F|status_without_builder|6
@@ -530,7 +529,6 @@ third_party/debian/tree_links.cc|FormatReport|iterator_pair_algorithm|2
 third_party/debian/tree_links.cc|Links|iterator_pair_algorithm|1
 third_party/debian/tree_links.cc|ReversedParts|iterator_pair_algorithm|1
 third_party/debian/tree_links_main.cc|main|pointer_without_nullability|1
-third_party/linux/need_fragment_main.cc|ABSL_FLAG|pointer_without_nullability|6
 third_party/linux/need_fragment_main.cc|main|pointer_without_nullability|1
 third_party/linux/need_fragment_main.cc|Run|status_without_builder|1
 third_party/linux/need_fragment_test.cc|ReadPath|status_dropped|1
