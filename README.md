@@ -129,6 +129,16 @@ judges only the directories that three files name: `HeaderFilterRegex` in
 passes unread**, so add yours here first. `bedrock`, `dcfs`, `fusewire`,
 `refold`, `tools` and `examples` are there.
 
+To approve macros of your own, have a `.clang-tidy` too: the lint asks
+`.clang-tidy` which macro names it may pass. Copy the one here, export it from
+your root package, and name it in your `.bazelrc`:
+
+```
+build --@bedrock//tools/style_matchers:clang_tidy_config=//:.clang-tidy
+```
+
+Its `HeaderFilterRegex` must stay the one here; the build refuses another.
+
 ### Proofs
 
 `bedrock/proof` compiles a library to LLVM bitcode, runs crux-llvm on it for
