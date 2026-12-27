@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# What //tools/blocking has to find, and to pass. The lint does not read this
+# package: it is written wrong on purpose.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//tools/blocking:blocking_calls.bzl", "blocking_calls_test")
+
+# Coroutines that block and others that do not, for :example_test.
+cc_library(
+    name = "example",
+    testonly = True,
+    srcs = ["example.cc"],
+    # Nothing declares or calls the examples, and a class of theirs has its
+    # table here.
+    copts = [
+        "-Wno-missing-prototypes",
+        "-Wno-weak-vtables",
+    ],
+    deps = [
+        "//bedrock:blocking",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//tools/style_matchers:coroutines_fixture",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/log",
+        "@absl//absl/log:check",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/synchronization",
+        "@absl//absl/time",
+    ],
+)
+
+# A library that blocks in all the ways that the check knows, and in others that
+# it has to pass.
+blocking_calls_test(
+    name = "example_test",
+    dep = ":example",
+    finds = [
+        "dcfs::blocks::InACallback -> fsync",
+        "dcfs::blocks::InAHelper -> fsync",
+        "dcfs::blocks::InAHiddenNamesakeOfLibc -> fsync",
+        "dcfs::blocks::InALock -> absl::Mutex::lock",
+        "dcfs::blocks::InANamesakeOfLibc -> fsync",
+        "dcfs::blocks::InAVirtualMethod -> sleep",
+        "dcfs::blocks::InTheRingsPreparation -> fsync",
+    ],
+)

@@ -55,6 +55,12 @@ constexpr MatcherFix kMatcherFixes[] = {
             "like); a lambda or absl::bind_front for std::bind; absl::Time "
             "and absl::Duration for std::chrono (never to wait)",
      .rule_file = "banned-std-names.md"},
+    {.rule = "blocking_in_coroutine",
+     .fix = "await the call's namesake in co::syscalls, or "
+            "co::Blocking([&] { ... }) for any other; a call that has to block "
+            "here is bedrock::BlockOnPurpose(\"why\", [&] { ... }). A lock "
+            "that other threads take is taken in co::Blocking, or not at all",
+     .rule_file = "no-blocking-in-coroutines.md"},
     {.rule = "capturing_mutating_lambda",
      .fix = "return the value or pass the state as a parameter, instead of "
             "changing a captured variable from a lambda",
@@ -78,6 +84,11 @@ constexpr MatcherFix kMatcherFixes[] = {
             "scopes take the recorder first, which is the rule's one "
             "exception)",
      .rule_file = "context-first.md"},
+    {.rule = "coroutine_promise",
+     .fix = "write the coroutine with ringwork's co::Co or co::Generator, and "
+            "wait for an operation of your own with co::OnRing or "
+            "co::Blocking; what is missing there belongs there",
+     .rule_file = "one-coroutine-library.md"},
     {.rule = "dcfs_qualified_inside_dcfs",
      .fix = "drop the dcfs:: qualifier inside namespace dcfs, and "
             "bedrock:: inside bedrock",

@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Finds the calls that may block in what a coroutine calls (blocking_calls.bzl).
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(features = ["layering_check"])
+
+exports_files(
+    ["calls.txt"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "call_graph",
+    srcs = ["call_graph.cc"],
+    hdrs = ["call_graph.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "blocking_calls_lib",
+    srcs = ["blocking_calls.cc"],
+    hdrs = ["blocking_calls.h"],
+    deps = [
+        ":call_graph",
+        "//bedrock:status",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_binary(
+    name = "blocking",
+    srcs = ["blocking_calls_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":blocking_calls_lib",
+        ":call_graph",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_library(
+    name = "report",
+    srcs = ["report.cc"],
+    hdrs = ["report.h"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+# The main of a blocking_calls_test.
+cc_library(
+    name = "report_test_main",
+    testonly = True,
+    srcs = ["report_test_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":report",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "report_test",
+    size = "small",
+    srcs = ["report_test.cc"],
+    deps = [
+        ":report",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "call_graph_test",
+    size = "small",
+    srcs = ["call_graph_test.cc"],
+    deps = [
+        ":call_graph",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "blocking_calls_unit_test",
+    size = "small",
+    srcs = ["blocking_calls_unit_test.cc"],
+    deps = [
+        ":blocking_calls_lib",
+        ":call_graph",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# calls.txt against the lists of the matcher.
+cc_test(
+    name = "calls_test",
+    size = "small",
+    srcs = ["calls_test.cc"],
+    data = [
+        "calls.txt",
+        "//tools:raw_syscalls_names.txt",
+        "//tools/style_matchers:matchers",
+    ],
+    deps = [
+        ":blocking_calls_lib",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+style_findings_here()

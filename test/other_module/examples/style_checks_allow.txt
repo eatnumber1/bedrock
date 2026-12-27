@@ -2,3 +2,6 @@
 any_directory/findings.h|<file scope>|nested_dcfs_namespace|1
 any_directory/findings.h|Twice|readability-identifier-naming|1
 any_directory/findings.h|lower_case|function_names|1
+# Coroutines without ringwork, for the examples of proofs and of blocking calls.
+examples/blocking_coroutine.h|struct promise_type {|coroutine_promise|1
+examples/count_test.cc|struct promise_type {|coroutine_promise|1

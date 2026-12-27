@@ -59,6 +59,24 @@ cc_library(
     ],
 )
 
+# A call that blocks a coroutine on purpose, with its reason (blocking.h).
+cc_library(
+    name = "blocking",
+    hdrs = ["blocking.h"],
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "blocking_test",
+    size = "small",
+    srcs = ["blocking_test.cc"],
+    deps = [
+        ":blocking",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A set of capabilities (capability_set.h): what capget(2) and /proc report.
 cc_library(
     name = "capability_set",
