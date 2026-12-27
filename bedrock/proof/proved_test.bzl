@@ -12,6 +12,16 @@ load(":bitcode.bzl", "bitcode", "replaced_names")
 load(":crux.bzl", "crux_module", "crux_run")
 load(":verdict_test.bzl", "plant_source", "verdict_test")
 
+# What //bedrock/proof:errno_stubs replaces, for `replaced`.
+ERRNO_STUBS_REPLACED = [
+    "_ZN4absl12lts_202608176Status21MakeRepFromStringViewEmNSt3__117basic_" +
+    "string_viewIcNS2_11char_traitsIcEEEENS2_15source_locationE",
+    "_ZN7bedrock13ErrnoToStatusEiNSt3__117basic_string_viewIcNS0_" +
+    "11char_traitsIcEEEE",
+    "_ZN7bedrock13StatusToErrnoERKN4absl12lts_202608176StatusE",
+    "_ZN7bedrock18GetErrnoFromStatusERKN4absl12lts_202608176StatusE",
+]
+
 def _label(name):
     return str(Label("//bedrock/proof:" + name))
 
@@ -25,10 +35,10 @@ def planted(name, check, src, old, new, library = None):
 
     `library` is the cc_library of a .cc. A header has none: the test must
     include it, by the path that is `src` in its package, and before any other
-    header that includes it.
+    header that includes it. Nor has the test itself, for code that is in it.
     """
-    if (library == None) != src.endswith(".h"):
-        fail("%s: a .cc has a library, and a header has none" % name)
+    if library and not src.endswith(".cc"):
+        fail("%s: only a .cc has a library" % name)
     return struct(
         name = name,
         check = check,
@@ -49,7 +59,11 @@ def _run(name, source, defines, deps, stubs, plants, keep, entry, options):
     bitcode(
         name = name + "_bc",
         dep = ":" + name + "_lib",
-        overrides = [_label("stubs"), _label("proved_test_stubs")] + stubs,
+        overrides = [
+            _label("stubs"),
+            _label("heap_stubs"),
+            _label("proved_test_stubs"),
+        ] + stubs,
         only_needed = True,
         plants = plants,
         last = options.last,
@@ -67,7 +81,7 @@ def _run(name, source, defines, deps, stubs, plants, keep, entry, options):
         name + "_crux",
         ":" + name + "_module",
         keep = keep,
-        strategy = "always-merge",
+        strategy = options.strategy,
         entry = entry,
     )
 
@@ -87,7 +101,8 @@ def proof(
         last = [],
         not_inlined = [],
         rewrite = "",
-        asserts = True):
+        asserts = True,
+        strategy = "always-merge"):
     """The body of `test`, "Suite.Name" in the file `source`, for every value.
 
     Tests: `NAME_proof_test`; `NAME_sometimes_I_test`, green only if some value
@@ -104,6 +119,8 @@ def proof(
     of every proof (stubs_replaced_names.txt). `not_inlined` are those of
     `replaced` that their own file calls (bitcode.bzl). `rewrite` is
     crux_module's. Without `asserts` the code is a release's, with NDEBUG.
+    `strategy` is crux_run's: "split-dfs" for coroutines, whose next step is
+    what a pointer to a function says, which must be one function on each path.
     """
     if not sometimes:
         fail("%s: no `sometimes`: nothing says that a check is reached" % name)
@@ -119,10 +136,11 @@ def proof(
         not_inlined = not_inlined,
         rewrite = rewrite,
         asserts = asserts,
+        strategy = strategy,
     )
 
     _run(name, source, [], deps, stubs, [], None, entry, options)
-    verdict_test(name + "_proof_test", name, ["merged"])
+    verdict_test(name + "_proof_test", name, ["merged" if strategy == "always-merge" else "valid"])
 
     replaced_names(name + "_replaced", ":" + name + "_bc")
     stubs_list = _label("stubs_replaced_names.txt")
@@ -156,6 +174,12 @@ def proof(
             src = plant.src,
             substitutions = {plant.old: plant.new},
         )
+        if plant.src == source:
+            _run(run, ":" + run + "_plant", [], deps, stubs, [], None, entry, options)
+            verdict_test(run + "_canary_test", run, ["found", "'%s'" % plant.check])
+            continue
+        if not plant.library and not plant.src.endswith(".h"):
+            fail("%s: a .cc that is not the test needs its library" % plant.name)
         cc_library(
             name = run + "_plant_lib",
             srcs = [":" + run + "_plant"] if plant.library else [],

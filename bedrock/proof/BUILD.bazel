@@ -9,6 +9,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load(":bitcode.bzl", "bitcode")
 load(":crux.bzl", "crux_module", "crux_run")
+load(":proved_test.bzl", "ERRNO_STUBS_REPLACED", "planted", "proof")
 load(":verdict_test.bzl", "verdict_test")
 
 package(default_testonly = True)
@@ -109,6 +110,54 @@ cc_test(
     ],
 )
 
+# What crux_module does to the integers of less than a byte (crux.bzl).
+cc_library(
+    name = "narrow_integers_lib",
+    srcs = ["narrow_integers.cc"],
+    hdrs = ["narrow_integers.h"],
+    deps = [
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_binary(
+    name = "narrow_integers",
+    srcs = ["narrow_integers_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":narrow_integers_lib",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/log",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_library(
+    name = "narrow_integers_test_lib",
+    srcs = ["narrow_integers_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":narrow_integers_lib",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "narrow_integers_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":narrow_integers_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A line of the log, for a function that goes on after it (log_stubs.cc).
 cc_library(
     name = "log_stubs",
@@ -153,6 +202,80 @@ cc_library(
         ":crucible",
         ":proved_test",
         "@absl//absl/base:nullability",
+    ],
+)
+
+# operator new and delete, for every proof (heap_stubs.cc).
+cc_library(
+    name = "heap_stubs",
+    srcs = ["proof_only/heap_stubs.cc"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+# The errno in a status of //bedrock:status, for a proof that needs it
+# (errno_stubs.cc). ERRNO_STUBS_REPLACED (proved_test.bzl) are its symbols.
+cc_library(
+    name = "errno_stubs",
+    srcs = ["proof_only/errno_stubs.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":crucible",
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "errno_stubs_test_lib",
+    srcs = ["errno_stubs_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":proved_test",
+        ":proved_test_native",
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "errno_stubs_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":errno_stubs_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "errno_stubs",
+    plants = [
+        planted(
+            name = "an_errno_that_nothing_carries",
+            src = "//bedrock:status.cc",
+            check = "CarriedErrno(absl::CancelledError()) == 0",
+            library = "//bedrock:status",
+            new = "carried.ok() ? *carried : 1",
+            old = "carried.ok() ? *carried : 0",
+        ),
+    ],
+    not_inlined = [ERRNO_STUBS_REPLACED[3]],
+    replaced = ERRNO_STUBS_REPLACED,
+    sometimes = [
+        "status.ok()",
+        "!status.ok()",
+    ],
+    source = "errno_stubs_test.cc",
+    stubs = [":errno_stubs"],
+    test = "ErrnoStubsTest.AStatusCarriesItsErrno",
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@googletest//:gtest",
     ],
 )
 

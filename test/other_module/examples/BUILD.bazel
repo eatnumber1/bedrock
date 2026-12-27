@@ -57,6 +57,38 @@ proof(
     ],
 )
 
+# A coroutine: its next step is what a pointer to a function says, so crux keeps
+# the paths apart.
+cc_test(
+    name = "count_test",
+    size = "small",
+    srcs = ["count_test.cc"],
+    deps = [
+        "@bedrock//bedrock/proof:proved_test",
+        "@bedrock//bedrock/proof:proved_test_native",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "count",
+    plants = [
+        planted(
+            name = "never_swapped",
+            src = "count_test.cc",
+            check = "low <= high",
+            new = "if (a == 0 && b < a)",
+            old = "if (b < a)",
+        ),
+    ],
+    sometimes = ["low != a"],
+    source = "count_test.cc",
+    strategy = "split-dfs",
+    test = "CountTest.ACoroutineKeepsItsValuesWhileItWaits",
+    deps = ["@googletest//:gtest"],
+)
+
 # The lint, with lists of this module's own.
 style_checks_test(
     name = "style_checks_test",

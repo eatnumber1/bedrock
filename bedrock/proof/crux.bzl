@@ -66,13 +66,15 @@ def crux_module(name, bc, extract = True, rewrite = ""):
 
     Unless `extract` is false: for bitcode that has only what is needed already
     (bitcode.bzl, only_needed). `rewrite` is what sed does to its text besides
-    _REWRITE.
+    _REWRITE. Integers of less than a byte are widened (narrow_integers.h).
     """
     cut = ("$(location " + str(Label("@llvm_release//:bin/llvm-extract")) + ") " + _EXTRACT + " -o - ")
     read = "$(location " + str(Label("@llvm_release//:bin/llvm-dis")) + ") -o - "
     bitcode = "$(location " + bc + ")"
     native.genrule(
         name = name,
+        testonly = True,
+        tools = [str(Label("//bedrock/proof:narrow_integers"))],
         srcs = [
             bc,
             str(Label("@llvm_release//:bin")),
@@ -84,7 +86,8 @@ def crux_module(name, bc, extract = True, rewrite = ""):
         outs = [name + ".bc"],
         cmd = ((cut + bitcode + " | " + read if extract else read + bitcode) +
                " | " +
-               "sed -E " + rewrite + _REWRITE + " | " +
+               "sed -E " + rewrite + _REWRITE + " > $@.ll; " +
+               "$(location " + str(Label("//bedrock/proof:narrow_integers")) + ") $@.ll | " +
                "$(location " + str(Label("@llvm_release//:bin/llvm-as")) + ") -o $@"),
         target_compatible_with = TARGETS,
     )
@@ -193,7 +196,7 @@ def crux_run(
                "$$OUT.full " + keep + " > $$OUT; exit $$status")
     native.genrule(
         name = name,
-        testonly = 1 if keep else None,
+        testonly = True,
         tools = [str(Label("//bedrock/proof:verdict_keep"))] if keep else [],
         srcs = [
             module,
