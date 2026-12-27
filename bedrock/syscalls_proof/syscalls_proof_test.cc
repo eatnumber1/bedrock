@@ -156,6 +156,7 @@ PROOF(SyscallsProofTest, Descriptors) {
 PROOF(SyscallsProofTest, ChangesByDescriptor) {
   AnyDescriptor fd("fd");
   AnyName name("name");
+  AnyName text("text");
   int number = AnyInt("number");
   uint32_t mode = Any32("mode");
   auto unsigned_flags = static_cast<unsigned int>(number);
@@ -190,6 +191,9 @@ PROOF(SyscallsProofTest, ChangesByDescriptor) {
              CallOf(Libc::kFremovexattr, fd.number, name.text()));
   ExpectDone(syscalls::fsconfig(fd.get(), unsigned_flags, name.view()),
              CallOf(Libc::kFsconfig, fd.number, number, name.text(), 0, 0));
+  ExpectDone(
+      syscalls::fsconfig(fd.get(), unsigned_flags, name.view(), text.view()),
+      CallOf(Libc::kFsconfig, fd.number, number, name.text(), text.text(), 0));
   ExpectDone(syscalls::fsconfig(fd.get(), unsigned_flags),
              CallOf(Libc::kFsconfig, fd.number, number, 0, 0, 0));
   ExpectDone(syscalls::eventfd_write(fd.get(), events),
