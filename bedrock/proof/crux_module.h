@@ -36,6 +36,12 @@ std::string RewriteForCrux(std::string_view module,
 // The text of `module` with what LLVM 23 writes as LLVM 22 wrote it.
 std::string RewriteFromLlvm23(std::string_view module);
 
+// The text of `module` with the same number for each line and column of the
+// source in it, so that code that only moved gives the same module and its
+// proofs do not run again. A proof is then of a program whose log and errors
+// name other lines; no code may decide anything by one.
+std::string ForgetLines(std::string_view module);
+
 struct CruxModule {
   // The paths of LLVM's programs. `extract` is empty for bitcode that has only
   // what is needed.
@@ -46,8 +52,8 @@ struct CruxModule {
   // linked with it; or both empty.
   std::string link = {};
   std::string library = {};
-  // Whether nothing is done but what LLVM 23 needs, and the copies of what is
-  // given by value (by_value.h).
+  // Whether nothing is done but what LLVM 23 needs, the copies of what is given
+  // by value (by_value.h) and ForgetLines.
   bool ready = false;
   std::span<const Rewrite> rewrites = {};
   std::string input;
