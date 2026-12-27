@@ -44,6 +44,7 @@ queue_rules:
       - -draft
       - -from-fork
       - check-success = bedrock
+      - check-success = guests
       - check-success = other-module
     # What has to pass where the queue tested the pull request, before it is
     # submitted. It equals queue_conditions: two different lists are a two-step
@@ -53,4 +54,5 @@ queue_rules:
       - -draft
       - -from-fork
       - check-success = bedrock
+      - check-success = guests
       - check-success = other-module

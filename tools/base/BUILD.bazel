@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+# A target of this package includes only headers of its direct deps
+# (layering_check).
+package(features = ["layering_check"])
+
+# Small guest-only helpers for the QEMU setattr/rename/write tests (see
+# //test/qemu:setattr_test / test/qemu/guest/setattr.sh,
+# //test/qemu:rename_test / test/qemu/guest/rename.sh, and
+# //test/qemu:write_test / test/qemu/guest/write.sh): syscalls busybox's own
+# applets can't drive precisely enough or don't expose at all (truncate(2)
+# without an intervening open(); nanosecond-precision utimensat(2);
+# fchmodat(2) with AT_SYMLINK_NOFOLLOW, which busybox's chmod has no
+# equivalent for; renameat2(2) with RENAME_NOREPLACE/RENAME_EXCHANGE; and
+# xattr syscalls/fallocate(2), which busybox has no applets for at all).
+# Statically linked like //dcfs:main_static, for the same reason: the QEMU
+# initramfs has no dynamic loader or shared libc. Same --config=asan/
+# --config=ubsan select() as //dcfs:main_static and qemu_cc_test.bzl, and
+# for the same reason (glibc cannot be fully statically linked with ASan).
+cc_binary(
+    name = "testutil",
+    testonly = True,
+    srcs = ["testutil.c"],
+    features = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    # Stripped, as :kernel_oops is: the image is in every guest's root tmpfs,
+    # and the margin of guest_margin_test is what it leaves (6,070,936 bytes
+    # unstripped, 4,480,632 stripped, with judge-summary).
+    linkopts = ["-Wl,--strip-all"],
+    linkstatic = True,
+    # Public, as :kernel_oops and :mem_sampler: guest/init runs it in every
+    # guest, so every initramfs that qemu_cc_test builds (any package) has it.
+    visibility = ["//visibility:public"],
+    deps = [
+        ":progress",
+        ":stress_phase",
+        ":waitexit",
+    ],
+)
+
+cc_library(
+    name = "stress_phase",
+    testonly = True,
+    srcs = ["stress_phase.cc"],
+    hdrs = ["stress_phase.h"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_library(
+    name = "progress",
+    srcs = ["progress.cc"],
+    hdrs = ["progress.h"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+    visibility = ["//test/qemu:__pkg__"],
+)
+
+cc_library(
+    name = "waitexit",
+    srcs = ["waitexit.c"],
+    hdrs = ["testutil.h"],
+    visibility = ["//test/qemu:__pkg__"],
+)
+
+qemu_cc_test(
+    name = "stress_phase_test",
+    size = "small",
+    srcs = ["stress_phase_test.cc"],
+    deps = [
+        ":stress_phase",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()

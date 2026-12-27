@@ -23,3 +23,16 @@ bedrock/syscalls_proof/syscalls_proof_test.cc|PROOF|thin_syscall_twin|53
 # uml_console reads the guest's console pipe and echoes it.
 # The QEMU boot init runs these on the guest's own devices and pseudo-
 # filesystems, not on a backing filesystem; row F1543 decides each.
+# The guest setup (test/qemu, third_party, tools/base), which came with these.
+test/qemu/uml_mconsole_test.cc|TEST|thin_syscall_twin|1
+test/qemu/fake_uml_console.cc|Say|thin_syscall_twin|1
+test/qemu/fake_uml_console.cc|Serve|thin_syscall_twin|1
+test/qemu/uml_console.cc|UmlAnnounce|thin_syscall_twin|1
+test/qemu/uml_console.cc|CopyChunk|thin_syscall_twin|2
+third_party/linux/qemu_boot_init.cc|CheckDmTarget|thin_syscall_twin|1
+third_party/linux/qemu_boot_init.cc|CheckFusePassthrough|thin_syscall_twin|3
+third_party/linux/qemu_boot_init.cc|CheckLoop|thin_syscall_twin|2
+third_party/linux/qemu_boot_init.cc|CheckOverlay|thin_syscall_twin|1
+third_party/linux/qemu_boot_init.cc|MountPseudo|thin_syscall_twin|1
+third_party/linux/qemu_boot_init.cc|OpenConsole|thin_syscall_twin|1
+third_party/linux/qemu_boot_init.cc|WriteCommand|thin_syscall_twin|1
