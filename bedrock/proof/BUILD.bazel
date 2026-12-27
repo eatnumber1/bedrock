@@ -7,6 +7,9 @@
 # x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
+load(":bitcode.bzl", "bitcode")
+load(":crux.bzl", "crux_module", "crux_run")
+load(":verdict_test.bzl", "verdict_test")
 
 package(default_testonly = True)
 
@@ -113,6 +116,133 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = ["@absl//absl/base:nullability"],
 )
+
+# A test that is a proof as well (proved_test.h, proved_test.bzl). Its cc_test
+# links the native library, and its proof the stubs.
+cc_library(
+    name = "proved_test",
+    hdrs = ["proved_test.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_library(
+    name = "proved_test_native",
+    srcs = ["proved_test_native.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":proved_test",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_library(
+    name = "proved_test_stubs",
+    srcs = ["proof_only/proved_test_stubs.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":crucible",
+        ":proved_test",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "proved_test_native_test_lib",
+    srcs = ["proved_test_native_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":proved_test",
+        ":proved_test_native",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "proved_test_native_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":proved_test_native_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What the stubs of a proof replace (proved_test.bzl).
+cc_library(
+    name = "replaced_names_test_lib",
+    srcs = ["replaced_names_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+    alwayslink = True,
+)
+
+# A check of gtest that proved_test.h does not redefine is not passed over where
+# it fails: crux stops in what prints the failure.
+[
+    (
+        cc_library(
+            name = "other_checks_%s_lib" % name,
+            srcs = ["proof_only/harness_other_checks.cc"],
+            local_defines = ["BEDROCK_PROOF"],
+            deps = [
+                ":proved_test",
+                "@googletest//:gtest",
+            ],
+        ),
+        bitcode(
+            name = "other_checks_%s_bc" % name,
+            dep = ":other_checks_%s_lib" % name,
+            only_needed = True,
+            overrides = [
+                ":proved_test_stubs",
+                ":stubs",
+            ],
+        ),
+        crux_module(
+            "other_checks_%s_module" % name,
+            ":other_checks_%s_bc" % name,
+            extract = False,
+        ),
+        crux_run(
+            "other_checks_%s_crux" % name,
+            ":other_checks_%s_module" % name,
+            entry = "proof_OtherChecks_" + entry,
+            keep = what,
+            strategy = "always-merge",
+        ),
+        verdict_test(
+            "other_checks_%s_canary_test" % name,
+            "other_checks_" + name,
+            ["found", what],
+        ),
+    )
+    for name, entry, what in [
+        ("expect_ne", "ExpectNe", "no-body"),
+        ("expect_that", "ExpectThat", "gtest"),
+        ("assert_eq", "AssertEq", "gtest"),
+        ("add_failure", "AddFailure", "no-body"),
+    ]
+]
 
 # Every C++ source of this package, for the checks of other modules
 # that read what they are linked with.

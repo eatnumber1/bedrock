@@ -54,6 +54,15 @@ bool Touches(const Scan &scan) {
          scan.disproved_the_named || scan.assertion;
 }
 
+// How crux names the function in which it stops.
+constexpr std::string_view kStop = "[Crux]   internal: error: in ";
+
+// Whether that function is one of gtest's, by its mangled name.
+bool IsStopInGtest(std::string_view line) {
+  return absl::StartsWith(line, absl::StrCat(kStop, "_ZN7testing")) ||
+         absl::StartsWith(line, absl::StrCat(kStop, "_ZNK7testing"));
+}
+
 void ScanLine(std::string_view line, std::string_view needle, bool named,
               Scan &scan) {
   NumberAfter(line, "[Crux] Total paths explored:", scan.paths);
@@ -68,7 +77,8 @@ void ScanLine(std::string_view line, std::string_view needle, bool named,
       scan.internal_error || absl::StrContains(line, "internal: error");
   scan.assertion = scan.assertion || absl::StrContains(line, "crucible_assert");
   scan.disproved_the_named =
-      scan.disproved_the_named || (named && absl::StartsWith(line, needle));
+      scan.disproved_the_named || (named && absl::StartsWith(line, needle) &&
+                                   (needle != kStop || IsStopInGtest(line)));
 }
 
 // Whether every goal is proved, and at least one: valid, exit 0, no internal
@@ -101,6 +111,8 @@ std::string_view OwnErrorOf(std::string_view what) {
   if (what == "no-body") {
     return "[Crux]     No implementation or override found for pointer";
   }
+  // In a function of namespace testing (IsStopInGtest).
+  if (what == "gtest") return kStop;
   return "";
 }
 

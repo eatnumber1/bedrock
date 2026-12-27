@@ -1,35 +1,61 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@bedrock//bedrock/proof:bitcode.bzl", "bitcode")
-load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run")
-load("@bedrock//bedrock/proof:verdict_test.bzl", "verdict_test")
+load("@bedrock//bedrock/proof:proved_test.bzl", "planted", "proof")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 
 package(default_testonly = True)
 
-# A proof, and the same with a false claim that crux-llvm has to find.
-[
-    (
-        cc_library(
-            name = name + "_lib",
-            srcs = ["midpoint_proof.cc"],
-            local_defines = defines,
-            deps = ["@bedrock//bedrock/proof:crucible"],
+cc_library(
+    name = "midpoint",
+    srcs = ["midpoint.cc"],
+    hdrs = ["midpoint.h"],
+)
+
+# The test, and the proof of the same file.
+cc_test(
+    name = "midpoint_test",
+    size = "small",
+    srcs = ["midpoint_test.cc"],
+    deps = [
+        ":midpoint",
+        "@bedrock//bedrock/proof:proved_test",
+        "@bedrock//bedrock/proof:proved_test_native",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "midpoint",
+    plants = [
+        planted(
+            name = "overflow",
+            src = "midpoint.cc",
+            check = "range.low <= middle && middle <= range.high",
+            library = ":midpoint",
+            new = "(range.low + range.high) / 2",
+            old = "range.low + ((range.high - range.low) / 2)",
         ),
-        bitcode(
-            name = name + "_bc",
-            dep = ":" + name + "_lib",
+        planted(
+            name = "never_swapped",
+            src = "midpoint.h",
+            check = "range.low <= range.high",
+            new = "Range{.low = a, .high = b}",
+            old = "Range{.low = b, .high = a}",
         ),
-        crux_module(name + "_module", ":" + name + "_bc", extract = False),
-        crux_run(name + "_crux", ":" + name + "_module", keep = keep),
-        verdict_test(name + "_test", name, verdict),
-    )
-    for name, defines, keep, verdict in [
-        ("midpoint_proof", [], None, ["valid"]),
-        ("midpoint_canary", ["PLANT_OVERFLOW"], "midpoint", ["found", "midpoint"]),
-    ]
-]
+    ],
+    sometimes = [
+        "above == below",
+        "above != below",
+    ],
+    source = "midpoint_test.cc",
+    test = "MidpointTest.LiesHalfwayBetweenAnyTwo",
+    deps = [
+        ":midpoint",
+        "@googletest//:gtest",
+    ],
+)
 
 # The lint, with lists of this module's own.
 style_checks_test(
