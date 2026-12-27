@@ -83,15 +83,25 @@ cc_binary(
     ],
 )
 
-cc_test(
-    name = "verdict_unit_test",
-    size = "small",
-    timeout = "short",
+cc_library(
+    name = "verdict_unit_test_lib",
+    testonly = True,
     srcs = ["verdict_unit_test.cc"],
+    visibility = ["//visibility:public"],
     deps = [
         ":verdict",
         "@absl//absl/strings",
         "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "verdict_unit_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":verdict_unit_test_lib",
         "@googletest//:gtest_main",
     ],
 )

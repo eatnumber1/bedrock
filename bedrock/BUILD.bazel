@@ -384,11 +384,11 @@ filegroup(
 
 # ---- Tests ----
 
-cc_test(
-    name = "dirents_test",
-    size = "small",
-    timeout = "short",
+cc_library(
+    name = "dirents_test_lib",
+    testonly = True,
     srcs = ["dirents_test.cc"],
+    visibility = ["//visibility:public"],
     deps = [
         "//bedrock:dirents",
         "//bedrock:span_of",
@@ -398,8 +398,32 @@ cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "dirents_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":dirents_test_lib",
         "@googletest//:gtest_main",
     ],
+)
+
+cc_library(
+    name = "escape_test_lib",
+    testonly = True,
+    srcs = ["escape_test.cc"],
+    copts = ["-O2"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:escape",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
 )
 
 cc_test(
@@ -408,44 +432,64 @@ cc_test(
     # 17 s even optimized: a presubmit test, not a constant one.
     size = "medium",
     timeout = "moderate",
-    srcs = ["escape_test.cc"],
-    copts = ["-O2"],
     deps = [
-        "//bedrock:escape",
+        ":escape_test_lib",
         "@googletest//:gtest_main",
     ],
+)
+
+cc_library(
+    name = "ret_check_test_lib",
+    testonly = True,
+    srcs = ["ret_check_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:ret_check",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
 )
 
 cc_test(
     name = "ret_check_test",
     size = "small",
     timeout = "short",
-    srcs = ["ret_check_test.cc"],
     deps = [
-        "//bedrock:ret_check",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
+        ":ret_check_test_lib",
         "@googletest//:gtest_main",
     ],
+)
+
+cc_library(
+    name = "span_of_test_lib",
+    testonly = True,
+    srcs = ["span_of_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:span_of",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
 )
 
 cc_test(
     name = "span_of_test",
     size = "small",
     timeout = "short",
-    srcs = ["span_of_test.cc"],
     deps = [
-        "//bedrock:span_of",
+        ":span_of_test_lib",
         "@googletest//:gtest_main",
     ],
 )
 
-cc_test(
-    name = "status_test",
-    size = "small",
-    timeout = "short",
+cc_library(
+    name = "status_test_lib",
+    testonly = True,
     srcs = ["status_test.cc"],
+    visibility = ["//visibility:public"],
     deps = [
         "//bedrock:ret_check",
         "//bedrock:status",
@@ -457,15 +501,26 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/types:source_location",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "status_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":status_test_lib",
         "@googletest//:gtest_main",
     ],
 )
 
-cc_test(
-    name = "proc_file_test",
-    size = "small",
-    timeout = "short",
+cc_library(
+    name = "proc_file_test_lib",
+    testonly = True,
     srcs = ["proc_file_test.cc"],
+    visibility = ["//visibility:public"],
     deps = [
         "//bedrock:proc_file",
         "//bedrock:status",
@@ -475,6 +530,17 @@ cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "proc_file_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":proc_file_test_lib",
         "@googletest//:gtest_main",
     ],
 )
@@ -517,11 +583,11 @@ cc_test(
     ],
 )
 
-cc_test(
-    name = "syscalls_signals_test",
-    size = "small",
-    timeout = "short",
+cc_library(
+    name = "syscalls_signals_test_lib",
+    testonly = True,
     srcs = ["syscalls_signals_test.cc"],
+    visibility = ["//visibility:public"],
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -531,6 +597,17 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/cleanup",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "syscalls_signals_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":syscalls_signals_test_lib",
         "@googletest//:gtest_main",
     ],
 )

@@ -169,15 +169,26 @@ filegroup(
 
 # ---- Tests ----
 
-cc_test(
-    name = "own_filter_test",
-    size = "small",
-    timeout = "short",
+cc_library(
+    name = "own_filter_test_lib",
+    testonly = True,
     srcs = ["own_filter_test.cc"],
+    visibility = ["//visibility:public"],
     deps = [
         ":own_filter",
         "//bedrock:subprocess",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "own_filter_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":own_filter_test_lib",
         "@googletest//:gtest_main",
     ],
 )
