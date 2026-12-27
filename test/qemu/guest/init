@@ -286,6 +286,19 @@ dump_profraw() {
   sync
 }
 
+# The files a build step takes from this guest (run-qemu.sh --out-disk): what the
+# script leaves in /out goes to that disk as a tar.
+OUT_DISK=$(sed -n 's/.*\bdcfs_out=\([^ ]*\).*/\1/p' /proc/cmdline)
+[ -z "$OUT_DISK" ] || mkdir -p /in /out
+write_out() {
+  [ -n "$OUT_DISK" ] || return 0
+  if ! tar -c -C /out . >"$OUT_DISK"; then
+    echo "init: could not write the files of /out to $OUT_DISK"
+    return 1
+  fi
+  sync
+}
+
 finish() {
   # The recorder first: it sends its last pages and counters and drains the
   # console port before it ends, which this waits for, then runs `sync`
@@ -554,6 +567,11 @@ if [ -n "$ROOTFS" ]; then
   done
   # Coverage: the chrooted processes write their profiles to /cov too.
   [ -n "$COV" ] && mkdir -p /newroot/cov && mount -o bind /cov /newroot/cov
+  if [ -n "$OUT_DISK" ]; then
+    for d in /in /out; do
+      mkdir -p "/newroot$d" && mount -o bind "$d" "/newroot$d"
+    done
+  fi
   install_programs_into /newroot
 
   ip link set lo up
@@ -572,6 +590,7 @@ else
   rc=$?
 fi
 
+[ "$rc" -ne 0 ] || write_out || rc=1
 cost_report || rc=1
 dump_profraw
 mem_report

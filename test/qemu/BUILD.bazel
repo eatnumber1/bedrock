@@ -13,6 +13,7 @@ load(
 load(":wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load(":tree_zip.bzl", "tree_zip")
 load(":guest_initramfs.bzl", "guest_initramfs")
+load(":guest_run.bzl", "guest_run")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
 load("//third_party/debian:trixie.bzl", "TEST_HOST_PROGRAMS")
 load(":kernel_facts.bzl", "kernel_facts_test")
@@ -3087,6 +3088,135 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+    ],
+)
+
+# guest_run.bzl: the files that a build step gives a guest and takes from it.
+cc_library(
+    name = "guest_files",
+    testonly = 1,
+    srcs = ["guest_files.cc"],
+    hdrs = ["guest_files.h"],
+    deps = [
+        ":cpio_newc",
+        "//bedrock:status",
+        "//third_party/debian:tar_entries",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "guest_files_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest_files_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":cpio_newc",
+        ":guest_files",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//third_party/debian:tar_entries",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "guest_inputs",
+    testonly = 1,
+    srcs = ["guest_inputs_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":guest_files",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "guest_run",
+    testonly = 1,
+    srcs = ["guest_run_main.cc"],
+    deps = [
+        ":guest_files",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "@absl//absl/cleanup",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Files that a guest made: in its initramfs, on a disk of its own, and with a
+# program of a Debian root file system.
+guest_run(
+    name = "guest_run_example",
+    disks = [("vda", "ext4", "64M")],
+    guest_script = "guest/guest_run.sh",
+    inputs = {"words/input.txt": "guest/guest_run_input.txt"},
+    outs = [
+        "guest_run_example/sorted.txt",
+        "guest_run_example/user.txt",
+    ],
+)
+
+guest_run(
+    name = "guest_run_rootfs_example",
+    guest_script = "guest/guest_run_rootfs.sh",
+    inputs = {"input.txt": "guest/guest_run_input.txt"},
+    mem = 384,
+    outs = ["guest_run_rootfs_example.txt"],
+    rootfs = "//third_party/debian:rootfs",
+)
+
+cc_test(
+    name = "guest_run_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest_run_test.cc"],
+    data = [
+        ":guest_run",
+        ":guest_run_example/sorted.txt",
+        ":guest_run_example/user.txt",
+        ":guest_run_rootfs_example.txt",
+        "//test/env:busybox",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "GUEST_RUN": "$(rootpath :guest_run)",
+        "ROOTFS_OUTPUT": "$(rootpath :guest_run_rootfs_example.txt)",
+        "SORTED": "$(rootpath :guest_run_example/sorted.txt)",
+        "USER_FILE": "$(rootpath :guest_run_example/user.txt)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 

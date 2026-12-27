@@ -255,6 +255,20 @@ The first disk is `TEST_TMPDIR`. `root_test` runs on Linux 6.18. `root_test_6_12
 - `tables` takes your `guest_tables`: how long each test took, for its time
   limit. Without them it is Bazel's longest.
 
+A guest can also make files for a build. `guest_run` runs a script with its
+`inputs` in `/in`, and the build gets what it leaves in `/out`:
+
+```starlark
+load("@bedrock//test/qemu:guest_run.bzl", "guest_run")
+
+guest_run(
+    name = "sorted",
+    guest_script = "guest/sort.sh",
+    inputs = {"words": "words.txt"},
+    outs = ["sorted.txt"],
+)
+```
+
 The macros' comments say the rest. `examples/no_daemon` has a test of three file
 systems, and `test/other_module/guests` the use from another module.
 
