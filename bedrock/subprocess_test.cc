@@ -234,6 +234,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::_;
 using ::testing::AllOf;
@@ -327,6 +328,65 @@ TEST(RunProgramTest, OutputCanEndWithTheChild) {
   EXPECT_EQ(run.output, "said\n");
   EXPECT_EQ(WEXITSTATUS(run.wait_status), 3);
   EXPECT_THAT(WriteStringToFile(fifo, ""), IsOk());
+}
+
+// A child that hangs, and one that ends, each with a process in its group that
+// holds the write end of the FIFO: the group is gone once the FIFO has no
+// writer. This test's own makes sure that it has had one.
+TEST(RunProgramTest, ALimitEndsTheWholeGroup) {
+  std::string fifo = absl::StrCat(testing::TempDir(), "/group.fifo");
+  ASSERT_THAT(RunSh(absl::StrCat("mkfifo '", fifo, "'"), Capture::kNothing),
+              IsOk());
+  auto run_with = [&](std::string_view then, absl::Duration limit) {
+    std::vector<std::string> argv = {
+        "sh", "-c",
+        absl::StrCat("trap '' TERM; sleep infinity >\"$0\" & echo said; ",
+                     then),
+        fifo};
+    return RunProgram("/bin/sh", argv, Capture::kStdout, {.limit = limit});
+  };
+  auto await_no_writer = [&](const FileDescriptor &reader) {
+    EXPECT_THAT(syscalls::open(fifo, O_WRONLY), IsOk());
+    EXPECT_THAT(syscalls::poll(reader, 0, -1), IsOkAndHolds(POLLHUP));
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
+                       syscalls::open(fifo, O_RDONLY | O_NONBLOCK));
+  ASSERT_OK_AND_ASSIGN(ProgramRun hung, run_with("wait", absl::Seconds(1)));
+  ASSERT_TRUE(WIFSIGNALED(hung.wait_status));
+  EXPECT_EQ(WTERMSIG(hung.wait_status), SIGKILL);
+  EXPECT_EQ(hung.output, "said\n");
+  await_no_writer(reader);
+  ASSERT_OK_AND_ASSIGN(ProgramRun ended,
+                       run_with("exit 3", absl::InfiniteDuration()));
+  EXPECT_EQ(WEXITSTATUS(ended.wait_status), 3);
+  EXPECT_EQ(ended.output, "said\n");
+  await_no_writer(reader);
+}
+
+// The limit holds for a child whose output has ended before it, and for one
+// whose output never pauses.
+TEST(RunProgramTest, ALimitHoldsWhateverTheOutputDoes) {
+  for (std::string_view script :
+       {"exec sleep infinity >&-", "while true; do echo; done"}) {
+    std::vector<std::string> argv = {"sh", "-c", std::string(script)};
+    ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                         RunProgram("/bin/sh", argv, Capture::kStdout,
+                                    {.limit = absl::Seconds(1)}));
+    ASSERT_TRUE(WIFSIGNALED(run.wait_status));
+    EXPECT_EQ(WTERMSIG(run.wait_status), SIGKILL);
+  }
+}
+
+TEST(RunProgramTest, TheErrorOutputHasAFileOfItsOwn) {
+  std::string path = absl::StrCat(testing::TempDir(), "/errors");
+  ASSERT_THAT(WriteStringToFile(path, ""), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor errors, syscalls::open(path, O_WRONLY));
+  std::vector<std::string> argv = {"sh", "-c", "echo out; echo err >&2"};
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", argv, Capture::kOutput, {.error_output = &errors}));
+  EXPECT_EQ(run.output, "out\n");
+  EXPECT_THAT(ReadFileToString(path), IsOkAndHolds("err\n"));
 }
 
 // All that the child wrote is there, however late it is read: the first piece

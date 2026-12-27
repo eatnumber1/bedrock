@@ -4,18 +4,15 @@
 #include <string>
 #include <string_view>
 
-#include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
-#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace bedrock {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
 using ::testing::MatchesRegex;
 using ::testing::Not;
@@ -33,6 +30,18 @@ TEST(RunCruxTest, TheTextIsBothOutputsAndTheStatus) {
                        RunCrux(RunOf("echo out; echo err >&2; exit 1")));
   EXPECT_EQ(output.text, "out\nerr\nexit 1\n");
   EXPECT_EQ(output.status, 1);
+}
+
+// crux-llvm flushes its summary at every 8 KiB, wherever a line is then, and
+// writes its status between two of them.
+TEST(RunCruxTest, AStatusDoesNotCutALineOfTheSummary) {
+  ASSERT_OK_AND_ASSIGN(
+      CruxOutput output,
+      RunCrux(RunOf("printf '[Crux]   Dis'; echo '[Crux] Overall status: "
+                    "Invalid.' >&2; printf 'proved: 1'")));
+  EXPECT_EQ(output.text,
+            "[Crux]   Disproved: 1\n[Crux] Overall status: Invalid.\n"
+            "exit 0\n");
 }
 
 TEST(RunCruxTest, TheProgramsComeFirstOnThePath) {
@@ -56,22 +65,22 @@ TEST(RunCruxTest, TheTextMayBeUtf8) {
 TEST(RunCruxTest, ASignalIsAStatusOf128AndMore) {
   ASSERT_OK_AND_ASSIGN(CruxOutput killed, RunCrux(RunOf("kill -SEGV $$")));
   EXPECT_EQ(killed.status, 139);
-  CruxRun endless = RunOf("exec sleep infinity");
-  endless.limit = absl::Seconds(1);
-  ASSERT_OK_AND_ASSIGN(CruxOutput limited, RunCrux(endless));
-  EXPECT_EQ(limited.status, 137);
-  EXPECT_THAT(limited.text, HasSubstr("exit 137\n"));
+  for (std::string_view script :
+       {"echo said; exec sleep infinity",
+        "trap '' TERM; echo said; while true; do sleep 1; done"}) {
+    CruxRun endless = RunOf(script);
+    endless.limit = absl::Seconds(1);
+    ASSERT_OK_AND_ASSIGN(CruxOutput limited, RunCrux(endless));
+    EXPECT_EQ(limited.status, 137);
+    EXPECT_EQ(limited.text, "said\nexit 137\n");
+  }
 }
 
-// As when crux-llvm dies while Z3 solves: nothing stops the one left behind,
-// here at a FIFO that only this test opens again.
-TEST(RunCruxTest, ARunEndsThoughAProgramThatItStartedDoesNot) {
-  std::string fifo = absl::StrCat(testing::TempDir(), "/solver.fifo");
+// As when crux-llvm dies while Z3 solves.
+TEST(RunCruxTest, WhatTheProgramStartedEndsWithIt) {
   ASSERT_OK_AND_ASSIGN(CruxOutput output,
-                       RunCrux(RunOf(absl::StrCat("mkfifo '", fifo, "'; cat '",
-                                                  fifo, "' & kill -SEGV $$"))));
+                       RunCrux(RunOf("sleep infinity & kill -SEGV $$")));
   EXPECT_EQ(output.status, 139);
-  EXPECT_THAT(WriteStringToFile(fifo, ""), IsOk());
 }
 
 TEST(RunCruxTest, OnlyWhatTheVerdictReadsIsKept) {

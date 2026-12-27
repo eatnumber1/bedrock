@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "bedrock/proof/crux_run.h"
 
+#include <fcntl.h>
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WIFSIGNALED here
 #include <sys/resource.h>
 
@@ -19,6 +20,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/time/time.h"
 #include "bedrock/environment.h"
+#include "bedrock/fd.h"
 #include "bedrock/proof/verdict.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
@@ -73,20 +75,26 @@ absl::StatusOr<CruxOutput> RunCrux(const CruxRun &run) {
       {"BLDDIR", run.scratch},
       // crux-llvm writes characters that the C locale does not have.
       {"LC_ALL", "C.UTF-8"}};
-  std::vector<std::string> argv = {
-      "timeout", "-s", "KILL", absl::StrCat(absl::ToInt64Seconds(run.limit))};
-  argv.insert(argv.end(), run.argv.begin(), run.argv.end());
+  // The status that crux-llvm writes to its standard error stands after the
+  // summary, not within a line of it.
+  std::string errors_path = absl::StrCat(run.scratch, "/stderr");
+  RETURN_IF_ERROR(WriteStringToFile(errors_path, ""));
+  ASSIGN_OR_RETURN(FileDescriptor errors,
+                   syscalls::open(errors_path, O_WRONLY | O_APPEND));
 
   ASSIGN_OR_RETURN(absl::Duration start, Uptime());
-  ASSIGN_OR_RETURN(
-      ProgramRun ended,
-      RunProgram("/usr/bin/timeout", argv, Capture::kOutput,
-                 {.environment = environment, .output_ends_with_child = true}));
+  ASSIGN_OR_RETURN(ProgramRun ended,
+                   RunProgram(run.argv.front(), run.argv, Capture::kStdout,
+                              {.environment = environment,
+                               .limit = run.limit,
+                               .error_output = &errors}));
   ASSIGN_OR_RETURN(absl::Duration end, Uptime());
   CruxOutput output = {.text = std::move(ended.output),
                        .measure = Measure(end - start),
                        .status = ShellStatus(ended.wait_status)};
-  absl::StrAppend(&output.text, "exit ", output.status, "\n");
+  if (!output.text.empty() && !output.text.ends_with('\n')) output.text += '\n';
+  ASSIGN_OR_RETURN(std::string said, ReadFileToString(errors_path));
+  absl::StrAppend(&output.text, said, "exit ", output.status, "\n");
   if (run.keep.has_value()) {
     output.text = KeepScanned(output.text, *run.keep);
   }

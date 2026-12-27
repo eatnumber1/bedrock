@@ -96,7 +96,6 @@ bedrock/status_test.cc|const struct {|const_local_value|1
 bedrock/subprocess.cc|InheritedEnvironment|char_pointer_string|1
 bedrock/subprocess.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1
 bedrock/subprocess.cc|Signals|optional_ref_argument|1
-bedrock/subprocess.h|<file scope>|pointer_without_nullability|1
 bedrock/subprocess_test.cc|<file scope>|char_pointer_string|1
 bedrock/subprocess_test.cc|<file scope>|pointer_without_nullability|3
 bedrock/subprocess_test.cc|RunSh|const_local_value|1
