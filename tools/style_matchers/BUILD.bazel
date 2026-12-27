@@ -16,7 +16,7 @@ filegroup(
 
 # The .clang-tidy the lint reads. A module with one of its own, whose macros its
 # own approved_macros.txt lists, names it in its .bazelrc:
-#   common --@bedrock//tools/style_matchers:clang_tidy_config=//:.clang-tidy
+#   build --@bedrock//tools/style_matchers:clang_tidy_config=//:.clang-tidy
 label_flag(
     name = "clang_tidy_config",
     build_setting_default = "//:.clang-tidy",
