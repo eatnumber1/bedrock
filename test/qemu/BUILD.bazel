@@ -2737,6 +2737,9 @@ cc_binary(
         "//bedrock:backing_syscalls",
         "//bedrock/testonly:files",
         "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -2794,6 +2797,35 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["run_qemu_nul_test.cc"],
+    data = [
+        ":fake_qemu",
+        ":host_sh_launcher",
+        ":host_tools",
+        ":pressure_probe",
+        ":run_qemu",
+    ],
+    env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
+        "RUN_QEMU": "$(rootpath :run_qemu)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":run_qemu_fake",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A guest that something else than its power cut ended, and a flight check
+# that fails.
+cc_test(
+    name = "run_qemu_cut_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["run_qemu_cut_test.cc"],
     data = [
         ":fake_qemu",
         ":host_sh_launcher",
