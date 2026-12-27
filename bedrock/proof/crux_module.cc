@@ -120,6 +120,36 @@ void RewriteLineFromLlvm23(std::string &line) {
   RE2::Replace(&line, *kAsm, "module asm");
 }
 
+// Each line becomes 1111 and each column 11, as long as most are.
+void ForgetLinesOfLine(std::string &line) {
+  // std::source_location::current().
+  static const absl::NoDestructor<RE2> kSourceLocation(
+      R"re((%"struct\.std::__1::source_location::__impl(\.[0-9]+)?" )re"
+      R"re(\{ ptr [^,]+, ptr [^,]+, i32 )[0-9]+, i32 [0-9]+ \})re");
+  // LOG() and CHECK().
+  static const absl::NoDestructor<RE2> kLogMessage(
+      R"re((@_ZN4absl[A-Za-z0-9_]*log_internal[0-9]+LogMessage[A-Za-z]*)re"
+      R"re(C[12]EPKci[A-Za-z0-9_]*\(ptr [^,]+, ptr [^,]+, )re"
+      R"re(i32 noundef )[0-9]+([,)]))re");
+  // __PRETTY_FUNCTION__ of a template that takes a lambda. The array's type has
+  // its length, so each digit becomes a 1. The name of a type in such a template
+  // too: where two then have one name, llvm-as refuses the module.
+  static const absl::NoDestructor<RE2> kLambda(
+      R"re(\(lambda at [^:)]+:([0-9]+:[0-9]+)\))re");
+  RE2::GlobalReplace(&line, *kSourceLocation, R"(\11111, i32 11 })");
+  RE2::GlobalReplace(&line, *kLogMessage, R"(\11111\2)");
+  std::string made = line;
+  std::string_view rest = line;
+  std::string_view place;
+  while (RE2::FindAndConsume(&rest, *kLambda, &place)) {
+    size_t start = static_cast<size_t>(place.data() - line.data());
+    for (char &digit : std::span(made).subspan(start, place.size())) {
+      if (digit != ':') digit = '1';
+    }
+  }
+  line = std::move(made);
+}
+
 std::string EachLine(std::string_view module,
                      absl::FunctionRef<void(std::string &)> rewrite) {
   std::string rewritten;
@@ -198,12 +228,16 @@ std::string RewriteFromLlvm23(std::string_view module) {
   return EachLine(module, RewriteLineFromLlvm23);
 }
 
+std::string ForgetLines(std::string_view module) {
+  return EachLine(module, ForgetLinesOfLine);
+}
+
 absl::Status MakeCruxModule(const CruxModule &module) {
   ASSIGN_OR_RETURN(std::string prepared, Prepare(module));
   ASSIGN_OR_RETURN(std::string text,
                    OutputOf({module.dis, prepared, "-o", "-"}));
   if (!module.ready) text = RewriteForCrux(text, module.rewrites);
-  text = RewriteFromLlvm23(text);
+  text = RewriteFromLlvm23(ForgetLines(text));
   ASSIGN_OR_RETURN(text, CopyByValueArguments(text));
   if (!module.ready) text = WidenNarrowIntegers(text);
 

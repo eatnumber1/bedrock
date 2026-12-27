@@ -98,6 +98,56 @@ TEST(RewriteForCruxTest, ACopyOfAnUnknownLengthIsTheStubs) {
             "i1 false)\n");
 }
 
+// Each form is what clang writes for one of dcfs's proofs, shortened.
+TEST(ForgetLinesTest, EachSourceLocationIsTheSame) {
+  EXPECT_EQ(
+      ForgetLines("@.constant.5 = private unnamed_addr constant "
+                  "%\"struct.std::__1::source_location::__impl\" { ptr "
+                  "@.str.8, ptr @.str.5.9, i32 5153, i32 47 }, align 8\n"),
+      "@.constant.5 = private unnamed_addr constant "
+      "%\"struct.std::__1::source_location::__impl\" { ptr "
+      "@.str.8, ptr @.str.5.9, i32 1111, i32 11 }, align 8\n");
+}
+
+TEST(ForgetLinesTest, EachLogMessageIsOfTheSameLine) {
+  EXPECT_EQ(ForgetLines(
+                "  call void @_ZN4absl12lts_2026081712log_internal10LogMessage"
+                "C1EPKciNS2_10WarningTagE(ptr noundef nonnull align 8 "
+                "dereferenceable(16) %15, ptr noundef nonnull @.str.8, i32 "
+                "noundef 5165) #71, !noalias !3220\n"
+                "  call void @_ZN4absl12lts_2026081712log_internal15"
+                "LogMessageFatalC1EPKciNS0_11string_viewE(ptr %1, ptr @.str, "
+                "i32 noundef 12, ptr %2, i64 34)\n"),
+            "  call void @_ZN4absl12lts_2026081712log_internal10LogMessage"
+            "C1EPKciNS2_10WarningTagE(ptr noundef nonnull align 8 "
+            "dereferenceable(16) %15, ptr noundef nonnull @.str.8, i32 "
+            "noundef 1111) #71, !noalias !3220\n"
+            "  call void @_ZN4absl12lts_2026081712log_internal15"
+            "LogMessageFatalC1EPKciNS0_11string_viewE(ptr %1, ptr @.str, "
+            "i32 noundef 1111, ptr %2, i64 34)\n");
+}
+
+// The name of a function that takes a lambda says where the lambda is. It keeps
+// its length, which is in the array's type.
+TEST(ForgetLinesTest, EachLambdaInANameHasOnlyOnesForDigits) {
+  EXPECT_EQ(ForgetLines("@.str.1 = private unnamed_addr constant [71 x i8] "
+                        "c\"F() [Op = (lambda at dcfs/b2.cc:2540:7), Other = "
+                        "(lambda at dcfs/b2.cc:98:43)]\\00\", align 1\n"),
+            "@.str.1 = private unnamed_addr constant [71 x i8] "
+            "c\"F() [Op = (lambda at dcfs/b2.cc:1111:1), Other = "
+            "(lambda at dcfs/b2.cc:11:11)]\\00\", align 1\n");
+}
+
+TEST(ForgetLinesTest, OtherNumbersStay) {
+  constexpr std::string_view kOther =
+      "@a = constant %struct.of_numbers { ptr @b, ptr @c, i32 5, i32 6 }\n"
+      "@d = constant [12 x i8] c\"at a.cc:12:3\"\n"
+      "  call void @f(ptr %1, ptr @.str, i32 noundef 12)\n"
+      "  call void @_ZN4absl12log_internal10LogMessageC1EPKciNS2_7InfoTagE("
+      "ptr %1, ptr @.str, i32 noundef %2)\n";
+  EXPECT_EQ(ForgetLines(kOther), kOther);
+}
+
 TEST(RewriteFromLlvm23Test, AnAddressIsAnInteger) {
   EXPECT_EQ(RewriteFromLlvm23("  %1 = ptrtoaddr ptr %0 to i64\n"),
             "  %1 = ptrtoint ptr %0 to i64\n");

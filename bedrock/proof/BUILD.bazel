@@ -9,7 +9,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
-load(":crux.bzl", "crux_module", "crux_run")
+load(":crux.bzl", "TARGETS", "crux_module", "crux_run")
 load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "planted", "proof")
 load(":verdict_test.bzl", "verdict_test")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
@@ -339,6 +339,38 @@ cc_test(
         ":crux_module_lib",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "make_crux_module_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["make_crux_module_test.cc"],
+    data = [
+        "@llvm_release//:bin/llvm-as",
+        "@llvm_release//:bin/llvm-dis",
+        "@llvm_release//:llvm-as",
+        "@llvm_release//:llvm-dis",
+    ],
+    env = {
+        "LLVM_AS": "$(rootpath @llvm_release//:bin/llvm-as)",
+        "LLVM_DIS": "$(rootpath @llvm_release//:bin/llvm-dis)",
+    },
+    target_compatible_with = TARGETS,
+    deps = [
+        ":crux_module_lib",
+        "//bedrock:environment",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
