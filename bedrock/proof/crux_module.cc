@@ -19,6 +19,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/proof/by_value.h"
 #include "bedrock/proof/guid_list.h"
 #include "bedrock/proof/narrow_integers.h"
 #include "bedrock/status.h"
@@ -203,6 +204,7 @@ absl::Status MakeCruxModule(const CruxModule &module) {
                    OutputOf({module.dis, prepared, "-o", "-"}));
   if (!module.ready) text = RewriteForCrux(text, module.rewrites);
   text = RewriteFromLlvm23(text);
+  ASSIGN_OR_RETURN(text, CopyByValueArguments(text));
   if (!module.ready) text = WidenNarrowIntegers(text);
 
   std::string rewritten = absl::StrCat(module.output, ".ll");

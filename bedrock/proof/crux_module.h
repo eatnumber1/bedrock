@@ -46,7 +46,8 @@ struct CruxModule {
   // linked with it; or both empty.
   std::string link = {};
   std::string library = {};
-  // Whether nothing is done but what LLVM 23 needs.
+  // Whether nothing is done but what LLVM 23 needs, and the copies of what is
+  // given by value (by_value.h).
   bool ready = false;
   std::span<const Rewrite> rewrites = {};
   std::string input;

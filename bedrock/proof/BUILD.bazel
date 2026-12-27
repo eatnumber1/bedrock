@@ -7,6 +7,7 @@
 # x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load(":crux.bzl", "crux_module", "crux_run")
 load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "planted", "proof")
@@ -127,6 +128,127 @@ cc_test(
     ],
 )
 
+# The copies of what a function is given by value (crux.bzl, crux_module), and a
+# proof that needs them.
+cc_library(
+    name = "by_value_copies",
+    srcs = ["by_value.cc"],
+    hdrs = ["by_value.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "by_value_unit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["by_value_unit_test.cc"],
+    deps = [
+        ":by_value_copies",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "own_argument",
+    srcs = ["proof_only/own_argument.cc"],
+    hdrs = ["proof_only/own_argument.h"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+cc_library(
+    name = "by_value_test_lib",
+    srcs = ["by_value_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":by_value_named",
+        ":own_argument",
+        ":proved_test",
+        ":proved_test_native",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "by_value_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":by_value_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "by_value",
+    plants = [
+        planted(
+            name = "a_change_of_the_callers",
+            src = "proof_only/own_argument.cc",
+            check = "large.values[0] == value + 2",
+            library = ":own_argument",
+            new = "*of_caller += 3;",
+            old = "*of_caller += 2;",
+        ),
+    ],
+    sometimes = ["changed == 0"],
+    source = "by_value_test.cc",
+    test = "ByValueTest.ACopyIsTheFunctionsOwn",
+    deps = [
+        ":own_argument",
+        "@googletest//:gtest",
+    ],
+)
+
+# The same proof, of a module that is made with `ready`.
+cc_library(
+    name = "by_value_ready_lib",
+    srcs = ["proof_only/by_value_harness.cc"],
+    tags = NOT_BUILT_NATIVELY,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":crucible",
+        ":own_argument",
+    ],
+)
+
+bitcode(
+    name = "by_value_ready_bc",
+    dep = ":by_value_ready_lib",
+    only_needed = True,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+crux_module(
+    "by_value_ready_module",
+    ":by_value_ready_bc",
+    extract = False,
+    ready = True,
+)
+
+crux_run(
+    "by_value_ready_crux",
+    ":by_value_ready_module",
+)
+
+verdict_test(
+    "by_value_ready_proof_test",
+    "by_value_ready",
+    ["valid"],
+)
+
 # What LLVM 23 writes and crux-llvm 0.12 refuses, hidden from it (crux.bzl,
 # crux_module).
 cc_library(
@@ -177,6 +299,7 @@ cc_library(
     srcs = ["crux_module.cc"],
     hdrs = ["crux_module.h"],
     deps = [
+        ":by_value_copies",
         ":guid_list",
         ":narrow_integers_lib",
         "//bedrock:status",
