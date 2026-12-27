@@ -89,6 +89,7 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

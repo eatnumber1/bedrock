@@ -14,6 +14,15 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# The .clang-tidy the lint reads. A module with one of its own, whose macros its
+# own approved_macros.txt lists, names it in its .bazelrc:
+#   common --@bedrock//tools/style_matchers:clang_tidy_config=//:.clang-tidy
+label_flag(
+    name = "clang_tidy_config",
+    build_setting_default = "//:.clang-tidy",
+    visibility = ["//visibility:public"],
+)
+
 # The configuration clang-tidy runs with (//tools:style_checks.bzl): .clang-tidy
 # plus a custom check per matcher file, made from them by
 # //tools/style:tidy_config_maker at build time and never checked in, so it
@@ -24,12 +33,12 @@ genrule(
     name = "tidy_config",
     srcs = [
         ":matchers",
-        "//:.clang-tidy",
+        ":clang_tidy_config",
         "//tools:raw_syscalls_names.txt",
     ],
     outs = ["tidy_config.yaml"],
     cmd = "$(location //tools/style:tidy_config_maker) " +
-          "$(location //:.clang-tidy) " +
+          "$(location :clang_tidy_config) " +
           "$(location //tools:raw_syscalls_names.txt) $(locations :matchers) >$@",
     tools = ["//tools/style:tidy_config_maker"],
     visibility = ["//visibility:public"],

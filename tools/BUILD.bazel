@@ -13,6 +13,20 @@ exports_files([
     "style_checks.bzl",
 ])
 
+# What a repository that has its lint from here names in its rules and docs.
+filegroup(
+    name = "lint_files",
+    testonly = True,
+    srcs = [
+        "raw_syscalls_names.txt",
+        "style_checks.bzl",
+        "//tools/style:all_cxx_sources",
+        "//tools/style_matchers:fixture_sources",
+        "//tools/style_matchers:matchers",
+    ],
+    visibility = ["//visibility:public"],
+)
+
 cc_library(
     name = "approved_macros_list",
     srcs = ["approved_macros.cc"],

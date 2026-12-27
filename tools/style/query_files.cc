@@ -15,6 +15,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -485,6 +486,16 @@ std::vector<std::string> Missing(const absl::btree_set<std::string> &left,
 }
 
 }  // namespace
+
+absl::Status CheckHeaderFilter(std::string_view tidy_config) {
+  std::string line =
+      absl::StrCat("HeaderFilterRegex: '^(\\./)?", kOurPaths.substr(1), "'");
+  if (absl::c_linear_search(absl::StrSplit(tidy_config, '\n'), line)) {
+    return absl::OkStatus();
+  }
+  return InvalidArgumentErrorBuilder() << ".clang-tidy must have the line "
+                                       << line << ", the trees of kOurPaths";
+}
 
 absl::StatusOr<std::string> TidyConfig(std::string_view tidy_config,
                                        const QueryFiles &queries,

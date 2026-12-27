@@ -45,6 +45,7 @@ absl::Status Run(std::span<const std::string> args) {
            << "usage: tidy_config_maker CLANG_TIDY LIBC_NAMES QUERY...";
   }
   ASSIGN_OR_RETURN(std::string tidy, ReadFile(args[0]));
+  RETURN_IF_ERROR(dcfs::CheckHeaderFilter(tidy));
   ASSIGN_OR_RETURN(std::string libc_names, ReadFile(args[1]));
   dcfs::QueryFiles queries;
   for (const std::string &path : args.subspan(kBeforeQueries)) {

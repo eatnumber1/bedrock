@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "absl/container/btree_map.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "tools/style/tidy_output.h"
 
@@ -38,6 +39,11 @@ using QueryFiles = absl::btree_map<std::string, std::string>;
 absl::StatusOr<std::string> TidyConfig(std::string_view tidy_config,
                                        const QueryFiles &queries,
                                        std::string_view libc_names);
+
+// Refuses a .clang-tidy whose HeaderFilterRegex is not the trees whose findings
+// the checker keeps (kOurPaths): it would report in other headers, or leave
+// headers of ours out unseen.
+absl::Status CheckHeaderFilter(std::string_view tidy_config);
 
 // What is wrong with `queries`: a file that is no known rule or does not name
 // the section of docs/style.md it enforces, a rule with no file, and a path

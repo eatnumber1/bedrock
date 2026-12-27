@@ -18,6 +18,7 @@
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::ElementsAre;
@@ -121,6 +122,20 @@ TEST(TidyConfigTest, LeavesOutTheCommentsOfClangTidy) {
                                            "# more\nCheckOptions:\n  # x\n"}})),
                  queries, ""));
   EXPECT_THAT(commented, Eq(plain));
+}
+
+TEST(CheckHeaderFilterTest, IsTheTreesTheCheckerJudges) {
+  std::string_view ours = kOurPaths.substr(1);
+  EXPECT_THAT(CheckHeaderFilter(absl::StrCat("Checks: x\nHeaderFilterRegex: '",
+                                             "^(\\./)?", ours, "'\n")),
+              IsOk());
+  for (std::string_view other :
+       {"Checks: x\n", "Checks: x\nHeaderFilterRegex: '^(\\./)?(dcfs)/'\n"}) {
+    EXPECT_THAT(CheckHeaderFilter(other),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("HeaderFilterRegex")))
+        << other;
+  }
 }
 
 TEST(TidyConfigTest, RefusesAFileThatIsNoCheck) {

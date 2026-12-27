@@ -12,6 +12,7 @@ def style_checks_test(
         thin_syscall_twin_sites,
         unordered_walk_sites,
         own_findings = False,
+        size = "small",
         **kwargs):
     """Fails on a finding that no list allows, and on a line no finding needs.
 
@@ -33,14 +34,15 @@ def style_checks_test(
         own_findings: whether `findings` has those of //bedrock, which the
             check of the matcher thin_syscall_twin's own list reads: true in
             this repository, false in every other module.
+        size: the test's size.
         **kwargs: for the cc_test.
     """
     names = Label("//tools:raw_syscalls_names.txt")
     matchers = Label("//tools/style_matchers:matchers")
-    config = Label("//:.clang-tidy")
+    config = Label("//tools/style_matchers:clang_tidy_config")
     cc_test(
         name = name,
-        size = "small",
+        size = size,
         args = [
             "$(rootpath %s)" % allowed,
             "$(rootpath %s)" % thin_syscall_twin_sites,
