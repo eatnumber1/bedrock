@@ -7,8 +7,9 @@
 # by counting braces in the source, its last; and a definition with no body
 # (`= default`, `= delete`: function_bodiless). Its `let`s are the prelude of
 # every file of this directory (TidyConfig, tools/style/query_files.h): `ours`,
-# the one path filter of the matchers.
-let ours isExpansionInFileMatching("(^|/)(bedrock|dcfs|fusewire|refold|tools|bench|examples|test/qemu|third_party/(abseil_tips|debian|google_styleguide|linux|llvm|ltp|pynfs|sqlite_src|tcl|xfstests))/")
+# the one path filter of the matchers: a file, and one that is neither another
+# module's nor made by the build.
+let ours allOf(isExpansionInFileMatching("."), unless(isExpansionInFileMatching("(^|^[.]/|/execroot/_main/|^/buildbuddy-execroot/)(external|bazel-out)/")))
 let ourFunction functionDecl(isDefinition(), unless(cxxMethodDecl(ofClass(isLambda()))), ours)
 match functionDecl(ourFunction, unless(isDefaulted()), unless(isDeleted()), hasBody(compoundStmt().bind("function_body"))).bind("function_with_body")
 match functionDecl(ourFunction, anyOf(isDefaulted(), isDeleted(), unless(hasBody(compoundStmt())))).bind("function_bodiless")

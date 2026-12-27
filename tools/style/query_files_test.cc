@@ -124,13 +124,17 @@ TEST(TidyConfigTest, LeavesOutTheCommentsOfClangTidy) {
   EXPECT_THAT(commented, Eq(plain));
 }
 
-TEST(CheckHeaderFilterTest, IsTheTreesTheCheckerJudges) {
-  std::string_view ours = kOurPaths.substr(1);
-  EXPECT_THAT(CheckHeaderFilter(absl::StrCat("Checks: x\nHeaderFilterRegex: '",
-                                             "^(\\./)?", ours, "'\n")),
+constexpr std::string_view kHeaderFilters =
+    "HeaderFilterRegex: '.*'\n"
+    "ExcludeHeaderFilterRegex: '^(\\./)?(external|bazel-out)/|^/'\n";
+
+TEST(CheckHeaderFilterTest, AreTheFilesTheCheckerJudges) {
+  EXPECT_THAT(CheckHeaderFilter(absl::StrCat("Checks: x\n", kHeaderFilters)),
               IsOk());
-  for (std::string_view other :
-       {"Checks: x\n", "Checks: x\nHeaderFilterRegex: '^(\\./)?(dcfs)/'\n"}) {
+  for (const std::string &other :
+       {std::string("Checks: x\n"),
+        absl::StrReplaceAll(kHeaderFilters, {{"'.*'", "'^dcfs/'"}}),
+        absl::StrReplaceAll(kHeaderFilters, {{"external|", ""}})}) {
     EXPECT_THAT(CheckHeaderFilter(other),
                 StatusIs(absl::StatusCode::kInvalidArgument,
                          HasSubstr("HeaderFilterRegex")))
@@ -163,8 +167,10 @@ TEST(TidyConfigTest, RefusesAConfigurationWithNoCatchAllDenial) {
 }
 
 std::string OursLet() {
-  return absl::StrCat("let ours isExpansionInFileMatching(\"(^|/)",
-                      kOurPaths.substr(1), "\")\n");
+  return absl::StrCat(
+      "let ours allOf(isExpansionInFileMatching(\".\"), "
+      "unless(isExpansionInFileMatching(\"(^|^[.]/|/execroot/_main/|"
+      "^/buildbuddy-execroot/)(external|bazel-out)/\")))\n");
 }
 
 // Every matcher's file, with nothing wrong of any.
@@ -283,12 +289,12 @@ TEST(QueryFileProblemsTest, AMatchThatDoesNotSayOursIsRefused) {
   EXPECT_THAT(ProblemsOf("match x"), ElementsAre(HasSubstr("says no `ours`")));
 }
 
-TEST(QueryFileProblemsTest, OursIsDefinedOnceAsOurPaths) {
+TEST(QueryFileProblemsTest, OursIsDefinedOnceAsTheFilesOfTheProject) {
   constexpr std::string_view kWant = "needs exactly one command `let ours ";
   QueryFiles files = GoodFiles();
   files[kFunctionsFile] = "match x\n";
   EXPECT_THAT(QueryFileProblems(files), ElementsAre(HasSubstr(kWant)));
-  files[kFunctionsFile] = absl::StrReplaceAll(OursLet(), {{"debian|", ""}});
+  files[kFunctionsFile] = absl::StrReplaceAll(OursLet(), {{"external|", ""}});
   EXPECT_THAT(QueryFileProblems(files), ElementsAre(HasSubstr(kWant)));
   EXPECT_THAT(ProblemsOf(absl::StrCat(OursLet(), "match y, ours")),
               ElementsAre(HasSubstr(kWant)));

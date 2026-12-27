@@ -36,7 +36,10 @@ style_checks_test(
     name = "style_checks_test",
     allowed = "style_checks_allow.txt",
     approved_macros = "approved_macros.txt",
-    findings = [":style_findings"],
+    findings = [
+        ":style_findings",
+        "//any_directory:style_findings",
+    ],
     thin_syscall_twin_sites = "thin_syscall_twin_sites.txt",
     unordered_walk_sites = "unordered_walk_sites.txt",
 )

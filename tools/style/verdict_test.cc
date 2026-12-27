@@ -282,7 +282,7 @@ TEST_F(VerdictTest, AssertIsAFindingInProductionCodeAlone) {
       "  my::assert (x);\n"
       "}\n";
   sources_ = {{"bench/c.cc", std::string(kText)},
-              {"other/c.cc", std::string(kText)},
+              {"external/other+/c.cc", std::string(kText)},
               {"dcfs/a_test.cc", std::string(kText)},
               {"dcfs/testonly/b.cc", std::string(kText)}};
   ASSERT_OK_AND_ASSIGN(LintFindings found, Found(""));

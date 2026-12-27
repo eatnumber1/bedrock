@@ -1,1 +1,3 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+any_directory/findings.h|Twice|readability-identifier-naming|1
+any_directory/findings.h|lower_case|function_names|1

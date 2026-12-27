@@ -484,5 +484,7 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
         sources = sorted(sources.keys()),
         expected = expected,
         testonly = True,
-        visibility = ["//tools:__pkg__"],
+        # Any package of the calling module: its style_checks_test() may stand
+        # in each.
+        visibility = ["//:__subpackages__"],
     )

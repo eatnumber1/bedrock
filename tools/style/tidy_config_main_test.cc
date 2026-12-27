@@ -37,9 +37,12 @@ class TidyConfigMakerTest : public testing::Test {
     names_ = absl::StrCat(directory, "/names.txt");
     query_ = absl::StrCat(directory, "/banned_std.query");
     ASSERT_THAT(
-        WriteStringToFile(tidy_, absl::StrCat("Checks: >\n  -*,\n  misc-*\n",
-                                              "HeaderFilterRegex: '^(\\./)?",
-                                              kOurPaths.substr(1), "'\n")),
+        WriteStringToFile(
+            tidy_,
+            absl::StrCat(
+                "Checks: >\n  -*,\n  misc-*\n",
+                "HeaderFilterRegex: '.*'\nExcludeHeaderFilterRegex: '^(\\./)?",
+                kNotOurDirectories, "|^/'\n")),
         IsOk());
     ASSERT_THAT(WriteStringToFile(names_, "open\n"), IsOk());
     ASSERT_THAT(WriteStringToFile(query_, "match x().bind(\"banned_std\")\n"),

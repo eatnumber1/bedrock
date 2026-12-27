@@ -27,12 +27,12 @@ inline constexpr std::string_view kCheckInProductionRule =
 inline constexpr std::string_view kMacroUsageRule =
     "cppcoreguidelines-macro-usage";
 
-// The paths of our C++, as a regular expression that begins with `^`.
-inline constexpr std::string_view kOurPaths =
-    "^(bedrock|dcfs|fusewire|refold|tools|bench|examples|test/qemu|"
-    "third_party/(abseil_tips|debian|"
-    "google_styleguide|linux|llvm|ltp|pynfs|sqlite_src|tcl|xfstests))/";
+// The directories of the exec root that are not the project's own: what other
+// modules hold and what the build makes. Everything else is ours, whatever its
+// name, so no project has to be named here.
+inline constexpr std::string_view kNotOurDirectories = "(external|bazel-out)/";
 
+// Whether `path`, below the workspace (WorkspacePath), is the project's own.
 bool IsOurs(std::string_view path);
 
 // `path` below the workspace: with no exec root before it and no `./`.

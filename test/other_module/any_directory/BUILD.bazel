@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "findings",
+    testonly = True,
+    srcs = ["findings.cc"],
+    hdrs = ["findings.h"],
+)
+
+style_findings_here()

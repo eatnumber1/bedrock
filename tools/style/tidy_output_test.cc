@@ -131,6 +131,19 @@ TEST(ParseTidyOutputTest, ALaterDiagnosticReadsTheLinesOfTheFirst) {
                   Field(&StyleFinding::message, absl::StrCat(" ", kSource))));
 }
 
+TEST(IsOursTest, IsWhateverNoOtherModuleAndNoBuildMade) {
+  for (std::string_view path :
+       {"dcfs/a.cc", "any_name/a.h", "a.cc", "third_party/x/external/a.h",
+        "externals/a.h"}) {
+    EXPECT_TRUE(IsOurs(path)) << path;
+  }
+  for (std::string_view path :
+       {"external/abseil-cpp+/a.h", "bazel-out/k8-fastbuild/bin/dcfs/a.h",
+        "/usr/include/a.h"}) {
+    EXPECT_FALSE(IsOurs(path)) << path;
+  }
+}
+
 TEST(WorkspacePathTest, DropsTheExecRoot) {
   EXPECT_THAT(WorkspacePath("/buildbuddy-execroot/dcfs/a.cc"), Eq("dcfs/a.cc"));
   EXPECT_THAT(WorkspacePath("/x/execroot/_main/dcfs/a.cc"), Eq("dcfs/a.cc"));

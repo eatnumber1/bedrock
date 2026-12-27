@@ -123,12 +123,10 @@ style_checks_test(
 )
 ```
 
-The four lists are your own, and may be empty but for a comment. The lint
-judges only the directories that three files name: `HeaderFilterRegex` in
-`.clang-tidy`, `kOurPaths` in `tools/style/tidy_output.h` and `ours` in
-`tools/style_matchers/00_functions.query`. **A directory that they do not name
-passes unread**, so add yours here first. `bedrock`, `dcfs`, `fusewire`,
-`refold`, `tools` and `examples` are there.
+The four lists are your own, and may be empty but for a comment. The lint judges
+the C++ of each package in `findings`, and every header of your project that it
+includes. The names of your directories do not matter. **A package that is not
+in `findings` passes unread**, so name each one.
 
 To approve macros of your own, have a `.clang-tidy` too: the lint asks
 `.clang-tidy` which macro names it may pass. Copy the one here, export it from
@@ -138,7 +136,7 @@ your root package, and name it in your `.bazelrc`:
 build --@bedrock//tools/style_matchers:clang_tidy_config=//:.clang-tidy
 ```
 
-Its `HeaderFilterRegex` must stay the one here; the build refuses another.
+Its header filters must stay the ones here; the build refuses others.
 
 ### Proofs
 

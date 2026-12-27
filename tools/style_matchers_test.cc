@@ -178,16 +178,6 @@ TEST(StyleMatchersTest, EachThatAsksForATypeHasAnAliasFixture) {
   EXPECT_THAT(problems, IsEmpty()) << absl::StrJoin(problems, "\n");
 }
 
-// clang-tidy reports in the headers of our trees and in no others, and the
-// checker keeps the findings of the same trees.
-TEST(TidyConfigurationTest, ReadsTheHeadersOfTheTreesTheCheckerJudges) {
-  ASSERT_OK_AND_ASSIGN(std::string config, ArgumentText(".clang-tidy"));
-  std::string_view ours = kOurPaths;
-  ASSERT_TRUE(absl::ConsumePrefix(&ours, "^"));
-  EXPECT_THAT(config, HasSubstr(absl::StrCat("\nHeaderFilterRegex: '^(\\./)?",
-                                             ours, "'\n")));
-}
-
 TEST(PathFilterTest, TheBackingLayerIsWhereItsCallsAreRead) {
   ASSERT_OK_AND_ASSIGN(std::string filter,
                        PathFilter("door_twin_call", "backing_syscalls"));
