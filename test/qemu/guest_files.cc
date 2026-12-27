@@ -28,7 +28,8 @@ constexpr unsigned kExecutable = 0100755;
 
 absl::StatusOr<std::string> GuestInputsArchive(
     const absl::btree_map<std::string, std::string> &files) {
-  absl::btree_set<std::string> directories = {"in"};
+  absl::btree_set<std::string> directories;
+  if (!files.empty()) directories.insert("in");
   for (const auto &[path, contents] : files) {
     std::vector<std::string_view> components = absl::StrSplit(path, '/');
     if (absl::c_any_of(components, [](std::string_view component) {

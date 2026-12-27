@@ -35,6 +35,7 @@ sysroot paths, so the dynamic loader finds them with no rpath surgery.
 """
 
 load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
+load("//tools:run_program.bzl", "run_program")
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
@@ -97,6 +98,13 @@ def _relpath(label):
         pkg, name = s.split(":", 1)
         return name
     return s
+
+def _pairs(flag, places):
+    return [
+        word
+        for place, label in places.items()
+        for word in [flag, "%s=$(execpath %s)" % (place, label)]
+    ]
 
 def _different(labels):
     """`labels` without those that name a target again in another form."""
@@ -484,31 +492,28 @@ def qemu_cc_test(
 
     maker = own("//test/qemu:make_guest_image")
     sysroot = own("@llvm_release//sysroot")
-    native.genrule(
+    run_program(
         name = name + "_initramfs",
         testonly = 1,
         srcs = _different(
             files.values() + program_files.values() + debian_programs.values(),
-        ),
+        ) + [sysroot],
         outs = [initramfs_out],
-        cmd = " ".join([
-            "$(location %s)" % maker,
-            "--out $@",
-            "--sysroot $(location %s)" % sysroot,
-            "--directory test/data",
-            "--text test/disk0=" + disk0,
-            "--text 'test/args=" + " ".join(args) + "'",
-        ] + [
-            "--file '%s=$(location %s)'" % (place, label)
-            for place, label in files.items()
-        ] + [
-            "--program '%s=$(location %s)'" % (place, label)
-            for place, label in program_files.items()
-        ] + [
-            "--debian %s=$(location %s)" % (place, label)
-            for place, label in debian_programs.items()
-        ]),
-        tools = [maker, sysroot],
+        arguments = [
+            "--out",
+            "$(execpath %s)" % initramfs_out,
+            "--sysroot",
+            "$(execpath %s)" % sysroot,
+            "--directory",
+            "test/data",
+            "--text",
+            "test/disk0=" + disk0,
+            "--text",
+            "test/args=" + " ".join(args),
+        ] + _pairs("--file", files) +
+               _pairs("--program", program_files) +
+               _pairs("--debian", debian_programs),
+        program = maker,
     )
 
     # A disk-spec with mke2fs options has spaces: Bazel shell-tokenizes `args`.

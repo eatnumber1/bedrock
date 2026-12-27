@@ -2,6 +2,7 @@
 """guest_initramfs: the image of a guest that qemu_test boots."""
 
 load("//test/qemu:labels.bzl", "own")
+load("//tools:run_program.bzl", "run_program")
 
 def guest_initramfs(
         name,
@@ -27,7 +28,6 @@ def guest_initramfs(
         target_compatible_with: the target's.
         visibility: the target's.
     """
-    maker = own("//test/qemu:make_guest_image")
     sysroot = own("@llvm_release//sysroot")
     files = {
         "bin/busybox": own("//test/env:busybox"),
@@ -49,36 +49,42 @@ def guest_initramfs(
         "usr/bin/strace": own("//test/env:fstools_root"),
         "usr/sbin/dmsetup": own("//test/env:fstools_root"),
     }
-    native.genrule(
+    run_program(
         name = name,
         testonly = 1,
         srcs = {
             native.package_relative_label(label): label
             for label in programs.values() + files.values() +
-                         debian_programs.values() + srcs
+                         debian_programs.values() + srcs + [sysroot]
         }.values(),
         outs = [name + ".cpio.gz"],
-        cmd = " ".join([
-            "$(location %s)" % maker,
-            "--out $@",
-            "--sysroot $(location %s)" % sysroot,
+        arguments = [
+            "--out",
+            "$(execpath %s.cpio.gz)" % name,
+            "--sysroot",
+            "$(execpath %s)" % sysroot,
         ] + [
-            "--directory " + directory
+            word
             for directory in ["cache", "mnt", "sbin", "src"]
+            for word in ["--directory", directory]
         ] + [
-            "--file %s=$(location %s)" % (place, label)
+            word
             for place, label in files.items()
+            for word in ["--file", "%s=$(execpath %s)" % (place, label)]
         ] + [
-            "--program bin/%s=$(location %s)" % (program, label)
+            word
             for program, label in programs.items()
+            for word in ["--program", "bin/%s=$(execpath %s)" % (program, label)]
         ] + [
-            "--link %s=%s" % (link, program)
+            word
             for link, program in links.items()
+            for word in ["--link", "%s=%s" % (link, program)]
         ] + [
-            "--debian %s=$(location %s)" % (place, label)
+            word
             for place, label in debian_programs.items()
-        ] + ["$(locations %s)" % label for label in srcs]),
+            for word in ["--debian", "%s=$(execpath %s)" % (place, label)]
+        ] + ["$(execpaths %s)" % label for label in srcs],
+        program = own("//test/qemu:make_guest_image"),
         target_compatible_with = target_compatible_with,
-        tools = [maker, sysroot],
         visibility = visibility,
     )
