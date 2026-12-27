@@ -63,10 +63,10 @@ def _unsanitized_impl(ctx):
     # `name_plain` is copied to a file called `name`.
     program = ctx.attr.files[DefaultInfo].files.to_list()[0]
     out = ctx.actions.declare_file(ctx.label.name)
-    ctx.actions.run_shell(
+    ctx.actions.run(
+        executable = ctx.executable._copy_file,
         inputs = [program],
         outputs = [out],
-        command = "cp -f \"$1\" \"$2\"",
         arguments = [program.path, out.path],
         mnemonic = "CopyGuestHelper",
     )
@@ -77,5 +77,10 @@ unsanitized = rule(
     cfg = _unsanitize,
     attrs = {
         "files": attr.label(mandatory = True),
+        "_copy_file": attr.label(
+            default = "//tools/copy_file",
+            executable = True,
+            cfg = "exec",
+        ),
     },
 )
