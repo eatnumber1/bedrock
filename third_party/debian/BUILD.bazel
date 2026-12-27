@@ -279,7 +279,7 @@ debian_file(
 # util-linux's flock for the busybox guests (busybox has no flock applet):
 # the package of the xfstests set (already resolved and pinned) with libc6,
 # the only library flock needs, so the guest set stays as it is. The e2e
-# initramfs installs usr/bin/flock from it (mkinitramfs.sh, install_debian).
+# initramfs installs usr/bin/flock from it (guest_initramfs.bzl).
 debian_tree(
     name = "trixie_flock_tree",
     debs = [

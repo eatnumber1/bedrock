@@ -14,7 +14,7 @@ package(default_visibility = ["//visibility:public"])
 # can set a flag: sanitized.bzl). qemu_cc_test uses these to skip the
 # fully_static_link feature under a sanitizer: glibc cannot be fully
 # statically linked with ASan (and in practice UBSan's runtime has the same
-# problem), so those builds link dynamically and mkinitramfs.sh copies the
+# problem), so those builds link dynamically and make_guest_image copies the
 # libraries and the loader from the toolchain's glibc sysroot into the
 # initramfs instead.
 string_flag(

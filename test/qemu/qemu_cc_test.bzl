@@ -13,7 +13,7 @@ is the replacement for a plain cc_test.
 Builds:
   - `<name>_bin`: a testonly cc_binary from `srcs`/`deps`, statically
     linked (see the fully_static_link note below).
-  - `<name>.cpio.gz`: a per-test initramfs (scripts/mkinitramfs.sh) with
+  - `<name>.cpio.gz`: a per-test initramfs (make_guest_image.cc) with
     busybox, guest/init, the test binary at /test/run, any `data` files
     under /test/data/ (relative paths preserved), a /test/args file
     holding `args` (space-joined; guest/init runs `/test/run $(cat
@@ -28,7 +28,7 @@ dynamic loader in the initramfs). glibc cannot be fully statically linked
 with ASan (or UBSan's runtime, which has the same problem in practice), so
 under `--config=asan`/`--config=ubsan` (detected via the sanitizer
 config_settings below, set by --//tools/build_settings:sanitizer=... in .bazelrc)
-the binary is linked dynamically instead, and mkinitramfs.sh copies its
+the binary is linked dynamically instead, and make_guest_image copies its
 shared libraries and the ELF interpreter from the toolchain's glibc sysroot
 (step 7.1b: the host's libraries are not used) into the initramfs at their
 sysroot paths, so the dynamic loader finds them with no rpath surgery.
@@ -43,7 +43,6 @@ load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//test/qemu:guest_daemon.bzl", "guest_daemon")
 load("//test/qemu:optimized.bzl", "optimized_binary")
-load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
@@ -96,6 +95,13 @@ def _relpath(label):
         pkg, name = s.split(":", 1)
         return name
     return s
+
+def _different(labels):
+    """`labels` without those that name a target again in another form."""
+    return {
+        native.package_relative_label(label): label
+        for label in reversed(labels)
+    }.values()
 
 def qemu_cc_test(
         name,
@@ -382,7 +388,6 @@ def qemu_cc_test(
         fail(refusal)
     bin_name = name + "_bin"
     dep_labels = [native.package_relative_label(dep) for dep in deps]
-    data_labels = [native.package_relative_label(file) for file in data]
 
     # //tools:wrap_manifest reads the linked binary of each test that wraps a
     # symbol (F1546); a package's own `visibility` stays what it gave.
@@ -422,50 +427,39 @@ def qemu_cc_test(
         )
         guest_bin = ":" + name + "_opt"
 
-    # "<device>:<fstype>": guest/init mounts the first disk as that type; "-"
-    # (no disk, or a raw one) mounts nothing.
+    # "<device>:<fstype>": guest/init mounts the first disk as that type; an
+    # empty text (no disk, or a raw one) mounts nothing.
     mounted = disks and disks[0][1] != "raw"
-    disk0 = disks[0][0] + ":" + disks[0][1] if mounted else "-"
-    testutil = own("//tools/base:testutil")
-    extra_testutil = [] if Label(testutil) in data_labels else [testutil]
-    data_pairs = ["%s:$(location %s)" % (_relpath(d), d) for d in data]
-    # Data paths are relative to /test/data; these programs belong in /bin.
-    data_pairs.append("../../bin/cost_report:" + own_location("//test/qemu:guest_bin/cost_report"))
+    disk0 = disks[0][0] + ":" + disks[0][1] if mounted else ""
 
-    # guest/init calls the flight recorder's start and stop in every guest.
-    data_pairs.append(
-        "../../bin/flight_recorder:" + own_location("//test/qemu:guest_bin/flight_recorder"),
-    )
-
-    # And the kernel-failure report that guest/init's mem_report prints.
-    data_pairs.append("../../bin/kernel_oops:" + own_location("//test/qemu:guest_bin/kernel_oops"))
-
-    # And the quiet kernel's settings that guest/init makes before any test.
-    data_pairs.append("../../bin/quiet_kernel:" + own_location("//test/qemu:guest_bin/quiet_kernel"))
-
-    # And guest/init's memory sampler.
-    data_pairs.append("../../bin/mem_sampler:" + own_location("//test/qemu:guest_bin/mem_sampler"))
-
-    # And the reclaim counters that its sampler and MEM line read
-    # (testutil reclaim-counters, reclaim-report): guest/init runs it in every
-    # guest.
-    data_pairs.append("../../bin/testutil:$(location %s)" % testutil)
-    debian_data = []
-    debian_pairs = []
-    if dmsetup:
-        # dmsetup and its glibc closure, installed at their Debian paths
-        # (mkinitramfs.sh, copy_deps).
-        debian_data = [own("//test/env:dmsetup_root")]
-        debian_pairs = [
-            own_location("//test/env:dmsetup_root") + ":debian-tool:usr/sbin/dmsetup",
+    # guest/init runs the programs of guest_bin and testutil in every guest: the
+    # flight recorder, the settings of the quiet kernel before any test, the
+    # memory sampler, and the reports of the costs and the kernel's failures.
+    files = {
+        "bin/busybox": own("//test/env:busybox"),
+        "bin/testutil": own("//tools/base:testutil"),
+        "init": own("//test/qemu:guest/init"),
+        "test/run": guest_bin,
+        "tests/cost_lib.sh": own("//test/qemu:guest/cost_lib.sh"),
+    } | {
+        "bin/" + program: own("//test/qemu:guest_bin/" + program)
+        for program in [
+            "cost_report",
+            "flight_recorder",
+            "kernel_oops",
+            "mem_sampler",
+            "quiet_kernel",
         ]
+    } | {
+        "test/data/" + _relpath(file): file
+        for file in data
+    }
+    debian_programs = {}
+    if dmsetup:
+        debian_programs["usr/sbin/dmsetup"] = own("//test/env:dmsetup_root")
     if strace:
-        # strace and its glibc closure, the same way.
-        debian_data.append(own("//test/env:strace_root"))
-        debian_pairs.append(
-            own_location("//test/env:strace_root") + ":debian-tool:usr/bin/strace",
-        )
-    program_labels = []
+        debian_programs["usr/bin/strace"] = own("//test/env:strace_root")
+    program_files = {}
     for program, label in programs.items():
         # The guest's copy has no debug sections (guest_daemon.bzl).
         guest_daemon(
@@ -473,38 +467,35 @@ def qemu_cc_test(
             testonly = 1,
             binary = label,
         )
-        program_labels.append(":%s_%s" % (name, program))
-        data_pairs.append("%s:$(location %s)" % (program, program_labels[-1]))
-        data_pairs.append("%s:program" % program)
+        program_files["test/data/" + program] = ":%s_%s" % (name, program)
 
+    maker = own("//test/qemu:make_guest_image")
+    sysroot = own("@llvm_release//sysroot")
     native.genrule(
         name = name + "_initramfs",
         testonly = 1,
-        srcs = [
-            own("//test/env:busybox"),
-            own("//test/qemu:guest/init"),
-            own("//test/qemu:guest/cost_lib.sh"),
-            own("//test/qemu:guest_bin/cost_report"),
-            own("//test/qemu:guest_bin/flight_recorder"),
-            own("//test/qemu:guest_bin/kernel_oops"),
-            own("//test/qemu:guest_bin/quiet_kernel"),
-            own("//test/qemu:guest_bin/mem_sampler"),
-            guest_bin,
-        ] + extra_testutil + data + program_labels + debian_data,
+        srcs = _different(
+            files.values() + program_files.values() + debian_programs.values(),
+        ),
         outs = [initramfs_out],
         cmd = " ".join([
-            GUEST_LIBS_ENV,
-            own_location("//test/qemu:scripts/mkinitramfs.sh"),
-            "--unit",
-            "$@",
-            own_location("//test/env:busybox"),
-            own_location("//test/qemu:guest/init"),
-            own_location("//test/qemu:guest/cost_lib.sh"),
-            "$(location " + guest_bin + ")",
-            disk0,
-            "'" + " ".join(args) + "'",
-        ] + data_pairs + debian_pairs),
-        tools = [own("//test/qemu:scripts/mkinitramfs.sh")] + GUEST_LIBS_TOOLS,
+            "$(location %s)" % maker,
+            "--out $@",
+            "--sysroot $(location %s)" % sysroot,
+            "--directory test/data",
+            "--text test/disk0=" + disk0,
+            "--text 'test/args=" + " ".join(args) + "'",
+        ] + [
+            "--file '%s=$(location %s)'" % (place, label)
+            for place, label in files.items()
+        ] + [
+            "--program '%s=$(location %s)'" % (place, label)
+            for place, label in program_files.items()
+        ] + [
+            "--debian %s=$(location %s)" % (place, label)
+            for place, label in debian_programs.items()
+        ]),
+        tools = [maker, sysroot],
     )
 
     # A disk-spec with mke2fs options has spaces: Bazel shell-tokenizes `args`.
@@ -615,10 +606,10 @@ def qemu_cc_test(
             data = [own(target["kernel"]), modules_archive] + qemu_data +
                    disk_data + [
                 ":" + initramfs_out,
-            ] + coverage_data([":" + bin_name] + program_labels + cov_objects),
+            ] + coverage_data([":" + bin_name] + program_files.values() + cov_objects),
             args = [
                 "--unit",
-            ] + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + qemu_args + coverage_args([":" + bin_name] + program_labels + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + [
+            ] + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + qemu_args + coverage_args([":" + bin_name] + program_files.values() + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + [
                 "--modules",
                 "$(location " + modules_archive + ")",
                 own_location(target["kernel"]),
@@ -674,7 +665,7 @@ def qemu_cc_test(
             seed = uml_seed,
             schedule = time_travel_schedule,
             request_log = time_travel_request_log,
-            cov_objects = [":" + bin_name] + program_labels + cov_objects,
+            cov_objects = [":" + bin_name] + program_files.values() + cov_objects,
             modules = modules_archive,
             expected_skips = expected_skips,
             expected_skips_asan = expected_skips_asan,

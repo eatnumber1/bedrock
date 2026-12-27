@@ -9,15 +9,10 @@
 
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "absl/status/statusor.h"
 
 namespace dcfs {
-
-// The libraries that the dynamic section of `file` names (DT_NEEDED), none if
-// it is no ELF64 file.
-absl::StatusOr<std::vector<std::string>> NeededLibraries(std::string_view file);
 
 // The newc archive, uncompressed. `tree` is a directory with the Debian
 // packages unpacked, `mke2fs_conf` the path of the profile.
