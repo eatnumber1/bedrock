@@ -482,8 +482,6 @@ absl::Status Boot::CollectCoverage() {
       options_.cov_collect,
       "--disk",
       disks_.coverage_image,
-      "--script",
-      options_.cov_script,
       "--llvm-profdata",
       options_.cov_profdata,
       "--llvm-cov",

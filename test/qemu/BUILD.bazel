@@ -29,7 +29,6 @@ load("//tools:style_checks.bzl", "style_findings_here")
 # Referenced cross-package by qemu_cc_test.bzl (loaded from dcfs/BUILD.bazel
 # and any other package with unit tests) to build each test's own initramfs.
 exports_files([
-    "scripts/cov-lcov.sh",
     "guest_limits.bzl",
     "need_kernel_config.txt",
     "kernel_variants.bzl",
@@ -4157,7 +4156,7 @@ cc_test(
     srcs = ["uml_runner_coverage_test.cc"],
     data = [
         ":cov_collect",
-        ":fake_cov_script",
+        ":fake_llvm_tool",
         ":fake_qemu",
         ":fake_uml_host",
         ":uml_runner_main",
@@ -4165,7 +4164,7 @@ cc_test(
     ],
     env = {
         "COV_COLLECT": "$(rootpath :cov_collect)",
-        "FAKE_COV_SCRIPT": "$(rootpath :fake_cov_script)",
+        "FAKE_LLVM_TOOL": "$(rootpath :fake_llvm_tool)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "FAKE_UML_HOST": "$(rootpath :fake_uml_host)",
         "UML_RUNNER": "$(rootpath :uml_runner_main)",
@@ -4180,6 +4179,7 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],
 )
@@ -4195,9 +4195,29 @@ cc_library(
     features = ["-coverage"],
     visibility = ["//visibility:public"],
     deps = [
+        ":profile_export",
         "//bedrock:backing_syscalls",
-        "//bedrock:subprocess",
         "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_library(
+    name = "profile_export",
+    testonly = 1,
+    srcs = ["profile_export.cc"],
+    hdrs = ["profile_export.h"],
+    # For cov_collect, which must not be measured.
+    features = ["-coverage"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock/testonly:files",
+        "//bedrock:status",
+        "//bedrock:subprocess",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -4225,18 +4245,41 @@ cc_binary(
     ],
 )
 
-# Stands for scripts/cov-lcov.sh in the tests of cov_collect: writes its
-# arguments and the names of the profiles it is given to its lcov file.
-cc_binary(
-    name = "fake_cov_script",
-    testonly = 1,
-    srcs = ["fake_cov_script.cc"],
+# What becomes of the profiles of instrumented programs, with a stand-in for
+# llvm-profdata and llvm-cov.
+cc_test(
+    name = "profile_export_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["profile_export_test.cc"],
+    data = [":fake_llvm_tool"],
+    env = {"FAKE_LLVM_TOOL": "$(rootpath :fake_llvm_tool)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":environment",
-        ":environment_of_this_process",
+        ":profile_export",
+        ":test_environment_value",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "fake_llvm_tool",
+    testonly = 1,
+    srcs = ["fake_llvm_tool.cc"],
+    # Its stdout and COVERAGE_DIR are what a test looks at.
+    features = ["-coverage"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
         "//bedrock/testonly:files",
         "//bedrock:span_of",
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -4249,13 +4292,12 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["cov_collect_test.cc"],
-    data = [":fake_cov_script"],
-    env = {"FAKE_COV_SCRIPT": "$(rootpath :fake_cov_script)"},
+    data = [":fake_llvm_tool"],
+    env = {"FAKE_LLVM_TOOL": "$(rootpath :fake_llvm_tool)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":cov_collect_lib",
         ":test_environment_value",
-        "//bedrock:syscalls",
         "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
