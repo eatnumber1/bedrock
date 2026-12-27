@@ -2077,7 +2077,95 @@ host_sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# The fakes of harness_waits_test: pidof, killall, tar, strace and the like,
+# What guest/init waits on and reports, over fakes (init_waits_test.cc).
+cc_test(
+    name = "init_waits_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["init_waits_test.cc"],
+    data = [
+        ":fake_tools",
+        ":flight_recorder",
+        "guest/init",
+        "//test/env:busybox",
+        "//tools/base:testutil",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "FAKE_TOOLS": "$(rootpath :fake_tools)",
+        "FLIGHT_RECORDER": "$(rootpath :flight_recorder)",
+        "INIT": "$(rootpath guest/init)",
+        "TESTUTIL": "$(rootpath //tools/base:testutil)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":busybox_shell",
+        ":environment",
+        ":environment_of_this_process",
+        ":test_environment_value",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The reclaim checks over canned /proc/vmstat files (reclaim_counters_test.cc):
+# a kernel without CONFIG_VM_EVENT_COUNTERS has no pgscan counters, and the
+# checks must fail on that, not read 0.
+cc_test(
+    name = "reclaim_counters_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reclaim_counters_test.cc"],
+    data = [
+        "guest/init",
+        "//test/env:busybox",
+        "//tools/base:testutil",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "INIT": "$(rootpath guest/init)",
+        "TESTUTIL": "$(rootpath //tools/base:testutil)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":busybox_shell",
+        ":test_environment_value",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What the guest does when a script's archive lacks a library it sources.
+cc_test(
+    name = "missing_source_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["missing_source_test.cc"],
+    data = ["//test/env:busybox"],
+    env = {"BUSYBOX": "$(rootpath //test/env:busybox)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":busybox_shell",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The fakes of init_waits_test: pidof, killall, tar and the like,
 # chosen by the name they are run as.
 cc_binary(
     name = "fake_tools",
