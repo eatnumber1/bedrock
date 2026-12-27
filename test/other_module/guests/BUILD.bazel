@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bedrock//test/qemu:guest_helper.bzl", "guest_helper_binary")
 load("@bedrock//test/qemu:guest_initramfs.bzl", "guest_initramfs")
 load("@bedrock//test/qemu:guest_run.bzl", "guest_run")
 load("@bedrock//test/qemu:guest_tables.bzl", "guest_tables")
@@ -19,7 +20,7 @@ TABLES = guest_tables(
 )
 
 # A program of this module, which the guests below run.
-cc_binary(
+guest_helper_binary(
     name = "whoami",
     testonly = True,
     srcs = ["whoami.cc"],
