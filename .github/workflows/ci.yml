@@ -122,3 +122,45 @@ jobs:
         with:
           path: ~/.cache/bazel-disk
           key: bazel-${{ matrix.name }}-${{ github.sha }}
+
+  # How much of the code the tests run, which must not fall below
+  # tools/coverage/floor.txt. Only with a key, as the guests' tests.
+  coverage:
+    name: coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # the floor that main has
+      - name: Use BuildBuddy if there is a key
+        id: buildbuddy
+        env:
+          KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            (umask 077; printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=$KEY" "common:remote --bes_header=x-buildbuddy-api-key=$KEY" "common --config=remote" >"$HOME/.bazelrc")
+            echo "used=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::warning::No BuildBuddy key, so nobody measured the coverage."
+          fi
+      - name: Run the tests
+        if: ${{ steps.buildbuddy.outputs.used == 'true' }}
+        run: |
+          bazel coverage --noshow_progress --keep_going --build_tests_only -- \
+            //bedrock/... //tools/... -//tools/base/...
+      - name: Compare the report with the floor
+        if: ${{ steps.buildbuddy.outputs.used == 'true' }}
+        shell: bash  # which fails if any program of a pipe does
+        run: |
+          floor=tools/coverage/floor.txt
+          : >"$RUNNER_TEMP/old_floor"
+          if git cat-file -e "origin/main:$floor"; then
+            git show "origin/main:$floor" >"$RUNNER_TEMP/old_floor"
+          fi
+          git ls-files >"$RUNNER_TEMP/sources"
+          bazel run --noshow_progress //tools/coverage:coverage_floor -- \
+            "$(bazel info output_path)/_coverage/_coverage_report.dat" \
+            "$PWD/$floor" "$RUNNER_TEMP/old_floor" "$RUNNER_TEMP/sources" |
+            tee -a "$GITHUB_STEP_SUMMARY"
