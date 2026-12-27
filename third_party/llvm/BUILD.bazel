@@ -12,6 +12,7 @@ exports_files([
     "launcher_main.cc",
     "launched_archive.bzl",
     "llvm.bzl",
+    "toolchain.bzl",
 ])
 
 py_library(
