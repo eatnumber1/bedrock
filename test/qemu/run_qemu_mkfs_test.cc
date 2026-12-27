@@ -215,6 +215,27 @@ TEST_F(RunQemuMkfsTest, AfterScsiDisksTheAddedDisksAreVdaAndVdb) {
   EXPECT_THAT(arguments, Contains(kController).Times(1));
 }
 
+// The disk that guest_run reads the guest's files from (guest_run.bzl).
+TEST_F(RunQemuMkfsTest, TheOutDiskIsLetteredAfterTheRootfs) {
+  Write("image", "");
+  Write("out.img", "");
+  Outcome outcome = Run(
+      {.options = {"--rootfs", Path("image"), "--out-disk", Path("out.img")},
+       .disks = {"vda:ext4:8M"}});
+  ASSERT_TRUE(outcome.passed) << outcome.output;
+  EXPECT_THAT(GuestArguments(),
+              Contains(AllOf(HasSubstr("dcfs_rootfs=/dev/vdb"),
+                             HasSubstr("dcfs_out=/dev/vdc"))));
+  EXPECT_THAT(GuestArguments(),
+              Contains(HasSubstr(absl::StrCat("file=", Path("out.img"), ","))));
+}
+
+TEST_F(RunQemuMkfsTest, TheOutDiskIsForAScriptThatInitRuns) {
+  Write("out.img", "");
+  ExpectRefused({.options = {"--out-disk", Path("out.img")}, .unit = true},
+                "--out-disk is for a guest script");
+}
+
 TEST_F(RunQemuMkfsTest, ScsiAndVirtioDisksCanBeGivenTogether) {
   Outcome outcome = Run({.disks = {"vdb:ext4:8M", "sda:ext4:8M"}});
   ASSERT_TRUE(outcome.passed) << outcome.output;

@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@bedrock//test/qemu:guest_initramfs.bzl", "guest_initramfs")
+load("@bedrock//test/qemu:guest_run.bzl", "guest_run")
 load("@bedrock//test/qemu:guest_tables.bzl", "guest_tables")
 load("@bedrock//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("@bedrock//test/qemu:qemu_test.bzl", "qemu_test")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
 
 package(features = ["layering_check"])
 
@@ -60,6 +61,31 @@ qemu_test(
     initramfs = ":initramfs",
     kernel_series = "one kernel is enough to show that the macro works here",
     tables = TABLES,
+)
+
+# A file that the script makes in a guest as a build step, for a test to read.
+guest_run(
+    name = "made",
+    guest_script = "guest/make.sh",
+    initramfs = ":initramfs",
+    inputs = {"question": "guest/question.txt"},
+    outs = ["made.txt"],
+)
+
+cc_test(
+    name = "made_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["made_test.cc"],
+    data = [":made.txt"],
+    env = {"MADE": "$(rootpath :made.txt)"},
+    deps = [
+        "@absl//absl/status:status_matchers",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//tools:script_test",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 style_findings_here()

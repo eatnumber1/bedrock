@@ -104,6 +104,10 @@
 #       (the next /dev/vd<letter> after the disk-specs), and dcfs_systemd=
 #       <that disk>1, its root partition, goes on the kernel command line.
 #
+#   --out-disk IMAGE (e2e only): a raw image that the caller made, as the next
+#       disk. A guest whose script succeeds writes a tar of /out to it. It is how
+#       a build step gets files from a guest (test/qemu/guest_run.bzl).
+#
 #   --boots N (step 15.6; e2e only): N boots of the same guest over the same
 #       disk images, one after the other, each a complete run with a verdict of
 #       its own (dcfs_boot=<k> dcfs_boots=N on the kernel command line). The
@@ -424,6 +428,7 @@ KEEP_DISKS=""
 LOG_NAME=""
 EXTRA_APPEND=""
 FLIGHT_CHECK=""
+OUT_DISK=""
 while :; do
 	case "${1:-}" in
 	--unit)
@@ -436,6 +441,10 @@ while :; do
 		;;
 	--systemd-image)
 		SYSTEMD_IMAGE=$2
+		shift 2
+		;;
+	--out-disk)
+		OUT_DISK=$2
 		shift 2
 		;;
 	--qemu-img)
@@ -610,6 +619,11 @@ esac
 if [ -n "$RAM_DISKS" ] &&
 	{ [ "$UNIT" -eq 1 ] || [ -n "$ROOTFS" ] || [ -n "$SYSTEMD_IMAGE" ]; }; then
 	echo "run-qemu.sh: --ram-disks is for an e2e test with neither --rootfs nor --systemd-image" >&2
+	exit 1
+fi
+
+if [ -n "$OUT_DISK" ] && { [ "$UNIT" -eq 1 ] || [ -n "$SYSTEMD_IMAGE" ]; }; then
+	echo "run-qemu.sh: --out-disk is for a guest script that guest/init runs" >&2
 	exit 1
 fi
 
@@ -861,8 +875,20 @@ if [ -n "$SYSTEMD_IMAGE" ]; then
 	echo "run-qemu.sh: systemd image: $SYSTEMD_IMAGE (overlay $sysd_overlay)" >>"$LOG"
 fi
 
-# --- optional coverage disk (step 7.2): the next letter after the last disk
-# and the rootfs; a raw file the guest writes a tar of its profiles to
+# --- optional disk for the guest's files (guest_run.bzl): the next letter after
+# the last disk and the rootfs. The caller made it; guest/init writes a tar of
+# /out to it, which the caller reads. ------------------------------------------
+out_append=""
+if [ -n "$OUT_DISK" ]; then
+	out_index=$((max_index + 1))
+	[ -z "$ROOTFS" ] || out_index=$((out_index + 1))
+	out_letter=$(awk -v i="$out_index" 'BEGIN{printf "%c", 97+i}')
+	drive_args="$drive_args -drive id=outdisk,file=$OUT_DISK,$DISK_OPTS -device $VBLK,drive=outdisk"
+	out_append=" dcfs_out=/dev/vd$out_letter"
+fi
+
+# --- optional coverage disk (step 7.2): the next letter after the last disk,
+# the rootfs and the disk of --out-disk; a raw file the guest writes a tar of its profiles to
 # (guest/init, dump_profraw: the serial console moves about 8 KB/s, too slow
 # for profiles of a few MB) -------------------------------------------------
 COVDISK_IMG=""
@@ -874,6 +900,7 @@ if [ -n "${COVERAGE_DIR:-}" ] && [ -n "$COV_OBJECTS" ] &&
 	if [ -n "$ROOTFS" ] || [ -n "$SYSTEMD_IMAGE" ]; then
 		cov_index=$((cov_index + 1))
 	fi
+	[ -z "$OUT_DISK" ] || cov_index=$((cov_index + 1))
 	cov_letter=$(awk -v i="$cov_index" 'BEGIN{printf "%c", 97+i}')
 	COVDISK_IMG="$WORKDIR/coverage.img"
 	truncate -s 256M "$COVDISK_IMG"
@@ -984,7 +1011,7 @@ append="console=ttyS0 reboot=t panic=-1 loglevel=3 printk.time=1 rdinit=/init dc
 if [ "$UNIT" -eq 0 ]; then
 	append="$append dcfs_test=$DCFS_TEST"
 fi
-append=$("$PRESSURE_PROBE" --boot-line "$append$rootfs_append$sysd_append$RAMDISKS_APPEND${EXTRA_APPEND:+ $EXTRA_APPEND}$NOISY_APPEND$cov_append")
+append=$("$PRESSURE_PROBE" --boot-line "$append$rootfs_append$sysd_append$RAMDISKS_APPEND$out_append${EXTRA_APPEND:+ $EXTRA_APPEND}$NOISY_APPEND$cov_append")
 COVERAGE=0
 if [ -n "$COVDISK_IMG" ]; then
 	COVERAGE=1
