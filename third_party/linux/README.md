@@ -157,11 +157,12 @@ pahole and a python3 of their own (`//third_party/debian:python3`, a pinned
 python3.13 with a tree of its own: `resolve_btfids` runs `scripts/bpf_doc.py`);
 `uml_toolenv_test` also lists every script the kernel could exec and requires
 its `#!` interpreter to be `/usr/bin/env` (which finds a wrapper by the PATH),
-`/bin/sh` or `/bin/bash`: the build takes the execute permission off every
+`/bin/sh` or `/bin/bash`, the tree's: the build takes the execute permission off every
 other script (`_DEFANG`), so an absolute `#!/usr/bin/perl` fails and never
-runs the image's perl. What stays the host's: `/bin/bash` (the genrule's shell),
-`/bin/sh` (make's shell and `CONFIG_SHELL`), the kernel and its loader and
-glibc, which run clang and the Debian wrappers. The Debian packages are
+runs a perl that the checks do not see. The actions are `debian_shell`s, so the
+Debian tree is at `/usr`, `/bin` and `/lib64`: bash, make's shell and
+`CONFIG_SHELL`, and the loader and glibc that run clang and the wrappers. What
+stays the host's is the kernel. The Debian packages are
 pinned by the snapshot (`third_party/debian/README.md`), so the kernel's
 bytes depend on clang (pinned) and on GNU ld (trixie's binutils). Notes from
 building it:

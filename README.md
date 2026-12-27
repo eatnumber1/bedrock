@@ -98,9 +98,10 @@ Without these lines Bazel takes the machine's compiler, without a word. Add
 `llvm_release` to `use_repo` for the tools themselves, such as
 `@llvm_release//:bin/clang-format`.
 
-The toolchain, the lint and the proofs run no program of the machine. The rules
-for guests do not either, with one exception that still runs its shell: the rules
-that make kernels.
+The toolchain, the lint, the proofs and the rules for guests run no program of
+the machine. What needs a shell, as the build of a kernel does, is a `debian_shell`
+(`third_party/debian/debian_shell.bzl`): it has a pinned Debian's programs at `/usr`
+and `/bin`. That takes a user namespace, as Bazel's own sandbox does.
 Each tool of LLVM, crux-llvm
 and z3 is started by a small static program, `third_party/llvm/launcher.h`, with
 the C library of `@llvm_release`. So an action that runs

@@ -3,7 +3,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load(":debian.bzl", "debian_file", "debian_tree")
 load(":guest_rootfs.bzl", "guest_rootfs")
 load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
@@ -301,6 +301,61 @@ cc_binary(
     ],
 )
 
+# What starts the shell of a debian_shell.
+cc_binary(
+    name = "debian_root",
+    srcs = ["debian_root.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "debian_root_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["debian_root_test.cc"],
+    data = [
+        ":debian_root",
+        "//tools/copy_file",
+    ],
+    env = {
+        "COPY_FILE": "$(rootpath //tools/copy_file)",
+        "DEBIAN_ROOT": "$(rootpath :debian_root)",
+    },
+    # Its programs need a loader under a sanitizer, and its tree has none.
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:environment",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The program every debian_tool is (debian_exec.cc).
 cc_binary(
     name = "debian_exec",
@@ -316,7 +371,9 @@ cc_binary(
 
 debian_tree(
     name = "trixie_host_tree",
-    debs = ["@trixie_host//%s:data" % p for p in TRIXIE_HOST],
+    # bash is for debian_shell.bzl, of the same snapshot.
+    debs = ["@trixie_host//%s:data" % p for p in TRIXIE_HOST] +
+           ["@debian//bash:data"],
     # The kernel builds only: a test that carried its 9,490 files would stage
     # each of them (trixie_packages.bzl, TRIXIE_TEST).
     visibility = KBUILD_USERS,

@@ -8,6 +8,8 @@ defines. The tool also checks a built .config against the same inputs (its
 --check flag), which a kernel's own check uses.
 """
 
+load("//tools:run_program.bzl", "run_program")
+
 NEED_TABLE = "//test/qemu:need_kernel_config.txt"
 
 def kernel_fragment(
@@ -31,24 +33,28 @@ def kernel_fragment(
     """
     srcs = [NEED_TABLE]
     flags = [
-        "--table=$(location %s)" % NEED_TABLE,
+        "--table=$(execpath %s)" % NEED_TABLE,
         "--provides=" + ",".join(provides),
     ]
     if provides_file:
         srcs.append(provides_file)
-        flags.append("--provides_file=$(location %s)" % provides_file)
+        flags.append("--provides_file=$(execpath %s)" % provides_file)
     if runner:
         srcs.append(runner)
-        flags.append("--runner=$(location %s)" % runner)
+        flags.append("--runner=$(execpath %s)" % runner)
     if gone:
         srcs.append(gone)
-        flags.append("--gone=$(location %s)" % gone)
-    native.genrule(
+        flags.append("--gone=$(execpath %s)" % gone)
+    run_program(
         name = name,
         srcs = srcs,
         outs = [name + ".config"],
-        cmd = "$(location //third_party/linux:need_fragment) %s > $@" %
-              " ".join(flags),
+        arguments = [
+            "$(execpath %s.config)" % name,
+            "0",
+            "$(execpath //third_party/linux:need_fragment)",
+        ] + flags,
+        program = "//tools/capture",
         tools = ["//third_party/linux:need_fragment"],
         visibility = visibility,
     )
