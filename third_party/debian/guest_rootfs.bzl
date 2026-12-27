@@ -7,6 +7,7 @@ own, so another module can have a guest with programs that this one lacks.
 
 load("//test/qemu:labels.bzl", "own")
 load("//tools:run_program.bzl", "run_program")
+load(":debian_packages.bzl", "debian_files")
 
 def guest_rootfs(
         name,
@@ -23,9 +24,11 @@ def guest_rootfs(
 
     Args:
         name: the target's name; the image is <name>.ext4.
-        packages: the tar of the packages: "@SET//:flat" of an apt.install of
+        packages: the packages: "@SET//:flat" of an apt.install of
             rules_distroless with that dependency_set in the module's
-            MODULE.bazel (test/other_module has one).
+            MODULE.bazel (test/other_module has one). That tar is not made: its
+            rule runs the machine's shell, and debian_files makes one of the
+            same files without.
         epoch: seconds since 1970, later than each file of the packages, such as
             the time of the archive's snapshot. It is the image's clock.
         size: the image's size, with the unit K, M or G. The guest's own files
@@ -36,14 +39,22 @@ def guest_rootfs(
     mke2fs = own("//test/env:mke2fs")
     debugfs = own("//test/env:debugfs")
     conf = own("//third_party/e2fsprogs:mke2fs.conf")
+    files = name + "_packages"
+    debian_files(
+        name = files,
+        testonly = True,
+        packages = packages,
+        target_compatible_with = target_compatible_with,
+        visibility = ["//visibility:private"],
+    )
     run_program(
         name = name,
         testonly = True,
-        srcs = [packages],
+        srcs = [":" + files],
         outs = [name + ".ext4"],
         arguments = [
             "--flat",
-            "$(execpath %s)" % packages,
+            "$(execpath :%s)" % files,
             "--out",
             "$(execpath %s.ext4)" % name,
             "--size",

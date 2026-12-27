@@ -189,20 +189,21 @@ pin change shows up as a plain-text diff:
 ## Image assembly
 
 `:rootfs` is a `guest_rootfs` (`guest_rootfs.bzl`), which another module can use
-with packages of its own. It runs `mkrootfs` against
-`@debian//:flat` -- `rules_distroless`'s own `flatten` rule, which merges
-every resolved package's `data.tar` (post-processed by its `deb_postfix`
-rule; no `mergedusr` rewriting applied -- trixie is merged-usr: its packages
-ship files under `/usr` only and base-files' links `./bin -> ./usr/bin`,
-`./sbin`, `./lib`, `./lib64` are in the tar, confirmed by `tar -tvf` on
-`@debian//:flat`) into one tar, deduplicating directory entries. `mkrootfs`
+with packages of its own. It runs `mkrootfs` against one tar of every resolved
+package's `data.tar` (no `mergedusr` rewriting applied -- trixie is merged-usr:
+its packages ship files under `/usr` only and base-files' links
+`./bin -> ./usr/bin`, `./sbin`, `./lib`, `./lib64` are in the tar) and of
+`./var/lib/dpkg/status`. `debian_files` (`debian_packages.bzl`) makes that tar
+from what `@debian//:flat` would read: `:flat` itself, of `rules_distroless`, runs
+the machine's bash. A directory of several packages is in it several times, and the
+last one counts, as for `tar -x`. `mkrootfs`
 (Phase 24; it replaced a shell script around `mke2fs -d <tarball>`) then:
 
 1. Reads the tar entry by entry and in order, and writes the resulting tree
    into a scratch directory. Every parent directory is resolved through the
    symlinks the tar itself holds, in memory (an absolute target means the
    image's root, never the host's), so an entry cannot reach outside it; a directory the tar lacks is created, as `tar -x` would
-   (`@debian//:flat` has `./var/lib/dpkg/status` and no `./var/lib/dpkg`).
+   (the tar has `./var/lib/dpkg/status` and no `./var/lib/dpkg`).
    Hard links are made as hard links (`perl`/`perl5.36.0`,
    `perlbug`/`perlthanks`).
 2. Adds the six things a complete Debian install's maintainer scripts would
