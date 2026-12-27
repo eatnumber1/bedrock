@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The verdict scripts/run-qemu.sh reads from a guest's console: a kernel that
+// The verdict run_qemu reads from a guest's console: a kernel that
 // failed or a dcfs invariant that broke fails the run whatever the guest's own
 // checks said, and what a power cut, several boots, a systemd image and the
 // knobs of a noisy run do to it. The limits and hangs are

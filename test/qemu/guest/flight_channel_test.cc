@@ -5,7 +5,7 @@
 // buffer, through the virtio console's hvc port in raw mode (the sender is
 // test/qemu/guest/flight_channel_sender.h), waits for the output to drain, and
 // ends normally. The host side (test/qemu/flight_channel_check.cc, run by
-// run-qemu.sh after QEMU exits) compares the file the chardev wrote with the
+// run_qemu after QEMU exits) compares the file the chardev wrote with the
 // pattern. The test prints the channel's throughput. It does not by itself
 // show that the file is written as bytes arrive: S1.1's second test, a
 // --kill-on at a marker printed after the drain, does.

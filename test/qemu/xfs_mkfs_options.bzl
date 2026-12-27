@@ -4,7 +4,7 @@
 xfsprogs 7.0 made exchange-range and parent pointers default; trixie's 6.13
 does not, and dcfs's xfs tests need them (fs/xfs/libxfs/xfs_format.h:
 XFS_SB_FEAT_INCOMPAT_EXCHRANGE, XFS_SB_FEAT_INCOMPAT_PARENT). The value is a
-comma-joined word list, which the runners (run-qemu.sh, uml_runner) read as
+comma-joined word list, which the runners (run_qemu, uml_runner) read as
 the word `dcfs_xfs_mkfs=` of the kernel command line and format the disks of
 the host with, and which the guest's scripts and tests (guest/ramdisk_lib.sh,
 guest/dcfs_xfstests_plan.h, guest/sync_point_cost_test.cc) read from the same word.

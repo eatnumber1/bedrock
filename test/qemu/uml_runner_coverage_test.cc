@@ -197,7 +197,7 @@ TEST_F(UmlRunnerCoverageTest, TheGuestsProfilesBecomeTheRunsLcov) {
                          "\nPATH=", Path("tools"), "\nx.profraw\n"));
 }
 
-// The runner holds a guest to its target's expected_skips as run-qemu.sh does
+// The runner holds a guest to its target's expected_skips as run_qemu does
 // (UmlSkipsProblem has the cases): a skip no one listed fails the run.
 TEST_F(UmlRunnerCoverageTest, AnUnlistedSkipFailsTheRun) {
   SetConsole("TEST nfs_btrfs SKIP (not btrfs)\n");
@@ -222,7 +222,7 @@ TEST_F(UmlRunnerCoverageTest, AListedSkipPassesAndAListedOneThatRanFails) {
       << unlisted.output;
 }
 
-// run-qemu.sh fails a run whose COST line names no disk counts (reads=?); so
+// run_qemu fails a run whose COST line names no disk counts (reads=?); so
 // does the runner, as for any boot of the run (UmlVerdictCostTest has the
 // cases).
 TEST_F(UmlRunnerCoverageTest, ACostLineWithoutDiskCountsFailsTheRun) {
@@ -382,7 +382,7 @@ TEST_F(UmlRunnerCoverageTest, NoCoverageRunHasNoCoverageDisk) {
   EXPECT_FALSE(FileSize(Path("coverage/uml-__t_a_b_uml.dat")).ok());
 }
 
-// Less coverage than ran must not pass (run-qemu.sh's rule, CI run
+// Less coverage than ran must not pass (run_qemu's rule, CI run
 // 48782633172).
 TEST_F(UmlRunnerCoverageTest, ALostProfileFailsTheRun) {
   SetConsole(

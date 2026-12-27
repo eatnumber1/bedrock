@@ -4,7 +4,7 @@
 
 // What the runners make of the console lines of the guest's deadlock
 // detector (guest/deadlock.h, written by guest/mem_sampler_main.cc): the
-// verdict text of run-qemu.sh (pressure_probe --verdict) and of uml_runner
+// verdict text of run_qemu (pressure_probe --verdict) and of uml_runner
 // (uml_verdict), the same words for both, and the cut of the kernel's dump of
 // the tasks out of the log (sysrq_dump.h).
 #include <optional>

@@ -91,6 +91,20 @@ TEST(HostShLauncher, RefusesWithoutAScript) {
   EXPECT_THAT(outcome.output, testing::HasSubstr("usage"));
 }
 
+// The program is the launcher again, which has the script run by sh.
+TEST(HostShLauncher, RunsAProgramWithoutTheShell) {
+  absl::StatusOr<std::string> directory = ScriptNewDirectory("program");
+  ASSERT_TRUE(directory.ok()) << directory.status();
+  std::string script = *directory + "/script.sh";
+  ASSERT_TRUE(ScriptWriteFile(script, "echo \"ran with $1\"; exit 7\n").ok());
+  ScriptOutcome outcome =
+      RunLauncher("", {ScriptPathFromEnv("LAUNCHER"), script, "a word"},
+                  RelativeTools(), /*with_script=*/false);
+  constexpr int kScriptsStatus = 7;
+  EXPECT_EQ(outcome.exit_code, kScriptsStatus) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr("ran with a word"));
+}
+
 TEST(HostShLauncher, ExitsNotFoundWhenTheToolsHaveNoShell) {
   absl::StatusOr<std::string> tools = ScriptNewDirectory("no_shell");
   ASSERT_TRUE(tools.ok()) << tools.status();

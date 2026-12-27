@@ -8,7 +8,7 @@ load("@fsgauntlet//test/qemu:unsanitized.bzl", "unsanitized")
 # built as in the plain build, without counters (.bazelrc's coverage_build takes
 # them from all third-party code) and so without the runtime that would write
 # them. The runtime of a program with no counters prints an error, which
-# run-qemu.sh reads as a lost profile.
+# run_qemu reads as a lost profile.
 _NO_COVERAGE = ["-coverage", "-llvm_coverage_map_format"]
 
 def guest_helper_binary(name, **kwargs):

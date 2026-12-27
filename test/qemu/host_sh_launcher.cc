@@ -3,23 +3,29 @@
 // link to the directory of the declared host tools, alone, and SHELL is that
 // link's sh
 // (a Debian dash): tar --to-command runs $SHELL, and a login shell may put the
-// machine's PATH back. Usage: host_sh_launcher SCRIPT [ARG...]. DCFS_HOST_TOOLS
-// names a file of that directory; without it the launcher exits 2. The
-// script's exit status is the launcher's, since sh replaces it.
-#include <sys/stat.h>
+// machine's PATH back. Usage: host_sh_launcher SCRIPT [ARG...]; a program in
+// place of SCRIPT is run itself, not by sh. DCFS_HOST_TOOLS names a file of
+// that directory; without it the launcher exits 2. The script's exit status is
+// the launcher's, since sh replaces it.
+#include <fcntl.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
@@ -35,6 +41,19 @@ constexpr int kNotRunExit = 127;
 // the user's own: the path a script's `#!` line names, which the kernel reads
 // only up to BINPRM_BUF_SIZE (256, linux/binfmts.h) bytes.
 constexpr std::string_view kLinkParent = "/tmp/dcfs-host-tools-";
+
+// Whether the file at `path` is a program (ELF), not a script.
+absl::StatusOr<bool> IsProgram(std::string_view path) {
+  constexpr std::string_view kMagic =
+      "\x7f"
+      "ELF";
+  ASSIGN_OR_RETURN(dcfs::FileDescriptor file,
+                   dcfs::syscalls::open(path, O_RDONLY));
+  std::array<char, kMagic.size()> start = {};
+  ASSIGN_OR_RETURN(size_t n,
+                   dcfs::BackingRead(file, start.data(), start.size()));
+  return std::string_view(start.data(), n) == kMagic;
+}
 
 int Fail(const std::string &message, int code) {
   absl::FPrintF(stderr, "host_sh_launcher: %s\n", message);
@@ -77,10 +96,15 @@ int main(int argc, char **argv) {
   if (!link.ok()) return Fail(absl::StrCat(link.status()), kUsageExit);
   directory = *std::move(link);
 
-  std::vector<std::string> args = {"sh"};
-  for (std::string_view argument :
-       dcfs::SpanOf(argv, static_cast<size_t>(argc)).subspan(1)) {
-    args.emplace_back(argument);
+  std::span<char *> given =
+      dcfs::SpanOf(argv, static_cast<size_t>(argc)).subspan(1);
+  std::vector<std::string> args(given.begin(), given.end());
+  absl::StatusOr<bool> program = IsProgram(args[0]);
+  if (!program.ok()) return Fail(absl::StrCat(program.status()), kUsageExit);
+  std::string path = args[0];
+  if (!*program) {
+    path = absl::StrCat(directory, "/sh");
+    args.insert(args.begin(), "sh");
   }
   std::vector<std::string> variables;
   for (const auto &[name, value] :
@@ -89,7 +113,6 @@ int main(int argc, char **argv) {
            .Entries()) {
     variables.push_back(absl::StrCat(name, "=", value));
   }
-  absl::Status status =
-      dcfs::syscalls::execve(absl::StrCat(directory, "/sh"), args, variables);
+  absl::Status status = dcfs::syscalls::execve(path, args, variables);
   return Fail(absl::StrCat(status), kNotRunExit);
 }

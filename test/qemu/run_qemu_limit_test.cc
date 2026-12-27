@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// scripts/run-qemu.sh's time limit for a test of several boots (--boots,
+// run_qemu's time limit for a test of several boots (--boots,
 // --power-cut): the boots have the test's one limit between them, each taking
 // what is left of it. They once had a share each, so a slow boot was killed
 // while the test had most of its time left (row F1500): a verdict on a time
@@ -50,7 +50,7 @@ constexpr std::string_view kPassed =
     "MEM total=268435456 min_avail=200000000 peak_used=50000000 "
     "peak_shmem=1000000\nALL-TESTS-PASSED\n";
 
-// The limits of the "run-qemu.sh: guest timeout N s" lines of `out`.
+// The limits of the "run_qemu: guest timeout N s" lines of `out`.
 std::vector<int> Limits(std::string_view out) {
   std::vector<int> limits;
   for (std::string_view line : absl::StrSplit(out, '\n')) {
@@ -191,7 +191,7 @@ TEST_F(RunQemuLimitTest, APowerCutsSecondBootIsNotStartedWithNoTimeLeft) {
 
 // The commands are the declared busybox's, and the clock the pressure
 // probe's: a directory first on PATH of commands that fail, and say so in a
-// file each, holds a stand-in for every command run-qemu.sh runs by name and
+// file each, holds a stand-in for every command run_qemu runs by name and
 // for date(1); none is run, and the boots have the limit as they had it.
 TEST_F(RunQemuLimitTest, NoCommandIsTakenFromPath) {
   std::filesystem::path bin = work_ / "bin";
@@ -199,7 +199,7 @@ TEST_F(RunQemuLimitTest, NoCommandIsTakenFromPath) {
   std::filesystem::create_directories(bin);
   std::filesystem::create_directories(markers);
   std::vector<std::string> names = HostToolNames();
-  // sh starts run-qemu.sh here (the host_sh_test scripts run it, run-qemu.sh
+  // sh starts run_qemu here (the host_sh_test scripts run it, run_qemu
   // does not), so a stand-in for it would be run by the test, not the script.
   std::erase(names, "sh");
   names.emplace_back("date");
@@ -242,7 +242,7 @@ TEST_F(RunQemuLimitTest, HostToolsWithKeepsTheDebianTools) {
 // What ends QEMU at the guest's limit of 20 s or less (one with no dump:
 // --limit-wrapper; a longer one is killed by --sysrq-at after the dump, its
 // SIGTERM the status 143, tested by run_qemu_verdict_cc_test's hangs) is
-// timeout(1), and run-qemu.sh knows the limit was met by its exit status: 124
+// timeout(1), and run_qemu knows the limit was met by its exit status: 124
 // from coreutils, 143 from busybox (the declared one the scripts are to move
 // to, row F1523). Either is a suspected hang; any other failure of QEMU is a
 // failure.
@@ -252,7 +252,7 @@ constexpr int kBusyboxTimeoutStatus = 143;
 class RunQemuTimeoutStatusTest : public RunQemuLimitTest,
                                  public testing::WithParamInterface<int> {
  protected:
-  // run-qemu.sh's output with a timeout among its host tools that exits
+  // run_qemu's output with a timeout among its host tools that exits
   // with `status`.
   std::string RunWithTimeoutExiting(int status) {
     env_ = absl::StrCat(

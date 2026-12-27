@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The exit statuses of the fakes that stand in for timeout(1) and qemu in the
-// tests of scripts/run-qemu.sh: a fake that cannot do what it was asked says
+// tests of run_qemu: a fake that cannot do what it was asked says
 // so by a status of 1, and does not pass for one that did. Environment, from
 // BUILD.bazel: FAKE_TIMEOUT, FAKE_QEMU.
 #include <sys/wait.h>

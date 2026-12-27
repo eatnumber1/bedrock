@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Host test of the decisions of uml_runner.cc (uml_verdict.h) over canned
-// consoles: the cases of run_qemu_verdict_test.cc and run-qemu.sh's unit-test
+// consoles: the cases of run_qemu_verdict_test.cc and run_qemu's unit-test
 // verdict, and what only UML has (a second boot, how UML ended, the needs).
 #include "test/qemu/uml_verdict.h"
 
@@ -77,7 +77,7 @@ TEST(UmlVerdictTest, ACleanRunPasses) {
 }
 
 // A coverage profile the guest could not write is named, so that the runner
-// fails the run instead of reporting less coverage than ran (run-qemu.sh does
+// fails the run instead of reporting less coverage than ran (run_qemu does
 // the same on its serial log).
 TEST(UmlVerdictTest, ALostCoverageProfileIsNamed) {
   UmlVerdict verdict;
@@ -91,7 +91,7 @@ TEST(UmlVerdictTest, ALostCoverageProfileIsNamed) {
   EXPECT_EQ(verdict.LostProfile(), kLost);
 }
 
-// run-qemu.sh's grep matches anywhere in a line, and so does the verdict: a
+// run_qemu's grep matches anywhere in a line, and so does the verdict: a
 // line another process's output ran into is still a lost profile.
 TEST(UmlVerdictTest, ALostProfileMidLineIsNamed) {
   UmlVerdict verdict;
@@ -358,7 +358,7 @@ TEST(UmlVerdictTest, TheLastExitLineWins) {
               HasSubstr("DCFS-TEST-EXIT=2"));
 }
 
-// run-qemu.sh takes the last line that starts DCFS-TEST-EXIT= and passes when
+// run_qemu takes the last line that starts DCFS-TEST-EXIT= and passes when
 // it starts DCFS-TEST-EXIT=0: so do we, whatever follows the 0; and a line
 // that only contains the words is no exit line.
 TEST(UmlVerdictTest, TheExitLineIsMatchedAsRunQemuMatchesIt) {
@@ -376,7 +376,7 @@ TEST(UmlVerdictTest, TheExitLineIsMatchedAsRunQemuMatchesIt) {
               HasSubstr("no DCFS-TEST-EXIT"));
 }
 
-// A log with a NUL byte in it is read line by line, as run-qemu.sh's greps
+// A log with a NUL byte in it is read line by line, as run_qemu's greps
 // read it (-a).
 TEST(UmlVerdictTest, ANulByteInTheConsoleIsNotBinary) {
   UmlVerdict verdict;
@@ -423,7 +423,7 @@ TEST(UmlVerdictTest, ALogReasonComesBeforeHowUmlEnded) {
   EXPECT_THAT(Reason("UML-GUEST-INIT\n", kExitedThree), HasSubstr("no MEM"));
 }
 
-// run-qemu.sh reports the first of these that holds: out of memory, no MEM
+// run_qemu reports the first of these that holds: out of memory, no MEM
 // line, a kernel failure, a violated invariant, then the exit line. A console
 // that triggers two of them names the earlier, so a reordered check shows.
 constexpr std::string_view kOom =
@@ -492,7 +492,7 @@ TEST(UmlVerdictOrderTest, AnInvariantViolationComesBeforeUmlsEnd) {
   EXPECT_THAT(Reason(Passed(kViolation), kExitedThree), HasSubstr("invariant"));
 }
 
-// run-qemu.sh fails a run whose last COST line has no disk counts (`reads=?`:
+// run_qemu fails a run whose last COST line has no disk counts (`reads=?`:
 // the counters found none for a test that names a disk), after the invariant
 // check and before the exit line. The daemon's own `dcfs_reads=?` is no disk
 // count.
@@ -532,8 +532,8 @@ TEST(UmlVerdictCostTest, ItComesBeforeTheExitLine) {
               HasSubstr("no disk counts"));
 }
 
-// A shell-driven guest test (run-qemu.sh without --unit): guest/init prints
-// ALL-TESTS-PASSED or TEST-FAILED, and run-qemu.sh passes a log with the
+// A shell-driven guest test (run_qemu without --unit): guest/init prints
+// ALL-TESTS-PASSED or TEST-FAILED, and run_qemu passes a log with the
 // first and without the second, after every check of the unit-test verdict.
 std::string ShellReason(std::string_view text, int status = kExitedZero) {
   return Reason(text, status, /*crlf=*/true, UmlMode::kShell);
@@ -559,7 +559,7 @@ TEST(UmlShellVerdictTest, NoVerdictWordFailsAndSaysSo) {
               HasSubstr("no ALL-TESTS-PASSED"));
 }
 
-// run-qemu.sh: `grep -q ^ALL-TESTS-PASSED && ! grep -q ^TEST-FAILED`, so a
+// run_qemu: `grep -q ^ALL-TESTS-PASSED && ! grep -q ^TEST-FAILED`, so a
 // TEST-FAILED line anywhere fails a log that also passed, and the words only
 // pass or fail at the start of a line.
 TEST(UmlShellVerdictTest, ATestFailedLineAnywhereFailsAPassingLog) {
@@ -629,7 +629,7 @@ TEST(UmlShellVerdictTest, TheSameWordsInATestsOwnOutputPass) {
               IsEmpty());
 }
 
-// A NUL byte is a byte of its line, as in run-qemu.sh's greps (-a): what
+// A NUL byte is a byte of its line, as in run_qemu's greps (-a): what
 // follows one is not at a line start (//test/qemu:run_qemu_nul_test).
 TEST(UmlShellVerdictTest, TestFailedAfterANulIsNotTheFailLine) {
   EXPECT_THAT(ShellReason(ShellPassed("x\0TEST-FAILED\n"sv)), IsEmpty());
@@ -709,7 +709,7 @@ TEST(UmlGuestWordsTest, TheWordsAreRunQemusInOrder) {
 }
 
 // F1560: the filter of `bazel test --test_filter` comes last, as it does in
-// run-qemu.sh's line.
+// run_qemu's line.
 TEST(UmlGuestWordsTest, ATestFilterWordIsTheLast) {
   EXPECT_THAT(UmlGuestWords("", '\0', "a=1", "GTEST_FILTER=A.B"),
               ::testing::ElementsAre("a=1", "GTEST_FILTER=A.B"));
@@ -859,7 +859,7 @@ TEST(UmlTimeTravelTest, TheKernelGetsPlainTimeTravelOnlyWhenAsked) {
 
 // DCFS_NOISY=1 (the weekly noisy job) is honoured as far as UML can: the
 // kernel's writeback sysctls are left at its defaults by the word guest/init
-// reads, as run-qemu.sh passes it. UML 6.18 has one CPU, so the second vCPU
+// reads, as run_qemu passes it. UML 6.18 has one CPU, so the second vCPU
 // the QEMU run adds is not there.
 TEST(UmlNoisyTest, TheNoisyKnobPutsTheWordOnTheKernelCommandLine) {
   EXPECT_THAT(UmlKernelWords(false, true),
@@ -1419,7 +1419,7 @@ TEST(UmlBootsTest, WithoutRequestsTheLogsMustExistAndAgree) {
 }
 
 // The problem with the skips of consoles `boots` (one text per boot, joined as
-// the runner joins them) against `expected`, as run-qemu.sh's list gives it.
+// the runner joins them) against `expected`, as run_qemu's list gives it.
 std::string SkipsProblem(std::string_view expected,
                          const std::vector<std::string_view> &boots,
                          std::vector<std::string> *notes = nullptr) {

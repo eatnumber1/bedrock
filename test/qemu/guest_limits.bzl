@@ -19,7 +19,7 @@ configurable, so one class serves every build and is sized from the slowest. A
 test that a build does not run (incompatible, or large or enormous for
 coverage) is sized from the builds that ran it. The class is the smallest
 whose limit, as the guest has it (pressure_probe --guest-limit, which
-run-qemu.sh and uml_runner both use: Bazel's limit less the smaller of 60 s and
+run_qemu and uml_runner both use: Bazel's limit less the smaller of 60 s and
 a quarter of it: short 45 s, moderate 240 s, long 840 s, eternal 3540 s), is at
 least twice the longest run. The rows of 2026-12-26 take the uncached runs of
 CI's jobs and of the developer's machine together. The latter were up to twelve

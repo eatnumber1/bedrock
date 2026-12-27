@@ -33,7 +33,7 @@ _TIMEOUTS = {
     "short": 60,
 }
 
-# The programs of this machine that run-qemu.sh is given: its option for each.
+# The programs of this machine that run_qemu is given: its option for each.
 _TOOLS = {
     "_mke2fs": "--mke2fs",
     "_mke2fs_conf": "--mke2fs-conf",
@@ -54,7 +54,7 @@ def _guest_run_impl(ctx):
         arguments.add("--out=%s=%s" % (label.name, out.path))
     arguments.add("--")
     arguments.add(ctx.executable._launcher)
-    arguments.add(ctx.file._run_qemu)
+    arguments.add(ctx.executable._run_qemu)
     for attribute, option in _TOOLS.items():
         arguments.add(option, getattr(ctx.executable, attribute, None) or getattr(ctx.file, attribute))
     arguments.add_all(ctx.attr.options)
@@ -72,6 +72,7 @@ def _guest_run_impl(ctx):
         ctx.attr._host_tools,
         ctx.attr._launcher,
         ctx.attr._pressure_probe,
+        ctx.attr._run_qemu,
     ]
     ctx.actions.run(
         outputs = ctx.outputs.outs,
@@ -79,7 +80,6 @@ def _guest_run_impl(ctx):
             ctx.files.archives + ctx.files.rootfs + [
                 ctx.file.initramfs,
                 ctx.file.kernel,
-                ctx.file._run_qemu,
             ],
             transitive = [tool[DefaultInfo].files for tool in tools] +
                          [tool[DefaultInfo].default_runfiles.files for tool in tools],
@@ -126,7 +126,7 @@ _guest_run = rule(
         "_pressure_probe": _program("//test/qemu:pressure_probe"),
         "_qboot": _file("//test/env:qboot"),
         "_qemu": _program("//test/env:qemu_system"),
-        "_run_qemu": _file("//test/qemu:scripts/run-qemu.sh"),
+        "_run_qemu": _program("//test/qemu:run_qemu"),
     },
 )
 

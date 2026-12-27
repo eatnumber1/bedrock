@@ -2,12 +2,12 @@
 """The commands the host scripts run: one directory of them.
 
 Each name is a link to the declared static busybox (//test/env:busybox), which
-runs the applet its argv[0] names. run-qemu.sh and host_sh_launcher
+runs the applet its argv[0] names. run_qemu and host_sh_launcher
 (host_sh.bzl) set PATH to this directory alone, so no command comes from the
 machine that runs the test.
 """
 
-# The commands the host scripts run by name (run-qemu.sh, cov-lcov.sh,
+# The commands the host scripts run by name (run_qemu, cov-lcov.sh,
 # the host_sh_test scripts).
 # //test/qemu:host_script_commands_test fails when a host script names another.
 HOST_TOOL_APPLETS = [

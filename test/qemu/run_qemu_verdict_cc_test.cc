@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Guest test of run-qemu.sh's verdict of a power cut's first boot (F317):
+// Guest test of run_qemu's verdict of a power cut's first boot (F317):
 // a boot the watchdog killed names the watchdog and the boot, and a failed
 // boot says the host's CPU and IO pressure. A fake qemu prints a canned serial
 // log (nothing here needs root or a kernel); the other verdict cases are in
@@ -186,11 +186,11 @@ class RunQemuVerdictTest : public testing::Test {
     std::optional<std::string> srcdir = env_.Get("TEST_SRCDIR");
     if (!srcdir.has_value()) FAIL() << "TEST_SRCDIR is not set (Bazel sets it)";
     srcdir_ = *srcdir;
-    run_qemu_ = srcdir_ / "scripts/run-qemu.sh";
+    run_qemu_ = srcdir_ / "run_qemu";
     env_ =
         env_.With("DCFS_PRESSURE_PROBE", (srcdir_ / "pressure_probe").string());
     // This test runs in a guest, whose busybox links its applets in /bin: the
-    // directory run-qemu.sh takes its commands from here.
+    // directory run_qemu takes its commands from here.
     env_ = env_.With("DCFS_HOST_TOOLS", "/bin/APPLETS");
     env_ = env_.Without("TEST_TIMEOUT");
     env_ = env_.Without("TIMEOUT");
@@ -221,7 +221,7 @@ class RunQemuVerdictTest : public testing::Test {
     }
   }
 
-  // Runs run-qemu.sh in e2e mode with --kill-on over a fake guest that printed
+  // Runs run_qemu in e2e mode with --kill-on over a fake guest that printed
   // `lines` and, with `stay`, goes on running; returns RC and the output.
   struct Outcome {
     int exit_code = 0;
@@ -237,11 +237,11 @@ class RunQemuVerdictTest : public testing::Test {
     env_ = env_.With("DCFS_IO_PRESSURE_FILE", (work_ / "psi-io").string());
   }
 
-  // Runs run-qemu.sh with `mode` (the options that pick the kind of run), the
+  // Runs run_qemu with `mode` (the options that pick the kind of run), the
   // fake tools, and then `tail` (the kernel, the initramfs, a script).
   Outcome RunQemu(const std::vector<std::string> &mode,
                   const std::vector<std::string> &tail) {
-    std::vector<std::string> argv = {"sh", run_qemu_};
+    std::vector<std::string> argv = {run_qemu_};
     argv.insert(argv.end(), mode.begin(), mode.end());
     for (const auto &[flag, file] :
          std::vector<std::pair<std::string, std::string>>{
@@ -257,7 +257,7 @@ class RunQemuVerdictTest : public testing::Test {
     argv.insert(argv.end(), tail.begin(), tail.end());
     std::vector<std::pair<std::string, std::string>> variables = env_.Entries();
     absl::StatusOr<ProgramRun> run =
-        RunProgram("/bin/sh", argv, Capture::kOutput,
+        RunProgram(run_qemu_, argv, Capture::kOutput,
                    {.environment = variables, .replace_environment = true});
     EXPECT_THAT(run, absl_testing::IsOk());
     if (!run.ok()) {
@@ -289,11 +289,11 @@ class RunQemuVerdictTest : public testing::Test {
     return outcome;
   }
 
-  // Runs run-qemu.sh --unit as `bazel coverage` does: COVERAGE_DIR and the
+  // Runs run_qemu --unit as `bazel coverage` does: COVERAGE_DIR and the
   // --cov-* flags, with the fake mke2fs (it exits 0) for each tool, over a
   // fake guest that passed and printed `extra` before its MEM line.
   // `script` is the file (under the work directory) the cov-lcov.sh stand-in
-  // is, and `more` are more run-qemu.sh options.
+  // is, and `more` are more run_qemu options.
   Outcome CoverageRun(std::string_view extra,
                       std::string_view script = "bin/mke2fs",
                       const std::vector<std::string> &more = {}) {
@@ -326,7 +326,7 @@ class RunQemuVerdictTest : public testing::Test {
     return outcome;
   }
 
-  // Runs run-qemu.sh --unit over a fake guest whose serial log is `lines`
+  // Runs run_qemu --unit over a fake guest whose serial log is `lines`
   // (after a MEM line), the way guest/init ends one.
   Outcome UnitRun(std::string_view lines) {
     Write("canned", absl::StrCat("TEST first PASS\n", lines), false);
@@ -335,7 +335,7 @@ class RunQemuVerdictTest : public testing::Test {
     return RunQemu({"--unit"}, {work_ / "kernel", work_ / "initrd"});
   }
 
-  // The seconds run-qemu.sh says it gives the guest, for a unit test (--unit)
+  // The seconds run_qemu says it gives the guest, for a unit test (--unit)
   // or an end-to-end one, over a fake guest that passed; with `test_timeout`,
   // as Bazel runs it for a target of that timeout. -1 when it says none.
   int GuestTimeout(bool unit, std::optional<int> test_timeout = std::nullopt) {
@@ -386,7 +386,7 @@ class RunQemuVerdictTest : public testing::Test {
     return last;
   }
 
-  // Runs run-qemu.sh in e2e mode (with `mode`, e.g. --boots 2) over a fake
+  // Runs run_qemu in e2e mode (with `mode`, e.g. --boots 2) over a fake
   // guest that printed `lines` and stays up until its limit of 2 s.
   Outcome E2eRunToTheLimit(std::string_view lines,
                            const std::vector<std::string> &mode = {}) {
@@ -412,10 +412,10 @@ class RunQemuVerdictTest : public testing::Test {
 
   fs::path work_;
   // The directory of the test's runfiles (TEST_SRCDIR), which holds the
-  // scripts and the probes a test points run-qemu.sh at.
+  // scripts and the probes a test points run_qemu at.
   fs::path srcdir_;
   std::string run_qemu_;
-  // What run-qemu.sh runs with: this process's own, less and plus what a test
+  // What run_qemu runs with: this process's own, less and plus what a test
   // changes.
   Environment env_;
 };
@@ -617,7 +617,7 @@ TEST_F(RunQemuVerdictTest, ALostCoverageProfileFailsTheRun) {
 
 // The verdict of a unit test is the guest's own last exit line: a test that
 // prints a DCFS-TEST-EXIT= line of its own (run_qemu_verdict_cc_test echoes
-// the log of an inner run-qemu.sh) does not decide it.
+// the log of an inner run_qemu) does not decide it.
 
 TEST_F(RunQemuVerdictTest, AnEarlierPassingExitLineDoesNotPassAFailedGuest) {
   Outcome outcome = UnitRun(
@@ -712,7 +712,7 @@ TEST_F(RunQemuVerdictTest, AGuestKilledByItsLimitPrintsItsTasksFirst) {
   EXPECT_THAT(log_text, testing::HasSubstr("MEM total="));
 }
 
-// A hung guest has QEMU's state printed in a real run of run-qemu.sh: its
+// A hung guest has QEMU's state printed in a real run of run_qemu: its
 // command line gives the monitor on descriptor 3 (the fake serves it only so),
 // the printer is forked at the limit and the state is in the output after the
 // dump's end, which is the kill (--sysrq-at kills the command after the dump,

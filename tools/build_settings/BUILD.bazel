@@ -45,7 +45,7 @@ config_setting(
 )
 
 # `bazel coverage`: the QEMU test macros then
-# ship the LLVM tools and the instrumented binaries to run-qemu.sh
+# ship the LLVM tools and the instrumented binaries to run_qemu
 # (coverage.bzl).
 config_setting(
     name = "coverage_build",
