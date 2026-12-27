@@ -50,8 +50,8 @@ absl::btree_set<std::string> NamesOf(std::string_view query,
 class CallsTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(calls_, ReadFileToString(std::string(kCalls)));
-    ASSERT_OK_AND_ASSIGN(query_, ReadFileToString(std::string(kQuery)));
+    ASSERT_OK_AND_ASSIGN(calls_, ReadFileToString(kCalls));
+    ASSERT_OK_AND_ASSIGN(query_, ReadFileToString(kQuery));
     ASSERT_THAT(known_.Add(calls_), IsOk());
   }
 

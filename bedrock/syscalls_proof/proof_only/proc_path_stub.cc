@@ -13,6 +13,8 @@
 
 namespace bedrock {
 
+// bedrock/fd.h declares the type that it returns.
+// NOLINTNEXTLINE(modernize-use-string-view)
 std::string ProcFdPath(const FileDescriptor &fd) {
   g_path_of = &fd;
   return "/N";
