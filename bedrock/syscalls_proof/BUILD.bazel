@@ -1076,6 +1076,177 @@ REACHED = {
     ]
 ]
 
+cc_library(
+    name = "any_bytes",
+    hdrs = ["any_bytes.h"],
+)
+
+cc_library(
+    name = "any_bytes_native",
+    srcs = ["any_bytes.cc"],
+    deps = [":any_bytes"],
+)
+
+cc_library(
+    name = "bytes_stubs",
+    srcs = ["proof_only/bytes_stubs.cc"],
+    deps = [
+        ":any_bytes",
+        "//bedrock:span_of",
+        "//bedrock/proof:crucible",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# Each PROOF of dirents_proof_test.cc, and the breaks planted for it.
+[
+    proof(
+        name = "dirents_" + name,
+        errnos = True,
+        last = [":bytes_stubs"],
+        plants = [
+            planted(
+                name = plant,
+                src = "//bedrock:dirents.h",
+                check = check,
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in plants
+        ],
+        sometimes = [
+            "walked.ok() && listing.visits == kMostRecords",
+            "!walked.ok() && listing.visits == kMostRecords",
+        ],
+        source = "dirents_proof_test.cc",
+        test = "DirentsProofTest." + test,
+        deps = [
+            ":any_bytes",
+            "//bedrock:dirents",
+            "//bedrock:status",
+            "@absl//absl/status",
+        ],
+    )
+    for name, test, plants in [
+        ("every_record", "EveryRecord", [
+            (
+                "a_byte_past_the_end",
+                "memory",
+                "reclen > records.size()",
+                "reclen > records.size() + 1",
+            ),
+            (
+                "a_byte_of_the_offset_in_the_number",
+                "dirent.ino == Number(listing.bytes, at, 8)",
+                "records.subspan(kInoAt)",
+                "records.subspan(kInoAt + 1)",
+            ),
+            (
+                "a_byte_of_the_length_in_the_offset",
+                "static_cast<uint64_t>(dirent.next) == Number(listing.bytes, at + kNextAt, 8)",
+                "records.subspan(kOffAt)",
+                "records.subspan(kOffAt + 1)",
+            ),
+            (
+                "the_name_for_the_type",
+                "dirent.type == Number(listing.bytes, at + kTypeAt, 1)",
+                "records.subspan(kTypeAt)",
+                "records.subspan(kTypeAt + 1)",
+            ),
+            (
+                "what_follows_the_name",
+                "name.data() == &listing.bytes[record.at + kNameAt]",
+                "field.substr(0, length)",
+                "field.substr(length)",
+            ),
+            (
+                "the_name_with_its_padding",
+                "name.size() == record.name_size",
+                "field.substr(0, length)",
+                "field",
+            ),
+            (
+                "the_first_record_alone",
+                "listing.visits == listing.expected.count",
+                "records = records.subspan(reclen);",
+                "records = {};",
+            ),
+            (
+                "a_rest_left_unread",
+                "walked.ok() == listing.expected.whole",
+                "while (!records.empty()) {",
+                "while (records.size() > kNameAt) {",
+            ),
+            (
+                "another_error",
+                "CarriedErrno(walked) == EIO",
+                "EIO, absl::StrCat(",
+                "ENOENT, absl::StrCat(",
+            ),
+            (
+                "an_error_of_the_kernels",
+                "ProducedByDcfs(walked)",
+                "ProducedErrnoToStatus(EIO, \"getdents64: a name",
+                "ErrnoToStatus(EIO, \"getdents64: a name",
+            ),
+        ]),
+        ("each_but_the_dots", "EachButTheDots", [
+            (
+                "the_parent_visited",
+                "name.size() == record.name_size",
+                " && dirent.name != \"..\"",
+                "",
+            ),
+            (
+                "a_name_that_begins_with_dots",
+                "listing.visits == listing.expected.count",
+                "dirent.name != \"..\"",
+                "!dirent.name.starts_with(\"..\")",
+            ),
+            (
+                "the_offset_for_the_number",
+                "ino == Number(listing.bytes, at, 8)",
+                "visit(dirent.ino, dirent.name);",
+                "visit(static_cast<uint64_t>(dirent.next), dirent.name);",
+            ),
+        ]),
+        ("names_but_the_dots", "NamesButTheDots", [
+            (
+                "the_directory_visited",
+                "name.size() == record.name_size",
+                "dirent.name != \".\" && ",
+                "",
+            ),
+            (
+                "the_first_byte_of_a_name",
+                "name.size() == record.name_size",
+                "{ visit(name); }",
+                "{ visit(name.substr(0, 1)); }",
+            ),
+        ]),
+    ]
+]
+
+cc_test(
+    name = "dirents_proof_test",
+    size = "small",
+    srcs = ["dirents_proof_test.cc"],
+    deps = [":dirents_%s_named" % name for name in [
+        "each_but_the_dots",
+        "every_record",
+        "names_but_the_dots",
+    ]] + [
+        ":any_bytes",
+        ":any_bytes_native",
+        "//bedrock:dirents",
+        "//bedrock:status",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@absl//absl/status",
+        "@googletest//:gtest_main",
+    ],
+)
+
 style_findings_here()
 
 # For //bedrock/proof:proof_libraries_test.
