@@ -2,7 +2,7 @@
 """A third-party program that a guest image carries (see unsanitized.bzl)."""
 
 load("@rules_cc//cc:defs.bzl", "cc_binary")
-load("@fsgauntlet//test/qemu:unsanitized.bzl", "unsanitized")
+load("//test/qemu:unsanitized.bzl", "unsanitized")
 
 # A third-party program measures nothing of dcfs: under `bazel coverage` it is
 # built as in the plain build, without counters (.bazelrc's coverage_build takes
