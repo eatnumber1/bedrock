@@ -6,9 +6,12 @@
 
 #include <charconv>
 #include <memory>
+#include <mutex>
 #include <string_view>
 #include <system_error>
 #include <type_traits>
+
+#include "tools/style_matchers/testonly/coroutines.h"
 
 namespace {
 
@@ -154,6 +157,16 @@ struct NamedWidth {
 
 [[maybe_unused]] bool ConditionDecided(const std::error_condition &condition) {
   return static_cast<bool>(condition);
+}
+
+// The lock ends before the coroutine goes on.
+[[maybe_unused]] co::Task LocksElsewhere(int value) {
+  std::mutex mutex;
+  value += co_await co::Blocking([&mutex, value] {
+    std::unique_lock<std::mutex> lock(mutex);
+    return value;
+  });
+  co_return value;
 }
 
 }  // namespace good_namespace

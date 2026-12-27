@@ -78,6 +78,7 @@ style_checks_test(
         "//bedrock:style_findings",
         "//bedrock/proof:style_findings",
         "//bedrock/testonly:style_findings",
+        "//tools/blocking:style_findings",
         "//tools/style:style_findings",
     ],
     own_findings = True,

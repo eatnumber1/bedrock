@@ -116,12 +116,14 @@ cc_library(
             "testonly/*.h",
         ],
         exclude = [
+            "testonly/coroutines.h",
             "tidy_*.cc",
             "flags_outside_main_good.cc",
             "flags_outside_main_paths/dcfs/header_main.cc",
         ],
     ),
     deps = [
+        ":coroutines_fixture",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:log_severity",
         "@absl//absl/base:nullability",
@@ -141,10 +143,24 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/synchronization",
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
     ],
     visibility = ["//visibility:public"],
+)
+
+# ringwork's `co` as the checks of coroutines know it, and wrappers of bedrock.
+cc_library(
+    name = "coroutines_fixture",
+    testonly = 1,
+    copts = FIXTURE_COPTS,
+    hdrs = ["testonly/coroutines.h"],
+    visibility = ["//tools/blocking/testonly:__pkg__"],
+    deps = [
+        "//bedrock:blocking",
+        "@absl//absl/functional:function_ref",
+    ],
 )
 
 # The known-good input that is a program: its main file defines main and a flag
@@ -199,6 +215,7 @@ cc_library(
         "tidy_bad.cc",
         "tidy_good.cc",
     ],
+    deps = [":coroutines_fixture"],
 )
 
 style_findings(
