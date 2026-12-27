@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bedrock//test/qemu:guest_initramfs.bzl", "guest_initramfs")
+load("@bedrock//test/qemu:guest_tables.bzl", "guest_tables")
+load("@bedrock//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load("@bedrock//test/qemu:qemu_test.bzl", "qemu_test")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+package(features = ["layering_check"])
+
+# How long each test took here. One with no measurement yet is in `unmeasured`.
+TABLES = guest_tables(
+    unmeasured = [
+        "//guests:root_test",
+        "//guests:script_test",
+    ],
+)
+
+# A program of this module, which the guests below run.
+cc_binary(
+    name = "whoami",
+    testonly = True,
+    srcs = ["whoami.cc"],
+    features = ["fully_static_link"],
+    deps = [
+        "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+# A GoogleTest binary as root in a guest, on an ext4 disk.
+qemu_cc_test(
+    name = "root_test",
+    size = "small",
+    srcs = ["root_test.cc"],
+    disks = [("vdb", "ext4", "64M")],
+    programs = {"whoami": ":whoami"},
+    tables = TABLES,
+    deps = [
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A script of this module, in a guest whose image has the program and a link.
+guest_initramfs(
+    name = "initramfs",
+    links = {"bin/me": "whoami"},
+    programs = {"whoami": ":whoami"},
+)
+
+qemu_test(
+    name = "script_test",
+    size = "small",
+    guest_script = "guest/whoami.sh",
+    initramfs = ":initramfs",
+    kernel_series = "one kernel is enough to show that the macro works here",
+    tables = TABLES,
+)
+
+style_findings_here()

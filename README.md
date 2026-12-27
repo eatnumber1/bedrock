@@ -3,8 +3,8 @@
 Small C++ libraries for programs that talk to Linux: system calls with typed
 descriptors, `absl::Status` helpers, child processes and `/proc`. They depend
 on Abseil. With them come the tools they are built with, for other projects to
-use too: a pinned LLVM toolchain, a clang-tidy lint, and proofs of functions by
-crux-llvm.
+use too: a pinned LLVM toolchain, a clang-tidy lint, proofs of functions by
+crux-llvm, and tests that run as root in a virtual machine of their own.
 
 bedrock was part of [dircachefs](https://github.com/eatnumber1/dircachefs).
 
@@ -224,6 +224,42 @@ a header.
 - To fix a value that makes a run too big, call one function from several
   `PROOF`s, each with its own constant.
 
+### Tests in a virtual machine
+
+A test that needs root, a disk or a kernel of its own runs in a guest, which
+QEMU boots for that test alone. The kernels (Linux 6.12, 6.18 and the latest),
+QEMU and the guest's programs are pinned and built by Bazel, so the machine needs
+nothing, not even KVM.
+
+```starlark
+load("@bedrock//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+
+qemu_cc_test(
+    name = "root_test",
+    size = "small",
+    srcs = ["root_test.cc"],
+    disks = [("vdb", "ext4", "64M")],
+    deps = ["@googletest//:gtest_main"],
+)
+```
+
+The first disk is `TEST_TMPDIR`. `root_test` runs on Linux 6.18. `root_test_6_12` and
+`root_test_latest` run it on the others, when asked for by name.
+
+- `programs` puts programs of yours in the guest, each at `/test/data/NAME`.
+- `qemu_test` runs a shell script instead, `guest/NAME.sh` of your package, in an
+  image that `guest_initramfs` makes with your programs and links to them.
+  `rootfs` gives it a Debian root file system.
+- `uml = True` adds a test on User-Mode Linux, whose clock can jump ahead while
+  the guest waits.
+- `tables` takes your `guest_tables`: how long each test took, for its time
+  limit. Without them it is Bazel's longest.
+
+The macros' comments say the rest. `examples/no_daemon` has a test of three file
+systems, and `test/other_module/guests` the use from another module.
+
+A module that has no such test fetches no kernel, QEMU or Debian package.
+
 ## Working on it
 
 ```bash
@@ -235,7 +271,9 @@ Both run on BuildBuddy where `~/.bazelrc` has a key and `common --config=remote`
 ([buildbuddy.bazelrc](buildbuddy.bazelrc)), and on the machine otherwise.
 
 CI (`.github/workflows/ci.yml`) runs both on each pull request and on `main`, on
-BuildBuddy if the repository has the secret `BUILDBUDDY_API_KEY`. The tests with
+BuildBuddy if the repository has the secret `BUILDBUDDY_API_KEY`. Its check
+`guests` has the tests in virtual machines. Without the key it runs none of them
+and passes with a warning. The tests with
 the tag `requires-root` need root, which they have there. On a machine, run them
 with `--strategy=TestRunner=local --run_under="sudo -E"`.
 
@@ -255,7 +293,7 @@ and some of their links lead to files that are only there.
 
 Changes reach `main` through [Mergify](https://docs.mergify.com/merge-queue/)'s
 merge queue (`.mergify.yml`). When a pull request is reviewed and its checks
-`bedrock` and `other-module` pass, put the label `submit` on it. The queue tests it on top of
+`bedrock`, `guests` and `other-module` pass, put the label `submit` on it. The queue tests it on top of
 `main` and of the pull requests ahead of it, and submits its commits by a rebase:
 each keeps its message, but its id changes. So it holds only its own commits,
 each fit for `main`.

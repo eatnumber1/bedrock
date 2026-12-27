@@ -11,3 +11,9 @@ filegroup(
     srcs = ["docs/style.md"] + glob(["docs/rules/**"]),
     visibility = ["//tools:__pkg__"],
 )
+
+# What the resolver found, which third_party/debian/pinned.json must hold.
+exports_files(
+    ["MODULE.bazel.lock"],
+    visibility = ["//third_party/debian:__pkg__"],
+)

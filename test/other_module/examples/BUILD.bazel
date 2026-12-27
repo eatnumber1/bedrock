@@ -133,6 +133,7 @@ style_checks_test(
     findings = [
         ":style_findings",
         "//any_directory:style_findings",
+        "//guests:style_findings",
     ],
     unordered_walk_sites = "unordered_walk_sites.txt",
 )
