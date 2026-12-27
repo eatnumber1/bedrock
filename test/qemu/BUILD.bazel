@@ -1948,6 +1948,24 @@ qemu_cc_test(
     ],
 )
 
+qemu_cc_test(
+    name = "power_cut_boots_test",
+    size = "small",
+    srcs = ["guest/power_cut_boots_test.cc"],
+    disks = [("vdb", "ext4", "64M")],
+    power_cut = ["KeepsWhatWasSynced"],
+    deps = [
+        ":guest",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A child hangs, the host kills QEMU at the marker, and the file the recorder
 # had streamed holds the child's last sched_switch (S1.2's kill test).
 qemu_cc_test(

@@ -197,12 +197,13 @@ absl::StatusOr<RunQemuOptions> ParseRunQemuOptions(
 absl::Status CheckRunQemuOptions(const RunQemuOptions &options) {
   RETURN_IF_ERROR(CheckTools(options));
   // The opt-in is deliberate: it names the guest script, which must be this
-  // test's own.
+  // test's own, or says that the test is a program, which has none.
   if (!options.expect_kernel_failure.empty() &&
-      options.expect_kernel_failure != options.guest_script) {
+      options.expect_kernel_failure !=
+          (options.unit ? "unit" : options.guest_script)) {
     return InvalidArgumentErrorBuilder()
-           << "--expect-kernel-failure must name this test's guest script (an "
-              "e2e test; got '"
+           << "--expect-kernel-failure must name this test's guest script or, "
+              "with --unit, be 'unit' (got '"
            << options.expect_kernel_failure << "', test '"
            << (options.unit ? "<unit>" : options.guest_script) << "')";
   }

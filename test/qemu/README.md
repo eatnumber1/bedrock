@@ -58,8 +58,8 @@ holds the time limits and reads the host's load (`//test/qemu:pressure_probe`).
   is killed as soon as the first one prints `DCFS-POWER-CUT-NOW`; the second gives
   the verdict.
 - `--kill-on MARKER`: kills QEMU when the guest prints MARKER.
-- `--expect-kernel-failure SCRIPT`: the guest is to reproduce a kernel bug, so the
-  kernel's own report of it is no failure.
+- `--expect-kernel-failure SCRIPT`, or `unit` for a test program: the guest is to
+  reproduce a kernel bug, so the kernel's own report of it is no failure.
 - `--flight-check PROGRAM`: `PROGRAM --qemu-args DIR` prints more arguments for
   QEMU, and `PROGRAM --check DIR` judges what the guest left in DIR.
 - `--keep-disks DIR`, `--log-name NAME`: where the disk images and the log go.

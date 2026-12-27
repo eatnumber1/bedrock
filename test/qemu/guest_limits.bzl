@@ -71,6 +71,7 @@ GUEST_LIMITS = {
     "//test/qemu:flight_recorder_kill_test": ("short", 98, 4.3, 14.3, "2026-12-19", "plain"),
     "//test/qemu:flight_recorder_test": ("short", 98, 3.2, 7.6, "2026-12-19", "plain"),
     "//test/qemu:perf_switch_events_test_uml": ("short", 1, 1.0, 1.0, "2026-12-27", "plain"),
+    "//test/qemu:power_cut_boots_test": ("short", 5, 7.0, 10.5, "2026-12-27", "plain"),
     "//test/qemu:quiet_disks_test": ("short", 10, 4.3, 6.9, "2026-12-22", "plain"),
     "//test/qemu:kernel_oops_guest_test": ("short", 97, 4.7, 15.9, "2026-12-19", "plain"),
     "//test/qemu:mem_sampler_test": ("short", 96, 4.55, 12, "2026-12-19", "plain"),

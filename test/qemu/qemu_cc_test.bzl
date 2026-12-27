@@ -50,7 +50,9 @@ load(
     "block_size_refusal",
     "cpus_refusal",
     "device_refusal",
+    "cc_kernel_failure_refusal",
     "expect_hang_refusal",
+    "power_cut_refusal",
     "needs_refusal",
     "expected_skips_refusal",
     "kernel_refusal",
@@ -125,6 +127,8 @@ def qemu_cc_test(
         flight_check = None,
         flight_recorder = None,
         kill_on = None,
+        power_cut = [],
+        kernel_failure = None,
         expect_hang = False,
         expect_dump = "",
         expect_bound = "",
@@ -213,6 +217,16 @@ def qemu_cc_test(
             gtest EXPECT failure is not a TEST line, so the checks before
             the marker must be ASSERTs); the flight_check still runs on what
             the channel kept.
+        power_cut: names of tests of the binary: instead of one boot,
+            run_qemu --power-cut boots the guest twice for each, over the same
+            disks. The first boot runs the test with the marker line
+            DCFS-POWER-CUT-NOW in it, at which QEMU is killed, and the second
+            its checks. The binary reads the kernel words dcfs_scenario (the
+            name) and dcfs_boot (guest/power_cut_boots_test.cc). Refused with
+            kill_on and uml.
+        kernel_failure: "expected" for a test that reproduces a kernel bug, as
+            qemu_test has it: an oops is tolerated if the guest says "would
+            FAIL (kernel: ...)". Not with uml.
         expect_hang: the guest hangs on purpose (DCFS_EXPECT_HANG for
             pressure_probe --failed-status; set env TIMEOUT, over 20 s, to
             its limit): the run passes if the time limit passed (run_qemu's
@@ -574,6 +588,16 @@ def qemu_cc_test(
     kill_args = []
     if kill_on:
         kill_args = ["--kill-on", kill_on]
+    refusal = power_cut_refusal(name, power_cut, kill_on, uml)
+    if refusal:
+        fail(refusal)
+    if power_cut:
+        kill_args = ["--power-cut", ",".join(power_cut)]
+    refusal = cc_kernel_failure_refusal(name, kernel_failure, uml)
+    if refusal:
+        fail(refusal)
+    if kernel_failure:
+        kill_args = kill_args + ["--expect-kernel-failure", "unit"]
     if expect_hang:
         refusal = expect_hang_refusal(name, kill_on, env)
         if refusal:
