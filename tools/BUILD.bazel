@@ -118,6 +118,7 @@ BUILD_PROGRAMS = [
     "//bedrock/proof:crux_module",
     "//bedrock/proof:crux_run",
     "//bedrock/proof:replaced_names",
+    "//third_party/debian:dpkg_status",
     "//third_party/debian:make_debian_tree",
     "//tools/blocking",
     "//tools/capture",
