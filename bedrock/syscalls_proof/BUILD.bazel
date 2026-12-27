@@ -1077,3 +1077,10 @@ REACHED = {
 ]
 
 style_findings_here()
+
+# For //bedrock/proof:proof_libraries_test.
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//bedrock/proof:__pkg__"],
+)

@@ -30,6 +30,11 @@ of the compiler's, for all of it.
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
+# The tags of a library that only a `bitcode` reads. Without them `//...` names
+# it, and so compiles, archives and links it as native code that nothing uses:
+# dcfs's proofs have 4,000.
+NOT_BUILT_NATIVELY = ["manual"]
+
 _FLAGS = [
     "-emit-llvm",
     "-O2",

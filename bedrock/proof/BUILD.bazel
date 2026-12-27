@@ -7,7 +7,7 @@
 # x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
-load(":bitcode.bzl", "bitcode")
+load(":bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load(":crux.bzl", "crux_module", "crux_run")
 load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "planted", "proof")
 load(":verdict_test.bzl", "verdict_test")
@@ -53,12 +53,12 @@ cc_library(
     ],
 )
 
-# The main of the proof and canary tests: judges a crux output by the arguments.
-cc_library(
-    name = "verdict_main_lib",
+# Judges a crux output by the arguments: what every proof and canary test runs
+# (verdict_test.bzl).
+cc_binary(
+    name = "verdict_main",
     testonly = True,
     srcs = ["verdict_main.cc"],
-    alwayslink = True,
     visibility = ["//visibility:public"],
     deps = [
         ":verdict",
@@ -333,6 +333,7 @@ cc_test(
 cc_library(
     name = "log_stubs",
     srcs = ["proof_only/log_stubs.cc"],
+    tags = NOT_BUILT_NATIVELY,
     visibility = ["//visibility:public"],
     deps = ["@absl//absl/base:nullability"],
 )
@@ -601,6 +602,7 @@ cc_library(
         cc_library(
             name = "other_checks_%s_lib" % name,
             srcs = ["proof_only/harness_other_checks.cc"],
+            tags = NOT_BUILT_NATIVELY,
             local_defines = ["BEDROCK_PROOF"],
             deps = [
                 ":proved_test",
@@ -648,6 +650,7 @@ cc_library(
         cc_library(
             name = "errno_refusals_%s_lib" % name,
             srcs = ["proof_only/harness_errno_refusals.cc"],
+            tags = NOT_BUILT_NATIVELY,
             local_defines = ["BEDROCK_PROOF"],
             deps = [
                 ":proved_test",
@@ -708,3 +711,66 @@ filegroup(
 )
 
 style_findings_here()
+
+# The tests of the packages that have proofs, for the queries below.
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+)
+
+PROOF_ROOTS = [
+    "//bedrock/proof:every_test",
+    "//bedrock/syscalls_proof:every_test",
+]
+
+# For proof_libraries_test: the libraries that a `bitcode` reads, those of them
+# that `//...` builds as native code, the verdicts, and those of them without
+# the tag that says that they may take minutes.
+[
+    genquery(
+        name = name,
+        expression = (
+            "let all = deps(set(%s)) in " +
+            "let bitcode = kind('^bitcode rule', $all) in " +
+            "let read = labels(dep, $bitcode) + labels(plants, $bitcode) in " +
+            "let verdicts = kind('^_verdict_test rule', $all) in " + result
+        ) % " ".join(PROOF_ROOTS),
+        opts = ["--output=label"],
+        scope = PROOF_ROOTS,
+    )
+    for name, result in [
+        ("proof_libraries", "$read"),
+        ("native_proof_libraries", "$read except attr(tags, '[\\[ ]manual[,\\]]', $read)"),
+        ("verdicts", "$verdicts"),
+        ("untagged_verdicts", "$verdicts except attr(tags, '[\\[ ]slow-build[,\\]]', $verdicts)"),
+    ]
+]
+
+cc_test(
+    name = "proof_libraries_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["proof_libraries_test.cc"],
+    data = [
+        ":native_proof_libraries",
+        ":proof_libraries",
+        ":untagged_verdicts",
+        ":verdicts",
+    ],
+    env = {
+        "BUILT_NATIVELY": "$(rootpath :native_proof_libraries)",
+        "PROOF_LIBRARIES": "$(rootpath :proof_libraries)",
+        "UNTAGGED": "$(rootpath :untagged_verdicts)",
+        "VERDICTS": "$(rootpath :verdicts)",
+    },
+    deps = [
+        "//bedrock:environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
