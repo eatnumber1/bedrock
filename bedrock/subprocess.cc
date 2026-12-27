@@ -17,6 +17,7 @@
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <ctime>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -122,14 +123,16 @@ absl::StatusOr<std::vector<std::string>> ChildEnvironment(
   return entries;
 }
 
-// In the child: becomes the user of `setting`, if it has one, and asks to be
-// killed with the caller, if it does; in that order (the change of
-// credentials clears the request).
+// In the child: leads a session, and so a process group, if `setting` has a
+// limit, becomes the user of `setting`, if it has one, and asks to be killed
+// with the caller, if it does; in that order (the change of credentials clears
+// the request).
 absl::Status SetIdentity(const ProgramSetting &setting, pid_t caller) {
   absl::Status changed = absl::OkStatus();
   // Each step is made whatever the one before did: a refused change is the
   // same refusal for all of them, and the child does not run (the first
   // error is the one given).
+  if (setting.limit.has_value()) changed.Update(syscalls::setsid().status());
   if (setting.credentials.has_value()) {
     auto [uid, gid] = *setting.credentials;
     changed.Update(syscalls::setgroups({}));
@@ -173,6 +176,38 @@ absl::Status RedirectInput(const ProgramSetting &setting,
                            const FileDescriptor &fd) {
   if (!setting.input.has_value()) return absl::OkStatus();
   return syscalls::dup2(fd, STDIN_FILENO);
+}
+
+// In the child, after Redirect: its standard error becomes the file for it, if
+// there is one.
+absl::Status RedirectErrors(const ProgramSetting &setting) {
+  if (setting.error_output == nullptr) return absl::OkStatus();
+  return syscalls::dup2(*setting.error_output, STDERR_FILENO);
+}
+
+// The time since some start, to measure with.
+absl::StatusOr<absl::Duration> Uptime() {
+  ASSIGN_OR_RETURN(struct timespec now,
+                   // NOLINTNEXTLINE(misc-include-cleaner): <ctime> has it
+                   syscalls::clock_gettime(CLOCK_MONOTONIC));
+  return absl::DurationFromTimespec(now);
+}
+
+// Kills `child`, which is not yet waited for, so that the pid is its own, and
+// its process group. The child has none if it was forked only now: that one
+// starts nothing, being killed itself.
+void KillGroup(pid_t child) {
+  for (pid_t target : {child, -child}) {
+    absl::Status killed = syscalls::kill(target, SIGKILL);
+    if (killed.ok() || StatusToErrno(killed) == ESRCH) continue;
+    LOG(ERROR) << "Could not kill " << target << ": " << killed;
+  }
+}
+
+// Kills what is left of the group of a child with a limit, which has ended or
+// can no longer be watched.
+void EndLimitedGroup(pid_t child, const ProgramSetting &setting) {
+  if (setting.limit.has_value()) KillGroup(child);
 }
 
 // The signals to send, and the child to send them to (a pidfd: a signal never
@@ -227,6 +262,9 @@ struct Streams {
   FileDescriptor ends_with;
   // Where to send the signals of ProgramSetting::forwarded_signals, if any.
   std::optional<Forwarding> forwarding;
+  // When to kill the child (ProgramSetting::limit), by Uptime, until then.
+  std::optional<absl::Duration> deadline;
+  pid_t child;
 };
 
 // Ends the input: the child reads the end of it.
@@ -324,14 +362,39 @@ void ForwardIfReady(Streams &streams, const syscalls::PollEntry &entry) {
   }
 }
 
+// How long to wait for the streams: until the child's deadline, if it has one.
+absl::StatusOr<absl::Duration> TimeLeft(const Streams &streams) {
+  if (!streams.deadline.has_value()) return absl::InfiniteDuration();
+  ASSIGN_OR_RETURN(absl::Duration now, Uptime());
+  return std::max(*streams.deadline - now, absl::ZeroDuration());
+}
+
+// Waits for an event of `entries`, or for the child's deadline, at which it
+// kills the child: its end is then the event.
+absl::Status AwaitEvent(Streams &streams,
+                        std::span<syscalls::PollEntry> entries) {
+  while (true) {
+    ASSIGN_OR_RETURN(absl::Duration left, TimeLeft(streams));
+    absl::StatusOr<int> ready = syscalls::poll(entries, left);
+    if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) continue;
+    RETURN_IF_ERROR(ready.status());
+    if (left == absl::ZeroDuration()) {
+      KillGroup(streams.child);
+      streams.deadline.reset();
+    }
+    if (*ready > 0) return absl::OkStatus();
+  }
+}
+
 // Sends the input and reads the output together, until both are done: one
 // that waited for the other would block when the child, as `cat` does, writes
-// before it has read it all. It waits for the sockets, with no time limit.
+// before it has read it all. A child with a limit is waited for besides.
 absl::Status Exchange(Streams &streams) {
   if (streams.input.has_value() && streams.input->empty()) {
     EndInput(streams);
   }
-  while (streams.input.has_value() || streams.reading) {
+  bool limited = streams.deadline.has_value();
+  while (streams.input.has_value() || streams.reading || limited) {
     // The entries' places in `entries`.
     constexpr size_t kInput = 0;
     constexpr size_t kOutput = 1;
@@ -345,10 +408,7 @@ absl::Status Exchange(Streams &streams) {
          {.fd = Signals(streams.forwarding), .events = POLLIN},
          {.fd = Watched(streams.ends_with.valid(), streams.ends_with),
           .events = POLLIN}}};
-    absl::StatusOr<int> ready =
-        syscalls::poll(entries, absl::InfiniteDuration());
-    if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) continue;
-    RETURN_IF_ERROR(ready.status());
+    RETURN_IF_ERROR(AwaitEvent(streams, entries));
     ForwardIfReady(streams, entries[kSignals]);
     if (entries[kEnd].revents != 0) return EndWithChild(streams);
     if (streams.input.has_value() && entries[kInput].revents != 0) {
@@ -403,12 +463,17 @@ absl::StatusOr<FileDescriptor> OpenChild(int child) {
 }
 
 // Opens what `setting` asks RunProgram to know of `child`: where to forward
-// its signals, and whose end is the output's.
+// its signals, whose end is the output's, and when to kill it.
 absl::Status Watch(int child, const ProgramSetting &setting,
                    std::optional<Forwarding> &forwarding,
-                   FileDescriptor &ends_with) {
-  if (setting.output_ends_with_child) {
+                   FileDescriptor &ends_with,
+                   std::optional<absl::Duration> &deadline) {
+  if (setting.output_ends_with_child || setting.limit.has_value()) {
     ASSIGN_OR_RETURN(ends_with, OpenChild(child));
+  }
+  if (setting.limit.has_value()) {
+    ASSIGN_OR_RETURN(absl::Duration now, Uptime());
+    deadline = now + *setting.limit;
   }
   if (setting.forwarded_signals == nullptr) return absl::OkStatus();
   ASSIGN_OR_RETURN(FileDescriptor pidfd, OpenChild(child));
@@ -451,7 +516,8 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
     // dup2 can fail even for open descriptors (EBUSY, racing an open of the
     // new one, on Linux): the program does not run, as the doc says.
     if (!Redirect(capture, pipe.second).ok() ||
-        !RedirectInput(setting, standard_input.second).ok()) {
+        !RedirectInput(setting, standard_input.second).ok() ||
+        !RedirectErrors(setting).ok()) {
       syscalls::_exit(kNotRedirected);
     }
     Exec(plan, setting, caller);
@@ -461,7 +527,8 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
   LogIfFailed(pipe.second.Close(), "the close of the child's end");
   std::optional<Forwarding> forwarding;
   FileDescriptor ends_with;
-  absl::Status watched = Watch(child, setting, forwarding, ends_with);
+  std::optional<absl::Duration> deadline;
+  absl::Status watched = Watch(child, setting, forwarding, ends_with, deadline);
   Streams streams{.input_socket = standard_input,
                   .output_socket = pipe,
                   .input = setting.input,
@@ -469,8 +536,11 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                   .output = run.output,
                   .on_output = setting.on_output,
                   .ends_with = std::move(ends_with),
-                  .forwarding = std::move(forwarding)};
+                  .forwarding = std::move(forwarding),
+                  .deadline = deadline,
+                  .child = child};
   absl::Status exchanged = watched.ok() ? Exchange(streams) : watched;
+  EndLimitedGroup(child, setting);
   absl::Status read = absl::OkStatus();
   if (!exchanged.ok()) {
     read = exchanged;

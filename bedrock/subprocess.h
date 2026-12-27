@@ -11,8 +11,10 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "bedrock/fd.h"
 
 namespace bedrock {
@@ -75,13 +77,22 @@ struct ProgramSetting {
   // that has them has closed them: a daemon the child left running would keep
   // RunProgram from returning.
   bool output_ends_with_child = false;
+  // How long the child may run, for a program that may hang, which no event
+  // tells. The child then leads a session and a process group, which is killed
+  // (SIGKILL) at the limit, and at the child's end if that comes first, so that
+  // nothing the child started and left in its group stays. The input and the
+  // captured output end with the child, as with output_ends_with_child.
+  std::optional<absl::Duration> limit = std::nullopt;
+  // The file that the child's standard error goes to, whatever `capture` says.
+  // Null: it goes where `capture` says.
+  const FileDescriptor *absl_nullable error_output = nullptr;
   // A signalfd(2) of signals the caller has blocked: RunProgram sends the
   // child each one it reads, through a pidfd, so the caller ends as the child
   // does. A blocked signal stays pending for the next child; one that comes
   // as the child exits may reach it and go unheeded (exit_files runs before
   // exit_notify). The child starts with no signal blocked. Null: the signals
   // are the caller's own business. Why not a handler: row F1615.
-  const FileDescriptor *forwarded_signals = nullptr;
+  const FileDescriptor *absl_nullable forwarded_signals = nullptr;
   // The user the child becomes just before it executes the program, which the
   // caller must be privileged to allow: setgroups, setresgid and setresuid, in
   // that order, as the kernel's system calls on the child's one thread (not
