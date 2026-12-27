@@ -78,7 +78,6 @@ bedrock/escape_test.cc|TEST|readability-isolate-declaration|1
 bedrock/msan.h|KernelWrote|pointer_without_nullability|1
 bedrock/poll_timeout.cc|PollMilliseconds|syscalls_helper|1
 bedrock/poll_timeout.h|<file scope>|syscalls_helper|1
-bedrock/proc_file.cc|ReadProcFile|cppcoreguidelines-avoid-magic-numbers|1
 bedrock/proc_file_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 bedrock/proc_status.cc|ParseProcStatus|cppcoreguidelines-avoid-magic-numbers|2
 bedrock/ret_check.h|<file scope>|modernize-use-constraints|2
