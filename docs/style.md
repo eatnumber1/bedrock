@@ -183,6 +183,11 @@ must pass a reason to `bedrock::BlockOnPurpose`. [details](/docs/rules/style/no-
 Only a coroutine library may define a promise type or an awaiter.
 [details](/docs/rules/style/one-coroutine-library.md)
 
+When a coroutine takes a reference, the return type of the coroutine must be
+lifetime-bound. Code must not store a lifetime-bound coroutine in a class, in a
+static variable or on the heap.
+[details](/docs/rules/style/references-in-coroutines.md)
+
 ### 1.6 Errors
 
 When a second call fails, code must return the first failure. Code must build

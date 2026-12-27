@@ -1,5 +1,6 @@
 // What the examples of blocking calls in coroutines call, for
-// blocking_in_coroutine.query and //tools/blocking: stand-ins for ringwork's `co` and for bedrock's wrappers.
+// the matchers of coroutines and //tools/blocking: stand-ins for ringwork's
+// `co` and for bedrock's wrappers.
 #ifndef TOOLS_STYLE_MATCHERS_TESTONLY_COROUTINES_H_
 #define TOOLS_STYLE_MATCHERS_TESTONLY_COROUTINES_H_
 
@@ -24,6 +25,29 @@ class Task {
   bool await_ready() const { return true; }
   void await_suspend(std::coroutine_handle<>) const {}
   int await_resume() const { return 0; }
+};
+
+// A coroutine that is awaited before what it refers to goes, as co::Co is.
+template <typename T>
+class [[clang::coro_return_type, clang::coro_lifetimebound]] Bound {
+ public:
+  struct promise_type {
+    Bound get_return_object() { return Bound(); }
+    std::suspend_never initial_suspend() noexcept { return {}; }
+    std::suspend_never final_suspend() noexcept { return {}; }
+    void return_value(T) {}
+    void unhandled_exception() {}
+  };
+
+  Bound() = default;
+  Bound(const Bound &) = delete;
+  Bound &operator=(const Bound &) = delete;
+};
+
+// What runs one for code that is no coroutine, as co::Request does.
+class Start {
+ public:
+  explicit Start(Bound<int>) {}
 };
 
 class Blocking : public Task {
