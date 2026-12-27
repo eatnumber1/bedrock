@@ -71,6 +71,12 @@ jobs:
         run: |
           bazel test --noshow_progress --keep_going --config=tsan \
             --test_tag_filters=-requires-root //bedrock/...
+      - name: Test with AddressSanitizer
+        if: ${{ !cancelled() && steps.buildbuddy.outputs.used == 'true' && matrix.name == 'bedrock' }}
+        run: bazel test --noshow_progress --keep_going --config=asan //bedrock/...
+      - name: Test with UndefinedBehaviorSanitizer
+        if: ${{ !cancelled() && steps.buildbuddy.outputs.used == 'true' && matrix.name == 'bedrock' }}
+        run: bazel test --noshow_progress --keep_going --config=ubsan //bedrock/...
       # The rest is for a run without a key.
       - name: Restore Bazel's disk cache
         if: ${{ steps.buildbuddy.outputs.used != 'true' }}
