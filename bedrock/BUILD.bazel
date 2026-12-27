@@ -484,6 +484,8 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["subprocess_test.cc"],
+    # A child of its own changes its user and its groups.
+    tags = ["requires-root"],
     linkopts = [
         "-Wl,--wrap=read",
         "-Wl,--wrap=send",

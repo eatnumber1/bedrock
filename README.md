@@ -143,7 +143,9 @@ bazel test //...
 cd test/other_module && bazel test //...
 ```
 
-CI (`.github/workflows/ci.yml`) runs both on each push and pull request.
+CI (`.github/workflows/ci.yml`) runs both on each push and pull request. The
+tests with the tag `requires-root` fail without root; CI runs them with
+`--strategy=TestRunner=local --run_under="sudo -E"`.
 
 The tests of the libraries that need root, a kernel of their own or code of
 dircachefs are in dircachefs still, whose tests run in a virtual machine:
