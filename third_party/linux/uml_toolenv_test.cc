@@ -6,7 +6,8 @@
 // `loaded EXE OBJECT`: what ld.so loaded for clang and ld.lld. All must be
 // declared inputs (the LLVM's under external/, the Debian wrappers of
 // third_party/debian), the C library among them. `absent TOOL
-// found|absent`: a tool the build must not reach. `shebang #!LINE FILE`: the
+// found|absent`: a tool the build must not reach. `root PATH tree|machine`:
+// whose file is at a path that programs name. `shebang #!LINE FILE`: the
 // interpreter of each script the kernel could exec. A library missing from
 // clang's inputs would load from the image's directories without a word.
 #include <cstring>
@@ -26,11 +27,11 @@ namespace {
 using ::dcfs::ScriptEnv;
 using ::testing::IsEmpty;
 
-// Whether the build puts the executor's /bin/sh on the PATH as `sh` (a link in
+// Whether the build puts /bin/sh, the tree's, on the PATH as `sh` (a link in
 // a directory of its own: qemu_kernel.bzl, for the vdso Makefile of 6.12), the
 // one tool and directory of the PATH that are not declared inputs. The UML
 // build does not.
-bool HostShell() { return ScriptEnv("TOOLENV_HOST_SH") == "1"; }
+bool ShellByName() { return ScriptEnv("TOOLENV_SH") == "1"; }
 
 // Whether a tool or PATH directory is a declared input: the pinned LLVM's, or
 // a wrapper of the Debian trixie tools (third_party/debian), which are built
@@ -60,7 +61,7 @@ TEST(UmlToolenv, EveryToolTheBuildRunsIsADeclaredInput) {
   for (const std::string &line : Lines()) {
     if (!absl::StartsWith(line, "used ")) continue;
     ++used;
-    if (HostShell() && absl::StartsWith(line, "used sh ")) continue;
+    if (ShellByName() && absl::StartsWith(line, "used sh ")) continue;
     if (!IsToolDeclared(line)) undeclared.push_back(line);
   }
   EXPECT_GT(used, 0);
@@ -73,7 +74,7 @@ TEST(UmlToolenv, ThePathHoldsOnlyDeclaredDirectories) {
   for (const std::string &line : Lines()) {
     if (!absl::StartsWith(line, "path ")) continue;
     ++entries;
-    if (HostShell() && absl::EndsWith(line, "/shell")) continue;
+    if (ShellByName() && absl::EndsWith(line, "/shell")) continue;
     if (!IsToolDeclared(line)) outside.push_back(line);
   }
   EXPECT_GT(entries, 0);
@@ -105,12 +106,26 @@ TEST(UmlToolenv, NoUndeclaredHostToolIsOnThePath) {
   EXPECT_THAT(found, IsEmpty());
 }
 
+// What make, kconfig and perl start, and a script's `#!` line, by its path.
+TEST(UmlToolenv, TheShellsAreTheTrees) {
+  std::vector<std::string> machines;
+  int checked = 0;
+  for (const std::string &line : Lines()) {
+    if (!absl::StartsWith(line, "root ")) continue;
+    ++checked;
+    if (!absl::EndsWith(line, " tree")) machines.push_back(line);
+  }
+  EXPECT_GT(checked, 0);
+  EXPECT_THAT(machines, IsEmpty());
+}
+
 // A script the kernel execs itself runs the interpreter its `#!` line names,
 // by an absolute path the PATH above does not govern: `#!/usr/bin/perl` would
-// be the executor image's perl, and no test of `used` or `path` would see it.
+// be the tree's perl without its wrapper, and no test of `used` or `path` would
+// see it.
 // `#!/usr/bin/env NAME` is safe: env looks NAME up on the PATH, which holds
 // only wrappers (the test above), so it finds the wrapper or nothing. The
-// host's /bin/sh and /bin/bash are the shells the actions run in. The build
+// tree's /bin/sh and /bin/bash are the shells the actions run in. The build
 // takes the execute permission off every other script (linux.bzl, _DEFANG),
 // so what is still executable must hold nothing else; a `#!` line that
 // _DEFANG did not understand (a space after the bang) is caught here too.
@@ -123,7 +138,7 @@ bool IsWrappedInterpreter(const std::string &shebang) {
          interpreter == "/bin/bash";
 }
 
-TEST(UmlToolenv, EveryScriptTheKernelCouldExecRunsAWrapperOrTheHostShell) {
+TEST(UmlToolenv, EveryScriptTheKernelCouldExecRunsAWrapperOrTheTreesShell) {
   constexpr std::string_view kPrefix = "shebang ";
   std::vector<std::string> outside;
   int scripts = 0;
