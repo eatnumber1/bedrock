@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""How a proof's module calls the stand-ins for functions of any arguments."""
+
+# The C library's functions that take any arguments, each as one of its own
+# (libc_stubs.cc, process_stubs.cc), which crux-llvm 0.12 can read.
+_VARIADIC = [
+    ("i32, i32", "fcntl64", "fcntl"),
+    ("ptr, i32", "open64", "open"),
+    ("i32, ptr, i32", "openat64", "openat"),
+    ("i32", "prctl", "prctl"),
+    ("i32, i64", "ioctl", "ioctl"),
+]
+
+# By their numbers on x86-64 (<sys/syscall.h>).
+_NUMBERED = [
+    (116, "setgroups"),
+    (117, "setresuid"),
+    (119, "setresgid"),
+    (217, "getdents64"),
+    (424, "pidfd_send_signal"),
+    (434, "pidfd_open"),
+    (437, "openat2"),
+    (438, "pidfd_getfd"),
+    (452, "fchmodat2"),
+    (457, "statmount"),
+]
+
+def libc_rewrite(stubs):
+    """`proof`'s `rewrite`, for the stand-ins that are defined: proof_NAME."""
+    return "".join([
+        "-e 's/call (noundef )?i32 \\(%s, \\.\\.\\.\\) @%s\\(/call i32 @proof_%s(/' " % (types, name, stub)
+        for types, name, stub in _VARIADIC
+        if stub in stubs
+    ] + [
+        "-e 's/call i64 \\(i64, \\.\\.\\.\\) @syscall\\(i64 noundef %d, /call i64 @proof_%s(/' " % (number, stub)
+        for number, stub in _NUMBERED
+        if stub in stubs
+    ])
