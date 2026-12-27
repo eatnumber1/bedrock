@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# What `cp` does, for the actions of the build.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
+
+package(features = ["layering_check"])
+
+cc_binary(
+    name = "copy_file",
+    srcs = ["copy_file.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "copy_file_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["copy_file_test.cc"],
+    data = [":copy_file"],
+    env = {"COPY_FILE": "$(rootpath :copy_file)"},
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:environment",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()
