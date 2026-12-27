@@ -17,3 +17,25 @@ llvm = use_extension("@bedrock//third_party/llvm:toolchain.bzl", "toolchain")
 use_repo(llvm, "llvm_toolchain")
 
 register_toolchains("@llvm_toolchain//:all")
+
+# The Debian packages of a guest's root file system (guests/BUILD.bazel).
+bazel_dep(name = "rules_distroless", version = "0.9.4")
+
+apt = use_extension("@rules_distroless//apt:extensions.bzl", "apt")
+apt.sources_list(
+    architectures = ["amd64"],
+    components = ["main"],
+    suites = ["trixie"],
+    types = ["deb"],
+    uris = ["https://snapshot.debian.org/archive/debian/20261006T082722Z"],
+)
+apt.install(
+    dependency_set = "guest_packages",
+    packages = [
+        "bash",
+        "coreutils",
+        "hello",
+    ],
+    suites = ["trixie"],
+)
+use_repo(apt, "guest_packages")

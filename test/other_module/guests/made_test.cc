@@ -15,4 +15,9 @@ TEST(MadeTest, TheGuestReadItsInputAndRanTheProgram) {
               IsOkAndHolds("Who runs this?\nuid 0\n"));
 }
 
+TEST(MadeTest, TheGuestRanAProgramOfThePackages) {
+  EXPECT_THAT(dcfs::ReadFileToString(dcfs::ScriptPathFromEnv("HELLO")),
+              IsOkAndHolds("Hello, world!\n"));
+}
+
 }  // namespace

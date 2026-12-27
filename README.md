@@ -269,8 +269,12 @@ guest_run(
 )
 ```
 
+`guest_rootfs` (`@bedrock//third_party/debian:guest_rootfs.bzl`) makes the image
+for `rootfs` from the Debian packages that you choose with `rules_distroless` in
+your `MODULE.bazel`. `bash` and `coreutils` have to be among them.
+
 The macros' comments say the rest. `examples/no_daemon` has a test of three file
-systems, and `test/other_module/guests` the use from another module.
+systems, and `test/other_module` the use from another module, with packages of its own.
 
 A module that has no such test fetches no kernel, QEMU or Debian package.
 

@@ -4,6 +4,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load(":debian.bzl", "debian_file", "debian_tree")
+load(":guest_rootfs.bzl", "guest_rootfs")
 load(
     ":trixie_packages.bzl",
     "TRIXIE_GUEST",
@@ -132,28 +133,13 @@ cc_library(
     ],
 )
 
-genrule(
+guest_rootfs(
     name = "rootfs",
-    testonly = True,
-    srcs = ["@debian//:flat"],
-    outs = ["rootfs-debian.ext4"],
-    cmd = "$(location :mkrootfs) --flat $(location @debian//:flat) " +
-          "--out $@ --size 768M " +
-          "--mke2fs $(location //test/env:mke2fs) " +
-          "--debugfs $(location //test/env:debugfs) " +
-          "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
-          # e2fsprogs's clock: the newest snapshot's timestamp (MODULE.bazel,
-          # the trixie-security sources_list: 20261210T131311Z), later than
-          # every package's mtime. mkrootfs fails if a package is newer,
-          # so move this with the snapshot pin.
-          "--source-date-epoch 1796908391",
-    tools = [
-        ":mkrootfs",
-        "//third_party/e2fsprogs:mke2fs.conf",
-        "//test/env:debugfs",
-        "//test/env:host_tools_root",
-        "//test/env:mke2fs",
-    ],
+    # The newest snapshot's timestamp (MODULE.bazel, the trixie-security
+    # sources_list: 20261210T131311Z), later than every package's mtime.
+    # mkrootfs fails if a package is newer, so move this with the snapshot pin.
+    epoch = 1796908391,
+    packages = "@debian//:flat",
     visibility = ["//test/qemu:__pkg__"],
 )
 

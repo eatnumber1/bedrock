@@ -188,7 +188,8 @@ pin change shows up as a plain-text diff:
 
 ## Image assembly
 
-`BUILD.bazel`'s `:rootfs` genrule runs `mkrootfs` against
+`:rootfs` is a `guest_rootfs` (`guest_rootfs.bzl`), which another module can use
+with packages of its own. It runs `mkrootfs` against
 `@debian//:flat` -- `rules_distroless`'s own `flatten` rule, which merges
 every resolved package's `data.tar` (post-processed by its `deb_postfix`
 rule; no `mergedusr` rewriting applied -- trixie is merged-usr: its packages

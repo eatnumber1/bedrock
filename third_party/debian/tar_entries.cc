@@ -116,11 +116,15 @@ char TypeOf(TarKind kind) {
   }
 }
 
-absl::StatusOr<TarEntry> ReadHeader(std::string_view header) {
+absl::Status CheckHeader(std::string_view header) {
   ASSIGN_OR_RETURN(uint64_t checksum, Number(header, kChecksum));
   if (Bytes(header, kMagic) != kUstar || checksum != Checksum(header)) {
     return InvalidArgumentErrorBuilder() << "not a ustar header";
   }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<TarEntry> ReadHeader(std::string_view header) {
   TarEntry entry;
   std::string_view prefix = Text(header, kPrefix);
   entry.name =
@@ -140,6 +144,45 @@ absl::StatusOr<TarEntry> ReadHeader(std::string_view header) {
   return entry;
 }
 
+// Takes the contents of the entry with `header`, and their padding, off the
+// front of `tar`.
+absl::StatusOr<std::string_view> TakeContents(std::string_view header,
+                                              std::string_view &tar) {
+  ASSIGN_OR_RETURN(uint64_t size, Number(header, kSize));
+  if (size > tar.size() || Padding(size) > tar.size() - size) {
+    return InvalidArgumentErrorBuilder()
+           << Text(header, kName) << ": the tar ends inside this file";
+  }
+  std::string_view contents = tar.substr(0, size);
+  tar.remove_prefix(size + Padding(size));
+  return contents;
+}
+
+// What GNU tar's entries of the types L and K hold for the entry after them:
+// its name and its target, if they are too long for its header.
+struct LongTexts {
+  std::string_view name;
+  std::string_view target;
+
+  void MoveTo(TarEntry &entry) {
+    if (!name.empty()) entry.name = name;
+    if (!target.empty()) entry.target = target;
+    *this = {};
+  }
+};
+
+// Whether the entry with `header` is one of those: then its text is in `texts`
+// and off the front of `tar`.
+absl::StatusOr<bool> TakeLongText(std::string_view header,
+                                  std::string_view &tar, LongTexts &texts) {
+  char type = header[kType.offset];
+  if (type != 'L' && type != 'K') return false;
+  ASSIGN_OR_RETURN(std::string_view text, TakeContents(header, tar));
+  // A NUL ends it.
+  (type == 'L' ? texts.name : texts.target) = text.substr(0, text.find('\0'));
+  return true;
+}
+
 // Puts `text` in `field` of `header`.
 absl::Status Put(std::string &header, Field field, std::string_view text) {
   if (text.size() > field.size) {
@@ -154,6 +197,7 @@ absl::Status Put(std::string &header, Field field, std::string_view text) {
 
 absl::StatusOr<std::vector<TarEntry>> ReadTar(std::string_view tar) {
   std::vector<TarEntry> entries;
+  LongTexts long_texts;
   for (;;) {
     if (tar.size() < kBlock) {
       return InvalidArgumentErrorBuilder() << "a tar with no end";
@@ -163,16 +207,14 @@ absl::StatusOr<std::vector<TarEntry>> ReadTar(std::string_view tar) {
       return entries;
     }
     tar.remove_prefix(kBlock);
+    RETURN_IF_ERROR(CheckHeader(header));
+    ASSIGN_OR_RETURN(bool taken, TakeLongText(header, tar, long_texts));
+    if (taken) continue;
     ASSIGN_OR_RETURN(TarEntry entry, ReadHeader(header));
     if (entry.kind == TarKind::kFile) {
-      ASSIGN_OR_RETURN(uint64_t size, Number(header, kSize));
-      if (size > tar.size() || Padding(size) > tar.size() - size) {
-        return InvalidArgumentErrorBuilder()
-               << entry.name << ": the tar ends inside this file";
-      }
-      entry.contents = tar.substr(0, size);
-      tar.remove_prefix(size + Padding(size));
+      ASSIGN_OR_RETURN(entry.contents, TakeContents(header, tar));
     }
+    long_texts.MoveTo(entry);
     entries.push_back(std::move(entry));
   }
 }
