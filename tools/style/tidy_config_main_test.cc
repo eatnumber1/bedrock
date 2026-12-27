@@ -60,17 +60,21 @@ class TidyConfigMakerTest : public testing::Test {
   std::string tidy_;
   std::string names_;
   std::string query_;
+  std::string namespaces_ = "dcfs,bedrock";
 };
 
 TEST_F(TidyConfigMakerTest, PrintsTheConfiguration) {
-  ASSERT_OK_AND_ASSIGN(ProgramRun run, Run({tidy_, names_, query_}));
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       Run({tidy_, names_, namespaces_, query_}));
   EXPECT_THAT(WEXITSTATUS(run.wait_status), Eq(0));
   EXPECT_THAT(run.output, AllOf(HasSubstr("  - Name: banned-std\n"),
-                                HasSubstr("hasAnyName(\"open\")")));
+                                HasSubstr("hasAnyName(\"open\")"),
+                                HasSubstr("hasAnyName(\"::dcfs\", "
+                                          "\"::bedrock\")")));
 }
 
 TEST_F(TidyConfigMakerTest, WithoutAMatcherItSaysHowToRunIt) {
-  ASSERT_OK_AND_ASSIGN(ProgramRun run, Run({tidy_, names_}));
+  ASSERT_OK_AND_ASSIGN(ProgramRun run, Run({tidy_, names_, namespaces_}));
   EXPECT_THAT(WEXITSTATUS(run.wait_status), Eq(1));
   EXPECT_THAT(run.output, HasSubstr("usage: tidy_config_maker"));
 }
@@ -78,9 +82,12 @@ TEST_F(TidyConfigMakerTest, WithoutAMatcherItSaysHowToRunIt) {
 TEST_F(TidyConfigMakerTest, AFileThatIsNotThereIsAnError) {
   constexpr std::string_view kAbsent = "/no/such/file";
   for (const std::vector<std::string> &args :
-       {std::vector<std::string>{std::string(kAbsent), names_, query_},
-        std::vector<std::string>{tidy_, std::string(kAbsent), query_},
-        std::vector<std::string>{tidy_, names_, std::string(kAbsent)}}) {
+       {std::vector<std::string>{std::string(kAbsent), names_, namespaces_,
+                                 query_},
+        std::vector<std::string>{tidy_, std::string(kAbsent), namespaces_,
+                                 query_},
+        std::vector<std::string>{tidy_, names_, namespaces_,
+                                 std::string(kAbsent)}}) {
     ASSERT_OK_AND_ASSIGN(ProgramRun run, Run(args));
     EXPECT_THAT(WEXITSTATUS(run.wait_status), Eq(1));
     EXPECT_THAT(run.output, HasSubstr("tidy_config_maker: NOT_FOUND"));
@@ -89,14 +96,22 @@ TEST_F(TidyConfigMakerTest, AFileThatIsNotThereIsAnError) {
 
 TEST_F(TidyConfigMakerTest, AMatcherThatIsNoCheckIsRefused) {
   ASSERT_THAT(WriteStringToFile(query_, "let a b()\n"), IsOk());
-  ASSERT_OK_AND_ASSIGN(ProgramRun run, Run({tidy_, names_, query_}));
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       Run({tidy_, names_, namespaces_, query_}));
   EXPECT_THAT(WEXITSTATUS(run.wait_status), Eq(1));
   EXPECT_THAT(run.output, HasSubstr("banned_std.query has no `match`"));
 }
 
+TEST_F(TidyConfigMakerTest, AProjectWithNoNamespaceIsRefused) {
+  ASSERT_OK_AND_ASSIGN(ProgramRun run, Run({tidy_, names_, "", query_}));
+  EXPECT_THAT(WEXITSTATUS(run.wait_status), Eq(1));
+  EXPECT_THAT(run.output, HasSubstr("the project has no namespace"));
+}
+
 TEST_F(TidyConfigMakerTest, AConfigurationForOtherHeadersIsRefused) {
   ASSERT_THAT(WriteStringToFile(tidy_, "Checks: >\n  -*,\n  misc-*\n"), IsOk());
-  ASSERT_OK_AND_ASSIGN(ProgramRun run, Run({tidy_, names_, query_}));
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       Run({tidy_, names_, namespaces_, query_}));
   EXPECT_THAT(WEXITSTATUS(run.wait_status), Eq(1));
   EXPECT_THAT(run.output, HasSubstr("HeaderFilterRegex"));
 }

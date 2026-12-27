@@ -43,6 +43,10 @@ we rename the backing side, why won't all calls become BackingFoo?", answered
 `Backing` prefix uniformly, `backing.h`'s specific names stay, only real
 clashes are renamed, no wrapper class).
 
+The namespaces `dcfs` and `bedrock` are those of these projects. Another names
+its own (`//tools/style_matchers:namespaces`), and the matchers hold it to the
+same: flat, but for `syscalls`.
+
 Enforced by `tools/style_matchers/nested_dcfs_namespace.query`: a named
 namespace inside `dcfs` other than `syscalls` and `sqlite3` is a finding of
 `//tools:style_checks_test`, in `dcfs/`, `bench/`, `tools/`, `test/qemu/` and

@@ -146,7 +146,8 @@ TEST(StyleMatchersTest, TheConfigurationHasACheckForEachRule) {
                        ArgumentText("/raw_syscalls_names.txt"));
   ASSERT_OK_AND_ASSIGN(
       std::string config,
-      TidyConfig("Checks: >\n  -*,\n  misc-*\n", queries, names));
+      TidyConfig("Checks: >\n  -*,\n  misc-*\n", queries, names,
+                 std::vector<std::string_view>{"dcfs", "bedrock"}));
   for (std::string_view rule : MatcherRules()) {
     EXPECT_THAT(
         config,
@@ -188,6 +189,25 @@ TEST(PathFilterTest, TheBackingLayerIsWhereItsCallsAreRead) {
   static constexpr std::array<std::string_view, 3> kLeft = {
       "dcfs/backing.cc", "dcfs/backing_syscalls_test.cc",
       "bedrock/syscalls.cc"};
+  EXPECT_THAT(Taken(filter, kTaken), ElementsAreArray(kTaken));
+  EXPECT_THAT(Taken(filter, kLeft), IsEmpty());
+}
+
+// Of any project: only the namespace `syscalls` is asked beside the file.
+TEST(PathFilterTest, AManpageNameMayStandInTheFilesOfTheWrappers) {
+  ASSERT_OK_AND_ASSIGN(std::string filter,
+                       PathFilter("function_names", "backing_syscalls"));
+  static constexpr std::array<std::string_view, 7> kTaken = {
+      "bedrock/syscalls.cc",
+      "bedrock/syscalls_process.h",
+      "bedrock/backing_syscalls.h",
+      "dcfs/syscalls_flock.cc",
+      "ringwork/syscalls.h",
+      "./bedrock/syscalls.cc",
+      "/x/execroot/_main/ringwork/syscalls.cc"};
+  static constexpr std::array<std::string_view, 4> kLeft = {
+      "ringwork/ring.cc", "dcfs/my_syscalls.cc", "dcfs/raw_backing_syscalls.h",
+      "dcfs/syscalls.txt"};
   EXPECT_THAT(Taken(filter, kTaken), ElementsAreArray(kTaken));
   EXPECT_THAT(Taken(filter, kLeft), IsEmpty());
 }

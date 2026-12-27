@@ -38,8 +38,9 @@ exactly the thin kernel boundary.
   no function names, and the matcher
   `tools/style_matchers/function_names.query` does: a function whose
   name starts with a lower-case letter or an underscore is reported
-  unless it is in namespace `dcfs::syscalls` in one of
-  `dcfs/syscalls{,_backing,_process,_flock}.{h,cc}`, a link-time fake the
+  unless it is in the namespace `syscalls` of a project (`dcfs::syscalls`) in a
+  file `syscalls.{h,cc}`, `syscalls_*.{h,cc}` or `backing_syscalls.{h,cc}`, a
+  link-time fake the
   linker names (`__wrap_x`, `__real_x`), an `extern "C"` declaration
   without a body, an override, or an accessor. Lower-case accessors and
   mutators are permitted, as Google's guide allows (russ,

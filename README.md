@@ -118,15 +118,25 @@ style_checks_test(
     allowed = "style_checks_allow.txt",
     approved_macros = "approved_macros.txt",
     findings = ["//your/package:style_findings"],
-    thin_syscall_twin_sites = "thin_syscall_twin_sites.txt",
     unordered_walk_sites = "unordered_walk_sites.txt",
 )
 ```
 
-The four lists are your own, and may be empty but for a comment. The lint judges
+The three lists are your own, and may be empty but for a comment. The lint judges
 the C++ of each package in `findings`, and every header of your project that it
 includes. The names of your directories do not matter. **A package that is not
 in `findings` passes unread**, so name each one.
+
+Your code lies in one namespace, or a few, which hold no other but `syscalls`,
+for wrappers named as the manual names them. Say which in your `.bazelrc`:
+
+```
+build --@bedrock//tools/style_matchers:namespaces=your_project
+```
+
+A project whose calls on a backing filesystem go through `Backing*` functions
+(`bedrock/backing_syscalls.h`) gives `style_checks_test` a fourth list too,
+`thin_syscall_twin_sites`: the calls that need not. Without it no call is asked.
 
 To approve macros of your own, have a `.clang-tidy` too: the lint asks
 `.clang-tidy` which macro names it may pass. Copy the one here, export it from

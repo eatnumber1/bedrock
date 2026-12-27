@@ -9,4 +9,13 @@ cc_library(
     hdrs = ["findings.h"],
 )
 
+cc_library(
+    name = "syscalls",
+    hdrs = ["syscalls.h"],
+    deps = [
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
 style_findings_here()

@@ -8,6 +8,7 @@
 // `*.expected.txt`, the files that every C++ target needs analysed.
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -41,8 +42,14 @@ constexpr std::array<std::string_view, 2> kOutputs = {".tidy.txt",
 absl::StatusOr<StyleLists> ReadLists() {
   StyleLists lists;
   ASSIGN_OR_RETURN(lists.allowlist, ArgumentText("/style_checks_allow.txt"));
-  ASSIGN_OR_RETURN(lists.thin_allowlist,
-                   ArgumentText("/thin_syscall_twin_sites.txt"));
+  static constexpr std::array<std::string_view, 1> kNoTwins = {
+      "--no_thin_syscall_twin_sites"};
+  if (ArgumentsWithSuffix(kNoTwins).empty()) {
+    ASSIGN_OR_RETURN(lists.thin_allowlist,
+                     ArgumentText("/thin_syscall_twin_sites.txt"));
+  } else {
+    lists.thin_allowlist = std::nullopt;
+  }
   ASSIGN_OR_RETURN(lists.walk_allowlist,
                    ArgumentText("/unordered_walk_sites.txt"));
   ASSIGN_OR_RETURN(lists.tidy_config, ArgumentText(".clang-tidy"));

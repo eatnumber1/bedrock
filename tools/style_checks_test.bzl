@@ -9,14 +9,14 @@ def style_checks_test(
         findings,
         allowed,
         approved_macros,
-        thin_syscall_twin_sites,
         unordered_walk_sites,
+        thin_syscall_twin_sites = None,
         own_findings = False,
         size = "small",
         **kwargs):
     """Fails on a finding that no list allows, and on a line no finding needs.
 
-    The four lists are files of the calling module, in any package but its
+    The lists are files of the calling module, in any package but its
     root, with the names of those in tools/ here: style_checks_allow.txt,
     approved_macros.txt, thin_syscall_twin_sites.txt and
     unordered_walk_sites.txt. The test finds them by these names.
@@ -29,8 +29,11 @@ def style_checks_test(
             check. It may hold comments alone.
         approved_macros: the macros the packages may define, as in
             tools/approved_macros.txt here.
-        thin_syscall_twin_sites: the same for the matcher thin_syscall_twin.
         unordered_walk_sites: the same for the matcher unordered_walk.
+        thin_syscall_twin_sites: the same for the matcher thin_syscall_twin,
+            which wants a call on a descriptor of the backing filesystem made
+            through bedrock/backing_syscalls.h. Without it that check is off:
+            for a project that has no backing filesystem.
         own_findings: whether `findings` has those of //bedrock, which the
             check of the matcher thin_syscall_twin's own list reads: true in
             this repository, false in every other module.
@@ -45,7 +48,7 @@ def style_checks_test(
         size = size,
         args = [
             "$(rootpath %s)" % allowed,
-            "$(rootpath %s)" % thin_syscall_twin_sites,
+            "$(rootpath %s)" % thin_syscall_twin_sites if thin_syscall_twin_sites else "--no_thin_syscall_twin_sites",
             "$(rootpath %s)" % unordered_walk_sites,
             "$(rootpath %s)" % names,
             "$(rootpaths %s)" % matchers,
@@ -56,13 +59,12 @@ def style_checks_test(
         ),
         data = [
             allowed,
-            thin_syscall_twin_sites,
             unordered_walk_sites,
             names,
             matchers,
             approved_macros,
             config,
-        ] + findings,
+        ] + findings + ([thin_syscall_twin_sites] if thin_syscall_twin_sites else []),
         target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
         deps = [Label("//tools:style_checks_test_lib")],
         **kwargs

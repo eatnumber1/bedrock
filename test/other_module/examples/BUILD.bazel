@@ -115,7 +115,6 @@ style_checks_test(
         ":style_findings",
         "//any_directory:style_findings",
     ],
-    thin_syscall_twin_sites = "thin_syscall_twin_sites.txt",
     unordered_walk_sites = "unordered_walk_sites.txt",
 )
 

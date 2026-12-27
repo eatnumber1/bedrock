@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/style/verdict.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -158,6 +159,12 @@ TEST_F(VerdictTest, AHeaderInTheScopeIsNeverStale) {
   lists_.allowlist = "dcfs/a.h|Inline|misc-b|1\n";
   EXPECT_THAT(ProblemsIn("", {"dcfs/a.h"}), IsEmpty());
   EXPECT_THAT(TreeProblems(""), ElementsAre(StartsWith("stale: dcfs/a.h|")));
+}
+
+TEST_F(VerdictTest, AProjectWithNoBackingLayerMayMakeAThinCall) {
+  lists_.thin_allowlist = std::nullopt;
+  EXPECT_THAT(ProblemsIn(ThinCall()), IsEmpty());
+  EXPECT_THAT(TreeProblems(ThinCall()), IsEmpty());
 }
 
 TEST_F(VerdictTest, AThinCallIsHeldToItsOwnList) {

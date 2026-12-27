@@ -31,14 +31,18 @@ using QueryFiles = absl::btree_map<std::string, std::string>;
 // (.clang-tidy) with `custom-*` enabled and a custom check for each of
 // `queries`, its commands behind the `let`s of kFunctionsFile. The names of
 // `libc_names` (tools/raw_syscalls_names.txt) are the `let failingLibc`.
+// `namespaces` are those that the project's code lies in, at the top level:
+// `let projectNamespace` is one of them, `projectSyscalls` the namespace
+// `syscalls` in one, and `projectQualifier` a name qualified with the one it
+// is in. An error if there is none, or one that is no name.
 //
 // Each message is the name of its rule, for clang-tidy prints diagnostics of
 // one place and one message as one. The comments of .clang-tidy are left out:
 // the configuration is an input of every style action, so a comment that
 // changed would lint the whole tree again.
-absl::StatusOr<std::string> TidyConfig(std::string_view tidy_config,
-                                       const QueryFiles &queries,
-                                       std::string_view libc_names);
+absl::StatusOr<std::string> TidyConfig(
+    std::string_view tidy_config, const QueryFiles &queries,
+    std::string_view libc_names, std::span<const std::string_view> namespaces);
 
 // Refuses a .clang-tidy whose header filters are not the files whose findings
 // the checker keeps (IsOurs): it would report in other headers, or leave

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Prints the configuration clang-tidy runs the matchers with
-// (tools/style/query_files.h), of .clang-tidy, tools/raw_syscalls_names.txt
-// and the matcher files:
+// (tools/style/query_files.h), of .clang-tidy, tools/raw_syscalls_names.txt,
+// the project's namespaces (dcfs,bedrock) and the matcher files:
 //
-//   tidy_config_maker CLANG_TIDY LIBC_NAMES QUERY...
+//   tidy_config_maker CLANG_TIDY LIBC_NAMES NAMESPACES QUERY...
 //
 // No testonly: every C++ target depends on it through the lint.
 #include <fcntl.h>
@@ -20,6 +20,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/fd.h"
 #include "bedrock/span_of.h"
@@ -31,7 +32,7 @@
 namespace {
 
 // The arguments before the matcher files.
-constexpr size_t kBeforeQueries = 2;
+constexpr size_t kBeforeQueries = 3;
 
 absl::StatusOr<std::string> ReadFile(std::string_view path) {
   ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
@@ -42,11 +43,14 @@ absl::StatusOr<std::string> ReadFile(std::string_view path) {
 absl::Status Run(std::span<const std::string> args) {
   if (args.size() <= kBeforeQueries) {
     return dcfs::InvalidArgumentErrorBuilder()
-           << "usage: tidy_config_maker CLANG_TIDY LIBC_NAMES QUERY...";
+           << "usage: tidy_config_maker CLANG_TIDY LIBC_NAMES NAMESPACES "
+              "QUERY...";
   }
   ASSIGN_OR_RETURN(std::string tidy, ReadFile(args[0]));
   RETURN_IF_ERROR(dcfs::CheckHeaderFilter(tidy));
   ASSIGN_OR_RETURN(std::string libc_names, ReadFile(args[1]));
+  std::vector<std::string_view> namespaces =
+      absl::StrSplit(args[2], ',', absl::SkipEmpty());
   dcfs::QueryFiles queries;
   for (const std::string &path : args.subspan(kBeforeQueries)) {
     std::string_view name = path;
@@ -55,7 +59,7 @@ absl::Status Run(std::span<const std::string> args) {
                      ReadFile(path));
   }
   ASSIGN_OR_RETURN(std::string config,
-                   dcfs::TidyConfig(tidy, queries, libc_names));
+                   dcfs::TidyConfig(tidy, queries, libc_names, namespaces));
   absl::PrintF("%s", config);
   return absl::OkStatus();
 }
