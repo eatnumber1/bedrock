@@ -375,6 +375,34 @@ cc_test(
     ],
 )
 
+# The packages that xfstests runs on in a guest are complete.
+cc_test(
+    name = "xfstests_tree_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["xfstests_tree_test.cc"],
+    data = [":trixie_xfstests_tree"],
+    env = {"TREE": "$(rootpath :trixie_xfstests_tree)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//test/qemu:test_environment_value",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The text of pinned.json, debs.lock and trixie_*.lock from MODULE.bazel.lock.
 cc_library(
     name = "debs_lock",
