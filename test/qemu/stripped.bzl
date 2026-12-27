@@ -24,7 +24,10 @@ def stripped(name, src, out, **kwargs):
         srcs = [src],
         outs = [out],
         cmd = "$(location @llvm_release//:bin/llvm-strip) --strip-debug -o $@ $<",
-        tools = ["@llvm_release//:bin/llvm-strip"],
+        tools = [
+            "@llvm_release//:bin/llvm-strip",
+            "@llvm_release//:llvm-strip",
+        ],
         **kwargs
     )
 
@@ -35,6 +38,10 @@ STRIP_ATTRS = {
         allow_single_file = True,
         cfg = "exec",
         executable = True,
+    ),
+    "_strip_files": attr.label(
+        default = "@llvm_release//:llvm-strip",
+        cfg = "exec",
     ),
 }
 
@@ -56,6 +63,7 @@ def stripped_files(ctx, files):
             arguments = ["--strip-debug", "-o", out.path, f.path],
             inputs = [f],
             outputs = [out],
+            tools = [ctx.attr._strip_files[DefaultInfo].files],
             mnemonic = "GuestStrip",
         )
         result.append(out)

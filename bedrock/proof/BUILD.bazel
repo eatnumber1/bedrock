@@ -11,6 +11,7 @@ load(":bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load(":crux.bzl", "crux_module", "crux_run")
 load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "planted", "proof")
 load(":verdict_test.bzl", "verdict_test")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
 package(default_testonly = True)
 
@@ -193,6 +194,7 @@ cc_library(
 
 cc_binary(
     name = "crux_module",
+    features = STATIC_PROGRAM,
     srcs = ["crux_module_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
@@ -240,6 +242,7 @@ cc_library(
 
 cc_binary(
     name = "crux_run",
+    features = STATIC_PROGRAM,
     srcs = ["crux_run_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
@@ -289,6 +292,7 @@ cc_library(
 
 cc_binary(
     name = "replaced_names",
+    features = STATIC_PROGRAM,
     srcs = ["replaced_names_main.cc"],
     visibility = ["//visibility:public"],
     deps = [

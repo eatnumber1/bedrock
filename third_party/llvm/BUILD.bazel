@@ -1,10 +1,16 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 exports_files([
     "extract.py",
+    "launcher.cc",
+    "launcher.h",
+    "launcher_main.cc",
+    "launched_archive.bzl",
     "llvm.bzl",
 ])
 
@@ -26,3 +32,25 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":extract_lib"],
 )
+
+# What the launcher does, without the system calls of launcher_main.cc: that
+# file and launcher.cc make the program when @llvm_release is fetched.
+cc_library(
+    name = "launcher",
+    srcs = ["launcher.cc"],
+    hdrs = ["launcher.h"],
+)
+
+cc_test(
+    name = "launcher_test",
+    size = "small",
+    srcs = ["launcher_test.cc"],
+    deps = [
+        ":launcher",
+        "@absl//absl/algorithm:container",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()

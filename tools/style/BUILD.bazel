@@ -5,6 +5,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
 # A target of this package includes only headers of its direct deps
 # (layering_check).
@@ -199,6 +200,7 @@ cc_library(
 # Makes //tools/style_matchers:tidy_config.
 cc_binary(
     name = "tidy_config_maker",
+    features = STATIC_PROGRAM,
     srcs = ["tidy_config_main.cc"],
     visibility = ["//visibility:public"],
     deps = [

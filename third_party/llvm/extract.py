@@ -3,6 +3,7 @@
 
     extract.py llvm ARCHIVE STRIP_PREFIX OUT_DIR
     extract.py deb DATA_TAR_XZ OUT_DIR [--strip-prefix DIR]
+    extract.py launchers ROOT LAUNCHER LIBC_DIR LIBRARY...
 
 `llvm` unpacks LLVM's release tarball without what no dcfs build step uses.
 The Linux x86_64 release is 1.9 GB packed and 12 GB unpacked, most of it the
@@ -26,6 +27,10 @@ files under that directory are unpacked, directly into OUT_DIR.
 `usrmerge` adds the `lib` and `lib64` links of a merged-usr tree (Debian 13)
 to the sysroot once its packages are unpacked.
 
+`launchers` moves each program of ROOT/bin to ROOT/bin/real and leaves in its
+place a link to a copy of LAUNCHER, ROOT/bin/launcher (launcher.h). It copies
+each LIBRARY of LIBC_DIR to ROOT/lib.
+
 LLVM's archive is an .xz of some 480 blocks, each compressed by itself, so
 `llvm` decodes several at once (XzBlocks): 1.9 GB through one decoder took 234 s
 of every cold start on 4 CPUs (2026-12-26). The bytes written are the same.
@@ -41,6 +46,7 @@ import io
 import lzma
 import os
 import re
+import shutil
 import sys
 import tarfile
 import zlib
@@ -357,6 +363,33 @@ def usrmerge(out):
             os.symlink("usr/" + name, path)
 
 
+def _is_program(path):
+    with open(path, "rb") as file:
+        return file.read(4) == b"\x7fELF"
+
+
+def install_launchers(root, launcher, libc, libraries):
+    bin_dir = os.path.join(root, "bin")
+    programs = sorted(
+        name for name in os.listdir(bin_dir)
+        if os.path.isfile(os.path.join(bin_dir, name))
+        and _is_program(os.path.join(bin_dir, name)))
+    if not programs:
+        raise ExtractError(f"{bin_dir}: no program is there")
+    real = os.path.join(bin_dir, "real")
+    os.mkdir(real)
+    for name in programs:
+        path = os.path.join(bin_dir, name)
+        # A link to another program of bin/ is one in real/ too.
+        if os.path.islink(path) and os.path.dirname(os.readlink(path)):
+            raise ExtractError(f"{path} links out of {bin_dir}")
+        os.rename(path, os.path.join(real, name))
+        os.symlink("launcher", path)
+    shutil.copy2(launcher, os.path.join(bin_dir, "launcher"))
+    for library in libraries:
+        shutil.copy2(os.path.join(libc, library), os.path.join(root, "lib"))
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="mode", required=True)
@@ -370,6 +403,11 @@ def main(argv):
     deb.add_argument("--strip-prefix", default="")
     merge = sub.add_parser("usrmerge")
     merge.add_argument("out")
+    launchers = sub.add_parser("launchers")
+    launchers.add_argument("root")
+    launchers.add_argument("launcher")
+    launchers.add_argument("libc")
+    launchers.add_argument("libraries", nargs="+")
     args = parser.parse_args(argv)
     try:
         if args.mode == "llvm":
@@ -379,6 +417,9 @@ def main(argv):
                   " skipped")
         elif args.mode == "usrmerge":
             usrmerge(args.out)
+        elif args.mode == "launchers":
+            install_launchers(args.root, args.launcher, args.libc,
+                              args.libraries)
         else:
             extract_deb(args.archive, args.out, args.strip_prefix)
     except ExtractError as e:

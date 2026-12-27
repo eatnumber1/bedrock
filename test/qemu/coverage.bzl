@@ -20,7 +20,8 @@ _TOOLS = [
     own("//test/qemu:scripts/cov-lcov.sh"),
     own("@llvm_release//:bin/llvm-cov"),
     own("@llvm_release//:bin/llvm-profdata"),
-    own("@llvm_release//:runtime_libs"),
+    own("@llvm_release//:llvm-cov"),
+    own("@llvm_release//:llvm-profdata"),
 ]
 
 def coverage_data(objects):

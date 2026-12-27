@@ -98,6 +98,14 @@ Without these lines Bazel takes the machine's compiler, without a word. Add
 `llvm_release` to `use_repo` for the tools themselves, such as
 `@llvm_release//:bin/clang-format`.
 
+The toolchain, the lint and the proofs run no program of the machine. The rules
+that make kernels and guests still run its shell. Each tool of LLVM, crux-llvm
+and z3 is started by a small static program, `third_party/llvm/launcher.h`, with
+the C library of `@llvm_release`. So an action that runs
+`@llvm_release//:bin/llvm-nm` also needs the target `@llvm_release//:llvm-nm`:
+the program, the launcher and the libraries. `//tools:run_program.bzl` is a
+genrule without a shell.
+
 A dependency's `.bazelrc` is not read. The flags of this one, every warning as
 an error among them, are yours to copy.
 

@@ -3,7 +3,7 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//tools:refusals_test.bzl", "tools_refusals_test_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:style_checks_test.bzl", "style_checks_test")
-load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
+load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 
 package(features = ["layering_check"])
 
@@ -101,13 +101,47 @@ style_checks_test(
         "//test/qemu:style_findings",
         "//third_party/debian:style_findings",
         "//third_party/linux:style_findings",
+        "//third_party/llvm:style_findings",
         "//tools/base:style_findings",
         "//tools/blocking:style_findings",
+        "//tools/capture:style_findings",
         "//tools/style:style_findings",
     ],
     own_findings = True,
     thin_syscall_twin_sites = "thin_syscall_twin_sites.txt",
     unordered_walk_sites = "unordered_walk_sites.txt",
+)
+
+# What a build step runs of ours is linked statically (static_program.bzl).
+BUILD_PROGRAMS = [
+    "//bedrock/proof:crux_module",
+    "//bedrock/proof:crux_run",
+    "//bedrock/proof:replaced_names",
+    "//tools/blocking",
+    "//tools/capture",
+    "//tools/style:tidy_config_maker",
+]
+
+cc_test(
+    name = "static_programs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["static_programs_test.cc"],
+    data = BUILD_PROGRAMS,
+    env = {"PROGRAMS": " ".join([
+        "$(rootpath %s)" % program
+        for program in BUILD_PROGRAMS
+    ])},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//bedrock:environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The matchers against their known-bad and known-good fixtures, and

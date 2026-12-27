@@ -18,8 +18,8 @@ struct CruxRun {
   // After this the run is killed. crux-llvm's own clocks are off, so that no
   // verdict depends on one: a run ends by its verdict, or is red by this.
   absl::Duration limit = absl::ZeroDuration();
-  // The absolute paths of programs that crux-llvm looks for: their directories
-  // come before the caller's PATH.
+  // The paths of programs that crux-llvm looks for: their directories come
+  // before the caller's PATH.
   std::vector<std::string> programs;
   // Where crux-llvm builds (its BLDDIR). Made if it is not there.
   std::string scratch;

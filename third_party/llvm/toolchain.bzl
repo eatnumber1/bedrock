@@ -7,12 +7,15 @@ over it.
 
 toolchains_llvm's own `llvm` extension fails in every module but the root one,
 so a module that depends on this one could not load a single C++ target. The
-repository rule under that extension has no such limit, and this extension
-calls it. A module that depends on this one registers the toolchain itself,
-first (README.md, "The toolchain").
+repository rule under that extension has no such limit, and _llvm_toolchain is
+that rule but for the compiler, which is the launcher (launcher.h). A module
+that depends on this one registers the toolchain itself, first (README.md, "The
+toolchain").
 """
 
-load("@toolchains_llvm//toolchain:rules.bzl", "llvm_toolchain")
+load("@toolchains_llvm//toolchain/internal:configure.bzl", "llvm_config_impl")
+load("@toolchains_llvm//toolchain/internal:repo.bzl", "llvm_config_attrs")
+load(":launched_archive.bzl", "copy_program")
 load(":llvm.bzl", "llvm_distribution")
 
 # toolchains_llvm reads these strings in repositories of its own, where the
@@ -20,30 +23,45 @@ load(":llvm.bzl", "llvm_distribution")
 _TOOLCHAIN_ROOT = str(Label("@llvm_release//:clang")).removesuffix(":clang")
 _SYSROOT = str(Label("@llvm_release//sysroot"))
 
+# What toolchains_llvm runs for each compile and link: a bash script, which this
+# replaces under its name.
+_WRAPPER = "bin/cc_wrapper.sh"
+
+def _llvm_toolchain_impl(rctx):
+    llvm_config_impl(rctx)
+    if not rctx.path(_WRAPPER).exists:
+        fail("toolchains_llvm made no " + _WRAPPER)
+    rctx.delete(_WRAPPER)
+    copy_program(rctx, Label("@llvm_release//:bin/launcher"), _WRAPPER)
+    return rctx.repo_metadata(reproducible = True)
+
+_llvm_toolchain = repository_rule(
+    implementation = _llvm_toolchain_impl,
+    attrs = llvm_config_attrs,
+    doc = "toolchains_llvm's `toolchain`, with the launcher for its compiler.",
+)
+
 def _toolchain_impl(module_ctx):
     llvm_distribution(
         name = "llvm_release",
         llvm_major_version = "23",
-        # patchelf 0.18.0-1.4 of trixie and the libraries it loads,
-        # run by its own loader.
-        patchelf_debs = {
-            "https://snapshot.debian.org/archive/debian-security/20261210T131311Z/pool/updates/main/g/glibc/libc6_2.41-12+deb13u6_amd64.deb": "e9bb3497fa0def62266ef6300d07ce830ef52d52922352723417d3719ef87f0e",
-            "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_amd64.deb": "3c71917b490d1a17aed43196a2787a256ecf060526cdb20216a74bedc061b150",
-            "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libstdc++6_14.2.0-19_amd64.deb": "ab1fa05837aa7a92aae748fd07a18a35f7d18bb4a71c4724fe2bbf0e32089de0",
-            "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/p/patchelf/patchelf_0.18.0-1.4_amd64.deb": "1d39a7973504a4a5eb4101293cca142b83055a5a0f94e1d4286ded2563289b92",
-        },
+        # libstdc++ 14 and libgmp are for z3 and crux-llvm (launched_archive.bzl).
         runtime_debs = {
-            "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_amd64.deb": [
-                "3016e62cb4b7cd8038822870601f5ed131befe942774d0f745622cc77d8a88f7",
-                "lib/x86_64-linux-gnu",
-            ],
-            "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-12/libstdc++6_12.2.0-14+deb12u1_amd64.deb": [
-                "5cd3171216d4ab0fc911cfe9c35509bf2dd8f47761c43b7f6a4296701551a24d",
+            "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_amd64.deb": [
+                "3c71917b490d1a17aed43196a2787a256ecf060526cdb20216a74bedc061b150",
                 "usr/lib/x86_64-linux-gnu",
             ],
-            "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/z/zlib/zlib1g_1.2.13.dfsg-1_amd64.deb": [
-                "d7dd1d1411fedf27f5e27650a6eff20ef294077b568f4c8c5e51466dc7c08ce4",
-                "lib/x86_64-linux-gnu",
+            "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libstdc++6_14.2.0-19_amd64.deb": [
+                "ab1fa05837aa7a92aae748fd07a18a35f7d18bb4a71c4724fe2bbf0e32089de0",
+                "usr/lib/x86_64-linux-gnu",
+            ],
+            "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_amd64.deb": [
+                "d0d0265eb01770f17afd0f7c8c0622f80479dcfbbe13653a0debeec61464e622",
+                "usr/lib/x86_64-linux-gnu",
+            ],
+            "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+b1_amd64.deb": [
+                "015be740d6236ad114582dea500c1d907f29e16d6db00566ca32fb68d71ac90d",
+                "usr/lib/x86_64-linux-gnu",
             ],
         },
         sha256 = "086f7f95f2273575072ad9adaabb5336eaa81ea3a9636543c08ef956de4e3d9e",
@@ -57,10 +75,10 @@ def _toolchain_impl(module_ctx):
         },
         url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/LLVM-23.1.8-Linux-X64.tar.xz",
     )
-    llvm_toolchain(
+    _llvm_toolchain(
         name = "llvm_toolchain",
         cxx_standard = {"": "c++20"},
-        llvm_version = "23.1.8",
+        llvm_versions = {"": "23.1.8"},
         stdlib = {"": "builtin-libc++"},
         sysroot = {"linux-x86_64": _SYSROOT},
         toolchain_roots = {"": _TOOLCHAIN_ROOT},

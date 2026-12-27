@@ -74,13 +74,14 @@ def _tidy_action(ctx, source, flags, inputs, tools, output, config, mnemonic, me
     """clang-tidy over `source` into `output`: it exits 1 for a finding and
     for a file it cannot parse (tools/style/tidy_output.h tells the two apart in the
     output); any other status is a crash."""
-    ctx.actions.run_shell(
+    ctx.actions.run(
         outputs = [output],
         inputs = inputs,
         tools = tools,
-        command = ('"$@" > %s 2>&1; status=$?; ' +
-                   '[ $status -le 1 ] || exit $status') % output.path,
+        executable = ctx.executable._capture,
         arguments = [ctx.actions.args()
+            .add(output)
+            .add("1")
             .add(ctx.file._tidy)
             .add("--quiet")
             .add_all(config)
@@ -157,14 +158,13 @@ def _aspect_impl(target, ctx):
             parsed = ctx.actions.declare_file(
                 "_style/%s/%s.parse.txt" % (ctx.label.name, header.short_path),
             )
-            ctx.actions.run_shell(
+            ctx.actions.run(
                 outputs = [parsed],
                 inputs = inputs,
-                command = '"$@" > %s 2>&1; echo "status: $?" >> %s; exit 0' % (
-                    parsed.path,
-                    parsed.path,
-                ),
+                executable = ctx.executable._capture,
                 arguments = [ctx.actions.args()
+                    .add(parsed)
+                    .add("any")
                     .add(compiler)
                     .add("-fsyntax-only")
                     .add("-x")
@@ -182,8 +182,13 @@ style_aspect = aspect(
     implementation = _aspect_impl,
     attrs = {
         "tidy": attr.string(values = ["yes", "custom"]),
+        "_capture": attr.label(
+            default = "//tools/capture",
+            executable = True,
+            cfg = "exec",
+        ),
         "_runtime": attr.label_list(
-            default = ["@llvm_release//:runtime_libs"],
+            default = ["@llvm_release//:clang-tidy"],
             allow_files = True,
             cfg = "exec",
         ),
