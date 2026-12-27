@@ -231,7 +231,7 @@ cd test/other_module && bazel test //...
 Both run on BuildBuddy where `~/.bazelrc` has a key and `common --config=remote`
 ([buildbuddy.bazelrc](buildbuddy.bazelrc)), and on the machine otherwise.
 
-CI (`.github/workflows/ci.yml`) runs both on each push and pull request, on
+CI (`.github/workflows/ci.yml`) runs both on each pull request and on `main`, on
 BuildBuddy if the repository has the secret `BUILDBUDDY_API_KEY`. The tests with
 the tag `requires-root` need root, which they have there. On a machine, run them
 with `--strategy=TestRunner=local --run_under="sudo -E"`.
