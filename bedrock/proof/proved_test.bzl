@@ -102,15 +102,24 @@ def planted(name, check, src, old, new, library = None):
         library = library,
     )
 
-def _named(name, test):
-    """What the native build of a PROVED_TEST or a PROOF must link."""
+def entry_of(test):
+    """The symbol of the body of `test`, "Suite.Name", for crux_run's `entry`."""
+    return "proof_" + test.replace(".", "_")
+
+def body_checks(name, test, lib, sometimes, visibility = None):
+    """What makes sure that a body is proved whole; `proof` has it.
+
+    For a macro of a project's own that runs crux on the body of `test`. `lib` is
+    the cc_library of the file as the proof's build has it, with the
+    local_defines BEDROCK_PROOF and VACUITY, and `sometimes` the texts that the
+    macro has crux look for. NAME_named, which `visibility` is for, is what the
+    file's cc_test depends on, and NAME_sometimes_listed_test compares `sometimes` with the body.
+    """
     cc_library(
         name = name + "_named",
         linkopts = ["-Wl,--defsym=no_proof_names_%s=0" % test.replace(".", "_")],
+        visibility = visibility,
     )
-
-def _sometimes_listed(name, lib, sometimes, entry):
-    """The body calls the SOMETIMES that are listed, and no other."""
     run = name + "_sometimes_listed"
     bitcode(
         name = run + "_bc",
@@ -138,7 +147,7 @@ def _sometimes_listed(name, lib, sometimes, entry):
         timeout = "short",
         data = [":" + run + ".ll"],
         env = {
-            "BODY": entry,
+            "BODY": entry_of(test),
             "LISTED": "\n".join(sometimes),
             "MODULE": "$(rootpath :%s.ll)" % run,
         },
@@ -242,7 +251,7 @@ def proof(
         last = last + [_label("errno_stubs")]
         replaced = replaced + _ERRNO_REPLACED
         not_inlined = not_inlined + ERRNOS_NOT_INLINED
-    entry = "proof_" + test.replace(".", "_")
+    entry = entry_of(test)
     options = struct(
         last = last,
         not_inlined = not_inlined,
@@ -253,8 +262,6 @@ def proof(
 
     _run(name, source, [], deps, stubs, [], None, entry, options)
     verdict_test(name + "_proof_test", name, ["merged" if strategy == "always-merge" else "valid"])
-
-    _named(name, test)
 
     replaced_names(name + "_replaced", ":" + name + "_bc")
     stubs_list = _label("stubs_replaced_names.txt")
@@ -275,7 +282,7 @@ def proof(
 
     vacuity = name + "_sometimes"
     _run(vacuity, source, ["VACUITY"], deps, stubs, [], None, entry, options)
-    _sometimes_listed(name, ":%s_lib" % vacuity, sometimes, entry)
+    body_checks(name, test, ":%s_lib" % vacuity, sometimes)
     for i, condition in enumerate(sometimes):
         verdict_test(
             "%s_%d_test" % (vacuity, i),

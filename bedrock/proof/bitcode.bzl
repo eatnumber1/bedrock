@@ -19,8 +19,9 @@ objects of `plants` replace, there, what is defined in the rest, and those of
 `not_inlined` (by their symbols), so that an override of one replaces it for its
 callers in its own file too. It may still use there what it learned of the real
 body, such as a constant that it returns: list none that returns a plain value
-and not, as a StatusOr is, through memory. The output groups `roots` and `all`
-are the two, for replaced_names below.
+and not, as a StatusOr is, through memory, unless it is in line in a header: of
+one that the linker may replace, LLVM learns nothing. The output groups `roots`
+and `all` are the two, for replaced_names below.
 
 Without `asserts` all is compiled as a release is, with NDEBUG. `flags` are more
 of the compiler's, for all of it.
