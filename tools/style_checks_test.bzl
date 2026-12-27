@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""The test that fails on what the lint found, for any module."""
+
+load("@rules_cc//cc:defs.bzl", "cc_test")
+load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
+
+def style_checks_test(
+        name,
+        findings,
+        allowed,
+        approved_macros,
+        thin_syscall_twin_sites,
+        unordered_walk_sites,
+        own_findings = False,
+        **kwargs):
+    """Fails on a finding that no list allows, and on a line no finding needs.
+
+    The four lists are files of the calling module, in any package but its
+    root, with the names of those in tools/ here: style_checks_allow.txt,
+    approved_macros.txt, thin_syscall_twin_sites.txt and
+    unordered_walk_sites.txt. The test finds them by these names.
+
+    Args:
+        name: the test's name.
+        findings: the `style_findings` of the packages, which
+            style_findings_here() (style_checks.bzl) declares in each.
+        allowed: the file of the findings that are allowed: file, function and
+            check. It may hold comments alone.
+        approved_macros: the macros the packages may define, as in
+            tools/approved_macros.txt here.
+        thin_syscall_twin_sites: the same for the matcher thin_syscall_twin.
+        unordered_walk_sites: the same for the matcher unordered_walk.
+        own_findings: whether `findings` has those of //bedrock, which the
+            check of the matcher thin_syscall_twin's own list reads: true in
+            this repository, false in every other module.
+        **kwargs: for the cc_test.
+    """
+    names = Label("//tools:raw_syscalls_names.txt")
+    matchers = Label("//tools/style_matchers:matchers")
+    config = Label("//:.clang-tidy")
+    cc_test(
+        name = name,
+        size = "small",
+        args = [
+            "$(rootpath %s)" % allowed,
+            "$(rootpath %s)" % thin_syscall_twin_sites,
+            "$(rootpath %s)" % unordered_walk_sites,
+            "$(rootpath %s)" % names,
+            "$(rootpaths %s)" % matchers,
+            "$(rootpath %s)" % approved_macros,
+            "$(rootpath %s)" % config,
+        ] + ["$(rootpaths %s)" % target for target in findings] + (
+            [] if own_findings else ["--gtest_filter=-*.TheTwinMatcher*"]
+        ),
+        data = [
+            allowed,
+            thin_syscall_twin_sites,
+            unordered_walk_sites,
+            names,
+            matchers,
+            approved_macros,
+            config,
+        ] + findings,
+        target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+        deps = [Label("//tools:style_checks_test_lib")],
+        **kwargs
+    )

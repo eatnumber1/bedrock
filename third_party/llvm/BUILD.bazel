@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_python//python:py_library.bzl", "py_library")
+load("@rules_python//python:py_test.bzl", "py_test")
+load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+
+exports_files([
+    "extract.py",
+    "llvm.bzl",
+])
+
+py_library(
+    name = "extract_lib",
+    srcs = ["extract.py"],
+    imports = ["."],
+)
+
+# The skip list of extract.py against what toolchains_llvm refers to, and no
+# dangling link.
+py_test(
+    name = "extract_test",
+    size = "small",
+    srcs = ["extract_test.py"],
+    args = ["$(location @toolchains_llvm//toolchain:BUILD.llvm_repo.tpl)"],
+    data = ["@toolchains_llvm//toolchain:BUILD.llvm_repo.tpl"],
+    main = "extract_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":extract_lib"],
+)

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+exports_files([
+    ".clang-format",
+    ".clang-tidy",
+    "LICENSE",
+])
+
+# What the lint's messages cite: //tools:style_matchers_test reads each.
+filegroup(
+    name = "rule_files",
+    srcs = ["docs/style.md"] + glob(["docs/rules/**"]),
+    visibility = ["//tools:__pkg__"],
+)

@@ -1,0 +1,23 @@
+# The calls of a thin dcfs::syscalls function that has a
+# Backing* twin (bedrock/backing_syscalls.h), made on dcfs's own descriptors,
+# which are not the backing filesystem's: a pipe, a socket, a procfs file.
+# Everything else goes through the twin
+# (docs/style.md 1.6b, the thin_syscall_twin check). Same format as
+# tools/style_checks_allow.txt:
+#
+#     path|function|thin_syscall_twin|count
+#
+# The list only shrinks: a new site is fixed (call the Backing* twin), never
+# added here, and a line whose site is gone must be deleted.
+# shrink-only: bar-count
+bedrock/proc_file.cc|ReadProcFile|thin_syscall_twin|1
+bedrock/subprocess.cc|ReadAll|thin_syscall_twin|1
+bedrock/subprocess.cc|ReadSome|thin_syscall_twin|1
+# syslog_sink.cc opens and looks at the directory of the logger's socket (/dev or /run).
+# kernel_written_test.cc reads the thin getdents64 of a procfs directory: the annotation it checks is in the thin function.
+# syscalls_test.cc tests the thin read itself, on a socket pair, a directory and a duplicated descriptor.
+# uml_mconsole_test reads the datagrams a fake management console receives.
+# fake_uml_console writes its console pipe and reads its management socket.
+# uml_console reads the guest's console pipe and echoes it.
+# The QEMU boot init runs these on the guest's own devices and pseudo-
+# filesystems, not on a backing filesystem; row F1543 decides each.

@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+module(name = "bedrock", version = "0.1.0")
+
+bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name = "absl")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
+bazel_dep(name = "platforms", version = "1.0.0")
+bazel_dep(name = "re2", version = "2025-11-05.bcr.1")
+bazel_dep(name = "rules_cc", version = "0.2.25")
+bazel_dep(name = "rules_python", version = "1.9.0")
+bazel_dep(name = "toolchains_llvm", version = "1.11.1")
+
+# A Python of its own, for third_party/llvm/extract.py: the machine needs none.
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.toolchain(
+    is_default = True,
+    python_version = "3.12",
+)
+use_repo(python, "python_3_12_x86_64-unknown-linux-gnu")
+
+# The compiler, its sysroot and the C++ library, all pinned.
+llvm = use_extension("//third_party/llvm:toolchain.bzl", "toolchain")
+use_repo(llvm, "llvm_release", "llvm_toolchain")
+
+register_toolchains("@llvm_toolchain//:all")
+
+# crux-llvm 0.12's prebuilt Linux tarball and the solver it runs, for proofs
+# (bedrock/proof): test actions only.
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "crux_llvm",
+    build_file_content = """
+exports_files(glob(["**"]))
+filegroup(name = "all", srcs = glob(["**"]), visibility = ["//visibility:public"])
+""",
+    integrity = "sha256-UdBPoE9sLrQRJKDPoYcYl6+axns2SjhJaqq0uI935Ck=",
+    urls = [
+        "https://github.com/GaloisInc/crucible/releases/download/crux-v0.12/crux-llvm-0.12-ubuntu-24.04-X64.tar.gz",
+    ],
+)
+
+http_archive(
+    name = "z3_prebuilt",
+    build_file_content = """
+exports_files(glob(["**"]))
+filegroup(name = "all", srcs = glob(["**"]), visibility = ["//visibility:public"])
+""",
+    integrity = "sha256-hdLaG/RA/KMoiHTCoG4j+W0JvvzCG1p0if4PpARE5oU=",
+    urls = [
+        "https://github.com/Z3Prover/z3/releases/download/z3-4.15.2/z3-4.15.2-x64-glibc-2.39.zip",
+    ],
+)

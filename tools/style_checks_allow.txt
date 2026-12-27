@@ -1,0 +1,200 @@
+# The findings of //tools:style_checks_test that existed when each check was
+# switched on (plan step 25.21), one line per file, function and check:
+#   path|function|check|count
+# Never a line number. The list only shrinks: a finding that is not here
+# fails //tools:style_checks_test, and so does a line whose count is higher
+# than the file's now (take it out or lower it when you fix a finding). Do not
+# add a line for new code; fix the code.
+# For readability-function-cognitive-complexity the last field is the
+# function's measured complexity (threshold 15), one row per function (two of
+# one name: a row each), not a count: a function that gets worse fails, and
+# one that gets better fails until its row says so (russ, 2026-12-24).
+# shrink-only: bar-count
+# ClockNow reads CLOCK_MONOTONIC. misc-include-cleaner's stdlib map credits only
+# <time.h> for the POSIX CLOCK_* macros, and modernize-deprecated-headers forbids
+# <time.h> in C++; the identical CLOCK_REALTIME site (SetTimes) is already listed.
+# A tool conflict, not a style defect: 25.23's include-cleaner sweep settles the
+# CLOCK_* case once (a mapping pragma or a syscalls.h constant), not per site.
+# value_type: the member type name std traits expect.
+# linux_dirent64: the kernel's name for the getdents64 record, restated here.
+# the fixture defines the banned libc symbol by its name on purpose.
+# raw_syscall (F1572, docs/style.md 1.5): the files that held raw libc calls,
+# std::filesystem or a file stream when //tools:raw_syscalls_test (a text scan,
+# since replaced by tools/style_matchers/raw_syscall.query, which judges a call
+# by its callee) was widened to them, counted by function. The matcher counts
+# every written mention of std::filesystem (fs::path, fs::exists), where the
+# scan counted the one `std::filesystem` token of an alias, so a file's count
+# is higher than its row in the old list was. Migrate to
+# //bedrock/testonly:files (ReadFileToString, WriteStringToFile, ListDirectory,
+# ListTree, RemoveAll, FileSize, MakeTempDirectory) and dcfs::syscalls.
+# raw_syscall in third_party/debian: the text scan never read this package
+# (host tools of the Debian closure: std::filesystem, access, execve). The
+# matcher judges every C++ file of ours that a build compiles, so these are the
+# findings it first made there (F1572); the migration is open work.
+# failure_dropped (docs/rules/style/failure-handled.md, russ 2026-12-25): the
+# sites that dropped a failure when the check was switched on, counted by
+# function; and bugprone-unused-return-value, which no longer lets a cast to
+# void pass (the same sites as the failure_dropped rows of a void cast, plus
+# casts of results that are no Status). Mend a site in a commit of its own
+# and take its row out.
+bedrock/backing_syscalls.cc|BackingFgetxattr|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingFlistxattr|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingGetdents64|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingGetxattr|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingListxattr|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingMount|pointer_without_nullability|3
+bedrock/backing_syscalls.cc|BackingPread|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingPreadv|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingPwrite|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingPwritev|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingRead|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingReadlinkat|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingReadv|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingWrite|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingWritev|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::fgetxattr|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::flistxattr|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::getdents64|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::getxattr|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::listxattr|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::pread|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::preadv|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::pwrite|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::pwritev|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::read|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::readlinkat|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::readv|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::write|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|syscalls::writev|pointer_without_nullability|1
+bedrock/backing_syscalls.h|<file scope>|pointer_without_nullability|31
+bedrock/errno.cc|ErrnoToErrorName|misc-include-cleaner|1
+bedrock/errno.cc|NameToErrnoTable|misc-include-cleaner|5
+bedrock/escape.cc|AppendUnescapedBytes|readability-function-cognitive-complexity|18
+bedrock/escape_test.cc|HexForMessage|cppcoreguidelines-avoid-magic-numbers|2
+bedrock/escape_test.cc|TEST|capturing_mutating_lambda|1
+bedrock/escape_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|7
+bedrock/escape_test.cc|TEST|readability-function-cognitive-complexity|18
+bedrock/escape_test.cc|TEST|readability-isolate-declaration|1
+bedrock/msan.h|KernelWrote|pointer_without_nullability|1
+bedrock/poll_timeout.cc|PollMilliseconds|syscalls_helper|1
+bedrock/poll_timeout.h|<file scope>|syscalls_helper|1
+bedrock/proc_file.cc|ReadProcFile|cppcoreguidelines-avoid-magic-numbers|1
+bedrock/proc_file_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
+bedrock/proc_status.cc|ParseProcStatus|cppcoreguidelines-avoid-magic-numbers|2
+bedrock/ret_check.h|<file scope>|modernize-use-constraints|2
+bedrock/ret_check.h|RetCheckStreamable|bugprone-return-const-ref-from-parameter|1
+bedrock/ret_check.h|RetCheckStreamable|pointer_without_nullability|1
+bedrock/ret_check_test.cc|CheckFalseInStatusOrFunction|cppcoreguidelines-avoid-magic-numbers|1
+bedrock/ret_check_test.cc|CheckOkPropagatesFailure|performance-unnecessary-copy-initialization|1
+bedrock/ret_check_test.cc|EvaluatedOnce|cppcoreguidelines-avoid-magic-numbers|1
+bedrock/status.cc|ProducedByDcfs|status_dropped|1
+bedrock/status.cc|StatusCodeToErrno|misc-include-cleaner|1
+bedrock/status_test.cc|ExpectHelper|cppcoreguidelines-avoid-magic-numbers|1
+bedrock/status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
+bedrock/status_test.cc|TEST|misc-include-cleaner|2
+bedrock/status_test.cc|const struct {|const_local_value|1
+bedrock/subprocess.cc|InheritedEnvironment|char_pointer_string|1
+bedrock/subprocess.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1
+bedrock/subprocess.cc|Signals|optional_ref_argument|1
+bedrock/subprocess.h|<file scope>|pointer_without_nullability|1
+bedrock/subprocess_test.cc|<file scope>|char_pointer_string|1
+bedrock/subprocess_test.cc|<file scope>|pointer_without_nullability|3
+bedrock/subprocess_test.cc|RunSh|const_local_value|1
+bedrock/subprocess_test.cc|RunSh|pointer_without_nullability|1
+bedrock/subprocess_test.cc|TEST|const_local_value|3
+bedrock/subprocess_test.cc|__wrap_poll|pointer_without_nullability|1
+bedrock/subprocess_test.cc|__wrap_read|pointer_without_nullability|1
+bedrock/subprocess_test.cc|__wrap_send|pointer_without_nullability|1
+bedrock/subprocess_test.cc|signals|pointer_without_nullability|1
+bedrock/syscalls.cc|FuseDeviceOption|syscalls_helper|1
+bedrock/syscalls.cc|capget|cppcoreguidelines-avoid-magic-numbers|1
+bedrock/syscalls.cc|capset|cppcoreguidelines-avoid-magic-numbers|1
+bedrock/syscalls.cc|chdir|const_local_value|1
+bedrock/syscalls.cc|clock_gettime|misc-include-cleaner|2
+bedrock/syscalls.cc|fchmodat|const_local_value|1
+bedrock/syscalls.cc|fgetxattr|pointer_without_nullability|1
+bedrock/syscalls.cc|flistxattr|pointer_without_nullability|1
+bedrock/syscalls.cc|getdents64|pointer_without_nullability|1
+bedrock/syscalls.cc|getgroups|pointer_without_nullability|1
+bedrock/syscalls.cc|getxattr|const_local_value|2
+bedrock/syscalls.cc|getxattr|pointer_without_nullability|1
+bedrock/syscalls.cc|listxattr|const_local_value|1
+bedrock/syscalls.cc|listxattr|pointer_without_nullability|1
+bedrock/syscalls.cc|mincore|pointer_without_nullability|2
+bedrock/syscalls.cc|mkdtemp|misc-include-cleaner|1
+bedrock/syscalls.cc|mkstemp|const_local_value|1
+bedrock/syscalls.cc|mkstemp|misc-include-cleaner|1
+bedrock/syscalls.cc|mmap|pointer_without_nullability|1
+bedrock/syscalls.cc|mount|const_local_value|1
+bedrock/syscalls.cc|mount|google-runtime-int|1
+bedrock/syscalls.cc|mount|pointer_without_nullability|3
+bedrock/syscalls.cc|msync|pointer_without_nullability|1
+bedrock/syscalls.cc|munmap|pointer_without_nullability|1
+bedrock/syscalls.cc|nanosleep|misc-include-cleaner|1
+bedrock/syscalls.cc|poll|const_local_value|1
+bedrock/syscalls.cc|poll|google-runtime-int|3
+bedrock/syscalls.cc|pread|pointer_without_nullability|1
+bedrock/syscalls.cc|preadv|pointer_without_nullability|1
+bedrock/syscalls.cc|pwrite|pointer_without_nullability|1
+bedrock/syscalls.cc|pwritev|pointer_without_nullability|1
+bedrock/syscalls.cc|quotactl|pointer_without_nullability|1
+bedrock/syscalls.cc|read|const_local_value|1
+bedrock/syscalls.cc|read|pointer_without_nullability|1
+bedrock/syscalls.cc|readlinkat|pointer_without_nullability|1
+bedrock/syscalls.cc|readv|pointer_without_nullability|1
+bedrock/syscalls.cc|realpath|const_local_value|1
+bedrock/syscalls.cc|realpath|misc-include-cleaner|1
+bedrock/syscalls.cc|removexattr|const_local_value|2
+bedrock/syscalls.cc|renameat2|misc-include-cleaner|1
+bedrock/syscalls.cc|send|const_local_value|1
+bedrock/syscalls.cc|send|pointer_without_nullability|1
+bedrock/syscalls.cc|setfsgid|modernize-use-integer-sign-comparison|1
+bedrock/syscalls.cc|setfsuid|modernize-use-integer-sign-comparison|1
+bedrock/syscalls.cc|setsid|const_local_value|1
+bedrock/syscalls.cc|setxattr|const_local_value|2
+bedrock/syscalls.cc|umount2|const_local_value|1
+bedrock/syscalls.cc|utimensat|const_local_value|1
+bedrock/syscalls.cc|write|pointer_without_nullability|1
+bedrock/syscalls.cc|writev|pointer_without_nullability|1
+bedrock/syscalls.cc|sigaction|function_pointer|1
+bedrock/syscalls.h|<file scope>|google-runtime-int|4
+bedrock/syscalls.h|<file scope>|pointer_without_nullability|25
+bedrock/syscalls.h|<file scope>|readability-identifier-naming|1
+bedrock/syscalls.h|<file scope>|syscalls_helper|1
+bedrock/syscalls.h|ioctl|google-runtime-int|1
+bedrock/syscalls_process.cc|<file scope>|modernize-deprecated-headers|1
+bedrock/syscalls_process.cc|execv|const_local_value|1
+bedrock/testonly/assert_ok_and_assign.h|<file scope>|bugprone-macro-parentheses|2
+bedrock/testonly/assert_ok_and_assign.h|<file scope>|misc-include-cleaner|2
+bedrock/testonly/files.h|ListTree|const_local_value|1
+bedrock/testonly/files.h|ListTree|misc-no-recursion|1
+bedrock/testonly/files.h|RemoveAll|const_local_value|1
+bedrock/testonly/process.cc|BoundUnixDatagramSocket|status_without_builder|1
+bedrock/testonly/syscalls_extra.cc|Bpf|pointer_without_nullability|1
+bedrock/testonly/syscalls_extra.cc|IoSubmitOne|pointer_without_nullability|1
+bedrock/testonly/syscalls_extra.cc|Madvise|pointer_without_nullability|1
+bedrock/testonly/syscalls_extra.cc|MadviseDontFork|pointer_without_nullability|1
+bedrock/testonly/syscalls_extra.cc|Mprotect|pointer_without_nullability|1
+bedrock/testonly/syscalls_extra.cc|Mremap|pointer_without_nullability|1
+bedrock/testonly/syscalls_extra.cc|RemapFilePages|pointer_without_nullability|1
+bedrock/testonly/syscalls_extra.cc|Rseq|pointer_without_nullability|1
+bedrock/testonly/syscalls_extra.cc|UnixAddress|status_without_builder|1
+bedrock/testonly/syscalls_extra.h|<file scope>|pointer_without_nullability|7
+bedrock/testonly/wrapper_calls.cc|SectionIndex|pointer_without_nullability|1
+bedrock/backing_syscalls.cc|BackingFlistxattr|char_pointer_string|1
+bedrock/backing_syscalls.cc|BackingListxattr|char_pointer_string|1
+bedrock/backing_syscalls.cc|BackingMount|char_pointer_string|2
+bedrock/backing_syscalls.cc|BackingReadlinkat|char_pointer_string|1
+bedrock/backing_syscalls.cc|syscalls::inotify_add_watch|status_without_builder|1
+bedrock/backing_syscalls.cc|syscalls::open|status_without_builder|1
+bedrock/backing_syscalls.h|<file scope>|char_pointer_string|5
+bedrock/errno.cc|ErrnoToErrorName|char_pointer_string|1
+bedrock/ret_check.h|RetCheckStreamable|char_pointer_string|1
+bedrock/status_test.cc|TEST|char_pointer_string|1
+bedrock/syscalls.h|<file scope>|char_pointer_string|5
+bedrock/syscalls.h|<file scope>|function_pointer|2
+bedrock/syscalls_signals_test.cc|TEST|failure_dropped|10
+bedrock/testonly/dm_device.h|Create|failure_dropped|1
+bedrock/testonly/files.h|RemoveAll|failure_dropped|3
+bedrock/testonly/process.cc|RunCommand|failure_dropped|1
+bedrock/testonly/process.cc|UserNamespaceWithMap|failure_dropped|3

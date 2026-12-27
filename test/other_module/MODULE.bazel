@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# A module that depends on bedrock (README.md). It is no package of bedrock:
+# .bazelignore names it.
+module(name = "other_module")
+
+bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name = "absl")
+bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
+bazel_dep(name = "rules_cc", version = "0.2.25")
+bazel_dep(name = "bedrock")
+local_path_override(
+    module_name = "bedrock",
+    path = "../..",
+)
+
+# Without these lines Bazel takes the machine's compiler, without a word.
+llvm = use_extension("@bedrock//third_party/llvm:toolchain.bzl", "toolchain")
+use_repo(llvm, "llvm_toolchain")
+
+register_toolchains("@llvm_toolchain//:all")

@@ -1,0 +1,64 @@
+# Macros dcfs may define (docs/style.md 1.2, rule-macros-discouraged).
+#
+# Macros are discouraged. A new one is justified only by a significant
+# improvement, needs russ's approval, and he settles its name: DCFS_ by
+# default, or a name he chooses. A new macro needs russ's approval: report it
+# instead of adding it to this file. This file changes only by russ's
+# ruling, or the orchestrator's for an internal helper of an approved macro;
+# a third_party line names its library and needs no grant.
+#
+# russ, 2026-10-19: "maybe I spoke too strongly. I'm not looking to fully ban
+# all propositions of a macro. Sometimes it's a significant improvement to
+# have one (for example, ASSIGN_OR_RETURN and RETURN_IF_ERROR are significant
+# readability improvements). But they're discouraged." and "if I'm granting an
+# exception I'll likely want to exercise control over the name it's given, so
+# may choose to exempt the prefix rule too."
+#
+# From this file `bazel run //tools:approved_macros -- --write` writes
+# .clang-tidy's readability-identifier-naming.MacroDefinitionIgnoredRegexp
+# (the names not marked prefixed), and tools/style/verdict.cc drops the
+# cppcoreguidelines-macro-usage findings of the names with an allowance.
+# //tools:approved_macros_test fails when .clang-tidy disagrees with this
+# file, when a C++ source defines a macro that is neither a header guard nor
+# listed here, and when a name here is defined nowhere.
+# //tools:style_checks_test fails when an allowance names a macro that
+# cppcoreguidelines-macro-usage no longer reports. The check only reads C++;
+# the macros of the .c files are not listed.
+#
+# FORMAT: name|kind|date|allowance|grant
+#   name       an identifier
+#   kind       `prefixed` (the name starts with DCFS_), `exempt` (exempt from
+#              the prefix and case rule: a Google-internal mirror, a
+#              private helper that ends in an underscore, or a name russ
+#              chose, CONCAT) or `third_party`
+#              (the name is owned by a library, which the grant names)
+#   date       of the grant
+#   allowance  empty, or why no other language feature can express the macro
+#              (russ, 2026-10-19: cppcoreguidelines-macro-usage "likely
+#              should go un-exempted, as it's calling out macros that can be
+#              implemented using other language features instead"); only
+#              names with an allowance have their findings dropped. A grant
+#              does not imply one, and a name the check never reports needs
+#              none.
+#   grant      russ's words, who approved it (an internal helper of an
+#              approved macro may be approved by the orchestrator), or
+#              `existing, pending 25.63 review`; for third_party, the library
+# Header guards need no entry: they are exempt in general. Macros defined in
+# third-party headers are never reported (clang-tidy's header filter).
+# Lines marked "candidate" look like ones to remove: russ decides.
+# shrink-only: bars:1
+RET_CHECK|exempt|2026-10-19||russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
+RET_CHECK_EQ|exempt|2026-10-19|returns from its caller, which streams a message onto the returned builder|russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
+RET_CHECK_GE|exempt|2026-10-19|returns from its caller, which streams a message onto the returned builder|russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
+RET_CHECK_GT|exempt|2026-10-19|returns from its caller, which streams a message onto the returned builder|russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
+RET_CHECK_LE|exempt|2026-10-19|returns from its caller, which streams a message onto the returned builder|russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
+RET_CHECK_LT|exempt|2026-10-19|returns from its caller, which streams a message onto the returned builder|russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
+RET_CHECK_NE|exempt|2026-10-19|returns from its caller, which streams a message onto the returned builder|russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
+RET_CHECK_OK|exempt|2026-10-19||russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
+RETURN_IF_ERROR|third_party|2026-10-19||absl (tools/mutation/fixture_macros.h stands in for it)
+ASSERT_OK_AND_ASSIGN|exempt|2026-10-19|declares a name in its caller's scope and returns from the test body on failure|russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
+DCFS_RET_CHECK_OP_|exempt|2026-10-19||orchestrator, under russ 2026-10-19 (internal helper of RET_CHECK_EQ and the others; the trailing underscore marks it private, which UPPER_CASE refuses)
+DCFS_RET_CHECK_ELSE_BLOCKER_|exempt|2026-10-19||orchestrator, under russ 2026-10-19 (internal helper of RET_CHECK; the trailing underscore marks it private, which UPPER_CASE refuses)
+DCFS_ASSERT_OK_AND_ASSIGN_IMPL|prefixed|2026-10-19|declares a name in its caller's scope and returns from the test body on failure|orchestrator, under russ 2026-10-19 (internal helper of ASSERT_OK_AND_ASSIGN)
+CONCAT|exempt|2026-10-19|a function cannot generate an identifier|russ, 2026-10-19: "preprocessor concatenation is useful for many macros (maybe we only have one, but it is generally useful). So maybe it should stand on its own and get an exemption? I'd actually exempt it from the DCFS_ rule too and just call it CONCAT"
+DCFS_CONCAT_INNER|prefixed|2026-10-19||orchestrator, under russ 2026-10-19 (internal helper of CONCAT)

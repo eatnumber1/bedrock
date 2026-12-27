@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:style_checks_test.bzl", "style_checks_test")
+load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
+
+package(features = ["layering_check"])
+
+exports_files([
+    "approved_macros.txt",
+    "raw_syscalls_names.txt",
+])
+
+cc_library(
+    name = "approved_macros_list",
+    srcs = ["approved_macros.cc"],
+    hdrs = ["approved_macros.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+# The test below, apart: as a target with sources it would be analysed for the
+# findings that it reads.
+cc_library(
+    name = "style_checks_test_lib",
+    testonly = True,
+    visibility = ["//visibility:public"],
+    srcs = ["style_checks_test.cc"],
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools/style:query_files",
+        "//tools/style:test_arguments",
+        "//tools/style:verdict",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+# clang-tidy (//:.clang-tidy) and the matchers (//tools/style_matchers) over
+# the C++ of this repository.
+style_checks_test(
+    name = "style_checks_test",
+    allowed = "style_checks_allow.txt",
+    approved_macros = "approved_macros.txt",
+    findings = [
+        ":style_findings",
+        "//bedrock:style_findings",
+        "//bedrock/proof:style_findings",
+        "//bedrock/testonly:style_findings",
+        "//tools/style:style_findings",
+    ],
+    own_findings = True,
+    thin_syscall_twin_sites = "thin_syscall_twin_sites.txt",
+    unordered_walk_sites = "unordered_walk_sites.txt",
+)
+
+# The matchers against their known-bad and known-good fixtures, and
+# .clang-tidy against tidy_bad.cc and tidy_good.cc.
+cc_test(
+    name = "style_matchers_test",
+    size = "small",
+    srcs = ["style_matchers_test.cc"],
+    args = [
+        "$(rootpath approved_macros.txt)",
+        "$(rootpath raw_syscalls_names.txt)",
+        "$(rootpath //:.clang-tidy)",
+        "$(rootpaths //tools/style_matchers:matchers)",
+        "$(rootpaths //tools/style_matchers:fixture_sources)",
+        "$(rootpaths //tools/style_matchers:matcher_findings)",
+        "$(rootpaths //tools/style_matchers:tidy_findings)",
+        "$(rootpath //tools/style_matchers:query_forms)",
+        "$(rootpaths //tools/warnings:not_self_contained_findings)",
+    ],
+    data = [
+        "approved_macros.txt",
+        "raw_syscalls_names.txt",
+        "//:.clang-tidy",
+        "//:rule_files",
+        "//tools/warnings:not_self_contained_findings",
+        "//tools/style_matchers:fixture_sources",
+        "//tools/style_matchers:matcher_findings",
+        # Not read: a fixture that does not compile fails here, not first in
+        # the gate's build of //...
+        "//tools/style_matchers:matcher_fixtures",
+        "//tools/style_matchers:matchers",
+        "//tools/style_matchers:query_forms",
+        "//tools/style_matchers:tidy_findings",
+    ],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools/style:fixtures",
+        "//tools/style:query_files",
+        "//tools/style:rule_fixes",
+        "//tools/style:test_arguments",
+        "//tools/style:tidy_output",
+        "//tools/style:verdict",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@re2",
+    ],
+)
+
+style_findings_here()

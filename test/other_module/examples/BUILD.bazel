@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bedrock//bedrock/proof:bitcode.bzl", "bitcode")
+load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run")
+load("@bedrock//bedrock/proof:verdict_test.bzl", "verdict_test")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+package(default_testonly = True)
+
+# A proof, and the same with a false claim that crux-llvm has to find.
+[
+    (
+        cc_library(
+            name = name + "_lib",
+            srcs = ["midpoint_proof.cc"],
+            local_defines = defines,
+            deps = ["@bedrock//bedrock/proof:crucible"],
+        ),
+        bitcode(
+            name = name + "_bc",
+            dep = ":" + name + "_lib",
+        ),
+        crux_module(name + "_module", ":" + name + "_bc", extract = False),
+        crux_run(name + "_crux", ":" + name + "_module", keep = keep),
+        verdict_test(name + "_test", name, verdict),
+    )
+    for name, defines, keep, verdict in [
+        ("midpoint_proof", [], None, ["valid"]),
+        ("midpoint_canary", ["PLANT_OVERFLOW"], "midpoint", ["found", "midpoint"]),
+    ]
+]
+
+# The lint, with lists of this module's own.
+style_checks_test(
+    name = "style_checks_test",
+    allowed = "style_checks_allow.txt",
+    approved_macros = "approved_macros.txt",
+    findings = [":style_findings"],
+    thin_syscall_twin_sites = "thin_syscall_twin_sites.txt",
+    unordered_walk_sites = "unordered_walk_sites.txt",
+)
+
+style_findings_here()

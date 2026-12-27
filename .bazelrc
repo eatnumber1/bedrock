@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+common --enable_bzlmod
+common --lockfile_mode=error
+
+# The toolchain is third_party/llvm; the machine's compiler is not looked for.
+build --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
+
+build --copt=-D_FILE_OFFSET_BITS=64
+build --copt=-O2
+build --cxxopt=-fno-exceptions
+build --host_cxxopt=-fno-exceptions
+build --dynamic_mode=off
+build --linkopt=-Wl,--fatal-warnings
+
+# Every warning of clang is an error in our own files, but for those below.
+build --features=external_include_paths
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Weverything,-Werror,-ferror-limit=0
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c++98-compat
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c++98-compat-pedantic
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c++98-compat-local-type-template-args
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c++98-compat-bind-to-temporary-copy
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c++98-compat-unnamed-type-template-args
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++14-compat
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++17-compat
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++20-compat
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++20-compat-pedantic
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++23-compat
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-padded
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-nullability-extension
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-disabled-macro-expansion
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-nrvo
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-switch-default
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-switch-enum
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-covered-switch-default
+build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c2y-extensions
+build --per_file_copt=.*\\.c$,-external/.*,-\\x40.*@-Wno-unsafe-buffer-usage
+build --per_file_copt=.*\\.c$,-external/.*,-\\x40.*@-Wno-unsafe-buffer-usage-in-libc-call
+build --per_file_copt=.*\\.c$,-external/.*,-\\x40.*@-Wno-implicit-void-ptr-cast
+build --per_file_copt=.*\\.c$,-external/.*,-\\x40.*@-Wno-declaration-after-statement
+build --per_file_copt=.*(_test|_guest)[^/]*\\.(cc|h),-external/.*,-\\x40.*@-Wno-reserved-identifier
+build --per_file_copt=.*(_test|_guest)[^/]*\\.(cc|h),-external/.*,-\\x40.*@-Wno-global-constructors
+build --per_file_copt=.*_main\\.cc,-external/.*,-\\x40.*@-Wno-global-constructors
+build --per_file_copt=bedrock/testonly/.*\\.cc@-Wno-reserved-identifier
+
+test --test_output=errors
+
+build:asan --strip=never
+build:asan --copt -fsanitize=address
+build:asan --copt -DADDRESS_SANITIZER
+build:asan --copt -O1
+build:asan --copt -g
+build:asan --copt -fno-omit-frame-pointer
+build:asan --linkopt -fsanitize=address
+build:asan --linkopt -fsanitize-link-c++-runtime
+build:asan --//tools/build_settings:sanitizer=asan
+build:ubsan --strip=never
+build:ubsan --copt -fsanitize=undefined
+build:ubsan --copt -fsanitize=vptr
+build:ubsan --copt -fno-sanitize-recover=all
+build:ubsan --copt -O1
+build:ubsan --copt -g
+build:ubsan --copt -fno-omit-frame-pointer
+build:ubsan --linkopt -fsanitize=undefined
+build:ubsan --linkopt -fsanitize=vptr
+build:ubsan --linkopt -fsanitize-link-c++-runtime
+build:ubsan --linkopt -fno-sanitize-recover=all
+build:ubsan --//tools/build_settings:sanitizer=ubsan
+
+# `--config=remote`: build and test on BuildBuddy. The key is in the user's
+# own ~/.bazelrc, never here.
+common:remote --bes_results_url=https://app.buildbuddy.io/invocation/
+common:remote --bes_backend=grpcs://remote.buildbuddy.io
+common:remote --remote_cache=grpcs://remote.buildbuddy.io
+common:remote --remote_timeout=10m
+common:remote --build_metadata=DISABLE_COMMIT_STATUS_REPORTING=true
+common:remote --remote_download_outputs=minimal
+common:remote --rewind_lost_inputs
+common:remote --remote_download_regex=.*/(testlogs|_coverage)/.*
+common:remote --remote_cache_compression
+common:remote --remote_executor=grpcs://remote.buildbuddy.io
+common:remote --remote_default_exec_properties=container-image=docker://gcr.io/flame-public/rbe-ubuntu24-04:latest
+common:remote --jobs=64
+build:remote --modify_execution_info=(CppCompile|CppLink|CcStrip|Style.*)=-no-remote-exec
+common:local --remote_executor=
+common:local --remote_cache=
+common:local --bes_backend=
+common:local --bes_results_url=
+common:local --remote_download_outputs=toplevel
+common:local --noremote_cache_compression
+
+try-import %workspace%/user.bazelrc

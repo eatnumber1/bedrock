@@ -1,0 +1,157 @@
+# bedrock
+
+Small C++ libraries for programs that talk to Linux: system calls with typed
+descriptors, `absl::Status` helpers, child processes and `/proc`. They depend
+on Abseil. With them come the tools they are built with, for other projects to
+use too: a pinned LLVM toolchain, a clang-tidy lint, and proofs of functions by
+crux-llvm.
+
+bedrock was part of [dircachefs](https://github.com/eatnumber1/dircachefs).
+
+## Libraries
+
+Each is a target of `//bedrock`, with a header of the same name unless the
+table says otherwise. The header has the details.
+
+| Target | What it is for |
+| --- | --- |
+| `syscalls` | One wrapper for each system call, in the namespace `syscalls`: a status that carries the errno, and `FileDescriptor` (`fd.h`), which owns a descriptor and gives no `int`. Also typed `ioctl` requests (`ioctl_requests.h`) and the clock of file times (`file_clock.h`) |
+| `syscalls_process` | The same for processes and sockets: `fork`, `execve`, `posix_spawn`, `waitpid`, `kill`, `socket` |
+| `status` | An errno in an `absl::Status` and back, builders for new errors, `LogIfFailed` for a failure that is nobody's to return |
+| `ret_check` | `RET_CHECK` and its kind: an internal error where an invariant does not hold |
+| `subprocess` | `RunProgram`: runs a program and reads its output |
+| `fork_split` | `ForkSplit`: a fork whose two processes run separate functions |
+| `termination_signals` | A flag that SIGHUP, SIGINT and SIGTERM set, for a daemon's loop, and a SIGPIPE that does not kill it |
+| `environment` | The process's environment as a map |
+| `proc_file` | A file of `/proc` or `/sys` as a string, and the mount table |
+| `proc_status` | A task's ids, groups and capabilities, from its `/proc` status file |
+| `capability_set` | A set of `CAP_*` |
+| `clock_reading` | The time, or the errno of the failure to read it, in two registers |
+| `poll_timeout` | An `absl::Duration` as `poll(2)` takes it |
+| `dirents` | The walk over what `getdents64(2)` returns |
+| `escape` | Bytes, such as a file's name, as printable text and back |
+| `span_of` | A `std::span` of a pointer and a count that a C interface gives |
+| `msan` | What the kernel wrote, for MemorySanitizer |
+| `concat` | `CONCAT`: two tokens pasted into one name |
+
+`//bedrock/testonly` has the helpers for tests:
+
+| Target | What it is for |
+| --- | --- |
+| `assert_ok_and_assign` | `ASSERT_OK_AND_ASSIGN` |
+| `files` | Reads, writes, lists and removes files. Also a device-mapper device (`dm_device.h`) |
+| `process` | Runs commands, and makes user namespaces |
+| `syscalls_extra` | Wrappers of the system calls that only tests make |
+| `thread_at_fsuid` | A thread with a given filesystem uid |
+| `wrapper_calls` | Fails a test whose `-Wl,--wrap` fake never ran, when the test runs with `--dcfs_wrappers=suite` or `=scenario` |
+| `own_filter` | Refuses a `--test_filter` that a target's own filter would override |
+
+`backing_fd`, `backing_syscalls`, `credentials`, `fd_raw` and `fusectl` are
+for programs that serve a file system from another one. Their headers say what
+a caller has to keep to.
+
+## Using it from another module
+
+`test/other_module` is a module that does all of this.
+
+bedrock is in no registry, so `MODULE.bazel` names a commit:
+
+```starlark
+bazel_dep(name = "bedrock")
+git_override(
+    module_name = "bedrock",
+    commit = "...",
+    remote = "https://github.com/eatnumber1/bedrock.git",
+)
+```
+
+Bazel reads an override only in the root module: a project that depends on
+yours has to write this too.
+
+A target then names `@bedrock//bedrock:status`, and a source includes
+`"bedrock/status.h"`. Everything is in the C++ namespace `bedrock`
+(`bedrock::ErrnoToStatus`, `bedrock::syscalls::openat`). Each header also has a
+using-directive for `namespace dcfs`, that of dircachefs, whose code writes the
+names unqualified. It goes once that code is converted.
+
+`//bedrock:status` also defines `ABSL_DEFINE_UNQUALIFIED_STATUS_MACROS` for
+whatever depends on it, which gives Abseil's `RETURN_IF_ERROR` and
+`ASSIGN_OR_RETURN` without their prefix.
+
+### The toolchain
+
+The libraries are C++20 and are built with the toolchain of this repository:
+LLVM 22, libc++ and Debian's glibc headers, all pinned. Linux on x86-64 only.
+
+```starlark
+llvm = use_extension("@bedrock//third_party/llvm:toolchain.bzl", "toolchain")
+use_repo(llvm, "llvm_toolchain")
+register_toolchains("@llvm_toolchain//:all")
+```
+
+Without these lines Bazel takes the machine's compiler, without a word. Add
+`llvm_release` to `use_repo` for the tools themselves, such as
+`@llvm_release//:bin/clang-format`.
+
+A dependency's `.bazelrc` is not read. The flags of this one, every warning as
+an error among them, are yours to copy.
+
+### The lint
+
+clang-tidy with `.clang-tidy`, and matchers of our own
+(`tools/style_matchers`), run as Bazel actions. At the end of each BUILD file:
+
+```starlark
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+
+style_findings_here()
+```
+
+One test fails on what they found:
+
+```starlark
+load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
+
+style_checks_test(
+    name = "style_checks_test",
+    allowed = "style_checks_allow.txt",
+    approved_macros = "approved_macros.txt",
+    findings = ["//your/package:style_findings"],
+    thin_syscall_twin_sites = "thin_syscall_twin_sites.txt",
+    unordered_walk_sites = "unordered_walk_sites.txt",
+)
+```
+
+The four lists are your own, and may be empty but for a comment. The lint
+judges only the directories that three files name: `HeaderFilterRegex` in
+`.clang-tidy`, `kOurPaths` in `tools/style/tidy_output.h` and `ours` in
+`tools/style_matchers/00_functions.query`. **A directory that they do not name
+passes unread**, so add yours here first. `bedrock`, `dcfs`, `fusewire`,
+`refold`, `tools` and `examples` are there.
+
+### Proofs
+
+`bedrock/proof` compiles a library to LLVM bitcode, runs crux-llvm on it for
+every input, and has a test that judges the answer. `midpoint_proof` in
+`test/other_module/examples` is a small one, with a canary: the same proof with
+a planted bug, which the tool has to find.
+
+## Working on it
+
+```bash
+bazel test //...
+cd test/other_module && bazel test //...
+```
+
+The tests of the libraries that need root, a kernel of their own or code of
+dircachefs are in dircachefs still, whose tests run in a virtual machine:
+`syscalls_test`, `syscalls_process_test`, `proc_status_test` and, of
+`bedrock/testonly`, `files_test`, `process_test`, `syscalls_extra_test` and
+`wrapper_calls_test`.
+
+The rules that the lint cites are in `docs/`. They are copies from dircachefs,
+and some of their links lead to files that are only there.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE).

@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//tools:style_checks.bzl", "style_findings")
+
+package(features = ["layering_check"])
+
+# A header that does not compile alone, and a source that includes it first and
+# does not compile either (the target has one only because the style lint parses
+# the headers of a target that has a source file, tools/style_checks.bzl).
+# //tools:style_matchers_test expects the lint to refuse the header. Manual: the
+# build never builds it.
+cc_library(
+    name = "not_self_contained_fixture",
+    testonly = True,
+    srcs = ["testonly/not_self_contained.cc"],
+    hdrs = ["testonly/not_self_contained.h"],
+    tags = ["manual"],
+)
+
+style_findings(
+    name = "not_self_contained_findings",
+    testonly = True,
+    tags = ["manual"],
+    targets = [":not_self_contained_fixture"],
+    tidy = "custom",
+    visibility = ["//tools:__pkg__"],
+)

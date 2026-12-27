@@ -1,0 +1,6 @@
+# Bazel output symlinks.
+/bazel-*
+# Per-checkout Bazel settings (see .bazelrc).
+/user.bazelrc
+# Python bytecode.
+__pycache__/

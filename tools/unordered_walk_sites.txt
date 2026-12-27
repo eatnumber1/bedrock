@@ -1,0 +1,86 @@
+# The walks of an Abseil or std hash table in dcfs/ that
+# tools/style_matchers/unordered_walk.query reports, and the reason why the
+# order of each cannot escape: a table's order follows a hash seeded by an
+# address, so it must not reach I/O, a statement step, a syscalls:: wrapper,
+# a LOG or a counter (rows F1638, F3003). One line per site, keyed as the
+# style allowlist is (never by line number):
+#
+#     path|function(container)|unordered_walk|count
+#
+# with a comment of its own directly above that says why; a shared or missing
+# reason is refused (UnexplainedWalks, tools/style/verdict.cc). The list only
+# shrinks: a new walk is fixed (walk a sorted copy: for (id : SortedKeys(t))),
+# or, if its order truly cannot escape, listed here with its reason; a line
+# whose walk is gone must be deleted.
+# shrink-only: bar-count
+# copied into `keep`, whose only use is ClearDirty's btree_set: sorted
+# before use
+# copied into `keep`, whose only use is ClearDirty's btree_set: sorted
+# before use
+# copied into `keep`, whose only use is ClearDirty's btree_set: sorted
+# before use
+# a gmock matcher (IsEmpty, Contains, ElementsAre) on a set in a test: the
+# order shows only in a failure message, no I/O or counter
+# walks the table to hand each entry to a callback: the callback's callers
+# (the invariant checker's CollectSorted, a fake bookkeeping's copy read
+# only by those same callers, a count) take no order from it
+# walks the table to hand each entry to a callback: the callback's callers
+# (the invariant checker's CollectSorted, a fake bookkeeping's copy read
+# only by those same callers, a count) take no order from it
+# walks the table to hand each entry to a callback: the callback's callers
+# (the invariant checker's CollectSorted, a fake bookkeeping's copy read
+# only by those same callers, a count) take no order from it
+# the sorted copy itself: the keys are collected and absl::c_sort'ed
+# before anything uses them
+# a gmock matcher (IsEmpty, Contains, ElementsAre) on a set in a test: the
+# order shows only in a failure message, no I/O or counter
+# a gmock matcher (IsEmpty, Contains, ElementsAre) on a set in a test: the
+# order shows only in a failure message, no I/O or counter
+# a gmock matcher (IsEmpty, Contains, ElementsAre) on a set in a test: the
+# order shows only in a failure message, no I/O or counter
+# a gmock matcher (IsEmpty, Contains, ElementsAre) on a set in a test: the
+# order shows only in a failure message, no I/O or counter
+# the table is built from an initializer list into a static NoDestructor,
+# then only looked up by name: no walk
+bedrock/errno.cc|NameToErrnoTable(absl::flat_hash_map)|unordered_walk|1
+# copied into the snapshot, whose only reader is ClearDirty, which puts it
+# in a btree_set: sorted before use
+# inserted into a btree_set, which the next loop walks in id order: sorted
+# before use
+# inserted into a btree_set, which the next loop walks in id order: sorted
+# before use
+# inserted into a btree_set, which the next loop walks in id order: sorted
+# before use
+# a fake's replay of its copy to the callback: the callback's callers (the
+# invariant checker's CollectSorted, a fake bookkeeping's copy read only
+# by those same callers, a count) take no order from it
+# a fake's replay of its copy to the callback: the callback's callers (the
+# invariant checker's CollectSorted, a fake bookkeeping's copy read only
+# by those same callers, a count) take no order from it
+# a fake's replay of its copy to the callback: the callback's callers (the
+# invariant checker's CollectSorted, a fake bookkeeping's copy read only
+# by those same callers, a count) take no order from it
+# a fake's replay of its copy to the callback: the callback's callers (the
+# invariant checker's CollectSorted, a fake bookkeeping's copy read only
+# by those same callers, a count) take no order from it
+# a fake's replay of its copy to the callback: the callback's callers (the
+# invariant checker's CollectSorted, a fake bookkeeping's copy read only
+# by those same callers, a count) take no order from it
+# inserted into the `interest` set, which the checker walks through
+# SortedKeys: sorted before use
+# inserted into the `interest` set, which the checker walks through
+# SortedKeys: sorted before use
+# inserted into the `interest` set, which the checker walks through
+# SortedKeys: sorted before use
+# inserted into stale_opens_, a set that is only looked up and erased by
+# key: no order
+# inserted into stale_opens_, a set that is only looked up and erased by
+# key: no order
+# the predicate is a pure lookup in two other tables: whatever order it
+# runs in erases the same ids
+# the sorted copy itself: the keys are collected and absl::c_sort'ed
+# before anything uses them
+# walks the table to hand each entry to a callback: the callback's callers
+# (the invariant checker's CollectSorted, a fake bookkeeping's copy read
+# only by those same callers, a count) take no order from it
+# a count of the entries that hold a descriptor: addition has no order

@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+# Each public library of bedrock, so that one closed to other projects is
+# refused here, and each of their names through the namespace bedrock.
+cc_test(
+    name = "bedrock_test",
+    size = "small",
+    srcs = ["bedrock_test.cc"],
+    deps = [
+        "@bedrock//bedrock:capability_set",
+        "@bedrock//bedrock:clock_reading",
+        "@bedrock//bedrock:concat",
+        "@bedrock//bedrock:dirents",
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:escape",
+        "@bedrock//bedrock:fork_split",
+        "@bedrock//bedrock:msan",
+        "@bedrock//bedrock:poll_timeout",
+        "@bedrock//bedrock:proc_file",
+        "@bedrock//bedrock:proc_status",
+        "@bedrock//bedrock:ret_check",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock:termination_signals",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:own_filter",
+        "@bedrock//bedrock/testonly:process",
+        "@bedrock//bedrock/testonly:syscalls_extra",
+        "@bedrock//bedrock/testonly:thread_at_fsuid",
+        "@bedrock//bedrock/testonly:wrapper_calls",
+        "@absl//absl/status",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
