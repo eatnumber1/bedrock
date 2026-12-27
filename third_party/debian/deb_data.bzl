@@ -11,7 +11,16 @@ def _deb_data_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".tar")
     ctx.actions.run(
         executable = ctx.toolchains[_ZSTD].zstdinfo.binary,
-        arguments = ["--decompress", "--quiet", "-o", out.path, ctx.file.src.path],
+        # Bazel's sandbox gives an input as a symlink, which zstd reads only with
+        # --force.
+        arguments = [
+            "--decompress",
+            "--force",
+            "--quiet",
+            "-o",
+            out.path,
+            ctx.file.src.path,
+        ],
         inputs = [ctx.file.src],
         outputs = [out],
         toolchain = _ZSTD,

@@ -50,6 +50,9 @@ def _tree_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
     report = ctx.actions.declare_file(ctx.label.name + ".report.txt")
     tars = [f for target in ctx.attr.debs for f in target.files.to_list()]
+    for path in ctx.attr.exclude:
+        if "*" in path or path.endswith("/"):
+            fail("exclude: %s is a pattern or ends in a slash; fix: name a path" % path)
     args = ctx.actions.args()
     args.add_all([out], expand_directories = False)
     args.add(report)
@@ -75,11 +78,12 @@ debian_tree = rule(
             mandatory = True,
             allow_files = True,
             doc = "The packages' data targets (`@set//package:data`), tars that " +
-                  "are not compressed, later ones over earlier ones.",
+                  "are not compressed (deb_data.bzl makes one), later ones " +
+                  "over earlier ones.",
         ),
         "exclude": attr.string_list(
             default = DEFAULT_EXCLUDES,
-            doc = "Path prefixes not unpacked.",
+            doc = "Path prefixes not unpacked; no patterns.",
         ),
         "_make_debian_tree": attr.label(
             default = "//third_party/debian:make_debian_tree",
