@@ -14,18 +14,27 @@ namespace bedrock {
 namespace {
 
 // `line` with each narrow integer inside a struct or an array as i8. One
-// outside is the type of an index.
+// outside is the type of an index, and one in a vector is as wide as it says: a
+// vector's elements lie bit by bit.
 std::string WidenHeld(std::string_view line) {
   static const absl::NoDestructor<RE2> kNarrow(R"(^(i[2-7])[^\w.])");
   std::string widened;
   int depth = 0;
+  int vectors = 0;
+  bool quoted = false;
   char before = ' ';
   while (!line.empty()) {
     char at = line.front();
-    depth += static_cast<int>(at == '{' || at == '[');
-    depth -= static_cast<int>(at == '}' || at == ']');
+    quoted = quoted != (at == '"');
+    if (!quoted) {
+      depth += static_cast<int>(at == '{' || at == '[');
+      depth -= static_cast<int>(at == '}' || at == ']');
+      // `<{ }>` is a packed struct.
+      vectors += static_cast<int>(at == '<' && !line.starts_with("<{"));
+      vectors -= static_cast<int>(at == '>' && before != '}');
+    }
     std::string_view narrow;
-    if (depth > 0 && before == ' ' &&
+    if (depth > 0 && vectors == 0 && !quoted && before == ' ' &&
         RE2::PartialMatch(line, *kNarrow, &narrow)) {
       widened += "i8";
       line.remove_prefix(narrow.size());

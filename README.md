@@ -168,8 +168,15 @@ a header.
 - A test asks for at most 13 values, or the native run fails.
 - crux runs one thread. It proves no interleaving, only steps in a row.
 - A system call, and what crux cannot run, needs a stand-in that you write
-  (`stubs`). `//bedrock/proof:errno_stubs` is one for the errno in a status. The bodies of libc++'s own library, such as those of a long
+  (`stubs`). The bodies of libc++'s own library, such as those of a long
   `std::string`, are not there: a proof that reaches one is red.
+- `errnos = True` gives a status of `//bedrock:status` its codes and its errno.
+  A proof that asks an error for its text or payloads is then red. The symbols
+  it replaces carry Abseil's version, so in a module that resolves to another
+  Abseil than bedrock's such a proof is red as well.
+- `absl::StrCat` gives an empty string in a proof. Do not check what it wrote.
+- The `cc_test` of the file depends on `NAME_named` of each of its `proof`s.
+  Without it the test does not link, so no `PROOF` goes unproved in silence.
 - A coroutine needs `strategy = "split-dfs"` (`count_test`, in the same place).
 - To fix a value that makes a run too big, call one function from several
   `PROOF`s, each with its own constant.

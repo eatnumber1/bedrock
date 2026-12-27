@@ -7,20 +7,74 @@ file a second time, as bitcode, and has crux-llvm run the body for every value.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
+load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":bitcode.bzl", "bitcode", "replaced_names")
 load(":crux.bzl", "crux_module", "crux_run")
 load(":verdict_test.bzl", "plant_source", "verdict_test")
 
-# What //bedrock/proof:errno_stubs replaces, for `replaced`.
-ERRNO_STUBS_REPLACED = [
+# What :errno_stubs replaces, besides what the stubs of every proof do. The
+# names have Abseil's version: they change with the abseil-cpp of MODULE.bazel,
+# and in a module that resolves to another one a proof with `errnos` is red.
+_ERRNO_REPLACED = [
+    "_ZN4absl12lts_202608176Status12ToStringSlowEmNS0_18StatusToStringModeE",
     "_ZN4absl12lts_202608176Status21MakeRepFromStringViewEmNSt3__117basic_" +
     "string_viewIcNS2_11char_traitsIcEEEENS2_15source_locationE",
     "_ZN7bedrock13ErrnoToStatusEiNSt3__117basic_string_viewIcNS0_" +
     "11char_traitsIcEEEE",
-    "_ZN7bedrock13StatusToErrnoERKN4absl12lts_202608176StatusE",
+    "_ZN7bedrock14ProducedByDcfsERKN4absl12lts_202608176StatusE",
     "_ZN7bedrock18GetErrnoFromStatusERKN4absl12lts_202608176StatusE",
+    "_ZN7bedrock18MarkProducedByDcfsEN4absl12lts_202608176StatusE",
+    "_ZNK4absl12lts_202608176Status8raw_codeEv",
 ]
+
+# Those in line in a header, or that their own file calls. The code that a proof
+# links need not have each.
+ERRNOS_NOT_INLINED = [
+    "_ZN4absl12lts_202608176Status12ErasePayloadENSt3__117basic_string_viewIcNS2_11char_traitsIcEEEE",
+    "_ZN4absl12lts_20260817eqERKNS0_6StatusES3_",
+    "_ZN7bedrock18GetErrnoFromStatusERKN4absl12lts_202608176StatusE",
+    "_ZNK4absl12lts_202608176Status10GetPayloadENSt3__117basic_string_viewIcNS2_11char_traitsIcEEEE",
+    "_ZNK4absl12lts_202608176Status14ForEachPayloadENS0_11FunctionRefIFvNSt3__117basic_string_viewIcNS3_11char_traitsIcEEEERKNS0_4CordEEEE",
+    "_ZNK4absl12lts_202608176Status18GetSourceLocationsEv",
+    "_ZNK4absl12lts_202608176Status7messageEv",
+    "_ZNK4absl12lts_202608176Status8raw_codeEv",
+]
+
+_DefinesInfo = provider(
+    doc = "The defines that a library is compiled with and does not hand on.",
+    fields = {"local_defines": "list of string"},
+)
+
+def _own_defines_aspect_impl(_, ctx):
+    for copt in getattr(ctx.rule.attr, "copts", []):
+        if copt.startswith(("-D", "-U")):
+            fail(("%s: a mistake planted in it would be compiled without its " +
+                  "copt %s; fix: put it in local_defines") % (ctx.label, copt))
+    return [_DefinesInfo(
+        local_defines = getattr(ctx.rule.attr, "local_defines", []),
+    )]
+
+_own_defines_aspect = aspect(implementation = _own_defines_aspect_impl)
+
+def _own_defines_impl(ctx):
+    return [CcInfo(
+        compilation_context = cc_common.create_compilation_context(
+            defines = depset(ctx.attr.library[_DefinesInfo].local_defines),
+        ),
+    )]
+
+# The local_defines of `library`, for a copy of one of its sources.
+_own_defines = rule(
+    implementation = _own_defines_impl,
+    attrs = {
+        "library": attr.label(
+            aspects = [_own_defines_aspect],
+            providers = [CcInfo],
+        ),
+    },
+)
 
 def _label(name):
     return str(Label("//bedrock/proof:" + name))
@@ -46,6 +100,50 @@ def planted(name, check, src, old, new, library = None):
         old = old,
         new = new,
         library = library,
+    )
+
+def _named(name, test):
+    """What the native build of a PROVED_TEST or a PROOF must link."""
+    cc_library(
+        name = name + "_named",
+        linkopts = ["-Wl,--defsym=no_proof_names_%s=0" % test.replace(".", "_")],
+    )
+
+def _sometimes_listed(name, lib, sometimes, entry):
+    """The body calls the SOMETIMES that are listed, and no other."""
+    run = name + "_sometimes_listed"
+    bitcode(
+        name = run + "_bc",
+        dep = lib,
+        only_needed = True,
+        flags = ["-O0"],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    native.filegroup(
+        name = run + "_roots",
+        srcs = [":" + run + "_bc"],
+        output_group = "roots",
+    )
+    dis = str(Label("@llvm_release//:bin/llvm-dis"))
+    native.genrule(
+        name = run + "_text",
+        srcs = [":" + run + "_roots", str(Label("@llvm_release//:lib")), dis],
+        outs = [run + ".ll"],
+        cmd = "$(location %s) -o $@ $(location :%s_roots)" % (dis, run),
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    cc_test(
+        name = run + "_test",
+        size = "small",
+        timeout = "short",
+        data = [":" + run + ".ll"],
+        env = {
+            "BODY": entry,
+            "LISTED": "\n".join(sometimes),
+            "MODULE": "$(rootpath :%s.ll)" % run,
+        },
+        deps = [_label("sometimes_listed_test_lib")],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
 def _run(name, source, defines, deps, stubs, plants, keep, entry, options):
@@ -102,15 +200,20 @@ def proof(
         not_inlined = [],
         rewrite = "",
         asserts = True,
-        strategy = "always-merge"):
+        strategy = "always-merge",
+        errnos = False):
     """The body of `test`, "Suite.Name" in the file `source`, for every value.
 
     Tests: `NAME_proof_test`; `NAME_sometimes_I_test`, green only if some value
     makes the I-th of `sometimes`, the texts of the body's SOMETIMES, true;
     `NAME_plant_X_canary_test`, green only if crux finds the mistake X of
-    `plants` (`planted`), so that a check that cannot fail is seen; and
-    `NAME_replaced_names_test`: the stubs replace what is written down, and
-    nothing else.
+    `plants` (`planted`), so that a check that cannot fail is seen;
+    `NAME_sometimes_listed_test`: `sometimes` has every SOMETIMES that the body
+    can call; and `NAME_replaced_names_test`: the stubs replace what is written
+    down, and nothing else.
+
+    The cc_test of the file depends on `NAME_named` of each `proof` of it, or
+    does not link (proved_test.h).
 
     `deps` are the test's. A function that the kernel or a library answers, or
     that crux cannot run, needs a stand-in: `stubs` are libraries that define
@@ -121,6 +224,11 @@ def proof(
     crux_module's. Without `asserts` the code is a release's, with NDEBUG.
     `strategy` is crux_run's: "split-dfs" for coroutines, whose next step is
     what a pointer to a function says, which must be one function on each path.
+
+    With `errnos` the errno in a status of //bedrock:status is kept as crux can
+    follow it (proof_only/errno_stubs.cc says what a proof may then ask: what it
+    may not is red). The `deps` must reach //bedrock:status. Without, a proof
+    that makes such a status is red, or knows it as an error alone.
     """
     if not sometimes:
         fail("%s: no `sometimes`: nothing says that a check is reached" % name)
@@ -130,6 +238,10 @@ def proof(
         # clang ignores a misspelt one; replaced_names_test checks `replaced`.
         if function not in replaced:
             fail("%s: %s is in not_inlined, not in replaced" % (name, function))
+    if errnos:
+        last = last + [_label("errno_stubs")]
+        replaced = replaced + _ERRNO_REPLACED
+        not_inlined = not_inlined + ERRNOS_NOT_INLINED
     entry = "proof_" + test.replace(".", "_")
     options = struct(
         last = last,
@@ -142,6 +254,8 @@ def proof(
     _run(name, source, [], deps, stubs, [], None, entry, options)
     verdict_test(name + "_proof_test", name, ["merged" if strategy == "always-merge" else "valid"])
 
+    _named(name, test)
+
     replaced_names(name + "_replaced", ":" + name + "_bc")
     stubs_list = _label("stubs_replaced_names.txt")
     cc_test(
@@ -151,6 +265,7 @@ def proof(
         data = [":" + name + "_replaced.txt", stubs_list],
         env = {
             "BESIDE": " ".join(replaced),
+            "MAYBE": " ".join(ERRNOS_NOT_INLINED if errnos else []),
             "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
             "STUBS": "$(rootpath %s)" % stubs_list,
         },
@@ -160,6 +275,7 @@ def proof(
 
     vacuity = name + "_sometimes"
     _run(vacuity, source, ["VACUITY"], deps, stubs, [], None, entry, options)
+    _sometimes_listed(name, ":%s_lib" % vacuity, sometimes, entry)
     for i, condition in enumerate(sometimes):
         verdict_test(
             "%s_%d_test" % (vacuity, i),
@@ -180,11 +296,13 @@ def proof(
             continue
         if not plant.library and not plant.src.endswith(".h"):
             fail("%s: a .cc that is not the test needs its library" % plant.name)
+        if plant.library:
+            _own_defines(name = run + "_defines", library = plant.library)
         cc_library(
             name = run + "_plant_lib",
             srcs = [":" + run + "_plant"] if plant.library else [],
             textual_hdrs = [] if plant.library else [":" + run + "_plant"],
-            deps = [plant.library] if plant.library else [],
+            deps = [plant.library, ":" + run + "_defines"] if plant.library else [],
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
         planted_source = source
