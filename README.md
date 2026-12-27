@@ -141,9 +141,36 @@ Its header filters must stay the ones here; the build refuses others.
 ### Proofs
 
 `bedrock/proof` compiles a library to LLVM bitcode, runs crux-llvm on it for
-every input, and has a test that judges the answer. `midpoint_proof` in
-`test/other_module/examples` is a small one, with a canary: the same proof with
-a planted bug, which the tool has to find.
+every input, and has a test that judges the answer.
+
+A test and its proof are one body in a `*_test.cc`
+(`bedrock/proof/proved_test.h`). gtest runs a `PROVED_TEST` on a fixed grid of
+values, and crux-llvm proves it for every value; a `PROOF` is only proved.
+
+```cpp
+PROVED_TEST(MidpointTest, LiesHalfwayBetweenAnyTwo) {
+  uint32_t a = bedrock::Any32("a");
+  ...
+  EXPECT_TRUE(range.low <= middle && middle <= range.high);
+  SOMETIMES(above == below);
+}
+```
+
+`proof` (`bedrock/proof/proved_test.bzl`) builds the second half. It asks for
+the texts of each `SOMETIMES`, which some value must make true, and for planted
+mistakes, which the proof must find. `midpoint_test` in
+`test/other_module/examples` has all of it, with a mistake in a `.cc` and one in
+a header.
+
+- The checks are `EXPECT_EQ`, `EXPECT_TRUE` and `EXPECT_FALSE`. Another check of
+  gtest that fails ends the proof too, but no planted mistake can name it.
+- A test asks for at most 13 values, or the native run fails.
+- crux runs one thread. It proves no interleaving, only steps in a row.
+- A system call, and what crux cannot run, needs a stand-in that you write
+  (`stubs`). The bodies of libc++'s own library, such as those of a long
+  `std::string`, are not there: a proof that reaches one is red.
+- To fix a value that makes a run too big, call one function from several
+  `PROOF`s, each with its own constant.
 
 ## Working on it
 

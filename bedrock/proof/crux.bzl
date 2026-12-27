@@ -61,11 +61,12 @@ _REWRITE = ("-e 's/(insertvalue \\{[^}]*\\}) poison,/\\1 undef,/' " +
             "i64 (%[A-Za-z0-9_.]+), i1 (false|true)\\)/" +
             "call void @proof_\\1_n(ptr \\3, ptr \\5, i64 \\6)/'")
 
-def crux_module(name, bc, extract = True):
+def crux_module(name, bc, extract = True, rewrite = ""):
     """The module crux-llvm reads, from the bitcode `bc`.
 
     Unless `extract` is false: for bitcode that has only what is needed already
-    (bitcode.bzl, only_needed).
+    (bitcode.bzl, only_needed). `rewrite` is what sed does to its text besides
+    _REWRITE.
     """
     cut = ("$(location " + str(Label("@llvm_release//:bin/llvm-extract")) + ") " + _EXTRACT + " -o - ")
     read = "$(location " + str(Label("@llvm_release//:bin/llvm-dis")) + ") -o - "
@@ -83,7 +84,7 @@ def crux_module(name, bc, extract = True):
         outs = [name + ".bc"],
         cmd = ((cut + bitcode + " | " + read if extract else read + bitcode) +
                " | " +
-               "sed -E " + _REWRITE + " | " +
+               "sed -E " + rewrite + _REWRITE + " | " +
                "$(location " + str(Label("@llvm_release//:bin/llvm-as")) + ") -o $@"),
         target_compatible_with = TARGETS,
     )
@@ -133,7 +134,9 @@ def crux_run(
         keep = None,
         strategy = "split-dfs",
         config = None,
-        stop_at_first = False):
+        stop_at_first = False,
+        entry = None,
+        tags = []):
     """The output of crux-llvm on `module`, then "exit N" and the clock.
 
     With `keep` (what a canary's verdict names: "memory" for the error of a read
@@ -154,7 +157,9 @@ def crux_run(
 
     `stop_at_first` ends the run at the first goal that is disproved: a run
     that is to find something need not find it on every path, which costs
-    seconds for each.
+    seconds for each. `tags` are the genrule's.
+
+    `entry` is the symbol of the function that crux runs, for main.
     """
     if config:
         _check_heap_canaries(name, config)
@@ -166,6 +171,8 @@ def crux_run(
             "--lax-pointers",
             "--config=$$PWD/$(location " + config + ")",
         )
+    if entry:
+        flags += " --entry-point=" + entry
     run = ("(export PATH=" +
            "$$(dirname $$PWD/$(location " + str(Label("@llvm_release//:bin/llvm-link")) + ")):" +
            "$$(dirname $$PWD/$(location " + Z3 + ")):$$PATH; " +
@@ -198,6 +205,7 @@ def crux_run(
             str(Label("@llvm_release//:bin/llvm-link")),
         ] + ([config] if config else []),
         outs = [name + ".txt", name + ".measure"],
+        tags = tags,
         cmd = cmd,
         target_compatible_with = TARGETS,
     )
