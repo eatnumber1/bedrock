@@ -34,6 +34,19 @@ int openat() { return 5; }
 
 }  // namespace syscalls
 
+// The language calls these by their names, of a coroutine's promise and of what
+// it waits for.
+struct CoroutineNames {
+  int given = 0;
+  void return_void() const {}
+  void return_value(int value) { given = value; }
+  bool yield_value(int value) const { return value == given; }
+  void unhandled_exception() const {}
+  int await_transform(int value) const { return value + given; }
+  void await_suspend(int waiter) { given = waiter; }
+  void await_resume() const {}
+};
+
 }  // namespace dcfs
 
 int __wrap_open() { return 6; }
