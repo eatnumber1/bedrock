@@ -130,7 +130,7 @@ void AppendFailures(const std::vector<std::string_view> &lines,
 }
 
 // The advisories stay visible. No timestamp and no space follow the colon:
-// the host's failure pattern (scripts/run-qemu.sh KERNEL_FAIL_RE) takes
+// the host's failure pattern (run_qemu KERNEL_FAIL_RE) takes
 // "Call Trace:" after a space or a timestamp's "]".
 void AppendAdvisories(const std::vector<std::string_view> &lines,
                       const std::vector<bool> &in_block,

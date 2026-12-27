@@ -86,7 +86,7 @@ std::string ReadSelf(std::string_view name) {
 }
 
 // The number of shards this run is one of (1: not sharded), as gtest reads it
-// from the environment (run-qemu.sh passes it into the guest).
+// from the environment (run_qemu passes it into the guest).
 int TotalShards() {
   absl::StatusOr<absl::flat_hash_map<std::string, std::string>> environment =
       ReadEnvironment();

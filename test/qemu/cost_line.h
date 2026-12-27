@@ -87,7 +87,7 @@ using DaemonCounts = absl::btree_map<std::string, uint64_t>;
 absl::StatusOr<DaemonCounts> SumDaemonCounters(
     const std::vector<std::string> &files);
 
-// "COST-DAEMON key=value ..." in key order: run-qemu.sh reads the line beside
+// "COST-DAEMON key=value ..." in key order: run_qemu reads the line beside
 // the COST line.
 std::string FormatDaemonCounts(const DaemonCounts &counts);
 

@@ -12,7 +12,7 @@
 
 namespace dcfs {
 
-// The image's device: run-qemu.sh --rootfs attaches it and names it as
+// The image's device: run_qemu --rootfs attaches it and names it as
 // dcfs_rootfs= on the kernel command line.
 absl::StatusOr<std::string> RootfsDevice();
 

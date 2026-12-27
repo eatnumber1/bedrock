@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The QEMU command line scripts/run-qemu.sh gives a guest: the disks (a
+// The QEMU command line run_qemu gives a guest: the disks (a
 // test's own, the fillers between them, a root file system's) are all there,
 // and no -global turns event_idx off (row F1499: it is on, now that a TCG
 // guest has a possible second CPU); guest/virtio_event_idx_test.cc reads what

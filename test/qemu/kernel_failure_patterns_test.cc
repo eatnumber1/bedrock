@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The kernel's warning lines in both of the forms kernel/panic.c's __warn
 // prints (Linux 6.12.122 and 7.3.9), against the places that name them:
-// run-qemu.sh's KERNEL_FAIL_RE and KERNEL_OOPS_ONLY, pressure_probe_test's
-// copy of the first, and the C++ StartsWithKernelWarning that kernel_oops and uml_verdict use. The patterns
-// are read from the files, so a change to one that this test does not see
-// fails it.
+// run_qemu's kKernelFailure and kKernelOopsOnly, pressure_probe_test's copy of
+// the first, which is read from the file, and the StartsWithKernelWarning that
+// kernel_oops and uml_verdict use.
 #include <cstddef>
 #include <initializer_list>
 #include <memory>
@@ -19,6 +18,7 @@
 #include "gtest/gtest.h"
 #include "re2/re2.h"
 #include "test/qemu/kernel_warning.h"
+#include "test/qemu/run_qemu_report.h"
 #include "test/qemu/test_environment_value.h"
 
 namespace dcfs {
@@ -31,19 +31,6 @@ std::string ReadRepoFile(std::string_view path) {
       absl::StrCat(TestEnvironmentValue("TEST_SRCDIR"), "/_main/", path));
   EXPECT_TRUE(text.ok()) << path << ": " << text.status();
   return text.ok() ? *text : "";
-}
-
-// The text of `text` between `open` (after its first occurrence) and the next
-// `close`.
-std::string Between(std::string_view text, std::string_view open,
-                    std::string_view close) {
-  size_t at = text.find(open);
-  EXPECT_NE(at, std::string_view::npos) << open;
-  if (at == std::string_view::npos) return "";
-  text.remove_prefix(at + open.size());
-  size_t end = text.find(close);
-  EXPECT_NE(end, std::string_view::npos) << open;
-  return std::string(text.substr(0, end));
 }
 
 // The warning lines the kernel prints: the formats of kernel/panic.c's __warn
@@ -93,15 +80,12 @@ constexpr std::string_view kMarkers[] = {"KERNEL-OOPS: [    3.2] ",
 class KernelFailurePatternsTest : public testing::Test {
  protected:
   void SetUp() override {
-    script_ = ReadRepoFile("test/qemu/scripts/run-qemu.sh");
-    fail_ = std::make_unique<RE2>(Between(script_, "KERNEL_FAIL_RE='", "'"));
-    oops_only_ =
-        std::make_unique<RE2>(Between(script_, "KERNEL_OOPS_ONLY='", "'"));
+    fail_ = std::make_unique<RE2>(kKernelFailure);
+    oops_only_ = std::make_unique<RE2>(kKernelOopsOnly);
     ASSERT_TRUE(fail_->ok()) << fail_->error();
     ASSERT_TRUE(oops_only_->ok()) << oops_only_->error();
   }
 
-  std::string script_;
   std::unique_ptr<RE2> fail_;
   std::unique_ptr<RE2> oops_only_;
 };
@@ -195,7 +179,7 @@ TEST_F(KernelFailurePatternsTest, PressureProbeTestHoldsTheScriptsPattern) {
   std::vector<std::string_view> pieces = absl::StrSplit(tail, '"');
   // The odd pieces are the ones between the quotes.
   for (size_t i = 1; i < pieces.size(); i += 2) copy.append(pieces[i]);
-  EXPECT_EQ(copy, Between(script_, "KERNEL_FAIL_RE='", "'"));
+  EXPECT_EQ(copy, kKernelFailure);
 }
 
 }  // namespace

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// scripts/run-qemu.sh under Bazel test sharding (qemu_cc_test's shard_count):
+// run_qemu under Bazel test sharding (qemu_cc_test's shard_count):
 // the run says to Bazel that it supports sharding, carries its shard into the
 // guest, passes with a shard that has no case, compares skips for the cases of
 // its own shard only, and names its shard in its verdict. A fake qemu

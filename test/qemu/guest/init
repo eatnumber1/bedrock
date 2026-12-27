@@ -16,13 +16,13 @@
 #     to run from the dcfs_test= kernel command-line parameter, then prints
 #     ALL-TESTS-PASSED or TEST-FAILED.
 #
-# All interesting output goes to the serial console; run-qemu.sh greps it
+# All interesting output goes to the serial console; run_qemu greps it
 # for the final verdict. reboot=t on the kernel command line (see
-# run-qemu.sh) plus -no-reboot makes the final `reboot -f` below a clean
+# run_qemu) plus -no-reboot makes the final `reboot -f` below a clean
 # way to end the VM: the kernel forces a reboot via triple fault, and
 # -no-reboot makes QEMU quit instead of actually rebooting. This is used
 # instead of poweroff because the microvm machine (acpi=off, see
-# run-qemu.sh) gives the guest no platform shutdown mechanism for the
+# run_qemu) gives the guest no platform shutdown mechanism for the
 # poweroff syscall to use.
 
 /bin/busybox mkdir -p /proc /sys /dev /tmp /run /src /cache /mnt
@@ -39,8 +39,8 @@
 # behavior and its coverage should depend on nothing but the test. These are
 # set before anything runs; each line says the event it removes and what the
 # tests use instead. (The other half is one vCPU for every test that is not a
-# stress or cancellation test: qemu_test.bzl `cpus`, run-qemu.sh --cpus.)
-# The noisy run (step 26.14e; run-qemu.sh turns DCFS_NOISY=1 into the
+# stress or cancellation test: qemu_test.bzl `cpus`, run_qemu --cpus.)
+# The noisy run (step 26.14e; run_qemu turns DCFS_NOISY=1 into the
 # dcfs_noisy=1 word, and two vCPUs): the same suite with this spontaneity put
 # back on purpose, to shake out the races the quiet kernel hides. Nothing below
 # is set, so the kernel's defaults (writeback every 5 s of pages 30 s old) and
@@ -107,7 +107,7 @@ mdev -s
 
 # The kernel names SCSI disks in the order their asynchronous probes finish, not
 # in LUN order (measured: sdb was LUN 2 in the second boot of a guest whose
-# first had it as LUN 1). run-qemu.sh's sd<letter> disk-spec is the LUN
+# first had it as LUN 1). run_qemu's sd<letter> disk-spec is the LUN
 # ('a' is 0), so /dev/dcfs-scsi/sd<letter> is a link to the node of that LUN's
 # disk (the LUN is the last field of the "host:channel:target:lun" its sysfs
 # device link ends in). The links stay in /dev when the systemd guest moves it.
@@ -124,7 +124,7 @@ for scsi_disk in /sys/block/sd*; do
 done
 
 # `flight_recorder start` prints the line `boot: kernel <release>` and, in a
-# guest with the virtio console (run-qemu.sh --flight-check), starts the
+# guest with the virtio console (run_qemu --flight-check), starts the
 # flight recorder (test/qemu/guest/flight_recorder.cc); finish() stops it.
 # Both calls stand in for lines this file had (this one, and finish()'s `sync`)
 # because the file is at its shell-line cap
@@ -133,7 +133,7 @@ done
 # runs this init (test/qemu/qemu_cc_test.bzl, BUILD.bazel, dcfs/BUILD.bazel).
 flight_recorder start
 
-# run-qemu.sh's accelerator (kvm or tcg) as DCFS_ACCEL, for the rare check
+# run_qemu's accelerator (kvm or tcg) as DCFS_ACCEL, for the rare check
 # whose wall-clock or CPU-time budget has to scale with emulation speed
 # (e.g. guest/write.sh's daemon CPU ticks under TCG).
 DCFS_ACCEL=$(sed -n 's/.*\bdcfs_accel=\([^ ]*\).*/\1/p' /proc/cmdline)
@@ -184,11 +184,11 @@ export DM_DISABLE_UDEV=1
 # scanned; also counted by drop_caches, so a test that drops caches has some).
 # Any reclaim_scans means the guest ran short of memory and evicted cached
 # inodes and pages, which MemAvailable does not show (it counts them as
-# available): run-qemu.sh warns, and lib.sh's require_no_reclaim fails a test
+# available): run_qemu warns, and lib.sh's require_no_reclaim fails a test
 # whose meaning depends on nothing being evicted.
 MEMSTAT=${MEMSTAT:-/dev/memstat}
 # The test's programs, and the names they are started by: /programs, which
-# mkinitramfs.sh writes, has `program NAME` and `link PATH NAME` lines.
+# guest_image.cc writes, has `program NAME` and `link PATH NAME` lines.
 PROGRAMS=$(sed -n 's/^program //p' /programs)
 PROGRAM_NAMES="$PROGRAMS $(sed -n 's/^link \(.*\) .*/\1/p' /programs | sed 's/.*\///')"
 start_mem_sampler() {
@@ -236,13 +236,13 @@ mem_report() {
   fi
   # The console runs at loglevel=3, which hides the OOM killer's own lines
   # (they are KERN_ERR): fetch them from the kernel log so a run that lost a
-  # process to memory pressure says so in the serial log (run-qemu.sh
+  # process to memory pressure says so in the serial log (run_qemu
   # reports it on a FAIL), instead of failing on some unrelated-looking
   # check.
   dmesg 2>/dev/null | grep -i -E 'out of memory|oom-kill|killed process' |
     head -n 10 | sed 's/^/MEM-OOM: /'
   # The same for the kernel's own failures: the console shows only an oops
-  # or a BUG, not a WARNING or the call trace (run-qemu.sh fails a run
+  # or a BUG, not a WARNING or the call trace (run_qemu fails a run
   # that has a KERNEL-OOPS: line). kernel_oops
   # (test/qemu/guest/kernel_oops.h) prints them, and the log around the
   # first as KERNEL-LOG: lines; one that fails scanned nothing, which is
@@ -252,7 +252,7 @@ mem_report() {
 
 start_mem_sampler
 
-# Step 7.2, coverage: with dcfs_cov=<disk> on the kernel command line (run-qemu.sh
+# Step 7.2, coverage: with dcfs_cov=<disk> on the kernel command line (run_qemu
 # under `bazel coverage`) every instrumented process writes its profile to
 # /cov at exit (%m: one file per binary, merged by the runtime across
 # processes; %c: continuous mode, so a process killed mid-exit still leaves
@@ -286,7 +286,7 @@ dump_profraw() {
   sync
 }
 
-# The files a build step takes from this guest (run-qemu.sh --out-disk): what the
+# The files a build step takes from this guest (run_qemu --out-disk): what the
 # script leaves in /out goes to that disk as a tar.
 OUT_DISK=$(sed -n 's/.*\bdcfs_out=\([^ ]*\).*/\1/p' /proc/cmdline)
 [ -z "$OUT_DISK" ] || mkdir -p /in /out
@@ -418,7 +418,7 @@ if [ ! -f "$SCRIPT" ] && [ "${TEST#/}" = "$TEST" ]; then
   fail_test "init: $SCRIPT not found"
 fi
 
-# qemu_test's ram_disks (step 26.17): run-qemu.sh --ram-disks attached no disk
+# qemu_test's ram_disks (step 26.17): run_qemu --ram-disks attached no disk
 # and named them here instead. Each is made, formatted and given its
 # /dev/<device> node before the script starts, so that the script finds the
 # disks it declared whichever way they were made (guest/ramdisk_lib.sh).
@@ -456,7 +456,7 @@ install_programs_into() {
     { echo "cp into $root: rootfs margin too small"; echo TEST-FAILED; finish; }
 
   # Under --config=asan/--config=ubsan the programs are dynamically linked and
-  # need the loader and the libraries that mkinitramfs.sh's copy_deps() put
+  # need the loader and the libraries that make_guest_image put
   # into this initramfs. Those of the rootfs may be older than what the
   # programs were built with, and replacing them breaks the rootfs's own
   # programs: the loader and the libc.so.6 that it loads share symbols that
@@ -501,7 +501,7 @@ EOF
   done
 }
 
-# qemu_test's systemd_image= attribute (step 15.6): run-qemu.sh attaches an
+# qemu_test's systemd_image= attribute (step 15.6): run_qemu attaches an
 # overlay of a released Debian cloud image and names its root partition here.
 # The guest script runs inside that image booted with systemd as PID 1, from
 # a oneshot unit (guest/systemd_install.sh sets it up, guest/systemd_run.sh

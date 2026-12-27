@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The host side of the flight recorder's guest test
-// (test/qemu/guest/flight_recorder_test.cc), run by run-qemu.sh
+// (test/qemu/guest/flight_recorder_test.cc), run by run_qemu
 // (--flight-check): flight_recorder_check's `--qemu-args LOG` and `--check
 // LOG`, and `--check` also wants every marker the guest test wrote on each CPU,
 // in order (test/qemu/flight_recorder_check.h, CheckMarkers).

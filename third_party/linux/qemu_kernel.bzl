@@ -212,7 +212,7 @@ def qemu_kernel(
         ],
     )
 
-    # The kernel under TCG, as run-qemu.sh boots a guest, with today's QEMU.
+    # The kernel under TCG, as run_qemu boots a guest, with today's QEMU.
     cc_test(
         name = boot_test,
         size = "medium",

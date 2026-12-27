@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A stand-in for qemu-system for tests of scripts/run-qemu.sh's verdict
+// A stand-in for qemu-system for tests of run_qemu's verdict
 // (run_qemu_nul_test): given --version it names itself; otherwise it writes
 // the file FAKE_QEMU_SERIAL names to its standard output, byte for byte, as
 // the guest's serial console would, and ends as a guest that powered off.
 // With no FAKE_QEMU_SERIAL it does nothing and succeeds: the same binary
-// stands for the mkfs tools, which run-qemu.sh wants as built paths. A guest
+// stands for the mkfs tools, which run_qemu wants as built paths. A guest
 // whose command line has the word FAKE_QEMU_STAYS_AT names (dcfs_boot=1, the
 // boot a power cut kills) goes on running after its last line, until killed.
 // FAKE_QEMU_ENV names a file it appends its PATH and SHELL to.
@@ -65,7 +65,7 @@ std::string BootLog(const std::string &path,
 }
 
 // Appends the PATH and SHELL this program was run with, as NAME=value lines,
-// to the file at `path`: what the shell that ran run-qemu.sh handed down.
+// to the file at `path`: what the shell that ran run_qemu handed down.
 bool AppendShellEnvironment(const std::string &path,
                             const dcfs::Environment &environment) {
   std::vector<std::string> lines;
@@ -145,7 +145,7 @@ int main(int argc, char **argv) {
   if (std::optional<std::string> list = environment->Get("FAKE_QEMU_ARGS")) {
     if (!AppendArguments(*list, args)) return 1;
   }
-  // For a test of the shell that runs run-qemu.sh (run_qemu_boot_test).
+  // For a test of the shell that runs run_qemu (run_qemu_boot_test).
   if (std::optional<std::string> list = environment->Get("FAKE_QEMU_ENV")) {
     if (!AppendShellEnvironment(*list, *environment)) return 1;
   }

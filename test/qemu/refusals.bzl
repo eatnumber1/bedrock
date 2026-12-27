@@ -302,7 +302,7 @@ def kernel_skips_refusal(name, expected_skips, by_kernel, kernels):
 MAY_PASS = "may pass: "
 
 def expected_skips_args(expected_skips):
-    """run-qemu.sh's --expected-skips=, always: the sorted names.
+    """run_qemu's --expected-skips=, always: the sorted names.
 
     A name whose reason starts with MAY_PASS is written "?NAME": the kernel's
     caches choose whether its check meets the device, so it may skip or pass.
@@ -315,7 +315,7 @@ def expected_skips_args(expected_skips):
 def cpus_refusal(macro, name, cpus):
     """Why macro(name, cpus = ...) refuses the vCPU count, or None.
 
-    The count becomes the `cpu:N` tag. qemu_test passes it to run-qemu.sh
+    The count becomes the `cpu:N` tag. qemu_test passes it to run_qemu
     as --cpus (QEMU's -smp) always, so there a count below 1 would reach
     QEMU; qemu_cc_test passes --cpus only above 1 (cpus_args in
     test/qemu/qemu_cc_test.bzl), so there it would reach the tag alone.
@@ -411,7 +411,7 @@ def block_size_refusal(macro, name, block_size, disks, uml, ram_disks):
     """Why macro(name, block_size = ...) refuses this call, or None.
 
     block_size sets the logical block size of the virtio-blk disks of `disks`
-    (run-qemu.sh $DCFS_BLOCK_SIZE). run-qemu.sh formats those images on the
+    (run_qemu $DCFS_BLOCK_SIZE). run_qemu formats those images on the
     host: mkfs.xfs with 512-byte sectors and mke2fs with 1 KiB blocks on a
     small image do not mount on a 4096-byte logical device, so only btrfs
     disks may ask. UML's ubd disks have no such setting, and RAM disks are
@@ -440,7 +440,7 @@ def shard_refusal(name, shard_count, uml):
     """Why qemu_cc_test(name, shard_count = ...) refuses this call, or None.
 
     Bazel runs the test once per shard; the guest's gtest takes its share of
-    the cases (run-qemu.sh carries the shard in). The UML runner carries
+    the cases (run_qemu carries the shard in). The UML runner carries
     nothing of it, so every shard would run every case.
     """
     if shard_count == None:
@@ -824,7 +824,7 @@ def virtio_devices(disks, ram_disks, rootfs, systemd_image, flight_check):
     coverage disk's slot, which only `bazel coverage` fills but every target
     must leave free (test/qemu/coverage.bzl:coverage_args). A vd<letter> spec
     takes the slot of its letter, with fillers below the highest letter
-    (test/qemu/scripts/run-qemu.sh); sd<letter> specs share one virtio-scsi
+    (test/qemu/run_qemu_main.cc); sd<letter> specs share one virtio-scsi
     controller; ram_disks guests have no vd devices.
     """
     devices = []
@@ -832,7 +832,7 @@ def virtio_devices(disks, ram_disks, rootfs, systemd_image, flight_check):
     scsi = False
     for d in disks:
         # A name that is neither vd<letter> nor sd<letter> is counted as
-        # nothing here because run-qemu.sh refuses the call (the `case "$dev"`
+        # nothing here because run_qemu refuses the call (the `case "$dev"`
         # over the disk specs: "is not a disk name").
         name = d[0]
         if len(name) == 3 and name[2].isalpha():

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The two calls run-qemu.sh makes of a flight check binary (--flight-check):
+// The two calls run_qemu makes of a flight check binary (--flight-check):
 // `--qemu-args LOG` prints the QEMU arguments of the channel, `--check LOG`
 // hands the boot's file to the binary's check. The file is flight.raw beside
 // serial.log, else flight-STEM.raw (QEMU's file chardev truncates on open, so
 // a multi-boot test needs one per boot); a LOG with no STEM is a usage error
-// (exit 2). The logic is C++ because run-qemu.sh is capped
+// (exit 2). The logic is C++ because run_qemu is capped
 // (docs/rules/style/cpp-over-shell.md).
 #ifndef TEST_QEMU_FLIGHT_CHECK_MAIN_H_
 #define TEST_QEMU_FLIGHT_CHECK_MAIN_H_

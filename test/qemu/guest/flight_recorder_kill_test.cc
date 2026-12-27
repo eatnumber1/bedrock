@@ -2,7 +2,7 @@
 // The flight recorder in a guest that is killed
 // (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.2): a child takes the name
 // dcfs-hung and blocks in a read nobody answers, the test waits until the
-// kernel shows it asleep, prints a marker and blocks; run-qemu.sh (--kill-on)
+// kernel shows it asleep, prints a marker and blocks; run_qemu (--kill-on)
 // kills QEMU at the marker, as it does a run that hit its time limit, and the
 // host check (flight_recorder_killed_check, flight_recorder_check.h) wants the
 // file the recorder had streamed by then: the setup record and the hung task's

@@ -36,7 +36,7 @@ std::string Pressure(absl::Duration waited) {
                       "\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n");
 }
 
-// The path the environment variable `name` holds, from the root: run-qemu.sh
+// The path the environment variable `name` holds, from the root: run_qemu
 // changes its directory.
 std::string PathInEnvironment(std::string_view name) {
   std::string path = TestEnvironmentValue(name);

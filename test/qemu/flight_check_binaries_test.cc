@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Guest test of the flight recorder check programs run-qemu.sh calls
+// Guest test of the flight recorder check programs run_qemu calls
 // (--qemu-args, --check, both taking the path of the boot's serial log): each
 // refuses a stream that is not its answer (test/qemu/flight_check_main.h;
 // flight_channel_check_test.cc has the channel check's cases).

@@ -2,7 +2,7 @@
 // The UUID and the directory hash seed a test disk's ext4 is formatted with,
 // derived from a seed and the disk's letter, so that the order of a directory
 // listing and the inode numbers reached through it are the same in every run
-// (rows F1540 and F4017). The UML images (uml_images.h) and run-qemu.sh
+// (rows F1540 and F4017). The UML images (uml_images.h) and run_qemu
 // (through pressure_probe --mke2fs-words) use this one derivation.
 #ifndef TEST_QEMU_SEEDED_UUID_H_
 #define TEST_QEMU_SEEDED_UUID_H_

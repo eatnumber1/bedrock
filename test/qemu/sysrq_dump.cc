@@ -92,7 +92,7 @@ constexpr char kSessionNotMade = 1;
 constexpr char kMuxEscape = '\001';
 
 // What the part of a log cut off at the limit holds that matters: whether the
-// kernel's dump of the tasks is in it, and the lines run-qemu.sh must see.
+// kernel's dump of the tasks is in it, and the lines run_qemu must see.
 struct Tail {
   bool dumped = false;
   std::vector<std::string> kept;

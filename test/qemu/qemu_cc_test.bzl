@@ -13,14 +13,14 @@ is the replacement for a plain cc_test.
 Builds:
   - `<name>_bin`: a testonly cc_binary from `srcs`/`deps`, statically
     linked (see the fully_static_link note below).
-  - `<name>.cpio.gz`: a per-test initramfs (scripts/mkinitramfs.sh) with
+  - `<name>.cpio.gz`: a per-test initramfs (make_guest_image.cc) with
     busybox, guest/init, the test binary at /test/run, any `data` files
     under /test/data/ (relative paths preserved), a /test/args file
     holding `args` (space-joined; guest/init runs `/test/run $(cat
     /test/args)`), and -- if `disks` is given -- a /test/disk0 marker so
     guest/init mounts the first disk at /tmp/test_tmpdir instead of
     tmpfs.
-  - `<name>`: a host_sh_test (host_sh.bzl) running scripts/run-qemu.sh
+  - `<name>`: a host_sh_test (host_sh.bzl) running run_qemu
     --unit, which passes iff the serial log's last DCFS-TEST-EXIT= line is =0.
 
 fully_static_link: normal builds link `<name>_bin` fully statically (no
@@ -28,7 +28,7 @@ dynamic loader in the initramfs). glibc cannot be fully statically linked
 with ASan (or UBSan's runtime, which has the same problem in practice), so
 under `--config=asan`/`--config=ubsan` (detected via the sanitizer
 config_settings below, set by --//tools/build_settings:sanitizer=... in .bazelrc)
-the binary is linked dynamically instead, and mkinitramfs.sh copies its
+the binary is linked dynamically instead, and make_guest_image copies its
 shared libraries and the ELF interpreter from the toolchain's glibc sysroot
 (step 7.1b: the host's libraries are not used) into the initramfs at their
 sysroot paths, so the dynamic loader finds them with no rpath surgery.
@@ -43,7 +43,6 @@ load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//test/qemu:guest_daemon.bzl", "guest_daemon")
 load("//test/qemu:optimized.bzl", "optimized_binary")
-load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
@@ -96,6 +95,13 @@ def _relpath(label):
         pkg, name = s.split(":", 1)
         return name
     return s
+
+def _different(labels):
+    """`labels` without those that name a target again in another form."""
+    return {
+        native.package_relative_label(label): label
+        for label in reversed(labels)
+    }.values()
 
 def qemu_cc_test(
         name,
@@ -159,7 +165,7 @@ def qemu_cc_test(
             image is a sparse file of the size), e.g.
             [("vdb", "ext4", "64M")]; the first one is mounted at
             /tmp/test_tmpdir (so TEST_TMPDIR is a real disk instead of
-            tmpfs) by guest/init. See run-qemu.sh for the device-letter
+            tmpfs) by guest/init. See run_qemu for the device-letter
             convention (sd<letter> names a SCSI disk).
         size: required sh_test size, the test's tier (small, medium,
             large, enormous; see test/qemu/README.md "Test tiers").
@@ -189,9 +195,9 @@ def qemu_cc_test(
             that `bazel coverage` reads their profiles too (the test binary
             always is, and `programs` are).
         env: environment variables of the test run on the host, so of
-            run-qemu.sh (e.g. DCFS_FORCE_TCG=1 to boot under TCG).
+            run_qemu (e.g. DCFS_FORCE_TCG=1 to boot under TCG).
         flight_check: label of a host binary (the flight recorder's channel
-            test, S1.1): the guest gets a virtio console whose file run-qemu.sh
+            test, S1.1): the guest gets a virtio console whose file run_qemu
             passes to it after QEMU exits, and a failing check fails the run.
             The device takes one of the microvm's four virtio-mmio slots.
         flight_recorder: what the flight recorder that guest/init starts in a
@@ -200,7 +206,7 @@ def qemu_cc_test(
             started (the channel tests, which send their own bytes through the
             port); "fail", it fails at once, to show that it does not change
             the verdict (the kernel command-line word dcfs_flight_recorder).
-        kill_on: one word the guest prints on a line of its own (run-qemu.sh
+        kill_on: one word the guest prints on a line of its own (run_qemu
             --kill-on; Bazel splits args on spaces): QEMU is killed with
             SIGKILL when it is read, as in a power cut, and the run passes
             if QEMU died of the kill and no TEST line failed before it (a
@@ -209,7 +215,7 @@ def qemu_cc_test(
             the channel kept.
         expect_hang: the guest hangs on purpose (DCFS_EXPECT_HANG for
             pressure_probe --failed-status; set env TIMEOUT, over 20 s, to
-            its limit): the run passes if the time limit passed (run-qemu.sh's
+            its limit): the run passes if the time limit passed (run_qemu's
             `timed-out`), the kernel's dump of the guest's tasks came after it,
             and the log as of the limit has the test's gtest line and no
             kernel failure or dcfs invariant violation. With `uml`, the same
@@ -238,17 +244,17 @@ def qemu_cc_test(
             so that every guest begins with the same fusectl state. For a test
             that needs no other holder of fusectl. The QEMU target's only.
         block_size: the logical and physical block size, in bytes, of the
-            virtio-blk disks of `disks` (run-qemu.sh $DCFS_BLOCK_SIZE), which a
+            virtio-blk disks of `disks` (run_qemu $DCFS_BLOCK_SIZE), which a
             guest reads as the disk's direct I/O alignment; None leaves
             QEMU's 512. Refused unless every disk is btrfs, and with `uml`
             (block_size_refusal).
-        cpus: the guest's vCPU count (run-qemu.sh --cpus; the test's
+        cpus: the guest's vCPU count (run_qemu --cpus; the test's
             `cpu:N` tag reserves as many host CPUs). The flight recorder's
             per-CPU page test needs two.
         needs: same as qemu_test's: "smp" tags the test `no-remote-exec` and
             `needs-smp` and requires cpus of at least 2.
         rootfs: optional label of an ext4 image (//test/qemu:sqlite_rootfs):
-            run-qemu.sh attaches a copy of it as the disk after `disks` and
+            run_qemu attaches a copy of it as the disk after `disks` and
             names it on the kernel command line as dcfs_rootfs=/dev/vd<letter>
             (guest/init does not mount it in --unit mode; the test does, as
             sqlite_guest_test.cc does).
@@ -304,13 +310,13 @@ def qemu_cc_test(
             of 2 or more.
         expected_skips: the checks that may skip, each with its reason (a
             string that must not be empty): a guest check's name, or a gtest
-            test's `Suite.Test` as gtest prints it. run-qemu.sh
+            test's `Suite.Test` as gtest prints it. run_qemu
             --expected-skips, always passed; a run whose skipped checks are
             not exactly these fails.
         expected_skips_asan: more expected skips under the ASan build only.
         expected_skips_msan: more expected skips under the MSan build only.
         shard_count: run the test as that many Bazel shards, in guests of
-            their own at once. run-qemu.sh touches TEST_SHARD_STATUS_FILE
+            their own at once. run_qemu touches TEST_SHARD_STATUS_FILE
             and gives the guest GTEST_TOTAL_SHARDS and GTEST_SHARD_INDEX,
             so gtest runs its share of the cases; a shard with none passes,
             and its verdict and COST line name the shard. Expected skips are
@@ -382,7 +388,6 @@ def qemu_cc_test(
         fail(refusal)
     bin_name = name + "_bin"
     dep_labels = [native.package_relative_label(dep) for dep in deps]
-    data_labels = [native.package_relative_label(file) for file in data]
 
     # //tools:wrap_manifest reads the linked binary of each test that wraps a
     # symbol (F1546); a package's own `visibility` stays what it gave.
@@ -422,50 +427,39 @@ def qemu_cc_test(
         )
         guest_bin = ":" + name + "_opt"
 
-    # "<device>:<fstype>": guest/init mounts the first disk as that type; "-"
-    # (no disk, or a raw one) mounts nothing.
+    # "<device>:<fstype>": guest/init mounts the first disk as that type; an
+    # empty text (no disk, or a raw one) mounts nothing.
     mounted = disks and disks[0][1] != "raw"
-    disk0 = disks[0][0] + ":" + disks[0][1] if mounted else "-"
-    testutil = own("//tools/base:testutil")
-    extra_testutil = [] if Label(testutil) in data_labels else [testutil]
-    data_pairs = ["%s:$(location %s)" % (_relpath(d), d) for d in data]
-    # Data paths are relative to /test/data; these programs belong in /bin.
-    data_pairs.append("../../bin/cost_report:" + own_location("//test/qemu:guest_bin/cost_report"))
+    disk0 = disks[0][0] + ":" + disks[0][1] if mounted else ""
 
-    # guest/init calls the flight recorder's start and stop in every guest.
-    data_pairs.append(
-        "../../bin/flight_recorder:" + own_location("//test/qemu:guest_bin/flight_recorder"),
-    )
-
-    # And the kernel-failure report that guest/init's mem_report prints.
-    data_pairs.append("../../bin/kernel_oops:" + own_location("//test/qemu:guest_bin/kernel_oops"))
-
-    # And the quiet kernel's settings that guest/init makes before any test.
-    data_pairs.append("../../bin/quiet_kernel:" + own_location("//test/qemu:guest_bin/quiet_kernel"))
-
-    # And guest/init's memory sampler.
-    data_pairs.append("../../bin/mem_sampler:" + own_location("//test/qemu:guest_bin/mem_sampler"))
-
-    # And the reclaim counters that its sampler and MEM line read
-    # (testutil reclaim-counters, reclaim-report): guest/init runs it in every
-    # guest.
-    data_pairs.append("../../bin/testutil:$(location %s)" % testutil)
-    debian_data = []
-    debian_pairs = []
-    if dmsetup:
-        # dmsetup and its glibc closure, installed at their Debian paths
-        # (mkinitramfs.sh, copy_deps).
-        debian_data = [own("//test/env:dmsetup_root")]
-        debian_pairs = [
-            own_location("//test/env:dmsetup_root") + ":debian-tool:usr/sbin/dmsetup",
+    # guest/init runs the programs of guest_bin and testutil in every guest: the
+    # flight recorder, the settings of the quiet kernel before any test, the
+    # memory sampler, and the reports of the costs and the kernel's failures.
+    files = {
+        "bin/busybox": own("//test/env:busybox"),
+        "bin/testutil": own("//tools/base:testutil"),
+        "init": own("//test/qemu:guest/init"),
+        "test/run": guest_bin,
+        "tests/cost_lib.sh": own("//test/qemu:guest/cost_lib.sh"),
+    } | {
+        "bin/" + program: own("//test/qemu:guest_bin/" + program)
+        for program in [
+            "cost_report",
+            "flight_recorder",
+            "kernel_oops",
+            "mem_sampler",
+            "quiet_kernel",
         ]
+    } | {
+        "test/data/" + _relpath(file): file
+        for file in data
+    }
+    debian_programs = {}
+    if dmsetup:
+        debian_programs["usr/sbin/dmsetup"] = own("//test/env:dmsetup_root")
     if strace:
-        # strace and its glibc closure, the same way.
-        debian_data.append(own("//test/env:strace_root"))
-        debian_pairs.append(
-            own_location("//test/env:strace_root") + ":debian-tool:usr/bin/strace",
-        )
-    program_labels = []
+        debian_programs["usr/bin/strace"] = own("//test/env:strace_root")
+    program_files = {}
     for program, label in programs.items():
         # The guest's copy has no debug sections (guest_daemon.bzl).
         guest_daemon(
@@ -473,38 +467,35 @@ def qemu_cc_test(
             testonly = 1,
             binary = label,
         )
-        program_labels.append(":%s_%s" % (name, program))
-        data_pairs.append("%s:$(location %s)" % (program, program_labels[-1]))
-        data_pairs.append("%s:program" % program)
+        program_files["test/data/" + program] = ":%s_%s" % (name, program)
 
+    maker = own("//test/qemu:make_guest_image")
+    sysroot = own("@llvm_release//sysroot")
     native.genrule(
         name = name + "_initramfs",
         testonly = 1,
-        srcs = [
-            own("//test/env:busybox"),
-            own("//test/qemu:guest/init"),
-            own("//test/qemu:guest/cost_lib.sh"),
-            own("//test/qemu:guest_bin/cost_report"),
-            own("//test/qemu:guest_bin/flight_recorder"),
-            own("//test/qemu:guest_bin/kernel_oops"),
-            own("//test/qemu:guest_bin/quiet_kernel"),
-            own("//test/qemu:guest_bin/mem_sampler"),
-            guest_bin,
-        ] + extra_testutil + data + program_labels + debian_data,
+        srcs = _different(
+            files.values() + program_files.values() + debian_programs.values(),
+        ),
         outs = [initramfs_out],
         cmd = " ".join([
-            GUEST_LIBS_ENV,
-            own_location("//test/qemu:scripts/mkinitramfs.sh"),
-            "--unit",
-            "$@",
-            own_location("//test/env:busybox"),
-            own_location("//test/qemu:guest/init"),
-            own_location("//test/qemu:guest/cost_lib.sh"),
-            "$(location " + guest_bin + ")",
-            disk0,
-            "'" + " ".join(args) + "'",
-        ] + data_pairs + debian_pairs),
-        tools = [own("//test/qemu:scripts/mkinitramfs.sh")] + GUEST_LIBS_TOOLS,
+            "$(location %s)" % maker,
+            "--out $@",
+            "--sysroot $(location %s)" % sysroot,
+            "--directory test/data",
+            "--text test/disk0=" + disk0,
+            "--text 'test/args=" + " ".join(args) + "'",
+        ] + [
+            "--file '%s=$(location %s)'" % (place, label)
+            for place, label in files.items()
+        ] + [
+            "--program '%s=$(location %s)'" % (place, label)
+            for place, label in program_files.items()
+        ] + [
+            "--debian %s=$(location %s)" % (place, label)
+            for place, label in debian_programs.items()
+        ]),
+        tools = [maker, sysroot],
     )
 
     # A disk-spec with mke2fs options has spaces: Bazel shell-tokenizes `args`.
@@ -525,7 +516,7 @@ def qemu_cc_test(
     variants = series["variants"]
 
     # Step 4.4: the Debian QEMU and qboot ROM, passed explicitly --
-    # run-qemu.sh does no host lookup of its own.
+    # run_qemu does no host lookup of its own.
     qemu_data = [
         own("//test/env:qemu_system"),
         own("//test/env:qboot"),
@@ -556,7 +547,7 @@ def qemu_cc_test(
     sanitizer_default = UNIT_PROGRAM_ASAN_MEM if programs else UNIT_ASAN_MEM
     mem, asan_mem = resolve_mem(mem, asan_mem, UNIT_MEM, sanitizer_default)
 
-    # The flight recorder's channel check (S1.1): a host binary run-qemu.sh
+    # The flight recorder's channel check (S1.1): a host binary run_qemu
     # calls twice, for the QEMU arguments and for the check after QEMU exits.
     flight_data = [flight_check] if flight_check else []
     flight_args = []
@@ -611,20 +602,20 @@ def qemu_cc_test(
         host_sh_test(
             name = target["name"],
             exec_properties = GUEST_TEST_EXEC_PROPERTIES,
-            srcs = [own("//test/qemu:scripts/run-qemu.sh")],
+            srcs = [own("//test/qemu:run_qemu")],
             data = [own(target["kernel"]), modules_archive] + qemu_data +
                    disk_data + [
                 ":" + initramfs_out,
-            ] + coverage_data([":" + bin_name] + program_labels + cov_objects),
+            ] + coverage_data([":" + bin_name] + program_files.values() + cov_objects),
             args = [
                 "--unit",
-            ] + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + qemu_args + coverage_args([":" + bin_name] + program_labels + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + [
+            ] + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + qemu_args + coverage_args([":" + bin_name] + program_files.values() + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + [
                 "--modules",
                 "$(location " + modules_archive + ")",
                 own_location(target["kernel"]),
                 "$(location :" + initramfs_out + ")",
             ] + disk_args,
-            # run-qemu.sh --unit: -smp 1, or --cpus N, and the allowance above.
+            # run_qemu --unit: -smp 1, or --cpus N, and the allowance above.
             tags = [
                 cpu_tag,
                 "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
@@ -674,7 +665,7 @@ def qemu_cc_test(
             seed = uml_seed,
             schedule = time_travel_schedule,
             request_log = time_travel_request_log,
-            cov_objects = [":" + bin_name] + program_labels + cov_objects,
+            cov_objects = [":" + bin_name] + program_files.values() + cov_objects,
             modules = modules_archive,
             expected_skips = expected_skips,
             expected_skips_asan = expected_skips_asan,

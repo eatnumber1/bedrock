@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The host side of the flight recorder's channel test, all of it, so that
-// run-qemu.sh (--flight-check) holds only two calls (the driver is
+// run_qemu (--flight-check) holds only two calls (the driver is
 // test/qemu/flight_check_main.h): `--check LOG`, run after QEMU exits,
 // succeeds when the file holds exactly the pattern the guest sent
 // (test/qemu/flight_channel_pattern.h), byte for byte, and says where it first

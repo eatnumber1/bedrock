@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The host's half of the coverage pipeline of a guest test, shared
-// by both runners: scripts/run-qemu.sh (QEMU) and uml_runner (UML). The guest
+// by both runners: run_qemu (QEMU) and uml_runner (UML). The guest
 // tars the profiles of its instrumented processes onto an extra disk
 // (guest/init, dump_profraw); after the run this reads the tar off the disk
 // image and has scripts/cov-lcov.sh turn the profiles into the test's lcov

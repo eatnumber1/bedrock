@@ -2,7 +2,7 @@
 #ifndef TEST_QEMU_RUN_QEMU_CALLS_H_
 #define TEST_QEMU_RUN_QEMU_CALLS_H_
 
-// A fixture for host tests of what scripts/run-qemu.sh does with the programs
+// A fixture for host tests of what run_qemu does with the programs
 // it is given: qemu, qemu-img and the mkfs tools are fake_run_qemu_tool, which
 // notes each call. Nothing here needs root or a kernel. Environment, from
 // BUILD.bazel: RUN_QEMU, FAKE_RUN_QEMU_TOOL, HOST_SH_LAUNCHER,
@@ -37,7 +37,7 @@ class RunQemuCalls : public testing::Test {
   void SetUp() override;
   void TearDown() override;
 
-  // Runs run-qemu.sh with the fakes over the guest's console. The calls, the
+  // Runs run_qemu with the fakes over the guest's console. The calls, the
   // images and the serial log of a run before it are removed first.
   Outcome Run(const Invocation &invocation);
 
@@ -68,7 +68,7 @@ class RunQemuCalls : public testing::Test {
   std::string Initramfs() const { return Contents("initrd.seen"); }
   std::string SerialLog() const { return Contents("out/serial.log"); }
 
-  // What run-qemu.sh runs with: this test's environment less the knobs a
+  // What run_qemu runs with: this test's environment less the knobs a
   // noisy job sets for every test, plus what a test adds.
   Environment environment_;
   // The mkfs tools' flags, and the kernel: a test may take one away.

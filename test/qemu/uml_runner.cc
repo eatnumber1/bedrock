@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Runs a qemu_cc_test's guest under a User-Mode Linux kernel and decides its
-// verdict as test/qemu/scripts/run-qemu.sh --unit does (uml_verdict.h).
+// verdict as test/qemu/run_qemu --unit does (uml_verdict.h).
 //   uml_runner [options] KERNEL INITRAMFS [DISK-SPEC...]
 // DISK-SPEC and --mke2fs, --mke2fs-conf, --mkfs-xfs, --mkfs-btrfs, --mem are
-// run-qemu.sh's (vdb is made as ubdb). --guest-init is guest/init (run as
+// run_qemu's (vdb is made as ubdb). --guest-init is guest/init (run as
 // /init.qemu), --guest-wrapper uml_guest (/init and /bin/reboot); --label,
 // --needs, --provides[-ext] refuse a test whose needs uml_provides.txt lacks.
 // --time-travel adds `time-travel`; --time-travel=ext with --time-travel-host
@@ -187,7 +187,7 @@ struct Options {
   // the host's request lines (CompareRequests).
   std::string boots = "1";
   int boot_count = 1;
-  // --expected-skips=A,B, as run-qemu.sh's: the checks the guest may skip
+  // --expected-skips=A,B, as run_qemu's: the checks the guest may skip
   // ("?A" may also not), none if absent (UmlSkipsProblem).
   std::string expected_skips;
   // --seed: the kernel's dcfs_seed= (hexadecimal), which makes the guest's
@@ -196,7 +196,7 @@ struct Options {
   std::string seed;
   bool unseeded = false;
   std::vector<std::string> disk_specs;
-  // Coverage (run-qemu.sh's --cov-* flags, test/qemu/coverage.bzl): the
+  // Coverage (run_qemu's --cov-* flags, test/qemu/coverage.bzl): the
   // collector (cov_collect.h), the script and LLVM tools it is given and the
   // instrumented binaries. They count only under `bazel coverage`, which sets
   // COVERAGE_DIR; `coverage_name` is the run's name in it (TEST_TARGET).
@@ -205,7 +205,7 @@ struct Options {
   std::string coverage_dir, coverage_name;
 };
 
-// Whether this run collects the guest's coverage: run-qemu.sh's condition.
+// Whether this run collects the guest's coverage: run_qemu's condition.
 bool CoverageOn(const Options &options) {
   return !options.coverage_dir.empty() && !options.cov_objects.empty() &&
          !options.cov_profdata.empty() && !options.cov_llvm_cov.empty() &&
@@ -734,7 +734,7 @@ bool FormatDisks(const Options &options, const Environment &environment,
   return true;
 }
 
-// run-qemu.sh --rootfs: the image is the next disk after the test's `disks`,
+// run_qemu --rootfs: the image is the next disk after the test's `disks`,
 // and dcfs_rootfs= names it for guest/init. A copy, in `directory`: UML writes
 // its disks. Adds its ubd word to `ubds` and returns its letter ('\0' for no
 // rootfs), or nullopt, having said why. After a cut (`cut_images`, the cut
@@ -924,7 +924,7 @@ std::vector<std::string> KernelCommand(const Options &options,
 }
 
 // Writes the initramfs for UML to `initrd`: the QEMU initramfs, the archive
-// of the test's guest scripts (--scripts, as run-qemu.sh appends it), then an
+// of the test's guest scripts (--scripts, as run_qemu appends it), then an
 // archive that puts the wrapper over /init and /bin/reboot and the guest's
 // own init beside them (a later entry replaces an earlier one; the kernel
 // unpacks concatenated archives in turn).
@@ -987,7 +987,7 @@ void AnnounceBootStart(const Options &options, int boot,
 
 // After a boot with a coverage disk (letter `coverage_letter`, in
 // `directory`): the profiles the guest wrote there become the boot's lcov file
-// in COVERAGE_DIR (cov_collect, as run-qemu.sh runs it). "" when they did,
+// in COVERAGE_DIR (cov_collect, as run_qemu runs it). "" when they did,
 // else why the boot fails: less coverage than ran must not pass.
 std::string CollectCoverage(const Options &options,
                             const std::string &directory, char coverage_letter,
@@ -1027,7 +1027,7 @@ std::string CollectCoverage(const Options &options,
 
 // `reason`, a boot's failure reason, or when it passed and the boot has a
 // coverage disk (letter `coverage_letter`) the failure of CollectCoverage. A
-// boot that failed has its coverage collected too, as run-qemu.sh does.
+// boot that failed has its coverage collected too, as run_qemu does.
 std::string WithCoverage(const Options &options, const std::string &directory,
                          char coverage_letter, int boot,
                          const UmlVerdict &verdict, std::string reason) {
@@ -1224,7 +1224,7 @@ std::string RunProblem(const Options &options, bool noisy,
 
 // The end of a run whose boot failed with `reason`: the verdict, and the exit
 // status. The deadlock the test meant (DCFS_EXPECT_DEADLOCK) is no failure: the
-// guest found it, as run-qemu.sh's verdict does, and the run passes.
+// guest found it, as run_qemu's verdict does, and the run passes.
 int EndOfFailedBoot(const Options &options, const std::string &reason) {
   if (options.expect_deadlock && absl::StartsWith(reason, "deadlock: ")) {
     absl::PrintF(

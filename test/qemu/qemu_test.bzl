@@ -8,7 +8,7 @@ Bazel-built //test/env:qemu_system (step 4.4), telling guest/init (via
 the dcfs_test= kernel command-line parameter) to run the given guest_script,
 found at /tests/<basename of guest_script>, in the archive of that script and
 the scripts it needs that the guest gets after the initramfs (scripts_cpio). See
-test/qemu/scripts/run-qemu.sh for the boot/verdict mechanics and
+test/qemu/run_qemu_main.cc for the boot/verdict mechanics and
 test/qemu/guest/init for the guest side.
 """
 
@@ -66,13 +66,13 @@ load(
 GUEST_TEST_EXEC_PROPERTIES = {"termination-grace-period": "20s"}
 
 # Guest memory (step 6.2). Every guest has an allowance, in MiB, passed to
-# run-qemu.sh as --mem; the defaults below are for a test that is no bigger
+# run_qemu as --mem; the defaults below are for a test that is no bigger
 # than the lightest. The measurements and the rule they follow (peak +
 # max(50%, 128 MiB), the peak counting the kernel's own reservation) are in
 # test/qemu/README.md "Guest memory"; every guest prints its own peak on a
 # `MEM ...` line (guest/init), so a change that grows one shows up in the
 # serial log, and a guest that runs out of memory fails with the OOM
-# killer's lines (run-qemu.sh).
+# killer's lines (run_qemu).
 #
 # Sanitizer builds need more: the ASan runtime's libraries land in the
 # initramfs (the current sizes are in README.md "Sanitizer memory budget"),
@@ -119,7 +119,7 @@ QEMU_OVERHEAD_MB = 100
 
 # Row F1479: the image holds guest/init and the script every guest sources,
 # and no test script; the scripts a test runs are an archive of their own,
-# appended to the image (run-qemu.sh --scripts), so that a change to one
+# appended to the image (run_qemu --scripts), so that a change to one
 # script is a change to the inputs of the tests that use it. guest/init names
 # three scripts: the image's own, and one for each guest it prepares further
 # (scripts_cpio checks that it names no other).
@@ -210,7 +210,7 @@ MSAN_EXTRA_MEM = 704
 # out of space (2026-12-22 sweep: root's shmem 154 MiB of 177 after the
 # initramfs grew), so the plain build gets the sanitizer builds' 256.
 def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 256):
-    """run-qemu.sh's --mem flag for the build configuration (a select())."""
+    """run_qemu's --mem flag for the build configuration (a select())."""
     sanitizer_args = ["--mem", str(asan_mem)]
     sanitizer_cov_args = ["--mem", str(asan_mem + cov_extra)]
     return select({
@@ -224,7 +224,7 @@ def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 256):
     })
 
 def sanitizer_args():
-    """run-qemu.sh --cmdline dcfs_sanitizer=<asan|ubsan> (a select()); guest/init exports it as DCFS_SANITIZER."""
+    """run_qemu --cmdline dcfs_sanitizer=<asan|ubsan> (a select()); guest/init exports it as DCFS_SANITIZER."""
     return select({
         own("//tools/build_settings:asan_build"): ["--cmdline", "dcfs_sanitizer=asan"],
         own("//tools/build_settings:ubsan_build"): ["--cmdline", "dcfs_sanitizer=ubsan"],
@@ -236,7 +236,7 @@ def expected_skips_select(
         expected_skips,
         expected_skips_asan,
         expected_skips_msan = {}):
-    """run-qemu.sh --expected-skips=, with a sanitizer build's skips added."""
+    """run_qemu --expected-skips=, with a sanitizer build's skips added."""
     return select({
         own("//tools/build_settings:asan_build"): expected_skips_args(
             dict(expected_skips, **expected_skips_asan),
@@ -432,7 +432,7 @@ def uml_runner_data(
         [own("//test/qemu:uml_time_travel_host")] if time_travel == "ext" else []
     ) + coverage_data(cov_objects) + select({
         # The declared tools cov_collect runs cov-lcov.sh with. Not in
-        # coverage_data: a run-qemu.sh target has them already (host_sh),
+        # coverage_data: a run_qemu target has them already (host_sh),
         # and a label twice in its data fails analysis.
         COVERAGE_BUILD: [own("//test/qemu:host_tools")],
         "//conditions:default": [],
@@ -482,7 +482,7 @@ def uml_test_target(
     image, which becomes the next disk after `disks`, and `cmdline` words.
 
     The guest's limit is uml_runner --limit, else the one rule of
-    run-qemu.sh's (pressure_probe --guest-limit: Bazel's TEST_TIMEOUT, from
+    run_qemu's (pressure_probe --guest-limit: Bazel's TEST_TIMEOUT, from
     the timeout class of test/qemu/guest_limits.bzl, less a margin). A guest that reaches it
     is asked for the state and stack of every task through its management
     console (test/qemu/uml_mconsole.h) shortly before, and the run is
@@ -567,7 +567,7 @@ def uml_test_target(
         size = size,
         timeout = guest_timeout(label_name + "_uml", tables = tables),
         # A coverage run's cov_collect runs cov-lcov.sh with the declared host
-        # tools alone, as run-qemu.sh does (row F1523).
+        # tools alone, as run_qemu does (row F1523).
         env = select({
             COVERAGE_BUILD: dict(
                 env,
@@ -618,7 +618,7 @@ def uml_test_target(
         # Sanitizer and coverage builds change the test binary and its guest,
         # not the UML kernel. A target runs in the sanitizer builds only when
         # its test says so (`sanitizers`: the guest is told which sanitizer
-        # its daemon has, as run-qemu.sh's --cmdline does). A time-travel
+        # its daemon has, as run_qemu's --cmdline does). A time-travel
         # target is the only way of its behaviour, so it runs in `bazel
         # coverage` too and ships its profiles as a QEMU guest does
         # (coverage_args); one with a QEMU target leaves the coverage to
@@ -709,9 +709,9 @@ def qemu_test(
             virtio-mmio slot for all of them: README.md, "SCSI disks");
             an ext4 tuple may have a fourth element, mke2fs options
             (e.g. "-O casefold -E encoding=utf8", no colons);
-            see run-qemu.sh for how the letter maps to QEMU drive order.
+            see run_qemu for how the letter maps to QEMU drive order.
         rootfs: optional label of a Debian rootfs ext4 image (normally
-            "//third_party/debian:rootfs"). When given, run-qemu.sh
+            "//third_party/debian:rootfs"). When given, run_qemu
             attaches it as an extra virtio-blk disk (the next /dev/vd<letter>
             after `disks`) and passes dcfs_rootfs=/dev/vd<letter> on the
             kernel command line; guest/init then mounts it, bind-mounts
@@ -722,7 +722,7 @@ def qemu_test(
         target_compatible_with: sh_test's, for a test that cannot run in some
             build configurations (step 17.1: the xfstests shards are
             incompatible with --config=asan and --config=ubsan).
-        cpus: the guest's vCPUs (run-qemu.sh --cpus; step 26.14), also the
+        cpus: the guest's vCPUs (run_qemu --cpus; step 26.14), also the
             basis of the Bazel `cpu:` tag; a positive integer. Default
             E2E_CPUS (1); pass 2 for a
             test that two make measurably faster or whose behaviour may
@@ -732,13 +732,13 @@ def qemu_test(
             running at the same time (race tests require KVM), so the macro
             tags it `no-remote-exec` and `needs-smp` and refuses cpus below 2.
         block_size: the logical and physical block size, in bytes, of the
-            virtio-blk disks of `disks` (run-qemu.sh $DCFS_BLOCK_SIZE), which a
+            virtio-blk disks of `disks` (run_qemu $DCFS_BLOCK_SIZE), which a
             guest reads as the disk's direct I/O alignment; None leaves
             QEMU's 512. Refused unless every disk is btrfs, and with `uml`
             and `ram_disks` (block_size_refusal).
         env: more environment variables of the QEMU target's test action
             (noisy_kernel_test's DCFS_NOISY=1); not the `_uml` target's.
-        mem: guest RAM in MiB for the plain build (run-qemu.sh's --mem;
+        mem: guest RAM in MiB for the plain build (run_qemu's --mem;
             default E2E_MEM), also the basis of the Bazel resource tag.
         asan_mem: guest RAM in MiB for --config=asan/ubsan builds (default:
             E2E_ASAN_MEM, or mem if that is larger). Not below `mem`, given
@@ -750,7 +750,7 @@ def qemu_test(
             third_party/linux/README.md).
         kernel_failure: None (the default: a kernel oops, BUG, WARNING or
             panic in the serial log fails the run) or "expected" (step 23.7):
-            run-qemu.sh --expect-kernel-failure <guest script>, for the one
+            run_qemu --expect-kernel-failure <guest script>, for the one
             test whose guest script reproduces a kernel bug as a DISABLED_
             check (casefold_tune_oops_test). The oops is tolerated only
             if the guest reports it as "would FAIL (kernel: ...)"; the
@@ -767,25 +767,25 @@ def qemu_test(
             system that the guest runs, for `bazel coverage`.
         tables: another repository's guest_tables (guest_tables.bzl).
         power_cut: list of scenario names (step 11.2): instead of one boot,
-            run-qemu.sh --power-cut boots the guest twice per scenario over
+            run_qemu --power-cut boots the guest twice per scenario over
             the same disk images, killing QEMU at the cut the first time (a
             real power loss) and giving the second boot's verdict; the guest
             script reads dcfs_cut=kill, dcfs_scenario= and dcfs_boot= from
             its kernel command line (guest/fault_power.sh).
         expected_skips: the guest checks that may print "TEST <name> SKIP",
             each with the reason it is allowed (a string that must not be
-            empty): run-qemu.sh --expected-skips, always passed. A run whose
+            empty): run_qemu --expected-skips, always passed. A run whose
             skipped checks are not exactly these fails. A name is not empty,
             has no comma or white space and does not start with "?" (a
             reason that starts "may pass: " marks a may-pass name).
         expected_skips_asan: more expected skips under the ASan build only
             (a select(), as asan_mem is), a name not also in expected_skips.
         expected_skips_msan: the same for the MSan build.
-        cmdline: extra words for the guest's kernel command line (run-qemu.sh
+        cmdline: extra words for the guest's kernel command line (run_qemu
             --cmdline), which the guest script reads from /proc/cmdline.
         systemd_image: optional label of a released Debian cloud image
             (normally "//third_party/debian_cloud:image", step 15.6) to boot
-            with systemd as PID 1: run-qemu.sh --systemd-image puts an
+            with systemd as PID 1: run_qemu --systemd-image puts an
             overlay of it on a virtio disk and names its root partition as
             dcfs_systemd= on the kernel command line, and guest/init
             switches into it, with dcfs and the test installed, instead of
@@ -793,12 +793,12 @@ def qemu_test(
             unit). See third_party/debian_cloud/README.md. Not with
             `rootfs` (qemu_test_refusal).
         boots: how many times the guest boots over the same disks
-            (run-qemu.sh --boots; the guest script reads dcfs_boot= and
+            (run_qemu --boots; the guest script reads dcfs_boot= and
             dcfs_boots= from its kernel command line and reboots itself
             between the boots). Default 1; 1 or more, and more than one not
             with power_cut (qemu_test_refusal).
         ram_disks: back `disks` with the guest's RAM instead of image files on
-            the host (step 26.17; run-qemu.sh --ram-disks): guest/init makes
+            the host (step 26.17; run_qemu --ram-disks): guest/init makes
             each a loop device over a sparse tmpfs file, formats it with the
             same mkfs tools and names it /dev/<device>, before the
             guest script starts. For the tests whose subject is what
@@ -945,7 +945,7 @@ def qemu_test(
     disk_args = ["'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d) for d in disks]
     guest_script_basename = guest_script.split("/")[-1] if guest_script else ""
 
-    # What run-qemu.sh passes as dcfs_test=: the script's name, or the path
+    # What run_qemu passes as dcfs_test=: the script's name, or the path
     # of the image's binary.
     test_word = guest_binary or guest_script_basename
     refusal = expected_skips_refusal("qemu_test", name, expected_skips, expected_skips_asan)
@@ -992,7 +992,7 @@ def qemu_test(
     variants = series["variants"]
 
     # Step 4.4: the Debian QEMU and qboot ROM, passed explicitly --
-    # run-qemu.sh does no host lookup of its own. See run-qemu.sh's usage
+    # run_qemu does no host lookup of its own. See run_qemu's usage
     # comment and test/qemu/README.md.
     qemu_data = [
         own("//test/env:qemu_system"),
@@ -1090,7 +1090,7 @@ def qemu_test(
         host_sh_test(
             name = target["name"],
             exec_properties = GUEST_TEST_EXEC_PROPERTIES,
-            srcs = [own("//test/qemu:scripts/run-qemu.sh")],
+            srcs = [own("//test/qemu:run_qemu")],
             data = [
                 own(target["kernel"]),
                 modules_archive,

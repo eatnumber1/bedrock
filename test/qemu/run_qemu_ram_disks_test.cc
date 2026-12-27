@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// scripts/run-qemu.sh --ram-disks: the disk-specs name disks in the guest's
+// run_qemu --ram-disks: the disk-specs name disks in the guest's
 // RAM, so the host makes no image, runs no mkfs and attaches no drive, the
 // specs go to the guest on the kernel command line, and the archive of the
 // mkfs tools is appended to the initramfs. What needs the disks to outlive the

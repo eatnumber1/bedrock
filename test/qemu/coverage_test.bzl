@@ -9,7 +9,7 @@ did not run.
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 
 _ObjectsInfo = provider(
-    doc = "The binaries a test gives to run-qemu.sh's coverage step.",
+    doc = "The binaries a test gives to run_qemu's coverage step.",
     fields = {
         "named": "the labels its arguments name after --cov-object",
         "data": "the labels of its data",
