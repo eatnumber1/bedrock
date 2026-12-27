@@ -22,6 +22,7 @@ exports_files(
         "backing_syscalls.cc",
         "escape.cc",
         "mountinfo.cc",
+        "proc_status.cc",
         "status.cc",
         "subprocess.cc",
         "syscalls.cc",
