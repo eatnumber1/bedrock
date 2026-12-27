@@ -70,23 +70,6 @@ cc_library(
     ],
 )
 
-# The lines of a crux output that the verdict reads, for a canary whose run
-# prints its whole memory (crux.bzl, crux_run's keep).
-cc_binary(
-    name = "verdict_keep",
-    testonly = True,
-    srcs = ["verdict_main.cc"],
-    visibility = ["//visibility:public"],
-    deps = [
-        ":verdict",
-        "//bedrock:span_of",
-        "//bedrock/testonly:files",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
 cc_library(
     name = "verdict_unit_test_lib",
     testonly = True,
@@ -119,21 +102,6 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
         "@re2",
-    ],
-)
-
-cc_binary(
-    name = "narrow_integers",
-    srcs = ["narrow_integers_main.cc"],
-    visibility = ["//visibility:public"],
-    deps = [
-        ":narrow_integers_lib",
-        "//bedrock:span_of",
-        "//bedrock/testonly:files",
-        "@absl//absl/base:nullability",
-        "@absl//absl/log",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -172,20 +140,177 @@ cc_library(
     ],
 )
 
-cc_binary(
-    name = "guid_list_main",
-    # A tool of the proofs' builds.
-    testonly = True,
-    srcs = ["guid_list_main.cc"],
-    visibility = ["//visibility:public"],
+# The programs of crux_module and crux_run (crux.bzl) and of replaced_names
+# (bitcode.bzl).
+cc_library(
+    name = "named_arguments",
+    srcs = ["named_arguments.cc"],
+    hdrs = ["named_arguments.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "named_arguments_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["named_arguments_test.cc"],
+    deps = [
+        ":named_arguments",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "crux_module_lib",
+    srcs = ["crux_module.cc"],
+    hdrs = ["crux_module.h"],
     deps = [
         ":guid_list",
+        ":narrow_integers_lib",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_binary(
+    name = "crux_module",
+    srcs = ["crux_module_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":crux_module_lib",
+        ":named_arguments",
         "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "crux_module_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["crux_module_test.cc"],
+    deps = [
+        ":crux_module_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "crux_run_lib",
+    srcs = ["crux_run.cc"],
+    hdrs = ["crux_run.h"],
+    deps = [
+        ":verdict",
+        "//bedrock:environment",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+    ],
+)
+
+cc_binary(
+    name = "crux_run",
+    srcs = ["crux_run_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":crux_run_lib",
+        ":named_arguments",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+    ],
+)
+
+cc_test(
+    name = "crux_run_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["crux_run_test.cc"],
+    deps = [
+        ":crux_run_lib",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "replaced_names_lib",
+    srcs = ["replaced_names.cc"],
+    hdrs = ["replaced_names.h"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:process",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "replaced_names",
+    srcs = ["replaced_names_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":replaced_names_lib",
+        "//bedrock:span_of",
+        "//bedrock:status",
         "//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
-        "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "replaced_names_unit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["replaced_names_unit_test.cc"],
+    deps = [
+        ":replaced_names_lib",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 

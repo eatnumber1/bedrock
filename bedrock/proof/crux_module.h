@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+//
+// The module crux-llvm 0.12 reads, from the bitcode clang writes (crux.bzl,
+// crux_module).
+#ifndef BEDROCK_PROOF_CRUX_MODULE_H_
+#define BEDROCK_PROOF_CRUX_MODULE_H_
+
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+
+namespace bedrock {
+
+// What a proof changes in the module's text besides: in each line, the first
+// match of `pattern`, for `replacement`, where \1 is the pattern's first group
+// (RE2::Replace).
+struct Rewrite {
+  std::string pattern;
+  std::string replacement;
+};
+
+// "PATTERN=>REPLACEMENT", as an argument of the program gives it. An error if
+// RE2 takes them for none.
+absl::StatusOr<Rewrite> ParseRewrite(std::string_view argument);
+
+// The text of `module` (llvm-dis) with `rewrites`, each in turn, and then with
+// what crux-llvm does not read written in a way that it does. crux_module.cc
+// says what, for each. A form that nothing here matches stays as it is, and
+// crux-llvm refuses the module.
+std::string RewriteForCrux(std::string_view module,
+                           std::span<const Rewrite> rewrites);
+
+// The text of `module` with what LLVM 23 writes as LLVM 22 wrote it.
+std::string RewriteFromLlvm23(std::string_view module);
+
+struct CruxModule {
+  // The paths of LLVM's programs. `extract` is empty for bitcode that has only
+  // what is needed.
+  std::string dis;
+  std::string as;
+  std::string extract = {};
+  // The path of llvm-link, and of bitcode of which what `input` needs is
+  // linked with it; or both empty.
+  std::string link = {};
+  std::string library = {};
+  // Whether nothing is done but what LLVM 23 needs.
+  bool ready = false;
+  std::span<const Rewrite> rewrites = {};
+  std::string input;
+  // The module is written here. Files beside it, with this name and more, are
+  // the steps before.
+  std::string output;
+};
+
+absl::Status MakeCruxModule(const CruxModule &module);
+
+}  // namespace bedrock
+
+#endif  // BEDROCK_PROOF_CRUX_MODULE_H_

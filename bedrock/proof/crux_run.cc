@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "bedrock/proof/crux_run.h"
+
+#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WIFSIGNALED here
+#include <sys/resource.h>
+
+#include <ctime>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
+#include "absl/time/time.h"
+#include "bedrock/environment.h"
+#include "bedrock/proof/verdict.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/files.h"
+
+namespace bedrock {
+namespace {
+
+constexpr int kSignalled = 128;
+
+int ShellStatus(int wait_status) {
+  if (WIFSIGNALED(wait_status)) return kSignalled + WTERMSIG(wait_status);
+  return WEXITSTATUS(wait_status);
+}
+
+// The time since some start, to measure with.
+absl::StatusOr<absl::Duration> Uptime() {
+  ASSIGN_OR_RETURN(struct timespec now,
+                   // NOLINTNEXTLINE(misc-include-cleaner): <ctime> has it
+                   syscalls::clock_gettime(CLOCK_MONOTONIC));
+  return absl::DurationFromTimespec(now);
+}
+
+// Of the one child that this process has had.
+std::string Measure(absl::Duration wall) {
+  // NOLINTNEXTLINE(misc-include-cleaner): <sys/resource.h> declares it
+  struct rusage usage = {};
+  getrusage(RUSAGE_CHILDREN, &usage);
+  return absl::StrFormat(
+      "maxrss_kb %d user_s %.1f wall_s %.1f\n", usage.ru_maxrss,
+      absl::ToDoubleSeconds(absl::DurationFromTimeval(usage.ru_utime)),
+      absl::ToDoubleSeconds(wall));
+}
+
+}  // namespace
+
+absl::StatusOr<CruxOutput> RunCrux(const CruxRun &run) {
+  using Variables = absl::flat_hash_map<std::string, std::string>;
+  ASSIGN_OR_RETURN(Variables variables, ReadEnvironment());
+  std::vector<std::string> path;
+  path.reserve(run.programs.size() + 1);
+  for (std::string_view program : run.programs) {
+    path.emplace_back(program.substr(0, program.rfind('/')));
+  }
+  if (auto callers = variables.find("PATH"); callers != variables.end()) {
+    path.push_back(callers->second);
+  }
+  absl::Status scratch = MakeDirectory(run.scratch);
+  if (!scratch.ok() && !absl::IsAlreadyExists(scratch)) return scratch;
+  std::vector<std::pair<std::string, std::string>> environment = {
+      {"PATH", absl::StrJoin(path, ":")},
+      {"BLDDIR", run.scratch},
+      // crux-llvm writes characters that the C locale does not have.
+      {"LC_ALL", "C.UTF-8"}};
+  std::vector<std::string> argv = {
+      "timeout", "-s", "KILL", absl::StrCat(absl::ToInt64Seconds(run.limit))};
+  argv.insert(argv.end(), run.argv.begin(), run.argv.end());
+
+  ASSIGN_OR_RETURN(absl::Duration start, Uptime());
+  ASSIGN_OR_RETURN(
+      ProgramRun ended,
+      RunProgram("/usr/bin/timeout", argv, Capture::kOutput,
+                 {.environment = environment, .output_ends_with_child = true}));
+  ASSIGN_OR_RETURN(absl::Duration end, Uptime());
+  CruxOutput output = {.text = std::move(ended.output),
+                       .measure = Measure(end - start),
+                       .status = ShellStatus(ended.wait_status)};
+  absl::StrAppend(&output.text, "exit ", output.status, "\n");
+  if (run.keep.has_value()) {
+    output.text = KeepScanned(output.text, *run.keep);
+  }
+  return output;
+}
+
+}  // namespace bedrock
