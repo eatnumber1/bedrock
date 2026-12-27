@@ -38,6 +38,13 @@ TEST(GuestInputsArchiveTest, ADirectoryComesBeforeItsFiles) {
               IsOkAndHolds(want));
 }
 
+// Such an archive follows others that it must not change (modules.bzl).
+TEST(GuestInputsArchiveTest, NoFilesMakeAnEmptyArchive) {
+  std::string empty;
+  CpioAddTrailer(&empty);
+  EXPECT_THAT(GuestInputsArchive({}), IsOkAndHolds(empty));
+}
+
 TEST(GuestInputsArchiveTest, APathThatLeavesTheDirectoryIsRefused) {
   for (std::string_view path :
        {"", "/etc/passwd", "../x", "a//b", "a/.", "a/"}) {

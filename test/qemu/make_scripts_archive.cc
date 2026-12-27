@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// make_scripts_archive [--script=NAME] --list=FILE [--systemd] [--rare=NAME]...
-// [--helper=NAME]... FILE...:
+// make_scripts_archive [--script=NAME] --list=FILE --out=FILE [--systemd]
+// [--rare=NAME]... [--helper=NAME]... FILE...:
 // the guest scripts a test needs, from all of them (FILE...). Writes the
-// archive of what the guest gets after the image to standard output, for
-// qemu_test.bzl's genrule to compress, and the names of everything the test's
-// scripts need to FILE. The archive holds the --helper programs too (the rare
-// helpers of row F2007: --rare names every one), which have to be exactly the
-// rare ones the scripts name; each is a FILE of that name, and is not read as a
-// script.
+// archive of what the guest gets after the image to --out, compressed with
+// gzip, and the names of everything the test's scripts need to --list. The
+// archive holds the --helper programs too (the rare helpers of row F2007:
+// --rare names every one), which have to be exactly the rare ones the scripts
+// name; each is a FILE of that name, and is not read as a script.
 #include <cstddef>
 #include <cstdio>
 #include <fstream>
 #include <ios>
-#include <iostream>
 #include <iterator>
 #include <span>
 #include <string>
@@ -29,7 +27,9 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
 #include "bedrock/span_of.h"
+#include "bedrock/testonly/files.h"
 #include "test/qemu/guest_closure.h"
+#include "test/qemu/gzip_member.h"
 
 namespace {
 
@@ -41,6 +41,7 @@ int Fail(const std::string &what) {
 struct Options {
   std::string script;
   std::string list;
+  std::string out;
   std::vector<std::string> paths;
   absl::btree_set<std::string> rare;
   std::vector<std::string> helpers;
@@ -55,6 +56,8 @@ Options ParseArguments(const std::vector<std::string> &args) {
       options.script = argument;
     } else if (absl::ConsumePrefix(&argument, "--list=")) {
       options.list = argument;
+    } else if (absl::ConsumePrefix(&argument, "--out=")) {
+      options.out = argument;
     } else if (absl::ConsumePrefix(&argument, "--rare=")) {
       options.rare.emplace(argument);
     } else if (absl::ConsumePrefix(&argument, "--helper=")) {
@@ -95,8 +98,8 @@ int main(int argc, char **argv) {
   std::span<char *> rest = argv_span.subspan(1);
   Options options =
       ParseArguments(std::vector<std::string>(rest.begin(), rest.end()));
-  if (options.list.empty()) {
-    return Fail("want --list");
+  if (options.list.empty() || options.out.empty()) {
+    return Fail("want --list and --out");
   }
   absl::StatusOr<dcfs::GuestClosureTexts> texts = ReadTexts(options.paths);
   if (!texts.ok()) return Fail(texts.status().ToString());
@@ -120,10 +123,9 @@ int main(int argc, char **argv) {
   std::ofstream out_list(options.list);
   out_list << absl::StrJoin(scripts->list, "\n") << "\n";
   if (!out_list) return Fail(absl::StrCat("cannot write ", options.list));
-  std::cout.write(scripts->archive.data(),
-                  static_cast<std::streamsize>(scripts->archive.size()));
-  if (!std::cout.flush()) {
-    return Fail("cannot write the archive");
-  }
+  absl::StatusOr<std::string> member = dcfs::GzipMember(scripts->archive);
+  if (!member.ok()) return Fail(member.status().ToString());
+  absl::Status written = dcfs::WriteStringToFile(options.out, *member);
+  if (!written.ok()) return Fail(written.ToString());
   return 0;
 }

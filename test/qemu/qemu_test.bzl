@@ -13,6 +13,7 @@ test/qemu/guest/init for the guest side.
 """
 
 load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
+load("//tools:run_program.bzl", "run_program")
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
@@ -151,9 +152,10 @@ def scripts_cpio(script, systemd, helpers, rare_helpers):
     here = native.package_relative_label(":" + name)
     if not script and not systemd and here != Label("//test/qemu:" + name):
         return own("//test/qemu:%s.cpio.gz" % name)
-    cmd = " ".join([
-        own_location("//test/qemu:make_scripts_archive"),
-        "--list=$(location :" + name + ".list)",
+    scripts = native.glob(["guest/*.sh"], allow_empty = True)
+    arguments = [
+        "--list=$(execpath %s.list)" % name,
+        "--out=$(execpath %s.cpio.gz)" % name,
     ] + (["--script=" + script] if script else []) + [
         "--rare=" + h
         for h in rare_helpers
@@ -161,25 +163,26 @@ def scripts_cpio(script, systemd, helpers, rare_helpers):
         "--helper=" + h
         for h in helpers
     ] + (["--systemd"] if systemd else []) + [
-        "$(SRCS) | gzip -n -1 >$(location :" + name + ".cpio.gz)",
-    ])
+        "$(execpath %s)" % file
+        for file in scripts + helpers.values()
+    ]
     existing = native.existing_rule(name + "_cpio")
     refusal = scripts_cpio_refusal(
         script,
-        existing["cmd"] if existing else None,
-        cmd,
+        " ".join(existing["arguments"]) if existing else None,
+        " ".join(arguments),
     )
     if refusal:
         fail(refusal)
     if not existing:
-        native.genrule(
+        run_program(
             name = name + "_cpio",
             testonly = 1,
-            srcs = native.glob(["guest/*.sh"], allow_empty = True) + helpers.values(),
+            srcs = scripts + helpers.values(),
             outs = [name + ".cpio.gz", name + ".list"],
-            cmd = cmd,
+            arguments = arguments,
+            program = own("//test/qemu:make_scripts_archive"),
             visibility = ["//visibility:public"],
-            tools = [own("//test/qemu:make_scripts_archive")],
         )
     return ":" + name + ".cpio.gz"
 

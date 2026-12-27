@@ -9,7 +9,7 @@ guest's console.
 """
 
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
-load("//test/qemu:labels.bzl", "own", "own_location")
+load("//test/qemu:labels.bzl", "own")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load(
     "//test/qemu:qemu_test.bzl",
@@ -24,6 +24,7 @@ load(
 load("//test/qemu:refusals.bzl", "device_refusal", "virtio_devices")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//tools:remote_cpus.bzl", "remote_cpus")
+load("//tools:run_program.bzl", "run_program")
 
 # The time limits by the names that Bazel's tests have for them, in seconds.
 _TIMEOUTS = {
@@ -183,16 +184,17 @@ def guest_run(
     mem, asan_mem = resolve_mem(mem, asan_mem, E2E_MEM, E2E_ASAN_MEM)
     script = guest_script.split("/")[-1]
     if inputs:
-        native.genrule(
+        archive = name + "_inputs.cpio.gz"
+        run_program(
             name = name + "_inputs",
             testonly = True,
-            srcs = inputs.values(),
-            outs = [name + "_inputs.cpio.gz"],
-            cmd = " ".join([own_location("//test/qemu:guest_inputs")] + [
-                "'%s=$(location %s)'" % (path, label)
+            srcs = {label: None for label in inputs.values()}.keys(),
+            outs = [archive],
+            arguments = ["$(execpath %s)" % archive] + [
+                "%s=$(execpath %s)" % (path, label)
                 for path, label in inputs.items()
-            ] + ["| gzip -n -1 >$@"]),
-            tools = [own("//test/qemu:guest_inputs")],
+            ],
+            program = own("//test/qemu:guest_inputs"),
             visibility = ["//visibility:private"],
         )
     _guest_run(

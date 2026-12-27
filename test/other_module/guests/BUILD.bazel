@@ -113,4 +113,12 @@ cc_test(
     ],
 )
 
+# A genrule runs the machine's shell, which a module may refuse in its own
+# packages. So the macros above declare none here.
+[
+    fail("%s is a genrule; fix: make it with run_program (//tools:run_program.bzl)" % name)
+    for name, rule in existing_rules().items()
+    if rule["kind"] == "genrule"
+]
+
 style_findings_here()
