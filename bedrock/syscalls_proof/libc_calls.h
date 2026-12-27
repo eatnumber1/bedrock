@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the stand-ins for the C library's calls (libc_stubs.cc) keep of the
+// call that a wrapper of bedrock/syscalls.cc made, for the proofs of
+// syscalls_proof_test.cc.
+#ifndef BEDROCK_SYSCALLS_PROOF_LIBC_CALLS_H_
+#define BEDROCK_SYSCALLS_PROOF_LIBC_CALLS_H_
+
+#include <array>
+#include <bit>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+
+namespace bedrock {
+
+// The C library's functions. Those that go through syscall(2) are named after
+// their call.
+enum class Libc : uint8_t {
+  kNone,
+  kChdir,
+  kChmod,
+  kChroot,
+  kClockGettime,
+  kCopyFileRange,
+  kEventfd,
+  kEventfdRead,
+  kEventfdWrite,
+  kFaccessat,
+  kFallocate,
+  kFchdir,
+  kFchmod,
+  kFchmodat,
+  kFchmodat2,
+  kFchownat,
+  kFcntl,
+  kFdatasync,
+  kFgetxattr,
+  kFlistxattr,
+  kFremovexattr,
+  kFsconfig,
+  kFsetxattr,
+  kFsmount,
+  kFsopen,
+  kFspick,
+  kFstat,
+  kFstatat,
+  kFstatfs,
+  kFstatvfs,
+  kFsync,
+  kFtruncate,
+  kFutimens,
+  kGetcwd,
+  kGetdents64,
+  kGetrlimit,
+  kGetxattr,
+  kInotifyAddWatch,
+  kInotifyInit1,
+  kInotifyRmWatch,
+  kIoctl,
+  kLinkat,
+  kListxattr,
+  kLseek,
+  kMincore,
+  kMkdir,
+  kMkdirat,
+  kMkdtemp,
+  kMknodat,
+  kMkostemp,
+  kMmap,
+  kMount,
+  kMountSetattr,
+  kMoveMount,
+  kMsync,
+  kMunmap,
+  kNameToHandleAt,
+  kNanosleep,
+  kOpen,
+  kOpenByHandleAt,
+  kOpenTree,
+  kOpenat,
+  kOpenat2,
+  kPidfdGetfd,
+  kPidfdOpen,
+  kPidfdSendSignal,
+  kPoll,
+  kPrctl,
+  kPread,
+  kPreadv,
+  kProcessVmReadv,
+  kPthreadSigmask,
+  kPwrite,
+  kPwritev,
+  kPwritev2,
+  kQuotactl,
+  kRead,
+  kReadlink,
+  kReadlinkat,
+  kReadv,
+  kRealpath,
+  kRecvmsg,
+  kRemovexattr,
+  kRename,
+  kRenameat2,
+  kRmdir,
+  kSend,
+  kSendmsg,
+  kSetns,
+  kSetresgid,
+  kSetresgidOfThread,
+  kSetresuid,
+  kSetresuidOfThread,
+  kSetrlimit,
+  kSetsid,
+  kSetxattr,
+  kSigaction,
+  kSignalfd,
+  kSocketpair,
+  kStat,
+  kStatfs,
+  kStatmount,
+  kStatx,
+  kSymlink,
+  kSymlinkat,
+  kSyncFileRange,
+  kSyncfs,
+  kTruncate,
+  kUmount2,
+  kUname,
+  kUnlink,
+  kUnlinkat,
+  kUnshare,
+  kUtimensat,
+  kWrite,
+  kWritev,
+};
+
+// An argument as one number: a pointer's address, and of a smaller one its
+// bits, without a sign.
+template <typename T>
+uint64_t AsNumber(T argument) {
+  if constexpr (std::is_pointer_v<T>) {
+    return std::bit_cast<uint64_t>(argument);
+  } else {
+    return static_cast<uint64_t>(
+        static_cast<std::make_unsigned_t<T>>(argument));
+  }
+}
+
+constexpr size_t kMostArguments = 6;
+
+// A call and what it was given. A text is its first byte and the one after.
+struct LibcCall {
+  Libc function = Libc::kNone;
+  std::array<uint64_t, kMostArguments> arguments = {};
+};
+
+template <typename... T>
+LibcCall CallOf(Libc function, T... arguments) {
+  static_assert(sizeof...(arguments) <= kMostArguments);
+  return {.function = function, .arguments = {AsNumber(arguments)...}};
+}
+
+struct LibcCalls {
+  int calls = 0;
+  LibcCall last;
+  // What it said: any errno, or 0 and any answer that it has.
+  int error = 0;
+  int64_t answer = 0;
+  // The first number in the struct that it filled.
+  uint64_t filled = 0;
+  // statmount(2) alone: the flags of the superblock.
+  uint32_t superblock = 0;
+  // Of read(2) alone: whether it fills the first of the bytes.
+  bool reads = false;
+  // recvmsg(2): how many descriptors came, and that more were sent.
+  uint32_t received = 0;
+  bool cut = false;
+  // close(2), which is no call of those above.
+  int closes = 0;
+  int closed = -1;
+  int closed_before = -1;
+  int close_error = 0;
+};
+// Named proof_, as the state of the stubs is (crux.bzl).
+extern LibcCalls g_libc __asm__("proof_libc_calls");
+
+}  // namespace bedrock
+
+#endif  // BEDROCK_SYSCALLS_PROOF_LIBC_CALLS_H_
