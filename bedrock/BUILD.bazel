@@ -648,4 +648,16 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "tsan_runtime_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tsan_runtime_test.cc"],
+    target_compatible_with = select({
+        "//tools/build_settings:tsan_build": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["@googletest//:gtest_main"],
+)
+
 style_findings_here()

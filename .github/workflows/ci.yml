@@ -52,6 +52,12 @@ jobs:
       - name: Test on BuildBuddy
         if: ${{ steps.buildbuddy.outputs.used == 'true' }}
         run: bazel test --noshow_progress --keep_going //...
+      # Its tests run on this runner (.bazelrc), without root.
+      - name: Test with ThreadSanitizer
+        if: ${{ !cancelled() && steps.buildbuddy.outputs.used == 'true' && matrix.name == 'bedrock' }}
+        run: |
+          bazel test --noshow_progress --keep_going --config=tsan \
+            --test_tag_filters=-requires-root //bedrock/...
       # The rest is for a run without a key.
       - name: Restore Bazel's disk cache
         if: ${{ steps.buildbuddy.outputs.used != 'true' }}
