@@ -40,6 +40,17 @@ TEST(NarrowIntegersTest, ATypeThatHoldsOneHoldsAByte) {
       "  %2 = getelementptr inbounds nuw { ptr, i8 }, ptr %1, i64 0, i2 %x\n");
 }
 
+TEST(NarrowIntegersTest, AVectorKeepsItsBits) {
+  // Its elements lie bit by bit, so wider ones would move what follows.
+  EXPECT_EQ(WidenNarrowIntegers(
+                "%a = type { i8, <4 x i2>, i8, i2 }\n"
+                "%b = type <{ ptr, i2, <{ i3, [4 x <4 x i2>] }>, i2 }>\n"
+                "%\"A<{ i2\" = type { %\"B<{ i2\", i2 }\n"),
+            "%a = type { i8, <4 x i2>, i8, i8 }\n"
+            "%b = type <{ ptr, i8, <{ i8, [4 x <4 x i2>] }>, i8 }>\n"
+            "%\"A<{ i2\" = type { %\"B<{ i2\", i8 }\n");
+}
+
 TEST(NarrowIntegersTest, TheRestStaysAsItIs) {
   constexpr std::string_view kRest =
       "@text = constant [22 x i8] c\"alloca { ptr, i2 } {\\00\"\n"

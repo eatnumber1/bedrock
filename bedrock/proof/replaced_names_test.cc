@@ -2,8 +2,8 @@
 // What the stubs of a proof replace of the code it links is what is written
 // down. `REPLACED` names the file of the symbols that both sides define
 // (bitcode.bzl, replaced_names), `STUBS` the list of what proof_only/stubs.cc
-// may replace, and `BESIDE` has what this proof replaces beside that, by
-// spaces.
+// may replace, `BESIDE` has what this proof replaces beside that, by spaces,
+// and `MAYBE` what it replaces where the code it links has it.
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,10 +42,12 @@ TEST(ReplacedNamesTest, WhatTheStubsReplaceIsWrittenDown) {
                        ReadFileToString(environment["STUBS"]));
   std::vector<std::string> replaced = Names(text);
   std::vector<std::string> beside = Names(environment["BESIDE"]);
+  std::vector<std::string> maybe = Names(environment["MAYBE"]);
   // A proof need not link all that the stubs of every proof may replace.
   EXPECT_THAT(replaced, IsSupersetOf(beside));
   std::vector<std::string> written = NamesOfList(stubs);
   written.insert(written.end(), beside.begin(), beside.end());
+  written.insert(written.end(), maybe.begin(), maybe.end());
   EXPECT_THAT(replaced, IsSubsetOf(written));
 }
 

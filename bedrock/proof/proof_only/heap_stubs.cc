@@ -2,6 +2,8 @@
 // The heap for crux-llvm, which has malloc and free of its own and no operator
 // new: a coroutine's frame and what a container holds come from there. As the
 // real one, it never gives null: a program that is out of memory ends.
+// What crux does not find: memory that is never freed, and a free() of what new
+// gave or the reverse.
 #include <cstddef>
 
 #include "absl/base/nullability.h"

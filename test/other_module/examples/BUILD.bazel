@@ -19,6 +19,7 @@ cc_test(
     srcs = ["midpoint_test.cc"],
     deps = [
         ":midpoint",
+        ":midpoint_named",
         "@bedrock//bedrock/proof:proved_test",
         "@bedrock//bedrock/proof:proved_test_native",
         "@googletest//:gtest",
@@ -36,6 +37,14 @@ proof(
             library = ":midpoint",
             new = "(range.low + range.high) / 2",
             old = "range.low + ((range.high - range.low) / 2)",
+        ),
+        planted(
+            name = "a_third",
+            src = "midpoint.cc",
+            check = "above == below || above == below + 1",
+            library = ":midpoint",
+            new = "/ 3)",
+            old = "/ 2)",
         ),
         planted(
             name = "never_swapped",
@@ -64,6 +73,7 @@ cc_test(
     size = "small",
     srcs = ["count_test.cc"],
     deps = [
+        ":count_named",
         "@bedrock//bedrock/proof:proved_test",
         "@bedrock//bedrock/proof:proved_test_native",
         "@googletest//:gtest",
@@ -80,6 +90,13 @@ proof(
             check = "low <= high",
             new = "if (a == 0 && b < a)",
             old = "if (b < a)",
+        ),
+        planted(
+            name = "distance_off_by_one",
+            src = "count_test.cc",
+            check = "numbers.given() == high - low",
+            new = "co_yield b - a + 1;",
+            old = "co_yield b - a;",
         ),
     ],
     sometimes = ["low != a"],

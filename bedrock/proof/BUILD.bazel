@@ -9,7 +9,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load(":bitcode.bzl", "bitcode")
 load(":crux.bzl", "crux_module", "crux_run")
-load(":proved_test.bzl", "ERRNO_STUBS_REPLACED", "planted", "proof")
+load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "planted", "proof")
 load(":verdict_test.bzl", "verdict_test")
 
 package(default_testonly = True)
@@ -213,8 +213,8 @@ cc_library(
     deps = ["@absl//absl/base:nullability"],
 )
 
-# The errno in a status of //bedrock:status, for a proof that needs it
-# (errno_stubs.cc). ERRNO_STUBS_REPLACED (proved_test.bzl) are its symbols.
+# The errno in a status of //bedrock:status, for a proof with `errnos`
+# (proved_test.bzl).
 cc_library(
     name = "errno_stubs",
     srcs = ["proof_only/errno_stubs.cc"],
@@ -222,8 +222,13 @@ cc_library(
     deps = [
         ":crucible",
         "//bedrock:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings:cord",
+        "@absl//absl/types:source_location",
+        "@absl//absl/types:span",
     ],
 )
 
@@ -232,6 +237,8 @@ cc_library(
     srcs = ["errno_stubs_test.cc"],
     visibility = ["//visibility:public"],
     deps = [
+        ":errno_stubs_carried_named",
+        ":errno_stubs_none_named",
         ":proved_test",
         ":proved_test_native",
         "//bedrock:status",
@@ -251,33 +258,56 @@ cc_test(
     ],
 )
 
-proof(
-    name = "errno_stubs",
-    plants = [
-        planted(
-            name = "an_errno_that_nothing_carries",
-            src = "//bedrock:status.cc",
-            check = "CarriedErrno(absl::CancelledError()) == 0",
-            library = "//bedrock:status",
-            new = "carried.ok() ? *carried : 1",
-            old = "carried.ok() ? *carried : 0",
+[
+    proof(
+        name = "errno_stubs_" + name,
+        errnos = True,
+        plants = [
+            planted(
+                name = plant,
+                src = "//bedrock:status.cc",
+                check = check,
+                library = "//bedrock:status",
+                new = new,
+                old = old,
+            ),
+        ],
+        sometimes = sometimes,
+        source = "errno_stubs_test.cc",
+        test = "ErrnoStubsTest." + test,
+        deps = [
+            "//bedrock:status",
+            "@absl//absl/status",
+            "@googletest//:gtest",
+        ],
+    )
+    for name, test, sometimes, plant, check, old, new in [
+        (
+            "carried",
+            "AStatusCarriesItsErrno",
+            [
+                "error == 0",
+                "error != 0",
+            ],
+            "the_errno_lost",
+            "CarriedErrno(status) == error",
+            "carried.ok() ? *carried : 0",
+            "carried.ok() ? 0 : 0",
         ),
-    ],
-    not_inlined = [ERRNO_STUBS_REPLACED[3]],
-    replaced = ERRNO_STUBS_REPLACED,
-    sometimes = [
-        "status.ok()",
-        "!status.ok()",
-    ],
-    source = "errno_stubs_test.cc",
-    stubs = [":errno_stubs"],
-    test = "ErrnoStubsTest.AStatusCarriesItsErrno",
-    deps = [
-        "//bedrock:status",
-        "@absl//absl/status",
-        "@googletest//:gtest",
-    ],
-)
+        (
+            "none",
+            "AnotherErrorCarriesNone",
+            [
+                "status.ok()",
+                "!status.ok()",
+            ],
+            "an_errno_that_nothing_carries",
+            "CarriedErrno(status) == 0",
+            "carried.ok() ? *carried : 0",
+            "carried.ok() ? *carried : 1",
+        ),
+    ]
+]
 
 cc_library(
     name = "proved_test_native_test_lib",
@@ -301,6 +331,80 @@ cc_test(
         ":proved_test_native_test_lib",
         "@googletest//:gtest_main",
     ],
+)
+
+# A mistake planted in a library with local_defines.
+cc_library(
+    name = "defined_step",
+    srcs = ["proof_only/defined_step.cc"],
+    hdrs = ["proof_only/defined_step.h"],
+    local_defines = ["DEFINED_STEP=1"],
+)
+
+cc_library(
+    name = "planted_test_lib",
+    srcs = ["planted_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":defined_step",
+        ":planted_named",
+        ":proved_test",
+        ":proved_test_native",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "planted_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":planted_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "planted",
+    plants = [
+        planted(
+            name = "no_step",
+            src = "proof_only/defined_step.cc",
+            check = "NextOf(value) == value + 1",
+            library = ":defined_step",
+            new = "return value;",
+            old = "return value + DEFINED_STEP;",
+        ),
+    ],
+    sometimes = ["NextOf(value) == 0"],
+    source = "planted_test.cc",
+    test = "PlantedTest.ALibraryKeepsItsDefines",
+    deps = [
+        ":defined_step",
+        "@googletest//:gtest",
+    ],
+)
+
+# The SOMETIMES of a body are those of its `proof` (proved_test.bzl).
+cc_library(
+    name = "sometimes_listed_test_lib",
+    srcs = ["sometimes_listed_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/log:check",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+    alwayslink = True,
 )
 
 # What the stubs of a proof replace (proved_test.bzl).
@@ -364,6 +468,60 @@ cc_library(
         ("expect_that", "ExpectThat", "gtest"),
         ("assert_eq", "AssertEq", "gtest"),
         ("add_failure", "AddFailure", "no-body"),
+    ]
+]
+
+# What a status of errno_stubs cannot answer is red.
+[
+    (
+        cc_library(
+            name = "errno_refusals_%s_lib" % name,
+            srcs = ["proof_only/harness_errno_refusals.cc"],
+            local_defines = ["BEDROCK_PROOF"],
+            deps = [
+                ":proved_test",
+                "//bedrock:status",
+                "@absl//absl/status",
+                "@absl//absl/strings:cord",
+            ],
+        ),
+        bitcode(
+            name = "errno_refusals_%s_bc" % name,
+            dep = ":errno_refusals_%s_lib" % name,
+            last = [":errno_stubs"],
+            not_inlined = ERRNOS_NOT_INLINED,
+            only_needed = True,
+            overrides = [
+                ":heap_stubs",
+                ":proved_test_stubs",
+                ":stubs",
+            ],
+        ),
+        crux_module(
+            "errno_refusals_%s_module" % name,
+            ":errno_refusals_%s_bc" % name,
+            extract = False,
+        ),
+        crux_run(
+            "errno_refusals_%s_crux" % name,
+            ":errno_refusals_%s_module" % name,
+            entry = "proof_ErrnoRefusals_" + entry,
+            strategy = "always-merge",
+        ),
+        verdict_test(
+            "errno_refusals_%s_canary_test" % name,
+            "errno_refusals_" + name,
+            ["found", "'%s'" % what],
+        ),
+    )
+    for name, entry, what in [
+        ("message", "Message", "no text of an error"),
+        ("to_string", "ToString", "no text of an error"),
+        ("get_payload", "GetPayload", "no payload of an error"),
+        ("erase_payload", "ErasePayload", "no payload of an error"),
+        ("for_each_payload", "ForEachPayload", "no payload of an error"),
+        ("source_locations", "SourceLocations", "no source location of an error"),
+        ("equality", "Equality", "no equality of two errors of one code"),
     ]
 ]
 

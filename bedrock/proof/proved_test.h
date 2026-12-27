@@ -15,6 +15,9 @@
 // the proof too, but with no name (other_checks in BUILD.bazel). The file's
 // ordinary TESTs are compiled into that build too, and never run there.
 
+// A PROVED_TEST or a PROOF that no `proof` names does not link: what `proof`
+// makes as NAME_named, which the cc_test depends on, has its symbol.
+
 // SOMETIMES(condition) says that some value makes the condition true, so that
 // what is checked is not true of nothing. A run of crux of its own (VACUITY)
 // has to find such a value, and so does the native run among its values.
@@ -63,13 +66,18 @@ namespace dcfs {
 using namespace bedrock;
 }  // namespace dcfs
 
-// The body's symbol is the entry point of crux's run (crux.bzl, `entry`).
+// The body's symbol is the entry point of crux's run (crux.bzl, `entry`). The
+// section is there so that the linker looks for the symbol of NAME_named.
 #define PROVED_TEST(suite, name)                                             \
+  asm(".pushsection .proof_names,\"awR\"; .quad no_proof_names_" #suite      \
+      "_" #name "; .popsection");                                            \
   [[gnu::used]] void suite##_##name##_Body() asm("proof_" #suite "_" #name); \
   TEST(suite, name) { ::bedrock::RunOnManyValues(suite##_##name##_Body); }   \
   void suite##_##name##_Body()
 
 #define PROOF(suite, name)                                                   \
+  asm(".pushsection .proof_names,\"awR\"; .quad no_proof_names_" #suite      \
+      "_" #name "; .popsection");                                            \
   [[gnu::used]] void suite##_##name##_Body() asm("proof_" #suite "_" #name); \
   void suite##_##name##_Body()
 
