@@ -6,10 +6,11 @@
 // CONFIG_VM_EVENT_COUNTERS prints no pgscan_kswapd and no pgscan_direct line,
 // and a sum over lines that are not there is 0, which passed every check that
 // nothing was reclaimed. Each of the two missing is an error that names it,
-// not a sum. The real testutil and guest/init's mem_report run here
-// over canned /proc/vmstat files (VMSTAT_FILE). Environment, from BUILD.bazel:
-// BUSYBOX, TESTUTIL, INIT.
-#include <cstddef>
+// not a sum. The real testutil runs here, and guest/init's report
+// (guest/init_report.h) over it, on canned /proc/vmstat files (VMSTAT_FILE).
+// Environment, from BUILD.bazel: BUSYBOX, TESTUTIL.
+#include <sys/types.h>
+
 #include <memory>
 #include <string>
 #include <string_view>
@@ -20,12 +21,15 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
-#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/guest/init_report.h"
+#include "test/qemu/guest/init_tools.h"
 #include "test/qemu/test_environment_value.h"
 
 namespace dcfs {
@@ -39,27 +43,15 @@ constexpr std::string_view kFull =
     "nr_free_pages 5\npgscan_kswapd 10\npgscan_direct 3\n"
     "pgscan_khugepaged 100\nslabs_scanned 7\n";
 
-std::string ReadText(std::string_view variable) {
-  absl::StatusOr<std::string> text =
-      ReadFileToString(TestEnvironmentValue(variable));
-  if (!text.ok()) {
-    ADD_FAILURE() << variable << ": " << text.status();
-    return "";
-  }
-  return *std::move(text);
-}
-
 class ReclaimCountersTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(
-        BusyboxShell shell,
-        BusyboxShell::Create({"cat", "dirname", "grep", "head", "sed"}));
+    ASSERT_OK_AND_ASSIGN(BusyboxShell shell, BusyboxShell::Create({"cat"}));
     shell_ = std::make_unique<BusyboxShell>(std::move(shell));
-    ASSERT_OK_AND_ASSIGN(std::string testutil,
+    ASSERT_OK_AND_ASSIGN(testutil_,
                          syscalls::realpath(TestEnvironmentValue("TESTUTIL")));
     // The guest has testutil on its PATH; here it is a function of the shell.
-    shell_->AddFunction("testutil", absl::StrCat("'", testutil, "' \"$@\""));
+    shell_->AddFunction("testutil", absl::StrCat("'", testutil_, "' \"$@\""));
     ASSERT_THAT(shell_->WriteFile("vmstat", kFull), absl_testing::IsOk());
   }
 
@@ -90,39 +82,30 @@ class ReclaimCountersTest : public testing::Test {
     return out.ok() ? *out : "";
   }
 
-  // guest/init's mem_report, cut out of it, over `vmstat`: the sampler's last
-  // line is canned, and what the kernel log and oops scans would add is
-  // nothing.
-  // `no_testutil`: testutil is a command that fails and prints nothing, as
-  // where a guest's initramfs has none.
-  std::string MemReport(const std::string &vmstat, std::string base,
-                        bool no_testutil = false) {
-    std::string init = ReadText("INIT");
-    size_t start = init.find("\nmem_report() {\n");
-    size_t end = init.find("\n}\n", start);
-    EXPECT_NE(start, std::string::npos);
-    EXPECT_NE(end, std::string::npos);
-    EXPECT_THAT(shell_->WriteFile("memstat", "MEM total=1 samples=1\n"),
-                absl_testing::IsOk());
-    EXPECT_THAT(
-        shell_->WriteFile("mem_report.sh", init.substr(start, end + 3 - start)),
-        absl_testing::IsOk());
-    return Run(R"sh(
-      . "$1"
-      MEMSTAT=$2 RECLAIM_BASE=$3 MEM_SAMPLER_PID=
-      kill() { return 0; }
-      dmesg() { return 0; }
-      kernel_oops() { return 0; }
-      if [ -n "$4" ]; then testutil() { return 127; }; fi
-      mem_report
-    )sh",
-               vmstat,
-               {shell_->Path("mem_report.sh"), shell_->Path("memstat"),
-                std::move(base), no_testutil ? "1" : ""});
+  // What guest/init reports of a sampler's last line, over `vmstat`, one line
+  // each. `testutil`: whether the guest has one.
+  std::string MemReport(const std::string &vmstat, std::string_view base,
+                        bool testutil = true) {
+    constexpr mode_t kMode = 0700;
+    std::string bin = shell_->Path("guest_bin");
+    EXPECT_THAT(syscalls::mkdir(bin, kMode), absl_testing::IsOk());
+    if (testutil) {
+      EXPECT_THAT(syscalls::symlink(testutil_, absl::StrCat(bin, "/testutil")),
+                  absl_testing::IsOk());
+    }
+    Environment environment({{"VMSTAT_FILE", vmstat}});
+    std::string profile = TestEnvironmentValue("LLVM_PROFILE_FILE");
+    if (!profile.empty()) {
+      environment = environment.With("LLVM_PROFILE_FILE", profile);
+    }
+    return absl::StrJoin(MemoryLines(InitTools(bin, std::move(environment)),
+                                     "MEM total=1 samples=1", base),
+                         "\n");
   }
 
   // Set by SetUp, before any test body runs.
   absl_nullable std::unique_ptr<BusyboxShell> shell_;
+  std::string testutil_;
 };
 
 TEST_F(ReclaimCountersTest, TheTwoPageCountersAreSummedAndSlabsAreAlongside) {
@@ -176,7 +159,7 @@ TEST_F(ReclaimCountersTest, TheReportHasTheReadingsAndTheBase) {
 TEST_F(ReclaimCountersTest, TheMemLineCarriesTheCountersAndTheBase) {
   EXPECT_THAT(MemReport(shell_->Path("vmstat"), "6 2"),
               Eq("MEM total=1 samples=1 reclaim_scans=7 slabs_scanned=5 "
-                 "pgscan_now=13 pgscan_base=6\nrc=0\n"));
+                 "pgscan_now=13 pgscan_base=6"));
 }
 
 TEST_F(ReclaimCountersTest, AMissingCounterIsAKernelOopsLineOfTheRun) {
@@ -190,9 +173,9 @@ TEST_F(ReclaimCountersTest, AMissingCounterIsAKernelOopsLineOfTheRun) {
 
 TEST_F(ReclaimCountersTest, ATestutilThatGivesNoLineIsAKernelOopsLineToo) {
   std::string out =
-      MemReport(shell_->Path("vmstat"), "6 2", /*no_testutil=*/true);
+      MemReport(shell_->Path("vmstat"), "6 2", /*testutil=*/false);
   EXPECT_THAT(out, HasSubstr("MEM total=1 samples=1\nKERNEL-OOPS: testutil "
-                             "reclaim-report gave no line\n"));
+                             "reclaim-report gave no line"));
   EXPECT_THAT(out, Not(HasSubstr("reclaim_scans=")));
 }
 
@@ -218,9 +201,15 @@ TEST_F(ReclaimCountersTest, WrongCommandsAreRefused) {
   }
 }
 
-TEST_F(ReclaimCountersTest, OnlyTestutilNamesTheCounters) {
-  EXPECT_THAT(ReadText("INIT"), Not(HasSubstr("pgscan_")))
-      << "guest/init names a reclaim counter itself";
+// The base of a guest whose kernel lacks a counter: the report names it.
+TEST_F(ReclaimCountersTest, ThereIsABaseWithoutTheCounters) {
+  EXPECT_EQ(ReclaimBase(InitTools(shell_->Path("bin"), Environment())), "0 0");
+}
+
+TEST_F(ReclaimCountersTest, ASamplerWithNoLineIsNotReported) {
+  EXPECT_THAT(
+      MemoryLines(InitTools(shell_->Path("bin"), Environment()), "", "0 0"),
+      testing::IsEmpty());
 }
 
 }  // namespace

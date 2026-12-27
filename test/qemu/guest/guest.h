@@ -139,7 +139,7 @@ absl::Status CompareTrees(std::string_view a, std::string_view b);
 // The read requests ("rios") that the tasks of a cgroup issued to the block
 // device major:minor, from the text of the cgroup's io.stat (one line per
 // device: "8:16 rbytes=.. wbytes=.. rios=.. wios=.. dbytes=.. dios=.."; the
-// same fields guest/cost_lib.sh `cost_cgroup_io` sums); 0
+// same fields cost_report.cc sums); 0
 // when the device has no line (nothing of the cgroup has touched it yet).
 // Error if a line of the device has no rios field.
 absl::StatusOr<uint64_t> CgroupReadRequests(std::string_view io_stat,

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What a guest test prints when it reaches the request its target's power
-// cut names (row F1540 b2). A cut boot never reaches guest/init's mem_report,
+// cut names (row F1540 b2). A cut boot never reaches guest/init's report,
 // which prints the kernel log's out-of-memory and oops lines that the console
-// (loglevel=3) hides, so the test prints them here, as mem_report does, and
+// (loglevel=3) hides, so the test prints them here, as init does, and
 // then kUmlCutArmedMarker: UmlVerdict::CutFailureReason then sees a failure
 // before the cut as it would at the end of any boot.
 #ifndef TEST_QEMU_GUEST_CUT_ARM_H_
@@ -16,16 +16,17 @@
 
 namespace dcfs {
 
-// guest/init's mem_report pattern of the OOM killer's lines (`grep -i -E`),
-// which guest/lib.sh's dmesg_oom_lines repeats: cut_arm_test checks that
-// this is init's, and run_qemu_verdict_test that lib.sh's is.
+// The words of the OOM killer's lines, as a pattern of `grep -i -E`, which
+// guest/lib.sh's dmesg_oom_lines repeats: run_qemu_verdict_test checks that.
 inline constexpr std::string_view kMemOomPattern =
     "out of memory|oom-kill|killed process";
 
-// The lines for `kernel_log` (one message per line, as dmesg prints it):
-// its out-of-memory lines as guest/init's mem_report prints them (lines
-// with a word of kMemOomPattern in any case, the first 10, each after
-// "MEM-OOM: "), then KernelOopsReport's lines, then kUmlCutArmedMarker.
+// The out-of-memory lines of `kernel_log` (one message per line, as dmesg
+// prints it), which guest/init reports before the verdict: the first 10 with a
+// word of kMemOomPattern in any case, each after "MEM-OOM: ".
+std::vector<std::string> OutOfMemoryLines(std::string_view kernel_log);
+
+// OutOfMemoryLines, then KernelOopsReport's lines, then kUmlCutArmedMarker.
 std::vector<std::string> CutArmLines(std::string_view kernel_log);
 
 // Reads the kernel's ring buffer (klogctl's SIZE_BUFFER and READ_ALL, as

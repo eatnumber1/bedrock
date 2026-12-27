@@ -6,18 +6,13 @@
 // console (loglevel=3) never showed it.
 #include "test/qemu/guest/cut_arm.h"
 
-#include <cstddef>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "absl/strings/str_cat.h"
-#include "bedrock/testonly/assert_ok_and_assign.h"
-#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/cut_boot.h"
-#include "test/qemu/test_environment_value.h"
 #include "test/qemu/uml_verdict.h"
 
 namespace dcfs {
@@ -45,7 +40,7 @@ TEST(CutArmTest, AQuietKernelLogArmsTheCutAlone) {
   EXPECT_THAT(CutBootReason(log), IsEmpty());
 }
 
-// The OOM killer's lines, as guest/init's mem_report prints them.
+// The OOM killer's lines, as guest/init prints them.
 TEST(CutArmTest, AnOutOfMemoryKillBeforeTheCutFailsTheCutBoot) {
   std::string log =
       "[    2.1] hog invoked oom-killer: gfp_mask=0x140cca\n"
@@ -72,20 +67,17 @@ TEST(CutArmTest, AKernelWarningBeforeTheCutFailsTheCutBoot) {
               HasSubstr("kernel failure in the guest: KERNEL-OOPS:"));
 }
 
-// The OOM pattern is guest/init's, word for word: its `grep -i -E '...'` in
-// mem_report.
-TEST(CutArmTest, TheOomPatternIsGuestInits) {
-  std::string init_path = TestEnvironmentValue("GUEST_INIT");
-  ASSERT_FALSE(init_path.empty())
-      << "GUEST_INIT is not set (the BUILD sets it)";
-  ASSERT_OK_AND_ASSIGN(std::string init, ReadFileToString(init_path));
-  constexpr std::string_view kGrep = "dmesg 2>/dev/null | grep -i -E '";
-  std::size_t at = init.find(kGrep);
-  ASSERT_NE(at, std::string::npos) << "no OOM grep in guest/init";
-  std::size_t from = at + kGrep.size();
-  std::size_t to = init.find('\'', from);
-  ASSERT_NE(to, std::string::npos);
-  EXPECT_EQ(init.substr(from, to - from), kMemOomPattern);
+// Ten are enough to say what happened, whatever else follows.
+TEST(CutArmTest, TheFirstTenOutOfMemoryLinesAreReported) {
+  constexpr int kKilled = 12;
+  std::string log;
+  for (int i = 0; i < kKilled; ++i) {
+    absl::StrAppend(&log, "quiet\nKILLED process ", i, "\n");
+  }
+  std::vector<std::string> lines = OutOfMemoryLines(log);
+  ASSERT_THAT(lines, testing::SizeIs(10));
+  EXPECT_EQ(lines.front(), "MEM-OOM: KILLED process 0");
+  EXPECT_EQ(lines.back(), "MEM-OOM: KILLED process 9");
 }
 
 }  // namespace

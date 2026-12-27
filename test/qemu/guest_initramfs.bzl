@@ -32,8 +32,7 @@ def guest_initramfs(
     files = {
         "bin/busybox": own("//test/env:busybox"),
         "bin/testutil": own("//test/qemu:stripped/testutil"),
-        "init": own("//test/qemu:guest/init"),
-        "tests/cost_lib.sh": own("//test/qemu:guest/cost_lib.sh"),
+        "init": own("//test/qemu:stripped/init"),
     } | {
         "bin/" + program: own("//test/qemu:guest_bin/" + program)
         for program in [

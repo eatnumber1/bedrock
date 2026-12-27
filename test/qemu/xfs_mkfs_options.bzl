@@ -6,7 +6,7 @@ does not, and dcfs's xfs tests need them (fs/xfs/libxfs/xfs_format.h:
 XFS_SB_FEAT_INCOMPAT_EXCHRANGE, XFS_SB_FEAT_INCOMPAT_PARENT). The value is a
 comma-joined word list, which the runners (run_qemu, uml_runner) read as
 the word `dcfs_xfs_mkfs=` of the kernel command line and format the disks of
-the host with, and which the guest's scripts and tests (guest/ramdisk_lib.sh,
+the host with, and which the guest's scripts and tests (guest/init_ram_disks.cc,
 guest/dcfs_xfstests_plan.h, guest/sync_point_cost_test.cc) read from the same word.
 //test/qemu:xfs_features_test checks that an xfs a guest test gets has them.
 """

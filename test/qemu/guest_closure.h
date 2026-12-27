@@ -18,7 +18,7 @@
 
 namespace dcfs {
 
-// The text of each guest script, by file name ("lib.sh", "init").
+// The text of each guest script, by file name ("lib.sh").
 using GuestClosureTexts = absl::btree_map<std::string, std::string>;
 
 // The files of `texts` that `text` names in a line that is not a comment: a
@@ -27,32 +27,27 @@ using GuestClosureTexts = absl::btree_map<std::string, std::string>;
 std::vector<std::string> GuestClosureNames(std::string_view text,
                                            const GuestClosureTexts &texts);
 
-// The files each of `texts` but "init" needs, every one it names and every
+// The files each of `texts` needs, every one it names and every
 // one those name, itself left out; by file name, sorted.
 absl::btree_map<std::string, std::vector<std::string>> GuestClosures(
     const GuestClosureTexts &texts);
 
 struct GuestClosureScripts {
   // The uncompressed cpio archive of the scripts the guest gets after the
-  // image: /tests/<name> for each of `list` that the image does not hold.
+  // image: /tests/<name> for each of `list`.
   std::string archive;
-  // The file names of the test's scripts and everything they need, those of
-  // the image too. Sorted.
+  // The file names of the test's scripts and everything they need. Sorted.
   std::vector<std::string> list;
 };
 
 // What the guest of the test that runs `script` (a file name) gets: the
-// script, its closure, and the scripts guest/init adds for RAM disks
-// (ramdisk_lib.sh) and a systemd image (systemd_install.sh, of the test's
-// package), less `image`, the scripts the image holds. An error if guest/init
-// names a script other than those of `image` and the two, if an image script
-// needs another, or if `script` is not one of `texts`. An empty `script` is a
-// test that runs a binary of its systemd image: the archive holds what the
-// image needs alone. The archive also holds /bin/<name> of each of `helpers`
-// (name to bytes).
+// script, its closure, and with `systemd` the script that guest/init runs for a
+// systemd image (systemd_install.sh, of the test's package) and its closure. An
+// error if `script` is not one of `texts`. An empty `script` is a test that
+// runs a binary of its image: the archive holds what the image needs alone. The
+// archive also holds /bin/<name> of each of `helpers` (name to bytes).
 absl::StatusOr<GuestClosureScripts> GuestClosureScriptsFor(
-    const GuestClosureTexts &texts, std::string_view script, bool ram_disks,
-    bool systemd, const std::vector<std::string> &image,
+    const GuestClosureTexts &texts, std::string_view script, bool systemd,
     const absl::btree_map<std::string, std::string> &helpers = {});
 
 // The rare helpers (programs of /bin that only some guests run, and so are

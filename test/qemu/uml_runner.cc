@@ -826,8 +826,8 @@ std::optional<char> MakeTestDisks(const Options &options,
 // The coverage disk of a boot: an empty image after the test's `disks` and
 // the rootfs (`rootfs_letter`), as under QEMU (an ext guest with no disk has
 // the raw vda before it). The guest writes a tar of its profiles to it
-// (guest/init, dump_profraw). Adds its ubd word to `ubds` and returns its
-// letter, or nullopt, having said why.
+// (guest/init_report.h, DumpProfiles). Adds its ubd word to `ubds` and returns
+// its letter, or nullopt, having said why.
 std::optional<char> MakeCoverageDisk(const Options &options,
                                      const std::string &directory,
                                      const std::vector<UmlDisk> &disks,
@@ -915,7 +915,7 @@ std::vector<std::string> KernelCommand(const Options &options,
   }
   command.insert(command.end(), ubds.begin(), ubds.end());
   if (coverage_letter != '\0') {
-    // guest/init's dump_profraw writes the profiles' tar here.
+    // guest/init's DumpProfiles writes the profiles' tar here.
     command.push_back(
         absl::StrCat("dcfs_cov=/dev/vd", std::string(1, coverage_letter)));
   }
