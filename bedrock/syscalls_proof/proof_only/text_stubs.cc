@@ -11,8 +11,10 @@
 
 namespace bedrock {
 
-// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names (the
-// `__asm__` of each).
+// The linker resolves these names (the `__asm__` of each), and each returns the
+// type that its symbol returns.
+// NOLINTBEGIN(misc-use-internal-linkage,modernize-use-string-view)
+
 // The text of an error, which nothing reads.
 std::string FormatNothing(std::string_view, std::span<const void *>) __asm__(
     "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_"
@@ -76,6 +78,6 @@ void LogFlush(void *absl_nonnull) {}
 void LogEnd(void *absl_nonnull) __asm__(
     "_ZN4absl12lts_2026081712log_internal10LogMessageD1Ev");
 void LogEnd(void *absl_nonnull) {}
-// NOLINTEND(misc-use-internal-linkage)
+// NOLINTEND(misc-use-internal-linkage,modernize-use-string-view)
 
 }  // namespace bedrock

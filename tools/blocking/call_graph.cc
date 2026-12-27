@@ -316,7 +316,8 @@ void Reader::ReadValue(std::string_view line) {
   std::string value;
   std::string from;
   if (RE2::PartialMatch(line, *kVariable, &value)) {
-    body_.variable_of[value] = value;
+    std::string variable = value;
+    body_.variable_of[value] = std::move(variable);
   } else if (RE2::PartialMatch(line, *kFrom, &value, &from)) {
     std::string variable = body_.variable_of[from];
     body_.variable_of[value] = std::move(variable);
@@ -400,14 +401,14 @@ void Reader::ReadMetadata(std::string_view line) {
   std::string first;
   std::string second;
   if (RE2::PartialMatch(line, *kLocation, &number, &first, &second)) {
-    lines_[number] = first;
-    scopes_[number] = second;
+    lines_[number] = std::move(first);
+    scopes_[number] = std::move(second);
   } else if (RE2::PartialMatch(line, *kFile, &number, &first)) {
-    files_[number] = first;
+    files_[number] = std::move(first);
   } else if (RE2::PartialMatch(line, *kScope, &number, &first)) {
-    file_of_[number] = first;
+    file_of_[number] = std::move(first);
     if (RE2::PartialMatch(line, *kLine, &second)) {
-      lines_[number] = second;
+      lines_[number] = std::move(second);
     }
   }
 }
