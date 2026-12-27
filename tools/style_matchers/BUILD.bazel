@@ -1,3 +1,4 @@
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//tools:style_checks.bzl", "style_findings")
 
@@ -23,6 +24,16 @@ label_flag(
     visibility = ["//visibility:public"],
 )
 
+# The namespaces that the project's code lies in, at the top level. A module
+# with others names them in its .bazelrc:
+#   build --@bedrock//tools/style_matchers:namespaces=co
+string_flag(
+    name = "namespaces",
+    build_setting_default = "dcfs,bedrock",
+    make_variable = "NAMESPACES",
+    visibility = ["//visibility:public"],
+)
+
 # The configuration clang-tidy runs with (//tools:style_checks.bzl): .clang-tidy
 # plus a custom check per matcher file, made from them by
 # //tools/style:tidy_config_maker at build time and never checked in, so it
@@ -39,7 +50,9 @@ genrule(
     outs = ["tidy_config.yaml"],
     cmd = "$(location //tools/style:tidy_config_maker) " +
           "$(location :clang_tidy_config) " +
-          "$(location //tools:raw_syscalls_names.txt) $(locations :matchers) >$@",
+          "$(location //tools:raw_syscalls_names.txt) '$(NAMESPACES)' " +
+          "$(locations :matchers) >$@",
+    toolchains = [":namespaces"],
     tools = ["//tools/style:tidy_config_maker"],
     visibility = ["//visibility:public"],
 )

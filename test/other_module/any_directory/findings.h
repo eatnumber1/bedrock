@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// One finding of a matcher and one of clang-tidy, in a directory whose name
-// bedrock does not know. examples/style_checks_allow.txt has both, so
+// Two findings of the matchers and one of clang-tidy, in a directory whose name
+// bedrock does not know. examples/style_checks_allow.txt has them, so
 // //examples:style_checks_test fails if the lint does not report them.
 #ifndef ANY_DIRECTORY_FINDINGS_H_
 #define ANY_DIRECTORY_FINDINGS_H_
 
-namespace dcfs {
+namespace other {
+
+namespace inner {
+int Declared();
+}  // namespace inner
 
 inline int lower_case(int value) { return value; }
 
@@ -14,6 +18,6 @@ inline int Twice(int value) {
   return Doubled;
 }
 
-}  // namespace dcfs
+}  // namespace other
 
 #endif  // ANY_DIRECTORY_FINDINGS_H_

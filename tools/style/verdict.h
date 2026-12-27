@@ -3,6 +3,7 @@
 #ifndef DCFS_TOOLS_STYLE_VERDICT_H_
 #define DCFS_TOOLS_STYLE_VERDICT_H_
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -19,8 +20,10 @@ namespace dcfs {
 
 // The files that the verdict reads the findings against.
 struct StyleLists {
-  std::string allowlist;       // tools/style_checks_allow.txt
-  std::string thin_allowlist;  // tools/thin_syscall_twin_sites.txt
+  std::string allowlist;  // tools/style_checks_allow.txt
+  // tools/thin_syscall_twin_sites.txt. None: the project has no Backing* layer,
+  // and no call of a thin function is a finding.
+  std::optional<std::string> thin_allowlist = "";
   // tools/unordered_walk_sites.txt, where the comment above each line says
   // why the order of the walk cannot escape.
   std::string walk_allowlist;

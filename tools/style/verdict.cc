@@ -127,13 +127,15 @@ absl::StatusOr<std::vector<std::string>> AllowlistsProblems(
   };
   std::vector<List> each = {
       {.text = lists.allowlist, .words = kStyleWords, .rule = ""},
-      {.text = lists.thin_allowlist,
-       .words = kThinWords,
-       .rule = kThinTwinRule},
       {.text = lists.walk_allowlist,
        .words = kWalkWords,
        .rule = kUnorderedRule},
   };
+  if (lists.thin_allowlist.has_value()) {
+    each.push_back({.text = *lists.thin_allowlist,
+                    .words = kThinWords,
+                    .rule = kThinTwinRule});
+  }
   auto in_scope = [scope](const FindingKey &key) {
     return scope == nullptr || scope->contains(key.file);
   };

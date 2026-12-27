@@ -382,10 +382,34 @@ void AppendCheck(const CustomCheck &check, std::string &config) {
   }
 }
 
+// What the matchers know of the project's `namespaces`, at least one.
+std::vector<std::string> NamespaceLets(
+    std::span<const std::string_view> namespaces) {
+  std::vector<std::string> names;
+  std::vector<std::string> qualifiers;
+  for (std::string_view name : namespaces) {
+    names.push_back(absl::StrCat("\"::", name, "\""));
+    qualifiers.push_back(absl::StrCat(
+        "allOf(loc(specifiesNamespace(hasName(", names.back(),
+        "))), hasAncestor(namespaceDecl(hasName(", names.back(), "))))"));
+  }
+  std::string qualifier = absl::StrJoin(qualifiers, ", ");
+  // clang-query's anyOf takes no fewer than two.
+  if (qualifiers.size() > 1) {
+    qualifier = absl::StrCat("anyOf(", qualifier, ")");
+  }
+  return {absl::StrCat("let projectNamespace hasAnyName(",
+                       absl::StrJoin(names, ", "), ")"),
+          "let projectSyscalls namespaceDecl(hasName(\"syscalls\"), "
+          "hasDeclContext(namespaceDecl(projectNamespace)))",
+          absl::StrCat("let projectQualifier ", qualifier)};
+}
+
 // The `let`s that every matcher file is given.
 std::vector<std::string> Prelude(const QueryFiles &queries,
-                                 std::string_view libc_names) {
-  std::vector<std::string> prelude;
+                                 std::string_view libc_names,
+                                 std::span<const std::string_view> namespaces) {
+  std::vector<std::string> prelude = NamespaceLets(namespaces);
   auto functions = queries.find(kFunctionsFile);
   if (functions != queries.end()) {
     for (const Command &command : Commands(functions->second)) {
@@ -505,13 +529,23 @@ absl::Status CheckHeaderFilter(std::string_view tidy_config) {
   return absl::OkStatus();
 }
 
-absl::StatusOr<std::string> TidyConfig(std::string_view tidy_config,
-                                       const QueryFiles &queries,
-                                       std::string_view libc_names) {
+absl::StatusOr<std::string> TidyConfig(
+    std::string_view tidy_config, const QueryFiles &queries,
+    std::string_view libc_names, std::span<const std::string_view> namespaces) {
+  static const absl::NoDestructor<RE2> kName(R"([A-Za-z_]\w*)");
+  if (namespaces.empty()) {
+    return InvalidArgumentErrorBuilder() << "the project has no namespace";
+  }
+  for (std::string_view name : namespaces) {
+    if (!RE2::FullMatch(name, *kName)) {
+      return InvalidArgumentErrorBuilder()
+             << "\"" << name << "\" is no name of a namespace at the top level";
+    }
+  }
   static const absl::NoDestructor<RE2> kComment(R"((?m)^[ \t]*#[^\n]*\n)");
   static const absl::NoDestructor<RE2> kChecks(
       R"((?m)(^Checks:[^\n]*\n(\s+)-\*,\n))");
-  CheckMaker maker(Prelude(queries, libc_names));
+  CheckMaker maker(Prelude(queries, libc_names, namespaces));
   for (const auto &[name, text] : queries) {
     maker.Add(name, text);
   }

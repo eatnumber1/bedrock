@@ -130,8 +130,8 @@ constexpr MatcherFix kMatcherFixes[] = {
             "keep its address too (rare), with a comment that says why",
      .rule_file = "hash-table-choice.md"},
     {.rule = "nested_dcfs_namespace",
-     .fix = "put the code in namespace dcfs itself (only dcfs::syscalls and "
-            "dcfs::sqlite3 are nested)",
+     .fix = "put the code in the project's namespace itself (only `syscalls`, "
+            "and dcfs::sqlite3, are nested)",
      .rule_file = "flat-namespaces.md"},
     {.rule = "optional_ref_argument",
      .fix = "take absl::optional_ref<const T>, or std::optional<T> by value "
@@ -193,8 +193,10 @@ constexpr MatcherFix kMatcherFixes[] = {
      .fix = "call the Backing* twin of the thin function",
      .rule_file = "backing-syscalls-only-in-backing.md"},
     {.rule = "top_level_namespace",
-     .fix = "put the code in namespace dcfs, or in bedrock if it is "
-            "bedrock/'s",
+     .fix =
+         "put the code in the project's namespace: dcfs, or bedrock if it is "
+         "bedrock/'s; the flag //tools/style_matchers:namespaces of "
+         "bedrock names those of another project",
      .rule_file = "flat-namespaces.md"},
     {.rule = "unordered_walk",
      .fix = "sort the walk, or list it with the reason its order cannot "

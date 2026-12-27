@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/style/query_files.h"
 
+#include <array>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,6 +39,8 @@ constexpr std::string_view kFunctions =
     "hasBody(compoundStmt().bind(\"function_body\")))"
     ".bind(\"function_with_body\")\n";
 
+constexpr std::array<std::string_view, 2> kNamespaces = {"dcfs", "bedrock"};
+
 QueryFiles WithBannedStd(std::string_view text) {
   return {{std::string(kFunctionsFile), std::string(kFunctions)},
           {"banned_std", std::string(text)}};
@@ -47,7 +50,8 @@ TEST(TidyConfigTest, EnablesTheMatchersAfterTheCatchAllDenial) {
   ASSERT_OK_AND_ASSIGN(
       std::string config,
       TidyConfig(kTidy,
-                 {{std::string(kFunctionsFile), std::string(kFunctions)}}, ""));
+                 {{std::string(kFunctionsFile), std::string(kFunctions)}}, "",
+                 kNamespaces));
   EXPECT_THAT(config,
               AllOf(HasSubstr("Checks: >\n  -*,\n  custom-*,\n  google-*,"),
                     HasSubstr("CheckOptions:\n  misc-a.B: 1\n")));
@@ -60,26 +64,37 @@ TEST(TidyConfigTest, AMatcherIsACheckBehindThePrelude) {
                  WithBannedStd("# comment\nlet bad namedDecl(hasName(\"x\"))\n"
                                "match varDecl(hasType(bad),\n"
                                "  ours).bind(\"banned_std\")\n"),
-                 ""));
+                 "", kNamespaces));
   EXPECT_THAT(
       config,
-      HasSubstr("  - Name: banned-std\n"
-                "    Query: |\n"
-                "      let ours isExpansionInFileMatching(\"(^|/)dcfs/\")\n"
-                "      let bad namedDecl(hasName(\"x\"))\n"
-                "      match varDecl(hasType(bad),   ours)"
-                ".bind(\"banned_std\")\n"
-                "    Diagnostic:\n"
-                "      - BindName: banned_std\n"
-                "        Message: \"banned_std\"\n"
-                "        Level: Warning\n"));
+      HasSubstr(
+          "  - Name: banned-std\n"
+          "    Query: |\n"
+          "      let projectNamespace hasAnyName(\"::dcfs\", "
+          "\"::bedrock\")\n"
+          "      let projectSyscalls namespaceDecl(hasName(\"syscalls\"), "
+          "hasDeclContext(namespaceDecl(projectNamespace)))\n"
+          "      let projectQualifier anyOf("
+          "allOf(loc(specifiesNamespace(hasName(\"::dcfs\"))), "
+          "hasAncestor(namespaceDecl(hasName(\"::dcfs\")))), "
+          "allOf(loc(specifiesNamespace(hasName(\"::bedrock\"))), "
+          "hasAncestor(namespaceDecl(hasName(\"::bedrock\")))))\n"
+          "      let ours isExpansionInFileMatching(\"(^|/)dcfs/\")\n"
+          "      let bad namedDecl(hasName(\"x\"))\n"
+          "      match varDecl(hasType(bad),   ours)"
+          ".bind(\"banned_std\")\n"
+          "    Diagnostic:\n"
+          "      - BindName: banned_std\n"
+          "        Message: \"banned_std\"\n"
+          "        Level: Warning\n"));
 }
 
 TEST(TidyConfigTest, TheListingHasADiagnosticPerKindAndItsLetsOnce) {
   ASSERT_OK_AND_ASSIGN(
       std::string config,
       TidyConfig(kTidy,
-                 {{std::string(kFunctionsFile), std::string(kFunctions)}}, ""));
+                 {{std::string(kFunctionsFile), std::string(kFunctions)}}, "",
+                 kNamespaces));
   EXPECT_THAT(config, HasSubstr("  - Name: function\n"
                                 "    Query: |\n"
                                 "      let ours isExpansionInFileMatching"
@@ -95,7 +110,7 @@ TEST(TidyConfigTest, WithNoListingAMatcherStandsAlone) {
   ASSERT_OK_AND_ASSIGN(
       std::string config,
       TidyConfig(kTidy, {{"banned_std", "match x().bind(\"banned_std\")\n"}},
-                 ""));
+                 "", kNamespaces));
   EXPECT_THAT(config, AllOf(HasSubstr("  - Name: banned-std\n"),
                             Not(HasSubstr("let ours"))));
 }
@@ -104,23 +119,49 @@ TEST(TidyConfigTest, GivesTheMatchersTheLibcNames) {
   ASSERT_OK_AND_ASSIGN(
       std::string config,
       TidyConfig(kTidy, WithBannedStd("match x().bind(\"banned_std\")\n"),
-                 "# names\nopen\nclose\n"));
+                 "# names\nopen\nclose\n", kNamespaces));
   EXPECT_THAT(
       config,
       HasSubstr("      let failingLibc hasAnyName(\"open\", \"close\")\n"));
 }
 
+TEST(TidyConfigTest, GivesTheMatchersTheNamespacesOfTheProject) {
+  QueryFiles queries = WithBannedStd("match x().bind(\"banned_std\")\n");
+  ASSERT_OK_AND_ASSIGN(std::string two,
+                       TidyConfig(kTidy, queries, "", kNamespaces));
+  EXPECT_THAT(
+      two, AllOf(HasSubstr("      let projectNamespace hasAnyName(\"::dcfs\", "
+                           "\"::bedrock\")\n"),
+                 HasSubstr("      let projectQualifier anyOf(allOf(")));
+  ASSERT_OK_AND_ASSIGN(
+      std::string one,
+      TidyConfig(kTidy, queries, "", std::vector<std::string_view>{"co"}));
+  EXPECT_THAT(
+      one, AllOf(HasSubstr("      let projectNamespace hasAnyName(\"::co\")\n"),
+                 HasSubstr("      let projectQualifier allOf(")));
+}
+
+TEST(TidyConfigTest, RefusesNamespacesThatAreNone) {
+  QueryFiles queries = WithBannedStd("match x().bind(\"banned_std\")\n");
+  for (const std::vector<std::string_view> &namespaces :
+       {std::vector<std::string_view>{}, {""}, {"a::b"}, {"dcfs", "a b"}}) {
+    EXPECT_THAT(TidyConfig(kTidy, queries, "", namespaces),
+                StatusIs(absl::StatusCode::kInvalidArgument));
+  }
+}
+
 // The configuration is an input of every style action.
 TEST(TidyConfigTest, LeavesOutTheCommentsOfClangTidy) {
   QueryFiles queries = {{std::string(kFunctionsFile), std::string(kFunctions)}};
-  ASSERT_OK_AND_ASSIGN(std::string plain, TidyConfig(kTidy, queries, ""));
+  ASSERT_OK_AND_ASSIGN(std::string plain,
+                       TidyConfig(kTidy, queries, "", kNamespaces));
   ASSERT_OK_AND_ASSIGN(
       std::string commented,
       TidyConfig(absl::StrCat("# why\n",
                               absl::StrReplaceAll(
                                   kTidy, {{"CheckOptions:\n",
                                            "# more\nCheckOptions:\n  # x\n"}})),
-                 queries, ""));
+                 queries, "", kNamespaces));
   EXPECT_THAT(commented, Eq(plain));
 }
 
@@ -147,22 +188,24 @@ TEST(TidyConfigTest, RefusesAFileThatIsNoCheck) {
       TidyConfig(kTidy,
                  WithBannedStd("set output diag\n"
                                "match x().bind(\"banned_std\")\n"),
-                 ""),
+                 "", kNamespaces),
       StatusIs(absl::StatusCode::kInvalidArgument,
                AllOf(HasSubstr("banned_std.query"), HasSubstr("`set`"))));
-  EXPECT_THAT(TidyConfig(kTidy, WithBannedStd("let a functionDecl()\n"), ""),
+  EXPECT_THAT(TidyConfig(kTidy, WithBannedStd("let a functionDecl()\n"), "",
+                         kNamespaces),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("banned_std.query has no `match`")));
-  EXPECT_THAT(
-      TidyConfig(kTidy, WithBannedStd("match x().bind(\"other\")\n"), ""),
-      StatusIs(absl::StatusCode::kInvalidArgument,
-               HasSubstr("never binds the name banned_std")));
+  EXPECT_THAT(TidyConfig(kTidy, WithBannedStd("match x().bind(\"other\")\n"),
+                         "", kNamespaces),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("never binds the name banned_std")));
 }
 
 TEST(TidyConfigTest, RefusesAConfigurationWithNoCatchAllDenial) {
   EXPECT_THAT(
       TidyConfig("Checks: misc-*\n",
-                 {{std::string(kFunctionsFile), std::string(kFunctions)}}, ""),
+                 {{std::string(kFunctionsFile), std::string(kFunctions)}}, "",
+                 kNamespaces),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("`-*,`")));
 }
 
