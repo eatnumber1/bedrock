@@ -10,7 +10,7 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
-load(":bitcode.bzl", "bitcode", "replaced_names")
+load(":bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
 load(":crux.bzl", "crux_module", "crux_run")
 load(":verdict_test.bzl", "plant_source", "verdict_test")
 
@@ -161,6 +161,7 @@ def _run(name, source, defines, deps, stubs, plants, keep, entry, options):
         srcs = [source],
         local_defines = ["BEDROCK_PROOF"] + defines,
         deps = [_label("proved_test")] + deps,
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     bitcode(
@@ -310,6 +311,7 @@ def proof(
             srcs = [":" + run + "_plant"] if plant.library else [],
             textual_hdrs = [] if plant.library else [":" + run + "_plant"],
             deps = [plant.library, ":" + run + "_defines"] if plant.library else [],
+            tags = NOT_BUILT_NATIVELY,
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
         planted_source = source
