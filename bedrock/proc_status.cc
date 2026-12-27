@@ -6,7 +6,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -19,6 +18,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/capability_set.h"
+#include "bedrock/mountinfo.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 
@@ -38,6 +38,26 @@ absl::StatusOr<std::vector<uint32_t>> Numbers(std::string_view value) {
     numbers.push_back(parsed);
   }
   return numbers;
+}
+
+constexpr uint64_t kPfKthread = 0x00200000;
+
+// The PF_ flags in `stat`, the contents of a task's stat file.
+absl::StatusOr<uint64_t> TaskFlags(std::string_view stat) {
+  // proc_pid_stat(5): the flags are field 9, and the name, field 2, stands in
+  // parentheses and may hold any byte.
+  constexpr size_t kFlagsAfterName = 9 - 3;
+  size_t name_end = stat.rfind(')');
+  uint64_t flags = 0;
+  if (name_end != std::string_view::npos) {
+    std::vector<std::string_view> fields =
+        absl::StrSplit(stat.substr(name_end + 1), ' ', absl::SkipEmpty());
+    if (fields.size() > kFlagsAfterName &&
+        absl::SimpleAtoi(fields[kFlagsAfterName], &flags)) {
+      return flags;
+    }
+  }
+  return InvalidArgumentErrorBuilder() << "Not a task's stat file: " << stat;
 }
 
 }  // namespace
@@ -92,21 +112,34 @@ absl::StatusOr<std::optional<std::vector<uint32_t>>> ParseNsPids(
 }
 
 absl::StatusOr<bool> IsKernelThreadStat(std::string_view stat) {
-  constexpr uint64_t kPfKthread = 0x00200000;
-  // proc_pid_stat(5): the flags are field 9, and the name, field 2, stands in
-  // parentheses and may hold any byte.
-  constexpr size_t kFlagsAfterName = 9 - 3;
-  size_t name_end = stat.rfind(')');
-  uint64_t flags = 0;
-  if (name_end != std::string_view::npos) {
-    std::vector<std::string_view> fields =
-        absl::StrSplit(stat.substr(name_end + 1), ' ', absl::SkipEmpty());
-    if (fields.size() > kFlagsAfterName &&
-        absl::SimpleAtoi(fields[kFlagsAfterName], &flags)) {
-      return (flags & kPfKthread) != 0;
-    }
+  ASSIGN_OR_RETURN(uint64_t flags, TaskFlags(stat));
+  return (flags & kPfKthread) != 0;
+}
+
+absl::StatusOr<bool> ShowsItsOwnSyscallStat(std::string_view stat) {
+  constexpr uint64_t kPfIoWorker = 0x10;
+  constexpr uint64_t kPfUserWorker = 0x4000;
+  ASSIGN_OR_RETURN(uint64_t flags, TaskFlags(stat));
+  return (flags & (kPfKthread | kPfIoWorker | kPfUserWorker)) == 0;
+}
+
+absl::StatusOr<std::optional<ProcSyscall>> ParseProcSyscall(
+    std::string_view text) {
+  text = absl::StripAsciiWhitespace(text);
+  if (text == "running") return std::nullopt;
+  std::vector<std::string_view> words = absl::StrSplit(text, ' ');
+  ProcSyscall call;
+  bool understood = absl::SimpleAtoi(words[0], &call.number);
+  // Then the arguments, but of no call, the stack pointer and the program
+  // counter.
+  size_t arguments = call.number == -1 ? 0 : call.args.size();
+  constexpr size_t kOtherWords = 3;
+  understood = understood && words.size() == arguments + kOtherWords;
+  for (size_t i = 0; understood && i < arguments; ++i) {
+    understood = absl::SimpleHexAtoi(words[i + 1], &call.args[i]);
   }
-  return InvalidArgumentErrorBuilder() << "Not a task's stat file: " << stat;
+  if (understood) return call;
+  return InvalidArgumentErrorBuilder() << "Not a task's syscall file: " << text;
 }
 
 absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id) {
@@ -130,20 +163,15 @@ absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id) {
 }
 
 absl::StatusOr<bool> ListsIdmappedOverlay(std::string_view mountinfo) {
-  // A line's fields: the sixth is the mount's options, then come optional ones,
-  // "-", and the type.
-  constexpr size_t kMountOptions = 5;
   for (std::string_view line :
        absl::StrSplit(mountinfo, '\n', absl::SkipWhitespace())) {
-    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
-    auto separator = absl::c_find(fields, "-");
-    if (separator - fields.begin() <= ptrdiff_t{kMountOptions} ||
-        fields.end() - separator < 2) {
+    std::optional<MountinfoLine> mount = ParseMountinfoLine(line);
+    if (!mount.has_value()) {
       return InvalidArgumentErrorBuilder() << "Not a mountinfo line: " << line;
     }
     std::vector<std::string_view> options =
-        absl::StrSplit(fields[kMountOptions], ',');
-    if (*std::next(separator) == "overlay" &&
+        absl::StrSplit(mount->mount_options, ',');
+    if (mount->type == "overlay" &&
         absl::c_linear_search(options, "idmapped")) {
       return true;
     }

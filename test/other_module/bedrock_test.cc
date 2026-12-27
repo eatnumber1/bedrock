@@ -9,6 +9,7 @@
 #include <climits>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -16,6 +17,7 @@
 #include "bedrock/capability_set.h"
 #include "bedrock/clock_reading.h"
 #include "bedrock/concat.h"
+#include "bedrock/context_switches.h"
 #include "bedrock/dirents.h"
 #include "bedrock/environment.h"
 #include "bedrock/escape.h"
@@ -24,6 +26,7 @@
 #include "bedrock/fork_split.h"
 #include "bedrock/ioctl_fuse_backing_open.h"
 #include "bedrock/ioctl_requests.h"
+#include "bedrock/mountinfo.h"
 #include "bedrock/msan.h"
 #include "bedrock/poll_timeout.h"
 #include "bedrock/proc_file.h"
@@ -41,6 +44,7 @@
 #include "bedrock/testonly/ioctl_named_requests.h"
 #include "bedrock/testonly/own_filter.h"
 #include "bedrock/testonly/process.h"
+#include "bedrock/testonly/process_in_call.h"
 #include "bedrock/testonly/syscalls_extra.h"
 #include "bedrock/testonly/thread_at_fsuid.h"
 #include "bedrock/testonly/wrapper_calls.h"
@@ -104,6 +108,17 @@ TEST(BedrockTest, ProcIsRead) {
   EXPECT_EQ(credentials.fsuid, syscalls::fsuid());
   ASSERT_OK_AND_ASSIGN(auto environment, bedrock::ReadEnvironment());
   EXPECT_FALSE(environment.empty());
+  ASSERT_OK_AND_ASSIGN(std::string mounts,
+                       bedrock::ReadProcFile("/proc/self/mountinfo"));
+  EXPECT_TRUE(bedrock::ParseMountinfoLine(mounts.substr(0, mounts.find('\n'))));
+}
+
+// What they do needs more than a test here may: a debugger's right, and that to
+// count the switches of a thread.
+TEST(BedrockTest, OnesThatOnlyMove) {
+  EXPECT_TRUE(std::is_move_constructible_v<bedrock::ContextSwitches>);
+  EXPECT_FALSE(std::is_copy_constructible_v<bedrock::ContextSwitches>);
+  EXPECT_TRUE(std::is_move_constructible_v<bedrock::ProcessInCall>);
 }
 
 TEST(BedrockTest, SmallTypes) {
