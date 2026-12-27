@@ -13,7 +13,9 @@ load(
     "cpus_refusal",
     "device_refusal",
     "expected_skips_args",
+    "cc_kernel_failure_refusal",
     "expect_hang_refusal",
+    "power_cut_refusal",
     "expected_skips_refusal",
     "guest_limit_refusal",
     "guest_margin_kind_refusal",
@@ -990,6 +992,39 @@ def _host_sh_env_impl(ctx):
         )
     return unittest.end(env)
 
+def _power_cut_impl(ctx):
+    env = unittest.begin(ctx)
+    refused = (
+        "qemu_cc_test(c): power_cut excludes kill_on and uml; fix: drop " +
+        "power_cut, or drop kill_on and uml (a time-travel test cuts by a " +
+        "time_travel_schedule); see test/qemu/qemu_cc_test.bzl, " +
+        "\"qemu_cc_test: power_cut\""
+    )
+    asserts.equals(env, None, power_cut_refusal("c", ["A"], None, False))
+    asserts.equals(env, None, power_cut_refusal("c", [], "WORD", True))
+    asserts.equals(env, refused, power_cut_refusal("c", ["A"], "WORD", False))
+    asserts.equals(env, refused, power_cut_refusal("c", ["A"], None, True))
+    return unittest.end(env)
+
+def _cc_kernel_failure_impl(ctx):
+    env = unittest.begin(ctx)
+    see = "; see test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: kernel_failure\""
+    asserts.equals(env, None, cc_kernel_failure_refusal("c", None, True))
+    asserts.equals(env, None, cc_kernel_failure_refusal("c", "expected", False))
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): kernel_failure must be None or \"expected\"; fix: " +
+        "set kernel_failure = \"expected\", or drop it" + see,
+        cc_kernel_failure_refusal("c", "maybe", False),
+    )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): kernel_failure excludes uml; fix: drop " +
+        "kernel_failure or uml" + see,
+        cc_kernel_failure_refusal("c", "expected", True),
+    )
+    return unittest.end(env)
+
 def _expect_hang_impl(ctx):
     env = unittest.begin(ctx)
     refused = (
@@ -1201,6 +1236,8 @@ _time_travel_ext_test = unittest.make(_time_travel_ext_impl)
 _shard_test = unittest.make(_shard_impl)
 _host_sh_env_test = unittest.make(_host_sh_env_impl)
 _kernel_test = unittest.make(_kernel_impl)
+_cc_kernel_failure_test = unittest.make(_cc_kernel_failure_impl)
+_power_cut_test = unittest.make(_power_cut_impl)
 _expect_hang_test = unittest.make(_expect_hang_impl)
 _qemu_test_targets_test = unittest.make(_qemu_test_targets_impl)
 _uml_shell_boots_test = unittest.make(_uml_shell_boots_impl)
@@ -1257,6 +1294,8 @@ _TESTS = {
     "shard": _shard_test,
     "host_sh_env": _host_sh_env_test,
     "kernel": _kernel_test,
+    "cc_kernel_failure": _cc_kernel_failure_test,
+    "power_cut": _power_cut_test,
     "expect_hang": _expect_hang_test,
     "time_travel": _time_travel_test,
     "time_travel_ext": _time_travel_ext_test,
