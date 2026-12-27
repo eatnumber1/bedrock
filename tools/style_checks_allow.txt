@@ -561,11 +561,8 @@ test/qemu/fake_qemu.cc|StayIfNamed|optional_ref_argument|1
 test/qemu/fake_taskset.cc|main|raw_syscall|1
 test/qemu/fake_tool.cc|main|raw_syscall|1
 test/qemu/fake_tools.cc|Append|raw_syscall|2
-test/qemu/fake_tools.cc|OnTerm|raw_syscall|3
 test/qemu/fake_tools.cc|Pidof|raw_syscall|2
-test/qemu/fake_tools.cc|Strace|raw_syscall|4
 test/qemu/fake_tools.cc|Tar|raw_syscall|1
-test/qemu/fake_tools.cc|WaitForLine|raw_syscall|3
 test/qemu/flight_channel_check_test.cc|<file scope>|raw_syscall|1
 test/qemu/flight_channel_check_test.cc|Check|raw_syscall|1
 test/qemu/flight_channel_check_test.cc|SetUp|raw_syscall|2
@@ -709,9 +706,6 @@ test/qemu/combined_link_disks_test.cc|StartRunner|failure_dropped|3
 test/qemu/combined_link_test.cc|StartRunner|failure_dropped|3
 test/qemu/cov_collect.cc|CollectCoverage|failure_dropped|1
 test/qemu/fake_tools.cc|HandOver|failure_dropped|1
-test/qemu/fake_tools.cc|OnTerm|failure_dropped|1
-test/qemu/fake_tools.cc|Strace|failure_dropped|1
-test/qemu/fake_tools.cc|WaitForLine|failure_dropped|1
 test/qemu/fake_uml_console.cc|Say|bugprone-unused-return-value|1
 test/qemu/fake_uml_console.cc|Say|failure_dropped|1
 test/qemu/guest/coarse_clock_test.cc|CoarseNow|failure_dropped|1
