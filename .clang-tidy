@@ -117,7 +117,8 @@ Checks: >
   -cppcoreguidelines-noexcept-swap,
   -cppcoreguidelines-use-default-member-init
 WarningsAsErrors: '*'
-HeaderFilterRegex: '^(\./)?(bedrock|dcfs|fusewire|refold|tools|bench|examples|test/qemu|third_party/(abseil_tips|debian|google_styleguide|linux|llvm|ltp|pynfs|sqlite_src|tcl|xfstests))/'
+HeaderFilterRegex: '.*'
+ExcludeHeaderFilterRegex: '^(\./)?(external|bazel-out)/|^/'
 CheckOptions:
   readability-function-cognitive-complexity.Threshold: 15
   # A failure that can happen is handled (docs/rules/style/failure-handled.md):

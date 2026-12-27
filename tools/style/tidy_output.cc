@@ -166,8 +166,9 @@ std::optional<std::string> OurParseError(
 }  // namespace
 
 bool IsOurs(std::string_view path) {
-  static const absl::NoDestructor<RE2> kOurs(kOurPaths);
-  return RE2::PartialMatch(path, *kOurs);
+  static const absl::NoDestructor<RE2> kNotOurs(
+      absl::StrCat("^(/|", kNotOurDirectories, ")"));
+  return !RE2::PartialMatch(path, *kNotOurs);
 }
 
 std::string WorkspacePath(std::string_view path) {

@@ -40,8 +40,8 @@ absl::StatusOr<std::string> TidyConfig(std::string_view tidy_config,
                                        const QueryFiles &queries,
                                        std::string_view libc_names);
 
-// Refuses a .clang-tidy whose HeaderFilterRegex is not the trees whose findings
-// the checker keeps (kOurPaths): it would report in other headers, or leave
+// Refuses a .clang-tidy whose header filters are not the files whose findings
+// the checker keeps (IsOurs): it would report in other headers, or leave
 // headers of ours out unseen.
 absl::Status CheckHeaderFilter(std::string_view tidy_config);
 

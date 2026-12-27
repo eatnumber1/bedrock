@@ -220,7 +220,7 @@ class PathFilterReader {
           problems_.push_back(absl::StrCat(
               QueryPath(name),
               ": a path filter of its own narrows what the matcher reports "
-              "in: say `ours`, the trees of kOurPaths"));
+              "in: say `ours`, the files of the project"));
         }
         says_ours = says_ours || SaysOurs(command.rest);
       }
@@ -235,8 +235,11 @@ class PathFilterReader {
   }
 
   std::vector<std::string> Problems() && {
-    std::string filter = absl::StrCat("isExpansionInFileMatching(\"(^|/)",
-                                      kOurPaths.substr(1), "\")");
+    std::string filter = absl::StrCat(
+        "allOf(isExpansionInFileMatching(\".\"), "
+        "unless(isExpansionInFileMatching(\"(^|^[.]/|/execroot/_main/|"
+        "^/buildbuddy-execroot/)",
+        kNotOurDirectories, "\")))");
     std::pair<std::string, std::string> wanted(kFunctionsFile, filter);
     if (ours_.size() != 1 || ours_.front() != wanted) {
       problems_.push_back(absl::StrCat(
@@ -488,13 +491,18 @@ std::vector<std::string> Missing(const absl::btree_set<std::string> &left,
 }  // namespace
 
 absl::Status CheckHeaderFilter(std::string_view tidy_config) {
-  std::string line =
-      absl::StrCat("HeaderFilterRegex: '^(\\./)?", kOurPaths.substr(1), "'");
-  if (absl::c_linear_search(absl::StrSplit(tidy_config, '\n'), line)) {
-    return absl::OkStatus();
+  std::vector<std::string> lines = absl::StrSplit(tidy_config, '\n');
+  for (const std::string &line :
+       {std::string("HeaderFilterRegex: '.*'"),
+        absl::StrCat("ExcludeHeaderFilterRegex: '^(\\./)?", kNotOurDirectories,
+                     "|^/'")}) {
+    if (!absl::c_linear_search(lines, line)) {
+      return InvalidArgumentErrorBuilder()
+             << ".clang-tidy must have the line " << line
+             << ", for the files of IsOurs (tools/style/tidy_output.h)";
+    }
   }
-  return InvalidArgumentErrorBuilder() << ".clang-tidy must have the line "
-                                       << line << ", the trees of kOurPaths";
+  return absl::OkStatus();
 }
 
 absl::StatusOr<std::string> TidyConfig(std::string_view tidy_config,
