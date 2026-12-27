@@ -111,8 +111,9 @@ void *absl_nullable NewText(const LibcCall &call) {
 
 }  // namespace
 
-// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, as
-// the C library's (the `__asm__` of each).
+// The linker resolves these names, as the C library's (the `__asm__` of each),
+// and each returns the type that its symbol returns.
+// NOLINTBEGIN(misc-use-internal-linkage,modernize-use-string-view)
 int *absl_nonnull ErrnoLocation() __asm__("__errno_location");
 int *absl_nonnull ErrnoLocation() { return &g_errno; }
 
@@ -931,6 +932,6 @@ void LogFlush(void *absl_nonnull) {}
 void LogEnd(void *absl_nonnull) __asm__(
     "_ZN4absl12lts_2026081712log_internal10LogMessageD1Ev");
 void LogEnd(void *absl_nonnull) {}
-// NOLINTEND(misc-use-internal-linkage)
+// NOLINTEND(misc-use-internal-linkage,modernize-use-string-view)
 
 }  // namespace bedrock
