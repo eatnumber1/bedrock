@@ -16,15 +16,13 @@ load("@rules_distroless//apt/private:util.bzl", "util")
 _LOCK = Label("//third_party/debian:pinned.json")
 
 # The two targets of rules_distroless's own repository of a package that the
-# package sets use, made the same way.
+# package sets use. Its `:data` is a gzip.
 _DEB_BUILD = """\
-load("@rules_distroless//apt/private:deb_postfix.bzl", "deb_postfix")
+load("%s", "deb_data")
 
-deb_postfix(
+deb_data(
     name = "data",
-    srcs = glob(["data.tar*"]),
-    outs = ["content.tar.gz"],
-    mergedusr = False,
+    src = glob(["data.tar*"])[0],
     visibility = ["//visibility:public"],
 )
 
@@ -33,7 +31,7 @@ filegroup(
     srcs = glob(["control.tar.*"]),
     visibility = ["//visibility:public"],
 )
-"""
+""" % Label("//third_party/debian:deb_data.bzl")
 
 def _pinned_deb_impl(rctx):
     rctx.download_and_extract(

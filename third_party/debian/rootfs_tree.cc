@@ -26,7 +26,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
-#include "bedrock/testonly/files.h"
+#include "bedrock/whole_file.h"
 #include "third_party/debian/tar_entries.h"
 
 namespace dcfs {

@@ -2,9 +2,11 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load(":debian.bzl", "debian_file", "debian_tree")
 load(":guest_rootfs.bzl", "guest_rootfs")
+load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
 load(
     ":trixie_packages.bzl",
     "TRIXIE_GUEST",
@@ -77,7 +79,6 @@ cc_library(
 # The files of an image, before there is one.
 cc_library(
     name = "rootfs_tree",
-    testonly = True,
     srcs = ["rootfs_tree.cc"],
     hdrs = ["rootfs_tree.h"],
     visibility = ["//visibility:public"],
@@ -86,7 +87,7 @@ cc_library(
         "//bedrock:backing_syscalls",
         "//bedrock:status",
         "//bedrock:syscalls",
-        "//bedrock/testonly:files",
+        "//bedrock:whole_file",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
@@ -99,7 +100,6 @@ cc_library(
 # Reads and writes tar files.
 cc_library(
     name = "tar_entries",
-    testonly = True,
     srcs = ["tar_entries.cc"],
     hdrs = ["tar_entries.h"],
     visibility = ["//visibility:public"],
@@ -190,14 +190,65 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "unpacked_debs",
+    srcs = ["unpacked_debs.cc"],
+    hdrs = ["unpacked_debs.h"],
+    deps = [
+        ":rootfs_tree",
+        ":tar_entries",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "unpacked_debs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["unpacked_debs_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":tar_entries",
+        ":unpacked_debs",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The step of debian_tree.
 cc_binary(
-    name = "tree_links",
-    srcs = ["tree_links_main.cc"],
+    name = "make_debian_tree",
+    srcs = ["make_debian_tree.cc"],
+    features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
         ":tree_links_lib",
+        ":unpacked_debs",
         "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
 )
@@ -287,6 +338,22 @@ debian_tree(
         "@trixie_xfstests//util-linux:data",
     ],
     visibility = ["//visibility:public"],
+)
+
+# A package's tar, a tree and a file of one are made without the machine's shell.
+no_host_shell_test(
+    name = "deb_data_no_host_shell_test",
+    target_under_test = "@trixie_guest//busybox-static:data",
+)
+
+no_host_shell_test(
+    name = "debian_tree_no_host_shell_test",
+    target_under_test = ":trixie_flock_tree",
+)
+
+no_host_shell_test(
+    name = "debian_file_no_host_shell_test",
+    target_under_test = ":busybox_static",
 )
 
 # One debian_tool per host tool (trixie.bzl).

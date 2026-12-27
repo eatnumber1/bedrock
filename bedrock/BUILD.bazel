@@ -65,6 +65,20 @@ cc_library(
     ],
 )
 
+# Files read and written whole, by a program of the build or a test.
+cc_library(
+    name = "whole_file",
+    hdrs = ["whole_file.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":backing_syscalls",
+        ":syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
 # A call that blocks a coroutine on purpose, with its reason (blocking.h).
 cc_library(
     name = "blocking",
