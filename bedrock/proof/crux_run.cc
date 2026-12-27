@@ -68,11 +68,20 @@ absl::StatusOr<CruxOutput> RunCrux(const CruxRun &run) {
   if (auto callers = variables.find("PATH"); callers != variables.end()) {
     path.push_back(callers->second);
   }
+  // crux-llvm starts its programs elsewhere.
+  ASSIGN_OR_RETURN(std::string here, syscalls::getcwd());
+  for (std::string &directory : path) {
+    if (!directory.starts_with('/')) {
+      directory = absl::StrCat(here, "/", directory);
+    }
+  }
   absl::Status scratch = MakeDirectory(run.scratch);
   if (!scratch.ok() && !absl::IsAlreadyExists(scratch)) return scratch;
   std::vector<std::pair<std::string, std::string>> environment = {
       {"PATH", absl::StrJoin(path, ":")},
-      {"BLDDIR", run.scratch},
+      {"BLDDIR", run.scratch.starts_with('/')
+                     ? run.scratch
+                     : absl::StrCat(here, "/", run.scratch)},
       // crux-llvm writes characters that the C locale does not have.
       {"LC_ALL", "C.UTF-8"}};
   // The status that crux-llvm writes to its standard error stands after the

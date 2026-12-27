@@ -2,6 +2,7 @@
 # Finds the calls that may block in what a coroutine calls (blocking_calls.bzl).
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
 package(features = ["layering_check"])
 
@@ -45,6 +46,7 @@ cc_library(
 
 cc_binary(
     name = "blocking",
+    features = STATIC_PROGRAM,
     srcs = ["blocking_calls_main.cc"],
     visibility = ["//visibility:public"],
     deps = [

@@ -3,6 +3,7 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//bedrock/proof:bitcode.bzl", "bitcode")
+load("//tools:run_program.bzl", "run_program")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 # Clang's own output, before any pass: a coroutine is one function still, and
@@ -41,22 +42,33 @@ def blocking_calls_test(name, dep, calls = [], finds = [], **kwargs):
     lists = [str(Label("//tools/blocking:calls.txt"))] + calls
     dis = str(Label("@llvm_release//:bin/llvm-dis"))
     tool = str(Label("//tools/blocking"))
-    native.genrule(
+    run_program(
+        name = name + "_text",
+        testonly = True,
+        srcs = [":" + name + "_bc"],
+        outs = [name + ".ll"],
+        arguments = [
+            "-o",
+            "$(execpath :%s.ll)" % name,
+            "$(execpath :%s_bc)" % name,
+        ],
+        program = dis,
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        tools = [str(Label("@llvm_release//:llvm-dis"))],
+    )
+    run_program(
         name = name + "_report",
         testonly = True,
-        srcs = [":" + name + "_bc"] + lists,
+        srcs = [":%s.ll" % name] + lists,
         outs = [name + "_report.txt"],
-        cmd = "$(location %s) -o - $(location :%s_bc) | $(location %s) %s > $@" % (
-            dis,
-            name,
-            tool,
-            " ".join(["$(location %s)" % list for list in lists]),
-        ),
-        tools = [
-            dis,
-            str(Label("@llvm_release//:runtime_libs")),
-            tool,
-        ],
+        arguments = [
+            "$(execpath :%s_report.txt)" % name,
+            "0",
+            "$(execpath %s)" % tool,
+            "$(execpath :%s.ll)" % name,
+        ] + ["$(execpath %s)" % list for list in lists],
+        program = str(Label("//tools/capture")),
+        tools = [tool],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     cc_test(

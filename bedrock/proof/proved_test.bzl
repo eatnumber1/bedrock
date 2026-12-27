@@ -9,6 +9,7 @@ file a second time, as bitcode, and has crux-llvm run the body for every value.
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load("//tools:run_program.bzl", "run_program")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
 load(":crux.bzl", "crux_module", "crux_run")
@@ -134,11 +135,17 @@ def body_checks(name, test, lib, sometimes, visibility = None):
         output_group = "roots",
     )
     dis = str(Label("@llvm_release//:bin/llvm-dis"))
-    native.genrule(
+    run_program(
         name = run + "_text",
-        srcs = [":" + run + "_roots", str(Label("@llvm_release//:lib")), dis],
+        srcs = [":" + run + "_roots"],
         outs = [run + ".ll"],
-        cmd = "$(location %s) -o $@ $(location :%s_roots)" % (dis, run),
+        arguments = [
+            "-o",
+            "$(execpath :%s.ll)" % run,
+            "$(execpath :%s_roots)" % run,
+        ],
+        program = dis,
+        tools = [str(Label("@llvm_release//:llvm-dis"))],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     cc_test(

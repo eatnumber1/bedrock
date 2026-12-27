@@ -185,6 +185,69 @@ class ExtractLlvmTest(unittest.TestCase):
             0, extract.main(["llvm", self.archive, PREFIX, self.out]))
 
 
+class InstallLaunchersTest(unittest.TestCase):
+    """bin/ of a release whose programs the launcher starts (launcher.h)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = os.path.join(tmp.name, "root")
+        self.libc = os.path.join(tmp.name, "libc")
+        for directory in ("bin", "lib"):
+            os.makedirs(os.path.join(self.root, directory))
+        os.mkdir(self.libc)
+        self.launcher = os.path.join(tmp.name, "made")
+        self.write(self.launcher, b"\x7fELF launcher")
+        self.write(os.path.join(self.libc, "libc.so.6"), b"libc")
+        self.write(self.bin("clang-23"), b"\x7fELF clang")
+        self.write(self.bin("git-clang-format"), b"#!/usr/bin/env python3")
+        os.symlink("clang-23", self.bin("clang"))
+
+    def bin(self, name):
+        return os.path.join(self.root, "bin", name)
+
+    def write(self, path, content):
+        with open(path, "wb") as f:
+            f.write(content)
+
+    def read(self, path):
+        with open(path, "rb") as f:
+            return f.read()
+
+    def install(self):
+        extract.install_launchers(self.root, self.launcher, self.libc,
+                                  ["libc.so.6"])
+
+    def test_each_program_is_the_launcher_and_itself_in_real(self):
+        self.install()
+        for name in ("clang", "clang-23"):
+            self.assertEqual("launcher", os.readlink(self.bin(name)))
+            self.assertEqual(b"\x7fELF launcher", self.read(self.bin(name)))
+            self.assertEqual(b"\x7fELF clang",
+                             self.read(self.bin("real/" + name)))
+
+    def test_a_script_stays(self):
+        self.install()
+        self.assertFalse(os.path.islink(self.bin("git-clang-format")))
+
+    def test_the_libraries_are_in_lib(self):
+        self.install()
+        self.assertEqual(b"libc", self.read(
+            os.path.join(self.root, "lib", "libc.so.6")))
+
+    def test_a_link_out_of_bin_fails(self):
+        self.write(os.path.join(self.root, "lib", "other"), b"\x7fELF")
+        os.symlink("../lib/other", self.bin("other"))
+        with self.assertRaisesRegex(extract.ExtractError, "links out"):
+            self.install()
+
+    def test_a_bin_without_programs_fails(self):
+        for name in ("clang", "clang-23"):
+            os.unlink(self.bin(name))
+        with self.assertRaisesRegex(extract.ExtractError, "no program"):
+            self.install()
+
+
 def xz_of_blocks(data, size):
     """`data` as an .xz of one stream whose blocks hold `size` bytes each, as
     `xz -T` writes it and Python's lzma cannot."""

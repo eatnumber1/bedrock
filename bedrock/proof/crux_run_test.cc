@@ -49,6 +49,17 @@ TEST(RunCruxTest, TheProgramsComeFirstOnThePath) {
   EXPECT_THAT(output.text, testing::StartsWith("/first:/second:"));
 }
 
+// crux-llvm starts them in another directory.
+TEST(RunCruxTest, ARelativePathIsMadeAbsolute) {
+  CruxRun run = RunOf("cd /; echo $PATH; cd $BLDDIR");
+  run.programs = {"tools/z3"};
+  run.scratch = "relative_scratch";
+  ASSERT_OK_AND_ASSIGN(CruxOutput output, RunCrux(run));
+  EXPECT_THAT(output.text, HasSubstr("/tools:"));
+  EXPECT_THAT(output.text, testing::StartsWith("/"));
+  EXPECT_EQ(output.status, 0);
+}
+
 TEST(RunCruxTest, ThePlaceToBuildIsThere) {
   ASSERT_OK_AND_ASSIGN(CruxOutput output, RunCrux(RunOf("cd $BLDDIR")));
   EXPECT_EQ(output.text, "exit 0\n");

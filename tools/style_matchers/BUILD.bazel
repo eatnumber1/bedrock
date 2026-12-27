@@ -1,5 +1,6 @@
 load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//tools:run_program.bzl", "run_program")
 load("//tools:style_checks.bzl", "style_findings")
 
 # A target of this package includes only headers of its direct deps
@@ -40,7 +41,7 @@ string_flag(
 # cannot be stale. A query clang-tidy cannot take fails
 # //tools:style_checks_test (its refusal is read from the output), and a file
 # with no match, or that never binds its rule, fails here.
-genrule(
+run_program(
     name = "tidy_config",
     srcs = [
         ":matchers",
@@ -48,10 +49,16 @@ genrule(
         "//tools:raw_syscalls_names.txt",
     ],
     outs = ["tidy_config.yaml"],
-    cmd = "$(location //tools/style:tidy_config_maker) " +
-          "$(location :clang_tidy_config) " +
-          "$(location //tools:raw_syscalls_names.txt) '$(NAMESPACES)' " +
-          "$(locations :matchers) >$@",
+    arguments = [
+        "$(execpath :tidy_config.yaml)",
+        "0",
+        "$(execpath //tools/style:tidy_config_maker)",
+        "$(execpath :clang_tidy_config)",
+        "$(execpath //tools:raw_syscalls_names.txt)",
+        "$(NAMESPACES)",
+        "$(execpaths :matchers)",
+    ],
+    program = "//tools/capture",
     toolchains = [":namespaces"],
     tools = ["//tools/style:tidy_config_maker"],
     visibility = ["//visibility:public"],
@@ -240,7 +247,7 @@ style_findings(
 
 # What the pinned clang-query makes of the forms of a query script that
 # tools/style/query_files.h assumes (forms/forms.query).
-genrule(
+run_program(
     name = "query_forms",
     testonly = True,
     srcs = [
@@ -248,13 +255,20 @@ genrule(
         "forms/forms_fixture.cpp",
     ],
     outs = ["query_forms.txt"],
-    cmd = "$(location @llvm_release//:bin/clang-query) " +
-          "-f $(location forms/forms.query) " +
-          "$(location forms/forms_fixture.cpp) -- -std=c++20 " +
-          "> $@ 2>&1 < /dev/null || echo \"rc=$$?\" >> $@",
+    arguments = [
+        "$(execpath :query_forms.txt)",
+        "any",
+        "$(execpath @llvm_release//:bin/clang-query)",
+        "-f",
+        "$(execpath forms/forms.query)",
+        "$(execpath forms/forms_fixture.cpp)",
+        "--",
+        "-std=c++20",
+    ],
+    program = "//tools/capture",
     tools = [
         "@llvm_release//:bin/clang-query",
-        "@llvm_release//:runtime_libs",
+        "@llvm_release//:clang-query",
     ],
     visibility = ["//visibility:public"],
 )

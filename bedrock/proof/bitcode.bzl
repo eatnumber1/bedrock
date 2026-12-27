@@ -28,6 +28,7 @@ of the compiler's, for all of it.
 """
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load("//tools:run_program.bzl", "run_program")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 # The tags of a library that only a `bitcode` reads. Without them `//...` names
@@ -84,7 +85,7 @@ def _link(ctx, out, arguments, inputs):
         arguments = [arguments],
         inputs = inputs,
         outputs = [out],
-        tools = [ctx.attr._lib[DefaultInfo].files],
+        tools = [ctx.attr._llvm_link_files[DefaultInfo].files],
         mnemonic = "BitcodeLink",
     )
 
@@ -163,7 +164,10 @@ bitcode = rule(
             cfg = "exec",
             allow_single_file = True,
         ),
-        "_lib": attr.label(default = str(Label("@llvm_release//:lib")), cfg = "exec"),
+        "_llvm_link_files": attr.label(
+            default = str(Label("@llvm_release//:llvm-link")),
+            cfg = "exec",
+        ),
         "_allowlist_function_transition": attr.label(
             default = (
                 "@bazel_tools//tools/allowlists/function_transition_allowlist"
@@ -184,20 +188,22 @@ def replaced_names(name, bc):
             srcs = [bc],
             output_group = part,
         )
-    program = str(Label("//bedrock/proof:replaced_names"))
     nm = str(Label("@llvm_release//:bin/llvm-nm"))
-    native.genrule(
+    run_program(
         name = name,
         testonly = True,
         srcs = [
             ":" + name + "_roots",
             ":" + name + "_all",
-            str(Label("@llvm_release//:lib")),
-            nm,
         ],
         outs = [name + ".txt"],
-        cmd = "$(execpath %s) $(execpath %s) $(execpath :%s_roots) $(execpath :%s_all) $@" %
-              (program, nm, name, name),
-        tools = [program],
+        arguments = [
+            "$(execpath %s)" % nm,
+            "$(execpath :%s_roots)" % name,
+            "$(execpath :%s_all)" % name,
+            "$(execpath :%s.txt)" % name,
+        ],
+        program = str(Label("//bedrock/proof:replaced_names")),
+        tools = [nm, str(Label("@llvm_release//:llvm-nm"))],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )

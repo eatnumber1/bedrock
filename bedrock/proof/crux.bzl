@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Running crux-llvm (a prebuilt test tool, fetched with a hash) on bitcode.
 
-Two actions, both a genrule that runs one program, so that the verdict is a
+Two actions, each one program (run_program.bzl), so that the verdict is a
 build output Bazel caches by its inputs: `crux_module` turns the linked bitcode
 into the module crux-llvm reads (crux_module.h), and `crux_run` runs the tool on
 it (crux_run.h). The verdict is read, and judged, by verdict_main.cc.
 """
+
+load("//tools:run_program.bzl", "run_program")
 
 CRUX = str(Label("@crux_llvm//:crux-llvm-0.12-ubuntu-24.04-X64"))
 Z3 = str(Label("@z3_prebuilt//:z3-4.15.2-x64-glibc-2.39/bin/z3"))
@@ -23,8 +25,13 @@ TARGETS = select({
 # the text, and with many goals under many assumptions it takes gigabytes and
 # most of the time), and its own clocks set so far off that they never decide: a
 # run ends by its verdict or by the limit of crux_run, which makes the run red.
-_FLAGS = ("-x --path-sat --path-strategy=%s --lax-pointers " +
-          "--skip-report --timeout=1000000 --goal-timeout=1000000")
+_FLAGS = [
+    "-x",
+    "--path-sat",
+    "--skip-report",
+    "--timeout=1000000",
+    "--goal-timeout=1000000",
+]
 
 # A `rewrite`. The C library's syscall takes any arguments, which crux-llvm 0.12
 # cannot read in a function of ours: its call for setgroups (116 on x86-64,
@@ -63,7 +70,6 @@ def crux_module(
         fail("%s: a module with a library is not cut" % name)
     if ready and (extract or rewrite):
         fail("%s: a module that is ready is not cut or rewritten" % name)
-    program = _tool("//bedrock/proof:crux_module")
     tools = {
         "as": _tool("@llvm_release//:bin/llvm-as"),
         "dis": _tool("@llvm_release//:bin/llvm-dis"),
@@ -75,23 +81,26 @@ def crux_module(
     files = {"input": bc}
     if library:
         files["library"] = library
-    native.genrule(
+    run_program(
         name = name,
         testonly = True,
-        tools = [program],
-        srcs = files.values() + tools.values() + [
-            _tool("@llvm_release//:bin"),
-            _tool("@llvm_release//:lib"),
-        ],
+        srcs = files.values(),
         outs = [name + ".bc"],
-        cmd = " ".join([_path(program)] + [
+        arguments = [
             "--%s=%s" % (flag, _path(label))
             for flag, label in (tools | files).items()
-        ] + (["--ready=true"] if ready else []) + ["--output=$@"] + [
-            "'%s=>%s'" % (old, new)
+        ] + (["--ready=true"] if ready else []) + [
+            "--output=" + _path(":" + name + ".bc"),
+        ] + [
+            "%s=>%s" % (old, new)
             for old, new in rewrite
-        ]),
+        ],
+        program = _tool("//bedrock/proof:crux_module"),
         target_compatible_with = TARGETS,
+        tools = tools.values() + [
+            label.replace(":bin/", ":")
+            for label in tools.values()
+        ],
     )
 
 def heap_name(config):
@@ -151,53 +160,48 @@ def crux_run(
 
     `stop_at_first` ends the run at the first goal that is disproved: a run
     that is to find something need not find it on every path, which costs
-    seconds for each. `tags` are the genrule's.
+    seconds for each. `tags` are the action's.
 
     `entry` is the symbol of the function that crux runs, for main.
     """
     if config:
         _check_heap_canaries(name, config)
-    flags = _FLAGS % strategy
-    if stop_at_first:
-        flags += " --fail-fast"
+    flags = _FLAGS + ["--path-strategy=" + strategy]
     if config:
-        flags = flags.replace(
-            "--lax-pointers",
-            "--config=$$PWD/" + _path(config),
-        )
+        flags.append("--config=" + _path(config))
+    else:
+        flags.append("--lax-pointers")
+    if stop_at_first:
+        flags.append("--fail-fast")
     if entry:
-        flags += " --entry-point=" + entry
-    program = _tool("//bedrock/proof:crux_run")
+        flags.append("--entry-point=" + entry)
+    crux = CRUX + "/bin/crux-llvm"
     link = _tool("@llvm_release//:bin/llvm-link")
-    native.genrule(
+    run_program(
         name = name,
         testonly = True,
-        tools = [program],
-        srcs = [
-            module,
-            _tool("@crux_llvm//:all"),
-            CRUX + "/bin/crux-llvm",
-            Z3,
-            _tool("@llvm_release//:bin"),
-            _tool("@llvm_release//:lib"),
-            link,
-        ] + ([config] if config else []),
+        srcs = [module] + ([config] if config else []),
         outs = [name + ".txt", name + ".measure"],
-        tags = tags,
-        # Absolute paths: crux-llvm runs its programs elsewhere.
-        cmd = " ".join([
-            _path(program),
-            "--programs=$$PWD/%s,$$PWD/%s" % (_path(link), _path(Z3)),
+        arguments = [
+            "--programs=%s,%s" % (_path(link), _path(Z3)),
             "--limit=%ds" % limit,
         ] + (["--keep=" + keep] if keep else []) + [
-            "--output=$$PWD/" + _path(":" + name + ".txt"),
+            "--output=" + _path(":" + name + ".txt"),
             "--measure=" + _path(":" + name + ".measure"),
             "--",
-            "$$PWD/$(location " + CRUX + "/bin/crux-llvm)",
+            _path(crux),
             "--solver=z3",
             "--no-compile",
-            flags,
-            "$$PWD/" + _path(module),
-        ]),
+        ] + flags + [_path(module)],
+        program = _tool("//bedrock/proof:crux_run"),
+        tags = tags,
         target_compatible_with = TARGETS,
+        tools = [
+            crux,
+            link,
+            Z3,
+            _tool("@crux_llvm//:all"),
+            _tool("@llvm_release//:llvm-link"),
+            _tool("@z3_prebuilt//:all"),
+        ],
     )

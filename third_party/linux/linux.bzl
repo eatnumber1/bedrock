@@ -23,7 +23,7 @@ action's PATH is the pinned clang's directory and the wrappers directory of
 `kbuild` (one executable per tool, named for it), so a tool of the executor
 image is "not found"; `:NAME_toolenv` (a testonly target) records where each tool of
 `_USED` resolves. What stays the host's is /bin/bash and /bin/sh (the
-genrule's shell and make's), the kernel and its dynamic loader and glibc.
+genrule's shell and make's) and the kernel.
 
 What a QEMU kernel (F1338 S4) passes: `arch = "x86_64"`, `base =
 "tinyconfig"`, `fragments` from `kernel_fragment` (kernel_fragment.bzl),
@@ -138,27 +138,20 @@ __MAKE__olddefconfig
 check_fragments "$$work/build/.config" __FRAGMENTS__
 """
 
-# What LLVM's binaries load besides the host's glibc (their RUNPATH is
-# $ORIGIN/../lib), declared so that an executor loads these and not its own
-# (uml_toolenv_test checks it with LD_DEBUG=libs).
-_LLVM_LIBS = [
-    "@llvm_release//:lib/%s" % name
-    for name in [
-        "libgcc_s.so.1",
-        "libstdc++.so.6",
-        "libstdc++.so.6.0.30",
-        "libz.so.1",
-        "libz.so.1.2.13",
+def llvm_programs(names):
+    """The labels of programs of LLVM, and of all that each needs."""
+    return [
+        "@llvm_release//:%s%s" % (directory, name)
+        for directory in ["bin/", ""]
+        for name in names
     ]
-]
 
 # What the build runs of LLVM: the compiler (a link to clang-23; clang.cfg
 # beside it names the sysroot and the lld linker), which links the kernel's
-# own host programs; the kernel itself is linked by GNU ld.
-_LLVM_TOOLS = [
-    "@llvm_release//:bin/%s" % name
-    for name in ["clang", "clang-23", "ld.lld", "lld"]
-]
+# own host programs; the kernel itself is linked by GNU ld. With each program
+# what starts it: the loader and the libraries that uml_toolenv_test checks
+# (with LD_DEBUG=libs), none of them the executor's.
+_LLVM_TOOLS = llvm_programs(["clang", "clang-23", "ld.lld", "lld"])
 
 # What the compiler reads: its configuration, the glibc sysroot, its own
 # headers and compiler-rt and libunwind (the cfg's `--rtlib` and
@@ -326,7 +319,7 @@ def linux_kernel(
     kbuild_root = kbuild + ":trixie_host_tree"
     tools = (_LLVM_TOOLS + extra_tools + [kbuild_root] +
              ["%s:%s" % (kbuild, t) for t in _KBUILD_TOOLS])
-    llvm_inputs = _LLVM_LIBS + _LLVM_DATA
+    llvm_inputs = _LLVM_DATA
     frags = " ".join(["$(location %s)" % f for f in fragments])
     keys = list(outputs.keys())
 
@@ -487,18 +480,18 @@ def _linux_prepared_tree_run_impl(
         "%s:%s" % (kbuild, tool)
         for tool in ["trixie_host_tree"] + _KBUILD_TOOLS + ["diff", "pahole"]
     ]
-    llvm_binutils = ["@llvm_release//:bin/" + n for n in [
+    llvm_binutils = llvm_programs([
         "llvm-ar",
         "llvm-nm",
         "llvm-objcopy",
         "llvm-objdump",
         "llvm-readelf",
         "llvm-strip",
-    ]]
+    ])
     native.genrule(
         name = name,
         srcs = [tarball, config] +
-               [_own(label) for label in _LLVM_LIBS + _LLVM_DATA] + srcs,
+               [_own(label) for label in _LLVM_DATA] + srcs,
         outs = outs,
         cmd = (prologue +
                'mkdir "$$work/build"\n' +
