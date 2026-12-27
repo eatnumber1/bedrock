@@ -19,8 +19,11 @@ exports_files([
 # tools/parser_proof.
 exports_files(
     [
+        "backing_syscalls.cc",
         "escape.cc",
         "status.cc",
+        "subprocess.cc",
+        "syscalls.cc",
     ],
     visibility = ["//visibility:public"],
 )

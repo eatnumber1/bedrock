@@ -1,0 +1,468 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The proofs of the system call wrappers (//bedrock:syscalls and what is built
+# on it) over stand-ins for the C library (libc_stubs.cc): each failure comes
+# back with its errno, each descriptor is closed once, and each argument reaches
+# the call.
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+cc_library(
+    name = "libc_calls",
+    srcs = ["libc_calls.cc"],
+    hdrs = ["libc_calls.h"],
+)
+
+cc_library(
+    name = "libc_stubs",
+    srcs = ["proof_only/libc_stubs.cc"],
+    deps = [
+        ":libc_calls",
+        "//bedrock:span_of",
+        "//bedrock/proof:crucible",
+        "//bedrock/proof:proved_test",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+# The C library's functions that take any arguments, each as one of its own
+# (libc_stubs.cc), which crux-llvm 0.12 can read.
+LIBC_REWRITE = "".join([
+    "-e 's/call (noundef )?i32 \\(%s, \\.\\.\\.\\) @%s\\(/call i32 @proof_%s(/' " % (types, name, stub)
+    for types, name, stub in [
+        ("i32, i32", "fcntl64", "fcntl"),
+        ("ptr, i32", "open64", "open"),
+        ("i32, ptr, i32", "openat64", "openat"),
+        ("i32", "prctl", "prctl"),
+        ("i32, i64", "ioctl", "ioctl"),
+    ]
+] + [
+    # By their numbers on x86-64 (<sys/syscall.h>).
+    "-e 's/call i64 \\(i64, \\.\\.\\.\\) @syscall\\(i64 noundef %d, /call i64 @proof_%s(/' " % (number, stub)
+    for number, stub in [
+        (117, "setresuid"),
+        (119, "setresgid"),
+        (217, "getdents64"),
+        (424, "pidfd_send_signal"),
+        (434, "pidfd_open"),
+        (437, "openat2"),
+        (438, "pidfd_getfd"),
+        (452, "fchmodat2"),
+        (457, "statmount"),
+    ]
+])
+
+# The symbols that //bedrock/proof:log_stubs and libc_stubs.cc define.
+LOG_STUBS = [
+    "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21UntypedF" +
+    "ormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferI" +
+    "LNS2_10StringTypeE0EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIc" +
+    "EEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage5FlushEv",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_8ErrorTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageD1Ev",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsINS0_6StatusEEERS2_R" +
+    "KT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferI" +
+    "LNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIc" +
+    "EEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_10WarningTa" +
+    "gE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__117basic_stri" +
+    "ng_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basic_st" +
+    "ringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traits" +
+    "IcEEEE",
+]
+
+# What a proof names the status that it looks at, where it is not `status`.
+OUTCOMES = {
+    "close": "closed",
+    "messages": "message",
+    "signals": "signal",
+}
+
+# Each PROOF of syscalls_proof_test.cc, and the breaks planted for it.
+[
+    proof(
+        name = "syscalls_" + name,
+        errnos = True,
+        last = ["//bedrock/proof:log_stubs"],
+        plants = [
+            planted(
+                name = plant,
+                src = "//bedrock:syscalls.cc",
+                check = check,
+                library = "//bedrock:syscalls",
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in plants
+        ],
+        replaced = LOG_STUBS,
+        rewrite = LIBC_REWRITE,
+        sometimes = [
+            OUTCOMES.get(name, "status") + ".ok()",
+            "!" + OUTCOMES.get(name, "status") + ".ok()",
+        ],
+        source = "syscalls_proof_test.cc",
+        stubs = [":libc_stubs"],
+        test = "SyscallsProofTest." + test,
+        deps = [
+            ":libc_calls",
+            "//bedrock:span_of",
+            "//bedrock:status",
+            "//bedrock:syscalls",
+            "@absl//absl/base:nullability",
+            "@absl//absl/status",
+            "@absl//absl/status:statusor",
+            "@absl//absl/time",
+            "@googletest//:gtest",
+        ],
+    )
+    for name, test, plants in [
+        ("transfers", "Transfers", [
+            (
+                "read_from_the_start",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "::pread(FdAccess::Get(fd), buf, count, offset)",
+                "::pread(FdAccess::Get(fd), buf, count, offset / 2)",
+            ),
+            (
+                "all_that_was_asked_for",
+                "static_cast<int64_t>(*answer) == g_libc.answer",
+                "    return ErrnoToStatus(errno, \"pread\");\n" +
+                "  }\n" +
+                "  return nbytes;",
+                "    return ErrnoToStatus(errno, \"pread\");\n" +
+                "  }\n" +
+                "  return count;",
+            ),
+        ]),
+        ("descriptors", "Descriptors", [
+            (
+                "a_tree_left_open_to_programs",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "flags | OPEN_TREE_CLOEXEC",
+                "flags",
+            ),
+            (
+                "one_left_open",
+                "g_libc.closes == static_cast<int>(ok)",
+                "\"fsopen(\", EscapeBytes(fsname), \")\"));\n" +
+                "  }\n" +
+                "  return FdAccess::Wrap(new_fd);",
+                "\"fsopen(\", EscapeBytes(fsname), \")\"));\n" +
+                "  }\n" +
+                "  return FileDescriptor();",
+            ),
+            (
+                "another_descriptor",
+                "g_libc.closed == g_libc.answer",
+                "\"pidfd_open(\", pid, \")\"));\n" +
+                "  }\n" +
+                "  return FdAccess::Wrap(fd);",
+                "\"pidfd_open(\", pid, \")\"));\n" +
+                "  }\n" +
+                "  return FdAccess::Wrap(pid);",
+            ),
+        ]),
+        ("changes_by_descriptor", "ChangesByDescriptor", [
+            (
+                "a_failed_sync_is_done",
+                "StatusToErrno(status) == g_libc.error",
+                "  if (::fsync(FdAccess::Get(fd)) == -1) {",
+                "  if (::fsync(FdAccess::Get(fd)) == 1) {",
+            ),
+            (
+                "synced_twice",
+                "g_libc.calls == 1",
+                "  if (::fdatasync(FdAccess::Get(fd)) == -1) {",
+                "  ::fdatasync(FdAccess::Get(fd));\n" +
+                "  if (::fdatasync(FdAccess::Get(fd)) == -1) {",
+            ),
+            (
+                "the_callers_descriptor_closed",
+                "g_libc.closes == 0",
+                "  if (::syncfs(FdAccess::Get(fd)) == -1) {",
+                "  bool failed = ::syncfs(FdAccess::Get(fd)) == -1;\n" +
+                "  ::close(FdAccess::Get(fd));\n" +
+                "  if (failed) {",
+            ),
+        ]),
+        ("changes_by_name", "ChangesByName", [
+            (
+                "a_link_to_itself",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "::symlink(target_str.c_str(), linkpath_str.c_str())",
+                "::symlink(linkpath_str.c_str(), linkpath_str.c_str())",
+            ),
+        ]),
+        ("facts", "Facts", [
+            (
+                "a_failed_stat_is_a_file",
+                "StatusToErrno(status) == g_libc.error",
+                "if (ret == -1) return ErrnoToStatus(errno, \"fstat\");",
+                "if (ret == -2) return ErrnoToStatus(errno, \"fstat\");",
+            ),
+            (
+                "nothing_of_the_filesystem",
+                "first == g_libc.filled",
+                "return ErrnoToStatus(errno, \"fstatfs\");\n" +
+                "  return buf;",
+                "return ErrnoToStatus(errno, \"fstatfs\");\n" +
+                "  return decltype(buf){};",
+            ),
+        ]),
+        ("waits", "Waits", [
+            (
+                "the_errno_that_no_call_set",
+                "StatusToErrno(status) == g_libc.error",
+                "  int rc = ::pthread_sigmask(how, &set, nullptr);\n" +
+                "  if (rc != 0) {\n" +
+                "    return ErrnoToStatus(rc,",
+                "  int rc = ::pthread_sigmask(how, &set, nullptr);\n" +
+                "  if (rc != 0) {\n" +
+                "    return ErrnoToStatus(errno,",
+            ),
+        ]),
+        ("poll", "Poll", [
+            (
+                "asked_for_is_ready",
+                "answered",
+                "static_cast<short>(0) : pfd.revents;",
+                "static_cast<short>(0) : events;",
+            ),
+            (
+                "one_is_ready",
+                "static_cast<int64_t>(*answer) == g_libc.answer",
+                "fds[i].revents = polled[i].revents;\n" +
+                "  return n;",
+                "fds[i].revents = polled[i].revents;\n" +
+                "  return n == 0 ? 0 : 1;",
+            ),
+            (
+                "no_word_of_which",
+                "of_both == g_libc.filled",
+                "fds[i].revents = polled[i].revents;",
+                "fds[i].revents = 0;",
+            ),
+        ]),
+        ("pairs", "Pairs", [
+            (
+                "one_twice",
+                "g_libc.closed == ExpectedEnd(second)",
+                "FdAccess::Wrap(fds[1])",
+                "FdAccess::Wrap(fds[0])",
+            ),
+        ]),
+        ("of_the_process", "OfTheProcess", [
+            (
+                "the_saved_user_kept",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "::setresuid(real, effective, saved)",
+                "::setresuid(real, effective, saved / 2)",
+            ),
+            (
+                "every_thread_for_one",
+                "g_libc.last.function == expected.function",
+                "::syscall(SYS_setresgid, real, effective, saved)",
+                "::setresgid(real, effective, saved)",
+            ),
+            (
+                "mapped_where_asked",
+                "std::bit_cast<int64_t>(*mapped) == g_libc.answer",
+                "  return mapped;",
+                "  return std::bit_cast<void *>(std::bit_cast<uint64_t>(mapped) + 1);",
+            ),
+            (
+                "always_the_default",
+                "std::bit_cast<uint64_t>(*handler) == g_libc.filled",
+                "  return action.sa_handler;",
+                "  return SIG_DFL;",
+            ),
+            (
+                "the_flags_for_the_protection",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "::mmap(addr, length, prot, flags,",
+                "::mmap(addr, length, flags, prot,",
+            ),
+        ]),
+        ("opened_by_others", "OpenedByOthers", [
+            (
+                "beyond_the_root",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "                         .resolve = resolve};",
+                "                         .resolve = resolve / 2};",
+            ),
+            (
+                "the_mount_for_its_superblock",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "Statmount(mnt_id, STATMOUNT_SB_BASIC, result)",
+                "Statmount(mnt_id, STATMOUNT_MNT_BASIC, result)",
+            ),
+            (
+                "the_superblocks_flags_twice",
+                "*mount == g_libc.filled",
+                "  return result.mnt_attr;",
+                "  return result.sb_flags;",
+            ),
+            (
+                "the_mounts_flags_for_the_superblocks",
+                "*superblock == g_libc.superblock",
+                "  return result.sb_flags;",
+                "  return static_cast<uint32_t>(result.mnt_attr);",
+            ),
+            (
+                "the_pattern_kept",
+                "pattern.front() == name",
+                "int fd = ::mkostemp(pattern.data(), O_CLOEXEC);",
+                "int fd = ::mkostemp(std::string(pattern).data(), O_CLOEXEC);",
+            ),
+        ]),
+        ("texts", "Texts", [
+            (
+                "the_target_with_what_follows",
+                "text->size() == wanted.size()",
+                "return std::string(target.data(), static_cast<size_t>(n));",
+                "return std::string(target.data(), 2);",
+            ),
+            (
+                "the_pattern_for_the_name",
+                "(*text)[i] == wanted[i]",
+                "\"mkdtemp(\", EscapeBytes(pattern), \")\"));\n" +
+                "  }\n" +
+                "  return name;",
+                "\"mkdtemp(\", EscapeBytes(pattern), \")\"));\n" +
+                "  }\n" +
+                "  return std::string(pattern);",
+            ),
+            (
+                "a_directory_with_its_nul",
+                "text->size() == wanted.size()",
+                "  std::string result(cwd);",
+                "  std::string result(cwd, 1);",
+            ),
+        ]),
+        ("messages", "Messages", [
+            (
+                "a_cut_message_taken",
+                "absl::IsDataLoss(message.status())",
+                "(message.msg_flags & MSG_CTRUNC) != 0 ||",
+                "",
+            ),
+            (
+                "one_too_many_not_closed",
+                "g_libc.closes == static_cast<int>(received)",
+                "    fds.push_back(FdAccess::Wrap(Load<int>(data)));",
+                "    if (fds.empty()) fds.push_back(FdAccess::Wrap(Load<int>(data)));",
+            ),
+            (
+                "the_whole_buffer",
+                "static_cast<int64_t>(message->size) == g_libc.answer",
+                "received.size = static_cast<size_t>(count);",
+                "received.size = buffer.size();",
+            ),
+            (
+                "open_to_programs",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "&message, MSG_CMSG_CLOEXEC);",
+                "&message, 0);",
+            ),
+            (
+                "the_descriptor_left_out",
+                "message->fds.size() == received",
+                "    fds.push_back(FdAccess::Wrap(Load<int>(data)));",
+                "    if (data.empty()) fds.push_back(FdAccess::Wrap(Load<int>(data)));",
+            ),
+        ]),
+        ("sent", "Sent", [
+            (
+                "the_first_twice",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "      room = room.subspan(sizeof(int));\n",
+                "",
+            ),
+        ]),
+        ("signals", "Signals", [
+            (
+                "a_part_of_a_signal",
+                "signal.ok() == whole",
+                "  RET_CHECK_EQ(n, static_cast<ssize_t>(sizeof(info)));\n",
+                "",
+            ),
+            (
+                "another_field",
+                "AsNumber(*signal) == g_libc.filled",
+                "static_cast<int>(info.ssi_signo)",
+                "info.ssi_errno",
+            ),
+        ]),
+        ("close", "Close", [
+            (
+                "closed_twice",
+                "g_libc.closes == 1",
+                "  int fd_i = FdAccess::Release(std::move(fd));",
+                "  int fd_i = FdAccess::Release(std::move(fd));\n" +
+                "  ::close(fd_i);",
+            ),
+            (
+                "a_failed_close_is_done",
+                "StatusToErrno(closed) == g_libc.close_error",
+                "  if (::close(fd_i) == -1) {",
+                "  if (::close(fd_i) == 1) {",
+            ),
+        ]),
+    ]
+]
+
+# The PROOFs compile against the library that they are of, and none is left
+# unproved. gtest runs none of them: there is no C library to fake.
+cc_test(
+    name = "syscalls_proof_test",
+    size = "small",
+    srcs = ["syscalls_proof_test.cc"],
+    deps = [":syscalls_%s_named" % name for name in [
+        "changes_by_descriptor",
+        "changes_by_name",
+        "close",
+        "descriptors",
+        "facts",
+        "messages",
+        "of_the_process",
+        "opened_by_others",
+        "pairs",
+        "poll",
+        "sent",
+        "signals",
+        "texts",
+        "transfers",
+        "waits",
+    ]] + [
+        ":libc_calls",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()
