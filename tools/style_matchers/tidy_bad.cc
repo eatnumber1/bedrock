@@ -4,8 +4,12 @@
 
 #include <charconv>
 #include <filesystem>
+#include <mutex>
+#include <shared_mutex>
 #include <system_error>
 #include <type_traits>
+
+#include "tools/style_matchers/testonly/coroutines.h"
 
 int ElseAfterReturn(int x) {
   if (x > 0) {
@@ -222,4 +226,16 @@ void ConditionDropped() {
 
 void PathNeverUsed() {
   std::filesystem::path unused;  // HIT bugprone-unused-local-non-trivial-variable
+}
+
+// The coroutine goes on when it is done waiting, and every other one of the
+// thread runs meanwhile, with the lock held.
+co::Task HoldsALock(std::mutex &mutex) {
+  std::unique_lock<std::mutex> lock(mutex);  // HIT misc-coroutine-hostile-raii
+  co_return co_await co::syscalls::read(0);
+}
+
+co::Task HoldsASharedLock(std::shared_mutex &mutex) {
+  std::shared_lock<std::shared_mutex> lock(mutex);  // HIT misc-coroutine-hostile-raii
+  co_return co_await co::syscalls::read(0);
 }
