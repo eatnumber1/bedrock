@@ -253,11 +253,13 @@ TEST(PathFilterTest, ARawCallMayStandInTheFilesOfTheWrappers) {
   EXPECT_THAT(query, HasSubstr(absl::StrCat("let rawWrapperFile unless("
                                             "isExpansionInFileMatching(\"",
                                             filter, "\"))")));
-  static constexpr std::array<std::string_view, 12> kTaken = {
+  static constexpr std::array<std::string_view, 14> kTaken = {
       "bedrock/syscalls.cc",
       "bedrock/syscalls.h",
       "bedrock/syscalls_process.cc",
       "bedrock/syscalls_process.h",
+      "bedrock/thread.cc",
+      "bedrock/thread.h",
       "dcfs/syscalls_flock.cc",
       "dcfs/syscalls_flock.h",
       "bedrock/testonly/syscalls_extra.cc",
@@ -266,9 +268,11 @@ TEST(PathFilterTest, ARawCallMayStandInTheFilesOfTheWrappers) {
       "./bedrock/syscalls.cc",
       "/buildbuddy-execroot/bedrock/syscalls.cc",
       "/x/execroot/_main/dcfs/syscalls_flock.h"};
-  static constexpr std::array<std::string_view, 14> kLeft = {
+  static constexpr std::array<std::string_view, 16> kLeft = {
       "bedrock/backing_syscalls.h",
       "bedrock/backing_syscalls.cc",
+      "bedrock/thread_test.cc",
+      "dcfs/thread.cc",
       "dcfs/syscalls_test.cc",
       "dcfs/syscalls_extra.cc",
       "dcfs/testonly/syscalls_extra_test.cc",
