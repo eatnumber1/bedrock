@@ -1,0 +1,22 @@
+# docs/style.md 1.5 (rule-references-in-coroutines): a coroutine takes a
+# reference only where its caller is sure to wait for it. The type that it
+# returns says so with the attribute clang::coro_lifetimebound, as ringwork's
+# co::Co and co::Generator do. In place of clang-tidy's
+# cppcoreguidelines-avoid-reference-coroutine-parameters, which does not look at
+# that type.
+# Reported:
+# - a coroutine of another type that has a parameter of reference type;
+# - a coroutine of such a type that is kept where the compiler no longer sees
+#   what it refers to: in a member of a class, in a static, thread_local or
+#   global variable, by `new`, or as an argument of what `new` makes.
+# What this does not see: an argument of a constructor that makes such an
+# object, such as a co::Request, in a member or in such a variable; and an array
+# of such coroutines.
+# alias: a parameter goes by its canonical type and the coroutines by their
+# declaration, and no alias hides either.
+let saysSo cxxRecordDecl(hasAttr("attr::CoroLifetimeBound"))
+let waitedFor qualType(hasUnqualifiedDesugaredType(type(anyOf(recordType(hasDeclaration(saysSo)), templateSpecializationType(hasDeclaration(classTemplateDecl(has(saysSo))))))))
+match functionDecl(ours, hasBody(coroutineBodyStmt()), hasAnyParameter(hasType(hasCanonicalType(referenceType()))), unless(returns(waitedFor))).bind("coroutine_reference")
+match fieldDecl(ours, hasType(waitedFor)).bind("coroutine_reference")
+match varDecl(ours, hasType(waitedFor), anyOf(hasStaticStorageDuration(), hasThreadStorageDuration())).bind("coroutine_reference")
+match cxxNewExpr(ours, anyOf(hasType(pointsTo(waitedFor)), has(cxxConstructExpr(hasAnyArgument(hasType(waitedFor)))))).bind("coroutine_reference")
