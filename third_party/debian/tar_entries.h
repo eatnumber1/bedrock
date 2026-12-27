@@ -31,9 +31,9 @@ struct TarEntry {
   std::string target;
 };
 
-// The entries of the POSIX ustar text `tar`, in their order. Any other type of
-// entry, those of the longer formats (pax, GNU) included, is an error: a file
-// is never left out without a word.
+// The entries of the POSIX ustar text `tar`, in their order, with GNU tar's long
+// names and targets. Any other type of entry, pax's included, is an error: a
+// file is never left out without a word.
 absl::StatusOr<std::vector<TarEntry>> ReadTar(std::string_view tar);
 
 // The entries as such a text. A name or a target longer than the header's field

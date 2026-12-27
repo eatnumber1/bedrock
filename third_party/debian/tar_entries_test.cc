@@ -32,6 +32,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::FieldsAre;
@@ -125,6 +126,41 @@ TEST(ReadTarTest, ReadsWhatAnotherProgramWrites) {
   EXPECT_TRUE(absl::c_any_of(entries, [](const TarEntry &entry) {
     return entry.kind == TarKind::kHardLink && entry.target == "d/a";
   }));
+}
+
+// A name or a target longer than the header's field, which has 100 bytes, is
+// the contents of an entry of its own before the one it is for (GNU tar's
+// manual, "GNU Extensions to the Archive Format").
+TEST(ReadTarTest, ReadsTheLongNamesThatAnotherProgramWrites) {
+  ASSERT_OK_AND_ASSIGN(std::string directory, ScriptNewDirectory("long"));
+  // More than a block together, and each a name that a file system has.
+  constexpr size_t kPart = 200;
+  constexpr size_t kTarget = 150;
+  std::string part(kPart, 'n');
+  std::string parent = absl::StrCat(part, "/", part, "/");
+  std::string file = absl::StrCat(parent, part);
+  std::string target(kTarget, 't');
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(directory, "/", file), "text"),
+              IsOk());
+  ASSERT_THAT(BackingSymlinkat(target, DirFd::kCwd,
+                               absl::StrCat(directory, "/", parent, "link")),
+              IsOk());
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(directory, "/short"), ""), IsOk());
+  ASSERT_THAT(Busybox({"tar", "-cf", "out.tar", file,
+                       absl::StrCat(parent, "link"), "short"},
+                      directory),
+              IsOkAndHolds(FieldsAre(0, "")));
+  ASSERT_OK_AND_ASSIGN(std::string tar,
+                       ScriptReadFile(absl::StrCat(directory, "/out.tar")));
+  EXPECT_THAT(ReadTar(tar),
+              IsOkAndHolds(ElementsAre(
+                  AllOf(Field(&TarEntry::name, file),
+                        Field(&TarEntry::contents, "text")),
+                  AllOf(Field(&TarEntry::name, absl::StrCat(parent, "link")),
+                        Field(&TarEntry::kind, TarKind::kSymlink),
+                        Field(&TarEntry::target, target)),
+                  AllOf(Field(&TarEntry::name, "short"),
+                        Field(&TarEntry::target, "")))));
 }
 
 TEST(WriteTarTest, AnotherProgramReadsIt) {

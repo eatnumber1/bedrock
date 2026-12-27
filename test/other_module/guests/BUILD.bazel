@@ -4,6 +4,7 @@ load("@bedrock//test/qemu:guest_run.bzl", "guest_run")
 load("@bedrock//test/qemu:guest_tables.bzl", "guest_tables")
 load("@bedrock//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("@bedrock//test/qemu:qemu_test.bzl", "qemu_test")
+load("@bedrock//third_party/debian:guest_rootfs.bzl", "guest_rootfs")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
 
@@ -72,13 +73,36 @@ guest_run(
     outs = ["made.txt"],
 )
 
+# A root file system of packages that this module chose, and a file that one of
+# their programs makes in it.
+guest_rootfs(
+    name = "rootfs",
+    # The snapshot's time (MODULE.bazel).
+    epoch = 1791275242,
+    packages = "@guest_packages//:flat",
+    size = "128M",
+)
+
+guest_run(
+    name = "made_in_rootfs",
+    guest_script = "guest/hello.sh",
+    outs = ["hello.txt"],
+    rootfs = ":rootfs",
+)
+
 cc_test(
     name = "made_test",
     size = "small",
     timeout = "short",
     srcs = ["made_test.cc"],
-    data = [":made.txt"],
-    env = {"MADE": "$(rootpath :made.txt)"},
+    data = [
+        ":hello.txt",
+        ":made.txt",
+    ],
+    env = {
+        "HELLO": "$(rootpath :hello.txt)",
+        "MADE": "$(rootpath :made.txt)",
+    },
     deps = [
         "@absl//absl/status:status_matchers",
         "@bedrock//bedrock/testonly:files",
