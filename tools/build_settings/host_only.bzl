@@ -28,6 +28,7 @@ HOST_ONLY_COMPATIBLE = select({
     Label("//tools/build_settings:coverage_build"): [Label("@platforms//:incompatible")],
     Label("//tools/build_settings:ubsan_build"): [Label("@platforms//:incompatible")],
     Label("//tools/build_settings:msan_build"): [Label("@platforms//:incompatible")],
+    Label("//tools/build_settings:tsan_build"): [Label("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
@@ -37,12 +38,13 @@ HOST_ONLY_CC_COMPATIBLE = []
 # clang_analysis and :clang_tooling) and the tests of our code over them. The
 # coverage build compiles Clang without instrumentation (llvm_library's
 # transition, third_party/llvm/overlay.bzl), so it costs one build of Clang in
-# that configuration and measures our code. ASan, UBSan and MSan would
+# that configuration and measures our code. ASan, UBSan, MSan and TSan would
 # instrument every compilation, Clang's thousands of actions with them, so
 # those builds skip these targets.
 NOT_SANITIZER_COMPATIBLE = select({
     Label("//tools/build_settings:asan_build"): [Label("@platforms//:incompatible")],
     Label("//tools/build_settings:ubsan_build"): [Label("@platforms//:incompatible")],
     Label("//tools/build_settings:msan_build"): [Label("@platforms//:incompatible")],
+    Label("//tools/build_settings:tsan_build"): [Label("@platforms//:incompatible")],
     "//conditions:default": [],
 })
