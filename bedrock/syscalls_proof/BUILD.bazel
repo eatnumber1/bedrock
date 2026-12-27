@@ -13,6 +13,33 @@ cc_library(
     name = "libc_calls",
     srcs = ["libc_calls.cc"],
     hdrs = ["libc_calls.h"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+cc_library(
+    name = "expect",
+    hdrs = ["expect.h"],
+    deps = [
+        ":libc_calls",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/proof:proved_test",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_library(
+    name = "proc_path_stub",
+    srcs = ["proof_only/proc_path_stub.cc"],
+    deps = [
+        ":libc_calls",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+    ],
 )
 
 cc_library(
@@ -120,11 +147,10 @@ OUTCOMES = {
         stubs = [":libc_stubs"],
         test = "SyscallsProofTest." + test,
         deps = [
+            ":expect",
             ":libc_calls",
-            "//bedrock:span_of",
             "//bedrock:status",
             "//bedrock:syscalls",
-            "@absl//absl/base:nullability",
             "@absl//absl/status",
             "@absl//absl/status:statusor",
             "@absl//absl/time",
@@ -450,17 +476,211 @@ cc_test(
         "transfers",
         "waits",
     ]] + [
+        ":expect",
         ":libc_calls",
-        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock/proof:proved_test",
         "//bedrock/proof:proved_test_native",
-        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Each PROOF of backing_syscalls_proof_test.cc, and the breaks planted for it.
+[
+    proof(
+        name = "backing_" + name,
+        errnos = True,
+        last = ["//bedrock/proof:log_stubs"],
+        plants = [
+            planted(
+                name = plant,
+                src = "//bedrock:backing_syscalls.cc",
+                check = check,
+                library = "//bedrock:backing_syscalls",
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in plants
+        ],
+        replaced = LOG_STUBS + [
+            "_ZN4absl12lts_2026081715status_internal13MakeErrorImplILi3EEEN" +
+            "S0_6StatusENSt3__117basic_string_viewIcNS4_11char_traitsIcEEEE" +
+            "NS4_15source_locationE",
+            "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
+        ],
+        rewrite = LIBC_REWRITE,
+        sometimes = [
+            "status.ok()",
+            "!status.ok()",
+        ],
+        source = "backing_syscalls_proof_test.cc",
+        stubs = [
+            ":libc_stubs",
+            ":proc_path_stub",
+        ],
+        test = "BackingSyscallsProofTest." + test,
+        deps = [
+            ":expect",
+            ":libc_calls",
+            "//bedrock:backing_fd",
+            "//bedrock:backing_syscalls",
+            "//bedrock:syscalls",
+            "@absl//absl/status",
+            "@absl//absl/status:statusor",
+        ],
+    )
+    for name, test, plants in [
+        ("twins", "Twins", [
+            (
+                "half_the_offset",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "return syscalls::pread(fd, buf, count, offset);",
+                "return syscalls::pread(fd, buf, count, offset / 2);",
+            ),
+            (
+                "a_read_that_writes",
+                "g_libc.last.function == expected.function",
+                "return syscalls::readv(fd, iov, iovcnt);",
+                "return syscalls::writev(fd, iov, iovcnt);",
+            ),
+        ]),
+        ("twins_that_change", "TwinsThatChange", [
+            (
+                "the_link_turned_round",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "syscalls::linkat(olddirfd, oldpath, newdirfd, newpath, flags)",
+                "syscalls::linkat(newdirfd, newpath, olddirfd, oldpath, flags)",
+            ),
+            (
+                "waits_for_the_first_byte",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "std::numeric_limits<int64_t>::max() - 1,",
+                "0,",
+            ),
+            (
+                "written_and_not_waited_for",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "SYNC_FILE_RANGE_WRITE |\n" +
+                "                                  SYNC_FILE_RANGE_WAIT_AFTER",
+                "SYNC_FILE_RANGE_WRITE",
+            ),
+            (
+                "a_failed_sync_forgotten",
+                "StatusToErrno(status) == g_libc.error",
+                "  return syscalls::fdatasync(fd);",
+                "  syscalls::fdatasync(fd).IgnoreError();\n" +
+                "  return absl::OkStatus();",
+            ),
+        ]),
+        ("overloads", "Overloads", [
+            (
+                "copied_the_wrong_way",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "BackingAccess::Get(fd_in), off_in,\n" +
+                "                                   BackingAccess::Get(fd_out), off_out",
+                "BackingAccess::Get(fd_out), off_out,\n" +
+                "                                   BackingAccess::Get(fd_in), off_in",
+            ),
+            (
+                "a_count_of_one_more",
+                "static_cast<int64_t>(*answer) == g_libc.answer",
+                "  return syscalls::writev(BackingAccess::Get(fd), iov, iovcnt);",
+                "  ASSIGN_OR_RETURN(size_t count,\n" +
+                "                   syscalls::writev(BackingAccess::Get(fd), iov, iovcnt));\n" +
+                "  return count + 1;",
+            ),
+        ]),
+        ("overloads_that_change", "OverloadsThatChange", [
+            (
+                "at_the_current_directory",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                ": DirFd(BackingAccess::Get(*fd))",
+                ": DirFd::kCwd",
+            ),
+            (
+                "closed_before_it_is_used",
+                "g_libc.closes == 0",
+                "  return BackingAccess::Wrap(std::move(fd));",
+                "  return BackingFd();",
+            ),
+        ]),
+        ("by_the_proc_path", "ByTheProcPath", [
+            (
+                "half_the_mode",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "ProcFdPath(BackingAccess::Get(fd)),\n" +
+                "                            mode, 0);",
+                "ProcFdPath(BackingAccess::Get(fd)),\n" +
+                "                            mode / 2, 0);",
+            ),
+        ]),
+        ("watched_at_the_link", "WatchedAtTheLink", [
+            (
+                "a_watch_of_the_link",
+                "absl::IsInvalidArgument(status)",
+                "(mask & IN_DONT_FOLLOW) != 0",
+                "mask == 0",
+            ),
+            (
+                "a_watch_before_the_refusal",
+                "g_libc.calls == 0",
+                "  if ((mask & IN_DONT_FOLLOW) != 0) {\n",
+                "  if ((mask & IN_DONT_FOLLOW) != 0) {\n" +
+                "    static_cast<void>(\n" +
+                "        syscalls::inotify_add_watch(inotify, \"w\", mask));\n",
+            ),
+            (
+                "the_path_of_the_watcher",
+                "g_path_of == &fd",
+                "inotify, ProcFdPath(BackingAccess::Get(target)), mask",
+                "inotify, ProcFdPath(BackingAccess::Get(target).valid() ? inotify : inotify), mask",
+            ),
+        ]),
+        ("opened_at_the_link", "OpenedAtTheLink", [
+            (
+                "an_open_of_the_link",
+                "absl::IsInvalidArgument(status)",
+                "(flags & O_NOFOLLOW) != 0 ||",
+                "flags == 0 ||",
+            ),
+            (
+                "a_file_in_place_of_the_link",
+                "absl::IsInvalidArgument(status)",
+                " ||\n" +
+                "      (flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)",
+                "",
+            ),
+        ]),
+    ]
+]
+
+cc_test(
+    name = "backing_syscalls_proof_test",
+    size = "small",
+    srcs = ["backing_syscalls_proof_test.cc"],
+    deps = [":backing_%s_named" % name for name in [
+        "by_the_proc_path",
+        "opened_at_the_link",
+        "overloads",
+        "overloads_that_change",
+        "twins",
+        "twins_that_change",
+        "watched_at_the_link",
+    ]] + [
+        ":expect",
+        ":libc_calls",
+        "//bedrock:backing_fd",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
     ],
 )

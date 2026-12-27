@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "absl/base/nullability.h"
+
 namespace bedrock {
 
 // The C library's functions. Those that go through syscall(2) are named after
@@ -183,6 +185,11 @@ struct LibcCalls {
   int close_error = 0;
 };
 // Named proof_, as the state of the stubs is (crux.bzl).
+// What the stand-in for ProcFdPath (proc_path_stub.cc) was last asked for, and
+// its text, as a call gets it.
+extern const void *absl_nullable g_path_of asm("proof_path_of");
+constexpr uint64_t kProcText = uint64_t{'/'} | uint64_t{'N'} << 8;
+
 extern LibcCalls g_libc __asm__("proof_libc_calls");
 
 }  // namespace bedrock

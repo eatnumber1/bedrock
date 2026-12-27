@@ -47,103 +47,18 @@
 #include <string_view>
 #include <utility>
 
-#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
 #include "bedrock/proof/proved_test.h"
-#include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_proof/expect.h"
 #include "bedrock/syscalls_proof/libc_calls.h"
 
 namespace bedrock {
 namespace {
-
-int AnyInt(const void *absl_nonnull name) {
-  return static_cast<int>(Any32(name));
-}
-int64_t AnyLong(const void *absl_nonnull name) {
-  return static_cast<int64_t>(Any64(name));
-}
-
-// A name of one byte, any but a NUL, with another byte behind it, and as the
-// call should get it (LibcCall).
-class AnyName {
- public:
-  explicit AnyName(const void *absl_nonnull name)
-      : bytes_{static_cast<char>(1 + Any32UpTo(name, kMostByte - 1)), 'x'} {}
-  std::string_view view() const { return {bytes_.data(), 1}; }
-  uint64_t text() const { return static_cast<unsigned char>(bytes_[0]); }
-
- private:
-  static constexpr uint32_t kMostByte = 255;
-  std::array<char, 2> bytes_;
-};
-
-// Any descriptor, which the test does not own.
-struct AnyDescriptor {
-  explicit AnyDescriptor(const void *absl_nonnull name)
-      : number(AnyInt(name)), borrowed(number) {}
-  const FileDescriptor &get() const { return borrowed.get(); }
-  int number;
-  BorrowedFd borrowed;
-};
-
-void ExpectCall(const absl::Status &status, const LibcCall &expected) {
-  EXPECT_EQ(g_libc.calls, 1);
-  EXPECT_TRUE(g_libc.last.function == expected.function);
-  for (size_t i = 0; i < kMostArguments; ++i) {
-    EXPECT_EQ(g_libc.last.arguments[i], expected.arguments[i]);
-  }
-  EXPECT_EQ(StatusToErrno(status), g_libc.error);
-  SOMETIMES(status.ok());
-  SOMETIMES(!status.ok());
-}
-
-// Each looks at one wrapper's answer, and forgets the call.
-void ExpectDone(const absl::Status &status, const LibcCall &expected) {
-  ExpectCall(status, expected);
-  EXPECT_EQ(g_libc.closes, 0);
-  g_libc = {};
-}
-
-// `answered` is what the caller finds the answer to be, where there is one.
-void ExpectAnswer(const absl::Status &status, bool answered,
-                  const LibcCall &expected) {
-  if (status.ok()) EXPECT_TRUE(answered);
-  ExpectDone(status, expected);
-}
-
-// A text of up to two bytes.
-void ExpectText(const absl::StatusOr<std::string> &text,
-                std::string_view wanted, const LibcCall &expected) {
-  ExpectDone(text.status(), expected);
-  if (text.ok()) EXPECT_EQ(text->size(), wanted.size());
-  for (size_t i = 0; i < 2; ++i) {
-    if (text.ok() && i < wanted.size()) EXPECT_EQ((*text)[i], wanted[i]);
-  }
-}
-
-template <typename T>
-void ExpectNumber(const absl::StatusOr<T> &answer, const LibcCall &expected) {
-  ExpectCall(answer.status(), expected);
-  if (answer.ok()) EXPECT_EQ(static_cast<int64_t>(*answer), g_libc.answer);
-  EXPECT_EQ(g_libc.closes, 0);
-  g_libc = {};
-}
-
-void ExpectDescriptor(absl::StatusOr<FileDescriptor> opened,
-                      const LibcCall &expected) {
-  ExpectCall(opened.status(), expected);
-  EXPECT_EQ(g_libc.closes, 0);
-  bool ok = opened.ok();
-  if (ok) *opened = FileDescriptor();
-  EXPECT_EQ(g_libc.closes, static_cast<int>(ok));
-  if (ok) EXPECT_EQ(g_libc.closed, g_libc.answer);
-  g_libc = {};
-}
 
 PROOF(SyscallsProofTest, Transfers) {
   AnyDescriptor fd("fd");
@@ -371,18 +286,6 @@ PROOF(SyscallsProofTest, ChangesByName) {
                                      attributes),
              CallOf(Libc::kMountSetattr, at, path.text(), flags, number,
                     ~number, sizeof(attributes)));
-}
-
-template <typename T>
-void ExpectFilled(const absl::StatusOr<T> &answer, const LibcCall &expected) {
-  ExpectCall(answer.status(), expected);
-  if (answer.ok()) {
-    auto first = Load<uint64_t>(
-        SpanOf(reinterpret_cast<const char *>(&*answer), sizeof(T)));
-    EXPECT_EQ(first, g_libc.filled);
-  }
-  EXPECT_EQ(g_libc.closes, 0);
-  g_libc = {};
 }
 
 PROOF(SyscallsProofTest, Facts) {
