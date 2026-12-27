@@ -174,6 +174,15 @@ author must add the syscall wrapper. [details](/docs/rules/style/no-raw-syscalls
 `dcfs::syscalls` must not contain a syscall helper. A test-only syscall helper
 must be in `dcfs/testonly/`. [details](/docs/rules/style/syscall-helpers-not-in-syscalls.md)
 
+A coroutine must not make a blocking call. When a coroutine needs a syscall, the
+coroutine must await the syscall wrapper of `co::syscalls`. When a coroutine
+needs a blocking call, the coroutine must pass the blocking call to
+`co::Blocking`. When a coroutine makes a blocking call on purpose, the coroutine
+must pass a reason to `bedrock::BlockOnPurpose`. [details](/docs/rules/style/no-blocking-in-coroutines.md)
+
+Only a coroutine library may define a promise type or an awaiter.
+[details](/docs/rules/style/one-coroutine-library.md)
+
 ### 1.6 Errors
 
 When a second call fails, code must return the first failure. Code must build

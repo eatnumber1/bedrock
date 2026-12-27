@@ -19,6 +19,7 @@ table says otherwise. The header has the details.
 | `syscalls_process` | The same for processes and sockets: `fork`, `execve`, `posix_spawn`, `waitpid`, `kill`, `socket` |
 | `thread` | A thread with a name and CPUs of its own, whose failure to start is a status |
 | `status` | An errno in an `absl::Status` and back, builders for new errors, `LogIfFailed` for a failure that is nobody's to return |
+| `blocking` | `BlockOnPurpose`: a call that blocks a coroutine on purpose, with its reason |
 | `ret_check` | `RET_CHECK` and its kind: an internal error where an invariant does not hold |
 | `subprocess` | `RunProgram`: runs a program and reads its output |
 | `fork_split` | `ForkSplit`: a fork whose two processes run separate functions |
@@ -147,6 +148,36 @@ build --@bedrock//tools/style_matchers:clang_tidy_config=//:.clang-tidy
 ```
 
 Its header filters must stay the ones here; the build refuses others.
+
+### Coroutines that must not block
+
+One thread runs many coroutines, so a call that waits in one stops them all. The
+lint finds such a call in a coroutine's own body. For one further down there is
+a test, which follows the calls of every coroutine in a library and in what the
+library depends on:
+
+```starlark
+load("@bedrock//tools/blocking:blocking_calls.bzl", "blocking_calls_test")
+
+blocking_calls_test(
+    name = "blocking_calls_test",
+    dep = ":your_library",
+)
+```
+
+It fails with the path from the coroutine to the call. Three things to know:
+
+- **Calls through pointers are a gap.** It follows a lambda or an object that is
+  made in what a coroutine calls, but not a callback or a virtual method of an
+  object from elsewhere. `NAME_report.txt` lists the places of such calls.
+- **Every function without source counts as blocking until a list names it.**
+  `tools/blocking/calls.txt` has those of libc, libc++ and Abseil; `calls` adds
+  a list of your own.
+- **Some calls that may wait are accepted, each with its reason in that list**:
+  a line of the log and the `close` of a descriptor's destructor are two.
+
+A call that has to block gives its reason in the code:
+`bedrock::BlockOnPurpose("why", [&] { ... })`.
 
 ### Proofs
 

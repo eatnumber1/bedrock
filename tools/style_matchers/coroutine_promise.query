@@ -1,0 +1,12 @@
+# docs/style.md 1.5 (rule-one-coroutine-library): no promise type and no awaiter
+# but those of a coroutine library. A promise decides where a coroutine goes on
+# and what cancels it, and an awaiter whether a thread waits, so a second one
+# goes round what the library promises and what the checks of blocking know.
+# Reported: a member `promise_type` of a class, a specialization of
+# std::coroutine_traits, a method await_ready (each awaiter has one) and an
+# operator co_await. The library itself lists its own in the allowlist of its
+# style_checks_test().
+match namedDecl(anyOf(typedefNameDecl(), tagDecl()), hasName("promise_type"), hasDeclContext(cxxRecordDecl()), unless(isImplicit()), unless(hasAncestor(classTemplateSpecializationDecl(isTemplateInstantiation()))), ours).bind("coroutine_promise")
+match classTemplateSpecializationDecl(hasName("::std::coroutine_traits"), unless(isTemplateInstantiation()), ours).bind("coroutine_promise")
+match cxxMethodDecl(hasName("await_ready"), unless(isTemplateInstantiation()), ours).bind("coroutine_promise")
+match functionDecl(hasOverloadedOperatorName("co_await"), unless(isTemplateInstantiation()), ours).bind("coroutine_promise")

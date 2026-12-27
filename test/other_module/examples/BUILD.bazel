@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@bedrock//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("@bedrock//tools/blocking:blocking_calls.bzl", "blocking_calls_test")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
@@ -104,6 +105,24 @@ proof(
     strategy = "split-dfs",
     test = "CountTest.ACoroutineKeepsItsValuesWhileItWaits",
     deps = ["@googletest//:gtest"],
+)
+
+# A coroutine that blocks further down, which the check has to find. In a
+# project's own test `finds` is left out: any such call fails it.
+cc_library(
+    name = "blocking_coroutine",
+    srcs = ["blocking_coroutine.cc"],
+    hdrs = ["blocking_coroutine.h"],
+    deps = [
+        "@bedrock//bedrock:blocking",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+blocking_calls_test(
+    name = "blocking_coroutine_test",
+    dep = ":blocking_coroutine",
+    finds = ["other::Saves -> fsync"],
 )
 
 # The lint, with lists of this module's own.
