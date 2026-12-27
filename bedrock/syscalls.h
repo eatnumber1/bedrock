@@ -655,8 +655,8 @@ absl::Status sync_file_range(const FileDescriptor &fd, int64_t offset,
 // statmount(2) of the mount whose unique id is `mnt_id` (statx's
 // STATX_MNT_ID_UNIQUE), asking for STATMOUNT_SB_BASIC: the superblock flags it
 // shows, `sb_flags` (SB_RDONLY, SB_SYNCHRONOUS, SB_DIRSYNC, SB_LAZYTIME, as
-// MS_* values; fs/namespace.c:statmount_sb_basic, Linux v6.18). An error if the
-// kernel did not fill them.
+// MS_* values; fs/namespace.c:statmount_sb_basic, Linux v6.18). Does not check
+// that the kernel filled them: every kernel with statmount does.
 // Pinned: StatmountLazytimeTest.ShowsLazytimeOfAMountMadeWithItAndNotWithout
 absl::StatusOr<uint32_t> statmount_sb_flags(uint64_t mnt_id);
 // The same asking for STATMOUNT_MNT_BASIC: the mount's MOUNT_ATTR_* flags,
