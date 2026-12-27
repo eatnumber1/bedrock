@@ -368,7 +368,7 @@ int LibcFsconfig(int fd, unsigned int command, const void *absl_nullable key,
                  const void *absl_nullable value, int aux) __asm__("fsconfig");
 int LibcFsconfig(int fd, unsigned int command, const void *absl_nullable key,
                  const void *absl_nullable value, int aux) {
-  return Done(CallOf(Libc::kFsconfig, fd, command, Text(key), value, aux));
+  return Done(CallOf(Libc::kFsconfig, fd, command, Text(key), Text(value), aux));
 }
 int LibcEventfdWrite(int fd, uint64_t value) __asm__("eventfd_write");
 int LibcEventfdWrite(int fd, uint64_t value) {

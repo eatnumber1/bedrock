@@ -264,6 +264,12 @@ OUTCOMES = {
                 "  ::close(FdAccess::Get(fd));\n" +
                 "  if (failed) {",
             ),
+            (
+                "the_key_as_the_value",
+                "g_libc.last.arguments[i] == expected.arguments[i]",
+                "                 std::string(value).c_str(), 0) == -1) {",
+                "                 std::string(key).c_str(), 0) == -1) {",
+            ),
         ]),
         ("changes_by_name", "ChangesByName", [
             (
