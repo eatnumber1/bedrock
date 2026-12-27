@@ -2,8 +2,8 @@
 // The host's half of the coverage pipeline of a guest test, shared
 // by both runners: run_qemu (QEMU) and uml_runner (UML). The guest
 // tars the profiles of its instrumented processes onto an extra disk
-// (guest/init, dump_profraw); after the run this reads the tar off the disk
-// image and has scripts/cov-lcov.sh turn the profiles into the test's lcov
+// (guest/init_report.h, DumpProfiles); after the run this reads the tar off the
+// disk image and has scripts/cov-lcov.sh turn the profiles into the test's lcov
 // file in COVERAGE_DIR, which Bazel's lcov merger picks up.
 #ifndef TEST_QEMU_COV_COLLECT_H_
 #define TEST_QEMU_COV_COLLECT_H_

@@ -86,7 +86,7 @@ constexpr int kAnnounceFailed = 1;
 constexpr int kArgcPlain = 3;
 
 // The programs that end the guest: the one the UML runner names in
-// DCFS_REBOOT (guest/init's finish() runs it by that path), else the
+// DCFS_REBOOT (guest/init's Finish runs it by that path), else the
 // busybox's reboot, which guest/init runs by name.
 std::vector<std::string> RebootPrograms() {
   std::string environment = dcfs::ReadTextFile("/proc/self/environ");
@@ -99,7 +99,7 @@ std::vector<std::string> RebootPrograms() {
 }
 
 // A deadlock was found: say so on the console, have the kernel dump the
-// tasks, and end the guest as guest/init's finish() does (a QEMU guest's
+// tasks, and end the guest as guest/init's Finish does (a QEMU guest's
 // `reboot -f`; the UML runner names its own in DCFS_REBOOT). TEST-FAILED is
 // what guest/init prints for a test that failed. Returns only if
 // the guest could not be ended: the limit of the test and its dump stay behind.

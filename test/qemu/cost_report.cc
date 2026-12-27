@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include <fcntl.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -16,17 +18,23 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/types/optional_ref.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/files.h"
 #include "test/qemu/cost_cpu_stat.h"
 #include "test/qemu/cost_line.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace {
 
@@ -254,6 +262,44 @@ absl::Status Run(std::span<const std::string_view> args) {
   return RunReport(args, disks, disks_known, cmdline);
 }
 
+// Where a program named without a slash is, when PATH does not say
+// (busybox sh's own).
+constexpr std::string_view kDefaultPath = "/sbin:/usr/sbin:/bin:/usr/bin";
+
+// cost_exec COMMAND...: joins the cgroup $COST_CGROUP, whose use is the cost
+// of the test, and becomes the command, which so keeps its caller's pid for it
+// and has its children counted too. Runs nothing if it cannot join.
+absl::Status CostExec(std::span<const std::string> command) {
+  if (command.empty()) {
+    return dcfs::InvalidArgumentErrorBuilder() << "cost_exec needs a command";
+  }
+  ASSIGN_OR_RETURN(dcfs::Environment environment,
+                   dcfs::EnvironmentOfThisProcess());
+  std::optional<std::string> cgroup = environment.Get("COST_CGROUP");
+  if (!cgroup.has_value()) {
+    return dcfs::InvalidArgumentErrorBuilder() << "COST_CGROUP is not set";
+  }
+  // Not WriteStringToFile: a cgroup that is not there has no file to make.
+  ASSIGN_OR_RETURN(
+      dcfs::FileDescriptor procs,
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd,
+                          absl::StrCat(*cgroup, "/cgroup.procs"), O_WRONLY));
+  std::string pid = absl::StrCat(dcfs::syscalls::getpid(), "\n");
+  RETURN_IF_ERROR(dcfs::BackingWrite(procs, pid.data(), pid.size()).status());
+  if (absl::StrContains(command[0], '/')) {
+    return dcfs::syscalls::execv(command[0], command);
+  }
+  std::string path =
+      environment.Get("PATH").value_or(std::string(kDefaultPath));
+  absl::Status status = dcfs::NotFoundErrorBuilder() << command[0];
+  for (std::string_view directory : absl::StrSplit(path, ':')) {
+    status = dcfs::syscalls::execv(absl::StrCat(directory, "/", command[0]),
+                                   command);
+    if (!absl::IsNotFound(status)) return status;
+  }
+  return status;
+}
+
 }  // namespace
 
 // NOLINTNEXTLINE(bugprone-exception-escape): only allocation failure can
@@ -261,6 +307,11 @@ absl::Status Run(std::span<const std::string_view> args) {
 int main(int argc, char **argv) {
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
+  if (absl::EndsWith(args[0], "cost_exec")) {
+    std::vector<std::string> command(args.begin() + 1, args.end());
+    absl::FPrintF(stderr, "cost_exec: %v\n", CostExec(command));
+    return 1;
+  }
   absl::Status status = Run(args);
   if (status.ok()) return 0;
   absl::FPrintF(stderr, "cost report: %s\n", status.ToString());

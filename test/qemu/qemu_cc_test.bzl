@@ -438,9 +438,8 @@ def qemu_cc_test(
     files = {
         "bin/busybox": own("//test/env:busybox"),
         "bin/testutil": own("//tools/base:testutil"),
-        "init": own("//test/qemu:guest/init"),
+        "init": own("//test/qemu:stripped/init"),
         "test/run": guest_bin,
-        "tests/cost_lib.sh": own("//test/qemu:guest/cost_lib.sh"),
     } | {
         "bin/" + program: own("//test/qemu:guest_bin/" + program)
         for program in [

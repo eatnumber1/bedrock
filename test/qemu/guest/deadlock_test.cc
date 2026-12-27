@@ -136,7 +136,7 @@ TEST(DeadlockDecide, AnOrphanOfInitAndTheRecorderDaemonAreHandledByIdentity) {
   EXPECT_TRUE(Decide(snapshot, with_recorder).deadlocked);
 }
 
-// guest/init's finish() runs `flight_recorder stop` then `drain` in the
+// guest/init's Finish runs `flight_recorder stop` then `drain` in the
 // foreground: init waits for a helper, which polls for the recorder's daemon,
 // which waits for the host to drain the console port. Nothing in the guest
 // wakes any of them, and nothing is wrong.

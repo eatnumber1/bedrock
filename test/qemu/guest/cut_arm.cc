@@ -22,12 +22,12 @@
 namespace dcfs {
 namespace {
 
-// guest/init's mem_report: `grep ... | head -n 10`.
+// chosen: enough to name what was killed, in a log that people read.
 constexpr std::size_t kMaxOomLines = 10;
 
 }  // namespace
 
-std::vector<std::string> CutArmLines(std::string_view kernel_log) {
+std::vector<std::string> OutOfMemoryLines(std::string_view kernel_log) {
   std::vector<std::string> oom_words = absl::StrSplit(kMemOomPattern, '|');
   std::vector<std::string> lines;
   for (std::string_view line : absl::StrSplit(kernel_log, '\n')) {
@@ -39,6 +39,11 @@ std::vector<std::string> CutArmLines(std::string_view kernel_log) {
       break;
     }
   }
+  return lines;
+}
+
+std::vector<std::string> CutArmLines(std::string_view kernel_log) {
+  std::vector<std::string> lines = OutOfMemoryLines(kernel_log);
   std::vector<std::string> oops = KernelOopsReport(kernel_log);
   lines.insert(lines.end(), oops.begin(), oops.end());
   lines.emplace_back(kUmlCutArmedMarker);

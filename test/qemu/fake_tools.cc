@@ -128,7 +128,6 @@ int main(int argc, char **argv, char **envp) {
   size_t slash = arguments[0].rfind('/');
   std::string name = arguments[0].substr(slash + 1);
   std::string args = ArgumentsAfterTheName(arguments);
-  if (name == "sleep" || name == "sync") return 0;
   if (name == "flight_recorder" && arguments.size() > 1 &&
       arguments[1] == "waitexit") {
     Append(environment, "waiting.log", "waiting waitexit");
@@ -136,10 +135,6 @@ int main(int argc, char **argv, char **envp) {
   }
   if (name == "flight_recorder" || name == "reboot") {
     Append(environment, "calls.log", name + " " + args);
-    return 0;
-  }
-  if (name == "killall") {
-    Append(environment, "calls.log", name + " " + arguments[1]);
     return 0;
   }
   if (name == "pidof") return Pidof(environment);

@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The parts of guest/init (guest/init_main.cc) that need no guest: what it
+// reads, and how it runs programs. What needs one is in every guest test, and
+// in ram_disks_test and programs_rootfs_test.
+#include <string>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/guest/init_programs.h"
+#include "test/qemu/guest/init_ram_disks.h"
+#include "test/qemu/guest/init_tools.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::Pair;
+
+InitTools HostTools() { return {"/bin", Environment()}; }
+
+TEST(KernelWordTest, IsTheValueOfTheWholeWord) {
+  EXPECT_EQ(KernelWord("a dcfs_test=x.sh dcfs_cov=/dev/vda\n", "dcfs_cov"),
+            "/dev/vda");
+  EXPECT_EQ(KernelWord("xdcfs_cov=a dcfs_cover=b", "dcfs_cov"), "");
+  EXPECT_EQ(KernelWord("dcfs_cov dcfs_test=x", "dcfs_cov"), "");
+}
+
+// As the kernel has it for its own words.
+TEST(KernelWordTest, TheLastOfSeveralCounts) {
+  EXPECT_EQ(KernelWord("dcfs_mem=1 dcfs_mem=2", "dcfs_mem"), "2");
+}
+
+TEST(InitToolsTest, AStatusIsAShells) {
+  InitTools tools = HostTools();
+  EXPECT_EQ(tools.Run({"sh", "-c", "exit 3"}), 3);
+  EXPECT_EQ(tools.Run({"sh", "-c", "kill -KILL $$"}), 128 + 9);
+  EXPECT_EQ(tools.Run({"no-such-program"}), 127);
+}
+
+TEST(InitToolsTest, AProgramHasTheVariablesOfNowAndNoOthers) {
+  InitTools tools = HostTools();
+  tools.Export("GIVEN", "1");
+  tools.ExportDefault("GIVEN", "2");
+  tools.ExportDefault("EMPTY", "3");
+  ToolOutput output =
+      tools.Read({"sh", "-c", "echo $GIVEN $EMPTY ${TEST_TMPDIR-none}"});
+  EXPECT_EQ(output.status, 0);
+  EXPECT_EQ(output.text, "1 3 none");
+}
+
+TEST(InitToolsTest, OutputGoesToTheFile) {
+  std::string file = absl::StrCat(testing::TempDir(), "/output");
+  ASSERT_THAT(WriteStringToFile(file, "longer than what follows"), IsOk());
+  EXPECT_EQ(HostTools().Run({"sh", "-c", "pwd"},
+                            {.output = file, .directory = "/usr"}),
+            0);
+  EXPECT_THAT(ReadFileToString(file), IsOkAndHolds("/usr\n"));
+}
+
+TEST(MakeDirectoriesTest, MakesThoseThatAreMissing) {
+  std::string top = absl::StrCat(testing::TempDir(), "/a");
+  std::string deep = absl::StrCat(top, "/b/c");
+  EXPECT_THAT(MakeDirectories(deep), IsOk());
+  EXPECT_THAT(MakeDirectories(deep), IsOk());
+  EXPECT_THAT(ListTree(top),
+              IsOkAndHolds(ElementsAre(absl::StrCat(top, "/b"), deep)));
+  EXPECT_THAT(MakeDirectories("/proc/self/none"), testing::Not(IsOk()));
+}
+
+TEST(ParseProgramsTest, NamesAreTheProgramsAndTheirLinks) {
+  ASSERT_OK_AND_ASSIGN(
+      TestPrograms programs,
+      ParsePrograms("program dcfs\nlink sbin/mount.dcfs dcfs\n"));
+  EXPECT_THAT(programs.programs, ElementsAre("dcfs"));
+  EXPECT_THAT(programs.links, ElementsAre(Pair("sbin/mount.dcfs", "dcfs")));
+  EXPECT_THAT(programs.Names(), ElementsAre("dcfs", "mount.dcfs"));
+  EXPECT_THAT(ParsePrograms("prog dcfs\n"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(LoaderScriptTest, KeepsTheNameAndTheArguments) {
+  EXPECT_EQ(LoaderScript("ld-linux-x86-64.so.2", "mount.dcfs", "dcfs"),
+            "#!/bin/sh\nexec /opt/dcfs-libs/ld-linux-x86-64.so.2 "
+            "--argv0 mount.dcfs --library-path /opt/dcfs-libs "
+            "/usr/local/bin/dcfs.real \"$@\"\n");
+}
+
+TEST(ParseRamDisksTest, ReadsTheRunnersWord) {
+  ASSERT_OK_AND_ASSIGN(std::vector<RamDisk> disks,
+                       ParseRamDisks("vdb:ext4:67108864,vdc:xfs:335544320"));
+  ASSERT_THAT(disks, testing::SizeIs(2));
+  EXPECT_EQ(disks[1].device, "vdc");
+  EXPECT_EQ(disks[1].fstype, "xfs");
+  EXPECT_EQ(disks[1].bytes, 335544320);
+  for (std::string word : {"vdb:ext4", "vdb:ext4:64M", ""}) {
+    EXPECT_THAT(ParseRamDisks(word),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << word;
+  }
+}
+
+TEST(MkfsCommandTest, HasTheOptionsOfEachFileSystem) {
+  constexpr char kLoader[] = "lib/x86_64-linux-gnu/ld-linux-x86-64.so.2";
+  constexpr char kPath[] = "lib/x86_64-linux-gnu:lib";
+  EXPECT_THAT(
+      MkfsCommand("ext4", "/f", ""),
+      IsOkAndHolds(ElementsAre(kLoader, "--library-path", kPath, "sbin/mke2fs",
+                               "-q", "-F", "-t", "ext4", "/f")));
+  EXPECT_THAT(MkfsCommand("xfs", "/f", "-m,crc=1"),
+              IsOkAndHolds(ElementsAre(kLoader, "--library-path", kPath,
+                                       "sbin/mkfs.xfs", "-q", "-f", "-m",
+                                       "crc=1", "/f")));
+  EXPECT_THAT(MkfsCommand("btrfs", "/f", ""),
+              IsOkAndHolds(ElementsAre(kLoader, "--library-path", kPath,
+                                       "sbin/mkfs.btrfs", "-q", "-f", "/f")));
+}
+
+TEST(MkfsCommandTest, RefusesWhatItCannotMake) {
+  EXPECT_THAT(MkfsCommand("xfs", "/f", ""),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("dcfs_xfs_mkfs=")));
+  EXPECT_THAT(MkfsCommand("vfat", "/f", ""),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("vfat")));
+}
+
+}  // namespace
+}  // namespace dcfs

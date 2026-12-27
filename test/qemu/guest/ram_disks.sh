@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # ram_disks.sh: qemu_test's ram_disks. The test's disks are in the guest's
 # memory, not files of the host: a loop device over a file of the tmpfs that
-# guest/init made (guest/ramdisk_lib.sh), with the file system that the target
+# guest/init made (guest/init_ram_disks.h), with the file system that the target
 # declares, which mounts and holds a file.
 
 failed=0
