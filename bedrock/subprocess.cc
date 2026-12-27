@@ -379,20 +379,18 @@ absl::StatusOr<absl::Duration> TimeLeft(const Streams &streams) {
   return std::max(*streams.deadline - now, absl::ZeroDuration());
 }
 
-// Waits for an event of `entries`, or for the child's deadline, at which it
-// kills the child: its end is then the event.
-absl::Status AwaitEvent(Streams &streams,
-                        std::span<syscalls::PollEntry> entries) {
+// Waits until something of `entries` is ready or the child's limit has passed,
+// and returns whether it has.
+absl::StatusOr<bool> AwaitEvent(const Streams &streams,
+                                std::span<syscalls::PollEntry> entries) {
   while (true) {
     ASSIGN_OR_RETURN(absl::Duration left, TimeLeft(streams));
     absl::StatusOr<int> ready = syscalls::poll(entries, left);
     if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) continue;
     RETURN_IF_ERROR(ready.status());
-    if (left == absl::ZeroDuration()) {
-      KillGroup(streams.child);
-      streams.deadline.reset();
+    if (*ready > 0 || left == absl::ZeroDuration()) {
+      return left == absl::ZeroDuration();
     }
-    if (*ready > 0) return absl::OkStatus();
   }
 }
 
@@ -418,9 +416,14 @@ absl::Status Exchange(Streams &streams) {
          {.fd = Signals(streams.forwarding), .events = POLLIN},
          {.fd = Watched(streams.ends_with.valid(), streams.ends_with),
           .events = POLLIN}}};
-    RETURN_IF_ERROR(AwaitEvent(streams, entries));
+    ASSIGN_OR_RETURN(bool limit_passed, AwaitEvent(streams, entries));
     ForwardIfReady(streams, entries[kSignals]);
+    // Before the kill: the pid of a child that has ended may be another's.
     if (entries[kEnd].revents != 0) return EndWithChild(streams);
+    if (limit_passed) {
+      KillGroup(streams.child);
+      streams.deadline.reset();
+    }
     if (streams.input.has_value() && entries[kInput].revents != 0) {
       RETURN_IF_ERROR(SendSome(streams, *streams.input));
     }
