@@ -214,6 +214,22 @@ dircachefs are in dircachefs still, whose tests run in a virtual machine:
 The rules that the lint cites are in `docs/`. They are copies from dircachefs,
 and some of their links lead to files that are only there.
 
+## Submitting a change
+
+Changes reach `main` through [Mergify](https://docs.mergify.com/merge-queue/)'s
+merge queue (`.mergify.yml`). When a pull request is reviewed and its checks
+`bedrock` and `other-module` pass, put the label `submit` on it. The queue tests it on top of
+`main` and of the pull requests ahead of it, and submits its commits by a rebase:
+each keeps its message, but its id changes. So it holds only its own commits,
+each fit for `main`.
+
+- A push takes the label off (`.github/workflows/submit-label.yml`). Set it again
+  once the new commits are reviewed and that run has ended. If the run failed, run
+  it again first: until it passes, the queue doesn't take the pull request.
+- The queue takes no pull request from a fork, because its tests could read the
+  repository's BuildBuddy key. Push its commits to a branch here, once you have
+  read them.
+
 ## License
 
 [PolyForm Noncommercial 1.0.0](LICENSE).
