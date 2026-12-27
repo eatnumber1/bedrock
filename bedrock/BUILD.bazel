@@ -612,4 +612,40 @@ cc_test(
     ],
 )
 
+# A thread whose start can fail (thread.h).
+cc_library(
+    name = "thread",
+    srcs = ["thread.cc"],
+    hdrs = ["thread.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "thread_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["thread_test.cc"],
+    deps = [
+        ":proc_file",
+        ":status",
+        ":syscalls_process",
+        ":thread",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 style_findings_here()
