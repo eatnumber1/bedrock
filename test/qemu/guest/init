@@ -188,7 +188,7 @@ export DM_DISABLE_UDEV=1
 # whose meaning depends on nothing being evicted.
 MEMSTAT=${MEMSTAT:-/dev/memstat}
 # The test's programs, and the names they are started by: /programs, which
-# mkinitramfs.sh writes, has `program NAME` and `link PATH NAME` lines.
+# guest_image.cc writes, has `program NAME` and `link PATH NAME` lines.
 PROGRAMS=$(sed -n 's/^program //p' /programs)
 PROGRAM_NAMES="$PROGRAMS $(sed -n 's/^link \(.*\) .*/\1/p' /programs | sed 's/.*\///')"
 start_mem_sampler() {
@@ -456,7 +456,7 @@ install_programs_into() {
     { echo "cp into $root: rootfs margin too small"; echo TEST-FAILED; finish; }
 
   # Under --config=asan/--config=ubsan the programs are dynamically linked and
-  # need the loader and the libraries that mkinitramfs.sh's copy_deps() put
+  # need the loader and the libraries that make_guest_image put
   # into this initramfs. Those of the rootfs may be older than what the
   # programs were built with, and replacing them breaks the rootfs's own
   # programs: the loader and the libc.so.6 that it loads share symbols that
