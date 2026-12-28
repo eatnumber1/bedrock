@@ -28,6 +28,7 @@ cc_library(
     name = "blocking_calls_lib",
     srcs = ["blocking_calls.cc"],
     hdrs = ["blocking_calls.h"],
+    visibility = ["//tools/bounded:__pkg__"],
     deps = [
         ":call_graph",
         "//bedrock:status",

@@ -317,7 +317,14 @@ BlockingReport FindBlockingCalls(const CallGraph &graph,
 }
 
 std::string ReportText(const BlockingReport &report) {
-  std::string text = absl::StrCat("coroutines: ", report.coroutines, "\n");
+  std::string text = absl::StrCat(
+      "coroutines: ", report.coroutines,
+      "\nfix: each is a call in a coroutine that may block its thread, and "
+      "every "
+      "coroutine there: await its namesake in co::syscalls, or "
+      "co::Blocking(call). If it has to block here, "
+      "bedrock::BlockOnPurpose(\"why\", call). If the call is not in a list "
+      "of known calls, add it to one (tools/blocking/calls.txt says how)\n");
   for (const BlockingCall &call : report.calls) {
     AppendCall(call, "", text);
   }
