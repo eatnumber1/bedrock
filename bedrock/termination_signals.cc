@@ -72,7 +72,7 @@ TerminationSignals TerminationSignals::Install(TerminationFlag &flag) {
       continue;
     }
     installed.installed_.push_back(sig);
-    // What SessionLoop::Run blocks and reads: a termination signal whose
+    // What a daemon's loop blocks and reads: a termination signal whose
     // handler this is, never an ignored one, which blocked would no longer
     // be ignored (kernel/signal.c:sig_ignored, Linux v7.3-rc7).
     // Pinned: IgnoredSignalFactsTest.ABlockedOneIsKeptThoughIgnored
