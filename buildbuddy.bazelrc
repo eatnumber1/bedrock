@@ -18,6 +18,7 @@ common:remote --build_metadata=DISABLE_COMMIT_STATUS_REPORTING=true
 common:remote --remote_download_outputs=minimal
 common:remote --rewind_lost_inputs
 common:remote --remote_download_regex=.*/(testlogs|_coverage)/.*
+common:remote --remote_download_regex=.*/bin/docs/agents/agents\\.md$
 common:remote --remote_cache_compression
 common:remote --remote_executor=grpcs://remote.buildbuddy.io
 common:remote --remote_default_exec_properties=container-image=docker://gcr.io/flame-public/rbe-ubuntu24-04:latest

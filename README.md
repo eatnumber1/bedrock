@@ -330,6 +330,20 @@ dircachefs, because it reads through a class of fusewire's.
 The rules that the lint cites are in `docs/`. They are copies from dircachefs,
 and some of their links lead to files that are only there.
 
+### The rules
+
+`AGENTS.md` has the rules of this project. It is generated: a shared rule is
+changed in [groundrules](https://github.com/eatnumber1/groundrules), and what is
+bedrock's own in `docs/agents/_agents.md`. To take newer rules, move the pin of
+groundrules in `MODULE.bazel`. After either change:
+
+```bash
+bazel build //docs/agents
+install -m 644 bazel-bin/docs/agents/agents.md AGENTS.md
+```
+
+`//docs/agents:agents_current_test` fails until that is done.
+
 ## Submitting a change
 
 Changes reach `main` through [Mergify](https://docs.mergify.com/merge-queue/)'s

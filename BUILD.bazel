@@ -17,3 +17,12 @@ exports_files(
     ["MODULE.bazel.lock"],
     visibility = ["//third_party/debian:__pkg__"],
 )
+
+# For //docs/agents.
+exports_files(
+    [
+        "AGENTS.md",
+        "MODULE.bazel",
+    ],
+    visibility = ["//docs/agents:__pkg__"],
+)
