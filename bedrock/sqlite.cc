@@ -855,6 +855,12 @@ absl::StatusOr<Connection> ConnectionFactory::Open() const {
                                    static_cast<int *>(nullptr)),
                  SQLITE_OK);
   }
+  // Else each run of a statement with `LIMIT ?` parses and plans it anew, for
+  // the value bound to it (sqlite3_bind_*; expr.c, sqlite3ExprIsInteger, SQLite
+  // 3.53.4). A plan here is by the schema alone.
+  RET_CHECK_EQ(sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_QPSG, 1,
+                                 static_cast<int *>(nullptr)),
+               SQLITE_OK);
   RETURN_IF_ERROR(ApplyOpenPragmas(conn, *this));
   if (only_look) RETURN_IF_ERROR(conn.LeaveWalAsFound());
   ASSIGN_OR_RETURN(int frames, AutocheckpointFrames(conn));

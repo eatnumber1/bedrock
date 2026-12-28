@@ -588,6 +588,21 @@ TEST_F(StatementTest, PreparedReturnsSameCachedStatementResetAndUnbound) {
   ASSERT_THAT(second->Step(), IsOkAndHolds(false));
 }
 
+// A program that reads its rows a batch at a time by one has its plan made
+// once. No proof, and none tried: SQLite plans it, which no proof here can run.
+TEST_F(StatementTest, AStatementWithABoundLimitIsPlannedOnce) {
+  constexpr std::string_view kSql = "SELECT id FROM t ORDER BY id LIMIT ?";
+  for (int limit : {1, 2, 3}) {
+    ASSERT_OK_AND_ASSIGN(Statement * stmt, conn_.Prepared(kSql));
+    ASSERT_THAT(stmt->Bind(1, limit), IsOk());
+    ASSERT_THAT(stmt->ForEachRow([](Statement &) { return absl::OkStatus(); }),
+                IsOk());
+    EXPECT_EQ(sqlite3_stmt_status(stmt->Get(), SQLITE_STMTSTATUS_REPREPARE,
+                                  /*resetFlg=*/0),
+              0);
+  }
+}
+
 TEST_F(StatementTest, PrepareRefusesASecondStatement) {
   EXPECT_THAT(Statement::Prepare(conn_, "SELECT 1; SELECT 2"),
               StatusIs(absl::StatusCode::kInvalidArgument));
