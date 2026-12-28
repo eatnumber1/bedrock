@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bedrock//tools/banned_symbols:banned_symbols_test.bzl", "NO_TIMERS", "banned_symbols_in_libraries_test")
 load("@rules_cc//cc:defs.bzl", "cc_test")
+load(":skipped_under_sanitizer.bzl", "skipped_under_sanitizer_test")
 
 # Each public library of bedrock, so that one closed to other projects is
 # refused here, and each of their names through the namespace bedrock.
@@ -47,4 +49,19 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
+)
+
+banned_symbols_in_libraries_test(
+    name = "no_timers_test",
+    size = "small",
+    timeout = "moderate",
+    libraries = ["@bedrock//bedrock:escape"],
+    shared_lists = [NO_TIMERS],
+)
+
+skipped_under_sanitizer_test(
+    name = "no_timers_skipped_test",
+    size = "small",
+    timeout = "short",
+    target_under_test = ":no_timers_test",
 )
