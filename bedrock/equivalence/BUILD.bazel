@@ -540,3 +540,13 @@ mutants_test(
     now = ":now.ll",
     spec = "samples/samples.txt",
 )
+
+# With a change that does no harm (equivalence_test.cc says why).
+mutants_test(
+    name = "table_mutants_test",
+    before = ":before.ll",
+    function = "same_table",
+    not_found = ["entry 3: 3 is one more"],
+    now = ":now.ll",
+    spec = "samples/samples.txt",
+)

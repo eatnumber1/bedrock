@@ -1234,6 +1234,50 @@ two:
   ret i32 %b
 }
 )";
+// Of g, the proof of `none` has no place at `one` once the new version checks
+// `n` first, and that of `some` has.
+constexpr std::string_view kTwoCallers = R"(
+define i32 @is_some(i32 %n) {
+entry:
+  %c = icmp ne i32 %n, 0
+  %d = zext i1 %c to i32
+  ret i32 %d
+}
+define i32 @g(i32 %n) {
+entry:
+  %z = icmp eq i32 0, 1
+  br i1 %z, label %out, label %one
+one:
+  %i = phi i32 [ 0, %entry ], [ %j, %turn ]
+  %c = icmp ult i32 %i, %n
+  br i1 %c, label %turn, label %out
+turn:
+  %j = add i32 %i, 1
+  %r = call i32 @outside(i32 %i, i32 %i)
+  br label %one
+out:
+  ret i32 1
+}
+define i32 @none() {
+entry:
+  %r = call i32 @g(i32 0)
+  ret i32 %r
+}
+define i32 @some(i32 %n) {
+entry:
+  %c = icmp eq i32 %n, 0
+  br i1 %c, label %out, label %calls
+calls:
+  %r = call i32 @g(i32 %n)
+  ret i32 %r
+out:
+  ret i32 1
+}
+define i32 @never() {
+entry:
+  ret i32 1
+}
+)";
 constexpr std::string_view kGSetsGuard = R"(
 define i32 @g(ptr %a) {
 entry:
@@ -1371,6 +1415,37 @@ entry:
 
 std::string Never(std::string_view what) { return absl::StrCat(kNever, what); }
 
+// Knows nothing, and counts the long questions.
+class UnsureSolver : public Solver {
+ public:
+  UnsureSolver() : Solver(Z3_PATH) {}
+  absl::StatusOr<Answer> Ask(const std::string & /*question*/,
+                             Effort effort) override {
+    if (effort == Effort::kLong) ++long_questions;
+    return Answer::kUnknown;
+  }
+  int long_questions = 0;
+};
+
+TEST(CheckTest, WhetherAPathIsPossibleIsAShortQuestion) {
+  ASSERT_OK_AND_ASSIGN(
+      Module before,
+      ParseModule(absl::StrCat(
+          kDeclared, "define i32 @f(i32 %a) {\nentry:\n  ret i32 %a\n}\n")));
+  ASSERT_OK_AND_ASSIGN(
+      Module now,
+      ParseModule(absl::StrCat(kDeclared,
+                               "define i32 @f(i32 %a) {\nentry:\n"
+                               "  %b = call i32 @outside(i32 %a, i32 %a)\n"
+                               "  ret i32 %b\n}\n")));
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("entry f"));
+  UnsureSolver solver;
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Compare(before, now, spec, solver, {.threads = 1}));
+  EXPECT_THAT(FailuresOf(report), Not(IsEmpty()));
+  EXPECT_EQ(solver.long_questions, 0);
+}
+
 TEST(CheckTest, WhatIsNeverDoneMayDiffer) {
   for (std::string_view before : {kCallNever, kLoopNever}) {
     for (std::string_view now : {kCallNever, kOtherCallNever, kLoopNever}) {
@@ -1451,6 +1526,8 @@ INSTANTIATE_TEST_SUITE_P(
         Same{kSums, kOtherSums, "entry f\nfield struct.a 0 5:6"},
         Same{kFollows, kFollows,
              "entry f\nholds f is_below two\nfollows f is_below_too two"},
+        Same{kTwoCallers, Changed(kTwoCallers, "i32 0, 1", "i32 %n, 0"),
+             "entry none\nentry some\ninline g\nholds g is_some one"},
         Same{kGSetsGuard, kGSetsGuard,
              "entry f\nfield struct.a 0\nfield struct.a 1 unless 0 7"},
         Same{kLargeVariables, kLargeVariables, "entry f\nfield struct.a 1"},
@@ -1650,6 +1727,18 @@ INSTANTIATE_TEST_SUITE_P(
                  "g is not called as the specification says"},
         Unproven{kPredicatesOfCalls, "entry f\nrequires g none",
                  "no predicate none"},
+        // Where no proof stops, nothing would check these.
+        Unproven{kFollows, "entry f\nholds f is_below entry",
+                 "the proof never stops at entry, so nothing checks is_below "
+                 "there"},
+        Unproven{kFollows, "entry f\nfollows f is_below none",
+                 "the proof never stops at none"},
+        Unproven{kPredicates, "entry f\nholds f of_other entry",
+                 "the proof never stops at entry"},
+        Unproven{kFollows, "entry f\nholds none is_below two",
+                 "the proof never stops at two"},
+        Unproven{kTwoCallers, "entry never\ninline g\nholds g is_some one",
+                 "the proof never stops at one"},
         Unproven{kField, "entry f\nholds f of_other two",
                  "no predicate of_other"},
         Unproven{kTakesStruct, "entry f", "another type of a parameter"},

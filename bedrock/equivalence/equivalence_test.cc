@@ -326,6 +326,9 @@ TEST_F(EquivalenceTest, TheReportSaysWhatMayDiffer) {
 
 TEST_F(EquivalenceTest, OnlyWhatIsCalledIsCompared) {
   samples_.spec.entries = {"same_helper"};
+  // They are of functions that are not compared then.
+  samples_.spec.held.clear();
+  samples_.spec.following.clear();
   ASSERT_OK_AND_ASSIGN(Report report,
                        Compare(samples_.before, samples_.now, samples_.spec,
                                solver_, {.threads = 2}));

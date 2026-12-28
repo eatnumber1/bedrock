@@ -139,7 +139,11 @@ def mutants_test(name, before, now, spec, function, each = 1, not_found = []):
     _report_test(
         name = name,
         size = "small",
-        args = ["mutants", "$(rootpath :%s_report.txt)" % name] + not_found,
+        args = ["mutants", "$(rootpath :%s_report.txt)" % name] + [
+            # Bazel splits what has no quotes at its spaces.
+            "'%s'" % change
+            for change in not_found
+        ],
         data = [":%s_report.txt" % name],
         tags = ["slow-build"],
         target_compatible_with = TARGETS,

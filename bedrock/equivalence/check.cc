@@ -491,15 +491,19 @@ absl::StatusOr<bool> FunctionCheck::Proves(const Path &path, TermRef goal) {
     for (TermRef fact : path.facts) facts.push_back(WithoutSums(fact));
     ASSIGN_OR_RETURN(bool holds, HoldsInEachCase(facts, WithoutSums(goal), 0));
     if (holds) return true;
-    ASSIGN_OR_RETURN(holds, ask_about(goal));
-    if (!holds && !looks_past_stores_ && replaced != goal) {
+    if (!looks_past_stores_ && replaced != goal) {
       ASSIGN_OR_RETURN(holds, ask_about(replaced));
+    }
+    if (!holds) {
+      ASSIGN_OR_RETURN(holds, ask_about(goal));
     }
     // Of a store that is not surely elsewhere, the next question will have it.
     if (holds || looks_past_stores_) return holds;
   }
   Answer answer = Answer::kUnknown;
   for (Effort effort : {Effort::kShort, Effort::kLong}) {
+    // That the path is impossible is seen soon or, by all of zlib, never.
+    if (effort == Effort::kLong && replaced == terms_.Bool(false)) break;
     // The solver knows its answer if both are the same.
     for (TermRef what : {replaced, goal}) {
       if (answer != Answer::kUnknown) break;
@@ -1327,6 +1331,9 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
     Fail(name, "the memory differs");
     return absl::OkStatus();
   }
+  const Frame &last = before.frames.back();
+  report_.stops.emplace(last.function->name,
+                        last.function->blocks[last.block].name);
   for (const Assumed &predicate : AssumedAt(before)) {
     if (predicate.follows) continue;
     ASSIGN_OR_RETURN(const Function *function, FindPredicate(predicate.name));
@@ -2170,6 +2177,29 @@ bool Report::same() const {
          });
 }
 
+namespace {
+
+// Fails for what is said of a block where no proof ever stops: nothing checked
+// it, and nothing used it.
+void AddUnused(const Spec &spec, Report &report) {
+  absl::btree_set<std::pair<std::string, std::string>> stops;
+  for (const FunctionReport &function : report.functions) {
+    stops.insert(function.stops.begin(), function.stops.end());
+  }
+  for (const auto *said : {&spec.held, &spec.following}) {
+    for (const auto &[at, predicates] : *said) {
+      if (stops.contains(at)) continue;
+      report.functions.push_back(
+          {.name = at.first,
+           .failures = {absl::StrCat(
+               "the proof never stops at ", at.second, ", so nothing checks ",
+               absl::StrJoin(predicates, ", "), " there")}});
+    }
+  }
+}
+
+}  // namespace
+
 absl::StatusOr<Report> Compare(const Module &before, const Module &now,
                                const Spec &spec, Solver &solver,
                                const CompareOptions &options) {
@@ -2226,6 +2256,8 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
                         "requires is not checked"}});
     }
   }
+  // Of one function alone, the others' lines are not to be judged.
+  if (!options.only.has_value()) AddUnused(spec, report);
   report.differences = DifferencesOf(program);
   report.assumptions = AssumptionsOf(spec, entries, reached);
   return report;
