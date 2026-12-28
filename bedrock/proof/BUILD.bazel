@@ -763,6 +763,7 @@ cc_test(
     deps = [
         ":crux_run_lib",
         "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/status",
