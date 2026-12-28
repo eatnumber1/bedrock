@@ -1,7 +1,7 @@
 ---
 id: rule-test-each-behaviour-one-way
 kind: local
-mechanized: [groundrules:duplicate_tests, groundrules:variant_tests]
+mechanized: [groundrules:duplicate_tests, groundrules:twin_tests, groundrules:variant_tests]
 audience: [author, style-review, correctness]
 strength: rule
 purpose: A duplicate costs time and upkeep but adds no protection (russ, 2026-12-22: "Yes to your guess.").
@@ -67,8 +67,9 @@ Tests that do the same and claim different things are
 
 **Mechanically:** `duplicate_tests` refuses a test with the body of another in
 its file. `variant_tests` refuses one that differs from another in its file
-only in values, unless a value that differs is what a check expects. Both read
-the text, so they miss a duplicate that is written in another way or is in
-another file, and they do not compare a test with a proof. For those,
+only in values, unless a value that differs is what a check expects.
+`twin_tests` refuses a target of a BUILD file that runs what another there runs.
+They read the text, so they miss a duplicate that is written in another way or
+is in another file, and they do not compare a test with a proof. For those,
 `//tools/test_similarity` lists the pairs worth reading, and a planted mistake
 tells which claims a test makes.

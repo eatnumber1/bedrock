@@ -119,6 +119,11 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = "a.md",
      .text = "See TotW #"
              "9999.\n"},
+    {.check = "twin_tests",
+     .path = "BUILD.bazel",
+     .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "some_test(size = 'small', timeout = 'short')\n"
+             "some_test(size = 'small', timeout = 'long')\n"},
     {.check = "uncached_tests",
      .path = "BUILD.bazel",
      .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"

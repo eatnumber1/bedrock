@@ -982,6 +982,42 @@ cc_test(
 )
 
 cc_library(
+    name = "twin_tests",
+    srcs = ["twin_tests.cc"],
+    hdrs = ["twin_tests.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":starlark",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "twin_tests_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["twin_tests_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":source_tree",
+        ":tree_refusal",
+        ":twin_tests",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "uncached_tests",
     srcs = ["uncached_tests.cc"],
     hdrs = ["uncached_tests.h"],
@@ -1343,6 +1379,7 @@ cc_library(
         ":third_party_readmes",
         ":totw_citations",
         ":tree_refusal",
+        ":twin_tests",
         ":uncached_tests",
         ":warning_checks",
         "//groundrules:refusal",

@@ -252,6 +252,9 @@ Those of the whole tree are:
   `README.md`](/docs/rules/style/third-party-by-bazel.md);
 - `totw_citations`: code or a document that cites a [Tip of the
   Week](/docs/rules/style/precedence-abseil-tips.md) that is not published;
+- `twin_tests`: a test of a BUILD file that differs from another there only in
+  its name, tier, tags or shards, and so [runs the same
+  thing](/docs/rules/style/test-each-behaviour-one-way.md);
 - `uncached_tests`: a target whose tags take it out of Bazel's cache or sandbox
   or pin it to this machine (`external`, `local`, `no-remote-exec` and the
   like), or a test that is given `//:MODULE.bazel` and so can read [files that
