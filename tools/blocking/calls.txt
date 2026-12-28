@@ -107,6 +107,7 @@ waits|lremovexattr
 waits|lseek
 waits|lsetxattr
 waits|lstat
+waits|madvise
 waits|mkdir
 waits|mkdirat
 waits|mkdtemp

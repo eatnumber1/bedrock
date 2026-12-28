@@ -67,6 +67,7 @@ posix_fadvise
 mmap
 munmap
 msync
+madvise
 ioctl
 fcntl
 flock
