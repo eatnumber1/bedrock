@@ -2,7 +2,13 @@
 # CI's check `coverage` prints; it is never lowered, so its numbers grow.
 # shrink-only: no
 bedrock/ lines 91.78 branches 85.70
+checks/ lines 96.92 branches 96.93
+commits/ lines 55.14 branches 31.64
+format/ lines 91.35 branches 90.90
+groundrules/ lines 96.91 branches 96.19
+grows/ lines 98.25 branches 99.03
 tools/ lines 95.63 branches 91.56
+weakens/ lines 99.47 branches 97.99
 # What no test measures. No name is ever added. The lint and the proofs read
 # these directories, and nothing runs them:
 unmeasured bedrock/proof/proof_only/

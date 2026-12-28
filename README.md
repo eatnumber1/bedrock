@@ -322,12 +322,18 @@ machines (`test/bedrock`) with the first three. MemorySanitizer needs a C++
 library built with it (`third_party/libcxx_msan`), which another module can use
 too.
 
-`bazel coverage //bedrock/... //test/bedrock/... //tools/...` measures which
-lines and branches the tests run. CI's check `coverage` fails if that falls
-below `tools/coverage/floor.txt`, if no test measures a file that the floor
-doesn't name, or if a change lowers the floor or adds such a name. When tests
-raise it, raise the floor to what the check prints. Another project can use the
-same program, `@bedrock//tools/coverage:coverage_floor`, on its own report.
+`bazel coverage` with the targets that `.github/workflows/ci.yml` gives it
+measures which lines and branches the tests run. CI's check `coverage` fails if
+that falls below `tools/coverage/floor.txt`, if no test measures a file that the
+floor doesn't name, or if a change lowers the floor or adds such a name. When
+tests raise it, raise the floor to what the check prints. Another project can
+use the same program, `@bedrock//tools/coverage:coverage_floor`, on its own
+report.
+
+CI also reads the commits of a pull request, with the
+[Weakens check](/groundrules/README.md#the-weakens-check) (`weakens.conf` says
+what are tests here) and the
+[checks of messages and lists](/groundrules/README.md#the-other-checks-of-a-range).
 
 `tools/test_similarity` finds tests that may be duplicates of others. It is run
 by hand, here or in another project (`@bedrock//tools/test_similarity`), after
