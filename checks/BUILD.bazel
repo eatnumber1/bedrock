@@ -1053,6 +1053,43 @@ cc_test(
 )
 
 cc_library(
+    name = "unrun_tests",
+    srcs = ["unrun_tests.cc"],
+    hdrs = ["unrun_tests.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":starlark",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "unrun_tests_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["unrun_tests_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":source_tree",
+        ":tree_refusal",
+        ":unrun_tests",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "testonly_friends",
     srcs = ["testonly_friends.cc"],
     hdrs = ["testonly_friends.h"],
@@ -1381,6 +1418,7 @@ cc_library(
         ":tree_refusal",
         ":twin_tests",
         ":uncached_tests",
+        ":unrun_tests",
         ":warning_checks",
         "//groundrules:refusal",
         "@absl//absl/algorithm:container",

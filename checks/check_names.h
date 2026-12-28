@@ -59,6 +59,7 @@ inline constexpr std::string_view kTimeVerdicts = "time_verdicts";
 inline constexpr std::string_view kTotwCitations = "totw_citations";
 inline constexpr std::string_view kTwinTests = "twin_tests";
 inline constexpr std::string_view kUncachedTests = "uncached_tests";
+inline constexpr std::string_view kUnrunTests = "unrun_tests";
 inline constexpr std::string_view kUnsafeBufferPragma = "unsafe_buffer_pragma";
 inline constexpr std::string_view kUnseededRandom = "unseeded_random";
 inline constexpr std::string_view kVariantTests = "variant_tests";
@@ -112,6 +113,7 @@ inline std::vector<std::string_view> CheckNames() {
           kTotwCitations,
           kTwinTests,
           kUncachedTests,
+          kUnrunTests,
           kUnsafeBufferPragma,
           kUnseededRandom,
           kVariantTests,
