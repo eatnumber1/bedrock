@@ -27,7 +27,14 @@ _NUMBERED = [
 
 def libc_rewrite(stubs):
     """`proof`'s `rewrite`, for the stand-ins that are defined: proof_NAME."""
-    return [
+
+    # Before the fcntl of a number, which would match this call too.
+    locks = [(
+        "call (noundef )?i32 \\(i32, i32, \\.\\.\\.\\) @fcntl64\\(" +
+        "(i32 [^,]+, i32 [^,]+, ptr )",
+        "call i32 @proof_fcntl_lock(\\2",
+    )] if "fcntl_lock" in stubs else []
+    return locks + [
         (
             "call (noundef )?i32 \\(%s, \\.\\.\\.\\) @%s\\(" % (types, name),
             "call i32 @proof_%s(" % stub,
