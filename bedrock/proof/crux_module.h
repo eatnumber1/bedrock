@@ -42,6 +42,12 @@ std::string RewriteFromLlvm23(std::string_view module);
 // name other lines; no code may decide anything by one.
 std::string ForgetLines(std::string_view module);
 
+// The text of `module` without the types that tell the optimizer which accesses
+// cannot meet (TBAA), which crux-llvm does not read. The name of a type in a
+// function has a number that counts the types before it, so other code changed
+// it. Without them a module says less, so nothing more can be proved of it.
+std::string ForgetAccessTypes(std::string_view module);
+
 struct CruxModule {
   // The paths of LLVM's programs. `extract` is empty for bitcode that has only
   // what is needed.
@@ -53,7 +59,8 @@ struct CruxModule {
   std::string link = {};
   std::string library = {};
   // Whether nothing is done but what LLVM 23 needs, the copies of what is given
-  // by value (by_value.h) and ForgetLines.
+  // by value (by_value.h), ForgetLines, ForgetAccessTypes and
+  // NumberNamesInOrder (stable_names.h).
   bool ready = false;
   std::span<const Rewrite> rewrites = {};
   std::string input;

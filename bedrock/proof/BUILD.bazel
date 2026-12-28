@@ -263,6 +263,32 @@ cc_library(
     ],
 )
 
+# The numbers at the end of names, the same whatever else the program has
+# (crux.bzl, crux_module).
+cc_library(
+    name = "stable_names",
+    srcs = ["stable_names.cc"],
+    hdrs = ["stable_names.h"],
+    deps = [
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "stable_names_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stable_names_test.cc"],
+    deps = [
+        ":stable_names",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The programs of crux_module and crux_run (crux.bzl) and of replaced_names
 # (bitcode.bzl).
 cc_library(
@@ -302,6 +328,7 @@ cc_library(
         ":by_value_copies",
         ":guid_list",
         ":narrow_integers_lib",
+        ":stable_names",
         "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock/testonly:files",

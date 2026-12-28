@@ -68,6 +68,43 @@ TEST(MakeCruxModuleTest, CodeThatMovedIsTheSameModule) {
   EXPECT_THAT(Made("moved", LocationAt(kLine + 1)), IsOkAndHolds(*before));
 }
 
+// A module in which clang or llvm-link gave a name the number `number`.
+std::string NumberedName(int number) {
+  std::string name = absl::StrCat("@f.", number);
+  return absl::StrCat("define internal void ", name,
+                      "() {\n  ret void\n}\n"
+                      "@g = global ptr ",
+                      name, "\n");
+}
+
+TEST(MakeCruxModuleTest, OtherNumbersOfNamesAreTheSameModule) {
+  constexpr int kNumber = 9;  // the next has one more digit
+  absl::StatusOr<std::string> before = Made("numbered", NumberedName(kNumber));
+  ASSERT_THAT(before, IsOk());
+  EXPECT_THAT(Made("numbered", NumberedName(kNumber + 1)),
+              IsOkAndHolds(*before));
+}
+
+// A module that loads from a type in a function, which has the number `number`.
+std::string TypeInAFunction(int number) {
+  return absl::StrCat(
+      "define i32 @f(ptr %p) {\n"
+      "  %v = load i32, ptr %p, align 4, !tbaa !0\n"
+      "  ret i32 %v\n}\n"
+      "!0 = !{!1, !2, i64 0}\n!1 = !{!\"_ZTSN1a3$_",
+      number,
+      "E\", !2, i64 0}\n!2 = !{!\"int\", !3, i64 0}\n"
+      "!3 = !{!\"Simple C++ TBAA\"}\n");
+}
+
+TEST(MakeCruxModuleTest, OtherNumbersOfTypesInFunctionsAreTheSameModule) {
+  constexpr int kNumber = 9;  // the next has one more digit
+  absl::StatusOr<std::string> before = Made("typed", TypeInAFunction(kNumber));
+  ASSERT_THAT(before, IsOk());
+  EXPECT_THAT(Made("typed", TypeInAFunction(kNumber + 1)),
+              IsOkAndHolds(*before));
+}
+
 // A module with two types, each a struct in a template that takes a lambda:
 // the first lambda at line 4 and the second at line `second`.
 std::string TwoTypes(int second) {

@@ -22,6 +22,7 @@
 #include "bedrock/proof/by_value.h"
 #include "bedrock/proof/guid_list.h"
 #include "bedrock/proof/narrow_integers.h"
+#include "bedrock/proof/stable_names.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/files.h"
@@ -132,8 +133,8 @@ void ForgetLinesOfLine(std::string &line) {
       R"re(C[12]EPKci[A-Za-z0-9_]*\(ptr [^,]+, ptr [^,]+, )re"
       R"re(i32 noundef )[0-9]+([,)]))re");
   // __PRETTY_FUNCTION__ of a template that takes a lambda. The array's type has
-  // its length, so each digit becomes a 1. The name of a type in such a template
-  // too: where two then have one name, llvm-as refuses the module.
+  // its length, so each digit becomes a 1. The name of a type in such a
+  // template too: where two then have one name, llvm-as refuses the module.
   static const absl::NoDestructor<RE2> kLambda(
       R"re(\(lambda at [^:)]+:([0-9]+:[0-9]+)\))re");
   RE2::GlobalReplace(&line, *kSourceLocation, R"(\11111, i32 11 })");
@@ -232,14 +233,22 @@ std::string ForgetLines(std::string_view module) {
   return EachLine(module, ForgetLinesOfLine);
 }
 
+std::string ForgetAccessTypes(std::string_view module) {
+  static const absl::NoDestructor<RE2> kTypes(R"(, !tbaa(\.struct)? ![0-9]+)");
+  std::string made(module);
+  RE2::GlobalReplace(&made, *kTypes, "");
+  return made;
+}
+
 absl::Status MakeCruxModule(const CruxModule &module) {
   ASSIGN_OR_RETURN(std::string prepared, Prepare(module));
   ASSIGN_OR_RETURN(std::string text,
                    OutputOf({module.dis, prepared, "-o", "-"}));
   if (!module.ready) text = RewriteForCrux(text, module.rewrites);
-  text = RewriteFromLlvm23(ForgetLines(text));
+  text = RewriteFromLlvm23(ForgetAccessTypes(ForgetLines(text)));
   ASSIGN_OR_RETURN(text, CopyByValueArguments(text));
   if (!module.ready) text = WidenNarrowIntegers(text);
+  text = NumberNamesInOrder(text);
 
   std::string rewritten = absl::StrCat(module.output, ".ll");
   std::string assembled = absl::StrCat(module.output, ".llvm23");
