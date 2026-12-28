@@ -213,11 +213,12 @@ class RunUnderSystemdTest : public testing::Test {
   // What the console says.
   std::string Run(const std::string &test) {
     testing::internal::CaptureStdout();
-    EXPECT_THAT(RunUnderSystemd({test},
-                                Environment::FromAssignments(
-                                    {absl::StrCat("PATH=", programs_)}),
-                                programs_),
-                IsOk());
+    EXPECT_THAT(
+        RunUnderSystemd(
+            {test},
+            Environment::FromAssignments({absl::StrCat("PATH=", programs_)}),
+            programs_, absl::StrCat(programs_, "/memory_line")),
+        IsOk());
     return testing::internal::GetCapturedStdout();
   }
 
