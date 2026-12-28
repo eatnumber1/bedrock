@@ -307,7 +307,8 @@ the tag `requires-root` need root, which they have there. On a machine, run them
 with `--strategy=TestRunner=local --run_under="sudo -E"`.
 
 `--config=asan`, `--config=ubsan` and `--config=tsan` build with a sanitizer. CI
-runs the libraries' tests with each.
+runs the libraries' tests with each, and those in virtual machines with the
+first two.
 
 `bazel coverage //bedrock/... //test/bedrock/... //tools/...` measures which lines
 and branches the tests run. CI's check `coverage` fails if that falls below
