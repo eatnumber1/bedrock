@@ -51,6 +51,8 @@ def _check(ctx, files):
     stamp = ctx.actions.declare_file(ctx.label.name + ".source_checks")
     arguments = ctx.actions.args()
     arguments.add(ctx.file._exceptions, format = "--exceptions=%s")
+    if ctx.rule.kind == "cc_library":
+        arguments.add(str(ctx.label), format = "--library=%s")
     arguments.add(stamp, format = "--stamp=%s")
     arguments.add_all(files)
     ctx.actions.run(

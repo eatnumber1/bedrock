@@ -271,6 +271,9 @@ build --@bedrock//checks:licenses=//tools:licenses
 build --@bedrock//checks:not_shipped=//examples/...
 ```
 
+It refuses a source of a `cc_library` that defines `main` and [names a
+flag](/docs/rules/style/flags-in-main-only.md).
+
 Last, it refuses a target whose command lines let [a
 warning](/docs/rules/style/warnings-are-errors.md) or [an
 exception](/docs/rules/style/no-exceptions.md) pass: each compile has
