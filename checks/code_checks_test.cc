@@ -80,17 +80,17 @@ void f() { MYDCHECK(x); LOG(INFO) << 1; CHECK(x); VLOG(1); }
 // No proof, and none tried: what is read is found by regular expressions, and
 // crux-llvm has no stand-in for RE2.
 TEST(ErrnoOutsideWrappers, RefusesEachLineOfCodeThatUsesIt) {
-  EXPECT_THAT(
-      TextsOfRealRules(ErrnoOutsideWrappers("a/x.cc",
-                                            "#include <asm-generic/errno.h>\n"
-                  "#include <asm-generic/errno-base.h>\n"
-                                            "// errno is read\n"
-                                            "const char *k = \"errno\";\n"
-                                            "int ioctl_errno = errno_name;\n"
-                                            "int f() { return errno; }\n"
-                                            "void g() { errno = 0; }\n")),
-      ElementsAre(StartsWith("a/x.cc:6: uses errno"),
-                  StartsWith("a/x.cc:7: uses errno")));
+  EXPECT_THAT(TextsOfRealRules(
+                  ErrnoOutsideWrappers("a/x.cc",
+                                       "#include <asm-generic/errno.h>\n"
+                                       "#include <asm-generic/errno-base.h>\n"
+                                       "// errno is read\n"
+                                       "const char *k = \"errno\";\n"
+                                       "int ioctl_errno = errno_name;\n"
+                                       "int f() { return errno; }\n"
+                                       "void g() { errno = 0; }\n")),
+              ElementsAre(StartsWith("a/x.cc:6: uses errno"),
+                          StartsWith("a/x.cc:7: uses errno")));
 }
 
 // No proof, and none tried: what is read is found by regular expressions, and

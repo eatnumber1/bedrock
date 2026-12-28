@@ -204,6 +204,8 @@ Those of text are:
   comment `# not reproducible: REASON` above it;
 - `shell_in_the_tree`: [a shell script](/docs/rules/style/cpp-over-shell.md),
   or the shebang of one in another file;
+- `shell_sleeps`: a script that waits by `sleep` and [not for the
+  event](/docs/rules/style/no-timers.md);
 - `shrink_only_markers`: a `.txt` list that does not say [whether it only
   shrinks](/docs/rules/process/test-weakening.md);
 - `split_code_spans`: a code span that a line break splits.

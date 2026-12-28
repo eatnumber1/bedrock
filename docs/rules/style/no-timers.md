@@ -1,7 +1,7 @@
 ---
 id: rule-no-timers
 kind: local
-mechanized: [groundrules:wait_timeouts, //tools/banned_symbols:banned_symbols_test.bzl]
+mechanized: [groundrules:shell_sleeps, groundrules:wait_timeouts, //tools/banned_symbols:banned_symbols_test.bzl]
 audience: [author, style-review, protocol, correctness]
 strength: rule
 purpose: russ, 2026-10-09: "Timers are inherently brittle. If things are slow, the system breaks."

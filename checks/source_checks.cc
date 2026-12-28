@@ -97,11 +97,15 @@ bool MayBeList(std::string_view path) {
 
 bool IsBzl(std::string_view path) { return path.ends_with(".bzl"); }
 
+// The first process of a guest is a script with no suffix.
+bool IsOurScript(std::string_view path) {
+  return IsOurs(path) && (path.ends_with(".sh") || BaseName(path) == "init");
+}
+
 // A script, or code that is compiled, but for what is not ours.
 bool IsOurProgram(std::string_view path) {
-  return IsOurs(path) &&
-         (IsReadByChecks(path) || IsPython(path) || path.ends_with(".awk") ||
-          path.ends_with(".sh") || BaseName(path) == "init");
+  return IsOurs(path) && (IsReadByChecks(path) || IsPython(path) ||
+                          path.ends_with(".awk") || IsOurScript(path));
 }
 
 // Whether the long lines and the split spans of `path` are ours to mend. A rule
@@ -188,6 +192,8 @@ std::vector<SourceCheck> Checks() {
                   .reads = IsReadByChecks},
       SourceCheck{
           .name = kShellInTheTree, .run = ShellInTheTree, .reads = IsAny},
+      SourceCheck{
+          .name = kShellSleeps, .run = ShellSleeps, .reads = IsOurScript},
       SourceCheck{.name = kShrinkOnlyMarkers,
                   .run = ShrinkOnlyMarkers,
                   .reads = MayBeList},
