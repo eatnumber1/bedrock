@@ -127,11 +127,11 @@ TEST(TextChecks, SayWhereAGeneratedPageIsMended) {
                                   "* We \u2014 `a\nb`\n");
   using Check = absl::FunctionRef<std::vector<Refusal>(std::string_view path,
                                                        std::string_view text)>;
-  for (Check check :
-       {Check(AsciiOnly), Check(FirstPersonInDocs), Check(MarkdownForm)}) {
+  for (Check check : {Check(AsciiOnly), Check(MarkdownForm)}) {
     EXPECT_THAT(TextsOfRealRules(check("docs/a.md", page)), IsEmpty());
   }
-  for (Check check : {Check(LongLines), Check(SplitCodeSpans)}) {
+  for (Check check :
+       {Check(FirstPersonInDocs), Check(LongLines), Check(SplitCodeSpans)}) {
     EXPECT_THAT(TextsOfRealRules(check("docs/a.md", page)),
                 ElementsAre(HasSubstr("fix: mend the line in the file")));
   }

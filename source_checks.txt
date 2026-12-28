@@ -23,6 +23,7 @@ bedrock/whole_file.h | older than the check | no_test_only_comments | 1
 checks/code_checks.cc | names the sources that the check refuses | unseeded_random | 1
 checks/code_checks_test.cc | plants the sources that the check refuses | unseeded_random | 8
 checks/source_checks_test.cc | plants a source that the check refuses | unseeded_random | 1
+docs/style.md | a page that dircachefs generates | first_person_in_docs | 2
 docs/style.md | a page that dircachefs generates | long_lines | 1
 docs/style.md | a page that dircachefs generates | split_code_spans | 1
 examples/no_daemon/BUILD.bazel | older than the check | long_lines | 1
