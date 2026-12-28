@@ -143,6 +143,11 @@ class FakeTools : public groundrules::CommandRunner {
 constexpr std::string_view kCode =
     "int F(bool a) {\n  if (a) return 0;\n  return G(\n      2);\n}\n";
 
+auto EndsInMistake400() {
+  return testing::AllOf(HasSubstr("IsPlanted_(400)"),
+                        Not(HasSubstr("IsPlanted_(401)")));
+}
+
 // a/b_test.cc has S.New since the range, and S.Old and S.Moved since before.
 class FindUnprovenTest : public ::testing::Test {
  protected:
@@ -353,8 +358,37 @@ TEST_F(FindUnprovenTest, PlantsNoMoreThanItCanRun) {
   Write("a/b.cc", code);
   ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
   ASSERT_THAT(unproven, SizeIs(1));
-  EXPECT_LE(unproven[0].planted, 400);
-  EXPECT_THAT(tools_.built, ElementsAre(HasSubstr("IsPlanted_(300)")));
+  // Of 3,000, all that three more builds can take.
+  EXPECT_EQ(unproven[0].planted, 1600);
+  EXPECT_THAT(tools_.built,
+              ElementsAre(EndsInMistake400(), EndsInMistake400(),
+                          EndsInMistake400(), EndsInMistake400()));
+}
+
+TEST_F(FindUnprovenTest, TriesTheOtherMistakesBeforeItRefuses) {
+  std::string code;
+  for (int line = 0; line < 250; ++line) absl::StrAppend(&code, "f(1);\n");
+  Write("a/b.cc", code);
+  // Both catch the first of each build, and one of the last of all too.
+  auto last_catches = [&](std::string_view name) {
+    tools_.ends = [test = std::string(name)](std::string_view, int run,
+                                             std::string_view planted) {
+      bool is_last = run == 2 && !absl::StrContains(planted, "IsPlanted_(400)");
+      Cases cases = {{"S.New", run == 1 ? "FAILED" : "OK"},
+                     {"S.Old", run == 1 ? "FAILED" : "OK"}};
+      if (is_last) cases[test] = "FAILED";
+      return cases;
+    };
+  };
+  last_catches("S.New");
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(tools_.built, SizeIs(2));
+  last_catches("S.Old");
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].others, ElementsAre("S.Old"));
+  EXPECT_EQ(unproven[0].caught, 2);
+  EXPECT_EQ(unproven[0].planted, 499);
 }
 
 TEST_F(FindUnprovenTest, AMistakeThatTheAuthorNamesDecides) {
@@ -624,7 +658,7 @@ TEST_F(FindUnprovenTest, TriesTheMistakesOfTheAddedLinesFirst) {
   Answer("git diff --unified=0",
          {.output = "+++ b/a/b.cc\n@@ -499,0 +500,3 @@\n+a\n+b\n+c\n"});
   EXPECT_THAT(Find(), IsOk());
-  ASSERT_THAT(tools_.built, SizeIs(1));
+  ASSERT_THAT(tools_.built, Not(IsEmpty()));
   std::vector<std::string> lines = absl::StrSplit(
       tools_.built[0].substr(tools_.built[0].find("#line 1\n")), '\n');
   for (size_t line : {500U, 501U, 502U}) {
