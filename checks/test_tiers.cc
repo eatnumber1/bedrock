@@ -25,12 +25,13 @@ namespace {
 
 constexpr Rule kTierRule("docs/rules/style/test-tiers.md");
 
-// Whether `name` is of a macro whose test runs in a guest.
+// Whether `name` is of a macro whose test runs in a guest: one of these, or a
+// project's own, by the end of its name.
 bool IsGuestTest(std::string_view name) {
   static constexpr std::array<std::string_view, 5> kMacros = {
       "kernel_facts_test", "qemu_cc_test", "qemu_test", "tla_trace_test",
       "wrapped_qemu_cc_test"};
-  return absl::c_contains(kMacros, name);
+  return absl::c_contains(kMacros, name) || name.ends_with("guest_test");
 }
 
 bool IsBuildFile(std::string_view path) {

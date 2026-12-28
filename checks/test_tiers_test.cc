@@ -67,7 +67,7 @@ TEST(ExplicitTestTier, PassesOverACallThatPassesKeywordsOn) {
 TEST(ExplicitTestTier, WantsTheSizeAloneOfATestInAGuest) {
   for (std::string_view macro :
        {"kernel_facts_test", "qemu_cc_test", "qemu_test", "tla_trace_test",
-        "wrapped_qemu_cc_test"}) {
+        "wrapped_qemu_cc_test", "guest_test", "ring_guest_test"}) {
     EXPECT_THAT(Tiers({{"dcfs/BUILD.bazel",
                         absl::StrCat(macro, "(name = 'a', size = 'small')")}}),
                 IsEmpty())
