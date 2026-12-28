@@ -882,15 +882,20 @@ class FindUnprovenInGuestTest : public FindUnprovenTest {
 };
 
 TEST_F(FindUnprovenInGuestTest, ItIsComparedWithTheTestsOutside) {
+  tools_.passes["//a:guest_test"] = "PASSED in 10.0s";
   ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
   ASSERT_THAT(unproven, SizeIs(1));
   EXPECT_EQ(unproven[0].target, "//a:guest_test");
   EXPECT_THAT(unproven[0].others, ElementsAre("C.Other", "S.Old"));
-  // The guest keeps its own limit, and only it is named as one.
-  EXPECT_THAT(
-      tools_.commands,
-      Contains(AllOf(HasSubstr("bazel test "), Not(HasSubstr("--test_timeout")),
-                     HasSubstr("=PLANTED_GUESTS=,//a:guest_test, --"))));
+  // Only the guest is named as one. It takes longer to start, and a test
+  // outside is stopped as early as without one.
+  for (std::string_view end :
+       {"--test_timeout=55 --test_env=PLANTED_GUESTS=,//a:guest_test, -- "
+        "//a:guest_test",
+        "--test_timeout=15 --test_env=PLANTED_GUESTS=,//a:guest_test, "
+        "--test_env=PLANTED_NUMBERS=,1, -- //a:b_test //a:c_test"}) {
+    EXPECT_THAT(tools_.commands, Contains(testing::EndsWith(end)));
+  }
 }
 
 TEST_F(FindUnprovenInGuestTest, WithoutAChangeOfItsCodeTheProgramsInItCount) {
@@ -928,6 +933,12 @@ TEST_F(FindUnprovenInGuestTest, IsComparedWithTheNearestFew) {
   EXPECT_THAT(tools_.commands,
               Contains(AllOf(HasSubstr("bazel test "), HasSubstr("//a:b_test"),
                              Not(HasSubstr("gone")))));
+  // The guests among the others have a command of their own.
+  EXPECT_THAT(tools_.commands,
+              Not(Contains(AllOf(HasSubstr("--runs_per_test="),
+                                 HasSubstr(" //0:t"), HasSubstr(" //0:g")))));
+  EXPECT_THAT(tools_.commands, Contains(AllOf(HasSubstr("--runs_per_test="),
+                                              HasSubstr(" //0:g"))));
 }
 
 TEST_F(FindUnprovenTest, LeavesOutWhatDoesNotPassAsItIs) {
