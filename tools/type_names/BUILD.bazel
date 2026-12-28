@@ -1,0 +1,144 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/banned_symbols:linked_objects.bzl", "linked_objects")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
+load(":type_names.bzl", "shared_names_test", "type_lists")
+
+cc_library(
+    name = "type_names_lib",
+    srcs = ["type_names.cc"],
+    hdrs = ["type_names.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@re2",
+    ],
+)
+
+cc_binary(
+    name = "type_names",
+    srcs = ["type_names_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":type_names_lib",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The test of shared_names_test. A library, since the lint of a project cannot
+# read a source of bedrock.
+cc_library(
+    name = "shared_names_test_lib",
+    testonly = True,
+    srcs = ["shared_names_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":type_names_lib",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+    alwayslink = True,
+)
+
+# The macro on libraries that share no name.
+shared_names_test(
+    name = "shared_names_test",
+    targets = [":type_names"],
+)
+
+# What it has to find. No program links both.
+[
+    cc_library(
+        name = name,
+        testonly = True,
+        srcs = ["testonly/%s.cc" % name],
+        hdrs = ["testonly/shared_name.h"],
+        copts = [
+            "-g",
+            "-fstandalone-debug",
+        ],
+    )
+    for name in [
+        "shared_name_1",
+        "shared_name_2",
+    ]
+]
+
+cc_library(
+    name = "above_shared_names",
+    testonly = True,
+    implementation_deps = [":shared_name_2"],
+    deps = [":shared_name_1"],
+)
+
+type_lists(
+    name = "above_shared_names_types",
+    testonly = True,
+    targets = [":above_shared_names"],
+)
+
+# The same objects, for the program itself.
+linked_objects(
+    name = "above_shared_names_objects",
+    testonly = True,
+    binaries = [":above_shared_names"],
+)
+
+cc_test(
+    name = "type_names_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["type_names_test.cc"],
+    data = [
+        ":above_shared_names_objects",
+        ":above_shared_names_types",
+        ":type_names",
+        "@llvm_release//:bin/llvm-dwarfdump",
+        "@llvm_release//:llvm-dwarfdump",
+    ],
+    env = {
+        "DWARFDUMP": "$(rootpath @llvm_release//:bin/llvm-dwarfdump)",
+        "OBJECTS": "$(rootpath :above_shared_names_objects)",
+        "TYPE_LISTS": "$(rootpath :above_shared_names_types)",
+        "TYPE_NAMES": "$(rootpath :type_names)",
+    },
+    deps = [
+        ":type_names_lib",
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()

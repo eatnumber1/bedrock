@@ -6,8 +6,10 @@ One skylib unit test per refusal, each asserting the exact message
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+load("//tools/type_names:type_names.bzl", "cc_targets_of")
 load(
     ":refusals.bzl",
+    "shared_names_refusal",
     "style_build_refusal",
     "style_constraint_refusal",
 )
@@ -124,7 +126,41 @@ def _build_impl(ctx):
 
 _build_test = unittest.make(_build_impl)
 
+def _names_impl(ctx):
+    env = unittest.begin(ctx)
+    default = "//conditions:default"
+    asan_build = "//tools/build_settings:asan_build"
+    rules = {
+        "a_filegroup": {"kind": "filegroup"},
+        "everywhere": {"kind": "cc_library", "target_compatible_with": ()},
+        "not_in_asan": {
+            "kind": "cc_test",
+            "target_compatible_with": _select([(asan_build, _INCOMPATIBLE), (default, "()")]),
+        },
+        "only_in_asan": {
+            "kind": "cc_binary",
+            "target_compatible_with": _select([(asan_build, "()"), (default, _INCOMPATIBLE)]),
+        },
+        "without_the_attribute": {"kind": "cc_library"},
+    }
+    asserts.equals(
+        env,
+        [":everywhere", ":not_in_asan", ":without_the_attribute"],
+        cc_targets_of(rules),
+    )
+    asserts.equals(
+        env,
+        "t: :a is not compatible with the plain build; fix: take it out of " +
+        "targets; see tools/type_names/type_names.bzl, " +
+        "\"shared_names_test: targets\"",
+        shared_names_refusal("t", ":a"),
+    )
+    return unittest.end(env)
+
+_names_test = unittest.make(_names_impl)
+
 _TESTS = {
+    "names": _names_test,
     "style": _style_test,
     "build": _build_test,
 }

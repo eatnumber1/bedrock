@@ -338,7 +338,7 @@ def _builds_of(text):
         if all([_term_holds_in(term, build) for term in terms])
     ]
 
-# For tools/refusals_test.bzl.
+# For tools/refusals_test.bzl and tools/type_names/type_names.bzl.
 style_builds_of = _builds_of
 
 # What --config=asan and --config=ubsan (.bazelrc) pass the compiler: the
