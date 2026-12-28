@@ -24,8 +24,8 @@ lane. Until it has, a rule that needs one does not hold, and this does:
   another's work. After the one review of a code change, below, an agent puts
   the label `submit` on the pull request, and Mergify's merge queue submits it
   ([README.md](/README.md#submitting-a-change)).
-- Tests before landing: the queue submits a pull request only if the checks
-  that `.mergify.yml` names pass on top of `main`.
+- Tests before landing: the queue submits a pull request only if its check
+  `//:presubmit` passes on top of `main`.
 
 "Agent" is everyone who works here: russ's sessions, their workers and the cloud
 threads.
