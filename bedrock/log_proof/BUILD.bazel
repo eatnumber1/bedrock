@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The proof of //bedrock:log_buffer. A package apart, because all that a proof
+# builds is testonly.
+load("@rules_cc//cc:defs.bzl", "cc_test")
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+# The test, and the proof of the same file.
+cc_test(
+    name = "log_buffer_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["log_buffer_test.cc"],
+    deps = [
+        ":log_buffer_named",
+        "//bedrock:log_buffer",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "log_buffer",
+    plants = [
+        planted(
+            name = "goes_on_after_a_loss",
+            src = "//bedrock:log_buffer.h",
+            check = "buffer.lost() == lost",
+            new = "if (line.size() > kRoom - used_) {",
+            old = "if (lost_ > 0 || line.size() > kRoom - used_) {",
+        ),
+        planted(
+            name = "length_forgotten",
+            src = "//bedrock:log_buffer.h",
+            check = "buffer.text().size() == size",
+            new = "used_ = line.size();",
+            old = "used_ += line.size();",
+        ),
+        planted(
+            name = "written_over",
+            src = "//bedrock:log_buffer.h",
+            check = "differ == 0U",
+            new = "std::span(bytes_).begin());",
+            old = "std::span(bytes_).subspan(used_).begin());",
+        ),
+        planted(
+            name = "loss_forgotten",
+            src = "//bedrock:log_buffer.h",
+            check = "buffer.empty() == nothing",
+            new = "return used_ == 0;",
+            old = "return used_ == 0 && lost_ == 0;",
+        ),
+        planted(
+            name = "not_cleared",
+            src = "//bedrock:log_buffer.h",
+            check = "buffer.empty() && buffer.text().empty()",
+            new = "void Clear() {",
+            old = "void Clear() {\n    used_ = 0;",
+        ),
+    ],
+    sometimes = [
+        "lost == 0 && size == kRoom",
+        "lost == 2",
+    ],
+    source = "log_buffer_test.cc",
+    test = "LogBufferTest.KeepsWholeLinesInOrderAndCountsTheRest",
+    deps = [
+        "//bedrock:log_buffer",
+        "@googletest//:gtest",
+    ],
+)
+
+style_findings_here()
