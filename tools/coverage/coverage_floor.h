@@ -22,6 +22,11 @@ struct CoverageJudgement {
 //
 //   bedrock/ lines 97.25 branches 90.10
 //   unmeasured bedrock/tsan_fork.cc
+//   racy bedrock/hot_loop.cc
+//
+// A file (or a directory, with a `/`) is racy if its threads share counters
+// that are not atomic, since atomic ones would make its tests too slow. A count
+// of it that went below zero says how often its branch ran, near enough.
 //
 // Empty lines and those from `#` on say nothing. The .cc and .h files below the
 // directory count, but not a test's own (*_test.cc, testonly/). It fails
@@ -36,8 +41,9 @@ struct CoverageJudgement {
 //    empty `old_floor` is no floor before this one, and allows any;
 //  - for a directory of which the report has no line: its tests may have
 //    stopped to report;
-//  - for a count of a branch of 3 * 2^30 or more: that is a difference that
-//    went below 0 in llvm-cov, and says nothing.
+//  - for a count of a branch of 3 * 2^30 or more that is more than its line's:
+//    that is a difference that went below 0 in llvm-cov, and says nothing;
+//  - for a racy file that the report lacks.
 // A floor or a report that cannot be read is an error.
 absl::StatusOr<CoverageJudgement> JudgeCoverage(std::string_view lcov,
                                                 std::string_view floor,
