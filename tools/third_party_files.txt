@@ -1,0 +1,6 @@
+# Files under another licence than ours, PolyForm-Noncommercial-1.0.0
+# (docs/rules/licenses/spdx-licenses.md). Format: path | licence | role |
+# provenance.
+# An inventory, checked against the tree.
+# shrink-only: no
+third_party/tlaplus/patches/tlc2/util/StatePoolWriter.java | MIT | test-only | the class of the same name of TLC 1.7.4 (MIT, Copyright (c) 2017 Microsoft Corporation, LICENSE of tlaplus), one defect mended
