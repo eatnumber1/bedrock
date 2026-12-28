@@ -13,8 +13,10 @@ namespace groundrules {
 
 // Bazel reads only the overrides of the root module, so a module below it that
 // tests the project has a copy of them: each one that names a version from the
-// network, with that version, or a path of this machine in its place. Else the
-// test is of a mixture that nobody uses. `tree` is one that WithoutNestedModules has not read.
+// network, with that version, or a path of this machine in its place. It has no
+// other that names a version, but for one of the project itself. Else the test
+// is of a mixture that nobody uses. `tree` is one that WithoutNestedModules has
+// not read.
 std::vector<TreeRefusal> ModulePins(const SourceTree &tree);
 
 }  // namespace groundrules
