@@ -163,6 +163,7 @@ test/qemu/guest/tracefs.h | written in dircachefs, which has the file or had it 
 test/qemu/guest_image_test.cc | any text would do, and nothing runs it | shell_in_the_tree | 2
 test/qemu/guest_initramfs.bzl | older than the check | long_lines | 1
 test/qemu/guest_limits.bzl | written in dircachefs, which has the file or had it | cited_files | 1
+test/qemu/guest_run.bzl | from before the check | fail_takes_refusals | 1
 test/qemu/guest_run.bzl | older than the check | long_lines | 2
 test/qemu/guest_tables.bzl | older than the check | long_lines | 1
 test/qemu/host_only.bzl | written in dircachefs, which has the file or had it | cited_files | 1
@@ -174,6 +175,7 @@ test/qemu/qemu_cc_test.bzl | older than the check | step_numbers_in_comments | 1
 test/qemu/qemu_test.bzl | older than the check | long_comment_blocks | 1
 test/qemu/qemu_test.bzl | older than the check | long_lines | 9
 test/qemu/qemu_test.bzl | older than the check | step_numbers_in_comments | 5
+test/qemu/refusals.bzl | cites sections that stayed in dircachefs | refusal_clause | 13
 test/qemu/refusals.bzl | older than the check | long_lines | 1
 test/qemu/refusals_test.bzl | tests from before the rule | explicit_test_tier | 1
 test/qemu/request_schedule.h | written in dircachefs, which has the file or had it | cited_files | 2
@@ -192,7 +194,9 @@ third_party/debian/debian_packages_test.bzl | tests from before the rule | expli
 third_party/debian/debian_root.cc | older than the check | long_comment_blocks | 1
 third_party/debian/tar_entries.cc | older than the check | fixed_arrays | 1
 third_party/linux/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
+third_party/linux/kernel_releases.bzl | from before the check | fail_takes_refusals | 1
 third_party/linux/qemu_boot_init.cc | older than the check | fixed_arrays | 2
+third_party/linux/releases.bzl | from before the check | fail_takes_refusals | 2
 third_party/linux/required_options.txt | says which shebang the kernel has to know | shell_in_the_tree | 1
 third_party/linux/uml_toolenv_test.cc | older than the check | long_comment_blocks | 1
 third_party/llvm/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
@@ -217,6 +221,7 @@ tools/bounded/testonly/BUILD.bazel | a fixture of what //tools/bounded refuses |
 tools/build_settings/host_only.bzl | written in dircachefs, which has the file or had it | cited_files | 1
 tools/coverage/coverage_floor.h | a made-up name | cited_files | 1
 tools/coverage/coverage_floor.h | older than the check | long_comment_blocks | 1
+tools/exported_headers.bzl | from before the check | fail_takes_refusals | 1
 tools/script_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 2
 tools/style/allowlist.h | written in dircachefs, which has the file or had it | cited_files | 1
 tools/style/function_listing.cc | written in dircachefs, which has the file or had it | cited_files | 1

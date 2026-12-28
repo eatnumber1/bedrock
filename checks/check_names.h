@@ -23,6 +23,7 @@ inline constexpr std::string_view kDuplicateTests = "duplicate_tests";
 inline constexpr std::string_view kErrnoOutsideWrappers =
     "errno_outside_wrappers";
 inline constexpr std::string_view kExplicitTestTier = "explicit_test_tier";
+inline constexpr std::string_view kFailTakesRefusals = "fail_takes_refusals";
 inline constexpr std::string_view kFirstPersonInDocs = "first_person_in_docs";
 inline constexpr std::string_view kFixedArrays = "fixed_arrays";
 inline constexpr std::string_view kKernelCitationForm = "kernel_citation_form";
@@ -36,6 +37,7 @@ inline constexpr std::string_view kNodeHashWithoutReason =
     "node_hash_without_reason";
 inline constexpr std::string_view kNodiscardOnStatus = "nodiscard_on_status";
 inline constexpr std::string_view kPythonFrozen = "python_frozen";
+inline constexpr std::string_view kRefusalClause = "refusal_clause";
 inline constexpr std::string_view kRepoLineCitations = "repo_line_citations";
 inline constexpr std::string_view kRepositoryRulesReproducible =
     "repository_rules_reproducible";
@@ -74,6 +76,7 @@ inline std::vector<std::string_view> CheckNames() {
           kDuplicateTests,
           kErrnoOutsideWrappers,
           kExplicitTestTier,
+          kFailTakesRefusals,
           kFirstPersonInDocs,
           kFixedArrays,
           kKernelCitationForm,
@@ -86,6 +89,7 @@ inline std::vector<std::string_view> CheckNames() {
           kNodeHashWithoutReason,
           kNodiscardOnStatus,
           kPythonFrozen,
+          kRefusalClause,
           kRepoLineCitations,
           kRepositoryRulesReproducible,
           kRuleLinks,

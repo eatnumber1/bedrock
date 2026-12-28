@@ -1080,6 +1080,46 @@ cc_test(
 )
 
 cc_library(
+    name = "starlark_refusals",
+    srcs = ["starlark_refusals.cc"],
+    hdrs = ["starlark_refusals.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":markdown_text",
+        ":source_tree",
+        ":starlark",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "starlark_refusals_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["starlark_refusals_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":source_tree",
+        ":starlark_refusals",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "tree_checks_lib",
     srcs = ["tree_checks.cc"],
     hdrs = ["tree_checks.h"],
@@ -1096,6 +1136,7 @@ cc_library(
         ":source_checks_lib",
         ":source_checks_on",
         ":source_tree",
+        ":starlark_refusals",
         ":style_calls",
         ":test_tiers",
         ":testonly_friends",

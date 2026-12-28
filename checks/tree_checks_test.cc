@@ -84,6 +84,10 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = "BUILD.bazel",
      .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
              "sh_test(name = 'a')\n"},
+    {.check = "fail_takes_refusals",
+     .path = "a/refusals.bzl",
+     .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "fail('x')\n"},
     {.check = "kernel_citation_form",
      .path = "a.md",
      .text = "It is at mm/filemap.c:1.\n"},
@@ -91,6 +95,10 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = "a.h",
      .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
              "class A { friend void F(); };\n"},
+    {.check = "refusal_clause",
+     .path = "a/refusals.bzl",
+     .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "def x_refusal():\n    return 'raw'\n"},
     {.check = "repo_line_citations",
      .path = "a.md",
      .text = "It is at a.md:1.\n"},

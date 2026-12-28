@@ -221,11 +221,16 @@ Those of the whole tree are:
   that gives a timeout;
 - `cited_files`: prose or a comment that names a file of the project [that is
   not there](/docs/rules/style/cite-by-symbol.md);
+- `fail_takes_refusals`: in a package with a `refusals.bzl`, a call of `fail()`
+  with something but [a refusal of such a file](/docs/rules/style/bazel-style.md);
 - `kernel_citation_form`: prose or a comment that cites [a line of the
   kernel](/docs/rules/style/kernel-citation-form.md), or a copy of the kernel
   on a developer's machine;
 - `no_testonly_friends`: a class whose friend is [a template or a function of a
   file of tests](/docs/rules/style/no-test-only-things.md);
+- `refusal_clause`: a function `X_refusal` of a `refusals.bzl` that returns
+  something but `None` or `refusal(WHAT, FIX, RULE)`, or [cites a
+  rule](/docs/rules/style/bazel-style.md) that no file has;
 - `repo_line_citations`: prose or a comment that cites a file of the project
   [by a line](/docs/rules/style/cite-by-symbol.md);
 - `binary_files`: a file that git holds for
