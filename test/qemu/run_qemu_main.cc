@@ -305,6 +305,8 @@ absl::StatusOr<std::string> Boot::KnobWords() {
   // not know as a variable.
   std::string run = host_.Get("TEST_RUN_NUMBER");
   if (!run.empty()) absl::StrAppend(&words, " TEST_RUN_NUMBER=", run);
+  std::string numbers = host_.Get("PLANTED_NUMBERS");
+  if (!numbers.empty()) absl::StrAppend(&words, " PLANTED_NUMBERS=", numbers);
   return words;
 }
 

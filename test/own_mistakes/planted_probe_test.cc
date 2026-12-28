@@ -42,5 +42,16 @@ TEST(PlantedProbeTest, TheNumberOfTheRunTurnsAMistakeOnButInTheHostOfAGuest) {
   EXPECT_EQ(EndOfTheProbe(environment), 8);
 }
 
+TEST(PlantedProbeTest, TheListSaysWhichMistakeEachRunHas) {
+  auto end_of_run = [](std::string number) {
+    return EndOfTheProbe(
+        {{"TEST_RUN_NUMBER", std::move(number)}, {"PLANTED_NUMBERS", ",2,1,"}});
+  };
+  EXPECT_EQ(end_of_run("1"), 8);
+  EXPECT_EQ(end_of_run("2"), 0);
+  EXPECT_EQ(end_of_run("3"), 7);
+  EXPECT_EQ(end_of_run("4"), 7);
+}
+
 }  // namespace
 }  // namespace bedrock

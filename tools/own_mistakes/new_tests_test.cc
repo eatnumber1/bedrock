@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -19,6 +20,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
@@ -60,6 +62,9 @@ class FakeTools : public groundrules::CommandRunner {
       built.push_back(code);
       return build(built.size(), code);
     }
+    if (absl::StrContains(command, "PLANTED_LIST=1")) {
+      return groundrules::CommandResult{.output = listed};
+    }
     bool is_first = !absl::StrContains(command, " --runs_per_test=");
     if (argv[0] != "git" && argv[1] == "test" && is_first) {
       groundrules::CommandResult result = {.exit_code = first_exit_code};
@@ -86,6 +91,8 @@ class FakeTools : public groundrules::CommandRunner {
   std::function<Cases(std::string_view target, int run, std::string_view code)>
       ends;
   groundrules::CommandResult tested = {.exit_code = 3};
+  // What the proofs say of the mistakes that they have.
+  std::string listed;
   // What Bazel says of a target before the mistakes, if it is not that it
   // passed at once.
   std::map<std::string, std::string> passes;
@@ -101,10 +108,18 @@ class FakeTools : public groundrules::CommandRunner {
   absl::StatusOr<groundrules::CommandResult> Test(
       std::span<const std::string> argv) {
     int runs = 0;
+    // The mistakes of the runs, if they are not all.
+    std::vector<int> numbers;
     std::vector<std::string_view> targets;
     for (std::string_view word : argv) {
       if (absl::ConsumePrefix(&word, "--runs_per_test=")) {
         EXPECT_TRUE(absl::SimpleAtoi(word, &runs));
+      }
+      if (absl::ConsumePrefix(&word, "--test_env=PLANTED_NUMBERS=")) {
+        for (std::string_view each :
+             absl::StrSplit(word, ',', absl::SkipEmpty())) {
+          EXPECT_TRUE(absl::SimpleAtoi(each, &numbers.emplace_back()));
+        }
       }
       if (word.starts_with("//")) targets.push_back(word);
     }
@@ -115,7 +130,11 @@ class FakeTools : public groundrules::CommandRunner {
           absl::StrCat(tree_, "/logs/",
                        absl::StrReplaceAll(target, {{"//", ""}, {":", "/"}}));
       for (int run = 1; run <= runs; ++run) {
-        Cases cases = ends(target, run == runs ? 0 : run, code);
+        int mistake = run == runs ? 0 : run;
+        if (mistake > 0 && !numbers.empty()) {
+          mistake = numbers[static_cast<size_t>(run) - 1];
+        }
+        Cases cases = ends(target, mistake, code);
         // One that the run has no log of.
         if (cases.empty()) continue;
         std::string log;
@@ -180,6 +199,7 @@ class FindUnprovenTest : public ::testing::Test {
         {"rdeps(//..., kind('cc_library', "
          "same_pkg_direct_rdeps(set(//a:b.cc))), 1)",
          {.output = "//a:b_test\n//a:c_test\n//a:tool_bin\n"}},
+        {"kind(planted_proof_test, rdeps(//..., set(//a:b.cc), ", {}},
         {"bazel info", {.output = absl::StrCat(tree_, "/logs\n")}},
     };
     // By default the new case and an old one catch the same mistake.
@@ -268,7 +288,13 @@ TEST_F(FindUnprovenTest, NamesTheNewCaseThatAnotherSubsumes) {
   EXPECT_THAT(
       tools_.commands,
       Contains(AllOf(HasSubstr("bazel test "), HasSubstr(" --runs_per_test=6 "),
-                     HasSubstr(" -- //a:b_test //a:c_test"))));
+                     Not(HasSubstr("PLANTED_NUMBERS")),
+                     testing::EndsWith(" -- //a:b_test"))));
+  // The other test has only what the new case catches.
+  EXPECT_THAT(tools_.commands,
+              Contains(AllOf(HasSubstr(" --runs_per_test=2 "),
+                             HasSubstr(" --test_env=PLANTED_NUMBERS=,1, "),
+                             testing::EndsWith(" -- //a:c_test"))));
 }
 
 TEST_F(FindUnprovenTest, AMistakeThatTheOthersMissProvesACase) {
@@ -419,6 +445,25 @@ TEST_F(FindUnprovenTest, AMistakeThatOthersMayCatchTooDecidesNothing) {
   }
 }
 
+// Without the name it catches nothing, so that any other may repeat it.
+TEST_F(FindUnprovenTest, OfACaseThatCatchesOnlyWhatIsNamedThatDecides) {
+  Name("S.New");
+  Answer("kind(planted_proof_test, ", {.output = "//a:p_test_planted\n"});
+  std::string other;
+  tools_.ends = [&](std::string_view target, int, std::string_view code) {
+    std::string end = absl::StrContains(code, "F(bool)") ? "FAILED" : "OK";
+    if (target == "//a:c_test") {
+      return Cases{{"C.Other", other.empty() ? "OK" : end}};
+    }
+    return Cases{{"S.New", end}, {"S.Old", "OK"}};
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  other = "catches it too";
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].others, ElementsAre("C.Other"));
+}
+
 TEST_F(FindUnprovenTest, SaysThatTheCaseDoesNotCatchWhatIsNamed) {
   Name("S.New");
   for (const Cases &cases :
@@ -439,7 +484,8 @@ TEST_F(FindUnprovenTest, TriesNoMistakeOfAnotherCaseOrOfOneThatHasItsOwn) {
     return Cases{{"S.New", run == 1 ? "FAILED" : "OK"}, {"S.Old", "OK"}};
   };
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(tools_.commands, Not(Contains(HasSubstr("--runs_per_test=2 "))));
+  // A run of the mistake that is named has none of those that are planted.
+  EXPECT_THAT(tools_.commands, Not(Contains(HasSubstr("NUMBERS=,, "))));
 }
 
 TEST_F(FindUnprovenTest, AMistakeThatCannotBeTriedIsAnError) {
@@ -468,10 +514,230 @@ TEST_F(FindUnprovenTest, ALostLogOfAMistakeSaysNothing) {
   EXPECT_EQ(unproven[0].caught, 0);
 }
 
+// The other test's case misses only the last mistake that the new one catches.
+TEST_F(FindUnprovenTest, TheOthersTryAllThatTheNewCaseCatches) {
+  std::string code;
+  for (int line = 0; line < 60; ++line) absl::StrAppend(&code, "f(1);\n");
+  Write("a/b.cc", code);
+  constexpr int kCaught = 100;
+  int missed = kCaught;
+  tools_.ends = [&](std::string_view target, int run, std::string_view) {
+    if (target == "//a:c_test") {
+      return Cases{{"C.Other", run == 0 || run == missed ? "OK" : "FAILED"}};
+    }
+    return Cases{{"S.New", run >= 1 && run <= kCaught ? "FAILED" : "OK"}};
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  missed = kCaught + 1;
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].others, ElementsAre("C.Other"));
+}
+
+// Ten new cases catch 23 mistakes each, and another one none.
+TEST_F(FindUnprovenTest, NoRunOfTheOthersHasMoreMistakesThanAGuestCanTake) {
+  std::string code;
+  for (int line = 0; line < 120; ++line) absl::StrAppend(&code, "f(1);\n");
+  Write("a/b.cc", code);
+  constexpr int kCases = 10;
+  constexpr int kEach = 23;
+  std::string tests = "TEST(S, Idle) { Idle(); }\n";
+  for (int i = 0; i < kCases; ++i) {
+    absl::StrAppend(&tests, "TEST(S, New", i, ") { New(", i, "); }\n");
+  }
+  Write("a/b_test.cc", tests);
+  tools_.ends = [](std::string_view target, int run, std::string_view) {
+    if (target == "//a:c_test") {
+      return Cases{{"C.Other", run == 0 ? "OK" : "FAILED"}};
+    }
+    Cases cases = {{"S.Idle", "OK"}};
+    for (int i = 0; i < kCases; ++i) {
+      bool is_caught = run > i * kEach && run <= (i + 1) * kEach;
+      cases[absl::StrCat("S.New", i)] = is_caught ? "FAILED" : "OK";
+    }
+    return cases;
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(kCases + 1)));
+  // 200 of the 230 and then the others, each time with a run without one.
+  for (std::string_view runs : {"=201 ", "=31 "}) {
+    EXPECT_THAT(tools_.commands,
+                Contains(AllOf(HasSubstr(absl::StrCat("--runs_per_test", runs)),
+                               testing::EndsWith(" -- //a:c_test"))));
+  }
+}
+
+class FindProofTest : public FindUnprovenTest {
+ protected:
+  // The new case alone catches the mistakes 1 and 2. A proof has both.
+  void SetUp() override {
+    FindUnprovenTest::SetUp();
+    Answer("kind(planted_proof_test, ", {.output = "//a:p_test_planted\n"});
+    tools_.listed = "Proof.p_test has the mistakes: 1 2 4\n";
+    ProofEnds([](int run) { return run == 0 ? "OK" : "FAILED"; });
+  }
+
+  // How the proof ends in a run. It leaves no log if that is empty.
+  void ProofEnds(std::function<std::string(int)> ends) {
+    tools_.ends = [proof = std::move(ends)](std::string_view target, int run,
+                                            std::string_view) {
+      if (target == "//a:p_test_planted") {
+        std::string end = proof(run);
+        return end.empty() ? Cases() : Cases{{"Proof.p_test", end}};
+      }
+      if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+      return Cases{{"S.Old", "OK"},
+                   {"S.New", run == 1 || run == 2 ? "FAILED" : "OK"}};
+    };
+  }
+};
+
+TEST_F(FindProofTest, NamesTheProofThatFindsAllThatTheNewCaseCatches) {
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].others, ElementsAre("Proof.p_test"));
+  EXPECT_EQ(unproven[0].caught, 2);
+  EXPECT_THAT(tools_.commands,
+              Contains(AllOf(HasSubstr(" --runs_per_test=3 "),
+                             HasSubstr(" --test_env=PLANTED_NUMBERS=,1,2, "),
+                             testing::EndsWith(" -- //a:p_test_planted"))));
+}
+
+TEST_F(FindProofTest, AProofThatHoldsWithAMistakeDoesNotCoverTheCase) {
+  ProofEnds([](int run) { return run == 1 ? "FAILED" : "OK"; });
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+}
+
+TEST_F(FindProofTest, AProofThatLacksAMistakeIsNotRun) {
+  tools_.listed = "Proof.p_test has the mistakes: 1 4\n";
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(
+      tools_.commands,
+      Not(Contains(AllOf(HasSubstr(" --runs_per_test="),
+                         testing::EndsWith(" -- //a:p_test_planted")))));
+}
+
+// The second proof misses a mistake of the first build, so that it is not run
+// with those of the next, nor with the one that the author names.
+TEST_F(FindProofTest, AProofThatHasMissedAMistakeIsNotRunAgain) {
+  Name("S.New");
+  std::string code = "int F(bool a);\n";
+  for (int line = 0; line < 250; ++line) absl::StrAppend(&code, "f(1);\n");
+  Write("a/b.cc", code);
+  Answer("kind(planted_proof_test, ",
+         {.output = "//a:p_test_planted\n//a:q_test_planted\n"});
+  tools_.listed =
+      "Proof.p_test has the mistakes: 1\nProof.q_test has the mistakes: 1\n";
+  tools_.ends = [](std::string_view target, int run, std::string_view with) {
+    bool is_on = run == 1 || absl::StrContains(with, "F(bool)");
+    std::string end = is_on ? "FAILED" : "OK";
+    if (target == "//a:p_test_planted") return Cases{{"Proof.p_test", end}};
+    if (target == "//a:q_test_planted") return Cases{{"Proof.q_test", "OK"}};
+    if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+    return Cases{{"S.New", end}};
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].others, ElementsAre("Proof.p_test"));
+  auto runs_of = [&](std::string_view end) {
+    return absl::c_count_if(tools_.commands, [&](std::string_view command) {
+      return absl::StrContains(command, " --runs_per_test=") &&
+             command.ends_with(end);
+    });
+  };
+  EXPECT_EQ(runs_of(" -- //a:p_test_planted //a:q_test_planted"), 1);
+  EXPECT_EQ(runs_of(" -- //a:p_test_planted"), 2);
+}
+
+TEST_F(FindProofTest, AFailedCommandIsTheResult) {
+  Name("S.New");
+  tools_.ends = [by_default = tools_.ends](std::string_view target, int run,
+                                           std::string_view code) {
+    if (!absl::StrContains(code, "F(bool)")) {
+      return by_default(target, run, code);
+    }
+    if (target == "//a:p_test_planted") {
+      return Cases{{"Proof.p_test", "FAILED"}};
+    }
+    return Cases{{"S.New", "FAILED"}, {"S.Old", "OK"}};
+  };
+  ExpectEachFailureIsTheResult();
+}
+
+// The labels of `count` proofs with that name, one on each line.
+std::string Proofs(std::string_view name, int count) {
+  std::string labels;
+  for (int i = 0; i < count; ++i) {
+    absl::StrAppendFormat(&labels, "//a:%s_%02d_test_planted\n", name, i);
+  }
+  return labels;
+}
+
+TEST_F(FindProofTest, OnlyTheNearestProofsAreCompared) {
+  constexpr int kTooMany = 30;
+  Answer("set(//a:b.cc), 4))", {});
+  Answer("set(//a:b.cc), 6))", {.output = Proofs("far", kTooMany)});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(tools_.commands,
+              Contains(AllOf(HasSubstr("PLANTED_LIST=1"),
+                             testing::EndsWith(" -- //a:p_test_planted"))));
+}
+
+TEST_F(FindProofTest, OfTooManyThoseWithTheNameOfTheFileComeFirst) {
+  constexpr int kEach = 8;
+  // The file is b.cc.
+  Answer("kind(planted_proof_test, ",
+         {.output = absl::StrCat(Proofs("far", kEach), Proofs("of_b", kEach),
+                                 Proofs("zoo", kEach))});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, Contains("not compared, as they are too many: 12 proofs"));
+  auto list = absl::c_find_if(tools_.commands, [](std::string_view command) {
+    return absl::StrContains(command, "PLANTED_LIST=1");
+  });
+  ASSERT_NE(list, tools_.commands.end());
+  auto count = [&](std::string_view name) {
+    std::vector<std::string> parts = absl::StrSplit(*list, name);
+    return parts.size() - 1;
+  };
+  EXPECT_EQ(count("//a:of_b_"), kEach);
+  EXPECT_EQ(count("//a:far_"), 2);
+  EXPECT_EQ(count("//a:zoo_"), 2);
+}
+
+TEST_F(FindProofTest, AProofThatCannotBeMadeOrDoesNotEndIsNotCompared) {
+  ProofEnds([](int) { return ""; });
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, Contains("not compared, as it does not end: "
+                              "//a:p_test_planted"));
+  tools_.listed = "";
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, Contains("not compared, as it cannot be made: "
+                              "//a:p_test_planted"));
+}
+
+TEST_F(FindProofTest, AMistakeThatTheAuthorNamesDecidesForAProofToo) {
+  Name("S.New");
+  std::string with_it = "OK";
+  tools_.ends = [&, by_default = tools_.ends](std::string_view target, int run,
+                                              std::string_view code) {
+    if (!absl::StrContains(code, "F(bool)")) {
+      return by_default(target, run, code);
+    }
+    if (target == "//a:p_test_planted") {
+      return Cases{{"Proof.p_test", with_it}};
+    }
+    return Cases{{"S.New", "FAILED"}, {"S.Old", "OK"}};
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  with_it = "FAILED";
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+}
+
 TEST_F(FindUnprovenTest, WithoutALogOfNoMistakeThereIsAnError) {
   auto by_default = tools_.ends;
-  tools_.ends = [](std::string_view target, int, std::string_view) {
-    return target == "//a:c_test" ? Cases() : Cases{{"S.New", "OK"}};
+  tools_.ends = [](std::string_view target, int run, std::string_view) {
+    return target == "//a:c_test"
+               ? Cases()
+               : Cases{{"S.New", run == 1 ? "FAILED" : "OK"}};
   };
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
                                HasSubstr("left no log of //a:c_test")));

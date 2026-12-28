@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "bedrock/subprocess.h"
@@ -112,6 +114,49 @@ TEST(RunCruxTest, TheMeasureIsBesideTheText) {
   EXPECT_THAT(
       output.measure,
       MatchesRegex("maxrss_kb [0-9]+ user_s [0-9.]+ wall_s [0-9.]+ try 1\n"));
+}
+
+// No proof, none tried: strings of any length and a hash map, in Abseil's
+// parsers, which have no stand-ins.
+TEST(CruxRunOfTest, ReadsTheArgumentsOfTheProgram) {
+  std::vector<std::string> args = {"--programs=/a/z3,/b/yices",
+                                   "--limit=2m",
+                                   "--output=/c/out",
+                                   "--keep=no-body",
+                                   "--second_after=10s",
+                                   "--seeded_z3=/s",
+                                   "--z3=/a/z3",
+                                   "--",
+                                   "/crux",
+                                   "--fail-fast"};
+  ASSERT_OK_AND_ASSIGN(CruxRun run, CruxRunOf(args));
+  EXPECT_THAT(run.argv, testing::ElementsAre("/crux", "--fail-fast"));
+  EXPECT_THAT(run.programs, testing::ElementsAre("/a/z3", "/b/yices"));
+  EXPECT_EQ(run.limit, absl::Minutes(2));
+  EXPECT_EQ(run.scratch, "/c/out.build");
+  EXPECT_EQ(run.keep, "no-body");
+  if (!run.second) FAIL() << "no second try";
+  EXPECT_EQ(run.second->after, absl::Seconds(10));
+  EXPECT_EQ(run.second->seeded_z3, "/s");
+  EXPECT_EQ(run.second->z3, "/a/z3");
+
+  args = {"--limit=2m", "--", "/crux"};
+  ASSERT_OK_AND_ASSIGN(run, CruxRunOf(args));
+  EXPECT_FALSE(run.second.has_value());
+}
+
+// No proof, none tried: as above.
+TEST(CruxRunOfTest, RefusesWhatItCannotRun) {
+  for (const std::vector<std::string> &args :
+       std::vector<std::vector<std::string>>{
+           {"--limit=2m", "--"},
+           {"--limit=two", "--", "/crux"},
+           {"--limit=2m", "--second_after=two", "--", "/crux"},
+           {"--unknown=1", "--", "/crux"}}) {
+    EXPECT_THAT(CruxRunOf(args),
+                ::absl_testing::StatusIs(absl::StatusCode::kInvalidArgument))
+        << args.front();
+  }
 }
 
 // A run whose first try is `first` and whose second is `second`, which starts

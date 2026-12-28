@@ -51,6 +51,53 @@ _verdict_test = rule(
     },
 )
 
+# The proof of a `verdict_test`, run by the test itself, with one of the
+# mistakes that //tools/own_mistakes has planted in the code
+# (planted_proof_main.cc).
+planted_proof_test = rule(
+    implementation = _verdict_test_impl,
+    test = True,
+    attrs = {
+        "data": attr.label_list(allow_files = True),
+        "_judge": attr.label(
+            default = "//bedrock/proof:planted_proof_main",
+            executable = True,
+            cfg = "target",
+        ),
+    },
+)
+
+_DIS = str(Label("@llvm_release//:bin/llvm-dis"))
+_AS = str(Label("@llvm_release//:bin/llvm-as"))
+
+def _planted(name, run, mode):
+    crux = native.existing_rule(run + "_crux")
+    if not crux:
+        # Of another package, or made in another way than crux_run's.
+        return
+    planted_proof_test(
+        name = name,
+        size = "large",
+        args = [
+            name.removesuffix("_planted"),
+            mode,
+            "$(rootpath %s)" % _DIS,
+            "$(rootpath %s)" % _AS,
+            "$(rootpath :%s_module.bc)" % run,
+        ] + [
+            argument.replace("$(execpath ", "$(rootpath ")
+            for argument in crux["arguments"]
+            if not argument.startswith("--output=") and
+               not argument.startswith("--measure=")
+        ],
+        data = [_DIS, _AS, ":%s_module.bc" % run] +
+               [label.replace(":bin/", ":") for label in [_DIS, _AS]] +
+               list(crux["srcs"]) + list(crux["tools"]),
+        # Only //tools/own_mistakes runs it.
+        tags = ["manual"],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+
 def verdict_test(name, run, args):
     """Judges the output of the crux_run of `run` (verdict_main's arguments)."""
     _verdict_test(
@@ -64,3 +111,5 @@ def verdict_test(name, run, args):
         tags = ["slow-build"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
+    if args[0] in ["valid", "merged"]:
+        _planted(name + "_planted", run, args[0])

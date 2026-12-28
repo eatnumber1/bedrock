@@ -90,6 +90,5 @@ author names a mistake, we implement support for that mistake in the tool". So
 if the mistake is of a kind that the program could make by itself, add the kind
 to `switched_mistakes.h`, with that line as its test.
 
-It does not judge a test that runs in a guest, and it does not compare a test
-with a proof. For those, `//tools/test_similarity` lists the pairs worth
-reading.
+It compares a new test with the proofs of the same code too. If one finds all
+that the test catches, delete the test.
