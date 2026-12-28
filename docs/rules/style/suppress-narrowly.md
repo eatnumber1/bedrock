@@ -1,7 +1,7 @@
 ---
 id: rule-suppress-narrowly
 kind: local
-mechanized: repo_shape:warning_suppressions
+mechanized: groundrules:warning_suppressions
 audience: [author, style-review]
 strength: rule
 section: 1.1
@@ -24,7 +24,7 @@ code that's not ours"; "You can suppress warnings that are C++-only when run
 over our C code." The order: fix the warning; else a file, a target or a few
 lines; a tree-wide `-Wno-` only where the warning contradicts how we write
 everywhere (the older-C++ family, `-Wpadded`, `-Wnullability-extension`,
-step 7.3). `//tools/repo_shape` (`warning_suppressions`) refuses a suppression in
+step 7.3). `warning_suppressions` of groundrules refuses a suppression in
 our C and C++, our BUILD files, `.bzl` files and `.bazelrc` that has no row
 in `tools/warning_suppressions.txt`, and a row that suppresses nothing. Code that is
 not ours (the BUILD overlays of `third_party/`, a `.bazelrc` filter that names

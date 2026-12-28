@@ -47,7 +47,7 @@ added`, so each function adds only what the reader above it cannot know.
    already says it. Do not add a line that repeats the callee's.
 
 A syscall failure names the call and the arguments that identify the
-object: `openat(%d, <name>)` (`syscalls.cc:39`); a bare name when every
+object: `openat(%d, <name>)` (`syscalls.cc`); a bare name when every
 argument is a descriptor (`"fstat"`). A name, symlink target or xattr name
 from the backing filesystem goes through `EscapeBytes` (`bedrock/escape.h`)
 in every message and log line (`backing.cc:387`; `docs/design.md`, "File

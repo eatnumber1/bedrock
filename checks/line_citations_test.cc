@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "checks/line_citations.h"
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/strings/str_cat.h"
+#include "checks/source_tree.h"
+#include "checks/tree_refusal.h"
+#include "gmock/gmock.h"
+#include "groundrules/refusal.h"
+#include "groundrules/refusal_testonly.h"
+#include "gtest/gtest.h"
+
+namespace groundrules {
+namespace {
+
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
+using ::testing::SizeIs;
+using ::testing::StartsWith;
+
+// A file of each kind that has comments or prose, which holds `line`.
+SourceTree::Files OneOfEachKind(std::string_view line) {
+  std::string slashes = absl::StrCat("// ", line, "\n");
+  std::string hash = absl::StrCat("# ", line, "\n");
+  return {
+      {"docs/a.md", absl::StrCat("See ", line, " for it.\n")},
+      {"dcfs/a.c", absl::StrCat("/* ", line, " */\n")},
+      {"dcfs/a.cc", slashes},
+      {"dcfs/a.h", slashes},
+      {"tools/a.py", hash},
+      {"tools/a.sh", hash},
+      {"tools/a.bzl", hash},
+      {"tools/BUILD.bazel", hash},
+      {"formal/BUILD", hash},
+      {"formal/a.tla", absl::StrCat(R"(\* )", line, "\n")},
+  };
+}
+
+// What is refused of `files`, with two files to cite.
+std::vector<std::string> Lines(SourceTree::Files files) {
+  files.try_emplace("dcfs/backing.cc", "int x;\n");
+  files.try_emplace("bedrock/syscalls.h", "int y;\n");
+  std::vector<Refusal> refusals;
+  for (const TreeRefusal &refusal : RepoLineCitations(SourceTree(files))) {
+    refusals.push_back(refusal.refusal);
+  }
+  return TextsOfRealRules(refusals);
+}
+
+TEST(RepoLineCitations, RefusesALineInEachKindOfFile) {
+  for (const auto &[path, text] : OneOfEachKind("dcfs/backing.cc:123")) {
+    EXPECT_THAT(Lines({{path, text}}),
+                ElementsAre(StartsWith(absl::StrCat(
+                    path, ":1: cites a line of dcfs/backing.cc"))));
+  }
+  EXPECT_THAT(Lines({{"tools/a.py", R"("""See dcfs/backing.cc:12.""")"}}),
+              SizeIs(1));
+}
+
+TEST(RepoLineCitations, RefusesEachWayToNameAFile) {
+  for (std::string_view text :
+       {".sample-rc:35", "SAMPLE:10", "test/guest/sample:42",
+        "dcfs/backing.cc:12-20", "syscalls.h:34", "backing.cc:7",
+        "dcfs/backing.cc#L12", "dcfs/backing.cc#L12-L20", "/dcfs/backing.cc:12",
+        "./dcfs/backing.cc:12", "../dcfs/backing.cc:12",
+        "../../dcfs/backing.cc:12", "~/Sources/dircachefs/dcfs/backing.cc:12",
+        "$HOME/Sources/dircachefs/dcfs/backing.cc:12",
+        "/home/u/Sources/dircachefs/dcfs/backing.cc:12",
+        "file:///home/u/Sources/dircachefs/dcfs/backing.cc#L12",
+        "file:///home/u/Sources/dircachefs/lanes/lane-3/dcfs/backing.cc#L12",
+        "docs/plan/notes/x/captures/out.txt:3", "third_party/p/up.c:12"}) {
+    EXPECT_THAT(Lines({
+                    {".sample-rc", "x\n"},
+                    {"SAMPLE", "x\n"},
+                    {"docs/plan/notes/x/captures/out.txt", "x\n"},
+                    {"test/guest/sample", "x\n"},
+                    {"third_party/p/up.c", "int z;\n"},
+                    {"docs/a.md", absl::StrCat("It is at ", text, ".\n")},
+                }),
+                ElementsAre(StartsWith("docs/a.md")))
+        << text;
+  }
+}
+
+TEST(RepoLineCitations, PassesOverWhatCitesNoLineOfOurs) {
+  for (std::string_view text :
+       {"12:30", "the case:42", "a::b", "http://localhost:8080/dcfs/backing.cc",
+        "dcfs/backing.cc#section-2", "dcfs/backing.cc:",
+        "https://example.com/x/backing.cc:12", "fs/ext4/backing.cc:12",
+        "dcfs/backing.cc:19-comments", "dcfs/backing.cc:19x",
+        "dcfs/backing.cc:RecordNewChild", "bedrock/syscalls.h:setfsuid",
+        "lib/fuse_lowlevel.c:100", "namei.c:5"}) {
+    EXPECT_THAT(Lines({{"docs/a.md", absl::StrCat("See ", text, ".\n")}}),
+                IsEmpty())
+        << text;
+  }
+}
+
+TEST(RepoLineCitations, PassesOverStringsAndFences) {
+  EXPECT_THAT(Lines({
+                  {"docs/a.md", "```\ndcfs/backing.cc:123\n```\n"},
+                  {"dcfs/a.cc", R"(const char *k = "dcfs/backing.cc:123";)"},
+              }),
+              IsEmpty());
+}
+
+TEST(RepoLineCitations, PassesOverReportsCapturesAndThirdParties) {
+  for (std::string_view path :
+       {"docs/plan/review-fixes.md", "docs/plan/audits/a.md",
+        "docs/plan/notes/x-2026/runs/r.md", "docs/plan/notes/f1-report-2026.md",
+        "docs/plan/notes/f1-audit-2026.md", "docs/plan/notes/review-f1.md",
+        "docs/plan/notes/x/captures/out.md", "captures/out.md",
+        "third_party/p/own.md"}) {
+    EXPECT_THAT(Lines({{std::string(path), "dcfs/backing.cc:123\n"}}),
+                IsEmpty())
+        << path;
+  }
+  for (std::string_view path :
+       {"docs/plan/notes/design-2026.md", "docs/design.md", "README.md"}) {
+    EXPECT_THAT(Lines({{std::string(path), "dcfs/backing.cc:123\n"}}),
+                SizeIs(1))
+        << path;
+  }
+}
+
+TEST(RepoLineCitations, PassesOverGeneratedPages) {
+  EXPECT_THAT(Lines({
+                  {"docs/design.md",
+                   "<!-- Generated by //tools:rules_gen from docs/rules/ -->\n"
+                   "dcfs/backing.cc:123\n"},
+                  {"vendor/p/y.c", "/* dcfs/backing.cc:123 */\n"},
+              }),
+              ElementsAre(StartsWith("vendor/p/y.c")));
+}
+
+TEST(RepoLineCitations, ReadsAFileThatIsNotUtf8) {
+  EXPECT_THAT(Lines({{"docs/a.md", "dcfs/backing.cc:12 \xff\n"}}), SizeIs(1));
+}
+
+TEST(RepoLineCitations, RefusesEachLineOnce) {
+  EXPECT_THAT(
+      Lines({{"docs/a.md",
+              "dcfs/backing.cc:1 dcfs/backing.cc:2\n\n"
+              "a:3 dcfs/backing.cc:3\n"}}),
+      ElementsAre(StartsWith("docs/a.md:1: "), StartsWith("docs/a.md:3: ")));
+}
+
+}  // namespace
+}  // namespace groundrules

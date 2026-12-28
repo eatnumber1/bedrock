@@ -24,12 +24,19 @@ inline constexpr std::string_view kNoTestOnlyComments = "no_test_only_comments";
 inline constexpr std::string_view kNodeHashWithoutReason =
     "node_hash_without_reason";
 inline constexpr std::string_view kNodiscardOnStatus = "nodiscard_on_status";
+inline constexpr std::string_view kRepoLineCitations = "repo_line_citations";
+inline constexpr std::string_view kRepositoryRulesReproducible =
+    "repository_rules_reproducible";
 inline constexpr std::string_view kRuleLinks = "rule_links";
 inline constexpr std::string_view kSourceChecksOn = "source_checks_on";
+inline constexpr std::string_view kSpdxLicenses = "spdx_licenses";
 inline constexpr std::string_view kSplitCodeSpans = "split_code_spans";
 inline constexpr std::string_view kStepNumbersInComments =
     "step_numbers_in_comments";
 inline constexpr std::string_view kUnsafeBufferPragma = "unsafe_buffer_pragma";
+inline constexpr std::string_view kUnseededRandom = "unseeded_random";
+inline constexpr std::string_view kWaitingLoops = "waiting_loops";
+inline constexpr std::string_view kWarningSuppressions = "warning_suppressions";
 
 inline std::vector<std::string_view> CheckNames() {
   return {kAbslPrefixedStatusMacros,
@@ -46,11 +53,17 @@ inline std::vector<std::string_view> CheckNames() {
           kNoTestOnlyComments,
           kNodeHashWithoutReason,
           kNodiscardOnStatus,
+          kRepoLineCitations,
+          kRepositoryRulesReproducible,
           kRuleLinks,
           kSourceChecksOn,
+          kSpdxLicenses,
           kSplitCodeSpans,
           kStepNumbersInComments,
-          kUnsafeBufferPragma};
+          kUnsafeBufferPragma,
+          kUnseededRandom,
+          kWaitingLoops,
+          kWarningSuppressions};
 }
 
 }  // namespace groundrules

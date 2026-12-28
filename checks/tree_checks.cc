@@ -12,11 +12,14 @@
 #include "absl/container/btree_map.h"
 #include "checks/check_names.h"
 #include "checks/exceptions.h"
+#include "checks/licence_checks.h"
+#include "checks/line_citations.h"
 #include "checks/rule_links.h"
 #include "checks/source_checks.h"
 #include "checks/source_checks_on.h"
 #include "checks/source_tree.h"
 #include "checks/tree_refusal.h"
+#include "checks/warning_checks.h"
 #include "groundrules/refusal.h"
 
 namespace groundrules {
@@ -30,8 +33,11 @@ struct TreeCheck {
 // Every check that reads the tree. A project has a new one of this list with
 // its next pin.
 constexpr std::array kChecks = {
+    TreeCheck{.name = kRepoLineCitations, .run = RepoLineCitations},
     TreeCheck{.name = kRuleLinks, .run = RuleLinks},
     TreeCheck{.name = kSourceChecksOn, .run = SourceChecksOn},
+    TreeCheck{.name = kSpdxLicenses, .run = SpdxLicenses},
+    TreeCheck{.name = kWarningSuppressions, .run = WarningSuppressions},
 };
 
 // `tree` with the files of `shared`. A file of the tree goes before a shared

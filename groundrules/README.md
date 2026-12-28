@@ -140,6 +140,15 @@ The checks of C and C++ code are:
 - `unsafe_buffer_pragma`: a pragma that silences `-Wunsafe-buffer-usage`
   [in place of SpanOf](/docs/rules/style/span-of-factory.md).
 
+Those of C, C++, shell and Python code are:
+
+- `unseeded_random`: a generator without a seed, or a read of `/dev/urandom` or
+  the like, whose [failure nobody can
+  repeat](/docs/rules/process/nonreproducible-failure-ratchet.md);
+- `waiting_loops`: a loop that sleeps or counts attempts, with no comment that
+  says [who approved it](/docs/rules/style/no-retry-loops.md) or why nothing
+  better can be known.
+
 Those of comments are:
 
 - `confession_comments`: "cannot happen", or the like. It asks for a design in
@@ -163,12 +172,25 @@ Those of text are:
 - `markdown_form`: [a bullet that is not a
   dash](/docs/rules/style/markdown-style.md), and a code fence that names no
   language;
+- `repository_rules_reproducible`: a repository rule in a `.bzl` file that does
+  not end in `return rctx.repo_metadata(reproducible = True)`, and has no
+  comment `# not reproducible: REASON` above it;
 - `split_code_spans`: a code span that a line break splits.
 
 Those of the whole tree are:
 
+- `repo_line_citations`: prose or a comment that cites a file of the project
+  [by a line](/docs/rules/style/cite-by-symbol.md);
 - `rule_links`: a rule file links a file that does not exist;
-- `source_checks_on`: the project's `.bazelrc` lacks the line given above.
+- `source_checks_on`: the project's `.bazelrc` lacks the line given above;
+- `spdx_licenses`: a source that does not
+  [name its licence](/docs/rules/licenses/spdx-licenses.md) on its first line.
+  A project with code under another licence than ours lists the licence in
+  `tools/licenses_allowed.txt` and the file in `tools/third_party_files.txt`;
+- `warning_suppressions`: a flag or a pragma that [silences a
+  warning](/docs/rules/style/suppress-narrowly.md) and has no row in
+  `tools/warning_suppressions.txt`. [Ours](/tools/warning_suppressions.txt) says
+  what a row has.
 
 A project whose own program reads its files can call `SourceChecks` of
 `@bedrock//checks:source_checks_lib` or `TreeChecks` of

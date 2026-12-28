@@ -1,7 +1,7 @@
 ---
 id: rule-spdx-licenses
 kind: local
-mechanized: [repo_shape:spdx_licenses]
+mechanized: groundrules:spdx_licenses
 audience: [author, style-review]
 strength: rule
 section: spdx-licenses
@@ -26,9 +26,8 @@ own remains its original license."
 `LICENSE` is PolyForm Noncommercial 1.0.0 with no other grant. The SPDX gate
 covers `.cc .h .c .py .sh
 .bzl .bazel .tla .java .tpl .sql .yml .yaml`, `BUILD`, `BUILD.bazel`,
-`MODULE.bazel`, `.bazelrc`, `.clang-format`, `.clang-tidy` and
-`test/qemu/guest/init`, minus fixtures and test data (`//tools/repo_shape`,
-`spdx_licenses`). Every covered file has an SPDX header (step 7.8) on line 1 (line 2
+`MODULE.bazel`, `.bazelrc`, `.clang-format`, `.clang-tidy` and a script named
+`init`, minus fixtures and test data (`spdx_licenses` of groundrules). Every covered file has an SPDX header (step 7.8) on line 1 (line 2
 after a shebang), naming a licence in `tools/licenses_allowed.txt`; every header
 other than `PolyForm-Noncommercial-1.0.0`, MIT included, is listed in
 `tools/third_party_files.txt` with a provenance. The gate reads a header's

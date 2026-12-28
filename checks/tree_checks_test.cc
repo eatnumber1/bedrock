@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "checks/tree_checks.h"
 
+#include <array>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/strings/str_cat.h"
 #include "checks/exceptions.h"
 #include "checks/source_tree.h"
 #include "gmock/gmock.h"
@@ -19,29 +21,64 @@ using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 using ::testing::StartsWith;
 
-constexpr std::string_view kBazelrc =
+constexpr std::string_view kLicence =
+    "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n";
+constexpr std::string_view kAspect =
     "build --aspects=@bedrock//checks:defs.bzl%source_checks\n";
 
 // The texts of what is refused of a project with `files`, with one shared rule
 // beside them.
 std::vector<std::string> Refused(
     SourceTree::Files files, const std::vector<Exception> &exceptions = {}) {
-  files.try_emplace(".bazelrc", kBazelrc);
+  files.try_emplace(".bazelrc", absl::StrCat(kLicence, kAspect));
   SourceTree shared({{"docs/rules/style/shared.md", "[gone](gone.md)\n"}});
   return TextsOfRealRules(
       TreeChecks(SourceTree(std::move(files)), shared, exceptions));
 }
 
 TEST(TreeChecks, RunsTheChecksOfTheTreeAndOfEachFile) {
-  EXPECT_THAT(Refused({{"docs/rules/style/a.md", "[gone](gone.md)\n"},
-                       {"a.cc", "// This cannot happen.\n"},
-                       {"a.md", "This cannot happen.\n"}}),
-              ElementsAre(StartsWith("docs/rules/style/a.md:1: links "),
-                          StartsWith("a.cc:1: ")));
+  EXPECT_THAT(
+      Refused({{"docs/rules/style/a.md", "[gone](gone.md)\n"},
+               {"a.py", absl::StrCat(kLicence,
+                                     "if __name__ == '__main__': a()\nb()\n")},
+               {"a.md", "This cannot happen.\n"}}),
+      ElementsAre(StartsWith("docs/rules/style/a.md:1: links "),
+                  StartsWith("a.py:3: ")));
+}
+
+struct Breach {
+  std::string_view check;
+  std::string_view path;
+  std::string_view text;
+};
+
+// A breach of each check of the tree that these files have nothing else of.
+constexpr auto kBreaches = std::to_array<Breach>({
+    {"repo_line_citations", "a.md", "It is at a.md:1.\n"},
+    {"rule_links", "docs/rules/style/a.md", "[gone](gone.md)\n"},
+    {"spdx_licenses", "a.cc", "int a;\n"},
+    {"warning_suppressions", "a.cc",
+     "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+     "#pragma GCC system_header\n"},
+});
+
+TEST(TreeChecks, RunsEachCheckByItsName) {
+  for (const auto &[check, path, text] : kBreaches) {
+    SourceTree::Files files = {{std::string(path), std::string(text)}};
+    EXPECT_THAT(Refused(files),
+                ElementsAre(StartsWith(absl::StrCat(path, ":"))))
+        << check;
+    EXPECT_THAT(Refused(files, {{.path = std::string(path),
+                                 .reason = "why",
+                                 .check = std::string(check),
+                                 .count = 1}}),
+                IsEmpty())
+        << check;
+  }
 }
 
 TEST(TreeChecks, RefusesAProjectThatDoesNotRunTheChecks) {
-  EXPECT_THAT(Refused({{".bazelrc", ""}}),
+  EXPECT_THAT(Refused({{".bazelrc", std::string(kLicence)}}),
               ElementsAre(StartsWith(".bazelrc: ")));
 }
 

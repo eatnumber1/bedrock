@@ -40,6 +40,14 @@ std::vector<Refusal> NodiscardOnStatus(std::string_view path,
 std::vector<Refusal> NodeHashWithoutReason(std::string_view path,
                                            std::string_view text);
 
+// No generator is made without a seed, and nothing reads a source whose bytes
+// nobody can say beforehand, such as /dev/urandom. `path` may be a script too.
+// A file that needs such a number, as a key does, goes in the list of
+// exceptions (docs/rules/process/nonreproducible-failure-ratchet.md). A
+// standard engine made without a seed has a fixed one.
+std::vector<Refusal> UnseededRandom(std::string_view path,
+                                    std::string_view text);
+
 // Nothing silences -Wunsafe-buffer-usage (docs/rules/style/span-of-factory.md).
 std::vector<Refusal> UnsafeBufferPragma(std::string_view path,
                                         std::string_view text);
