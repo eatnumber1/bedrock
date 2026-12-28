@@ -14,12 +14,20 @@
 namespace bedrock {
 namespace {
 
-// Whether every name of this form is of a global, a comdat or a type. A local
-// value has another form where its label stands, so locals keep theirs.
-bool IsOfTheModule(std::string_view sigil, std::string_view name) {
-  if (sigil != "%") return !absl::StartsWith(name, "llvm.");
+// Whether a name after `%` is a type's. A local value has another form where
+// its label stands, so locals keep theirs.
+bool IsType(std::string_view name) {
   return absl::StartsWith(name, "struct.") ||
          absl::StartsWith(name, "class.") || absl::StartsWith(name, "union.");
+}
+
+// What stands before the new number of a name. Empty: the name stays.
+std::string_view BaseOf(std::string_view sigil, std::string_view name) {
+  static const absl::NoDestructor<RE2> kNumbered(R"((.+?)(?:\.[0-9]+)+)");
+  if (sigil == "%") return IsType(name) ? "struct" : "";
+  if (absl::StartsWith(name, "llvm.")) return "";
+  std::string_view base;
+  return RE2::FullMatch(name, *kNumbered, &base) ? base : "";
 }
 
 }  // namespace
@@ -28,7 +36,6 @@ std::string NumberNamesInOrder(std::string_view module) {
   // A name, with or without quotes, or a string, in which nothing is a name.
   static const absl::NoDestructor<RE2> kName(
       R"re(([@$%])(?:"([^"]*)"|([-A-Za-z$._][-A-Za-z0-9$._]*))|"[^"]*")re");
-  static const absl::NoDestructor<RE2> kNumbered(R"((.+?)(?:\.[0-9]+)+)");
   // The new names. A comdat's name is that of a global.
   absl::flat_hash_map<std::string, std::string> renamed;
   absl::flat_hash_map<std::string, int> count;
@@ -38,14 +45,11 @@ std::string NumberNamesInOrder(std::string_view module) {
   std::string_view sigil;
   std::string_view quoted;
   std::string_view plain;
-  std::string_view base;
   size_t copied = 0;
   while (RE2::FindAndConsume(&rest, *kName, &sigil, &quoted, &plain)) {
     std::string_view name = quoted.empty() ? plain : quoted;
-    if (name.empty() || !IsOfTheModule(sigil, name) ||
-        !RE2::FullMatch(name, *kNumbered, &base)) {
-      continue;
-    }
+    std::string_view base = BaseOf(sigil, name);
+    if (base.empty()) continue;
     std::string_view space = sigil == "%" ? "%" : "@";
     auto [it, is_new] = renamed.try_emplace(absl::StrCat(space, name));
     if (is_new) {
