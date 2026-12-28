@@ -207,11 +207,15 @@ void GuestInit::SetUpKernel() {
 void GuestInit::ExportSettings() {
   // kvm or tcg: a budget of time has to scale with the speed of emulation.
   tools_.Export("DCFS_ACCEL", Word("dcfs_accel"));
-  // asan or ubsan; empty for another build.
+  // asan, ubsan, msan or tsan; empty for another build.
   tools_.Export("DCFS_SANITIZER", Word("dcfs_sanitizer"));
   // The guest has no symbolizer: a report names module and offset.
   tools_.ExportDefault("MSAN_OPTIONS",
                        "halt_on_error=1:exitcode=77:symbolize=0:print_stats=0");
+  // At its start ThreadSanitizer makes an unlinked file in $TMPDIR, or without
+  // that in $TEST_TMPDIR, and holds it open: no disk of a test may have it.
+  tools_.Export("TMPDIR", "/tmp");
+  tools_.ExportDefault("TSAN_OPTIONS", "halt_on_error=1:symbolize=0");
   // A leak check needs ptrace, which the guest does not have.
   tools_.ExportDefault("ASAN_OPTIONS", "detect_leaks=0");
   // An exit status that cannot be taken for the test's own.
@@ -341,6 +345,10 @@ absl::Status GuestInit::BecomeSystemd(const std::string &test) {
         BackingMount(mount.c_str(), target, nullptr, MS_MOVE, nullptr));
   }
   RETURN_IF_ERROR(BackingUmount2("/tmp", 0));
+  // systemd 257 takes five mount events a second and then none until the second
+  // is over; as it takes them again it can lose a job that waits, and the guest
+  // stands until its time limit.
+  tools_.Export("SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST", "1000000");
   return tools_.Become({"switch_root", root, "/lib/systemd/systemd"});
 }
 

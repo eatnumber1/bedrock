@@ -208,15 +208,17 @@ def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 256):
         own("//tools/build_settings:asan_build"): sanitizer_args,
         own("//tools/build_settings:ubsan_build"): sanitizer_args,
         own("//tools/build_settings:msan_build"): ["--mem", str(asan_mem + MSAN_EXTRA_MEM)],
+        own("//tools/build_settings:tsan_build"): ["--mem", str(asan_mem + MSAN_EXTRA_MEM)],
         "//conditions:default": ["--mem", str(mem)],
     })
 
 def sanitizer_args():
-    """run_qemu --cmdline dcfs_sanitizer=<asan|ubsan> (a select()); guest/init exports it as DCFS_SANITIZER."""
+    """run_qemu --cmdline dcfs_sanitizer=<asan|ubsan|msan|tsan> (a select()); guest/init exports it as DCFS_SANITIZER."""
     return select({
         own("//tools/build_settings:asan_build"): ["--cmdline", "dcfs_sanitizer=asan"],
         own("//tools/build_settings:ubsan_build"): ["--cmdline", "dcfs_sanitizer=ubsan"],
         own("//tools/build_settings:msan_build"): ["--cmdline", "dcfs_sanitizer=msan"],
+        own("//tools/build_settings:tsan_build"): ["--cmdline", "dcfs_sanitizer=tsan"],
         "//conditions:default": [],
     })
 
@@ -230,6 +232,9 @@ def expected_skips_select(
             dict(expected_skips, **expected_skips_asan),
         ),
         own("//tools/build_settings:msan_build"): expected_skips_args(
+            dict(expected_skips, **expected_skips_msan),
+        ),
+        own("//tools/build_settings:tsan_build"): expected_skips_args(
             dict(expected_skips, **expected_skips_msan),
         ),
         "//conditions:default": expected_skips_args(expected_skips),
@@ -322,6 +327,10 @@ def uml_runner_args(
             "--append",
             "'" + cmdline + " dcfs_sanitizer=msan'",
         ],
+        own("//tools/build_settings:tsan_build"): [
+            "--append",
+            "'" + cmdline + " dcfs_sanitizer=tsan'",
+        ],
         "//conditions:default": plain_append,
     }) if sanitizers and e2e_script else plain_append
     scripts_args = [
@@ -340,6 +349,7 @@ def uml_runner_args(
         own("//tools/build_settings:asan_build"): ["asan"],
         own("//tools/build_settings:ubsan_build"): ["ubsan"],
         own("//tools/build_settings:msan_build"): ["msan"],
+        own("//tools/build_settings:tsan_build"): ["tsan"],
         COVERAGE_BUILD: ["coverage"],
         own("//tools/build_settings:plain_build"): ["plain"],
         # Any other configuration has no rows: the run fails, naming it.
@@ -975,7 +985,7 @@ def qemu_test(
         own("//test/env:mke2fs"),
         own("//third_party/e2fsprogs:mke2fs.conf"),
         own("//test/env:mkfs_xfs"),
-        own("//test/qemu:pressure_probe"),
+        own("//test/qemu:pressure_probe_of_a_test"),
     ]
     qemu_args = [
         "--mke2fs",
@@ -1063,7 +1073,7 @@ def qemu_test(
         host_sh_test(
             name = target["name"],
             exec_properties = GUEST_TEST_EXEC_PROPERTIES,
-            srcs = [own("//test/qemu:run_qemu")],
+            srcs = [own("//test/qemu:run_qemu_of_a_test")],
             data = [
                 own(target["kernel"]),
                 modules_archive,
@@ -1084,7 +1094,7 @@ def qemu_test(
                 "e2e",
             ] + resource_tags + target["tags"] + concurrency_tags,
             env = dict({
-                "DCFS_PRESSURE_PROBE": own_rootpath("//test/qemu:pressure_probe"),
+                "DCFS_PRESSURE_PROBE": own_rootpath("//test/qemu:pressure_probe_of_a_test"),
             }, **dict(block_size_env, **env)),
             size = size,
             timeout = guest_timeout(target["name"], target["base"], tables),

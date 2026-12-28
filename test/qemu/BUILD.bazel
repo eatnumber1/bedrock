@@ -25,6 +25,7 @@ load(":qemu_cc_test.bzl", "qemu_cc_test")
 load(":qemu_test.bzl", "qemu_test", "uml_test_target")
 load(":kernel_variants_test.bzl", "kernel_variants_test_suite")
 load(":refusals_test.bzl", "refusals_test_suite")
+load(":uml_expect_test.bzl", "uml_expect_test")
 load(":xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS")
 load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
 load("//tools:run_program.bzl", "run_program")
@@ -69,8 +70,8 @@ GUEST_BIN = {
     out = "stripped/" + name,
     visibility = ["//visibility:public"],
 ) for name, label in {
-    # Without MemorySanitizer: its runtime reads /proc, which the first process
-    # of a guest has yet to mount.
+    # Without MemorySanitizer and ThreadSanitizer: their runtimes read /proc,
+    # which the first process of a guest has yet to mount.
     "init": ":copied_init",
     "testutil": "//tools/base:testutil",
 }.items()]
@@ -80,6 +81,21 @@ unsanitized(
     testonly = 1,
     files = ":init",
 )
+
+# The programs of ours that run beside a guest on the host, as its test uses
+# them: without ThreadSanitizer in its build (unsanitized.bzl). About one
+# executor of BuildBuddy in 40 randomizes addresses more than it can bear, and a
+# program with it dies there at its start.
+[unsanitized(
+    name = program + "_of_a_test",
+    testonly = 1,
+    files = program,
+    visibility = ["//visibility:public"],
+) for program in [
+    "host_sh_launcher",
+    "pressure_probe",
+    "run_qemu",
+]]
 
 # The steps that make what a guest holds do not run the machine's shell.
 optimized_binary(
@@ -273,6 +289,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -880,6 +897,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -1498,6 +1516,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -1734,6 +1753,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -1769,6 +1789,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -1793,6 +1814,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -1878,6 +1900,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -2538,6 +2561,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     visibility = ["//visibility:public"],
@@ -3752,6 +3776,29 @@ exec_properties_test(
     target = ":time_travel_disks_test_uml",
 )
 
+# A fixture, not a test to run: its file has no numbers.
+qemu_cc_test(
+    name = "uml_expect_fixture_test",
+    size = "small",
+    srcs = [],
+    tags = ["manual"],
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
+    uml_expect = "uml_expect_test.bzl",
+    deps = ["@googletest//:gtest_main"],
+)
+
+uml_expect_test(
+    name = "uml_expect_test",
+    size = "small",
+    timeout = "short",
+    expect = "uml_expect_test.bzl",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_under_test = ":uml_expect_fixture_test_uml",
+)
+
 refusals_test_suite(
     name = "refusals_test",
 )
@@ -3884,6 +3931,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -4022,6 +4070,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     visibility = ["//visibility:public"],
@@ -5162,6 +5211,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -5578,6 +5628,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = ["@absl//absl/strings:str_format"],
@@ -5591,6 +5642,7 @@ qemu_cc_test(
     deps = [
         "//bedrock:subprocess",
         "//bedrock/testonly:assert_ok_and_assign",
+        ":test_environment_value",
         "@googletest//:gtest_main",
     ],
 )
@@ -5634,6 +5686,7 @@ guest_daemon_optimized_test(
         "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     target_under_test = ":programs_test_greeting",
