@@ -97,6 +97,7 @@ bedrock/sqlite_files_at.cc|Own|function_pointer|1
 bedrock/sqlite_files_at.cc|StatAt|function_pointer|1
 bedrock/sqlite_files_at_test.cc|FakeUnix|function_pointer|2
 bedrock/sqlite_files_at_test.cc|TEST|function_pointer|2
+bedrock/sqlite_test.cc|<file scope>|function_pointer|1
 bedrock/status.cc|ProducedByDcfs|status_dropped|1
 bedrock/status.cc|StatusCodeToErrno|misc-include-cleaner|1
 bedrock/status_test.cc|ExpectHelper|cppcoreguidelines-avoid-magic-numbers|1

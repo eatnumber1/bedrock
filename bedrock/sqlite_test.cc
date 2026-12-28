@@ -7,6 +7,7 @@
 #include "bedrock/sqlite.h"
 
 #include <sys/stat.h>
+#include <sys/types.h>
 
 #include <cerrno>
 #include <cstddef>
@@ -18,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/log/globals.h"
 #include "absl/log/log.h"
@@ -1183,6 +1185,173 @@ TEST(TransactionUnwindTest, FailedCommitUnwindsAndConnectionStaysUsable) {
   });
   EXPECT_THAT(second_txn, IsOk());
   EXPECT_FALSE(a.InTransaction());
+}
+
+// SQLite's own "pread", whose calls fail with EAGAIN while `failing` is set,
+// from the one after `left` more: a page that is not in memory, to a program
+// that must not wait for the disk.
+class FailingPread {
+ public:
+  FailingPread() {
+    sqlite3_vfs *vfs = sqlite3_vfs_find("unix");
+    own_ = vfs->xGetSystemCall(vfs, "pread");
+    EXPECT_EQ(vfs->xSetSystemCall(
+                  vfs, "pread", reinterpret_cast<sqlite3_syscall_ptr>(&Pread)),
+              SQLITE_OK);
+  }
+  FailingPread(const FailingPread &) = delete;
+  FailingPread &operator=(const FailingPread &) = delete;
+  FailingPread(FailingPread &&) = delete;
+  FailingPread &operator=(FailingPread &&) = delete;
+  ~FailingPread() {
+    Stop();
+    sqlite3_vfs *vfs = sqlite3_vfs_find("unix");
+    EXPECT_EQ(vfs->xSetSystemCall(vfs, "pread", own_), SQLITE_OK);
+  }
+
+  // Every read fails after the next `reads` of them, until Stop.
+  static void FailAfter(int reads) { left_ = reads; }
+  static void Stop() { left_ = std::nullopt; }
+
+ private:
+  static ssize_t Pread(int fd, void *absl_nonnull buf, size_t size,
+                       off_t offset) {
+    if (left_.has_value() && (*left_)-- <= 0) {
+      errno = EAGAIN;
+      return -1;
+    }
+    return reinterpret_cast<decltype(&Pread)>(own_)(fd, buf, size, offset);
+  }
+
+  static inline std::optional<int> left_;
+  static inline sqlite3_syscall_ptr own_ = nullptr;
+};
+
+// There is no proof of these yet, and none was tried here: they claim which
+// failure ends a transaction and what a statement holds, so a proof runs
+// SQLite's own code. What does that for the other transactions is dircachefs's
+// (tools/sqlite_proof), and this one's proof belongs beside them.
+class ReadTransactionTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    path_ = TestTmpFile(absl::StrCat(
+        ::testing::UnitTest::GetInstance()->current_test_info()->name(),
+        ".sqlite"));
+    ASSERT_OK_AND_ASSIGN(writer_, ConnectionFactory{.path = path_}.Open());
+    ASSERT_THAT(writer_.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"),
+                IsOk());
+    ASSERT_THAT(Insert(1), IsOk());
+    ASSERT_THAT(Insert(2), IsOk());
+    ASSERT_THAT(writer_.Checkpoint(), IsOk());
+  }
+
+  absl::Status Insert(int id) {
+    return writer_.Exec(absl::StrCat("INSERT INTO t (id) VALUES (", id, ")"));
+  }
+
+  absl::StatusOr<Connection> OpenReader() const {
+    return ConnectionFactory{.path = path_}.Open();
+  }
+
+  std::string path_;
+  Connection writer_;
+};
+
+// Whichever read of a page fails, also under a statement in the middle of its
+// rows, the next run is a whole one.
+TEST_F(ReadTransactionTest, CanBeMadeAgainAfterEachReadThatFails) {
+  constexpr int kMoreThanItReads = 100;
+  FailingPread pread;
+  int failed = 0;
+  bool done = false;
+  for (int reads = 0; reads < kMoreThanItReads && !done; ++reads) {
+    SCOPED_TRACE(absl::StrCat(reads, " reads before the failure"));
+    // A new one, which has no page in memory.
+    ASSERT_OK_AND_ASSIGN(Connection reader, OpenReader());
+    ASSERT_THAT(reader.Exec("PRAGMA shrink_memory"), IsOk());
+    auto finds = [&reader](int64_t rows) {
+      return reader.ReadTransaction([&]() -> absl::Status {
+        ASSIGN_OR_RETURN(Statement * each, reader.Prepared("SELECT id FROM t"));
+        RETURN_IF_ERROR(each->Step().status());
+        ASSIGN_OR_RETURN(int64_t found, CountRows(reader));
+        EXPECT_EQ(found, rows);
+        return absl::OkStatus();
+      });
+    };
+    FailingPread::FailAfter(reads);
+    absl::Status status = finds(reads + 2);
+    FailingPread::Stop();
+    done = status.ok();
+    if (!done) {
+      ++failed;
+      ASSERT_OK_AND_ASSIGN(int code, GetSqliteCodeFromStatus(status));
+      EXPECT_EQ(code & 0xFF, SQLITE_IOERR) << status;
+    }
+    EXPECT_FALSE(reader.InTransaction());
+    EXPECT_THAT(reader.StorageFailure(), IsOk());
+    // Of the last state, though the statement was left where it was.
+    ASSERT_THAT(Insert(reads + 3), IsOk());
+    EXPECT_THAT(finds(reads + 3), IsOk());
+  }
+  EXPECT_TRUE(done);
+  EXPECT_GT(failed, 0);
+}
+
+TEST_F(ReadTransactionTest, ReadsOneStateBesideAWriterThatItDoesNotStop) {
+  ASSERT_OK_AND_ASSIGN(Connection reader, OpenReader());
+  EXPECT_THAT(reader.ReadTransaction([&]() -> absl::Status {
+    EXPECT_THAT(CountRows(reader), IsOkAndHolds(2));
+    RETURN_IF_ERROR(Insert(3));
+    EXPECT_THAT(CountRows(reader), IsOkAndHolds(2));
+    return absl::OkStatus();
+  }),
+              IsOk());
+  EXPECT_THAT(CountRows(reader), IsOkAndHolds(3));
+}
+
+// A statement that the body leaves in the middle of its rows holds no state of
+// the database afterwards, which this checkpoint would fail for.
+TEST_F(ReadTransactionTest, LeavesNoStatementInTheMiddle) {
+  ASSERT_OK_AND_ASSIGN(Connection reader, OpenReader());
+  ASSERT_OK_AND_ASSIGN(Statement own,
+                       Statement::Prepare(reader, "SELECT id FROM t"));
+  EXPECT_THAT(reader.ReadTransaction([&] { return own.Step().status(); }),
+              IsOk());
+  ASSERT_THAT(Insert(3), IsOk());
+  EXPECT_THAT(writer_.Checkpoint(), IsOk());
+}
+
+TEST_F(ReadTransactionTest, UndoesAWriteAndSaysSo) {
+  EXPECT_THAT(writer_.ReadTransaction([&] { return Insert(3); }),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("the body wrote")));
+  EXPECT_THAT(CountRows(writer_), IsOkAndHolds(2));
+}
+
+TEST_F(ReadTransactionTest, IsRefusedInsideAnotherTransaction) {
+  EXPECT_THAT(writer_.Transaction([&]() -> absl::Status {
+    EXPECT_THAT(writer_.ReadTransaction([] { return absl::OkStatus(); }),
+                StatusIs(absl::StatusCode::kFailedPrecondition));
+    return Insert(3);
+  }),
+              IsOk());
+  EXPECT_THAT(CountRows(writer_), IsOkAndHolds(3));
+}
+
+// What such a body read is not of one state.
+TEST_F(ReadTransactionTest, ABodyThatPassesOverAFailedReadIsNotOk) {
+  ASSERT_OK_AND_ASSIGN(Connection reader, OpenReader());
+  ASSERT_OK_AND_ASSIGN(Statement count,
+                       Statement::Prepare(reader, "SELECT COUNT(*) FROM t"));
+  FailingPread pread;
+  EXPECT_THAT(reader.ReadTransaction([&] {
+    FailingPread::FailAfter(0);
+    EXPECT_THAT(count.Step(), Not(IsOk()));
+    FailingPread::Stop();
+    return absl::OkStatus();
+  }),
+              StatusIs(absl::StatusCode::kInternal,
+                       HasSubstr("ended the transaction")));
 }
 
 // The memory a test leaves SQLite, from none to enough, in steps.
