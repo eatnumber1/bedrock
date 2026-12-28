@@ -324,8 +324,11 @@ absl::StatusOr<size_t> WriteByIoUringWorker(const FileDescriptor &fd,
   return static_cast<size_t>(result);
 }
 
-absl::Status RefuseSyscall(uint32_t number, std::optional<uint32_t> argument,
-                           int error, unsigned flags) {
+namespace {
+
+// seccomp(2) of a filter that does `action` (SECCOMP_RET_*) at a call.
+absl::Status FilterSyscall(uint32_t number, std::optional<uint32_t> argument,
+                           uint32_t action, unsigned flags) {
   // The filter reads struct seccomp_data; of a 64-bit argument its low half,
   // which is the first in memory on a little-endian machine.
   static_assert(std::endian::native == std::endian::little);
@@ -347,10 +350,7 @@ absl::Status RefuseSyscall(uint32_t number, std::optional<uint32_t> argument,
       {.code = kIsEqual, .jt = 0, .jf = kToAllow, .k = number},
       {.code = kLoad, .jt = 0, .jf = 0, .k = kArgumentAt},
       argument_matches,
-      {.code = kReturn,
-       .jt = 0,
-       .jf = 0,
-       .k = SECCOMP_RET_ERRNO | static_cast<uint32_t>(error)},
+      {.code = kReturn, .jt = 0, .jf = 0, .k = action},
       {.code = kReturn, .jt = 0, .jf = 0, .k = SECCOMP_RET_ALLOW},
   });
   struct sock_fprog program = {.len = filter.size(), .filter = filter.data()};
@@ -358,6 +358,18 @@ absl::Status RefuseSyscall(uint32_t number, std::optional<uint32_t> argument,
     return ErrnoToStatus(errno, "seccomp");
   }
   return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::Status RefuseSyscall(uint32_t number, std::optional<uint32_t> argument,
+                           int error, unsigned flags) {
+  return FilterSyscall(number, argument,
+                       SECCOMP_RET_ERRNO | static_cast<uint32_t>(error), flags);
+}
+
+absl::Status KillAtSyscall(uint32_t number) {
+  return FilterSyscall(number, std::nullopt, SECCOMP_RET_KILL_PROCESS, 0);
 }
 
 absl::Status Reboot(int command) {
