@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:exported_headers.bzl", "exported_headers")
 load("//tools:exported_headers_test.bzl", "unknown_header_test")
 load("//tools:refusals_test.bzl", "tools_refusals_test_suite")
@@ -82,6 +82,118 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+    ],
+)
+
+# What a tlc_test runs (//third_party/tlaplus:tlc.bzl): the verdict on TLC's
+# output.
+cc_library(
+    name = "tlc_test_runner",
+    testonly = True,
+    srcs = ["tlc_test_runner.cc"],
+    hdrs = ["tlc_test_runner.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_binary(
+    name = "tlc_test_tool",
+    testonly = True,
+    srcs = ["tlc_test_main.cc"],
+    # Many tests have this program in their cache key: without what it does not
+    # use, it changes only when code that it runs does. A sanitizer's report
+    # needs the symbols, and a coverage record its own sections.
+    linkopts = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:coverage_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//conditions:default": [
+            "-Wl,--gc-sections",
+            "-Wl,--strip-all",
+        ],
+    }),
+    visibility = ["//visibility:public"],
+    deps = [
+        ":script_test",
+        ":tlc_test_runner",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Stands in for java in the test below.
+cc_binary(
+    name = "fake_java",
+    testonly = True,
+    srcs = ["testonly/fake_java_main.cc"],
+    deps = [
+        ":script_test",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "tlc_test_runner_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tlc_test_runner_test.cc"],
+    data = [
+        ":fake_java",
+        ":tlc_test_tool",
+        "//third_party/tlaplus:stray_wake",
+        "//third_party/tlaplus:tlc_patches",
+        "//third_party/tlaplus:tlc_run",
+        "@remotejdk21_linux//:jdk",
+        "@tla2tools//file",
+    ],
+    env = {
+        "FAKE_JAVA": "$(rootpath :fake_java)",
+        "JDK_FILES": "$(rootpaths @remotejdk21_linux//:jdk)",
+        "PATCHES": "$(rootpath //third_party/tlaplus:tlc_patches)",
+        "STRAY_WAKE": "$(rootpath //third_party/tlaplus:stray_wake)",
+        "TLC": "$(rootpath @tla2tools//file)",
+        "TLC_RUN": "$(rootpath //third_party/tlaplus:tlc_run)",
+        "TLC_TEST_TOOL": "$(rootpath :tlc_test_tool)",
+    },
+    deps = [
+        ":script_test",
+        ":tlc_test_runner",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 

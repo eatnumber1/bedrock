@@ -58,6 +58,7 @@ build --@bedrock//checks:exceptions=//:source_checks.txt
 build --@bedrock//checks:host_programs_allowed=//test/qemu
 build --@bedrock//checks:host_programs_allowed=//third_party/debian
 build --@bedrock//checks:host_programs_allowed=//third_party/linux
+build --@bedrock//checks:host_programs_allowed=//third_party/tlaplus/testonly
 build --@bedrock//checks:host_programs_allowed=//tools
 # extract.py, which has no compiler yet.
 build --@bedrock//checks:host_programs_allowed=//third_party/llvm
