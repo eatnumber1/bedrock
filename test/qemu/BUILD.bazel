@@ -69,18 +69,19 @@ GUEST_BIN = {
     out = "stripped/" + name,
     visibility = ["//visibility:public"],
 ) for name, label in {
-    "init": ":init",
+    # Without MemorySanitizer: its runtime reads /proc, which the first process
+    # of a guest has yet to mount.
+    "init": ":copied_init",
     "testutil": "//tools/base:testutil",
 }.items()]
 
-# The steps that make what a guest holds do not run the machine's shell.
 unsanitized(
     name = "copied_init",
     testonly = 1,
     files = ":init",
-    tags = ["manual"],
 )
 
+# The steps that make what a guest holds do not run the machine's shell.
 optimized_binary(
     name = "optimized_init",
     testonly = 1,
