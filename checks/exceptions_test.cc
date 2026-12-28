@@ -27,7 +27,8 @@ using ::testing::SizeIs;
 using ::testing::StartsWith;
 
 absl::StatusOr<std::vector<Exception>> Parse(std::string_view text) {
-  return ParseExceptions(text, {"confession_comments", "another_check"});
+  return ParseExceptions(text, {"confession_comments", "another_check",
+                                "absl_prefixed_status_macros"});
 }
 
 // A list with these rows.
@@ -64,6 +65,10 @@ TEST(Exceptions, AWrongRowIsAnErrorThatNamesItsLine) {
             .problem = "line 3 has no count"},
            {.rows = "* | why | confession_comments | 2",
             .problem = "for which the count is 1"},
+           {.rows = "a.cc | why | absl_prefixed_status_macros | 1",
+            .problem = "line 3 names a check that has no exceptions"},
+           {.rows = "* | why | absl_prefixed_status_macros | 1",
+            .problem = "line 3 names a check that has no exceptions"},
            {.rows = "a.cc | why | confession_comments | 1\n"
                     "a.cc | why not | confession_comments | 2",
             .problem = "line 4 is there twice"}}) {

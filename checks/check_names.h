@@ -89,6 +89,12 @@ inline std::vector<std::string_view> CheckNames() {
           kWarningSuppressions};
 }
 
+// The checks of which a project's list can let nothing be broken, and which it
+// cannot turn off.
+inline std::vector<std::string_view> ChecksWithoutExceptions() {
+  return {kAbslPrefixedStatusMacros};
+}
+
 }  // namespace groundrules
 
 #endif  // GROUNDRULES_CHECKS_CHECK_NAMES_H_

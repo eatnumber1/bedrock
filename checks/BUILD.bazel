@@ -154,6 +154,7 @@ cc_library(
     hdrs = ["exceptions.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":check_names",
         "//bedrock:status",
         "//groundrules:refusal",
         "//grows",

@@ -28,8 +28,8 @@ inline constexpr std::string_view kEveryFile = "*";
 // has the line `# shrink-only: bar-count`, or that with `approval=russ`, so
 // that grows_tool refuses a row that is added without a reason in the commit's
 // message (docs/rules/process/test-weakening.md, "Lists that only shrink"). An
-// error says which line has no reason, names none of `checks`, or is of another
-// form.
+// error says which line has no reason, names none of `checks` or one of
+// ChecksWithoutExceptions() (check_names.h), or is of another form.
 absl::StatusOr<std::vector<Exception>> ParseExceptions(
     std::string_view text, const std::vector<std::string_view> &checks);
 
