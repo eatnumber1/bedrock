@@ -10,12 +10,12 @@ layout: block
 title: No AGPL, GPL or LGPL is linked into a shipped binary
 index: style
 index_order: 585
-index_text: A shipped binary links no AGPL, GPL or LGPL (the kernel UAPI id GPL-2.0 WITH Linux-syscall-note apart) and no ledger or exemption admits one (russ, 2026-11-01: "GPL code is fine as long as we don't link against it"; LGPL: russ, 2026-11-02, "fails if any LGPL library gets linked in a static build"; the ledger of 2026-11-18 went on 2026-12-22 with its last row); every external repo or target declares its licence in `tools/licenses.json` and `//tools:gpl_link_test` walks the link inputs.
+index_text: A shipped binary links no AGPL, GPL or LGPL (the kernel UAPI id GPL-2.0 WITH Linux-syscall-note apart) and no ledger or exemption admits one (russ, 2026-11-01: "GPL code is fine as long as we don't link against it"; LGPL: russ, 2026-11-02, "fails if any LGPL library gets linked in a static build"; the ledger of 2026-11-18 went on 2026-12-22 with its last row); every external repo or target declares its licence, in dircachefs in `tools/licenses.bzl`, and the shared checks read what is linked.
 ---
 
 A shipped binary must not link an AGPL library, a GPL library or an LGPL
-library statically. `tools/licenses.json` must list each linked label.
-`tools/licenses.json` must list each GPL file by the label of the GPL file. A
+library statically. `tools/licenses.bzl` must list each linked label.
+`tools/licenses.bzl` must list each GPL file by the label of the GPL file. A
 shipped binary may contain the start-up objects of glibc.
 
 <!-- background -->
@@ -35,30 +35,13 @@ nor tagged `manual` may link only what has a licence that the check or the
 project declares, and that is none of the three, and may not have glibc in it.
 What nobody ships is named in `.bazelrc`.
 
-dircachefs has the test it comes from too, until it uses the aspect.
-`//tools:gpl_link_test` walks the link inputs of every
-shipped binary (the `cc_binary` rules that are not `testonly`, named in the
-`SHIPPED_BINARIES` list of `tools/BUILD.bazel`, which the link-inputs
-genqueries are built from) and checks every label against `tools/licenses.json`.
-The test also checks that list against a walk of the BUILD files, so a new
-binary that is not added to the list fails loudly. The walk matches the
-literal `cc_binary(` in `BUILD` and `BUILD.bazel` files only, so a
-macro-generated binary (such as `test/qemu/qemu_cc_test.bzl`) or a
-`BUILD.<name>` overlay is invisible to it, and non-`testonly` `sh_binary` and
-`py_binary` rules and the guest images are not walked (fine for a link rule);
-the authoritative model is
-`bazel query 'attr(testonly, 0, kind(cc_binary, //...))'`. The walk is
-`deps()` of each binary, a conservative superset of the actual link inputs.
-A label with no declared licence is a failure
-(declare it); a declared AGPL, GPL or LGPL id is a failure, the only exception
-being `GPL-2.0 WITH Linux-syscall-note` (the kernel UAPI headers, included at
-compile time, never linked). GPL software that is used but not linked
-(xfstests, gawk) is declared in the table too, so the test fails if it ever
-becomes a link input.
+GPL software that is used but not linked (xfstests, gawk) is declared too, so
+the build fails if it ever becomes a link input.
 
-To declare a licence, add a line to the `decl` of `tools/licenses.json`: a
-label prefix (a repository, or a target or file of a repository that mixes
-licences) and the SPDX id, read exactly as `docs/licenses.md` reads it. The
+To declare a licence, add a line to `declared` of the project's `licenses`
+target (`--@bedrock//checks:licenses`; dircachefs has it in
+`tools/licenses.bzl`): a label prefix (a repository, or a target or file of a
+repository that mixes licences) and the SPDX id, read exactly as `docs/licenses.md` reads it. The
 longest matching prefix wins. The blanket `@@//` PolyForm-Noncommercial-1.0.0
 (russ, 2026-11-18, `docs/rules/licenses/spdx-licenses.md`) covers the
 GPL-derived first-party files (`third_party/e2fsprogs/mke2fs.conf`, the
@@ -83,20 +66,17 @@ branch of the walk that admitted a listed link went on 2026-12-22 (russ: "maybe
 we can delete some exemption lists entirely now"). `.bazelrc` sets
 `--dynamic_mode=off`, so every Bazel `cc_library` a shipped binary reaches is
 linked statically, and each declared GPL, LGPL or AGPL id in the walk of that
-binary fails `//tools:gpl_link_test`, which names the label and the binary
-(`link_inputs_*` genqueries, one per `SHIPPED_BINARIES` entry). LGPL linked
+binary fails the build, which names the label and the binary. LGPL linked
 dynamically is not a violation (`main` uses the host's glibc dynamically).
 
 glibc is a sysroot input with no Bazel label, so the label walk cannot see it,
 and it is never admitted (russ, 2026-12-19, F1627: one binary ships, glibc
 linked dynamically and everything else static). Every shipped `cc_binary` whose
 rule asks for `fully_static_link` or `-static` takes the sysroot's `libc.a` and
-fails (`static_glibc_problems`). The
-fully static builds (`//dcfs:main_static`, `//test/qemu:pressure_probe`, the
-`tools/kernel_bugs` helpers) are `testonly`: the QEMU initramfs and the tests
-use them, and they are not shipped. That check reads the BUILD text (a literal
-`cc_binary(` rule, as the shipped-binaries walk does), so a binary that gets
-its static link from a macro or a flag set elsewhere is not seen.
+fails. The fully static builds of dircachefs (`//dcfs:main_static`,
+`//test/qemu:pressure_probe`, the `tools/kernel_bugs` helpers) are `testonly`:
+the QEMU initramfs and the tests use them, and they are not shipped.
+
 **The start-up objects of a dynamic glibc program are outside the ruling.** A
 dynamic link still takes three files of glibc's `libc6-dev` from the sysroot
 statically: the start-up objects `Scrt1.o`, `crti.o` and `crtn.o`, which any

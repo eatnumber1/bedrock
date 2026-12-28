@@ -60,8 +60,8 @@ closing brace.
   function that a header only declares is refused, as is an LGPL notice on a
   source of the binary, or on a header whose repository gives the binary a
   source to compile. The header needs a target that holds it alone, exempt by
-  name in `tools/licenses.json`, as `@xfsprogs//:xfs_fs_header` is:
-  `//tools:gpl_link_test` refuses the rest of its repository.
+  name in `tools/licenses.bzl`, as `@xfsprogs//:xfs_fs_header` is:
+  the shared checks refuse the rest of its repository.
 - *A copy or a published change.* Section 2 lets a portion of the library,
   "either verbatim or with modifications", be published only as a library
   "licensed at no charge to all third parties under the terms of this License",
