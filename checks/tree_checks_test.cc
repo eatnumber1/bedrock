@@ -128,6 +128,11 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = "BUILD.bazel",
      .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
              "genrule(tags = ['local'])\n"},
+    {.check = "unrun_tests",
+     .path = "BUILD.bazel",
+     .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "some_test(name = 'a', size = 'small', timeout = 'short',\n"
+             "          tags = ['manual'])\n"},
     {.check = "warning_suppressions",
      .path = "a.cc",
      .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"

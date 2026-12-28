@@ -259,6 +259,9 @@ Those of the whole tree are:
   or pin it to this machine (`external`, `local`, `no-remote-exec` and the
   like), or a test that is given `//:MODULE.bazel` and so can read [files that
   it does not declare](/docs/rules/style/everything-through-bazel.md);
+- `unrun_tests`: a test with the tag `manual` that no build file, .bzl file or
+  workflow names, so that [nothing runs
+  it](/docs/rules/style/everything-through-bazel.md);
 - `warning_suppressions`: a flag or a pragma that [silences a
   warning](/docs/rules/style/suppress-narrowly.md) and has no row in
   `tools/warning_suppressions.txt`. [Ours](/tools/warning_suppressions.txt) says

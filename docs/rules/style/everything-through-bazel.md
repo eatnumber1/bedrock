@@ -1,7 +1,7 @@
 ---
 id: rule-everything-through-bazel
 kind: local
-mechanized: groundrules:uncached_tests
+mechanized: [groundrules:uncached_tests, groundrules:unrun_tests]
 audience: [author, style-review]
 strength: rule
 purpose: Declared inputs are what make Bazel's caching of builds and test results sound.
@@ -36,3 +36,7 @@ user.bazelrc, so agents see only warnings, errors and failing tests, plus the
 exit status.
 Shut down Bazel servers you started in temporary worktrees when you are
 done with them.
+
+**Mechanically:** `uncached_tests` refuses what makes a cached result unsound,
+and `unrun_tests` a test with the tag `manual` that nothing names, which would
+go stale unnoticed.

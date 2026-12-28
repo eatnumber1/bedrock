@@ -31,6 +31,7 @@
 #include "checks/tree_refusal.h"
 #include "checks/twin_tests.h"
 #include "checks/uncached_tests.h"
+#include "checks/unrun_tests.h"
 #include "checks/warning_checks.h"
 #include "groundrules/refusal.h"
 
@@ -64,6 +65,7 @@ std::vector<TreeCheck> Checks() {
       TreeCheck{.name = kTotwCitations, .run = TotwCitations},
       TreeCheck{.name = kTwinTests, .run = TwinTests},
       TreeCheck{.name = kUncachedTests, .run = UncachedTests},
+      TreeCheck{.name = kUnrunTests, .run = UnrunTests},
       TreeCheck{.name = kWarningSuppressions, .run = WarningSuppressions},
   };
 }
