@@ -86,6 +86,7 @@ enum class Libc : uint8_t {
   kPidfdOpen,
   kPidfdSendSignal,
   kPoll,
+  kPosixFadvise,
   kPrctl,
   kPread,
   kPreadv,

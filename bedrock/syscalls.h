@@ -675,6 +675,13 @@ absl::StatusOr<uint64_t> statmount_mnt_attr(uint64_t mnt_id);
 absl::StatusOr<std::optional<std::string>> statmount_id_maps(uint64_t mnt_id);
 absl::Status fallocate(const FileDescriptor &fd, int mode, off_t offset,
                        off_t len);
+// posix_fadvise(2): tells the kernel how `len` bytes (0: to the end) from
+// `offset` of `fd`'s file will be used; `advice` is a POSIX_FADV_*.
+// POSIX_FADV_WILLNEED starts reading them into the page cache and does not wait
+// for their data, but may wait for the file system's metadata
+// (mm/fadvise.c:generic_fadvise, Linux v7.3).
+absl::Status posix_fadvise(const FileDescriptor &fd, off_t offset, off_t len,
+                           int advice);
 absl::StatusOr<size_t> pread(const FileDescriptor &fd, void *buf, size_t count,
                              off_t offset);
 // preadv(2): the bytes read into `iovcnt` iovecs at `offset`; 0 at the end.

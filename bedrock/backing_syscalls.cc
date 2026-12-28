@@ -251,6 +251,11 @@ absl::Status BackingFallocate(const FileDescriptor &fd, int mode, off_t offset,
   return syscalls::fallocate(fd, mode, offset, len);
 }
 
+absl::Status BackingPosixFadvise(const FileDescriptor &fd, off_t offset,
+                                 off_t len, int advice) {
+  return syscalls::posix_fadvise(fd, offset, len, advice);
+}
+
 absl::StatusOr<size_t> BackingPread(const FileDescriptor &fd, void *buf,
                                     size_t count, off_t offset) {
   return syscalls::pread(fd, buf, count, offset);
