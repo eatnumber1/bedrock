@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <span>
 #include <string>
@@ -156,15 +157,16 @@ void *absl_nullable ContractMemchr(const void *absl_nonnull s, int c,
   return const_cast<unsigned char *>(&bytes[a.k]);
 }
 
-// 5. A forward copy, for the copies of libc++'s containers whose length is a
+// 5. A copy and a move, for those of libc++'s containers whose length is a
 // value (crux-llvm refuses a copy of no bytes from null, which an empty vector
-// does). Right while the destination does not lie inside the source ahead of
-// it, as in a move to a new block.
-void ForwardMove(void *absl_nonnull d, const void *absl_nonnull s,
-                 size_t n) __asm__("proof_memmove_n");
-void ForwardCopy(void *absl_nonnull d, const void *absl_nonnull s,
-                 size_t n) __asm__("proof_memcpy_n");
-void ForwardMove(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
+// does). A move to a place behind the source's start has its last byte first:
+// the two may overlap, as where a node of a tree moves its values up by one.
+// (One of no bytes may be from null, which crux does not compare.)
+void Copy(void *absl_nonnull d, const void *absl_nonnull s,
+          size_t n) __asm__("proof_memcpy_n");
+void Move(void *absl_nonnull d, const void *absl_nonnull s,
+          size_t n) __asm__("proof_memmove_n");
+void Copy(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
   std::span<unsigned char> to =
       SpanOf(static_cast<unsigned char *absl_nonnull>(d), n);
   std::span<const unsigned char> from =
@@ -174,8 +176,18 @@ void ForwardMove(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
 #pragma clang loop vectorize(disable) interleave(disable)
   for (size_t i = 0; i < n; ++i) to[i] = from[i];
 }
-void ForwardCopy(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
-  ForwardMove(d, s, n);
+void Move(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
+  if (n == 0) return;
+  if (std::less_equal<>()(d, s)) {
+    Copy(d, s, n);
+    return;
+  }
+  std::span<unsigned char> to =
+      SpanOf(static_cast<unsigned char *absl_nonnull>(d), n);
+  std::span<const unsigned char> from =
+      SpanOf(static_cast<const unsigned char *absl_nonnull>(s), n);
+#pragma clang loop vectorize(disable) interleave(disable)
+  for (size_t left = n; left > 0; --left) to[left - 1] = from[left - 1];
 }
 
 // 6. libc++'s output stream, for the text streamed into a refusal: the base of
