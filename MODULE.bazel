@@ -30,6 +30,18 @@ use_repo(llvm, "llvm_release", "llvm_toolchain")
 
 register_toolchains("@llvm_toolchain//:all")
 
+# The source of the C++ library, of the same release, for --config=msan
+# (third_party/libcxx_msan/README.md). No other build fetches it.
+libcxx_source = use_repo_rule("//third_party/libcxx_msan:libcxx_source.bzl", "libcxx_source")
+
+libcxx_source(
+    name = "libcxx_source",
+    build_file = "//third_party/libcxx_msan:libcxx.BUILD",
+    sha256 = "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433",
+    strip_prefix = "llvm-project-23.1.8.src",
+    url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/llvm-project-23.1.8.src.tar.xz",
+)
+
 # crux-llvm 0.12's prebuilt Linux tarball and the solver it runs, for proofs
 # (bedrock/proof): test actions only.
 launched_archive = use_repo_rule("//third_party/llvm:launched_archive.bzl", "launched_archive")

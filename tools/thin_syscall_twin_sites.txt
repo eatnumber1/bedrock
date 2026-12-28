@@ -38,3 +38,5 @@ third_party/linux/qemu_boot_init.cc|OpenConsole|thin_syscall_twin|1
 third_party/linux/qemu_boot_init.cc|WriteCommand|thin_syscall_twin|1
 # syscalls_test.cc tests the thin read itself, on a socket pair, a directory and a duplicated descriptor.
 test/bedrock/syscalls_test.cc|TEST|thin_syscall_twin|4
+# kernel_written_test.cc reads the thin getdents64 of a procfs directory: the annotation it checks is in the thin function.
+bedrock/kernel_written_test.cc|TEST|thin_syscall_twin|1

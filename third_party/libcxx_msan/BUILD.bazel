@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+exports_files(["libcxx.BUILD"])
+
+# Reached through --custom_malloc (build:msan): Bazel adds it to every cc_binary
+# link, which is how the instrumented libc++ replaces the toolchain's. Empty in
+# every other build, so //... analyses under each of them: the two libraries it
+# names are incompatible outside --config=msan (their own flags would meet
+# --config=asan's).
+cc_library(
+    name = "msan_stdlib",
+    # A report is symbolized by the pinned llvm-symbolizer, which comes to every
+    # test's runfiles through here (.bazelrc: MSAN_SYMBOLIZER_PATH).
+    data = select({
+        "//tools/build_settings:msan_build": ["@llvm_release//:symbolizer"],
+        "//conditions:default": [],
+    }),
+    linkopts = select({
+        "//tools/build_settings:msan_build": ["-nostdlib++"],
+        "//conditions:default": [],
+    }),
+    deps = select({
+        "//tools/build_settings:msan_build": [
+            "@libcxx_source//:c++_msan",
+            "@libcxx_source//:c++abi_msan",
+        ],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+)
+
+style_findings_here()

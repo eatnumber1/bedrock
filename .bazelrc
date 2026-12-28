@@ -72,6 +72,24 @@ build:ubsan --linkopt -fsanitize=vptr
 build:ubsan --linkopt -fsanitize-link-c++-runtime
 build:ubsan --linkopt -fno-sanitize-recover=all
 build:ubsan --//tools/build_settings:sanitizer=ubsan
+# Every byte of code in the process is instrumented: --custom_malloc adds libc++
+# and libc++abi built with -fsanitize=memory to every link, in place of the
+# toolchain's (third_party/libcxx_msan/README.md).
+build:msan --strip=never
+build:msan --copt -fsanitize=memory
+build:msan --copt -fsanitize-memory-track-origins=2
+build:msan --copt -DMEMORY_SANITIZER
+build:msan --copt -O1
+build:msan --copt -g
+build:msan --copt -fno-omit-frame-pointer
+build:msan --linkopt -fsanitize=memory
+build:msan --linkopt -fsanitize-link-c++-runtime
+build:msan --custom_malloc=//third_party/libcxx_msan:msan_stdlib
+build:msan --//tools/build_settings:sanitizer=msan
+# A report ends the process at once: a child that reports and then leaves by
+# _exit or a signal fails too (//bedrock:msan_runtime_test).
+test:msan --test_env=MSAN_OPTIONS=halt_on_error=1:exitcode=77:print_stats=0:handle_sigill=1
+test:msan --test_env=MSAN_SYMBOLIZER_PATH=../+toolchain+llvm_release/bin/llvm-symbolizer
 build:tsan --strip=never
 build:tsan --copt -fsanitize=thread
 build:tsan --copt -O1

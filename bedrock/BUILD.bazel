@@ -210,6 +210,39 @@ cc_library(
     ],
 )
 
+# Reads, under --config=msan, what the kernel wrote through the calls MSan does
+# not intercept (msan.h): a missing annotation is a report. It opens /proc only.
+cc_test(
+    name = "kernel_written_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["kernel_written_test.cc"],
+    deps = [
+        ":dirents",
+        ":syscalls",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# MSan's self-check: the runtime and an instrumented C++ library are linked.
+cc_test(
+    name = "msan_runtime_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["msan_runtime_test.cc"],
+    target_compatible_with = select({
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":span_of",
+        ":syscalls_process",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # dcfs's own detached fusectl mount (fusectl.h, row F1630): main's.
 cc_library(
     name = "fusectl",

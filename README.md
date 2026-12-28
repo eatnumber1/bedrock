@@ -306,9 +306,10 @@ and passes with a warning. The tests with
 the tag `requires-root` need root, which they have there. On a machine, run them
 with `--strategy=TestRunner=local --run_under="sudo -E"`.
 
-`--config=asan`, `--config=ubsan` and `--config=tsan` build with a sanitizer. CI
-runs the libraries' tests with each, and those in virtual machines with the
-first two.
+`--config=asan`, `--config=ubsan`, `--config=msan` and `--config=tsan` build with
+a sanitizer. CI runs the libraries' tests with each, and those in virtual
+machines with the first three. MemorySanitizer needs a C++ library built with it
+(`third_party/libcxx_msan`), which another module can use too.
 
 `bazel coverage //bedrock/... //test/bedrock/... //tools/...` measures which lines
 and branches the tests run. CI's check `coverage` fails if that falls below

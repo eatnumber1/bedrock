@@ -90,6 +90,9 @@ jobs:
       - name: Test with UndefinedBehaviorSanitizer
         if: ${{ !cancelled() && steps.buildbuddy.outputs.used == 'true' && matrix.name == 'bedrock' }}
         run: bazel test --noshow_progress --keep_going --config=ubsan //bedrock/... //test/bedrock/...
+      - name: Test with MemorySanitizer
+        if: ${{ !cancelled() && steps.buildbuddy.outputs.used == 'true' && matrix.name == 'bedrock' }}
+        run: bazel test --noshow_progress --keep_going --config=msan //bedrock/... //test/bedrock/...
       # The rest is for a run without a key, which has no guest: the runner would
       # build a dozen kernels first. The queue takes no such pull request
       # (.mergify.yml), and runs the guests on what it submits.
