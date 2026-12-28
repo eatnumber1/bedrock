@@ -901,6 +901,13 @@ absl::Status mincore(void *addr, size_t length, unsigned char *vec) {
   return absl::OkStatus();
 }
 
+absl::Status madvise(std::span<char> memory, int advice) {
+  if (::madvise(memory.data(), memory.size(), advice) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("madvise(", advice, ")"));
+  }
+  return absl::OkStatus();
+}
+
 absl::Status msync(void *addr, size_t length, int flags) {
   if (::msync(addr, length, flags) == -1) return ErrnoToStatus(errno, "msync");
   return absl::OkStatus();

@@ -81,6 +81,24 @@ cc_library(
 )
 
 cc_library(
+    name = "mappings",
+    srcs = ["mappings.cc"],
+    hdrs = ["mappings.h"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+cc_library(
+    name = "mapping_stubs",
+    srcs = ["proof_only/mapping_stubs.cc"],
+    deps = [
+        ":mappings",
+        "//bedrock/proof:crucible",
+        "//bedrock/proof:proved_test",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
     name = "text_stubs",
     srcs = ["proof_only/text_stubs.cc"],
     deps = [
@@ -189,6 +207,7 @@ OUTCOMES = {
         deps = [
             ":expect",
             ":libc_calls",
+            "//bedrock:span_of",
             "//bedrock:status",
             "//bedrock:syscalls",
             "@absl//absl/status",
@@ -584,6 +603,7 @@ cc_test(
     ]] + [
         ":expect",
         ":libc_calls",
+        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock/proof:proved_test",
@@ -1404,6 +1424,109 @@ cc_test(
         "//bedrock/proof:proved_test",
         "//bedrock/proof:proved_test_native",
         "@absl//absl/status",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Each PROOF of unforked_memory_proof_test.cc, and the breaks planted for it.
+[
+    proof(
+        name = "unforked_memory_" + name,
+        errnos = True,
+        last = ["//bedrock/proof:log_stubs"],
+        plants = [
+            planted(
+                name = plant,
+                src = "//bedrock:unforked_memory.cc",
+                check = check,
+                library = "//bedrock:unforked_memory",
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in plants
+        ],
+        replaced = LOG_STUBS,
+        sometimes = sometimes,
+        source = "unforked_memory_proof_test.cc",
+        stubs = [
+            ":mapping_stubs",
+            ":text_stubs",
+        ],
+        test = "UnforkedMemoryProofTest." + test,
+        deps = [
+            ":mappings",
+            "//bedrock:status",
+            "//bedrock:unforked_memory",
+            "@absl//absl/status:statusor",
+        ],
+    )
+    for name, test, sometimes, plants in [
+        (
+            "has_one_owner",
+            "HasOneOwner",
+            ["second.mapped"],
+            [
+                (
+                    "a_move_leaves_it_behind",
+                    "one->bytes().empty()",
+                    "std::exchange(other.bytes_, {})",
+                    "other.bytes_",
+                ),
+                (
+                    "an_assignment_forgets_the_old",
+                    "!first.mapped",
+                    "std::swap(bytes_, other.bytes_)",
+                    "bytes_ = std::exchange(other.bytes_, {})",
+                ),
+            ],
+        ),
+        (
+            "is_whole_or_an_error",
+            "IsWholeOrAnError",
+            [
+                "memory.ok()",
+                "!memory.ok() && g_mappings.made == 0",
+                "!memory.ok() && g_mappings.made == 1",
+            ],
+            [
+                (
+                    "a_fork_copies_it",
+                    "a fork is to leave it out",
+                    "MADV_DONTFORK",
+                    "MADV_DOFORK",
+                ),
+                (
+                    "it_stays_mapped",
+                    "!mapping.mapped",
+                    "if (bytes_.empty()) return;",
+                    "if (!bytes_.empty()) return;",
+                ),
+                (
+                    "one_that_a_fork_copies",
+                    "StatusToErrno(memory.status()) == g_mappings.failure",
+                    "RETURN_IF_ERROR(syscalls::madvise(memory.bytes_, " +
+                    "MADV_DONTFORK));",
+                    "syscalls::madvise(memory.bytes_, MADV_DONTFORK)" +
+                    ".IgnoreError();",
+                ),
+            ],
+        ),
+    ]
+]
+
+cc_test(
+    name = "unforked_memory_proof_test",
+    size = "small",
+    srcs = ["unforked_memory_proof_test.cc"],
+    deps = [
+        ":mappings",
+        ":unforked_memory_has_one_owner_named",
+        ":unforked_memory_is_whole_or_an_error_named",
+        "//bedrock:status",
+        "//bedrock:unforked_memory",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
     ],
 )

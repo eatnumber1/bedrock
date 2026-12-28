@@ -27,6 +27,7 @@ exports_files(
         "status.cc",
         "subprocess.cc",
         "syscalls.cc",
+        "unforked_memory.cc",
     ],
     visibility = ["//visibility:public"],
 )
@@ -464,6 +465,40 @@ cc_library(
         "@absl//absl/base:nullability",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+    ],
+)
+
+# Memory that a fork leaves out.
+cc_library(
+    name = "unforked_memory",
+    srcs = ["unforked_memory.cc"],
+    hdrs = ["unforked_memory.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":span_of",
+        ":status",
+        ":syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "unforked_memory_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["unforked_memory_test.cc"],
+    deps = [
+        ":status",
+        ":syscalls",
+        ":syscalls_process",
+        ":unforked_memory",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:process",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
