@@ -12,6 +12,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/environment.h"
 #include "bedrock/subprocess.h"
@@ -167,6 +168,23 @@ TEST(JudgeCoverageTest, FailsForANewNameAmongTheUnmeasured) {
   EXPECT_FALSE(judgement.passed);
   EXPECT_THAT(judgement.report,
               HasSubstr("lib/new.cc is new among the unmeasured"));
+}
+
+// No proof: the rule is one comparison within the parser of a text, and
+// crux-llvm would have to follow all of that. None was tried.
+TEST(JudgeCoverageTest, TakesANewDirectoryThatOnlyTheProofsRun) {
+  for (std::string_view name :
+       {"lib/proof_only/", "lib/proof_only/new.cc", "lib/not_proof_only/"}) {
+    ASSERT_OK_AND_ASSIGN(
+        CoverageJudgement judgement,
+        JudgeCoverage(
+            kReport, absl::StrCat("lib/ lines 0 branches 0\nunmeasured ", name),
+            "lib/ lines 0 branches 0",
+            "lib/a.cc\nlib/proof_only/new.cc\nlib/not_proof_only/new.cc\n"));
+    EXPECT_EQ(absl::StrContains(judgement.report, "new among the unmeasured"),
+              name != "lib/proof_only/")
+        << judgement.report;
+  }
 }
 
 TEST(JudgeCoverageTest, FailsForACountThatWentBelowZero) {

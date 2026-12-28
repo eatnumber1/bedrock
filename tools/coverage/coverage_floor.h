@@ -31,9 +31,9 @@ struct CoverageJudgement {
 //    unless `floor` names it as unmeasured;
 //  - for an unmeasured file that is measured or gone: take it out of `floor`;
 //  - where `old_floor`, the floor before the change, was higher, had a
-//  directory
-//    more or had not named an unmeasured file, so that nobody lowers it. An
-//    empty one is no floor before this one, and allows any;
+//    directory more or had not named an unmeasured file, so that nobody lowers
+//    it. A directory `proof_only/` may be new: only a prover runs its files. An
+//    empty `old_floor` is no floor before this one, and allows any;
 //  - for a directory of which the report has no line: its tests may have
 //    stopped to report;
 //  - for a count of a branch of 3 * 2^30 or more: that is a difference that

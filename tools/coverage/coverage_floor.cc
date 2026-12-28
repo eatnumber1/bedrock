@@ -195,6 +195,13 @@ bool IsBelow(const Percentages &left, const Percentages &right) {
   return left.lines < right.lines || left.branches < right.branches;
 }
 
+// Whether `name` is a directory of what only a prover runs: the stand-ins of
+// its proofs. No test can run them, so a project's first proof with some adds
+// it.
+bool IsOfProofs(std::string_view name) {
+  return absl::EndsWith(name, "/proof_only/");
+}
+
 std::string LoweredFrom(const Floor &old_floor, const Floor &floor) {
   if (old_floor.directories.empty()) return "";
   std::string faults;
@@ -210,7 +217,7 @@ std::string LoweredFrom(const Floor &old_floor, const Floor &floor) {
     }
   }
   for (const std::string &name : floor.unmeasured) {
-    if (!old_floor.unmeasured.contains(name)) {
+    if (!old_floor.unmeasured.contains(name) && !IsOfProofs(name)) {
       absl::StrAppendFormat(
           &faults, "FAIL: %s is new among the unmeasured: test it\n", name);
     }
