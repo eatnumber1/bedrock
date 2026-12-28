@@ -2,11 +2,15 @@
 # What the Starlark of //checks finds. The targets here need more than a project
 # that loads //checks has to fetch.
 load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_cc//cc:cc_shared_library.bzl", "cc_shared_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_import", "cc_library")
+load("//checks:linked_licenses.bzl", "licenses")
 load("//third_party/debian:debian_packages.bzl", "debian_files")
 load("//tools:run_program.bzl", "run_program")
 load(":compile_flags_test.bzl", "command_line_judged", "flags_refused")
 load(":host_programs_test.bzl", "host_programs_found", "runs", "writes_script")
+load(":linked_licenses_test.bzl", "license_judged", "links_refused")
 
 # What host_programs.bzl has to find. They are manual, because the aspect
 # refuses them.
@@ -353,4 +357,214 @@ flags_refused(
 flags_refused(
     name = "one_of_our_programs_is_not",
     target = "//checks:source_checks",
+)
+
+[
+    license_judged(
+        name = name,
+        declared = {
+            "@@//gpl": "GPL-2.0-only",
+            "@@mixed+": "MIT",
+            "@@mixed+//:include/": "LGPL-2.1-only",
+            "@@mixed+//:include/bsd.h": "BSD-2-Clause",
+            "@@mixed+//:lib": "AGPL-3.0-only",
+            "@@mpl+": "MPL-2.0",
+            "@@uapi+": "GPL-2.0 WITH Linux-syscall-note",
+        },
+        exempt = {
+            "@@build+": "configuration",
+            "@@mixed+//:include/docs/": "text",
+            "@@mixed+//:lib": "declared too, which wins",
+        },
+        linked = linked,
+        says = says,
+    )
+    for name, (linked, says) in {
+        "a_target_of_ours": ("@@//tools:a", ""),
+        "a_target_of_ours_that_is_declared": (
+            "@@//gpl:a",
+            "which is GPL-2.0-only; fix: do without it",
+        ),
+        "a_package_with_a_longer_name": ("@@//gplish:a", ""),
+        "a_repository_that_nobody_declared": (
+            "@@other+//:a",
+            "whose licence nobody declared; fix: ",
+        ),
+        "a_repository_with_a_longer_name": (
+            "@@uapi+two//:a",
+            "whose licence nobody declared; fix: ",
+        ),
+        "an_id_that_nobody_judged": (
+            "@@mpl+//:a",
+            "which is MPL-2.0, and nobody judged that; fix: ",
+        ),
+        "the_kernels_headers": ("@@uapi+//:a.h", ""),
+        "a_repository_that_is_exempt": ("@@build+//a:b", ""),
+        "the_longest_start_holds": ("@@mixed+//:include/bsd.h", ""),
+        "the_longest_start_holds_of_the_exempt_too": (
+            "@@mixed+//:include/docs/a",
+            "",
+        ),
+        "a_directory_of_a_repository": (
+            "@@mixed+//:include/other.h",
+            "which is LGPL-2.1-only; fix: ",
+        ),
+        "a_target_that_is_declared_and_exempt": (
+            "@@mixed+//:lib",
+            "which is AGPL-3.0-only; fix: ",
+        ),
+        "a_target_with_a_longer_name": ("@@mixed+//:libtool.c", ""),
+    }.items()
+]
+
+# As a project declares them. No target here has such a licence, so two of ours
+# and a file of another repository stand for one. That file is text, since the
+# repositories export no header.
+licenses(
+    name = "licenses",
+    declared = {
+        "@@//test/checks:a_gpl_archive": "GPL-2.0-only",
+        "@@//test/checks:a_gpl_library": "GPL-2.0-only",
+        "@@re2+//:LICENSE": "GPL-2.0-only",
+    },
+)
+
+cc_library(name = "a_gpl_library")
+
+cc_library(
+    name = "a_library_that_hides_it",
+    implementation_deps = [":a_gpl_library"],
+)
+
+# Manual, because the aspect refuses it.
+cc_binary(
+    name = "a_program_that_links_gpl",
+    srcs = ["does_nothing.cc"],
+    features = ["fully_static_link"],
+    tags = ["manual"],
+    deps = [
+        ":a_library_that_hides_it",
+        "@absl//absl/strings",
+    ],
+)
+
+links_refused(
+    name = "a_program_that_links_gpl_is_refused",
+    says = [
+        "//test/checks:a_program_that_links_gpl links " +
+        "@@//test/checks:a_gpl_library, which is GPL-2.0-only; fix: ",
+        "links glibc statically, which is LGPL; fix: ",
+    ],
+    target = ":a_program_that_links_gpl",
+)
+
+write_file(
+    name = "a_gpl_archive",
+    out = "libgpl.a",
+    content = ["!<arch>"],
+)
+
+cc_import(
+    name = "an_import_of_a_gpl_archive",
+    static_library = ":a_gpl_archive",
+)
+
+# Manual, as each below that the aspect refuses.
+cc_shared_library(
+    name = "a_shared_library_of_gpl",
+    tags = ["manual"],
+    deps = [":a_gpl_library"],
+)
+
+cc_library(
+    name = "a_library_with_a_gpl_header",
+    hdrs = ["@re2//:LICENSE"],
+    tags = ["manual"],
+)
+
+cc_library(
+    name = "a_library_with_a_gpl_text",
+    tags = ["manual"],
+    textual_hdrs = ["@re2//:LICENSE"],
+)
+
+# Each way in, beside deps, by which such code comes into a program.
+[
+    cc_binary(
+        name = "links_" + name,
+        srcs = ["does_nothing.cc"],
+        dynamic_deps = dynamic_deps,
+        malloc = malloc,
+        tags = ["manual"],
+        deps = deps,
+    )
+    for name, deps, malloc, dynamic_deps in [
+        (
+            "an_archive",
+            [":an_import_of_a_gpl_archive"],
+            None,
+            [],
+        ),
+        (
+            "a_header",
+            [":a_library_with_a_gpl_header"],
+            None,
+            [],
+        ),
+        (
+            "a_text",
+            [":a_library_with_a_gpl_text"],
+            None,
+            [],
+        ),
+        ("a_malloc", [], ":a_gpl_library", []),
+        (
+            "a_shared_library",
+            [],
+            None,
+            [":a_shared_library_of_gpl"],
+        ),
+    ]
+]
+
+[
+    links_refused(
+        name = "links_%s_is_refused" % name,
+        says = ["links %s, which is GPL-2.0-only; fix: " % linked],
+        target = ":links_" + name,
+    )
+    for name, linked in {
+        "a_header": "@@re2+//:LICENSE",
+        "a_malloc": "@@//test/checks:a_gpl_library",
+        "a_shared_library": "@@//test/checks:a_gpl_library",
+        "a_text": "@@re2+//:LICENSE",
+        "an_archive": "@@//test/checks:a_gpl_archive",
+    }.items()
+]
+
+cc_binary(
+    name = "a_program_of_a_test",
+    testonly = True,
+    srcs = ["does_nothing.cc"],
+    deps = [":a_gpl_library"],
+)
+
+links_refused(
+    name = "a_program_of_a_test_may_link_it",
+    testonly = True,
+    target = ":a_program_of_a_test",
+)
+
+cc_binary(
+    name = "a_program_to_ship",
+    srcs = ["does_nothing.cc"],
+    deps = [
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+links_refused(
+    name = "a_program_to_ship_links_what_it_may",
+    target = ":a_program_to_ship",
 )

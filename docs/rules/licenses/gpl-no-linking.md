@@ -1,7 +1,7 @@
 ---
 id: rule-gpl-no-linking
 kind: local
-mechanized: none
+mechanized: //checks:linked_licenses.bzl
 audience: [author, style-review, correctness]
 strength: rule
 section: gpl-no-linking
@@ -27,7 +27,15 @@ then we can use all of them. If you use GPL software, add a test that fails if
 our code links against it. Same goes for xfstests or any other GPL software we
 use.").
 
-`//tools:gpl_link_test` enforces it: it walks the link inputs of every
+The aspect of the shared checks (`linked_licenses.bzl` of
+`@bedrock//checks`, [how to use it](/groundrules/README.md)) enforces it for
+each project: a `cc_binary` or `cc_shared_library` that is neither `testonly`
+nor tagged `manual` may link only what has a licence that the check or the
+project declares, and that is none of the three, and may not have glibc in it.
+What nobody ships is named in `.bazelrc`.
+
+dircachefs has the test it comes from too, until it uses the aspect.
+`//tools:gpl_link_test` walks the link inputs of every
 shipped binary (the `cc_binary` rules that are not `testonly`, named in the
 `SHIPPED_BINARIES` list of `tools/BUILD.bazel`, which the link-inputs
 genqueries are built from) and checks every label against `tools/licenses.json`.
