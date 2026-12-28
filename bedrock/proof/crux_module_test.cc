@@ -138,6 +138,16 @@ TEST(ForgetLinesTest, EachLambdaInANameHasOnlyOnesForDigits) {
             "(lambda at dcfs/b2.cc:11:11)]\\00\", align 1\n");
 }
 
+TEST(ForgetAccessTypesTest, OnlyTheTypesGo) {
+  EXPECT_EQ(ForgetAccessTypes(
+                "  %2 = load i64, ptr %1, align 8, !tbaa !41, !noundef !5\n"
+                "  store i32 0, ptr %1, align 4, !tbaa !7\n"
+                "  call void @f(ptr %1), !tbaa.struct !12, !noalias !3\n"),
+            "  %2 = load i64, ptr %1, align 8, !noundef !5\n"
+            "  store i32 0, ptr %1, align 4\n"
+            "  call void @f(ptr %1), !noalias !3\n");
+}
+
 TEST(ForgetLinesTest, OtherNumbersStay) {
   constexpr std::string_view kOther =
       "@a = constant %struct.of_numbers { ptr @b, ptr @c, i32 5, i32 6 }\n"
