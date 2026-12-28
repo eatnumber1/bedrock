@@ -111,6 +111,7 @@ cc_library(
 LIBC_REWRITE = libc_rewrite([
     "fchmodat2",
     "fcntl",
+    "fcntl_lock",
     "getdents64",
     "ioctl",
     "open",
@@ -313,6 +314,24 @@ OUTCOMES = {
                     "g_libc.last.arguments[i] == expected.arguments[i]",
                     "::symlink(target_str.c_str(), linkpath_str.c_str())",
                     "::symlink(linkpath_str.c_str(), linkpath_str.c_str())",
+                ),
+            ],
+        ),
+        (
+            "locks",
+            "Locks",
+            [
+                (
+                    "a_lock_that_is_not_waited_for",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "FcntlLock(fd, F_SETLKW, lock)",
+                    "FcntlLock(fd, F_SETLK, lock)",
+                ),
+                (
+                    "the_lock_that_was_asked_about",
+                    "first == g_libc.filled",
+                    "  return lock;",
+                    "  return flock{};",
                 ),
             ],
         ),
@@ -590,6 +609,7 @@ cc_test(
         "close",
         "descriptors",
         "facts",
+        "locks",
         "messages",
         "of_the_process",
         "opened_by_others",
