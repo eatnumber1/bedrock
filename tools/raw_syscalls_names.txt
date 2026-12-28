@@ -25,6 +25,7 @@ writev
 pread
 pwrite
 preadv
+preadv2
 pwritev
 pwritev2
 stat

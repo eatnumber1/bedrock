@@ -1476,6 +1476,15 @@ absl::StatusOr<size_t> preadv(const FileDescriptor &fd, const struct iovec *iov,
   return static_cast<size_t>(nbytes);
 }
 
+absl::StatusOr<size_t> preadv2(const FileDescriptor &fd,
+                               std::span<const struct iovec> iov, off_t offset,
+                               int flags) {
+  ssize_t nbytes = ::preadv2(FdAccess::Get(fd), iov.data(),
+                             static_cast<int>(iov.size()), offset, flags);
+  if (nbytes == -1) return ErrnoToStatus(errno, "preadv2");
+  return static_cast<size_t>(nbytes);
+}
+
 absl::StatusOr<size_t> pwrite(const FileDescriptor &fd, const void *buf,
                               size_t count, off_t offset) {
   ssize_t nbytes = ::pwrite(FdAccess::Get(fd), buf, count, offset);

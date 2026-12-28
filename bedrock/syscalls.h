@@ -689,6 +689,11 @@ absl::StatusOr<size_t> pread(const FileDescriptor &fd, void *buf, size_t count,
 // preadv(2): the bytes read into `iovcnt` iovecs at `offset`; 0 at the end.
 absl::StatusOr<size_t> preadv(const FileDescriptor &fd, const struct iovec *iov,
                               int iovcnt, off_t offset);
+// preadv2(2) with the per-call RWF_* `flags`: with RWF_NOWAIT what is there
+// now, EAGAIN if that is nothing. `offset` -1 is the file's own offset.
+absl::StatusOr<size_t> preadv2(const FileDescriptor &fd,
+                               std::span<const struct iovec> iov, off_t offset,
+                               int flags);
 // copy_file_range(2) of up to `len` bytes from `fd_in` at `off_in` to
 // `fd_out` at `off_out` (neither file's offset moves); returns how many
 // bytes it copied (0 at the end of `fd_in`).
