@@ -14,8 +14,8 @@ index_with: googletest
 ---
 
 When an unprovable behaviour is new, an author must write a new test. When a
-setup is new, an author must write a new test. When an existing scenario lacks a
-check, an author must extend the existing test.
+setup is new, an author must write a new test. When an existing scenario lacks
+a check, an author must extend the existing test.
 
 <!-- background -->
 

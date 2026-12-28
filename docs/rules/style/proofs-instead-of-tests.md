@@ -16,10 +16,10 @@ index_order: 5
 index_text: Prove a behaviour instead of testing it; a test is only for what cannot be proved, and says what was tried (russ, 2026-12-28).
 ---
 
-When a proof is possible, an author must write the proof instead of a test. When
-a proof is impossible, an author may write a test. The comment of the test must
-state each attempted proof and the reason. When a proof subsumes a test, an
-author must delete the test. A failing proof is a failing test.
+When a proof is possible, an author must write the proof instead of a test.
+When a proof is impossible, an author may write a test. The comment of the
+test must state each attempted proof and the reason. When a proof subsumes a
+test, an author must delete the test. A failing proof is a failing test.
 
 <!-- background -->
 
@@ -33,7 +33,8 @@ of dcfs." russ then asked for it here, where every project has it.
 What follows is an agent's reading, not russ's words.
 
 - **How to prove.** `bedrock/proof` proves a C++ function for every input
-  ([Proofs](/README.md#proofs)), and any project that has bedrock can use it. A
+  ([Proofs](https://github.com/eatnumber1/bedrock/blob/main/README.md#proofs)),
+  and any project that has bedrock can use it. A
   project without a proof yet is no reason for a test. A model (TLA+) proves a
   protocol or an order of steps, which crux-llvm cannot, since it runs one
   thread.
