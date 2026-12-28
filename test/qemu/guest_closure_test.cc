@@ -68,11 +68,9 @@ TEST(Closures, SurviveScriptsThatNameEachOther) {
                                    Pair("b.sh", ElementsAre("a.sh"))));
 }
 
-// The scripts of a package, one of them for a systemd image.
+// The scripts of a package.
 GuestClosureTexts Guest() {
   return {{"cost_lib.sh", "echo cost\n"},
-          {"systemd_install.sh", "ExecStart=/tests/systemd_run.sh\n"},
-          {"systemd_run.sh", ". /tests/lib.sh\n"},
           {"lib.sh", "echo lib\n"},
           {"cancel.sh", ". \"$(dirname \"$0\")/lib.sh\"\n. cost_lib.sh\n"},
           {"idle.sh", ". lib.sh\n"}};
@@ -80,7 +78,7 @@ GuestClosureTexts Guest() {
 
 TEST(ScriptsFor, HoldsTheScriptAndWhatItNeeds) {
   absl::StatusOr<GuestClosureScripts> scripts =
-      GuestClosureScriptsFor(Guest(), "cancel.sh", false);
+      GuestClosureScriptsFor(Guest(), "cancel.sh");
   ASSERT_THAT(scripts, IsOk());
   EXPECT_THAT(scripts->list, ElementsAre("cancel.sh", "cost_lib.sh", "lib.sh"));
   EXPECT_EQ(scripts->archive,
@@ -91,37 +89,11 @@ TEST(ScriptsFor, HoldsTheScriptAndWhatItNeeds) {
                             {"lib.sh", "echo lib\n"}}));
 }
 
-TEST(ScriptsFor, AddsWhatInitRunsForASystemdImage) {
-  absl::StatusOr<GuestClosureScripts> systemd =
-      GuestClosureScriptsFor(Guest(), "idle.sh", true);
-  ASSERT_THAT(systemd, IsOk());
-  EXPECT_THAT(
-      systemd->list,
-      ElementsAre("idle.sh", "lib.sh", "systemd_install.sh", "systemd_run.sh"));
-}
-
-// A systemd test whose program is a binary in the image has no script: the
-// archive holds what guest/init adds for the image, and what that needs.
-TEST(ScriptsFor, ATestWithNoScriptHoldsWhatTheSystemdImageNeeds) {
-  absl::StatusOr<GuestClosureScripts> systemd =
-      GuestClosureScriptsFor(Guest(), "", true);
-  ASSERT_THAT(systemd, IsOk());
-  EXPECT_THAT(systemd->list,
-              ElementsAre("lib.sh", "systemd_install.sh", "systemd_run.sh"));
-}
-
-// A repository that boots no systemd image has not the script that installs in
-// one: only a test of such an image asks for it.
-TEST(ScriptsFor, OnlyASystemdImageNeedsItsScript) {
-  GuestClosureTexts texts = Guest();
-  texts.erase("systemd_install.sh");
-  absl::StatusOr<GuestClosureScripts> plain =
-      GuestClosureScriptsFor(texts, "idle.sh", false);
-  ASSERT_THAT(plain, IsOk());
-  EXPECT_THAT(plain->list, ElementsAre("idle.sh", "lib.sh"));
-  EXPECT_THAT(
-      GuestClosureScriptsFor(texts, "idle.sh", true),
-      StatusIs(absl::StatusCode::kNotFound, HasSubstr("systemd_install.sh")));
+TEST(ScriptsFor, ATestWithNoScriptNeedsNone) {
+  absl::StatusOr<GuestClosureScripts> scripts =
+      GuestClosureScriptsFor(Guest(), "");
+  ASSERT_THAT(scripts, IsOk());
+  EXPECT_THAT(scripts->list, IsEmpty());
 }
 
 // Bazel keys a test on the digest of the archive: a change to a script the
@@ -131,9 +103,9 @@ TEST(ScriptsFor, DoesNotChangeWhenAScriptItDoesNotNeedDoes) {
   changed["idle.sh"] = ". lib.sh\n# a new comment\necho fault_lib.sh\n";
   changed["fault_lib.sh"] = "echo new\n";
   absl::StatusOr<GuestClosureScripts> before =
-      GuestClosureScriptsFor(Guest(), "cancel.sh", false);
+      GuestClosureScriptsFor(Guest(), "cancel.sh");
   absl::StatusOr<GuestClosureScripts> after =
-      GuestClosureScriptsFor(changed, "cancel.sh", false);
+      GuestClosureScriptsFor(changed, "cancel.sh");
   ASSERT_THAT(before, IsOk());
   ASSERT_THAT(after, IsOk());
   EXPECT_EQ(before->archive, after->archive);
@@ -143,12 +115,12 @@ TEST(ScriptsFor, DoesNotChangeWhenAScriptItDoesNotNeedDoes) {
 TEST(ScriptsFor, ChangesWhenAScriptItNeedsDoes) {
   GuestClosureTexts changed = Guest();
   changed["lib.sh"] = "echo another lib\n";
-  EXPECT_NE(GuestClosureScriptsFor(Guest(), "cancel.sh", false)->archive,
-            GuestClosureScriptsFor(changed, "cancel.sh", false)->archive);
+  EXPECT_NE(GuestClosureScriptsFor(Guest(), "cancel.sh")->archive,
+            GuestClosureScriptsFor(changed, "cancel.sh")->archive);
 }
 
 TEST(ScriptsFor, RefusesAScriptThatIsNotThere) {
-  EXPECT_THAT(GuestClosureScriptsFor(Guest(), "nothere.sh", false),
+  EXPECT_THAT(GuestClosureScriptsFor(Guest(), "nothere.sh"),
               StatusIs(absl::StatusCode::kNotFound, HasSubstr("nothere.sh")));
 }
 
@@ -200,11 +172,11 @@ TEST(Helpers, TheRightSetPasses) {
 
 TEST(Helpers, AreInTheArchiveUnderBin) {
   GuestClosureTexts texts = Guest();
-  absl::StatusOr<GuestClosureScripts> with = GuestClosureScriptsFor(
-      texts, "cancel.sh", false, {{"dcfs_bench", "ELF"}});
+  absl::StatusOr<GuestClosureScripts> with =
+      GuestClosureScriptsFor(texts, "cancel.sh", {{"dcfs_bench", "ELF"}});
   ASSERT_THAT(with, IsOk());
   absl::StatusOr<GuestClosureScripts> without =
-      GuestClosureScriptsFor(texts, "cancel.sh", false);
+      GuestClosureScriptsFor(texts, "cancel.sh");
   ASSERT_THAT(without, IsOk());
   EXPECT_THAT(with->archive, HasSubstr("bin/dcfs_bench"));
   EXPECT_THAT(without->archive, ::testing::Not(HasSubstr("bin/dcfs_bench")));

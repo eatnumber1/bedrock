@@ -371,14 +371,13 @@ def uml_refusal(
         cpus,
         flight_check,
         kill_on,
-        rootfs,
         env,
         flight_recorder):
     """Why qemu_cc_test(name, uml = True, ...) refuses this call, or None.
 
     What uml_runner.cc does not carry into the guest or the run: the guest
-    has one CPU and no virtio-serial port, the runner has no --kill-on and
-    no rootfs disk, the test's `env` is that of the QEMU target (and the
+    has one CPU and no virtio-serial port, the runner has no --kill-on, the
+    test's `env` is that of the QEMU target (and the
     runner honours none of it), the kernel command-line word of
     `flight_recorder` never reaches UML.
 
@@ -392,7 +391,6 @@ def uml_refusal(
         ("cpus > 1", cpus > 1),
         ("flight_check", flight_check),
         ("kill_on", kill_on),
-        ("rootfs", rootfs),
         ("env", env),
         ("flight_recorder", flight_recorder),
     ]:
@@ -470,7 +468,7 @@ def kernel_refusal(name, kernel, uml):
     client: need no_nfs_client), which the UML kernel does not provide: the
     `_uml` target would run on a kernel with the client.
     """
-    if kernel != DEFAULT_KERNEL and uml:
+    if Label(kernel) != Label(DEFAULT_KERNEL) and uml:
         return refusal(
             ("qemu_cc_test(%s): kernel = %s does not work with uml = True " +
              "(the UML target runs on the UML kernel, not on that one)") % (
@@ -945,32 +943,27 @@ def device_refusal(label, devices, known):
         )
     return None
 
-def scripts_cpio_name(script, systemd):
+def scripts_cpio_name(script):
     """The name of the archive of a test's guest scripts (qemu_test.bzl).
 
-    A double underscore, which no script's name holds, sets off each
-    variation, so that two tests whose scripts and variations differ never
-    get one name (a systemd test of mount_dcfs.sh and a plain test of
-    mount_dcfs_systemd.sh).
+    A double underscore, which no script's name holds, sets off the archive of
+    no script.
 
     Args:
         script: the guest script's file name, e.g. "cancel.sh"; "" for a
             test whose program is a binary in its image.
-        systemd: whether the test boots a systemd image.
 
     Returns:
         The rule's name, without the `_cpio`.
     """
-    return "scripts_" + (script[:-len(".sh")] if script else "_none") + (
-        "__systemd" if systemd else ""
-    )
+    return "scripts_" + (script[:-len(".sh")] if script else "_none")
 
 def scripts_cpio_refusal(script, existing_cmd, cmd):
     """Why qemu_test refuses to share an archive rule, or None.
 
     Args:
         script: the guest script's file name; it ends .sh and holds no `__`,
-            which scripts_cpio_name sets off each variation with.
+            which scripts_cpio_name sets off the archive of no script with.
         existing_cmd: the cmd of the rule of that name already declared, or
             None. One archive rule has one command: a test whose cmd
             differs from the declared one is refused.
@@ -991,7 +984,7 @@ def scripts_cpio_refusal(script, existing_cmd, cmd):
             ("the archive of %s is declared with another command: " +
              "%s != %s") % (script, existing_cmd, cmd),
             "give this test the declared command: its archive name is set " +
-            "by script, ram_disks and systemd (scripts_cpio_name)",
+            "by the script alone (scripts_cpio_name)",
             "test/qemu/refusals.bzl, \"scripts_cpio_refusal: existing_cmd\"",
         )
     return None

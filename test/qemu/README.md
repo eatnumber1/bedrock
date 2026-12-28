@@ -50,6 +50,8 @@ holds the time limits and reads the host's load (`//test/qemu:pressure_probe`).
   whose script succeeds writes a tar of `/out` to it.
 - `--systemd-image IMAGE`, `--qemu-img PROGRAM`: boots a Debian cloud image with
   systemd as PID 1, on an overlay, so that IMAGE is not written.
+  `guest/init` installs a unit there that runs the test, and starts systemd. A
+  cut boot runs it again on what the first one wrote.
 - `--ram-disks ARCHIVE`: the disks are in the guest's memory. The guest makes them,
   with the mkfs tools in ARCHIVE. `DCFS_RAM_DISKS=0` in the environment ignores the
   option.

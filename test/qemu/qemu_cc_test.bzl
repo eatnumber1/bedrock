@@ -35,7 +35,7 @@ sysroot paths, so the dynamic loader finds them with no rpath surgery.
 """
 
 load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
-load("//tools:run_program.bzl", "run_program")
+load("//test/qemu:unit_initramfs.bzl", "unit_initramfs")
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
@@ -86,32 +86,6 @@ load(
 UNIT_MEM = 192
 UNIT_ASAN_MEM = 640
 UNIT_PROGRAM_ASAN_MEM = 960
-
-def _relpath(label):
-    """Best-effort package-relative path for a same-package source label."""
-    s = str(label)
-    if s.startswith(":"):
-        return s[1:]
-    if "//" in s:
-        s = s.split("//", 1)[1]
-    if ":" in s:
-        pkg, name = s.split(":", 1)
-        return name
-    return s
-
-def _pairs(flag, places):
-    return [
-        word
-        for place, label in places.items()
-        for word in [flag, "%s=$(execpath %s)" % (place, label)]
-    ]
-
-def _different(labels):
-    """`labels` without those that name a target again in another form."""
-    return {
-        native.package_relative_label(label): label
-        for label in reversed(labels)
-    }.values()
 
 def qemu_cc_test(
         name,
@@ -288,7 +262,7 @@ def qemu_cc_test(
             DCFS_FORCE_CPUS, DCFS_MEM or DCFS_WALFRAMES knob set (it honours
             none; DCFS_NOISY=1 it honours as the kernel word, with the one
             CPU UML has). Refused with cpus above 1, flight_check,
-            kill_on, rootfs, env or flight_recorder
+            kill_on, env or flight_recorder
             (uml_refusal); not built under a sanitizer (but see
             uml_sanitizers) or coverage (so `cov_objects` has nothing to
             carry). `modules` are checked, not
@@ -453,37 +427,6 @@ def qemu_cc_test(
         )
         guest_bin = ":" + name + "_opt"
 
-    # "<device>:<fstype>": guest/init mounts the first disk as that type; an
-    # empty text (no disk, or a raw one) mounts nothing.
-    mounted = disks and disks[0][1] != "raw"
-    disk0 = disks[0][0] + ":" + disks[0][1] if mounted else ""
-
-    # guest/init runs the programs of guest_bin and testutil in every guest: the
-    # flight recorder, the settings of the quiet kernel before any test, the
-    # memory sampler, and the reports of the costs and the kernel's failures.
-    files = {
-        "bin/busybox": own("//test/env:busybox"),
-        "bin/testutil": own("//tools/base:testutil"),
-        "init": own("//test/qemu:stripped/init"),
-        "test/run": guest_bin,
-    } | {
-        "bin/" + program: own("//test/qemu:guest_bin/" + program)
-        for program in [
-            "cost_report",
-            "flight_recorder",
-            "kernel_oops",
-            "mem_sampler",
-            "quiet_kernel",
-        ]
-    } | {
-        "test/data/" + _relpath(file): file
-        for file in data
-    }
-    debian_programs = {}
-    if dmsetup:
-        debian_programs["usr/sbin/dmsetup"] = own("//test/env:dmsetup_root")
-    if strace:
-        debian_programs["usr/bin/strace"] = own("//test/env:strace_root")
     program_files = {}
     for program, label in programs.items():
         # The guest's copy has no debug sections (guest_daemon.bzl).
@@ -493,31 +436,16 @@ def qemu_cc_test(
             binary = label,
         )
         program_files["test/data/" + program] = ":%s_%s" % (name, program)
-
-    maker = own("//test/qemu:make_guest_image")
-    sysroot = own("@llvm_release//sysroot")
-    run_program(
+    unit_initramfs(
         name = name + "_initramfs",
-        testonly = 1,
-        srcs = _different(
-            files.values() + program_files.values() + debian_programs.values(),
-        ) + [sysroot],
-        outs = [initramfs_out],
-        arguments = [
-            "--out",
-            "$(execpath %s)" % initramfs_out,
-            "--sysroot",
-            "$(execpath %s)" % sysroot,
-            "--directory",
-            "test/data",
-            "--text",
-            "test/disk0=" + disk0,
-            "--text",
-            "test/args=" + " ".join(args),
-        ] + _pairs("--file", files) +
-               _pairs("--program", program_files) +
-               _pairs("--debian", debian_programs),
-        program = maker,
+        out = initramfs_out,
+        test = guest_bin,
+        args = args,
+        disks = disks,
+        data = data,
+        program_files = program_files,
+        dmsetup = dmsetup,
+        strace = strace,
     )
 
     # A disk-spec with mke2fs options has spaces: Bazel shell-tokenizes `args`.
@@ -676,7 +604,6 @@ def qemu_cc_test(
             cpus,
             flight_check,
             kill_on,
-            rootfs,
             uml_env,
             flight_recorder,
         )
@@ -690,6 +617,7 @@ def qemu_cc_test(
             asan_mem,
             disks,
             tags,
+            rootfs = rootfs,
             sanitizers = uml_sanitizers,
             tables = tables,
             time_travel = time_travel,

@@ -121,22 +121,19 @@ QEMU_OVERHEAD_MB = 100
 # Row F1479: the image holds no test script; the scripts a test runs are an
 # archive of their own, appended to the image (run_qemu --scripts), so that a
 # change to one script is a change to the inputs of the tests that use it.
-def scripts_cpio(script, systemd, helpers, rare_helpers):
+def scripts_cpio(script, helpers, rare_helpers):
     """Declares (once per package) the archive of a test's guest scripts.
 
     The action takes every guest script of the package (guest/*.sh) and works
     out the test's: its script, the scripts that one names and those name in
-    turn, and what guest/init runs for a systemd image
-    (make_scripts_archive, test/qemu/guest_closure.h). Bazel keys a test on
+    turn (make_scripts_archive, test/qemu/guest_closure.h). Bazel keys a test on
     the archive's digest, so a change to a script the test does not need
     runs this action and no test. Beside the archive, `<name>.list` holds
     the file names the closure comprises.
 
     Args:
         script: the guest script's file name, e.g. "cancel.sh"; "" for a
-            test whose program is a binary in its image (the archive then
-            holds the systemd image's scripts alone, if it boots one).
-        systemd: whether the test boots a systemd image.
+            test whose program is a binary in its image.
         helpers: the rare helpers of the guest, name to label; the archive
             holds them as /bin/<name>, and the action fails unless they are
             the ones the scripts name.
@@ -145,12 +142,12 @@ def scripts_cpio(script, systemd, helpers, rare_helpers):
     Returns:
         The label of the archive.
     """
-    name = scripts_cpio_name(script, systemd)
+    name = scripts_cpio_name(script)
 
     # A guest with no script of its own gets the archive that
     # //test/qemu:rootfs_program_test has too: one that holds no script.
     here = native.package_relative_label(":" + name)
-    if not script and not systemd and here != Label("//test/qemu:" + name):
+    if not script and here != Label("//test/qemu:" + name):
         return own("//test/qemu:%s.cpio.gz" % name)
     scripts = native.glob(["guest/*.sh"], allow_empty = True)
     arguments = [
@@ -162,7 +159,7 @@ def scripts_cpio(script, systemd, helpers, rare_helpers):
     ] + [
         "--helper=" + h
         for h in helpers
-    ] + (["--systemd"] if systemd else []) + [
+    ] + [
         "$(execpath %s)" % file
         for file in scripts + helpers.values()
     ]
@@ -292,7 +289,8 @@ def uml_runner_args(
         expect_hang = False,
         expect_dump = "",
         expect_bound = "",
-        limit = None):
+        limit = None,
+        needs = None):
     """The uml_runner arguments of a guest: what a `_uml` cc_test's `args` and
     a tla_trace_test's `uml` guest (formal/trace.bzl) both pass it.
 
@@ -373,7 +371,7 @@ def uml_runner_args(
         "--label",
         label,
         "--needs",
-        own_rootpath("//test/qemu:test_needs.txt"),
+        "$(rootpath %s)" % (needs or own("//test/qemu:test_needs.txt")),
         "--provides",
         own_rootpath("//test/qemu:uml_provides.txt"),
     ] + (
@@ -410,7 +408,8 @@ def uml_runner_data(
         rootfs = None,
         scripts = None,
         modules = None,
-        cov_objects = []):
+        cov_objects = [],
+        needs = None):
     """The files uml_runner_args names: a `_uml` cc_test's `data`, a
     tla_trace_test's `uml_data`."""
     return _UML_MKFS_DATA + [
@@ -418,7 +417,7 @@ def uml_runner_data(
         initramfs,
         own("//test/qemu:stripped/init"),
         own("//test/qemu:uml_guest"),
-        own("//test/qemu:test_needs.txt"),
+        needs or own("//test/qemu:test_needs.txt"),
         own("//test/qemu:uml_provides.txt"),
     ] + (
         [own("//test/qemu:uml_ext_provides.txt")] if time_travel == "ext" else []
@@ -568,6 +567,7 @@ def uml_test_target(
             scripts = scripts,
             modules = modules,
             cov_objects = cov_objects,
+            needs = tables.needs if tables else None,
         ),
         args = uml_runner_args(
             "//%s:%s%s" % (
@@ -598,6 +598,7 @@ def uml_test_target(
             expect_dump = expect_dump,
             expect_bound = expect_bound,
             limit = limit,
+            needs = tables.needs if tables else None,
         ),
         # Sanitizer and coverage builds change the test binary and its guest,
         # not the UML kernel. A target runs in the sanitizer builds only when
@@ -682,10 +683,9 @@ def qemu_test(
             absolute path of a program that the systemd_image or the rootfs
             holds (e.g. "/usr/local/bin/deployment_systemd", laid in by a
             derived image). The path is the dcfs_test= word: guest/init does
-            not look for it in /tests, and guest/systemd_run.sh, or guest/init
-            in the rootfs, runs it, not a script. The test has no guest
-            script, so no script closure; its archive holds the scripts of
-            the systemd image alone, or none.
+            not look for it in /tests, and runs it, not a script, from a
+            systemd unit or in the rootfs. The test has no guest script, so
+            its archive holds none.
         disks: list of (device, fstype, size) tuples, e.g.
             ("vdb", "ext4", "256M"). device is a /dev/vd<letter> name
             (a virtio-blk disk) or a /dev/sd<letter> one (a SCSI disk
@@ -960,7 +960,6 @@ def qemu_test(
     modules_archive = modules_cpio(test_modules(disks, modules + (["loop"] if ram_disks else []), rootfs != None or systemd_image != None))
     scripts_archive = scripts_cpio(
         guest_script_basename,
-        systemd_image != None,
         helpers,
         rare_helpers,
     )

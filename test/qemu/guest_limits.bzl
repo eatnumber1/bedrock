@@ -141,6 +141,8 @@ UNMEASURED = [
     "//test/qemu:ram_disks_test",
     "//test/qemu:expected_skips_fixture_cc_test",
     "//test/qemu:expected_skips_fixture_cc_test_uml",
+    "//test/qemu:expected_skips_fixture_test",
+    "//test/qemu:expected_skips_fixture_test_uml",
     "//test/qemu:memory_selection_test_unit_fixture_test",
     "//test/qemu:uml_expect_fixture_test_uml",
 ]

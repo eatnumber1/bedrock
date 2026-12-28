@@ -84,7 +84,8 @@ bool IsArtifact(std::string_view count) {
 // What UnderflowArtifacts says of a `DA:LINE,COUNT` line's fields, or "".
 std::string LineArtifact(std::string_view source, std::string_view fields) {
   std::vector<std::string_view> field = absl::StrSplit(fields, ',');
-  if (field.size() < 2 || !IsArtifact(field[1])) return "";
+  if (field.size() < 2) return absl::StrCat(source, ": no count: DA:", fields);
+  if (!IsArtifact(field[1])) return "";
   return absl::StrCat(source, ":", field[0], " line count ", field[1]);
 }
 
@@ -93,10 +94,10 @@ std::string LineArtifact(std::string_view source, std::string_view fields) {
 std::string BranchArtifact(std::string_view source, std::string_view fields) {
   constexpr std::size_t kCount = 3;
   std::vector<std::string_view> field = absl::StrSplit(fields, ',');
-  if (field.size() <= kCount || field[kCount] == "-" ||
-      !IsArtifact(field[kCount])) {
-    return "";
+  if (field.size() <= kCount) {
+    return absl::StrCat(source, ": no count: BRDA:", fields);
   }
+  if (field[kCount] == "-" || !IsArtifact(field[kCount])) return "";
   return absl::StrCat(source, ":", field[0], " branch ", field[1], ".",
                       field[2], " count ", field[kCount]);
 }
@@ -147,17 +148,17 @@ absl::Status ExportProfiles(const ProfileTools &tools,
   RETURN_IF_ERROR(CheckProfiles(tools.llvm_profdata, profiles));
 
   std::string merged = absl::StrCat(directory, "/merged.profdata");
-  std::vector<std::string> merge = {tools.llvm_profdata, "merge", "-sparse",
-                                    "--failure-mode=all", "-o", merged};
+  std::vector<std::string> merge = {tools.llvm_profdata,  "merge", "-sparse",
+                                    "--failure-mode=all", "-o",    merged};
   merge.insert(merge.end(), profiles.begin(), profiles.end());
   RETURN_IF_ERROR(RunTool(merge, Capture::kOutput).status());
 
   if (objects.empty()) {
     return InvalidArgumentErrorBuilder() << "no binary wrote the profiles";
   }
-  std::vector<std::string> command = {
-      tools.llvm_cov, "export", "-format=lcov",
-      absl::StrCat("-instr-profile=", merged), std::string(kNotMeasured)};
+  std::vector<std::string> command = {tools.llvm_cov, "export", "-format=lcov",
+                                      absl::StrCat("-instr-profile=", merged),
+                                      std::string(kNotMeasured)};
   for (std::size_t index = 1; index < objects.size(); ++index) {
     command.push_back(absl::StrCat("-object=", objects[index]));
   }

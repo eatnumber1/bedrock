@@ -1,0 +1,3 @@
+# What each guest test of this module needs of its environment, which the runner
+# of a `_uml` target compares with what User-Mode Linux provides: rows of
+# `label | need | why`, as bedrock's test/qemu/test_needs.txt has them.

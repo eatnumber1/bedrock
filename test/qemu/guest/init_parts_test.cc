@@ -3,11 +3,13 @@
 // reads, and how it runs programs. What needs one is in every guest test, and
 // in ram_disks_test and programs_rootfs_test.
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
@@ -15,6 +17,7 @@
 #include "test/qemu/environment.h"
 #include "test/qemu/guest/init_programs.h"
 #include "test/qemu/guest/init_ram_disks.h"
+#include "test/qemu/guest/init_systemd.h"
 #include "test/qemu/guest/init_tools.h"
 
 namespace dcfs {
@@ -23,6 +26,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::Pair;
@@ -132,6 +136,60 @@ TEST(MkfsCommandTest, RefusesWhatItCannotMake) {
                        HasSubstr("dcfs_xfs_mkfs=")));
   EXPECT_THAT(MkfsCommand("vfat", "/f", ""),
               StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("vfat")));
+}
+
+class InstallSystemdTestTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_THAT(MakeDirectories(Path("/etc/systemd/system/getty.target.wants")),
+                IsOk());
+    ASSERT_THAT(WriteStringToFile(Path(kGetty), ""), IsOk());
+    ASSERT_THAT(InstallSystemdTest(root_, {"/bin/a_test", "dcfs"}), IsOk());
+  }
+
+  std::string Path(std::string_view path) const {
+    return absl::StrCat(root_, path);
+  }
+
+  static constexpr std::string_view kGetty =
+      "/etc/systemd/system/getty.target.wants/getty@tty1.service";
+  static constexpr std::string_view kUnit =
+      "/etc/systemd/system/dcfs-test.service";
+
+  std::string root_ = absl::StrCat(
+      testing::TempDir(), "/",
+      testing::UnitTest::GetInstance()->current_test_info()->name());
+};
+
+TEST_F(InstallSystemdTestTest, TheUnitRunsTheTestOnTheConsole) {
+  EXPECT_THAT(
+      ReadFileToString(Path(kUnit)),
+      IsOkAndHolds(AllOf(
+          HasSubstr("\nExecStart=/usr/local/bin/guest_init /bin/a_test dcfs\n"),
+          HasSubstr("\nTTYPath=/dev/console\n"))));
+  // The unit is wanted by its link, which leads to it.
+  EXPECT_THAT(ReadFileToString(Path("/etc/systemd/system/multi-user.target."
+                                    "wants/dcfs-test.service")),
+              IsOkAndHolds(HasSubstr("ExecStart=")));
+}
+
+TEST_F(InstallSystemdTestTest, NobodyCanLogIn) {
+  EXPECT_THAT(
+      syscalls::readlink(Path("/etc/systemd/system/serial-getty@.service")),
+      IsOkAndHolds("/dev/null"));
+  EXPECT_THAT(ReadFileToString(Path(kGetty)),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+TEST_F(InstallSystemdTestTest, ARebootKeepsWhatTheTestWrote) {
+  EXPECT_THAT(ReadFileToString(Path("/etc/fstab")), IsOkAndHolds(""));
+  EXPECT_THAT(ReadFileToString(Path("/etc/machine-id")),
+              IsOkAndHolds(testing::SizeIs(33)));
+  ASSERT_THAT(WriteStringToFile(Path("/etc/fstab"), "a line\n"), IsOk());
+  EXPECT_THAT(InstallSystemdTest(root_, {"other.sh"}), IsOk());
+  EXPECT_THAT(ReadFileToString(Path("/etc/fstab")), IsOkAndHolds("a line\n"));
+  EXPECT_THAT(ReadFileToString(Path(kUnit)),
+              IsOkAndHolds(HasSubstr("guest_init other.sh\n")));
 }
 
 }  // namespace

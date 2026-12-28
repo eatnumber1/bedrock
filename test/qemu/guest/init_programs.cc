@@ -28,7 +28,6 @@
 namespace dcfs {
 namespace {
 
-constexpr std::string_view kPrograms = "/usr/local/bin";
 constexpr std::string_view kLibraries = "/opt/dcfs-libs";
 // Where the initramfs has the libraries of its programs (guest_image.cc).
 constexpr std::string_view kImageLibraries = "/usr/lib";
@@ -56,12 +55,6 @@ absl::Status Copy(const InitTools &tools, std::vector<std::string> argv,
 absl::Status WriteProgram(const std::string &path, std::string_view text) {
   RETURN_IF_ERROR(WriteStringToFile(path, text));
   return BackingFchmodat(DirFd::kCwd, path, kProgramMode, 0);
-}
-
-// `ln -sf`.
-absl::Status Link(std::string_view target, const std::string &path) {
-  RETURN_IF_ERROR(OkIfErrno(BackingUnlinkat(DirFd::kCwd, path, 0), ENOENT));
-  return BackingSymlinkat(target, DirFd::kCwd, path);
 }
 
 // Copies the libraries of the initramfs to `target`: the loader's name.
@@ -95,6 +88,11 @@ std::vector<std::string> TestPrograms::Names() const {
   return names;
 }
 
+absl::Status ReplaceLink(std::string_view target, const std::string &path) {
+  RETURN_IF_ERROR(OkIfErrno(BackingUnlinkat(DirFd::kCwd, path, 0), ENOENT));
+  return BackingSymlinkat(target, DirFd::kCwd, path);
+}
+
 absl::StatusOr<TestPrograms> ParsePrograms(std::string_view text) {
   constexpr size_t kProgramWords = 2;
   constexpr size_t kLinkWords = 3;
@@ -117,14 +115,14 @@ std::string LoaderScript(std::string_view loader, std::string_view name,
                          std::string_view program) {
   // --argv0: a program may read the name it was started by.
   return absl::StrCat("#!/bin/sh\nexec ", kLibraries, "/", loader, " --argv0 ",
-                      name, " --library-path ", kLibraries, " ", kPrograms, "/",
-                      program, ".real \"$@\"\n");
+                      name, " --library-path ", kLibraries, " ",
+                      kInstalledPrograms, "/", program, ".real \"$@\"\n");
 }
 
 absl::Status InstallPrograms(const InitTools &tools,
                              const TestPrograms &programs,
                              const std::string &root, bool sanitized) {
-  std::string bin = absl::StrCat(root, kPrograms);
+  std::string bin = absl::StrCat(root, kInstalledPrograms);
   std::string tests = absl::StrCat(root, "/tests");
   for (const std::string &directory :
        {bin, tests, absl::StrCat(root, "/sbin")}) {
@@ -157,11 +155,11 @@ absl::Status InstallPrograms(const InitTools &tools,
     std::string path = absl::StrCat(bin, "/", name);
     RETURN_IF_ERROR(
         loader.empty()
-            ? Link(program, path)
+            ? ReplaceLink(program, path)
             : WriteProgram(path, LoaderScript(loader, name, program)));
     if (absl::StartsWith(link, "sbin/")) {
-      RETURN_IF_ERROR(Link(absl::StrCat(kPrograms, "/", name),
-                           absl::StrCat(root, "/", link)));
+      RETURN_IF_ERROR(ReplaceLink(absl::StrCat(kInstalledPrograms, "/", name),
+                                  absl::StrCat(root, "/", link)));
     }
   }
   return absl::OkStatus();

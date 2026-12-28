@@ -17,6 +17,9 @@
 
 namespace dcfs {
 
+// Where InstallPrograms puts the programs, below the root it is given.
+inline constexpr std::string_view kInstalledPrograms = "/usr/local/bin";
+
 struct TestPrograms {
   std::vector<std::string> programs;  // names in /bin
   // Names a program is started by too: a path of the image (sbin/mount.NAME)
@@ -26,6 +29,9 @@ struct TestPrograms {
   // Every name a program is started by: the programs' and the links'.
   std::vector<std::string> Names() const;
 };
+
+// Makes `path` a symlink to `target`, whatever was there.
+absl::Status ReplaceLink(std::string_view target, const std::string &path);
 
 absl::StatusOr<TestPrograms> ParsePrograms(std::string_view text);
 

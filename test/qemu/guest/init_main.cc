@@ -14,6 +14,7 @@
 // powers it off, and run_qemu's -no-reboot makes QEMU quit on a reboot.
 
 #include <cerrno>
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -32,24 +33,22 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 #include "test/qemu/cost_line.h"
 #include "test/qemu/environment.h"
-#include "test/qemu/guest/cut_arm.h"
 #include "test/qemu/guest/init_programs.h"
 #include "test/qemu/guest/init_ram_disks.h"
 #include "test/qemu/guest/init_report.h"
+#include "test/qemu/guest/init_systemd.h"
 #include "test/qemu/guest/init_tools.h"
-#include "test/qemu/guest/kernel_log.h"
 #include "test/qemu/null_terminated_span.h"
 
 namespace dcfs {
 namespace {
 
-// The sampler's file: in devtmpfs, no file system that a test uses.
-constexpr std::string_view kMemoryLine = "/dev/memstat";
 // The links to the SCSI disks by LUN.
 constexpr std::string_view kScsiLinks = "/dev/dcfs-scsi";
 // The cgroup that the test's processes are in, whose CPU and I/O are the
@@ -62,8 +61,6 @@ constexpr std::string_view kNewRoot = "/newroot";
 constexpr std::string_view kTestDisk = "/tmp/test_tmpdir";
 constexpr std::string_view kTestData = "/test/data";
 constexpr std::string_view kTestOutputs = "/tmp/test_undeclared_outputs";
-// Where a guest with a systemd image finds the counters to count reclaim from.
-constexpr std::string_view kSystemdReclaimBase = "/dev/dcfs-reclaim-base";
 
 bool Exists(std::string_view path) {
   return BackingFstatat(DirFd::kCwd, path).ok();
@@ -220,6 +217,10 @@ void GuestInit::ExportSettings() {
   tools_.ExportDefault("ASAN_OPTIONS", "detect_leaks=0");
   // An exit status that cannot be taken for the test's own.
   tools_.ExportDefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1");
+  // The kernel gives its first process none, and the C library's own default
+  // lacks /sbin, where mount(8) looks for its helpers.
+  tools_.ExportDefault(
+      "PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
   // There is no udev: libdevmapper makes the nodes of /dev/mapper itself.
   tools_.Export("DM_DISABLE_UDEV", "1");
   tools_.Export("COST_CGROUP", kCostCgroup);
@@ -277,14 +278,7 @@ void GuestInit::ReportGuest() {
       Say(line);
     }
   }
-  // The console's loglevel hides the OOM killer's lines and the kernel's
-  // warnings: without these a guest that lost a process to memory pressure
-  // would fail on some check that has nothing to do with it.
-  absl::StatusOr<std::string> log = KernelLog();
-  if (log.ok()) {
-    for (const std::string &line : OutOfMemoryLines(*log)) Say(line);
-  }
-  if (std::string failed = ScanKernelLog(tools_); !failed.empty()) Say(failed);
+  SayKernelFailures(tools_);
 }
 
 absl::StatusOr<int> GuestInit::RunUnitTest() {
@@ -328,11 +322,15 @@ absl::Status GuestInit::BecomeSystemd(const std::string &test) {
   static_cast<void>(tools_.Run({"cat", "/proc/partitions"}));
   AwaitNode(tools_, disk);
   RETURN_IF_ERROR(Mount(disk, root, "ext4"));
-  RETURN_IF_ERROR(InstallPrograms(tools_, programs_, root,
-                                  !Word("dcfs_sanitizer").empty()));
-  if (tools_.Run({"sh", "/tests/systemd_install.sh", root, test}) != 0) {
-    return InternalErrorBuilder() << "guest/systemd_install.sh failed";
-  }
+  // The unit of the test runs this program again, as RunUnderSystemd.
+  RETURN_IF_ERROR(ReplaceLink("/init", absl::StrCat("/bin/", kInitInImage)));
+  TestPrograms programs = programs_;
+  programs.programs.emplace_back(kInitInImage);
+  RETURN_IF_ERROR(
+      InstallPrograms(tools_, programs, root, !Word("dcfs_sanitizer").empty()));
+  std::vector<std::string> arguments = programs_.Names();
+  arguments.insert(arguments.begin(), test);
+  RETURN_IF_ERROR(InstallSystemdTest(root, arguments));
   // The unit starts a sampler of its own: this one's /proc goes away.
   RETURN_IF_ERROR(WriteStringToFile(kSystemdReclaimBase,
                                     absl::StrCat(reclaim_base_, "\n")));
@@ -467,13 +465,22 @@ void GuestInit::Run() {
 }  // namespace
 }  // namespace dcfs
 
-int main(int /*argc*/, char *absl_nonnull *absl_nonnull /*argv*/,
+int main(int argc, char *absl_nonnull *absl_nonnull argv,
          char *absl_nullable *absl_nonnull envp) {
   std::vector<std::string_view> variables;
   for (std::string_view entry : dcfs::NullTerminatedSpan(envp)) {
     variables.push_back(entry);
   }
-  dcfs::GuestInit(dcfs::Environment::FromAssignments(variables)).Run();
+  dcfs::Environment environment = dcfs::Environment::FromAssignments(variables);
+  if (dcfs::syscalls::getpid() != 1) {
+    std::span<char *absl_nonnull> words =
+        dcfs::SpanOf(argv, static_cast<size_t>(argc)).subspan(1);
+    absl::Status ran = dcfs::RunUnderSystemd({words.begin(), words.end()},
+                                             std::move(environment));
+    if (!ran.ok()) dcfs::Say(absl::StrFormat("init: %v", ran));
+    return ran.ok() ? 0 : 1;
+  }
+  dcfs::GuestInit(std::move(environment)).Run();
   // The kernel panics when its first process ends, which ends the guest too.
   return 1;
 }

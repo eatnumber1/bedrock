@@ -202,7 +202,7 @@ def guest_run(
         testonly = True,
         archives = [
             modules_cpio(test_modules(disks, [], rootfs != None)),
-            scripts_cpio(script, False, {}, []),
+            scripts_cpio(script, {}, []),
         ] + ([name + "_inputs.cpio.gz"] if inputs else []),
         disk_mb = disk_mb,
         disks = [":".join(disk) for disk in disks],
