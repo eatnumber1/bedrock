@@ -63,6 +63,9 @@ build --@bedrock//checks:host_programs_allowed=//tools
 build --@bedrock//checks:host_programs_allowed=//third_party/llvm
 # A step of gawk's own that copies a file.
 build --@bedrock//checks:host_programs_allowed=@@gawk+//:config_h
+# Libraries are what other projects use of this one. Its programs run in builds
+# and tests, and most have glibc in them so that they start on any machine.
+build --@bedrock//checks:not_shipped=//...
 
 # The namespaces of the code here, for the lint.
 build --//tools/style_matchers:namespaces=dcfs,bedrock,groundrules

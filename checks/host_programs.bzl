@@ -7,6 +7,8 @@ it (:host_programs_allowed). It does not see what a target tagged `manual` does 
 a toolchain, nor what a step's own program runs or loads.
 """
 
+load(":names_flag.bzl", "is_named")
+
 HostPrograms = provider(
     "What of a target uses a program of the host.",
     fields = {
@@ -131,28 +133,6 @@ host_programs = aspect(
     provides = [HostPrograms],
 )
 
-HostProgramsAllowed = provider(
-    "What may use a program of the host.",
-    fields = {"names": "a list of packages and targets"},
-)
-
-host_programs_allowed = rule(
-    doc = "A flag of the command line, which may be given many times.",
-    implementation = lambda ctx: HostProgramsAllowed(
-        names = ctx.build_setting_value,
-    ),
-    build_setting = config.string_list(flag = True, repeatable = True),
-)
-
-def _is_allowed(label, allowed):
-    """Whether an entry names the target `label`, or the package it is in."""
-    name = str(label).removeprefix("@@//")
-    package = name.rsplit(":", 1)[0]
-    if not name.startswith("@@"):
-        name = "//" + name
-        package = "//" + package
-    return name in allowed or package in allowed
-
 def refused_host_programs(label, tags, programs, allowed):
     """What is wrong with a target of this project.
 
@@ -167,7 +147,7 @@ def refused_host_programs(label, tags, programs, allowed):
     Returns:
       A list of sentences, empty if nothing is wrong.
     """
-    if label.repo_name or "manual" in tags or _is_allowed(label, allowed):
+    if label.repo_name or "manual" in tags or is_named(label, allowed):
         return []
     refused = []
     if programs.found:
@@ -177,7 +157,7 @@ def refused_host_programs(label, tags, programs, allowed):
             (label, "; ".join(programs.found)),
         )
     for each in programs.elsewhere.to_list():
-        if not _is_allowed(each.label, allowed):
+        if not is_named(each.label, allowed):
             refused.append(
                 ("%s depends on %s: %s; fix: change it in its repository or " +
                  "do without it") %

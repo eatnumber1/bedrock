@@ -6,7 +6,8 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 load(":defs_test.bzl", "source_checks_read")
-load(":host_programs.bzl", "host_programs_allowed")
+load(":linked_licenses.bzl", "licenses")
+load(":names_flag.bzl", "names_flag")
 
 package(features = ["layering_check"])
 
@@ -1011,11 +1012,29 @@ label_flag(
 # The packages and the targets that may use a program of the host, as
 # refused_host_programs (host_programs.bzl) takes them. A project names its own in
 # its .bazelrc, one to a line.
-host_programs_allowed(
+names_flag(
     name = "host_programs_allowed",
     build_setting_default = [],
     visibility = ["//visibility:public"],
 )
+
+# The packages and the targets that nobody ships, which may link anything
+# (linked_licenses.bzl). A project names its own in its .bazelrc, one to a line.
+names_flag(
+    name = "not_shipped",
+    build_setting_default = [],
+    visibility = ["//visibility:public"],
+)
+
+# The licences of what the project links: a target of the rule `licenses` of
+# linked_licenses.bzl. A project names its own in its .bazelrc.
+label_flag(
+    name = "licenses",
+    build_setting_default = ":no_licenses",
+    visibility = ["//visibility:public"],
+)
+
+licenses(name = "no_licenses")
 
 # What the aspect hands to the program.
 source_checks_read(

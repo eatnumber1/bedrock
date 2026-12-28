@@ -224,6 +224,19 @@ build --@bedrock//checks:host_programs_allowed=@@gawk+//:config_h
 
 No check finds such a line that is no longer needed.
 
+It refuses a program that links [AGPL, GPL or LGPL
+code](/docs/rules/licenses/gpl-no-linking.md), or that has glibc in it: a
+`cc_binary` or `cc_shared_library` that is neither `testonly` nor tagged
+`manual`. The licences of the repositories that our projects share are in
+[linked_licenses.bzl](/checks/linked_licenses.bzl). A project that links others
+declares them in a target of the rule `licenses` from there, and names the
+target in its `.bazelrc`. What nobody ships may link anything:
+
+```text
+build --@bedrock//checks:licenses=//tools:licenses
+build --@bedrock//checks:not_shipped=//examples/...
+```
+
 Last, it refuses a target whose command lines let [a
 warning](/docs/rules/style/warnings-are-errors.md) or [an
 exception](/docs/rules/style/no-exceptions.md) pass: each compile has

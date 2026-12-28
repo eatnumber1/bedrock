@@ -5,17 +5,19 @@ A project turns it on in its .bazelrc (README.md, "The checks of the sources").
 Each target that a command builds, and each that it depends on, then has a step
 that fails for a file that a check refuses. A target that uses a program of the
 machine (host_programs.bzl), or whose flags let a warning pass
-(compile_flags.bzl), is refused before that. README.md says what is not read.
+(compile_flags.bzl), or that links what may not be shipped
+(linked_licenses.bzl), is refused before that. README.md says what is not read.
 """
 
 load(":compile_flags.bzl", "refused_flags")
 load(
     ":host_programs.bzl",
     "HostPrograms",
-    "HostProgramsAllowed",
     "host_programs",
     "refused_host_programs",
 )
+load(":linked_licenses.bzl", "Licenses", "linked_labels", "refused_links")
+load(":names_flag.bzl", "Names")
 
 SourceChecksInfo = provider(
     "What the checks read of a target.",
@@ -78,8 +80,13 @@ def _source_checks_impl(target, ctx):
         target.label,
         ctx.rule.attr.tags,
         target[HostPrograms],
-        ctx.attr._host_programs_allowed[HostProgramsAllowed].names,
-    ) + refused_flags(target, ctx)
+        ctx.attr._host_programs_allowed[Names].names,
+    ) + refused_flags(target, ctx) + refused_links(
+        target,
+        ctx,
+        ctx.attr._licenses[Licenses],
+        ctx.attr._not_shipped[Names].names,
+    )
     if refused:
         fail("\n".join(refused))
     files = _own_files(target, ctx)
@@ -95,7 +102,8 @@ def _source_checks_impl(target, ctx):
 
 source_checks = aspect(
     doc = "Fails a target with a C or C++ file that a check refuses, or that " +
-          "uses a program of the host, or whose flags let a warning pass.",
+          "uses a program of the host, whose flags let a warning pass, or " +
+          "that links what may not be shipped.",
     implementation = _source_checks_impl,
     # `bazel test --build_tests_only` names only the tests: their libraries are
     # reached from them.
@@ -108,6 +116,8 @@ source_checks = aspect(
         "_host_programs_allowed": attr.label(
             default = "//checks:host_programs_allowed",
         ),
+        "_licenses": attr.label(default = "//checks:licenses"),
+        "_not_shipped": attr.label(default = "//checks:not_shipped"),
         "_source_checks": attr.label(
             default = "//checks:source_checks",
             executable = True,
@@ -115,5 +125,5 @@ source_checks = aspect(
         ),
     },
     provides = [SourceChecksInfo],
-    requires = [host_programs],
+    requires = [host_programs, linked_labels],
 )
