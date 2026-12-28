@@ -135,6 +135,32 @@ TEST(DebsLockTest, TheCommandPrintsTheLines) {
   }
 }
 
+// No proof of this: the lines come from simdjson's parse of the lock, whose
+// vector code crux-llvm does not run.
+TEST(DebsLockTest, TheCommandPrintsTheFilesOfSeveralSetsOnce) {
+  std::string command = ScriptPathFromEnv("LOCK_DEBS");
+  ASSERT_OK_AND_ASSIGN(std::string directory, ScriptNewDirectory("sets"));
+  std::string path = absl::StrCat(directory, "/MODULE.bazel.lock");
+  // `more` names d, and b, which `small` needs too.
+  ASSERT_THAT(
+      ScriptWriteFile(path,
+                      LockOfTwoSets(R"({"dependency_sets":{"more":{"sets":)"
+                                    R"({"amd64":{"/trixie/b:amd64":"1.0~rc1",)"
+                                    R"("/trixie/d:amd64":"4"}}}}})")),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome printed,
+                       RunScript(command, {path, "more", "small"}));
+  EXPECT_EQ(printed.exit_code, 0) << printed.output;
+  EXPECT_EQ(printed.output,
+            "a.deb sum-of-a.deb\n"
+            "b.deb sum-of-b.deb\n"
+            "c.deb sum-of-c.deb\n"
+            "d.deb sum-of-d.deb\n");
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome refused,
+                       RunScript(command, {path, "small", "large"}));
+  EXPECT_EQ(refused.exit_code, 2) << refused.output;
+}
+
 TEST(DebsLockTest, AFieldOfAnotherShapeIsAnError) {
   std::string good = Lock();
   for (std::string_view field :

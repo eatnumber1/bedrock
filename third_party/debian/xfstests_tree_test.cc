@@ -24,7 +24,6 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -32,6 +31,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/test_environment_value.h"
+#include "third_party/debian/elf_structure.h"
 #include "tools/script_test.h"
 
 namespace dcfs {
@@ -62,18 +62,10 @@ constexpr std::string_view kRequired[] = {
     "usr/sbin/xfs_io",    "usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
 };
 
-// The Elf64_* structure at `offset` of an ELF file.
-template <typename T>
-absl::StatusOr<T> At(std::string_view elf, uint64_t offset) {
-  if (offset > elf.size() || elf.size() - offset < sizeof(T)) {
-    return DataLossErrorBuilder() << "an ELF file cut short";
-  }
-  return Load<T>(std::span<const char>(elf).subspan(offset));
-}
-
 absl::StatusOr<Elf64_Shdr> Section(std::string_view elf,
                                    const Elf64_Ehdr &header, uint64_t index) {
-  return At<Elf64_Shdr>(elf, header.e_shoff + (index * sizeof(Elf64_Shdr)));
+  return ElfStructureAt<Elf64_Shdr>(
+      elf, header.e_shoff + (index * sizeof(Elf64_Shdr)));
 }
 
 // The library names in the dynamic section `section`, whose strings are in the
@@ -84,7 +76,7 @@ absl::StatusOr<std::vector<std::string>> NeededIn(std::string_view elf,
   std::vector<std::string> names;
   for (uint64_t at = 0; at < section.sh_size; at += sizeof(Elf64_Dyn)) {
     ASSIGN_OR_RETURN(Elf64_Dyn entry,
-                     At<Elf64_Dyn>(elf, section.sh_offset + at));
+                     ElfStructureAt<Elf64_Dyn>(elf, section.sh_offset + at));
     if (entry.d_tag != DT_NEEDED) continue;
     uint64_t start = strings.sh_offset + entry.d_un.d_val;
     size_t end = elf.find('\0', start);
@@ -101,7 +93,7 @@ absl::StatusOr<std::vector<std::string>> NeededIn(std::string_view elf,
 absl::StatusOr<std::vector<std::string>> Needed(std::string_view data) {
   std::vector<std::string> names;
   if (!data.starts_with(std::string_view(ELFMAG, SELFMAG))) return names;
-  ASSIGN_OR_RETURN(Elf64_Ehdr header, At<Elf64_Ehdr>(data, 0));
+  ASSIGN_OR_RETURN(Elf64_Ehdr header, ElfStructureAt<Elf64_Ehdr>(data, 0));
   if (header.e_ident[EI_CLASS] != ELFCLASS64) return names;
   for (uint64_t i = 0; i < header.e_shnum; ++i) {
     ASSIGN_OR_RETURN(Elf64_Shdr section, Section(data, header, i));

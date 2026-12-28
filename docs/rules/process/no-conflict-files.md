@@ -85,8 +85,8 @@ are the redesign's end state, so until its rows land:
   the merged tree (row F1194, Hopper, Main 834's item 1); and the
   `.clang-tidy` lines `//tools:approved_macros -- --write` writes, the
   `docs/rules/google/` stubs `//tools:google_stubs -- --write` writes,
-  `MODULE.bazel.lock` and `third_party/debian/debs.lock` (checked by
-  `//third_party/debian:version_check_test`), which no row moves into land
+  `MODULE.bazel.lock` and `third_party/debian/pinned.json` (checked by
+  `//third_party/debian:pinned_test`), which no row moves into land
   yet.
   (`dcfs/shipped_deps.txt` is not derived: it is a golden that a new
   shipped dependency edits on purpose.)
