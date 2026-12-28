@@ -4,6 +4,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
+load(":debian_packages_test.bzl", "debian_packages_test_suite")
 load(":debian.bzl", "debian_file", "debian_tree")
 load(":guest_rootfs.bzl", "guest_rootfs")
 load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
@@ -137,11 +138,13 @@ cc_binary(
         ":dpkg_status_lib",
         ":tar_entries",
         "//bedrock:span_of",
+        "//bedrock:status",
         "//bedrock:whole_file",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
 )
@@ -310,7 +313,6 @@ cc_binary(
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
-        "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "//bedrock:whole_file",
@@ -450,6 +452,8 @@ no_host_shell_test(
     name = "deb_data_no_host_shell_test",
     target_under_test = "@trixie_guest//busybox-static:data",
 )
+
+debian_packages_test_suite(name = "debian_packages_test")
 
 no_host_shell_test(
     name = "debian_files_no_host_shell_test",

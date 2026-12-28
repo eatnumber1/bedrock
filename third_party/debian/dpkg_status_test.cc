@@ -37,7 +37,7 @@ TEST(DpkgStatusTest, ListsEachPackageAsInstalled) {
       File("control", "Package: b\nVersion: 2"),
   };
   ASSERT_OK_AND_ASSIGN(std::string tar, WriteTar(entries));
-  EXPECT_THAT(DpkgStatus(tar),
+  EXPECT_THAT(DpkgStatus(tar, 2),
               IsOkAndHolds("Package: a\n"
                            "Status: install ok installed\n"
                            "Version: 1\nDescription: x\n more\n\n"
@@ -50,15 +50,16 @@ TEST(DpkgStatusTest, RefusesPackagesThatItCannotList) {
   ASSERT_OK_AND_ASSIGN(
       std::string none,
       WriteTar(std::vector<TarEntry>{File("./md5sums", "0 usr/bin/a\n")}));
-  EXPECT_THAT(DpkgStatus(none), StatusIs(absl::StatusCode::kInvalidArgument,
-                                         HasSubstr("no control file")));
+  EXPECT_THAT(DpkgStatus(none, 1),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("0 control files of 1 packages")));
   for (std::string_view control :
        {"", "Package: a", "Version: 1\nPackage: a"}) {
     ASSERT_OK_AND_ASSIGN(
         std::string tar,
         WriteTar(std::vector<TarEntry>{File("./control", control)}));
-    EXPECT_THAT(DpkgStatus(tar), StatusIs(absl::StatusCode::kInvalidArgument,
-                                          HasSubstr("its package")))
+    EXPECT_THAT(DpkgStatus(tar, 1), StatusIs(absl::StatusCode::kInvalidArgument,
+                                             HasSubstr("its package")))
         << control;
   }
 }

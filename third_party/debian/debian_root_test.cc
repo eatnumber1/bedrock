@@ -96,6 +96,17 @@ TEST_F(DebianRootTest, NothingOfTheMachineIsLeftThere) {
   }
 }
 
+// Whatever links the machine has in its root directory.
+TEST_F(DebianRootTest, TheRestOfTheMachineIsWhereItWas) {
+  ASSERT_OK_AND_ASSIGN(ProgramRun run, Copy(Tree(), "/proc/self/mountinfo"));
+  EXPECT_EQ(run.wait_status, 0) << run.output;
+  std::string file = absl::StrCat(Tree(), "/usr/bin/which");
+  ASSERT_OK_AND_ASSIGN(file, syscalls::realpath(file));
+  ASSERT_OK_AND_ASSIGN(run, Copy(Tree(), file));
+  EXPECT_EQ(run.wait_status, 0) << run.output;
+  EXPECT_THAT(ReadFileToString(Out()), IsOkAndHolds("bin"));
+}
+
 // Bazel's sandbox gives the tree by a path from the directory of the action.
 TEST_F(DebianRootTest, TakesARelativeTree) {
   std::string program;
