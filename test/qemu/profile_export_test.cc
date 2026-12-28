@@ -104,6 +104,15 @@ TEST_F(ProfileExportTest, AnExportThatFailsIsAnError) {
                                  HasSubstr("export failed")));
 }
 
+TEST_F(ProfileExportTest, ProfilesOfNoBinaryAreAnError) {
+  Profile("a.profraw", "DA:1,5");
+  std::string tool = TestEnvironmentValue("FAKE_LLVM_TOOL");
+  EXPECT_THAT(ExportProfiles({.llvm_profdata = tool, .llvm_cov = tool},
+                             Path("raw"), {}, Path("lcov")),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("no binary wrote the profiles")));
+}
+
 TEST_F(ProfileExportTest, AnArtifactFailsTheRunAndIsNamed) {
   Profile("a.profraw", "DA:9,18446744073709551615");
   testing::internal::CaptureStderr();
