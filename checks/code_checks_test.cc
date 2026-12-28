@@ -155,6 +155,50 @@ TEST(NodeHashWithoutReason, PassesOverWhatIsNoUse) {
               IsEmpty());
 }
 
+// These are tests because RE2 and the reader of comments do all the work, on
+// text of any length, and no proof here runs either.
+TEST(SharedOwnershipWithoutReason, RefusesEachUseThatDoesNotSayWhy) {
+  for (std::string_view use :
+       {"std::shared_ptr<Node> a;", "void F(const std::shared_ptr<Node> &a);",
+        "auto a = std::make_shared<Node>();",
+        "auto a = std::make_shared_for_overwrite<int[]>(3);",
+        "auto a = std::allocate_shared<Node>(b);",
+        "std::vector<std::shared_ptr<const Bytes>> a;",
+        "class A : public std::enable_shared_from_this<A> {",
+        "using A = std::shared_ptr<Node>;  // a node"}) {
+    EXPECT_THAT(TextsOfRealRules(SharedOwnershipWithoutReason(
+                    "a/x.cc", absl::StrCat("// Holds a node.\n", use, "\n"))),
+                ElementsAre(AllOf(StartsWith("a/x.cc:2: "),
+                                  HasSubstr("one owner"))))
+        << use;
+  }
+}
+
+TEST(SharedOwnershipWithoutReason, PassesAUseThatSaysWhy) {
+  for (std::string_view text :
+       {"// Shared: the kernel and each coroutine may end last.\n"
+        "using HeldNode = std::shared_ptr<Node>;\n"
+        "HeldNode a;\n",
+        "/* It has two owners, as\n   either thread may end last. */\n"
+        "std::shared_ptr<Node> a;\n"
+        "std::shared_ptr<Node> b;\n",
+        "auto a = std::make_shared<A>();  // the owners are both callbacks\n"}) {
+    EXPECT_THAT(TextsOfRealRules(SharedOwnershipWithoutReason("a/x.cc", text)),
+                IsEmpty())
+        << text;
+  }
+}
+
+TEST(SharedOwnershipWithoutReason, PassesOverWhatOwnsNothingTogether) {
+  EXPECT_THAT(TextsOfRealRules(SharedOwnershipWithoutReason(
+                  "a/x.cc",
+                  "// std::shared_ptr<int> is not used\n"
+                  "const char *s = \"std::shared_ptr<int>\";\n"
+                  "std::unique_ptr<int> a;\n"
+                  "std::weak_ptr<int> b;\n")),
+              IsEmpty());
+}
+
 TEST(UnsafeBufferPragma, RefusesItInCode) {
   EXPECT_THAT(TextsOfRealRules(UnsafeBufferPragma(
                   "a/x.c",

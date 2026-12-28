@@ -217,7 +217,10 @@ cc_library(
         "tidy_good.cc",
     ],
     copts = FIXTURE_COPTS + ["-Wno-misleading-indentation"],
-    deps = [":coroutines_fixture"],
+    deps = [
+        ":coroutines_fixture",
+        "@absl//absl/synchronization",
+    ],
 )
 
 style_findings(
