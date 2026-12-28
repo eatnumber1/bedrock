@@ -337,13 +337,15 @@ cd examples/rules && bazel test //...
 All run on BuildBuddy where `~/.bazelrc` has a key and `common --config=remote`
 ([buildbuddy.bazelrc](buildbuddy.bazelrc)), and on the machine otherwise.
 
-CI (`.github/workflows/ci.yml`) runs them on each pull request and on `main`, on
-BuildBuddy if the repository has the secret `BUILDBUDDY_API_KEY`. Its check
-`guests` has the tests in virtual machines, and `guests-asan`, `guests-ubsan`,
-`guests-msan` and `guests-tsan` have those of `test/qemu` in a sanitizer build.
-Without the key they run none of them and pass with a warning. The tests with
-the tag `requires-root` need root, which they have there. On a machine, run them
-with `--strategy=TestRunner=local --run_under="sudo -E"`.
+CI is one check, `//:presubmit` (`buildbuddy.yaml`), which
+[BuildBuddy](https://www.buildbuddy.io/docs/workflows-config) runs on each pull
+request: all of the above, the tests in virtual machines included. It starts
+from a saved machine whose Bazel has read the tree already, and `main`'s run
+every two hours keeps that machine fresh. A step that fails lets the next ones
+run, and the last step lists those that failed. A pull request from a fork gets
+no key and fails at once. The tests with the tag `requires-root` need root,
+which they have on BuildBuddy. On a machine, run them with
+`--strategy=TestRunner=local --run_under="sudo -E"`.
 
 `--config=asan`, `--config=ubsan`, `--config=msan` and `--config=tsan` build
 with a sanitizer. CI runs the libraries' tests with each, and those in virtual
@@ -351,13 +353,12 @@ machines (`test/bedrock`) with the first three. MemorySanitizer needs a C++
 library built with it (`third_party/libcxx_msan`), which another module can use
 too.
 
-`bazel coverage` with the targets that `.github/workflows/ci.yml` gives it
-measures which lines and branches the tests run. CI's check `coverage` fails if
-that falls below `tools/coverage/floor.txt`, if no test measures a file that the
-floor doesn't name, or if a change lowers the floor or adds such a name. When
-tests raise it, raise the floor to what the check prints. Another project can
-use the same program, `@bedrock//tools/coverage:coverage_floor`, on its own
-report.
+`bazel coverage` with the targets that `buildbuddy.yaml` gives it measures which
+lines and branches the tests run. CI fails if that falls below
+`tools/coverage/floor.txt`, if no test measures a file that the floor doesn't
+name, or if a change lowers the floor or adds such a name. When tests raise it,
+raise the floor to what the check prints. Another project can use the same
+program, `@bedrock//tools/coverage:coverage_floor`, on its own report.
 
 CI also reads the commits of a pull request, with the
 [Weakens check](/groundrules/README.md#the-weakens-check) (`weakens.conf` says
@@ -479,11 +480,11 @@ links lead to files that are only there.
 ## Submitting a change
 
 Changes reach `main` through [Mergify](https://docs.mergify.com/merge-queue/)'s
-merge queue (`.mergify.yml`). When a pull request is reviewed and the
-checks that `.mergify.yml` names pass, put the label `submit` on it. The queue
-tests it on top of `main` and of the pull requests ahead of it, and submits its
-commits by a rebase: each keeps its message, but its id changes. So it holds
-only its own commits, each fit for `main`.
+merge queue (`.mergify.yml`). When a pull request is reviewed and its check
+`//:presubmit` passes, put the label `submit` on it. The queue tests it on top
+of `main` and of the pull requests ahead of it, and submits its commits by a
+rebase: each keeps its message, but its id changes. So it holds only its own
+commits, each fit for `main`.
 
 - A push takes the label off (`.github/workflows/submit-label.yml`). Set it
   again once the new commits are reviewed and that run has ended. If the run
