@@ -10,6 +10,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
+#include "checks/binary_files.h"
 #include "checks/check_names.h"
 #include "checks/comment_names.h"
 #include "checks/exceptions.h"
@@ -19,6 +20,8 @@
 #include "checks/source_checks.h"
 #include "checks/source_checks_on.h"
 #include "checks/source_tree.h"
+#include "checks/style_calls.h"
+#include "checks/test_tiers.h"
 #include "checks/testonly_friends.h"
 #include "checks/third_party_readmes.h"
 #include "checks/tree_refusal.h"
@@ -37,12 +40,16 @@ struct TreeCheck {
 // its next pin.
 std::vector<TreeCheck> Checks() {
   return {
+      TreeCheck{.name = kBinaryFiles, .run = BinaryFiles},
       TreeCheck{.name = kCommentNames, .run = CommentNames},
+      TreeCheck{.name = kExplicitTestTier, .run = ExplicitTestTier},
+      TreeCheck{.name = kKernelCitationForm, .run = KernelCitationForm},
       TreeCheck{.name = kNoTestonlyFriends, .run = NoTestonlyFriends},
       TreeCheck{.name = kRepoLineCitations, .run = RepoLineCitations},
       TreeCheck{.name = kRuleLinks, .run = RuleLinks},
       TreeCheck{.name = kSourceChecksOn, .run = SourceChecksOn},
       TreeCheck{.name = kSpdxLicenses, .run = SpdxLicenses},
+      TreeCheck{.name = kStyleFindingsLast, .run = StyleFindingsLast},
       TreeCheck{.name = kThirdPartyReadmes, .run = ThirdPartyReadmes},
       TreeCheck{.name = kWarningSuppressions, .run = WarningSuppressions},
   };

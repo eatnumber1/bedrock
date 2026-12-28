@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The test that a program references no symbol that its project bans."""
 
-load("@rules_cc//cc:defs.bzl", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
 load(":linked_objects.bzl", "linked_objects", "unoptimized_binary")
 
 # An instrumented program is not the one that is shipped, and the runtime may
@@ -46,7 +46,13 @@ SYMBOL_TOOLS_ENV = {
     ]),
 }
 
-def banned_symbols_test(name, binary, deny_list, **kwargs):
+# The list of what waits by the clock.
+NO_TIMERS = str(Label("//tools/banned_symbols:no_timers.txt"))
+
+# The list of the C and C++ runtimes that every program links.
+USUAL_INPUTS = str(Label("//tools/banned_symbols:usual_inputs.txt"))
+
+def banned_symbols_test(name, binary, deny_list = None, shared_lists = [], **kwargs):
     """Fails if a program or a library that it links references a banned symbol.
 
     It fails too for a line of the list that allows nothing, or that names no
@@ -57,11 +63,15 @@ def banned_symbols_test(name, binary, deny_list, **kwargs):
     Args:
         name: the test's name.
         binary: a cc_binary.
-        deny_list: the file with the list (banned_symbols.h).
+        deny_list: the file with the project's list (banned_symbols.h), if it
+            has one.
+        shared_lists: lists for the programs of any project, such as NO_TIMERS.
+            A line of theirs may allow nothing.
         **kwargs: for the cc_test.
     """
     objects = name + "_objects"
     unoptimized = name + "_binary"
+    own = [deny_list] if deny_list else []
     linked_objects(
         name = objects,
         testonly = True,
@@ -76,13 +86,41 @@ def banned_symbols_test(name, binary, deny_list, **kwargs):
         name = name,
         size = kwargs.pop("size", "small"),
         timeout = kwargs.pop("timeout", "moderate"),
-        data = [deny_list, objects, unoptimized] + SYMBOL_TOOLS_DATA,
+        data = [objects, unoptimized] + own + shared_lists + SYMBOL_TOOLS_DATA,
         env = SYMBOL_TOOLS_ENV | {
             "BINARY": "$(rootpath %s)" % unoptimized,
             "BINARY_OBJECTS": "$(rootpath %s)" % objects,
-            "DENY_LIST": "$(rootpath %s)" % deny_list,
+            "DENY_LIST": " ".join(["$(rootpath %s)" % file for file in own]),
+            "SHARED_LISTS": " ".join([
+                "$(rootpath %s)" % shared
+                for shared in shared_lists
+            ]),
         },
         target_compatible_with = _PLAIN_BUILD,
         deps = [Label("//tools/banned_symbols:banned_symbols_test_lib")],
+        **kwargs
+    )
+
+def banned_symbols_in_libraries_test(name, libraries, shared_lists, **kwargs):
+    """The banned_symbols_test of a program that only links `libraries`.
+
+    It is for a project that ships libraries.
+
+    Args:
+        name: the test's name.
+        libraries: the cc_library targets.
+        shared_lists: as for banned_symbols_test. USUAL_INPUTS is added.
+        **kwargs: for the banned_symbols_test.
+    """
+    cc_binary(
+        name = name + "_program",
+        testonly = True,
+        srcs = [Label("//tools/banned_symbols:testonly/empty_main.cc")],
+        deps = libraries,
+    )
+    banned_symbols_test(
+        name = name,
+        binary = name + "_program",
+        shared_lists = shared_lists + [USUAL_INPUTS],
         **kwargs
     )

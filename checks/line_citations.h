@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The check of the places that cite this repository by a line.
+// The checks of the places that cite this repository or the kernel by a line.
 #ifndef GROUNDRULES_CHECKS_LINE_CITATIONS_H_
 #define GROUNDRULES_CHECKS_LINE_CITATIONS_H_
 
@@ -16,6 +16,12 @@ namespace groundrules {
 // captures/ and what is under third_party/
 // (docs/rules/style/cite-by-symbol.md).
 std::vector<TreeRefusal> RepoLineCitations(const SourceTree &tree);
+
+// The prose and the comments of a project cite a file of the kernel by a symbol
+// or alone, never by a line, and never below a directory where a developer
+// keeps the kernel (kernel_paths.h). A review or a report may have the lines
+// (docs/rules/style/kernel-citation-form.md).
+std::vector<TreeRefusal> KernelCitationForm(const SourceTree &tree);
 
 }  // namespace groundrules
 

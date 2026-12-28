@@ -1,7 +1,7 @@
 ---
 id: rule-no-test-peers
 kind: local
-mechanized: [style_matcher:friend_of_testonly, repo_shape:no_testonly_friends]
+mechanized: [style_matcher:friend_of_testonly, groundrules:no_testonly_friends]
 audience: [author, style-review, correctness]
 strength: rule
 section: 8
@@ -28,5 +28,5 @@ the invariant checks' hooks a `Bookkeeping` view
 reaches edits a copy (`FakeBookkeeping` (dcfs/testonly),
 `InvariantChecker::TamperBookkeeping`).
 `tools/style_matchers/friend_of_testonly.query` fails the build on such a
-`friend` of a class, and `repo_shape:no_testonly_friends` on one of a class
+`friend` of a class, and `groundrules:no_testonly_friends` on one of a class
 template or a free function, by name.

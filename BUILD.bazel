@@ -23,7 +23,6 @@ OWN_RULES = [
     "docs/rules/style/no-blocking-in-coroutines.md",
     "docs/rules/style/one-coroutine-library.md",
     "docs/rules/style/references-in-coroutines.md",
-    "docs/rules/style/structural-style-checks.md",
     "docs/rules/style/syscall-helpers-not-in-syscalls.md",
     "docs/rules/style/unqualified-dcfs-names.md",
 ]
@@ -36,6 +35,16 @@ filegroup(
         exclude = OWN_RULES,
     ),
     visibility = ["//visibility:public"],
+)
+
+# What the pages of a project may link: the rules and their index.
+filegroup(
+    name = "linked_rules",
+    srcs = [
+        "docs/rules/index.md",
+        ":rules",
+    ],
+    visibility = ["//checks:__pkg__"],
 )
 
 # The page that a project's AGENTS.md links for the rules that are not on it.

@@ -459,6 +459,7 @@ absl::Status setrlimit(int resource, const struct rlimit &limit) {
 absl::StatusOr<short> poll(const FileDescriptor &fd, short events,
                            int timeout_ms) {
   struct pollfd pfd = {.fd = FdAccess::Get(fd), .events = events, .revents = 0};
+  // The caller's timeout.
   const int n = ::poll(&pfd, 1, timeout_ms);
   if (n == -1) {
     return ErrnoToStatus(errno, absl::StrCat("poll(", FdAccess::Get(fd), ")"));
@@ -477,6 +478,7 @@ absl::StatusOr<int> poll(std::span<PollEntry> fds, absl::Duration timeout) {
                  .events = fds[i].events,
                  .revents = 0};
   }
+  // The caller's timeout.
   int n = ::poll(polled.data(), polled.size(), *timeout_ms);
   if (n == -1) {
     return ErrnoToStatus(errno, absl::StrCat("poll of ", fds.size(), " fds"));

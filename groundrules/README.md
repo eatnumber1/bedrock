@@ -120,8 +120,9 @@ parser/old.cc | why it stays for now | confession_comments | 2
 ```
 
 A row without a reason or with the name of no check fails, and so does a count
-that is higher than what the file has. `grows_tool`, below, guards what is
-added.
+that is higher than what the file has. So does any row for
+`absl_prefixed_status_macros`, which has no exceptions (russ, 2026-12-28).
+`grows_tool`, below, guards what is added.
 
 The checks of C and C++ code are:
 
@@ -133,6 +134,9 @@ The checks of C and C++ code are:
   [the shipped binary does not run](/docs/rules/style/abseil-logging.md);
 - `duplicate_tests`: a test with [the body of
   another](/docs/rules/style/test-each-behaviour-one-way.md) in its file;
+- `errno_outside_wrappers`: `errno` in C++ that [returns no
+  status](/docs/rules/style/status-only-error-channel.md) for it. The files
+  named `syscalls*` and `backing_syscalls*` are the wrappers, their tests not;
 - `fixed_arrays`: a local `std::vector` or `std::string`
   [sized once](/docs/rules/style/fixed-arrays.md), outside tests;
 - `neighbour_tests`: a test that [only expects other
@@ -145,6 +149,9 @@ The checks of C and C++ code are:
 - `shared_ownership_without_reason`: a `std::shared_ptr`, or what makes one, with
   no comment on [why one owner is not
   enough](/docs/rules/style/shared-ownership.md);
+- `time_verdicts`: a test that compares how long something took, with no comment
+  that says why [load cannot fail
+  it](/docs/rules/style/load-agnostic-tests.md);
 - `unsafe_buffer_pragma`: a pragma that silences `-Wunsafe-buffer-usage`
   [in place of SpanOf](/docs/rules/style/span-of-factory.md);
 - `variant_tests`: a test that differs [only in its
@@ -156,6 +163,9 @@ Those of C, C++, shell and Python code are:
 - `unseeded_random`: a generator without a seed, or a read of `/dev/urandom` or
   the like, whose [failure nobody can
   repeat](/docs/rules/process/nonreproducible-failure-ratchet.md);
+- `wait_timeouts`: a `poll`, an `epoll_wait` or another wait that a timeout can
+  end, with no comment that says [what cannot
+  signal](/docs/rules/style/no-timers.md). It reads C and C++;
 - `waiting_loops`: a loop that sleeps or counts attempts, with no comment that
   says [who approved it](/docs/rules/style/no-retry-loops.md) or why nothing
   better can be known.
@@ -194,6 +204,8 @@ Those of text are:
   comment `# not reproducible: REASON` above it;
 - `shell_in_the_tree`: [a shell script](/docs/rules/style/cpp-over-shell.md),
   or the shebang of one in another file;
+- `shell_sleeps`: a script that waits by `sleep` and [not for the
+  event](/docs/rules/style/no-timers.md);
 - `shrink_only_markers`: a `.txt` list that does not say [whether it only
   shrinks](/docs/rules/process/test-weakening.md);
 - `split_code_spans`: a code span that a line break splits.
@@ -204,16 +216,28 @@ Those of the whole tree are:
   buildifier writes it](/docs/rules/style/bazel-style.md).
   `bazel run @bedrock//format` formats them all. Leave a blank
   line after the licence line, or it can move the licence off line 1;
+- `explicit_test_tier`: a test in a BUILD or .bzl file that does not give [its
+  size and its timeout](/docs/rules/style/test-tiers.md), or a guest test
+  that gives a timeout;
+- `kernel_citation_form`: prose or a comment that cites [a line of the
+  kernel](/docs/rules/style/kernel-citation-form.md), or a copy of the kernel
+  on a developer's machine;
 - `no_testonly_friends`: a class whose friend is [a template or a function of a
   file of tests](/docs/rules/style/no-test-only-things.md);
 - `repo_line_citations`: prose or a comment that cites a file of the project
   [by a line](/docs/rules/style/cite-by-symbol.md);
-- `rule_links`: a rule file links a file that does not exist;
+- `binary_files`: a file that git holds for
+  [binary](/docs/rules/style/no-binary-blobs.md). A row for one says when russ
+  approved it: "russ, " and the date;
+- `rule_links`: a rule file or AGENTS.md links a file that does not exist;
 - `source_checks_on`: the project's `.bazelrc` lacks the line given above;
 - `spdx_licenses`: a source that does not
   [name its licence](/docs/rules/licenses/spdx-licenses.md) on its first line.
   A project with code under another licence than ours lists the licence in
   `tools/licenses_allowed.txt` and the file in `tools/third_party_files.txt`;
+- `style_findings_last`: a build file with a C++ target that does not end with
+  [`style_findings_here()`](/docs/rules/style/structural-style-checks.md), or
+  whose findings no `style_checks_test` has;
 - `third_party_readmes`: a directory of `third_party/` that [has no
   `README.md`](/docs/rules/style/third-party-by-bazel.md);
 - `warning_suppressions`: a flag or a pragma that [silences a
@@ -249,6 +273,9 @@ target in its `.bazelrc`. What nobody ships may link anything:
 build --@bedrock//checks:licenses=//tools:licenses
 build --@bedrock//checks:not_shipped=//examples/...
 ```
+
+It refuses a source of a `cc_library` that defines `main` and [names a
+flag](/docs/rules/style/flags-in-main-only.md).
 
 Last, it refuses a target whose command lines let [a
 warning](/docs/rules/style/warnings-are-errors.md) or [an
@@ -383,7 +410,7 @@ link to the build on BuildBuddy.
 ## Not here yet
 
 A few rules name a file that a project must have, such as the
-`tools/licenses.json` of [no GPL
+`tools/licenses.bzl` of [no GPL
 linking](/docs/rules/licenses/gpl-no-linking.md). Those files, and what reads
 them, are only in dcfs.
 

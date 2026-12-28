@@ -111,21 +111,51 @@ cc_library(
     ],
 )
 
-cc_binary(
-    name = "diff_coverage",
-    srcs = ["diff_coverage_main.cc"],
-    features = STATIC_PROGRAM,
+cc_library(
+    name = "diff_coverage_command",
+    srcs = ["diff_coverage_command.cc"],
+    hdrs = ["diff_coverage_command.h"],
     visibility = ["//visibility:public"],
     deps = [
         ":diff_coverage_lib",
         ":git_range",
         ":judge",
         "//bedrock:environment",
-        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:whole_file",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "diff_coverage",
+    srcs = ["diff_coverage_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":diff_coverage_command",
+        "//bedrock:span_of",
         "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "unchanged_lines_command",
+    srcs = ["unchanged_lines_command.cc"],
+    hdrs = ["unchanged_lines_command.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":git_range",
+        ":unchanged_lines_lib",
+        "//bedrock:environment",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -140,19 +170,9 @@ cc_binary(
     features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
-        ":git_range",
-        ":unchanged_lines_lib",
-        "//bedrock:environment",
+        ":unchanged_lines_command",
         "//bedrock:span_of",
-        "//bedrock:status",
-        "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
     ],
 )
 

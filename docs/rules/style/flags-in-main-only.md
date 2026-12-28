@@ -1,7 +1,7 @@
 ---
 id: rule-flags-in-main-only
 kind: local
-mechanized: [//tools:style_checks_test, style_matcher:flags_outside_main, repo_shape:library_defines_main, //tools:repo_shape_test]
+mechanized: [//tools:style_checks_test, style_matcher:flags_outside_main, //checks:defs.bzl]
 audience: [author, style-review]
 strength: rule
 section: 1.2
@@ -38,7 +38,8 @@ unit, and that file defines a function named `main`. A flag in a library,
 in a header, in a file whose `main` is in a header, or in a test's own
 source (its main is gtest_main's) is refused; no allowlist (25.20). So
 that a library cannot become a main file by gaining one,
-`library_defines_main` (`//tools/repo_shape:graph_test`) refuses a
+`LibraryDefinesMain` (`//checks:library_mains`), which reads every target that
+is built, refuses a
 `.cc` source of a `cc_library` that defines `main` and names a flag; a
 library with a `main` and no flag is allowed by design (the runner of
 generated tests, as `gtest_main` is).

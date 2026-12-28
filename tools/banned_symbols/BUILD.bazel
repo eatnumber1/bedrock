@@ -4,8 +4,11 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load(
     ":banned_symbols_test.bzl",
+    "NO_TIMERS",
     "SYMBOL_TOOLS_DATA",
     "SYMBOL_TOOLS_ENV",
+    "USUAL_INPUTS",
+    "banned_symbols_in_libraries_test",
     "banned_symbols_test",
 )
 load(":linked_objects.bzl", "linked_objects")
@@ -105,6 +108,45 @@ banned_symbols_test(
     name = "banned_symbols_test",
     binary = ":fixture_that_is_good",
     deny_list = "fixture.txt",
+)
+
+exports_files([
+    "no_timers.txt",
+    "testonly/empty_main.cc",
+    "usual_inputs.txt",
+])
+
+banned_symbols_in_libraries_test(
+    name = "no_timers_test",
+    libraries = [
+        "//bedrock:blocking",
+        "//bedrock:context_switches",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:termination_signals",
+        "//bedrock:thread",
+        "//bedrock:whole_file",
+    ],
+    shared_lists = [NO_TIMERS],
+)
+
+cc_binary(
+    name = "no_timers_fixture",
+    testonly = True,
+    srcs = ["testonly/no_timers_fixture.cc"],
+    deps = [
+        "//bedrock:syscalls",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/synchronization",
+    ],
+)
+
+# The shared list as if it were the project's: each line allows something.
+banned_symbols_test(
+    name = "no_timers_list_test",
+    binary = ":no_timers_fixture",
+    deny_list = "no_timers.txt",
+    shared_lists = [USUAL_INPUTS],
 )
 
 style_findings_here()

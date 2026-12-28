@@ -70,6 +70,7 @@ cc_binary(
 cc_test(
     name = "bounded_work_unit_test",
     size = "small",
+    timeout = "short",
     srcs = ["bounded_work_unit_test.cc"],
     deps = [
         ":bounded_work",

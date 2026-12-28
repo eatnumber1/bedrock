@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -17,8 +18,10 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/status.h"
+#include "checks/check_names.h"
 #include "groundrules/refusal.h"
 #include "grows/grows.h"
+#include "re2/re2.h"
 
 namespace groundrules {
 namespace {
@@ -48,6 +51,17 @@ absl::StatusOr<Exception> ReadRow(int number, std::string_view line,
   if (row.reason.empty()) return WrongRow(number, line, "has no reason");
   if (!absl::c_linear_search(checks, row.check)) {
     return WrongRow(number, line, "names no check of groundrules");
+  }
+  if (absl::c_linear_search(ChecksWithoutExceptions(), row.check)) {
+    return WrongRow(number, line, "names a check that has no exceptions");
+  }
+  // Only russ approves one (docs/rules/style/no-binary-blobs.md).
+  static const absl::NoDestructor<RE2> kApproval(
+      R"(\bruss, \d{4}-\d{2}-\d{2}\b)");
+  if (row.check == kBinaryFiles && !RE2::PartialMatch(row.reason, *kApproval)) {
+    return WrongRow(number, line,
+                    "lets a binary file in without `russ, YYYY-MM-DD`, the day "
+                    "of the approval");
   }
   if (!absl::SimpleAtoi(fields.back(), &row.count) || row.count < 1) {
     return WrongRow(number, line, "has no count above zero");

@@ -13,13 +13,18 @@ inline constexpr std::string_view kAbslPrefixedStatusMacros =
 inline constexpr std::string_view kAbslStdAliases = "absl_std_aliases";
 inline constexpr std::string_view kAsciiOnly = "ascii_only";
 inline constexpr std::string_view kBazelFormat = "bazel_format";
+inline constexpr std::string_view kBinaryFiles = "binary_files";
 inline constexpr std::string_view kCodeAfterMain = "code_after_main";
 inline constexpr std::string_view kCommentNames = "comment_names";
 inline constexpr std::string_view kConfessionComments = "confession_comments";
 inline constexpr std::string_view kDebugLogging = "debug_logging";
 inline constexpr std::string_view kDuplicateTests = "duplicate_tests";
+inline constexpr std::string_view kErrnoOutsideWrappers =
+    "errno_outside_wrappers";
+inline constexpr std::string_view kExplicitTestTier = "explicit_test_tier";
 inline constexpr std::string_view kFirstPersonInDocs = "first_person_in_docs";
 inline constexpr std::string_view kFixedArrays = "fixed_arrays";
+inline constexpr std::string_view kKernelCitationForm = "kernel_citation_form";
 inline constexpr std::string_view kLongCommentBlocks = "long_comment_blocks";
 inline constexpr std::string_view kLongLines = "long_lines";
 inline constexpr std::string_view kMarkdownForm = "markdown_form";
@@ -37,16 +42,20 @@ inline constexpr std::string_view kRuleLinks = "rule_links";
 inline constexpr std::string_view kSharedOwnershipWithoutReason =
     "shared_ownership_without_reason";
 inline constexpr std::string_view kShellInTheTree = "shell_in_the_tree";
+inline constexpr std::string_view kShellSleeps = "shell_sleeps";
 inline constexpr std::string_view kShrinkOnlyMarkers = "shrink_only_markers";
 inline constexpr std::string_view kSourceChecksOn = "source_checks_on";
 inline constexpr std::string_view kSpdxLicenses = "spdx_licenses";
 inline constexpr std::string_view kSplitCodeSpans = "split_code_spans";
 inline constexpr std::string_view kStepNumbersInComments =
     "step_numbers_in_comments";
+inline constexpr std::string_view kStyleFindingsLast = "style_findings_last";
 inline constexpr std::string_view kThirdPartyReadmes = "third_party_readmes";
+inline constexpr std::string_view kTimeVerdicts = "time_verdicts";
 inline constexpr std::string_view kUnsafeBufferPragma = "unsafe_buffer_pragma";
 inline constexpr std::string_view kUnseededRandom = "unseeded_random";
 inline constexpr std::string_view kVariantTests = "variant_tests";
+inline constexpr std::string_view kWaitTimeouts = "wait_timeouts";
 inline constexpr std::string_view kWaitingLoops = "waiting_loops";
 inline constexpr std::string_view kWarningSuppressions = "warning_suppressions";
 
@@ -55,13 +64,17 @@ inline std::vector<std::string_view> CheckNames() {
           kAbslStdAliases,
           kAsciiOnly,
           kBazelFormat,
+          kBinaryFiles,
           kCodeAfterMain,
           kCommentNames,
           kConfessionComments,
           kDebugLogging,
           kDuplicateTests,
+          kErrnoOutsideWrappers,
+          kExplicitTestTier,
           kFirstPersonInDocs,
           kFixedArrays,
+          kKernelCitationForm,
           kLongCommentBlocks,
           kLongLines,
           kMarkdownForm,
@@ -76,17 +89,27 @@ inline std::vector<std::string_view> CheckNames() {
           kRuleLinks,
           kSharedOwnershipWithoutReason,
           kShellInTheTree,
+          kShellSleeps,
           kShrinkOnlyMarkers,
           kSourceChecksOn,
           kSpdxLicenses,
           kSplitCodeSpans,
           kStepNumbersInComments,
+          kStyleFindingsLast,
           kThirdPartyReadmes,
+          kTimeVerdicts,
           kUnsafeBufferPragma,
           kUnseededRandom,
           kVariantTests,
+          kWaitTimeouts,
           kWaitingLoops,
           kWarningSuppressions};
+}
+
+// The checks of which a project's list can let nothing be broken, and which it
+// cannot turn off.
+inline std::vector<std::string_view> ChecksWithoutExceptions() {
+  return {kAbslPrefixedStatusMacros};
 }
 
 }  // namespace groundrules

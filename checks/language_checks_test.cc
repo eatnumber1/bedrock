@@ -111,6 +111,32 @@ TEST(ShellInTheTree, PassesOverAFileThatQuotesAShebang) {
   }
 }
 
+// No proof, and none tried: what is read is found by regular expressions, and
+// crux-llvm has no stand-in for RE2.
+TEST(ShellSleeps, RefusesEachSleepWithAnArgument) {
+  EXPECT_THAT(TextsOfRealRules(ShellSleeps("a/x.sh",
+                                           "sleep 1\n"
+                                           "\tsleep 0.1\n"
+                                           "sleep \"$n\"\n"
+                                           "f() { sleep $n; }\n"
+                                           "x && sleep 2\n")),
+              ElementsAre(StartsWith("a/x.sh:1: waits by the clock"),
+                          StartsWith("a/x.sh:2: "), StartsWith("a/x.sh:3: "),
+                          StartsWith("a/x.sh:4: "), StartsWith("a/x.sh:5: ")));
+}
+
+// No proof, and none tried: what is read is found by regular expressions, and
+// crux-llvm has no stand-in for RE2.
+TEST(ShellSleeps, PassesOverTheWordAndComments) {
+  EXPECT_THAT(TextsOfRealRules(ShellSleeps("a/x.sh",
+                                           "echo hi # sleep 2\n"
+                                           "sleeping 5\n"
+                                           "  # sleep 5\n"
+                                           "grep \"disk sleep)\" f\n"
+                                           "require sleep sort\n")),
+              IsEmpty());
+}
+
 TEST(PythonFrozen, RefusesAFile) {
   EXPECT_THAT(TextsOfRealRules(PythonFrozen("tools/b.py", "")),
               ElementsAre(AllOf(StartsWith("tools/b.py: is new Python"),

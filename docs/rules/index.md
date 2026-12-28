@@ -39,8 +39,8 @@
 
 - [No AGPL, GPL or LGPL is linked into a shipped binary](/docs/rules/licenses/gpl-no-linking.md):
   A shipped binary must not link an AGPL library, a GPL library or an LGPL
-  library statically. `tools/licenses.json` must list each linked label.
-  `tools/licenses.json` must list each GPL file by the label of the GPL file. A
+  library statically. `tools/licenses.bzl` must list each linked label.
+  `tools/licenses.bzl` must list each GPL file by the label of the GPL file. A
   shipped binary may contain the start-up objects of glibc.
 - [From a header under the LGPL, only what its licence leaves unrestricted](/docs/rules/licenses/lgpl-header-layouts.md):
   A shipped binary may use an LGPL header only for a layout, a number, a short
@@ -405,6 +405,9 @@
 - [Include what you use, enforced](/docs/rules/style/include-what-you-use.md): A
   Bazel target must not include the header of an indirect dependency. Code must
   not contain an unused include.
+- [How to cite the kernel](/docs/rules/style/kernel-citation-form.md): A kernel
+  citation must name the path and the version. A kernel citation should name the
+  symbol. A kernel citation must not name a line.
 - [Tests are load-agnostic](/docs/rules/style/load-agnostic-tests.md): The
   verdict of a test must not depend on the load or the speed of the host. A test
   must decide from a count of events or an event. A test may use a time only as
@@ -441,6 +444,8 @@
   coverage baseline, the commit must cite a coverage run. A test must cover each
   new line. When: Your change adds code, deletes tests or moves the coverage
   numbers.
+- [No binary blobs](/docs/rules/style/no-binary-blobs.md): A commit must not add
+  a binary file without the approval of russ.
 - [No char * for strings](/docs/rules/style/no-char-pointer-strings.md): Code
   must not use `char*` for a string. Only an entry point or an exit point may
   convert a `char*` string.
@@ -611,6 +616,9 @@
   must not use `status.message()`. Code must serialize a `Status` with
   `SerializeStatus`. Code must not rebuild a `Status` from the parts of the
   `Status`. Code must print a `Status` that is an answer with `StatusToString`.
+- [Status is the only error channel](/docs/rules/style/status-only-error-channel.md):
+  A function must return an error as an `absl::Status` or a `StatusOr`. Code
+  must not use `errno` outside a syscall wrapper.
 - [Return a failed Status or log, never both](/docs/rules/style/status-or-log.md):
   A function must not log a returned error. When code consumes an error, the
   code must log the error once. A log line must hold the `Status` instead of the
@@ -621,6 +629,10 @@
 - [std::string_view and std::optional](/docs/rules/style/std-optional-string-view.md):
   Code must use `std::string_view` instead of `absl::string_view`. Code must use
   `std::optional` instead of `absl::optional`.
+- [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md):
+  An author must fix a clang-tidy finding in the code. When no fix exists, the
+  author may use `NOLINT` with a reason. A commit must not grow
+  `tools/style_checks_allow.txt`.
 - [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md): The
   shared state of a test suite must be an `absl::NoDestructor` or a
   `::testing::Environment`.
@@ -650,6 +662,10 @@
 - [Test a debug string by its fields](/docs/rules/style/test-strings-by-fields.md):
   A test of a log string must check each important field. A test of a log string
   must not check the whole log string.
+- [Test tiers](/docs/rules/style/test-tiers.md): A test must have an explicit
+  size. A host test must have an explicit timeout. A guest test must not have an
+  explicit timeout. An author must choose the size of a test by the measured
+  duration.
 - [Tests may crash on what is not under test](/docs/rules/style/tests-may-crash.md):
   When the setup of a test fails, the test may crash. An `EXPECT_*` or an
   `ASSERT_*` should check a tested property.

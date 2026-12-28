@@ -160,11 +160,10 @@ std::vector<Refusal> CodeAfterMain(std::string_view path,
 
 std::vector<Refusal> FirstPersonInDocs(std::string_view path,
                                        std::string_view text) {
-  if (IsGeneratedPage(text)) return {};
   return RefuseLines(
       path, FirstPersonLines(text),
       {.what = "is in the first person",
-       .fix = "rewrite the sentence without I, we, our or us",
+       .fix = FixOf(text, "rewrite the sentence without I, we, our or us"),
        .rule = Rule("docs/rules/style/no-first-person-in-reference-docs.md")});
 }
 

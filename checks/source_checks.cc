@@ -23,6 +23,8 @@
 #include "checks/source_tree.h"
 #include "checks/test_case_checks.h"
 #include "checks/text_checks.h"
+#include "checks/time_verdict_checks.h"
+#include "checks/wait_timeout_checks.h"
 #include "checks/waiting_loop_checks.h"
 #include "groundrules/refusal.h"
 #include "re2/re2.h"
@@ -73,6 +75,21 @@ bool IsPython(std::string_view path) { return path.ends_with(".py"); }
 
 bool IsOurs(std::string_view path) { return !path.starts_with("third_party/"); }
 
+bool IsOurCompiledCode(std::string_view path) {
+  return IsOurs(path) && (IsCxxFile(path) || path.ends_with(".c"));
+}
+
+// C has no status to return.
+bool IsOurCxx(std::string_view path) { return IsOurs(path) && IsCxxFile(path); }
+
+// What a test runs to its verdict. The harness around it, in test/ too, ends a
+// hang by the clock.
+bool IsOurVerdictCode(std::string_view path) {
+  return IsOurCompiledCode(path) &&
+         (IsTest(path) || absl::StrContains(path, "/testonly/") ||
+          path.starts_with("test/qemu/guest/"));
+}
+
 // A page of docs/ is no list that a check reads.
 bool MayBeList(std::string_view path) {
   return path.ends_with(".txt") && !path.starts_with("docs/");
@@ -80,11 +97,15 @@ bool MayBeList(std::string_view path) {
 
 bool IsBzl(std::string_view path) { return path.ends_with(".bzl"); }
 
+// The first process of a guest is a script with no suffix.
+bool IsOurScript(std::string_view path) {
+  return IsOurs(path) && (path.ends_with(".sh") || BaseName(path) == "init");
+}
+
 // A script, or code that is compiled, but for what is not ours.
 bool IsOurProgram(std::string_view path) {
-  return IsOurs(path) &&
-         (IsReadByChecks(path) || IsPython(path) || path.ends_with(".awk") ||
-          path.ends_with(".sh") || BaseName(path) == "init");
+  return IsOurs(path) && (IsReadByChecks(path) || IsPython(path) ||
+                          path.ends_with(".awk") || IsOurScript(path));
 }
 
 // Whether the long lines and the split spans of `path` are ours to mend. A rule
@@ -135,6 +156,9 @@ std::vector<SourceCheck> Checks() {
           .name = kDebugLogging, .run = DebugLogging, .reads = IsReadByChecks},
       SourceCheck{
           .name = kDuplicateTests, .run = DuplicateTests, .reads = IsTest},
+      SourceCheck{.name = kErrnoOutsideWrappers,
+                  .run = ErrnoOutsideWrappers,
+                  .reads = IsOurCxx},
       SourceCheck{.name = kFirstPersonInDocs,
                   .run = FirstPersonInDocs,
                   .reads = IsReferencePage},
@@ -168,6 +192,8 @@ std::vector<SourceCheck> Checks() {
                   .reads = IsReadByChecks},
       SourceCheck{
           .name = kShellInTheTree, .run = ShellInTheTree, .reads = IsAny},
+      SourceCheck{
+          .name = kShellSleeps, .run = ShellSleeps, .reads = IsOurScript},
       SourceCheck{.name = kShrinkOnlyMarkers,
                   .run = ShrinkOnlyMarkers,
                   .reads = MayBeList},
@@ -177,6 +203,9 @@ std::vector<SourceCheck> Checks() {
       SourceCheck{.name = kStepNumbersInComments,
                   .run = StepNumbersInComments,
                   .reads = HasKnownComments},
+      SourceCheck{.name = kTimeVerdicts,
+                  .run = TimeVerdictsExplained,
+                  .reads = IsOurVerdictCode},
       SourceCheck{.name = kUnsafeBufferPragma,
                   .run = UnsafeBufferPragma,
                   .reads = IsReadByChecks},
@@ -184,6 +213,9 @@ std::vector<SourceCheck> Checks() {
                   .run = UnseededRandom,
                   .reads = IsOurProgram},
       SourceCheck{.name = kVariantTests, .run = VariantTests, .reads = IsTest},
+      SourceCheck{.name = kWaitTimeouts,
+                  .run = WaitTimeoutsExplained,
+                  .reads = IsOurCompiledCode},
       SourceCheck{.name = kWaitingLoops,
                   .run = WaitingLoopsExcused,
                   .reads = HasKnownLoops},

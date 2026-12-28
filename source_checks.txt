@@ -2,36 +2,68 @@
 # (groundrules/README.md, "The checks of the files").
 # shrink-only: bar-count
 bedrock/BUILD.bazel | older than the check | step_numbers_in_comments | 1
+bedrock/BUILD.bazel | tests from before the rule | explicit_test_tier | 3
 bedrock/blocking.h | older than the check | no_test_only_comments | 1
+bedrock/capability_set.h | lines from before the rule | kernel_citation_form | 1
+bedrock/credentials.h | lines from before the rule | kernel_citation_form | 1
 bedrock/escape.h | older than the check | long_comment_blocks | 1
 bedrock/fork_split.h | older than the check | step_numbers_in_comments | 1
+bedrock/proc_status.cc | lines from before the rule | kernel_citation_form | 1
+bedrock/proc_status.h | lines from before the rule | kernel_citation_form | 1
 bedrock/proc_status.h | older than the check | step_numbers_in_comments | 1
 bedrock/proof/proved_test.bzl | older than the check | long_lines | 8
 bedrock/proof/proved_test.h | older than the check | no_test_only_comments | 1
 bedrock/span_of.h | the one place that may silence the warning | unsafe_buffer_pragma | 2
+bedrock/sqlite_durable_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
+bedrock/sqlite_files_at.cc | SQLite reads the errno of the calls that this makes for it | errno_outside_wrappers | 2
+bedrock/sqlite_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
+bedrock/subprocess_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
+bedrock/syscalls.h | lines from before the rule | kernel_citation_form | 2
 bedrock/syscalls.h | the wrapper of getrandom(2) itself | unseeded_random | 2
 bedrock/syscalls_proof/BUILD.bazel | older than the check | long_lines | 1
+bedrock/syscalls_proof/BUILD.bazel | tests from before the rule | explicit_test_tier | 5
 bedrock/syscalls_proof/backing_syscalls_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/dirents_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/libc_rewrite.bzl | older than the check | long_lines | 1
 bedrock/syscalls_proof/subprocess_child_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/subprocess_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/syscalls_proof_test.cc | older than the check | long_comment_blocks | 1
+bedrock/syscalls_proof/syscalls_proof_test.cc | proves the wrapper of poll(2) for any timeout | wait_timeouts | 1
+bedrock/termination_signals_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
+bedrock/testonly/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
 bedrock/tsan_fork.cc | older than the check | no_test_only_comments | 1
 bedrock/whole_file.h | older than the check | fixed_arrays | 1
 bedrock/whole_file.h | older than the check | no_test_only_comments | 1
+checks/BUILD.bazel | tests from before the rule | explicit_test_tier | 35
 checks/code_checks.cc | names the sources that the check refuses | unseeded_random | 1
 checks/code_checks_test.cc | plants the sources that the check refuses | unseeded_random | 8
 checks/source_checks_test.cc | plants a source that the check refuses | unseeded_random | 1
+commits/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
+docs/rules/design/reuse-existing-paths.md | lines from before the rule | kernel_citation_form | 2
+docs/rules/style/pidfds-over-pids.md | lines from before the rule | kernel_citation_form | 5
+docs/style.md | a page that dircachefs generates | first_person_in_docs | 2
 docs/style.md | a page that dircachefs generates | long_lines | 1
 docs/style.md | a page that dircachefs generates | split_code_spans | 1
 examples/no_daemon/BUILD.bazel | older than the check | long_lines | 1
+format/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
+groundrules/BUILD.bazel | tests from before the rule | explicit_test_tier | 8
+groundrules/defs.bzl | tests from before the rule | explicit_test_tier | 2
+grows/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
+test/bedrock/syscalls_test.cc | gives poll(2) timeouts that it cannot take, and waits for none | wait_timeouts | 2
+test/bedrock/syscalls_test.cc | lines from before the rule | kernel_citation_form | 3
 test/bedrock/syscalls_test.cc | tests the wrapper of getrandom(2), and only that its numbers differ | unseeded_random | 2
+test/checks/BUILD.bazel | fixtures of what the checks refuse | style_findings_last | 1
 test/qemu/BUILD.bazel | older than the check | long_lines | 1
 test/qemu/BUILD.bazel | older than the check | step_numbers_in_comments | 2
+test/qemu/BUILD.bazel | tests from before the rule | explicit_test_tier | 3
 test/qemu/README.md | older than the check | long_lines | 22
 test/qemu/coverage.bzl | older than the check | long_lines | 1
 test/qemu/fake_qemu.cc | older than the check | long_comment_blocks | 1
+test/qemu/flight_channel_pattern.h | lines from before the rule | kernel_citation_form | 1
+test/qemu/flight_decoder.cc | lines from before the rule | kernel_citation_form | 2
+test/qemu/guest/deadlock_state_test.cc | makes the wait that is told from a deadlock | wait_timeouts | 1
+test/qemu/guest/flight_pages_test.cc | lines from before the rule | kernel_citation_form | 2
+test/qemu/guest/flight_reader_test.cc | lines from before the rule | kernel_citation_form | 1
 test/qemu/guest/guest_run.sh | an example of a guest script, which busybox runs | shell_in_the_tree | 1
 test/qemu/guest/guest_run_input.txt | the words that an example sorts, and no list | shrink_only_markers | 1
 test/qemu/guest/guest_run_rootfs.sh | an example of a guest script, which busybox runs | shell_in_the_tree | 1
@@ -59,28 +91,53 @@ test/qemu/qemu_test.bzl | older than the check | long_comment_blocks | 1
 test/qemu/qemu_test.bzl | older than the check | long_lines | 9
 test/qemu/qemu_test.bzl | older than the check | step_numbers_in_comments | 5
 test/qemu/refusals.bzl | older than the check | long_lines | 1
+test/qemu/refusals_test.bzl | tests from before the rule | explicit_test_tier | 1
 test/qemu/run_qemu_main.cc | older than the check | step_numbers_in_comments | 1
 test/qemu/run_qemu_verdict_cc_test.cc | the fake QEMU of the test, older than the check | shell_in_the_tree | 3
+test/qemu/spawn.cc | older than the check | errno_outside_wrappers | 4
+test/qemu/sysrq_hang_guest.cc | makes the hang that is to be reported | wait_timeouts | 1
+test/qemu/uml_guest.cc | older than the check | errno_outside_wrappers | 4
 test/qemu/uml_guest.cc | prints the first bytes of the UML kernel's seeded stream, which are the same in every run | unseeded_random | 3
+test/qemu/uml_runner.cc | older than the check | errno_outside_wrappers | 2
+test/qemu/uml_verdict.cc | older than the check | errno_outside_wrappers | 6
+test/qemu/waitexit_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 2
 third_party/debian/BUILD.bazel | older than the check | long_comment_blocks | 1
+third_party/debian/BUILD.bazel | tests from before the rule | explicit_test_tier | 6
+third_party/debian/debian_packages_test.bzl | tests from before the rule | explicit_test_tier | 2
 third_party/debian/debian_root.cc | older than the check | long_comment_blocks | 1
 third_party/debian/tar_entries.cc | older than the check | fixed_arrays | 1
+third_party/linux/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
 third_party/linux/qemu_boot_init.cc | older than the check | fixed_arrays | 2
 third_party/linux/required_options.txt | says which shebang the kernel has to know | shell_in_the_tree | 1
 third_party/linux/uml_toolenv_test.cc | older than the check | long_comment_blocks | 1
+third_party/llvm/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
 third_party/llvm/BUILD.bazel | unpacks the compiler, so there is none for it yet | python_frozen | 1
 third_party/llvm/extract.py | unpacks the compiler, so there is none for it yet | python_frozen | 1
 third_party/llvm/extract_test.py | older than the check | step_numbers_in_comments | 1
 third_party/llvm/extract_test.py | the test of extract.py | python_frozen | 1
+third_party/tlaplus/testonly/tlc_classes_test.bzl | tests from before the rule | explicit_test_tier | 4
+tools/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
+tools/agents/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
+tools/banned_symbols/BUILD.bazel | tests from before the rule | explicit_test_tier | 3
 tools/base/BUILD.bazel | older than the check | long_comment_blocks | 1
 tools/base/testutil.c | older than the check | long_comment_blocks | 2
 tools/base/testutil.c | older than the check | step_numbers_in_comments | 8
+tools/blocking/BUILD.bazel | tests from before the rule | explicit_test_tier | 4
 tools/blocking/blocking_calls.bzl | older than the check | long_lines | 1
+tools/blocking/testonly/BUILD.bazel | a fixture of what //tools/blocking refuses | style_findings_last | 1
+tools/bounded/BUILD.bazel | the lint has 28 findings in it that are not mended yet | style_findings_last | 1
+tools/bounded/testonly/BUILD.bazel | a fixture of what //tools/bounded refuses | style_findings_last | 1
 tools/coverage/coverage_floor.h | older than the check | long_comment_blocks | 1
+tools/script_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 2
 tools/style/query_files.h | older than the check | long_comment_blocks | 1
 tools/style_checks.bzl | older than the check | long_lines | 6
 tools/style_checks_test.bzl | older than the check | long_lines | 1
+tools/style_matchers/BUILD.bazel | fixtures of what the lint refuses | style_findings_last | 1
 tools/style_matchers/check_in_production_bad.cc | a fixture of what the lint refuses | debug_logging | 2
 tools/style_matchers/kept_element_address_good.cc | a fixture of what the lint takes | node_hash_without_reason | 1
+tools/style_matchers/status_without_builder_bad.cc | a fixture of what the lint refuses | errno_outside_wrappers | 1
 tools/style_matchers/unordered_walk_bad.cc | a fixture of what the lint refuses | node_hash_without_reason | 1
 tools/test_similarity/sample_cases_test.cc | a sample that the tool must read, with a disabled test | duplicate_tests | 1
+tools/tidy_plugin/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
+tools/warnings/BUILD.bazel | fixtures of what the compiler refuses | style_findings_last | 1
+weakens/BUILD.bazel | tests from before the rule | explicit_test_tier | 6

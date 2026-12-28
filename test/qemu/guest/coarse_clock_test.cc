@@ -88,6 +88,7 @@ TEST(CoarseClockTest, EveryStampIsWaitedOut) {
     ASSERT_THAT(NextTick(), IsOk());
     absl::Time tick = FineNow();
     absl::Time stamp = tick;
+    // lower bound: a late reading begins further into the tick, or in the next
     while (stamp < tick + turn * kStep) stamp = FineNow();
     ASSERT_THAT(WaitOutEveryStamp(), IsOk());
     EXPECT_GT(absl::TimeFromTimespec(CoarseNow()), stamp) << "turn " << turn;

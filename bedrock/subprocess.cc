@@ -385,6 +385,7 @@ absl::StatusOr<bool> AwaitEvent(const Streams &streams,
                                 std::span<syscalls::PollEntry> entries) {
   while (true) {
     ASSIGN_OR_RETURN(absl::Duration left, TimeLeft(streams));
+    // cannot signal: a child that hangs. Its caller's limit bounds the wait.
     absl::StatusOr<int> ready = syscalls::poll(entries, left);
     if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) continue;
     RETURN_IF_ERROR(ready.status());

@@ -47,7 +47,7 @@ TEST(ReadTestCases, ReadsTheWordsOfEachBody) {
   EXPECT_THAT(cases[0].tokens, ElementsAre("EXPECT_EQ", "(", "a", "->", "b",
                                            ",", "1'000u", ")", ";"));
   EXPECT_THAT(cases[1].tokens,
-              ElementsAre("f", "(", "\"{ x\" \"y\"", ",", "R",
+              ElementsAre("f", "(", R"("{ x" "y")", ",", "R",
                           "\"(TEST(a, b) {)\"", ",", "'}'", ")", ";"));
   EXPECT_THAT(cases[2].tokens, IsEmpty());
   std::vector<std::string> places;
@@ -80,7 +80,7 @@ struct Bodies {
 TEST(VariantCases, DifferInWhatTheyDoWithOneExpectation) {
   constexpr auto kVariants = std::to_array<Bodies>({
       {.a = "f(1);", .b = "f(0x2);"},
-      {.a = "f(\"a\");", .b = "f(\"b\" \"c\");"},
+      {.a = R"(f("a");)", .b = R"(f("b" "c");)"},
       {.a = "f('a');", .b = "f('b');"},
       {.a = "f(EIO);", .b = "f(ENOENT);"},
       {.a = "f(kA);", .b = "f(kB);"},

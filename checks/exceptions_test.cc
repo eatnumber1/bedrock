@@ -27,7 +27,8 @@ using ::testing::SizeIs;
 using ::testing::StartsWith;
 
 absl::StatusOr<std::vector<Exception>> Parse(std::string_view text) {
-  return ParseExceptions(text, {"confession_comments", "another_check"});
+  return ParseExceptions(text, {"confession_comments", "another_check",
+                                "absl_prefixed_status_macros", "binary_files"});
 }
 
 // A list with these rows.
@@ -64,6 +65,12 @@ TEST(Exceptions, AWrongRowIsAnErrorThatNamesItsLine) {
             .problem = "line 3 has no count"},
            {.rows = "* | why | confession_comments | 2",
             .problem = "for which the count is 1"},
+           {.rows = "a.cc | why | absl_prefixed_status_macros | 1",
+            .problem = "line 3 names a check that has no exceptions"},
+           {.rows = "* | why | absl_prefixed_status_macros | 1",
+            .problem = "line 3 names a check that has no exceptions"},
+           {.rows = "a.bin | russ likes it | binary_files | 1",
+            .problem = "line 3 lets a binary file in without `russ, "},
            {.rows = "a.cc | why | confession_comments | 1\n"
                     "a.cc | why not | confession_comments | 2",
             .problem = "line 4 is there twice"}}) {
@@ -72,6 +79,14 @@ TEST(Exceptions, AWrongRowIsAnErrorThatNamesItsLine) {
         StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr(wrong.problem)))
         << wrong.rows;
   }
+}
+
+// No proof, and none tried: what is read is found by regular expressions, and
+// crux-llvm has no stand-in for RE2.
+TEST(Exceptions, ABinaryFileNeedsTheDayOfItsApproval) {
+  EXPECT_THAT(
+      Parse(List("a.bin | \"Yes\" (russ, 2026-12-28) | binary_files | 1")),
+      IsOkAndHolds(SizeIs(1)));
 }
 
 // grows_tool reads the marker, and without it lets any row in.

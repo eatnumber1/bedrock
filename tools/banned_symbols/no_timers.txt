@@ -1,0 +1,37 @@
+# The symbols that wait by the clock, which no program of ours references
+# (docs/rules/style/no-timers.md): a shared list of banned_symbols_test. A
+# program waits for another process or the kernel on the event (a pidfd, a lock,
+# a read that blocks) and lets its caller cancel. Where the thing waited for
+# cannot signal, the project's own list allows the use, and names it.
+# shrink-only: bars:1 prefix=allow
+ban sleep | no timers: wait on the event
+ban usleep | no timers: wait on the event
+ban nanosleep | no timers: wait on the event
+ban clock_nanosleep | no timers: wait on the event
+ban _ZN7bedrock8syscalls9nanosleep* | no timers: wait on the event (the syscalls::nanosleep wrapper)
+ban alarm | no timers: wait on the event
+ban timer_create | no timers: wait on the event
+ban timerfd_create | no timers: wait on the event
+ban setitimer | no timers: wait on the event
+ban pthread_cond_timedwait | no timers: wait on the event
+ban pthread_cond_clockwait | no timers: wait on the event
+ban sem_timedwait | no timers: wait on the event
+ban sem_clockwait | no timers: wait on the event
+ban AbslInternalSleepFor* | no timers: wait on the event (absl::SleepFor)
+ban _ZN4absl*WithTimeout* | no timers: wait on the event (absl::Mutex and absl::CondVar waits with a timeout)
+ban _ZN4absl*WithDeadline* | no timers: wait on the event (absl::Mutex and absl::CondVar waits with a deadline)
+ban sqlite3_busy_timeout | no timers: a lock that is not free is an immediate, clear error
+ban sqlite3_busy_handler | no timers: a lock that is not free is an immediate, clear error
+
+# What the libraries that we all link do themselves. A caller of ours is refused
+# by the bans.
+allow *bedrock/_objs/syscalls/* nanosleep | the syscalls::nanosleep wrapper itself, for the tests and the benchmarks
+allow <runtime> _ZN7bedrock8syscalls9nanosleepERK8timespec | the syscalls::nanosleep wrapper is linked with syscalls.o; no object of the program calls it
+allow abseil-cpp+/absl/base/_objs/base/sysinfo* nanosleep | Abseil's own MeasureTscFrequencyWithSleep, which calibrates the CPU's cycle counter against the clock once: a measurement, not a wait for anything
+allow abseil-cpp+/absl/time/_objs/time/clock* nanosleep | absl::SleepFor itself (AbslInternalSleepFor)
+allow abseil-cpp+/absl/synchronization/_objs/synchronization/* pthread_cond_timedwait | Abseil's own Mutex and CondVar waiters implement their timed waits with it
+allow abseil-cpp+/absl/synchronization/_objs/synchronization/* pthread_cond_clockwait | the same
+allow abseil-cpp+/absl/synchronization/_objs/synchronization/* sem_timedwait | the same
+allow abseil-cpp+/absl/synchronization/_objs/synchronization/* sem_clockwait | the same
+allow abseil-cpp+/absl/synchronization/_objs/synchronization/* AbslInternalSleepFor* | Abseil's back-off of a contended absl::Mutex, which cannot signal
+allow <runtime> _ZN4absl*WithDeadline* | defined by Abseil's Mutex and Clock; no object of the program calls them

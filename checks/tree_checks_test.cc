@@ -49,6 +49,24 @@ TEST(TreeChecks, RunsTheChecksOfTheTreeAndOfEachFile) {
                           StartsWith("a.cc:2: ")));
 }
 
+// No proof, and none tried: it runs every check on a tree, most of them by
+// regular expressions, and crux-llvm has no stand-in for RE2.
+TEST(TreeChecks, RefusesABinaryFileThatHasNoRow) {
+  auto refused = [](const std::vector<Exception> &exceptions) {
+    SourceTree tree({{".bazelrc", absl::StrCat(kLicence, kAspect)},
+                     {"blob/x.bin", std::string("\0\xff", 2)}},
+                    {"blob/x.bin"});
+    return TextsOfRealRules(TreeChecks(tree, SourceTree({}), exceptions, {}));
+  };
+  EXPECT_THAT(refused({}),
+              ElementsAre(StartsWith("blob/x.bin: is a binary file")));
+  EXPECT_THAT(refused({{.path = "blob/x.bin",
+                        .reason = "russ, 2026-12-28",
+                        .check = "binary_files",
+                        .count = 1}}),
+              IsEmpty());
+}
+
 struct Breach {
   std::string_view check;
   std::string_view path;
@@ -61,6 +79,13 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = "a.cc",
      .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
              "// GoneThing.\n"},
+    {.check = "explicit_test_tier",
+     .path = "BUILD.bazel",
+     .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "sh_test(name = 'a')\n"},
+    {.check = "kernel_citation_form",
+     .path = "a.md",
+     .text = "It is at mm/filemap.c:1.\n"},
     {.check = "no_testonly_friends",
      .path = "a.h",
      .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
@@ -72,6 +97,10 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = "docs/rules/style/a.md",
      .text = "[gone](gone.md)\n"},
     {.check = "spdx_licenses", .path = "a.cc", .text = "int a;\n"},
+    {.check = "style_findings_last",
+     .path = "BUILD.bazel",
+     .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "cc_library()\n"},
     {.check = "third_party_readmes", .path = "third_party/a/b", .text = ""},
     {.check = "warning_suppressions",
      .path = "a.cc",

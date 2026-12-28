@@ -83,6 +83,7 @@ enum class Wait { kReadable, kTimeout, kFailed };
 // Waits until the console has something to read or `timeout` passes.
 Wait WaitForConsole(const FileDescriptor &console, absl::Duration timeout) {
   syscalls::PollEntry waiting[] = {{.fd = console, .events = POLLIN}};
+  // cannot signal: a guest that hangs. UntilDeadline has what bounds the wait.
   absl::StatusOr<int> ready = syscalls::poll(waiting, timeout);
   if (!ready.ok()) {
     absl::PrintF("uml_runner: %v\n", ready.status());

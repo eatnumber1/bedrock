@@ -191,11 +191,56 @@ TEST(JudgeCoverageTest, FailsForACountThatWentBelowZero) {
   ASSERT_OK_AND_ASSIGN(
       CoverageJudgement judgement,
       JudgeCoverage("SF:lib/a.cc\nDA:7,1\nBRDA:7,0,0,4294967295\n"
-                    "end_of_record\n",
+                    "BRDA:9,0,0,4294967295\nend_of_record\n",
                     "lib/ lines 0 branches 0", "", ""));
   EXPECT_FALSE(judgement.passed);
+  EXPECT_THAT(
+      judgement.report,
+      AllOf(HasSubstr("lib/a.cc:7 has a branch that ran 4294967295 times"),
+            HasSubstr("lib/a.cc:9 has a branch that ran")));
+}
+
+// A model of refold's runs one branch five billion times.
+// No proof, and none tried: the report is a text of any length, which is split
+// into strings of any length.
+TEST(JudgeCoverageTest, TakesALargeCountThatItsLineHasToo) {
+  ASSERT_OK_AND_ASSIGN(
+      CoverageJudgement judgement,
+      JudgeCoverage("SF:lib/a.cc\nBRDA:7,0,0,4294967295\nDA:7,5000000000\n"
+                    "end_of_record\n",
+                    "lib/ lines 0 branches 0", "", "lib/a.cc\n"));
+  EXPECT_TRUE(judgement.passed) << judgement.report;
+}
+
+// Two tests ran the branches of lib/a.cc 5, 0 and -7 times, and one of them
+// each time counted below zero.
+// No proof, and none tried: the report is a text of any length, which is split
+// into strings of any length.
+TEST(JudgeCoverageTest, ReadsACountBelowZeroOfARacyFile) {
+  constexpr std::string_view kRacy =
+      "SF:lib/a.cc\nDA:7,9\n"
+      "BRDA:7,0,0,8589934597\n"
+      "BRDA:7,0,1,4294967296\n"
+      "BRDA:7,0,2,4294967289\n"
+      "end_of_record\n";
+  CoverageJudgement judgement;
+  for (std::string_view name : {"lib/a.cc", "lib/"}) {
+    ASSERT_OK_AND_ASSIGN(
+        judgement,
+        JudgeCoverage(kRacy,
+                      absl::StrCat("lib/ lines 0 branches 33.33\nracy ", name),
+                      "", "lib/a.cc\n"));
+    EXPECT_TRUE(judgement.passed) << judgement.report;
+    EXPECT_THAT(judgement.report, HasSubstr("1 of 3 branches"));
+  }
+
+  ASSERT_OK_AND_ASSIGN(
+      judgement, JudgeCoverage(kRacy, "lib/ lines 0 branches 0\nracy lib/b.cc",
+                               "", "lib/a.cc\n"));
+  EXPECT_FALSE(judgement.passed);
   EXPECT_THAT(judgement.report,
-              HasSubstr("lib/a.cc:7 has a branch that ran 4294967295 times"));
+              AllOf(HasSubstr("lib/a.cc:7 has a branch that ran"),
+                    HasSubstr("lib/b.cc is racy and not in the report")));
 }
 
 TEST(JudgeCoverageTest, RefusesAFloorThatItCannotRead) {
@@ -204,7 +249,8 @@ TEST(JudgeCoverageTest, RefusesAFloorThatItCannotRead) {
         "lib/ branches 5 lines 5", "lib/ lines 5 lines 5",
         "lib/ lines x branches 5", "lib/ lines 5 branches 101",
         "lib/ lines -1 branches 5", "lib/ lines nan branches 5",
-        "lib/ lines 5 branches 5\nlib/ lines 5 branches 5"}) {
+        "lib/ lines 5 branches 5\nlib/ lines 5 branches 5",
+        "lib/ lines 5 branches 5\nracy"}) {
     EXPECT_THAT(JudgeCoverage(kReport, floor, "", kSources),
                 StatusIs(absl::StatusCode::kInvalidArgument))
         << floor;

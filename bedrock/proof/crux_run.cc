@@ -198,6 +198,7 @@ class Tries {
   bool FirstEndsWithin(absl::Duration time)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
+    // The caller's timeout: SecondTry says why this is a clock.
     return mutex_.AwaitWithTimeout(absl::Condition(this, &Tries::FirstEnded),
                                    time);
   }
@@ -251,7 +252,6 @@ absl::Status RunTries(const CruxRun &run, const SecondTry &second,
   ASSIGN_OR_RETURN(Thread first, Thread::Start({.name = "first try"}, [&] {
                      tries.SetFirst(RunTry(run, first_try, &stop));
                    }));
-  // SecondTry says why this is a clock.
   if (tries.FirstEndsWithin(second.after)) return absl::OkStatus();
   absl::StatusOr<Thread> beside = Thread::Start({.name = "second try"}, [&] {
     tries.SetSecond(RunTry(run, second_try, &stop));

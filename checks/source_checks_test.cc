@@ -15,8 +15,11 @@
 namespace groundrules {
 namespace {
 
+using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 using ::testing::StartsWith;
 
 constexpr std::string_view kConfession = "// This cannot happen.\n";
@@ -52,6 +55,9 @@ constexpr auto kBreaches = std::to_array<Breach>({
     {.check = "duplicate_tests",
      .path = "a_test.cc",
      .text = "TEST(A, B) { a(); }\nTEST(A, C) { a(); }\n"},
+    {.check = "errno_outside_wrappers",
+     .path = "a.cc",
+     .text = "  return errno;\n"},
     {.check = "first_person_in_docs", .path = "docs/a.md", .text = "We do.\n"},
     {.check = "fixed_arrays",
      .path = "a.cc",
@@ -87,11 +93,18 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = "a.cc",
      .text = "std::shared_ptr<int> a;\n"},
     {.check = "shell_in_the_tree", .path = "a.bash", .text = "a\n"},
+    {.check = "shell_sleeps", .path = "init", .text = "sleep 1\n"},
     {.check = "shrink_only_markers", .path = "a.txt", .text = "# a\nb\n"},
     {.check = "split_code_spans", .path = "a.md", .text = "`a\nb`"},
     {.check = "step_numbers_in_comments",
      .path = "a.bzl",
      .text = "# step 1.2\n"},
+    {.check = "time_verdicts",
+     .path = "a_test.c",
+     .text = "int F() { return clock_gettime(a, &b) - c < 5; }\n"},
+    {.check = "time_verdicts",
+     .path = "test/qemu/guest/a.cc",
+     .text = "bool F() { return absl::Now() - c < 5; }\n"},
     {.check = "unsafe_buffer_pragma",
      .path = "a.cc",
      .text = "#pragma clang unsafe_buffer_usage begin\n"},
@@ -101,6 +114,7 @@ constexpr auto kBreaches = std::to_array<Breach>({
     {.check = "variant_tests",
      .path = "a_test.cc",
      .text = "TEST(A, B) { a(1); }\nTEST(A, C) { a(2); }\n"},
+    {.check = "wait_timeouts", .path = "a.c", .text = "poll(a, 1, ms);\n"},
     {.check = "waiting_loops", .path = "a.c", .text = "while (a) sleep(1);\n"},
 });
 
@@ -153,6 +167,15 @@ TEST(SourceChecks, KnowsTheProductFromItsTestsAndTools) {
 TEST(SourceChecks, ReadsATestWhereTheRuleHoldsForTests) {
   EXPECT_THAT(TextsOfRealRules(SourceChecks("a_test.cc", "  DCHECK(a);\n")),
               ElementsAre(StartsWith("a_test.cc:1: ")));
+}
+
+// No proof, and none tried: what is read is found by regular expressions, and
+// crux-llvm has no stand-in for RE2.
+TEST(SourceChecks, ReadsOurScriptsForSleep) {
+  EXPECT_THAT(TextsOfRealRules(SourceChecks("a/b.sh", "sleep 1\n")),
+              Contains(StartsWith("a/b.sh:1: waits by the clock")));
+  EXPECT_THAT(TextsOfRealRules(SourceChecks("third_party/b.sh", "sleep 1\n")),
+              Not(Contains(HasSubstr("waits by the clock"))));
 }
 
 TEST(SourceChecks, RefusesNothingOfAFileThatNoCheckReads) {

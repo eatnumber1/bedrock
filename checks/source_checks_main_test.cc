@@ -74,6 +74,17 @@ TEST(SourceChecksMainTest, NoVerdictExitsTwo) {
   EXPECT_EQ(RunTool({}).exit_code, 2);
 }
 
+// No proof: it is about a program that runs. None was tried.
+TEST(SourceChecksMainTest, AFileOfALibraryHasNoMainWithAFlag) {
+  std::string both = FileWith("main.cc",
+                              "ABSL_FLAG(int, x, 0, \"x\");\n"
+                              "int main() { return 0; }\n");
+  EXPECT_EQ(RunTool({both}).exit_code, 0);
+  Result result = RunTool({"--library=//lib:a", both});
+  EXPECT_EQ(result.exit_code, 3);
+  EXPECT_THAT(result.output, HasSubstr("the cc_library //lib:a; fix: "));
+}
+
 TEST(SourceChecksMainTest, OnlyAcceptedFilesAreStamped) {
   std::string stamp = absl::StrCat(::testing::TempDir(), "stamp");
   std::string flag = absl::StrCat("--stamp=", stamp);

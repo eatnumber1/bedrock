@@ -16,6 +16,10 @@ namespace groundrules {
 std::vector<Refusal> ShellInTheTree(std::string_view path,
                                     std::string_view text);
 
+// No shell script waits by `sleep`: it waits for the event
+// (docs/rules/style/no-timers.md).
+std::vector<Refusal> ShellSleeps(std::string_view path, std::string_view text);
+
 // Whether PythonFrozen knows what `path` is: Python or a file of Bazel.
 bool MayAddPython(std::string_view path);
 

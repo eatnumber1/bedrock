@@ -141,6 +141,8 @@ bool BlockingPool::WaitUntilWoken(Worker &worker) {
   idle_.push_back(&worker);
   bool timed_out = false;
   while (!worker.coming && !timed_out) {
+    // cannot signal: that no work comes for a time. It bounds how long a thread
+    // that nobody needs stays (russ, 2026-12-28: "Approve, with the timer").
     timed_out = worker.wake.WaitWithTimeout(&mutex_, longest);
   }
   if (worker.coming) return true;

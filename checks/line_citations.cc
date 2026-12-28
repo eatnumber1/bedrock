@@ -8,9 +8,12 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "checks/comment_text.h"
+#include "checks/kernel_paths.h"
 #include "checks/markdown_text.h"
 #include "checks/source_tree.h"
 #include "checks/tree_refusal.h"
@@ -56,15 +59,17 @@ absl::flat_hash_set<std::string_view> TailsOfPaths(const SourceTree &tree) {
   return tails;
 }
 
-// Whether `path` is one that keeps its lines: a review or a report, which
-// describes one commit, what a program printed, and what is not ours.
-bool KeepsItsLines(std::string_view path) {
+// Whether `path` is a review or a report, which describes one commit.
+bool IsReport(std::string_view path) {
   static const absl::NoDestructor<RE2> kReport(
       R"(docs/plan/(?:review-fixes\.md|audits/.*)"
       R"(|notes/(?:.*/runs/.*|.*(?:report|audit|review-).*)))");
-  static const absl::NoDestructor<RE2> kNotRead(
-      R"(third_party/.*|(?:.*/)?captures/.*)");
-  return RE2::FullMatch(path, *kReport) || RE2::FullMatch(path, *kNotRead);
+  return RE2::FullMatch(path, *kReport);
+}
+
+// Whether `path` is what a program printed.
+bool IsCapture(std::string_view path) {
+  return path.starts_with("captures/") || absl::StrContains(path, "/captures/");
 }
 
 bool HasProse(std::string_view path) {
@@ -78,7 +83,8 @@ std::vector<TreeRefusal> RepoLineCitations(const SourceTree &tree) {
   absl::flat_hash_set<std::string_view> tails = TailsOfPaths(tree);
   std::vector<TreeRefusal> refusals;
   for (const SourceFile &file : FilesOf(tree, [](std::string_view path) {
-         return HasProse(path) && !KeepsItsLines(path);
+         return HasProse(path) && !IsReport(path) && !IsCapture(path) &&
+                !path.starts_with("third_party/");
        })) {
     if (IsGeneratedPage(file.text)) continue;
     for (const auto &[number, line] : ReadProse(file.path, file.text)) {
@@ -96,6 +102,36 @@ std::vector<TreeRefusal> RepoLineCitations(const SourceTree &tree) {
                        Phrase("cite the file and a symbol (path:Symbol, or "
                               "path:heading-anchor for Markdown), not a line"),
                        Rule("docs/rules/style/cite-by-symbol.md"))});
+    }
+  }
+  return refusals;
+}
+
+std::vector<TreeRefusal> KernelCitationForm(const SourceTree &tree) {
+  std::vector<TreeRefusal> refusals;
+  for (const SourceFile &file : FilesOf(tree, [](std::string_view path) {
+         return HasProse(path) && !IsCapture(path);
+       })) {
+    if (IsGeneratedPage(file.text)) continue;
+    KernelLines lines =
+        IsReport(file.path) ? KernelLines::kAllowed : KernelLines::kRefused;
+    absl::btree_map<int, std::string> prose = ReadProse(file.path, file.text);
+    for (const auto &[number, line] : prose) {
+      auto next = prose.find(number + 1);
+      if (!HasBadKernelCitation(line, next == prose.end() ? "" : next->second,
+                                lines)) {
+        continue;
+      }
+      refusals.push_back(
+          {.path = file.path,
+           .refusal =
+               Refusal(Phrase::About(absl::StrCat(file.path, ":", number),
+                                     "cites a line of the kernel, or a copy of "
+                                     "it on a developer's machine"),
+                       Phrase("cite path:symbol and the version (Linux "
+                              "vX.Y.Z), no line; a line of QEMU is followed by "
+                              "its version, written QEMU vX.Y.Z"),
+                       Rule("docs/rules/style/kernel-citation-form.md"))});
     }
   }
   return refusals;

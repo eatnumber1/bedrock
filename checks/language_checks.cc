@@ -96,6 +96,27 @@ std::vector<Refusal> ShellInTheTree(std::string_view path,
   return refusals;
 }
 
+std::vector<Refusal> ShellSleeps(std::string_view path, std::string_view text) {
+  static const absl::NoDestructor<RE2> kSleep(
+      R"((?:^|[\s;&|(`])sleep\s+["$0-9])");
+  static const absl::NoDestructor<RE2> kComment(R"((?:^|\s)#.*)");
+  std::vector<Refusal> refusals;
+  int number = 0;
+  for (std::string_view line : TextLines(text)) {
+    ++number;
+    std::string code(line);
+    RE2::Replace(&code, *kComment, "");
+    if (!RE2::PartialMatch(code, *kSleep)) continue;
+    refusals.emplace_back(
+        Phrase::About(absl::StrCat(path, ":", number),
+                      "waits by the clock, with `sleep`"),
+        Phrase("wait for the event: a pidfd, a lock, a read from a fifo that "
+               "blocks, or `wait`"),
+        Rule("docs/rules/style/no-timers.md"));
+  }
+  return refusals;
+}
+
 bool MayAddPython(std::string_view path) {
   return path.ends_with(".py") || IsStarlark(path);
 }
