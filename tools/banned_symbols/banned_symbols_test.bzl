@@ -7,7 +7,7 @@ load(":linked_objects.bzl", "linked_objects", "unoptimized_binary")
 # An instrumented program is not the one that is shipped, and the runtime may
 # bring banned names of its own.
 _PLAIN_BUILD = select({
-    str(Label("//tools/build_settings:%s_build" % build)): ["@platforms//:incompatible"]
+    str(Label("//tools/build_settings:%s_build" % build)): [str(Label("@platforms//:incompatible"))]
     for build in ["asan", "coverage", "msan", "tsan", "ubsan"]
 } | {"//conditions:default": []})
 
