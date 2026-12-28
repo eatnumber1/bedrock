@@ -1,0 +1,20 @@
+NFSv4: Apply attributes before installing a directory delegation
+
+George Vernon's patch of 2026-12-08 to linux-nfs (message-id
+<20261208174649.207365-1-george.vernon@canonical.com>), as posted: not ours,
+and not merged as of mainline on 2026-12-25. It is applied to the 7.3.9 kernel
+qemu_latest_nfs_names_fix only, to show what it does.
+
+--- a/fs/nfs/nfs4proc.c
++++ b/fs/nfs/nfs4proc.c
+@@ -4495,6 +4495,10 @@
+ 		case 0:
+ 			if (gdd_res.status != GDD4_OK)
+ 				break;
++			/* Attributes must be applied before the delegation is installed */
++			status = nfs_refresh_inode(inode, fattr);
++			if (status)
++				break;
+ 			nfs_inode_set_delegation(inode, current_cred(),
+ 						 FMODE_READ, &gdd_res.deleg, 0,
+ 						 NFS4_OPEN_DELEGATE_READ);
