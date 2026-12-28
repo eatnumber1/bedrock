@@ -1,0 +1,138 @@
+# Whether two versions of a library do the same
+
+A library gets a new version, and what depends on each byte of its output must
+not change. `equivalence_test` proves that the new version does the same as the
+old one, for every input, or says where it cannot. It is for C and C++, on
+x86-64.
+
+```starlark
+load("@bedrock//bedrock/equivalence:equivalence.bzl", "equivalence_test", "mutants_test", "program_text")
+
+program_text(name = "old", dep = "@zlib_1_3_1//:z")
+program_text(name = "new", dep = "@zlib//:z")
+
+equivalence_test(
+    name = "zlib_test",
+    before = ":old.ll",
+    now = ":new.ll",
+    spec = "zlib.txt",
+)
+```
+
+`samples/` has a small example of most of what is below.
+
+## What it does
+
+Clang turns both versions into LLVM's intermediate language, and does not
+optimize. From an entry on, both are then followed side by side, function by
+function:
+
+1. The two are lined up at **places**: the blocks of a function where ways meet,
+   such as the begin of a loop.
+2. From each place, each way that the old version can take is followed to the
+   next event: another place, a call or the return. The new version has to come
+   to the same event, whatever the numbers and the memory are.
+3. There, the memory has to be the same, the arguments of a call and the result
+   too. What else is the same in both, such as two variables, is guessed at the
+   first arrival, taken for granted from then on, and checked at each arrival. A
+   guess that fails is dropped, and what was built on it is done again.
+4. A call of the same function with the same arguments and memory is taken to do
+   the same in both, since that function has a proof of its own.
+
+So a loop of any length is proven by one turn.
+[Z3](https://github.com/Z3Prover/z3) answers whether two numbers are always
+equal. It is stopped after a number of steps, not after a time, so the answer is
+always the same one. No answer is "not proven".
+
+The new version may do nothing that C does not define, such as an overflow of a
+signed number, unless the old one does the same.
+
+## The specification
+
+Most functions need no more than `entry`. The rest is for what changed on
+purpose, and for what the old version relies on without a word. Members and
+parameters count from 0. Functions, blocks and variables have the names that
+they have in the `.ll` files. There, two structs with the same types of members
+may have become one, with one of the names.
+
+| Line | What it says |
+| --- | --- |
+| `entry F` | Other programs call `F`. It is compared, and all that it may call |
+| `renamed OLD NEW` | A function or a constant has a new name |
+| `inline F [in G ...]` | `F` is followed into, not compared on its own. With `in`, only in the proofs of these |
+| `field S M [OLD:NEW ...]` | Member `M` of `S` is kept apart from the rest of the memory. Where the old version has the number `OLD`, the new one may have `NEW` |
+| `field S M unless G NUMBER ...` | It may differ while member `G` is one of the numbers |
+| `field S M range LEAST MOST` | It is never outside of these. Each write is checked |
+| `field S M extent BYTES` | It is null or points to no more than so many bytes. Each write is checked |
+| `new_member S M` | Only the new version has it |
+| `differs F S M [same_in P unless RESULT ...]` | After `F` the member may differ. With `same_in` it is the same in what parameter `P` points to, but for these results |
+| `allocator S M P ...` | The member points to a function that gives memory of zeros: as many bytes as the product of its parameters `P` |
+| `releaser S M` | The member points to a function that takes memory back. It uses no member that is kept apart, and calls nothing of the programs |
+| `case F P VALUE ... [each VARIABLE ...]` | `F` is only called with such parameters, which is checked, and is compared for each case. A loop that counts with a variable after `each` is followed turn by turn |
+| `requires F PREDICATE` | The predicate holds at each call of `F`, which is checked |
+| `holds F PREDICATE BLOCK ...` | It holds whenever the old `F` comes to a block, which is checked. The block is one where a proof stops, such as the start of a loop. If none does, the report says so, and nothing is proven |
+| `follows F PREDICATE BLOCK ...` | The same, but it is proven from the `holds` lines of the block. The solver is quicker when it is told once what it would find again and again |
+| `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
+
+A predicate is a C function, linked with the old version, that returns whether
+something holds. Each parameter has the name of a parameter or a variable of the
+function that it speaks of; for `requires`, of a parameter.
+
+A wrong line makes no wrong proof: all of them are checked, but for what the
+report lists as `assumed`. What it lists as `may differ` is what the two do not
+do the same: whether that matters is for people to say.
+
+## What a proof does not cover
+
+- **What the report assumes**: how the entries are called, that the allocators
+  give memory of zeros, and that functions outside of the library do the same
+  when they are given the same.
+- **What the old version does that C does not define**, or that it reads what
+  nobody set. The proof takes for granted that it does not. If it does, the two
+  may differ.
+- **That memory is where the program thinks it is.** A block from an allocator
+  is not where anything else is, and what a program gives must not depend on the
+  numbers of addresses.
+- **Members that are kept apart**: they are taken to be read and written only by
+  their names, or with the whole struct. A function that gets the address of one
+  is not proven. One that clears or copies several such structs at once is not
+  either, if its size shows it. Where it does not, or where another struct has
+  the same size, it is taken not to be so.
+- **Functions of the library that others call by name** while it waits for them,
+  such as an allocator that calls an entry. One whose address the library gives
+  away may be called by all that is outside.
+- **What an address given to `memcpy` or `memset` is a multiple of.**
+- **Whether a program ends.** It is shown that the new version makes the same
+  turns as the old one, not that there is a last one.
+- **More than one thread.**
+- **How clang optimizes**, and the machine. Both versions go through the same
+  compiler, and neither goes through a proven one.
+- **Clang's front end, Z3 and this program**, which may have mistakes.
+
+The last point is what `mutants_test` is for. It makes small wrong changes of
+the new version, such as `<` for `<=` or a store less, and each has to be found.
+A change that does nothing is named in the test, and whoever adds it says why.
+`term_test` compares what this program simplifies with plain arithmetic and with
+Z3.
+
+## When it says "not proven"
+
+The report has the function, the place and what may differ. Most often it is one
+of these:
+
+- The two really differ. Try the input that the report describes.
+- The old version relies on something, such as that a counter is less than 19.
+  Say so with `range`, `requires` or `holds`.
+- Two ways meet too early, and what is true of each is not of both: `apart`.
+- Part of a function was moved into another one: `inline`.
+- It clears or copies a struct that has a new member, and nothing before shows
+  that a struct of this type is there: neither a use of a member nor an
+  allocator.
+- An allocator is asked for as many bytes as a struct had that has grown. It may
+  have to be asked for more.
+- A C++ reference is to a struct that has grown. clang then promises more bytes
+  there, and may read them where nothing asks for them.
+- A function that a program gives, to take memory back, say, may call what reads
+  a member that differs: `releaser`.
+- It uses what the comparison does not know, such as a bit-field of three bytes,
+  or the address of a member that is kept apart. The report names it.

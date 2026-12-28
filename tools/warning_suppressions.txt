@@ -35,6 +35,9 @@
 .bazelrc | -Wno-global-constructors | the programs (*_main.cc) | ABSL_FLAG is a global with a constructor
 .bazelrc | -Wno-reserved-identifier | bedrock/testonly/ | the linker's __wrap_NAME and __real_NAME fakes
 .bazelrc | -Wno-cast-function-type-strict | bedrock/sqlite_files_at.cc and the tests of SQLite's wrapper | sqlite3_syscall_ptr is void(*)() and the SQLite API takes no other type
+bedrock/equivalence/BUILD.bazel | -Wno-shift-overflow | //bedrock/equivalence:samples_now | a sample shifts too far, which has to be found
+bedrock/equivalence/BUILD.bazel | -Wno-sometimes-uninitialized | //bedrock/equivalence:samples_now | a sample reads what it did not set, which has to be found
+bedrock/equivalence/BUILD.bazel | -Wno-sign-compare | //bedrock/equivalence:samples_now | a sample compares with a sign, which has to be found
 bedrock/proof/proof_only/errno_stubs.cc | #pragma clang diagnostic push | one include | it defines functions that Abseil declares in a private header, in place of Abseil's
 bedrock/proof/proof_only/errno_stubs.cc | #pragma clang diagnostic ignored "-Wprivate-header" | one include | it defines functions that Abseil declares in a private header, in place of Abseil's
 bedrock/proof/proof_only/errno_stubs.cc | #pragma clang diagnostic pop | one include | it defines functions that Abseil declares in a private header, in place of Abseil's

@@ -1,0 +1,7 @@
+# What the rules of equivalence.bzl compare the samples by.
+# shrink-only: no
+entry same_sum
+entry same_helper
+entry same_inlined
+inline only_now
+new_member struct.state 2

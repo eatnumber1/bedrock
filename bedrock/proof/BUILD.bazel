@@ -611,6 +611,17 @@ cc_library(
     deps = ["@absl//absl/base:nullability"],
 )
 
+# memchr, memcmp and bcmp as C says them, for a proof that names this in `last`.
+cc_library(
+    name = "search_stubs",
+    srcs = ["proof_only/search_stubs.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+    ],
+)
+
 # The errno in a status of //bedrock:status, for a proof with `errnos`
 # (proved_test.bzl).
 cc_library(

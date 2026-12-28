@@ -1,0 +1,572 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Whether two versions of a program do the same (README.md).
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY")
+load("//bedrock/proof:crux.bzl", "TARGETS", "Z3")
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+load(":equivalence.bzl", "equivalence_test", "mutants_test", "program_text")
+
+package(default_testonly = True)
+
+cc_library(
+    name = "term",
+    srcs = ["term.cc"],
+    hdrs = ["term.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/hash",
+        "@absl//absl/numeric:int128",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_library(
+    name = "ir",
+    srcs = ["ir.cc"],
+    hdrs = ["ir.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "spec",
+    srcs = ["spec.cc"],
+    hdrs = ["spec.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "solver",
+    srcs = ["solver.cc"],
+    hdrs = ["solver.h"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/synchronization",
+    ],
+)
+
+cc_library(
+    name = "program",
+    srcs = ["program.cc"],
+    hdrs = ["program.h"],
+    deps = [
+        ":ir",
+        ":spec",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "check",
+    srcs = [
+        "check.cc",
+        "machine.cc",
+        "machine.h",
+    ],
+    hdrs = ["check.h"],
+    deps = [
+        ":ir",
+        ":program",
+        ":solver",
+        ":spec",
+        ":term",
+        "//bedrock:status",
+        "//bedrock:thread",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:optional_ref",
+    ],
+)
+
+cc_binary(
+    name = "equivalence_main",
+    srcs = ["equivalence_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":check",
+        ":ir",
+        ":solver",
+        ":spec",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_library(
+    name = "mutant",
+    srcs = ["mutant.cc"],
+    hdrs = ["mutant.h"],
+    deps = [
+        ":ir",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "mutants_main",
+    srcs = ["mutants_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":check",
+        ":ir",
+        ":mutant",
+        ":solver",
+        ":spec",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:thread",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "report_main",
+    srcs = ["report_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_library(
+    name = "samples_before",
+    srcs = [
+        "samples/before.c",
+        "samples/predicates.c",
+    ],
+    tags = NOT_BUILT_NATIVELY,
+)
+
+cc_library(
+    name = "samples_now",
+    srcs = ["samples/now.c"],
+    # What is wrong with the samples is wrong on purpose.
+    copts = [
+        "-Wno-shift-overflow",
+        "-Wno-sometimes-uninitialized",
+        "-Wno-sign-compare",
+    ],
+    tags = NOT_BUILT_NATIVELY,
+)
+
+program_text(
+    name = "before",
+    dep = ":samples_before",
+)
+
+program_text(
+    name = "now",
+    dep = ":samples_now",
+)
+
+cc_test(
+    name = "numbers_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["numbers_test.cc"],
+    deps = [
+        ":numbers_named",
+        ":term",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "numbers",
+    plants = [
+        planted(
+            name = "no_sign",
+            src = "term.cc",
+            check = "-half - 1 <= is_signed && is_signed <= half",
+            library = ":term",
+            new = "Bits(value, width) ^ sign);",
+            old = "(Bits(value, width) ^ sign) - sign);",
+        ),
+        planted(
+            name = "one_bit_less",
+            src = "term.cc",
+            check = "has_low_bits",
+            library = ":term",
+            new = "((uint64_t{1} << width) - 2)",
+            old = "((uint64_t{1} << width) - 1)",
+        ),
+    ],
+    sometimes = [
+        "is_whole",
+        "!is_whole && is_signed < 0",
+        "!is_whole && is_signed > 0",
+    ],
+    source = "numbers_test.cc",
+    test = "NumbersTest.OfFewBitsKeepTheirValue",
+    deps = [
+        ":term",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "equivalence_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["equivalence_test.cc"],
+    data = [
+        "samples/samples.txt",
+        ":before.ll",
+        ":now.ll",
+        Z3,
+        "@z3_prebuilt//:all",
+    ],
+    local_defines = ['Z3_PATH=\\"$(rootpath %s)\\"' % Z3],
+    shard_count = 16,
+    target_compatible_with = TARGETS,
+    deps = [
+        ":check",
+        ":ir",
+        ":mutant",
+        ":solver",
+        ":spec",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "term_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["term_test.cc"],
+    data = [
+        Z3,
+        "@z3_prebuilt//:all",
+    ],
+    local_defines = ['Z3_PATH=\\"$(rootpath %s)\\"' % Z3],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":solver",
+        ":term",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "program_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["program_test.cc"],
+    deps = [
+        ":ir",
+        ":program",
+        ":spec",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "mutant_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mutant_test.cc"],
+    deps = [
+        ":ir",
+        ":mutant",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "ir_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["ir_test.cc"],
+    deps = [
+        ":ir",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "commands_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["commands_test.cc"],
+    data = [
+        ":equivalence_main",
+        ":mutants_main",
+        ":report_main",
+        Z3,
+        "@z3_prebuilt//:all",
+    ],
+    local_defines = [
+        'COMPARE_PATH=\\"$(rootpath :equivalence_main)\\"',
+        'MUTANTS_PATH=\\"$(rootpath :mutants_main)\\"',
+        'REPORT_PATH=\\"$(rootpath :report_main)\\"',
+        'Z3_PATH=\\"$(rootpath %s)\\"' % Z3,
+    ],
+    target_compatible_with = TARGETS,
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["check_test.cc"],
+    data = [
+        Z3,
+        "@z3_prebuilt//:all",
+    ],
+    local_defines = ['Z3_PATH=\\"$(rootpath %s)\\"' % Z3],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":check",
+        ":ir",
+        ":solver",
+        ":spec",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "machine_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["machine_test.cc"],
+    data = [
+        Z3,
+        "@z3_prebuilt//:all",
+    ],
+    local_defines = ['Z3_PATH=\\"$(rootpath %s)\\"' % Z3],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":check",
+        ":ir",
+        ":solver",
+        ":spec",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+_SPEC_TEST_DEPS = [
+    ":spec",
+    "//bedrock/testonly:assert_ok_and_assign",
+    "@absl//absl/status:statusor",
+    "@googletest//:gtest",
+]
+
+cc_test(
+    name = "spec_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["spec_test.cc"],
+    deps = _SPEC_TEST_DEPS + [
+        ":spec_kind_named",
+        ":spec_values_named",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "spec_kind",
+    last = ["//bedrock/proof:search_stubs"],
+    plants = [
+        planted(
+            name = "any_kind",
+            src = "spec.cc",
+            check = "spec.ok() == is_entry",
+            library = ":spec",
+            new = "rest.empty()",
+            old = "kind == \"entry\" && rest.empty()",
+        ),
+    ],
+    sometimes = [
+        "is_entry",
+        "!is_entry",
+    ],
+    source = "spec_test.cc",
+    test = "SpecTest.AnUnknownKindOfLineIsAnError",
+    deps = _SPEC_TEST_DEPS,
+)
+
+proof(
+    name = "spec_values",
+    last = ["//bedrock/proof:search_stubs"],
+    plants = [
+        planted(
+            name = "one_more",
+            src = "spec.cc",
+            check = "field.values[0].second == NumberOf(line[kNew])",
+            library = ":spec",
+            new = "emplace_back(before, now + 1)",
+            old = "emplace_back(before, now)",
+        ),
+    ],
+    sometimes = [
+        "line[kOld] == line[kNew]",
+    ],
+    source = "spec_test.cc",
+    test = "SpecTest.AFieldMayHaveAnyTwoValues",
+    deps = _SPEC_TEST_DEPS,
+)
+
+equivalence_test(
+    name = "rule_test",
+    before = ":before.ll",
+    now = ":now.ll",
+    spec = "samples/rule.txt",
+)
+
+mutants_test(
+    name = "rule_mutants_test",
+    before = ":before.ll",
+    function = "same_sum",
+    now = ":now.ll",
+    spec = "samples/rule.txt",
+)
+
+mutants_test(
+    name = "sorts_mutants_test",
+    before = ":before.ll",
+    each = 8,
+    function = "sorts",
+    now = ":now.ll",
+    spec = "samples/samples.txt",
+)
+
+# With a change that does no harm (equivalence_test.cc says why).
+mutants_test(
+    name = "table_mutants_test",
+    before = ":before.ll",
+    function = "same_table",
+    not_found = ["entry 3: 3 is one more"],
+    now = ":now.ll",
+    spec = "samples/samples.txt",
+)
+
+style_findings_here()

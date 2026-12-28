@@ -206,6 +206,7 @@ style_checks_test(
     findings = [
         ":style_findings",
         "//bedrock:style_findings",
+        "//bedrock/equivalence:style_findings",
         "//bedrock/list_proof:style_findings",
         "//bedrock/log_proof:style_findings",
         "//bedrock/proof:style_findings",

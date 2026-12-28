@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Whether two versions of a program do the same (README.md).
+#ifndef BEDROCK_EQUIVALENCE_CHECK_H_
+#define BEDROCK_EQUIVALENCE_CHECK_H_
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "absl/container/btree_set.h"
+#include "absl/status/statusor.h"
+#include "bedrock/equivalence/ir.h"
+#include "bedrock/equivalence/solver.h"
+#include "bedrock/equivalence/spec.h"
+
+namespace bedrock {
+
+struct FunctionReport {
+  std::string name = {};  // the old one, and the case if there are several
+  // Why the two may differ. None: they are proven to do the same.
+  std::vector<std::string> failures = {};
+  int places = 0;  // where the two are compared
+  int paths = 0;   // between two such places
+  // The functions and blocks of these places, in the old version.
+  absl::btree_set<std::pair<std::string, std::string>> stops = {};
+};
+
+struct Report {
+  std::vector<FunctionReport> functions = {};
+  // In what the two may differ all the same, as the specification says.
+  std::vector<std::string> differences = {};
+  // What the proof takes for granted, of these programs.
+  std::vector<std::string> assumptions = {};
+
+  bool same() const;
+};
+
+struct CompareOptions {
+  size_t threads = 1;
+  // The old name of a function: nothing else is compared.
+  std::optional<std::string> only = std::nullopt;
+  // Whether to go on after a failure, for the others.
+  bool all_failures = true;
+};
+
+// Compares the entries of `spec` and all that they may call.
+absl::StatusOr<Report> Compare(const Module &before, const Module &now,
+                               const Spec &spec, Solver &solver,
+                               const CompareOptions &options);
+
+}  // namespace bedrock
+
+#endif  // BEDROCK_EQUIVALENCE_CHECK_H_

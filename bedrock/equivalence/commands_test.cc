@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The three commands that equivalence.bzl runs, from their arguments to what
+// they write.
+//
+// No proof was tried: a command is a process with files, which no model of the
+// prover has. What they run is proven or tested in the tests beside this one.
+#include <sys/wait.h>
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace bedrock {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::AllOf;
+using ::testing::Field;
+using ::testing::HasSubstr;
+using ::testing::StartsWith;
+
+// source: the arguments of mutants_main.
+constexpr size_t kFunction = 4;
+constexpr size_t kEach = 5;
+
+constexpr std::string_view kBefore = R"(
+%struct.a = type { i32 }
+declare void @outside()
+define i32 @f(i32 %x) {
+entry:
+  %sum = add i32 %x, 1
+  ret i32 %sum
+}
+)";
+constexpr std::string_view kNow = R"(
+%struct.a = type { i32 }
+declare void @outside()
+define i32 @f(i32 %x) {
+entry:
+  %other = xor i32 %x, -1
+  %sum = sub i32 0, %other
+  ret i32 %sum
+}
+)";
+constexpr std::string_view kOther = R"(
+%struct.a = type { i32 }
+declare void @outside()
+define i32 @f(i32 %x) {
+entry:
+  %sum = add i32 %x, 2
+  ret i32 %sum
+}
+)";
+constexpr std::string_view kSpec = "entry f\nfield struct.a 0 5:6\n";
+
+struct Outcome {
+  int code = 0;
+  std::string output;
+};
+
+absl::StatusOr<Outcome> Execute(const std::string &program,
+                                std::vector<std::string> arguments) {
+  arguments.insert(arguments.begin(), program);
+  ASSIGN_OR_RETURN(ProgramRun run,
+                   RunProgram(program, arguments, Capture::kOutput));
+  return Outcome{.code = WEXITSTATUS(run.wait_status),
+                 .output = std::move(run.output)};
+}
+
+auto Fails(std::string_view why) {
+  return AllOf(Field(&Outcome::code, 1),
+               Field(&Outcome::output, HasSubstr(why)));
+}
+
+class CommandsTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_THAT(WriteStringToFile(In("before"), kBefore), IsOk());
+    ASSERT_THAT(WriteStringToFile(In("now"), kNow), IsOk());
+    ASSERT_THAT(WriteStringToFile(In("other"), kOther), IsOk());
+    ASSERT_THAT(WriteStringToFile(In("spec"), kSpec), IsOk());
+    ASSERT_THAT(WriteStringToFile(In("wrong"), "wrong\n"), IsOk());
+  }
+
+  static std::string In(std::string_view name) {
+    return absl::StrCat(testing::TempDir(), "/", name);
+  }
+
+  // The arguments, with each name of a file for its path.
+  static std::vector<std::string> Paths(std::vector<std::string> names) {
+    for (std::string &name : names) name = In(name);
+    names.insert(names.begin(), Z3_PATH);
+    return names;
+  }
+};
+
+TEST_F(CommandsTest, AComparisonIsWritten) {
+  ASSERT_OK_AND_ASSIGN(
+      Outcome done,
+      Execute(COMPARE_PATH, Paths({"before", "now", "spec", "out"})));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(std::string report, ReadFileToString(In("out")));
+  EXPECT_THAT(report,
+              AllOf(StartsWith("same\nsame f: 1 places, 1 paths\n"),
+                    HasSubstr("may differ: member 0 of struct.a may be 6"),
+                    HasSubstr("assumed: "), HasSubstr(" questions\n")));
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same", In("out")}));
+  EXPECT_EQ(done.code, 0);
+  EXPECT_EQ(done.output, report);
+  // Only changes have names.
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same", In("out"), "a"}));
+  EXPECT_THAT(done, Fails("This is not as the test says."));
+}
+
+TEST_F(CommandsTest, AComparisonSaysWhatDiffers) {
+  ASSERT_OK_AND_ASSIGN(
+      Outcome done,
+      Execute(COMPARE_PATH, Paths({"before", "other", "spec", "out"})));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(std::string report, ReadFileToString(In("out")));
+  EXPECT_THAT(report,
+              AllOf(StartsWith("not proven\nnot proven f: 1 places, 1 paths\n"),
+                    HasSubstr("  f/entry: the results differ: ")));
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same", In("out")}));
+  EXPECT_THAT(done, Fails("This is not as the test says."));
+}
+
+TEST_F(CommandsTest, TheChangesOfAFunctionAreCounted) {
+  std::vector<std::string> arguments = Paths({"before", "other", "spec"});
+  arguments.insert(arguments.end(), {"f", "1", In("out")});
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(MUTANTS_PATH, arguments));
+  EXPECT_THAT(done, Fails("f is not proven as it is"));
+  arguments[2] = In("before");
+  ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, arguments));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(std::string report, ReadFileToString(In("out")));
+  EXPECT_EQ(report, "found 2 of 2\n");
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"mutants", In("out")}));
+  EXPECT_EQ(done.code, 0);
+  // Every second one.
+  arguments[kEach] = "2";
+  ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, arguments));
+  ASSERT_OK_AND_ASSIGN(report, ReadFileToString(In("out")));
+  EXPECT_EQ(report, "found 1 of 1\n");
+}
+
+// A program that says what holds in `f`, and one that does more than it needs.
+constexpr std::string_view kHeld = R"(
+define i32 @f(i32 %x) {
+entry:
+  %unused = add i32 %x, 3
+  br label %next
+next:
+  %sum = add i32 %x, 1
+  ret i32 %sum
+}
+define i32 @is_any(i32 %x) {
+entry:
+  ret i32 1
+}
+)";
+
+TEST_F(CommandsTest, AChangeThatDoesTheSameIsNamed) {
+  ASSERT_THAT(WriteStringToFile(In("held"), kHeld), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("held_spec"),
+                                "requires f is_any\nholds f is_any next\n"),
+              IsOk());
+  std::vector<std::string> arguments = Paths({"held", "held", "held_spec"});
+  arguments.insert(arguments.end(), {"f", "1", In("out")});
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(MUTANTS_PATH, arguments));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(std::string report, ReadFileToString(In("out")));
+  EXPECT_THAT(report, AllOf(StartsWith("found 2 of 4\n"),
+                            HasSubstr("not found: entry 0: add is sub\n"),
+                            HasSubstr("not found: entry 0: 3 is one more\n")));
+}
+
+TEST_F(CommandsTest, AChangeIsNotFoundOnlyIfItIsNamed) {
+  auto judge = [](std::string_view report,
+                  std::vector<std::string> names) -> absl::StatusOr<int> {
+    RETURN_IF_ERROR(WriteStringToFile(In("report"), report));
+    names.insert(names.begin(), {"mutants", In("report")});
+    ASSIGN_OR_RETURN(Outcome done, Execute(REPORT_PATH, names));
+    return done.code;
+  };
+  constexpr std::string_view kTwo =
+      "found 1 of 3\nnot found: b\nnot found: a\n";
+  EXPECT_THAT(judge(kTwo, {"a", "b"}), IsOkAndHolds(0));
+  EXPECT_THAT(judge(kTwo, {"a"}), IsOkAndHolds(1));
+  EXPECT_THAT(judge("found 1 of 1\n", {"a"}), IsOkAndHolds(1));
+  EXPECT_THAT(judge("found 0 of 0\n", {}), IsOkAndHolds(1));
+  EXPECT_THAT(judge("", {}), IsOkAndHolds(1));
+}
+
+TEST_F(CommandsTest, WhatIsMissingOrWrongIsAnError) {
+  // Each file in turn, once missing and once with what is none.
+  std::vector<std::string> good = {"before", "now", "spec"};
+  for (size_t i = 0; i < good.size(); ++i) {
+    for (std::string_view name : {"missing", "wrong"}) {
+      std::vector<std::string> names = good;
+      names[i] = name;
+      std::vector<std::string> arguments = Paths(names);
+      SCOPED_TRACE(absl::StrCat(i, " ", name));
+      std::vector<std::string> mutants = arguments;
+      mutants.insert(mutants.end(), {"f", "1", In("out")});
+      arguments.push_back(In("out"));
+      ASSERT_OK_AND_ASSIGN(Outcome done, Execute(COMPARE_PATH, arguments));
+      EXPECT_THAT(done, Fails("equivalence: "));
+      ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, mutants));
+      EXPECT_THAT(done, Fails("mutants: "));
+    }
+  }
+  std::vector<std::string> mutants = Paths({"before", "now", "spec"});
+  mutants.insert(mutants.end(), {"none", "1", In("out")});
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(MUTANTS_PATH, mutants));
+  EXPECT_THAT(done, Fails("no function none"));
+  for (std::string_view each : {"0", "x"}) {
+    mutants[kFunction] = "f";
+    mutants[kEach] = each;
+    ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, mutants));
+    EXPECT_THAT(done, Fails("mutants: "));
+  }
+  // A program that is no solver.
+  mutants[0] = REPORT_PATH;
+  mutants[kEach] = "1";
+  ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, mutants));
+  EXPECT_THAT(done, Fails("Z3 says: "));
+  // It is only asked of the changes.
+  mutants[2] = mutants[1];
+  ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, mutants));
+  EXPECT_THAT(done, Fails("Z3 says: "));
+  std::vector<std::string> compare = Paths({"before", "now", "spec", "out"});
+  compare[0] = REPORT_PATH;
+  ASSERT_OK_AND_ASSIGN(done, Execute(COMPARE_PATH, compare));
+  EXPECT_THAT(done, Fails("Z3 says: "));
+}
+
+TEST_F(CommandsTest, TooFewArgumentsAreAnError) {
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(COMPARE_PATH, {"a"}));
+  EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC OUT"));
+  ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, {"a"}));
+  EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC"));
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same"}));
+  EXPECT_THAT(done, Fails("usage: "));
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same", In("missing")}));
+  EXPECT_THAT(done, Fails("missing"));
+}
+
+}  // namespace
+}  // namespace bedrock

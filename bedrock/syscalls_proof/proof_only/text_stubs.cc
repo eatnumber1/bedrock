@@ -44,13 +44,6 @@ void *absl_nonnull StreamStatus(void *absl_nonnull stream,
                                 const absl::Status &) {
   return stream;
 }
-// The end of that text's stream.
-void StreamEnd(void *absl_nonnull, const void *absl_nonnull) __asm__(
-    "_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEED2Ev");
-void StreamEnd(void *absl_nonnull, const void *absl_nonnull) {}
-void StreamBaseEnd(void *absl_nonnull) __asm__(
-    "_ZNSt3__19basic_iosIcNS_11char_traitsIcEEED2Ev");
-void StreamBaseEnd(void *absl_nonnull) {}
 
 // The line of the log of a close that failed, beside //bedrock/proof:log_stubs.
 void LogStartError(void *absl_nonnull, const void *absl_nonnull, int) __asm__(

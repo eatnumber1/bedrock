@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What a proof of equivalence is told: what to compare, and where the two
+// programs may differ in a way that nobody can see.
+#ifndef BEDROCK_EQUIVALENCE_SPEC_H_
+#define BEDROCK_EQUIVALENCE_SPEC_H_
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
+#include "absl/status/statusor.h"
+
+namespace bedrock {
+
+// A member of a struct that is kept apart from the rest of the memory. It has
+// to be used by its name only.
+struct Field {
+  std::string type = {};  // such as "struct.code"
+  size_t member = 0;      // in the new program
+  // Values that may stand for one another: the old one, the new one. All
+  // others are the same.
+  std::vector<std::pair<uint64_t, uint64_t>> values = {};
+  // Another member, and the numbers in it with which this one may differ.
+  std::optional<size_t> guard = {};
+  std::vector<uint64_t> guard_values = {};
+  // The least and the most that it is, with a sign. Each write is checked.
+  std::optional<std::pair<int64_t, int64_t>> range = {};
+  // It is null or points to at most so many bytes. Each write is checked.
+  std::optional<uint64_t> extent = {};
+};
+
+// Where a function may leave a field different, or be given it so.
+struct Difference {
+  std::string type = {};
+  size_t member = 0;
+  // The parameter in whose struct the field is the same again after the
+  // function, but for these results.
+  std::optional<size_t> same_in = {};
+  std::vector<uint64_t> except_results = {};
+};
+
+// A member that holds a function that gives memory, or takes it back.
+struct Allocator {
+  std::string type = {};
+  size_t member = 0;
+  // The parameters whose product is how many bytes it gives, or none if it
+  // takes memory back.
+  std::vector<size_t> sizes = {};
+};
+
+// What some parameters are.
+struct Case {
+  std::vector<std::pair<size_t, uint64_t>> values = {};
+  // Variables of the old function. Where one has a constant value, a place is
+  // one for each value, so that a loop that counts with it is unrolled.
+  std::vector<std::string> each = {};
+};
+
+struct Spec {
+  // The functions that other programs call.
+  std::vector<std::string> entries = {};
+  // Of functions and constants with two names: the new one's old name.
+  absl::btree_map<std::string, std::string> old_names = {};
+  // Functions that are followed into, with the functions in whose proofs they
+  // are. If there are none, they are in all, and not compared on their own.
+  absl::btree_map<std::string, absl::btree_set<std::string>> inlined = {};
+  std::vector<Field> fields = {};
+  // The members that only the new program has, by struct.
+  absl::btree_map<std::string, std::vector<size_t>> new_members = {};
+  absl::btree_map<std::string, std::vector<Difference>> differences = {};
+  // What they return is taken to be zero.
+  std::vector<Allocator> allocators = {};
+  std::vector<Allocator> releasers = {};
+  // Functions that are compared once for each case, and only called so.
+  absl::btree_map<std::string, std::vector<Case>> cases = {};
+  // The predicates that hold wherever a function is called. A predicate is a
+  // function of the old program, whose parameters are named as what they are
+  // given: parameters or variables of the function that it speaks of.
+  absl::btree_map<std::string, std::vector<std::string>> required = {};
+  // Those that hold whenever the old version comes to a block, by function and
+  // block.
+  absl::btree_map<std::pair<std::string, std::string>, std::vector<std::string>>
+      held;
+  // Those that follow from what `held` has for the block.
+  absl::btree_map<std::pair<std::string, std::string>, std::vector<std::string>>
+      following;
+  // Blocks of the old functions where ways meet and the proof does not: it
+  // goes on from there for each way.
+  absl::btree_set<std::pair<std::string, std::string>> apart = {};
+};
+
+// One line for each thing, as in README.md, "The specification".
+absl::StatusOr<Spec> ParseSpec(std::string_view text);
+
+}  // namespace bedrock
+
+#endif  // BEDROCK_EQUIVALENCE_SPEC_H_

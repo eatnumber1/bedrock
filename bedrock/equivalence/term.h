@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What a program computes, as expressions over what it was given: numbers of up
+// to 64 bits, and memories of bytes or of whole numbers. Two equal expressions
+// are one object, so that most of a proof that two programs agree is a
+// comparison of pointers.
+#ifndef BEDROCK_EQUIVALENCE_TERM_H_
+#define BEDROCK_EQUIVALENCE_TERM_H_
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/base/nullability.h"
+#include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
+
+namespace bedrock {
+
+enum class Op : uint8_t {
+  kConstant,
+  kSymbol,  // any number of its width
+  kLinear,  // constant + sum of coefficient * argument
+  kMultiply,
+  kUnsignedDivide,
+  kUnsignedRemainder,
+  kSignedDivide,
+  kSignedRemainder,
+  kAnd,
+  kOr,
+  kXor,
+  kShiftLeft,
+  kShiftRight,
+  kArithmeticShiftRight,
+  kEqual,
+  kUnsignedLess,
+  kSignedLess,
+  kChoose,  // condition, then, else
+  kZeroExtend,
+  kSignExtend,
+  kExtract,  // from bit `value` on
+  kLoad,     // memory, address
+  // Memories: their width is 0. But for a table, `value` is the width of a
+  // cell, of which each address has its own, or 0 if they are bytes.
+  kAnyMemory,
+  kTable,  // a constant of the program (`value` is its index)
+  kStore,  // memory, address, number
+  kFill,   // memory, address, size, byte or cell
+  kCopy,   // memory, address, memory read, address read, size
+};
+
+struct Term {
+  Op op;
+  int width = 0;       // in bits; 0 for a memory
+  uint64_t value = 0;  // of a constant, or what `op` says
+  std::vector<const Term *absl_nonnull> arguments = {};
+  std::vector<uint64_t> coefficients = {};  // of kLinear
+  std::string name = {};                    // of kSymbol and kAnyMemory
+  int id = 0;                               // the order of making
+};
+
+using TermRef = const Term *absl_nonnull;
+
+// source: Op above: which argument of a kFill the number is.
+inline constexpr size_t kFillNumber = 3;
+// source: Op above: which argument of a kCopy is the memory that is read.
+inline constexpr size_t kReadMemory = 2;
+// source: Op above: which one is the address there.
+inline constexpr size_t kReadAddress = 3;
+// source: Op above: which one is the size.
+inline constexpr size_t kReadSize = 4;
+
+// Makes terms and keeps them. Each function simplifies what it is given.
+class Terms {
+ public:
+  using Others = absl::flat_hash_map<TermRef, TermRef>;
+
+  TermRef Constant(int width, uint64_t value);
+  TermRef Bool(bool value) { return Constant(1, value ? 1 : 0); }
+  TermRef Symbol(int width, std::string_view name);
+  TermRef AnyMemory(std::string_view name);
+  // Any memory, or any number, that no other term is.
+  TermRef FreshMemory(std::string_view hint, int cell = 0);
+  TermRef FreshSymbol(int width, std::string_view hint);
+  TermRef Table(uint64_t index);
+
+  TermRef Add(TermRef a, TermRef b);
+  TermRef Subtract(TermRef a, TermRef b);
+  TermRef AddConstant(TermRef a, uint64_t value);
+  TermRef Multiply(TermRef a, TermRef b);
+  // A division, a remainder, a shift or a bitwise operation.
+  TermRef Binary(Op op, TermRef a, TermRef b);
+  TermRef Equal(TermRef a, TermRef b);
+  // `op` is kUnsignedLess or kSignedLess.
+  TermRef Less(Op op, TermRef a, TermRef b);
+  TermRef Not(TermRef a);
+  TermRef Both(TermRef a, TermRef b) { return Binary(Op::kAnd, a, b); }
+  // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as terms are in terms.
+  TermRef Either(TermRef a, TermRef b) { return Binary(Op::kOr, a, b); }
+  TermRef Choose(TermRef condition, TermRef a, TermRef b);
+  TermRef ZeroExtend(TermRef a, int width);
+  TermRef SignExtend(TermRef a, int width);
+  TermRef Extract(TermRef a, int first_bit, int width);
+
+  // Little-endian. Of cells one is read or written, and a size counts them.
+  TermRef Load(TermRef memory, TermRef address, int width);
+  TermRef Store(TermRef memory, TermRef address, TermRef value);
+  TermRef Fill(TermRef memory, TermRef address, TermRef size, TermRef byte);
+  TermRef Copy(TermRef memory, TermRef to, TermRef from_memory, TermRef from,
+               TermRef size);
+
+  // `term` with each number that `facts` say is equal to another put for the
+  // other, once. Where the facts hold, the two are equal.
+  TermRef Replace(std::span<const TermRef> facts, TermRef term);
+  // The same for each key and value of `others`, whose other keys it adds.
+  TermRef ReplaceIn(Others &others, TermRef term);
+  // The same of a load, a store or a sum.
+  TermRef ReplaceInMany(Others &others, TermRef term);
+
+  // As good as `goal`: where a part of an `or` says that a number does not have
+  // a value, the others may take it that it has.
+  TermRef WhereTheRestFails(TermRef goal);
+
+  // The numbers that are part of an address in `goal` and by `facts` no more
+  // than `most`.
+  static std::vector<TermRef> SmallNumbers(std::span<const TermRef> facts,
+                                           TermRef goal, uint64_t most);
+
+ private:
+  struct Hash {
+    size_t operator()(TermRef term) const;
+  };
+  struct Same {
+    bool operator()(TermRef a, TermRef b) const;
+  };
+  using Parts = std::vector<std::pair<TermRef, uint64_t>>;
+
+  TermRef Keep(Term term);
+  TermRef Make(Op op, int width, std::vector<TermRef> arguments,
+               uint64_t value = 0);
+  // Makes one part of the bits that say which value a number has: of a == 1 and
+  // a == 2, that a is one of them.
+  void JoinValues(int width, Parts &parts);
+  TermRef Linear(int width, uint64_t constant, Parts parts);
+  static void Split(TermRef term, uint64_t factor, uint64_t &constant,
+                    Parts &parts);
+
+  std::deque<Term> terms_;
+  absl::flat_hash_set<TermRef, Hash, Same> known_;
+  int fresh_ = 0;
+};
+
+// The lowest `width` bits.
+uint64_t Bits(uint64_t value, int width);
+// The most that has so many bits, without a sign.
+uint64_t MostOf(int width);
+// The number that the lowest `width` bits are in two's complement.
+int64_t SignedBits(uint64_t value, int width);
+
+inline bool IsConstant(TermRef term) { return term->op == Op::kConstant; }
+inline bool IsTrue(TermRef term) {
+  return IsConstant(term) && term->width == 1 && term->value == 1;
+}
+inline bool IsFalse(TermRef term) {
+  return IsConstant(term) && term->width == 1 && term->value == 0;
+}
+
+// The width of the cells of a memory, 0 if they are bytes.
+inline int CellOf(TermRef memory) {
+  return memory->op == Op::kTable ? 0 : static_cast<int>(memory->value);
+}
+
+// For people: cut where it is deep.
+// chosen: more would fill the screen.
+inline constexpr int kTextDepth = 5;
+std::string Text(TermRef term, int depth = kTextDepth);
+
+// The most that `term` may be by `facts`, without a sign.
+uint64_t Most(std::span<const TermRef> facts, TermRef term);
+
+// Whether `goal`, that one number is less than another, or is not, follows from
+// how large the parts of the two may be by `facts`. Solvers that look at bits
+// are slow at this. False says nothing.
+bool FollowsFromSizes(Terms &terms, std::span<const TermRef> facts,
+                      TermRef goal);
+
+// The commands of SMT-LIB that ask whether all of `facts` can hold and `goal`
+// not. `tables` are the bytes of each kTable, or nothing of one that may have
+// any. Each of `unknown` may be any number: if `goal` follows even so, it
+// follows.
+std::string Question(std::span<const TermRef> facts, TermRef goal,
+                     std::span<const std::vector<uint8_t>> tables,
+                     std::span<const TermRef> unknown = {});
+
+}  // namespace bedrock
+
+#endif  // BEDROCK_EQUIVALENCE_TERM_H_

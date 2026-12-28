@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// A program in LLVM's intermediate language, read from the text that llvm-dis
+// writes. What this does not know is an error, never left out.
+#ifndef BEDROCK_EQUIVALENCE_IR_H_
+#define BEDROCK_EQUIVALENCE_IR_H_
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/flat_hash_map.h"
+#include "absl/status/statusor.h"
+
+namespace bedrock {
+
+struct Type {
+  enum class Kind : uint8_t { kVoid, kInteger, kPointer, kArray, kStruct };
+  Kind kind = Kind::kVoid;
+  int bits = 0;        // of an integer or a pointer
+  uint64_t count = 0;  // of an array
+  // Of an array one, of a struct all.
+  std::vector<const Type *absl_nonnull> members = {};
+  std::string name = {};  // of a struct that has one, such as "struct.code"
+  bool is_packed = false;
+  bool is_defined = true;
+};
+using TypeRef = const Type *absl_nonnull;
+
+// `pointer`, where it is known not to be null.
+template <typename T>
+T *absl_nonnull Known(T *absl_nullable pointer) {
+  return &*pointer;
+}
+
+// How a caller or a callee makes a small number as wide as a register.
+enum class Extension : uint8_t { kNone, kSigned, kUnsigned };
+
+inline bool IsScalar(TypeRef type) {
+  return type->kind == Type::Kind::kInteger ||
+         type->kind == Type::Kind::kPointer;
+}
+
+// In bytes, on x86-64.
+uint64_t SizeOf(TypeRef type);
+uint64_t AlignmentOf(TypeRef type);
+uint64_t OffsetOf(TypeRef type, size_t member);
+// Whether it is a small struct of numbers with nothing between them.
+bool IsOfNumbers(TypeRef type);
+
+struct Value {
+  enum class Kind : uint8_t {
+    kRegister,   // `name`
+    kNumber,     // `number`; null is the pointer 0
+    kGlobal,     // the address of `name`, and `number` more
+    kUndefined,  // undef, poison, or no value
+  };
+  Kind kind = Kind::kUndefined;
+  const Type *absl_nullable type = nullptr;
+  std::string name = {};
+  uint64_t number = 0;
+  Extension extension = Extension::kNone;  // of a parameter or an argument
+  std::vector<std::string> promises = {};  // the same, such as `nonnull`
+};
+
+enum class Code : uint8_t {
+  kAlloca,
+  kLoad,     // operands: address
+  kStore,    // value, address
+  kAddress,  // getelementptr: base, indices; `type` is what is indexed
+  kBinary,   // `word` is the operation
+  kCompare,  // `word` is the predicate
+  kCast,     // `word` is the kind
+  kSelect,
+  kPhi,  // operands with `labels`
+  kCall,
+  kBranch,  // condition, or none; `labels`
+  kSwitch,  // the value and the cases; `labels`, the default first
+  kReturn,  // the value, or none
+  kUnreachable,
+  kFreeze,
+};
+
+struct Instruction {
+  Code code;
+  std::string result = {};  // the register, or empty
+  // Of the result. For kStore of the value, for kAlloca and kAddress see there.
+  const Type *absl_nullable type = nullptr;
+  std::string word = {};
+  std::vector<Value> operands = {};
+  std::vector<std::string> labels = {};
+  Value callee = {};
+  // What makes a result undefined.
+  bool no_signed_wrap = false;
+  bool no_unsigned_wrap = false;
+  bool is_exact = false;  // or `disjoint`, `nneg`
+  bool in_bounds = false;
+  // Of a load or a store: what the address is a multiple of, or 0 for the size.
+  uint64_t alignment = 0;
+  // Of a load: the least number, and the first one that is too large.
+  std::optional<std::pair<uint64_t, uint64_t>> range = {};
+  // Of a load of an address: that it is not null, and a multiple of a number.
+  bool is_nonnull = false;
+  uint64_t multiple = 1;
+  Extension extension = Extension::kNone;  // of the result of a call
+  std::vector<std::string> promises = {};  // the same
+  // Of a call: what it promises of the callee, as in Function.
+  std::vector<std::string> attributes = {};
+};
+
+struct Block {
+  std::string name = {};
+  std::vector<Instruction> instructions = {};
+};
+
+struct Function {
+  std::string name = {};
+  const Type *absl_nullable result = nullptr;
+  Extension extension = Extension::kNone;  // of the result
+  std::vector<std::string> promises = {};  // the same
+  // What a compiler may take for granted of a call, such as `memory(none)`.
+  std::vector<std::string> attributes = {};
+  std::vector<Value> parameters = {};
+  std::vector<Block> blocks = {};  // none of one that is only declared
+  absl::flat_hash_map<std::string, size_t> block_index = {};
+};
+
+// A constant or a variable of the whole program.
+struct Global {
+  std::string name = {};
+  const Type *absl_nullable type = nullptr;
+  bool is_constant = false;
+  bool is_defined = false;
+  // Whether nothing depends on where it is.
+  bool is_unnamed = false;
+  std::vector<uint8_t> bytes = {};
+  // The addresses in it, by offset. Their bytes are 0 above.
+  absl::btree_map<uint64_t, Value> addresses = {};
+};
+
+struct Module {
+  std::deque<Type> types = {};  // which the rest points to
+  absl::btree_map<std::string, const Type *absl_nonnull> structs = {};
+  absl::btree_map<std::string, Global> globals = {};
+  absl::btree_map<std::string, Function> functions = {};
+};
+
+absl::StatusOr<Module> ParseModule(std::string_view text);
+
+}  // namespace bedrock
+
+#endif  // BEDROCK_EQUIVALENCE_IR_H_

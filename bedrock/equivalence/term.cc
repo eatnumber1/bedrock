@@ -1,0 +1,1172 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "bedrock/equivalence/term.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
+#include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
+#include "absl/hash/hash.h"
+#include "absl/numeric/int128.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+
+namespace bedrock {
+
+// NOLINTBEGIN(misc-no-recursion): it goes as deep as terms are in terms.
+namespace {
+
+// source: C's char on every target of ours, 8 bits.
+constexpr int kByte = 8;
+// source: the System V ABI of x86-64: an address has 64 bits.
+constexpr int kAddress = 64;
+
+bool IsCommutative(Op op) {
+  return op == Op::kAnd || op == Op::kOr || op == Op::kXor ||
+         op == Op::kMultiply;
+}
+
+// What Compute says of the shifts.
+bool ComputeShift(Op op, int width, uint64_t a, uint64_t b, uint64_t &result) {
+  auto shift = static_cast<int>(std::min<uint64_t>(b, kAddress));
+  if (shift >= width) return false;
+  if (op == Op::kShiftLeft) {
+    result = a << shift;
+    return true;
+  }
+  if (op == Op::kShiftRight) {
+    result = a >> shift;
+    return true;
+  }
+  if (op == Op::kArithmeticShiftRight) {
+    result = static_cast<uint64_t>(SignedBits(a, width) >> shift);
+    return true;
+  }
+  return false;
+}
+
+// What `op` makes of two numbers, if that is defined.
+bool Compute(Op op, int width, uint64_t a, uint64_t b, uint64_t &result) {
+  if (op == Op::kMultiply) {
+    result = a * b;
+    return true;
+  }
+  if (op == Op::kUnsignedDivide) {
+    if (b == 0) return false;
+    result = a / b;
+    return true;
+  }
+  if (op == Op::kUnsignedRemainder) {
+    if (b == 0) return false;
+    result = a % b;
+    return true;
+  }
+  if (op == Op::kAnd) {
+    result = a & b;
+    return true;
+  }
+  if (op == Op::kOr) {
+    result = a | b;
+    return true;
+  }
+  if (op == Op::kXor) {
+    result = a ^ b;
+    return true;
+  }
+  return ComputeShift(op, width, a, b, result);
+}
+
+// The number and the values of it where `term`, a wider bit, is one, if it is
+// of that form.
+std::optional<std::pair<TermRef, std::vector<uint64_t>>> ValuesOf(
+    TermRef term) {
+  if (term->op != Op::kZeroExtend || term->arguments[0]->width != 1) {
+    return std::nullopt;
+  }
+  const Term *absl_nullable number = nullptr;
+  absl::btree_set<uint64_t> values;
+  std::vector<TermRef> open = {term->arguments[0]};
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (at->op == Op::kOr) {
+      open.insert(open.end(), at->arguments.begin(), at->arguments.end());
+      continue;
+    }
+    if (at->op != Op::kEqual || !IsConstant(at->arguments[1]) ||
+        (number != nullptr && number != at->arguments[0])) {
+      return std::nullopt;
+    }
+    number = at->arguments[0];
+    values.insert(at->arguments[1]->value);
+  }
+  return std::pair(&*number,
+                   std::vector<uint64_t>(values.begin(), values.end()));
+}
+
+}  // namespace
+
+uint64_t Bits(uint64_t value, int width) {
+  return width >= kAddress ? value : value & ((uint64_t{1} << width) - 1);
+}
+
+uint64_t MostOf(int width) { return Bits(~uint64_t{0}, width); }
+
+int64_t SignedBits(uint64_t value, int width) {
+  if (width >= kAddress) return static_cast<int64_t>(value);
+  uint64_t sign = uint64_t{1} << (width - 1);
+  return static_cast<int64_t>((Bits(value, width) ^ sign) - sign);
+}
+
+size_t Terms::Hash::operator()(TermRef term) const {
+  return absl::HashOf(term->op, term->width, term->value, term->arguments,
+                      term->coefficients, term->name);
+}
+
+bool Terms::Same::operator()(TermRef a, TermRef b) const {
+  return a->op == b->op && a->width == b->width && a->value == b->value &&
+         a->arguments == b->arguments && a->coefficients == b->coefficients &&
+         a->name == b->name;
+}
+
+TermRef Terms::Keep(Term term) {
+  if (auto found = known_.find(&term); found != known_.end()) return *found;
+  term.id = static_cast<int>(terms_.size());
+  terms_.push_back(std::move(term));
+  known_.insert(&terms_.back());
+  return &terms_.back();
+}
+
+TermRef Terms::Make(Op op, int width, std::vector<TermRef> arguments,
+                    uint64_t value) {
+  return Keep({.op = op,
+               .width = width,
+               .value = value,
+               .arguments = std::move(arguments)});
+}
+
+TermRef Terms::Constant(int width, uint64_t value) {
+  return Keep(
+      {.op = Op::kConstant, .width = width, .value = Bits(value, width)});
+}
+
+TermRef Terms::Symbol(int width, std::string_view name) {
+  return Keep({.op = Op::kSymbol, .width = width, .name = std::string(name)});
+}
+
+TermRef Terms::FreshSymbol(int width, std::string_view hint) {
+  return Symbol(width, absl::StrCat(hint, "!", ++fresh_));
+}
+
+TermRef Terms::FreshMemory(std::string_view hint, int cell) {
+  return Keep({.op = Op::kAnyMemory,
+               .value = static_cast<uint64_t>(cell),
+               .name = absl::StrCat(hint, "!", ++fresh_)});
+}
+
+TermRef Terms::AnyMemory(std::string_view name) {
+  return Keep({.op = Op::kAnyMemory, .name = std::string(name)});
+}
+
+TermRef Terms::Table(uint64_t index) { return Make(Op::kTable, 0, {}, index); }
+
+void Terms::Split(TermRef term, uint64_t factor, uint64_t &constant,
+                  Parts &parts) {
+  if (IsConstant(term)) {
+    constant += factor * term->value;
+  } else if (term->op == Op::kLinear) {
+    constant += factor * term->value;
+    for (size_t i = 0; i < term->arguments.size(); ++i) {
+      parts.emplace_back(term->arguments[i], factor * term->coefficients[i]);
+    }
+  } else {
+    parts.emplace_back(term, factor);
+  }
+}
+
+void Terms::JoinValues(int width, Parts &parts) {
+  std::vector<std::optional<std::pair<TermRef, std::vector<uint64_t>>>> found;
+  for (const auto &[part, factor] : parts) found.push_back(ValuesOf(part));
+  if (absl::c_count(found, std::nullopt) + 1 >=
+      static_cast<ptrdiff_t>(found.size())) {
+    return;
+  }
+  // How often the sum has each value of each number.
+  absl::flat_hash_map<TermRef, absl::btree_map<uint64_t, uint64_t>> times_of;
+  std::vector<TermRef> numbers;
+  Parts joined;
+  for (size_t i = 0; i < parts.size(); ++i) {
+    const auto &of_part = found[i];
+    if (!of_part.has_value()) {
+      joined.push_back(parts[i]);
+      continue;
+    }
+    const auto &[number, values] = *of_part;
+    auto [times, is_new] = times_of.try_emplace(number);
+    if (is_new) numbers.push_back(number);
+    for (uint64_t value : values) times->second[value] += parts[i].second;
+  }
+  for (TermRef number : numbers) {
+    absl::btree_map<uint64_t, TermRef> by_times;
+    for (const auto &[value, times] : times_of[number]) {
+      if (Bits(times, width) == 0) continue;
+      TermRef is_value = Equal(number, Constant(number->width, value));
+      auto [is_one, is_new] =
+          by_times.try_emplace(Bits(times, width), is_value);
+      if (!is_new) is_one->second = Either(is_one->second, is_value);
+    }
+    for (const auto &[times, is_one] : by_times) {
+      joined.emplace_back(ZeroExtend(is_one, width), times);
+    }
+  }
+  parts = std::move(joined);
+}
+
+TermRef Terms::Linear(int width, uint64_t constant, Parts parts) {
+  JoinValues(width, parts);
+  absl::c_sort(parts, [](const auto &a, const auto &b) {
+    return a.first->id < b.first->id;
+  });
+  Term term = {
+      .op = Op::kLinear, .width = width, .value = Bits(constant, width)};
+  for (size_t i = 0; i < parts.size();) {
+    TermRef part = parts[i].first;
+    uint64_t factor = 0;
+    for (; i < parts.size() && parts[i].first == part; ++i) {
+      factor += parts[i].second;
+    }
+    factor = Bits(factor, width);
+    if (factor == 0) continue;
+    term.arguments.push_back(part);
+    term.coefficients.push_back(factor);
+  }
+  if (term.arguments.empty()) return Constant(width, constant);
+  if (term.value == 0 && term.arguments.size() == 1 &&
+      term.coefficients[0] == 1) {
+    return term.arguments[0];
+  }
+  return Keep(std::move(term));
+}
+
+TermRef Terms::Add(TermRef a, TermRef b) {
+  uint64_t constant = 0;
+  Parts parts;
+  Split(a, 1, constant, parts);
+  Split(b, 1, constant, parts);
+  return Linear(a->width, constant, std::move(parts));
+}
+
+TermRef Terms::Subtract(TermRef a, TermRef b) {
+  uint64_t constant = 0;
+  Parts parts;
+  Split(a, 1, constant, parts);
+  Split(b, ~uint64_t{0}, constant, parts);
+  return Linear(a->width, constant, std::move(parts));
+}
+
+TermRef Terms::AddConstant(TermRef a, uint64_t value) {
+  return Add(a, Constant(a->width, value));
+}
+
+TermRef Terms::Multiply(TermRef a, TermRef b) {
+  if (IsConstant(a)) std::swap(a, b);
+  if (!IsConstant(b)) return Binary(Op::kMultiply, a, b);
+  uint64_t constant = 0;
+  Parts parts;
+  Split(a, b->value, constant, parts);
+  return Linear(a->width, constant, std::move(parts));
+}
+
+TermRef Terms::Binary(Op op, TermRef a, TermRef b) {
+  int width = a->width;
+  if (IsConstant(a) && IsConstant(b)) {
+    uint64_t result = 0;
+    if (Compute(op, width, a->value, b->value, result)) {
+      return Constant(width, result);
+    }
+  }
+  if (IsCommutative(op) &&
+      (IsConstant(a) || (!IsConstant(b) && a->id > b->id))) {
+    std::swap(a, b);
+  }
+  if (IsConstant(b)) {
+    uint64_t all = Bits(~uint64_t{0}, width);
+    bool is_shift = op == Op::kShiftLeft || op == Op::kShiftRight ||
+                    op == Op::kArithmeticShiftRight;
+    if (b->value == 0) {
+      if (is_shift || op == Op::kOr || op == Op::kXor) return a;
+      if (op == Op::kAnd) return b;
+    }
+    if (op == Op::kAnd && b->value == all) return a;
+    if (op == Op::kOr && b->value == all) return b;
+    if (op == Op::kShiftLeft && std::cmp_less(b->value, width)) {
+      return Multiply(a, Constant(width, uint64_t{1} << b->value));
+    }
+    // Two exclusive ors with a constant, such as Not(Not(a)).
+    if (op == Op::kXor && a->op == Op::kXor && IsConstant(a->arguments[1])) {
+      return Binary(op, a->arguments[0],
+                    Constant(width, a->arguments[1]->value ^ b->value));
+    }
+    if (op == Op::kAnd && a->op == Op::kAnd && IsConstant(a->arguments[1])) {
+      return Binary(op, a->arguments[0],
+                    Constant(width, a->arguments[1]->value & b->value));
+    }
+  }
+  if (a == b) {
+    if (op == Op::kAnd || op == Op::kOr) return a;
+    if (op == Op::kXor) return Constant(width, 0);
+  }
+  if (op == Op::kAnd) {
+    // The other, where a bit is 1 of which one is minus that bit.
+    for (auto [mask, other] : {std::pair(a, b), std::pair(b, a)}) {
+      if (mask->op == Op::kLinear && mask->value == 0 &&
+          mask->arguments.size() == 1 &&
+          mask->coefficients[0] == MostOf(width) &&
+          mask->arguments[0]->op == Op::kZeroExtend &&
+          mask->arguments[0]->arguments[0]->width == 1) {
+        return Choose(mask->arguments[0]->arguments[0], other,
+                      Constant(width, 0));
+      }
+    }
+  }
+  // Of two narrow numbers it is narrow, too.
+  bool is_bitwise = op == Op::kAnd || op == Op::kOr || op == Op::kXor;
+  if (is_bitwise && a->op == Op::kZeroExtend) {
+    TermRef inner = a->arguments[0];
+    if (b->op == Op::kZeroExtend && b->arguments[0]->width == inner->width) {
+      return ZeroExtend(Binary(op, inner, b->arguments[0]), width);
+    }
+    if (IsConstant(b) &&
+        (op == Op::kAnd || Bits(b->value, inner->width) == b->value)) {
+      return ZeroExtend(Binary(op, inner, Constant(inner->width, b->value)),
+                        width);
+    }
+  }
+  return Make(op, width, {a, b});
+}
+
+TermRef Terms::Equal(TermRef a, TermRef b) {
+  if (a == b) return Bool(true);
+  if (IsConstant(a) && IsConstant(b)) return Bool(a->value == b->value);
+  if (IsConstant(a)) std::swap(a, b);
+  if (a->width == 1 && IsConstant(b)) return b->value == 1 ? a : Not(a);
+  if (IsConstant(b)) {
+    if (a->op == Op::kZeroExtend) {
+      int inner = a->arguments[0]->width;
+      if (Bits(b->value, inner) != b->value) return Bool(false);
+      return Equal(a->arguments[0], Constant(inner, b->value));
+    }
+    if (a->op == Op::kChoose && IsConstant(a->arguments[1]) &&
+        IsConstant(a->arguments[2])) {
+      bool first = a->arguments[1] == b;
+      bool second = a->arguments[2] == b;
+      if (first == second) return Bool(first);
+      return first ? a->arguments[0] : Not(a->arguments[0]);
+    }
+    // The constant on one side only.
+    if (a->op == Op::kLinear && a->value != 0) {
+      return Equal(AddConstant(a, 0 - a->value),
+                   Constant(a->width, b->value - a->value));
+    }
+    if (a->op == Op::kLinear && a->arguments.size() == 1 &&
+        a->coefficients[0] > MostOf(a->width - 1) + 1) {
+      return Equal(Subtract(Constant(a->width, 0), a),
+                   Constant(a->width, 0 - b->value));
+    }
+    // Of an element's place in an array its number is left.
+    if (a->op == Op::kLinear && a->arguments.size() == 1 &&
+        a->arguments[0]->op == Op::kZeroExtend &&
+        a->coefficients[0] <=
+            MostOf(a->width) / MostOf(a->arguments[0]->arguments[0]->width)) {
+      if (b->value % a->coefficients[0] != 0) return Bool(false);
+      return Equal(a->arguments[0],
+                   Constant(a->width, b->value / a->coefficients[0]));
+    }
+    return Make(Op::kEqual, 1, {a, b});
+  }
+  if (a->op == Op::kZeroExtend && b->op == Op::kZeroExtend) {
+    a = a->arguments[0];
+    b = b->arguments[0];
+    int width = std::max(a->width, b->width);
+    return Equal(ZeroExtend(a, width), ZeroExtend(b, width));
+  }
+  // The difference says more of two sums than they do.
+  if (a->op == Op::kLinear || b->op == Op::kLinear) {
+    TermRef difference = Subtract(a, b);
+    if (IsConstant(difference)) return Bool(difference->value == 0);
+    // Without what both have.
+    auto parts = [](TermRef term) {
+      return term->op == Op::kLinear ? term->arguments.size() : size_t{1};
+    };
+    if (parts(difference) < parts(a) + parts(b)) {
+      return Equal(difference, Constant(a->width, 0));
+    }
+  }
+  if (a->id > b->id) std::swap(a, b);
+  return Make(Op::kEqual, 1, {a, b});
+}
+
+TermRef Terms::Less(Op op, TermRef a, TermRef b) {
+  if (a == b) return Bool(false);
+  if (IsConstant(a) && IsConstant(b)) {
+    return Bool(op == Op::kUnsignedLess ? a->value < b->value
+                                        : SignedBits(a->value, a->width) <
+                                              SignedBits(b->value, b->width));
+  }
+  if (op == Op::kUnsignedLess) {
+    if (IsConstant(b) && b->value == 0) return Bool(false);
+    if (IsConstant(b) && b->value == 1) return Equal(a, Constant(a->width, 0));
+    if (IsConstant(a) && a->value == 0) return Not(Equal(b, a));
+  }
+  return Make(op, 1, {a, b});
+}
+
+TermRef Terms::Replace(std::span<const TermRef> facts, TermRef term) {
+  Others others;
+  for (TermRef fact : facts) {
+    if (fact->op != Op::kEqual) continue;
+    TermRef a = fact->arguments[0];
+    TermRef b = fact->arguments[1];
+    // What was read first is taken for the simpler one.
+    if (b->op == Op::kLoad && a->op != Op::kLoad) std::swap(a, b);
+    if (a->op == Op::kLoad) others.emplace(a, b);
+  }
+  return others.empty() ? term : ReplaceIn(others, term);
+}
+
+TermRef Terms::WhereTheRestFails(TermRef goal) {
+  if (goal->op != Op::kOr || goal->width != 1) return goal;
+  std::vector<TermRef> parts;
+  std::vector<TermRef> open = {goal};
+  std::vector<std::pair<TermRef, TermRef>> given;
+  Others values;
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (at->op == Op::kOr) {
+      open.insert(open.end(), at->arguments.begin(), at->arguments.end());
+      continue;
+    }
+    TermRef equal = at->arguments.empty() ? at : at->arguments[0];
+    if (at->op != Op::kXor || !IsTrue(at->arguments[1]) ||
+        equal->op != Op::kEqual || !IsConstant(equal->arguments[1])) {
+      parts.push_back(at);
+      continue;
+    }
+    TermRef number = equal->arguments[0];
+    TermRef value = equal->arguments[1];
+    // One number does not have both values.
+    if (auto [known, is_new] = values.emplace(number, value);
+        !is_new && known->second != value) {
+      return Bool(true);
+    }
+    given.emplace_back(number, value);
+  }
+  if (given.empty()) return goal;
+  TermRef any = Bool(false);
+  for (TermRef part : parts) any = Either(any, ReplaceIn(values, part));
+  for (const auto &[number, value] : given) {
+    any = Either(any, Not(Equal(number, value)));
+  }
+  return any;
+}
+
+std::vector<TermRef> Terms::SmallNumbers(std::span<const TermRef> facts,
+                                         TermRef goal, uint64_t most) {
+  std::vector<TermRef> numbers;
+  absl::flat_hash_set<TermRef> seen;
+  // With whether it is part of an address.
+  std::vector<std::pair<TermRef, bool>> open = {{goal, false}};
+  while (!open.empty()) {
+    auto [at, in_address] = open.back();
+    open.pop_back();
+    if (!seen.insert(at).second) continue;
+    if (in_address && at->op == Op::kLoad && Most(facts, at) <= most) {
+      numbers.push_back(at);
+    }
+    bool has_address = at->op == Op::kLoad || at->op == Op::kStore;
+    for (size_t i = 0; i < at->arguments.size(); ++i) {
+      open.emplace_back(at->arguments[i],
+                        in_address || (has_address && i == 1));
+    }
+  }
+  return numbers;
+}
+
+TermRef Terms::ReplaceInMany(Others &others, TermRef term) {
+  std::vector<TermRef> parts;
+  parts.reserve(term->arguments.size());
+  for (TermRef argument : term->arguments) {
+    parts.push_back(ReplaceIn(others, argument));
+  }
+  if (term->op == Op::kLoad || term->op == Op::kStore) {
+    if (parts == term->arguments) return term;
+    return term->op == Op::kLoad ? Load(parts[0], parts[1], term->width)
+                                 : Store(parts[0], parts[1], parts[2]);
+  }
+  uint64_t constant = term->value;
+  Parts sum;
+  for (size_t i = 0; i < parts.size(); ++i) {
+    Split(parts[i], term->coefficients[i], constant, sum);
+  }
+  return Linear(term->width, constant, std::move(sum));
+}
+
+TermRef Terms::ReplaceIn(Others &others, TermRef term) {
+  if (auto found = others.find(term); found != others.end()) {
+    return found->second;
+  }
+  auto part = [&](size_t i) { return ReplaceIn(others, term->arguments[i]); };
+  TermRef made = term;
+  if (term->op == Op::kLoad || term->op == Op::kStore ||
+      term->op == Op::kLinear) {
+    made = ReplaceInMany(others, term);
+  } else if (term->op == Op::kAnd || term->op == Op::kOr ||
+             term->op == Op::kXor) {
+    made = Binary(term->op, part(0), part(1));
+  } else if (term->op == Op::kEqual) {
+    made = Equal(part(0), part(1));
+  } else if (term->op == Op::kUnsignedLess || term->op == Op::kSignedLess) {
+    made = Less(term->op, part(0), part(1));
+  } else if (term->op == Op::kChoose) {
+    made = Choose(part(0), part(1), part(2));
+  } else if (term->op == Op::kZeroExtend) {
+    made = ZeroExtend(part(0), term->width);
+  } else if (term->op == Op::kSignExtend) {
+    made = SignExtend(part(0), term->width);
+  } else if (term->op == Op::kExtract) {
+    made = Extract(part(0), static_cast<int>(term->value), term->width);
+  }
+  others.insert_or_assign(term, made);
+  return made;
+}
+
+TermRef Terms::Not(TermRef a) { return Binary(Op::kXor, a, Bool(true)); }
+
+TermRef Terms::Choose(TermRef condition, TermRef a, TermRef b) {
+  if (IsTrue(condition) || a == b) return a;
+  if (IsFalse(condition)) return b;
+  if (a->width == 1 && IsTrue(a) && IsFalse(b)) return condition;
+  if (a->width == 1 && IsFalse(a) && IsTrue(b)) return Not(condition);
+  return Make(Op::kChoose, a->width, {condition, a, b});
+}
+
+TermRef Terms::ZeroExtend(TermRef a, int width) {
+  if (a->width == width) return a;
+  if (IsConstant(a)) return Constant(width, a->value);
+  if (a->op == Op::kZeroExtend) return ZeroExtend(a->arguments[0], width);
+  return Make(Op::kZeroExtend, width, {a});
+}
+
+TermRef Terms::SignExtend(TermRef a, int width) {
+  if (a->width == width) return a;
+  if (IsConstant(a)) {
+    return Constant(width,
+                    static_cast<uint64_t>(SignedBits(a->value, a->width)));
+  }
+  if (a->op == Op::kSignExtend) return SignExtend(a->arguments[0], width);
+  if (a->op == Op::kZeroExtend) return ZeroExtend(a->arguments[0], width);
+  return Make(Op::kSignExtend, width, {a});
+}
+
+TermRef Terms::Extract(TermRef a, int first_bit, int width) {
+  if (first_bit == 0 && a->width == width) return a;
+  if (IsConstant(a)) return Constant(width, a->value >> first_bit);
+  if (a->op == Op::kExtract) {
+    return Extract(a->arguments[0], static_cast<int>(a->value) + first_bit,
+                   width);
+  }
+  if (a->op == Op::kZeroExtend || a->op == Op::kSignExtend) {
+    TermRef inner = a->arguments[0];
+    if (first_bit + width <= inner->width) {
+      return Extract(inner, first_bit, width);
+    }
+    if (first_bit == 0) {
+      return a->op == Op::kZeroExtend ? ZeroExtend(inner, width)
+                                      : SignExtend(inner, width);
+    }
+    if (a->op == Op::kZeroExtend && first_bit >= inner->width) {
+      return Constant(width, 0);
+    }
+  }
+  // The low bits of a sum are those of the low bits.
+  if (first_bit == 0 && a->op == Op::kLinear) {
+    uint64_t constant = a->value;
+    Parts parts;
+    for (size_t i = 0; i < a->arguments.size(); ++i) {
+      Split(Extract(a->arguments[i], 0, width), a->coefficients[i], constant,
+            parts);
+    }
+    return Linear(width, constant, std::move(parts));
+  }
+  if (first_bit == 0 && a->op == Op::kChoose) {
+    return Choose(a->arguments[0], Extract(a->arguments[1], 0, width),
+                  Extract(a->arguments[2], 0, width));
+  }
+  if (first_bit == 0 &&
+      (a->op == Op::kAnd || a->op == Op::kOr || a->op == Op::kXor)) {
+    return Binary(a->op, Extract(a->arguments[0], 0, width),
+                  Extract(a->arguments[1], 0, width));
+  }
+  return Make(Op::kExtract, width, {a}, static_cast<uint64_t>(first_bit));
+}
+
+TermRef Terms::Load(TermRef memory, TermRef address, int width) {
+  bool is_bytes = CellOf(memory) == 0;
+  uint64_t size = is_bytes ? static_cast<uint64_t>(width / kByte) : 1;
+  while (memory->op != Op::kAnyMemory && memory->op != Op::kTable) {
+    TermRef distance = Subtract(address, memory->arguments[1]);
+    TermRef last = memory->arguments.back();
+    uint64_t length = 1;
+    if (memory->op == Op::kStore) {
+      if (is_bytes) length = static_cast<uint64_t>(last->width / kByte);
+    } else {
+      TermRef counted = memory->op == Op::kFill ? memory->arguments[2] : last;
+      if (!IsConstant(counted)) break;
+      length = counted->value;
+    }
+    if (!IsConstant(distance)) break;
+    if (distance->value >= length) {
+      // It ends before, or goes on into what was written.
+      if (0 - distance->value < size) break;
+      memory = memory->arguments[0];
+      continue;
+    }
+    if (distance->value + size > length) break;
+    if (memory->op == Op::kCopy) {
+      address = Add(memory->arguments[kReadAddress], distance);
+      memory = memory->arguments[kReadMemory];
+      continue;
+    }
+    if (!is_bytes) return last;
+    if (memory->op == Op::kStore) {
+      return Extract(last, static_cast<int>(distance->value) * kByte, width);
+    }
+    if (!IsConstant(last)) break;
+    uint64_t value = 0;
+    for (uint64_t i = 0; i < size; ++i) value = value << kByte | last->value;
+    return Constant(width, value);
+  }
+  return Make(Op::kLoad, width, {memory, address});
+}
+
+TermRef Terms::Store(TermRef memory, TermRef address, TermRef value) {
+  if (memory->op == Op::kStore && memory->arguments[1] == address &&
+      memory->arguments[2]->width == value->width) {
+    memory = memory->arguments[0];
+  }
+  return Make(Op::kStore, 0, {memory, address, value}, memory->value);
+}
+
+TermRef Terms::Fill(TermRef memory, TermRef address, TermRef size,
+                    TermRef byte) {
+  if (IsConstant(size) && size->value == 0) return memory;
+  if (memory->op == Op::kFill && memory->arguments[1] == address &&
+      memory->arguments[2] == size) {
+    memory = memory->arguments[0];
+  }
+  return Make(Op::kFill, 0, {memory, address, size, byte}, memory->value);
+}
+
+TermRef Terms::Copy(TermRef memory, TermRef to, TermRef from_memory,
+                    TermRef from, TermRef size) {
+  if (IsConstant(size) && size->value == 0) return memory;
+  return Make(Op::kCopy, 0, {memory, to, from_memory, from, size},
+              memory->value);
+}
+
+namespace {
+
+std::string_view NameOf(Op op) {
+  // By Op. The solver has the names of most, and those without one are none of
+  // its operations.
+  static constexpr auto kNames = std::to_array<std::string_view>(
+      {"",       "",      "",      "bvmul", "bvudiv", "bvurem", "bvsdiv",
+       "bvsrem", "bvand", "bvor",  "bvxor", "bvshl",  "bvlshr", "bvashr",
+       "=",      "bvult", "bvslt", "ite",   "zext",   "sext",   "bits",
+       "load",   "",      "",      "store", "fill",   "copy"});
+  static_assert(kNames.size() == static_cast<size_t>(Op::kCopy) + 1);
+  return kNames[static_cast<size_t>(op)];
+}
+
+std::string MemorySort(int cell) {
+  return absl::StrCat("(Array (_ BitVec 64) (_ BitVec ",
+                      cell == 0 ? kByte : cell, "))");
+}
+
+class SmtWriter {
+ public:
+  SmtWriter(std::string &out, std::span<const std::vector<uint8_t>> tables)
+      : out_(out), tables_(tables) {}
+
+  // Declares `term` as any number.
+  void Declare(TermRef term) {
+    if (!done_.insert(term).second) return;
+    absl::StrAppendFormat(&out_, "(declare-const t%d (_ BitVec %d))\n",
+                          term->id, term->width);
+  }
+
+  // Defines `term` and all that it is made of.
+  void Define(TermRef root) {
+    std::vector<TermRef> open = {root};
+    while (!open.empty()) {
+      TermRef term = open.back();
+      if (done_.contains(term)) {
+        open.pop_back();
+        continue;
+      }
+      size_t before = open.size();
+      for (TermRef argument : term->arguments) {
+        if (!done_.contains(argument)) open.push_back(argument);
+      }
+      if (open.size() != before) continue;
+      open.pop_back();
+      done_.insert(term);
+      Write(term);
+    }
+  }
+
+  static std::string Name(TermRef term) {
+    if (IsConstant(term)) return Number(term->width, term->value);
+    return absl::StrCat("t", term->id);
+  }
+
+ private:
+  static std::string Number(int width, uint64_t value) {
+    return absl::StrCat("(_ bv", value, " ", width, ")");
+  }
+
+  void Write(TermRef term) {
+    if (IsConstant(term)) return;
+    if (term->op == Op::kSymbol) {
+      absl::StrAppendFormat(&out_, "(declare-const t%d (_ BitVec %d)) ; %s\n",
+                            term->id, term->width, term->name);
+      return;
+    }
+    if (term->op == Op::kAnyMemory) {
+      absl::StrAppendFormat(&out_, "(declare-const t%d %s) ; %s\n", term->id,
+                            MemorySort(CellOf(term)), term->name);
+      return;
+    }
+    if (term->op == Op::kTable) {
+      WriteTable(term);
+      return;
+    }
+    std::string sort = term->width == 0
+                           ? MemorySort(CellOf(term))
+                           : absl::StrCat("(_ BitVec ", term->width, ")");
+    absl::StrAppendFormat(&out_, "(define-fun t%d () %s %s)\n", term->id, sort,
+                          Body(term));
+  }
+
+  void WriteTable(TermRef term) {
+    const std::vector<uint8_t> &bytes = tables_[term->value];
+    absl::StrAppendFormat(&out_, "(declare-const t%d %s)\n", term->id,
+                          MemorySort(0));
+    for (size_t i = 0; i < bytes.size(); ++i) {
+      absl::StrAppendFormat(&out_, "(assert (= (select t%d %s) %s))\n",
+                            term->id, Number(kAddress, i),
+                            Number(kByte, bytes[i]));
+    }
+  }
+
+  // What `term` is a function of, if that is one term.
+  static TermRef Subject(TermRef term) {
+    for (;;) {
+      if (term->op == Op::kLoad) return term;
+      TermRef only = term;
+      for (TermRef argument : term->arguments) {
+        if (IsConstant(argument) || argument == only) continue;
+        if (only != term) return term;
+        only = argument;
+      }
+      if (only == term) return term;
+      term = only;
+    }
+  }
+
+  // The parts of a sum, with those of one subject side by side. Of many
+  // numbers of which only one is not 0, a sum is then known to be small as
+  // soon as it is made, for which the solver takes a minute otherwise.
+  static std::vector<size_t> BySubject(const Term &sum) {
+    std::vector<std::pair<int, size_t>> order;
+    order.reserve(sum.arguments.size());
+    for (size_t i = 0; i < sum.arguments.size(); ++i) {
+      order.emplace_back(Subject(sum.arguments[i])->id, i);
+    }
+    absl::c_sort(order);
+    std::vector<size_t> parts;
+    parts.reserve(order.size());
+    for (auto [subject, i] : order) parts.push_back(i);
+    return parts;
+  }
+
+  static std::string SumOf(const Term &term) {
+    std::string sum = Number(term.width, term.value);
+    for (size_t i : BySubject(term)) {
+      std::string part = Name(term.arguments[i]);
+      if (term.coefficients[i] != 1) {
+        part = absl::StrFormat("(bvmul %s %s)",
+                               Number(term.width, term.coefficients[i]), part);
+      }
+      sum = absl::StrFormat("(bvadd %s %s)", sum, part);
+    }
+    return sum;
+  }
+
+  static std::string LoadBody(const Term &term) {
+    if (CellOf(term.arguments[0]) != 0) {
+      return absl::StrFormat("(select %s %s)", Name(term.arguments[0]),
+                             Name(term.arguments[1]));
+    }
+    std::string bytes;
+    for (int i = (term.width / kByte) - 1; i >= 0; --i) {
+      absl::StrAppendFormat(&bytes, " (select %s (bvadd %s %s))",
+                            Name(term.arguments[0]), Name(term.arguments[1]),
+                            Number(kAddress, static_cast<uint64_t>(i)));
+    }
+    return term.width == kByte ? bytes.substr(1)
+                               : absl::StrCat("(concat", bytes, ")");
+  }
+
+  static std::string StoreBody(const Term &term) {
+    if (CellOf(&term) != 0) {
+      return absl::StrFormat("(store %s %s %s)", Name(term.arguments[0]),
+                             Name(term.arguments[1]), Name(term.arguments[2]));
+    }
+    std::string memory = Name(term.arguments[0]);
+    TermRef value = term.arguments[2];
+    for (int i = 0; i < value->width / kByte; ++i) {
+      memory = absl::StrFormat(
+          "(store %s (bvadd %s %s) ((_ extract %d %d) %s))", memory,
+          Name(term.arguments[1]), Number(kAddress, static_cast<uint64_t>(i)),
+          (i * kByte) + kByte - 1, i * kByte, Name(term.arguments[2]));
+    }
+    return memory;
+  }
+
+  static std::string Body(TermRef term) {
+    auto argument = [term](size_t i) { return Name(term->arguments[i]); };
+    if (term->op == Op::kLinear) {
+      return SumOf(*term);
+    }
+    if (term->op == Op::kEqual || term->op == Op::kUnsignedLess ||
+        term->op == Op::kSignedLess) {
+      return absl::StrFormat("(ite (%s %s %s) (_ bv1 1) (_ bv0 1))",
+                             NameOf(term->op), argument(0), argument(1));
+    }
+    if (term->op == Op::kChoose) {
+      return absl::StrFormat("(ite (= %s (_ bv1 1)) %s %s)", argument(0),
+                             argument(1), argument(2));
+    }
+    if (term->op == Op::kZeroExtend || term->op == Op::kSignExtend) {
+      return absl::StrFormat(
+          "((_ %s %d) %s)",
+          term->op == Op::kZeroExtend ? "zero_extend" : "sign_extend",
+          term->width - term->arguments[0]->width, argument(0));
+    }
+    if (term->op == Op::kExtract) {
+      return absl::StrFormat("((_ extract %d %d) %s)",
+                             static_cast<int>(term->value) + term->width - 1,
+                             term->value, argument(0));
+    }
+    if (term->op == Op::kLoad) return LoadBody(*term);
+    if (term->op == Op::kStore) return StoreBody(*term);
+    if (term->op == Op::kFill) {
+      return absl::StrFormat(
+          "(lambda ((a (_ BitVec 64))) (ite (bvult (bvsub a %s) %s) %s "
+          "(select %s a)))",
+          argument(1), argument(2), argument(kFillNumber), argument(0));
+    }
+    if (term->op == Op::kCopy) {
+      return absl::StrFormat(
+          "(lambda ((a (_ BitVec 64))) (ite (bvult (bvsub a %s) %s) (select "
+          "%s (bvadd %s (bvsub a %s))) (select %s a)))",
+          argument(1), argument(kReadSize), argument(kReadMemory),
+          argument(kReadAddress), argument(1), argument(0));
+    }
+    return absl::StrFormat("(%s %s %s)", NameOf(term->op), argument(0),
+                           argument(1));
+  }
+
+  std::string &out_;
+  std::span<const std::vector<uint8_t>> tables_;
+  absl::flat_hash_set<TermRef> done_;
+};
+
+}  // namespace
+
+namespace {
+
+// What Text gives of a sum.
+std::string TextOfSum(TermRef term, int depth) {
+  std::string sum;
+  for (size_t i = 0; i < term->arguments.size(); ++i) {
+    int64_t factor = SignedBits(term->coefficients[i], term->width);
+    absl::StrAppend(&sum, i == 0 ? "" : " + ",
+                    factor == 1 ? "" : absl::StrCat(factor, "*"),
+                    Text(term->arguments[i], depth - 1));
+  }
+  if (term->value != 0) {
+    absl::StrAppend(&sum, " + ", SignedBits(term->value, term->width));
+  }
+  return absl::StrCat("(", sum, ")");
+}
+
+}  // namespace
+
+std::string Text(TermRef term, int depth) {
+  if (term->op == Op::kConstant) {
+    return absl::StrCat(SignedBits(term->value, term->width));
+  }
+  if (term->op == Op::kSymbol || term->op == Op::kAnyMemory) {
+    return term->name;
+  }
+  if (term->op == Op::kTable) {
+    return absl::StrCat("table", term->value);
+  }
+  if (depth == 0) return "...";
+  if (term->op == Op::kLinear) return TextOfSum(term, depth);
+  std::string text = absl::StrCat(NameOf(term->op), term->width, "(");
+  for (size_t i = 0; i < term->arguments.size(); ++i) {
+    absl::StrAppend(&text, i == 0 ? "" : ", ",
+                    Text(term->arguments[i], depth - 1));
+  }
+  return absl::StrCat(text, ")");
+}
+
+namespace {
+
+// What Most gives of a sum.
+uint64_t MostOfSum(std::span<const TermRef> facts, const Term &term) {
+  uint64_t most = MostOf(term.width);
+  absl::uint128 sum = term.value;
+  for (size_t i = 0; i < term.arguments.size(); ++i) {
+    sum += absl::uint128(term.coefficients[i]) * Most(facts, term.arguments[i]);
+    if (sum > most) return most;
+  }
+  return static_cast<uint64_t>(sum);
+}
+
+// What Most gives of the first number of a choice, which is chosen only where
+// its condition holds.
+uint64_t MostWhereChosen(std::span<const TermRef> facts, const Term &choice) {
+  std::vector<TermRef> where(facts.begin(), facts.end());
+  where.push_back(choice.arguments[0]);
+  return Most(where, choice.arguments[1]);
+}
+
+// What Most gives by what `term` is made of.
+uint64_t MostOfParts(std::span<const TermRef> facts, TermRef term) {
+  uint64_t most = MostOf(term->width);
+  auto of = [&](size_t i) { return Most(facts, term->arguments[i]); };
+  if (term->op == Op::kChoose) {
+    return std::max(MostWhereChosen(facts, *term), of(2));
+  }
+  if (term->op == Op::kZeroExtend) {
+    return of(0);
+  }
+  if (term->op == Op::kSignExtend) {
+    // Without a sign bit it is the same number.
+    if (uint64_t inner = of(0);
+        inner <= MostOf(term->arguments[0]->width - 1)) {
+      return inner;
+    }
+    return most;
+  }
+  if (term->op == Op::kLinear) {
+    return MostOfSum(facts, *term);
+  }
+  if (term->op == Op::kShiftRight) {
+    if (IsConstant(term->arguments[1]) &&
+        std::cmp_less(term->arguments[1]->value, term->width)) {
+      return of(0) >> term->arguments[1]->value;
+    }
+    return most;
+  }
+  return most;
+}
+
+}  // namespace
+
+uint64_t Most(std::span<const TermRef> facts, TermRef term) {
+  if (IsConstant(term)) return term->value;
+  uint64_t most = MostOfParts(facts, term);
+  for (TermRef fact : facts) {
+    // Not (number < term), or term < number.
+    bool is_not = fact->op == Op::kXor && IsTrue(fact->arguments[1]);
+    TermRef less = is_not ? fact->arguments[0] : fact;
+    if (less->op != Op::kUnsignedLess && less->op != Op::kSignedLess) continue;
+    TermRef limit = less->arguments[is_not ? 0 : 1];
+    TermRef bounded = less->arguments[is_not ? 1 : 0];
+    if (!IsConstant(limit) || (!is_not && limit->value == 0)) continue;
+    bool is_wider =
+        bounded->op == Op::kZeroExtend && bounded->arguments[0] == term;
+    // A wider number has no sign bit, so if this has none either, both ways to
+    // compare do the same.
+    if (is_wider ? less->op == Op::kUnsignedLess ||
+                       limit->value <= MostOf(bounded->width - 1)
+                 : less->op == Op::kUnsignedLess && bounded == term) {
+      most = std::min(most, is_not ? limit->value : limit->value - 1);
+    }
+  }
+  return most;
+}
+
+namespace {
+
+// `term` is no less than this, without a sign, if it is no more than what its
+// width holds.
+uint64_t Least(TermRef term) { return IsConstant(term) ? term->value : 0; }
+
+// The least and the most that a sum may be if its parts do not wrap, and the
+// parts that are taken away have a sign.
+std::optional<std::pair<absl::int128, absl::int128>> RangeOf(
+    std::span<const TermRef> facts, TermRef sum) {
+  absl::int128 constant = SignedBits(sum->value, sum->width);
+  std::pair<absl::int128, absl::int128> range(constant, constant);
+  if (IsConstant(sum)) return range;
+  if (sum->op != Op::kLinear) return std::nullopt;
+  for (size_t i = 0; i < sum->arguments.size(); ++i) {
+    uint64_t most = Most(facts, sum->arguments[i]);
+    int64_t times = SignedBits(sum->coefficients[i], sum->width);
+    // chosen: so that nothing below wraps either.
+    constexpr int kHalf = 32;
+    if (most > MostOf(kHalf) || times != static_cast<int32_t>(times)) {
+      return std::nullopt;
+    }
+    absl::int128 part = absl::int128(times) * most;
+    (times < 0 ? range.first : range.second) += part;
+  }
+  return range;
+}
+
+// Whether some fact says that a number near `more`, such as how far one array
+// is from another, is so large that `more` is no less than `less`, a constant.
+bool IsFar(Terms &terms, std::span<const TermRef> facts, uint64_t less,
+           TermRef more) {
+  // The number that is no less than the constant by `fact`.
+  auto far_by =
+      [](TermRef fact) -> std::optional<std::pair<TermRef, uint64_t>> {
+    if (fact->op != Op::kXor || !IsTrue(fact->arguments[1])) {
+      return std::nullopt;
+    }
+    TermRef compared = fact->arguments[0];
+    if (compared->op != Op::kUnsignedLess ||
+        !IsConstant(compared->arguments[1])) {
+      return std::nullopt;
+    }
+    return std::pair(compared->arguments[0], compared->arguments[1]->value);
+  };
+  absl::int128 all = MostOf(more->width);
+  for (TermRef fact : facts) {
+    auto far = far_by(fact);
+    if (!far.has_value() || far->first->width != more->width) continue;
+    auto [number, least] = *far;
+    auto range = RangeOf(facts, terms.Subtract(more, number));
+    if (!range.has_value() || least + range->first < less) continue;
+    absl::int128 most = Most(facts, number);
+    // And as far on the other side.
+    TermRef other = terms.Subtract(terms.Constant(number->width, 0), number);
+    for (TermRef other_fact : facts) {
+      if (auto far_other = far_by(other_fact);
+          far_other.has_value() && far_other->first == other) {
+        most = std::min(most, all + 1 - far_other->second);
+      }
+    }
+    if (most + range->second <= all) return true;
+  }
+  return false;
+}
+
+// Whether `less` is surely less than `more` without a sign, or, with
+// `or_equal`, no more.
+bool IsLess(Terms &terms, std::span<const TermRef> facts, TermRef less,
+            TermRef more, bool or_equal) {
+  uint64_t between = or_equal ? 0 : 1;
+  uint64_t most = Most(facts, less);
+  if (Least(more) >= between && most <= Least(more) - between) return true;
+  if (or_equal && IsConstant(less) && IsFar(terms, facts, less->value, more)) {
+    return true;
+  }
+  // More by what is no less than `between`, and does not wrap.
+  TermRef difference = terms.Subtract(more, less);
+  // A sum is no less than its constant only if it does not wrap either.
+  bool is_more =
+      between == 0 || Least(difference) >= between ||
+      (difference->op == Op::kLinear && difference->value >= between &&
+       MostOfSum(facts, *difference) < MostOf(difference->width));
+  return is_more && Most(facts, difference) <=
+                        MostOf(less->width) - std::max(most, between);
+}
+
+}  // namespace
+
+bool FollowsFromSizes(Terms &terms, std::span<const TermRef> facts,
+                      TermRef goal) {
+  if (goal->width != 1) return false;
+  if (goal->op == Op::kAnd) {
+    return absl::c_all_of(goal->arguments, [&](TermRef part) {
+      return FollowsFromSizes(terms, facts, part);
+    });
+  }
+  if (goal->op == Op::kOr) {
+    return absl::c_any_of(goal->arguments, [&](TermRef part) {
+      return FollowsFromSizes(terms, facts, part);
+    });
+  }
+  bool is_not = goal->op == Op::kXor && IsTrue(goal->arguments[1]);
+  TermRef less = is_not ? goal->arguments[0] : goal;
+  if (less->op != Op::kUnsignedLess && less->op != Op::kSignedLess) {
+    return false;
+  }
+  TermRef a = less->arguments[0];
+  TermRef b = less->arguments[1];
+  if (less->op == Op::kSignedLess) {
+    // Without a sign bit both ways to compare do the same.
+    uint64_t most = MostOf(a->width - 1);
+    if (Most(facts, a) > most || Most(facts, b) > most) return false;
+  }
+  if (a->op == Op::kZeroExtend && b->op == Op::kZeroExtend) {
+    a = a->arguments[0];
+    b = b->arguments[0];
+    int width = std::max(a->width, b->width);
+    a = terms.ZeroExtend(a, width);
+    b = terms.ZeroExtend(b, width);
+  }
+  return is_not ? IsLess(terms, facts, b, a, true)
+                : IsLess(terms, facts, a, b, false);
+}
+
+std::string Question(std::span<const TermRef> facts, TermRef goal,
+                     std::span<const std::vector<uint8_t>> tables,
+                     std::span<const TermRef> unknown) {
+  std::string out;
+  SmtWriter writer(out, tables);
+  for (TermRef term : unknown) writer.Declare(term);
+  for (TermRef fact : facts) {
+    writer.Define(fact);
+    absl::StrAppendFormat(&out, "(assert (= %s (_ bv1 1)))\n",
+                          SmtWriter::Name(fact));
+  }
+  writer.Define(goal);
+  absl::StrAppendFormat(&out, "(assert (= %s (_ bv0 1)))\n(check-sat)\n",
+                        SmtWriter::Name(goal));
+  return out;
+}
+
+// NOLINTEND(misc-no-recursion)
+
+}  // namespace bedrock
