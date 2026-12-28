@@ -7,6 +7,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
 #include "bedrock/proof/verdict.h"
+#include "bedrock/testonly/case_name.h"
 #include "gtest/gtest.h"
 
 namespace bedrock {
@@ -25,11 +26,36 @@ constexpr char kDisproved[] =
     "[Crux]   Total: 14\n[Crux]   Proved: 13\n[Crux]   Disproved: 1\n"
     "[Crux]   Incomplete: 0\n[Crux]   Unknown: 0\nexit 1\n";
 
-TEST(VerdictTest, AProofIsAProof) {
-  EXPECT_TRUE(Judge("valid", kProof, "").green);
-  EXPECT_FALSE(Judge("empty", kProof, "").green);
-  EXPECT_FALSE(Judge("found", kProof, "fh").green);
+struct ModeCase {
+  std::string_view name;
+  std::string_view mode;
+  std::string_view output;
+  std::string_view expected;
+  bool is_green;
+};
+
+class VerdictOfAModeTest : public testing::TestWithParam<ModeCase> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(VerdictOfAModeTest, IsGreenOnlyForWhatItExpects) {
+  EXPECT_EQ(
+      Judge(GetParam().mode, GetParam().output, GetParam().expected).green,
+      GetParam().is_green);
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, VerdictOfAModeTest,
+    testing::Values(
+        ModeCase{"AProofIsAProof", "valid", kProof, "", true},
+        ModeCase{"AProofIsNotEmpty", "empty", kProof, "", false},
+        ModeCase{"AProofFindsNothing", "found", kProof, "fh", false},
+        ModeCase{"ACanaryFailsTheCheckItExpects", "found", kDisproved, "fh",
+                 true},
+        ModeCase{"ACanaryNeedsTheCheckItExpects", "found", kDisproved,
+                 "verdict", false},
+        ModeCase{"ADisproofIsNoProof", "valid", kDisproved, "", false}),
+    CaseName());
 
 // What crux prints where it joins the paths: the same, with no count of them.
 TEST(VerdictTest, AProofWithThePathsMergedCountsNone) {
@@ -138,12 +164,6 @@ TEST(VerdictTest, AStopInsideGtestIsAFindOnlyWhenTheCanaryNamesIt) {
       absl::StrCat("[Crux]   internal: error: in main\n", kCounts);
   EXPECT_FALSE(Judge("found", elsewhere, "gtest").green);
   EXPECT_FALSE(Judge("found", kDisproved, "gtest").green);
-}
-
-TEST(VerdictTest, ACanaryNeedsTheCheckItExpects) {
-  EXPECT_TRUE(Judge("found", kDisproved, "fh").green);
-  EXPECT_FALSE(Judge("found", kDisproved, "verdict").green);
-  EXPECT_FALSE(Judge("valid", kDisproved, "").green);
 }
 
 TEST(VerdictTest, ABannerWordIsNoFindOfTheCheckItNames) {

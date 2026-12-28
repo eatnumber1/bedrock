@@ -12,6 +12,7 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the function is declared here.
 #include <stdlib.h>
 
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -31,6 +32,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -783,27 +785,41 @@ TEST_F(RunQemuVerdictTest, AGuestThatEndedAfterItsDumpFailsOnAnyRealFailure) {
 
 // The fake has the limit pass (the dumper's notes, "plant-at") at the byte of
 // the log it says, whatever the clock does, so that the cut's effect is tested
-// with no kill to wait for. A limit at the start, and a guest the runner
-// killed: an exit line that came after the limit is not read, so the run is a
-// hang, as it would have been had the kill come first.
-TEST_F(RunQemuVerdictTest, AGuestKilledAfterItsLimitIsHangSuspected) {
+// with no kill to wait for. Here the limit is at the start, and the runner
+// kills the guest: these are the lines of a log that came after the limit.
+struct LateLines {
+  std::string_view name;
+  std::string_view first;
+  std::string_view second;
+};
+
+class RunQemuAfterTheLimitTest : public RunQemuVerdictTest,
+                                 public testing::WithParamInterface<LateLines> {
+};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RunQemuAfterTheLimitTest, IsHangSuspected) {
   Write("plant-at", "0", false);
-  Outcome outcome = UnitRun(absl::StrCat(kMemLine, "DCFS-TEST-EXIT=0\n"));
+  Outcome outcome = UnitRun(absl::StrCat(GetParam().first, GetParam().second));
   EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
   EXPECT_THAT(outcome.output,
               testing::HasSubstr("== RESULT: HANG-SUSPECTED (guest limit"))
       << outcome.output;
 }
 
-// Nor is a kernel failure printed after the limit of a guest that was killed.
-TEST_F(RunQemuVerdictTest, AKernelFailureAfterTheLimitIsHangSuspected) {
-  Write("plant-at", "0", false);
-  Outcome outcome = UnitRun(absl::StrCat("Oops: 0000 [#1] SMP\n", kMemLine));
-  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
-  EXPECT_THAT(outcome.output,
-              testing::HasSubstr("== RESULT: HANG-SUSPECTED (guest limit"))
-      << outcome.output;
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RunQemuAfterTheLimitTest,
+    testing::Values(
+        // An exit line that came after the limit is not read, so the run is a
+        // hang, as it would have been had the kill come first.
+        LateLines{"AGuestKilledAfterItsLimitIsHangSuspected", kMemLine,
+                  "DCFS-TEST-EXIT=0\n"},
+        // Nor is a kernel failure printed after the limit of a guest that was
+        // killed.
+        LateLines{"AKernelFailureAfterTheLimitIsHangSuspected",
+                  "Oops: 0000 [#1] SMP\n", kMemLine}),
+    bedrock::CaseName());
 
 // The notes of a boot's limit are its own: boots (--boots, --power-cut) share
 // the directory, and the second finished in time, with a log longer than the
@@ -898,32 +914,38 @@ TEST_F(RunQemuVerdictTest, AFailedGuestKilledByItsLimitFailed) {
       << outcome.output;
 }
 
-// A gtest failure line before the limit is a failure too.
-TEST_F(RunQemuVerdictTest, AGtestFailureBeforeTheLimitFailed) {
+class RunQemuBeforeTheLimitTest : public RunQemuVerdictTest,
+                                  public testing::WithParamInterface<
+                                      bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RunQemuBeforeTheLimitTest, AGtestFailureFailsTheRun) {
   env_ = env_.With("TIMEOUT", "2");
   Write("stay", "", false);
-  Outcome outcome =
-      UnitRun(absl::StrCat(kMemLine, "[  FAILED  ] Suite.Case (3 ms)\n"));
-  fs::remove(work_ / "stay");
+  Outcome outcome = UnitRun(absl::StrCat(kMemLine, GetParam().input));
+  RemoveFile("stay");
   EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
   EXPECT_TRUE(absl::StartsWith(LastVerdict(outcome), "== RESULT: FAIL ("))
       << outcome.output;
 }
 
-// The guest's gtest writes to a terminal, so its line begins with a colour
-// sequence: "ESC[0;31m[  FAILED  ] ESC[mSuite.Case (3 ms)". It is a failure
-// line all the same (row F1524: the pattern wanted the bracket first, so a
-// guest whose case failed and which then hung was called a suspected hang).
-TEST_F(RunQemuVerdictTest, AColouredGtestFailureBeforeTheLimitFailed) {
-  env_ = env_.With("TIMEOUT", "2");
-  Write("stay", "", false);
-  Outcome outcome = UnitRun(absl::StrCat(
-      kMemLine, "\x1b[0;31m[  FAILED  ] \x1b[mSuite.Case (3 ms)\r\n"));
-  fs::remove(work_ / "stay");
-  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
-  EXPECT_TRUE(absl::StartsWith(LastVerdict(outcome), "== RESULT: FAIL ("))
-      << outcome.output;
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RunQemuBeforeTheLimitTest,
+    testing::Values(
+        // A gtest failure line before the limit is a failure too.
+        bedrock::NamedInput<std::string_view>{
+            "AGtestFailureBeforeTheLimitFailed",
+            "[  FAILED  ] Suite.Case (3 ms)\n"},
+        // The guest's gtest writes to a terminal, so its line begins with a
+        // colour sequence: "ESC[0;31m[  FAILED  ] ESC[mSuite.Case (3 ms)". It
+        // is a failure line all the same (row F1524: the pattern wanted the
+        // bracket first, so a guest whose case failed and which then hung was
+        // called a suspected hang).
+        bedrock::NamedInput<std::string_view>{
+            "AColouredGtestFailureBeforeTheLimitFailed",
+            "\x1b[0;31m[  FAILED  ] \x1b[mSuite.Case (3 ms)\r\n"}),
+    bedrock::CaseName());
 
 // An end-to-end guest prints each failed check as "TEST <name> FAIL"
 // (guest/lib.sh) and TEST-FAILED only at its end, which a guest its limit

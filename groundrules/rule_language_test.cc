@@ -11,6 +11,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -293,35 +294,99 @@ TEST(ParseRuleSentenceTest, RefusesASentenceThatIsNoRule) {
   EXPECT_THAT(Read("."), Refused("ends where a term"));
 }
 
-TEST(CompareRulesTest, APermissionConflictsWithABroaderBan) {
-  constexpr std::string_view kBan = "Code must not contain a timer.";
-  EXPECT_THAT(Relation("Code may contain a timer.", kBan),
-              IsOkAndHolds(RuleRelation::kConflict));
-  EXPECT_THAT(Relation(kBan, "Code must contain a timeout."),
-              IsOkAndHolds(RuleRelation::kConflict));
-  EXPECT_THAT(Relation("Code may contain a string.", kBan),
-              IsOkAndHolds(RuleRelation::kNone));
+struct TwoRules {
+  std::string_view name;
+  std::string_view first;
+  std::string_view second;
+  RuleRelation relation;
+};
+
+class RelationOfTwoRulesTest : public testing::TestWithParam<TwoRules> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RelationOfTwoRulesTest, IsAsListed) {
+  EXPECT_THAT(Relation(GetParam().first, GetParam().second),
+              IsOkAndHolds(GetParam().relation));
 }
 
-TEST(CompareRulesTest, ADutyTowardsEachThingConflictsWithABanOnSome) {
-  constexpr std::string_view kBan = "The gate must not run a large test.";
-  EXPECT_THAT(Relation("The gate must run each test.", kBan),
-              IsOkAndHolds(RuleRelation::kConflict));
-  EXPECT_THAT(Relation("The gate must run any test.", kBan),
-              IsOkAndHolds(RuleRelation::kConflict));
-  EXPECT_THAT(Relation("The gate must run a test.", kBan),
-              IsOkAndHolds(RuleRelation::kNone));
-}
-
-TEST(CompareRulesTest, WhatOnlyOneMayDoConflictsWithAnothersPermission) {
-  constexpr std::string_view kOnly = "Only Integration may push a branch.";
-  EXPECT_THAT(Relation("A cloud thread may push a branch.", kOnly),
-              IsOkAndHolds(RuleRelation::kConflict));
-  EXPECT_THAT(Relation("Only an author may push main.", kOnly),
-              IsOkAndHolds(RuleRelation::kConflict));
-  EXPECT_THAT(Relation("Integration must push main.", kOnly),
-              IsOkAndHolds(RuleRelation::kNone));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RelationOfTwoRulesTest,
+    testing::Values(
+        TwoRules{"APermissionConflictsWithTheSameBan",
+                 "Code may contain a timer.", "Code must not contain a timer.",
+                 RuleRelation::kConflict},
+        TwoRules{"ABanConflictsWithANarrowerDuty",
+                 "Code must not contain a timer.",
+                 "Code must contain a timeout.", RuleRelation::kConflict},
+        TwoRules{"APermissionOfAnotherThing", "Code may contain a string.",
+                 "Code must not contain a timer.", RuleRelation::kNone},
+        TwoRules{"ADutyTowardsEachThingConflictsWithABanOnSome",
+                 "The gate must run each test.",
+                 "The gate must not run a large test.",
+                 RuleRelation::kConflict},
+        TwoRules{"ADutyTowardsAnyThingConflictsWithABanOnSome",
+                 "The gate must run any test.",
+                 "The gate must not run a large test.",
+                 RuleRelation::kConflict},
+        TwoRules{"ADutyTowardsOneThingAndABanOnSome",
+                 "The gate must run a test.",
+                 "The gate must not run a large test.", RuleRelation::kNone},
+        TwoRules{"WhatOnlyOneMayDoConflictsWithAnothersPermission",
+                 "A cloud thread may push a branch.",
+                 "Only Integration may push a branch.",
+                 RuleRelation::kConflict},
+        TwoRules{"WhatOnlyOneMayDoConflictsWithWhatOnlyAnotherMay",
+                 "Only an author may push main.",
+                 "Only Integration may push a branch.",
+                 RuleRelation::kConflict},
+        TwoRules{"WhatOnlyOneMayDoAndTheDutyOfThatOne",
+                 "Integration must push main.",
+                 "Only Integration may push a branch.", RuleRelation::kNone},
+        TwoRules{"ANarrowerBanRepeatsABroaderOne",
+                 "An author must not push main.",
+                 "An agent must not push a branch.", RuleRelation::kRepeats},
+        TwoRules{"ABroaderBanDoesNotRepeatANarrowerOne",
+                 "An agent must not push a branch.",
+                 "An author must not push main.", RuleRelation::kNone},
+        TwoRules{"ABanRepeatsItself", "An agent must not push a branch.",
+                 "An agent must not push a branch.", RuleRelation::kRepeats},
+        TwoRules{"ABroaderDutyRepeatsANarrowerOne",
+                 "An author must write a test.",
+                 "An author must write a large test.", RuleRelation::kRepeats},
+        TwoRules{"ANarrowerDutyDoesNotRepeatABroaderOne",
+                 "An author must write a large test.",
+                 "An author must write a test.", RuleRelation::kNone},
+        TwoRules{"ADutyTowardsEachOfSomeRepeatsOneTowardsEach",
+                 "The gate must run each large test.",
+                 "The gate must run each test.", RuleRelation::kRepeats},
+        TwoRules{"ABanUnderOneConditionRepeatsABroaderOne",
+                 "When a test fails, an author must not push a branch.",
+                 "When a test fails, an agent must not push a branch.",
+                 RuleRelation::kRepeats},
+        TwoRules{"APermissionUnderOneConditionConflictsWithABan",
+                 "When a test fails, an author may push a branch.",
+                 "When a test fails, an agent must not push a branch.",
+                 RuleRelation::kConflict},
+        TwoRules{
+            "ADutyTowardsTwoThingsHoldsForEach", "An author must write a tool.",
+            "An author must write a test and a tool.", RuleRelation::kRepeats},
+        TwoRules{"ADutyTowardsTwoThingsConflictsWithABanOnOne",
+                 "An author must write a test and a tool.",
+                 "An author must not write a tool.", RuleRelation::kConflict},
+        TwoRules{"ADutyInTwoPlacesDoesNotFollowFromADutyInOne",
+                 "An author must run the tool in a test and a gate.",
+                 "An author must run the tool in a test.", RuleRelation::kNone},
+        TwoRules{"ABanOnTwoPlacesAtOnceDoesNotFollowFromABanOnAThird",
+                 "Code must not use a tool in a string and a gate.",
+                 "Code must not use a tool in a test.", RuleRelation::kNone},
+        TwoRules{"ADutyInOnePlaceOnlyDoesNotFollowFromOneInABroader",
+                 "Code must use a timer only in a large test.",
+                 "Code must use a timer only in a test.", RuleRelation::kNone},
+        TwoRules{"ADefinitionIsComparedWithNothing",
+                 "A timeout is not a time bound.",
+                 "Code must not depend on a timeout.", RuleRelation::kNone}),
+    bedrock::CaseName());
 
 TEST(CompareRulesTest, WhatOnlyTwoMayDoIsLeftToEachOfThem) {
   constexpr std::string_view kTwo =
@@ -335,24 +400,6 @@ TEST(CompareRulesTest, WhatOnlyTwoMayDoIsLeftToEachOfThem) {
   EXPECT_THAT(Relation("Only Integration may push main.", kTwo),
               IsOkAndHolds(RuleRelation::kNone));
   EXPECT_THAT(Relation(kTwo, "Only Integration may push a branch."),
-              IsOkAndHolds(RuleRelation::kRepeats));
-}
-
-TEST(CompareRulesTest, ANarrowerBanRepeatsABroaderOneAndNotTheReverse) {
-  constexpr std::string_view kBroad = "An agent must not push a branch.";
-  constexpr std::string_view kNarrow = "An author must not push main.";
-  EXPECT_THAT(Relation(kNarrow, kBroad), IsOkAndHolds(RuleRelation::kRepeats));
-  EXPECT_THAT(Relation(kBroad, kNarrow), IsOkAndHolds(RuleRelation::kNone));
-  EXPECT_THAT(Relation(kBroad, kBroad), IsOkAndHolds(RuleRelation::kRepeats));
-}
-
-TEST(CompareRulesTest, ABroaderDutyRepeatsANarrowerOneAndNotTheReverse) {
-  constexpr std::string_view kBroad = "An author must write a test.";
-  constexpr std::string_view kNarrow = "An author must write a large test.";
-  EXPECT_THAT(Relation(kBroad, kNarrow), IsOkAndHolds(RuleRelation::kRepeats));
-  EXPECT_THAT(Relation(kNarrow, kBroad), IsOkAndHolds(RuleRelation::kNone));
-  EXPECT_THAT(Relation("The gate must run each large test.",
-                       "The gate must run each test."),
               IsOkAndHolds(RuleRelation::kRepeats));
 }
 
@@ -371,16 +418,6 @@ TEST(CompareRulesTest, AStateNarrowsARule) {
               IsOkAndHolds(RuleRelation::kRepeats));
   EXPECT_THAT(Relation(kFirst, "An agent must run a test."),
               IsOkAndHolds(RuleRelation::kNone));
-}
-
-TEST(CompareRulesTest, RulesUnderOneConditionAreCompared) {
-  constexpr std::string_view kBan =
-      "When a test fails, an agent must not push a branch.";
-  EXPECT_THAT(
-      Relation("When a test fails, an author must not push a branch.", kBan),
-      IsOkAndHolds(RuleRelation::kRepeats));
-  EXPECT_THAT(Relation("When a test fails, an author may push a branch.", kBan),
-              IsOkAndHolds(RuleRelation::kConflict));
 }
 
 TEST(CompareRulesTest, AConditionNarrowsARule) {
@@ -453,32 +490,6 @@ TEST(CompareRulesTest, ADutyWithAChoiceConflictsWithABanOnEachPartOfIt) {
               IsOkAndHolds(RuleRelation::kConflict));
 }
 
-TEST(CompareRulesTest, ADutyTowardsTwoThingsHoldsForEach) {
-  constexpr std::string_view kBoth = "An author must write a test and a tool.";
-  EXPECT_THAT(Relation("An author must write a tool.", kBoth),
-              IsOkAndHolds(RuleRelation::kRepeats));
-  EXPECT_THAT(Relation(kBoth, "An author must not write a tool."),
-              IsOkAndHolds(RuleRelation::kConflict));
-}
-
-TEST(CompareRulesTest, ADutyInTwoPlacesDoesNotFollowFromADutyInOne) {
-  EXPECT_THAT(Relation("An author must run the tool in a test and a gate.",
-                       "An author must run the tool in a test."),
-              IsOkAndHolds(RuleRelation::kNone));
-}
-
-TEST(CompareRulesTest, ABanOnTwoPlacesAtOnceDoesNotFollowFromABanOnAThird) {
-  EXPECT_THAT(Relation("Code must not use a tool in a string and a gate.",
-                       "Code must not use a tool in a test."),
-              IsOkAndHolds(RuleRelation::kNone));
-}
-
-TEST(CompareRulesTest, ADutyInOnePlaceOnlyDoesNotFollowFromOneInABroader) {
-  EXPECT_THAT(Relation("Code must use a timer only in a large test.",
-                       "Code must use a timer only in a test."),
-              IsOkAndHolds(RuleRelation::kNone));
-}
-
 TEST(CompareRulesTest, ADutyOfAGroupConflictsWithABanOnAMember) {
   EXPECT_THAT(
       Relation("An agent must push main.", "An author must not push main."),
@@ -516,12 +527,6 @@ TEST(CompareRulesTest, ADutyTowardsEachThingIsOneWithShouldToo) {
               IsOkAndHolds(RuleRelation::kConflict));
   EXPECT_THAT(Relation("The gate must run each test.",
                        "The gate must not run a large test in a tool."),
-              IsOkAndHolds(RuleRelation::kNone));
-}
-
-TEST(CompareRulesTest, ADefinitionIsComparedWithNothing) {
-  EXPECT_THAT(Relation("A timeout is not a time bound.",
-                       "Code must not depend on a timeout."),
               IsOkAndHolds(RuleRelation::kNone));
 }
 

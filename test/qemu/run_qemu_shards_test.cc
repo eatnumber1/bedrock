@@ -13,6 +13,7 @@
 
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/testonly/case_name.h"
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
 
@@ -131,17 +132,38 @@ TEST_F(RunQemuShardsTest, TheVerdictOfAFailureNamesTheShard) {
   EXPECT_TRUE(absl::StrContains(out, "shard 1/2")) << out;
 }
 
-// The check the listed case belongs to is in another shard: this one never
-// started it.
-TEST_F(RunQemuShardsTest, AListedCaseOfAnotherShardIsNotAMissingSkip) {
+struct OtherShardsCase {
+  std::string_view name;
+  std::string flags;
+  std::string_view absent;
+};
+
+class RunQemuOtherShardTest
+    : public RunQemuShardsTest,
+      public testing::WithParamInterface<OtherShardsCase> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RunQemuOtherShardTest, ItsListedCaseIsNotReported) {
   Shard(0, 2);
-  flags_ = "--expected-skips=A.Skips ";
+  flags_ = GetParam().flags;
   int status = -1;
   std::string out =
       Run("--unit", absl::StrCat(Ran("B.Runs"), kUnitPassed), &status);
   EXPECT_EQ(status, 0) << out;
-  EXPECT_FALSE(absl::StrContains(out, "not skipped")) << out;
+  EXPECT_FALSE(absl::StrContains(out, GetParam().absent)) << out;
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RunQemuOtherShardTest,
+    testing::Values(
+        // The check the listed case belongs to is in another shard: this one
+        // never started it.
+        OtherShardsCase{"AListedCaseOfAnotherShardIsNotAMissingSkip",
+                        "--expected-skips=A.Skips ", "not skipped"},
+        OtherShardsCase{"AMayPassCaseOfAnotherShardIsNotReported",
+                        "--expected-skips=?A.Maybe ", "did not skip"}),
+    bedrock::CaseName());
 
 TEST_F(RunQemuShardsTest, AListedCaseThisShardRanAndPassedStillFails) {
   Shard(0, 2);
@@ -194,16 +216,6 @@ TEST_F(RunQemuShardsTest, WithoutShardsAListedCaseThatNeverRanStillFails) {
       << out;
 }
 
-TEST_F(RunQemuShardsTest, AMayPassCaseOfAnotherShardIsNotReported) {
-  Shard(0, 2);
-  flags_ = "--expected-skips=?A.Maybe ";
-  int status = -1;
-  std::string out =
-      Run("--unit", absl::StrCat(Ran("B.Runs"), kUnitPassed), &status);
-  EXPECT_EQ(status, 0) << out;
-  EXPECT_FALSE(absl::StrContains(out, "did not skip")) << out;
-}
-
 TEST_F(RunQemuShardsTest, AMayPassCaseThatRanAndPassedPassesAndIsReported) {
   Shard(0, 2);
   flags_ = "--expected-skips=?A.Maybe ";
@@ -246,13 +258,35 @@ TEST_F(RunQemuShardsTest, NoTestFilterGivesTheGuestNoFilter) {
   EXPECT_FALSE(absl::StrContains(QemuArguments(), "GTEST_FILTER"));
 }
 
-TEST_F(RunQemuShardsTest, ATestFilterTheKernelLineCannotCarryIsRefused) {
-  env_ = "TESTBRIDGE_TEST_ONLY='A.B C.D' ";
+struct RefusedEnvironment {
+  std::string_view name;
+  std::string env;
+  std::string_view message;
+};
+
+class RunQemuRefusedEnvironmentTest
+    : public RunQemuShardsTest,
+      public testing::WithParamInterface<RefusedEnvironment> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RunQemuRefusedEnvironmentTest, IsNamed) {
+  env_ = GetParam().env;
   int status = -1;
   std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_NE(status, 0) << out;
-  EXPECT_TRUE(absl::StrContains(out, "--test_filter")) << out;
+  EXPECT_TRUE(absl::StrContains(out, GetParam().message)) << out;
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RunQemuRefusedEnvironmentTest,
+    testing::Values(
+        RefusedEnvironment{"ATestFilterTheKernelLineCannotCarryIsRefused",
+                           "TESTBRIDGE_TEST_ONLY='A.B C.D' ", "--test_filter"},
+        RefusedEnvironment{
+            "AMissingProbeIsNamedBeforeTheShardIsAsked",
+            "DCFS_PRESSURE_PROBE= ", "DCFS_PRESSURE_PROBE: must be set"}),
+    bedrock::CaseName());
 
 // x86's COMMAND_LINE_SIZE is 2048 with the NUL (Linux v6.18
 // arch/x86/include/asm/setup.h): QEMU's -append takes a longer line and the
@@ -285,15 +319,6 @@ TEST_F(RunQemuShardsTest, ATestFilterOnAScriptGuestIsRefused) {
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "--test_filter")) << out;
   EXPECT_TRUE(absl::StrContains(out, "script")) << out;
-}
-
-TEST_F(RunQemuShardsTest, AMissingProbeIsNamedBeforeTheShardIsAsked) {
-  env_ = "DCFS_PRESSURE_PROBE= ";
-  int status = -1;
-  std::string out = Run("--unit", kUnitPassed, &status);
-  EXPECT_NE(status, 0) << out;
-  EXPECT_TRUE(absl::StrContains(out, "DCFS_PRESSURE_PROBE: must be set"))
-      << out;
 }
 
 }  // namespace

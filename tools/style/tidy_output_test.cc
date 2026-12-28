@@ -55,27 +55,21 @@ TEST(ParseTidyOutputTest, AFileThatDoesNotParseIsAFailure) {
       SizeIs(2));
 }
 
-// Dropped as not ours, it made a remote run report nothing.
-TEST(ParseTidyOutputTest, APathOutsideTheWorkspaceIsAFailure) {
+TEST(ParseTidyOutputTest, WhatIsNoFindingOfOursIsAFailure) {
   for (std::string_view line :
-       {"/unknown-root/dcfs/a.cc:12:3: error: x [misc-a]\n",
+       {// A path outside the workspace. Dropped as not ours, it made a remote
+        // run report nothing.
+        "/unknown-root/dcfs/a.cc:12:3: error: x [misc-a]\n",
         "/unknown-root/dcfs/a.cc:14:5: error: banned_std "
-        "[custom-banned-std,-warnings-as-errors]\n"}) {
-    TidyOutput output = ParseTidyOutput(line);
-    EXPECT_THAT(output.findings, IsEmpty());
-    EXPECT_THAT(output.failures, SizeIs(1));
-  }
-}
-
-TEST(ParseTidyOutputTest, AQueryThatClangTidyRejectsIsAFailure) {
-  for (std::string_view line :
-       {"error: 1:1: Matcher not found: fooBar in 'banned-std' "
+        "[custom-banned-std,-warnings-as-errors]\n",
+        // A query that clang-tidy rejects.
+        "error: 1:1: Matcher not found: fooBar in 'banned-std' "
         "[clang-tidy-config,-warnings-as-errors]\n",
         "error: unsupported query kind 'SetOutputKind' in 'x' "
         "[clang-tidy-config,-warnings-as-errors]\n"}) {
     TidyOutput output = ParseTidyOutput(line);
-    EXPECT_THAT(output.findings, IsEmpty());
-    EXPECT_THAT(output.failures, SizeIs(1));
+    EXPECT_THAT(output.findings, IsEmpty()) << line;
+    EXPECT_THAT(output.failures, SizeIs(1)) << line;
   }
 }
 

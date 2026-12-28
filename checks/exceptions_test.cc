@@ -9,6 +9,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "groundrules/refusal.h"
 #include "groundrules/refusal_testonly.h"
@@ -113,17 +114,30 @@ std::vector<std::string> Left(int count, std::string_view rows) {
       AfterExceptions("another_check", "a.cc", Refusals(count), *exceptions));
 }
 
-TEST(AfterExceptions, ACheckIsOffForEveryFile) {
-  EXPECT_THAT(Left(2, "* | why | another_check | 1"), IsEmpty());
-  EXPECT_THAT(Left(1, "* | why | confession_comments | 1"),
-              ElementsAre(StartsWith("1: ")));
+struct ExceptionRows {
+  std::string_view name;
+  std::string_view covers_both;
+  std::string_view covers_none;
+};
+
+class ExceptionRowTest : public testing::TestWithParam<ExceptionRows> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ExceptionRowTest, TakesOnlyTheRefusalsItCovers) {
+  EXPECT_THAT(Left(2, GetParam().covers_both), IsEmpty());
+  EXPECT_THAT(Left(1, GetParam().covers_none), ElementsAre(StartsWith("1: ")));
 }
 
-TEST(AfterExceptions, AFileMayBreakACheckAsOftenAsItsRowSays) {
-  EXPECT_THAT(Left(2, "a.cc | why | another_check | 2"), IsEmpty());
-  EXPECT_THAT(Left(1, "b.cc | why | another_check | 1"),
-              ElementsAre(StartsWith("1: ")));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, ExceptionRowTest,
+    testing::Values(ExceptionRows{"ACheckIsOffForEveryFile",
+                                  "* | why | another_check | 1",
+                                  "* | why | confession_comments | 1"},
+                    ExceptionRows{"AFileMayBreakACheckAsOftenAsItsRowSays",
+                                  "a.cc | why | another_check | 2",
+                                  "b.cc | why | another_check | 1"}),
+    bedrock::CaseName());
 
 TEST(AfterExceptions, OneMoreIsRefusedWithEachThatWasFound) {
   EXPECT_THAT(

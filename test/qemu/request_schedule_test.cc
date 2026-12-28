@@ -151,10 +151,15 @@ TEST(RequestScheduleTest, RulesThatCanNeverHoldAreRefused) {
               StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("cycle")));
 }
 
-TEST(RequestScheduleTest, RulesOfAnotherShapeAreRefused) {
+TEST(RequestScheduleTest, RulesAndSelectorsOfAnotherShapeAreRefused) {
   for (const std::string &text :
        {"order 1 after 2", "order one before 2", "order 1 before",
-        "latency read 5", "order -1 before 2", "order 1 before 2 3"}) {
+        "latency read 5", "order -1 before 2", "order 1 before 2 3",
+        // The selectors of a rule by kind.
+        "order disk 0 write before 1", "order disk x write 0 before 1",
+        "order disk 0 write 0 before", "order disk 0 write 0 before disk 0",
+        "order disk 0 write 0 before 1 disk 0 write 1",
+        "order disk 0 write -1 before 1"}) {
     EXPECT_THAT(RequestSchedule::Parse(text),
                 StatusIs(absl::StatusCode::kInvalidArgument,
                          HasSubstr("order N before M")))
@@ -319,19 +324,6 @@ TEST(RequestScheduleTest, ADiskPastTheDeviceCountIsRefusedWhenItIsKnown) {
       IsOk());
   // Not known: the host finds out at kick, by the request never coming.
   EXPECT_THAT(RequestSchedule::Parse("order disk 9 write 0 before 1"), IsOk());
-}
-
-TEST(RequestScheduleTest, SelectorsOfAnotherShapeAreRefused) {
-  for (const std::string &text :
-       {"order disk 0 write before 1", "order disk x write 0 before 1",
-        "order disk 0 write 0 before", "order disk 0 write 0 before disk 0",
-        "order disk 0 write 0 before 1 disk 0 write 1",
-        "order disk 0 write -1 before 1"}) {
-    EXPECT_THAT(RequestSchedule::Parse(text),
-                StatusIs(absl::StatusCode::kInvalidArgument,
-                         HasSubstr("order N before M")))
-        << text;
-  }
 }
 
 TEST(RequestScheduleCutTest, ACutRuleKeepsItsWritesAndTheirSectors) {

@@ -10,6 +10,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -57,26 +58,33 @@ TEST(KernelOopsTest, EveryFailureMarkerMatches) {
   }
 }
 
-TEST(KernelOopsTest, HardwareAdvisoriesDoNotMatch) {
-  EXPECT_THAT(
-      KernelOopsReport(
-          "Speculative Return Stack Overflow: WARNING: See https://kernel.org/"
-          "doc/html/latest/admin-guide/hw-vuln/srso.html for mitigation.\n"
-          "Spectre V2 : WARNING: Unprivileged eBPF is enabled with eIBRS on\n"
-          "RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable\n"
-          "MDS: WARNING: Microcode update is needed\n"),
-      IsEmpty());
+class NoKernelOopsTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NoKernelOopsTest, HasNoReport) {
+  EXPECT_THAT(KernelOopsReport(GetParam().input), IsEmpty());
 }
 
-TEST(KernelOopsTest, WarningLookalikesDoNotMatch) {
-  EXPECT_THAT(
-      KernelOopsReport(
-          "WARNING: All log messages before absl::InitializeLog() is called "
-          "are written to STDERR\n"
-          "WARNING: fs/x.c:9 is skipped\n"
-          "WARNING: CPU is busy\n"),
-      IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, NoKernelOopsTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "HardwareAdvisoriesDoNotMatch",
+            "Speculative Return Stack Overflow: WARNING: See "
+            "https://kernel.org/"
+            "doc/html/latest/admin-guide/hw-vuln/srso.html for mitigation.\n"
+            "Spectre V2 : WARNING: Unprivileged eBPF is enabled with eIBRS on\n"
+            "RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable\n"
+            "MDS: WARNING: Microcode update is needed\n"},
+        bedrock::NamedInput<std::string_view>{
+            "WarningLookalikesDoNotMatch",
+            "WARNING: All log messages before absl::InitializeLog() is called "
+            "are written to STDERR\n"
+            "WARNING: fs/x.c:9 is skipped\n"
+            "WARNING: CPU is busy\n"}),
+    bedrock::CaseName());
 
 TEST(KernelOopsTest, NoMatchGivesNoOutput) {
   EXPECT_THAT(KernelOopsReport(""), IsEmpty());

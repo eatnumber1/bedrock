@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "absl/strings/str_cat.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -42,14 +43,24 @@ TEST(SplitCodeSpanLines, FindsASpanOverALineBreak) {
               ElementsAre(4, 5));
 }
 
-TEST(SplitCodeSpanLines, PassesOverWholeSpansAndFences) {
-  EXPECT_THAT(SplitCodeSpanLines("a `b` c\n`d`\n\n```sh\n`x\ny`\n```\n"),
-              IsEmpty());
+class WholeCodeSpans
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WholeCodeSpans, HaveNoSplitLine) {
+  EXPECT_THAT(SplitCodeSpanLines(GetParam().input), IsEmpty());
 }
 
-TEST(SplitCodeSpanLines, EndsASpanWithItsParagraph) {
-  EXPECT_THAT(SplitCodeSpanLines("a `b\n\nc` d\n| `e\n| f`\n"), IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, WholeCodeSpans,
+                         testing::Values(
+                             bedrock::NamedInput<std::string_view>{
+                                 "PassesOverWholeSpansAndFences",
+                                 "a `b` c\n`d`\n\n```sh\n`x\ny`\n```\n"},
+                             bedrock::NamedInput<std::string_view>{
+                                 "EndsASpanWithItsParagraph",
+                                 "a `b\n\nc` d\n| `e\n| f`\n"}),
+                         bedrock::CaseName());
 
 TEST(MarkdownFormProblemLines, FindsABulletThatIsNotADash) {
   EXPECT_THAT(MarkdownFormProblemLines("- a\n* b\n+ c\n"), ElementsAre(2, 3));

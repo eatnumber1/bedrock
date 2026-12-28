@@ -25,6 +25,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/cut_boot.h"
@@ -305,19 +306,40 @@ TEST(UmlVerdictTest, AKernelFailureLineFailsAndIsQuoted) {
   }
 }
 
-TEST(UmlVerdictTest, TheSameWordsInATestsOwnOutputPass) {
-  EXPECT_THAT(
-      Reason(Passed("TEST bug-reports PASS\nchecking that a warning is "
-                    "logged\nWARNING: All log messages before "
-                    "absl::InitializeLog() is called are written to STDERR\n")),
-      IsEmpty());
+constexpr std::string_view kCostDisk =
+    "COST cpu_us=7 reads=3 writes=1 sectors_read=24 sectors_written=8 "
+    "flushes=0 dcfs_reads=? dcfs_writes=?\n";
+
+class UmlPassingOutputTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UmlPassingOutputTest, Passes) {
+  EXPECT_THAT(Reason(Passed(GetParam().input)), IsEmpty());
 }
 
-TEST(UmlVerdictTest, WarningLookalikesInATestsOwnOutputPass) {
-  EXPECT_THAT(Reason(Passed("WARNING: fs/x.c:9 is skipped\nWARNING: at least "
-                            "one file was skipped\nWARNING: CPU is busy\n")),
-              IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, UmlPassingOutputTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "TheSameWordsInATestsOwnOutputPass",
+            "TEST bug-reports PASS\nchecking that a warning is "
+            "logged\nWARNING: All log messages before "
+            "absl::InitializeLog() is called are written to STDERR\n"},
+        bedrock::NamedInput<std::string_view>{
+            "WarningLookalikesInATestsOwnOutputPass",
+            "WARNING: fs/x.c:9 is skipped\nWARNING: at least "
+            "one file was skipped\nWARNING: CPU is busy\n"},
+        bedrock::NamedInput<std::string_view>{
+            "InvariantWordsMidLinePass",
+            "TEST no-violation PASS: no "
+            "DCFS-INVARIANT-VIOLATION line\nF1007 "
+            "invariant_checker.cc:225] invariant violated: "
+            "tri-state: ...\n"},
+        bedrock::NamedInput<std::string_view>{"ACostLineWithDiskCountsPasses",
+                                              kCostDisk}),
+    bedrock::CaseName());
 
 TEST(UmlVerdictTest, AnInvariantViolationFailsAndIsQuoted) {
   std::string line =
@@ -328,14 +350,6 @@ TEST(UmlVerdictTest, AnInvariantViolationFailsAndIsQuoted) {
   EXPECT_THAT(reason, HasSubstr("invariant"));
   EXPECT_THAT(reason, HasSubstr(line));
   EXPECT_THAT(reason, ::testing::Not(HasSubstr("a later one")));
-}
-
-TEST(UmlVerdictTest, InvariantWordsMidLinePass) {
-  EXPECT_THAT(Reason(Passed("TEST no-violation PASS: no "
-                            "DCFS-INVARIANT-VIOLATION line\nF1007 "
-                            "invariant_checker.cc:225] invariant violated: "
-                            "tri-state: ...\n")),
-              IsEmpty());
 }
 
 TEST(UmlVerdictTest, AMissingExitLineFails) {
@@ -499,19 +513,12 @@ TEST(UmlVerdictOrderTest, AnInvariantViolationComesBeforeUmlsEnd) {
 constexpr std::string_view kCostNoDisk =
     "COST cpu_us=7 reads=? writes=? sectors_read=? sectors_written=? "
     "flushes=? dcfs_reads=? dcfs_writes=?\n";
-constexpr std::string_view kCostDisk =
-    "COST cpu_us=7 reads=3 writes=1 sectors_read=24 sectors_written=8 "
-    "flushes=0 dcfs_reads=? dcfs_writes=?\n";
 
 TEST(UmlVerdictCostTest, ACostLineWithoutDiskCountsFails) {
   EXPECT_THAT(Reason(Passed(kCostNoDisk)),
               HasSubstr("the COST line has no disk counts (reads=?) for a "
                         "test that names a disk: the counters found none "
                         "(test/qemu/cost_report.cc)"));
-}
-
-TEST(UmlVerdictCostTest, ACostLineWithDiskCountsPasses) {
-  EXPECT_THAT(Reason(Passed(kCostDisk)), IsEmpty());
 }
 
 // The last COST line is the one judged (a second cost_report run prints it
@@ -580,15 +587,30 @@ TEST(UmlShellVerdictTest, TheWordsMidLineAreNoVerdict) {
       IsEmpty());
 }
 
-// guest/kernel_oops.cc's advisory lines: no space before "Call Trace:".
-TEST(UmlShellVerdictTest, AnAdvisoryTraceIsNoKernelFailure) {
-  EXPECT_THAT(ShellReason(ShellPassed(
-                  "KERNEL-ADVISORY:kworker/u4:8: page allocation failure: "
-                  "order:1, mode:0x40820(GFP_ATOMIC|__GFP_COMP)\n"
-                  "KERNEL-ADVISORY:Call Trace:\n"
-                  "KERNEL-ADVISORY: ? virtqueue_add+0x29c/0xc70\n")),
-              IsEmpty());
+class UmlShellPassingOutputTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UmlShellPassingOutputTest, Passes) {
+  EXPECT_THAT(ShellReason(ShellPassed(GetParam().input)), IsEmpty());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, UmlShellPassingOutputTest,
+    testing::Values(
+        // guest/kernel_oops.cc's advisory lines: no space before "Call Trace:".
+        bedrock::NamedInput<std::string_view>{
+            "AnAdvisoryTraceIsNoKernelFailure",
+            "KERNEL-ADVISORY:kworker/u4:8: page allocation failure: "
+            "order:1, mode:0x40820(GFP_ATOMIC|__GFP_COMP)\n"
+            "KERNEL-ADVISORY:Call Trace:\n"
+            "KERNEL-ADVISORY: ? virtqueue_add+0x29c/0xc70\n"},
+        bedrock::NamedInput<std::string_view>{
+            "TheSameWordsInATestsOwnOutputPass",
+            "TEST xBUG: in a name PASS\n"
+            "a test prints xOops: here\n"}),
+    bedrock::CaseName());
 
 TEST(UmlShellVerdictTest, AnExitLineIsNotTheShellVerdict) {
   EXPECT_THAT(ShellReason(Passed()), HasSubstr("no ALL-TESTS-PASSED"));
@@ -621,12 +643,6 @@ TEST(UmlShellVerdictTest, EveryFailureOfTheUnitVerdictFailsAPassingLog) {
   EXPECT_THAT(ShellReason(ShellPassed(), kKilledByTerm),
               HasSubstr("signal 15"));
   EXPECT_THAT(ShellReason(ShellPassed(), kExitedThree), HasSubstr("status 3"));
-}
-
-TEST(UmlShellVerdictTest, TheSameWordsInATestsOwnOutputPass) {
-  EXPECT_THAT(ShellReason(ShellPassed("TEST xBUG: in a name PASS\n"
-                                      "a test prints xOops: here\n")),
-              IsEmpty());
 }
 
 // A NUL byte is a byte of its line, as in run_qemu's greps (-a): what
@@ -787,16 +803,30 @@ TEST(UmlOptionsTest, AMissingRequiredOptionIsNamed) {
               HasSubstr("--provides"));
 }
 
-TEST(UmlNeedsTest, ATestWithNoRowNeedsNothing) {
-  EXPECT_THAT(NeedsRefusal("//a:t", "//b:u | smp | x\n", "kernel_min_6_18 | y"),
+struct MetNeeds {
+  std::string_view name;
+  std::string_view needs;
+  std::string_view provided;
+};
+
+class UmlMetNeedsTest : public testing::TestWithParam<MetNeeds> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UmlMetNeedsTest, AreAccepted) {
+  EXPECT_THAT(NeedsRefusal("//a:t", GetParam().needs, GetParam().provided),
               IsEmpty());
 }
 
-TEST(UmlNeedsTest, AProvidedNeedIsAccepted) {
-  EXPECT_THAT(NeedsRefusal("//a:t", "//a:t | module_xfs | x\n",
-                           "# c\nmodule_xfs | CONFIG_XFS_FS=y\n"),
-              IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, UmlMetNeedsTest,
+    testing::Values(
+        MetNeeds{"ATestWithNoRowNeedsNothing", "//b:u | smp | x\n",
+                 "kernel_min_6_18 | y"},
+        MetNeeds{"AProvidedNeedIsAccepted", "//a:t | module_xfs | x\n",
+                 "# c\nmodule_xfs | CONFIG_XFS_FS=y\n"},
+        MetNeeds{"AnotherTestsRowsAreNotThisTests", "//a:tt | scsi | y\n", ""}),
+    bedrock::CaseName());
 
 TEST(UmlNeedsTest, ANeedUmlLacksIsRefusedAndNamed) {
   std::string refusal =
@@ -804,10 +834,6 @@ TEST(UmlNeedsTest, ANeedUmlLacksIsRefusedAndNamed) {
                    "module_xfs | z\n");
   EXPECT_THAT(refusal, HasSubstr("//a:t needs scsi"));
   EXPECT_THAT(refusal, ::testing::Not(HasSubstr("module_xfs")));
-}
-
-TEST(UmlNeedsTest, AnotherTestsRowsAreNotThisTests) {
-  EXPECT_THAT(NeedsRefusal("//a:t", "//a:tt | scsi | y\n", ""), IsEmpty());
 }
 
 // What only a time-travel=ext guest provides (uml_ext_provides.txt) is not
@@ -1455,10 +1481,28 @@ TEST(UmlSkipsTest, AnExpectedSkipThatNeverAppearsFails) {
               HasSubstr("in expected_skips but not skipped: b"));
 }
 
-TEST(UmlSkipsTest, TheExactSetPasses) {
-  EXPECT_EQ(SkipsProblem("b,a", {Passed("TEST a SKIP (r)\nTEST b SKIP (s)\n")}),
-            "");
+struct MatchedSkips {
+  std::string_view name;
+  std::string_view expected_skips;
+  std::string_view output;
+};
+
+class UmlMatchedSkipsTest : public testing::TestWithParam<MatchedSkips> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UmlMatchedSkipsTest, Pass) {
+  EXPECT_EQ(
+      SkipsProblem(GetParam().expected_skips, {Passed(GetParam().output)}), "");
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, UmlMatchedSkipsTest,
+    testing::Values(MatchedSkips{"TheExactSetPasses", "b,a",
+                                 "TEST a SKIP (r)\nTEST b SKIP (s)\n"},
+                    MatchedSkips{"ALineThatOnlyMentionsASkipIsNotOne", "",
+                                 "TEST a SKIPPED-ish\nTEST a PASS\n"}),
+    bedrock::CaseName());
 
 TEST(UmlSkipsTest, ASkipPrintedTwiceIsOneSkipAndNamedOnce) {
   EXPECT_EQ(SkipsProblem("a", {Passed("TEST a SKIP (r)\nTEST a SKIP (r)\n")}),
@@ -1496,11 +1540,6 @@ TEST(UmlSkipsTest, AGtestSkipCountsAsRunQemuShCountsIt) {
       HasSubstr("skipped but not in expected_skips: Suite.Case (3 ms)"));
   EXPECT_EQ(SkipsProblem("Suite.Case",
                          {Passed("\x1b[0;33m[  SKIPPED ] \x1b[mSuite.Case\n")}),
-            "");
-}
-
-TEST(UmlSkipsTest, ALineThatOnlyMentionsASkipIsNotOne) {
-  EXPECT_EQ(SkipsProblem("", {Passed("TEST a SKIPPED-ish\nTEST a PASS\n")}),
             "");
 }
 

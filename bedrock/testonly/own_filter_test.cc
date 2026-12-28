@@ -9,6 +9,7 @@
 
 #include "absl/status/statusor.h"
 #include "bedrock/subprocess.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -25,20 +26,33 @@ TEST(OwnFilterTest, ATestFilterAndATargetsOwnFilterConflict) {
                         "supported"));
 }
 
-TEST(OwnFilterTest, ATestFilterAloneIsFine) {
-  EXPECT_THAT(OwnFilterConflict("A.B", "/test/run\0--dcfs_wrappers=suite\0"sv),
+struct NoConflict {
+  std::string_view name;
+  std::string_view env_filter;
+  std::string_view cmdline;
+};
+
+class OwnFilterNoConflictTest : public testing::TestWithParam<NoConflict> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(OwnFilterNoConflictTest, HasNoMessage) {
+  EXPECT_THAT(OwnFilterConflict(GetParam().env_filter, GetParam().cmdline),
               IsEmpty());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, OwnFilterNoConflictTest,
+    testing::Values(NoConflict{"ATestFilterAloneIsFine", "A.B",
+                               "/test/run\0--dcfs_wrappers=suite\0"sv},
+                    NoConflict{"AnEmptyTestFilterIsNoFilter", "",
+                               "/test/run\0--gtest_filter=C\0"sv}),
+    bedrock::CaseName());
 
 TEST(OwnFilterTest, ATargetsOwnFilterAloneIsFine) {
   EXPECT_THAT(
       OwnFilterConflict(std::nullopt, "/test/run\0--gtest_filter=C\0"sv),
       IsEmpty());
-}
-
-TEST(OwnFilterTest, AnEmptyTestFilterIsNoFilter) {
-  EXPECT_THAT(OwnFilterConflict("", "/test/run\0--gtest_filter=C\0"sv),
-              IsEmpty());
 }
 
 // The case this binary's second run is of: it needs no filter of its own, as

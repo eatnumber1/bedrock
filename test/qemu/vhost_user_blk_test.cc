@@ -25,6 +25,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/request_schedule.h"
@@ -1403,24 +1404,34 @@ class MalformedIndirectTest : public DeviceTest {
   }
 };
 
-TEST_F(MalformedIndirectTest, TableWithNext) {
-  Run(IndirectFault::kTableWithNext);
-}
-TEST_F(MalformedIndirectTest, ZeroLength) { Run(IndirectFault::kZeroLength); }
-TEST_F(MalformedIndirectTest, LengthNotAMultipleOfADescriptor) {
-  Run(IndirectFault::kLengthNotAMultipleOfADescriptor);
-}
-TEST_F(MalformedIndirectTest, NextOutsideTheTable) {
-  Run(IndirectFault::kNextOutsideTheTable);
-}
-TEST_F(MalformedIndirectTest, NestedIndirect) {
-  Run(IndirectFault::kNestedIndirect);
-}
-TEST_F(MalformedIndirectTest, Loop) { Run(IndirectFault::kLoop); }
-TEST_F(MalformedIndirectTest, LongerThanTheQueue) {
-  Run(IndirectFault::kLongerThanTheQueue);
-}
-TEST_F(MalformedIndirectTest, HugeLength) { Run(IndirectFault::kHugeLength); }
+class MalformedIndirectFaultTest
+    : public MalformedIndirectTest,
+      public testing::WithParamInterface<bedrock::NamedInput<IndirectFault>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(MalformedIndirectFaultTest, IsRefused) { Run(GetParam().input); }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, MalformedIndirectFaultTest,
+    testing::Values(
+        bedrock::NamedInput<IndirectFault>{"TableWithNext",
+                                           IndirectFault::kTableWithNext},
+        bedrock::NamedInput<IndirectFault>{"ZeroLength",
+                                           IndirectFault::kZeroLength},
+        bedrock::NamedInput<IndirectFault>{
+            "LengthNotAMultipleOfADescriptor",
+            IndirectFault::kLengthNotAMultipleOfADescriptor},
+        bedrock::NamedInput<IndirectFault>{"NextOutsideTheTable",
+                                           IndirectFault::kNextOutsideTheTable},
+        bedrock::NamedInput<IndirectFault>{"NestedIndirect",
+                                           IndirectFault::kNestedIndirect},
+        bedrock::NamedInput<IndirectFault>{"Loop", IndirectFault::kLoop},
+        bedrock::NamedInput<IndirectFault>{"LongerThanTheQueue",
+                                           IndirectFault::kLongerThanTheQueue},
+        bedrock::NamedInput<IndirectFault>{"HugeLength",
+                                           IndirectFault::kHugeLength}),
+    bedrock::CaseName());
 
 // The queue size counts the direct descriptors before an indirect one: a
 // direct header, then an indirect descriptor for data and status.
@@ -1503,21 +1514,34 @@ class MalformedChainTest : public DeviceTest {
   }
 };
 
-TEST_F(MalformedChainTest, HeaderOnly) {
-  Run(ChainFault::kHeaderOnly, kUnwritten, 0);
+struct ChainAnswer {
+  std::string_view name;
+  ChainFault fault;
+  uint8_t status;
+  uint32_t used;
+};
+
+class MalformedChainFaultTest
+    : public MalformedChainTest,
+      public testing::WithParamInterface<ChainAnswer> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(MalformedChainFaultTest, IsAnswered) {
+  Run(GetParam().fault, GetParam().status, GetParam().used);
 }
-TEST_F(MalformedChainTest, StatusReadOnly) {
-  Run(ChainFault::kStatusReadOnly, kUnwritten, 0);
-}
-TEST_F(MalformedChainTest, StatusTwoBytes) {
-  Run(ChainFault::kStatusTwoBytes, kUnwritten, 0);
-}
-TEST_F(MalformedChainTest, HeaderWritable) {
-  Run(ChainFault::kHeaderWritable, kIoErr, 1);
-}
-TEST_F(MalformedChainTest, HeaderShort) {
-  Run(ChainFault::kHeaderShort, kIoErr, 1);
-}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, MalformedChainFaultTest,
+    testing::Values(
+        ChainAnswer{"HeaderOnly", ChainFault::kHeaderOnly, kUnwritten, 0},
+        ChainAnswer{"StatusReadOnly", ChainFault::kStatusReadOnly, kUnwritten,
+                    0},
+        ChainAnswer{"StatusTwoBytes", ChainFault::kStatusTwoBytes, kUnwritten,
+                    0},
+        ChainAnswer{"HeaderWritable", ChainFault::kHeaderWritable, kIoErr, 1},
+        ChainAnswer{"HeaderShort", ChainFault::kHeaderShort, kIoErr, 1}),
+    bedrock::CaseName());
 
 enum class IdFault { kTwoBuffers, kReadOnlyBuffer, kOutsideMemory, kShort };
 
@@ -1555,10 +1579,23 @@ class GetIdTest : public DeviceTest {
   }
 };
 
-TEST_F(GetIdTest, TwoBuffers) { Run(IdFault::kTwoBuffers); }
-TEST_F(GetIdTest, ReadOnlyBuffer) { Run(IdFault::kReadOnlyBuffer); }
-TEST_F(GetIdTest, OutsideMemory) { Run(IdFault::kOutsideMemory); }
-TEST_F(GetIdTest, ShortBuffer) { Run(IdFault::kShort); }
+class GetIdFaultTest
+    : public GetIdTest,
+      public testing::WithParamInterface<bedrock::NamedInput<IdFault>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(GetIdFaultTest, IsRefused) { Run(GetParam().input); }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, GetIdFaultTest,
+    testing::Values(
+        bedrock::NamedInput<IdFault>{"TwoBuffers", IdFault::kTwoBuffers},
+        bedrock::NamedInput<IdFault>{"ReadOnlyBuffer",
+                                     IdFault::kReadOnlyBuffer},
+        bedrock::NamedInput<IdFault>{"OutsideMemory", IdFault::kOutsideMemory},
+        bedrock::NamedInput<IdFault>{"ShortBuffer", IdFault::kShort}),
+    bedrock::CaseName());
 
 TEST_F(DeviceTest, AFailedFlushGetsIoErr) {
   Handshake();

@@ -20,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -187,18 +188,55 @@ TEST_F(UmlRunnerCoverageTest, TheGuestsProfilesBecomeTheRunsLcov) {
       << *lcov;
 }
 
-// The runner holds a guest to its target's expected_skips as run_qemu does
-// (UmlSkipsProblem has the cases): a skip no one listed fails the run.
-TEST_F(UmlRunnerCoverageTest, AnUnlistedSkipFailsTheRun) {
-  SetConsole("TEST nfs_btrfs SKIP (not btrfs)\n");
-  Outcome outcome = Run(false);
+struct FailingConsole {
+  std::string_view name;
+  std::string_view console;
+  bool coverage;
+  std::string_view message;
+};
+
+class UmlRunnerFailingConsoleTest
+    : public UmlRunnerCoverageTest,
+      public testing::WithParamInterface<FailingConsole> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UmlRunnerFailingConsoleTest, FailsTheRun) {
+  SetConsole(GetParam().console);
+  Outcome outcome = Run(GetParam().coverage);
   EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
-  EXPECT_TRUE(absl::StrContains(
-      outcome.output,
-      "== RESULT: FAIL (skipped checks differ from expected_skips: skipped "
-      "but not in expected_skips: nfs_btrfs (not btrfs)) =="))
+  EXPECT_TRUE(absl::StrContains(outcome.output, GetParam().message))
       << outcome.output;
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, UmlRunnerFailingConsoleTest,
+    testing::Values(
+        // The runner holds a guest to its target's expected_skips as run_qemu
+        // does (UmlSkipsProblem has the cases): a skip no one listed fails the
+        // run.
+        FailingConsole{"AnUnlistedSkipFailsTheRun",
+                       "TEST nfs_btrfs SKIP (not btrfs)\n", false,
+                       "== RESULT: FAIL (skipped checks differ from "
+                       "expected_skips: skipped "
+                       "but not in expected_skips: nfs_btrfs (not btrfs)) =="},
+        // run_qemu fails a run whose COST line names no disk counts (reads=?);
+        // so does the runner, as for any boot of the run (UmlVerdictCostTest
+        // has the cases).
+        FailingConsole{
+            "ACostLineWithoutDiskCountsFailsTheRun",
+            "COST cpu_us=7 reads=? writes=? sectors_read=? flushes=?\n", false,
+            "== RESULT: FAIL (the COST line has no disk counts (reads=?) for a "
+            "test that names a disk: the counters found none "
+            "(test/qemu/cost_report.cc)) =="},
+        // Less coverage than ran must not pass (run_qemu's rule, CI run
+        // 48782633172).
+        FailingConsole{
+            "ALostProfileFailsTheRun",
+            "LLVM Profile Error: Failed to write file \"/cov/1_0.profraw\": No "
+            "space left on device\n",
+            true, "lost a coverage profile"}),
+    bedrock::CaseName());
 
 TEST_F(UmlRunnerCoverageTest, AListedSkipPassesAndAListedOneThatRanFails) {
   SetConsole("TEST nfs_btrfs SKIP (not btrfs)\n");
@@ -209,21 +247,6 @@ TEST_F(UmlRunnerCoverageTest, AListedSkipPassesAndAListedOneThatRanFails) {
   EXPECT_TRUE(absl::StrContains(unlisted.output,
                                 "in expected_skips but not skipped: other"))
       << unlisted.output;
-}
-
-// run_qemu fails a run whose COST line names no disk counts (reads=?); so
-// does the runner, as for any boot of the run (UmlVerdictCostTest has the
-// cases).
-TEST_F(UmlRunnerCoverageTest, ACostLineWithoutDiskCountsFailsTheRun) {
-  SetConsole("COST cpu_us=7 reads=? writes=? sectors_read=? flushes=?\n");
-  Outcome outcome = Run(false);
-  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
-  EXPECT_TRUE(absl::StrContains(
-      outcome.output,
-      "== RESULT: FAIL (the COST line has no disk counts (reads=?) for a "
-      "test that names a disk: the counters found none "
-      "(test/qemu/cost_report.cc)) =="))
-      << outcome.output;
 }
 
 // The coverage disk comes after the rootfs image too.
@@ -368,18 +391,6 @@ TEST_F(UmlRunnerCoverageTest, NoCoverageRunHasNoCoverageDisk) {
   EXPECT_FALSE(absl::StrContains(KernelArguments(), "ubd"))
       << KernelArguments();
   EXPECT_FALSE(FileSize(Path("coverage/uml-__t_a_b_uml.dat")).ok());
-}
-
-// Less coverage than ran must not pass (run_qemu's rule, CI run
-// 48782633172).
-TEST_F(UmlRunnerCoverageTest, ALostProfileFailsTheRun) {
-  SetConsole(
-      "LLVM Profile Error: Failed to write file \"/cov/1_0.profraw\": No "
-      "space left on device\n");
-  Outcome outcome = Run(true);
-  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
-  EXPECT_TRUE(absl::StrContains(outcome.output, "lost a coverage profile"))
-      << outcome.output;
 }
 
 TEST_F(UmlRunnerCoverageTest, ProfilesThatCannotBecomeLcovFailTheRun) {

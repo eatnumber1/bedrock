@@ -6,6 +6,7 @@
 #include <elf.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <span>
@@ -15,6 +16,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "bedrock/span_of.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -62,19 +64,28 @@ TEST(HasInterpreterTest, AFileShorterThanAnElfHeaderIsRefused) {
                        HasSubstr("shorter than an ELF header")));
 }
 
-TEST(HasInterpreterTest, ANonElfFileIsRefused) {
+struct WrongByte {
+  std::string_view name;
+  size_t offset;
+  char byte;
+};
+
+class NoElf64FileTest : public testing::TestWithParam<WrongByte> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NoElf64FileTest, IsRefused) {
   std::string file = ElfWith(PT_INTERP);
-  file[0] = 'X';
+  file[GetParam().offset] = GetParam().byte;
   EXPECT_THAT(HasInterpreter(file), StatusIs(absl::StatusCode::kInvalidArgument,
                                              HasSubstr("not an ELF64 file")));
 }
 
-TEST(HasInterpreterTest, AnElf32HeaderIsRefused) {
-  std::string file = ElfWith(PT_INTERP);
-  file[EI_CLASS] = ELFCLASS32;
-  EXPECT_THAT(HasInterpreter(file), StatusIs(absl::StatusCode::kInvalidArgument,
-                                             HasSubstr("not an ELF64 file")));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, NoElf64FileTest,
+    testing::Values(WrongByte{"ANonElfFileIsRefused", 0, 'X'},
+                    WrongByte{"AnElf32HeaderIsRefused", EI_CLASS, ELFCLASS32}),
+    bedrock::CaseName());
 
 TEST(HasInterpreterTest, ProgramHeadersPastTheEndAreRefused) {
   std::string file = ElfWith(PT_INTERP);

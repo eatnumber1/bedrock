@@ -27,6 +27,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -231,10 +232,26 @@ TEST_F(CommitSubjectsTest, ASubjectIsAtMost72Columns) {
   Rejects(Filler(kMaxColumns + 1));
 }
 
-// An empty range (no commits) passes.
-TEST_F(CommitSubjectsTest, NoSubjectsPass) {
-  EXPECT_EQ(RunOver("--stdin", "").exit_code, 0);
+class CommitSubjectsOfStdinTest : public CommitSubjectsTest,
+                                  public testing::WithParamInterface<
+                                      bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CommitSubjectsOfStdinTest, Pass) {
+  EXPECT_EQ(RunOver("--stdin", GetParam().input).exit_code, 0);
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CommitSubjectsOfStdinTest,
+    testing::Values(
+        // An empty range (no commits) passes.
+        bedrock::NamedInput<std::string_view>{"NoSubjectsPass", ""},
+        // Subject-only input (--stdin, --stdin-log) carries no body, so the
+        // trailer is judged only on messages.
+        bedrock::NamedInput<std::string_view>{
+            "SubjectOnlyInputIsNotJudgedOnTrailers", "26.13: short\n"}),
+    bedrock::CaseName());
 
 // A list with one bad subject among good ones fails and names only it.
 TEST_F(CommitSubjectsTest, AMixedListNamesOnlyTheBadSubject) {
@@ -345,12 +362,39 @@ TEST_F(CommitSubjectsTest, ASpaceBeforeTheColonDoesNotHideAKey) {
            .trailers = absl::StrCat("Weakens: a value\n", kNoCoAuthor, "\n")});
 }
 
-// Case does not matter to git, so it does not to the check.
-TEST_F(CommitSubjectsTest, CaseOfAKeyDoesNotMatter) {
-  RejectsMessage("26.13: short",
-                 Block("Did the work.\n\nweakens: a value", kNoCoAuthor),
-                 "starts a line outside the final trailer block");
+struct RejectedMessage {
+  std::string_view name;
+  std::string_view subject;
+  std::string_view prose;
+  std::string_view trailers;
+  std::string_view message;
+};
+
+class RejectedMessageTest
+    : public CommitSubjectsTest,
+      public testing::WithParamInterface<RejectedMessage> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RejectedMessageTest, IsRefused) {
+  RejectsMessage(GetParam().subject,
+                 Block(GetParam().prose, GetParam().trailers),
+                 GetParam().message);
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RejectedMessageTest,
+    testing::Values(
+        // Case does not matter to git, so it does not to the check.
+        RejectedMessage{"CaseOfAKeyDoesNotMatter", "26.13: short",
+                        "Did the work.\n\nweakens: a value", kNoCoAuthor,
+                        "starts a line outside the final trailer block"},
+        // A trailer under a bad spelling is refused on an agent commit too.
+        RejectedMessage{
+            "ABadCoAuthorIsRefusedOnAnAgentCommitToo", "agents: short",
+            "Did the work.", "Co-Authored-By: Claude Haiku 5.5",
+            "malformed Co-Authored-By value: abc1234 agents: short"}),
+    bedrock::CaseName());
 
 // Co-Authored-By is one of the keys.
 TEST_F(CommitSubjectsTest, CoAuthoredByIsOneOfTheKeys) {
@@ -361,13 +405,37 @@ TEST_F(CommitSubjectsTest, CoAuthoredByIsOneOfTheKeys) {
                  "trailer block");
 }
 
-// A key inside a line, or an indented one, is prose.
-TEST_F(CommitSubjectsTest, AKeyInsideALineOrIndentedIsProse) {
-  AcceptsMessage("26.13: short",
-                 Block("Names the Weakens: trailer mid-line, and\n"
-                       "  Russ-approved: a indented.",
-                       kNoCoAuthor));
+struct AcceptedMessage {
+  std::string_view name;
+  std::string_view subject;
+  std::string_view prose;
+  std::string_view trailers;
+};
+
+class AcceptedMessageTest
+    : public CommitSubjectsTest,
+      public testing::WithParamInterface<AcceptedMessage> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(AcceptedMessageTest, Passes) {
+  AcceptsMessage(GetParam().subject,
+                 Block(GetParam().prose, GetParam().trailers));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, AcceptedMessageTest,
+    testing::Values(
+        // A key inside a line, or an indented one, is prose.
+        AcceptedMessage{"AKeyInsideALineOrIndentedIsProse", "26.13: short",
+                        "Names the Weakens: trailer mid-line, and\n"
+                        "  Russ-approved: a indented.",
+                        kNoCoAuthor},
+        // A `---` line in a body does not end the message (--no-divider,
+        // git-interpret-trailers(1)), so the trailers after it still count.
+        AcceptedMessage{"ADividerLineDoesNotEndTheMessage", "agents: short",
+                        "Did the work.\n\n---", kClaude}),
+    bedrock::CaseName());
 
 // A missing Co-Authored-By trailer fails on an agent commit (a Claude-Session
 // line or an agents: subject) and is fine once the trailer is there.
@@ -476,31 +544,12 @@ TEST_F(CommitSubjectsTest, TheKeyOfACoAuthorMatchesInAnyCase) {
                  "malformed Co-Authored-By value: abc1234 26.13: short");
 }
 
-// A trailer under a bad spelling is refused on an agent commit too.
-TEST_F(CommitSubjectsTest, ABadCoAuthorIsRefusedOnAnAgentCommitToo) {
-  RejectsMessage("agents: short",
-                 Block("Did the work.", "Co-Authored-By: Claude Haiku 5.5"),
-                 "malformed Co-Authored-By value: abc1234 agents: short");
-}
-
-// Subject-only input (--stdin, --stdin-log) carries no body, so the trailer is
-// judged only on messages.
-TEST_F(CommitSubjectsTest, SubjectOnlyInputIsNotJudgedOnTrailers) {
-  EXPECT_EQ(RunOver("--stdin", "26.13: short\n").exit_code, 0);
-}
-
 // A Co-Authored-By line right under the subject is in the title paragraph, no
 // trailer block to git (git-interpret-trailers(1)).
 TEST_F(CommitSubjectsTest, ALineRightUnderTheSubjectIsNoTrailerBlock) {
   RejectsMessage("agents: short", NoBlock(kClaude),
                  "missing Co-Authored-By trailer in the final trailer block: "
                  "abc1234 agents: short");
-}
-
-// A `---` line in a body does not end the message (--no-divider,
-// git-interpret-trailers(1)), so the trailers after it still count.
-TEST_F(CommitSubjectsTest, ADividerLineDoesNotEndTheMessage) {
-  AcceptsMessage("agents: short", Block("Did the work.\n\n---", kClaude));
 }
 
 // A git that fails is reported as such, not as a missing trailer.

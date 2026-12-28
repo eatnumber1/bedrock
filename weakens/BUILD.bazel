@@ -87,6 +87,7 @@ cc_test(
     srcs = ["weakens_lines_test.cc"],
     deps = [
         ":weakens_lines",
+        "//bedrock/testonly:case_name",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -180,6 +181,7 @@ cc_test(
         ":weakens_config",
         "//bedrock:status",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",

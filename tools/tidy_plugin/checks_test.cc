@@ -13,6 +13,7 @@
 #include "bedrock/environment.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/subprocess.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -127,11 +128,39 @@ TEST(MacroDefinitionTest, WhatOnlyLooksLikeAHeaderGuardIsReported) {
   }
 }
 
-TEST(MacroDefinitionTest, AnotherProjectsAreNotReported) {
-  EXPECT_THAT(Reported("#include <system.h>\n"
-                       "int a = THEIRS + GIVEN + kTheirs;\n"),
-              IsOkAndHolds(IsEmpty()));
+class AcceptedDefinitionTest
+    : public testing::TestWithParam<NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(AcceptedDefinitionTest, IsNotReported) {
+  EXPECT_THAT(Reported(GetParam().input), IsOkAndHolds(IsEmpty()));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, AcceptedDefinitionTest,
+    testing::Values(
+        NamedInput<std::string_view>{"AnotherProjectsAreNotReported",
+                                     "#include <system.h>\n"
+                                     "int a = THEIRS + GIVEN + kTheirs;\n"},
+        NamedInput<std::string_view>{
+            "ACommentAboveOrBesideItExplainsIt",
+            "// The size of a page.\n"
+            "constexpr int kAbove = 4096;\n"
+            "constexpr int kBeside = 4096;  // the size of a page\n"
+            "constexpr int kBesideTheEnd =\n"
+            "    4096;  // the size of a page\n"
+            "/* The size\n"
+            " * of a page. */\n"
+            "constexpr int kBlock = 4096;\n"
+            "/* the size */ constexpr int kAfterIt = 4096;\n"},
+        NamedInput<std::string_view>{"WhatHasNoNumberOfItsOwnNeedsNone",
+                                     "constexpr int kPlain = 2;\n"
+                                     "constexpr int kNamedElsewhere = GIVEN;\n"
+                                     "constexpr char kText[] = \"4096\";\n"
+                                     "int variable = 4096;\n"
+                                     "int F(const int parameter = 4096);\n"}),
+    CaseName());
 
 TEST(ConstantCommentTest, ANumberWithNoCommentIsReportedOnce) {
   EXPECT_THAT(Reported("constexpr int kBare = 4096;\n"
@@ -141,19 +170,6 @@ TEST(ConstantCommentTest, ANumberWithNoCommentIsReportedOnce) {
                        "  return static_cast<int>(kHalf * x);\n"
                        "}\n"),
               IsOkAndHolds(ElementsAre("kBare", "kSum", "kHalf")));
-}
-
-TEST(ConstantCommentTest, ACommentAboveOrBesideItExplainsIt) {
-  EXPECT_THAT(Reported("// The size of a page.\n"
-                       "constexpr int kAbove = 4096;\n"
-                       "constexpr int kBeside = 4096;  // the size of a page\n"
-                       "constexpr int kBesideTheEnd =\n"
-                       "    4096;  // the size of a page\n"
-                       "/* The size\n"
-                       " * of a page. */\n"
-                       "constexpr int kBlock = 4096;\n"
-                       "/* the size */ constexpr int kAfterIt = 4096;\n"),
-              IsOkAndHolds(IsEmpty()));
 }
 
 TEST(ConstantCommentTest, ACommentOfSomethingElseDoesNot) {
@@ -172,15 +188,6 @@ TEST(ConstantCommentTest, ACommentOfSomethingElseDoesNot) {
                "constexpr int kAfterBehind = 4096;\n"),
       IsOkAndHolds(ElementsAre("kApart", "kNolint", "kAfterOne", "kAfterTwo",
                                "kAfterBehind")));
-}
-
-TEST(ConstantCommentTest, WhatHasNoNumberOfItsOwnNeedsNone) {
-  EXPECT_THAT(Reported("constexpr int kPlain = 2;\n"
-                       "constexpr int kNamedElsewhere = GIVEN;\n"
-                       "constexpr char kText[] = \"4096\";\n"
-                       "int variable = 4096;\n"
-                       "int F(const int parameter = 4096);\n"),
-              IsOkAndHolds(IsEmpty()));
 }
 
 TEST(ConstantCommentTest, ATestMakesUpItsNumbers) {

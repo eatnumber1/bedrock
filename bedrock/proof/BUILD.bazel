@@ -79,6 +79,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":verdict",
+        "//bedrock/testonly:case_name",
         "@absl//absl/strings",
         "@googletest//:gtest",
     ],

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "absl/strings/match.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/test_environment_value.h"
@@ -65,15 +66,28 @@ void ExpectTwinHasTheSameSkips(const std::string &qemu,
   EXPECT_THAT(LabelOf(uml, "gamma"), HasSubstr(kAsanBuild)) << uml;
 }
 
-TEST(ExpectedSkipsArgsTest, ACcTestsUmlTwinHasItsQemuTargetsSkips) {
-  ExpectTwinHasTheSameSkips(TestEnvironmentValue("ARGS_FIXTURE_CC"),
-                            TestEnvironmentValue("ARGS_FIXTURE_CC_UML"));
+struct TwinVariables {
+  std::string_view name;
+  std::string qemu;
+  std::string uml;
+};
+
+class ExpectedSkipsTwinTest : public testing::TestWithParam<TwinVariables> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ExpectedSkipsTwinTest, HasItsQemuTargetsSkips) {
+  ExpectTwinHasTheSameSkips(TestEnvironmentValue(GetParam().qemu),
+                            TestEnvironmentValue(GetParam().uml));
 }
 
-TEST(ExpectedSkipsArgsTest, AShellTestsUmlTwinHasItsQemuTargetsSkips) {
-  ExpectTwinHasTheSameSkips(TestEnvironmentValue("ARGS_FIXTURE_SH"),
-                            TestEnvironmentValue("ARGS_FIXTURE_SH_UML"));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, ExpectedSkipsTwinTest,
+    testing::Values(TwinVariables{"ACcTestsUmlTwinHasItsQemuTargetsSkips",
+                                  "ARGS_FIXTURE_CC", "ARGS_FIXTURE_CC_UML"},
+                    TwinVariables{"AShellTestsUmlTwinHasItsQemuTargetsSkips",
+                                  "ARGS_FIXTURE_SH", "ARGS_FIXTURE_SH_UML"}),
+    bedrock::CaseName());
 
 // The fixtures above are test targets that must never run: their skips are
 // made up. Each, and each twin, is compatible with no platform, so Bazel

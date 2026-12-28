@@ -3,6 +3,7 @@
 
 #include <string_view>
 
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -34,26 +35,30 @@ TEST(DevicesToFlushTest, ABlockDeviceThatHoldsAMountedFilesystemIsFlushedOnce) {
               ElementsAre("/dev/vdb", "/dev/loop0"));
 }
 
-TEST(DevicesToFlushTest, ADeviceMapperDeviceIsLeftAlone) {
-  EXPECT_THAT(
-      DevicesToFlush("20 1 254:0 / /mnt rw - ext4 /dev/mapper/flakey rw\n",
-                     DmIsMajor254),
-      IsEmpty());
+class NoDeviceToFlushTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NoDeviceToFlushTest, IsFlushed) {
+  EXPECT_THAT(DevicesToFlush(GetParam().input, DmIsMajor254), IsEmpty());
 }
 
-TEST(DevicesToFlushTest, AMountOnNoDeviceNodeIsLeftAlone) {
-  EXPECT_THAT(
-      DevicesToFlush("24 1 0:30 / /proc rw - proc proc rw\n", DmIsMajor254),
-      IsEmpty());
-}
-
-TEST(DevicesToFlushTest, AMalformedLineIsSkipped) {
-  EXPECT_THAT(DevicesToFlush("21 1 253:16 / /mnt rw ext4 /dev/vdb rw\n"
-                             "21 1\n"
-                             "21 1 253:16 / /mnt rw - ext4\n",
-                             DmIsMajor254),
-              IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, NoDeviceToFlushTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "ADeviceMapperDeviceIsLeftAlone",
+            "20 1 254:0 / /mnt rw - ext4 /dev/mapper/flakey rw\n"},
+        bedrock::NamedInput<std::string_view>{
+            "AMountOnNoDeviceNodeIsLeftAlone",
+            "24 1 0:30 / /proc rw - proc proc rw\n"},
+        bedrock::NamedInput<std::string_view>{
+            "AMalformedLineIsSkipped",
+            "21 1 253:16 / /mnt rw ext4 /dev/vdb rw\n"
+            "21 1\n"
+            "21 1 253:16 / /mnt rw - ext4\n"}),
+    bedrock::CaseName());
 
 TEST(KernelIsSmpTest, AnSmpKernelsVersionHasTheSmpWord) {
   EXPECT_TRUE(
@@ -61,19 +66,28 @@ TEST(KernelIsSmpTest, AnSmpKernelsVersionHasTheSmpWord) {
   EXPECT_TRUE(KernelIsSmp("#1 SMP Tue Dec 22 00:00:00 UTC 2026\n"));
 }
 
-TEST(KernelIsSmpTest, AKernelWithoutSmpHasNoSmpWord) {
-  EXPECT_FALSE(KernelIsSmp("#1 Tue Dec 22 00:00:00 UTC 2026\n"));
-  EXPECT_FALSE(KernelIsSmp("#1 PREEMPT Tue Dec 22 00:00:00 UTC 2026\n"));
+class KernelIsNotSmpTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(KernelIsNotSmpTest, HasNoSmpWord) {
+  EXPECT_FALSE(KernelIsSmp(GetParam().input));
 }
 
-TEST(KernelIsSmpTest, OnlyTheWholeWordCounts) {
-  EXPECT_FALSE(KernelIsSmp("#1 SMPX NOSMP Tue Dec 22 2026\n"));
-}
-
-TEST(KernelIsSmpTest, AnEmptyVersionIsNotTakenForSmp) {
-  EXPECT_FALSE(KernelIsSmp(""));
-  EXPECT_FALSE(KernelIsSmp("\n"));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, KernelIsNotSmpTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "AKernelWithoutSmp", "#1 Tue Dec 22 00:00:00 UTC 2026\n"},
+        bedrock::NamedInput<std::string_view>{
+            "APreemptibleKernelWithoutSmp",
+            "#1 PREEMPT Tue Dec 22 00:00:00 UTC 2026\n"},
+        bedrock::NamedInput<std::string_view>{
+            "OnlyTheWholeWordCounts", "#1 SMPX NOSMP Tue Dec 22 2026\n"},
+        bedrock::NamedInput<std::string_view>{"AnEmptyVersion", ""},
+        bedrock::NamedInput<std::string_view>{"AnEmptyLine", "\n"}),
+    bedrock::CaseName());
 
 }  // namespace
 }  // namespace dcfs
