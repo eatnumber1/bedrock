@@ -2,10 +2,15 @@
 #ifndef BEDROCK_SYSCALLS_PROCESS_H_
 #define BEDROCK_SYSCALLS_PROCESS_H_
 
+#include <linux/posix_types.h>
 #include <sched.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 
+#include <array>
+#include <atomic>
+#include <cstddef>
 #include <memory>
 #include <span>
 #include <string>
@@ -126,6 +131,34 @@ struct WaitIdResult {
 // waitid(2) of the child `pid`. WNOWAIT leaves the child to be waited for
 // again.
 absl::StatusOr<WaitIdResult> waitid(pid_t pid, int options);
+
+// ustat(2), of the mounted filesystem whose files have the st_dev `dev`. It
+// needs no path to it and does not keep it mounted. EINVAL if there is none.
+// glibc has neither the call nor its struct since 2.28; the layout is the
+// kernel's (include/linux/types.h, Linux v6.18). Architectures that came late,
+// such as arm64, have no such call, and nothing here.
+#ifdef SYS_ustat
+inline constexpr size_t kUstatName = 6;  // bytes
+// NOLINTNEXTLINE(readability-identifier-naming): the kernel's name
+struct ustat {
+  __kernel_daddr_t f_tfree;              // free blocks, cut to 32 bits
+  __kernel_ino_t f_tinode;               // free inodes
+  std::array<char, kUstatName> f_fname;  // always zeros
+  std::array<char, kUstatName> f_fpack;  // always zeros
+};
+// By a process of its own, for a FUSE server that asks its own mount: `caller`
+// is that process while it calls, and otherwise 0. EINTR if it was killed.
+//
+// It must not be a thread of the server. The kernel does not interrupt a call
+// whose request a server has, and once the server was killed only the release
+// of /dev/fuse ends it. A thread would hold that up: with the descriptors that
+// it shares, and in a crash also because a core dump waits for all threads. The
+// process has no descriptors. It does share the memory, so it costs little, but
+// keeps what is mapped of a file, such as an io_uring.
+absl::StatusOr<struct ustat> ustat_in_own_process(dev_t dev,
+                                                  std::atomic<pid_t> &caller);
+#endif
+
 absl::Status kill(pid_t pid, int sig);
 // socket(2) with SOCK_CLOEXEC added to `type`.
 absl::StatusOr<FileDescriptor> socket(int domain, int type, int protocol);
