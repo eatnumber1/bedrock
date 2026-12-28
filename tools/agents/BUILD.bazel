@@ -1,0 +1,317 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+# The guard that refuses the commands that the rules forbid. See README.md.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(features = ["layering_check"])
+
+cc_library(
+    name = "shell_command",
+    srcs = ["shell_command.cc"],
+    hdrs = ["shell_command.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "process_table",
+    srcs = ["process_table.cc"],
+    hdrs = ["process_table.h"],
+    deps = [
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "agent_checkout",
+    srcs = ["agent_checkout.cc"],
+    hdrs = ["agent_checkout.h"],
+    deps = [
+        ":process_table",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "kill_rules",
+    srcs = ["kill_rules.cc"],
+    hdrs = ["kill_rules.h"],
+    deps = [
+        ":agent_checkout",
+        ":process_table",
+        ":shell_command",
+        "//bedrock:status",
+        "//groundrules:refusal",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "git_rules",
+    srcs = ["git_rules.cc"],
+    hdrs = ["git_rules.h"],
+    deps = [
+        ":agent_checkout",
+        ":shell_command",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "bazel_rules",
+    srcs = ["bazel_rules.cc"],
+    hdrs = ["bazel_rules.h"],
+    deps = [
+        ":agent_checkout",
+        ":shell_command",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "command_rules",
+    srcs = ["command_rules.cc"],
+    hdrs = ["command_rules.h"],
+    deps = [
+        ":shell_command",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+# The guard: a PreToolUse hook on Bash and Monitor that refuses the commands
+# that our process rules forbid. See README.md in this directory.
+cc_library(
+    name = "bash_guard",
+    srcs = ["bash_guard.cc"],
+    hdrs = ["bash_guard.h"],
+    deps = [
+        ":agent_checkout",
+        ":bazel_rules",
+        ":command_rules",
+        ":git_rules",
+        ":kill_rules",
+        ":process_table",
+        ":shell_command",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+        "@simdjson",
+    ],
+)
+
+cc_library(
+    name = "hook_json",
+    srcs = ["hook_json.cc"],
+    hdrs = ["hook_json.h"],
+    deps = [
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@simdjson",
+    ],
+)
+
+cc_test(
+    name = "hook_json_test",
+    size = "small",
+    srcs = ["hook_json_test.cc"],
+    deps = [
+        ":hook_json",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "installed_guard",
+    testonly = True,
+    srcs = ["installed_guard.cc"],
+    hdrs = ["installed_guard.h"],
+    deps = [
+        ":agent_checkout",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_binary(
+    name = "guard_main",
+    testonly = True,
+    srcs = ["guard_main.cc"],
+    deps = [
+        ":bash_guard",
+        ":hook_json",
+        ":installed_guard",
+        ":process_table",
+        "//bedrock:environment",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//groundrules:refusal",
+        "//weakens:process_runner",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "install",
+    testonly = True,
+    srcs = ["install_main.cc"],
+    args = ["$(rootpath :guard_main)"],
+    data = [":guard_main"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":agent_checkout",
+        ":installed_guard",
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_library(
+    name = "guard_cases_testonly",
+    testonly = True,
+    srcs = ["guard_cases_testonly.cc"],
+    hdrs = ["guard_cases_testonly.h"],
+    deps = [
+        ":bash_guard",
+        ":hook_json",
+        ":process_table",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "//groundrules:refusal",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "bash_guard_test",
+    size = "small",
+    timeout = "short",
+    srcs = [
+        "bash_guard_test.cc",
+        "kill_rules_test.cc",
+    ],
+    deps = [
+        ":agent_checkout",
+        ":bash_guard",
+        ":guard_cases_testonly",
+        ":kill_rules",
+        ":process_table",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "//groundrules:refusal",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "process_table_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["process_table_test.cc"],
+    deps = [
+        ":guard_cases_testonly",
+        ":process_table",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "installed_guard_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["installed_guard_test.cc"],
+    data = [
+        "hook.json",
+        ":guard_main",
+        ":install",
+    ],
+    env = {
+        "GUARD": "$(rootpath :guard_main)",
+        "HOOK": "$(rootpath hook.json)",
+        "INSTALL": "$(rootpath :install)",
+    },
+    deps = [
+        ":guard_cases_testonly",
+        ":installed_guard",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@simdjson",
+    ],
+)
+
+style_findings_here()

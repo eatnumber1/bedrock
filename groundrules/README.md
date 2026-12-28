@@ -311,6 +311,12 @@ part of the range, so start it at your first commit:
 bazel run @bedrock//grows:grows_tool -- --first=FIRST --last=HEAD
 ```
 
+## The commands of agents
+
+A hook of Claude Code refuses the shell commands that the rules forbid, such as
+`sed -i` and a `kill` of another agent's process, before they run.
+[tools/agents](/tools/agents/README.md) says how a project turns it on.
+
 ## BuildBuddy
 
 Builds and tests run on [BuildBuddy](https://app.buildbuddy.io), so that they

@@ -109,6 +109,7 @@ style_checks_test(
         "//third_party/libcxx_msan:style_findings",
         "//third_party/linux:style_findings",
         "//third_party/llvm:style_findings",
+        "//tools/agents:style_findings",
         "//tools/banned_symbols:style_findings",
         "//tools/base:style_findings",
         "//tools/blocking:style_findings",

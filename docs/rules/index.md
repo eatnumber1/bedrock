@@ -141,6 +141,8 @@
   `git stash` entry. An agent must not run `git stash drop` or `git stash pop`
   in a command with `git stash push`. When: You run `git stash drop` or
   `git stash pop`.
+- [No bazel run fast](/docs/rules/process/no-bazel-run-fast.md): An agent must
+  not run `tools/bazel run --config=fast`.
 - [No commit without its hook](/docs/rules/process/no-commit-no-verify.md): An
   agent must not run `git commit` or `git merge` with `--no-verify`. When: The
   commit-msg hook refuses your commit.
