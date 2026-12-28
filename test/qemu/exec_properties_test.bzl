@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Analysis regression: a guest test asks its executor for a grace period.
+"""Analysis regression: what a target asks its executor for.
 
 qemu_test and qemu_cc_test give every guest test target (the QEMU sh_test and
 the UML cc_test) the exec property GUEST_TEST_EXEC_PROPERTIES (qemu_test.bzl).
@@ -22,21 +22,26 @@ def _impl(ctx):
     guest = analysistest.target_under_test(env)[_Guest]
     asserts.equals(
         env,
-        {"termination-grace-period": "20s"},
+        ctx.attr.expected,
         dict(guest.exec_properties),
     )
     return analysistest.end(env)
 
 _exec_properties_test = analysistest.make(
     _impl,
+    attrs = {"expected": attr.string_dict(mandatory = True)},
     extra_target_under_test_aspects = [_guest],
 )
 
-def exec_properties_test(name, target):
-    """Pins the exec property of the guest test `target`."""
+def exec_properties_test(
+        name,
+        target,
+        expected = {"termination-grace-period": "20s"}):
+    """Pins the exec properties of `target`, a guest test if none are given."""
     _exec_properties_test(
         name = name,
         size = "small",
         timeout = "short",
+        expected = expected,
         target_under_test = target,
     )

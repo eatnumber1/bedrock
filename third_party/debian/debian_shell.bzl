@@ -8,6 +8,8 @@ The script runs in bash of the `tree`, and nothing that it starts finds the
 machine's programs: the tree is at /usr and /bin (debian_root.cc).
 """
 
+load("//tools:user_namespace.bzl", "USER_NAMESPACE")
+
 def _debian_shell_impl(ctx):
     tree = ctx.file.tree
     text = ctx.expand_location(ctx.attr.cmd)
@@ -36,7 +38,7 @@ def _debian_shell_impl(ctx):
     )
     return [DefaultInfo(files = depset(outs))]
 
-debian_shell = rule(
+_debian_shell = rule(
     implementation = _debian_shell_impl,
     attrs = {
         "cmd": attr.string(
@@ -62,3 +64,19 @@ debian_shell = rule(
     },
     doc = "Runs a script with the programs of a debian_tree alone.",
 )
+
+# A function, because the initializer of a rule cannot set exec_properties.
+def debian_shell(name, exec_properties = {}, **kwargs):
+    """A target of _debian_shell, which has the attributes' texts.
+
+    Args:
+      name: of the target.
+      exec_properties: what the action asks for besides a machine that lets
+        debian_root make a user namespace.
+      **kwargs: the other attributes.
+    """
+    _debian_shell(
+        name = name,
+        exec_properties = USER_NAMESPACE | exec_properties,
+        **kwargs
+    )

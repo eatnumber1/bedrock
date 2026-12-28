@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:exec_properties_test.bzl", "exec_properties_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
 load("//tools:run_program.bzl", "run_program")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:user_namespace.bzl", "TEST_USER_NAMESPACE", "USER_NAMESPACE")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 load(":debian.bzl", "debian_file", "debian_tree")
 load(":debian_packages_test.bzl", "debian_packages_test_suite")
+load(":debian_shell.bzl", "debian_shell")
 load(":guest_rootfs.bzl", "guest_rootfs")
 load(":trixie.bzl", "KBUILD_TOOL_PROGRAMS", "KBUILD_USERS", "PYTHON_PATH", "TEST_TOOL_PROGRAMS", "trixie_host_tools", "trixie_python_tool")
 load(
@@ -341,6 +344,7 @@ cc_test(
         "COPY_FILE": "$(rootpath //tools/copy_file)",
         "DEBIAN_ROOT": "$(rootpath :debian_root)",
     },
+    exec_properties = TEST_USER_NAMESPACE,
     # Its programs need a loader under a sanitizer, and its tree has none.
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
@@ -372,6 +376,21 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
+)
+
+# A debian_shell that asks for something itself.
+debian_shell(
+    name = "shell_with_property",
+    testonly = True,
+    outs = ["shell_with_property.txt"],
+    cmd = "echo > $@",
+    exec_properties = {"termination-grace-period": "1s"},
+)
+
+exec_properties_test(
+    name = "debian_shell_exec_properties_test",
+    expected = USER_NAMESPACE | {"termination-grace-period": "1s"},
+    target = ":shell_with_property",
 )
 
 debian_tree(
