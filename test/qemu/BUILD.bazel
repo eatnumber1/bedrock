@@ -5731,7 +5731,6 @@ qemu_test(
     ],
     guest_script = "guest/ram_disks.sh",
     initramfs = ":ram_disks_initramfs",
-    kernel_series = "a harness self-test that starts no daemon",
     mem = 384,
     modules = ["dm_flakey"],
     ram_disks = True,
@@ -5843,5 +5842,18 @@ guest_daemon_untransitioned_test(
         ],
     ),
 ]]
+
+# The tests above on the other kernels that bedrock supports, the oldest and the
+# newest (kernel_variants.bzl). A wildcard leaves them out; CI's check `guests`
+# names this suite.
+test_suite(
+    name = "other_kernels",
+    tags = ["manual"],
+    tests = [
+        name
+        for name in existing_rules()
+        if name.endswith("_6_12") or name.endswith("_latest")
+    ],
+)
 
 style_findings_here()
