@@ -76,9 +76,14 @@ and 6.18.71 on 2026-12-28, every file and its mode are the same.
 
 `releases.bzl` gives `RELEASES`, and `linux_release("6.14.3")` the tarball, the
 patch and an x86-64 `.config`, which are arguments of `linux_prepared_tree_run`
-(`linux.bzl`). That macro takes the architecture too; `linux_config` makes the
-`.config` of another one. Nothing here is fetched or built before a target that
-uses it is.
+(`linux.bzl`). That macro takes the architecture too, and
+`linux_release("6.14.3", "arm64")` gives the `.config` of another one: arm64,
+and mips, 32-bit and big-endian. Nothing here is fetched or built before a
+target that uses it is.
+
+To add an architecture that Clang compiles a kernel for
+(`scripts/Makefile.clang`), give `_ARCHES` in `releases.bzl` its defconfig, and
+what that needs beside `arch/fuse.config`.
 
 To add a release, copy its line from kernel.org's `sha256sums.asc` (the top of
 `releases.txt` says which). A new series may have dropped an option: its
