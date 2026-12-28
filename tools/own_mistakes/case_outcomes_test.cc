@@ -30,8 +30,8 @@ std::vector<std::string> ResultsOf(std::string_view log) {
 }
 
 TEST(AddCaseResultsTest, ReadsHowEachCaseEnded) {
-  EXPECT_THAT(ResultsOf("[ RUN      ] A.Passes\n"
-                        "[       OK ] A.Passes (0 ms)\n"
+  EXPECT_THAT(ResultsOf("\x1b[0;32m[ RUN      ] \x1b[mA.Passes\n"
+                        "\x1b[0;32m[       OK ] \x1b[mA.Passes (0 ms)\n"
                         "\x1b[0;32m[ RUN      ] \x1b[mA.Fails\n"
                         "\x1b[0;31m[  FAILED  ] \x1b[mA.Fails (3 ms)\n"
                         "[ RUN      ] P/B.One/x\n"

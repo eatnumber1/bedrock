@@ -244,7 +244,7 @@ class Finder {
     static const absl::NoDestructor<RE2> kNoStatement(
         R"(^(?:return|if|while|for|switch|using|static|case|else)\b)"
         // It declares a name for what follows.
-        R"(|^ASSIGN_OR_RETURN)");
+        R"(|^\w*ASSIGN_OR_RETURN)");
     std::string_view rest = code_;
     std::string_view statement;
     while (RE2::FindAndConsume(&rest, *kStatement, &statement)) {
@@ -350,15 +350,14 @@ class Finder {
 };
 
 // The include guard's word keeps the function one in a program's file that
-// includes a header with switches too. The number is read once: from the
-// environment that the kernel gave the process, or that of the process that
-// started it, and so on, as a test may start the program that it tests with
-// other variables. A mistake that crashes the program ends it as a failure
-// does, since a machine of BuildBuddy takes a crash for one of its own. So does
-// one that makes it run or allocate for ever.
+// includes a header with switches too. The number is from the environment that
+// the kernel gave the process, or that of the process that started it, and so
+// on, as a test may start a program with other variables. What starts the guest
+// of a test, whose target is among PLANTED_GUESTS, has no mistake. A machine of
+// BuildBuddy takes a crash, or too much work or memory, for a failure of its
+// own, so a mistake that leads to one ends the program as a failed test does.
 //
-// chosen: 5 seconds of work and 256 MiB, as a unit test needs less than a
-// tenth.
+// chosen: 5 seconds and 256 MiB, as a unit test needs less than a tenth.
 constexpr std::string_view kSwitch =
     R"code(#pragma clang diagnostic ignored "-Weverything"
 #ifndef PLANTED_MISTAKE_
@@ -376,13 +375,20 @@ inline std::string PlantedText_(int pid, const char *name) {
   std::ifstream file("/proc/" + std::to_string(pid) + name);
   return {std::istreambuf_iterator<char>(file), {}};
 }
+inline std::string PlantedVariable_(const std::string &all, const char *name) {
+  std::string start = std::string(1, 0) + name + '=';
+  size_t at = all.find(start);
+  return at == std::string::npos ? "" : all.c_str() + at + start.size();
+}
 inline int ReadPlanted_() {
-  static const std::string kName("\0TEST_RUN_NUMBER=", 17);
   for (int pid = getpid(); pid > 0;) {
-    std::string variables = '\0' + PlantedText_(pid, "/environ");
-    size_t at = variables.find(kName);
-    if (at != std::string::npos) {
-      return atoi(variables.c_str() + at + kName.size());
+    std::string all = '\0' + PlantedText_(pid, "/environ");
+    std::string number = PlantedVariable_(all, "TEST_RUN_NUMBER");
+    if (!number.empty()) {
+      std::string host = ',' + PlantedVariable_(all, "TEST_TARGET") + ',';
+      bool has_guest =
+          PlantedVariable_(all, "PLANTED_GUESTS").find(host) != std::string::npos;
+      return has_guest ? 0 : atoi(number.c_str());
     }
     std::string stat = PlantedText_(pid, "/stat");
     size_t name_end = stat.rfind(')');

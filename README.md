@@ -488,6 +488,18 @@ checkout and takes them out again**, so the checkout must have no change that is
 not committed, and nobody else may use it meanwhile. If it is killed,
 `git checkout .` takes them out.
 
+A new case is compared with those of up to ten tests of the same code, and of up
+to four that run in a virtual machine (`qemu_cc_test`), the nearest first. A
+test in a virtual machine is judged too: if the range changes nothing that it
+uses directly, the mistakes are in what it changes of the programs in the
+machine, such as a daemon. That takes a minute or more: a copy of a case of
+`//test/bedrock:fd_test` was refused after 81 seconds. The tests run once
+without a mistake first, and that says how many mistakes there is time for, in
+about two minutes for each test file that the range changes. A test that is too
+slow for 60 mistakes is not judged, and the program says so. Nor are the new
+cases of a file that has lost as many: they are likely the old ones renamed or
+merged.
+
 A mistake is a small change of the text: a condition that is always true, a
 statement or a turn of a loop that is left out, a number that is one more, an
 empty string (`switched_mistakes.h` has the kinds). It does not think of every
