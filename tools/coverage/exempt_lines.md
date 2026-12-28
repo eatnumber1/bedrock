@@ -12,8 +12,8 @@ program links. Write a `|` in a cell as `\|`.
 |---|---|---|
 | `tools/base/waitexit.c` | `(no coverage record)` | it runs in guests alone (`//test/qemu:waitexit_test`), which the coverage run leaves out |
 | `tools/base/testutil.c` | `(no coverage record)` | it runs in guests alone, which the coverage run leaves out |
-| `tools/coverage/diff_coverage_main.cc` | `ReadEnvironment()` | it fails only where a process cannot read its own `/proc/self/environ` |
-| `tools/coverage/unchanged_lines_main.cc` | `ReadEnvironment()` | it fails only where a process cannot read its own `/proc/self/environ` |
+| `tools/coverage/diff_coverage_command.cc` | `ReadEnvironment()` | it fails only where a process cannot read its own `/proc/self/environ` |
+| `tools/coverage/unchanged_lines_command.cc` | `ReadEnvironment()` | it fails only where a process cannot read its own `/proc/self/environ` |
 | `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::optional<Entry> entry, Read(top));` | the walk to the agent has just read this entry, and read it well; it fails here only if the kernel fails between the two reads |
 | `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::vector<pid_t> ancestors, Ancestors(pid));` | in IsCallers, AgentAbove has just walked the same entries without a failure; the failure in OwningDirectory is covered |
 | `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::vector<pid_t> all, All());` | in WhyOrphan and HasLiveAgent /proc is a directory whose entries were just read, so it can be listed; the failure in Matching is covered |
