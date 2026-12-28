@@ -427,8 +427,7 @@ dircachefs, because it reads through a class of fusewire's.
 `checks/`, `commits/`, `format/`, `grows/`, `groundrules/` and `weakens/` the
 programs that check them. **A project that uses bedrock uses these too**:
 [groundrules/README.md](groundrules/README.md) says how. They were a repository
-of their own, [groundrules](https://github.com/eatnumber1/groundrules), up to
-its commit `7c297659f2cd`.
+of their own, `groundrules`, up to its commit `7c297659f2cd`.
 
 bedrock follows them itself. `AGENTS.md` and the index are generated. After a
 change of a rule or of `docs/rules/_agents.md`:
