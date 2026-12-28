@@ -43,6 +43,9 @@ using Names = absl::btree_set<std::string>;
 
 // chosen: a run of a small test takes a second on BuildBuddy, and 64 at once.
 constexpr size_t kMostMistakes = 400;
+// chosen: before a case is refused, the mistakes that did not fit in one build
+// are tried too, in up to three more.
+constexpr size_t kMostParts = 4;
 // chosen: of all runs for a test file together, 2 minutes with 64 at once, and
 // if a range changes more than five such files, 10 minutes for them all.
 constexpr double kMostSeconds = 7680;
@@ -450,39 +453,104 @@ class Range {
     say_(absl::StrCat(target, ": ", tests.size(), " new cases, beside ",
                       users.size() - 1, " other tests of ",
                       absl::StrJoin(files, " ")));
-    ASSIGN_OR_RETURN(CaseRecords records,
-                     PlantAll(files, users, std::min(most, kMostMistakes)));
+    ASSIGN_OR_RETURN(PlantedFiles planted, MistakesOf(files));
+    std::vector<Unproven> left;
+    left.reserve(tests.size());
     for (const std::string &test : tests) {
-      if (!records.contains(test)) {
-        say_(absl::StrCat("not judged, as it does not pass: ", test));
-        continue;
-      }
-      std::vector<std::string> others = MayRepeat(records, test);
-      RETURN_IF_ERROR(TryNamed(test, target, users, others));
-      if (others.empty()) continue;
-      unproven.push_back(
-          {.test = test,
-           .target = target,
-           .others = std::move(others),
-           .caught = static_cast<int>(records[test].caught.size()),
-           .planted = planted_});
+      left.emplace_back();
+      left.back().test = test;
+      left.back().target = target;
     }
+    bool is_first = true;
+    for (const PlantedFiles &part :
+         Parts(planted, std::min(most, kMostMistakes))) {
+      if (left.empty()) break;
+      ASSIGN_OR_RETURN(CaseRecords records, PlantAll(part, users));
+      std::vector<Unproven> still;
+      for (Unproven &each : left) {
+        if (!records.contains(each.test)) {
+          say_(absl::StrCat("not judged, as it does not pass: ", each.test));
+          continue;
+        }
+        std::vector<std::string> others = MayRepeat(records, each.test);
+        if (is_first) {
+          RETURN_IF_ERROR(TryNamed(each.test, target, users, others));
+          each.others = std::move(others);
+        } else {
+          std::erase_if(each.others, [&](const std::string &other) {
+            return !absl::c_linear_search(others, other);
+          });
+        }
+        each.caught += static_cast<int>(records[each.test].caught.size());
+        each.planted += planted_;
+        if (!each.others.empty()) still.push_back(std::move(each));
+      }
+      left = std::move(still);
+      is_first = false;
+    }
+    absl::c_move(left, std::back_inserter(unproven));
     return absl::OkStatus();
   }
 
-  // Plants the mistakes that are found in `files` and says what each case of
-  // `users` did with each.
-  absl::StatusOr<CaseRecords> PlantAll(const Names &files, const Names &users,
-                                       size_t most) {
+  absl::StatusOr<PlantedFiles> MistakesOf(const Names &files) const {
     PlantedFiles planted;
-    size_t count = 0;
     for (const std::string &label : files) {
       Planted &file = planted[PathOf(label)];
       ASSIGN_OR_RETURN(file.text, ReadFileToString(InTree(PathOf(label))));
       file.mistakes = FindMistakes(file.text);
-      count += file.mistakes.size();
     }
-    if (count > most) Thin(planted, most);
+    return planted;
+  }
+
+  // The mistakes of `all` in parts of up to `most`, at least one: those on
+  // lines that the range adds first, and then such that each part is of all the
+  // code. No more than kMostParts, so some mistakes may be in none.
+  std::vector<PlantedFiles> Parts(const PlantedFiles &all, size_t most) const {
+    std::vector<std::pair<std::string, const SwitchedMistake *>> added;
+    std::vector<std::pair<std::string, const SwitchedMistake *>> others;
+    for (const auto &[path, file] : all) {
+      absl::btree_set<int> lines;
+      if (auto found = added_.find(path); found != added_.end()) {
+        for (const ChangedLine &line : found->second) lines.insert(line.number);
+      }
+      for (const SwitchedMistake &mistake : file.mistakes) {
+        auto line = lines.lower_bound(mistake.first_line);
+        bool is_added = line != lines.end() && *line <= mistake.last_line;
+        (is_added ? added : others).emplace_back(path, &mistake);
+      }
+    }
+    size_t count = added.size() + others.size();
+    size_t step = count / most + 1;
+    for (size_t start = 0; start < step; ++start) {
+      for (size_t at = start; at < others.size(); at += step) {
+        added.push_back(others[at]);
+      }
+    }
+    std::vector<PlantedFiles> parts(
+        std::clamp<size_t>((count + most - 1) / most, 1, kMostParts), all);
+    for (PlantedFiles &part : parts) {
+      for (auto &[path, file] : part) file.mistakes.clear();
+    }
+    for (size_t at = 0; at < std::min(count, parts.size() * most); ++at) {
+      const auto &[path, mistake] = added[at];
+      parts[at / most][path].mistakes.push_back(*mistake);
+    }
+    for (PlantedFiles &part : parts) {
+      for (auto &[path, file] : part) {
+        // Their order in the file, by which DropRefused finds the next one.
+        absl::c_stable_sort(file.mistakes, [](const SwitchedMistake &a,
+                                              const SwitchedMistake &b) {
+          return a.start < b.start;
+        });
+      }
+    }
+    return parts;
+  }
+
+  // Plants the mistakes of `planted` and says what each case of `users` did
+  // with each.
+  absl::StatusOr<CaseRecords> PlantAll(PlantedFiles planted,
+                                       const Names &users) {
     absl::StatusOr<CaseRecords> records = RunPlanted(planted, users);
     // What comes next would judge the mistakes of a file that keeps them.
     absl::Status restored;
@@ -491,37 +559,6 @@ class Range {
     }
     RETURN_IF_ERROR(restored);
     return records;
-  }
-
-  // Leaves about `most` mistakes: those on lines that the range adds first, and
-  // of what are too many every so many, so that they are of all the code.
-  void Thin(PlantedFiles &planted, size_t most) const {
-    for (bool is_added : {true, false}) {
-      size_t count = 0;
-      auto each = [&](absl::FunctionRef<bool()> goes) {
-        for (auto &[path, file] : planted) {
-          absl::btree_set<int> added;
-          if (auto found = added_.find(path); found != added_.end()) {
-            for (const ChangedLine &line : found->second) {
-              added.insert(line.number);
-            }
-          }
-          std::erase_if(file.mistakes, [&](const SwitchedMistake &mistake) {
-            auto line = added.lower_bound(mistake.first_line);
-            bool on_added = line != added.end() && *line <= mistake.last_line;
-            return on_added == is_added && goes();
-          });
-        }
-      };
-      each([&] {
-        ++count;
-        return false;
-      });
-      size_t step = count / std::max<size_t>(most, 1) + 1;
-      size_t at = 0;
-      each([&] { return at++ % step != 0; });
-      most -= std::min(most, count / step);
-    }
   }
 
   // Leaves the mistakes in the files.
