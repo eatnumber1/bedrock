@@ -840,6 +840,7 @@ wrapped_cc_test(
     ],
     # A child of its own changes its user and its groups.
     tags = ["requires-root"],
+    visibility = ["//test/checks:__pkg__"],
     wrappers = "suite",
     deps = [
         "//bedrock:backing_syscalls",

@@ -2,7 +2,9 @@
 """The step that checks what a program's `-Wl,--wrap` flags bind (wrap_binds.h).
 
 It reads the flags of the target and of the libraries that it links. It does
-not see one of a toolchain or of `malloc`.
+not see one of a toolchain or of `malloc`. So there is no step in a build with
+--custom_malloc, whose library may have wrappers for every program: the build
+without it reads the same program.
 """
 
 load(":names_flag.bzl", "Names", "is_named")
@@ -44,7 +46,8 @@ def check_wraps(target, ctx, flags):
     linkopts = flags.to_list()
     program = target[DefaultInfo].files_to_run.executable
     if (not linkopts or not program or target.label.repo_name or
-        ctx.rule.kind not in ("cc_binary", "cc_test")):
+        ctx.rule.kind not in ("cc_binary", "cc_test") or
+        getattr(ctx.rule.attr, "_default_malloc", None)):
         return []
     stamp = ctx.actions.declare_file(ctx.label.name + ".wrap_binds")
     arguments = ctx.actions.args()

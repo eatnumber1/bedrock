@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The test of what //checks:wraps.bzl reads of a target."""
+"""The tests of what //checks:wraps.bzl reads of a target, and when."""
 
 load("//checks:defs.bzl", "SourceChecksInfo", "source_checks")
 
@@ -16,5 +16,39 @@ wraps_seen = rule(
     attrs = {
         "target": attr.label(mandatory = True, aspects = [source_checks]),
         "wraps": attr.string_list(),
+    },
+)
+
+def _with_malloc_impl(_settings, attr):
+    return {"//command_line_option:custom_malloc": attr.custom_malloc}
+
+_with_malloc = transition(
+    implementation = _with_malloc_impl,
+    inputs = [],
+    outputs = ["//command_line_option:custom_malloc"],
+)
+
+def _wraps_checked_impl(ctx):
+    checked = any([
+        stamp.basename == ctx.attr.program[0].label.name + ".wrap_binds"
+        for stamp in ctx.attr.program[0][SourceChecksInfo].stamps.to_list()
+    ])
+    if checked != ctx.attr.checked:
+        fail("%s with the malloc %s: checked is %s" %
+             (ctx.attr.program[0].label, ctx.attr.custom_malloc, checked))
+    return []
+
+wraps_checked = rule(
+    doc = "Builds only if the wraps of `program`, linked with " +
+          "--custom_malloc, are checked as `checked` says.",
+    implementation = _wraps_checked_impl,
+    attrs = {
+        "checked": attr.bool(mandatory = True),
+        "custom_malloc": attr.label(),
+        "program": attr.label(
+            mandatory = True,
+            aspects = [source_checks],
+            cfg = _with_malloc,
+        ),
     },
 )
