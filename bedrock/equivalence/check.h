@@ -15,7 +15,7 @@
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/spec.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
 struct FunctionReport {
   std::string name = {};  // the old one, and the case if there are several
@@ -50,6 +50,6 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
                                const Spec &spec, Solver &solver,
                                const CompareOptions &options);
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_CHECK_H_

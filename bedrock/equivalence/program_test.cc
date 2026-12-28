@@ -6,6 +6,7 @@
 #include "bedrock/equivalence/program.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -15,13 +16,14 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 namespace {
 
 using ::testing::ElementsAre;
@@ -50,6 +52,12 @@ absl::StatusOr<std::unique_ptr<Made>> Make(std::string_view before,
   return made;
 }
 
+// Make always gives one.
+const Program &ProgramOf(const Made &made) {
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the caller knows.
+  return *made.program;
+}
+
 struct Wrong {
   std::string_view before;
   std::string_view now;
@@ -59,15 +67,17 @@ struct Wrong {
 
 class WrongProgramTest : public testing::TestWithParam<Wrong> {};
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(WrongProgramTest, IsAnError) {
   auto [before, now, spec, why] = GetParam();
   absl::Status status = Make(before, now, spec).status();
-  EXPECT_THAT(status.message(), HasSubstr(why));
+  EXPECT_THAT(absl::StrCat(status), HasSubstr(why));
 }
 
 constexpr std::string_view kTwo = "%struct.a = type { i32, i32 }\n";
 constexpr std::string_view kThree = "%struct.a = type { i32, i32, i32 }\n";
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     ProgramTest, WrongProgramTest,
     testing::Values(
@@ -114,7 +124,7 @@ TEST(ProgramTest, AMemberThatMovedHasAMemoryOfItsOwn) {
            "field struct.a 2\nnew_member struct.a 1\n"
            "new_member struct.lost 1\n"
            "new_member struct.new 0\nnew_member struct.none 0"));
-  const Program &program = *made->program;
+  const Program &program = ProgramOf(*made);
   // The named one, the new one, and the last, which moved.
   EXPECT_THAT(program.fields(),
               ElementsAre(Field(&FieldMemory::name, "struct.a.2"),
@@ -138,7 +148,7 @@ TEST(ProgramTest, FindsAStructWhereverALargerOneHasIt) {
   ASSERT_OK_AND_ASSIGN(auto made, Make(kText, kText, "field struct.a 1"));
   using Span = Program::Span;
   auto spans = [&](uint64_t size) {
-    return made->program->SpansOf(kNow, 0, size);
+    return ProgramOf(*made).SpansOf(kNow, 0, size);
   };
   EXPECT_THAT(spans(8), ElementsAre(Span{.offset = 0}));
   EXPECT_THAT(spans(28), ElementsAre(Span{.offset = 4, .size = 24}));
@@ -160,8 +170,8 @@ TEST(ProgramTest, AGlobalHasOneAddressOnlyIfItIsTheSame) {
            "@elsewhere = external constant i32\n",
            "renamed old new"));
   auto is_same = [&](std::string_view old_name, std::string_view new_name) {
-    return made->program->FindGlobal(kBefore, old_name)->address ==
-           made->program->FindGlobal(kNow, new_name)->address;
+    return ProgramOf(*made).FindGlobal(kBefore, old_name)->address ==
+           ProgramOf(*made).FindGlobal(kNow, new_name)->address;
   };
   EXPECT_TRUE(is_same("same", "same"));
   EXPECT_FALSE(is_same("bytes", "bytes"));
@@ -171,8 +181,9 @@ TEST(ProgramTest, AGlobalHasOneAddressOnlyIfItIsTheSame) {
   EXPECT_TRUE(is_same("old", "new"));
   EXPECT_TRUE(is_same("elsewhere", "elsewhere"));
   // What it is nobody knows.
-  EXPECT_FALSE(made->program->FindGlobal(kNow, "elsewhere")->table.has_value());
-  EXPECT_THAT(made->program->FindGlobal(kNow, "old"), IsNull());
+  EXPECT_FALSE(
+      ProgramOf(*made).FindGlobal(kNow, "elsewhere")->table.has_value());
+  EXPECT_THAT(ProgramOf(*made).FindGlobal(kNow, "old"), IsNull());
 }
 
 TEST(ProgramTest, AFunctionIsFoundByItsOldName) {
@@ -185,7 +196,7 @@ TEST(ProgramTest, AFunctionIsFoundByItsOldName) {
                             "define void @kept() {\nentry:\n  ret void\n}\n",
                             "renamed old new\nrenamed kept none\n"
                             "inline kept in new old\ninline old"));
-  const Program &program = *made->program;
+  const Program &program = ProgramOf(*made);
   ASSERT_THAT(program.FindFunction(kNow, "old"), NotNull());
   EXPECT_EQ(program.FindFunction(kNow, "old")->name, "new");
   EXPECT_THAT(program.FindFunction(kNow, "kept"), NotNull());
@@ -203,8 +214,8 @@ TEST(ProgramTest, TwoMayChangeTheirNames) {
       "define void @b() {\nentry:\n  ret void\n}\n";
   ASSERT_OK_AND_ASSIGN(auto made,
                        Make(kText, kText, "renamed a b\nrenamed b a"));
-  EXPECT_EQ(Known(made->program->FindFunction(kNow, "a"))->name, "b");
-  EXPECT_EQ(Known(made->program->FindFunction(kNow, "b"))->name, "a");
+  EXPECT_EQ(Known(ProgramOf(*made).FindFunction(kNow, "a"))->name, "b");
+  EXPECT_EQ(Known(ProgramOf(*made).FindFunction(kNow, "b"))->name, "a");
 }
 
 TEST(ProgramTest, WhatAFunctionUsesIsWhatThoseItCallsUse) {
@@ -260,7 +271,7 @@ entry:
 }
 )";
   ASSERT_OK_AND_ASSIGN(auto made, Make(kText, kText, "field struct.a 1"));
-  const Program &program = *made->program;
+  const Program &program = ProgramOf(*made);
   EXPECT_THAT(program.FindAccess(kNow, "outside"), IsNull());
   EXPECT_THAT(program.FindAccess(kNow, "none"), IsNull());
   auto uses = [&](std::string_view name) {
@@ -280,4 +291,4 @@ entry:
 }
 
 }  // namespace
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

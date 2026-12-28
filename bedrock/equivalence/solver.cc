@@ -2,6 +2,7 @@
 #include "bedrock/equivalence/solver.h"
 
 #include <array>
+#include <cstddef>
 #include <string>
 
 #include "absl/status/status.h"
@@ -9,9 +10,10 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
+#include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
 namespace {
 
@@ -40,8 +42,11 @@ absl::StatusOr<Answer> Solver::Ask(const std::string &question, Effort effort) {
   } else if (run.output == "sat\n") {
     answer = Answer::kFails;
   } else if (!run.output.starts_with("unknown")) {
-    return absl::InternalError(
-        absl::StrCat("Z3 says: ", run.output.substr(0, 500), "\nto\n", input));
+    // chosen: its first errors; the input has a line for each term.
+    constexpr size_t kMostShown = 500;
+    return InternalErrorBuilder()
+           << "Z3 says: " << run.output.substr(0, kMostShown) << "\nto\n"
+           << input;
   }
   absl::MutexLock lock(mutex_);
   known_.emplace(input, answer);
@@ -53,4 +58,4 @@ int Solver::questions() const {
   return static_cast<int>(known_.size());
 }
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

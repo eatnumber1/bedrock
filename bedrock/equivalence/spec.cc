@@ -13,151 +13,175 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
-#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/status.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
 namespace {
 
-using Words = std::vector<std::string>;
+using Words = std::span<const std::string>;
 
 absl::StatusOr<uint64_t> Number(std::string_view word) {
   int64_t negative = 0;
   uint64_t number = 0;
   if (absl::SimpleAtoi(word, &number)) return number;
   if (absl::SimpleAtoi(word, &negative)) return static_cast<uint64_t>(negative);
-  return absl::InvalidArgumentError(absl::StrCat("no number: ", word));
+  return InvalidArgumentErrorBuilder() << "no number: " << word;
 }
 
-absl::Status ParseLine(const Words &words, Spec &spec) {
-  const std::string &kind = words[0];
-  size_t count = words.size();
-  if (kind == "entry" && count == 2) {
-    spec.entries.push_back(words[1]);
+absl::StatusOr<std::vector<uint64_t>> Numbers(Words words) {
+  std::vector<uint64_t> numbers;
+  numbers.reserve(words.size());
+  for (const std::string &word : words) {
+    ASSIGN_OR_RETURN(uint64_t number, Number(word));
+    numbers.push_back(number);
+  }
+  return numbers;
+}
+
+// `how` is what follows the member of the field.
+absl::StatusOr<Field> ParseField(const std::string &type,
+                                 std::string_view member, Words how) {
+  ASSIGN_OR_RETURN(size_t number, Number(member));
+  Field field = {.type = type, .member = number};
+  if (how.empty()) return field;
+  const std::string &word = how[0];
+  Words rest = how.subspan(1);
+  if (word == "unless" && rest.size() > 1) {
+    ASSIGN_OR_RETURN(field.guard, Number(rest[0]));
+    ASSIGN_OR_RETURN(field.guard_values, Numbers(rest.subspan(1)));
+    return field;
+  }
+  if (word == "range" && rest.size() == 2) {
+    std::pair<int64_t, int64_t> range;
+    if (!absl::SimpleAtoi(rest[0], &range.first) ||
+        !absl::SimpleAtoi(rest[1], &range.second) || range.first > 0 ||
+        range.second < 0) {
+      return InvalidArgumentErrorBuilder() << "a range has to have 0 in it";
+    }
+    field.range = range;
+    return field;
+  }
+  if (word == "extent" && rest.size() == 1) {
+    ASSIGN_OR_RETURN(field.extent, Number(rest[0]));
+    return field;
+  }
+  for (const std::string &pair : how) {
+    std::pair<std::string_view, std::string_view> values =
+        absl::StrSplit(pair, absl::MaxSplits(':', 1));
+    ASSIGN_OR_RETURN(uint64_t before, Number(values.first));
+    ASSIGN_OR_RETURN(uint64_t now, Number(values.second));
+    field.values.emplace_back(before, now);
+  }
+  return field;
+}
+
+// `how` is empty, "same_in P" or "same_in P unless RESULT...".
+absl::StatusOr<Difference> ParseDifference(const std::string &type,
+                                           std::string_view member, Words how) {
+  ASSIGN_OR_RETURN(size_t number, Number(member));
+  Difference difference = {.type = type, .member = number};
+  if (how.empty()) return difference;
+  ASSIGN_OR_RETURN(difference.same_in, Number(how[1]));
+  Words unless = how.subspan(2);
+  if (unless.empty()) return difference;
+  ASSIGN_OR_RETURN(difference.except_results, Numbers(unless.subspan(1)));
+  return difference;
+}
+
+bool IsDifference(Words how) {
+  if (how.empty()) return true;
+  if (how.size() == 1 || how[0] != "same_in") return false;
+  Words unless = how.subspan(2);
+  return unless.empty() || (unless.size() > 1 && unless[0] == "unless");
+}
+
+absl::StatusOr<Case> ParseCase(Words words) {
+  Case of_case;
+  size_t i = 0;
+  for (; i + 1 < words.size() && words[i] != "each"; i += 2) {
+    ASSIGN_OR_RETURN(size_t parameter, Number(words[i]));
+    ASSIGN_OR_RETURN(uint64_t value, Number(words[i + 1]));
+    of_case.values.emplace_back(parameter, value);
+  }
+  if (i < words.size() && words[i] != "each") {
+    return InvalidArgumentErrorBuilder() << "a case without a value";
+  }
+  for (++i; i < words.size(); ++i) of_case.each.push_back(words[i]);
+  return of_case;
+}
+
+// `rest` is what follows the first two words, `kind` and `name`.
+absl::Status ParseLine(std::string_view kind, const std::string &name,
+                       Words rest, Spec &spec) {
+  if (kind == "entry" && rest.empty()) {
+    spec.entries.push_back(name);
     return absl::OkStatus();
   }
-  if (kind == "renamed" && count == 3) {
-    spec.old_names[words[2]] = words[1];
+  if (kind == "renamed" && rest.size() == 1) {
+    spec.old_names[rest[0]] = name;
     return absl::OkStatus();
   }
-  if (kind == "inline" && count == 2) {
-    spec.inlined[words[1]] = {};
+  if (kind == "inline" && rest.empty()) {
+    spec.inlined[name] = {};
     return absl::OkStatus();
   }
-  if (kind == "inline" && count > 3 && words[2] == "in") {
-    spec.inlined[words[1]].insert(words.begin() + 3, words.end());
+  if (kind == "inline" && rest.size() > 1 && rest[0] == "in") {
+    Words callers = rest.subspan(1);
+    spec.inlined[name].insert(callers.begin(), callers.end());
     return absl::OkStatus();
   }
-  if (kind == "field" && count >= 3) {
-    ASSIGN_OR_RETURN(size_t member, Number(words[2]));
-    Field field = {.type = words[1], .member = member};
-    if (count > 5 && words[3] == "unless") {
-      ASSIGN_OR_RETURN(field.guard, Number(words[4]));
-      for (const std::string &word : std::span(words).subspan(5)) {
-        ASSIGN_OR_RETURN(uint64_t value, Number(word));
-        field.guard_values.push_back(value);
-      }
-      spec.fields.push_back(std::move(field));
-      return absl::OkStatus();
-    }
-    if (count == 6 && words[3] == "range") {
-      std::pair<int64_t, int64_t> range;
-      if (!absl::SimpleAtoi(words[4], &range.first) ||
-          !absl::SimpleAtoi(words[5], &range.second) || range.first > 0 ||
-          range.second < 0) {
-        return absl::InvalidArgumentError("a range has to have 0 in it");
-      }
-      field.range = range;
-      spec.fields.push_back(std::move(field));
-      return absl::OkStatus();
-    }
-    if (count == 5 && words[3] == "extent") {
-      ASSIGN_OR_RETURN(field.extent, Number(words[4]));
-      spec.fields.push_back(std::move(field));
-      return absl::OkStatus();
-    }
-    for (const std::string &pair : std::span(words).subspan(3)) {
-      std::pair<std::string_view, std::string_view> values =
-          absl::StrSplit(pair, absl::MaxSplits(':', 1));
-      ASSIGN_OR_RETURN(uint64_t before, Number(values.first));
-      ASSIGN_OR_RETURN(uint64_t now, Number(values.second));
-      field.values.emplace_back(before, now);
-    }
+  if (kind == "field" && !rest.empty()) {
+    ASSIGN_OR_RETURN(Field field, ParseField(name, rest[0], rest.subspan(1)));
     spec.fields.push_back(std::move(field));
     return absl::OkStatus();
   }
-  if (kind == "new_member" && count == 3) {
-    ASSIGN_OR_RETURN(size_t member, Number(words[2]));
-    spec.new_members[words[1]].push_back(member);
+  if (kind == "new_member" && rest.size() == 1) {
+    ASSIGN_OR_RETURN(size_t member, Number(rest[0]));
+    spec.new_members[name].push_back(member);
     return absl::OkStatus();
   }
-  if (kind == "differs" &&
-      (count == 4 || (count == 6 && words[4] == "same_in") ||
-       (count > 7 && words[4] == "same_in" && words[6] == "unless"))) {
-    ASSIGN_OR_RETURN(size_t member, Number(words[3]));
-    Difference difference = {.type = words[2], .member = member};
-    if (count > 4) {
-      ASSIGN_OR_RETURN(difference.same_in, Number(words[5]));
-    }
-    if (count > 6) {
-      for (const std::string &word : std::span(words).subspan(7)) {
-        ASSIGN_OR_RETURN(uint64_t result, Number(word));
-        difference.except_results.push_back(result);
-      }
-    }
-    spec.differences[words[1]].push_back(std::move(difference));
+  if (kind == "differs" && rest.size() > 1 && IsDifference(rest.subspan(2))) {
+    ASSIGN_OR_RETURN(Difference difference,
+                     ParseDifference(rest[0], rest[1], rest.subspan(2)));
+    spec.differences[name].push_back(std::move(difference));
     return absl::OkStatus();
   }
-  if (kind == "allocator" && count >= 4) {
-    ASSIGN_OR_RETURN(size_t member, Number(words[2]));
-    Allocator allocator = {.type = words[1], .member = member};
-    for (const std::string &word : std::span(words).subspan(3)) {
-      ASSIGN_OR_RETURN(size_t parameter, Number(word));
-      allocator.sizes.push_back(parameter);
-    }
+  if (kind == "allocator" && rest.size() > 1) {
+    ASSIGN_OR_RETURN(size_t member, Number(rest[0]));
+    Allocator allocator = {.type = name, .member = member};
+    ASSIGN_OR_RETURN(allocator.sizes, Numbers(rest.subspan(1)));
     spec.allocators.push_back(std::move(allocator));
     return absl::OkStatus();
   }
-  if (kind == "releaser" && count == 3) {
-    ASSIGN_OR_RETURN(size_t member, Number(words[2]));
-    spec.releasers.push_back({.type = words[1], .member = member});
+  if (kind == "releaser" && rest.size() == 1) {
+    ASSIGN_OR_RETURN(size_t member, Number(rest[0]));
+    spec.releasers.push_back({.type = name, .member = member});
     return absl::OkStatus();
   }
-  if (kind == "case" && count >= 4) {
-    Case of_case;
-    size_t i = 2;
-    for (; i + 1 < count && words[i] != "each"; i += 2) {
-      ASSIGN_OR_RETURN(size_t parameter, Number(words[i]));
-      ASSIGN_OR_RETURN(uint64_t value, Number(words[i + 1]));
-      of_case.values.emplace_back(parameter, value);
-    }
-    if (i < count && words[i] != "each") {
-      return absl::InvalidArgumentError("a case without a value");
-    }
-    for (++i; i < count; ++i) of_case.each.push_back(words[i]);
-    spec.cases[words[1]].push_back(std::move(of_case));
+  if (kind == "case" && rest.size() > 1) {
+    ASSIGN_OR_RETURN(Case of_case, ParseCase(rest));
+    spec.cases[name].push_back(std::move(of_case));
     return absl::OkStatus();
   }
-  if (kind == "requires" && count == 3) {
-    spec.required[words[1]].push_back(words[2]);
+  if (kind == "requires" && rest.size() == 1) {
+    spec.required[name].push_back(rest[0]);
     return absl::OkStatus();
   }
-  if ((kind == "holds" || kind == "follows") && count >= 4) {
+  if ((kind == "holds" || kind == "follows") && rest.size() > 1) {
     auto &of_kind = kind == "holds" ? spec.held : spec.following;
-    for (const std::string &block : std::span(words).subspan(3)) {
-      of_kind[{words[1], block}].push_back(words[2]);
+    for (const std::string &block : rest.subspan(1)) {
+      of_kind[{name, block}].push_back(rest[0]);
     }
     return absl::OkStatus();
   }
-  if (kind == "apart" && count >= 3) {
-    for (const std::string &block : std::span(words).subspan(2)) {
-      spec.apart.emplace(words[1], block);
-    }
+  if (kind == "apart" && !rest.empty()) {
+    for (const std::string &block : rest) spec.apart.emplace(name, block);
     return absl::OkStatus();
   }
-  return absl::InvalidArgumentError(
-      absl::StrCat("an unknown line of the specification: ", kind));
+  return InvalidArgumentErrorBuilder()
+         << "an unknown line of the specification: " << kind;
 }
 
 }  // namespace
@@ -166,10 +190,16 @@ absl::StatusOr<Spec> ParseSpec(std::string_view text) {
   Spec spec;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     line = line.substr(0, line.find('#'));
-    Words words = absl::StrSplit(line, ' ', absl::SkipWhitespace());
-    if (!words.empty()) RETURN_IF_ERROR(ParseLine(words, spec));
+    std::vector<std::string> words =
+        absl::StrSplit(line, ' ', absl::SkipWhitespace());
+    if (words.empty()) continue;
+    if (words.size() == 1) {
+      return InvalidArgumentErrorBuilder() << "a word alone: " << words[0];
+    }
+    RETURN_IF_ERROR(
+        ParseLine(words[0], words[1], Words(words).subspan(2), spec));
   }
   return spec;
 }
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

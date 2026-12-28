@@ -16,7 +16,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
 // A member of a struct that is kept apart from the rest of the memory. It has
 // to be used by its name only.
@@ -98,6 +98,6 @@ struct Spec {
 // One line for each thing, as in README.md, "The specification".
 absl::StatusOr<Spec> ParseSpec(std::string_view text);
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_SPEC_H_

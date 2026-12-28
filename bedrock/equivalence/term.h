@@ -19,7 +19,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
 enum class Op : uint8_t {
   kConstant,
@@ -65,6 +65,15 @@ struct Term {
 
 using TermRef = const Term *absl_nonnull;
 
+// source: Op above: which argument of a kFill the number is.
+inline constexpr size_t kFillNumber = 3;
+// source: Op above: which argument of a kCopy is the memory that is read.
+inline constexpr size_t kReadMemory = 2;
+// source: Op above: which one is the address there.
+inline constexpr size_t kReadAddress = 3;
+// source: Op above: which one is the size.
+inline constexpr size_t kReadSize = 4;
+
 // Makes terms and keeps them. Each function simplifies what it is given.
 class Terms {
  public:
@@ -90,6 +99,7 @@ class Terms {
   TermRef Less(Op op, TermRef a, TermRef b);
   TermRef Not(TermRef a);
   TermRef Both(TermRef a, TermRef b) { return Binary(Op::kAnd, a, b); }
+  // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as terms are in terms.
   TermRef Either(TermRef a, TermRef b) { return Binary(Op::kOr, a, b); }
   TermRef Choose(TermRef condition, TermRef a, TermRef b);
   TermRef ZeroExtend(TermRef a, int width);
@@ -108,6 +118,8 @@ class Terms {
   TermRef Replace(std::span<const TermRef> facts, TermRef term);
   // The same for each key and value of `others`, whose other keys it adds.
   TermRef ReplaceIn(Others &others, TermRef term);
+  // The same of a load, a store or a sum.
+  TermRef ReplaceInMany(Others &others, TermRef term);
 
   // As good as `goal`: where a part of an `or` says that a number does not have
   // a value, the others may take it that it has.
@@ -163,7 +175,9 @@ inline int CellOf(TermRef memory) {
 }
 
 // For people: cut where it is deep.
-std::string Text(TermRef term, int depth = 5);
+// chosen: more would fill the screen.
+inline constexpr int kTextDepth = 5;
+std::string Text(TermRef term, int depth = kTextDepth);
 
 // The most that `term` may be by `facts`, without a sign.
 uint64_t Most(std::span<const TermRef> facts, TermRef term);
@@ -182,6 +196,6 @@ std::string Question(std::span<const TermRef> facts, TermRef goal,
                      std::span<const std::vector<uint8_t>> tables,
                      std::span<const TermRef> unknown = {});
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_TERM_H_

@@ -4,6 +4,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY")
 load("//bedrock/proof:crux.bzl", "TARGETS", "Z3")
 load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
 load(":equivalence.bzl", "equivalence_test", "mutants_test", "program_text")
 
 package(default_testonly = True)
@@ -32,6 +33,7 @@ cc_library(
     deps = [
         "//bedrock:status",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
@@ -81,6 +83,7 @@ cc_library(
     deps = [
         ":ir",
         ":spec",
+        "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
@@ -120,6 +123,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/types:optional_ref",
     ],
 )
 
@@ -138,7 +142,6 @@ cc_binary(
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
@@ -152,6 +155,7 @@ cc_library(
         ":ir",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/strings",
     ],
 )
@@ -229,6 +233,7 @@ program_text(
 cc_test(
     name = "numbers_test",
     size = "small",
+    timeout = "short",
     srcs = ["numbers_test.cc"],
     deps = [
         ":numbers_named",
@@ -276,6 +281,7 @@ proof(
 cc_test(
     name = "equivalence_test",
     size = "medium",
+    timeout = "moderate",
     srcs = ["equivalence_test.cc"],
     data = [
         "samples/samples.txt",
@@ -285,7 +291,7 @@ cc_test(
         "@z3_prebuilt//:all",
     ],
     local_defines = ['Z3_PATH=\\"$(rootpath %s)\\"' % Z3],
-    shard_count = 8,
+    shard_count = 16,
     target_compatible_with = TARGETS,
     deps = [
         ":check",
@@ -297,7 +303,8 @@ cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
-        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -310,6 +317,7 @@ cc_test(
 cc_test(
     name = "term_test",
     size = "small",
+    timeout = "short",
     srcs = ["term_test.cc"],
     data = [
         Z3,
@@ -321,6 +329,7 @@ cc_test(
         ":solver",
         ":term",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -330,6 +339,7 @@ cc_test(
 cc_test(
     name = "program_test",
     size = "small",
+    timeout = "short",
     srcs = ["program_test.cc"],
     deps = [
         ":ir",
@@ -339,6 +349,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -347,6 +358,7 @@ cc_test(
 cc_test(
     name = "mutant_test",
     size = "small",
+    timeout = "short",
     srcs = ["mutant_test.cc"],
     deps = [
         ":ir",
@@ -360,6 +372,7 @@ cc_test(
 cc_test(
     name = "ir_test",
     size = "small",
+    timeout = "short",
     srcs = ["ir_test.cc"],
     deps = [
         ":ir",
@@ -375,6 +388,7 @@ cc_test(
 cc_test(
     name = "commands_test",
     size = "small",
+    timeout = "short",
     srcs = ["commands_test.cc"],
     data = [
         ":equivalence_main",
@@ -406,6 +420,7 @@ cc_test(
 cc_test(
     name = "check_test",
     size = "small",
+    timeout = "short",
     srcs = ["check_test.cc"],
     data = [
         Z3,
@@ -418,7 +433,9 @@ cc_test(
         ":ir",
         ":solver",
         ":spec",
+        "//bedrock:status",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -431,6 +448,7 @@ cc_test(
 cc_test(
     name = "machine_test",
     size = "small",
+    timeout = "short",
     srcs = ["machine_test.cc"],
     data = [
         Z3,
@@ -456,7 +474,6 @@ cc_test(
 _SPEC_TEST_DEPS = [
     ":spec",
     "//bedrock/testonly:assert_ok_and_assign",
-    "@absl//absl/base:nullability",
     "@absl//absl/status:statusor",
     "@googletest//:gtest",
 ]
@@ -464,6 +481,7 @@ _SPEC_TEST_DEPS = [
 cc_test(
     name = "spec_test",
     size = "small",
+    timeout = "short",
     srcs = ["spec_test.cc"],
     deps = _SPEC_TEST_DEPS + [
         ":spec_kind_named",
@@ -483,8 +501,8 @@ proof(
             src = "spec.cc",
             check = "spec.ok() == is_entry",
             library = ":spec",
-            new = "count == 2",
-            old = "kind == \"entry\" && count == 2",
+            new = "rest.empty()",
+            old = "kind == \"entry\" && rest.empty()",
         ),
     ],
     sometimes = [
@@ -503,14 +521,14 @@ proof(
         planted(
             name = "one_more",
             src = "spec.cc",
-            check = "field.values[0].second == NumberOf(line[12])",
+            check = "field.values[0].second == NumberOf(line[kNew])",
             library = ":spec",
             new = "emplace_back(before, now + 1)",
             old = "emplace_back(before, now)",
         ),
     ],
     sometimes = [
-        "line[10] == line[12]",
+        "line[kOld] == line[kNew]",
     ],
     source = "spec_test.cc",
     test = "SpecTest.AFieldMayHaveAnyTwoValues",
@@ -550,3 +568,5 @@ mutants_test(
     now = ":now.ll",
     spec = "samples/samples.txt",
 )
+
+style_findings_here()

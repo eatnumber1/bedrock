@@ -3,18 +3,19 @@
 
 #include <array>
 #include <cstddef>
-#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/equivalence/ir.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
 namespace {
 
@@ -49,7 +50,8 @@ std::vector<Mutant> MutantsOf(const Function &function) {
       const Instruction &instruction = block.instructions[i];
       auto add = [&, b](
                      std::string_view what,
-                     std::function<void(std::vector<Instruction> &)> change) {
+                     absl::AnyInvocable<void(std::vector<Instruction> &) const>
+                         change) {
         mutants.push_back(
             {.name = absl::StrCat(block.name, " ", i, ": ", what),
              .change = [b, act = std::move(change)](Function &changed) {
@@ -122,4 +124,4 @@ Module OnlyFor(const Module &module, std::vector<std::string> open) {
   return only;
 }
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

@@ -20,8 +20,11 @@
 
 namespace {
 
+// source: the line below that says how to call it.
 constexpr size_t kKind = 1;
+// source: the same line.
 constexpr size_t kReport = 2;
+// source: the same line.
 constexpr size_t kNames = 3;
 constexpr std::string_view kNotFound = "not found: ";
 

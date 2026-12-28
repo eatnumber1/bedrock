@@ -11,7 +11,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/container/flat_hash_set.h"
+#include "absl/base/no_destructor.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -21,12 +22,13 @@
 #include "bedrock/equivalence/mutant.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/spec.h"
+#include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 namespace {
 
 using ::testing::Contains;
@@ -43,11 +45,11 @@ struct Samples {
 
 absl::StatusOr<Samples> ReadSamples() {
   constexpr std::string_view kPlace = "bedrock/equivalence/";
-  ASSIGN_OR_RETURN(std::string before, bedrock::ReadFileToString(
-                                           absl::StrCat(kPlace, "before.ll")));
+  ASSIGN_OR_RETURN(std::string before,
+                   ReadFileToString(absl::StrCat(kPlace, "before.ll")));
   ASSIGN_OR_RETURN(std::string now,
-                   bedrock::ReadFileToString(absl::StrCat(kPlace, "now.ll")));
-  ASSIGN_OR_RETURN(std::string spec, bedrock::ReadFileToString(absl::StrCat(
+                   ReadFileToString(absl::StrCat(kPlace, "now.ll")));
+  ASSIGN_OR_RETURN(std::string spec, ReadFileToString(absl::StrCat(
                                          kPlace, "samples/samples.txt")));
   Samples samples;
   ASSIGN_OR_RETURN(samples.before, ParseModule(before));
@@ -108,7 +110,7 @@ TEST_F(EquivalenceTest, WhatDiffersIsNotProven) {
 class PartTest : public EquivalenceTest,
                  public testing::WithParamInterface<size_t> {
  public:
-  static constexpr size_t kParts = 8;
+  static constexpr size_t kParts = 16;
 
  protected:
   std::vector<std::string> OfThisPart(std::string_view prefix) const {
@@ -121,12 +123,13 @@ class PartTest : public EquivalenceTest,
   }
 };
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(EquivalenceTest, PartTest,
                          testing::Range(size_t{0}, PartTest::kParts));
 
 // The changes of the samples that do the same.
-const absl::flat_hash_set<std::string> &Harmless() {
-  static const auto &harmless = *new absl::flat_hash_set<std::string>{
+const absl::btree_set<std::string> &Harmless() {
+  static const absl::NoDestructor<absl::btree_set<std::string>> kHarmless({
       // The number is one that the function never returns or compares with.
       "same_case cond.end 0: 0 is one more",
       "same_held for.end 1: ugt is uge",
@@ -165,10 +168,11 @@ const absl::flat_hash_set<std::string> &Harmless() {
       "same_allocation if.then 1: the store is left out",
       "same_allocation if.end 10: 1 is one more",
       "same_allocation if.end 10: the store is left out",
-  };
-  return harmless;
+  });
+  return *kHarmless;
 }
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(PartTest, ASmallWrongChangeIsFound) {
   std::vector<std::string> not_found;
   for (const std::string &name : OfThisPart("same_")) {
@@ -195,7 +199,7 @@ class FailingSolver : public Solver {
       : Solver(Z3_PATH), solver_(solver), left_(left) {}
   absl::StatusOr<Answer> Ask(const std::string &question,
                              Effort effort) override {
-    if (left_-- <= 0) return absl::InternalError("no solver");
+    if (left_-- <= 0) return InternalErrorBuilder() << "no solver";
     return solver_.Ask(question, effort);
   }
 
@@ -204,6 +208,7 @@ class FailingSolver : public Solver {
   int left_;
 };
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(PartTest, AProofEndsWhereverTheSolverFails) {
   std::vector<std::string> names = OfThisPart("same_");
   absl::c_move(OfThisPart("differs_"), std::back_inserter(names));
@@ -215,12 +220,15 @@ TEST_P(PartTest, AProofEndsWhereverTheSolverFails) {
       status = Compare(samples_.before, samples_.now, samples_.spec, failing,
                        {.only = name})
                    .status();
-      if (!status.ok()) EXPECT_THAT(status.message(), HasSubstr("no solver"));
+      if (!status.ok()) {
+        EXPECT_THAT(absl::StrCat(status), HasSubstr("no solver"));
+      }
     }
   }
 }
 
 // Where the solver has hard questions, too.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(PartTest, AProofOfCountsEndsWhereverTheSolverFails) {
   absl::Status status = absl::InternalError("not run");
   for (int left = static_cast<int>(GetParam()); !status.ok();
@@ -229,7 +237,9 @@ TEST_P(PartTest, AProofOfCountsEndsWhereverTheSolverFails) {
     status = Compare(samples_.before, samples_.now, samples_.spec, failing,
                      {.only = "counts"})
                  .status();
-    if (!status.ok()) EXPECT_THAT(status.message(), HasSubstr("no solver"));
+    if (!status.ok()) {
+      EXPECT_THAT(absl::StrCat(status), HasSubstr("no solver"));
+    }
   }
 }
 
@@ -333,6 +343,7 @@ TEST_F(EquivalenceTest, OnlyWhatIsCalledIsCompared) {
                        Compare(samples_.before, samples_.now, samples_.spec,
                                solver_, {.threads = 2}));
   std::vector<std::string> names;
+  names.reserve(report.functions.size());
   for (const FunctionReport &function : report.functions) {
     names.push_back(function.name);
   }
@@ -341,4 +352,4 @@ TEST_F(EquivalenceTest, OnlyWhatIsCalledIsCompared) {
 }
 
 }  // namespace
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

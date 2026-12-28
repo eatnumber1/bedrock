@@ -18,7 +18,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
 struct Type {
   enum class Kind : uint8_t { kVoid, kInteger, kPointer, kArray, kStruct };
@@ -153,6 +153,6 @@ struct Module {
 
 absl::StatusOr<Module> ParseModule(std::string_view text);
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_IR_H_

@@ -20,8 +20,10 @@
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/spec.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
+// It is the index of arrays that have something of each version.
+// NOLINTNEXTLINE(cppcoreguidelines-use-enum-class): an index is a number.
 enum Version : uint8_t { kBefore = 0, kNow = 1 };
 inline constexpr std::array kVersions = {kBefore, kNow};
 
@@ -61,7 +63,7 @@ class Program {
   static absl::StatusOr<Program> Create(const Module &before, const Module &now,
                                         const Spec &spec);
 
-  const Module &module(Version version) const { return *modules_[version]; }
+  const Module &ModuleOf(Version version) const { return *modules_[version]; }
   const Spec &spec() const { return *spec_; }
   const std::vector<FieldMemory> &fields() const { return fields_; }
   // The bytes of each table. None of one with addresses.
@@ -164,6 +166,6 @@ class Program {
   absl::btree_set<std::string> pointed_to_;
 };
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_PROGRAM_H_

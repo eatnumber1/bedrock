@@ -5,21 +5,24 @@
 
 #include "bedrock/equivalence/term.h"
 #include "bedrock/proof/proved_test.h"
+#include "gtest/gtest.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 namespace {
 
+// source: the most bits that a number of term.h has.
 constexpr int kLongest = 64;
 
 PROVED_TEST(NumbersTest, OfFewBitsKeepTheirValue) {
   uint64_t value = Any64("value");
-  int width = static_cast<int>(Any32UpTo("less than the width", 63)) + 1;
+  int width =
+      static_cast<int>(Any32UpTo("less than the width", kLongest - 1)) + 1;
   uint64_t bits = Bits(value, width);
   int64_t is_signed = SignedBits(value, width);
   bool is_whole = width == kLongest;
   EXPECT_TRUE(bits <= MostOf(width));
   bool has_low_bits =
-      is_whole ? bits == value : ((value - bits) << (64 - width)) == 0;
+      is_whole ? bits == value : ((value - bits) << (kLongest - width)) == 0;
   EXPECT_TRUE(has_low_bits);
   EXPECT_TRUE(Bits(static_cast<uint64_t>(is_signed), width) == bits);
   int64_t half = static_cast<int64_t>(MostOf(width) >> 1);
@@ -30,4 +33,4 @@ PROVED_TEST(NumbersTest, OfFewBitsKeepTheirValue) {
 }
 
 }  // namespace
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

@@ -198,6 +198,12 @@ void Move(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
 void IosBaseInit(void *absl_nonnull ios, void *absl_nullable buffer) __asm__(
     "_ZNSt3__18ios_base4initEPv");
 void IosBaseDestroy(void *absl_nonnull ios) __asm__("_ZNSt3__18ios_baseD2Ev");
+void StreamEnd(
+    void *absl_nonnull stream,
+    const void *absl_nonnull
+        table) __asm__("_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEED2Ev");
+void StreamBaseEnd(void *absl_nonnull ios) __asm__(
+    "_ZNSt3__19basic_iosIcNS_11char_traitsIcEEED2Ev");
 void LocaleInit(void *absl_nonnull locale) __asm__("_ZNSt3__16localeC1Ev");
 void LocaleDestroy(void *absl_nonnull locale) __asm__("_ZNSt3__16localeD1Ev");
 void SentryInit(bool *absl_nonnull sentry, void *absl_nonnull stream) __asm__(
@@ -206,6 +212,8 @@ void SentryDestroy(void *absl_nonnull sentry) __asm__(
     "_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEE6sentryD1Ev");
 void IosBaseInit(void *absl_nonnull, void *absl_nullable) {}
 void IosBaseDestroy(void *absl_nonnull) {}
+void StreamEnd(void *absl_nonnull, const void *absl_nonnull) {}
+void StreamBaseEnd(void *absl_nonnull) {}
 void LocaleInit(void *absl_nonnull) {}
 void LocaleDestroy(void *absl_nonnull) {}
 void SentryInit(bool *absl_nonnull sentry, void *absl_nonnull) {
