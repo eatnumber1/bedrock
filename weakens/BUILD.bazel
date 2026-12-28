@@ -210,6 +210,51 @@ cc_test(
     ],
 )
 
+# The check of docs/rules/style/proofs-instead-of-tests.md: a new test says why
+# it is no proof. It reads the same commits, so weakens_tool makes it too.
+cc_library(
+    name = "new_tests",
+    srcs = ["new_tests.cc"],
+    hdrs = ["new_tests.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":command_runner",
+        "//bedrock:status",
+        "//checks:test_cases",
+        "//groundrules:refusal",
+        "//tools/style:cxx_text",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "new_tests_test",
+    size = "small",
+    srcs = ["new_tests_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":command_runner",
+        ":new_tests",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The check from the command line (weakens_main.cc).
 cc_binary(
     name = "weakens_tool",
@@ -217,10 +262,12 @@ cc_binary(
     features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
+        ":new_tests",
         ":process_runner",
         ":weakens",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
+        "//groundrules:refusal",
         "@absl//absl/base:nullability",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",

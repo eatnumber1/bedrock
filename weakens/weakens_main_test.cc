@@ -54,6 +54,8 @@ constexpr mode_t kExecutableMode = 0755;
 std::string HasBase() { return InTemp("weakens-has-base"); }
 // What the fake git shows for each file of a revision.
 std::string Shown() { return InTemp("weakens-shown"); }
+// The letters and the paths of the files that the fake git says changed.
+std::string Changed() { return InTemp("weakens-changed"); }
 std::string GitFails() { return InTemp("weakens-git-fails"); }
 constexpr char kDeletedTest[] =
     "diff --git a/dcfs/x_test.cc b/dcfs/x_test.cc\n"
@@ -108,6 +110,11 @@ absl::Status FakeGit(std::string_view command) {
     absl::PrintF("%s", text);
     return absl::OkStatus();
   }
+  if (command == "diff") {
+    ASSIGN_OR_RETURN(std::string text, ReadFile(Changed()));
+    absl::PrintF("%s", text);
+    return absl::OkStatus();
+  }
   ASSIGN_OR_RETURN(std::string text,
                    ReadFile(command == "diff-tree" ? Diff() : Message()));
   absl::PrintF("%s", text);
@@ -138,6 +145,7 @@ class MainTest : public ::testing::Test {
                          bedrock::syscalls::readlink("/proc/self/exe"));
     ASSERT_THAT(bedrock::syscalls::symlink(executable, git), IsOk());
     ASSERT_THAT(WriteExecutable(Diff(), ""), IsOk());
+    ASSERT_THAT(WriteExecutable(Changed(), ""), IsOk());
     ASSERT_THAT(WriteExecutable(Shown(), "# no line\n"), IsOk());
     ASSERT_THAT(WriteExecutable(Message(), "process: remove test\n"), IsOk());
   }
@@ -210,6 +218,23 @@ TEST_F(MainTest, AWeakensTrailerWithAReasonExitsZero) {
   EXPECT_EQ(result.exit_code, 0) << result.output;
   EXPECT_THAT(result.output, HasSubstr("weakens: ACCEPTED"));
   EXPECT_THAT(result.output, HasSubstr("Weakens: duplicate case"));
+}
+
+// No proof, and none tried: it starts the tool, which reads what git prints.
+TEST_F(MainTest, ANewTestThatIsNoProofAndSaysNoReasonExitsThree) {
+  using std::string_view_literals::operator""sv;
+  ASSERT_THAT(WriteExecutable(Changed(), "A\0x_test.cc\0"sv), IsOk());
+  ASSERT_THAT(WriteExecutable(Shown(), "TEST(S, A) { a(); }\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(CommandResult refused, Tool({"--first=A", "--last=B"}));
+  EXPECT_EQ(refused.exit_code, 3) << refused.output;
+  EXPECT_THAT(refused.output, HasSubstr("weakens: ACCEPTED"));
+  EXPECT_THAT(refused.output, HasSubstr("x_test.cc:1: the new test S.A"));
+
+  ASSERT_THAT(
+      WriteExecutable(Shown(), "// No proof: tried it.\nTEST(S, A) { a(); }\n"),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(CommandResult accepted, Tool({"--first=A", "--last=B"}));
+  EXPECT_EQ(accepted.exit_code, 0) << accepted.output;
 }
 
 TEST_F(MainTest, AMessageFileIsJudgedInPlaceOfTheCommitsMessages) {
@@ -292,6 +317,15 @@ TEST_F(MainTest, AFailingGitIsNoVerdictNeverAPass) {
   ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B"}));
   EXPECT_EQ(result.exit_code, 2) << result.output;
   EXPECT_THAT(result.output, HasSubstr("git failed"));
+  EXPECT_THAT(result.output, Not(HasSubstr("ACCEPTED")));
+}
+
+// No proof, and none tried: it starts the tool, which starts git.
+TEST_F(MainTest, AGitThatCannotNameTheChangedFilesIsNoVerdict) {
+  bedrock::RemoveAll(Changed());
+  ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B"}));
+  EXPECT_EQ(result.exit_code, 2) << result.output;
+  EXPECT_THAT(result.output, HasSubstr("git diff --name-status"));
   EXPECT_THAT(result.output, Not(HasSubstr("ACCEPTED")));
 }
 
