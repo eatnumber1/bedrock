@@ -1,0 +1,19 @@
+# docs/style.md 1.5 and docs/rules/style/logging-in-coroutines.md: the body of a coroutine does not use
+# errno. Between two waits any other coroutine may have run on the thread and
+# have set it, or the coroutine has moved to another thread. Every use is
+# refused, not only one behind a co_await: a syscall that sets errno blocks, so a
+# coroutine has no use for it.
+# Reported, wherever it stands in the body: errno, and PLOG and PCHECK of any
+# form, which read it. Errno itself is reported at the coroutine that has it: a
+# finding within what a macro of the C library writes is dropped by clang-tidy.
+# A lambda written as the call of co::Blocking or co::OnRing, or of
+# bedrock::BlockOnPurpose, is not judged, but one that is kept in a variable
+# first is (blocking_in_coroutine.query).
+# What this does not see: a function that the coroutine calls and that reads
+# an errno which it has not set.
+# alias: errno is a macro for a call of __errno_location, whatever wrote it.
+let handed expr(anyOf(equalsBoundNode("lambda"), hasDescendant(lambdaExpr(equalsBoundNode("lambda")))))
+let mayBlock expr(anyOf(cxxConstructExpr(hasDeclaration(cxxConstructorDecl(ofClass(hasName("::co::Blocking")))), hasAnyArgument(handed)), cxxConstructExpr(hasDeclaration(cxxConstructorDecl(ofClass(hasName("::co::OnRing")))), hasArgument(2, handed)), callExpr(callee(functionDecl(hasName("::bedrock::BlockOnPurpose"))), hasArgument(1, handed))))
+let here expr(hasAncestor(coroutineBodyStmt()), unless(hasAncestor(lambdaExpr(expr().bind("lambda"), hasAncestor(mayBlock)))))
+match functionDecl(ours, hasBody(coroutineBodyStmt(hasDescendant(callExpr(callee(functionDecl(hasName("::__errno_location"))), here))))).bind("errno_in_coroutine")
+match cxxMemberCallExpr(ours, callee(cxxMethodDecl(hasName("WithPerror"), ofClass(hasName("::absl::log_internal::LogMessage")))), here).bind("errno_in_coroutine")

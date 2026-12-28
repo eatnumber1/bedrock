@@ -1,7 +1,7 @@
 ---
 id: rule-abseil-logging
 kind: local
-mechanized: groundrules:debug_logging
+mechanized: [groundrules:debug_logging, style_matcher:log_sink_outside_main]
 audience: [author, style-review]
 strength: rule
 section: 1.7
@@ -14,7 +14,7 @@ index_with: adl-hooks-hidden-friends
 ---
 
 Code must log with Abseil logging. Code must not contain a logging wrapper,
-`DLOG` or `DCHECK`.
+`DLOG` or `DCHECK`. Only the main file of a program may install a log sink.
 
 <!-- background -->
 
@@ -29,3 +29,6 @@ verbose levels below. Rate-limit a site with `LOG_EVERY_N`,
 no blanket rule. A daemonised dcfs's stderr is `/dev/null`: it logs to
 syslog, at or above the same `stderrthreshold` (docs/design.md,
 "Daemonization").
+
+A log sink and `absl::InitializeLog` belong to the program: a library that
+installed one would decide for every program that it is in (russ, 2026-12-28).
