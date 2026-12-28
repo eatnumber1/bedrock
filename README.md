@@ -329,6 +329,34 @@ doesn't name, or if a change lowers the floor or adds such a name. When tests
 raise it, raise the floor to what the check prints. Another project can use the
 same program, `@bedrock//tools/coverage:coverage_floor`, on its own report.
 
+`tools/test_similarity` finds tests that may be duplicates of others. It is run
+by hand, here or in another project (`@bedrock//tools/test_similarity`), after
+`bazel coverage`:
+
+```bash
+bazel run //tools/test_similarity -- --code=bedrock/ \
+    --testlogs="$(bazel info bazel-testlogs)" > /tmp/pairs
+```
+
+prints each pair of tests where the second runs at least 95% of the code that
+the first runs, and code that few tests run counts for more. That says what the
+tests run and not what they check, so a second step plants mistakes in a scratch
+checkout and says whether the first test caught one that the second missed:
+
+```bash
+bazel run //tools/test_similarity -- --code=bedrock/ \
+    --testlogs="$(bazel info bazel-testlogs)" --pairs=/tmp/pairs \
+    --mistakes=/tmp/mistakes.json --tree=/tmp/scratch --limit=20 \
+    -- bazel test --config=remote
+```
+
+The mistakes are those of dircachefs's `tools/mutation` (`mutate generate`), and
+each takes a build and a run of the tests of all pairs: about 40 seconds for
+dircachefs. A test that caught nothing alone may be a duplicate. Read both
+before you merge them: a flaky failure of the second test counts as a catch, so
+a pair can look more alike than it is
+([the rule](docs/rules/style/test-each-behaviour-one-way.md)).
+
 The tests of the libraries that need root, a disk or a kernel of their own are
 in `test/bedrock` and run in virtual machines. `proc_status_test` is still in
 dircachefs, because it reads through a class of fusewire's.

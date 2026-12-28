@@ -50,9 +50,9 @@ absl::StatusOr<CommandResult> ProcessRunner::Run(
   if (argv.empty())
     return bedrock::InvalidArgumentErrorBuilder() << "no program";
   ASSIGN_OR_RETURN(std::string program, ResolveProgram(argv.front(), path_));
-  ASSIGN_OR_RETURN(
-      bedrock::ProgramRun run,
-      bedrock::RunProgram(program, argv, bedrock::Capture::kOutput));
+  ASSIGN_OR_RETURN(bedrock::ProgramRun run,
+                   bedrock::RunProgram(program, argv, bedrock::Capture::kOutput,
+                                       {.directory = directory_}));
   // As a shell reports it: 128 plus the signal for a death by signal (bash(1),
   // "Exit Status": 128+N for a fatal signal N).
   constexpr int kSignalStatusBase = 128;
