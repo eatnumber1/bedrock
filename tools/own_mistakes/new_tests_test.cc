@@ -240,7 +240,9 @@ class FindUnprovenTest : public ::testing::Test {
         {"rdeps(//..., kind('cc_library', "
          "same_pkg_direct_rdeps(set(//a:b.cc))), 1)",
          {.output = "//a:b_test\n//a:c_test\n//a:tool_bin\n"}},
-        {"kind(planted_proof_test, rdeps(//..., set(//a:b.cc), ", {}},
+        {" --notool_deps let proofs = kind(planted_proof_test, rdeps(//..., "
+         "set(//a:b.cc), ",
+         {}},
         {"bazel info", {.output = absl::StrCat(tree_, "/logs\n")}},
     };
     // By default the new case and an old one catch the same mistake.
