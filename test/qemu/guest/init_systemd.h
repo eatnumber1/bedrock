@@ -38,10 +38,11 @@ absl::Status InstallSystemdTest(const std::string &root,
 // started by, for the memory sampler. The reboot takes the test's mounts down
 // as a real one does, so that the next boot sees a clean shutdown. A test that
 // could not be run has failed, and the guest reboots all the same. `programs`
-// is the directory of the programs of the image.
+// is the directory of the programs of the image, and `memory_line` the memory
+// sampler's file (init_report.h).
 absl::Status RunUnderSystemd(const std::vector<std::string> &arguments,
-                             Environment environment,
-                             std::string_view programs);
+                             Environment environment, std::string_view programs,
+                             std::string_view memory_line);
 
 }  // namespace dcfs
 

@@ -95,7 +95,8 @@ absl::Status WriteIn(const std::string &directory, std::string_view name,
 
 // Runs the test and gives the report of the guest: the exit status of the test.
 absl::StatusOr<int> RunReported(InitTools &tools,
-                                const std::vector<std::string> &arguments) {
+                                const std::vector<std::string> &arguments,
+                                std::string_view memory_line) {
   if (arguments.empty()) {
     return InvalidArgumentErrorBuilder() << "no test to run";
   }
@@ -110,7 +111,7 @@ absl::StatusOr<int> RunReported(InitTools &tools,
   names.insert(names.end(), arguments.begin() + 1, arguments.end());
   ASSIGN_OR_RETURN(
       MemorySampler sampler,
-      MemorySampler::Start(tools, kMemoryLine, /*slow=*/false, names));
+      MemorySampler::Start(tools, memory_line, /*slow=*/false, names));
 
   int status = absl::StartsWith(test, "/")
                    ? tools.Run({test})
@@ -161,10 +162,10 @@ absl::Status InstallSystemdTest(const std::string &root,
 }
 
 absl::Status RunUnderSystemd(const std::vector<std::string> &arguments,
-                             Environment environment,
-                             std::string_view programs) {
+                             Environment environment, std::string_view programs,
+                             std::string_view memory_line) {
   InitTools tools(std::string(programs), std::move(environment));
-  absl::StatusOr<int> status = RunReported(tools, arguments);
+  absl::StatusOr<int> status = RunReported(tools, arguments, memory_line);
   // The runner says of a verdict that is not there that the guest died.
   if (!status.ok()) Say(absl::StrFormat("init: %v", status.status()));
   Say(status.ok() && *status == 0 ? "ALL-TESTS-PASSED" : "TEST-FAILED");
