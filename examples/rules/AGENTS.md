@@ -4,6 +4,11 @@ In a rule, "dcfs" is this project.
 
 ## What protects the product
 
+- [Proofs instead of tests](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/proofs-instead-of-tests.md):
+  When a proof is possible, an author must write the proof instead of a test.
+  When a proof is impossible, an author may write a test. The comment of the
+  test must state each attempted proof and the reason. When a proof subsumes a
+  test, an author must delete the test. A failing proof is a failing test.
 - [Test first](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-first.md):
   When an author changes behaviour, the author must first write a failing test.
   A commit that changes behaviour must quote the failure of the test.

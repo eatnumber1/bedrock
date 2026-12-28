@@ -46,6 +46,7 @@ term approved macro
 term approved retry loop
 term argument
 term argument name
+term attempted proof
 term authoritative model
 term awaited process : process
 term awaited work
@@ -245,6 +246,7 @@ term fact
 term failed cache write
 term failed call
 term failed operation
+term failing proof
 term failing test
 term failure
 term fake
@@ -790,6 +792,7 @@ term unknown INIT flag
 term unknown opcode
 term unmodified carried copy
 term unobserved result
+term unprovable behaviour : behaviour
 term unquoted line
 term unsubsumed check : check
 term untraced part
@@ -1010,12 +1013,14 @@ state degraded
 state durable
 state durably
 state first
+state impossible
 state interruptible
 state irreproducible
 state linked
 state nested
 state new
 state once
+state possible
 state prebuilt
 state statically
 state twice
