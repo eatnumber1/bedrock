@@ -49,14 +49,23 @@ TEST(ParseOriginsTest, HasWhereATestIsDeclaredAndItsSources) {
   ASSERT_OK_AND_ASSIGN(TestOrigins origins, ParseOrigins(kQueries));
   ASSERT_TRUE(origins.contains("//t:a_ext4"));
   EXPECT_EQ(origins["//t:a_ext4"].declared, "/w/t/BUILD.bazel:10:5");
-  EXPECT_THAT(origins["//t:a_ext4"].sources, ElementsAre("//t:guest/a_test.cc"));
+  EXPECT_THAT(origins["//t:a_ext4"].sources,
+              ElementsAre("//t:guest/a_test.cc"));
   EXPECT_THAT(origins["//t:write"].sources, IsEmpty());
 }
 
 TEST(ParseOriginsTest, RefusesAQueryWithoutLocations) {
-  EXPECT_THAT(ParseOrigins("digraph mygraph {\n}\n"),
+  EXPECT_THAT(
+      ParseOrigins("digraph mygraph {\n}\n"),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("no location")));
+}
+
+// `intersect //...` leaves the rules of a graph and none of its files.
+TEST(ParseOriginsTest, RefusesAQueryWithoutTestSources) {
+  EXPECT_THAT(ParseOrigins("/w/t/BUILD.bazel:10:5: cc_test rule //t:a\n"
+                           "  \"//t:a\" -> \"//t:a_lib\"\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("no location")));
+                       HasSubstr("no *_test.cc file")));
 }
 
 TEST(AreVariantsTest, GoesByTheTestSourcesAndThenByThePlace) {

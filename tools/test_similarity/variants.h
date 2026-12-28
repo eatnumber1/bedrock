@@ -25,12 +25,13 @@ struct TestOrigin {
 using TestOrigins = absl::flat_hash_map<std::string, TestOrigin>;
 
 // Reads the output of both queries, one after the other in any order. An error
-// if it has no location, as when a query failed.
+// if it has no location or no *_test.cc file, as when a query failed.
 absl::StatusOr<TestOrigins> ParseOrigins(std::string_view queries);
 
-// Whether the two are variants: one has every *_test.cc file of the other. Where
-// either has no such file, whether they are declared in the same place. Not of a
-// test that `origins` lacks.
+// Whether the two are variants: one has every *_test.cc file of the other.
+// Where either has no such file, whether they are declared in the same place.
+// So tests that differ only by their arguments are variants, also where an
+// argument chooses what is checked. Not of a test that `origins` lacks.
 bool AreVariants(const TestOrigins &origins, std::string_view test,
                  std::string_view other);
 

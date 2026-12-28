@@ -352,13 +352,15 @@ alike on purpose. To leave such pairs out, say where the tests come from:
 
 ```bash
 bazel query 'tests(//...)' --output=location > /tmp/targets
-bazel query 'deps(tests(//...)) intersect //...' --output=graph \
+bazel query 'deps(tests(//...)) intersect //...:*' --output=graph \
     --nograph:factored >> /tmp/targets
 ```
 
 and add `--targets=/tmp/targets`. Two tests are variants if one has every
 `*_test.cc` file of the other, or, where Bazel shows no such file, if they are
-declared in the same place, as the targets of one list are.
+declared in the same place, as the targets of one list are. The pairs left out
+come last, after `# variant`: look through them too, since the targets of one
+list can also check different things.
 
 What the tests run is not what they check, so a second step plants mistakes in a
 scratch checkout and says whether the first test caught one that the second

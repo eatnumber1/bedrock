@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Finds tests that may be duplicates of others, by hand (README.md): prints
 // `SHARE TEST IN` for each pair of tests where IN runs at least --least of the
-// code that TEST runs (reached_code.h), and with --targets leaves out the
-// variants of one test (variants.h). With --pairs, plants mistakes in the
-// checkout --tree and says for each pair whether TEST caught one that IN missed
-// (planted_mistakes.h); the words are then the command that runs the tests.
+// code that TEST runs (reached_code.h). With --targets, the pairs that are
+// variants of one test (variants.h) come last, after `# variant`. With --pairs,
+// plants mistakes in the checkout --tree and says for each pair whether TEST
+// caught one that IN missed (planted_mistakes.h); the words are then the
+// command that runs the tests.
 //
 // The exit code is 0 for an answer and 2 for none.
 #include <cstddef>
@@ -62,7 +63,8 @@ namespace {
 
 constexpr char kUsage[] =
     "usage: test_similarity --testlogs=DIR --code=PREFIX,... [--least=SHARE] "
-    "[--smallest=N] [--targets=FILE] [--pairs=FILE --mistakes=FILE --tree=DIR [--limit=N] -- "
+    "[--smallest=N] [--targets=FILE] [--pairs=FILE --mistakes=FILE --tree=DIR "
+    "[--limit=N] -- "
     "BAZEL test [FLAG...]]\n";
 
 absl::Status PrintRanking() {
@@ -72,20 +74,26 @@ absl::Status PrintRanking() {
                                          absl::GetFlag(FLAGS_smallest)));
   std::vector<bedrock::Containment> pairs =
       bedrock::RankContainments(reached, absl::GetFlag(FLAGS_least));
-  absl::PrintF("# %d tests", reached.size());
+  std::vector<bedrock::Containment> variants;
+  std::string left_out;
   if (std::string targets = absl::GetFlag(FLAGS_targets); !targets.empty()) {
     ASSIGN_OR_RETURN(std::string queries, bedrock::ReadFileToString(targets));
     ASSIGN_OR_RETURN(bedrock::TestOrigins origins,
                      bedrock::ParseOrigins(queries));
-    size_t variants =
-        std::erase_if(pairs, [&](const bedrock::Containment &pair) {
-          return bedrock::AreVariants(origins, pair.test, pair.in);
-        });
-    absl::PrintF(", %d pairs of variants left out", variants);
+    std::erase_if(pairs, [&](const bedrock::Containment &pair) {
+      if (!bedrock::AreVariants(origins, pair.test, pair.in)) return false;
+      variants.push_back(pair);
+      return true;
+    });
+    left_out =
+        absl::StrFormat(", %d pairs of variants left out", variants.size());
   }
-  absl::PrintF("\n");
+  absl::PrintF("# %d tests%s\n", reached.size(), left_out);
   for (const bedrock::Containment &pair : pairs) {
     absl::PrintF("%.3f %s %s\n", pair.share, pair.test, pair.in);
+  }
+  for (const bedrock::Containment &pair : variants) {
+    absl::PrintF("# variant %.3f %s %s\n", pair.share, pair.test, pair.in);
   }
   return absl::OkStatus();
 }
