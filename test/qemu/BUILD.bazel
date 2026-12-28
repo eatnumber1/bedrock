@@ -2760,6 +2760,8 @@ cc_test(
     srcs = ["run_qemu_cost_test.cc"],
     data = RUN_QEMU_CALLS_DATA,
     env = RUN_QEMU_CALLS_ENV,
+    # As run_qemu_skips_test: 51 s in the ThreadSanitizer build (2026-12-28).
+    shard_count = 4,
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_calls",
@@ -2947,6 +2949,9 @@ cc_test(
 )
 
 # A guest check that skips is a listed decision (--expected-skips).
+# In shards because each child of run_qemu waits 0.1 s to start in the
+# ThreadSanitizer build, where the whole test takes 58 s of its 60 s, against
+# 0.4 s in the plain build (2026-12-28).
 cc_test(
     name = "run_qemu_skips_test",
     size = "small",
@@ -2966,6 +2971,7 @@ cc_test(
         "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
         "RUN_QEMU": "$(rootpath :run_qemu)",
     },
+    shard_count = 4,
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
