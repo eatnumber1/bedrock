@@ -391,6 +391,7 @@ cc_library(
         "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:function_ref",
     ],
 )
 
@@ -402,7 +403,7 @@ cc_test(
     deps = [
         ":steady_map",
         "@absl//absl/base:nullability",
-        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:btree",
         "@absl//absl/random",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

@@ -10,6 +10,7 @@
 #include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/functional/function_ref.h"
 
 namespace bedrock {
 
@@ -50,6 +51,14 @@ class SteadyMap {
     if (old_.empty()) return nullptr;
     auto found = old_.find(key);
     return found == old_.end() ? nullptr : &found->second;
+  }
+
+  // Calls `visit` with each key and its value, in no order. This takes long
+  // where there are many. `visit` must not change the map.
+  void ForEach(
+      absl::FunctionRef<void(const Key &, const Value &)> visit) const {
+    for (const auto &[key, value] : table_) visit(key, value);
+    for (const auto &[key, value] : old_) visit(key, value);
   }
 
   // The value of `key`, a Value() if it had none. It and Renew have loops in
