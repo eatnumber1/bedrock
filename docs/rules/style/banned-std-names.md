@@ -15,7 +15,8 @@ index_note: (russ, 2026-10-10)
 ---
 
 Code must not use `std::function`, `std::unordered_*`, `std::map`,
-`std::set`, `std::bind`, `std::to_string`, `std::sto*` or `std::chrono`.
+`std::set`, `std::bind`, `std::to_string`, `std::sto*` or `std::chrono`. Code
+must not use a `std::` mutex, a `std::` lock or a `std::` condition variable.
 
 <!-- background -->
 
@@ -52,3 +53,14 @@ a banned type or name in `dcfs/`, `bench/`, `tools/`, `test/qemu` and our
 `third_party/` code, with no allowlist lines. A use through a `using`
 alias or `auto` is not a second spelling: the line that names the type
 is the report.
+
+**The mutexes, locks and condition variables of std** (russ, 2026-12-28, of
+this ban: "Yes, do it."): `std::mutex`, `std::shared_mutex` and their timed and
+recursive forms, `std::lock_guard`, `std::unique_lock`, `std::scoped_lock`,
+`std::shared_lock`, `std::condition_variable` and `std::condition_variable_any`.
+In their place are `absl::Mutex`, which also has a shared mode,
+`absl::MutexLock`, `absl::ReaderMutexLock`, and `absl::Condition` or
+`absl::CondVar` to wait. Clang's thread safety analysis knows Abseil's by their
+annotations, and `absl::Mutex` finds deadlocks in debug builds. It has no
+recursive form: a function that needs the lock held says so with
+`ABSL_EXCLUSIVE_LOCKS_REQUIRED`.

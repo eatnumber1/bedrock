@@ -55,22 +55,50 @@ std::vector<Refusal> RefuseInCode(std::string_view path, std::string_view text,
 }
 
 // Whether a comment on the line at `index`, or in the block just above it and
-// above the lines of `uses` that come before it, speaks of a key.
-bool SaysWhyKeysStay(const CommentLines &comments,
-                     const std::vector<bool> &uses, size_t index) {
-  static const absl::NoDestructor<RE2> kKey(R"((?i)\bkeys?\b)");
+// above the lines of `uses` that come before it, has a match of `reason`.
+bool SaysWhy(const RE2 &reason, const CommentLines &comments,
+             const std::vector<bool> &uses, size_t index) {
   auto same_line = comments.find(NumberOf(index));
   if (same_line != comments.end() &&
-      RE2::PartialMatch(same_line->second.text, *kKey)) {
+      RE2::PartialMatch(same_line->second.text, reason)) {
     return true;
   }
   while (index > 0 && uses[index - 1]) --index;
   while (index > 0) {
     auto above = comments.find(NumberOf(--index));
     if (above == comments.end() || !above->second.alone) return false;
-    if (RE2::PartialMatch(above->second.text, *kKey)) return true;
+    if (RE2::PartialMatch(above->second.text, reason)) return true;
   }
   return false;
+}
+
+// What may be in code only beside a comment that gives a reason. The comment
+// has a match of `reason`.
+struct NeedsReason {
+  const RE2 &pattern;
+  const RE2 &reason;
+  Literal what;
+  Literal fix;
+  Rule rule;
+};
+
+std::vector<Refusal> RefuseWithoutReason(std::string_view path,
+                                         std::string_view text,
+                                         const NeedsReason &needs) {
+  std::string code = dcfs::CodeText(text);
+  std::vector<bool> uses;
+  for (std::string_view line : TextLines(code)) {
+    uses.push_back(RE2::PartialMatch(line, needs.pattern));
+  }
+  if (!absl::c_linear_search(uses, true)) return {};
+  std::vector<Refusal> refusals;
+  CommentLines comments = ReadComments(path, text);
+  for (size_t i = 0; i < uses.size(); ++i) {
+    if (!uses[i] || SaysWhy(needs.reason, comments, uses, i)) continue;
+    refusals.emplace_back(Phrase::About(At(path, i), needs.what),
+                          Phrase(needs.fix), needs.rule);
+  }
+  return refusals;
 }
 
 bool HasCommaOutsideBrackets(std::string_view arguments) {
@@ -210,26 +238,36 @@ std::vector<Refusal> NodeHashWithoutReason(std::string_view path,
                                            std::string_view text) {
   static const absl::NoDestructor<RE2> kNodeHash(
       R"(\bnode_hash_(?:map|set)\s*<)");
-  std::string code = dcfs::CodeText(text);
-  std::vector<bool> uses;
-  for (std::string_view line : TextLines(code)) {
-    uses.push_back(RE2::PartialMatch(line, *kNodeHash));
-  }
-  if (!absl::c_linear_search(uses, true)) return {};
-  std::vector<Refusal> refusals;
-  CommentLines comments = ReadComments(path, text);
-  for (size_t i = 0; i < uses.size(); ++i) {
-    if (!uses[i] || SaysWhyKeysStay(comments, uses, i)) continue;
-    refusals.emplace_back(
-        Phrase::About(At(path, i),
-                      "uses node_hash_map or node_hash_set with no comment "
-                      "that says why the keys must keep their address too"),
-        Phrase("use absl::flat_hash_map<Key, std::unique_ptr<Value>> if only "
-               "the values must keep theirs, or say in a comment above why "
-               "the keys must stay put as well"),
-        Rule("docs/rules/style/hash-table-choice.md"));
-  }
-  return refusals;
+  static const absl::NoDestructor<RE2> kKey(R"((?i)\bkeys?\b)");
+  return RefuseWithoutReason(
+      path, text,
+      {.pattern = *kNodeHash,
+       .reason = *kKey,
+       .what = "uses node_hash_map or node_hash_set with no comment "
+               "that says why the keys must keep their address too",
+       .fix = "use absl::flat_hash_map<Key, std::unique_ptr<Value>> if only "
+              "the values must keep theirs, or say in a comment above why "
+              "the keys must stay put as well",
+       .rule = Rule("docs/rules/style/hash-table-choice.md")});
+}
+
+std::vector<Refusal> SharedOwnershipWithoutReason(std::string_view path,
+                                                  std::string_view text) {
+  static const absl::NoDestructor<RE2> kShared(
+      R"(\bstd::(?:shared_ptr|(?:make|allocate)_shared(?:_for_overwrite)?)"
+      R"(|enable_shared_from_this)\b)");
+  static const absl::NoDestructor<RE2> kOwners(
+      R"((?i)\b(?:share[sd]?|sharing|own|owns|owned|owners?|ownership)\b)");
+  return RefuseWithoutReason(
+      path, text,
+      {.pattern = *kShared,
+       .reason = *kOwners,
+       .what = "shares ownership with no comment that says why",
+       .fix = "give the object one owner, such as a member or a "
+              "std::unique_ptr, and pass a reference to whoever only uses it, "
+              "also if it never changes; if no owner can outlive every use, "
+              "say so in a comment above, best on one alias of the type",
+       .rule = Rule("docs/rules/style/shared-ownership.md")});
 }
 
 std::vector<Refusal> UnseededRandom(std::string_view path,

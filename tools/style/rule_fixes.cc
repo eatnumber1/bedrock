@@ -53,7 +53,10 @@ constexpr MatcherFix kMatcherFixes[] = {
             "we build with -fno-exceptions (they differ from the C parses in "
             "a sign, trailing text and overflow: check what the text looks "
             "like); a lambda or absl::bind_front for std::bind; absl::Time "
-            "and absl::Duration for std::chrono (never to wait)",
+            "and absl::Duration for std::chrono (never to wait); absl::Mutex, "
+            "absl::MutexLock or ReaderMutexLock, and absl::Condition or "
+            "absl::CondVar for the mutexes, locks and condition variables of "
+            "std",
      .rule_file = "banned-std-names.md"},
     {.rule = "blocking_in_coroutine",
      .fix = "await the call's namesake in co::syscalls, or "

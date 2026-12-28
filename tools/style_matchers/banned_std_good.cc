@@ -10,6 +10,7 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/synchronization/mutex.h"
 #include "absl/time/clock.h"
 
 absl::AnyInvocable<void()> good_callback;
@@ -30,4 +31,12 @@ bool GoodParse(const std::string &text, int &out) {
 int GoodBound(int b) {
   auto add_one = [](int c) { return 1 + c; };
   return add_one(b);
+}
+
+bool GoodLock() {
+  absl::Mutex mutex;
+  absl::CondVar condition;
+  absl::MutexLock lock(mutex);
+  condition.SignalAll();
+  return true;
 }
