@@ -134,6 +134,9 @@ The checks of C and C++ code are:
   [the shipped binary does not run](/docs/rules/style/abseil-logging.md);
 - `duplicate_tests`: a test with [the body of
   another](/docs/rules/style/test-each-behaviour-one-way.md) in its file;
+- `errno_outside_wrappers`: `errno` in C++ that [returns no
+  status](/docs/rules/style/status-only-error-channel.md) for it. The files
+  named `syscalls*` and `backing_syscalls*` are the wrappers, their tests not;
 - `fixed_arrays`: a local `std::vector` or `std::string`
   [sized once](/docs/rules/style/fixed-arrays.md), outside tests;
 - `neighbour_tests`: a test that [only expects other

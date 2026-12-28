@@ -187,6 +187,25 @@ std::vector<Refusal> AbslPrefixedStatusMacros(std::string_view path,
        .rule = Rule("docs/rules/style/propagate-with-macros.md")});
 }
 
+std::vector<Refusal> ErrnoOutsideWrappers(std::string_view path,
+                                          std::string_view text) {
+  static const absl::NoDestructor<RE2> kWrappers(
+      R"((?:backing_)?syscalls\w*\.(?:cc|h))");
+  // Not the headers errno.h and errno-base.h.
+  static const absl::NoDestructor<RE2> kErrno(R"(\b(errno)(?:$|[^\w.-]))");
+  std::string_view name = BaseName(path);
+  if (RE2::FullMatch(name, *kWrappers) && !name.ends_with("_test.cc")) {
+    return {};
+  }
+  return RefuseInCode(
+      path, text,
+      {.pattern = *kErrno,
+       .what = "uses errno outside the wrappers of the system calls",
+       .fix = "call a wrapper of bedrock/syscalls.h, or add one, and return "
+              "the status that it gives",
+       .rule = Rule("docs/rules/style/status-only-error-channel.md")});
+}
+
 std::vector<Refusal> DebugLogging(std::string_view path,
                                   std::string_view text) {
   static const absl::NoDestructor<RE2> kDebugMacro(

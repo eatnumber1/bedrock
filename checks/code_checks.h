@@ -25,6 +25,11 @@ std::vector<Refusal> AbslPrefixedStatusMacros(std::string_view path,
 // No DLOG, DVLOG, DPLOG or DCHECK (docs/rules/style/abseil-logging.md).
 std::vector<Refusal> DebugLogging(std::string_view path, std::string_view text);
 
+// C++ outside the wrappers of the system calls uses no errno: a status is the
+// only error channel (docs/rules/style/status-only-error-channel.md).
+std::vector<Refusal> ErrnoOutsideWrappers(std::string_view path,
+                                          std::string_view text);
+
 // A local std::vector or std::string is not made with a size and left at it
 // (docs/rules/style/fixed-arrays.md). That it is resized later is not seen: say
 // so in the list of exceptions.

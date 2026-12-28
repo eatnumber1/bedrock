@@ -611,6 +611,9 @@
   must not use `status.message()`. Code must serialize a `Status` with
   `SerializeStatus`. Code must not rebuild a `Status` from the parts of the
   `Status`. Code must print a `Status` that is an answer with `StatusToString`.
+- [Status is the only error channel](/docs/rules/style/status-only-error-channel.md):
+  A function must return an error as an `absl::Status` or a `StatusOr`. Code
+  must not use `errno` outside a syscall wrapper.
 - [Return a failed Status or log, never both](/docs/rules/style/status-or-log.md):
   A function must not log a returned error. When code consumes an error, the
   code must log the error once. A log line must hold the `Status` instead of the
