@@ -27,19 +27,20 @@
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/span_of.h"
+#include "bedrock/status.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/thread.h"
 
 namespace {
 
-using bedrock::equivalence::Compare;
-using bedrock::equivalence::CompareOptions;
-using bedrock::equivalence::Module;
-using bedrock::equivalence::Mutant;
-using bedrock::equivalence::ParseModule;
-using bedrock::equivalence::Report;
-using bedrock::equivalence::Solver;
-using bedrock::equivalence::Spec;
+using bedrock::Compare;
+using bedrock::CompareOptions;
+using bedrock::Module;
+using bedrock::Mutant;
+using bedrock::ParseModule;
+using bedrock::Report;
+using bedrock::Solver;
+using bedrock::Spec;
 
 // chosen: the CPUs of a small machine.
 constexpr size_t kThreads = 4;
@@ -48,15 +49,22 @@ constexpr size_t kThreads = 4;
 // longer to find the change.
 constexpr int kStepsOfLong = 10'000'000;
 
-absl::Status Run(std::span<char *absl_nonnull> arguments) {
+absl::Status Run(std::span<const std::string> arguments) {
+  // source: the line below that says how to call it.
+  constexpr size_t kFunction = 4;
+  // source: the same line.
+  constexpr size_t kEach = 5;
+  // source: the same line.
+  constexpr size_t kOut = 6;
+  // source: the same line.
   constexpr size_t kCount = 7;
   size_t each = 0;
-  if (arguments.size() != kCount || !absl::SimpleAtoi(arguments[5], &each) ||
-      each == 0) {
-    return absl::InvalidArgumentError(
-        "Z3 BEFORE.ll NOW.ll SPEC FUNCTION EACH OUT");
+  if (arguments.size() != kCount ||
+      !absl::SimpleAtoi(arguments[kEach], &each) || each == 0) {
+    return bedrock::InvalidArgumentErrorBuilder()
+           << "Z3 BEFORE.ll NOW.ll SPEC FUNCTION EACH OUT";
   }
-  std::string only = arguments[4];
+  std::string only = arguments[kFunction];
   ASSIGN_OR_RETURN(std::string before_text,
                    bedrock::ReadFileToString(arguments[1]));
   ASSIGN_OR_RETURN(std::string now_text,
@@ -65,10 +73,10 @@ absl::Status Run(std::span<char *absl_nonnull> arguments) {
                    bedrock::ReadFileToString(arguments[3]));
   ASSIGN_OR_RETURN(Module before, ParseModule(before_text));
   ASSIGN_OR_RETURN(Module now, ParseModule(now_text));
-  ASSIGN_OR_RETURN(Spec spec, bedrock::equivalence::ParseSpec(spec_text));
+  ASSIGN_OR_RETURN(Spec spec, bedrock::ParseSpec(spec_text));
   auto function = now.functions.find(only);
   if (function == now.functions.end()) {
-    return absl::NotFoundError(absl::StrCat("no function ", only));
+    return bedrock::NotFoundErrorBuilder() << "no function " << only;
   }
   // What a proof of this function reads of the old program.
   std::vector<std::string> roots = {only};
@@ -83,13 +91,12 @@ absl::Status Run(std::span<char *absl_nonnull> arguments) {
   Module old_part = OnlyFor(before, roots);
   Module new_part = OnlyFor(now, {only});
   Solver solver(arguments[0], kStepsOfLong);
-  const CompareOptions options = {
-      .threads = 1, .only = only, .all_failures = false};
+  CompareOptions options = {.threads = 1, .only = only, .all_failures = false};
   ASSIGN_OR_RETURN(Report whole,
                    Compare(old_part, new_part, spec, solver, options));
   if (!whole.same()) {
-    return absl::FailedPreconditionError(
-        absl::StrCat(only, " is not proven as it is"));
+    return bedrock::FailedPreconditionErrorBuilder()
+           << only << " is not proven as it is";
   }
 
   std::vector<Mutant> mutants;
@@ -131,15 +138,17 @@ absl::Status Run(std::span<char *absl_nonnull> arguments) {
     }
   }
   return bedrock::WriteStringToFile(
-      arguments[6],
+      arguments[kOut],
       absl::StrCat("found ", found, " of ", mutants.size(), "\n", out));
 }
 
 }  // namespace
 
 int main(int argc, char *absl_nonnull *absl_nonnull argv) {
-  absl::Status status =
-      Run(bedrock::SpanOf(argv, static_cast<size_t>(argc)).subspan(1));
+  std::span<char *absl_nonnull> given =
+      bedrock::SpanOf(argv, static_cast<size_t>(argc)).subspan(1);
+  std::vector<std::string> arguments(given.begin(), given.end());
+  absl::Status status = Run(arguments);
   if (status.ok()) return 0;
   absl::FPrintF(stderr, "mutants: %s\n", status.ToString());
   return 1;

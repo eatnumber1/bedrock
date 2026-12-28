@@ -5,12 +5,16 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
+#include "absl/base/nullability.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
@@ -21,12 +25,15 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/status.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
 namespace {
 
+// source: C's char on every target of ours, 8 bits.
 constexpr int kByte = 8;
+// source: the System V ABI of x86-64: an address has 64 bits.
 constexpr int kPointerBits = 64;
 
 uint64_t RoundUp(uint64_t size, uint64_t alignment) {
@@ -79,8 +86,8 @@ class Tokens {
   }
   absl::Status Unknown(std::string_view what) const {
     auto line = 1 + absl::c_count(text_.substr(0, at_), '\n');
-    return absl::UnimplementedError(
-        absl::StrCat("line ", line, ": ", what, " at '", token_, "'"));
+    return UnimplementedErrorBuilder()
+           << "line " << line << ": " << what << " at '" << token_ << "'";
   }
 
  private:
@@ -158,7 +165,7 @@ class Parser {
     RETURN_IF_ERROR(names_);
     for (const auto &[name, type] : module_.structs) {
       if (!type->is_defined) {
-        return absl::UnimplementedError(absl::StrCat("an unknown type ", name));
+        return UnimplementedErrorBuilder() << "an unknown type " << name;
       }
     }
     for (auto &[name, function] : module_.functions) {
@@ -180,8 +187,7 @@ class Parser {
       } else if (!load.is_range && numbers.size() == 1 && numbers[0] > 0) {
         instruction.multiple = numbers[0];
       } else {
-        return absl::UnimplementedError(
-            absl::StrCat("an unknown range ", load.name));
+        return UnimplementedErrorBuilder() << "an unknown range " << load.name;
       }
     }
     for (const auto &[name, global] : module_.globals) {
@@ -193,8 +199,8 @@ class Parser {
       auto global = module_.globals.find(address.name);
       if (global != module_.globals.end() && global->second.is_defined &&
           address.number > global->second.bytes.size()) {
-        return absl::UnimplementedError(
-            absl::StrCat("an address outside of ", address.name));
+        return UnimplementedErrorBuilder()
+               << "an address outside of " << address.name;
       }
     }
     return std::move(module_);
@@ -246,8 +252,7 @@ class Parser {
                               module_.globals.contains(value.name) ||
                               module_.functions.contains(value.name);
     if (is_known) return absl::OkStatus();
-    return absl::UnimplementedError(
-        absl::StrCat("an unknown name ", value.name));
+    return UnimplementedErrorBuilder() << "an unknown name " << value.name;
   }
 
   // That each name that is used is there. Whoever runs the function relies on
@@ -271,8 +276,7 @@ class Parser {
         }
         for (const std::string &label : instruction.labels) {
           if (!function.block_index.contains(label)) {
-            return absl::UnimplementedError(
-                absl::StrCat("an unknown block ", label));
+            return UnimplementedErrorBuilder() << "an unknown block " << label;
           }
         }
       }
@@ -309,6 +313,7 @@ class Parser {
     return absl::OkStatus();
   }
 
+  // NOLINTBEGIN(misc-no-recursion): it goes as deep as the text nests.
   absl::StatusOr<TypeRef> ParseType() {
     std::string_view token = tokens_.Take();
     int bits = 0;
@@ -344,7 +349,9 @@ class Parser {
     }
     return tokens_.Unknown(absl::StrCat("the type ", token));
   }
+  // NOLINTEND(misc-no-recursion)
 
+  // NOLINTBEGIN(misc-no-recursion): it goes as deep as the text nests.
   absl::StatusOr<Value> ParseValue(TypeRef type) {
     std::string_view token = tokens_.Take();
     Value value = {.type = type};
@@ -415,6 +422,7 @@ class Parser {
     }
     return tokens_.Unknown(absl::StrCat("the value ", token));
   }
+  // NOLINTEND(misc-no-recursion)
 
   // What stands beside a parameter, an argument or a result.
   struct Attributes {
@@ -424,48 +432,39 @@ class Parser {
   };
 
   // What a linker may replace, such as `weak`, is not known here.
-  Attributes TakeAttributes(int most = 1000) {
-    static const auto &harmless =
-        *new absl::flat_hash_set<std::string_view>{"noundef",
-                                                   "signext",
-                                                   "zeroext",
-                                                   "immarg",
-                                                   "dso_local",
-                                                   "internal",
-                                                   "private",
-                                                   "unnamed_addr",
-                                                   "hidden",
-                                                   "external",
-                                                   "tail",
-                                                   "local_unnamed_addr",
-                                                   "fastcc",
-                                                   "notail",
-                                                   "dso_preemptable",
-                                                   "linkonce_odr",
-                                                   "weak_odr",
-                                                   "inreg",
-                                                   "noundefined",
-                                                   "available_externally"};
-    static const auto &promising =
-        *new absl::flat_hash_set<std::string_view>{"noalias",
-                                                   "nonnull",
-                                                   "readonly",
-                                                   "writeonly",
-                                                   "readnone",
-                                                   "returned",
-                                                   "nocapture",
-                                                   "captures",
-                                                   "align",
-                                                   "dereferenceable",
-                                                   "dereferenceable_or_null",
-                                                   "nofree",
-                                                   "writable",
-                                                   "initializes",
-                                                   "dead_on_return"};
+  // chosen: more than any function of a compiler has, for all of them.
+  static constexpr int kAllAttributes = 1000;
+  Attributes TakeAttributes(int most = kAllAttributes) {
+    static const absl::NoDestructor<absl::btree_set<std::string_view>>
+        kHarmless({"noundef",
+                   "signext",
+                   "zeroext",
+                   "immarg",
+                   "dso_local",
+                   "internal",
+                   "private",
+                   "unnamed_addr",
+                   "hidden",
+                   "external",
+                   "tail",
+                   "local_unnamed_addr",
+                   "fastcc",
+                   "notail",
+                   "dso_preemptable",
+                   "linkonce_odr",
+                   "weak_odr",
+                   "inreg",
+                   "noundefined",
+                   "available_externally"});
+    static const absl::NoDestructor<absl::btree_set<std::string_view>>
+        kPromising({"noalias", "nonnull", "readonly", "writeonly", "readnone",
+                    "returned", "nocapture", "captures", "align",
+                    "dereferenceable", "dereferenceable_or_null", "nofree",
+                    "writable", "initializes", "dead_on_return"});
     Attributes attributes;
     for (; most > 0; --most) {
-      bool is_promise = promising.contains(tokens_.token());
-      if (!is_promise && !harmless.contains(tokens_.token())) break;
+      bool is_promise = kPromising->contains(tokens_.token());
+      if (!is_promise && !kHarmless->contains(tokens_.token())) break;
       std::string text(tokens_.Take());
       if (text == "signext") attributes.extension = Extension::kSigned;
       if (text == "zeroext") attributes.extension = Extension::kUnsigned;
@@ -491,6 +490,7 @@ class Parser {
     return text;
   }
 
+  // NOLINTBEGIN(misc-no-recursion): it goes as deep as the text nests.
   absl::StatusOr<Value> ParseTypedValue() {
     ASSIGN_OR_RETURN(TypeRef type, ParseType());
     Attributes attributes = TakeAttributes();
@@ -499,8 +499,9 @@ class Parser {
     value.promises = std::move(attributes.promises);
     return value;
   }
+  // NOLINTEND(misc-no-recursion)
 
-  void SkipWords(std::vector<std::string_view> words) {
+  void SkipWords(std::initializer_list<std::string_view> words) {
     while (absl::c_linear_search(words, tokens_.token())) tokens_.Take();
   }
 
@@ -531,6 +532,7 @@ class Parser {
     return absl::OkStatus();
   }
 
+  // NOLINTBEGIN(misc-no-recursion): it goes as deep as the text nests.
   absl::Status ParseInitializer(TypeRef type, uint64_t offset, Global &global) {
     if (tokens_.TakeIf("zeroinitializer")) return absl::OkStatus();
     if (type->kind == Type::Kind::kArray) {
@@ -541,7 +543,7 @@ class Parser {
       for (uint64_t i = 0; i < type->count; ++i) {
         ASSIGN_OR_RETURN(TypeRef member, ParseType());
         RETURN_IF_ERROR(
-            ParseInitializer(member, offset + i * SizeOf(member), global));
+            ParseInitializer(member, offset + (i * SizeOf(member)), global));
         tokens_.TakeIf(",");
       }
       return tokens_.Expect("]");
@@ -572,10 +574,13 @@ class Parser {
     }
     return absl::OkStatus();
   }
+  // NOLINTEND(misc-no-recursion)
 
   absl::Status ParseBytes(uint64_t offset, Global &global) {
     std::string_view text = tokens_.Take();
-    text = text.substr(2, text.size() - 3);
+    // source: the form c"...".
+    constexpr size_t kAround = std::string_view("c\"\"").size();
+    text = text.substr(2, text.size() - kAround);
     for (size_t i = 0; i < text.size(); ++i) {
       char c = text[i];
       if (c == '\\') {
@@ -662,9 +667,9 @@ class Parser {
   absl::Status ParseHints(Instruction &instruction, const Function &function) {
     // They promise nothing, but for !noundef. There a number that nobody set is
     // no error yet, but is never the same as one of the old program.
-    static const auto &known = *new absl::flat_hash_set<std::string_view>{
-        "!tbaa", "!tbaa.struct", "!llvm.loop", "!srcloc",
-        "!prof", "!dbg",         "!noundef"};
+    static const absl::NoDestructor<absl::btree_set<std::string_view>> kKnown(
+        {"!tbaa", "!tbaa.struct", "!llvm.loop", "!srcloc", "!prof", "!dbg",
+         "!noundef"});
     while (!tokens_.begins_line() && tokens_.token() != "}") {
       if (tokens_.token().starts_with('#')) {
         instruction.attributes.emplace_back(tokens_.Take());
@@ -691,7 +696,7 @@ class Parser {
              .instruction = function.blocks.back().instructions.size(),
              .is_range = hint == "!range",
              .name = std::string(tokens_.token())});
-      } else if (!known.contains(hint)) {
+      } else if (!kKnown->contains(hint)) {
         return tokens_.Unknown("more than the instruction");
       }
       tokens_.Take();
@@ -703,12 +708,12 @@ class Parser {
   void ParseGroup() {
     tokens_.Take();
     std::vector<std::string> &group = groups_[std::string(tokens_.Take())];
-    static const auto &known = *new absl::flat_hash_set<std::string_view>{
-        "memory",       "willreturn", "noreturn",
-        "speculatable", "allocsize",  "allockind"};
+    static const absl::NoDestructor<absl::btree_set<std::string_view>> kKnown(
+        {"memory", "willreturn", "noreturn", "speculatable", "allocsize",
+         "allockind"});
     while (!tokens_.at_end() && !tokens_.begins_line()) {
       std::string text(tokens_.Take());
-      bool is_known = known.contains(text);
+      bool is_known = kKnown->contains(text);
       if (tokens_.token() == "(") absl::StrAppend(&text, TakeParentheses());
       if (is_known) group.push_back(std::move(text));
     }
@@ -752,18 +757,19 @@ class Parser {
     std::string word(tokens_.Take());
     Instruction instruction = {
         .code = Code::kBinary, .result = std::move(result), .word = word};
-    static const auto &binary = *new absl::flat_hash_set<std::string_view>{
-        "add", "sub",  "mul",  "udiv", "sdiv", "urem", "srem",
-        "shl", "lshr", "ashr", "and",  "or",   "xor"};
-    static const auto &casts = *new absl::flat_hash_set<std::string_view>{
-        "zext", "sext", "trunc", "ptrtoint", "inttoptr", "bitcast"};
-    static const auto &compares = *new absl::flat_hash_set<std::string_view>{
-        "eq", "ne", "ult", "ule", "ugt", "uge", "slt", "sle", "sgt", "sge"};
-    if (binary.contains(word)) {
+    static const absl::NoDestructor<absl::btree_set<std::string_view>> kBinary(
+        {"add", "sub", "mul", "udiv", "sdiv", "urem", "srem", "shl", "lshr",
+         "ashr", "and", "or", "xor"});
+    static const absl::NoDestructor<absl::btree_set<std::string_view>> kCasts(
+        {"zext", "sext", "trunc", "ptrtoint", "inttoptr", "bitcast"});
+    static const absl::NoDestructor<absl::btree_set<std::string_view>>
+        kCompares({"eq", "ne", "ult", "ule", "ugt", "uge", "slt", "sle", "sgt",
+                   "sge"});
+    if (kBinary->contains(word)) {
       ParseFlags(instruction);
       RETURN_IF_ERROR(ParseOperands(instruction, 2));
       instruction.type = instruction.operands[0].type;
-    } else if (casts.contains(word)) {
+    } else if (kCasts->contains(word)) {
       instruction.code = Code::kCast;
       ParseFlags(instruction);
       RETURN_IF_ERROR(ParseOperands(instruction, 1));
@@ -772,7 +778,7 @@ class Parser {
     } else if (word == "icmp") {
       instruction.code = Code::kCompare;
       instruction.word = std::string(tokens_.Take());
-      if (!compares.contains(instruction.word)) {
+      if (!kCompares->contains(instruction.word)) {
         return tokens_.Unknown("a comparison");
       }
       RETURN_IF_ERROR(ParseOperands(instruction, 2));
@@ -809,8 +815,9 @@ class Parser {
       }
     } else if (word == "select") {
       instruction.code = Code::kSelect;
-      for (int i = 0; i < 3; ++i) {
-        if (i > 0) RETURN_IF_ERROR(tokens_.Expect(","));
+      // The condition, and what is chosen by it.
+      for (bool is_first : {true, false, false}) {
+        if (!is_first) RETURN_IF_ERROR(tokens_.Expect(","));
         ASSIGN_OR_RETURN(Value operand, ParseTypedValue());
         instruction.operands.push_back(std::move(operand));
       }
@@ -940,6 +947,7 @@ class Parser {
 
 }  // namespace
 
+// NOLINTBEGIN(misc-no-recursion): it goes as deep as types are in types.
 uint64_t AlignmentOf(TypeRef type) {
   switch (type->kind) {
     case Type::Kind::kVoid:
@@ -959,8 +967,10 @@ uint64_t AlignmentOf(TypeRef type) {
     }
   }
 }
+// NOLINTEND(misc-no-recursion)
 
 bool IsOfNumbers(TypeRef type) {
+  // chosen: more than any struct that clang passes as numbers.
   constexpr size_t kMost = 8;
   if (type->kind != Type::Kind::kStruct || type->members.size() > kMost) {
     return false;
@@ -973,6 +983,7 @@ bool IsOfNumbers(TypeRef type) {
   return size == SizeOf(type);
 }
 
+// NOLINTBEGIN(misc-no-recursion): it goes as deep as types are in types.
 uint64_t OffsetOf(TypeRef type, size_t member) {
   uint64_t offset = 0;
   for (size_t i = 0; i <= member; ++i) {
@@ -982,7 +993,9 @@ uint64_t OffsetOf(TypeRef type, size_t member) {
   }
   return offset;
 }
+// NOLINTEND(misc-no-recursion)
 
+// NOLINTBEGIN(misc-no-recursion): it goes as deep as types are in types.
 uint64_t SizeOf(TypeRef type) {
   switch (type->kind) {
     case Type::Kind::kVoid:
@@ -1003,9 +1016,10 @@ uint64_t SizeOf(TypeRef type) {
     }
   }
 }
+// NOLINTEND(misc-no-recursion)
 
 absl::StatusOr<Module> ParseModule(std::string_view text) {
   return Parser(text).Parse();
 }
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

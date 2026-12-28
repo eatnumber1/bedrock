@@ -13,6 +13,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -21,15 +22,20 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/spec.h"
+#include "bedrock/status.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
 namespace {
 
+// source: C's char on every target of ours, 8 bits.
 constexpr int kByte = 8;
+// source: getelementptr of a member: the struct's address, 0 and the member.
+constexpr size_t kMemberOperands = 3;
 
 std::string_view AsText(const std::vector<uint8_t> &bytes) {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes
+  // The same bytes, for a map that takes text.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
 }
 
@@ -59,14 +65,14 @@ absl::Status Program::CheckNames() const {
   absl::btree_set<std::string> named;
   for (const auto &[now, old] : spec_->old_names) {
     auto is_there = [&](const std::string &name) {
-      return module(kNow).functions.contains(name) ||
-             module(kNow).globals.contains(name);
+      return ModuleOf(kNow).functions.contains(name) ||
+             ModuleOf(kNow).globals.contains(name);
     };
     if (!is_there(now)) continue;
     if (!named.insert(old).second ||
         (is_there(old) && !spec_->old_names.contains(old))) {
-      return absl::InvalidArgumentError(
-          absl::StrCat("the new program has another ", old));
+      return InvalidArgumentErrorBuilder()
+             << "the new program has another " << old;
     }
   }
   return absl::OkStatus();
@@ -83,11 +89,11 @@ std::optional<size_t> Program::OldMember(std::string_view type,
 }
 
 absl::Status Program::AddField(Field field, bool is_new_only) {
-  const Type *before = FindStruct(module(kBefore), field.type);
-  const Type *now = FindStruct(module(kNow), field.type);
+  const Type *before = FindStruct(ModuleOf(kBefore), field.type);
+  const Type *now = FindStruct(ModuleOf(kNow), field.type);
   if (now == nullptr || field.member >= now->members.size()) {
-    return absl::InvalidArgumentError(
-        absl::StrCat("no member ", field.member, " of ", field.type));
+    return InvalidArgumentErrorBuilder()
+           << "no member " << field.member << " of " << field.type;
   }
   FieldMemory memory = {.name = absl::StrCat(field.type, ".", field.member)};
   memory.members[kNow] = field.member;
@@ -98,16 +104,16 @@ absl::Status Program::AddField(Field field, bool is_new_only) {
     if (!memory.guard.has_value() ||
         !fields_[*memory.guard].field.values.empty() ||
         fields_[*memory.guard].guard.has_value()) {
-      return absl::InvalidArgumentError(
-          absl::StrCat("the guard of ", memory.name,
-                       " has to be a field before it that never differs"));
+      return InvalidArgumentErrorBuilder()
+             << "the guard of " << memory.name
+             << " has to be a field before it that never differs";
     }
   }
   if (!is_new_only) {
     size_t member = OldMember(field.type, field.member).value_or(field.member);
     if (before == nullptr || member >= before->members.size()) {
-      return absl::InvalidArgumentError(
-          absl::StrCat("the old program has no ", memory.name));
+      return InvalidArgumentErrorBuilder()
+             << "the old program has no " << memory.name;
     }
     memory.members[kBefore] = member;
     memory.offset = OffsetOf(before, member);
@@ -121,14 +127,14 @@ absl::Status Program::AddFields() {
   for (const Field &field : spec_->fields) {
     RETURN_IF_ERROR(AddField(field, false));
   }
-  for (const auto &[name, now] : module(kNow).structs) {
-    const Type *before = FindStruct(module(kBefore), name);
+  for (const auto &[name, now] : ModuleOf(kNow).structs) {
+    const Type *before = FindStruct(ModuleOf(kBefore), name);
     if (before == nullptr) continue;
     auto added = spec_->new_members.find(name);
     size_t count = added == spec_->new_members.end() ? 0 : added->second.size();
     if (before->members.size() + count != now->members.size()) {
-      return absl::InvalidArgumentError(
-          absl::StrCat(name, " has another number of members"));
+      return InvalidArgumentErrorBuilder()
+             << name << " has another number of members";
     }
     for (size_t member = 0; member < now->members.size(); ++member) {
       std::optional<size_t> old = OldMember(name, member);
@@ -139,8 +145,8 @@ absl::Status Program::AddFields() {
       TypeRef type = now->members[member];
       if (SizeOf(type) != SizeOf(before->members[*old]) ||
           type->kind != before->members[*old]->kind) {
-        return absl::InvalidArgumentError(
-            absl::StrCat(name, " has another member ", member));
+        return InvalidArgumentErrorBuilder()
+               << name << " has another member " << member;
       }
       // One that moved has a memory of its own: elsewhere the old place is
       // that of another.
@@ -153,6 +159,7 @@ absl::Status Program::AddFields() {
   return absl::OkStatus();
 }
 
+// NOLINTBEGIN(misc-no-recursion): it goes as deep as tables point to tables.
 std::string Program::Contents(Version version, const Global &global) {
   std::string contents =
       absl::StrCat(SizeOf(Known(global.type)), ":",
@@ -163,12 +170,14 @@ std::string Program::Contents(Version version, const Global &global) {
   }
   return contents;
 }
+// NOLINTEND(misc-no-recursion)
 
+// NOLINTBEGIN(misc-no-recursion): it goes as deep as tables point to tables.
 std::string Program::Place(Version version, const std::string &name) {
   auto [found, is_new] = places_[version].try_emplace(name);
   if (!is_new) return found->second.address;
-  auto global = module(version).globals.find(name);
-  if (global == module(version).globals.end()) {
+  auto global = ModuleOf(version).globals.find(name);
+  if (global == ModuleOf(version).globals.end()) {
     std::string address = absl::StrCat("@", OldName(version, name));
     return (places_[version][name] = {.address = std::move(address)}).address;
   }
@@ -185,7 +194,7 @@ std::string Program::Place(Version version, const std::string &name) {
     const Global *other = nullptr;
     Version other_version = version == kBefore ? kNow : kBefore;
     std::string other_name;
-    for (const auto &[candidate, value] : module(other_version).globals) {
+    for (const auto &[candidate, value] : ModuleOf(other_version).globals) {
       if (OldName(other_version, candidate) == old_name) {
         other = &value;
         other_name = candidate;
@@ -213,13 +222,14 @@ std::string Program::Place(Version version, const std::string &name) {
   by_address_[version][place.address] = name;
   return (places_[version][name] = std::move(place)).address;
 }
+// NOLINTEND(misc-no-recursion)
 
 void Program::PlaceGlobals() {
   for (Version version : kVersions) {
-    for (const auto &[name, global] : module(version).globals) {
+    for (const auto &[name, global] : ModuleOf(version).globals) {
       Place(version, name);
     }
-    for (const auto &[name, function] : module(version).functions) {
+    for (const auto &[name, function] : ModuleOf(version).functions) {
       Place(version, name);
     }
   }
@@ -249,7 +259,7 @@ std::string Program::OldName(Version version, std::string_view name) const {
 
 const Function *absl_nullable Program::FindFunction(
     Version version, std::string_view old_name) const {
-  const auto &functions = module(version).functions;
+  const auto &functions = ModuleOf(version).functions;
   if (version == kNow) {
     for (const auto &[now, old] : spec_->old_names) {
       if (old != old_name) continue;
@@ -285,7 +295,7 @@ std::optional<size_t> Program::FieldOf(Version version, TypeRef type,
 
 uint64_t Program::Offset(Version version, TypeRef type, size_t member) const {
   if (version == kNow && !type->name.empty()) {
-    const Type *before = FindStruct(module(kBefore), type->name);
+    const Type *before = FindStruct(ModuleOf(kBefore), type->name);
     std::optional<size_t> old = OldMember(type->name, member);
     if (before != nullptr && old.has_value()) return OffsetOf(before, *old);
   }
@@ -295,8 +305,8 @@ uint64_t Program::Offset(Version version, TypeRef type, size_t member) const {
 uint64_t Program::OldSize(Version version, uint64_t size) const {
   if (version == kBefore) return size;
   for (const auto &[name, members] : spec_->new_members) {
-    const Type *before = FindStruct(module(kBefore), name);
-    const Type *now = FindStruct(module(kNow), name);
+    const Type *before = FindStruct(ModuleOf(kBefore), name);
+    const Type *now = FindStruct(ModuleOf(kNow), name);
     if (before != nullptr && now != nullptr && SizeOf(now) == size) {
       return SizeOf(before);
     }
@@ -304,6 +314,7 @@ uint64_t Program::OldSize(Version version, uint64_t size) const {
   return size;
 }
 
+// NOLINTBEGIN(misc-no-recursion): it goes as deep as structs are in structs.
 bool Program::HoldsField(TypeRef type) const {
   return absl::c_any_of(fields_,
                         [&](const FieldMemory &memory) {
@@ -312,6 +323,7 @@ bool Program::HoldsField(TypeRef type) const {
          absl::c_any_of(type->members,
                         [&](TypeRef member) { return HoldsField(member); });
 }
+// NOLINTEND(misc-no-recursion)
 
 bool Program::IsPromised(std::span<const std::string> before,
                          std::span<const std::string> now) {
@@ -328,18 +340,18 @@ bool Program::WasSizeOf(uint64_t size) const {
 }
 
 uint64_t Program::SizeOfStruct(Version version, const std::string &name) const {
-  const Type *type = FindStruct(module(version), name);
+  const Type *type = FindStruct(ModuleOf(version), name);
   return type == nullptr ? 0 : SizeOf(type);
 }
 
 bool Program::IsSizeOfStruct(Version version, uint64_t size) const {
-  return absl::c_any_of(module(version).structs, [&](const auto &entry) {
+  return absl::c_any_of(ModuleOf(version).structs, [&](const auto &entry) {
     return SizeOf(entry.second) == size;
   });
 }
 
 bool Program::HasGrownTo(const std::string &type, uint64_t size) const {
-  const Type *now = FindStruct(module(kNow), type);
+  const Type *now = FindStruct(ModuleOf(kNow), type);
   return now != nullptr && SizeOf(now) == size &&
          spec_->new_members.contains(type);
 }
@@ -357,7 +369,7 @@ const Allocator *absl_nullable Program::FindAllocator(
   if (load == nullptr || load->code != Code::kLoad) return nullptr;
   const Instruction *member = made_by(load->operands[0].name);
   if (member == nullptr || member->code != Code::kAddress ||
-      member->operands.size() != 3) {
+      member->operands.size() != kMemberOperands) {
     return nullptr;
   }
   for (const auto *allocators : {&spec_->allocators, &spec_->releasers}) {
@@ -371,6 +383,7 @@ const Allocator *absl_nullable Program::FindAllocator(
   return nullptr;
 }
 
+// NOLINTBEGIN(misc-no-recursion): it goes as deep as structs are in structs.
 std::vector<Program::Span> Program::SpansOf(Version version, size_t field,
                                             uint64_t size) const {
   const std::string &wanted = fields_[field].field.type;
@@ -385,7 +398,7 @@ std::vector<Program::Span> Program::SpansOf(Version version, size_t field,
         return;
       }
       for (uint64_t i = 0; i < type->count && !IsScalar(member); ++i) {
-        self(self, member, offset + i * SizeOf(member));
+        self(self, member, offset + (i * SizeOf(member)));
       }
     } else if (type->kind == Type::Kind::kStruct) {
       for (size_t i = 0; i < type->members.size(); ++i) {
@@ -393,11 +406,12 @@ std::vector<Program::Span> Program::SpansOf(Version version, size_t field,
       }
     }
   };
-  for (const auto &[name, type] : module(version).structs) {
+  for (const auto &[name, type] : ModuleOf(version).structs) {
     if (SizeOf(type) == size) find(find, type, 0);
   }
   return {spans.begin(), spans.end()};
 }
+// NOLINTEND(misc-no-recursion)
 
 const Access *absl_nullable Program::FindAccess(
     Version version, std::string_view old_name) const {
@@ -417,7 +431,7 @@ Access Program::DirectAccess(Version version, const Function &function) const {
   for (const Block &block : function.blocks) {
     for (const Instruction &instruction : block.instructions) {
       if (instruction.code != Code::kAddress ||
-          instruction.operands.size() < 3) {
+          instruction.operands.size() < kMemberOperands) {
         continue;
       }
       TypeRef type = Known(instruction.type);
@@ -438,9 +452,9 @@ Access Program::DirectAccess(Version version, const Function &function) const {
     for (const Instruction &instruction : block.instructions) {
       const std::string &callee = instruction.callee.name;
       if (instruction.code == Code::kCall) {
-        auto known = module(version).functions.find(callee);
+        auto known = ModuleOf(version).functions.find(callee);
         bool is_inside = instruction.callee.kind == Value::Kind::kGlobal &&
-                         known != module(version).functions.end() &&
+                         known != ModuleOf(version).functions.end() &&
                          !known->second.blocks.empty();
         if (!callee.starts_with("llvm.") && !is_inside) {
           access.goes_outside = true;
@@ -484,14 +498,14 @@ void Program::FindPointedTo() {
   for (Version version : kVersions) {
     auto look = [&](const Value &value) {
       if (value.kind == Value::Kind::kGlobal &&
-          module(version).functions.contains(value.name)) {
+          ModuleOf(version).functions.contains(value.name)) {
         pointed_to_.insert(OldName(version, value.name));
       }
     };
-    for (const auto &[name, global] : module(version).globals) {
+    for (const auto &[name, global] : ModuleOf(version).globals) {
       for (const auto &[offset, address] : global.addresses) look(address);
     }
-    for (const auto &[name, function] : module(version).functions) {
+    for (const auto &[name, function] : ModuleOf(version).functions) {
       for (const Block &block : function.blocks) {
         for (const Instruction &instruction : block.instructions) {
           for (const Value &operand : instruction.operands) look(operand);
@@ -516,7 +530,7 @@ void Program::FindAccesses() {
   };
   for (Version version : kVersions) {
     auto &accesses = accesses_[version];
-    for (const auto &[name, function] : module(version).functions) {
+    for (const auto &[name, function] : ModuleOf(version).functions) {
       accesses[name] = DirectAccess(version, function);
     }
     Access &unknown = unknown_[version];
@@ -525,11 +539,10 @@ void Program::FindAccesses() {
     while (changed) {
       changed = false;
       for (const std::string &name : pointed_to_) {
-        if (const Access *access = FindAccess(version, name)) {
-          if (add(unknown, *access)) changed = true;
-        }
+        const Access *access = FindAccess(version, name);
+        if (access != nullptr && add(unknown, *access)) changed = true;
       }
-      for (const auto &[name, function] : module(version).functions) {
+      for (const auto &[name, function] : ModuleOf(version).functions) {
         for (const Block &block : function.blocks) {
           for (const Instruction &instruction : block.instructions) {
             if (instruction.code != Code::kCall ||
@@ -537,11 +550,11 @@ void Program::FindAccesses() {
                 FindAllocator(block, instruction) != nullptr) {
               continue;
             }
-            auto callee = module(version).functions.find(
+            auto callee = ModuleOf(version).functions.find(
                 instruction.callee.kind == Value::Kind::kGlobal
                     ? instruction.callee.name
                     : "");
-            bool is_known = callee != module(version).functions.end() &&
+            bool is_known = callee != ModuleOf(version).functions.end() &&
                             !callee->second.blocks.empty();
             changed = add(accesses[name],
                           is_known ? accesses[callee->first] : unknown) ||
@@ -560,7 +573,7 @@ const absl::btree_set<std::string> &Program::Escaping(
 
 void Program::FindEscaping() {
   for (Version version : kVersions) {
-    for (const auto &[name, function] : module(version).functions) {
+    for (const auto &[name, function] : ModuleOf(version).functions) {
       absl::btree_set<std::string> &escaping = escaping_[&function];
       // What each register is an address in.
       absl::flat_hash_map<std::string, std::string> variable;
@@ -600,4 +613,4 @@ void Program::FindEscaping() {
   }
 }
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

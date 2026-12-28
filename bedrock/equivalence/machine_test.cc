@@ -3,6 +3,7 @@
 // that language: what may be undefined, and what the tool does not know.
 //
 // No proof was tried, for the reasons in equivalence_test.cc.
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,7 +12,6 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "bedrock/equivalence/check.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/solver.h"
@@ -20,7 +20,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 namespace {
 
 using ::testing::Contains;
@@ -116,6 +116,17 @@ absl::StatusOr<std::vector<std::string>> Failures(
   return report.functions.at(0).failures;
 }
 
+// ParseModule takes this phi, which clang never makes: no answer is right.
+TEST(MachineTest, APhiInTheMiddleOfABlockIsAnError) {
+  constexpr std::string_view kMiddle =
+      "br label %end\nend:\n"
+      "  %y = add i32 1, 0\n"
+      "  %c = phi i32 [ 5, %entry ]\n"
+      "  ret i32 %c";
+  absl::Status status = Failures("ret i32 5", kMiddle).status();
+  EXPECT_THAT(absl::StrCat(status), HasSubstr("out of its place"));
+}
+
 struct Flagged {
   std::string_view with;
   std::string_view without;
@@ -124,6 +135,7 @@ struct Flagged {
 class FlagTest : public testing::TestWithParam<Flagged> {};
 
 // `with` is undefined for some numbers for which `without` is not.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(FlagTest, OnlyTheOldVersionMayBeUndefinedOnItsOwn) {
   auto [with, without] = GetParam();
   auto body = [](std::string_view instruction) {
@@ -137,6 +149,7 @@ TEST_P(FlagTest, OnlyTheOldVersionMayBeUndefinedOnItsOwn) {
   EXPECT_THAT(now, Contains(HasSubstr("may do what is not defined")));
 }
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Machine, FlagTest,
     testing::Values(
@@ -168,6 +181,7 @@ class PromiseTest : public testing::TestWithParam<Pair> {};
 
 // What the old version is undefined for says nothing of other numbers, for
 // which the new one is.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(PromiseTest, OnePromiseIsNotAnother) {
   auto [before, now] = GetParam();
   ASSERT_OK_AND_ASSIGN(auto same, Failures(now, now));
@@ -176,6 +190,7 @@ TEST_P(PromiseTest, OnePromiseIsNotAnother) {
   EXPECT_THAT(failures, Contains(HasSubstr("may do what is not defined")));
 }
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Machine, PromiseTest,
     testing::Values(
@@ -213,6 +228,7 @@ class EndTest : public testing::TestWithParam<Pair> {};
 
 // `now` passes the end of a variable or a table, which `before` does not. What
 // is past the end is never read, so only the end tells them apart.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(EndTest, OnlyTheOldVersionMayPassIt) {
   auto body = [](std::string_view instructions) {
     return absl::StrCat("%x = alloca [2 x i32]\n  ", instructions,
@@ -227,13 +243,17 @@ TEST_P(EndTest, OnlyTheOldVersionMayPassIt) {
 
 // A variable that is smaller than it was.
 TEST(MachineTest, TheEndIsThatOfTheNewVersion) {
+  constexpr std::string_view kCopies =
+      "call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %x, i64 %w, i1 false)";
   for (std::string_view uses :
-       {"%c = getelementptr inbounds i8, ptr %x, i64 %w",
-        "%c = getelementptr i8, ptr %x, i64 %w\n  store i8 1, ptr %c",
-        "%c = getelementptr i8, ptr %x, i64 %w\n  %d = load i8, ptr %c",
-        "call void @llvm.memset.p0.i64(ptr %x, i8 0, i64 %w, i1 false)",
-        "call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %x, i64 %w, "
-        "i1 false)"}) {
+       {std::string_view("%c = getelementptr inbounds i8, ptr %x, i64 %w"),
+        std::string_view(
+            "%c = getelementptr i8, ptr %x, i64 %w\n  store i8 1, ptr %c"),
+        std::string_view(
+            "%c = getelementptr i8, ptr %x, i64 %w\n  %d = load i8, ptr %c"),
+        std::string_view(
+            "call void @llvm.memset.p0.i64(ptr %x, i8 0, i64 %w, i1 false)"),
+        kCopies}) {
     SCOPED_TRACE(uses);
     auto body = [&](std::string_view size) {
       return absl::StrCat("%x = alloca [", size, " x i8]\n  ", uses,
@@ -266,6 +286,7 @@ TEST(MachineTest, ANameSaysNothingOfTheValue) {
 constexpr std::string_view kClear =
     "call void @llvm.memset.p0.i64(ptr %x, i8 0, i64 8, i1 false)\n  ";
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Machine, EndTest,
     testing::Values(
@@ -299,6 +320,7 @@ INSTANTIATE_TEST_SUITE_P(
 
 class SameTest : public testing::TestWithParam<Pair> {};
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(SameTest, IsProven) {
   ASSERT_OK_AND_ASSIGN(auto failures,
                        Failures(GetParam().before, GetParam().now));
@@ -307,17 +329,19 @@ TEST_P(SameTest, IsProven) {
 
 struct Itself {
   std::string_view body;
-  std::string_view spec = "";
+  std::string_view spec = {};
 };
 
 class ItselfTest : public testing::TestWithParam<Itself> {};
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(ItselfTest, IsTheSame) {
   auto [body, spec] = GetParam();
   ASSERT_OK_AND_ASSIGN(auto failures, Failures(body, body, spec));
   EXPECT_THAT(failures, IsEmpty());
 }
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Machine, ItselfTest,
     testing::Values(
@@ -438,6 +462,7 @@ INSTANTIATE_TEST_SUITE_P(
                "two:\n  %d = load i32, ptr %x\n  ret i32 %d",
                "holds f is_seven two"}));
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Machine, SameTest,
     testing::Values(
@@ -464,12 +489,14 @@ INSTANTIATE_TEST_SUITE_P(
 
 class DiffersTest : public testing::TestWithParam<Pair> {};
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(DiffersTest, IsNotProven) {
   ASSERT_OK_AND_ASSIGN(auto failures,
                        Failures(GetParam().before, GetParam().now));
   EXPECT_THAT(failures, Not(IsEmpty()));
 }
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Machine, DiffersTest,
     testing::Values(Pair{"ret i32 %a", "ret i32 undef"},
@@ -484,18 +511,20 @@ INSTANTIATE_TEST_SUITE_P(
 struct Unknown {
   std::string_view body;
   std::string_view why;
-  std::string_view spec = "";
+  std::string_view spec = {};
 };
 
 class UnknownTest : public testing::TestWithParam<Unknown> {};
 
 // What the tool does not know is not proven, even if both have it.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(UnknownTest, IsNotProven) {
   auto [body, why, spec] = GetParam();
   ASSERT_OK_AND_ASSIGN(auto failures, Failures(body, body, spec));
   EXPECT_THAT(failures, Contains(HasSubstr(why)));
 }
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Machine, UnknownTest,
     testing::Values(
@@ -716,8 +745,9 @@ TEST(MachineTest, AFailureSaysInWhatItIs) {
   constexpr std::string_view kCalls =
       "%c = call i32 @inner(i32 %a)\n  ret i32 %c";
   std::string wrong = With(kCalls);
-  size_t at = wrong.find("ret i32 %x");
-  wrong.replace(at, 10, "%y = add nsw i32 %x, 1\n  ret i32 %x");
+  constexpr std::string_view kReturns = "ret i32 %x";
+  size_t at = wrong.find(kReturns);
+  wrong.replace(at, kReturns.size(), "%y = add nsw i32 %x, 1\n  ret i32 %x");
   ASSERT_OK_AND_ASSIGN(Module before, ParseModule(With(kCalls)));
   ASSERT_OK_AND_ASSIGN(Module now, ParseModule(wrong));
   ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("inline inner"));
@@ -729,4 +759,4 @@ TEST(MachineTest, AFailureSaysInWhatItIs) {
 }
 
 }  // namespace
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

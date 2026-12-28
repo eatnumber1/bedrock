@@ -25,7 +25,7 @@
 #include "bedrock/equivalence/program.h"
 #include "bedrock/equivalence/term.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
 // What the names of numbers and memories begin with that nobody has set. No
 // name of a program begins so (ir.cc).
@@ -66,7 +66,7 @@ struct Path {
   absl::flat_hash_map<TermRef, bool> known = {};
   absl::flat_hash_map<TermRef, TermRef> numbers = {};
   // What the old version did that may be undefined: the new one may do it too.
-  absl::flat_hash_set<std::pair<std::string, std::vector<TermRef>>> done = {};
+  absl::btree_map<std::string, std::vector<std::vector<TermRef>>> done = {};
   // The structs, by type and address, of which the old version used a member.
   // They are there as a whole.
   absl::btree_set<std::pair<std::string, TermRef>> structs = {};
@@ -105,6 +105,11 @@ struct Event {
 // What the machine asks of the proof.
 class Oracle {
  public:
+  Oracle() = default;
+  Oracle(const Oracle &) = delete;
+  Oracle &operator=(const Oracle &) = delete;
+  Oracle(Oracle &&) = delete;
+  Oracle &operator=(Oracle &&) = delete;
   virtual ~Oracle();
   // Whether `goal` holds wherever the facts of `path` do.
   virtual absl::StatusOr<bool> Proves(const Path &path, TermRef goal) = 0;
@@ -131,9 +136,9 @@ class Runner {
   absl::Status Run(Machine machine, Path path, Next next);
 
   // A machine at the begin of `function`.
-  Machine Enter(Version version, const Function &function,
-                std::span<const TermRef> arguments, TermRef memory,
-                std::vector<TermRef> fields);
+  static Machine Enter(Version version, const Function &function,
+                       std::span<const TermRef> arguments, TermRef memory,
+                       std::vector<TermRef> fields);
 
   // Adds that `condition` is `value`.
   void Assume(Path &path, TermRef condition, bool value);
@@ -149,7 +154,7 @@ class Runner {
   void ClearField(Machine &machine, size_t field, TermRef address,
                   std::span<const Program::Span> spans);
 
-  std::string Place(const Machine &machine) const;
+  static std::string Place(const Machine &machine);
   // Whether `address` is that of a field with a memory of its own, or in it.
   bool IsOfField(TermRef address) const;
   // That who calls the function of the last frame knows that it writes `field`,
@@ -203,6 +208,16 @@ class Runner {
                                    std::span<const Value> values);
   // Makes a variable, and returns its address.
   TermRef Allocate(Machine &machine, const Instruction &instruction);
+  // What a comparison, and what a cast, gives.
+  TermRef Compared(const Machine &machine, const Instruction &instruction);
+  absl::StatusOr<TermRef> Converted(Machine &machine, Path &path,
+                                    const Instruction &instruction);
+  // What a `ret` gives, if anything. What was on the stack is gone then.
+  const Term *absl_nullable Leave(Machine &machine,
+                                  const Instruction &instruction);
+  // Begins `callee`, by a call that `event` tells of.
+  absl::Status GoIn(Machine &machine, Path &path, const Function &callee,
+                    const Event &event, const Instruction &call);
   absl::Status Step(Machine &machine, Path &path,
                     const Instruction &instruction);
   absl::StatusOr<TermRef> Arithmetic(Machine &machine, Path &path,
@@ -265,7 +280,7 @@ class Runner {
   // that is known.
   void Renew(Machine &machine, const std::string &name);
   static bool IsPredicate(const Machine &machine);
-  std::string LocalName(size_t frame, std::string_view name) const;
+  static std::string LocalName(size_t frame, std::string_view name);
 
   const Program &program_;
   Terms &terms_;
@@ -281,6 +296,6 @@ class Runner {
   absl::flat_hash_set<TermRef> kept_;
 };
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_MACHINE_H_

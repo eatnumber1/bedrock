@@ -21,7 +21,7 @@
 #include "gtest/gtest.h"
 #include "re2/re2.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 namespace {
 
 using ::testing::ElementsAre;
@@ -87,7 +87,8 @@ entry:
 
 // Where each token of `text` is: a word with its mark, a text, or a mark.
 std::vector<std::pair<size_t, size_t>> TokensOf(std::string_view text) {
-  static const LazyRE2 kToken = {R"re(([%@c]?"[^"]*"|[%@]?[-\w.]+|\S))re"};
+  static const LazyRE2 kToken = {.pattern_ =
+                                     R"re(([%@c]?"[^"]*"|[%@]?[-\w.]+|\S))re"};
   std::vector<std::pair<size_t, size_t>> tokens;
   std::string_view rest = text;
   std::string_view token;
@@ -130,7 +131,7 @@ TEST(ParseModuleTest, AWrongTokenIsAnErrorWhereverItIs) {
 TEST(ParseModuleTest, ATextThatEndsTooEarlyIsAnError) {
   size_t begin_of_last = kEach.rfind("define");
   for (auto [begin, size] : TokensOf(kEach)) {
-    if (kEach.substr(0, begin).ends_with("\n") &&
+    if (kEach.substr(0, begin).ends_with('\n') &&
         (begin <= kEach.find("define") || begin == begin_of_last)) {
       continue;
     }
@@ -141,12 +142,14 @@ TEST(ParseModuleTest, ATextThatEndsTooEarlyIsAnError) {
 
 class UnknownTest : public testing::TestWithParam<std::string_view> {};
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(UnknownTest, IsAnError) {
   absl::StatusOr<Module> module = ParseModule(WithBody(GetParam()));
   EXPECT_FALSE(module.ok());
-  EXPECT_THAT(module.status().message(), HasSubstr("line 3"));
+  EXPECT_THAT(absl::StrCat(module.status()), HasSubstr("line 3"));
 }
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     ParseModuleTest, UnknownTest,
     testing::Values(
@@ -202,6 +205,7 @@ TEST(ParseModuleTest, SkipsWhatChangesNothing) {
 
 class WrongModuleTest : public testing::TestWithParam<std::string_view> {};
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(WrongModuleTest, IsAnError) {
   EXPECT_FALSE(ParseModule(absl::StrCat("%struct.a = type { i32, [2 x i8] }\n"
                                         "@a = global i32 0\n",
@@ -209,6 +213,7 @@ TEST_P(WrongModuleTest, IsAnError) {
                    .ok());
 }
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     ParseModuleTest, WrongModuleTest,
     testing::Values(
@@ -261,4 +266,4 @@ INSTANTIATE_TEST_SUITE_P(
         "define void @f() {\nentry:\n  ret void more\n}"));
 
 }  // namespace
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

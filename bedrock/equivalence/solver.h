@@ -11,10 +11,11 @@
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
 // What `!mutex_` below, for -Wthread-safety-negative, needs: an operator! that
 // answers the mutex itself, which absl::Mutex lacks. Nothing calls it.
+// NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter): so it wants it.
 inline const absl::Mutex &operator!(const absl::Mutex &mutex) { return mutex; }
 
 enum class Answer { kHolds, kFails, kUnknown };
@@ -28,6 +29,10 @@ class Solver {
 
   explicit Solver(std::string path, int steps_of_long = kStepsOfLong)
       : path_(std::move(path)), steps_of_long_(steps_of_long) {}
+  Solver(const Solver &) = delete;
+  Solver &operator=(const Solver &) = delete;
+  Solver(Solver &&) = delete;
+  Solver &operator=(Solver &&) = delete;
   virtual ~Solver() = default;
 
   // Whether nothing makes the assertions of `question` true. The answer is the
@@ -44,6 +49,6 @@ class Solver {
   absl::flat_hash_map<std::string, Answer> known_ ABSL_GUARDED_BY(mutex_);
 };
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_SOLVER_H_

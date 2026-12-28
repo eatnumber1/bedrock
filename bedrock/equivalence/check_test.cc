@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -21,15 +22,15 @@
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/spec.h"
+#include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 namespace {
 
 using ::testing::Contains;
-using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -47,7 +48,7 @@ class FailingSolver : public Solver {
   explicit FailingSolver(int left) : Solver(Z3_PATH), left_(left) {}
   absl::StatusOr<Answer> Ask(const std::string &question,
                              Effort effort) override {
-    if (left_-- <= 0) return absl::InternalError("no solver");
+    if (left_-- <= 0) return InternalErrorBuilder() << "no solver";
     return Solver::Ask(question, effort);
   }
 
@@ -78,7 +79,7 @@ void EndsWhereverTheSolverFails(std::string_view before, std::string_view now,
   absl::Status status = absl::InternalError("not run");
   for (int left = 0; !status.ok(); ++left) {
     status = CompareTexts(before, now, spec, left).status();
-    if (!status.ok()) EXPECT_THAT(status.message(), HasSubstr("no solver"));
+    if (!status.ok()) EXPECT_THAT(absl::StrCat(status), HasSubstr("no solver"));
   }
 }
 
@@ -101,6 +102,7 @@ struct Versions {
 
 class VersionsTest : public testing::TestWithParam<Versions> {};
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(VersionsTest, AreNotTheSame) {
   auto [before, now, why, spec] = GetParam();
   ASSERT_OK_AND_ASSIGN(Report same, CompareTexts(before, before, spec));
@@ -396,8 +398,8 @@ entry:
 
 // For all of the run.
 std::string_view Kept(std::string text) {
-  static auto &kept = *new std::deque<std::string>;
-  return kept.emplace_back(std::move(text));
+  static absl::NoDestructor<std::deque<std::string>> kept;
+  return kept->emplace_back(std::move(text));
 }
 
 std::string_view Joined(std::string_view first, std::string_view second) {
@@ -745,9 +747,18 @@ two:
 }
 )";
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Check, VersionsTest,
     testing::Values(
+        // A number less than 0 does not fit.
+        Versions{"define i32 @f(i32 %a) {\nentry:\n"
+                 "  %w = sext i32 %a to i64\n"
+                 "  %c = trunc i64 %w to i32\n  ret i32 %c\n}\n",
+                 "define i32 @f(i32 %a) {\nentry:\n"
+                 "  %w = sext i32 %a to i64\n"
+                 "  %c = trunc nuw i64 %w to i32\n  ret i32 %c\n}\n",
+                 "may do what is not defined"},
         Versions{kOne, "", "only one version has it"},
         Versions{kOne,
                  "define i32 @f(i32 %a, i32 %b) {\nentry:\n  ret i32 1\n}\n",
@@ -874,6 +885,7 @@ struct Same {
 
 class SameTest : public testing::TestWithParam<Same> {};
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(SameTest, IsProven) {
   auto [before, now, spec] = GetParam();
   ASSERT_OK_AND_ASSIGN(Report report, CompareTexts(before, now, spec));
@@ -1472,18 +1484,16 @@ TEST(CheckTest, ALoopMayBeInAnotherDepthOfCalls) {
   ASSERT_OK_AND_ASSIGN(report, CompareTexts(now, before, kSpec));
   EXPECT_THAT(FailuresOf(report), IsEmpty());
   // The old one has a loop of its own, too, which comes later.
-  std::string own(kLoops);
-  own.replace(own.find("@loops"), 6, "@f");
-  own.replace(own.find("i32 %n)"), 7, "i32 %n0)");
-  own.replace(own.find("entry:\n"), 7,
-              "entry:\n  %n = call i32 @loops(i32 %n0)\n");
-  std::string only = own;
-  only.replace(only.find("call i32 @loops(i32 %n0)"), 24, "add i32 %n0, 0");
+  std::string own(
+      Changed(Changed(kLoops, "@loops", "@f"), "i32 %n)", "i32 %n0)"));
+  own = Changed(own, "entry:\n", "entry:\n  %n = call i32 @loops(i32 %n0)\n");
+  std::string only(Changed(own, "call i32 @loops(i32 %n0)", "add i32 %n0, 0"));
   ASSERT_OK_AND_ASSIGN(
       report, CompareTexts(Both(kLoops, own), Both(kLoops, only), kSpec));
   EXPECT_THAT(FailuresOf(report), Not(IsEmpty()));
 }
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Check, SameTest,
     testing::Values(
@@ -1556,11 +1566,12 @@ struct Unproven {
 
 class UnprovenTest : public testing::TestWithParam<Unproven> {};
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(UnprovenTest, IsNotProven) {
   auto [program, spec, why] = GetParam();
   absl::StatusOr<Report> report = CompareTexts(program, program, spec);
   if (!report.ok()) {
-    EXPECT_THAT(report.status().message(), HasSubstr(why));
+    EXPECT_THAT(absl::StrCat(report.status()), HasSubstr(why));
     return;
   }
   EXPECT_THAT(FailuresOf(*report), Contains(HasSubstr(why)));
@@ -1704,6 +1715,7 @@ out:
 }
 )";
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Check, UnprovenTest,
     testing::Values(
@@ -2032,4 +2044,4 @@ TEST(CheckTest, NothingIsNoProof) {
 }
 
 }  // namespace
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

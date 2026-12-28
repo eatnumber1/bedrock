@@ -2,6 +2,7 @@
 #include "bedrock/equivalence/term.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -12,7 +13,9 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/hash/hash.h"
@@ -20,11 +23,14 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
+// NOLINTBEGIN(misc-no-recursion): it goes as deep as terms are in terms.
 namespace {
 
+// source: C's char on every target of ours, 8 bits.
 constexpr int kByte = 8;
+// source: the System V ABI of x86-64: an address has 64 bits.
 constexpr int kAddress = 64;
 
 bool IsCommutative(Op op) {
@@ -32,45 +38,54 @@ bool IsCommutative(Op op) {
          op == Op::kMultiply;
 }
 
+// What Compute says of the shifts.
+bool ComputeShift(Op op, int width, uint64_t a, uint64_t b, uint64_t &result) {
+  auto shift = static_cast<int>(std::min<uint64_t>(b, kAddress));
+  if (shift >= width) return false;
+  if (op == Op::kShiftLeft) {
+    result = a << shift;
+    return true;
+  }
+  if (op == Op::kShiftRight) {
+    result = a >> shift;
+    return true;
+  }
+  if (op == Op::kArithmeticShiftRight) {
+    result = static_cast<uint64_t>(SignedBits(a, width) >> shift);
+    return true;
+  }
+  return false;
+}
+
 // What `op` makes of two numbers, if that is defined.
 bool Compute(Op op, int width, uint64_t a, uint64_t b, uint64_t &result) {
-  auto shift = static_cast<int>(std::min<uint64_t>(b, kAddress));
-  switch (op) {
-    case Op::kMultiply:
-      result = a * b;
-      return true;
-    case Op::kUnsignedDivide:
-      if (b == 0) return false;
-      result = a / b;
-      return true;
-    case Op::kUnsignedRemainder:
-      if (b == 0) return false;
-      result = a % b;
-      return true;
-    case Op::kAnd:
-      result = a & b;
-      return true;
-    case Op::kOr:
-      result = a | b;
-      return true;
-    case Op::kXor:
-      result = a ^ b;
-      return true;
-    case Op::kShiftLeft:
-      if (shift >= width) return false;
-      result = a << shift;
-      return true;
-    case Op::kShiftRight:
-      if (shift >= width) return false;
-      result = a >> shift;
-      return true;
-    case Op::kArithmeticShiftRight:
-      if (shift >= width) return false;
-      result = static_cast<uint64_t>(SignedBits(a, width) >> shift);
-      return true;
-    default:
-      return false;
+  if (op == Op::kMultiply) {
+    result = a * b;
+    return true;
   }
+  if (op == Op::kUnsignedDivide) {
+    if (b == 0) return false;
+    result = a / b;
+    return true;
+  }
+  if (op == Op::kUnsignedRemainder) {
+    if (b == 0) return false;
+    result = a % b;
+    return true;
+  }
+  if (op == Op::kAnd) {
+    result = a & b;
+    return true;
+  }
+  if (op == Op::kOr) {
+    result = a | b;
+    return true;
+  }
+  if (op == Op::kXor) {
+    result = a ^ b;
+    return true;
+  }
+  return ComputeShift(op, width, a, b, result);
 }
 
 // The number and the values of it where `term`, a wider bit, is one, if it is
@@ -80,8 +95,8 @@ std::optional<std::pair<TermRef, std::vector<uint64_t>>> ValuesOf(
   if (term->op != Op::kZeroExtend || term->arguments[0]->width != 1) {
     return std::nullopt;
   }
-  std::optional<TermRef> number;
-  std::vector<uint64_t> values;
+  const Term *absl_nullable number = nullptr;
+  absl::btree_set<uint64_t> values;
   std::vector<TermRef> open = {term->arguments[0]};
   while (!open.empty()) {
     TermRef at = open.back();
@@ -91,15 +106,14 @@ std::optional<std::pair<TermRef, std::vector<uint64_t>>> ValuesOf(
       continue;
     }
     if (at->op != Op::kEqual || !IsConstant(at->arguments[1]) ||
-        (number.has_value() && number != at->arguments[0])) {
+        (number != nullptr && number != at->arguments[0])) {
       return std::nullopt;
     }
     number = at->arguments[0];
-    values.push_back(at->arguments[1]->value);
+    values.insert(at->arguments[1]->value);
   }
-  absl::c_sort(values);
-  values.erase(std::unique(values.begin(), values.end()), values.end());
-  return std::pair(*number, std::move(values));
+  return std::pair(&*number,
+                   std::vector<uint64_t>(values.begin(), values.end()));
 }
 
 }  // namespace
@@ -194,11 +208,12 @@ void Terms::JoinValues(int width, Parts &parts) {
   std::vector<TermRef> numbers;
   Parts joined;
   for (size_t i = 0; i < parts.size(); ++i) {
-    if (!found[i].has_value()) {
+    const auto &of_part = found[i];
+    if (!of_part.has_value()) {
       joined.push_back(parts[i]);
       continue;
     }
-    const auto &[number, values] = *found[i];
+    const auto &[number, values] = *of_part;
     auto [times, is_new] = times_of.try_emplace(number);
     if (is_new) numbers.push_back(number);
     for (uint64_t value : values) times->second[value] += parts[i].second;
@@ -296,7 +311,7 @@ TermRef Terms::Binary(Op op, TermRef a, TermRef b) {
     }
     if (op == Op::kAnd && b->value == all) return a;
     if (op == Op::kOr && b->value == all) return b;
-    if (op == Op::kShiftLeft && b->value < static_cast<uint64_t>(width)) {
+    if (op == Op::kShiftLeft && std::cmp_less(b->value, width)) {
       return Multiply(a, Constant(width, uint64_t{1} << b->value));
     }
     // Two exclusive ors with a constant, such as Not(Not(a)).
@@ -490,62 +505,49 @@ std::vector<TermRef> Terms::SmallNumbers(std::span<const TermRef> facts,
   return numbers;
 }
 
+TermRef Terms::ReplaceInMany(Others &others, TermRef term) {
+  std::vector<TermRef> parts;
+  parts.reserve(term->arguments.size());
+  for (TermRef argument : term->arguments) {
+    parts.push_back(ReplaceIn(others, argument));
+  }
+  if (term->op == Op::kLoad || term->op == Op::kStore) {
+    if (parts == term->arguments) return term;
+    return term->op == Op::kLoad ? Load(parts[0], parts[1], term->width)
+                                 : Store(parts[0], parts[1], parts[2]);
+  }
+  uint64_t constant = term->value;
+  Parts sum;
+  for (size_t i = 0; i < parts.size(); ++i) {
+    Split(parts[i], term->coefficients[i], constant, sum);
+  }
+  return Linear(term->width, constant, std::move(sum));
+}
+
 TermRef Terms::ReplaceIn(Others &others, TermRef term) {
   if (auto found = others.find(term); found != others.end()) {
     return found->second;
   }
   auto part = [&](size_t i) { return ReplaceIn(others, term->arguments[i]); };
   TermRef made = term;
-  switch (term->op) {
-    case Op::kLoad:
-    case Op::kStore: {
-      bool is_same = true;
-      std::vector<TermRef> parts;
-      for (size_t i = 0; i < term->arguments.size(); ++i) {
-        parts.push_back(part(i));
-        is_same &= parts.back() == term->arguments[i];
-      }
-      if (is_same) break;
-      made = term->op == Op::kLoad ? Load(parts[0], parts[1], term->width)
-                                   : Store(parts[0], parts[1], parts[2]);
-      break;
-    }
-    case Op::kLinear: {
-      uint64_t constant = term->value;
-      Parts parts;
-      for (size_t i = 0; i < term->arguments.size(); ++i) {
-        Split(part(i), term->coefficients[i], constant, parts);
-      }
-      made = Linear(term->width, constant, std::move(parts));
-      break;
-    }
-    case Op::kAnd:
-    case Op::kOr:
-    case Op::kXor:
-      made = Binary(term->op, part(0), part(1));
-      break;
-    case Op::kEqual:
-      made = Equal(part(0), part(1));
-      break;
-    case Op::kUnsignedLess:
-    case Op::kSignedLess:
-      made = Less(term->op, part(0), part(1));
-      break;
-    case Op::kChoose:
-      made = Choose(part(0), part(1), part(2));
-      break;
-    case Op::kZeroExtend:
-      made = ZeroExtend(part(0), term->width);
-      break;
-    case Op::kSignExtend:
-      made = SignExtend(part(0), term->width);
-      break;
-    case Op::kExtract:
-      made = Extract(part(0), static_cast<int>(term->value), term->width);
-      break;
-    default:
-      // Left as it is, which is right too.
-      break;
+  if (term->op == Op::kLoad || term->op == Op::kStore ||
+      term->op == Op::kLinear) {
+    made = ReplaceInMany(others, term);
+  } else if (term->op == Op::kAnd || term->op == Op::kOr ||
+             term->op == Op::kXor) {
+    made = Binary(term->op, part(0), part(1));
+  } else if (term->op == Op::kEqual) {
+    made = Equal(part(0), part(1));
+  } else if (term->op == Op::kUnsignedLess || term->op == Op::kSignedLess) {
+    made = Less(term->op, part(0), part(1));
+  } else if (term->op == Op::kChoose) {
+    made = Choose(part(0), part(1), part(2));
+  } else if (term->op == Op::kZeroExtend) {
+    made = ZeroExtend(part(0), term->width);
+  } else if (term->op == Op::kSignExtend) {
+    made = SignExtend(part(0), term->width);
+  } else if (term->op == Op::kExtract) {
+    made = Extract(part(0), static_cast<int>(term->value), term->width);
   }
   others.insert_or_assign(term, made);
   return made;
@@ -644,8 +646,8 @@ TermRef Terms::Load(TermRef memory, TermRef address, int width) {
     }
     if (distance->value + size > length) break;
     if (memory->op == Op::kCopy) {
-      address = Add(memory->arguments[3], distance);
-      memory = memory->arguments[2];
+      address = Add(memory->arguments[kReadAddress], distance);
+      memory = memory->arguments[kReadMemory];
       continue;
     }
     if (!is_bytes) return last;
@@ -688,52 +690,15 @@ TermRef Terms::Copy(TermRef memory, TermRef to, TermRef from_memory,
 namespace {
 
 std::string_view NameOf(Op op) {
-  switch (op) {
-    case Op::kMultiply:
-      return "bvmul";
-    case Op::kUnsignedDivide:
-      return "bvudiv";
-    case Op::kUnsignedRemainder:
-      return "bvurem";
-    case Op::kSignedDivide:
-      return "bvsdiv";
-    case Op::kSignedRemainder:
-      return "bvsrem";
-    case Op::kAnd:
-      return "bvand";
-    case Op::kOr:
-      return "bvor";
-    case Op::kXor:
-      return "bvxor";
-    case Op::kShiftLeft:
-      return "bvshl";
-    case Op::kShiftRight:
-      return "bvlshr";
-    case Op::kArithmeticShiftRight:
-      return "bvashr";
-    case Op::kEqual:
-      return "=";
-    case Op::kUnsignedLess:
-      return "bvult";
-    case Op::kSignedLess:
-      return "bvslt";
-    case Op::kChoose:
-      return "ite";
-    case Op::kZeroExtend:
-      return "zext";
-    case Op::kSignExtend:
-      return "sext";
-    case Op::kExtract:
-      return "bits";
-    case Op::kLoad:
-      return "load";
-    case Op::kStore:
-      return "store";
-    case Op::kFill:
-      return "fill";
-    default:
-      return "copy";  // the only other one that has a name
-  }
+  // By Op. The solver has the names of most, and those without one are none of
+  // its operations.
+  static constexpr auto kNames = std::to_array<std::string_view>(
+      {"",       "",      "",      "bvmul", "bvudiv", "bvurem", "bvsdiv",
+       "bvsrem", "bvand", "bvor",  "bvxor", "bvshl",  "bvlshr", "bvashr",
+       "=",      "bvult", "bvslt", "ite",   "zext",   "sext",   "bits",
+       "load",   "",      "",      "store", "fill",   "copy"});
+  static_assert(kNames.size() == static_cast<size_t>(Op::kCopy) + 1);
+  return kNames[static_cast<size_t>(op)];
 }
 
 std::string MemorySort(int cell) {
@@ -837,11 +802,13 @@ class SmtWriter {
   // soon as it is made, for which the solver takes a minute otherwise.
   static std::vector<size_t> BySubject(const Term &sum) {
     std::vector<std::pair<int, size_t>> order;
+    order.reserve(sum.arguments.size());
     for (size_t i = 0; i < sum.arguments.size(); ++i) {
       order.emplace_back(Subject(sum.arguments[i])->id, i);
     }
     absl::c_sort(order);
     std::vector<size_t> parts;
+    parts.reserve(order.size());
     for (auto [subject, i] : order) parts.push_back(i);
     return parts;
   }
@@ -859,72 +826,79 @@ class SmtWriter {
     return sum;
   }
 
+  static std::string LoadBody(const Term &term) {
+    if (CellOf(term.arguments[0]) != 0) {
+      return absl::StrFormat("(select %s %s)", Name(term.arguments[0]),
+                             Name(term.arguments[1]));
+    }
+    std::string bytes;
+    for (int i = (term.width / kByte) - 1; i >= 0; --i) {
+      absl::StrAppendFormat(&bytes, " (select %s (bvadd %s %s))",
+                            Name(term.arguments[0]), Name(term.arguments[1]),
+                            Number(kAddress, static_cast<uint64_t>(i)));
+    }
+    return term.width == kByte ? bytes.substr(1)
+                               : absl::StrCat("(concat", bytes, ")");
+  }
+
+  static std::string StoreBody(const Term &term) {
+    if (CellOf(&term) != 0) {
+      return absl::StrFormat("(store %s %s %s)", Name(term.arguments[0]),
+                             Name(term.arguments[1]), Name(term.arguments[2]));
+    }
+    std::string memory = Name(term.arguments[0]);
+    TermRef value = term.arguments[2];
+    for (int i = 0; i < value->width / kByte; ++i) {
+      memory = absl::StrFormat(
+          "(store %s (bvadd %s %s) ((_ extract %d %d) %s))", memory,
+          Name(term.arguments[1]), Number(kAddress, static_cast<uint64_t>(i)),
+          (i * kByte) + kByte - 1, i * kByte, Name(term.arguments[2]));
+    }
+    return memory;
+  }
+
   static std::string Body(TermRef term) {
     auto argument = [term](size_t i) { return Name(term->arguments[i]); };
-    switch (term->op) {
-      case Op::kLinear:
-        return SumOf(*term);
-      case Op::kEqual:
-      case Op::kUnsignedLess:
-      case Op::kSignedLess:
-        return absl::StrFormat("(ite (%s %s %s) (_ bv1 1) (_ bv0 1))",
-                               NameOf(term->op), argument(0), argument(1));
-      case Op::kChoose:
-        return absl::StrFormat("(ite (= %s (_ bv1 1)) %s %s)", argument(0),
-                               argument(1), argument(2));
-      case Op::kZeroExtend:
-      case Op::kSignExtend:
-        return absl::StrFormat(
-            "((_ %s %d) %s)",
-            term->op == Op::kZeroExtend ? "zero_extend" : "sign_extend",
-            term->width - term->arguments[0]->width, argument(0));
-      case Op::kExtract:
-        return absl::StrFormat("((_ extract %d %d) %s)",
-                               static_cast<int>(term->value) + term->width - 1,
-                               term->value, argument(0));
-      case Op::kLoad: {
-        if (CellOf(term->arguments[0]) != 0) {
-          return absl::StrFormat("(select %s %s)", argument(0), argument(1));
-        }
-        std::string bytes;
-        for (int i = term->width / kByte - 1; i >= 0; --i) {
-          absl::StrAppendFormat(&bytes, " (select %s (bvadd %s %s))",
-                                argument(0), argument(1),
-                                Number(kAddress, static_cast<uint64_t>(i)));
-        }
-        return term->width == kByte ? bytes.substr(1)
-                                    : absl::StrCat("(concat", bytes, ")");
-      }
-      case Op::kStore: {
-        if (CellOf(term) != 0) {
-          return absl::StrFormat("(store %s %s %s)", argument(0), argument(1),
-                                 argument(2));
-        }
-        std::string memory = argument(0);
-        TermRef value = term->arguments[2];
-        for (int i = 0; i < value->width / kByte; ++i) {
-          memory = absl::StrFormat(
-              "(store %s (bvadd %s %s) ((_ extract %d %d) %s))", memory,
-              argument(1), Number(kAddress, static_cast<uint64_t>(i)),
-              i * kByte + kByte - 1, i * kByte, argument(2));
-        }
-        return memory;
-      }
-      case Op::kFill:
-        return absl::StrFormat(
-            "(lambda ((a (_ BitVec 64))) (ite (bvult (bvsub a %s) %s) %s "
-            "(select %s a)))",
-            argument(1), argument(2), argument(3), argument(0));
-      case Op::kCopy:
-        return absl::StrFormat(
-            "(lambda ((a (_ BitVec 64))) (ite (bvult (bvsub a %s) %s) (select "
-            "%s (bvadd %s (bvsub a %s))) (select %s a)))",
-            argument(1), argument(4), argument(2), argument(3), argument(1),
-            argument(0));
-      default:
-        return absl::StrFormat("(%s %s %s)", NameOf(term->op), argument(0),
-                               argument(1));
+    if (term->op == Op::kLinear) {
+      return SumOf(*term);
     }
+    if (term->op == Op::kEqual || term->op == Op::kUnsignedLess ||
+        term->op == Op::kSignedLess) {
+      return absl::StrFormat("(ite (%s %s %s) (_ bv1 1) (_ bv0 1))",
+                             NameOf(term->op), argument(0), argument(1));
+    }
+    if (term->op == Op::kChoose) {
+      return absl::StrFormat("(ite (= %s (_ bv1 1)) %s %s)", argument(0),
+                             argument(1), argument(2));
+    }
+    if (term->op == Op::kZeroExtend || term->op == Op::kSignExtend) {
+      return absl::StrFormat(
+          "((_ %s %d) %s)",
+          term->op == Op::kZeroExtend ? "zero_extend" : "sign_extend",
+          term->width - term->arguments[0]->width, argument(0));
+    }
+    if (term->op == Op::kExtract) {
+      return absl::StrFormat("((_ extract %d %d) %s)",
+                             static_cast<int>(term->value) + term->width - 1,
+                             term->value, argument(0));
+    }
+    if (term->op == Op::kLoad) return LoadBody(*term);
+    if (term->op == Op::kStore) return StoreBody(*term);
+    if (term->op == Op::kFill) {
+      return absl::StrFormat(
+          "(lambda ((a (_ BitVec 64))) (ite (bvult (bvsub a %s) %s) %s "
+          "(select %s a)))",
+          argument(1), argument(2), argument(kFillNumber), argument(0));
+    }
+    if (term->op == Op::kCopy) {
+      return absl::StrFormat(
+          "(lambda ((a (_ BitVec 64))) (ite (bvult (bvsub a %s) %s) (select "
+          "%s (bvadd %s (bvsub a %s))) (select %s a)))",
+          argument(1), argument(kReadSize), argument(kReadMemory),
+          argument(kReadAddress), argument(1), argument(0));
+    }
+    return absl::StrFormat("(%s %s %s)", NameOf(term->op), argument(0),
+                           argument(1));
   }
 
   std::string &out_;
@@ -934,32 +908,37 @@ class SmtWriter {
 
 }  // namespace
 
+namespace {
+
+// What Text gives of a sum.
+std::string TextOfSum(TermRef term, int depth) {
+  std::string sum;
+  for (size_t i = 0; i < term->arguments.size(); ++i) {
+    int64_t factor = SignedBits(term->coefficients[i], term->width);
+    absl::StrAppend(&sum, i == 0 ? "" : " + ",
+                    factor == 1 ? "" : absl::StrCat(factor, "*"),
+                    Text(term->arguments[i], depth - 1));
+  }
+  if (term->value != 0) {
+    absl::StrAppend(&sum, " + ", SignedBits(term->value, term->width));
+  }
+  return absl::StrCat("(", sum, ")");
+}
+
+}  // namespace
+
 std::string Text(TermRef term, int depth) {
-  switch (term->op) {
-    case Op::kConstant:
-      return absl::StrCat(SignedBits(term->value, term->width));
-    case Op::kSymbol:
-    case Op::kAnyMemory:
-      return term->name;
-    case Op::kTable:
-      return absl::StrCat("table", term->value);
-    default:
-      break;
+  if (term->op == Op::kConstant) {
+    return absl::StrCat(SignedBits(term->value, term->width));
+  }
+  if (term->op == Op::kSymbol || term->op == Op::kAnyMemory) {
+    return term->name;
+  }
+  if (term->op == Op::kTable) {
+    return absl::StrCat("table", term->value);
   }
   if (depth == 0) return "...";
-  if (term->op == Op::kLinear) {
-    std::string sum;
-    for (size_t i = 0; i < term->arguments.size(); ++i) {
-      int64_t factor = SignedBits(term->coefficients[i], term->width);
-      absl::StrAppend(&sum, i == 0 ? "" : " + ",
-                      factor == 1 ? "" : absl::StrCat(factor, "*"),
-                      Text(term->arguments[i], depth - 1));
-    }
-    if (term->value != 0) {
-      absl::StrAppend(&sum, " + ", SignedBits(term->value, term->width));
-    }
-    return absl::StrCat("(", sum, ")");
-  }
+  if (term->op == Op::kLinear) return TextOfSum(term, depth);
   std::string text = absl::StrCat(NameOf(term->op), term->width, "(");
   for (size_t i = 0; i < term->arguments.size(); ++i) {
     absl::StrAppend(&text, i == 0 ? "" : ", ",
@@ -993,29 +972,31 @@ uint64_t MostWhereChosen(std::span<const TermRef> facts, const Term &choice) {
 uint64_t MostOfParts(std::span<const TermRef> facts, TermRef term) {
   uint64_t most = MostOf(term->width);
   auto of = [&](size_t i) { return Most(facts, term->arguments[i]); };
-  switch (term->op) {
-    case Op::kChoose:
-      return std::max(MostWhereChosen(facts, *term), of(2));
-    case Op::kZeroExtend:
-      return of(0);
-    case Op::kSignExtend:
-      // Without a sign bit it is the same number.
-      if (uint64_t inner = of(0);
-          inner <= MostOf(term->arguments[0]->width - 1)) {
-        return inner;
-      }
-      return most;
-    case Op::kLinear:
-      return MostOfSum(facts, *term);
-    case Op::kShiftRight:
-      if (IsConstant(term->arguments[1]) &&
-          term->arguments[1]->value < static_cast<uint64_t>(term->width)) {
-        return of(0) >> term->arguments[1]->value;
-      }
-      return most;
-    default:
-      return most;
+  if (term->op == Op::kChoose) {
+    return std::max(MostWhereChosen(facts, *term), of(2));
   }
+  if (term->op == Op::kZeroExtend) {
+    return of(0);
+  }
+  if (term->op == Op::kSignExtend) {
+    // Without a sign bit it is the same number.
+    if (uint64_t inner = of(0);
+        inner <= MostOf(term->arguments[0]->width - 1)) {
+      return inner;
+    }
+    return most;
+  }
+  if (term->op == Op::kLinear) {
+    return MostOfSum(facts, *term);
+  }
+  if (term->op == Op::kShiftRight) {
+    if (IsConstant(term->arguments[1]) &&
+        std::cmp_less(term->arguments[1]->value, term->width)) {
+      return of(0) >> term->arguments[1]->value;
+    }
+    return most;
+  }
+  return most;
 }
 
 }  // namespace
@@ -1061,8 +1042,9 @@ std::optional<std::pair<absl::int128, absl::int128>> RangeOf(
   for (size_t i = 0; i < sum->arguments.size(); ++i) {
     uint64_t most = Most(facts, sum->arguments[i]);
     int64_t times = SignedBits(sum->coefficients[i], sum->width);
-    // So that nothing below wraps either.
-    if (most > MostOf(32) || times != static_cast<int32_t>(times)) {
+    // chosen: so that nothing below wraps either.
+    constexpr int kHalf = 32;
+    if (most > MostOf(kHalf) || times != static_cast<int32_t>(times)) {
       return std::nullopt;
     }
     absl::int128 part = absl::int128(times) * most;
@@ -1185,4 +1167,6 @@ std::string Question(std::span<const TermRef> facts, TermRef goal,
   return out;
 }
 
-}  // namespace bedrock::equivalence
+// NOLINTEND(misc-no-recursion)
+
+}  // namespace bedrock

@@ -32,6 +32,10 @@ using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::StartsWith;
 
+// source: the arguments of mutants_main.
+constexpr size_t kFunction = 4;
+constexpr size_t kEach = 5;
+
 constexpr std::string_view kBefore = R"(
 %struct.a = type { i32 }
 declare void @outside()
@@ -147,7 +151,7 @@ TEST_F(CommandsTest, TheChangesOfAFunctionAreCounted) {
   ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"mutants", In("out")}));
   EXPECT_EQ(done.code, 0);
   // Every second one.
-  arguments[5] = "2";
+  arguments[kEach] = "2";
   ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, arguments));
   ASSERT_OK_AND_ASSIGN(report, ReadFileToString(In("out")));
   EXPECT_EQ(report, "found 1 of 1\n");
@@ -203,10 +207,10 @@ TEST_F(CommandsTest, AChangeIsNotFoundOnlyIfItIsNamed) {
 
 TEST_F(CommandsTest, WhatIsMissingOrWrongIsAnError) {
   // Each file in turn, once missing and once with what is none.
-  for (size_t i = 0; i < 3; ++i) {
-    for (auto [name, why] :
-         {std::pair("missing", "missing"), std::pair("wrong", "wrong")}) {
-      std::vector<std::string> names = {"before", "now", "spec"};
+  std::vector<std::string> good = {"before", "now", "spec"};
+  for (size_t i = 0; i < good.size(); ++i) {
+    for (std::string_view name : {"missing", "wrong"}) {
+      std::vector<std::string> names = good;
       names[i] = name;
       std::vector<std::string> arguments = Paths(names);
       SCOPED_TRACE(absl::StrCat(i, " ", name));
@@ -224,14 +228,14 @@ TEST_F(CommandsTest, WhatIsMissingOrWrongIsAnError) {
   ASSERT_OK_AND_ASSIGN(Outcome done, Execute(MUTANTS_PATH, mutants));
   EXPECT_THAT(done, Fails("no function none"));
   for (std::string_view each : {"0", "x"}) {
-    mutants[4] = "f";
-    mutants[5] = each;
+    mutants[kFunction] = "f";
+    mutants[kEach] = each;
     ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, mutants));
     EXPECT_THAT(done, Fails("mutants: "));
   }
   // A program that is no solver.
   mutants[0] = REPORT_PATH;
-  mutants[5] = "1";
+  mutants[kEach] = "1";
   ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, mutants));
   EXPECT_THAT(done, Fails("Z3 says: "));
   // It is only asked of the changes.

@@ -16,7 +16,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 namespace {
 
 using ::testing::ElementsAre;
@@ -83,4 +83,4 @@ TEST(OnlyForTest, KeepsWhatAFunctionMayComeTo) {
 }
 
 }  // namespace
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

@@ -29,15 +29,17 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/types/optional_ref.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/machine.h"
 #include "bedrock/equivalence/program.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/equivalence/term.h"
+#include "bedrock/status.h"
 #include "bedrock/thread.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 
 namespace {
 
@@ -64,8 +66,13 @@ bool IsReadAfter(const Frame &frame, const std::string &name) {
   return false;
 }
 
+// source: C's char on every target of ours, 8 bits.
 constexpr int kByte = 8;
+// source: the System V ABI of x86-64: an address has 64 bits.
 constexpr int kAddress = 64;
+
+// chosen: the writes since a field was last known in all of zlib are fewer.
+constexpr int kMostWrites = 20;
 
 bool IsLongSum(TermRef term) {
   // chosen: how far one element is from another has fewer.
@@ -73,21 +80,23 @@ bool IsLongSum(TermRef term) {
   return term->op == Op::kLinear && term->arguments.size() > kFewParts;
 }
 
-// The long sums in `term`, if it is made of many terms.
-absl::flat_hash_set<TermRef> LongSums(TermRef term) {
+// The long sums in `term` in the order of making, if it is made of many terms.
+std::vector<TermRef> LongSums(TermRef term) {
   // chosen: a fact on a number or two is less, and one on a sum is more.
   constexpr size_t kFewTerms = 60;
-  absl::flat_hash_set<TermRef> sums;
+  std::vector<TermRef> sums;
   absl::flat_hash_set<TermRef> seen;
   std::vector<TermRef> open = {term};
   while (!open.empty()) {
     TermRef at = open.back();
     open.pop_back();
     if (!seen.insert(at).second) continue;
-    if (IsLongSum(at)) sums.insert(at);
+    if (IsLongSum(at)) sums.push_back(at);
     open.insert(open.end(), at->arguments.begin(), at->arguments.end());
   }
-  if (seen.size() <= kFewTerms) sums.clear();
+  if (seen.size() <= kFewTerms) return {};
+  // The same each time, as the steps of the solver depend on the order.
+  absl::c_sort(sums, [](TermRef a, TermRef b) { return a->id < b->id; });
   return sums;
 }
 
@@ -126,6 +135,12 @@ std::vector<TermRef> NumbersRead(TermRef term) {
 // The blocks of two functions that stand for one another: where ways meet, a
 // loop's begin among them.
 using Pairs = std::vector<std::pair<size_t, size_t>>;
+
+struct Aligned {
+  const Function *absl_nonnull before;
+  const Function *absl_nonnull now;
+  Pairs pairs;
+};
 
 // Without the number that clang gives to a name that it had before.
 std::string_view Stem(std::string_view name) {
@@ -192,7 +207,9 @@ Pairs Align(const Function &before, const Function &now) {
     const Block &x = before.blocks[a[i]];
     const Block &y = now.blocks[b[j]];
     if (Stem(x.name) != Stem(y.name)) return 0;
-    return Shape(x) == Shape(y) ? 3 : 1;
+    // chosen: a block that is the same is worth more than two with its name.
+    constexpr int kSameShape = 3;
+    return Shape(x) == Shape(y) ? kSameShape : 1;
   };
   absl::FixedArray<std::vector<int>> best(a.size() + 1,
                                           std::vector<int>(b.size() + 1));
@@ -232,6 +249,13 @@ struct Slot {
 
   auto operator<=>(const Slot &) const = default;
 };
+
+// What `value` holds, where it is known to hold something.
+const Slot &Known(absl::optional_ref<const Slot> value) { return *value; }
+size_t Known(std::optional<size_t> value) {
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the caller knows.
+  return *value;
+}
 
 // Whether `slot` is a variable and `other` has none of its name.
 bool IsMissingIn(const Machine &other, const Slot &slot) {
@@ -292,7 +316,7 @@ class FunctionCheck : public Oracle {
       : program_(program),
         solver_(solver),
         functions_({&before, &now}),
-        case_(of_case),
+        case_(std::move(of_case)),
         all_failures_(all_failures) {}
 
   absl::Status Run();
@@ -306,7 +330,7 @@ class FunctionCheck : public Oracle {
                size_t block) override;
   void Owes(const Machine &machine, std::string_view what) override;
   void Fails(const Machine &machine, std::string_view what) override {
-    Fail(runner_.Place(machine), what);
+    Fail(Runner::Place(machine), what);
   }
   absl::StatusOr<TermRef> Learn(Path &path, size_t field,
                                 TermRef value) override;
@@ -325,8 +349,8 @@ class FunctionCheck : public Oracle {
   absl::Status Both(Machine before, Machine now, Path path);
   absl::Status Meet(const Machine &before, const Event &old_event, Machine now,
                     Path path, const Event &event);
-  absl::Status Arrive(const Machine &before, const Machine &now, Path path,
-                      const std::string &place);
+  absl::Status Arrive(const Machine &before, const Machine &now,
+                      const Path &path, const std::string &name);
   absl::Status CallBoth(Machine before, const Event &old_event, Machine now,
                         Path path, const Event &event);
   // What a call leaves of the fields.
@@ -346,7 +370,8 @@ class FunctionCheck : public Oracle {
   Pair AnyField(size_t field, bool is_any, const std::vector<TermRef> &guards);
   // The fields, each after its guard.
   std::vector<size_t> FieldOrder() const;
-  void LearnAt(Path &path, TermRef memory, TermRef address, int most = 20);
+  void LearnAt(Path &path, TermRef memory, TermRef address,
+               int most = kMostWrites);
   absl::StatusOr<bool> SameMemory(const Path &path, TermRef before,
                                   TermRef now);
   absl::StatusOr<bool> SameField(const Path &path, size_t field,
@@ -368,7 +393,7 @@ class FunctionCheck : public Oracle {
   // `term` with a number that may be any for each long sum.
   TermRef WithoutSums(TermRef term);
   // LongSums, which it finds once.
-  const absl::flat_hash_set<TermRef> &LongSumsOf(TermRef term);
+  const std::vector<TermRef> &LongSumsOf(TermRef term);
   // Whether `goal` holds whichever way each choice in it goes, by what the
   // facts say of the numbers that are read, whatever those are.
   absl::StatusOr<bool> HoldsInEachCase(std::span<const TermRef> given,
@@ -416,9 +441,7 @@ class FunctionCheck : public Oracle {
   std::optional<Case> case_;
   Terms terms_;
   Runner runner_{program_, terms_, *this};
-  absl::flat_hash_map<const Function *absl_nonnull,
-                      std::pair<const Function *absl_nonnull, Pairs>>
-      alignment_;  // by the old function
+  std::vector<Aligned> alignment_;
   std::array<absl::flat_hash_map<const Function *absl_nonnull,
                                  absl::flat_hash_set<size_t>>,
              2>
@@ -433,7 +456,7 @@ class FunctionCheck : public Oracle {
   std::vector<TermRef> past_stores_where_;
   Terms::Others past_stores_;
   bool looks_past_stores_ = false;
-  absl::flat_hash_map<TermRef, absl::flat_hash_set<TermRef>> long_sums_;
+  absl::flat_hash_map<TermRef, std::vector<TermRef>> long_sums_;
   absl::flat_hash_map<TermRef, TermRef> without_sums_;
   bool restart_ = false;
   bool all_failures_;
@@ -441,6 +464,8 @@ class FunctionCheck : public Oracle {
   FunctionReport report_;
 };
 
+// NOLINTBEGIN(misc-no-recursion): one level: PastStores does not come back
+// again.
 absl::StatusOr<bool> FunctionCheck::Proves(const Path &path, TermRef goal) {
   if (IsTrue(goal)) return true;
   if (std::optional<bool> known = runner_.Decide(path, goal);
@@ -448,10 +473,9 @@ absl::StatusOr<bool> FunctionCheck::Proves(const Path &path, TermRef goal) {
     return true;
   }
   // Where the facts hold, all of these are equal, and one may be much easier.
-  TermRef replaced = goal;
+  goal = terms_.WhereTheRestFails(goal);
+  TermRef replaced = terms_.Replace(path.facts, goal);
   auto is_easy = [&] {
-    goal = terms_.WhereTheRestFails(goal);
-    replaced = terms_.Replace(path.facts, goal);
     return absl::c_any_of(std::array{replaced, goal},
                           [&](TermRef what) {
                             return IsTrue(what) ||
@@ -466,28 +490,30 @@ absl::StatusOr<bool> FunctionCheck::Proves(const Path &path, TermRef goal) {
   // Without the facts on long sums that `what` does not have, and without what
   // those are that it has. What holds then holds, and is easier to find.
   auto ask_about = [&](TermRef what) -> absl::StatusOr<bool> {
-    const absl::flat_hash_set<TermRef> sums = LongSumsOf(what);
+    std::vector<TermRef> sums = LongSumsOf(what);
     std::vector<TermRef> facts;
     absl::c_copy_if(path.facts, std::back_inserter(facts), [&](TermRef fact) {
-      return absl::c_all_of(LongSumsOf(fact),
-                            [&](TermRef sum) { return sums.contains(sum); });
+      return absl::c_all_of(LongSumsOf(fact), [&](TermRef sum) {
+        return absl::c_linear_search(sums, sum);
+      });
     });
-    std::vector<TermRef> unknown(sums.begin(), sums.end());
-    // The same question each time, as the solver's steps depend on it.
-    absl::c_sort(unknown, [](TermRef a, TermRef b) { return a->id < b->id; });
-    ASSIGN_OR_RETURN(
-        Answer answer,
-        solver_.Ask(Question(facts, what, program_.tables(), unknown),
-                    Effort::kShort));
+    ASSIGN_OR_RETURN(Answer answer,
+                     solver_.Ask(Question(facts, what, program_.tables(), sums),
+                                 Effort::kShort));
     return answer == Answer::kHolds;
   };
   if (absl::c_any_of(path.facts,
                      [&](TermRef fact) { return !LongSumsOf(fact).empty(); })) {
     if (!looks_past_stores_) {
       ASSIGN_OR_RETURN(TermRef past, PastStores(path, goal));
-      if (std::exchange(goal, past) != past && is_easy()) return true;
+      if (past != goal) {
+        goal = terms_.WhereTheRestFails(past);
+        replaced = terms_.Replace(path.facts, goal);
+        if (is_easy()) return true;
+      }
     }
     std::vector<TermRef> facts;
+    facts.reserve(path.facts.size());
     for (TermRef fact : path.facts) facts.push_back(WithoutSums(fact));
     ASSIGN_OR_RETURN(bool holds, HoldsInEachCase(facts, WithoutSums(goal), 0));
     if (holds) return true;
@@ -512,6 +538,7 @@ absl::StatusOr<bool> FunctionCheck::Proves(const Path &path, TermRef goal) {
   }
   return answer == Answer::kHolds;
 }
+// NOLINTEND(misc-no-recursion)
 
 TermRef FunctionCheck::WithoutSums(TermRef term) {
   if (auto found = without_sums_.find(term); found != without_sums_.end()) {
@@ -535,6 +562,7 @@ TermRef FunctionCheck::WithoutSums(TermRef term) {
   return without_sums_.emplace(term, without).first->second;
 }
 
+// NOLINTBEGIN(misc-no-recursion): each level decides a choice, and has a limit.
 absl::StatusOr<bool> FunctionCheck::HoldsInEachCase(
     std::span<const TermRef> given, TermRef goal, int depth) {
   goal = terms_.WhereTheRestFails(goal);
@@ -576,8 +604,9 @@ absl::StatusOr<bool> FunctionCheck::HoldsInEachCase(
                   Effort::kShort));
   return answer == Answer::kHolds;
 }
+// NOLINTEND(misc-no-recursion)
 
-const absl::flat_hash_set<TermRef> &FunctionCheck::LongSumsOf(TermRef term) {
+const std::vector<TermRef> &FunctionCheck::LongSumsOf(TermRef term) {
   if (auto found = long_sums_.find(term); found != long_sums_.end()) {
     return found->second;
   }
@@ -610,6 +639,7 @@ bool FunctionCheck::HoldsForEachValue(std::span<const TermRef> facts,
   return false;
 }
 
+// NOLINTBEGIN(misc-no-recursion): each level is one store further back.
 absl::StatusOr<TermRef> FunctionCheck::PastStores(const Path &path,
                                                   TermRef term) {
   if (path.facts != past_stores_where_) {
@@ -669,6 +699,7 @@ absl::StatusOr<TermRef> FunctionCheck::PastStores(const Path &path,
   Terms::Others others = past_stores_;
   return terms_.ReplaceIn(others, term);
 }
+// NOLINTEND(misc-no-recursion)
 
 bool FunctionCheck::IsPlace(Version version, const Function &function,
                             size_t block) {
@@ -677,6 +708,7 @@ bool FunctionCheck::IsPlace(Version version, const Function &function,
 }
 
 void FunctionCheck::Fail(std::string_view place, std::string_view why) {
+  // chosen: more than someone reads at once.
   constexpr size_t kMost = 20;
   std::string failure = absl::StrCat(place, ": ", why);
   if (report_.failures.size() < kMost &&
@@ -686,7 +718,7 @@ void FunctionCheck::Fail(std::string_view place, std::string_view why) {
 }
 
 void FunctionCheck::Owes(const Machine &machine, std::string_view what) {
-  Fail(runner_.Place(machine),
+  Fail(Runner::Place(machine),
        absl::StrCat("the new version may do what is not defined, and the old "
                     "one does not: ",
                     what));
@@ -716,6 +748,7 @@ absl::StatusOr<TermRef> FunctionCheck::Learn(Path &path, size_t /*field*/,
   return is_same ? before : value;
 }
 
+// NOLINTBEGIN(misc-no-recursion): it is counted by `most`.
 void FunctionCheck::LearnAt(Path &path, TermRef memory, TermRef address,
                             int most) {
   for (; most > 0; --most) {
@@ -735,14 +768,15 @@ void FunctionCheck::LearnAt(Path &path, TermRef memory, TermRef address,
     }
     if (memory->arguments.empty()) return;
     if (memory->op == Op::kCopy) {
-      LearnAt(path, memory->arguments[2],
-              terms_.Add(memory->arguments[3],
+      LearnAt(path, memory->arguments[kReadMemory],
+              terms_.Add(memory->arguments[kReadAddress],
                          terms_.Subtract(address, memory->arguments[1])),
               most - 1);
     }
     memory = memory->arguments[0];
   }
 }
+// NOLINTEND(misc-no-recursion)
 
 TermRef FunctionCheck::IsFree(size_t field, TermRef guard) {
   TermRef is_free = terms_.Bool(false);
@@ -788,15 +822,15 @@ FunctionCheck::Pair FunctionCheck::AnyField(
   TermRef before = terms_.FreshMemory(memory.name, memory.cell);
   runner_.Keeps(before);
   if (!is_any && memory.field.values.empty() && !memory.guard.has_value()) {
-    return {before, before};
+    return {.before = before, .now = before};
   }
   TermRef now = terms_.FreshMemory(memory.name, memory.cell);
   runner_.Keeps(now);
-  if (is_any) return {before, now};
+  if (is_any) return {.before = before, .now = now};
   Root root = {.field = field, .before = before};
   if (memory.guard.has_value()) root.guard = guards[*memory.guard];
   field_roots_.emplace(now, root);
-  return {before, now};
+  return {.before = before, .now = now};
 }
 
 absl::StatusOr<bool> FunctionCheck::SameMemory(const Path &path, TermRef before,
@@ -855,14 +889,15 @@ absl::StatusOr<bool> FunctionCheck::SameField(
 
 absl::StatusOr<const Function *absl_nonnull> FunctionCheck::FindPredicate(
     const std::string &name) const {
-  auto found = program_.module(kBefore).functions.find(name);
-  if (found == program_.module(kBefore).functions.end() ||
+  auto found = program_.ModuleOf(kBefore).functions.find(name);
+  if (found == program_.ModuleOf(kBefore).functions.end() ||
       found->second.blocks.empty()) {
-    return absl::InvalidArgumentError(absl::StrCat("no predicate ", name));
+    return InvalidArgumentErrorBuilder() << "no predicate " << name;
   }
   return &found->second;
 }
 
+// NOLINTBEGIN(misc-no-recursion): it goes as deep as the goal is made.
 absl::StatusOr<bool> FunctionCheck::ProvesAll(const Path &path, TermRef goal) {
   if (goal->op != Op::kAnd) return Proves(path, goal);
   for (TermRef part : goal->arguments) {
@@ -871,20 +906,23 @@ absl::StatusOr<bool> FunctionCheck::ProvesAll(const Path &path, TermRef goal) {
   }
   return true;
 }
+// NOLINTEND(misc-no-recursion)
 
 absl::StatusOr<bool> FunctionCheck::Holds(const Machine &before,
                                           const Path &path,
                                           const Function &predicate,
                                           std::vector<TermRef> arguments) {
-  bool holds = true;
+  std::vector<std::pair<Path, TermRef>> ends;
   RETURN_IF_ERROR(runner_.Ask(before, path, predicate, std::move(arguments),
-                              [&](Path after, TermRef value) -> absl::Status {
-                                if (!holds) return absl::OkStatus();
-                                ASSIGN_OR_RETURN(holds,
-                                                 ProvesAll(after, value));
+                              [&](Path after, TermRef value) {
+                                ends.emplace_back(std::move(after), value);
                                 return absl::OkStatus();
                               }));
-  return holds;
+  for (const auto &[after, value] : ends) {
+    ASSIGN_OR_RETURN(bool holds, ProvesAll(after, value));
+    if (!holds) return false;
+  }
+  return true;
 }
 
 absl::Status FunctionCheck::BothWhere(std::span<const Assumed> predicates,
@@ -965,9 +1003,11 @@ absl::StatusOr<bool> FunctionCheck::MayCall(
 
 void FunctionCheck::AlignAll() {
   alignment_.clear();
-  auto add = [this](const Function *before, const Function *now) {
+  absl::flat_hash_set<const Function *absl_nonnull> done;
+  auto add = [&](const Function *absl_nullable before,
+                 const Function *absl_nullable now) {
     if (before == nullptr || now == nullptr || before->blocks.empty() ||
-        now->blocks.empty()) {
+        now->blocks.empty() || !done.insert(before).second) {
       return;
     }
     Pairs pairs = Align(*before, *now);
@@ -975,7 +1015,8 @@ void FunctionCheck::AlignAll() {
       return program_.spec().apart.contains(
           std::pair(before->name, before->blocks[pair.first].name));
     });
-    alignment_.emplace(before, std::pair(now, std::move(pairs)));
+    alignment_.push_back(
+        {.before = &*before, .now = &*now, .pairs = std::move(pairs)});
   };
   add(functions_[kBefore], functions_[kNow]);
   for (const auto &[name, functions] : program_.spec().inlined) {
@@ -989,10 +1030,10 @@ absl::Status FunctionCheck::Run() {
   do {
     restart_ = false;
     for (auto &stops : stops_) stops.clear();
-    for (const auto &[before, aligned] : alignment_) {
-      for (const auto &[a, b] : aligned.second) {
-        stops_[kBefore][before].insert(a);
-        stops_[kNow][aligned.first].insert(b);
+    for (const Aligned &aligned : alignment_) {
+      for (const auto &[a, b] : aligned.pairs) {
+        stops_[kBefore][aligned.before].insert(a);
+        stops_[kNow][aligned.now].insert(b);
       }
     }
     report_ = {.name = functions_[kBefore]->name};
@@ -1025,7 +1066,7 @@ absl::Status FunctionCheck::RunOnce() {
   }
   // What the tool does not know is no proof, and no error of the run.
   if (absl::IsUnimplemented(begun) || absl::IsOutOfRange(begun)) {
-    Fail(at_, begun.message());
+    Fail(at_, absl::StrCat(begun));
     return absl::OkStatus();
   }
   return begun;
@@ -1036,30 +1077,30 @@ absl::Status FunctionCheck::Begin() {
   const Function &before = *functions_[kBefore];
   const Function &now = *functions_[kNow];
   if (before.parameters.size() != now.parameters.size()) {
-    return absl::UnimplementedError("another number of parameters");
+    return UnimplementedErrorBuilder() << "another number of parameters";
   }
   if (before.extension != now.extension ||
-      !program_.IsPromised(before.promises, now.promises)) {
-    return absl::UnimplementedError("another type of the result");
+      !Program::IsPromised(before.promises, now.promises)) {
+    return UnimplementedErrorBuilder() << "another type of the result";
   }
-  if (!program_.IsPromised(before.attributes, now.attributes)) {
-    return absl::UnimplementedError("the new version promises more");
+  if (!Program::IsPromised(before.attributes, now.attributes)) {
+    return UnimplementedErrorBuilder() << "the new version promises more";
   }
   std::vector<TermRef> arguments;
   for (size_t i = 0; i < before.parameters.size(); ++i) {
     int width = before.parameters[i].type->bits;
     if (width != now.parameters[i].type->bits || width == 0 ||
         before.parameters[i].extension != now.parameters[i].extension ||
-        !program_.IsPromised(before.parameters[i].promises,
+        !Program::IsPromised(before.parameters[i].promises,
                              now.parameters[i].promises)) {
-      return absl::UnimplementedError("another type of a parameter");
+      return UnimplementedErrorBuilder() << "another type of a parameter";
     }
     arguments.push_back(terms_.FreshSymbol(width, before.parameters[i].name));
   }
   if (case_.has_value()) {
     for (const auto &[parameter, value] : case_->values) {
       if (parameter >= arguments.size()) {
-        return absl::InvalidArgumentError("a case of no parameter");
+        return InvalidArgumentErrorBuilder() << "a case of no parameter";
       }
       arguments[parameter] =
           terms_.Constant(arguments[parameter]->width, value);
@@ -1086,9 +1127,9 @@ absl::Status FunctionCheck::Begin() {
   }
   return BothWhere(
       required,
-      runner_.Enter(kBefore, before, arguments, memory,
+      Runner::Enter(kBefore, before, arguments, memory,
                     std::move(fields[kBefore])),
-      runner_.Enter(kNow, now, arguments, memory, std::move(fields[kNow])), {});
+      Runner::Enter(kNow, now, arguments, memory, std::move(fields[kNow])), {});
 }
 
 // Whether `name` is the address of a variable, which is always the same.
@@ -1153,6 +1194,7 @@ TermRef FunctionCheck::Read(const Machine &machine, const Slot &slot) {
 }
 
 // The names of the memories and numbers that nothing has set, in `term`.
+// NOLINTNEXTLINE(misc-no-recursion): it goes as deep as terms are in terms.
 void Undefined(TermRef term, absl::flat_hash_set<TermRef> &seen,
                std::vector<TermRef> &found) {
   if (!seen.insert(term).second) return;
@@ -1298,7 +1340,7 @@ size_t FunctionCheck::OrderOf(const Function &function, size_t block) {
 }
 
 absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
-                                   Path path, const std::string &name) {
+                                   const Path &path, const std::string &name) {
   std::array machines = {before, now};
   // What no later step reads is no part of a place.
   for (Machine &machine : machines) {
@@ -1321,7 +1363,8 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
       if (absl::c_any_of(each.registers, [&](const auto &entry) {
             return runner_.IsOfField(entry.second);
           })) {
-        return absl::UnimplementedError("the address of a field goes further");
+        return UnimplementedErrorBuilder()
+               << "the address of a field goes further";
       }
     }
   }
@@ -1503,10 +1546,10 @@ absl::Status FunctionCheck::From(const std::string &name) {
                                  terms_.Constant(kAddress, slot.offset), value);
   };
   // What facts say is equal has one value, a constant if one is among it.
-  using Known = std::pair<Version, Slot>;
-  absl::btree_map<Known, Known> same;
-  absl::btree_map<Known, const Term *> value_of;
-  auto first_of = [&](Known slot) {
+  using Where = std::pair<Version, Slot>;
+  absl::btree_map<Where, Where> same;
+  absl::btree_map<Where, const Term *> value_of;
+  auto first_of = [&](Where slot) {
     for (;;) {
       auto next = same.find(slot);
       if (next == same.end()) return slot;
@@ -1514,15 +1557,15 @@ absl::Status FunctionCheck::From(const std::string &name) {
     }
   };
   for (const Fact &fact : place.facts) {
-    if (fact.closed != nullptr || fact.now->field.has_value()) continue;
-    Known before = first_of({kBefore, *fact.before});
-    Known now = first_of({kNow, *fact.now});
+    if (fact.closed != nullptr || Known(fact.now).field.has_value()) continue;
+    Where before = first_of({kBefore, Known(fact.before)});
+    Where now = first_of({kNow, Known(fact.now)});
     if (before != now) same.emplace(now, before);
   }
   for (const Fact &fact : place.facts) {
     if (fact.closed == nullptr) continue;
-    value_of[first_of(fact.before.has_value() ? Known(kBefore, *fact.before)
-                                              : Known(kNow, *fact.now))] =
+    value_of[first_of(fact.before.has_value() ? Where(kBefore, *fact.before)
+                                              : Where(kNow, Known(fact.now)))] =
         fact.closed;
   }
   for (Machine &machine : machines) {
@@ -1534,8 +1577,8 @@ absl::Status FunctionCheck::From(const std::string &name) {
             runner_
                 .FindLocal(machine.frames[slot.frame].registers.at(slot.name))
                 .has_value()) {
-          return absl::UnimplementedError(
-              "the address of a part of a variable goes further");
+          return UnimplementedErrorBuilder()
+                 << "the address of a part of a variable goes further";
         }
         std::string hint = absl::StrCat(
             slot.name, "@", machine.version == kBefore ? "old" : "new");
@@ -1546,12 +1589,12 @@ absl::Status FunctionCheck::From(const std::string &name) {
     }
   }
   for (const Fact &fact : place.facts) {
-    if (fact.closed != nullptr || !fact.now->field.has_value()) continue;
-    runner_.Assume(
-        path,
-        MayStandFor(*fact.now->field, Read(machines[kBefore], *fact.before),
-                    Read(machines[kNow], *fact.now)),
-        true);
+    if (fact.closed != nullptr || !Known(fact.now).field.has_value()) continue;
+    runner_.Assume(path,
+                   MayStandFor(Known(Known(fact.now).field),
+                               Read(machines[kBefore], Known(fact.before)),
+                               Read(machines[kNow], Known(fact.now))),
+                   true);
   }
   for (const auto &[type, slot] : place.structs) {
     path.structs.emplace(type, Read(machines[kBefore], slot));
@@ -1610,7 +1653,7 @@ absl::Status FunctionCheck::Both(Machine before, Machine now, Path path) {
         return runner_.Run(
             now, std::move(old_path),
             [&](Machine new_machine, Path new_path,
-                Event event) -> absl::Status {
+                const Event &event) -> absl::Status {
               if (restart_) return absl::OkStatus();
               RETURN_IF_ERROR(runner_.KeepsLimits(new_machine, new_path));
               ++report_.paths;
@@ -1632,22 +1675,25 @@ absl::Status FunctionCheck::Meet(const Machine &before, const Event &old_event,
   auto differ = [&](std::string_view why) -> absl::Status {
     ASSIGN_OR_RETURN(bool never, Proves(path, terms_.Bool(false)));
     if (!never) {
-      Fail(at_, absl::StrCat(why, ": the old one is at ", runner_.Place(before),
-                             ", the new one at ", runner_.Place(now)));
+      Fail(at_, absl::StrCat(why, ": the old one is at ", Runner::Place(before),
+                             ", the new one at ", Runner::Place(now)));
     }
     return absl::OkStatus();
   };
   auto is_pair = [&] {
-    const auto &[function, pairs] =
-        alignment_.at(before.frames.back().function);
-    return function == now.frames.back().function &&
-           absl::c_linear_search(pairs, std::pair(before.frames.back().block,
-                                                  now.frames.back().block));
+    const Frame &old_frame = before.frames.back();
+    const Frame &frame = now.frames.back();
+    return absl::c_any_of(alignment_, [&](const Aligned &aligned) {
+      return aligned.before == old_frame.function &&
+             aligned.now == frame.function &&
+             absl::c_linear_search(aligned.pairs,
+                                   std::pair(old_frame.block, frame.block));
+    });
   };
   if (old_event.kind == Event::Kind::kPlace &&
       event.kind == Event::Kind::kPlace && is_pair()) {
     return Arrive(
-        before, now, std::move(path),
+        before, now, path,
         absl::StrCat(old_event.place, " | ", event.place, Counts(before)));
   }
   if (old_event.kind == Event::Kind::kPlace ||
@@ -1655,15 +1701,16 @@ absl::Status FunctionCheck::Meet(const Machine &before, const Event &old_event,
     // The two do not stand for one another here: do without those places.
     Stops old_stop = StopOf(before, old_event);
     Stops new_stop = StopOf(now, event);
-    for (auto &[function, aligned] : alignment_) {
+    for (Aligned &aligned : alignment_) {
       // Of two in one function the other may be the next place of both.
-      auto wrong = absl::c_find_if(aligned.second, [&](const auto &pair) {
-        return (function == old_stop.first && pair.first == old_stop.second) ||
-               (aligned.first == new_stop.first &&
+      auto wrong = absl::c_find_if(aligned.pairs, [&](const auto &pair) {
+        return (aligned.before == old_stop.first &&
+                pair.first == old_stop.second) ||
+               (aligned.now == new_stop.first &&
                 pair.second == new_stop.second);
       });
-      if (wrong == aligned.second.end()) continue;
-      aligned.second.erase(wrong);
+      if (wrong == aligned.pairs.end()) continue;
+      aligned.pairs.erase(wrong);
       restart_ = true;
     }
     return absl::OkStatus();
@@ -1728,7 +1775,7 @@ absl::StatusOr<TermRef> FunctionCheck::GivenBy(
   TermRef size = terms_.Constant(kAddress, 1);
   for (size_t i : sizes) {
     if (i >= arguments.size()) {
-      return absl::UnimplementedError("an allocator without its size");
+      return UnimplementedErrorBuilder() << "an allocator without its size";
     }
     TermRef argument = terms_.ZeroExtend(arguments[i], kAddress);
     bool may_wrap = static_cast<size_t>(arguments[i]->width) * sizes.size() >
@@ -1738,7 +1785,7 @@ absl::StatusOr<TermRef> FunctionCheck::GivenBy(
           argument->value != 0 && size->value > UINT64_MAX / argument->value;
     }
     if (sizes.size() > 1 && may_wrap) {
-      return absl::UnimplementedError("an allocator whose size may wrap");
+      return UnimplementedErrorBuilder() << "an allocator whose size may wrap";
     }
     size = terms_.Multiply(size, argument);
   }
@@ -1748,7 +1795,7 @@ absl::StatusOr<TermRef> FunctionCheck::GivenBy(
 absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
                                      Machine now, Path path,
                                      const Event &event) {
-  std::string place = runner_.Place(before);
+  std::string place = Runner::Place(before);
   std::string callee = event.callee.empty() ? "a pointer" : event.callee;
   absl::flat_hash_map<TermRef, TermRef> chosen;
   bool same = old_event.callee == event.callee &&
@@ -1756,7 +1803,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
               old_event.allocator == event.allocator &&
               old_event.is_release == event.is_release &&
               old_event.extension == event.extension &&
-              program_.IsPromised(Known(old_event.call)->promises,
+              Program::IsPromised(Known(old_event.call)->promises,
                                   Known(event.call)->promises) &&
               old_event.type->bits == event.type->bits;
   auto promises_of = [&](Version version) -> std::span<const std::string> {
@@ -1764,9 +1811,9 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
     if (called == nullptr) return {};
     return called->attributes;
   };
-  if (same && (!program_.IsPromised(old_event.call->attributes,
+  if (same && (!Program::IsPromised(old_event.call->attributes,
                                     event.call->attributes) ||
-               !program_.IsPromised(promises_of(kBefore), promises_of(kNow)))) {
+               !Program::IsPromised(promises_of(kBefore), promises_of(kNow)))) {
     Fail(place, absl::StrCat("the new version promises more of ", callee));
     return absl::OkStatus();
   }
@@ -1788,7 +1835,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
     ASSIGN_OR_RETURN(bool same_argument, SameValue(path, old_event.arguments[i],
                                                    event.arguments[i], chosen));
     if (!same_argument || old_event.extensions[i] != event.extensions[i] ||
-        !program_.IsPromised(old_event.call->operands[i].promises,
+        !Program::IsPromised(old_event.call->operands[i].promises,
                              event.call->operands[i].promises)) {
       Fail(place, absl::StrCat("argument ", i, " of ", callee,
                                " differs: ", Text(old_event.arguments[i]),
@@ -1834,9 +1881,9 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
       if (asked == size && IsConstant(size) &&
           program_.WasSizeOf(size->value)) {
         // The new version may have to ask for more.
-        return absl::UnimplementedError(
-            absl::StrCat("an allocator is asked for ", size->value,
-                         " bytes, as many as a struct had that has grown"));
+        return UnimplementedErrorBuilder()
+               << "an allocator is asked for " << size->value
+               << " bytes, as many as a struct had that has grown";
       }
       TermRef zero = terms_.Constant(kByte, 0);
       next_before.memory = next_now.memory =
@@ -1858,7 +1905,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
   };
   if (event.type->kind == Type::Kind::kVoid) {
     if (event.allocator != nullptr) {
-      return absl::UnimplementedError("an allocator without a result");
+      return UnimplementedErrorBuilder() << "an allocator without a result";
     }
     return go_on(std::move(path), nullptr);
   }
@@ -1878,7 +1925,7 @@ absl::StatusOr<TermRef> FunctionCheck::GivenTo(const Machine &before,
   // Clang keeps it in a variable, which has to be set once.
   const Function &function = *before.frames[0].function;
   if (parameter >= function.parameters.size()) {
-    return absl::InvalidArgumentError("same_in no parameter");
+    return InvalidArgumentErrorBuilder() << "same_in no parameter";
   }
   std::string name = absl::StrCat(function.parameters[parameter].name, ".addr");
   int stores = 0;
@@ -1892,8 +1939,8 @@ absl::StatusOr<TermRef> FunctionCheck::GivenTo(const Machine &before,
   }
   auto variable = before.frames[0].variables.find(name);
   if (stores != 1 || variable == before.frames[0].variables.end()) {
-    return absl::UnimplementedError(
-        absl::StrCat("the parameter ", name, " changes"));
+    return UnimplementedErrorBuilder()
+           << "the parameter " << name << " changes";
   }
   return terms_.Load(variable->second.content, terms_.Constant(kAddress, 0),
                      kAddress);
@@ -1903,7 +1950,7 @@ absl::Status FunctionCheck::ReturnBoth(const Machine &before,
                                        const Event &old_event,
                                        const Machine &now, const Path &path,
                                        const Event &event) {
-  std::string place = runner_.Place(before);
+  std::string place = Runner::Place(before);
   absl::flat_hash_map<TermRef, TermRef> chosen;
   if ((event.value == nullptr) != (old_event.value == nullptr)) {
     Fail(place, "only one has a result");
@@ -1928,8 +1975,8 @@ absl::Status FunctionCheck::ReturnBoth(const Machine &before,
     if (difference != nullptr) {
       if (!difference->same_in.has_value()) continue;
       if (event.value == nullptr && !difference->except_results.empty()) {
-        return absl::InvalidArgumentError(
-            absl::StrCat(functions_[kBefore]->name, " has no result"));
+        return InvalidArgumentErrorBuilder()
+               << functions_[kBefore]->name << " has no result";
       }
       for (uint64_t result : difference->except_results) {
         runner_.Assume(
@@ -1941,7 +1988,8 @@ absl::Status FunctionCheck::ReturnBoth(const Machine &before,
     }
     bool same = false;
     if (difference != nullptr) {
-      ASSIGN_OR_RETURN(TermRef address, GivenTo(before, *difference->same_in));
+      ASSIGN_OR_RETURN(TermRef address,
+                       GivenTo(before, Known(difference->same_in)));
       int cell = program_.fields()[i].cell;
       ASSIGN_OR_RETURN(
           same, Proves(here, terms_.Equal(
@@ -1989,7 +2037,7 @@ Reached Reach(const Program &program, const std::vector<std::string> &entries) {
   // The functions whose address is `value` or in the constant that it is.
   auto look = [&](Version version, const Value &value) {
     std::vector<Value> found = {value};
-    const Module &module = program.module(version);
+    const Module &module = program.ModuleOf(version);
     while (!found.empty()) {
       Value at = std::move(found.back());
       found.pop_back();
@@ -2082,17 +2130,17 @@ std::vector<std::string> DifferencesOf(const Program &program) {
                                          " where it was ", old_value));
     }
     if (field.guard.has_value()) {
-      differences.push_back(
-          absl::StrCat(member, " may be anything while member ", *field.guard,
-                       " is ", absl::StrJoin(field.guard_values, " or ")));
+      differences.push_back(absl::StrCat(
+          member, " may be anything while member ", Known(field.guard), " is ",
+          absl::StrJoin(field.guard_values, " or ")));
     }
   }
   for (const auto &[type, members] : spec.new_members) {
     for (size_t member : members) {
       differences.push_back(absl::StrCat(member_of(type, member), " is new"));
     }
-    auto grown = program.module(kNow).structs.find(type);
-    if (grown == program.module(kNow).structs.end()) continue;
+    auto grown = program.ModuleOf(kNow).structs.find(type);
+    if (grown == program.ModuleOf(kNow).structs.end()) continue;
     uint64_t size = SizeOf(grown->second);
     uint64_t old_size = program.OldSize(kNow, size);
     if (!spec.allocators.empty() && old_size != size) {
@@ -2113,6 +2161,7 @@ std::vector<std::string> DifferencesOf(const Program &program) {
       }
       if (!difference.except_results.empty()) {
         std::vector<int32_t> results;
+        results.reserve(difference.except_results.size());
         for (uint64_t result : difference.except_results) {
           results.push_back(static_cast<int32_t>(result));
         }
@@ -2141,23 +2190,23 @@ std::vector<std::string> AssumptionsOf(const Spec &spec,
     }
   }
   if (!spec.fields.empty() || !spec.new_members.empty()) {
-    assumptions.push_back(
+    assumptions.emplace_back(
         "Only the functions below read or change the fields that are kept "
         "apart, and only by their names or with the whole struct: what else is "
         "cleared or copied has no such field");
   }
   if (!spec.allocators.empty()) {
-    assumptions.push_back(
+    assumptions.emplace_back(
         "The allocators give memory that is zero, and call nothing of the "
         "programs");
     if (!spec.new_members.empty()) {
-      assumptions.push_back(
+      assumptions.emplace_back(
           "Where an allocator is asked for the same number of bytes as before, "
           "no struct that has grown is there");
     }
   }
   if (!spec.releasers.empty()) {
-    assumptions.push_back(
+    assumptions.emplace_back(
         "The releasers read no field that is kept apart, and call nothing of "
         "the programs");
   }
@@ -2209,7 +2258,7 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
   for (const std::string &entry : entries) {
     if (FindDefined(program, kBefore, entry) == nullptr &&
         FindDefined(program, kNow, entry) == nullptr) {
-      return absl::InvalidArgumentError(absl::StrCat("no function ", entry));
+      return InvalidArgumentErrorBuilder() << "no function " << entry;
     }
   }
   Reached reached = Reach(program, entries);
@@ -2263,4 +2312,4 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
   return report;
 }
 
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

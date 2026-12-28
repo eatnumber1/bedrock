@@ -115,6 +115,7 @@ def equivalence_test(name, before, now, spec):
     _report_test(
         name = name,
         size = "small",
+        timeout = "short",
         args = ["same", "$(rootpath :%s_report.txt)" % name],
         data = [":%s_report.txt" % name],
         tags = ["slow-build"],
@@ -139,6 +140,7 @@ def mutants_test(name, before, now, spec, function, each = 1, not_found = []):
     _report_test(
         name = name,
         size = "small",
+        timeout = "short",
         args = ["mutants", "$(rootpath :%s_report.txt)" % name] + [
             # Bazel splits what has no quotes at its spaces.
             "'%s'" % change

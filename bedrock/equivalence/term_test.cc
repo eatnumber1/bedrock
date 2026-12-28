@@ -14,25 +14,39 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <random>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 namespace {
 
 using ::testing::HasSubstr;
 
-constexpr std::array kWidths = {1, 8, 16, 32, 64};
+// source: the widths of C's char, short, int and long on x86-64.
 constexpr int kByte = 8;
+constexpr int kShort = 16;
+constexpr int kInt = 32;
+constexpr int kAddress = 64;
+constexpr std::array kWidths = {1, kByte, kShort, kInt, kAddress};
+constexpr uint64_t kIntBytes = kInt / kByte;
+// chosen: numbers that differ, and whose order matters in some tests.
+constexpr uint64_t kLess = 3;
+constexpr uint64_t kFew = 5;
+constexpr uint64_t kMostX = 9;
+constexpr uint64_t kLimit = 10;
+constexpr uint64_t kFar = 20;
+constexpr uint64_t kMuch = 100;
+// chosen: enough of a term to see what it is.
+constexpr int kDeep = 20;
 constexpr uint64_t kArea = 32;
 constexpr uint64_t kAreaBegin = 0x7000;
 
@@ -42,7 +56,7 @@ using Area = std::array<uint8_t, kArea>;
 uint64_t Reference(Op op, int width, uint64_t a, uint64_t b) {
   auto signed_a = SignedBits(a, width);
   auto signed_b = SignedBits(b, width);
-  bool is_long = b >= static_cast<uint64_t>(width);
+  bool is_long = std::cmp_greater_equal(b, width);
   switch (op) {
     case Op::kMultiply:
       return Bits(a * b, width);
@@ -61,14 +75,30 @@ uint64_t Reference(Op op, int width, uint64_t a, uint64_t b) {
     case Op::kShiftRight:
       return is_long ? 0 : a >> b;
     case Op::kArithmeticShiftRight:
-      return Bits(static_cast<uint64_t>(signed_a >> (is_long ? 63 : b)), width);
+      return Bits(
+          static_cast<uint64_t>(signed_a >> (is_long ? kAddress - 1 : b)),
+          width);
     case Op::kEqual:
       return a == b ? 1 : 0;
     case Op::kUnsignedLess:
       return a < b ? 1 : 0;
     case Op::kSignedLess:
       return signed_a < signed_b ? 1 : 0;
-    default:
+    case Op::kConstant:
+    case Op::kSymbol:
+    case Op::kLinear:
+    case Op::kSignedDivide:
+    case Op::kSignedRemainder:
+    case Op::kChoose:
+    case Op::kZeroExtend:
+    case Op::kSignExtend:
+    case Op::kExtract:
+    case Op::kLoad:
+    case Op::kAnyMemory:
+    case Op::kTable:
+    case Op::kStore:
+    case Op::kFill:
+    case Op::kCopy:
       ADD_FAILURE() << "no operation of two numbers";
       return 0;
   }
@@ -77,9 +107,10 @@ uint64_t Reference(Op op, int width, uint64_t a, uint64_t b) {
 // The number that a term is, where each symbol has its number.
 class Evaluator {
  public:
-  explicit Evaluator(std::map<std::string, uint64_t> symbols)
+  explicit Evaluator(absl::btree_map<std::string, uint64_t> symbols)
       : symbols_(std::move(symbols)) {}
 
+  // NOLINTBEGIN(misc-no-recursion): it goes as deep as terms are in terms.
   uint64_t Number(TermRef term) const {
     auto of = [&](size_t i) { return Number(term->arguments[i]); };
     switch (term->op) {
@@ -113,7 +144,25 @@ class Evaluator {
         }
         return number;
       }
-      default:
+      case Op::kMultiply:
+      case Op::kUnsignedDivide:
+      case Op::kUnsignedRemainder:
+      case Op::kSignedDivide:
+      case Op::kSignedRemainder:
+      case Op::kAnd:
+      case Op::kOr:
+      case Op::kXor:
+      case Op::kShiftLeft:
+      case Op::kShiftRight:
+      case Op::kArithmeticShiftRight:
+      case Op::kEqual:
+      case Op::kUnsignedLess:
+      case Op::kSignedLess:
+      case Op::kAnyMemory:
+      case Op::kTable:
+      case Op::kStore:
+      case Op::kFill:
+      case Op::kCopy:
         return Reference(term->op, term->arguments[0]->width, of(0), of(1));
     }
   }
@@ -128,24 +177,48 @@ class Evaluator {
     switch (memory->op) {
       case Op::kStore: {
         TermRef stored = memory->arguments[2];
-        if (distance >= static_cast<uint64_t>(stored->width / kByte)) break;
+        if (std::cmp_greater_equal(distance, stored->width / kByte)) break;
         return Bits(Number(stored) >> (distance * kByte), kByte);
       }
       case Op::kFill:
         if (distance >= Number(memory->arguments[2])) break;
-        return Number(memory->arguments[3]);
+        return Number(memory->arguments[kFillNumber]);
       case Op::kCopy:
-        if (distance >= Number(memory->arguments[4])) break;
+        if (distance >= Number(memory->arguments[kReadSize])) break;
         return Byte(memory->arguments[2],
-                    Number(memory->arguments[3]) + distance);
-      default:
+                    Number(memory->arguments[kReadAddress]) + distance);
+      case Op::kConstant:
+      case Op::kSymbol:
+      case Op::kLinear:
+      case Op::kMultiply:
+      case Op::kUnsignedDivide:
+      case Op::kUnsignedRemainder:
+      case Op::kSignedDivide:
+      case Op::kSignedRemainder:
+      case Op::kAnd:
+      case Op::kOr:
+      case Op::kXor:
+      case Op::kShiftLeft:
+      case Op::kShiftRight:
+      case Op::kArithmeticShiftRight:
+      case Op::kEqual:
+      case Op::kUnsignedLess:
+      case Op::kSignedLess:
+      case Op::kChoose:
+      case Op::kZeroExtend:
+      case Op::kSignExtend:
+      case Op::kExtract:
+      case Op::kLoad:
+      case Op::kAnyMemory:
+      case Op::kTable:
         ADD_FAILURE() << "no memory";
         return 0;
     }
     return Byte(memory->arguments[0], address);
   }
+  // NOLINTEND(misc-no-recursion)
 
-  std::map<std::string, uint64_t> symbols_;
+  absl::btree_map<std::string, uint64_t> symbols_;
 };
 
 // Terms, each with the number that it has to be.
@@ -153,60 +226,67 @@ class RandomTerms {
  public:
   explicit RandomTerms(uint64_t seed) : random_(seed) {
     for (int width : kWidths) {
-      for (int i = 0; i < 3; ++i)
-        AddSymbol(width, Pick(4) == 0 ? 3 : random_());
+      for (int i = 0; i < kSymbols; ++i) {
+        AddSymbol(width, Pick(kSeldom) == 0 ? kLess : random_());
+      }
       for (uint64_t value : {uint64_t{0}, uint64_t{1}, ~uint64_t{0}}) {
         Add(terms_.Constant(width, value), Bits(value, width));
       }
       auto half = static_cast<uint64_t>(width / 2);
       Add(terms_.Constant(width, half), Bits(half, width));
     }
-    begin_ = terms_.Symbol(64, "begin");
     symbols_["begin"] = kAreaBegin;
-    memory_ = terms_.Fill(terms_.AnyMemory("memory"), begin_,
-                          terms_.Constant(64, kArea), terms_.Constant(8, 7));
-    area_.fill(7);
+    area_.fill(kFilled);
   }
 
   void Step() {
     int width = kWidths[Pick(kWidths.size())];
     auto [a, x] = Any(width);
     auto [b, y] = Any(width);
-    switch (Pick(10)) {
-      case 0:
-        return Add(terms_.Add(a, b), Bits(x + y, width));
-      case 1:
-        return Add(terms_.Subtract(a, b), Bits(x - y, width));
-      case 2: {
+    switch (static_cast<Kind>(Pick(kKinds))) {
+      case Kind::kAdd:
+        Add(terms_.Add(a, b), Bits(x + y, width));
+        return;
+      case Kind::kSubtract:
+        Add(terms_.Subtract(a, b), Bits(x - y, width));
+        return;
+      case Kind::kLess: {
         constexpr std::array kCompares = {Op::kUnsignedLess, Op::kSignedLess};
         Op op = kCompares[Pick(2)];
-        return Add(terms_.Less(op, a, b), Reference(op, width, x, y));
+        Add(terms_.Less(op, a, b), Reference(op, width, x, y));
+        return;
       }
-      case 3:
-        return Add(terms_.Equal(a, b), x == y ? 1 : 0);
-      case 4: {
+      case Kind::kEqual:
+        Add(terms_.Equal(a, b), x == y ? 1 : 0);
+        return;
+      case Kind::kChoose: {
         auto [condition, holds] = Any(1);
-        return Add(terms_.Choose(condition, a, b), holds != 0 ? x : y);
+        Add(terms_.Choose(condition, a, b), holds != 0 ? x : y);
+        return;
       }
-      case 5: {
+      case Kind::kExtend: {
         int wide = kWidths[Pick(kWidths.size())];
         if (wide <= width) return;
         Add(terms_.ZeroExtend(a, wide), x);
-        return Add(terms_.SignExtend(a, wide),
-                   Bits(static_cast<uint64_t>(SignedBits(x, width)), wide));
+        Add(terms_.SignExtend(a, wide),
+            Bits(static_cast<uint64_t>(SignedBits(x, width)), wide));
+        return;
       }
-      case 6: {
+      case Kind::kExtract: {
         int narrow = kWidths[Pick(kWidths.size())];
         if (narrow >= width) return;
         int first =
-            static_cast<int>(Pick(static_cast<uint64_t>(width - narrow + 1)));
-        return Add(terms_.Extract(a, first, narrow), Bits(x >> first, narrow));
+            static_cast<int>(Pick(static_cast<uint64_t>(width - narrow) + 1));
+        Add(terms_.Extract(a, first, narrow), Bits(x >> first, narrow));
+        return;
       }
-      case 7:
-        return Remember(a, x);
-      case 8:
-        return Recall(width);
-      default: {
+      case Kind::kRemember:
+        Remember(a, x);
+        return;
+      case Kind::kRecall:
+        Recall(width);
+        return;
+      case Kind::kBinary: {
         constexpr std::array kOperations = {Op::kMultiply,
                                             Op::kAnd,
                                             Op::kOr,
@@ -220,7 +300,8 @@ class RandomTerms {
         bool divides =
             op == Op::kUnsignedDivide || op == Op::kUnsignedRemainder;
         if (divides && y == 0) return;
-        return Add(terms_.Binary(op, a, b), Reference(op, width, x, y));
+        Add(terms_.Binary(op, a, b), Reference(op, width, x, y));
+        return;
       }
     }
   }
@@ -233,7 +314,7 @@ class RandomTerms {
   std::vector<TermRef> Facts() {
     std::vector<TermRef> facts;
     for (const auto &[name, value] : symbols_) {
-      int width = widths_.contains(name) ? widths_.at(name) : 64;
+      int width = widths_.contains(name) ? widths_.at(name) : kAddress;
       facts.push_back(terms_.Equal(terms_.Symbol(width, name),
                                    terms_.Constant(width, value)));
     }
@@ -241,6 +322,26 @@ class RandomTerms {
   }
 
  private:
+  enum class Kind : uint8_t {
+    kAdd,
+    kSubtract,
+    kLess,
+    kEqual,
+    kChoose,
+    kExtend,
+    kExtract,
+    kRemember,
+    kRecall,
+    kBinary,
+  };
+  static constexpr uint64_t kKinds =
+      uint64_t{1} + static_cast<uint8_t>(Kind::kBinary);
+  // chosen: so that the steps have terms of each kind, and some twice.
+  static constexpr int kSymbols = 3;
+  static constexpr uint64_t kSeldom = 4;
+  static constexpr size_t kRecent = 40;
+  static constexpr uint8_t kFilled = 7;
+
   uint64_t Pick(uint64_t count) { return random_() % count; }
 
   void Add(TermRef term, uint64_t value) { all_.emplace_back(term, value); }
@@ -255,7 +356,7 @@ class RandomTerms {
   // One of the last ones, more often than an old one.
   std::pair<TermRef, uint64_t> Any(int width) {
     while (true) {
-      size_t recent = std::min<size_t>(all_.size(), 40);
+      size_t recent = std::min(all_.size(), kRecent);
       size_t i =
           Pick(2) == 0 ? Pick(all_.size()) : all_.size() - 1 - Pick(recent);
       if (all_[i].first->width == width) return all_[i];
@@ -266,8 +367,8 @@ class RandomTerms {
   // term with the same number.
   std::pair<TermRef, uint64_t> Address(uint64_t size) {
     uint64_t at = Pick(kArea - size + 1);
-    if (Pick(3) != 0) return {terms_.AddConstant(begin_, at), at};
-    TermRef any = terms_.ZeroExtend(Any(8).first, 64);
+    if (Pick(kSeldom) != 0) return {terms_.AddConstant(begin_, at), at};
+    TermRef any = terms_.ZeroExtend(Any(kByte).first, kAddress);
     uint64_t value = evaluator().Number(any);
     return {terms_.AddConstant(terms_.Add(begin_, any), at - value), at};
   }
@@ -276,14 +377,14 @@ class RandomTerms {
     if (a->width < kByte) return;
     auto size = static_cast<uint64_t>(a->width / kByte);
     auto [address, at] = Address(size);
-    if (Pick(4) == 0) {
+    if (Pick(kSeldom) == 0) {
       // Copies, from where the two do not meet.
-      uint64_t length = 1 + Pick(4);
-      uint64_t from = Pick(kArea / 2 - length + 1);
-      uint64_t to = kArea / 2 + Pick(kArea / 2 - length + 1);
+      uint64_t length = 1 + Pick(kIntBytes);
+      uint64_t from = Pick((kArea / 2) - length + 1);
+      uint64_t to = (kArea / 2) + Pick((kArea / 2) - length + 1);
       memory_ = terms_.Copy(memory_, terms_.AddConstant(begin_, to), memory_,
                             terms_.AddConstant(begin_, from),
-                            terms_.Constant(64, length));
+                            terms_.Constant(kAddress, length));
       for (uint64_t i = 0; i < length; ++i) area_[to + i] = area_[from + i];
       return;
     }
@@ -307,16 +408,20 @@ class RandomTerms {
   std::mt19937_64 random_;
   Terms terms_;
   std::vector<std::pair<TermRef, uint64_t>> all_;
-  std::map<std::string, uint64_t> symbols_;
-  std::map<std::string, int> widths_;
-  TermRef begin_ = terms_.Bool(false);
-  TermRef memory_ = begin_;
+  absl::btree_map<std::string, uint64_t> symbols_;
+  absl::btree_map<std::string, int> widths_;
+  TermRef begin_ = terms_.Symbol(kAddress, "begin");
+  TermRef memory_ = terms_.Fill(terms_.AnyMemory("memory"), begin_,
+                                terms_.Constant(kAddress, kArea),
+                                terms_.Constant(kByte, kFilled));
   Area area_ = {};
 };
 
+// chosen: a term is then made of up to dozens of others.
 constexpr int kSteps = 60;
 
 TEST(TermTest, ASimplerTermIsTheSameNumber) {
+  // chosen: it takes a second or two.
   constexpr uint64_t kSeeds = 3000;
   for (uint64_t seed = 0; seed < kSeeds; ++seed) {
     RandomTerms random(seed);
@@ -325,14 +430,15 @@ TEST(TermTest, ASimplerTermIsTheSameNumber) {
     std::vector<TermRef> facts = random.Facts();
     for (const auto &[term, value] : random.all()) {
       ASSERT_EQ(evaluator.Number(term), value)
-          << "seed " << seed << ": " << Text(term, 20);
+          << "seed " << seed << ": " << Text(term, kDeep);
       ASSERT_EQ(evaluator.Number(random.terms().Replace(facts, term)), value)
-          << "seed " << seed << ": " << Text(term, 20);
+          << "seed " << seed << ": " << Text(term, kDeep);
     }
   }
 }
 
 TEST(TermTest, Z3FindsTheSameNumbers) {
+  // chosen: as above; the solver takes longer.
   constexpr uint64_t kSeeds = 40;
   Solver solver(Z3_PATH);
   for (uint64_t seed = 0; seed < kSeeds; ++seed) {
@@ -361,12 +467,12 @@ TEST(TermTest, Z3FindsTheSameNumbers) {
 class FormsTest : public testing::Test {
  protected:
   Terms terms_;
-  TermRef x_ = terms_.Symbol(32, "x");
-  TermRef y_ = terms_.Symbol(32, "y");
+  TermRef x_ = terms_.Symbol(kInt, "x");
+  TermRef y_ = terms_.Symbol(kInt, "y");
   TermRef memory_ = terms_.AnyMemory("memory");
-  TermRef at_ = terms_.Symbol(64, "at");
+  TermRef at_ = terms_.Symbol(kAddress, "at");
 
-  TermRef Number(uint64_t value) { return terms_.Constant(32, value); }
+  TermRef Number(uint64_t value) { return terms_.Constant(kInt, value); }
 };
 
 TEST_F(FormsTest, ADivisionByZeroIsLeft) {
@@ -377,9 +483,9 @@ TEST_F(FormsTest, ADivisionByZeroIsLeft) {
 }
 
 TEST_F(FormsTest, WhatIsAsWideIsNotWidened) {
-  TermRef x = terms_.Symbol(32, "x");
-  EXPECT_EQ(terms_.SignExtend(x, 32), x);
-  EXPECT_EQ(terms_.ZeroExtend(x, 32), x);
+  TermRef x = terms_.Symbol(kInt, "x");
+  EXPECT_EQ(terms_.SignExtend(x, kInt), x);
+  EXPECT_EQ(terms_.ZeroExtend(x, kInt), x);
 }
 
 TEST_F(FormsTest, OneBitIsTrueOrFalse) {
@@ -395,38 +501,43 @@ TEST_F(FormsTest, OneBitIsTrueOrFalse) {
 
 TEST_F(FormsTest, AMaskOfTwoTermsKeepsBoth) {
   TermRef both = terms_.Binary(Op::kAnd, x_, y_);
-  TermRef masked = terms_.Binary(Op::kAnd, both, Number(5));
+  TermRef masked = terms_.Binary(Op::kAnd, both, Number(kFew));
   EXPECT_EQ(masked->arguments[0], both);
+  // Of two masks one is left.
+  EXPECT_EQ(terms_.Binary(Op::kAnd, terms_.Binary(Op::kAnd, x_, Number(kLimit)),
+                          Number(kShort | 2)),
+            terms_.Binary(Op::kAnd, x_, Number(2)));
 }
 
 TEST_F(FormsTest, WhatIsMinusMoreThanABitIsNoMask) {
-  TermRef byte = terms_.ZeroExtend(terms_.Symbol(8, "byte"), 32);
+  TermRef byte = terms_.ZeroExtend(terms_.Symbol(kByte, "byte"), kInt);
   TermRef minus = terms_.Subtract(Number(0), byte);
   EXPECT_EQ(terms_.Binary(Op::kAnd, x_, minus)->op, Op::kAnd);
 }
 
 TEST_F(FormsTest, AProductIsANumberOnlyIfItsFactorDividesIt) {
-  TermRef half = terms_.Symbol(16, "half");
-  TermRef wide = terms_.ZeroExtend(half, 32);
+  TermRef half = terms_.Symbol(kShort, "half");
+  TermRef wide = terms_.ZeroExtend(half, kInt);
   auto times = [&](uint64_t factor, uint64_t number) {
     return terms_.Equal(terms_.Multiply(wide, Number(factor)), Number(number));
   };
   EXPECT_TRUE(IsFalse(times(8, 12)));
-  EXPECT_EQ(times(8, 16), terms_.Equal(half, terms_.Constant(16, 2)));
+  EXPECT_EQ(times(8, 16), terms_.Equal(half, terms_.Constant(kShort, 2)));
   // It may wrap.
   EXPECT_EQ(times(1U << 17, 12)->arguments[0]->op, Op::kLinear);
 }
 
 TEST_F(FormsTest, AnotherNumberIsPutOnlyForWhatIsLoaded) {
-  TermRef loaded = terms_.Load(memory_, at_, 32);
-  TermRef other = terms_.Load(memory_, terms_.AddConstant(at_, 4), 32);
+  TermRef loaded = terms_.Load(memory_, at_, kInt);
+  TermRef other =
+      terms_.Load(memory_, terms_.AddConstant(at_, kIntBytes), kInt);
   std::array first = {terms_.Equal(loaded, x_)};
   EXPECT_EQ(terms_.Replace(first, loaded), x_);
   // Whichever was made first.
   Terms later;
   TermRef later_loaded =
-      later.Load(later.AnyMemory("memory"), later.Symbol(64, "at"), 32);
-  TermRef later_x = later.Symbol(32, "x");
+      later.Load(later.AnyMemory("memory"), later.Symbol(kAddress, "at"), kInt);
+  TermRef later_x = later.Symbol(kInt, "x");
   std::array second = {later.Equal(later_loaded, later_x)};
   EXPECT_EQ(later.Replace(second, later_loaded), later_x);
   std::array of_two = {terms_.Equal(loaded, other)};
@@ -437,14 +548,15 @@ TEST_F(FormsTest, AnotherNumberIsPutOnlyForWhatIsLoaded) {
 }
 
 TEST_F(FormsTest, AnotherNumberIsPutInEachPart) {
-  TermRef byte = terms_.Load(memory_, at_, 8);
-  TermRef word = terms_.Load(memory_, terms_.AddConstant(at_, 8), 32);
-  std::array facts = {terms_.Equal(byte, terms_.Constant(8, 0xff)),
-                      terms_.Equal(word, Number(0x1234))};
-  EXPECT_EQ(terms_.Replace(facts, terms_.SignExtend(byte, 32)),
+  TermRef byte = terms_.Load(memory_, at_, kByte);
+  TermRef word = terms_.Load(memory_, terms_.AddConstant(at_, kByte), kInt);
+  constexpr uint64_t kWord = 0x1234;
+  std::array facts = {terms_.Equal(byte, terms_.Constant(kByte, MostOf(kByte))),
+                      terms_.Equal(word, Number(kWord))};
+  EXPECT_EQ(terms_.Replace(facts, terms_.SignExtend(byte, kInt)),
             Number(0xffffffff));
   EXPECT_EQ(terms_.Replace(facts, terms_.Extract(word, 8, 8)),
-            terms_.Constant(8, 0x12));
+            terms_.Constant(kByte, 0x12));
 }
 
 TEST_F(FormsTest, WhereTheRestFailsNothingIsSaidOfOtherForms) {
@@ -475,24 +587,26 @@ TEST_F(FormsTest, ANumberDoesNotHaveTwoValues) {
 }
 
 TEST_F(FormsTest, AMemoryIsReadThroughOnlyWhereItsSizeIsKnown) {
-  TermRef byte = terms_.Symbol(8, "byte");
-  TermRef size = terms_.Symbol(64, "size");
+  TermRef byte = terms_.Symbol(kByte, "byte");
+  TermRef size = terms_.Symbol(kAddress, "size");
   TermRef filled = terms_.Fill(memory_, at_, size, byte);
-  EXPECT_EQ(terms_.Load(filled, at_, 8)->op, Op::kLoad);
-  TermRef four = terms_.Constant(64, 4);
+  EXPECT_EQ(terms_.Load(filled, at_, kByte)->op, Op::kLoad);
+  TermRef four = terms_.Constant(kAddress, kIntBytes);
   filled = terms_.Fill(memory_, at_, four, byte);
-  EXPECT_EQ(terms_.Load(filled, at_, 32)->op, Op::kLoad);
-  EXPECT_EQ(terms_.Fill(memory_, at_, terms_.Constant(64, 0), byte), memory_);
+  EXPECT_EQ(terms_.Load(filled, at_, kInt)->op, Op::kLoad);
+  EXPECT_EQ(terms_.Fill(memory_, at_, terms_.Constant(kAddress, 0), byte),
+            memory_);
 }
 
 TEST_F(FormsTest, TextNamesEachOperation) {
   TermRef bit = terms_.Symbol(1, "bit");
-  TermRef byte = terms_.Symbol(8, "byte");
-  TermRef size = terms_.Symbol(64, "size");
+  TermRef byte = terms_.Symbol(kByte, "byte");
+  TermRef size = terms_.Symbol(kAddress, "size");
   EXPECT_EQ(Text(terms_.Choose(bit, x_, y_)), "ite32(bit, x, y)");
-  EXPECT_EQ(Text(terms_.SignExtend(byte, 32)), "sext32(byte)");
+  EXPECT_EQ(Text(terms_.SignExtend(byte, kInt)), "sext32(byte)");
   EXPECT_EQ(Text(terms_.Extract(x_, 8, 8)), "bits8(x)");
-  EXPECT_EQ(Text(terms_.Load(terms_.Table(3), size, 8)), "load8(table3, size)");
+  EXPECT_EQ(Text(terms_.Load(terms_.Table(3), size, kByte)),
+            "load8(table3, size)");
   EXPECT_EQ(Text(terms_.Store(memory_, at_, byte)), "store0(memory, at, byte)");
   EXPECT_EQ(Text(terms_.Fill(memory_, at_, size, byte)),
             "fill0(memory, at, size, byte)");
@@ -512,7 +626,7 @@ class SizesTest : public testing::Test {
   // That `x` is no more than `most`.
   std::vector<TermRef> AtMost(uint64_t most) {
     return {terms_.Not(
-        terms_.Less(Op::kUnsignedLess, terms_.Constant(64, most), x_))};
+        terms_.Less(Op::kUnsignedLess, terms_.Constant(kAddress, most), x_))};
   }
   // That what `more` adds to `x` makes it no less.
   TermRef IsNoLess(TermRef more) {
@@ -520,27 +634,30 @@ class SizesTest : public testing::Test {
   }
 
   Terms terms_;
-  TermRef x_ = terms_.Symbol(64, "x");
-  TermRef half_ = terms_.Binary(Op::kShiftRight, x_, terms_.Constant(64, 1));
+  TermRef x_ = terms_.Symbol(kAddress, "x");
+  TermRef half_ =
+      terms_.Binary(Op::kShiftRight, x_, terms_.Constant(kAddress, 1));
 };
 
 TEST_F(SizesTest, ASumThatFitsIsNoLessThanItsPart) {
-  TermRef sum = terms_.AddConstant(terms_.Add(x_, half_), 5);
+  TermRef sum = terms_.AddConstant(terms_.Add(x_, half_), kFew);
   EXPECT_TRUE(
       FollowsFromSizes(terms_, AtMost(uint64_t{1} << 62), IsNoLess(sum)));
 }
 
 TEST_F(SizesTest, ASumThatFitsIsMoreThanItsPart) {
-  TermRef less = terms_.Less(Op::kUnsignedLess, x_, terms_.AddConstant(x_, 3));
+  TermRef less =
+      terms_.Less(Op::kUnsignedLess, x_, terms_.AddConstant(x_, kLess));
   EXPECT_TRUE(FollowsFromSizes(terms_, AtMost(9), less));
   EXPECT_FALSE(FollowsFromSizes(terms_, {}, less));
   // What is added is at least 1 only if it does not wrap.
   TermRef small = terms_.AddConstant(half_, 1);
   less = terms_.Less(Op::kUnsignedLess, x_, terms_.Add(x_, small));
   EXPECT_TRUE(FollowsFromSizes(terms_, AtMost(9), less));
-  TermRef any = terms_.AddConstant(terms_.Symbol(64, "y"), 1);
-  std::vector<TermRef> facts = AtMost(9);
-  facts.push_back(terms_.Less(Op::kUnsignedLess, any, terms_.Constant(64, 9)));
+  TermRef any = terms_.AddConstant(terms_.Symbol(kAddress, "y"), 1);
+  std::vector<TermRef> facts = AtMost(kMostX);
+  facts.push_back(
+      terms_.Less(Op::kUnsignedLess, any, terms_.Constant(kAddress, kMostX)));
   less = terms_.Less(Op::kUnsignedLess, x_, terms_.Add(x_, any));
   EXPECT_FALSE(FollowsFromSizes(terms_, facts, less));
 }
@@ -550,25 +667,26 @@ TEST_F(SizesTest, WhetherTwoDifferIsNoSize) {
       terms_.Binary(Op::kXor, terms_.Symbol(1, "a"), terms_.Symbol(1, "b"));
   EXPECT_FALSE(FollowsFromSizes(terms_, {}, differ));
   std::array facts = {differ};
-  EXPECT_FALSE(FollowsFromSizes(
-      terms_, facts,
-      terms_.Not(terms_.Less(Op::kUnsignedLess, x_, terms_.Constant(64, 2)))));
+  EXPECT_FALSE(
+      FollowsFromSizes(terms_, facts,
+                       terms_.Not(terms_.Less(Op::kUnsignedLess, x_,
+                                              terms_.Constant(kAddress, 2)))));
 }
 
 TEST_F(SizesTest, ASumThatMayWrapSaysNothing) {
-  TermRef sum = terms_.AddConstant(terms_.Add(x_, half_), 5);
+  TermRef sum = terms_.AddConstant(terms_.Add(x_, half_), kFew);
   EXPECT_FALSE(FollowsFromSizes(terms_, {}, IsNoLess(sum)));
   EXPECT_FALSE(
       FollowsFromSizes(terms_, AtMost(uint64_t{3} << 62), IsNoLess(sum)));
 }
 
 TEST_F(SizesTest, ASumWithoutThePartSaysNothing) {
-  TermRef sum = terms_.AddConstant(half_, 5);
+  TermRef sum = terms_.AddConstant(half_, kFew);
   EXPECT_FALSE(FollowsFromSizes(terms_, AtMost(100), IsNoLess(sum)));
 }
 
 TEST_F(SizesTest, ASumWithLessOfThePartSaysNothing) {
-  std::vector<TermRef> facts = AtMost(100);
+  std::vector<TermRef> facts = AtMost(kMuch);
   TermRef twice = terms_.Add(x_, x_);
   TermRef goal = terms_.Not(
       terms_.Less(Op::kUnsignedLess, terms_.AddConstant(x_, 1), twice));
@@ -576,10 +694,11 @@ TEST_F(SizesTest, ASumWithLessOfThePartSaysNothing) {
 }
 
 TEST_F(SizesTest, ASumOfFewBitsIsLessThanANumber) {
-  TermRef sum = terms_.Add(half_, terms_.Constant(64, 1));
+  TermRef sum = terms_.Add(half_, terms_.Constant(kAddress, 1));
   auto is_less = [&](Op op, uint64_t than) {
-    return FollowsFromSizes(terms_, AtMost(10),
-                            terms_.Less(op, sum, terms_.Constant(64, than)));
+    return FollowsFromSizes(
+        terms_, AtMost(kLimit),
+        terms_.Less(op, sum, terms_.Constant(kAddress, than)));
   };
   EXPECT_TRUE(is_less(Op::kUnsignedLess, 7));
   EXPECT_TRUE(is_less(Op::kSignedLess, 7));
@@ -591,14 +710,14 @@ TEST_F(SizesTest, ASumOfFewBitsIsLessThanANumber) {
 
 // Two arrays of 20 bytes, `y` how far one is from the other.
 TEST_F(SizesTest, WhatIsInOneArrayIsNotInTheOther) {
-  TermRef y = terms_.Symbol(64, "y");
+  TermRef y = terms_.Symbol(kAddress, "y");
   auto is_at_least = [&](TermRef number, uint64_t least) {
-    return terms_.Not(
-        terms_.Less(Op::kUnsignedLess, number, terms_.Constant(64, least)));
+    return terms_.Not(terms_.Less(Op::kUnsignedLess, number,
+                                  terms_.Constant(kAddress, least)));
   };
-  TermRef other_way = terms_.Subtract(terms_.Constant(64, 0), y);
-  std::vector<TermRef> facts = AtMost(9);
-  facts.push_back(is_at_least(y, 20));
+  TermRef other_way = terms_.Subtract(terms_.Constant(kAddress, 0), y);
+  std::vector<TermRef> facts = AtMost(kMostX);
+  facts.push_back(is_at_least(y, kFar));
   TermRef twice = terms_.Add(x_, x_);
   TermRef after = terms_.Add(y, twice);
   TermRef before = terms_.Subtract(y, twice);
@@ -606,96 +725,98 @@ TEST_F(SizesTest, WhatIsInOneArrayIsNotInTheOther) {
   EXPECT_FALSE(FollowsFromSizes(terms_, facts, is_at_least(before, 3)));
   // It may wrap.
   EXPECT_FALSE(FollowsFromSizes(terms_, facts, is_at_least(after, 2)));
-  facts.push_back(is_at_least(other_way, 19));
+  facts.push_back(is_at_least(other_way, kFar - 1));
   EXPECT_TRUE(FollowsFromSizes(terms_, facts, is_at_least(after, 2)));
-  facts.back() = is_at_least(other_way, 18);
+  facts.back() = is_at_least(other_way, kFar - 2);
   EXPECT_FALSE(FollowsFromSizes(terms_, facts, is_at_least(after, 2)));
 }
 
 TEST_F(SizesTest, WhatIsChosenWhereItIsSmallIsSmall) {
-  TermRef limit = terms_.Constant(64, 10);
+  TermRef limit = terms_.Constant(kAddress, kLimit);
   TermRef small = terms_.Choose(terms_.Less(Op::kUnsignedLess, x_, limit), x_,
-                                terms_.Constant(64, 3));
+                                terms_.Constant(kAddress, kLess));
   EXPECT_EQ(Most({}, small), 9);
   // The same with a mask.
   TermRef is_small = terms_.Less(Op::kUnsignedLess, x_, limit);
-  TermRef mask =
-      terms_.Subtract(terms_.Constant(64, 0), terms_.ZeroExtend(is_small, 64));
+  TermRef mask = terms_.Subtract(terms_.Constant(kAddress, 0),
+                                 terms_.ZeroExtend(is_small, kAddress));
   EXPECT_EQ(Most({}, terms_.Binary(Op::kAnd, x_, mask)), 9);
 }
 
 TEST_F(SizesTest, ANumberWithoutASignBitIsNoLargerWhenItIsWidened) {
-  TermRef byte = terms_.Symbol(8, "byte");
-  TermRef wide = terms_.SignExtend(byte, 64);
+  TermRef byte = terms_.Symbol(kByte, "byte");
+  TermRef wide = terms_.SignExtend(byte, kAddress);
   EXPECT_EQ(Most({}, wide), ~uint64_t{0});
   std::array facts = {
-      terms_.Less(Op::kUnsignedLess, byte, terms_.Constant(8, 100))};
+      terms_.Less(Op::kUnsignedLess, byte, terms_.Constant(kByte, kMuch))};
   EXPECT_EQ(Most(facts, wide), 99);
 }
 
 TEST_F(SizesTest, AShiftByAnUnknownNumberSaysNothing) {
-  TermRef y = terms_.Symbol(64, "y");
-  std::vector<TermRef> facts = AtMost(100);
+  TermRef y = terms_.Symbol(kAddress, "y");
+  std::vector<TermRef> facts = AtMost(kMuch);
   EXPECT_EQ(Most(facts, terms_.Binary(Op::kShiftRight, x_, y)), ~uint64_t{0});
-  EXPECT_EQ(
-      Most(facts, terms_.Binary(Op::kShiftRight, x_, terms_.Constant(64, 64))),
-      ~uint64_t{0});
+  EXPECT_EQ(Most(facts, terms_.Binary(Op::kShiftRight, x_,
+                                      terms_.Constant(kAddress, 64))),
+            ~uint64_t{0});
 }
 
 TEST_F(SizesTest, OnlyAComparisonWithANumberLimits) {
-  TermRef y = terms_.Symbol(64, "y");
-  TermRef byte = terms_.Symbol(8, "byte");
-  TermRef wide = terms_.ZeroExtend(byte, 32);
-  auto limit = [&](uint64_t number) { return terms_.Constant(32, number); };
+  TermRef y = terms_.Symbol(kAddress, "y");
+  TermRef byte = terms_.Symbol(kByte, "byte");
+  TermRef wide = terms_.ZeroExtend(byte, kInt);
+  auto limit = [&](uint64_t number) { return terms_.Constant(kInt, number); };
   std::array nothing = {
       terms_.Equal(x_, y),
       terms_.Not(terms_.Equal(x_, y)),
       terms_.Binary(Op::kXor, terms_.Symbol(1, "a"), terms_.Symbol(1, "b")),
       terms_.Less(Op::kUnsignedLess, x_, y),
-      terms_.Less(Op::kSignedLess, x_, terms_.Constant(64, 5)),
+      terms_.Less(Op::kSignedLess, x_, terms_.Constant(kAddress, kFew)),
       // This cannot be, so nothing has to follow.
       terms_.Less(Op::kSignedLess, wide, limit(0)),
       // Each number is less than -5 without a sign.
-      terms_.Not(terms_.Less(Op::kSignedLess, limit(0xfffffffb), wide)),
+      terms_.Not(terms_.Less(Op::kSignedLess, limit(0 - kFew), wide)),
   };
   EXPECT_EQ(Most(nothing, x_), ~uint64_t{0});
   EXPECT_EQ(Most(nothing, byte), 0xff);
-  std::array signed_limit = {terms_.Less(Op::kSignedLess, wide, limit(5))};
+  std::array signed_limit = {terms_.Less(Op::kSignedLess, wide, limit(kFew))};
   EXPECT_EQ(Most(signed_limit, byte), 4);
 }
 
 TEST_F(SizesTest, WhatHasAWiderFormIsComparedAsItIs) {
-  TermRef byte = terms_.Symbol(8, "byte");
-  TermRef half = terms_.Symbol(16, "half");
+  TermRef byte = terms_.Symbol(kByte, "byte");
+  TermRef half = terms_.Symbol(kShort, "half");
   std::array facts = {
-      terms_.Less(Op::kUnsignedLess, byte, terms_.Constant(8, 10)),
-      terms_.Not(
-          terms_.Less(Op::kUnsignedLess, half, terms_.Constant(16, 10)))};
-  TermRef less = terms_.Less(Op::kUnsignedLess, terms_.ZeroExtend(byte, 32),
-                             terms_.ZeroExtend(half, 32));
+      terms_.Less(Op::kUnsignedLess, byte, terms_.Constant(kByte, kLimit)),
+      terms_.Not(terms_.Less(Op::kUnsignedLess, half,
+                             terms_.Constant(kShort, kLimit)))};
+  TermRef less = terms_.Less(Op::kUnsignedLess, terms_.ZeroExtend(byte, kInt),
+                             terms_.ZeroExtend(half, kInt));
   EXPECT_FALSE(FollowsFromSizes(terms_, {}, less));
   EXPECT_FALSE(FollowsFromSizes(terms_, facts, x_));
   EXPECT_TRUE(FollowsFromSizes(
       terms_, facts,
-      terms_.Not(terms_.Less(Op::kUnsignedLess, terms_.Constant(32, 256),
-                             terms_.ZeroExtend(byte, 32)))));
+      terms_.Not(terms_.Less(Op::kUnsignedLess, terms_.Constant(kInt, 256),
+                             terms_.ZeroExtend(byte, kInt)))));
 }
 
 TEST_F(SizesTest, HowFarNumbersAreIsOnlyKnownOfSmallParts) {
-  TermRef y = terms_.Symbol(64, "y");
+  TermRef y = terms_.Symbol(kAddress, "y");
   auto is_at_least = [&](TermRef number, uint64_t least) {
-    return terms_.Not(
-        terms_.Less(Op::kUnsignedLess, number, terms_.Constant(64, least)));
+    return terms_.Not(terms_.Less(Op::kUnsignedLess, number,
+                                  terms_.Constant(kAddress, least)));
   };
   TermRef goal = is_at_least(terms_.Subtract(y, x_), 2);
   // x may be anything.
-  std::array far = {is_at_least(y, 20)};
+  std::array far = {is_at_least(y, kFar)};
   EXPECT_FALSE(FollowsFromSizes(terms_, far, goal));
-  std::vector<TermRef> facts = AtMost(9);
-  facts.push_back(is_at_least(y, 20));
+  std::vector<TermRef> facts = AtMost(kMostX);
+  facts.push_back(is_at_least(y, kFar));
   EXPECT_TRUE(FollowsFromSizes(terms_, facts, goal));
   // Too large a factor to say anything.
-  TermRef many = terms_.Multiply(x_, terms_.Constant(64, uint64_t{1} << 40));
+  constexpr int kLarge = 40;
+  TermRef many =
+      terms_.Multiply(x_, terms_.Constant(kAddress, uint64_t{1} << kLarge));
   EXPECT_FALSE(FollowsFromSizes(terms_, facts,
                                 is_at_least(terms_.Subtract(y, many), 2)));
   // The difference is no sum.
@@ -704,10 +825,11 @@ TEST_F(SizesTest, HowFarNumbersAreIsOnlyKnownOfSmallParts) {
       FollowsFromSizes(terms_, far, is_at_least(terms_.Add(y, masked), 2)));
   // Facts of other forms and widths.
   std::array others = {
-      terms_.Not(terms_.Less(Op::kSignedLess, y, terms_.Constant(64, 20))),
+      terms_.Not(
+          terms_.Less(Op::kSignedLess, y, terms_.Constant(kAddress, kFar))),
       terms_.Not(terms_.Less(Op::kUnsignedLess, y, x_)),
-      terms_.Not(terms_.Less(Op::kUnsignedLess, terms_.Symbol(8, "byte"),
-                             terms_.Constant(8, 20)))};
+      terms_.Not(terms_.Less(Op::kUnsignedLess, terms_.Symbol(kByte, "byte"),
+                             terms_.Constant(kByte, kFar)))};
   EXPECT_FALSE(FollowsFromSizes(terms_, others, goal));
 }
 
@@ -715,40 +837,41 @@ class ValuesTest : public testing::Test {
  protected:
   // 1 if x has the value.
   TermRef Is(uint64_t value) {
-    return terms_.ZeroExtend(terms_.Equal(x_, terms_.Constant(16, value)), 32);
+    return terms_.ZeroExtend(terms_.Equal(x_, terms_.Constant(kShort, value)),
+                             kInt);
   }
 
   Terms terms_;
-  TermRef x_ = terms_.Symbol(16, "x");
+  TermRef x_ = terms_.Symbol(kShort, "x");
 };
 
 TEST_F(ValuesTest, ASumOfWhichValueItIsIsOneBit) {
-  TermRef sum = terms_.Add(terms_.Add(Is(1), Is(5)), Is(3));
+  TermRef sum = terms_.Add(terms_.Add(Is(1), Is(kFew)), Is(kLess));
   EXPECT_EQ(sum->op, Op::kZeroExtend);
   EXPECT_EQ(sum, terms_.Add(terms_.Add(Is(3), Is(1)), Is(5)));
   EXPECT_EQ(terms_.Subtract(sum, Is(3)), terms_.Add(Is(1), Is(5)));
-  EXPECT_EQ(terms_.Subtract(sum, sum), terms_.Constant(32, 0));
+  EXPECT_EQ(terms_.Subtract(sum, sum), terms_.Constant(kInt, 0));
 }
 
 TEST_F(ValuesTest, WhatIsTwiceInASumCountsTwice) {
-  TermRef sum = terms_.Add(terms_.Add(Is(1), Is(5)), Is(5));
+  TermRef sum = terms_.Add(terms_.Add(Is(1), Is(kFew)), Is(kFew));
   EXPECT_EQ(terms_.Subtract(sum, terms_.Add(Is(5), Is(5))), Is(1));
 }
 
 TEST_F(ValuesTest, TheValuesOfTwoNumbersAreNotJoined) {
-  TermRef y = terms_.Symbol(16, "y");
-  TermRef either = terms_.Either(terms_.Equal(x_, terms_.Constant(16, 1)),
-                                 terms_.Equal(y, terms_.Constant(16, 2)));
-  TermRef sum = terms_.Add(terms_.ZeroExtend(either, 32), Is(3));
+  TermRef y = terms_.Symbol(kShort, "y");
+  TermRef either = terms_.Either(terms_.Equal(x_, terms_.Constant(kShort, 1)),
+                                 terms_.Equal(y, terms_.Constant(kShort, 2)));
+  TermRef sum = terms_.Add(terms_.ZeroExtend(either, kInt), Is(kLess));
   EXPECT_EQ(sum->op, Op::kLinear);
 }
 
 TEST_F(ValuesTest, WhereTheRestFailsANumberHasItsValue) {
-  TermRef is_five = terms_.Equal(x_, terms_.Constant(16, 5));
+  TermRef is_five = terms_.Equal(x_, terms_.Constant(kShort, kFew));
   TermRef y = terms_.Symbol(1, "y");
   EXPECT_TRUE(IsTrue(
       terms_.WhereTheRestFails(terms_.Either(terms_.Not(is_five), is_five))));
-  TermRef is_six = terms_.Equal(x_, terms_.Constant(16, 6));
+  TermRef is_six = terms_.Equal(x_, terms_.Constant(kShort, kFew + 1));
   EXPECT_EQ(terms_.WhereTheRestFails(
                 terms_.Either(terms_.Not(is_five), terms_.Either(is_six, y))),
             terms_.Either(terms_.Not(is_five), y));
@@ -759,11 +882,13 @@ TEST_F(ValuesTest, WhereTheRestFailsANumberHasItsValue) {
 
 TEST(SolverTest, WhatIsUnknownMayBeAnything) {
   Terms terms;
-  TermRef x = terms.Symbol(64, "x");
+  TermRef x = terms.Symbol(kAddress, "x");
   TermRef sum = terms.AddConstant(x, 1);
-  TermRef fact = terms.Less(Op::kUnsignedLess, sum, terms.Constant(64, 5));
-  TermRef weaker = terms.Less(Op::kUnsignedLess, sum, terms.Constant(64, 6));
-  TermRef about_x = terms.Not(terms.Equal(x, terms.Constant(64, 9)));
+  TermRef fact =
+      terms.Less(Op::kUnsignedLess, sum, terms.Constant(kAddress, kFew));
+  TermRef weaker =
+      terms.Less(Op::kUnsignedLess, sum, terms.Constant(kAddress, kFew + 1));
+  TermRef about_x = terms.Not(terms.Equal(x, terms.Constant(kAddress, kMostX)));
   std::vector<TermRef> facts = {fact};
   std::vector<TermRef> unknown = {sum};
   Solver solver(Z3_PATH);
@@ -779,18 +904,19 @@ TEST(SolverTest, WhatIsUnknownMayBeAnything) {
 
 TEST(SolverTest, WhatIsTooHardIsUnknown) {
   // That the largest prime below 2^62 has no two factors.
+  constexpr uint64_t kPrime = 4611686018427387847U;
   Terms terms;
-  TermRef a = terms.Symbol(64, "a");
-  TermRef b = terms.Symbol(64, "b");
+  TermRef a = terms.Symbol(kAddress, "a");
+  TermRef b = terms.Symbol(kAddress, "b");
   auto is_small = [&](TermRef factor) {
     return terms.Both(
-        terms.Less(Op::kUnsignedLess, terms.Constant(64, 1), factor),
+        terms.Less(Op::kUnsignedLess, terms.Constant(kAddress, 1), factor),
         terms.Less(Op::kUnsignedLess, factor,
-                   terms.Constant(64, uint64_t{1} << 32)));
+                   terms.Constant(kAddress, uint64_t{1} << kInt)));
   };
   std::vector<TermRef> facts = {is_small(a), is_small(b)};
-  TermRef goal = terms.Not(terms.Equal(
-      terms.Multiply(a, b), terms.Constant(64, 4611686018427387847U)));
+  TermRef goal = terms.Not(
+      terms.Equal(terms.Multiply(a, b), terms.Constant(kAddress, kPrime)));
   Solver solver(Z3_PATH);
   ASSERT_OK_AND_ASSIGN(Answer answer,
                        solver.Ask(Question(facts, goal, {}), Effort::kShort));
@@ -799,9 +925,9 @@ TEST(SolverTest, WhatIsTooHardIsUnknown) {
 
 TEST(SolverTest, WhatIsNoQuestionIsAnError) {
   Solver solver(Z3_PATH);
-  EXPECT_THAT(solver.Ask("(nonsense)", Effort::kShort).status().message(),
+  EXPECT_THAT(absl::StrCat(solver.Ask("(nonsense)", Effort::kShort).status()),
               HasSubstr("Z3 says"));
 }
 
 }  // namespace
-}  // namespace bedrock::equivalence
+}  // namespace bedrock

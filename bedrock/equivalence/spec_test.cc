@@ -6,37 +6,45 @@
 // in the map, where Abseil takes a pointer for a number.
 #include "bedrock/equivalence/spec.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 #include "bedrock/proof/proved_test.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace bedrock::equivalence {
+namespace bedrock {
 namespace {
 
 using ::testing::ElementsAre;
 using ::testing::Optional;
 using ::testing::Pair;
 
-char AnyOf(const char *absl_nonnull name, char first, char last) {
-  auto count = static_cast<uint32_t>(last - first);
-  return static_cast<char>(first + static_cast<char>(Any32UpTo(name, count)));
+// `any` is up to how far the last letter is from `first`.
+char From(char first, uint32_t any) {
+  return static_cast<char>(first + static_cast<char>(any));
 }
+
+// source: "field s 0 1:2" below, in which they are.
+constexpr size_t kMember = 8;
+// source: the same.
+constexpr size_t kOld = 10;
+// source: the same.
+constexpr size_t kNew = 12;
 
 uint64_t NumberOf(char digit) { return static_cast<uint64_t>(digit - '0'); }
 
 PROVED_TEST(SpecTest, AnUnknownKindOfLineIsAnError) {
+  constexpr size_t kFifth = 4;
   std::string line = "entry a";
-  line[0] = AnyOf("first letter", 'e', 'z');
-  line[2] = AnyOf("third letter", 't', 'z');
-  line[4] = AnyOf("fifth letter", 'y', 'z');
+  line[0] = From('e', Any32UpTo("first letter", 'z' - 'e'));
+  line[2] = From('t', Any32UpTo("third letter", 'z' - 't'));
+  line[kFifth] = From('y', Any32UpTo("fifth letter", 'z' - 'y'));
   bool is_entry = line == "entry a";
   absl::StatusOr<Spec> spec = ParseSpec(line);
   EXPECT_TRUE(spec.ok() == is_entry);
@@ -47,18 +55,19 @@ PROVED_TEST(SpecTest, AnUnknownKindOfLineIsAnError) {
 
 PROVED_TEST(SpecTest, AFieldMayHaveAnyTwoValues) {
   std::string line = "field s 0 1:2";
-  line[8] = AnyOf("member", '0', '9');
-  line[10] = AnyOf("before", '0', '9');
-  line[12] = AnyOf("now", '0', '9');
+  line[kMember] = From('0', Any32UpTo("member", '9' - '0'));
+  line[kOld] = From('0', Any32UpTo("before", '9' - '0'));
+  line[kNew] = From('0', Any32UpTo("now", '9' - '0'));
   absl::StatusOr<Spec> spec = ParseSpec(line);
-  EXPECT_TRUE(spec.ok() && spec->fields.size() == 1);
-  if (!spec.ok()) return;
+  bool has_field = spec.ok() && spec->fields.size() == 1;
+  EXPECT_TRUE(has_field);
+  if (!has_field) return;
   const Field &field = spec->fields[0];
-  EXPECT_TRUE(field.member == NumberOf(line[8]));
+  EXPECT_TRUE(field.member == NumberOf(line[kMember]));
   EXPECT_TRUE(field.values.size() == 1);
-  EXPECT_TRUE(field.values[0].first == NumberOf(line[10]));
-  EXPECT_TRUE(field.values[0].second == NumberOf(line[12]));
-  SOMETIMES(line[10] == line[12]);
+  EXPECT_TRUE(field.values[0].first == NumberOf(line[kOld]));
+  EXPECT_TRUE(field.values[0].second == NumberOf(line[kNew]));
+  SOMETIMES(line[kOld] == line[kNew]);
 }
 
 TEST(ParseSpecTest, ReadsEachKindOfField) {
@@ -106,8 +115,10 @@ TEST(ParseSpecTest, NumbersMayBeNegative) {
 
 class WrongLineTest : public testing::TestWithParam<std::string_view> {};
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(WrongLineTest, IsAnError) { EXPECT_FALSE(ParseSpec(GetParam()).ok()); }
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     ParseSpecTest, WrongLineTest,
     testing::Values(
@@ -118,9 +129,10 @@ INSTANTIATE_TEST_SUITE_P(
         "field struct.a 1 unless 0 x", "field struct.a 1 unless 0",
         "field struct.a 1 range 5 9", "field struct.a 1 range -5 -1",
         "field struct.a 1 range x 9", "field struct.a 1 range 0 x",
-        "field struct.a 1 extent x", "field struct.a 1 between 5",
-        "field struct.a 1 x:5", "field struct.a 1 5:x", "new_member struct.a",
-        "new_member struct.a x", "differs f struct.a", "differs f struct.a x",
+        "field struct.a 1 extent x", "field struct.a 1 extent 1 2",
+        "field struct.a 1 between 5", "field struct.a 1 x:5",
+        "field struct.a 1 5:x", "new_member struct.a", "new_member struct.a x",
+        "differs f struct.a", "differs f struct.a x",
         "differs f struct.a 1 same_in", "differs f struct.a 1 only_in 0",
         "differs f struct.a 1 same_in x",
         "differs f struct.a 1 same_in 0 unless",
@@ -133,4 +145,4 @@ INSTANTIATE_TEST_SUITE_P(
         "apart f"));
 
 }  // namespace
-}  // namespace bedrock::equivalence
+}  // namespace bedrock
