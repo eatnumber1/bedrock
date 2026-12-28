@@ -35,6 +35,7 @@ TEST(PathForKernelTest, TheKernelRefusesWhatIsLeftOfALongPath) {
       errors.push_back(StatusToErrno(status));
     };
     DirFd here = DirFd::kCwd;
+    add(syscalls::open(path, O_RDONLY).status());
     add(BackingOpenat(here, path).status());
     add(syscalls::openat2(here, path, O_RDONLY, 0).status());
     add(BackingStatx(here, path, 0, STATX_TYPE).status());

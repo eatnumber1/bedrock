@@ -791,10 +791,11 @@ absl::StatusOr<size_t> readv(const FileDescriptor &fd, const struct iovec *iov,
 
 absl::StatusOr<FileDescriptor> open(std::string_view path, int flags,
                                     mode_t mode) {
-  std::string path_str(path);
+  std::string path_str = PathForKernel(path);
   int fd = ::open(path_str.c_str(), flags | O_CLOEXEC, mode);
   if (fd == -1) {
-    return ErrnoToStatus(errno, absl::StrCat("open(", EscapeBytes(path), ")"));
+    return ErrnoToStatus(errno,
+                         absl::StrCat("open(", EscapeBytes(path_str), ")"));
   }
   return FdAccess::Wrap(fd);
 }
