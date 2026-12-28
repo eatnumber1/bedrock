@@ -147,6 +147,7 @@ waits|posix_spawnp
 waits|ppoll
 waits|pread
 waits|preadv
+waits|preadv2
 waits|printf
 waits|process_vm_readv
 waits|pselect

@@ -179,6 +179,13 @@ ssize_t LibcPwritev(int fd, const void *absl_nullable parts, int count,
                     off_t offset) {
   return Answer(CallOf(Libc::kPwritev, fd, parts, count, offset), kMostLong);
 }
+ssize_t LibcPreadv2(int fd, const void *absl_nullable parts, int count,
+                    off_t offset, int flags) __asm__("preadv64v2");
+ssize_t LibcPreadv2(int fd, const void *absl_nullable parts, int count,
+                    off_t offset, int flags) {
+  return Answer(CallOf(Libc::kPreadv2, fd, parts, count, offset, flags),
+                kMostLong);
+}
 ssize_t LibcPwritev2(int fd, const void *absl_nullable parts, int count,
                      off_t offset, int flags) __asm__("pwritev64v2");
 ssize_t LibcPwritev2(int fd, const void *absl_nullable parts, int count,

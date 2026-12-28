@@ -1351,6 +1351,25 @@ TEST_F(SyscallsTest, Pwritev2) {
             EBADF);
 }
 
+// preadv2(2) reads at the offset it is given; a descriptor not open for reading
+// is EBADF (fs/read_write.c:vfs_readv, Linux v7.3-rc7). No proof: none was
+// tried, as it is the kernel that does this.
+TEST_F(SyscallsTest, Preadv2) {
+  constexpr std::string_view kText = "abcde";
+  ASSERT_THAT(BackingFtruncate(file_, 0), IsOk());
+  EXPECT_THAT(BackingPwrite(file_, kText.data(), kText.size(), 0),
+              IsOkAndHolds(kText.size()));
+  std::string data(kText.size(), ' ');
+  struct iovec iov[] = {{.iov_base = data.data(), .iov_len = data.size()}};
+  EXPECT_THAT(syscalls::preadv2(file_, iov, 2, 0),
+              IsOkAndHolds(kText.size() - 2));
+  EXPECT_EQ(data, "cde  ");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor write_only,
+                       BackingOpenat(tmpdir_, "test_file", O_WRONLY));
+  EXPECT_EQ(StatusToErrno(syscalls::preadv2(write_only, iov, 0, 0).status()),
+            EBADF);
+}
+
 TEST_F(SyscallsTest, InotifyInitAndAddWatch) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::inotify_init1(IN_NONBLOCK));
   ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFD>(fd));
