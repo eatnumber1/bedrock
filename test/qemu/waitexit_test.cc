@@ -4,12 +4,14 @@
 // events that the test makes by writing the counters file step by step.
 
 #include <fcntl.h>
+#include <linux/fs.h>  // FIFREEZE, FITHAW
 #include <linux/prctl.h>
 #include <poll.h>
 #include <sched.h>
 #include <sys/poll.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -36,16 +38,21 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep (FIFREEZE's)
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/wrapper_calls.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/base/testutil.h"
 
@@ -59,6 +66,9 @@ extern "C" int __real_pidfd_open(pid_t pid, unsigned int flags);
 extern "C" int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
 
 namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::HasSubstr;
 
 struct PollStep {
   int rc;
@@ -923,6 +933,35 @@ TEST_F(WaithandlesTest, WaitheldTellsWhichDeviceTheDaemonSleepsOn) {
   }
   EXPECT_NE(said.find("fd -> \n"), std::string::npos) << said;
   end(*nowhere);
+}
+
+// A truncate(2) has a path where the other calls have a descriptor: here that
+// of a descriptor of its own, as dcfs's is. No proof was tried: what holds a
+// call, and what /proc says of it, is the kernel's.
+TEST_F(WaithandlesTest, WaitheldSeesATruncateByPath) {
+  std::string disk = dir_ + "/disk";
+  ASSERT_THAT(dcfs::syscalls::mkdir(disk, S_IRWXU), IsOk());
+  ASSERT_THAT(dcfs::BackingMount("/dev/vdb", disk, "ext4", 0, nullptr), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      dcfs::FileDescriptor file,
+      dcfs::syscalls::open(disk + "/file", O_RDWR | O_CREAT | O_CLOEXEC,
+                           S_IRUSR | S_IWUSR));
+  ASSERT_THAT(dcfs::BackingIoctl<FIFREEZE>(file, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(pid_t held, dcfs::syscalls::fork());
+  if (held == 0) {
+    absl::Status cut = dcfs::BackingTruncate(dcfs::ProcFdPath(file), 1);
+    dcfs::syscalls::_exit(cut.ok() ? 0 : 1);
+  }
+  std::string self = absl::StrCat(dcfs::syscalls::getpid());
+  Waiter on({absl::StrCat(held), disk, self}, cmd_waitheld);
+  EXPECT_EQ(on.Exit(), 0);
+  EXPECT_THAT(on.Stderr(), HasSubstr(absl::StrCat("syscall ", SYS_truncate)));
+  EXPECT_THAT(dcfs::BackingIoctl<FITHAW>(file, 0), IsOk());
+  int status = -1;
+  EXPECT_THAT(dcfs::syscalls::waitpid(held, &status, 0), IsOk());
+  EXPECT_EQ(status, 0);
+  EXPECT_THAT(file.Close(), IsOk());
+  EXPECT_THAT(dcfs::BackingUmount2(disk, 0), IsOk());
 }
 
 TEST_F(WaithandlesTest, WaitheldWithoutAClientExitsTwo) {
