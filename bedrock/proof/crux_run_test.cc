@@ -3,10 +3,14 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
+#include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -105,8 +109,136 @@ TEST(RunCruxTest, OnlyWhatTheVerdictReadsIsKept) {
 
 TEST(RunCruxTest, TheMeasureIsBesideTheText) {
   ASSERT_OK_AND_ASSIGN(CruxOutput output, RunCrux(RunOf("true")));
-  EXPECT_THAT(output.measure,
-              MatchesRegex("maxrss_kb [0-9]+ user_s [0-9.]+ wall_s [0-9.]+\n"));
+  EXPECT_THAT(
+      output.measure,
+      MatchesRegex("maxrss_kb [0-9]+ user_s [0-9.]+ wall_s [0-9.]+ try 1\n"));
+}
+
+// A run whose first try is `first` and whose second is `second`, which starts
+// after `after`.
+CruxRun TwoTries(std::string_view first, std::string_view second,
+                 absl::Duration after) {
+  CruxRun run = RunOf(absl::StrCat("if [ -z \"$CRUX_RUN_Z3\" ]; then ", first,
+                                   "; else ", second, "; fi"));
+  run.second =
+      SecondTry{.after = after, .seeded_z3 = "/seeded/z3", .z3 = "/second/z3"};
+  return run;
+}
+
+// What crux-llvm says when it has a verdict, and a script that says it.
+constexpr std::string_view kDisproved = "[Crux] Overall status: Invalid.\n";
+constexpr std::string_view kDisprove =
+    "echo '[Crux] Overall status: Invalid.'; exit 1";
+constexpr std::string_view kProved = "[Crux] Overall status: Valid.\n";
+constexpr std::string_view kProve = "echo '[Crux] Overall status: Valid.'";
+
+// Where one try writes for the other.
+std::string FreshFile(std::string_view name) {
+  std::string path = absl::StrCat(testing::TempDir(), "/", name);
+  RemoveAll(path);
+  return path;
+}
+
+TEST(RunCruxTest, ARunThatEndsInTimeHasOneTry) {
+  ASSERT_OK_AND_ASSIGN(
+      CruxOutput output,
+      RunCrux(TwoTries("echo first", "echo second", absl::Minutes(1))));
+  EXPECT_EQ(output.text, "first\nexit 0\n");
+  EXPECT_THAT(output.measure, HasSubstr(" try 1\n"));
+}
+
+TEST(RunCruxTest, ASecondTryAnswersForAFirstThatDoesNot) {
+  std::string left = FreshFile("left");
+  ASSERT_OK_AND_ASSIGN(
+      CruxOutput output,
+      RunCrux(TwoTries(
+          absl::StrCat("sleep infinity & echo $! > ", left, "; wait"),
+          absl::StrCat("until [ -s ", left, " ]; do sleep 0.1; done; ",
+                       "echo $CRUX_RUN_Z3 $(readlink ${PATH%%:*}/z3); ",
+                       kDisprove),
+          absl::ZeroDuration())));
+  EXPECT_EQ(output.text,
+            absl::StrCat("/second/z3 /seeded/z3\n", kDisproved, "exit 1\n"));
+  EXPECT_EQ(output.status, 1);
+  EXPECT_THAT(output.measure, HasSubstr(" try 2\n"));
+  // The first is stopped, with what it started.
+  ASSERT_OK_AND_ASSIGN(
+      CruxOutput after,
+      RunCrux(RunOf(absl::StrCat("while kill -0 $(cat ", left,
+                                 "); do sleep 0.1; done 2>/dev/null"))));
+  EXPECT_EQ(after.status, 0);
+}
+
+TEST(RunCruxTest, TheFirstTryGoesOnBesideTheSecond) {
+  std::string started = FreshFile("started");
+  ASSERT_OK_AND_ASSIGN(
+      CruxOutput output,
+      RunCrux(
+          TwoTries(absl::StrCat("until [ -e ", started,
+                                " ]; do sleep 0.1; done; ", kProve),
+                   absl::StrCat("echo > ", started, "; exec sleep infinity"),
+                   absl::ZeroDuration())));
+  EXPECT_EQ(output.text, absl::StrCat(kProved, "exit 0\n"));
+  EXPECT_THAT(output.measure, HasSubstr(" try 1\n"));
+}
+
+// A try that is killed, even once it has a verdict, and one whose Z3 dies,
+// which crux-llvm ends with the status of a goal that is disproved.
+TEST(RunCruxTest, ATryWithoutAVerdictAnswersNothing) {
+  for (std::string_view end :
+       {"echo '[Crux] Overall status: Valid.'; kill -SEGV $$",
+        "echo RunawaySolverTimeout; exit 1",
+        "echo '[Crux] Overall status: Unknown.'; exit 1"}) {
+    SCOPED_TRACE(end);
+    std::string dying = FreshFile("dying");
+    ASSERT_OK_AND_ASSIGN(
+        CruxOutput output,
+        RunCrux(TwoTries(
+            absl::StrCat("until [ -s ", dying,
+                         " ]; do sleep 0.1; done; while kill -0 ", "$(cat ",
+                         dying, ") 2>/dev/null; do sleep 0.1; done; ",
+                         "sleep 1; ", kProve),
+            absl::StrCat("echo $$ > ", dying, "; ", end),
+            absl::ZeroDuration())));
+    EXPECT_EQ(output.text, absl::StrCat(kProved, "exit 0\n"));
+    EXPECT_THAT(output.measure, HasSubstr(" try 1\n"));
+  }
+}
+
+TEST(RunCruxTest, TheLimitIsThatOfBothTries) {
+  CruxRun endless =
+      TwoTries("echo first; exec sleep infinity",
+               "echo second; exec sleep infinity", absl::Seconds(1));
+  endless.limit = absl::Seconds(2);
+  ASSERT_OK_AND_ASSIGN(CruxOutput output, RunCrux(endless));
+  EXPECT_EQ(output.text, "first\nexit 137\n");
+  EXPECT_EQ(output.status, 137);
+}
+
+// What crux-llvm starts as Z3 in a second try.
+constexpr std::string_view kSeededZ3 = "bedrock/proof/seeded_z3";
+
+// As crux-llvm starts it.
+std::vector<std::string> Z3Arguments() { return {"z3", "-smt2", "-in"}; }
+
+TEST(SeededZ3Test, ItGivesZ3TheSeedAndItsOwnArguments) {
+  std::vector<std::pair<std::string, std::string>> environment = {
+      {"CRUX_RUN_Z3", "/bin/echo"}};
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram(kSeededZ3, Z3Arguments(), Capture::kStdout,
+                                  {.environment = environment}));
+  EXPECT_EQ(run.output, "smt.random_seed=1 -smt2 -in\n");
+}
+
+TEST(SeededZ3Test, Z3TakesTheSeed) {
+  std::vector<std::pair<std::string, std::string>> environment = {
+      {"CRUX_RUN_Z3", Z3_PATH}};
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram(kSeededZ3, Z3Arguments(), Capture::kOutput,
+                 {.environment = environment, .input = "(check-sat)\n"}));
+  EXPECT_EQ(run.output, "sat\n");
+  EXPECT_EQ(run.wait_status, 0);
 }
 
 }  // namespace
