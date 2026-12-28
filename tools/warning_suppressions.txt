@@ -34,6 +34,9 @@
 .bazelrc | -Wno-global-constructors | test sources (*_test*.cc, *_guest*.cc) | TEST() and TEST_F() expand to a global constructor
 .bazelrc | -Wno-global-constructors | the programs (*_main.cc) | ABSL_FLAG is a global with a constructor
 .bazelrc | -Wno-reserved-identifier | bedrock/testonly/ | the linker's __wrap_NAME and __real_NAME fakes
+bedrock/proof/proof_only/errno_stubs.cc | #pragma clang diagnostic push | one include | it defines functions that Abseil declares in a private header, in place of Abseil's
+bedrock/proof/proof_only/errno_stubs.cc | #pragma clang diagnostic ignored "-Wprivate-header" | one include | it defines functions that Abseil declares in a private header, in place of Abseil's
+bedrock/proof/proof_only/errno_stubs.cc | #pragma clang diagnostic pop | one include | it defines functions that Abseil declares in a private header, in place of Abseil's
 bedrock/syscalls.h | #pragma clang diagnostic push | one member | the kernel ends its record in a flexible array, which C++ has not
 bedrock/syscalls.h | #pragma clang diagnostic ignored "-Wc99-extensions" | one member | the kernel ends its record in a flexible array, which C++ has not
 bedrock/syscalls.h | #pragma clang diagnostic pop | one member | the kernel ends its record in a flexible array, which C++ has not

@@ -318,6 +318,9 @@ def proof(
             srcs = [":" + run + "_plant"] if plant.library else [],
             textual_hdrs = [] if plant.library else [":" + run + "_plant"],
             deps = [plant.library, ":" + run + "_defines"] if plant.library else [],
+            # The file that it is a copy of is checked in its own library, whose
+            # deps are not known here.
+            features = ["-layering_check"],
             tags = NOT_BUILT_NATIVELY,
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )

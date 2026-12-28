@@ -5,10 +5,6 @@ load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
-# A target of this package includes only headers of its direct deps
-# (layering_check).
-package(features = ["layering_check"])
-
 # Small guest-only helpers for the QEMU setattr/rename/write tests (see
 # //test/qemu:setattr_test / test/qemu/guest/setattr.sh,
 # //test/qemu:rename_test / test/qemu/guest/rename.sh, and

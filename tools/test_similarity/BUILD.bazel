@@ -4,8 +4,6 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
-package(features = ["layering_check"])
-
 cc_library(
     name = "reached_code",
     srcs = ["reached_code.cc"],

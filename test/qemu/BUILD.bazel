@@ -144,8 +144,12 @@ qemu_cc_test(
     expect_hang = True,
     uml = True,
     deps = [
+        "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -160,6 +164,7 @@ qemu_cc_test(
     expect_hang = True,
     uml = True,
     deps = [
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -180,6 +185,7 @@ qemu_cc_test(
     deps = [
         "//bedrock:syscalls_process",
         "@absl//absl/status",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -203,6 +209,7 @@ qemu_cc_test(
     deps = [
         "//bedrock:syscalls_process",
         "@absl//absl/status",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -222,6 +229,7 @@ qemu_cc_test(
     deps = [
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -235,7 +243,9 @@ qemu_cc_test(
     disks = [("vdb", "xfs", "320M")],
     deps = [
         "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -285,6 +295,7 @@ cc_test(
         ":cost_cpu_stat",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -314,7 +325,9 @@ cc_binary(
         "//bedrock/testonly:files",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/types:optional_ref",
@@ -332,8 +345,10 @@ qemu_cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -350,6 +365,7 @@ cc_library(
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:status",
+        "//bedrock:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -369,6 +385,7 @@ qemu_cc_test(
     deps = [
         ":tracefs",
         "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/cleanup",
@@ -377,6 +394,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -391,6 +409,7 @@ qemu_cc_test(
     srcs = ["guest/cpus_test.cc"],
     cpus = 2,
     deps = [
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -407,6 +426,7 @@ qemu_cc_test(
         "@absl//absl/algorithm:container",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -440,6 +460,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest",
     ],
 )
@@ -503,6 +524,7 @@ qemu_cc_test(
         ":guest",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -598,6 +620,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -672,6 +695,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest",
     ],
 )
@@ -693,6 +717,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -714,9 +739,11 @@ qemu_cc_test(
         "//bedrock:proc_file",
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest",
     ],
 )
@@ -735,9 +762,11 @@ qemu_cc_test(
         "//bedrock:proc_file",
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest",
     ],
 )
@@ -786,8 +815,10 @@ qemu_cc_test(
             ":time_travel_disk",
             "//bedrock:backing_syscalls",
             "//bedrock:proc_file",
+            "//bedrock:syscalls",
             "//bedrock/testonly:assert_ok_and_assign",
             "@absl//absl/status",
+            "@absl//absl/status:status_macros",
             "@absl//absl/status:status_matchers",
             "@absl//absl/status:statusor",
             "@absl//absl/strings",
@@ -849,6 +880,7 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -893,6 +925,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":flush_devices_lib",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -934,6 +967,7 @@ qemu_cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -953,6 +987,7 @@ qemu_cc_test(
         ":tracefs",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
+        "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
@@ -965,6 +1000,7 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1005,6 +1041,7 @@ cc_library(
     hdrs = ["flight_check_main.h"],
     deps = [
         "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -1025,6 +1062,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1042,6 +1080,7 @@ qemu_cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1097,6 +1136,7 @@ qemu_cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1128,6 +1168,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1167,6 +1208,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1223,6 +1265,7 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1246,6 +1289,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":flight_recorder_names",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1276,6 +1320,7 @@ cc_test(
         ":flight_recorder_names",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1386,6 +1431,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1409,6 +1455,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":state_dump",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1463,6 +1510,7 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@re2",
     ],
@@ -1523,6 +1571,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1590,6 +1639,7 @@ cc_test(
         ":uml_verdict_lib",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1603,6 +1653,7 @@ cc_test(
     deps = [
         ":kernel_oops_report",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1632,6 +1683,7 @@ cc_library(
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/status:status_macros",
@@ -1654,9 +1706,11 @@ qemu_cc_test(
         "//bedrock:syscalls_process",
         "//bedrock/testonly:files",
         "@absl//absl/container:btree",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1678,6 +1732,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":deadlock_verdict",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1696,6 +1751,7 @@ qemu_cc_test(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1714,7 +1770,9 @@ qemu_cc_test(
         "//bedrock:syscalls_process",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
         "@absl//absl/time",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1731,7 +1789,9 @@ cc_test(
         "//bedrock:syscalls",
         "//bedrock/testonly:files",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1755,6 +1815,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":memory_verdicts_lib",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1778,6 +1839,7 @@ cc_binary(
     linkopts = ["-Wl,--strip-all"],
     visibility = ["//visibility:public"],
     deps = [
+        ":deadlock_verdict",
         ":mem_sampler_lib",
         "//bedrock:fusectl",
         "//bedrock:span_of",
@@ -1860,6 +1922,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1877,6 +1940,7 @@ kernel_facts_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1903,6 +1967,7 @@ kernel_facts_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1958,6 +2023,7 @@ qemu_cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1993,6 +2059,7 @@ qemu_cc_test(
         ":pin_to_cpu",
         ":tracefs",
         "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "//bedrock/testonly:files",
         "@absl//absl/status",
@@ -2000,6 +2067,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2018,6 +2086,7 @@ qemu_cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2036,6 +2105,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2059,6 +2129,7 @@ qemu_cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2075,6 +2146,7 @@ cc_test(
         ":flight_stream",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2092,7 +2164,10 @@ qemu_cc_test(
         "//tools/build_settings:msan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    deps = ["@googletest//:gtest_main"],
+    deps = [
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 5.18: disks behind the one virtio-scsi controller (a disk-spec named
@@ -2113,6 +2188,7 @@ qemu_cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2138,6 +2214,7 @@ wrapped_qemu_cc_test(
         "@absl//absl/base:nullability",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2154,6 +2231,7 @@ cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//tools/base:progress",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2184,6 +2262,7 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2209,6 +2288,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@re2",
     ],
@@ -2228,6 +2308,7 @@ qemu_cc_test(
     tags = ["manual"],
     deps = [
         ":kernel_mode",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2248,7 +2329,9 @@ cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2288,6 +2371,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2316,9 +2400,11 @@ cc_test(
         ":test_environment_value",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2336,6 +2422,7 @@ cc_test(
         ":busybox_shell",
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2390,6 +2477,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2438,6 +2526,7 @@ qemu_cc_test(
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
         "//bedrock:status",
+        "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/status",
@@ -2445,6 +2534,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2487,6 +2577,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2710,6 +2801,7 @@ cc_test(
         "@absl//absl/algorithm:container",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2726,6 +2818,7 @@ cc_test(
     deps = [
         ":run_qemu_calls",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@re2",
     ],
@@ -2747,6 +2840,7 @@ cc_test(
         ":run_qemu_calls",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2768,6 +2862,7 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@re2",
     ],
@@ -2888,6 +2983,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2915,6 +3011,7 @@ cc_test(
     deps = [
         ":run_qemu_fake",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2944,6 +3041,7 @@ cc_test(
     deps = [
         ":run_qemu_fake",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2976,6 +3074,7 @@ cc_test(
     deps = [
         ":run_qemu_fake",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3004,6 +3103,7 @@ cc_test(
     deps = [
         ":run_qemu_fake",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3036,6 +3136,7 @@ qemu_cc_test(
         "//bedrock:proc_file",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3081,6 +3182,7 @@ cc_test(
         ":test_environment_value",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3112,6 +3214,7 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3179,6 +3282,7 @@ cc_test(
     deps = [
         ":run_qemu_fake",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3210,6 +3314,7 @@ cc_test(
         ":spawn",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3247,6 +3352,7 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3353,6 +3459,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3371,6 +3478,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:cord",
     ],
 )
 
@@ -3386,6 +3494,8 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:cord",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3526,6 +3636,7 @@ cc_test(
         ":cpio_newc",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3732,6 +3843,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3828,6 +3940,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3846,6 +3959,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3994,6 +4108,7 @@ cc_test(
         ":gtest_filter_word",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4009,6 +4124,7 @@ qemu_cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4046,6 +4162,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4064,6 +4181,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4081,6 +4199,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4160,6 +4279,7 @@ cc_binary(
         "//bedrock:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -4202,6 +4322,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/time",
     ],
     alwayslink = True,
 )
@@ -4222,6 +4343,7 @@ qemu_cc_test(
         "//bedrock:proc_file",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4267,6 +4389,7 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4316,6 +4439,7 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4346,6 +4470,7 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4407,6 +4532,7 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4424,9 +4550,11 @@ cc_library(
     deps = [
         ":profile_export",
         "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
         "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -4447,6 +4575,7 @@ cc_library(
         "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -4491,6 +4620,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4508,6 +4638,7 @@ cc_binary(
         "//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -4530,6 +4661,7 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4546,6 +4678,7 @@ cc_library(
         "//bedrock:backing_syscalls",
         "//bedrock:status",
         "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -4593,6 +4726,7 @@ cc_test(
         ":uml_verdict_lib",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
+        "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/base:no_destructor",
@@ -4663,6 +4797,7 @@ cc_test(
         ":time_travel_message",
         ":time_travel_trace",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4701,6 +4836,7 @@ cc_test(
         "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4754,6 +4890,7 @@ cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4796,9 +4933,11 @@ cc_test(
         ":time_travel_message",
         ":vhost_user_blk",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4925,6 +5064,7 @@ cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4957,6 +5097,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4980,6 +5121,7 @@ cc_library(
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
         "//bedrock:syscalls",
+        "//bedrock/testonly:files",
         "//bedrock/testonly:syscalls_extra",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:function_ref",
@@ -5035,6 +5177,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5062,6 +5205,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5091,6 +5235,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5130,6 +5275,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5157,6 +5303,7 @@ cc_test(
     srcs = ["uml_start_test.cc"],
     deps = [
         ":uml_start",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5174,6 +5321,7 @@ cc_test(
         ":uml_verdict_lib",
         "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5202,12 +5350,14 @@ cc_library(
     srcs = ["uml_host_procs.cc"],
     hdrs = ["uml_host_procs.h"],
     deps = [
+        "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
         "//bedrock/testonly:files",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -5223,6 +5373,7 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5240,11 +5391,13 @@ cc_library(
         ":uml_verdict_lib",
         "//bedrock:syscalls",
         "//bedrock/testonly:files",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/time",
     ],
 )
 
@@ -5262,10 +5415,12 @@ cc_test(
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5285,6 +5440,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5345,6 +5501,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5381,6 +5538,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5430,6 +5588,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5445,6 +5604,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@zlib",
     ],
@@ -5480,7 +5640,9 @@ cc_test(
         ":tmpfs_pages",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5502,6 +5664,7 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5569,6 +5732,7 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5587,6 +5751,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5612,10 +5777,12 @@ qemu_cc_test(
         "@absl//absl/cleanup",
         "@absl//absl/log:scoped_mock_log",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5721,6 +5888,7 @@ cc_binary(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5771,6 +5939,7 @@ qemu_cc_test(
         ":test_environment_value",
         "//bedrock:subprocess",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
