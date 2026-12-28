@@ -64,6 +64,10 @@ holds the time limits and reads the host's load (`//test/qemu:pressure_probe`).
   reproduce a kernel bug, so the kernel's own report of it is no failure.
 - `--flight-check PROGRAM`: `PROGRAM --qemu-args DIR` prints more arguments for
   QEMU, and `PROGRAM --check DIR` judges what the guest left in DIR.
+- `--snapshot FILE`, `--test-archive ARCHIVE`: the guest resumes from FILE and
+  gets the test's files, which INITRAMFS lacks, from ARCHIVE ([Guests from a
+  snapshot](#guests-from-a-snapshot)). `--save-snapshot FILE` makes FILE.
+  `DCFS_SNAPSHOT=0` in the environment boots the guest instead.
 - `--keep-disks DIR`, `--log-name NAME`: where the disk images and the log go.
 - `--cov-llvm-profdata`, `--cov-llvm-cov`, `--cov-collect`,
   `--cov-object`: what makes an lcov file of the guest's profiles
@@ -123,3 +127,49 @@ are virtio-mmio devices.
 - `acpi=off`: QEMU then names the virtio-mmio devices on the kernel's command line,
   which `CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES` reads. It leaves the kernel nothing to
   enumerate.
+
+## Guests from a snapshot
+
+A guest under TCG takes about three seconds to boot, and most unit tests take
+less. So the build boots one guest (`//test/qemu:unit_snapshot`,
+[guest_snapshot.bzl](guest_snapshot.bzl)) and saves it, and each test resumes a
+copy of its own. A test is still a Bazel target with a guest that no other test
+sees.
+
+`qemu_cc_test` does this by itself for a test that has the default kernel, the
+default memory, one CPU and no disk, in the plain build. The other guests boot.
+So do these, whose log says why: a guest of KVM, whose CPU is that of its
+machine, and a run that changes the machine (`DCFS_MEM`, `DCFS_NOISY`) or the
+kernel's own words. The variants of a test on other kernels boot too, so a test
+that needs a boot still has one.
+
+How it works:
+
+- The guest's one disk holds the run ([snapshot_run.h](snapshot_run.h)): the
+  command line, the time, the rate of the machine's TSC, and the test's files as
+  an archive.
+- `guest/init` mounts the system and then reads the run, before anything that
+  depends on a test. While the snapshot is made the disk fails that read, and
+  QEMU stops the guest at a failed read (`rerror=stop`) and saves it. The read
+  is part of what is saved. A guest that resumes makes it again, of its own
+  disk. So the guest is always saved at the same place, without a wait for a
+  time.
+- Then `guest/init` ([init_snapshot.cc](guest/init_snapshot.cc)) makes the guest
+  that of the run. It tells the kernel the rate of the TSC, sets the wall clock,
+  has the random number generator make a new key, puts the run's command line at
+  `/proc/cmdline`, unpacks the files and takes the disk away.
+
+What to know of such a guest:
+
+- It can resume on a machine with another CPU: the CPU of TCG is the same
+  everywhere, except for the rate of its TSC. The kernel's clock is then
+  `tsc-resumed` ([the
+  patch](/third_party/linux/0011-x86-tsc-rate-of-a-resumed-guest.patch)).
+- The guest that is saved is told the rate of the TSC (`tsc_early_khz`). On a
+  busy machine the kernel can fail to measure it, and then has no such clock. A
+  guest without it is not saved, because the cache would give that snapshot to
+  every test.
+- Its uptime starts at that of the saved guest, a few seconds, and it has the
+  addresses that the saved kernel chose at random.
+- Two builds of the snapshot differ, as two boots do. Bazel's cache keeps one,
+  and a test that resumed from another runs again.

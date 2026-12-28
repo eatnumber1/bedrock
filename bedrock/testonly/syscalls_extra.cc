@@ -30,6 +30,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <functional>
 #include <optional>
 #include <span>
@@ -67,6 +68,14 @@ absl::StatusOr<uint64_t> Personality(uint64_t persona) {
   int previous = ::personality(persona);
   if (previous == -1) return ErrnoToStatus(errno, "personality");
   return static_cast<uint64_t>(previous);
+}
+
+// NOLINTNEXTLINE(misc-include-cleaner): <sys/types.h> has clockid_t
+absl::Status ClockSettime(clockid_t clock, const struct timespec &time) {
+  if (::clock_settime(clock, &time) == -1) {
+    return ErrnoToStatus(errno, "clock_settime");
+  }
+  return absl::OkStatus();
 }
 
 absl::StatusOr<size_t> Sendfile(const FileDescriptor &out,

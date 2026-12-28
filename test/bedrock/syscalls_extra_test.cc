@@ -14,6 +14,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <span>
 #include <string>
 #include <string_view>
@@ -81,6 +82,28 @@ TEST(SyscallsExtraTest, SendfileCopiesFromTheOffsetToThePosition) {
               ::absl_testing::IsOkAndHolds(2u));
   EXPECT_THAT(ReadFileToString(to), ::absl_testing::IsOkAndHolds("bcef"));
   EXPECT_EQ(StatusToErrno(Sendfile(in, in, 0, 1).status()), EBADF);
+}
+
+// clock_settime(2) sets the wall clock (the test runs as root), and refuses the
+// monotonic one with EINVAL.
+//
+// No proof was tried: the wrapper is the one call and its errno, and what is
+// asked here is the kernel's answer, which a stand-in would assume.
+TEST(SyscallsExtraTest, ClockSettimeSetsTheWallClock) {
+  constexpr time_t kThen = 1'000'000'000;
+  constexpr time_t kSoonAfter = kThen + 1000;
+  // NOLINTBEGIN(misc-include-cleaner): <ctime> has the clocks
+  ASSERT_OK_AND_ASSIGN(struct timespec before,
+                       syscalls::clock_gettime(CLOCK_REALTIME));
+  ASSERT_THAT(ClockSettime(CLOCK_REALTIME, {.tv_sec = kThen, .tv_nsec = 0}),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(struct timespec set,
+                       syscalls::clock_gettime(CLOCK_REALTIME));
+  EXPECT_THAT(ClockSettime(CLOCK_REALTIME, before), IsOk());
+  EXPECT_GE(set.tv_sec, kThen);
+  EXPECT_LT(set.tv_sec, kSoonAfter);
+  EXPECT_EQ(StatusToErrno(ClockSettime(CLOCK_MONOTONIC, before)), EINVAL);
+  // NOLINTEND(misc-include-cleaner)
 }
 
 // The address one past the start of a mapping, which is no page's.

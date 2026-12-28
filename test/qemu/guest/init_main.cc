@@ -42,9 +42,11 @@
 #include "test/qemu/guest/init_programs.h"
 #include "test/qemu/guest/init_ram_disks.h"
 #include "test/qemu/guest/init_report.h"
+#include "test/qemu/guest/init_snapshot.h"
 #include "test/qemu/guest/init_systemd.h"
 #include "test/qemu/guest/init_tools.h"
 #include "test/qemu/null_terminated_span.h"
+#include "test/qemu/snapshot_run.h"
 
 namespace dcfs {
 namespace {
@@ -126,6 +128,7 @@ class GuestInit {
 
  private:
   absl::Status MountSystem();
+  absl::Status ResumeIfSnapshot();
   void SetUpKernel();
   void ExportSettings();
   absl::Status StartSampler();
@@ -160,6 +163,20 @@ class GuestInit {
   std::string disks_before_;  // the disks' counters when the test starts
 };
 
+// The boot that a snapshot is taken of ends here, and each guest that resumes
+// from it goes on from here, with a command line and files of its own.
+absl::Status GuestInit::ResumeIfSnapshot() {
+  std::string device = Word(kSnapshotWord);
+  if (device.empty()) return absl::OkStatus();
+  ASSIGN_OR_RETURN(SnapshotRun run, AwaitSnapshotRun(device));
+  RETURN_IF_ERROR(BecomeRun(run, device, tools_));
+  std::string booted = std::exchange(cmdline_, "");
+  ASSIGN_OR_RETURN(cmdline_, ReadFileToString("/proc/cmdline"));
+  ExportNewWords(booted, cmdline_, tools_);
+  Say("init: resumed from a snapshot");
+  return absl::OkStatus();
+}
+
 absl::Status GuestInit::MountSystem() {
   for (std::string_view directory :
        {"/run", "/src", "/cache", "/mnt", "/dev"}) {
@@ -174,6 +191,7 @@ absl::Status GuestInit::MountSystem() {
     return InternalErrorBuilder() << "busybox --install failed";
   }
   ASSIGN_OR_RETURN(cmdline_, ReadFileToString("/proc/cmdline"));
+  RETURN_IF_ERROR(ResumeIfSnapshot());
   ASSIGN_OR_RETURN(std::string programs, ReadFileToString("/programs"));
   ASSIGN_OR_RETURN(programs_, ParsePrograms(programs));
   return absl::OkStatus();
@@ -443,13 +461,15 @@ absl::Status GuestInit::Prepare() {
 }
 
 absl::StatusOr<int> GuestInit::RunTest(bool unit) {
-  RETURN_IF_ERROR(Prepare());
   return unit ? RunUnitTest() : RunEndToEndTest();
 }
 
 void GuestInit::Run() {
+  absl::Status prepared = Prepare();
+  // Not before: a guest that resumed has its test only now.
   bool unit = Exists("/test/run");
-  absl::StatusOr<int> ran = RunTest(unit);
+  absl::StatusOr<int> ran =
+      prepared.ok() ? RunTest(unit) : absl::StatusOr<int>(prepared);
   int status = 1;
   if (ran.ok()) {
     if (ReportCost()) status = *ran;

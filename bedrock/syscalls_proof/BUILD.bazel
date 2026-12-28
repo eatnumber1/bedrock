@@ -1248,17 +1248,20 @@ REACHED = {
 cc_library(
     name = "any_bytes",
     hdrs = ["any_bytes.h"],
+    visibility = ["//visibility:public"],
 )
 
 cc_library(
     name = "any_bytes_native",
     srcs = ["any_bytes.cc"],
+    visibility = ["//visibility:public"],
     deps = [":any_bytes"],
 )
 
 cc_library(
     name = "bytes_stubs",
     srcs = ["proof_only/bytes_stubs.cc"],
+    visibility = ["//visibility:public"],
     deps = [
         ":any_bytes",
         "//bedrock:span_of",

@@ -100,6 +100,9 @@ absl::StatusOr<bool> TakeBootOption(std::span<const std::string> arguments,
        {"--keep-disks", options.keep_disks},
        {"--log-name", options.log_name},
        {"--flight-check", options.flight_check},
+       {"--snapshot", options.snapshot},
+       {"--save-snapshot", options.save_snapshot},
+       {"--test-archive", options.test_archive},
        {"--cov-llvm-profdata", options.cov_profdata},
        {"--cov-llvm-cov", options.cov_llvm_cov},
        {"--cov-collect", options.cov_collect},
@@ -163,6 +166,22 @@ absl::Status CheckTools(const RunQemuOptions &options) {
                         "the Bazel-built //test/env:qboot target");
 }
 
+// The guest that is saved is a unit test's, with no device but the disk of a
+// run, and one that resumes can have no other.
+absl::Status CheckSnapshot(const RunQemuOptions &options) {
+  if (options.snapshot.empty() && options.save_snapshot.empty()) {
+    return absl::OkStatus();
+  }
+  if (options.unit && options.disks.empty() && options.rootfs.empty() &&
+      options.flight_check.empty() && options.kill_on.empty() &&
+      options.power_cuts.empty()) {
+    return absl::OkStatus();
+  }
+  return InvalidArgumentErrorBuilder()
+         << "--snapshot and --save-snapshot are for --unit, with no disk, "
+            "--rootfs, --flight-check, --kill-on or --power-cut";
+}
+
 }  // namespace
 
 void RunQemuOptions::AddWords(std::string_view words) {
@@ -218,6 +237,7 @@ absl::Status CheckRunQemuOptions(const RunQemuOptions &options) {
     return InvalidArgumentErrorBuilder()
            << "--out-disk is for a guest script that guest/init runs";
   }
+  RETURN_IF_ERROR(CheckSnapshot(options));
   if (options.systemd_image.empty()) return absl::OkStatus();
   if (options.qemu_img.empty() || !options.rootfs.empty()) {
     return InvalidArgumentErrorBuilder()

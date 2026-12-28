@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <functional>
 #include <optional>
 #include <span>
@@ -65,6 +66,9 @@ absl::Status FsconfigFd(const FileDescriptor &context, std::string_view key,
 // madvise(2) of MADV_DONTFORK: a child forked from now on has nothing mapped
 // at the `length` bytes from `address` (page aligned).
 absl::Status MadviseDontFork(void *address, size_t length);
+
+// clock_settime(2): sets the clock `clock` (CLOCK_REALTIME) of the machine.
+absl::Status ClockSettime(clockid_t clock, const struct timespec &time);
 
 // io_setup(2): a new asynchronous I/O context for up to `events` requests,
 // as the kernel's handle (no libc wrapper), and io_destroy(2) of one.

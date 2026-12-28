@@ -81,5 +81,29 @@ TEST(GuestRunTest, AGuestThatMakesNoFileFails) {
   EXPECT_THAT(run.output, HasSubstr("the guest made no /out/one"));
 }
 
+// Without outputs the program has no disk, and writes what it makes itself. Its
+// console is printed only if it fails.
+//
+// No proof was tried: it is what a process and its child do with a file and a
+// pipe, and guest_run has no logic of its own there to take out and prove.
+TEST(GuestRunTest, AProgramMayWriteItsOwnFile) {
+  std::string program = ScriptPathFromEnv("GUEST_RUN");
+  std::string out = absl::StrCat(TempDir(), "/own");
+  auto run = [&](std::string_view script) {
+    std::vector<std::string> argv = {
+        program, "--", ScriptPathFromEnv("BUSYBOX"),
+        "sh",    "-c", std::string(script)};
+    return RunProgram(program, argv, Capture::kOutput);
+  };
+  ASSERT_OK_AND_ASSIGN(ProgramRun wrote,
+                       run(absl::StrCat("echo console; echo 1 >", out)));
+  EXPECT_EQ(wrote.wait_status, 0);
+  EXPECT_EQ(wrote.output, "");
+  EXPECT_THAT(ReadFileToString(out), IsOkAndHolds("1\n"));
+  ASSERT_OK_AND_ASSIGN(ProgramRun failed, run("echo console; exit 1"));
+  EXPECT_NE(failed.wait_status, 0);
+  EXPECT_THAT(failed.output, HasSubstr("console\n"));
+}
+
 }  // namespace
 }  // namespace dcfs
