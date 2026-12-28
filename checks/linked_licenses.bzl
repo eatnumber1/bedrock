@@ -45,9 +45,13 @@ _ALLOWED = [
     # The kernel's UAPI headers: the note lets a program include them.
     "GPL-2.0 WITH Linux-syscall-note",
     "ISC",
+    # SPDX has no id for the public domain itself.
+    "LicenseRef-Public-Domain",
     "MIT",
     "PolyForm-Noncommercial-1.0.0",
     "blessing",  # SQLite's: public domain
+    # bzip2's: that of BSD, and a changed version has to say so.
+    "bzip2-1.0.6",
     "zlib",
 ]
 
