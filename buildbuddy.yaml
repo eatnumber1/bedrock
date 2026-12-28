@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The one check that decides whether a pull request may be submitted
+# (README.md, "Submitting a change"). BuildBuddy runs it on a machine of its own
+# (https://www.buildbuddy.io/docs/workflows-config), with the builds and tests
+# on its executors, and reports the result to GitHub as `//:presubmit`.
+#
+# The machine is a saved one, whose Bazel has read the tree already. A step that
+# starts Bazel notes its failure and lets the next ones run, so that one run
+# tells everything there is to mend; the last step lists those that failed, and
+# fails if any did.
+actions:
+  - name: //:presubmit
+    triggers:
+      pull_request:
+        branches: ["main"]
+        merge_with_base: false
+      # The machine that the pull requests start from. Not at each push, since a
+      # machine is some 30 GB.
+      schedule:
+        crons: ["30 */2 * * *"]
+    container_image: ubuntu-24.04
+    user: buildbuddy
+    resource_requests:
+      cpu: 4
+      memory: 15GB
+      disk: 60GB
+    platform_properties:
+      # A pull request starts from main's machine or from one of its own branch,
+      # never from another branch's, whose code nobody may have read.
+      allow-universal-snapshot: "false"
+      remote-snapshot-save-policy: none-available
+      snapshot-read-policy: newest
+    git_fetch_depth: 0  # the checks of the commits read the history
+    git_fetch_filters: []
+    # Only to end a hang.
+    timeout: 3h
+    steps:
+      # A saved machine has the files of its last run, in /tmp too.
+      - run: rm -f /tmp/failed
+      # A pull request from a fork gets no key, so it fails here at once. The
+      # key goes into ~/.bazelrc, where buildbuddy.bazelrc looks for it.
+      - run: printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${BUILDBUDDY_API_KEY:?this is a fork; to submit it, push its commits to a branch of this repository}" "common:remote --bes_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" "common --config=remote --noshow_progress --color=no --curses=no" >"$HOME/.bazelrc"
+      - run: git fetch origin main
+      # The queue submits by a rebase, which leaves merge commits out, and with
+      # them whatever they changed: a conflict that one resolved, say. On the
+      # queue's own pull requests this makes the rebase that will be submitted.
+      - run: git -c user.name=ci -c user.email=ci@localhost rebase --keep-base --no-fork-point origin/main
+      - run: git diff --exit-code --stat "$GIT_COMMIT" HEAD
+      # What boots no guest, and then the virtual machines, their kernels and
+      # what they run (test/qemu).
+      - run: bazel test --keep_going //... //test/bedrock:other_kernels //test/qemu:other_kernels || echo "FAILED tests" | tee -a /tmp/failed
+      # A project that has bedrock as a dependency, and one that follows the shared
+      # rules (groundrules/README.md).
+      - run: (cd test/other_module && bazel test --keep_going //...) || echo "FAILED test/other_module" | tee -a /tmp/failed
+      - run: (cd examples/rules && bazel test --keep_going //... && bazel run @bedrock//checks:tree_checks) || echo "FAILED examples/rules" | tee -a /tmp/failed
+      # The shared rules' checks, also of what no target has.
+      - run: bazel run @bedrock//checks:tree_checks || echo "FAILED tree_checks" | tee -a /tmp/failed
+      # The commits as the queue will submit them. On main there are none.
+      - run: bazel run //commits:commit_subjects -- origin/main..HEAD || echo "FAILED commit_subjects" | tee -a /tmp/failed
+      - run: bazel run //weakens:weakens_tool -- --base=origin/main --last=HEAD --config=weakens.conf || echo "FAILED weakens_tool" | tee -a /tmp/failed
+      - run: git merge-base --is-ancestor HEAD origin/main || bazel run //grows:grows_tool -- --first="$(git rev-list --reverse origin/main..HEAD | head -1)" --last="$(git rev-parse HEAD)" || echo "FAILED grows_tool" | tee -a /tmp/failed
+      # The harness and the library with each sanitizer.
+      - run: bazel test --keep_going --build_tests_only --config=asan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests asan" | tee -a /tmp/failed
+      - run: bazel test --keep_going --build_tests_only --config=ubsan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests ubsan" | tee -a /tmp/failed
+      - run: bazel test --keep_going --build_tests_only --config=msan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests msan" | tee -a /tmp/failed
+      - run: bazel test --keep_going --build_tests_only --config=tsan -- //test/qemu/... //tools/base/... || echo "FAILED tests tsan" | tee -a /tmp/failed
+      # Its tests run on this machine (.bazelrc), without root.
+      - run: bazel test --keep_going --config=tsan --test_tag_filters=-requires-root //bedrock/... || echo "FAILED tests tsan bedrock" | tee -a /tmp/failed
+      # How much of the code the tests run, which must not fall below
+      # tools/coverage/floor.txt, and whether they run each changed line.
+      - run: bazel coverage --keep_going --build_tests_only -- //bedrock/... //test/bedrock/... //tools/... -//tools/base/... //checks/... //commits/... //format/... //groundrules/... //grows/... //test/checks/... //weakens/... || echo "FAILED coverage" | tee -a /tmp/failed
+      - run: git show origin/main:tools/coverage/floor.txt >/tmp/old_floor && git ls-files >/tmp/sources
+      - run: bazel run //tools/coverage:coverage_floor -- "$(bazel info output_path)/_coverage/_coverage_report.dat" "$PWD/tools/coverage/floor.txt" /tmp/old_floor /tmp/sources || echo "FAILED coverage_floor" | tee -a /tmp/failed
+      - run: bazel run //tools/coverage:diff_coverage -- --base=origin/main --lcov="$(bazel info output_path)/_coverage/_coverage_report.dat" --prefix=bedrock/ --prefix=checks/ --prefix=commits/ --prefix=format/ --prefix=groundrules/ --prefix=grows/ --prefix=tools/ --prefix=weakens/ --namespace=bedrock --floor=tools/coverage/floor.txt --exemptions=tools/coverage/exempt_lines.md || echo "FAILED diff_coverage" | tee -a /tmp/failed
+      - run: if [[ -e /tmp/failed ]]; then cat /tmp/failed; exit 1; fi
