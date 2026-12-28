@@ -33,6 +33,12 @@ _FLAGS = [
     "--goal-timeout=1000000",
 ]
 
+# When a run gets a second try beside it, with another random seed
+# (crux_run.h, SecondTry). Of 70,176 runs in dcfs's day before 2026-12-28 02:55
+# UTC, 31 took longer than this and six of them reached the limit: a second try
+# is rare, and has the time of a slow run.
+_SECOND_TRY_AFTER = 300
+
 # A `rewrite`. The C library's syscall takes any arguments, which crux-llvm 0.12
 # cannot read in a function of ours: its call for setgroups (116 on x86-64,
 # <sys/syscall.h>) is one of a function with those of that call.
@@ -181,6 +187,7 @@ def crux_run(
         flags.append("--entry-point=" + entry)
     crux = CRUX + "/bin/crux-llvm"
     link = _tool("@llvm_release//:bin/llvm-link")
+    seeded = _tool("//bedrock/proof:seeded_z3")
     run_program(
         name = name,
         testonly = True,
@@ -189,6 +196,9 @@ def crux_run(
         arguments = [
             "--programs=%s,%s" % (_path(link), _path(Z3)),
             "--limit=%ds" % limit,
+            "--second_after=%ds" % _SECOND_TRY_AFTER,
+            "--seeded_z3=" + _path(seeded),
+            "--z3=" + _path(Z3),
         ] + (["--keep=" + keep] if keep else []) + [
             "--output=" + _path(":" + name + ".txt"),
             "--measure=" + _path(":" + name + ".measure"),
@@ -204,6 +214,7 @@ def crux_run(
             crux,
             link,
             Z3,
+            seeded,
             _tool("@crux_llvm//:all"),
             _tool("@llvm_release//:llvm-link"),
             _tool("@z3_prebuilt//:all"),
