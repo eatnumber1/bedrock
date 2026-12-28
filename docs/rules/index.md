@@ -441,6 +441,8 @@
   coverage baseline, the commit must cite a coverage run. A test must cover each
   new line. When: Your change adds code, deletes tests or moves the coverage
   numbers.
+- [No binary blobs](/docs/rules/style/no-binary-blobs.md): A commit must not add
+  a binary file without the approval of russ.
 - [No char * for strings](/docs/rules/style/no-char-pointer-strings.md): Code
   must not use `char*` for a string. Only an entry point or an exit point may
   convert a `char*` string.

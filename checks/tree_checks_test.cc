@@ -49,6 +49,24 @@ TEST(TreeChecks, RunsTheChecksOfTheTreeAndOfEachFile) {
                           StartsWith("a.cc:2: ")));
 }
 
+// No proof, and none tried: it runs every check on a tree, most of them by
+// regular expressions, and crux-llvm has no stand-in for RE2.
+TEST(TreeChecks, RefusesABinaryFileThatHasNoRow) {
+  auto refused = [](const std::vector<Exception> &exceptions) {
+    SourceTree tree({{".bazelrc", absl::StrCat(kLicence, kAspect)},
+                     {"blob/x.bin", std::string("\0\xff", 2)}},
+                    {"blob/x.bin"});
+    return TextsOfRealRules(TreeChecks(tree, SourceTree({}), exceptions, {}));
+  };
+  EXPECT_THAT(refused({}),
+              ElementsAre(StartsWith("blob/x.bin: is a binary file")));
+  EXPECT_THAT(refused({{.path = "blob/x.bin",
+                        .reason = "russ, 2026-12-28",
+                        .check = "binary_files",
+                        .count = 1}}),
+              IsEmpty());
+}
+
 struct Breach {
   std::string_view check;
   std::string_view path;
