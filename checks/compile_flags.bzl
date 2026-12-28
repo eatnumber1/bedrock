@@ -1,16 +1,20 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The check that our code is compiled and linked with every warning an error.
 
-A line of .bazelrc sets those flags, and nothing else notices when it is gone or
-when a BUILD file takes them back. The aspect of defs.bzl reads the command
-line of each step. A dependency's code is not judged.
+And with layering_check, so that a source includes no header of a library that
+its target does not name. Lines of .bazelrc and of REPO.bazel set those flags,
+and nothing else notices when one is gone or when a BUILD file takes it back.
+The aspect of defs.bzl reads the command line of each step. A dependency's code
+is not judged.
 """
 
 _FLAGS_RULE = "docs/rules/style/warnings-are-errors.md"
 _EXCEPTIONS_RULE = "docs/rules/style/no-exceptions.md"
+_HEADERS_RULE = "docs/rules/style/include-what-you-use.md"
 
-_REFUSAL = ("%s: in a %s, %s; fix: set it in .bazelrc for our code, and take " +
-            "what undoes it out of the BUILD file")
+_REFUSAL = ("%s: in a %s, %s; fix: set it for our code, in .bazelrc or, for " +
+            "layering_check, in REPO.bazel, and take what undoes it out of " +
+            "the BUILD file")
 
 def _is_c(argv):
     """Whether the command line compiles C, which has no exceptions."""
@@ -48,6 +52,18 @@ def exception_problems(argv):
     if _is_c(argv) or _last(argv, flags) == "-fno-exceptions":
         return []
     return ["-fno-exceptions does not hold (%s)" % _EXCEPTIONS_RULE]
+
+def header_problems(argv):
+    """What the command line `argv` of a compile lacks to refuse a header.
+
+    The one to refuse is that of a library which the target does not name.
+    """
+
+    # Bazel gives an assembler file no module map.
+    is_assembler = "-c" in argv and argv[argv.index("-c") + 1].endswith(".S")
+    if is_assembler or "-fmodules-strict-decluse" in argv:
+        return []
+    return ["layering_check is off (%s)" % _HEADERS_RULE]
 
 def _linker_flags(argv):
     """What clang hands the linker of `argv`, without the leading dashes.
@@ -94,6 +110,7 @@ def refused_flags(target, ctx):
         problems = []
         if action.mnemonic == "CppCompile":
             problems = exception_problems(action.argv)
+            problems += header_problems(action.argv)
             if not is_of_the_build:
                 problems += warning_problems(action.argv)
         elif action.mnemonic == "CppLink" and not is_of_the_build:

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//tools:exported_headers.bzl", "exported_headers")
+load("//tools:exported_headers_test.bzl", "unknown_header_test")
 load("//tools:refusals_test.bzl", "tools_refusals_test_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:style_checks_test.bzl", "style_checks_test")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
-
-package(features = ["layering_check"])
 
 exports_files([
     "approved_macros.txt",
@@ -228,5 +228,21 @@ cc_test(
 )
 
 tools_refusals_test_suite(name = "refusals_test")
+
+# The end of a name of another header. Manual, because it is refused.
+exported_headers(
+    name = "a_header_that_is_not_there",
+    testonly = True,
+    dep = ":script_test",
+    headers = ["cript_test.h"],
+    tags = ["manual"],
+)
+
+unknown_header_test(
+    name = "exported_headers_test",
+    size = "small",
+    timeout = "short",
+    target_under_test = ":a_header_that_is_not_there",
+)
 
 style_findings_here()
