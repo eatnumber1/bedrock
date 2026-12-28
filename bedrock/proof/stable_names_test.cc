@@ -37,14 +37,30 @@ TEST(NumberNamesInOrderTest, AComdatHasTheNameOfItsGlobal) {
             "define void @f.2() comdat {\n");
 }
 
-TEST(NumberNamesInOrderTest, TypesCountForThemselves) {
-  EXPECT_EQ(
-      NumberNamesInOrder("%struct.S.7 = type { i32 }\n"
-                         "%\"class.std::array.9\" = type { %struct.S.7 }\n"
-                         "@struct.S.5 = global %struct.S.7 undef\n"),
-      "%struct.S.1 = type { i32 }\n"
-      "%\"class.std::array.1\" = type { %struct.S.1 }\n"
-      "@struct.S.1 = global %struct.S.1 undef\n");
+// Of two types with the same members, llvm-link keeps the first that it sees:
+// cpu_set_t became __sigset_t when other code included that.
+// No proof: the function is two regular expressions over a text, and crux has
+// no stand-in for RE2. None was tried.
+TEST(NumberNamesInOrderTest, ATypeHasOnlyItsNumber) {
+  constexpr std::string_view kNumbered =
+      "%struct.1 = type { [16 x i64] }\n"
+      "%\"struct.2\" = type { %struct.1 }\n"
+      "%struct.3 = type { ptr }\n"
+      "@struct.S.1 = global %struct.1 undef\n";
+  EXPECT_EQ(NumberNamesInOrder("%struct.cpu_set_t = type { [16 x i64] }\n"
+                               "%\"class.std::array.9\" = type "
+                               "{ %struct.cpu_set_t }\n"
+                               "%union.U.7 = type { ptr }\n"
+                               "@struct.S.5 = global "
+                               "%struct.cpu_set_t undef\n"),
+            kNumbered);
+  EXPECT_EQ(NumberNamesInOrder("%struct.__sigset_t = type { [16 x i64] }\n"
+                               "%\"class.std::array\" = type "
+                               "{ %struct.__sigset_t }\n"
+                               "%union.U = type { ptr }\n"
+                               "@struct.S.5 = global "
+                               "%struct.__sigset_t undef\n"),
+            kNumbered);
 }
 
 // A local value and its label, an intrinsic, a string, and a name that ends in
