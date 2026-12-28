@@ -38,7 +38,7 @@ absl::StatusOr<int> Judge(const std::string &base,
                        runner, {.tree = tree, .base = base, .bazel = bazel},
                        [](std::string_view line) {
                          absl::PrintF("%s\n", line);
-                         std::fflush(stdout);
+                         static_cast<void>(std::fflush(stdout));
                        }));
   // chosen: enough to know where to look.
   constexpr size_t kMostNamed = 5;
@@ -61,6 +61,7 @@ absl::StatusOr<int> Judge(const std::string &base,
                               absl::StrJoin(each.others, " ")),
         each.test);
   }
+  // chosen: neither that of a failure, 2, nor that of a crash.
   constexpr int kRefused = 3;
   return unproven.empty() ? 0 : kRefused;
 }

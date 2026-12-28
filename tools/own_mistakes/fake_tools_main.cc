@@ -4,7 +4,6 @@
 // has, the exit code (0 or 3), and the file to print, with tabs between them.
 // The first line that fits is the answer.
 #include <cstddef>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,15 +20,22 @@ int main(int argc, char *argv[]) {
   std::string command =
       absl::StrJoin(bedrock::SpanOf(argv, static_cast<size_t>(argc)), " ");
   absl::StatusOr<std::string> answers = bedrock::ReadFileToString("answers");
-  for (std::string_view line : absl::StrSplit(answers.value_or(""), '\n')) {
+  if (!answers.ok()) {
+    absl::PrintF("%s\n", answers.status().ToString());
+    return 2;
+  }
+  for (std::string_view line : absl::StrSplit(*answers, '\n')) {
     std::vector<std::string> fields = absl::StrSplit(line, '\t');
+    // The text, the exit code and the file.
     constexpr size_t kFields = 3;
     if (fields.size() != kFields || !absl::StrContains(command, fields[0])) {
       continue;
     }
     absl::StatusOr<std::string> text = bedrock::ReadFileToString(fields[2]);
     absl::PrintF("%s", text.ok() ? *text : "");
-    return fields[1] == "0" ? 0 : 3;
+    // What Bazel ends with when a test failed.
+    constexpr int kFailed = 3;
+    return fields[1] == "0" ? 0 : kFailed;
   }
   absl::PrintF("no answer to %s\n", command);
   return 2;

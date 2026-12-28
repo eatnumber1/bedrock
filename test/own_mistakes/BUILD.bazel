@@ -22,6 +22,7 @@ cc_binary(
         "//tools/own_mistakes:switched_mistakes",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -40,6 +41,7 @@ cc_binary(
 cc_test(
     name = "planted_probe_test",
     size = "small",
+    timeout = "short",
     srcs = ["planted_probe_test.cc"],
     data = [":planted_probe"],
     deps = [
@@ -108,13 +110,14 @@ proof(
 test_of_planted_proof(
     name = "planted_proof_run_test",
     size = "medium",
+    timeout = "moderate",
     srcs = ["planted_proof_run_test.cc"],
     planted = "at_most_nine_proof_test_planted",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//bedrock:environment",
         "//bedrock:subprocess",
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

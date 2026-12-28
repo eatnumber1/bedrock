@@ -340,6 +340,7 @@ cc_library(
 cc_test(
     name = "planted_proof_unit_test",
     size = "small",
+    timeout = "short",
     srcs = ["planted_proof_unit_test.cc"],
     deps = [
         ":planted_proof",

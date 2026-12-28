@@ -78,6 +78,7 @@ def _planted(name, run, mode):
     planted_proof_test(
         name = name,
         size = "large",
+        timeout = "long",
         args = [
             name.removesuffix("_planted"),
             mode,

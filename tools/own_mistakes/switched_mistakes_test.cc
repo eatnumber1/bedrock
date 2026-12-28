@@ -170,6 +170,9 @@ TEST(FindMistakesTest, ALineThatACommentEndsStaysAsItIs) {
                           "line 1: `a < // b c` is always true"));
 }
 
+// How long a program may work, which these tests do not look at.
+constexpr int kCpuSeconds = 5;
+
 // Each kind alone, as it is planted.
 struct Planted {
   std::string_view code;
@@ -180,15 +183,18 @@ struct Planted {
 
 class WithOneSwitchTest : public ::testing::TestWithParam<Planted> {};
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(WithOneSwitchTest, IsTheMistakeOrTheCode) {
   std::vector<SwitchedMistake> mistakes = Numbered(GetParam().code);
   ASSERT_LT(GetParam().mistake, mistakes.size());
   mistakes = {mistakes[GetParam().mistake]};
-  mistakes[0].number = 9;
-  EXPECT_THAT(WithSwitches(GetParam().code, mistakes, 5),
+  constexpr int kNumber = 9;
+  mistakes[0].number = kNumber;
+  EXPECT_THAT(WithSwitches(GetParam().code, mistakes, kCpuSeconds),
               EndsWith(absl::StrCat("#line 1\n", GetParam().planted)));
 }
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Kinds, WithOneSwitchTest,
     ::testing::Values(
@@ -217,7 +223,7 @@ INSTANTIATE_TEST_SUITE_P(
 
 TEST(WithSwitchesTest, BothMistakesOfALoopHaveTheirCount) {
   std::string_view text = "for (a : b) c;";
-  EXPECT_THAT(WithSwitches(text, Numbered(text), 5),
+  EXPECT_THAT(WithSwitches(text, Numbered(text), kCpuSeconds),
               EndsWith("#line 1\n"
                        "for (int turn1_ = 0, turn2_ = 0; a : b) if "
                        "(!IsPlanted_(2) || turn2_++ != 0) if (!IsPlanted_(1) "
@@ -226,7 +232,7 @@ TEST(WithSwitchesTest, BothMistakesOfALoopHaveTheirCount) {
 
 TEST(WithSwitchesTest, PutsAMistakeInsideAnother) {
   std::string_view text = "if (a && 3) {\n  b();\n}\n";
-  std::string switched = WithSwitches(text, Numbered(text), 5);
+  std::string switched = WithSwitches(text, Numbered(text), kCpuSeconds);
   EXPECT_THAT(switched,
               EndsWith("#line 1\n"
                        "if ( (!IsPlanted_(1) && ( (IsPlanted_(2) || ( "
@@ -237,10 +243,14 @@ TEST(WithSwitchesTest, PutsAMistakeInsideAnother) {
 
 TEST(WithSwitchesTest, LeavesOutOneThatOnlyLapsOverAnother) {
   std::string_view text = "abcdef";
+  constexpr size_t kFour = 4;
   std::vector<SwitchedMistake> mistakes = {
-      {.kind = MistakeKind::kDropped, .start = 0, .end = 4, .number = 1},
-      {.kind = MistakeKind::kDropped, .start = 2, .end = 6, .number = 2}};
-  EXPECT_THAT(WithSwitches(text, mistakes, 5),
+      {.kind = MistakeKind::kDropped, .start = 0, .end = kFour, .number = 1},
+      {.kind = MistakeKind::kDropped,
+       .start = 2,
+       .end = text.size(),
+       .number = 2}};
+  EXPECT_THAT(WithSwitches(text, mistakes, kCpuSeconds),
               EndsWith("if (!IsPlanted_(1)) { abcd }ef"));
 }
 
