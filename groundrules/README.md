@@ -216,6 +216,9 @@ Those of the whole tree are:
   buildifier writes it](/docs/rules/style/bazel-style.md).
   `bazel run @bedrock//format` formats them all. Leave a blank
   line after the licence line, or it can move the licence off line 1;
+- `explicit_test_tier`: a test in a BUILD or .bzl file that does not give [its
+  size and its timeout](/docs/rules/style/test-tiers.md), or a guest test
+  that gives a timeout;
 - `no_testonly_friends`: a class whose friend is [a template or a function of a
   file of tests](/docs/rules/style/no-test-only-things.md);
 - `repo_line_citations`: prose or a comment that cites a file of the project

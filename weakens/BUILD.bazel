@@ -236,6 +236,7 @@ cc_library(
 cc_test(
     name = "new_tests_test",
     size = "small",
+    timeout = "short",
     srcs = ["new_tests_test.cc"],
     data = ["//:rules"],
     deps = [

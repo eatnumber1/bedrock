@@ -21,6 +21,7 @@
 #include "checks/source_checks_on.h"
 #include "checks/source_tree.h"
 #include "checks/style_calls.h"
+#include "checks/test_tiers.h"
 #include "checks/testonly_friends.h"
 #include "checks/third_party_readmes.h"
 #include "checks/tree_refusal.h"
@@ -41,6 +42,7 @@ std::vector<TreeCheck> Checks() {
   return {
       TreeCheck{.name = kBinaryFiles, .run = BinaryFiles},
       TreeCheck{.name = kCommentNames, .run = CommentNames},
+      TreeCheck{.name = kExplicitTestTier, .run = ExplicitTestTier},
       TreeCheck{.name = kNoTestonlyFriends, .run = NoTestonlyFriends},
       TreeCheck{.name = kRepoLineCitations, .run = RepoLineCitations},
       TreeCheck{.name = kRuleLinks, .run = RuleLinks},

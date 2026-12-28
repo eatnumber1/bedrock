@@ -659,6 +659,10 @@
 - [Test a debug string by its fields](/docs/rules/style/test-strings-by-fields.md):
   A test of a log string must check each important field. A test of a log string
   must not check the whole log string.
+- [Test tiers](/docs/rules/style/test-tiers.md): A test must have an explicit
+  size. A host test must have an explicit timeout. A guest test must not have an
+  explicit timeout. An author must choose the size of a test by the measured
+  duration.
 - [Tests may crash on what is not under test](/docs/rules/style/tests-may-crash.md):
   When the setup of a test fails, the test may crash. An `EXPECT_*` or an
   `ASSERT_*` should check a tested property.

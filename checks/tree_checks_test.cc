@@ -79,6 +79,10 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = "a.cc",
      .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
              "// GoneThing.\n"},
+    {.check = "explicit_test_tier",
+     .path = "BUILD.bazel",
+     .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "sh_test(name = 'a')\n"},
     {.check = "no_testonly_friends",
      .path = "a.h",
      .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
