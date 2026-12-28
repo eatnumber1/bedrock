@@ -115,8 +115,7 @@ def banned_symbols_in_libraries_test(name, libraries, shared_lists, **kwargs):
     cc_binary(
         name = name + "_program",
         testonly = True,
-        srcs = [Label("//tools/banned_symbols:testonly/empty_main.cc")],
-        deps = libraries,
+        deps = libraries + [Label("//tools/banned_symbols:empty_main")],
     )
     banned_symbols_test(
         name = name,

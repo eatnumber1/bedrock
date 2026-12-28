@@ -112,9 +112,17 @@ banned_symbols_test(
 
 exports_files([
     "no_timers.txt",
-    "testonly/empty_main.cc",
     "usual_inputs.txt",
 ])
+
+# A library, since the lint of a project cannot read a source of bedrock.
+cc_library(
+    name = "empty_main",
+    testonly = True,
+    srcs = ["testonly/empty_main.cc"],
+    visibility = ["//visibility:public"],
+    alwayslink = True,
+)
 
 banned_symbols_in_libraries_test(
     name = "no_timers_test",
