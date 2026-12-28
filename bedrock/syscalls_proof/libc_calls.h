@@ -5,6 +5,8 @@
 #ifndef BEDROCK_SYSCALLS_PROOF_LIBC_CALLS_H_
 #define BEDROCK_SYSCALLS_PROOF_LIBC_CALLS_H_
 
+#include <fcntl.h>
+
 #include <array>
 #include <bit>
 #include <concepts>
@@ -152,7 +154,8 @@ uint64_t AsNumber(T argument) {
   }
 }
 
-constexpr size_t kMostArguments = 6;
+// Those of a call with a lock (LockCallOf), more than any call has.
+constexpr size_t kMostArguments = 7;
 
 // A call and what it was given. A text is its first byte and the one after.
 struct LibcCall {
@@ -164,6 +167,12 @@ template <typename... T>
 LibcCall CallOf(Libc function, T... arguments) {
   static_assert(sizeof...(arguments) <= kMostArguments);
   return {.function = function, .arguments = {AsNumber(arguments)...}};
+}
+
+// fcntl(2) with a lock, which counts as its numbers.
+inline LibcCall LockCallOf(int fd, int command, const struct flock &lock) {
+  return CallOf(Libc::kFcntl, fd, command, lock.l_type, lock.l_whence,
+                lock.l_start, lock.l_len, lock.l_pid);
 }
 
 struct LibcCalls {

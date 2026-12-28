@@ -321,6 +321,28 @@ PROOF(SyscallsProofTest, Facts) {
                CallOf(Libc::kEventfdRead, fd.number));
 }
 
+PROOF(SyscallsProofTest, Locks) {
+  AnyDescriptor fd("fd");
+  int at = fd.number;
+  struct flock lock = {.l_type = static_cast<int16_t>(AnyInt("type")),
+                       .l_whence = static_cast<int16_t>(AnyInt("whence")),
+                       .l_start = AnyLong("start"),
+                       .l_len = AnyLong("length"),
+                       .l_pid = AnyInt("process")};
+  ExpectFilled(syscalls::fcntl<F_GETLK>(fd.get(), lock),
+               LockCallOf(at, F_GETLK, lock));
+  ExpectFilled(syscalls::fcntl<F_OFD_GETLK>(fd.get(), lock),
+               LockCallOf(at, F_OFD_GETLK, lock));
+  ExpectDone(syscalls::fcntl<F_SETLK>(fd.get(), lock),
+             LockCallOf(at, F_SETLK, lock));
+  ExpectDone(syscalls::fcntl<F_SETLKW>(fd.get(), lock),
+             LockCallOf(at, F_SETLKW, lock));
+  ExpectDone(syscalls::fcntl<F_OFD_SETLK>(fd.get(), lock),
+             LockCallOf(at, F_OFD_SETLK, lock));
+  ExpectDone(syscalls::fcntl<F_OFD_SETLKW>(fd.get(), lock),
+             LockCallOf(at, F_OFD_SETLKW, lock));
+}
+
 PROOF(SyscallsProofTest, Waits) {
   AnyDescriptor fd("fd");
   int number = AnyInt("number");
