@@ -26,12 +26,17 @@ namespace {
 // PATH | REASON | CHECK | COUNT
 constexpr std::size_t kFields = 4;
 
-// The row of `line`, or what is wrong with it.
-absl::StatusOr<Exception> ReadRow(std::string_view line,
+absl::Status WrongRow(int number, std::string_view line, std::string_view why) {
+  return bedrock::InvalidArgumentErrorBuilder()
+         << "line " << number << " " << why << ": " << line;
+}
+
+// The row of `line`, which is the line `number` of the list.
+absl::StatusOr<Exception> ReadRow(int number, std::string_view line,
                                   const std::vector<std::string_view> &checks) {
   std::vector<std::string_view> fields = absl::StrSplit(line, '|');
   if (fields.size() != kFields) {
-    return absl::InvalidArgumentError("is not `PATH | REASON | CHECK | COUNT`");
+    return WrongRow(number, line, "is not `PATH | REASON | CHECK | COUNT`");
   }
   for (std::string_view &field : fields) {
     field = absl::StripAsciiWhitespace(field);
@@ -39,16 +44,17 @@ absl::StatusOr<Exception> ReadRow(std::string_view line,
   Exception row = {.path = std::string(fields[0]),
                    .reason = std::string(fields[1]),
                    .check = std::string(fields[2])};
-  if (row.path.empty()) return absl::InvalidArgumentError("names no file");
-  if (row.reason.empty()) return absl::InvalidArgumentError("has no reason");
+  if (row.path.empty()) return WrongRow(number, line, "names no file");
+  if (row.reason.empty()) return WrongRow(number, line, "has no reason");
   if (!absl::c_linear_search(checks, row.check)) {
-    return absl::InvalidArgumentError("names no check of groundrules");
+    return WrongRow(number, line, "names no check of groundrules");
   }
-  if (!absl::SimpleAtoi(fields[3], &row.count) || row.count < 1) {
-    return absl::InvalidArgumentError("has no count above zero");
+  if (!absl::SimpleAtoi(fields.back(), &row.count) || row.count < 1) {
+    return WrongRow(number, line, "has no count above zero");
   }
   if (row.path == kEveryFile && row.count != 1) {
-    return absl::InvalidArgumentError(
+    return WrongRow(
+        number, line,
         "turns a check off for every file, for which the count is 1");
   }
   return row;
@@ -65,15 +71,11 @@ absl::StatusOr<std::vector<Exception>> ParseExceptions(
     ++number;
     std::string_view line = absl::StripAsciiWhitespace(raw);
     if (line.empty() || line.front() == '#') continue;
-    absl::StatusOr<Exception> row = ReadRow(line, checks);
+    absl::StatusOr<Exception> row = ReadRow(number, line, checks);
     if (row.ok() && !seen.emplace(row->check, row->path).second) {
-      row = absl::InvalidArgumentError("is there twice");
+      row = WrongRow(number, line, "is there twice");
     }
-    if (!row.ok()) {
-      return bedrock::InvalidArgumentErrorBuilder()
-             << "line " << number << " " << row.status().message() << ": "
-             << line;
-    }
+    RETURN_IF_ERROR(row.status());
     rows.push_back(*std::move(row));
   }
   if (rows.empty()) return rows;

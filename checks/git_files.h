@@ -23,7 +23,7 @@ absl::StatusOr<SourceTree> ReadCheckout(const std::string &root,
 }  // namespace groundrules
 
 namespace dcfs {
-// They moved out of dcfs, whose tools still use them by its name.
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
 using namespace groundrules;
 }  // namespace dcfs
 

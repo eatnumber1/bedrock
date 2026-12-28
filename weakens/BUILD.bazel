@@ -2,6 +2,7 @@
 # The check of docs/rules/process/test-weakening.md: a commit that weakens a
 # test says why (weakens.h).
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
 package(features = ["layering_check"])
@@ -104,6 +105,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -121,7 +123,6 @@ cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -153,6 +154,7 @@ cc_library(
         ":weakens_lines",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
         "@absl//absl/container:flat_hash_map",
@@ -178,6 +180,7 @@ cc_test(
         ":test_label",
         ":weakens",
         ":weakens_config",
+        "//bedrock:status",
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
@@ -203,6 +206,7 @@ cc_binary(
         ":weakens",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
@@ -228,9 +232,12 @@ cc_test(
         ":process_runner",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
+        "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -240,3 +247,5 @@ cc_test(
         "@googletest//:gtest",
     ],
 )
+
+style_findings_here()

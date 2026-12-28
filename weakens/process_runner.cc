@@ -47,8 +47,9 @@ absl::StatusOr<std::string> ResolveProgram(std::string_view name,
 
 absl::StatusOr<CommandResult> ProcessRunner::Run(
     std::span<const std::string> argv) {
-  if (argv.empty())
+  if (argv.empty()) {
     return bedrock::InvalidArgumentErrorBuilder() << "no program";
+  }
   ASSIGN_OR_RETURN(std::string program, ResolveProgram(argv.front(), path_));
   ASSIGN_OR_RETURN(bedrock::ProgramRun run,
                    bedrock::RunProgram(program, argv, bedrock::Capture::kOutput,

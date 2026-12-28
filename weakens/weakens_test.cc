@@ -25,6 +25,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -43,7 +44,6 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
-using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -98,7 +98,7 @@ class ScriptedRunner : public CommandRunner {
     if (line == absl::StrCat("git show ", kFirst, "^:", kConfigPath)) {
       return Exit(0, kConfig);
     }
-    return absl::InternalError("unscripted command: " + line);
+    return bedrock::InternalErrorBuilder() << "unscripted command: " << line;
   }
 
   absl::flat_hash_map<std::string, CommandResult> answers;
@@ -1788,15 +1788,19 @@ TEST(Weakens, AnUnrelatedAddedLineDoesNotHideAChangedValue) {
 // The file it changes reads `old_file` before the commit and `new_file`
 // after it, when they are given.
 std::vector<WeakensFinding> FindingsOf(
-    const std::string &diff, const std::optional<std::string> &old_file = {},
-    const std::optional<std::string> &new_file = {}) {
+    const std::string &diff, std::optional<std::string_view> old_file = {},
+    std::optional<std::string_view> new_file = {}) {
   ScriptedRunner runner = TwoCommits(diff, "1.1: reformat\n");
   absl::StatusOr<std::vector<FileDiff>> files = ParseWeakensDiff(diff);
   EXPECT_TRUE(files.ok() && files->size() == 1);
   if (files.ok() && files->size() == 1) {
     std::string_view path = (*files)[0].path;
-    if (old_file) runner.answers[ShowFile(true, path)] = Exit(0, *old_file);
-    if (new_file) runner.answers[ShowFile(false, path)] = Exit(0, *new_file);
+    if (old_file) {
+      runner.answers[ShowFile(true, path)] = Exit(0, std::string(*old_file));
+    }
+    if (new_file) {
+      runner.answers[ShowFile(false, path)] = Exit(0, std::string(*new_file));
+    }
   }
   absl::StatusOr<WeakensReport> report = CheckWeakens(runner, MakeOptions());
   EXPECT_TRUE(report.ok()) << report.status();
@@ -3629,7 +3633,7 @@ absl::StatusOr<WeakensReport> SameTargetReport(
   runner.answers[ShowFile(false, path)] = Exit(0, after);
   for (const auto &[file, text] : files) {
     // A name ending in `^` is the file at the commit's parent.
-    if (file.ends_with("^")) {
+    if (file.ends_with('^')) {
       runner.answers[ShowFile(true, file.substr(0, file.size() - 1))] =
           Exit(0, text);
     } else {
@@ -4625,7 +4629,7 @@ CommonTable CommonLines(const Lines &a, const Lines &b) {
 // at the next line the two share; `i` and `j` are moved to it.
 std::string NextHunk(const Lines &a, const Lines &b, const CommonTable &common,
                      size_t &i, size_t &j) {
-  auto shared = [&]() { return i < a.size() && j < b.size() && a[i] == b[j]; };
+  auto shared = [&] { return i < a.size() && j < b.size() && a[i] == b[j]; };
   size_t old_at = i;
   size_t new_at = j;
   std::string removed;
@@ -7734,11 +7738,12 @@ TEST(WeakensAsOne, AWaiverOfTheMessageIsReadWithItsDate) {
   ScriptedRunner runner = RangeRunner(kExpects, kExpects);
   runner.answers[absl::StrCat("git show ", kForkPoint, ":", kConfigPath)] =
       Exit(0, "labels | a gate\n");
-  WeakensOptions today =
-      AsOne("Drop t\n\nWeakens: //a:t: russ 2026-12-27: \"drop it\"\n");
+  constexpr char kDropped[] =
+      "Drop t\n\nWeakens: //a:t: russ 2026-12-27: \"drop it\"\n";
+  WeakensOptions today = AsOne(kDropped);
   today.config_path = kConfigPath;
   WeakensOptions before = today;
-  before.message->date = "2026-12-26";
+  before.message = WeakensMessage{.text = kDropped, .date = "2026-12-26"};
 
   ASSERT_OK_AND_ASSIGN(WeakensReport good, CheckWeakens(runner, today));
   ASSERT_OK_AND_ASSIGN(WeakensReport early, CheckWeakens(runner, before));
@@ -7791,7 +7796,8 @@ class KnownJudge : public FileJudge {
 
 TEST(WeakensProject, TheReportOfAJudgesFileCountsWhatItDoesNotShow) {
   std::string lines;
-  for (int n = 1; n <= 23; ++n) absl::StrAppend(&lines, "case", n, ".\n");
+  constexpr int kCases = 23;  // three more than the report shows
+  for (int n = 1; n <= kCases; ++n) absl::StrAppend(&lines, "case", n, ".\n");
   KnownJudge judge;
   WeakensOptions options = NoConfig();
   options.judges = {&judge};

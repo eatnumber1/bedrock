@@ -2,18 +2,20 @@
 // The command's exit contract (checks/tree_checks_main.cc). This program is git
 // too, by a link of that name: it lists the files that `listing` names.
 #include <cstddef>
-#include <filesystem>
+#include <cstdio>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/span_of.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -21,8 +23,6 @@
 
 namespace groundrules {
 namespace {
-
-namespace fs = std::filesystem;
 
 using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
@@ -44,8 +44,10 @@ class TreeChecksMainTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(git_, dcfs::ScriptNewDirectory("git"));
     ASSERT_OK_AND_ASSIGN(root_, dcfs::ScriptNewDirectory("root"));
-    fs::create_symlink(fs::read_symlink("/proc/self/exe"),
-                       absl::StrCat(git_, "/git"));
+    ASSERT_OK_AND_ASSIGN(std::string self,
+                         bedrock::syscalls::readlink("/proc/self/exe"));
+    ASSERT_THAT(bedrock::syscalls::symlink(self, absl::StrCat(git_, "/git")),
+                IsOk());
     shared_ = absl::StrCat(root_, "-shared/docs/rules/style/shared.md");
     ASSERT_THAT(dcfs::ScriptWriteFile(shared_, "Text.\n"), IsOk());
     Add(".bazelrc",
@@ -79,8 +81,8 @@ class TreeChecksMainTest : public ::testing::Test {
         {"PATH", git_}, {"BUILD_WORKSPACE_DIRECTORY", root}};
     absl::StatusOr<dcfs::ScriptOutcome> run = dcfs::RunScript(
         kTool, args, {.environment = environment, .replace_environment = true});
-    EXPECT_THAT(run, IsOk());
-    return run.value_or(dcfs::ScriptOutcome{.exit_code = -1});
+    if (!run.ok()) return {.exit_code = -1, .output = run.status().ToString()};
+    return *std::move(run);
   }
 
   std::string git_;
@@ -141,7 +143,8 @@ TEST_F(TreeChecksMainTest, ABazelFileThatIsNotFormattedIsRefused) {
 
 TEST_F(TreeChecksMainTest, NoVerdictExitsTwo) {
   // The fake git fails, as it has no listing.
-  fs::remove(absl::StrCat(git_, "/", kListing));
+  ASSERT_THAT(bedrock::syscalls::unlink(absl::StrCat(git_, "/", kListing)),
+              IsOk());
   dcfs::ScriptOutcome no_git = Run();
   EXPECT_EQ(no_git.exit_code, 2);
   EXPECT_THAT(no_git.output, HasSubstr("git ls-files failed in "));
@@ -163,7 +166,10 @@ TEST_F(TreeChecksMainTest, NoVerdictExitsTwo) {
 int FakeGit() {
   absl::StatusOr<std::string> listing = dcfs::ScriptReadFile(
       absl::StrCat(dcfs::ScriptEnv("PATH"), "/", kListing));
-  if (!listing.ok()) return 1;
+  if (!listing.ok()) {
+    absl::FPrintF(stderr, "%s\n", listing.status().ToString());
+    return 1;
+  }
   absl::PrintF("%s", *listing);
   return 0;
 }
@@ -174,7 +180,7 @@ int FakeGit() {
 // The standard library throws only on allocation failure, which this test does
 // not handle (no catch).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc escapes.
-int main(int argc, char **argv) {
+int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span =
       bedrock::SpanOf(argv, static_cast<size_t>(argc));

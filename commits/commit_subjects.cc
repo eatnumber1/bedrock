@@ -17,6 +17,7 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "groundrules/refusal.h"
 #include "weakens/command_runner.h"
@@ -131,7 +132,10 @@ std::optional<std::string> ReadTrailers(const CommitMessage &message,
                                                 "--parse", "--no-divider",
                                                 pattern})
           : absl::StatusOr<CommandResult>(absl::InternalError("short write"));
-  if (file.ok()) bedrock::syscalls::unlink(pattern).IgnoreError();
+  if (file.ok()) {
+    bedrock::LogIfFailed(bedrock::syscalls::unlink(pattern),
+                         "a commit's message is left in /tmp");
+  }
   if (!run.ok() || run->exit_code != 0) return std::nullopt;
   return std::move(run->output);
 }

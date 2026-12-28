@@ -16,6 +16,8 @@
 namespace groundrules {
 namespace {
 
+// docs/rules/style/comments-length.md: a comment above code is ten lines or
+// less.
 constexpr int kMaxLines = 10;
 
 // Whether `line` cites a line of a file, or a symbol of one of the kernel's.
@@ -32,6 +34,7 @@ bool HasCitation(std::string_view line) {
 
 // Whether a comment of these lines is too long to stand above code.
 bool IsTooLong(const std::vector<std::string_view> &block) {
+  // comments-length.md: up to twenty, if half of the lines cite.
   constexpr int kMaxLinesOfCitations = 20;
   int counted = 0;
   int citations = 0;

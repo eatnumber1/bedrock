@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -34,6 +35,7 @@
 #include "bedrock/environment.h"
 #include "bedrock/fd.h"
 #include "bedrock/span_of.h"
+#include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "commits/commit_subjects.h"
@@ -48,6 +50,7 @@ constexpr char kUsage[] =
 // The arguments of a run (the program's own name counts): the range or the
 // mode, and with `--workspace=DIR` before it.
 constexpr size_t kWithRange = 2;
+// The program, --workspace=DIR, and the range or the mode.
 constexpr size_t kWithWorkspace = 3;
 // A usage error, or a git that could not run: no verdict.
 constexpr int kNoVerdict = 2;
@@ -72,7 +75,7 @@ absl::StatusOr<std::string> RangeMessages(std::string_view range,
   ASSIGN_OR_RETURN(bedrock::ProgramRun run,
                    bedrock::RunProgram(git, argv, bedrock::Capture::kStdout));
   if (run.wait_status != 0) {
-    return absl::InternalError(absl::StrCat("git log ", range, " failed"));
+    return bedrock::InternalErrorBuilder() << "git log " << range << " failed";
   }
   return std::move(run.output);
 }
@@ -119,7 +122,7 @@ absl::StatusOr<int> Run(std::string_view mode, std::string_view path) {
 // The standard library throws only on allocation failure, which this tool does
 // not handle (no catch).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
-int main(int argc, char **argv) {
+int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span =
       bedrock::SpanOf(argv, static_cast<size_t>(argc));

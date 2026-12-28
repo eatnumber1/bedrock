@@ -14,7 +14,6 @@
 #include "absl/flags/parse.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
-#include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/environment.h"
 #include "bedrock/status.h"

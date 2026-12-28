@@ -21,6 +21,7 @@ using ::testing::StartsWith;
 
 std::vector<std::string> Texts(std::vector<TreeRefusal> found) {
   std::vector<Refusal> refusals;
+  refusals.reserve(found.size());
   for (TreeRefusal &refusal : found) {
     refusals.push_back(std::move(refusal.refusal));
   }

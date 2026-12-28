@@ -37,6 +37,7 @@ bool IsRawQuote(std::string_view text, size_t i) {
 // (R"delim(...)delim": at most 16 characters, none a space, a parenthesis or
 // a backslash; C++23 [lex.string]), or none when `text[i]` does not open one.
 std::optional<std::string_view> RawDelimiter(std::string_view text, size_t i) {
+  // C++23 [lex.string].
   constexpr size_t kMaxDelimiter = 16;
   if (text[i] != '"' || !IsRawQuote(text, i)) return std::nullopt;
   size_t open = text.find('(', i + 1);

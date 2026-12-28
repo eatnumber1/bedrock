@@ -3,14 +3,11 @@
 // files of its own.
 #include <sys/wait.h>
 
-#include <filesystem>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
-#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -18,6 +15,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/script_test.h"
 
 namespace groundrules {
 namespace {
@@ -57,17 +55,11 @@ std::string ModuleFile() {
   return absl::StrCat(::testing::TempDir(), "/MODULE.bazel");
 }
 constexpr char kPinHead[] =
-    "git_override(module_name = \"bedrock\", commit = \"";
-std::string Commit() { return std::string(40, 'a'); }
-std::string OtherCommit() { return std::string(40, 'b'); }
-
-// Makes ROOT/docs/rules/style.
-absl::Status MakeDirectories(const std::string &root) {
-  std::error_code error;
-  std::filesystem::create_directories(absl::StrCat(root, "/docs/rules/style"),
-                                      error);
-  return error ? absl::InternalError(error.message()) : absl::OkStatus();
-}
+    R"(git_override(module_name = "bedrock", commit = ")";
+constexpr std::string_view kCommit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+constexpr std::string_view kOther = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+std::string Commit() { return std::string(kCommit); }
+std::string OtherCommit() { return std::string(kOther); }
 
 class AgentsMdMainTest : public ::testing::Test {
  protected:
@@ -85,7 +77,7 @@ TEST_F(AgentsMdMainTest, PrintsThePage) {
 }
 
 TEST_F(AgentsMdMainTest, WritesThePageToTheOutput) {
-  const std::string output = absl::StrCat(::testing::TempDir(), "/output.md");
+  std::string output = absl::StrCat(::testing::TempDir(), "/output.md");
   Result result = RunTool({absl::StrCat("--output=", output), Template()});
   EXPECT_EQ(result.exit_code, 0);
   EXPECT_THAT(result.output, IsEmpty());
@@ -95,13 +87,11 @@ TEST_F(AgentsMdMainTest, WritesThePageToTheOutput) {
 constexpr std::string_view kRuleText = "---\ntitle: A\n---\n\nCode must run.\n";
 
 TEST_F(AgentsMdMainTest, ASharedRuleLinksToItsHomeAndALocalOneToItsFile) {
-  const std::string home = absl::StrCat(::testing::TempDir(), "/home");
-  const std::string shared = absl::StrCat(home, "/docs/rules/style/a.md");
-  const std::string local = "docs/rules/style/b.md";
-  ASSERT_THAT(MakeDirectories(home), IsOk());
-  ASSERT_THAT(bedrock::WriteStringToFile(shared, kRuleText), IsOk());
-  ASSERT_THAT(MakeDirectories("."), IsOk());
-  ASSERT_THAT(bedrock::WriteStringToFile(local, kRuleText), IsOk());
+  std::string home = absl::StrCat(::testing::TempDir(), "/home");
+  std::string shared = absl::StrCat(home, "/docs/rules/style/a.md");
+  std::string local = "docs/rules/style/b.md";
+  ASSERT_THAT(dcfs::ScriptWriteFile(shared, kRuleText), IsOk());
+  ASSERT_THAT(dcfs::ScriptWriteFile(local, kRuleText), IsOk());
   ASSERT_THAT(
       bedrock::WriteStringToFile(
           Template(), "<!-- rule: style/a -->\n<!-- rule: style/b -->\n"),
@@ -137,7 +127,7 @@ int ExitCodeOfPin(const std::string &commit, std::string_view module_file) {
 }
 
 TEST_F(AgentsMdMainTest, TheCommitIsTheOneThatPinsBedrock) {
-  const std::string pins = absl::StrCat(
+  std::string pins = absl::StrCat(
       "git_override(\n    module_name = \"fusewire\",\n    commit = \"",
       OtherCommit(), "\",\n)\ngit_override(\n    # not ", OtherCommit(),
       "\n    module_name = \"bedrock\",\n    commit = \"", Commit(),
@@ -148,7 +138,7 @@ TEST_F(AgentsMdMainTest, TheCommitIsTheOneThatPinsBedrock) {
 }
 
 TEST_F(AgentsMdMainTest, AnArchiveNamesTheCommitInItsUrl) {
-  const std::string archive = absl::StrCat(
+  std::string archive = absl::StrCat(
       "archive_override(module_name = \"bedrock\", urls = "
       "[\"https://x/",
       Commit(), ".tar.gz\"])");
@@ -168,10 +158,9 @@ TEST_F(AgentsMdMainTest, BedrockFromADirectoryHasNoPinToCompare) {
 }
 
 TEST_F(AgentsMdMainTest, ASharedRuleNeedsAUrlAndACommit) {
-  const std::string home = absl::StrCat(::testing::TempDir(), "/no_url");
-  const std::string shared = absl::StrCat(home, "/docs/rules/style/a.md");
-  ASSERT_THAT(MakeDirectories(home), IsOk());
-  ASSERT_THAT(bedrock::WriteStringToFile(shared, kRuleText), IsOk());
+  std::string home = absl::StrCat(::testing::TempDir(), "/no_url");
+  std::string shared = absl::StrCat(home, "/docs/rules/style/a.md");
+  ASSERT_THAT(dcfs::ScriptWriteFile(shared, kRuleText), IsOk());
   for (const std::vector<std::string> &arguments :
        {std::vector<std::string>{Template(), shared},
         {"--shared_url=https://x/blob", Template(), shared}}) {
@@ -183,13 +172,11 @@ TEST_F(AgentsMdMainTest, ASharedRuleNeedsAUrlAndACommit) {
 }
 
 TEST_F(AgentsMdMainTest, RefusesALocalRuleOfTheNameOfASharedOne) {
-  const std::string home = absl::StrCat(::testing::TempDir(), "/twice");
-  const std::string shared = absl::StrCat(home, "/docs/rules/style/a.md");
-  const std::string local = "docs/rules/style/a.md";
-  ASSERT_THAT(MakeDirectories(home), IsOk());
-  ASSERT_THAT(bedrock::WriteStringToFile(shared, kRuleText), IsOk());
-  ASSERT_THAT(MakeDirectories("."), IsOk());
-  ASSERT_THAT(bedrock::WriteStringToFile(local, kRuleText), IsOk());
+  std::string home = absl::StrCat(::testing::TempDir(), "/twice");
+  std::string shared = absl::StrCat(home, "/docs/rules/style/a.md");
+  std::string local = "docs/rules/style/a.md";
+  ASSERT_THAT(dcfs::ScriptWriteFile(shared, kRuleText), IsOk());
+  ASSERT_THAT(dcfs::ScriptWriteFile(local, kRuleText), IsOk());
   ASSERT_THAT(bedrock::WriteStringToFile(
                   ModuleFile(), absl::StrCat(kPinHead, Commit(), "\")\n")),
               IsOk());
@@ -206,9 +193,8 @@ class SharedPageTest : public AgentsMdMainTest {
  protected:
   void SetUp() override {
     AgentsMdMainTest::SetUp();
-    ASSERT_THAT(MakeDirectories(Home()), IsOk());
-    ASSERT_THAT(bedrock::WriteStringToFile(SharedRule(), kRuleText), IsOk());
-    ASSERT_THAT(bedrock::WriteStringToFile(
+    ASSERT_THAT(dcfs::ScriptWriteFile(SharedRule(), kRuleText), IsOk());
+    ASSERT_THAT(dcfs::ScriptWriteFile(
                     SharedTemplate(),
                     "# Shared\n\n## Rules\n\n<!-- rule: style/a -->\n"),
                 IsOk());
@@ -266,7 +252,7 @@ TEST_F(SharedPageTest, LinksTheSharedRulesAtTheCommitOfTheModuleFile) {
 
 TEST_F(SharedPageTest, BedrockFromADirectoryIsLinkedAtMain) {
   Result result = RunShared(
-      "local_path_override(module_name = \"bedrock\", path = \"..\")", "");
+      R"(local_path_override(module_name = "bedrock", path = ".."))", "");
   EXPECT_EQ(result.exit_code, 0);
   EXPECT_THAT(result.output,
               HasSubstr("(https://x/blob/main/docs/rules/style/a.md)"));
@@ -274,7 +260,7 @@ TEST_F(SharedPageTest, BedrockFromADirectoryIsLinkedAtMain) {
 
 TEST_F(SharedPageTest, AModuleFileWithoutACommitOfBedrockIsRefused) {
   for (std::string_view module_file :
-       {"", "git_override(module_name = \"bedrock\", branch = \"main\")"}) {
+       {"", R"(git_override(module_name = "bedrock", branch = "main"))"}) {
     Result result = RunShared(module_file, "");
     EXPECT_EQ(result.exit_code, 1);
     EXPECT_THAT(result.output, HasSubstr("names no commit of bedrock"));
@@ -282,7 +268,7 @@ TEST_F(SharedPageTest, AModuleFileWithoutACommitOfBedrockIsRefused) {
 }
 
 TEST_F(SharedPageTest, ARuleIsLeftOutWithItsReason) {
-  const std::string pin = absl::StrCat(kPinHead, Commit(), "\")\n");
+  std::string pin = absl::StrCat(kPinHead, Commit(), "\")\n");
   Result result = RunShared(pin, "style/a: Nothing here runs.\n");
   EXPECT_EQ(result.exit_code, 0);
   EXPECT_THAT(result.output, HasSubstr("Nothing here runs."));
@@ -294,9 +280,8 @@ TEST_F(SharedPageTest, ARuleIsLeftOutWithItsReason) {
 }
 
 TEST_F(SharedPageTest, OnlyASharedRuleIsLeftOut) {
-  const std::string own = "docs/rules/style/b.md";
-  ASSERT_THAT(MakeDirectories("."), IsOk());
-  ASSERT_THAT(bedrock::WriteStringToFile(own, kRuleText), IsOk());
+  std::string own = "docs/rules/style/b.md";
+  ASSERT_THAT(dcfs::ScriptWriteFile(own, kRuleText), IsOk());
   ASSERT_THAT(bedrock::WriteStringToFile(
                   ModuleFile(), absl::StrCat(kPinHead, Commit(), "\")\n")),
               IsOk());
@@ -312,9 +297,8 @@ TEST_F(SharedPageTest, OnlyASharedRuleIsLeftOut) {
 }
 
 TEST_F(AgentsMdMainTest, PrintsTheIndexOfTheRules) {
-  const std::string local = "docs/rules/style/b.md";
-  ASSERT_THAT(MakeDirectories("."), IsOk());
-  ASSERT_THAT(bedrock::WriteStringToFile(local, kRuleText), IsOk());
+  std::string local = "docs/rules/style/b.md";
+  ASSERT_THAT(dcfs::ScriptWriteFile(local, kRuleText), IsOk());
   Result result = RunTool({"index", local});
   EXPECT_EQ(result.exit_code, 0);
   EXPECT_THAT(result.output,
@@ -339,7 +323,6 @@ TEST_F(AgentsMdMainTest, CheckRefusesAnotherPage) {
 }
 
 TEST_F(AgentsMdMainTest, CheckNamesTheTargetThatBuildsThePage) {
-  ASSERT_THAT(MakeDirectories("."), IsOk());
   for (const auto &[built, target] :
        std::vector<std::pair<std::string, std::string>>{
            {"page.md", "//:page"},

@@ -97,6 +97,7 @@ Pieces ShellPieces(std::string_view text) {
 
 // The quote of the string of Python that starts at `begin`: one or three.
 std::string_view PythonQuote(std::string_view text, size_t begin) {
+  // The Python Language Reference, 2.4.1: a long string has three quotes.
   constexpr size_t kThreeQuotes = 3;
   std::string_view quote = text.substr(begin, kThreeQuotes);
   bool triple = quote == R"(""")" || quote == "'''";

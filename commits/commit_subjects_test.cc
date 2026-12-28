@@ -7,16 +7,15 @@
 // that name, and answers `git interpret-trailers` with what git 2.43.0 printed
 // for the message: Block() is a final trailer block, which git prints, and
 // NoBlock() a body in which git finds none.
-#include <fcntl.h>
 
 #include <cstddef>
-#include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -25,6 +24,8 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -32,8 +33,6 @@
 
 namespace groundrules {
 namespace {
-
-namespace fs = std::filesystem;
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
@@ -100,21 +99,25 @@ absl::Status FakeGit(const std::string &directory,
     return absl::StrCat(directory, "/", name);
   };
   if (args[1] == "log") {
-    RETURN_IF_ERROR(ScriptWriteFile(
-        file(kLogCallFile), absl::StrCat(absl::StrJoin(args, " "), " in ",
-                                         fs::current_path().string())));
+    ASSIGN_OR_RETURN(std::string cwd, bedrock::syscalls::getcwd());
+    RETURN_IF_ERROR(
+        ScriptWriteFile(file(kLogCallFile),
+                        absl::StrCat(absl::StrJoin(args, " "), " in ", cwd)));
     ASSIGN_OR_RETURN(std::string log, ScriptReadFile(file(kLogFile)));
     absl::PrintF("%s", log);
     return absl::OkStatus();
   }
   // Without --no-divider, a `---` line would end the message.
-  if (args.size() != 5 || args[1] != "interpret-trailers" ||
-      args[2] != "--parse" || args[3] != "--no-divider") {
-    return absl::InvalidArgumentError(absl::StrJoin(args, " "));
+  std::string path = args.back();
+  if (args != std::vector<std::string>{"git", "interpret-trailers", "--parse",
+                                       "--no-divider", path}) {
+    return bedrock::InvalidArgumentErrorBuilder() << absl::StrJoin(args, " ");
   }
-  ASSIGN_OR_RETURN(std::string message, ScriptReadFile(args[4]));
+  ASSIGN_OR_RETURN(std::string message, ScriptReadFile(path));
   ASSIGN_OR_RETURN(std::string expected, ScriptReadFile(file(kMessageFile)));
-  if (message != expected) return absl::InvalidArgumentError(message);
+  if (message != expected) {
+    return bedrock::InvalidArgumentErrorBuilder() << message;
+  }
   ASSIGN_OR_RETURN(std::string trailers, ScriptReadFile(file(kTrailersFile)));
   absl::PrintF("%s", trailers);
   return absl::OkStatus();
@@ -123,12 +126,14 @@ absl::Status FakeGit(const std::string &directory,
 class CommitSubjectsTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    tool_ = fs::absolute(kTool).string();
+    ASSERT_OK_AND_ASSIGN(std::string cwd, bedrock::syscalls::getcwd());
+    tool_ = absl::StrCat(cwd, "/", kTool);
     ASSERT_OK_AND_ASSIGN(work_, ScriptNewDirectory("work"));
-    git_ = absl::StrCat(work_, "/git-bin");
-    fs::create_directories(git_);
-    fs::create_symlink(fs::read_symlink("/proc/self/exe"),
-                       absl::StrCat(git_, "/git"));
+    ASSERT_OK_AND_ASSIGN(git_, ScriptNewDirectory("work/git-bin"));
+    ASSERT_OK_AND_ASSIGN(std::string self,
+                         bedrock::syscalls::readlink("/proc/self/exe"));
+    ASSERT_THAT(bedrock::syscalls::symlink(self, absl::StrCat(git_, "/git")),
+                IsOk());
   }
 
   // The command with `args`, its output and errors together, in an environment
@@ -144,8 +149,8 @@ class CommitSubjectsTest : public ::testing::Test {
                   {.stdin_file = path,
                    .environment = environment,
                    .replace_environment = true});
-    EXPECT_THAT(run, IsOk());
-    return run.value_or(ScriptOutcome{.exit_code = -1});
+    if (!run.ok()) return {.exit_code = -1, .output = run.status().ToString()};
+    return *std::move(run);
   }
 
   ScriptOutcome RunOver(std::string_view mode, std::string_view input) {
@@ -559,7 +564,7 @@ TEST_F(CommitSubjectsTest, ARangeThatGitCannotReadIsNoVerdict) {
 
 // So are a PATH with no git, and a checkout that is not there.
 TEST_F(CommitSubjectsTest, ARangeWithNoGitOnPathIsNoVerdict) {
-  fs::remove(absl::StrCat(git_, "/git"));
+  ASSERT_THAT(bedrock::syscalls::unlink(absl::StrCat(git_, "/git")), IsOk());
   ScriptOutcome run = RunOver("HEAD~1..HEAD", "");
   EXPECT_EQ(run.exit_code, 2) << run.output;
   EXPECT_THAT(run.output, HasSubstr("commit_subjects: "));
@@ -579,7 +584,7 @@ TEST_F(CommitSubjectsTest, AMissingWorkspaceIsNoVerdict) {
 // The standard library throws only on allocation failure, which this test does
 // not handle (no catch).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc escapes.
-int main(int argc, char **argv) {
+int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span =
       bedrock::SpanOf(argv, static_cast<size_t>(argc));

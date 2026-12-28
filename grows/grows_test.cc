@@ -19,6 +19,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "grows/grows_cli.h"
@@ -704,7 +705,7 @@ class ScriptedRunner : public CommandRunner {
     std::string line = absl::StrJoin(argv, " ");
     asked.insert(line);
     if (auto at = answers.find(line); at != answers.end()) return at->second;
-    return absl::InternalError("unscripted command: " + line);
+    return bedrock::InternalErrorBuilder() << "unscripted command: " << line;
   }
 
   void Say(const std::string &line, std::string output, int exit_code = 0) {

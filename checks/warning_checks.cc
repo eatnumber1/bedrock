@@ -78,6 +78,7 @@ struct ApprovedSuppression {
 
 std::vector<ApprovedSuppression> ReadSuppressions(
     const SourceTree &tree, std::vector<TreeRefusal> &refusals) {
+  // FILE | WHAT | SCOPE | REASON, as the header of the list says.
   constexpr size_t kFields = 4;
   std::vector<ApprovedSuppression> approved;
   for (const std::vector<std::string> &row :

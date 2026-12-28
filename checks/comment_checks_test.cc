@@ -96,7 +96,8 @@ TEST(LongCommentBlocks, AllowsTwentyLinesThatAreMostlyCitations) {
 }
 
 TEST(LongCommentBlocks, RefusesEachBlockOnce) {
-  std::string block = absl::StrCat(Times(30, "// c\n"), "int x;\n");
+  constexpr int kLines = 30;  // over the ten of any comment
+  std::string block = absl::StrCat(Times(kLines, "// c\n"), "int x;\n");
   EXPECT_THAT(TextsOfRealRules(LongCommentBlocks("a.cc", Times(2, block))),
               ElementsAre(StartsWith("a.cc:31: "), StartsWith("a.cc:62: ")));
 }

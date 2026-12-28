@@ -24,6 +24,7 @@
 namespace groundrules {
 namespace {
 
+// The lines of a page: docs/rules/style/markdown-style.md.
 constexpr size_t kColumns = 80;
 constexpr size_t kMark = 1;  // the width of the mark of a list item
 

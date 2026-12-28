@@ -44,6 +44,7 @@ std::vector<Refusal> RefuseLines(std::string_view path,
                                  const std::vector<int> &lines,
                                  const Breach &breach) {
   std::vector<Refusal> refusals;
+  refusals.reserve(lines.size());
   for (int line : lines) {
     refusals.emplace_back(
         Phrase::About(absl::StrCat(path, ":", line), breach.what),
@@ -55,14 +56,16 @@ std::vector<Refusal> RefuseLines(std::string_view path,
 // The characters of `line`, which is UTF-8: every byte but a continuation byte
 // starts one.
 size_t Columns(std::string_view line) {
+  // RFC 3629, section 3: a continuation byte is 10xxxxxx.
   constexpr unsigned kTopBits = 0xC0;
-  constexpr unsigned kContinuation = 0x80;
+  constexpr unsigned kContinuation = 0x80;  // the same
   return static_cast<size_t>(absl::c_count_if(line, [](char c) {
     return (static_cast<unsigned char>(c) & kTopBits) != kContinuation;
   }));
 }
 
 bool IsLongLine(std::string_view line) {
+  // docs/rules/style/markdown-style.md.
   constexpr size_t kMaxColumns = 80;
   // A word this long, such as a URL, cannot be broken.
   constexpr size_t kUnbreakableWord = 20;

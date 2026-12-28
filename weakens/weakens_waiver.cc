@@ -19,6 +19,7 @@
 #include "absl/strings/strip.h"
 #include "absl/time/civil_time.h"
 #include "weakens/weakens.h"
+#include "weakens/weakens_config.h"
 
 namespace groundrules {
 namespace {
@@ -39,6 +40,7 @@ bool IsRealDate(std::string_view date) {
     if (parts[n].size() != kDateWidths[n]) return false;
     for (char c : parts[n]) {
       if (!absl::ascii_isdigit(static_cast<unsigned char>(c))) return false;
+      // Decimal digits.
       constexpr int kBase = 10;
       numbers.at(n) = (numbers.at(n) * kBase) + (c - '0');
     }
@@ -218,7 +220,7 @@ std::vector<UnusableWaiver> UnusableWaivers(
   return unusable;
 }
 
-std::string WaiverGrammar() {
+std::string_view WaiverGrammar() {
   return "a `Weakens:` entry in the final paragraph of a commit of the range "
          "waives it, naming its label and giving ONE reason: "
          "`Weakens: //a:t: moved to //x:t[, WHY]` or `subsumed by //x:t[, "

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "checks/source_checks.h"
 
-#include <array>
 #include <iterator>
 #include <string_view>
 #include <utility>
@@ -9,6 +8,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
+#include "absl/functional/function_ref.h"
 #include "absl/strings/match.h"
 #include "absl/strings/strip.h"
 #include "checks/check_names.h"
@@ -107,71 +107,79 @@ bool IsWrappedByHand(std::string_view path) {
 
 struct SourceCheck {
   std::string_view name;
-  std::vector<Refusal> (*run)(std::string_view path, std::string_view text);
+  absl::FunctionRef<std::vector<Refusal>(std::string_view path,
+                                         std::string_view text)>
+      run;
   // Whether it reads the file. A test of a check may have what the check
   // refuses, as an example of it.
-  bool (*reads)(std::string_view path);
+  absl::FunctionRef<bool(std::string_view path)> reads;
 };
 
 // Every check. A project has a new one of this list with its next pin.
-constexpr std::array kChecks = {
-    SourceCheck{.name = kAbslPrefixedStatusMacros,
-                .run = AbslPrefixedStatusMacros,
-                .reads = IsReadByChecks},
-    SourceCheck{.name = kAbslStdAliases,
-                .run = AbslStdAliases,
-                .reads = IsReadByChecks},
-    SourceCheck{.name = kAsciiOnly, .run = AsciiOnly, .reads = IsAny},
-    SourceCheck{
-        .name = kCodeAfterMain, .run = CodeAfterMain, .reads = IsPython},
-    SourceCheck{.name = kConfessionComments,
-                .run = ConfessionComments,
-                .reads = IsCode},
-    SourceCheck{
-        .name = kDebugLogging, .run = DebugLogging, .reads = IsReadByChecks},
-    SourceCheck{.name = kFirstPersonInDocs,
-                .run = FirstPersonInDocs,
-                .reads = IsReferencePage},
-    SourceCheck{
-        .name = kFixedArrays, .run = FixedArrays, .reads = IsProductCode},
-    SourceCheck{.name = kLongCommentBlocks,
-                .run = LongCommentBlocks,
-                .reads = HasKnownComments},
-    SourceCheck{.name = kLongLines, .run = LongLines, .reads = IsWrappedByHand},
-    SourceCheck{
-        .name = kMarkdownForm, .run = MarkdownForm, .reads = IsMarkdown},
-    SourceCheck{.name = kNoTestOnlyComments,
-                .run = NoTestOnlyComments,
-                .reads = IsProductCodeButTools},
-    SourceCheck{.name = kNodeHashWithoutReason,
-                .run = NodeHashWithoutReason,
-                .reads = IsReadByChecks},
-    SourceCheck{.name = kNodiscardOnStatus,
-                .run = NodiscardOnStatus,
-                .reads = IsReadByChecks},
-    SourceCheck{
-        .name = kPythonFrozen, .run = PythonFrozen, .reads = MayAddPython},
-    SourceCheck{.name = kRepositoryRulesReproducible,
-                .run = RepositoryRulesReproducible,
-                .reads = IsBzl},
-    SourceCheck{.name = kShellInTheTree, .run = ShellInTheTree, .reads = IsAny},
-    SourceCheck{.name = kShrinkOnlyMarkers,
-                .run = ShrinkOnlyMarkers,
-                .reads = MayBeList},
-    SourceCheck{
-        .name = kSplitCodeSpans, .run = SplitCodeSpans, .reads = IsOurMarkdown},
-    SourceCheck{.name = kStepNumbersInComments,
-                .run = StepNumbersInComments,
-                .reads = HasKnownComments},
-    SourceCheck{.name = kUnsafeBufferPragma,
-                .run = UnsafeBufferPragma,
-                .reads = IsReadByChecks},
-    SourceCheck{
-        .name = kUnseededRandom, .run = UnseededRandom, .reads = IsOurProgram},
-    SourceCheck{.name = kWaitingLoops,
-                .run = WaitingLoopsExcused,
-                .reads = HasKnownLoops},
-};
+std::vector<SourceCheck> Checks() {
+  return {
+      SourceCheck{.name = kAbslPrefixedStatusMacros,
+                  .run = AbslPrefixedStatusMacros,
+                  .reads = IsReadByChecks},
+      SourceCheck{.name = kAbslStdAliases,
+                  .run = AbslStdAliases,
+                  .reads = IsReadByChecks},
+      SourceCheck{.name = kAsciiOnly, .run = AsciiOnly, .reads = IsAny},
+      SourceCheck{
+          .name = kCodeAfterMain, .run = CodeAfterMain, .reads = IsPython},
+      SourceCheck{.name = kConfessionComments,
+                  .run = ConfessionComments,
+                  .reads = IsCode},
+      SourceCheck{
+          .name = kDebugLogging, .run = DebugLogging, .reads = IsReadByChecks},
+      SourceCheck{.name = kFirstPersonInDocs,
+                  .run = FirstPersonInDocs,
+                  .reads = IsReferencePage},
+      SourceCheck{
+          .name = kFixedArrays, .run = FixedArrays, .reads = IsProductCode},
+      SourceCheck{.name = kLongCommentBlocks,
+                  .run = LongCommentBlocks,
+                  .reads = HasKnownComments},
+      SourceCheck{
+          .name = kLongLines, .run = LongLines, .reads = IsWrappedByHand},
+      SourceCheck{
+          .name = kMarkdownForm, .run = MarkdownForm, .reads = IsMarkdown},
+      SourceCheck{.name = kNoTestOnlyComments,
+                  .run = NoTestOnlyComments,
+                  .reads = IsProductCodeButTools},
+      SourceCheck{.name = kNodeHashWithoutReason,
+                  .run = NodeHashWithoutReason,
+                  .reads = IsReadByChecks},
+      SourceCheck{.name = kNodiscardOnStatus,
+                  .run = NodiscardOnStatus,
+                  .reads = IsReadByChecks},
+      SourceCheck{
+          .name = kPythonFrozen, .run = PythonFrozen, .reads = MayAddPython},
+      SourceCheck{.name = kRepositoryRulesReproducible,
+                  .run = RepositoryRulesReproducible,
+                  .reads = IsBzl},
+      SourceCheck{
+          .name = kShellInTheTree, .run = ShellInTheTree, .reads = IsAny},
+      SourceCheck{.name = kShrinkOnlyMarkers,
+                  .run = ShrinkOnlyMarkers,
+                  .reads = MayBeList},
+      SourceCheck{.name = kSplitCodeSpans,
+                  .run = SplitCodeSpans,
+                  .reads = IsOurMarkdown},
+      SourceCheck{.name = kStepNumbersInComments,
+                  .run = StepNumbersInComments,
+                  .reads = HasKnownComments},
+      SourceCheck{.name = kUnsafeBufferPragma,
+                  .run = UnsafeBufferPragma,
+                  .reads = IsReadByChecks},
+      SourceCheck{.name = kUnseededRandom,
+                  .run = UnseededRandom,
+                  .reads = IsOurProgram},
+      SourceCheck{.name = kWaitingLoops,
+                  .run = WaitingLoopsExcused,
+                  .reads = HasKnownLoops},
+  };
+}
 
 }  // namespace
 
@@ -183,7 +191,7 @@ std::vector<Refusal> SourceChecks(std::string_view path, std::string_view text,
                                   const std::vector<Exception> &exceptions) {
   if (IsTestData(path)) return {};
   std::vector<Refusal> refusals;
-  for (const SourceCheck &check : kChecks) {
+  for (const SourceCheck &check : Checks()) {
     std::vector<Refusal> found;
     if (check.reads(path)) found = check.run(path, text);
     absl::c_move(

@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -17,9 +18,11 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/span_of.h"
+#include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "weakens/command_runner.h"
@@ -73,7 +76,7 @@ absl::StatusOr<std::string> ReadFile(const std::string &path) {
 // Invoked through the git symlink, this executable answers a one-commit range.
 absl::Status FakeGit(std::string_view command) {
   if (bedrock::syscalls::stat(GitFails()).ok()) {
-    return absl::InternalError("git failed");
+    return bedrock::InternalErrorBuilder() << "git failed";
   }
   ASSIGN_OR_RETURN(std::string cwd, bedrock::syscalls::getcwd());
   ASSIGN_OR_RETURN(
@@ -100,18 +103,22 @@ absl::Status FakeGit(std::string_view command) {
 class MainTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    // The directories may remain from an earlier case.
-    bedrock::BackingMkdirat(bedrock::DirFd::kCwd, FakeBin(), kExecutableMode)
-        .IgnoreError();
-    bedrock::BackingMkdirat(bedrock::DirFd::kCwd, Workspace(), kExecutableMode)
-        .IgnoreError();
-    bedrock::BackingMkdirat(bedrock::DirFd::kCwd, OtherWorkspace(),
-                            kExecutableMode)
-        .IgnoreError();
-    bedrock::syscalls::unlink(CallsFile()).IgnoreError();
-    bedrock::syscalls::unlink(GitFails()).IgnoreError();
+    // They may remain from an earlier case.
+    bedrock::RemoveAll(FakeBin());
+    ASSERT_THAT(bedrock::BackingMkdirat(bedrock::DirFd::kCwd, FakeBin(),
+                                        kExecutableMode),
+                IsOk());
+    bedrock::RemoveAll(Workspace());
+    ASSERT_THAT(bedrock::BackingMkdirat(bedrock::DirFd::kCwd, Workspace(),
+                                        kExecutableMode),
+                IsOk());
+    bedrock::RemoveAll(OtherWorkspace());
+    ASSERT_THAT(bedrock::BackingMkdirat(bedrock::DirFd::kCwd, OtherWorkspace(),
+                                        kExecutableMode),
+                IsOk());
+    bedrock::RemoveAll(CallsFile());
+    bedrock::RemoveAll(GitFails());
     std::string git = absl::StrCat(FakeBin(), "/git");
-    bedrock::syscalls::unlink(git).IgnoreError();
     ASSERT_OK_AND_ASSIGN(std::string executable,
                          bedrock::syscalls::readlink("/proc/self/exe"));
     ASSERT_THAT(bedrock::syscalls::symlink(executable, git), IsOk());
@@ -225,7 +232,7 @@ TEST_F(MainTest, AFailingGitIsNoVerdictNeverAPass) {
 
 // The fake git shares the test executable.
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc escapes.
-int main(int argc, char **argv) {
+int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span =
       bedrock::SpanOf(argv, static_cast<size_t>(argc));

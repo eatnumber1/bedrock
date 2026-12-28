@@ -2,6 +2,7 @@
 # The check of the lists that only shrink (grows.h): one does not grow without
 # a `Grows:` line (docs/rules/process/test-weakening.md).
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
 package(features = ["layering_check"])
@@ -20,6 +21,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/types:optional_ref",
     ],
 )
 
@@ -50,6 +52,7 @@ cc_binary(
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//weakens:process_runner",
+        "@absl//absl/base:nullability",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
@@ -72,11 +75,14 @@ cc_test(
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
+        "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "//weakens:command_runner",
         "//weakens:process_runner",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -95,6 +101,7 @@ cc_test(
     deps = [
         ":grows",
         ":grows_cli",
+        "//bedrock:status",
         "//bedrock/testonly:assert_ok_and_assign",
         "//weakens:command_runner",
         "@absl//absl/container:btree",
@@ -107,3 +114,5 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+style_findings_here()

@@ -13,6 +13,7 @@
 // The exit code is 0 if nothing is refused, 3 if something is, and 2 if the
 // checks could not be made.
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,7 +36,6 @@
 #include "checks/git_files.h"
 #include "checks/source_tree.h"
 #include "checks/tree_checks.h"
-#include "checks/tree_refusal.h"
 #include "format/bazel_files.h"
 #include "groundrules/refusal.h"
 #include "weakens/command_runner.h"
@@ -90,11 +90,11 @@ absl::StatusOr<std::vector<groundrules::Exception>> Exceptions(
   }
   ASSIGN_OR_RETURN(std::string text,
                    bedrock::ReadFileToString(absl::StrCat(root, "/", path)));
-  absl::StatusOr<std::vector<groundrules::Exception>> rows =
-      groundrules::ParseExceptions(text, groundrules::CheckNames());
-  if (rows.ok()) return rows;
-  return bedrock::InvalidArgumentErrorBuilder()
-         << path << ": " << rows.status().message();
+  ASSIGN_OR_RETURN(
+      std::vector<groundrules::Exception> rows,
+      groundrules::ParseExceptions(text, groundrules::CheckNames()),
+      _.SetPrepend() << path << ": ");
+  return rows;
 }
 
 // The files of `tree`, the checkout at `root`, that buildifier would change.

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The check of commit messages (commit_subjects.h).
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
 package(features = ["layering_check"])
@@ -12,6 +13,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//bedrock:backing_syscalls",
+        "//bedrock:status",
         "//bedrock:syscalls",
         "//groundrules:refusal",
         "//weakens:command_runner",
@@ -31,10 +33,12 @@ cc_binary(
         ":commit_subjects_lib",
         "//bedrock:environment",
         "//bedrock:span_of",
+        "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//groundrules:refusal",
         "//weakens:process_runner",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -53,8 +57,11 @@ cc_test(
     linkstatic = True,
     deps = [
         "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -80,3 +87,5 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+style_findings_here()

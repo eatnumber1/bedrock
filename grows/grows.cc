@@ -22,6 +22,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "absl/types/optional_ref.h"
 #include "bedrock/status.h"
 #include "weakens/command_runner.h"
 
@@ -33,12 +34,12 @@ namespace {
 constexpr int kMostKeyFields = 9;
 // The characters of `YYYY-MM-DD`, and where its dashes are.
 constexpr std::size_t kDateLength = 10;
-constexpr std::size_t kFirstDash = 4;
-constexpr std::size_t kSecondDash = 7;
+constexpr std::size_t kFirstDash = 4;   // after YYYY
+constexpr std::size_t kSecondDash = 7;  // after YYYY-MM
 // The tokens `git diff-tree --name-status -z` prints for a file, and for a
 // rename.
 constexpr std::size_t kPlainTokens = 2;
-constexpr std::size_t kRenameTokens = 3;
+constexpr std::size_t kRenameTokens = 3;  // git-diff-tree(1): R, OLD, NEW
 // The fields `PATH|FUNCTION|CHECK|COUNT` has at least.
 constexpr std::size_t kBarCountFields = 4;
 // A row's group is its path and the rest of its key, joined by this byte.
@@ -363,12 +364,12 @@ bool HeaderSaysShrinkOnly(std::string_view contents) {
 
 namespace {
 
-bool IsRatchet(const std::optional<ShrinkMarker> &marker) {
+bool IsRatchet(absl::optional_ref<const ShrinkMarker> marker) {
   return marker.has_value() && marker->format != ListFormat::kNotRatchet;
 }
 
 // Whether the marker is a ratchet's and asks for russ's approval.
-bool AsksForRuss(const std::optional<ShrinkMarker> &marker) {
+bool AsksForRuss(absl::optional_ref<const ShrinkMarker> marker) {
   return marker.has_value() && marker->format != ListFormat::kNotRatchet &&
          marker->needs_russ;
 }
@@ -383,8 +384,8 @@ std::optional<ShrinkMarker> LenientMarker(std::string_view contents) {
 // What a file with no ratchet marker now is: a ratchet that lost its marker
 // (growth), a list whose header says it shrinks (refused), or neither.
 void AddLostMarker(std::string_view path, std::string_view after,
-                   const std::optional<ShrinkMarker> &was,
-                   const std::optional<ShrinkMarker> &marker,
+                   absl::optional_ref<const ShrinkMarker> was,
+                   absl::optional_ref<const ShrinkMarker> marker,
                    ListVerdict &verdict) {
   if (IsRatchet(was)) {
     verdict.ratchet = true;
@@ -488,7 +489,7 @@ ListVerdict JudgeRemovedList(std::string_view path, std::string_view before) {
 
 std::optional<RussCitation> ParseRussCitation(std::string_view reason) {
   std::vector<std::string_view> words = absl::StrSplit(reason, ' ');
-  constexpr std::size_t kWords = 3;
+  constexpr std::size_t kWords = 3;  // russ, the date and the row
   if (words.size() != kWords || words[0] != "russ") return std::nullopt;
   std::string_view date = words[1];
   std::string_view row = words[2];
