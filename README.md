@@ -20,6 +20,7 @@ table says otherwise. The header has the details.
 | `syscalls` | One wrapper for each system call, in the namespace `syscalls`: a status that carries the errno, and `FileDescriptor` (`fd.h`), which owns a descriptor and gives no `int`. Also typed `ioctl` requests (`ioctl_requests.h`) and the clock of file times (`file_clock.h`) |
 | `syscalls_process` | The same for processes and sockets: `fork`, `execve`, `posix_spawn`, `waitpid`, `kill`, `socket` |
 | `thread` | A thread with a name and CPUs of its own, whose failure to start is a status |
+| `blocking_pool` | Threads for calls that block, as many as there are such calls ([design](/bedrock/blocking_pool.md)) |
 | `status` | An errno in an `absl::Status` and back, builders for new errors, `LogIfFailed` for a failure that is nobody's to return |
 | `blocking` | `BlockOnPurpose`: a call that blocks a coroutine on purpose, with its reason |
 | `ret_check` | `RET_CHECK` and its kind: an internal error where an invariant does not hold |
@@ -36,6 +37,7 @@ table says otherwise. The header has the details.
 | `poll_timeout` | An `absl::Duration` as `poll(2)` takes it |
 | `dirents` | The walk over what `getdents64(2)` returns |
 | `escape` | Bytes, such as a file's name, as printable text and back |
+| `intrusive_list` | A queue whose links are in its elements, so that it allocates nothing |
 | `span_of` | A `std::span` of a pointer and a count that a C interface gives |
 | `msan` | What the kernel wrote, for MemorySanitizer |
 | `concat` | `CONCAT`: two tokens pasted into one name |
@@ -266,6 +268,14 @@ a header.
 - A coroutine needs `strategy = "split-dfs"` (`count_test`, in the same place).
 - To fix a value that makes a run too big, call one function from several
   `PROOF`s, each with its own constant.
+
+### Models
+
+`tlc_test` (`@bedrock//third_party/tlaplus:tlc.bzl`) checks a TLA+ model with
+the pinned TLC, on a pinned JDK. A proof takes steps in a row; a model has what
+several threads do at the same time. `model.bzl`, beside it, has `broken_model`,
+which shows that a model finds a mistake. [formal](/formal/README.md) has
+bedrock's models, as an example.
 
 ### Tests in a virtual machine
 

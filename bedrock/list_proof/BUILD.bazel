@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The proof of //bedrock:intrusive_list. A package apart, because all that a
+# proof builds is testonly.
+load("@rules_cc//cc:defs.bzl", "cc_test")
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+# The test, and the proof of the same file.
+cc_test(
+    name = "intrusive_list_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["intrusive_list_test.cc"],
+    deps = [
+        ":intrusive_list_named",
+        "//bedrock:intrusive_list",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@absl//absl/base:nullability",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "intrusive_list",
+    # One for each check of the step.
+    plants = [
+        planted(
+            name = "previous_dropped",
+            src = "//bedrock:intrusive_list.h",
+            check = "Linked(expected)",
+            new = "object.*kLinks = {.in_list = true};",
+            old = "object.*kLinks = {.previous = last_, .in_list = true};",
+        ),
+        planted(
+            name = "still_marked",
+            src = "//bedrock:intrusive_list.h",
+            check = "marked == expected.size",
+            new = "links.in_list = true;",
+            old = "links.in_list = false;",
+        ),
+        planted(
+            name = "newest_taken",
+            src = "//bedrock:intrusive_list.h",
+            check = "taken == expected.objects.front()",
+            new = "T *first = last_;",
+            old = "T *first = first_;",
+        ),
+        planted(
+            name = "removed_for_nothing",
+            src = "//bedrock:intrusive_list.h",
+            check = "list.Remove(object) == listed.at(chosen)",
+            new = "if (!links.in_list) return true;",
+            old = "if (!links.in_list) return false;",
+        ),
+        planted(
+            name = "last_kept",
+            src = "//bedrock:intrusive_list.h",
+            check = "Linked(longer)",
+            new = "static_cast<void>(after);",
+            old = "after = links.previous;",
+        ),
+        planted(
+            name = "newest_first",
+            src = "//bedrock:intrusive_list.h",
+            check = "list.Take() == longer.objects.front()",
+            new = "T *first = last_;",
+            old = "T *first = first_;",
+        ),
+    ],
+    sometimes = [
+        "expected.size == 3",
+        "taken == nullptr",
+        "chosen == 1 && expected.size == 2",
+    ],
+    source = "intrusive_list_test.cc",
+    test = "IntrusiveListTest.AStepFromAnyStateLeavesTheOthersInOrder",
+    deps = [
+        "//bedrock:intrusive_list",
+        "@absl//absl/base:nullability",
+        "@googletest//:gtest",
+    ],
+)
+
+style_findings_here()

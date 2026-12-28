@@ -65,6 +65,7 @@ StatusFactsTest	dircachefs, test/qemu/guest/kernel_facts_proc_test.cc
 StoppedFilesystemFactsTest	dircachefs, test/qemu/guest/kernel_facts_shutdown_test.cc
 SuidgidClearedByWrite	dircachefs, dcfs/backing.cc
 SymlinkFactsTest	dircachefs, test/qemu/guest/kernel_facts_proc_test.cc
+TasksMax	systemd, systemd.resource-control(5)
 TheCapabilityIsCheckedBeforeTheFlagIsRead	dircachefs, test/qemu/guest/kernel_facts_shutdown_test.cc
 TheFlagSaysWhatIsWrittenBeforeTheStop	dircachefs, test/qemu/guest/kernel_facts_shutdown_test.cc
 TheKernelsOfferIsTheRecordedOne	fusewire, kernel/facts/kernel_facts_fuse_init_test.cc
