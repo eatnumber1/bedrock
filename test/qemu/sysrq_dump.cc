@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <array>
-#include <climits>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
@@ -197,6 +196,8 @@ bool WaitForText(const FileDescriptor &parent_gone, std::string_view log,
         syscalls::PollEntry{.fd = parent_gone, .events = POLLIN}};
     absl::Duration left = TimeLeft(deadline);
     if (left <= absl::ZeroDuration()) return false;
+    // cannot signal: a guest that hangs and prints no dump. The time for the
+    // dump bounds the wait.
     absl::StatusOr<int> ready = syscalls::poll(entries, left);
     if (!ready.ok()) {
       LOG(ERROR) << "sysrq: poll: " << ready.status();
@@ -228,6 +229,7 @@ void WaitUntilQuiet(const FileDescriptor &parent_gone, std::string_view log,
         syscalls::PollEntry{.fd = parent_gone, .events = POLLIN}};
     absl::Duration left = TimeLeft(deadline);
     if (left <= absl::ZeroDuration()) return;
+    // cannot signal: a guest that prints no more.
     absl::StatusOr<int> ready =
         syscalls::poll(entries, std::min(left, kQuietAfterTheDump));
     if (!ready.ok()) {
@@ -381,6 +383,7 @@ void PrintThreadSamples(const ThreadSample &first, const ThreadSample &second) {
 bool EndsBy(const FileDescriptor &parent_gone, absl::Duration deadline) {
   std::array<syscalls::PollEntry, 1> entries = {
       syscalls::PollEntry{.fd = parent_gone, .events = POLLIN}};
+  // cannot signal: a guest that hangs.
   absl::StatusOr<int> ready = syscalls::poll(
       entries, std::max(TimeLeft(deadline), absl::ZeroDuration()));
   if (!ready.ok()) LOG(ERROR) << "sysrq: poll: " << ready.status();
@@ -400,6 +403,7 @@ bool EndsBy(const FileDescriptor &parent_gone, absl::Duration deadline) {
                         absl::Duration dump_allowance,
                         std::string_view timed_out, std::string_view log,
                         pid_t qemu, absl::Duration started) {
+  // cannot signal: a guest that hangs. The limit of the test bounds the wait.
   auto events = syscalls::poll(
       parent_gone, POLLIN,
       static_cast<int>(absl::ToInt64Milliseconds(SysrqWait(limit))));
@@ -430,7 +434,7 @@ bool EndsBy(const FileDescriptor &parent_gone, absl::Duration deadline) {
     static_cast<void>(syscalls::pidfd_send_signal(parent_gone, SIGTERM).ok());
     // The guest's keys are read as it takes them; the descriptor stays open
     // until the command ends.
-    auto ended = syscalls::poll(parent_gone, POLLIN, INT_MAX);
+    auto ended = syscalls::poll(parent_gone, POLLIN, -1);
     static_cast<void>(ended);
   }
   syscalls::_exit(0);

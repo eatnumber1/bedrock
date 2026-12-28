@@ -56,6 +56,7 @@ cc_library(
         ":source_tree",
         ":test_case_checks",
         ":text_checks",
+        ":wait_timeout_checks",
         ":waiting_loop_checks",
         "//groundrules:refusal",
         "@absl//absl/algorithm:container",
@@ -599,6 +600,36 @@ cc_test(
     data = ["//:rules"],
     deps = [
         ":waiting_loop_checks",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "wait_timeout_checks",
+    srcs = ["wait_timeout_checks.cc"],
+    hdrs = ["wait_timeout_checks.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":comment_text",
+        "//groundrules:refusal",
+        "//tools/style:cxx_text",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "wait_timeout_checks_test",
+    size = "small",
+    srcs = ["wait_timeout_checks_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":wait_timeout_checks",
         "//groundrules:refusal_testonly",
         "@absl//absl/strings",
         "@googletest//:gtest",

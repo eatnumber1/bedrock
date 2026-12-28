@@ -23,6 +23,7 @@
 #include "checks/source_tree.h"
 #include "checks/test_case_checks.h"
 #include "checks/text_checks.h"
+#include "checks/wait_timeout_checks.h"
 #include "checks/waiting_loop_checks.h"
 #include "groundrules/refusal.h"
 #include "re2/re2.h"
@@ -72,6 +73,10 @@ bool IsReferencePage(std::string_view path) {
 bool IsPython(std::string_view path) { return path.ends_with(".py"); }
 
 bool IsOurs(std::string_view path) { return !path.starts_with("third_party/"); }
+
+bool IsOurCompiledCode(std::string_view path) {
+  return IsOurs(path) && (IsCxxFile(path) || path.ends_with(".c"));
+}
 
 // A page of docs/ is no list that a check reads.
 bool MayBeList(std::string_view path) {
@@ -184,6 +189,9 @@ std::vector<SourceCheck> Checks() {
                   .run = UnseededRandom,
                   .reads = IsOurProgram},
       SourceCheck{.name = kVariantTests, .run = VariantTests, .reads = IsTest},
+      SourceCheck{.name = kWaitTimeouts,
+                  .run = WaitTimeoutsExplained,
+                  .reads = IsOurCompiledCode},
       SourceCheck{.name = kWaitingLoops,
                   .run = WaitingLoopsExcused,
                   .reads = HasKnownLoops},

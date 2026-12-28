@@ -624,6 +624,7 @@ constexpr int kHostReportWaitMs = 5000;
 // Whether the process of `exited` (its pidfd) ended within `milliseconds`.
 bool HostExitedWithin(const absl::StatusOr<dcfs::FileDescriptor> &exited,
                       int milliseconds) {
+  // cannot signal: a host that hangs and never answers.
   return exited.ok() &&
          dcfs::syscalls::poll(*exited, POLLIN, milliseconds).value_or(0) != 0;
 }
