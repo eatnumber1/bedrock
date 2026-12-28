@@ -10,7 +10,7 @@ load(":kernel_fragment.bzl", "kernel_fragment")
 load(":linux.bzl", "linux_prepared_tree_run", "uml_kernel")
 load(":qemu_kernel.bzl", "qemu_kernel")
 load(":refusals_test.bzl", "linux_refusals_test_suite")
-load(":releases.bzl", "RELEASES", "linux_release", "linux_release_configs")
+load(":releases.bzl", "ARCHES", "RELEASES", "linux_release", "linux_release_configs")
 
 exports_files([
     "0001-um-stub-static-stack.patch",
@@ -632,6 +632,54 @@ linux_prepared_tree_run(
     tarball = linux_release("6.14.11").tarball,
 )
 
+# The same of each architecture.
+[linux_prepared_tree_run(
+    name = "arch_compile_log_" + arch,
+    testonly = True,
+    out = "arch_compile_log_%s.txt" % arch,
+    arch = arch,
+    command = [
+        "cat",
+        "{work}/compile.log",
+    ],
+    compile_files = ["fs/fuse/ioctl.o"],
+    config = linux_release(
+        RELEASES[-1],
+        arch,
+    ).config,
+    release_patch = linux_release(
+        RELEASES[-1],
+        arch,
+    ).patch,
+    tarball = linux_release(
+        RELEASES[-1],
+        arch,
+    ).tarball,
+) for arch in ARCHES]
+
+cc_test(
+    name = "arch_compile_log_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["arch_compile_log_test.cc"],
+    data = [":arch_compile_log_" + arch for arch in ARCHES],
+    env = {
+        "LOGS": " ".join([
+            "%s=$(rootpath :arch_compile_log_%s)" % (arch, arch)
+            for arch in ARCHES
+        ]),
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The first and the last release of each series: what differs between two of
 # one series is a patch that applied, and the options come from the series.
 CHECKED_RELEASES = [
@@ -643,19 +691,39 @@ CHECKED_RELEASES = [
     if release.count(".") == 1 or following.count(".") != 2
 ]
 
+# Of the other architectures, whose options are one list for all releases, the
+# first and the last.
+CHECKED_CONFIGS = [
+    (
+        release,
+        "x86_64",
+        linux_release(release).config,
+    )
+    for release in CHECKED_RELEASES
+] + [
+    (
+        release,
+        arch,
+        linux_release(release, arch).config,
+    )
+    for release in [
+        RELEASES[0],
+        RELEASES[-1],
+    ]
+    for arch in ARCHES
+    if arch != "x86_64"
+]
+
 cc_test(
     name = "release_configs_test",
     size = "small",
     timeout = "short",
     srcs = ["release_configs_test.cc"],
-    data = [linux_release(release).config for release in CHECKED_RELEASES],
+    data = [config for _, _, config in CHECKED_CONFIGS],
     env = {
         "CONFIGS": " ".join([
-            "%s=$(rootpath %s)" % (
-                release,
-                linux_release(release).config,
-            )
-            for release in CHECKED_RELEASES
+            "%s=%s=$(rootpath %s)" % (release, arch, config)
+            for release, arch, config in CHECKED_CONFIGS
         ]),
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -673,6 +741,8 @@ cc_test(
     name = name + "_no_host_shell_test",
     target_under_test = ":" + name,
 ) for name in [
+    "arch_compile_log_arm64",
+    "arch_compile_log_mips",
     "compile_log_sample",
     "qemu_6_18_build",
     "qemu_6_18_config",
