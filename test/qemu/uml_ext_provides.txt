@@ -3,6 +3,6 @@
 # this file to uml_provides.txt (what every UML guest provides) for a guest
 # with --time-travel=ext only, and tools/test_needs_test.cc does the same
 # for the rows of a target with that flag. Guarded by the weakens check
-# (tools/weakens_lists.cc), not this one.
+# (weakens.conf), not this one.
 # shrink-only: no
 virtio_disk_names | the disks of a time-travel=ext guest are virtio-blk and named vdX (uml_time_travel_host; README.md, "A UML guest with time travel"); those of a plain UML guest are ubdX
