@@ -19,6 +19,7 @@
 #include "checks/source_checks.h"
 #include "checks/source_checks_on.h"
 #include "checks/source_tree.h"
+#include "checks/style_calls.h"
 #include "checks/testonly_friends.h"
 #include "checks/third_party_readmes.h"
 #include "checks/tree_refusal.h"
@@ -43,6 +44,7 @@ std::vector<TreeCheck> Checks() {
       TreeCheck{.name = kRuleLinks, .run = RuleLinks},
       TreeCheck{.name = kSourceChecksOn, .run = SourceChecksOn},
       TreeCheck{.name = kSpdxLicenses, .run = SpdxLicenses},
+      TreeCheck{.name = kStyleFindingsLast, .run = StyleFindingsLast},
       TreeCheck{.name = kThirdPartyReadmes, .run = ThirdPartyReadmes},
       TreeCheck{.name = kWarningSuppressions, .run = WarningSuppressions},
   };

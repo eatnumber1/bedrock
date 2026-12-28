@@ -23,7 +23,6 @@ OWN_RULES = [
     "docs/rules/style/no-blocking-in-coroutines.md",
     "docs/rules/style/one-coroutine-library.md",
     "docs/rules/style/references-in-coroutines.md",
-    "docs/rules/style/structural-style-checks.md",
     "docs/rules/style/syscall-helpers-not-in-syscalls.md",
     "docs/rules/style/unqualified-dcfs-names.md",
 ]

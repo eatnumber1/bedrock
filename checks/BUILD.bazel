@@ -989,6 +989,7 @@ cc_library(
         ":source_checks_lib",
         ":source_checks_on",
         ":source_tree",
+        ":style_calls",
         ":testonly_friends",
         ":third_party_readmes",
         ":tree_refusal",
@@ -1157,8 +1158,6 @@ source_checks_read(
     target = "@absl//absl/strings",
 )
 
-style_findings_here()
-
 cc_library(
     name = "test_cases",
     srcs = ["test_cases.cc"],
@@ -1212,3 +1211,41 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_library(
+    name = "style_calls",
+    srcs = ["style_calls.cc"],
+    hdrs = ["style_calls.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":starlark",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "style_calls_test",
+    size = "small",
+    srcs = ["style_calls_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":source_tree",
+        ":style_calls",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()

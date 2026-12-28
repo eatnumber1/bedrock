@@ -624,6 +624,10 @@
 - [std::string_view and std::optional](/docs/rules/style/std-optional-string-view.md):
   Code must use `std::string_view` instead of `absl::string_view`. Code must use
   `std::optional` instead of `absl::optional`.
+- [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md):
+  An author must fix a clang-tidy finding in the code. When no fix exists, the
+  author may use `NOLINT` with a reason. A commit must not grow
+  `tools/style_checks_allow.txt`.
 - [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md): The
   shared state of a test suite must be an `absl::NoDestructor` or a
   `::testing::Environment`.

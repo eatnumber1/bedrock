@@ -1,7 +1,7 @@
 ---
 id: rule-structural-style-checks
 kind: local
-mechanized: [//tools:style_checks_test, //tools:style_matchers_test, repo_shape:style_findings_last]
+mechanized: [//tools:style_checks_test, //tools:style_matchers_test, groundrules:style_findings_last]
 audience: [author, style-review]
 strength: rule
 section: 1.1
@@ -47,7 +47,7 @@ breaking the guide, and it stays at the site). A bare `NOLINT`, a wildcard
 and a check name with no reason fail `//tools:style_checks_test`. The
 allowlist is legacy backlog only: it shrinks and never gains a line. Every
 BUILD file that declares C or C++ targets ends with `style_findings_here()`
-(it reads only the targets above it); `repo_shape:style_findings_last` fails otherwise, and the packages with
-no call are listed in `tools/repo_shape_style_uncovered.txt`, which only
-shrinks. A package with the call is also read by the test. The edit loop's scoped run of the same checks is
+(it reads only the targets above it), and its package is among the `findings` of
+the project's `style_checks_test`. The check `style_findings_last` fails
+otherwise, but for a file that `source_checks.txt` has a row for. The edit loop's scoped run of the same checks is
 [`rule-quiet-output`](https://github.com/eatnumber1/dircachefs/blob/6504d4e9cdd01929405743aef15e549bf70097d6/docs/rules/process/quiet-output.md).

@@ -982,8 +982,6 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-style_findings_here()
-
 # The tests of the packages that have proofs, for the queries below.
 test_suite(
     name = "every_test",
@@ -1078,3 +1076,5 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+style_findings_here()

@@ -72,6 +72,10 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = "docs/rules/style/a.md",
      .text = "[gone](gone.md)\n"},
     {.check = "spdx_licenses", .path = "a.cc", .text = "int a;\n"},
+    {.check = "style_findings_last",
+     .path = "BUILD.bazel",
+     .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "cc_library()\n"},
     {.check = "third_party_readmes", .path = "third_party/a/b", .text = ""},
     {.check = "warning_suppressions",
      .path = "a.cc",
