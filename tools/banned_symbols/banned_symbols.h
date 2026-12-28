@@ -38,6 +38,7 @@ struct AllowLine {
   std::string symbol;
   std::optional<std::string> via;
   std::string reason;
+  bool shared = false;  // of a shared list, so it may cover nothing
 };
 
 // `input CLASS PATH | reason`: the link input PATH (a glob over an archive of
@@ -46,6 +47,7 @@ struct AllowLine {
 struct InputLine {
   std::string input_class;
   std::string path;
+  bool shared = false;  // as of an AllowLine
 };
 
 struct DenyList {
@@ -57,6 +59,10 @@ struct DenyList {
 
 absl::StatusOr<DenyList> ParseDenyList(std::string_view file,
                                        std::string_view text);
+
+// Adds to `list`, the project's, the lines of `shared`, a list for the programs
+// of any project. What a project does not link needs none of its lines.
+void AddSharedList(DenyList shared, DenyList &list);
 
 // The LLVM tools that read objects.
 struct ObjectTools {
@@ -86,7 +92,8 @@ absl::StatusOr<std::vector<std::string>> UnscannedInputs(
     groundrules::CommandRunner &runner, const ObjectTools &tools,
     std::string_view binary, std::span<const std::string> archives);
 
-// The members of `inputs` in no class, and the input lines that match none.
+// The members of `inputs` in no class, and the input lines of the project that
+// match none.
 std::vector<std::string> InputProblems(std::span<const std::string> inputs,
                                        const DenyList &list);
 

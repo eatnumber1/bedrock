@@ -1,0 +1,10 @@
+# The link inputs that the banned symbols are not looked for in, and that every
+# program of ours has (banned_symbols_test.bzl).
+# shrink-only: bars:1
+input runtime *llvm_release/lib/x86_64-unknown-linux-gnu/libc++.a | libc++
+input runtime *llvm_release/lib/x86_64-unknown-linux-gnu/libc++abi.a | libc++abi
+input runtime *llvm_release/lib/x86_64-unknown-linux-gnu/libunwind.a | libunwind
+input runtime *llvm_release/lib/clang/*/libclang_rt.builtins.a | the compiler's own functions
+input runtime needed:ld-linux-x86-64.so.* | the dynamic loader
+input runtime needed:libc.so.* | glibc
+input runtime needed:libm.so.* | glibc's libm

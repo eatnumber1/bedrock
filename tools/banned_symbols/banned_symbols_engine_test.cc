@@ -32,8 +32,10 @@ using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::EndsWith;
+using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::IsTrue;
 using ::testing::Not;
 using ::testing::SizeIs;
 using ::testing::StartsWith;
@@ -298,6 +300,36 @@ TEST(InputProblemsTest, AnInputWithoutALineAndALineWithoutAnInput) {
       ElementsAre(
           StartsWith("tc/lib/libfake.a is linked and in no class; fix: "),
           StartsWith("input line tc/lib/libunwind.a matches nothing")));
+}
+
+// No proof, and none tried: it starts nm and readobj on
+// object files.
+TEST_F(BannedSymbolsTest, ASharedListBansAndAllowsForTheProjectsOwn) {
+  DenyList list;
+  list.file = "own.txt";
+  ASSERT_OK_AND_ASSIGN(DenyList shared, Parsed("ban sleep | no timers\n"
+                                               "ban usleep | no timers\n"
+                                               "allow * usleep | shared"));
+  AddSharedList(shared, list);
+  ASSERT_OK_AND_ASSIGN(SymbolReport report, CheckWith(list));
+  EXPECT_THAT(report.problems,
+              ElementsAre(AllOf(StartsWith("banned symbol sleep "),
+                                HasSubstr("an allow line in own.txt"))));
+  EXPECT_THAT(list.allows, ElementsAre(Field(&AllowLine::shared, IsTrue())));
+}
+
+// No proof, and none tried: the lists are read by regular
+// expressions, and crux-llvm has no stand-in for RE2.
+TEST(AddSharedListTest, AnInputLineThatMatchesNothingIsNoProblemIfShared) {
+  constexpr std::string_view kLines =
+      "input runtime a.so | why\ninput runtime b.so | why\n";
+  std::vector<std::string> inputs = {"a.so"};
+  ASSERT_OK_AND_ASSIGN(DenyList own, Parsed(kLines));
+  EXPECT_THAT(InputProblems(inputs, own), SizeIs(1));
+  DenyList list;
+  AddSharedList(own, list);
+  EXPECT_THAT(InputProblems(inputs, list), IsEmpty());
+  EXPECT_THAT(InputProblems({{"c.so"}}, list), SizeIs(1));
 }
 
 TEST(ParseDenyListTest, AMalformedLineIsAnError) {

@@ -2,6 +2,7 @@
 #include "tools/banned_symbols/banned_symbols.h"
 
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -303,6 +304,14 @@ absl::StatusOr<DenyList> ParseDenyList(std::string_view file,
   return list;
 }
 
+void AddSharedList(DenyList shared, DenyList &list) {
+  for (AllowLine &line : shared.allows) line.shared = true;
+  for (InputLine &line : shared.inputs) line.shared = true;
+  absl::c_move(shared.bans, std::back_inserter(list.bans));
+  absl::c_move(shared.allows, std::back_inserter(list.allows));
+  absl::c_move(shared.inputs, std::back_inserter(list.inputs));
+}
+
 std::string_view OriginOf(std::string_view path) {
   absl::ConsumePrefix(&path, "external/");
   absl::ConsumePrefix(&path, "../");
@@ -366,7 +375,7 @@ std::vector<std::string> InputProblems(std::span<const std::string> inputs,
         list.file, ", with the class that russ approved"));
   }
   for (const InputLine &line : list.inputs) {
-    if (absl::c_any_of(inputs, [&](std::string_view input) {
+    if (line.shared || absl::c_any_of(inputs, [&](std::string_view input) {
           return GlobMatches(line.path, input);
         })) {
       continue;
