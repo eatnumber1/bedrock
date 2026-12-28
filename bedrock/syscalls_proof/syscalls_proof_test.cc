@@ -184,6 +184,8 @@ PROOF(SyscallsProofTest, ChangesByDescriptor) {
       CallOf(Libc::kSyncFileRange, fd.number, offset, length, number));
   ExpectDone(syscalls::fallocate(fd.get(), number, offset, length),
              CallOf(Libc::kFallocate, fd.number, number, offset, length));
+  ExpectDone(syscalls::posix_fadvise(fd.get(), offset, length, number),
+             CallOf(Libc::kPosixFadvise, fd.number, offset, length, number));
   ExpectDone(syscalls::fsetxattr(fd.get(), name.view(), value, number),
              CallOf(Libc::kFsetxattr, fd.number, name.text(), value.data(),
                     value.size(), number));

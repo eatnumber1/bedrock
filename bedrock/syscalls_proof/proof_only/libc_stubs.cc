@@ -352,6 +352,14 @@ int LibcFallocate(int fd, int mode, off_t offset,
 int LibcFallocate(int fd, int mode, off_t offset, off_t length) {
   return Done(CallOf(Libc::kFallocate, fd, mode, offset, length));
 }
+// It returns the error, and errno says nothing of it.
+int LibcPosixFadvise(int fd, off_t offset, off_t length,
+                     int advice) __asm__("posix_fadvise64");
+int LibcPosixFadvise(int fd, off_t offset, off_t length, int advice) {
+  Done(CallOf(Libc::kPosixFadvise, fd, offset, length, advice));
+  g_errno = static_cast<int>(Any32("errno of a call that sets none"));
+  return g_libc.error;
+}
 int LibcFsetxattr(int fd, const void *absl_nonnull name,
                   const void *absl_nullable value, size_t count,
                   int flags) __asm__("fsetxattr");
