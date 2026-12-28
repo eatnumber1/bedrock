@@ -163,15 +163,16 @@ class FakeTools : public groundrules::CommandRunner {
     return tested;
   }
 
-  // Without a case, the run has no log.
+  // Without a case, the run has no log. One that ends with RUN has no end.
   absl::Status WriteLog(std::string_view target, std::string_view run,
                         const Cases &cases) const {
     if (cases.empty()) return absl::OkStatus();
     std::string log;
     for (const auto &[name, end] : cases) {
-      absl::StrAppend(&log, "[ RUN      ] ", name, "\n",
-                      end == "OK" ? "[       OK ] " : "[  FAILED  ] ", name,
-                      " (0 ms)\n");
+      absl::StrAppend(&log, "[ RUN      ] ", name, "\n");
+      if (end == "RUN") continue;
+      absl::StrAppend(&log, end == "OK" ? "[       OK ] " : "[  FAILED  ] ",
+                      name, " (0 ms)\n");
     }
     std::string directory = absl::StrCat(
         tree_, "/logs/", absl::StrReplaceAll(target, {{"//", ""}, {":", "/"}}));
@@ -648,8 +649,17 @@ TEST_F(FindProofTest, NamesTheProofThatFindsAllThatTheNewCaseCatches) {
 }
 
 TEST_F(FindProofTest, AProofThatHoldsWithAMistakeDoesNotCoverTheCase) {
-  ProofEnds([](int run) { return EndOf(run == 1); });
-  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  // One that does not end may hold too, and only take longer. Without a log
+  // comes first, as each other end leaves one.
+  for (std::string_view end : {"", "RUN", "OK"}) {
+    said_.clear();
+    ProofEnds([=](int run) { return run == 2 ? end : EndOf(run != 0); });
+    EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+    size_t said = end == "OK" ? 0 : 1;
+    EXPECT_THAT(said_, Contains("taken as not finding a mistake with which it "
+                                "does not end: //a:p_test_planted")
+                           .Times(said));
+  }
 }
 
 TEST_F(FindProofTest, AProofThatLacksAMistakeIsNotRun) {
@@ -772,6 +782,8 @@ TEST_F(FindProofTest, AMistakeThatTheAuthorNamesDecidesForAProofToo) {
     }
     return Cases{{"S.New", "FAILED"}, {"S.Old", "OK"}};
   };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  with_it = "RUN";
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
   with_it = "FAILED";
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
