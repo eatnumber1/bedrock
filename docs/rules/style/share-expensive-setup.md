@@ -5,6 +5,7 @@ mechanized: groundrules:neighbour_tests
 audience: [author, style-review, correctness]
 strength: rule
 purpose: The setup is most of what a test costs, and a second check of its result costs nothing.
+who: [everyone]
 applies_when: You add a test whose setup another test has, or tests that boot a guest or fill a cache.
 section: 2
 order: 72
