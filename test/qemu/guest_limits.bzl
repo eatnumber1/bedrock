@@ -92,7 +92,7 @@ GUEST_LIMITS = {
     "//test/qemu:sanitizer_trap_test": ("short", 5, 4.9, 7.2, "2026-12-28", "asan"),
     "//test/qemu:scsi_disks_test": ("short", 99, 4.3, 13.7, "2026-12-19", "plain"),
     "//test/qemu:shard_test": ("short", 86, 4.2, 18.5, "2026-12-19", "plain"),
-    "//test/qemu:testutil_seedfile_test": ("short", 1, 6.0, 6.0, "2026-12-24", "plain"),
+    "//test/qemu:testutil_seedfile_test": ("moderate", 13, 32.5, 36.2, "2026-12-28", "tsan"),
     "//test/qemu:testutil_seedfile_test_latest": ("short", 1, 6.0, 6.0, "2026-12-24", "plain"),
     "//test/qemu:sysrq_hang_test": ("moderate", 22, 60.3, 61, "2026-12-19", "plain"),
     "//test/qemu:test_filter_test": ("short", 31, 4.2, 10.8, "2026-12-19", "plain"),
