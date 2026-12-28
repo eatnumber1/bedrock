@@ -323,11 +323,11 @@ class Finder {
   }
 
   void FindLiterals() {
-    // Strings beside each other are one. The brackets of a raw string have no
-    // name between them and the quotes.
+    // Strings beside each other are one. A raw string ends at the first bracket
+    // with a name and a quote behind it if it has a name, and without if not.
     static const absl::NoDestructor<RE2> kLiteral(
-        R"re(((?:\s*(?:R"\((?s:.*?)\)"|"(?:[^"\\\n]|\\.)*"))+))re"
-        R"re(|('(?:[^'\\\n]|\\.)+'))re");
+        R"re(((?:\s*(?:R"\((?s:.*?)\)"|R"\w+\((?s:.*?)\)\w+")re"
+        R"re(|"(?:[^"\\\n]|\\.)*"))+)|('(?:[^'\\\n]|\\.)+'))re");
     std::string_view rest = literals_;
     std::string_view strings;
     std::string_view character;
