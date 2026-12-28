@@ -6,11 +6,10 @@
 #include <utility>
 #include <vector>
 
-#include "absl/strings/str_cat.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/environment.h"
 #include "bedrock/subprocess.h"
-#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -40,7 +39,7 @@ TEST(PlantedProofTest, AProofSeesTheOneMistakeThatIsOn) {
   EXPECT_THAT(Written({{"PLANTED_LIST", "1"}}),
               HasSubstr("\nProof.at_most_nine_proof_test has the mistakes: "
                         "1 2 3 4 5 6 7\n"));
-  const std::string holds = "[       OK ] Proof.at_most_nine_proof_test (0 ms)";
+  std::string holds = "[       OK ] Proof.at_most_nine_proof_test (0 ms)";
   EXPECT_THAT(Written({}), AllOf(HasSubstr("proved 1"), HasSubstr(holds)));
   auto written_by_run = [](std::string number) {
     return Written({{"TEST_RUN_NUMBER", std::move(number)}});

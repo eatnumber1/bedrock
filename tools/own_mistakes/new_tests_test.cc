@@ -4,8 +4,6 @@
 #include "tools/own_mistakes/new_tests.h"
 
 #include <cstddef>
-#include <functional>
-#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -13,6 +11,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -25,6 +25,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/whole_file.h"
@@ -44,7 +45,15 @@ using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::SizeIs;
 
-using Cases = std::map<std::string, std::string>;
+using Cases = absl::btree_map<std::string, std::string>;
+
+// What Bazel ends with: a test failed, a machine of BuildBuddy sent no log, and
+// one that means neither (src/main/protobuf/failure_details.proto of Bazel).
+constexpr int kTestsFailed = 3;
+constexpr int kRemoteError = 34;
+constexpr int kOtherError = 38;
+// What git ends with when it cannot do what is asked.
+constexpr int kGitFailed = 128;
 
 // Stands in for git and Bazel.
 class FakeTools : public groundrules::CommandRunner {
@@ -55,27 +64,15 @@ class FakeTools : public groundrules::CommandRunner {
       std::span<const std::string> argv) override {
     std::string command = absl::StrJoin(argv, " ");
     commands.push_back(command);
-    if (commands.size() == fails_at) return absl::AbortedError(command);
-    if (argv[0] != "git" && argv[1] == "build") {
-      ASSIGN_OR_RETURN(std::string code,
-                       ReadFileToString(absl::StrCat(tree_, "/a/b.cc")));
-      built.push_back(code);
-      return build(built.size(), code);
-    }
-    if (absl::StrContains(command, "PLANTED_LIST=1")) {
-      return groundrules::CommandResult{.output = listed};
-    }
-    bool is_first = !absl::StrContains(command, " --runs_per_test=");
-    if (argv[0] != "git" && argv[1] == "test" && is_first) {
-      groundrules::CommandResult result = {.exit_code = first_exit_code};
-      for (const std::string &word : argv) {
-        if (!word.starts_with("//") || word == left_out) continue;
-        auto [found, _] = passes.try_emplace(word, "PASSED in 0.1s");
-        absl::StrAppend(&result.output, word, "    ", found->second, "\n");
+    if (commands.size() == fails_at) return AbortedErrorBuilder() << command;
+    if (argv[0] != "git" && argv[1] == "build") return Build();
+    if (argv[0] != "git" && argv[1] == "test") {
+      if (absl::StrContains(command, "PLANTED_LIST=1")) {
+        return groundrules::CommandResult{.output = listed};
       }
-      return result;
+      bool is_first = !absl::StrContains(command, " --runs_per_test=");
+      return is_first ? FirstTest(argv) : Test(argv);
     }
-    if (argv[0] != "git" && argv[1] == "test") return Test(argv);
     for (const auto &[part, result] : answers) {
       if (absl::StrContains(command, part)) return result;
     }
@@ -84,18 +81,20 @@ class FakeTools : public groundrules::CommandRunner {
 
   // What a command that has the text prints. The first that fits is taken.
   std::vector<std::pair<std::string, groundrules::CommandResult>> answers;
-  std::function<groundrules::CommandResult(size_t, std::string_view)> build =
-      [](size_t, std::string_view) { return groundrules::CommandResult{}; };
+  absl::AnyInvocable<groundrules::CommandResult(size_t, std::string_view) const>
+      build =
+          [](size_t, std::string_view) { return groundrules::CommandResult{}; };
   // How each case of a target ends in a run, OK or FAILED. The number of the
   // run is 0 without a mistake, and `code` is that of a/b.cc.
-  std::function<Cases(std::string_view target, int run, std::string_view code)>
+  absl::AnyInvocable<Cases(std::string_view target, int run,
+                           std::string_view code) const>
       ends;
-  groundrules::CommandResult tested = {.exit_code = 3};
+  groundrules::CommandResult tested = {.exit_code = kTestsFailed};
   // What the proofs say of the mistakes that they have.
   std::string listed;
   // What Bazel says of a target before the mistakes, if it is not that it
   // passed at once.
-  std::map<std::string, std::string> passes;
+  absl::btree_map<std::string, std::string> passes;
   // How Bazel ends then, and a target that it says nothing of.
   int first_exit_code = 0;
   std::string left_out;
@@ -105,58 +104,100 @@ class FakeTools : public groundrules::CommandRunner {
   size_t fails_at = 0;
 
  private:
-  absl::StatusOr<groundrules::CommandResult> Test(
-      std::span<const std::string> argv) {
+  // What a command asks of a run of tests.
+  struct Asked {
     int runs = 0;
     // The mistakes of the runs, if they are not all.
-    std::vector<int> numbers;
-    std::vector<std::string_view> targets;
+    std::vector<int> numbers = {};
+    std::vector<std::string_view> targets = {};
+  };
+
+  static Asked Parse(std::span<const std::string> argv) {
+    Asked asked;
     for (std::string_view word : argv) {
+      if (word.starts_with("//")) asked.targets.push_back(word);
       if (absl::ConsumePrefix(&word, "--runs_per_test=")) {
-        EXPECT_TRUE(absl::SimpleAtoi(word, &runs));
+        EXPECT_TRUE(absl::SimpleAtoi(word, &asked.runs));
       }
-      if (absl::ConsumePrefix(&word, "--test_env=PLANTED_NUMBERS=")) {
-        for (std::string_view each :
-             absl::StrSplit(word, ',', absl::SkipEmpty())) {
-          EXPECT_TRUE(absl::SimpleAtoi(each, &numbers.emplace_back()));
-        }
+      if (!absl::ConsumePrefix(&word, "--test_env=PLANTED_NUMBERS=")) continue;
+      for (std::string_view each :
+           absl::StrSplit(word, ',', absl::SkipEmpty())) {
+        EXPECT_TRUE(absl::SimpleAtoi(each, &asked.numbers.emplace_back()));
       }
-      if (word.starts_with("//")) targets.push_back(word);
     }
+    return asked;
+  }
+
+  absl::StatusOr<groundrules::CommandResult> Build() {
     ASSIGN_OR_RETURN(std::string code,
                      ReadFileToString(absl::StrCat(tree_, "/a/b.cc")));
-    for (std::string_view target : targets) {
-      std::string logs =
-          absl::StrCat(tree_, "/logs/",
-                       absl::StrReplaceAll(target, {{"//", ""}, {":", "/"}}));
-      for (int run = 1; run <= runs; ++run) {
-        int mistake = run == runs ? 0 : run;
-        if (mistake > 0 && !numbers.empty()) {
-          mistake = numbers[static_cast<size_t>(run) - 1];
+    built.push_back(code);
+    return build(built.size(), code);
+  }
+
+  groundrules::CommandResult FirstTest(std::span<const std::string> argv) {
+    groundrules::CommandResult result = {.exit_code = first_exit_code};
+    for (std::string_view target : Parse(argv).targets) {
+      if (target == left_out) continue;
+      auto [found, _] = passes.try_emplace(target, "PASSED in 0.1s");
+      absl::StrAppend(&result.output, target, "    ", found->second, "\n");
+    }
+    return result;
+  }
+
+  absl::StatusOr<groundrules::CommandResult> Test(
+      std::span<const std::string> argv) {
+    Asked asked = Parse(argv);
+    ASSIGN_OR_RETURN(std::string code,
+                     ReadFileToString(absl::StrCat(tree_, "/a/b.cc")));
+    for (std::string_view target : asked.targets) {
+      for (int run = 1; run <= asked.runs; ++run) {
+        int mistake = run == asked.runs ? 0 : run;
+        if (mistake > 0 && !asked.numbers.empty()) {
+          mistake = asked.numbers[static_cast<size_t>(run) - 1];
         }
-        Cases cases = ends(target, mistake, code);
-        // One that the run has no log of.
-        if (cases.empty()) continue;
-        std::string log;
-        for (const auto &[name, end] : cases) {
-          absl::StrAppend(&log, "[ RUN      ] ", name, "\n",
-                          end == "OK" ? "[       OK ] " : "[  FAILED  ] ", name,
-                          " (0 ms)\n");
-        }
-        std::string directory = logs;
-        // It may be there.
-        MakeDirectory(directory).IgnoreError();
-        absl::StrAppend(&directory, "/run_", run, "_of_", runs);
-        MakeDirectory(directory).IgnoreError();
-        RETURN_IF_ERROR(
-            WriteStringToFile(absl::StrCat(directory, "/test.log"), log));
+        RETURN_IF_ERROR(WriteLog(target, absl::StrCat(run, "_of_", asked.runs),
+                                 ends(target, mistake, code)));
       }
     }
     return tested;
   }
 
+  // Without a case, the run has no log.
+  absl::Status WriteLog(std::string_view target, std::string_view run,
+                        const Cases &cases) const {
+    if (cases.empty()) return absl::OkStatus();
+    std::string log;
+    for (const auto &[name, end] : cases) {
+      absl::StrAppend(&log, "[ RUN      ] ", name, "\n",
+                      end == "OK" ? "[       OK ] " : "[  FAILED  ] ", name,
+                      " (0 ms)\n");
+    }
+    std::string directory = absl::StrCat(
+        tree_, "/logs/", absl::StrReplaceAll(target, {{"//", ""}, {":", "/"}}));
+    RETURN_IF_ERROR(MakeIfMissing(directory));
+    absl::StrAppend(&directory, "/run_", run);
+    RETURN_IF_ERROR(MakeIfMissing(directory));
+    return WriteStringToFile(absl::StrCat(directory, "/test.log"), log);
+  }
+
+  static absl::Status MakeIfMissing(const std::string &directory) {
+    absl::Status made = MakeDirectory(directory);
+    return absl::IsAlreadyExists(made) ? absl::OkStatus() : made;
+  }
+
   std::string tree_;
 };
+
+// How a case or a proof ends.
+std::string_view EndOf(bool is_caught) { return is_caught ? "FAILED" : "OK"; }
+
+// That many times the line.
+std::string Lines(std::string_view line, int count) {
+  std::string text;
+  for (int i = 0; i < count; ++i) absl::StrAppend(&text, line);
+  return text;
+}
 
 // Three mistakes: `a` is always false, or always true, and 2 is 3.
 constexpr std::string_view kCode =
@@ -230,8 +271,9 @@ class FindUnprovenTest : public ::testing::Test {
 
   // How the cases of a/b_test.cc end with the mistake that is named.
   void EndWithIt(Cases cases) {
-    tools_.ends = [by_default = tools_.ends, with_it = std::move(cases)](
-                      std::string_view target, int run, std::string_view code) {
+    tools_.ends = [by_default = std::move(tools_.ends),
+                   with_it = std::move(cases)](std::string_view target, int run,
+                                               std::string_view code) {
       bool has_it =
           target == "//a:b_test" && absl::StrContains(code, "F(bool)");
       return has_it ? with_it : by_default(target, run, code);
@@ -314,9 +356,10 @@ TEST_F(FindUnprovenTest, LeavesOutTheMistakesThatDoNotCompile) {
     groundrules::CommandResult result = {.exit_code = 1};
     // At mistakes, and then in front of one, and in another file.
     if (build == 1) result.output = "a/b.cc:2:7: error: no\n";
-    if (build == 2)
+    if (build == 2) {
       result.output = "./a/b.cc:1:1: note: no\na/x.cc:3:1: error: no\n";
-    if (build == 3) result.exit_code = 0;
+    }
+    if (build > 2) result.exit_code = 0;
     return result;
   };
   ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
@@ -327,8 +370,8 @@ TEST_F(FindUnprovenTest, LeavesOutTheMistakesThatDoNotCompile) {
 }
 
 TEST_F(FindUnprovenTest, LeavesOutMoreAndMoreAroundAnErrorThatStays) {
-  std::string code;
-  for (int line = 0; line < 30; ++line) absl::StrAppend(&code, "f(1);\n");
+  constexpr int kLines = 30;
+  std::string code = Lines("f(1);\n", kLines);
   Write("a/b.cc", code);
   tools_.build = [](size_t, std::string_view built) {
     return groundrules::CommandResult{
@@ -367,8 +410,8 @@ TEST_F(FindUnprovenTest, ABuildThatNoMistakeBreaksIsAnError) {
 }
 
 TEST_F(FindUnprovenTest, GivesUpOnABuildThatFailsAgainAndAgain) {
-  std::string code;
-  for (int line = 0; line < 200; ++line) absl::StrAppend(&code, "f(1);\n");
+  constexpr int kLines = 200;
+  std::string code = Lines("f(1);\n", kLines);
   Write("a/b.cc", code);
   tools_.build = [](size_t, std::string_view) {
     return groundrules::CommandResult{.exit_code = 1,
@@ -379,8 +422,8 @@ TEST_F(FindUnprovenTest, GivesUpOnABuildThatFailsAgainAndAgain) {
 }
 
 TEST_F(FindUnprovenTest, PlantsNoMoreThanItCanRun) {
-  std::string code;
-  for (int line = 0; line < 1000; ++line) absl::StrAppend(&code, "x = a[1];\n");
+  constexpr int kLines = 1000;
+  std::string code = Lines("x = a[1];\n", kLines);
   Write("a/b.cc", code);
   ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
   ASSERT_THAT(unproven, SizeIs(1));
@@ -392,8 +435,8 @@ TEST_F(FindUnprovenTest, PlantsNoMoreThanItCanRun) {
 }
 
 TEST_F(FindUnprovenTest, TriesTheOtherMistakesBeforeItRefuses) {
-  std::string code;
-  for (int line = 0; line < 250; ++line) absl::StrAppend(&code, "f(1);\n");
+  constexpr int kLines = 250;
+  std::string code = Lines("f(1);\n", kLines);
   Write("a/b.cc", code);
   // Both catch the first of each build, and one of the last of all too.
   auto last_catches = [&](std::string_view name) {
@@ -429,7 +472,7 @@ TEST_F(FindUnprovenTest, AMistakeThatTheAuthorNamesDecides) {
   EndWithIt({{"S.New", "FAILED"}, {"S.Old", "OK"}, {"S.Moved", "OK"}});
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
   // One log of the two is enough.
-  tools_.tested = {.exit_code = 34, .output = Lost("//a:b_test", 1)};
+  tools_.tested = {.exit_code = kRemoteError, .output = Lost("//a:b_test", 1)};
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(ReadFileToString(absl::StrCat(tree_, "/a/b.cc")),
               ::absl_testing::IsOkAndHolds(kCode));
@@ -508,7 +551,7 @@ TEST_F(FindUnprovenTest, AMistakeThatCannotBeTriedIsAnError) {
 
 TEST_F(FindUnprovenTest, ALostLogOfAMistakeSaysNothing) {
   // The log is there, from an earlier run.
-  tools_.tested = {.exit_code = 34, .output = Lost("//a:b_test", 1)};
+  tools_.tested = {.exit_code = kRemoteError, .output = Lost("//a:b_test", 1)};
   ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
   ASSERT_THAT(unproven, SizeIs(1));
   EXPECT_EQ(unproven[0].caught, 0);
@@ -516,8 +559,8 @@ TEST_F(FindUnprovenTest, ALostLogOfAMistakeSaysNothing) {
 
 // The other test's case misses only the last mistake that the new one catches.
 TEST_F(FindUnprovenTest, TheOthersTryAllThatTheNewCaseCatches) {
-  std::string code;
-  for (int line = 0; line < 60; ++line) absl::StrAppend(&code, "f(1);\n");
+  constexpr int kLines = 60;
+  std::string code = Lines("f(1);\n", kLines);
   Write("a/b.cc", code);
   constexpr int kCaught = 100;
   int missed = kCaught;
@@ -536,8 +579,8 @@ TEST_F(FindUnprovenTest, TheOthersTryAllThatTheNewCaseCatches) {
 
 // Ten new cases catch 23 mistakes each, and another one none.
 TEST_F(FindUnprovenTest, NoRunOfTheOthersHasMoreMistakesThanAGuestCanTake) {
-  std::string code;
-  for (int line = 0; line < 120; ++line) absl::StrAppend(&code, "f(1);\n");
+  constexpr int kLines = 120;
+  std::string code = Lines("f(1);\n", kLines);
   Write("a/b.cc", code);
   constexpr int kCases = 10;
   constexpr int kEach = 23;
@@ -573,15 +616,15 @@ class FindProofTest : public FindUnprovenTest {
     FindUnprovenTest::SetUp();
     Answer("kind(planted_proof_test, ", {.output = "//a:p_test_planted\n"});
     tools_.listed = "Proof.p_test has the mistakes: 1 2 4\n";
-    ProofEnds([](int run) { return run == 0 ? "OK" : "FAILED"; });
+    ProofEnds([](int run) { return EndOf(run != 0); });
   }
 
   // How the proof ends in a run. It leaves no log if that is empty.
-  void ProofEnds(std::function<std::string(int)> ends) {
+  void ProofEnds(absl::AnyInvocable<std::string_view(int) const> ends) {
     tools_.ends = [proof = std::move(ends)](std::string_view target, int run,
                                             std::string_view) {
       if (target == "//a:p_test_planted") {
-        std::string end = proof(run);
+        std::string end(proof(run));
         return end.empty() ? Cases() : Cases{{"Proof.p_test", end}};
       }
       if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
@@ -603,7 +646,7 @@ TEST_F(FindProofTest, NamesTheProofThatFindsAllThatTheNewCaseCatches) {
 }
 
 TEST_F(FindProofTest, AProofThatHoldsWithAMistakeDoesNotCoverTheCase) {
-  ProofEnds([](int run) { return run == 1 ? "FAILED" : "OK"; });
+  ProofEnds([](int run) { return EndOf(run == 1); });
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
 }
 
@@ -620,8 +663,8 @@ TEST_F(FindProofTest, AProofThatLacksAMistakeIsNotRun) {
 // with those of the next, nor with the one that the author names.
 TEST_F(FindProofTest, AProofThatHasMissedAMistakeIsNotRunAgain) {
   Name("S.New");
-  std::string code = "int F(bool a);\n";
-  for (int line = 0; line < 250; ++line) absl::StrAppend(&code, "f(1);\n");
+  constexpr int kLines = 250;
+  std::string code = absl::StrCat("int F(bool a);\n", Lines("f(1);\n", kLines));
   Write("a/b.cc", code);
   Answer("kind(planted_proof_test, ",
          {.output = "//a:p_test_planted\n//a:q_test_planted\n"});
@@ -650,8 +693,8 @@ TEST_F(FindProofTest, AProofThatHasMissedAMistakeIsNotRunAgain) {
 
 TEST_F(FindProofTest, AFailedCommandIsTheResult) {
   Name("S.New");
-  tools_.ends = [by_default = tools_.ends](std::string_view target, int run,
-                                           std::string_view code) {
+  tools_.ends = [by_default = std::move(tools_.ends)](
+                    std::string_view target, int run, std::string_view code) {
     if (!absl::StrContains(code, "F(bool)")) {
       return by_default(target, run, code);
     }
@@ -704,7 +747,7 @@ TEST_F(FindProofTest, OfTooManyThoseWithTheNameOfTheFileComeFirst) {
 }
 
 TEST_F(FindProofTest, AProofThatCannotBeMadeOrDoesNotEndIsNotCompared) {
-  ProofEnds([](int) { return ""; });
+  ProofEnds([](int) { return std::string_view(); });
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(said_, Contains("not compared, as it does not end: "
                               "//a:p_test_planted"));
@@ -717,8 +760,8 @@ TEST_F(FindProofTest, AProofThatCannotBeMadeOrDoesNotEndIsNotCompared) {
 TEST_F(FindProofTest, AMistakeThatTheAuthorNamesDecidesForAProofToo) {
   Name("S.New");
   std::string with_it = "OK";
-  tools_.ends = [&, by_default = tools_.ends](std::string_view target, int run,
-                                              std::string_view code) {
+  tools_.ends = [&, by_default = std::move(tools_.ends)](
+                    std::string_view target, int run, std::string_view code) {
     if (!absl::StrContains(code, "F(bool)")) {
       return by_default(target, run, code);
     }
@@ -733,7 +776,8 @@ TEST_F(FindProofTest, AMistakeThatTheAuthorNamesDecidesForAProofToo) {
 }
 
 TEST_F(FindUnprovenTest, WithoutALogOfNoMistakeThereIsAnError) {
-  auto by_default = tools_.ends;
+  constexpr int kRuns = 6;
+  auto by_default = std::move(tools_.ends);
   tools_.ends = [](std::string_view target, int run, std::string_view) {
     return target == "//a:c_test"
                ? Cases()
@@ -741,14 +785,15 @@ TEST_F(FindUnprovenTest, WithoutALogOfNoMistakeThereIsAnError) {
   };
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
                                HasSubstr("left no log of //a:c_test")));
-  tools_.ends = by_default;
-  tools_.tested = {.exit_code = 34, .output = Lost("//a:b_test", 6)};
+  tools_.ends = std::move(by_default);
+  tools_.tested = {.exit_code = kRemoteError,
+                   .output = Lost("//a:b_test", kRuns)};
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
                                HasSubstr("left no log of //a:b_test")));
 }
 
 TEST_F(FindUnprovenTest, TheLogsOfATestThatDidNotBuildAreOld) {
-  tools_.tested = {.exit_code = 34,
+  tools_.tested = {.exit_code = kRemoteError,
                    .output = absl::StrCat(
                        Lost("//a:b_test", 1),
                        "ERROR: a/BUILD:2:1: Compiling a/b.cc failed: no\n")};
@@ -766,7 +811,7 @@ TEST_F(FindUnprovenTest, ACaseThatDoesNotRunIsNotJudged) {
 }
 
 TEST_F(FindUnprovenTest, EveryCaseOfAFileWithoutABaseIsNew) {
-  Answer("git show f00d:a/b_test.cc", {.exit_code = 128});
+  Answer("git show f00d:a/b_test.cc", {.exit_code = kGitFailed});
   ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
   ASSERT_THAT(unproven, SizeIs(2));
   EXPECT_EQ(unproven[1].test, "S.Old");
@@ -808,7 +853,7 @@ class FindUnprovenInGuestTest : public FindUnprovenTest {
     Write("a/guest_test.cc", "TEST(G, New) { New(); }\n");
     Answer("git diff --name-only",
            {.output = "a/b.cc\na/guest_test.cc\na/daemon.cc\n"});
-    Answer("git show f00d:a/guest_test.cc", {.exit_code = 128});
+    Answer("git show f00d:a/guest_test.cc", {.exit_code = kGitFailed});
     Answer("let all = same_pkg_direct_rdeps(a/guest_test.cc)",
            {.output = "//a:guest_test_bin\n"});
     Answer("deps(//a:guest_test_bin, 2)", {.output = "//a:b.cc\n"});
@@ -853,7 +898,8 @@ TEST_F(FindUnprovenInGuestTest, WithoutAChangeOfItsCodeTheProgramsInItCount) {
 TEST_F(FindUnprovenInGuestTest, IsComparedWithTheNearestFew) {
   std::string programs = "//a:b_test\n//z:gone_test_bin\n";
   std::string tests = "//a:guest_test\n//a:b_test\n";
-  for (int test = 0; test < 20; ++test) {
+  constexpr int kTests = 20;
+  for (int test = 0; test < kTests; ++test) {
     absl::StrAppend(&programs, "//0:t", test, "_test\n//0:g", test,
                     "_test_bin\n");
     absl::StrAppend(&tests, "//0:t", test, "_test\n//0:g", test, "_test\n");
@@ -885,7 +931,7 @@ TEST_F(FindUnprovenTest, AFirstRunThatSaysNothingIsAnError) {
     tools_.first_exit_code = exit_code;
     EXPECT_THAT(Find(), IsOk());
   }
-  tools_.first_exit_code = 38;
+  tools_.first_exit_code = kOtherError;
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
                                HasSubstr("cannot run the tests: ")));
   tools_.first_exit_code = 0;
@@ -912,13 +958,14 @@ TEST_F(FindUnprovenTest, LeavesOutWhatTakesTooLong) {
 }
 
 TEST_F(FindUnprovenTest, ASlowTestGetsFewerMistakes) {
-  std::string code;
-  for (int line = 0; line < 250; ++line) absl::StrAppend(&code, "f(1);\n");
+  constexpr int kLines = 250;
+  std::string code = Lines("f(1);\n", kLines);
   Write("a/b.cc", code);
   // As a machine is slower, a time may be more, and the number is the same.
+  using Expected = std::pair<std::string_view, int>;
   for (const auto &[passed, most] :
-       {std::pair("0.1", 400), std::pair("4.0", 400), std::pair("18.0", 128),
-        std::pair("25.0", 128)}) {
+       {Expected("0.1", 400), Expected("4.0", 400), Expected("18.0", 128),
+        Expected("25.0", 128)}) {
     tools_.passes["//a:c_test"] = absl::StrCat("PASSED in ", passed, "s");
     tools_.built.clear();
     EXPECT_THAT(Find(), IsOk());
@@ -948,8 +995,8 @@ TEST_F(FindUnprovenTest, CasesInPlaceOfOthersAreNotNew) {
 }
 
 TEST_F(FindUnprovenTest, TriesTheMistakesOfTheAddedLinesFirst) {
-  std::string code;
-  for (int line = 0; line < 1000; ++line) absl::StrAppend(&code, "f(1);\n");
+  constexpr int kLines = 1000;
+  std::string code = Lines("f(1);\n", kLines);
   Write("a/b.cc", code);
   // Lines 500 to 502, each with one mistake.
   Answer("git diff --unified=0",
@@ -996,7 +1043,7 @@ TEST_F(FindUnprovenTest, WithoutAVerdictThereIsAnError) {
   Answer("git status", {.output = " M a/b.cc\n"});
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition));
   Answer("git status", {});
-  Answer("git diff", {.exit_code = 128, .output = "no such base"});
+  Answer("git diff", {.exit_code = kGitFailed, .output = "no such base"});
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
                                HasSubstr("ended with 128: no such base")));
   Answer("git diff", {.output = "a/b.cc\na/b_test.cc\n"});

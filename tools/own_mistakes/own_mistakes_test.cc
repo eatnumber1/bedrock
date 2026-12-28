@@ -73,7 +73,8 @@ class OwnMistakesTest : public ::testing::Test {
   // How the two cases ended in a run.
   void WriteLog(int run, std::string_view old_case, std::string_view new_case) {
     std::string log;
-    for (auto [name, end] : {std::pair("Old", old_case), {"New", new_case}}) {
+    using Case = std::pair<std::string_view, std::string_view>;
+    for (auto [name, end] : {Case("Old", old_case), Case("New", new_case)}) {
       absl::StrAppend(&log, "[ RUN      ] S.", name, "\n",
                       end == "OK" ? "[       OK ]" : "[  FAILED  ]", " S.",
                       name, " (0 ms)\n");
@@ -134,6 +135,11 @@ TEST_F(OwnMistakesTest, WithoutAnAnswerThereIsNoVerdict) {
   ASSERT_OK_AND_ASSIGN(Ended ended, RunTool());
   EXPECT_EQ(ended.code, 2);
   EXPECT_THAT(ended.output, HasSubstr("own_mistakes: INTERNAL: git status"));
+  // The fake git cannot read its answers.
+  ASSERT_THAT(syscalls::unlink(absl::StrCat(tree_, "/answers")), IsOk());
+  ASSERT_OK_AND_ASSIGN(ended, RunTool());
+  EXPECT_EQ(ended.code, 2);
+  EXPECT_THAT(ended.output, HasSubstr("NOT_FOUND"));
 }
 
 }  // namespace

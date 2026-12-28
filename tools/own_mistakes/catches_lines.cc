@@ -22,7 +22,7 @@ absl::StatusOr<std::vector<NamedMistake>> ParseCatchesLines(
   static const absl::NoDestructor<RE2> kLine(
       R"((?m)^Catches:[^\n]*(?:\n[ \t]+[^\n]*)*)");
   static const absl::NoDestructor<RE2> kForm(
-      "Catches: (\\w+\\.\\w+) in ([^\\s:]+): `([^`]+)` becomes `([^`]*)`");
+      R"(Catches: (\w+\.\w+) in ([^\s:]+): `([^`]+)` becomes `([^`]*)`)");
   std::vector<NamedMistake> mistakes;
   std::string line;
   while (RE2::FindAndConsume(&messages,

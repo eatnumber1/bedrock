@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -140,12 +141,18 @@ class Finder {
     return start + (before.size() - expression.size());
   }
 
-  // Each operand of a chain of && or of ||, and what it compares. Not the
-  // operands of a chain with both, which are not all of one operator.
-  void FindOperands(Extent chain) {
+  // The operands of a chain, and the operator between them: none if the chain
+  // is one operand.
+  struct Chain {
+    std::vector<Extent> operands = {};
+    std::string_view joined_by = {};
+  };
+
+  // No value for a chain with both && and ||, whose operands are not all of one
+  // operator.
+  std::optional<Chain> Split(Extent chain) const {
     std::string_view text = TextOf(chain);
-    std::vector<Extent> operands;
-    std::string_view joined_by;
+    Chain split;
     size_t begin = 0;
     int depth = 0;
     for (size_t at = 0; at < text.size(); ++at) {
@@ -153,18 +160,27 @@ class Finder {
       if (absl::StrContains(")]}", text[at])) --depth;
       std::string_view sign = text.substr(at, 2);
       if (depth != 0 || (sign != "&&" && sign != "||")) continue;
-      if (!joined_by.empty() && sign != joined_by) return;
-      joined_by = sign;
-      operands.push_back(
+      if (!split.joined_by.empty() && sign != split.joined_by) return {};
+      split.joined_by = sign;
+      split.operands.push_back(
           {.start = chain.start + begin, .end = chain.start + at});
       begin = at + sign.size();
       ++at;
     }
-    if (joined_by.empty()) return FindBoundary(chain);
-    operands.push_back({.start = chain.start + begin, .end = chain.end});
-    for (Extent operand : operands) {
-      Add(joined_by == "&&" ? MistakeKind::kAlways : MistakeKind::kNever,
-          operand);
+    split.operands.push_back({.start = chain.start + begin, .end = chain.end});
+    return split;
+  }
+
+  // Each operand of a chain of && or of ||, and what it compares.
+  void FindOperands(Extent chain) {
+    std::optional<Chain> split = Split(chain);
+    if (!split) return;
+    for (Extent operand : split->operands) {
+      if (!split->joined_by.empty()) {
+        Add(split->joined_by == "&&" ? MistakeKind::kAlways
+                                     : MistakeKind::kNever,
+            operand);
+      }
       FindBoundary(operand);
     }
   }
@@ -279,6 +295,23 @@ class Finder {
     }
   }
 
+  // Whether a statement may end before `at`, with the character there.
+  bool EndsAStatement(size_t at) const {
+    std::string_view behind = std::string_view(code_).substr(at);
+    return code_[at - 1] == ';' ||
+           (code_[at - 1] == '}' &&
+            !absl::StripLeadingAsciiWhitespace(behind).starts_with(','));
+  }
+
+  // Whether the brace at `brace` is that of a value.
+  bool StartsAValue(size_t brace) const {
+    std::string_view before = absl::StripTrailingAsciiWhitespace(
+        std::string_view(code_).substr(0, brace));
+    // No brace is the first thing in a file.
+    return absl::StrContains(
+        "(,={", before.substr(std::max(before.size(), size_t{1}) - 1));
+  }
+
   // Where the statement begins that `offset` is in. The braces of a value, as a
   // row of a table, do not end one.
   size_t StartOfStatement(size_t offset) const {
@@ -286,23 +319,14 @@ class Finder {
     int depth = 0;
     for (size_t at = offset; at > 0; --at) {
       char sign = code[at - 1];
-      bool is_end =
-          sign == ';' ||
-          (sign == '}' && !absl::StripLeadingAsciiWhitespace(code.substr(at))
-                               .starts_with(','));
-      if (depth == 0 && is_end) return at;
+      if (depth == 0 && EndsAStatement(at)) return at;
       if (sign == ')' || sign == '}') ++depth;
       if (sign != '(' && sign != '{') continue;
       if (depth > 0) {
         --depth;
         continue;
       }
-      std::string_view before =
-          absl::StripTrailingAsciiWhitespace(code.substr(0, at - 1));
-      // No brace is the first thing in a file.
-      bool is_value = absl::StrContains(
-          "(,={", before.substr(std::max(before.size(), size_t{1}) - 1));
-      if (sign == '{' && !is_value) return at;
+      if (sign == '{' && !StartsAValue(at - 1)) return at;
     }
     return 0;
   }
@@ -551,6 +575,7 @@ std::string Switched(std::string_view file, const SwitchedMistake &mistake,
 
 // The bytes from `start` to `end` with `mistakes`, which are sorted so that one
 // that holds another comes first. One that only laps over another is left out.
+// NOLINTNEXTLINE(misc-no-recursion): as deep as mistakes are in one another.
 std::string Rewrite(std::string_view text, Extent extent,
                     std::span<const SwitchedMistake> mistakes) {
   std::string out;
@@ -593,8 +618,10 @@ std::string WithSwitches(std::string_view text,
       sorted, [](const SwitchedMistake &a, const SwitchedMistake &b) {
         return std::tuple(a.start, b.end) < std::tuple(b.start, a.end);
       });
-  std::string limit =
-      absl::StrCat("rlimit work = {", cpu_seconds, ", ", cpu_seconds + 5, "};");
+  // chosen: a second would do for the signal to end the program.
+  constexpr int kMoreSeconds = 5;
+  std::string limit = absl::StrCat("rlimit work = {", cpu_seconds, ", ",
+                                   cpu_seconds + kMoreSeconds, "};");
   return absl::StrCat(absl::StrReplaceAll(kSwitch, {{kWork, limit}}),
                       Rewrite(text, {.start = 0, .end = text.size()}, sorted));
 }
