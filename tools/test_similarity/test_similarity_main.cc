@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Finds tests that may be duplicates of others, by hand (README.md): prints
 // `SHARE TEST IN` for each pair of tests where IN runs at least --least of the
-// code that TEST runs (reached_code.h). With --pairs, plants mistakes in the
+// code that TEST runs (reached_code.h), and with --targets leaves out the
+// variants of one test (variants.h). With --pairs, plants mistakes in the
 // checkout --tree and says for each pair whether TEST caught one that IN missed
 // (planted_mistakes.h); the words are then the command that runs the tests.
 //
@@ -23,6 +24,7 @@
 #include "bedrock/whole_file.h"
 #include "tools/test_similarity/planted_mistakes.h"
 #include "tools/test_similarity/reached_code.h"
+#include "tools/test_similarity/variants.h"
 #include "weakens/process_runner.h"
 
 // The defaults. chosen: at 0.95 the first ranking of dircachefs's 128 guest
@@ -44,6 +46,10 @@ ABSL_FLAG(double, least, kLeast, "The least share of a pair that is printed.");
 ABSL_FLAG(size_t, smallest, kSmallest,
           "Leave out a test that runs fewer lines and sides of branches: "
           "nearly any other test has so few.");
+ABSL_FLAG(std::string, targets, "",
+          "What `bazel query` says of the tests, once with --output=location "
+          "and once with --output=graph --nograph:factored: leaves out the "
+          "pairs that are variants of one test.");
 ABSL_FLAG(std::string, pairs, "", "The pairs to try, one `TEST IN` on a line.");
 ABSL_FLAG(std::string, mistakes, "",
           "The mistakes to plant, as dircachefs's `mutate generate` writes.");
@@ -56,7 +62,7 @@ namespace {
 
 constexpr char kUsage[] =
     "usage: test_similarity --testlogs=DIR --code=PREFIX,... [--least=SHARE] "
-    "[--smallest=N] [--pairs=FILE --mistakes=FILE --tree=DIR [--limit=N] -- "
+    "[--smallest=N] [--targets=FILE] [--pairs=FILE --mistakes=FILE --tree=DIR [--limit=N] -- "
     "BAZEL test [FLAG...]]\n";
 
 absl::Status PrintRanking() {
@@ -64,9 +70,21 @@ absl::Status PrintRanking() {
                    bedrock::ReadTestLogs(absl::GetFlag(FLAGS_testlogs),
                                          absl::GetFlag(FLAGS_code),
                                          absl::GetFlag(FLAGS_smallest)));
-  absl::PrintF("# %d tests\n", reached.size());
-  for (const bedrock::Containment &pair :
-       bedrock::RankContainments(reached, absl::GetFlag(FLAGS_least))) {
+  std::vector<bedrock::Containment> pairs =
+      bedrock::RankContainments(reached, absl::GetFlag(FLAGS_least));
+  absl::PrintF("# %d tests", reached.size());
+  if (std::string targets = absl::GetFlag(FLAGS_targets); !targets.empty()) {
+    ASSIGN_OR_RETURN(std::string queries, bedrock::ReadFileToString(targets));
+    ASSIGN_OR_RETURN(bedrock::TestOrigins origins,
+                     bedrock::ParseOrigins(queries));
+    size_t variants =
+        std::erase_if(pairs, [&](const bedrock::Containment &pair) {
+          return bedrock::AreVariants(origins, pair.test, pair.in);
+        });
+    absl::PrintF(", %d pairs of variants left out", variants);
+  }
+  absl::PrintF("\n");
+  for (const bedrock::Containment &pair : pairs) {
     absl::PrintF("%.3f %s %s\n", pair.share, pair.test, pair.in);
   }
   return absl::OkStatus();

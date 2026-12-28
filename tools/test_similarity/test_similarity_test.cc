@@ -98,6 +98,29 @@ TEST_F(TestSimilarityTest, PrintsTheRanking) {
   EXPECT_EQ(ended.output, "# 3 tests\n");
 }
 
+TEST_F(TestSimilarityTest, LeavesOutTheVariantsOfOneTest) {
+  std::string targets = absl::StrCat(top_, "/targets");
+  std::vector<std::string> arguments = {
+      absl::StrCat("--testlogs=", top_, "/logs"), "--code=lib/", "--smallest=1",
+      "--least=0.5", absl::StrCat("--targets=", targets)};
+  ASSERT_THAT(
+      WriteStringToFile(targets,
+                        "/w/BUILD.bazel:1:1: cc_test rule //:small_test\n"
+                        "/w/BUILD.bazel:1:1: cc_test rule //:big_test\n"),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(Ended ended, RunTool(arguments));
+  EXPECT_EQ(ended.output, "# 3 tests, 1 pairs of variants left out\n");
+  ASSERT_THAT(
+      WriteStringToFile(targets,
+                        "/w/BUILD.bazel:1:1: cc_test rule //:small_test\n"
+                        "/w/BUILD.bazel:2:1: cc_test rule //:big_test\n"),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(ended, RunTool(arguments));
+  EXPECT_EQ(ended.output,
+            "# 3 tests, 0 pairs of variants left out\n"
+            "0.525 //:small_test //:big_test\n");
+}
+
 TEST_F(TestSimilarityTest, SaysThatTheSmallerCaughtOneAlone) {
   ASSERT_OK_AND_ASSIGN(Ended ended, Plant("s"));
   EXPECT_EQ(ended.code, 0);
@@ -119,7 +142,9 @@ TEST_F(TestSimilarityTest, ExitsWith2WithoutAnAnswer) {
        {std::vector<std::string>{},
         {"--code=lib/", "word"},
         {"--code=lib/", "--pairs=x", "--tree=x"},
-        {"--code=lib/", "--testlogs=/nonexistent"}}) {
+        {"--code=lib/", "--testlogs=/nonexistent"},
+        {"--code=lib/", absl::StrCat("--testlogs=", top_, "/logs"),
+         "--targets=/nonexistent"}}) {
     ASSERT_OK_AND_ASSIGN(Ended ended, RunTool(arguments));
     EXPECT_EQ(ended.code, 2);
   }
