@@ -17,6 +17,8 @@
 #include "checks/comment_text.h"
 #include "checks/confession_comments.h"
 #include "checks/exceptions.h"
+#include "checks/language_checks.h"
+#include "checks/list_checks.h"
 #include "checks/repository_rule_checks.h"
 #include "checks/source_tree.h"
 #include "checks/text_checks.h"
@@ -69,6 +71,11 @@ bool IsReferencePage(std::string_view path) {
 bool IsPython(std::string_view path) { return path.ends_with(".py"); }
 
 bool IsOurs(std::string_view path) { return !path.starts_with("third_party/"); }
+
+// A page of docs/ is no list that a check reads.
+bool MayBeList(std::string_view path) {
+  return path.ends_with(".txt") && !path.starts_with("docs/");
+}
 
 bool IsBzl(std::string_view path) { return path.ends_with(".bzl"); }
 
@@ -142,9 +149,15 @@ constexpr std::array kChecks = {
     SourceCheck{.name = kNodiscardOnStatus,
                 .run = NodiscardOnStatus,
                 .reads = IsReadByChecks},
+    SourceCheck{
+        .name = kPythonFrozen, .run = PythonFrozen, .reads = MayAddPython},
     SourceCheck{.name = kRepositoryRulesReproducible,
                 .run = RepositoryRulesReproducible,
                 .reads = IsBzl},
+    SourceCheck{.name = kShellInTheTree, .run = ShellInTheTree, .reads = IsAny},
+    SourceCheck{.name = kShrinkOnlyMarkers,
+                .run = ShrinkOnlyMarkers,
+                .reads = MayBeList},
     SourceCheck{
         .name = kSplitCodeSpans, .run = SplitCodeSpans, .reads = IsOurMarkdown},
     SourceCheck{.name = kStepNumbersInComments,

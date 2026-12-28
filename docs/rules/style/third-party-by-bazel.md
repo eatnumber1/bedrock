@@ -1,7 +1,7 @@
 ---
 id: rule-third-party-by-bazel
 kind: local
-mechanized: none
+mechanized: groundrules:third_party_readmes
 audience: [author, style-review]
 strength: rule
 section: 3
@@ -29,3 +29,5 @@ Debian's packages are pinned to a snapshot by the lock files of
 `third_party/debian/README.md` says how.
 Third-party test-only code may instead be checked in, still pinned
 ([test-only code](https://github.com/eatnumber1/dircachefs/blob/6504d4e9cdd01929405743aef15e549bf70097d6/docs/rules/licenses/test-only-code.md)).
+`third_party_readmes` of groundrules refuses a directory of `third_party/`
+without a `README.md`.

@@ -1,7 +1,7 @@
 ---
 id: rule-no-test-only-things
 kind: local
-mechanized: none
+mechanized: [groundrules:no_test_only_comments, groundrules:no_testonly_friends]
 audience: [author, style-review, correctness]
 strength: rule
 section: 8
@@ -48,6 +48,7 @@ for tests.
   (`only in/for/by tests`, `for (the) tests`, `test-only`, `for testing`,
   `so (that) a test can`, `a test that`) or a `ForTest`/`_for_test` name
   fails the build. Sentences about the suite itself ("the test suite", "the
-  testonly builds") pass. The check cannot see a seam with a neutral
+  testonly builds") pass. `no_testonly_friends` refuses a friend that is a class
+  template or a function of a file of tests. The check cannot see a seam with a neutral
   name: the reviewer asks of every new knob "what does this do in
   production?".

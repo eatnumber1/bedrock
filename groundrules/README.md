@@ -157,6 +157,10 @@ Those of comments are:
   lines](/docs/rules/style/comments-length.md) directly above code;
 - `no_test_only_comments`: [tests as the
   reason](/docs/rules/style/no-test-only-things.md) for code of the product;
+- `comment_names`: a CamelCase name that [the project has
+  nowhere](/docs/rules/style/no-step-numbers-in-comments.md), in C or C++. A name
+  of another project goes in `tools/comment_names_outside.txt`, with a tab and
+  where it comes from;
 - `step_numbers_in_comments`:
   [a step of a plan](/docs/rules/style/no-step-numbers-in-comments.md).
 
@@ -172,13 +176,21 @@ Those of text are:
 - `markdown_form`: [a bullet that is not a
   dash](/docs/rules/style/markdown-style.md), and a code fence that names no
   language;
+- `python_frozen`: [a Python file](/docs/rules/style/freeze-python.md), or a
+  `py_binary` or `py_library`;
 - `repository_rules_reproducible`: a repository rule in a `.bzl` file that does
   not end in `return rctx.repo_metadata(reproducible = True)`, and has no
   comment `# not reproducible: REASON` above it;
+- `shell_in_the_tree`: [a shell script](/docs/rules/style/cpp-over-shell.md),
+  or the shebang of one in another file;
+- `shrink_only_markers`: a `.txt` list that does not say [whether it only
+  shrinks](/docs/rules/process/test-weakening.md);
 - `split_code_spans`: a code span that a line break splits.
 
 Those of the whole tree are:
 
+- `no_testonly_friends`: a class whose friend is [a template or a function of a
+  file of tests](/docs/rules/style/no-test-only-things.md);
 - `repo_line_citations`: prose or a comment that cites a file of the project
   [by a line](/docs/rules/style/cite-by-symbol.md);
 - `rule_links`: a rule file links a file that does not exist;
@@ -187,6 +199,8 @@ Those of the whole tree are:
   [name its licence](/docs/rules/licenses/spdx-licenses.md) on its first line.
   A project with code under another licence than ours lists the licence in
   `tools/licenses_allowed.txt` and the file in `tools/third_party_files.txt`;
+- `third_party_readmes`: a directory of `third_party/` that [has no
+  `README.md`](/docs/rules/style/third-party-by-bazel.md);
 - `warning_suppressions`: a flag or a pragma that [silences a
   warning](/docs/rules/style/suppress-narrowly.md) and has no row in
   `tools/warning_suppressions.txt`. [Ours](/tools/warning_suppressions.txt) says

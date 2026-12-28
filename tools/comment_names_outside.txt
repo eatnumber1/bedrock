@@ -1,0 +1,82 @@
+# The names of other projects that the comments of our C and C++ write, for the
+# check comment_names (groundrules/README.md): `NAME<tab>where it comes from`.
+# The check refuses a row that no comment uses. The list grows with the names
+# that comments cite, so it is no ratchet.
+# shrink-only: no
+AbortConnection	dircachefs, dcfs/main.cc
+AnFsuidMovesTheFilesystemCapabilitiesAlone	dircachefs, test/qemu/guest/kernel_facts_credentials_test.cc
+AnIoUringWorkerIsTheOneItsFlagsName	dircachefs, test/qemu/guest/kernel_facts_caller_syscall_test.cc
+AnOpenGoesOnAfterItsRegistrationEnds	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+AnUnmappedOwnersAccessTimeDoesNotMove	dircachefs, test/qemu/guest/kernel_facts_clock_test.cc
+AnotherSignalsEintrEndsOnlyTheWait	fusewire, fusewire/guest/session_loop_test.cc
+AppendFactsTest	dircachefs, test/qemu/guest/kernel_facts_ext4_append_test.cc
+AsCaller	dircachefs, dcfs/as_caller.h
+AsCallerWithCapFsetidOf	dircachefs, dcfs/as_caller.h
+BackingCallsFactsTest	dircachefs, test/qemu/guest/kernel_facts_backing_calls_test.cc
+BitCodeFormat	LLVM, llvm/docs/BitCodeFormat.rst
+BitcodeWriter	LLVM, llvm/lib/Bitcode/Writer
+CallerIsShownWithout	fusewire, fusewire/fuse_request.h
+CallerSyscallFactsTest	dircachefs, test/qemu/guest/kernel_facts_caller_syscall_test.cc
+Clone3FactsTest	dircachefs, test/qemu/guest/kernel_facts_proc_test.cc
+CloneFactsTest	dircachefs, test/qemu/guest/kernel_facts_clone_test.cc
+CloneSource	dircachefs, dcfs/clone_source.h
+CredentialsFactsTest	dircachefs, test/qemu/guest/kernel_facts_credentials_test.cc
+DataErrorFactsTest	dircachefs, test/qemu/guest/data_error_fsync_test.cc
+DirentFactsTest	dircachefs, test/qemu/guest/kernel_facts_proc_test.cc
+FileClockFactsTest	dircachefs, test/qemu/guest/kernel_facts_clock_test.cc
+FindCommandLineFlag	Abseil, absl/flags/reflection.h
+FindTheWriterTest	dircachefs, test/qemu/guest/kernel_facts_dead_mount_test.cc
+FuseInitFactsTest	fusewire, kernel/facts/kernel_facts_fuse_init_test.cc
+FusePassthroughFactsTest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+FusePassthroughRegistersRegularFilesOnly	dircachefs, test/qemu/guest/kernel_facts_backing_calls_test.cc
+FuseRequest	fusewire, fusewire/fuse_request.h
+FuseSetattrFactsTest	fusewire, kernel/facts/kernel_facts_fuse_checks_test.cc
+FuseUnderNfsdFactsTest	fusewire, kernel/facts/kernel_facts_fuse_stacked_test.cc
+FusectlFactsTest	fusewire, kernel/facts/kernel_facts_fusectl_test.cc
+FusectlNeedsTheInitialUserNamespace	dircachefs, test/qemu/guest/kernel_facts_proc_test.cc
+IgnoredSignalFactsTest	dircachefs, test/qemu/guest/kernel_facts_start_test.cc
+InotifyDontFollowWatchesTheLinkNotTheObject	dircachefs, test/qemu/guest/kernel_facts_backing_calls_test.cc
+JudgeLostTest	dircachefs, tools/history_gate_lib_test.cc
+LockOldFile	dircachefs, dcfs/umount_helper.cc
+MountIdFactsTest	dircachefs, test/qemu/guest/kernel_facts_mount_id_test.cc
+MountOptionsFactsTest	dircachefs, test/qemu/guest/kernel_facts_proc_test.cc
+MountRuleTest	dircachefs, test/qemu/guest/listing_atime_test.cc
+MountinfoShowsAnIdMapToWhoeverReachesTheMount	dircachefs, test/qemu/guest/kernel_facts_backing_calls_test.cc
+MountsBelowTest	dircachefs, dcfs/mounts_below_test.cc
+NoFollowOpensTheLinkItself	dircachefs, test/qemu/guest/kernel_facts_backing_calls_test.cc
+NoSuchTaskIsEsrch	dircachefs, test/qemu/guest/kernel_facts_test.cc
+NothingReadableThereIsEfault	dircachefs, test/qemu/guest/kernel_facts_test.cc
+NsGetParentFailsWithEpermInEveryUserNamespace	dircachefs, test/qemu/guest/kernel_facts_test.cc
+OnlyTheInitUserNamespaceHasUserNsInitIno	dircachefs, test/qemu/guest/kernel_facts_test.cc
+OpenSomething	an example name in a usage comment
+PageChoices	dircachefs, formal/cachefs_wal.tla
+ProcessVmReadvFactsTest	dircachefs, test/qemu/guest/kernel_facts_test.cc
+ReadGeneration	dircachefs, dcfs/backing.h
+RealtimeSanitizer	LLVM compiler-rt, rtsan
+RenameDiffCounterTest	dircachefs, test/qemu/guest/rename_diff_test.cc
+RunAsCaller	dircachefs, dcfs/as_caller.h
+RunDaemon	dircachefs, dcfs/main.cc
+RunDueSyncPoint	dircachefs, dcfs/dir_cache_fs.h
+SessionLoop	fusewire, fusewire/session_loop.h
+SetAttrFd	dircachefs, dcfs/backing.h
+SetTidNamesTheInnermostNamespaceFirst	dircachefs, test/qemu/guest/kernel_facts_proc_test.cc
+SetidFactsTest	dircachefs, test/qemu/guest/kernel_facts_test.cc
+SomeStatusReturningCall	an example name in a usage comment
+StatmountLazytimeTest	dircachefs, test/qemu/guest/statmount_lazytime_test.cc
+StatusFactsTest	dircachefs, test/qemu/guest/kernel_facts_proc_test.cc
+StoppedFilesystemFactsTest	dircachefs, test/qemu/guest/kernel_facts_shutdown_test.cc
+SuidgidClearedByWrite	dircachefs, dcfs/backing.cc
+SymlinkFactsTest	dircachefs, test/qemu/guest/kernel_facts_proc_test.cc
+TheCapabilityIsCheckedBeforeTheFlagIsRead	dircachefs, test/qemu/guest/kernel_facts_shutdown_test.cc
+TheFlagNamesTheSignalsWhoseHandlerSetsIt	fusewire, fusewire/guest/session_loop_test.cc
+TheFlagSaysWhatIsWrittenBeforeTheStop	dircachefs, test/qemu/guest/kernel_facts_shutdown_test.cc
+TheKernelsOfferIsTheRecordedOne	fusewire, kernel/facts/kernel_facts_fuse_init_test.cc
+TypedefCase	clang-tidy, readability-identifier-naming
+UnescapeMountinfoPath	dircachefs, dcfs/mounts_below.h
+UnixSocketFactsTest	dircachefs, test/qemu/guest/kernel_facts_test.cc
+UserNamespaceFactsTest	dircachefs, test/qemu/guest/kernel_facts_test.cc
+WaitForForgets	dircachefs, test/qemu/guest/daemon_costs.cc
+WhereTheSourceTakesNoAccessTimeDcfsGivesNone	dircachefs, test/qemu/guest/listing_atime_test.cc
+WillOnce	googletest, gmock/gmock-spec-builders.h
+WithoutCapSysPtraceTheRealUidDecides	dircachefs, test/qemu/guest/kernel_facts_test.cc
+WithoutTheRootsFsyncTheAppendIsLost	dircachefs, test/qemu/guest/kernel_facts_ext4_append_test.cc
