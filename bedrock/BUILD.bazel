@@ -72,10 +72,28 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":backing_syscalls",
+        ":dirents",
         ":syscalls",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "whole_file_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["whole_file_test.cc"],
+    deps = [
+        ":whole_file",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 

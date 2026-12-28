@@ -10,6 +10,7 @@ every option of those needs and of qemu/runner.config. Everything is built in:
 
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//tools:run_program.bzl", "run_program")
 load(":kernel_fragment.bzl", "NEED_TABLE", "kernel_fragment")
 load(":linux.bzl", "linux_kernel", "llvm_programs")
 load(":refusals.bzl", "kernel_release_refusal")
@@ -65,9 +66,9 @@ _EU_SEARCH = "qemu/eu_search.c"
 # usr/include also holds glibc's headers, which must not come before the
 # sysroot's (CPATH is searched first).
 #
-# 6.12's vdso Makefile runs checkundef.sh by name (`sh script`): the executor's
-# /bin/sh, which the genrule's shell and make's already are (linux.bzl, the
-# top docstring), goes on the PATH as `sh` and nothing else of its directory.
+# 6.12's vdso Makefile runs checkundef.sh by name (`sh script`): the tree's
+# /bin/sh, which make's shell already is (linux.bzl, the top docstring), goes
+# on the PATH as `sh` and nothing else of its directory.
 _SETUP = (
     'clang -c -o "$$work/eu_search.o" $(location %s)\n' % _EU_SEARCH +
     'host="$$exec_root/$(execpath %s:trixie_host_tree)"\n' % _TRIXIE +
@@ -128,11 +129,19 @@ def qemu_kernel(
     if refusal:
         fail(refusal)
     all_provides = name + "_provides.txt"
-    native.genrule(
+    busybox = "//third_party/debian:busybox_static"
+    run_program(
         name = name + "_provides",
         srcs = provides,
         outs = [all_provides],
-        cmd = "cat $(SRCS) > $@",
+        arguments = [
+            "$(execpath %s)" % all_provides,
+            "0",
+            "$(execpath %s)" % busybox,
+            "cat",
+        ] + ["$(execpath %s)" % each for each in provides],
+        program = "//tools/capture",
+        tools = [busybox],
         visibility = visibility,
     )
     kernel_fragment(
@@ -159,7 +168,7 @@ def qemu_kernel(
     )
 
     # Where each tool of the build resolves to: only declared inputs, but the
-    # executor's /bin/sh as `sh`.
+    # tree's /bin/sh as `sh`, in a directory of the action.
     cc_test(
         name = name + "_toolenv_test",
         size = "small",
@@ -168,7 +177,7 @@ def qemu_kernel(
         data = [":" + name + "_toolenv"],
         env = {
             "TOOLENV": "$(rootpath :%s_toolenv)" % name,
-            "TOOLENV_HOST_SH": "1",
+            "TOOLENV_SH": "1",
         },
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [

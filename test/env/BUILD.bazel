@@ -10,6 +10,7 @@
 # (docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md). An alias resolves
 # to its target's files.
 
+load("//third_party/debian:debian_packages.bzl", "debian_status")
 load(":kernel.bzl", "CACHED_KERNELS", "kernel_environments")
 
 package(default_visibility = ["//visibility:public"])
@@ -106,9 +107,9 @@ alias(
 
 # The resolved package status of xfstests_userland, which
 # //test/qemu:xfstests_runtime_test reads.
-alias(
+debian_status(
     name = "xfstests_userland_resolved",
-    actual = "@trixie_xfstests//:dpkg_status",
+    packages = "@trixie_xfstests//:dpkg_status",
 )
 
 # The guest kernel image (bzImage): our own build of kernel 6.18, every

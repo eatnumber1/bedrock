@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Files read and written whole, over the Backing wrappers: for the programs of
-// a build, and for tests (testonly/files.h).
+// Files read and written whole, and directories, over the Backing wrappers: for
+// the programs of a build, and for tests (testonly/files.h).
 #ifndef BEDROCK_WHOLE_FILE_H_
 #define BEDROCK_WHOLE_FILE_H_
 
@@ -8,13 +8,17 @@
 #include <sys/types.h>
 
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
 #include "bedrock/fd.h"
 
 namespace bedrock {
@@ -42,6 +46,28 @@ inline absl::StatusOr<std::string> ReadFileToString(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   return ReadAllFromBacking(fd);
+}
+
+// The names in the directory at `path` (without "." and ".."), sorted, read
+// with getdents64.
+inline absl::StatusOr<std::vector<std::string>> ListDirectory(
+    std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY));
+  std::vector<std::string> names;
+  // chosen: 32 KiB, room for many entries per getdents64 call; the loop reads
+  // to the end, so any size lists the same names.
+  constexpr size_t kBufferBytes = 32768;
+  std::vector<char> buf(kBufferBytes);
+  while (true) {
+    ASSIGN_OR_RETURN(ssize_t n, BackingGetdents64(dir, buf.data(), buf.size()));
+    if (n == 0) break;
+    RETURN_IF_ERROR(ForEachDirentName(
+        std::span<const char>(buf).first(static_cast<size_t>(n)),
+        [&](std::string_view name) { names.emplace_back(name); }));
+  }
+  absl::c_sort(names);
+  return names;
 }
 
 // A new directory at `path` (mode 0700).

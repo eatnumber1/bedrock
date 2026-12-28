@@ -22,8 +22,10 @@ perl, tar, xz, binutils, coreutils and the rest are Debian 13's (`kbuild`,
 action's PATH is the pinned clang's directory and the wrappers directory of
 `kbuild` (one executable per tool, named for it), so a tool of the executor
 image is "not found"; `:NAME_toolenv` (a testonly target) records where each tool of
-`_USED` resolves. What stays the host's is /bin/bash and /bin/sh (the
-genrule's shell and make's) and the kernel.
+`_USED` resolves. The shells are Debian's too: an action is a debian_shell,
+which has that tree at /usr and /bin, so what names /bin/sh (make, popen(3) of
+kconfig and perl, a script's first line) gets the tree's. Of the host it uses
+the kernel alone.
 
 What a QEMU kernel (F1338 S4) passes: `arch = "x86_64"`, `base =
 "tinyconfig"`, `fragments` from `kernel_fragment` (kernel_fragment.bzl),
@@ -34,6 +36,7 @@ What a QEMU kernel (F1338 S4) passes: `arch = "x86_64"`, `base =
 Debian tools of objtool and BTF (qemu_kernel.bzl).
 """
 
+load("//third_party/debian:debian_shell.bzl", "debian_shell")
 load("//tools:remote_cpus.bzl", "remote_cpus")
 
 # Every action starts here: the PATH (the pinned clang's directory, then the
@@ -179,14 +182,14 @@ _UML_TOOLCHAIN = (
          'KCFLAGS=-momit-leaf-frame-pointer ')
 
 # A kernel script that starts with `#!` and is executable is run by the kernel
-# itself, through the interpreter it names: `#!/usr/bin/perl` is the image's
-# perl, outside every check of `used` and `path`. `#!/usr/bin/env NAME` looks
-# NAME up on the PATH (the wrappers only), so it is safe; the host's /bin/sh
-# and /bin/bash are the shells the actions run in anyway. Every other script
+# itself, through the interpreter it names: `#!/usr/bin/perl` is the tree's
+# perl without its wrapper, outside every check of `used` and `path`.
+# `#!/usr/bin/env NAME` looks NAME up on the PATH (the wrappers only), and
+# /bin/sh and /bin/bash are the shells the actions run in. Every other script
 # (awk, sed, make, perl and python3 by an absolute path: the Makefiles that
 # run one name its interpreter as `perl FILE` or `awk -f FILE`, and the kernel
 # never execs it) loses its execute permission after unpacking, so that a build
-# that did exec one would fail, not run the image's interpreter.
+# that did exec one would fail, not run another interpreter than the one checked.
 _DEFANG = """
 find "$$src" -type f -perm /111 | while IFS= read -r file; do
   IFS= read -r line <"$$file" || true
@@ -328,7 +331,7 @@ def linux_kernel(
         'patch -p1 -d "$$src" -i "$$exec_root/$(location %s)"\n' % p
         for p in patches
     ])
-    native.genrule(
+    debian_shell(
         name = name + "_config",
         srcs = [tarball] + llvm_inputs + fragments + patches + setup_srcs,
         outs = [name + ".config"],
@@ -341,7 +344,7 @@ def linux_kernel(
         tools = tools,
         visibility = visibility,
     )
-    native.genrule(
+    debian_shell(
         name = name + "_build",
         srcs = [tarball, ":" + name + "_config"] +
                llvm_inputs + fragments + patches + setup_srcs,
@@ -380,7 +383,7 @@ def linux_kernel(
     # What the actions' PATH reaches (the environment of every action above,
     # no unpacking), for :uml_toolenv_test: for each tool of the executor's
     # image that a kernel build must not depend on, whether it is found.
-    native.genrule(
+    debian_shell(
         name = name + "_toolenv",
         testonly = 1,
         srcs = [tarball] + llvm_inputs + setup_srcs,
@@ -404,6 +407,17 @@ def linux_kernel(
                '  echo "$$(readlink -f "$$dir")/" |\n' +
                '    sed -e "$$map" -e "s|^|path |" -e "s|/$$||"\n' +
                'done)\n' +
+               # Whether what programs name by these paths is the tree's.
+               'tree=$(execpath %s)\n' % kbuild_root +
+               'for file in bash sh env; do\n' +
+               '  for path in /bin/$$file /usr/bin/$$file; do\n' +
+               '    if [ "$$path" -ef "$$tree/usr/bin/$$file" ]; then\n' +
+               '      echo "root $$path tree"\n' +
+               '    else\n' +
+               '      echo "root $$path machine"\n' +
+               '    fi\n' +
+               '  done\n' +
+               'done\n' +
                'for exe in clang ld.lld; do\n' +
                '  LD_DEBUG=libs "$$llvm/$$exe" --version 2>&1 >/dev/null |\n' +
                '    sed -n "s|.*calling init: \\(/.*\\)|\\1|p" |\n' +
@@ -488,7 +502,7 @@ def _linux_prepared_tree_run_impl(
         "llvm-readelf",
         "llvm-strip",
     ])
-    native.genrule(
+    debian_shell(
         name = name,
         srcs = [tarball, config] +
                [_own(label) for label in _LLVM_DATA] + srcs,
@@ -536,7 +550,7 @@ linux_prepared_tree_run = macro(
     attrs = {
         "cmd": attr.string(
             configurable = False,
-            doc = "shell, as a genrule's cmd.",
+            doc = "bash, as a debian_shell's cmd.",
             mandatory = True,
         ),
         "compile_files": attr.string_list(
