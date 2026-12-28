@@ -35,6 +35,7 @@ docs/style.md | a page that dircachefs generates | split_code_spans | 1
 examples/no_daemon/BUILD.bazel | older than the check | long_lines | 1
 test/bedrock/syscalls_test.cc | tests the wrapper of getrandom(2), and only that its numbers differ | unseeded_random | 2
 test/bedrock/syscalls_test.cc | gives poll(2) timeouts that it cannot take, and waits for none | wait_timeouts | 2
+test/checks/BUILD.bazel | fixtures of what the checks refuse | style_findings_last | 1
 test/qemu/BUILD.bazel | older than the check | long_lines | 1
 test/qemu/BUILD.bazel | older than the check | step_numbers_in_comments | 2
 test/qemu/README.md | older than the check | long_lines | 22
@@ -91,13 +92,18 @@ tools/base/BUILD.bazel | older than the check | long_comment_blocks | 1
 tools/base/testutil.c | older than the check | long_comment_blocks | 2
 tools/base/testutil.c | older than the check | step_numbers_in_comments | 8
 tools/blocking/blocking_calls.bzl | older than the check | long_lines | 1
+tools/blocking/testonly/BUILD.bazel | a fixture of what //tools/blocking refuses | style_findings_last | 1
+tools/bounded/BUILD.bazel | the lint has 28 findings in it that are not mended yet | style_findings_last | 1
+tools/bounded/testonly/BUILD.bazel | a fixture of what //tools/bounded refuses | style_findings_last | 1
 tools/coverage/coverage_floor.h | older than the check | long_comment_blocks | 1
 tools/script_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 2
 tools/style/query_files.h | older than the check | long_comment_blocks | 1
 tools/style_checks.bzl | older than the check | long_lines | 6
 tools/style_checks_test.bzl | older than the check | long_lines | 1
+tools/style_matchers/BUILD.bazel | fixtures of what the lint refuses | style_findings_last | 1
 tools/style_matchers/check_in_production_bad.cc | a fixture of what the lint refuses | debug_logging | 2
 tools/style_matchers/kept_element_address_good.cc | a fixture of what the lint takes | node_hash_without_reason | 1
 tools/style_matchers/status_without_builder_bad.cc | a fixture of what the lint refuses | errno_outside_wrappers | 1
 tools/style_matchers/unordered_walk_bad.cc | a fixture of what the lint refuses | node_hash_without_reason | 1
 tools/test_similarity/sample_cases_test.cc | a sample that the tool must read, with a disabled test | duplicate_tests | 1
+tools/warnings/BUILD.bazel | fixtures of what the compiler refuses | style_findings_last | 1

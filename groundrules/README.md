@@ -226,6 +226,9 @@ Those of the whole tree are:
   [name its licence](/docs/rules/licenses/spdx-licenses.md) on its first line.
   A project with code under another licence than ours lists the licence in
   `tools/licenses_allowed.txt` and the file in `tools/third_party_files.txt`;
+- `style_findings_last`: a build file with a C++ target that does not end with
+  [`style_findings_here()`](/docs/rules/style/structural-style-checks.md), or
+  whose findings no `style_checks_test` has;
 - `third_party_readmes`: a directory of `third_party/` that [has no
   `README.md`](/docs/rules/style/third-party-by-bazel.md);
 - `warning_suppressions`: a flag or a pragma that [silences a

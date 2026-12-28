@@ -46,6 +46,7 @@ inline constexpr std::string_view kSpdxLicenses = "spdx_licenses";
 inline constexpr std::string_view kSplitCodeSpans = "split_code_spans";
 inline constexpr std::string_view kStepNumbersInComments =
     "step_numbers_in_comments";
+inline constexpr std::string_view kStyleFindingsLast = "style_findings_last";
 inline constexpr std::string_view kThirdPartyReadmes = "third_party_readmes";
 inline constexpr std::string_view kTimeVerdicts = "time_verdicts";
 inline constexpr std::string_view kUnsafeBufferPragma = "unsafe_buffer_pragma";
@@ -88,6 +89,7 @@ inline std::vector<std::string_view> CheckNames() {
           kSpdxLicenses,
           kSplitCodeSpans,
           kStepNumbersInComments,
+          kStyleFindingsLast,
           kThirdPartyReadmes,
           kTimeVerdicts,
           kUnsafeBufferPragma,
