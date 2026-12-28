@@ -51,6 +51,7 @@ queue_rules:
       - check-success = guests-msan
       - check-success = guests-tsan
       - check-success = other-module
+      - check-success = rules-example
     # What has to pass where the queue tested the pull request, before it is
     # submitted. It equals queue_conditions: two different lists are a two-step
     # CI, which Mergify's Open Source plan does not have.
@@ -66,3 +67,4 @@ queue_rules:
       - check-success = guests-msan
       - check-success = guests-tsan
       - check-success = other-module
+      - check-success = rules-example

@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The name of each check, by which a project's list of exceptions knows it.
+#ifndef GROUNDRULES_CHECKS_CHECK_NAMES_H_
+#define GROUNDRULES_CHECKS_CHECK_NAMES_H_
+
+#include <string_view>
+#include <vector>
+
+namespace groundrules {
+
+inline constexpr std::string_view kAbslPrefixedStatusMacros =
+    "absl_prefixed_status_macros";
+inline constexpr std::string_view kAbslStdAliases = "absl_std_aliases";
+inline constexpr std::string_view kAsciiOnly = "ascii_only";
+inline constexpr std::string_view kCodeAfterMain = "code_after_main";
+inline constexpr std::string_view kConfessionComments = "confession_comments";
+inline constexpr std::string_view kDebugLogging = "debug_logging";
+inline constexpr std::string_view kFirstPersonInDocs = "first_person_in_docs";
+inline constexpr std::string_view kFixedArrays = "fixed_arrays";
+inline constexpr std::string_view kLongCommentBlocks = "long_comment_blocks";
+inline constexpr std::string_view kLongLines = "long_lines";
+inline constexpr std::string_view kMarkdownForm = "markdown_form";
+inline constexpr std::string_view kNoTestOnlyComments = "no_test_only_comments";
+inline constexpr std::string_view kNodeHashWithoutReason =
+    "node_hash_without_reason";
+inline constexpr std::string_view kNodiscardOnStatus = "nodiscard_on_status";
+inline constexpr std::string_view kRuleLinks = "rule_links";
+inline constexpr std::string_view kSourceChecksOn = "source_checks_on";
+inline constexpr std::string_view kSplitCodeSpans = "split_code_spans";
+inline constexpr std::string_view kStepNumbersInComments =
+    "step_numbers_in_comments";
+inline constexpr std::string_view kUnsafeBufferPragma = "unsafe_buffer_pragma";
+
+inline std::vector<std::string_view> CheckNames() {
+  return {kAbslPrefixedStatusMacros,
+          kAbslStdAliases,
+          kAsciiOnly,
+          kCodeAfterMain,
+          kConfessionComments,
+          kDebugLogging,
+          kFirstPersonInDocs,
+          kFixedArrays,
+          kLongCommentBlocks,
+          kLongLines,
+          kMarkdownForm,
+          kNoTestOnlyComments,
+          kNodeHashWithoutReason,
+          kNodiscardOnStatus,
+          kRuleLinks,
+          kSourceChecksOn,
+          kSplitCodeSpans,
+          kStepNumbersInComments,
+          kUnsafeBufferPragma};
+}
+
+}  // namespace groundrules
+
+#endif  // GROUNDRULES_CHECKS_CHECK_NAMES_H_

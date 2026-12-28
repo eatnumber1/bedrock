@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""The aspect that runs the checks of this directory on a project's sources.
+
+A project turns it on in its .bazelrc (README.md, "The checks of the sources").
+Each target that a command builds, and each that it depends on, then has a step
+that fails for a file that a check refuses. README.md says what is not read.
+"""
+
+SourceChecksInfo = provider(
+    "What the checks read of a target.",
+    fields = {
+        "files": "a list of the target's own C and C++ files",
+        "stamps": "a depset of what the steps make that check the target and " +
+                  "all that it depends on",
+    },
+)
+
+_ATTRIBUTES = ("srcs", "hdrs", "textual_hdrs")
+
+# As IsReadByChecks (source_checks.h).
+_EXTENSIONS = ("c", "cc", "h")
+
+def _own_files(target, ctx):
+    """The files that the checks read of `target`."""
+    if target.label.repo_name:
+        return []
+    files = []
+    for name in _ATTRIBUTES:
+        for file in getattr(ctx.rule.files, name, []):
+            # Neither what a step made nor what another repository has.
+            if (file.is_source and not file.owner.repo_name and
+                file.extension in _EXTENSIONS):
+                files.append(file)
+    return files
+
+def _check(ctx, files):
+    """The file that a step makes if nothing of `files` is refused."""
+    stamp = ctx.actions.declare_file(ctx.label.name + ".source_checks")
+    arguments = ctx.actions.args()
+    arguments.add(ctx.file._exceptions, format = "--exceptions=%s")
+    arguments.add(stamp, format = "--stamp=%s")
+    arguments.add_all(files)
+    ctx.actions.run(
+        executable = ctx.executable._source_checks,
+        arguments = [arguments],
+        inputs = files + [ctx.file._exceptions],
+        outputs = [stamp],
+        mnemonic = "SourceChecks",
+        progress_message = "Checking the sources of %{label}",
+    )
+    return stamp
+
+def _stamps_below(ctx):
+    """The `stamps` of each target that this one depends on."""
+    stamps = []
+    for name in dir(ctx.rule.attr):
+        value = getattr(ctx.rule.attr, name)
+        if type(value) == "dict":
+            value = value.keys() + value.values()
+        for each in value if type(value) == "list" else [value]:
+            if type(each) == "Target" and SourceChecksInfo in each:
+                stamps.append(each[SourceChecksInfo].stamps)
+    return stamps
+
+def _source_checks_impl(target, ctx):
+    files = _own_files(target, ctx)
+    stamps = depset(
+        [_check(ctx, files)] if files else [],
+        transitive = _stamps_below(ctx),
+    )
+    return [
+        SourceChecksInfo(files = files, stamps = stamps),
+        # Made with every target that is built, and nobody has to ask for it.
+        OutputGroupInfo(_validation = stamps),
+    ]
+
+source_checks = aspect(
+    doc = "Fails a target with a C or C++ file that a check refuses.",
+    implementation = _source_checks_impl,
+    # `bazel test --build_tests_only` names only the tests: their libraries are
+    # reached from them.
+    attr_aspects = ["*"],
+    attrs = {
+        "_exceptions": attr.label(
+            default = "//checks:exceptions",
+            allow_single_file = True,
+        ),
+        "_source_checks": attr.label(
+            default = "//checks:source_checks",
+            executable = True,
+            cfg = "exec",
+        ),
+    },
+    provides = [SourceChecksInfo],
+)

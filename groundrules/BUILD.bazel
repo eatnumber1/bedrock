@@ -1,0 +1,284 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The programs that check rule files and make a project's AGENTS.md of them.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
+
+package(features = ["layering_check"])
+
+cc_library(
+    name = "refusal",
+    srcs = ["refusal.cc"],
+    hdrs = ["refusal.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/strings"],
+)
+
+cc_library(
+    name = "refusal_testonly",
+    testonly = True,
+    srcs = ["refusal_testonly.cc"],
+    hdrs = ["refusal_testonly.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":refusal",
+        "@absl//absl/status:statusor",
+        "//bedrock:syscalls",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "refusal_test",
+    size = "small",
+    srcs = ["refusal_test.cc"],
+    data = ["refusal.h"],
+    deps = [
+        ":refusal",
+        ":refusal_testonly",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "rule_file",
+    srcs = ["rule_file.cc"],
+    hdrs = ["rule_file.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock:status",
+    ],
+)
+
+cc_test(
+    name = "rule_file_test",
+    size = "small",
+    srcs = ["rule_file_test.cc"],
+    deps = [
+        ":rule_file",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "rule_language",
+    srcs = ["rule_language.cc"],
+    hdrs = ["rule_language.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+        "//bedrock:status",
+    ],
+)
+
+cc_test(
+    name = "rule_language_test",
+    size = "small",
+    srcs = ["rule_language_test.cc"],
+    deps = [
+        ":rule_language",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "rule_check_lib",
+    srcs = ["rule_check.cc"],
+    hdrs = ["rule_check.h"],
+    deps = [
+        ":refusal",
+        ":rule_file",
+        ":rule_language",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_test(
+    name = "rule_check_test",
+    size = "small",
+    srcs = ["rule_check_test.cc"],
+    # The files its refusals cite.
+    data = [
+        "rule_check.h",
+        "rule_language.h",
+    ],
+    deps = [
+        ":refusal_testonly",
+        ":rule_check_lib",
+        ":rule_language",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock:status",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "rule_check",
+    srcs = ["rule_check_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":left_out",
+        ":refusal",
+        ":rule_check_lib",
+        ":rule_language",
+        "@absl//absl/base:nullability",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+    ],
+)
+
+cc_test(
+    name = "rule_check_main_test",
+    size = "small",
+    srcs = ["rule_check_main_test.cc"],
+    data = [":rule_check"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "left_out",
+    srcs = ["left_out.cc"],
+    hdrs = ["left_out.h"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock:status",
+    ],
+)
+
+cc_test(
+    name = "left_out_test",
+    size = "small",
+    srcs = ["left_out_test.cc"],
+    deps = [
+        ":left_out",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "agents_md_lib",
+    srcs = ["agents_md.cc"],
+    hdrs = ["agents_md.h"],
+    deps = [
+        ":left_out",
+        ":rule_check_lib",
+        ":rule_file",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock:status",
+    ],
+)
+
+cc_test(
+    name = "agents_md_test",
+    size = "small",
+    srcs = ["agents_md_test.cc"],
+    deps = [
+        ":agents_md_lib",
+        ":left_out",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "agents_md",
+    srcs = ["agents_md_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":agents_md_lib",
+        ":left_out",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+    ],
+)
+
+cc_test(
+    name = "agents_md_main_test",
+    size = "small",
+    srcs = ["agents_md_main_test.cc"],
+    data = [":agents_md"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)

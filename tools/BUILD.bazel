@@ -86,7 +86,8 @@ cc_library(
 )
 
 # clang-tidy (//:.clang-tidy) and the matchers (//tools/style_matchers) over
-# the C++ of this repository.
+# the C++ of this repository, but for the programs of the shared rules (checks/,
+# commits/, groundrules/, grows/ and weakens/), which came without this lint.
 style_checks_test(
     name = "style_checks_test",
     allowed = "style_checks_allow.txt",
@@ -117,11 +118,18 @@ style_checks_test(
     unordered_walk_sites = "unordered_walk_sites.txt",
 )
 
-# What a build step runs of ours is linked statically (static_program.bzl).
+# What a build step or another project's CI runs of ours is linked statically
+# (static_program.bzl).
 BUILD_PROGRAMS = [
     "//bedrock/proof:crux_module",
     "//bedrock/proof:crux_run",
     "//bedrock/proof:replaced_names",
+    "//checks:source_checks",
+    "//checks:tree_checks",
+    "//commits:commit_subjects",
+    "//groundrules:agents_md",
+    "//groundrules:rule_check",
+    "//grows:grows_tool",
     "//third_party/debian:debian_root",
     "//third_party/debian:dpkg_status",
     "//third_party/debian:make_debian_tree",
@@ -129,6 +137,7 @@ BUILD_PROGRAMS = [
     "//tools/capture",
     "//tools/copy_file",
     "//tools/style:tidy_config_maker",
+    "//weakens:weakens_tool",
 ]
 
 cc_test(

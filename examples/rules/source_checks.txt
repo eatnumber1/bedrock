@@ -1,0 +1,3 @@
+# What this project may break of the shared checks: PATH | REASON | CHECK | COUNT,
+# or `*` in place of the path to turn a check off. There is nothing yet.
+# shrink-only: bar-count

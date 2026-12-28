@@ -1,0 +1,61 @@
+# What bedrock may break of the shared checks: PATH | REASON | CHECK | COUNT
+# (groundrules/README.md, "The checks of the files").
+# shrink-only: bar-count
+bedrock/BUILD.bazel | older than the check | step_numbers_in_comments | 1
+bedrock/blocking.h | older than the check | no_test_only_comments | 1
+bedrock/escape.h | older than the check | long_comment_blocks | 1
+bedrock/fork_split.h | older than the check | step_numbers_in_comments | 1
+bedrock/proc_status.h | older than the check | step_numbers_in_comments | 1
+bedrock/proof/proved_test.bzl | older than the check | long_lines | 8
+bedrock/proof/proved_test.h | older than the check | no_test_only_comments | 1
+bedrock/span_of.h | the one place that may silence the warning | unsafe_buffer_pragma | 2
+bedrock/syscalls_proof/BUILD.bazel | older than the check | long_lines | 1
+bedrock/syscalls_proof/backing_syscalls_proof_test.cc | older than the check | long_comment_blocks | 1
+bedrock/syscalls_proof/dirents_proof_test.cc | older than the check | long_comment_blocks | 1
+bedrock/syscalls_proof/libc_rewrite.bzl | older than the check | long_lines | 1
+bedrock/syscalls_proof/subprocess_child_proof_test.cc | older than the check | long_comment_blocks | 1
+bedrock/syscalls_proof/subprocess_proof_test.cc | older than the check | long_comment_blocks | 1
+bedrock/syscalls_proof/syscalls_proof_test.cc | older than the check | long_comment_blocks | 1
+bedrock/tsan_fork.cc | older than the check | no_test_only_comments | 1
+bedrock/whole_file.h | older than the check | fixed_arrays | 1
+bedrock/whole_file.h | older than the check | no_test_only_comments | 1
+docs/style.md | a page that dircachefs generates | long_lines | 1
+docs/style.md | a page that dircachefs generates | split_code_spans | 1
+examples/no_daemon/BUILD.bazel | older than the check | long_lines | 1
+test/qemu/BUILD.bazel | older than the check | long_lines | 1
+test/qemu/BUILD.bazel | older than the check | step_numbers_in_comments | 2
+test/qemu/README.md | older than the check | long_lines | 22
+test/qemu/coverage.bzl | older than the check | long_lines | 1
+test/qemu/fake_qemu.cc | older than the check | long_comment_blocks | 1
+test/qemu/guest/init_programs.h | older than the check | long_comment_blocks | 1
+test/qemu/guest/init_ram_disks.h | older than the check | step_numbers_in_comments | 1
+test/qemu/guest/mem_sampler_main.cc | older than the check | long_comment_blocks | 1
+test/qemu/guest_initramfs.bzl | older than the check | long_lines | 1
+test/qemu/guest_run.bzl | older than the check | long_lines | 2
+test/qemu/guest_tables.bzl | older than the check | long_lines | 1
+test/qemu/make_guest_image.cc | older than the check | long_comment_blocks | 1
+test/qemu/modules.bzl | older than the check | step_numbers_in_comments | 1
+test/qemu/qemu_cc_test.bzl | older than the check | long_lines | 2
+test/qemu/qemu_cc_test.bzl | older than the check | step_numbers_in_comments | 1
+test/qemu/qemu_test.bzl | older than the check | long_comment_blocks | 1
+test/qemu/qemu_test.bzl | older than the check | long_lines | 9
+test/qemu/qemu_test.bzl | older than the check | step_numbers_in_comments | 5
+test/qemu/refusals.bzl | older than the check | long_lines | 1
+test/qemu/run_qemu_main.cc | older than the check | step_numbers_in_comments | 1
+third_party/debian/BUILD.bazel | older than the check | long_comment_blocks | 1
+third_party/debian/debian_root.cc | older than the check | long_comment_blocks | 1
+third_party/debian/tar_entries.cc | older than the check | fixed_arrays | 1
+third_party/linux/qemu_boot_init.cc | older than the check | fixed_arrays | 2
+third_party/linux/uml_toolenv_test.cc | older than the check | long_comment_blocks | 1
+third_party/llvm/extract_test.py | older than the check | step_numbers_in_comments | 1
+tools/base/BUILD.bazel | older than the check | long_comment_blocks | 1
+tools/base/testutil.c | older than the check | long_comment_blocks | 2
+tools/base/testutil.c | older than the check | step_numbers_in_comments | 8
+tools/blocking/blocking_calls.bzl | older than the check | long_lines | 1
+tools/coverage/coverage_floor.h | older than the check | long_comment_blocks | 1
+tools/style/query_files.h | older than the check | long_comment_blocks | 1
+tools/style_checks.bzl | older than the check | long_lines | 6
+tools/style_checks_test.bzl | older than the check | long_lines | 1
+tools/style_matchers/check_in_production_bad.cc | a fixture of what the lint refuses | debug_logging | 2
+tools/style_matchers/kept_element_address_good.cc | a fixture of what the lint takes | node_hash_without_reason | 1
+tools/style_matchers/unordered_walk_bad.cc | a fixture of what the lint refuses | node_hash_without_reason | 1

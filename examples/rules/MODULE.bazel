@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+module(name = "example")
+
+bazel_dep(name = "rules_cc", version = "0.2.25")
+bazel_dep(name = "bedrock")
+local_path_override(
+    module_name = "bedrock",
+    path = "../..",
+)
+# A project of its own pins a commit instead:
+#
+#   git_override(
+#       module_name = "bedrock",
+#       commit = "feb50a23a78c68846e5b0e485d79bd5fc659b5d4",
+#       remote = "https://github.com/eatnumber1/bedrock.git",
+#   )
+
+# bedrock's pinned compiler, which builds the programs.
+llvm = use_extension("@bedrock//third_party/llvm:toolchain.bzl", "toolchain")
+use_repo(llvm, "llvm_toolchain")
+
+register_toolchains("@llvm_toolchain//:all")

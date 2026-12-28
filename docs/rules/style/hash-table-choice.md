@@ -1,7 +1,7 @@
 ---
 id: rule-hash-table-choice
 kind: local
-mechanized: [style_matcher:kept_element_address, repo_shape:node_hash_without_reason]
+mechanized: [style_matcher:kept_element_address, groundrules:node_hash_without_reason]
 audience: [author, style-review]
 strength: rule
 section: 1.2
@@ -38,7 +38,7 @@ both keys and values is required (rare)". Two checks:
   holds (`map<K, V*>`: the object lives elsewhere, whoever owns it). The
   message gives the guide's three cases in that order. Not seen: an address a
   caller keeps after a return, and one that goes stale within one function.
-- `repo_shape:node_hash_without_reason` reports a use of `node_hash_map` or
+- `groundrules:node_hash_without_reason` reports a use of `node_hash_map` or
   `node_hash_set` with no comment on its line, or in the comment block just
   above it, that mentions the key: the guide calls the case rare, and a use
   for the values alone is a `flat_hash_map<Key, std::unique_ptr<Value>>`.

@@ -37,7 +37,7 @@ Code must build a `Status` with `bedrock::ErrnoToStatus`, a builder of
    defaulted `absl::SourceLocation::current()` parameter, so the status
    records the caller's line:
 
-   ```
+   ```cpp
    return InternalErrorBuilder()
           << "fuse_session_mount(" << mountpoint << ") failed";
    ```

@@ -1,4 +1,6 @@
-# A module of its own, which depends on this one (its README.md).
+# Modules of their own, which depend on this one (test/other_module/README.md,
+# groundrules/README.md).
+examples/rules
 test/other_module
 # Git makes and removes directories here while Bazel lists them for //...
 .git

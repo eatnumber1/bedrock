@@ -49,6 +49,11 @@ build --per_file_copt=bedrock/testonly/.*\\.cc@-Wno-reserved-identifier
 # A dependency's rules_android reads the machine's Android SDK without this.
 build --repo_env=ANDROID_HOME=
 
+# Each target's sources go through the checks of the shared rules
+# (groundrules/README.md, "The checks of the files").
+build --aspects=@bedrock//checks:defs.bzl%source_checks
+build --@bedrock//checks:exceptions=//:source_checks.txt
+
 test --test_output=errors
 
 build:asan --strip=never

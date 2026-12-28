@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The command's exit contract (checks/tree_checks_main.cc). This program is git
+// too, by a link of that name: it lists the files that `listing` names.
+#include <cstddef>
+#include <filesystem>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "bedrock/span_of.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/script_test.h"
+
+namespace groundrules {
+namespace {
+
+namespace fs = std::filesystem;
+
+using ::absl_testing::IsOk;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::StartsWith;
+
+constexpr char kTool[] = "checks/tree_checks";
+// Where the fake git finds its answer, in the directory it is linked in.
+constexpr std::string_view kListing = "listing";
+
+class TreeChecksMainTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(git_, dcfs::ScriptNewDirectory("git"));
+    ASSERT_OK_AND_ASSIGN(root_, dcfs::ScriptNewDirectory("root"));
+    fs::create_symlink(fs::read_symlink("/proc/self/exe"),
+                       absl::StrCat(git_, "/git"));
+    shared_ = absl::StrCat(root_, "-shared/docs/rules/style/shared.md");
+    ASSERT_THAT(dcfs::ScriptWriteFile(shared_, "Text.\n"), IsOk());
+    Add(".bazelrc",
+        "build --aspects=@bedrock//checks:defs.bzl%source_checks\n");
+  }
+
+  // Puts a file into the checkout.
+  void Add(std::string_view path, std::string_view text) {
+    ASSERT_THAT(dcfs::ScriptWriteFile(absl::StrCat(root_, "/", path), text),
+                IsOk());
+    absl::StrAppend(&listing_, "i/lf    w/lf    attr/                 \t", path,
+                    std::string_view("\0", 1));
+    ASSERT_THAT(
+        dcfs::ScriptWriteFile(absl::StrCat(git_, "/", kListing), listing_),
+        IsOk());
+  }
+
+  // The command over the checkout, as `bazel run` starts it.
+  dcfs::ScriptOutcome Run(std::vector<std::string> args = {}) {
+    args.insert(args.begin(), shared_);
+    return RunWithRoot(root_, args);
+  }
+
+  dcfs::ScriptOutcome RunWithRoot(const std::string &root,
+                                  const std::vector<std::string> &args) {
+    std::vector<std::pair<std::string, std::string>> environment = {
+        {"PATH", git_}, {"BUILD_WORKSPACE_DIRECTORY", root}};
+    absl::StatusOr<dcfs::ScriptOutcome> run = dcfs::RunScript(
+        kTool, args, {.environment = environment, .replace_environment = true});
+    EXPECT_THAT(run, IsOk());
+    return run.value_or(dcfs::ScriptOutcome{.exit_code = -1});
+  }
+
+  std::string git_;
+  std::string root_;
+  std::string shared_;
+  std::string listing_;
+};
+
+TEST_F(TreeChecksMainTest, ACheckoutWithNothingToRefuseExitsZero) {
+  Add("docs/rules/style/a.md", "[shared](shared.md)\n");
+  // A module below the root is a project of its own.
+  Add("nested/MODULE.bazel", "");
+  Add("nested/a.cc", "// Paranoia.\n");
+  dcfs::ScriptOutcome run = Run();
+  EXPECT_EQ(run.exit_code, 0);
+  EXPECT_THAT(run.output, IsEmpty());
+}
+
+TEST_F(TreeChecksMainTest, WhatIsRefusedIsPrintedAndExitsThree) {
+  Add("a.cc", "// Paranoia.\n");
+  dcfs::ScriptOutcome run = Run();
+  EXPECT_EQ(run.exit_code, 3);
+  EXPECT_THAT(run.output, StartsWith("a.cc:1: says that"));
+}
+
+TEST_F(TreeChecksMainTest, TheExceptionsAreReadFromTheCheckout) {
+  Add("a.cc", "// Paranoia.\n");
+  Add("list.txt",
+      "# shrink-only: bar-count\na.cc | why | confession_comments | 1\n");
+  EXPECT_EQ(Run({"--exceptions=list.txt"}).exit_code, 0);
+  // Without the flag, the list of the usual name.
+  EXPECT_EQ(Run().exit_code, 3);
+  Add("source_checks.txt",
+      "# shrink-only: bar-count\na.cc | why | confession_comments | 1\n");
+  EXPECT_EQ(Run().exit_code, 0);
+  Add("wrong.txt", "a.cc\n");
+  dcfs::ScriptOutcome wrong = Run({"--exceptions=wrong.txt"});
+  EXPECT_EQ(wrong.exit_code, 2);
+  EXPECT_THAT(wrong.output, HasSubstr("wrong.txt: line 1 is not `PATH"));
+}
+
+TEST_F(TreeChecksMainTest, NoVerdictExitsTwo) {
+  // The fake git fails, as it has no listing.
+  fs::remove(absl::StrCat(git_, "/", kListing));
+  dcfs::ScriptOutcome no_git = Run();
+  EXPECT_EQ(no_git.exit_code, 2);
+  EXPECT_THAT(no_git.output, HasSubstr("git ls-files failed in "));
+
+  Add("a.cc", "int a;\n");
+  EXPECT_EQ(Run().exit_code, 0);
+  EXPECT_EQ(Run({"--exceptions=missing.txt"}).exit_code, 2);
+
+  dcfs::ScriptOutcome no_root = RunWithRoot("", {shared_});
+  EXPECT_EQ(no_root.exit_code, 2);
+  EXPECT_THAT(no_root.output, HasSubstr("run this with `bazel run`"));
+
+  dcfs::ScriptOutcome no_rule = Run({"a/b.md"});
+  EXPECT_EQ(no_rule.exit_code, 2);
+  EXPECT_THAT(no_rule.output, HasSubstr("a/b.md is no rule file"));
+}
+
+// What this program does as git, started with a PATH of its directory alone.
+int FakeGit() {
+  absl::StatusOr<std::string> listing = dcfs::ScriptReadFile(
+      absl::StrCat(dcfs::ScriptEnv("PATH"), "/", kListing));
+  if (!listing.ok()) return 1;
+  absl::PrintF("%s", *listing);
+  return 0;
+}
+
+}  // namespace
+}  // namespace groundrules
+
+// The standard library throws only on allocation failure, which this test does
+// not handle (no catch).
+// NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc escapes.
+int main(int argc, char **argv) {
+  // The one place argv gets a length (bedrock/span_of.h).
+  std::span<char *> argv_span =
+      bedrock::SpanOf(argv, static_cast<size_t>(argc));
+  if (std::string_view(argv_span[0]) == "git") return groundrules::FakeGit();
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

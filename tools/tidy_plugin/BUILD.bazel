@@ -29,6 +29,9 @@ cc_library(
 # Its undefined symbols are those of the clang-tidy that loads it.
 cc_binary(
     name = "tidy_plugin.so",
+    # The code of the static C library can't go into a shared one, so a project
+    # that links its tools statically (--host_features) leaves this one out.
+    features = ["-fully_static_link"],
     linkshared = True,
     visibility = ["//visibility:public"],
     deps = [":checks"],

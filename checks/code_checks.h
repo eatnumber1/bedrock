@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The checks of what a line of C or C++ code says. Each has a refusal for each
+// line of `text`, the contents of the file `path`, that breaks its rule. Those
+// that look for a name read neither comments nor literals.
+#ifndef GROUNDRULES_CHECKS_CODE_CHECKS_H_
+#define GROUNDRULES_CHECKS_CODE_CHECKS_H_
+
+#include <string_view>
+#include <vector>
+
+#include "groundrules/refusal.h"
+
+namespace groundrules {
+
+// A std type goes by its std name, not by Abseil's alias of it
+// (docs/rules/style/std-optional-string-view.md).
+std::vector<Refusal> AbslStdAliases(std::string_view path,
+                                    std::string_view text);
+
+// RETURN_IF_ERROR and ASSIGN_OR_RETURN are written without ABSL_
+// (docs/rules/style/propagate-with-macros.md).
+std::vector<Refusal> AbslPrefixedStatusMacros(std::string_view path,
+                                              std::string_view text);
+
+// No DLOG, DVLOG, DPLOG or DCHECK (docs/rules/style/abseil-logging.md).
+std::vector<Refusal> DebugLogging(std::string_view path, std::string_view text);
+
+// A local std::vector or std::string is not made with a size and left at it
+// (docs/rules/style/fixed-arrays.md). That it is resized later is not seen: say
+// so in the list of exceptions.
+std::vector<Refusal> FixedArrays(std::string_view path, std::string_view text);
+
+// [[nodiscard]] is on no function that returns a Status or a StatusOr
+// (docs/rules/style/nodiscard.md).
+std::vector<Refusal> NodiscardOnStatus(std::string_view path,
+                                       std::string_view text);
+
+// A comment beside or above a node_hash_map or a node_hash_set says why its
+// keys must stay put too (docs/rules/style/hash-table-choice.md).
+std::vector<Refusal> NodeHashWithoutReason(std::string_view path,
+                                           std::string_view text);
+
+// Nothing silences -Wunsafe-buffer-usage (docs/rules/style/span-of-factory.md).
+std::vector<Refusal> UnsafeBufferPragma(std::string_view path,
+                                        std::string_view text);
+
+}  // namespace groundrules
+
+#endif  // GROUNDRULES_CHECKS_CODE_CHECKS_H_

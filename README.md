@@ -1,10 +1,12 @@
 # bedrock
 
 Small C++ libraries for programs that talk to Linux: system calls with typed
-descriptors, `absl::Status` helpers, child processes and `/proc`. They depend
-on Abseil. With them come the tools they are built with, for other projects to
-use too: a pinned LLVM toolchain, a clang-tidy lint, proofs of functions by
-crux-llvm, and tests that run as root in a virtual machine of their own.
+descriptors, `absl::Status` helpers, child processes and `/proc`. They depend on
+Abseil. With them come the tools they are built with, for other projects to use
+too: a pinned LLVM toolchain, a clang-tidy lint, proofs of functions by
+crux-llvm, and tests that run as root in a virtual machine of their own. So do
+the [rules that russ's projects share](groundrules/README.md), which every
+project that uses bedrock follows.
 
 bedrock was part of [dircachefs](https://github.com/eatnumber1/dircachefs).
 
@@ -99,15 +101,14 @@ Without these lines Bazel takes the machine's compiler, without a word. Add
 `@llvm_release//:bin/clang-format`.
 
 The toolchain, the lint, the proofs and the rules for guests run no program of
-the machine. What needs a shell, as the build of a kernel does, is a `debian_shell`
-(`third_party/debian/debian_shell.bzl`): it has a pinned Debian's programs at `/usr`
-and `/bin`. That takes a user namespace, as Bazel's own sandbox does.
-Each tool of LLVM, crux-llvm
-and z3 is started by a small static program, `third_party/llvm/launcher.h`, with
-the C library of `@llvm_release`. So an action that runs
-`@llvm_release//:bin/llvm-nm` also needs the target `@llvm_release//:llvm-nm`:
-the program, the launcher and the libraries. `//tools:run_program.bzl` is a
-genrule without a shell.
+the machine. What needs a shell, as the build of a kernel does, is a
+`debian_shell` (`third_party/debian/debian_shell.bzl`): it has a pinned Debian's
+programs at `/usr` and `/bin`. That takes a user namespace, as Bazel's own
+sandbox does. Each tool of LLVM, crux-llvm and z3 is started by a small static
+program, `third_party/llvm/launcher.h`, with the C library of `@llvm_release`.
+So an action that runs `@llvm_release//:bin/llvm-nm` also needs the target
+`@llvm_release//:llvm-nm`: the program, the launcher and the libraries.
+`//tools:run_program.bzl` is a genrule without a shell.
 
 A dependency's `.bazelrc` is not read. The flags of this one, every warning as
 an error among them, are yours to copy.
@@ -139,15 +140,15 @@ style_checks_test(
 )
 ```
 
-The three lists are your own, and may be empty but for a comment. The lint judges
-the C++ of each package in `findings`, and every header of your project that it
-includes. The names of your directories do not matter. **A package that is not
-in `findings` passes unread**, so name each one.
+The three lists are your own, and may be empty but for a comment. The lint
+judges the C++ of each package in `findings`, and every header of your project
+that it includes. The names of your directories do not matter. **A package that
+is not in `findings` passes unread**, so name each one.
 
 Your code lies in one namespace, or a few, which hold no other but `syscalls`,
 for wrappers named as the manual names them. Say which in your `.bazelrc`:
 
-```
+```text
 build --@bedrock//tools/style_matchers:namespaces=your_project
 ```
 
@@ -159,7 +160,7 @@ To approve macros of your own, have a `.clang-tidy` too: the lint asks
 `.clang-tidy` which macro names it may pass. Copy the one here, export it from
 your root package, and name it in your `.bazelrc`:
 
-```
+```text
 build --@bedrock//tools/style_matchers:clang_tidy_config=//:.clang-tidy
 ```
 
@@ -241,8 +242,8 @@ a header.
 
 A test that needs root, a disk or a kernel of its own runs in a guest, which
 QEMU boots for that test alone. The kernels (Linux 6.12, 6.18 and the latest),
-QEMU and the guest's programs are pinned and built by Bazel, so the machine needs
-nothing, not even KVM.
+QEMU and the guest's programs are pinned and built by Bazel, so the machine
+needs nothing, not even KVM.
 
 ```starlark
 load("@bedrock//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
@@ -256,12 +257,13 @@ qemu_cc_test(
 )
 ```
 
-The first disk is `TEST_TMPDIR`. `root_test` runs on Linux 6.18. `root_test_6_12` and
-`root_test_latest` run it on the others, when asked for by name.
+The first disk is `TEST_TMPDIR`. `root_test` runs on Linux 6.18.
+`root_test_6_12` and `root_test_latest` run it on the others, when asked for by
+name.
 
 - `programs` puts programs of yours in the guest, each at `/test/data/NAME`.
-- `qemu_test` runs a shell script instead, `guest/NAME.sh` of your package, in an
-  image that `guest_initramfs` makes with your programs and links to them.
+- `qemu_test` runs a shell script instead, `guest/NAME.sh` of your package, in
+  an image that `guest_initramfs` makes with your programs and links to them.
   `rootfs` gives it a Debian root file system.
 - `uml = True` adds a test on User-Mode Linux, whose clock can jump ahead while
   the guest waits.
@@ -290,7 +292,8 @@ for `rootfs` from the Debian packages that you choose with `rules_distroless` in
 your `MODULE.bazel`. `bash` and `coreutils` have to be among them.
 
 The macros' comments say the rest. `examples/no_daemon` has a test of three file
-systems, and `test/other_module` the use from another module, with packages of its own.
+systems, and `test/other_module` the use from another module, with packages of
+its own.
 
 A module that has no such test fetches no kernel, QEMU or Debian package.
 
@@ -299,12 +302,13 @@ A module that has no such test fetches no kernel, QEMU or Debian package.
 ```bash
 bazel test //...
 cd test/other_module && bazel test //...
+cd examples/rules && bazel test //...
 ```
 
-Both run on BuildBuddy where `~/.bazelrc` has a key and `common --config=remote`
+All run on BuildBuddy where `~/.bazelrc` has a key and `common --config=remote`
 ([buildbuddy.bazelrc](buildbuddy.bazelrc)), and on the machine otherwise.
 
-CI (`.github/workflows/ci.yml`) runs both on each pull request and on `main`, on
+CI (`.github/workflows/ci.yml`) runs them on each pull request and on `main`, on
 BuildBuddy if the repository has the secret `BUILDBUDDY_API_KEY`. Its check
 `guests` has the tests in virtual machines, and `guests-asan`, `guests-ubsan`,
 `guests-msan` and `guests-tsan` have those of `test/qemu` in a sanitizer build.
@@ -312,38 +316,58 @@ Without the key they run none of them and pass with a warning. The tests with
 the tag `requires-root` need root, which they have there. On a machine, run them
 with `--strategy=TestRunner=local --run_under="sudo -E"`.
 
-`--config=asan`, `--config=ubsan`, `--config=msan` and `--config=tsan` build with
-a sanitizer. CI runs the libraries' tests with each, and those in virtual
+`--config=asan`, `--config=ubsan`, `--config=msan` and `--config=tsan` build
+with a sanitizer. CI runs the libraries' tests with each, and those in virtual
 machines (`test/bedrock`) with the first three. MemorySanitizer needs a C++
 library built with it (`third_party/libcxx_msan`), which another module can use
 too.
 
-`bazel coverage //bedrock/... //test/bedrock/... //tools/...` measures which lines
-and branches the tests run. CI's check `coverage` fails if that falls below
-`tools/coverage/floor.txt`, if no test measures a file that the floor doesn't
-name, or if a change lowers the floor or adds such a name. When tests raise it,
-raise the floor to what the check prints. Another project can use the same
-program, `@bedrock//tools/coverage:coverage_floor`, on its own report.
+`bazel coverage //bedrock/... //test/bedrock/... //tools/...` measures which
+lines and branches the tests run. CI's check `coverage` fails if that falls
+below `tools/coverage/floor.txt`, if no test measures a file that the floor
+doesn't name, or if a change lowers the floor or adds such a name. When tests
+raise it, raise the floor to what the check prints. Another project can use the
+same program, `@bedrock//tools/coverage:coverage_floor`, on its own report.
 
-The tests of the libraries that need root, a disk or a kernel of their own are in
-`test/bedrock` and run in virtual machines. `proc_status_test` is still in
+The tests of the libraries that need root, a disk or a kernel of their own are
+in `test/bedrock` and run in virtual machines. `proc_status_test` is still in
 dircachefs, because it reads through a class of fusewire's.
 
-The rules that the lint cites are in `docs/`. They are copies from dircachefs,
-and some of their links lead to files that are only there.
+## The rules
+
+`docs/rules/` has the rules for agents and code that russ's projects share, and
+`checks/`, `commits/`, `grows/`, `groundrules/` and `weakens/` the programs that
+check them. **A project that uses bedrock uses these too**:
+[groundrules/README.md](groundrules/README.md) says how. They were a repository
+of their own, [groundrules](https://github.com/eatnumber1/groundrules), up to
+its commit `7c297659f2cd`.
+
+bedrock follows them itself. `AGENTS.md` and the index are generated. After a
+change of a rule or of `docs/rules/_agents.md`:
+
+```bash
+bazel build //:agents //:rules_index
+install -m 644 bazel-bin/agents.md AGENTS.md
+install -m 644 bazel-bin/rules_index.md docs/rules/index.md
+```
+
+The rules that `OWN_RULES` in `BUILD.bazel` names, and `docs/style.md`, are not
+shared. The lint cites them. They are copies from dircachefs, and some of their
+links lead to files that are only there.
 
 ## Submitting a change
 
 Changes reach `main` through [Mergify](https://docs.mergify.com/merge-queue/)'s
-merge queue (`.mergify.yml`). When a pull request is reviewed and its checks
-`bedrock`, `guests`, `other-module` and `coverage` pass, put the label `submit`
-on it. The queue tests it on top of `main` and of the pull requests ahead of it,
-and submits its commits by a rebase: each keeps its message, but its id changes.
-So it holds only its own commits, each fit for `main`.
+merge queue (`.mergify.yml`). When a pull request is reviewed and the
+checks that `.mergify.yml` names pass, put the label `submit` on it. The queue
+tests it on top of `main` and of the pull requests ahead of it, and submits its
+commits by a rebase: each keeps its message, but its id changes. So it holds
+only its own commits, each fit for `main`.
 
-- A push takes the label off (`.github/workflows/submit-label.yml`). Set it again
-  once the new commits are reviewed and that run has ended. If the run failed, run
-  it again first: until it passes, the queue doesn't take the pull request.
+- A push takes the label off (`.github/workflows/submit-label.yml`). Set it
+  again once the new commits are reviewed and that run has ended. If the run
+  failed, run it again first: until it passes, the queue doesn't take the pull
+  request.
 - CI fails if that rebase would give other files than the branch has, as when a
   merge commit resolved a conflict. Rebase the branch on `main` then.
 - The queue takes no pull request from a fork, because its tests could read the
