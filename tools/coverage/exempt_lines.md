@@ -10,6 +10,8 @@ program links. Write a `|` in a cell as `\|`.
 
 | File | Text of the line | Reason |
 |---|---|---|
+| `tools/base/waitexit.c` | `(no coverage record)` | it runs in guests alone (`//test/qemu:waitexit_test`), which the coverage run leaves out |
+| `tools/base/testutil.c` | `(no coverage record)` | it runs in guests alone, which the coverage run leaves out |
 | `tools/coverage/diff_coverage_main.cc` | `ReadEnvironment()` | it fails only where a process cannot read its own `/proc/self/environ` |
 | `tools/coverage/unchanged_lines_main.cc` | `ReadEnvironment()` | it fails only where a process cannot read its own `/proc/self/environ` |
 | `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::optional<Entry> entry, Read(top));` | the walk to the agent has just read this entry, and read it well; it fails here only if the kernel fails between the two reads |

@@ -10,6 +10,7 @@
 #include <sys/inotify.h>
 #include <sys/pidfd.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/vfs.h>
 #include <unistd.h>
 
@@ -243,20 +244,55 @@ static struct counters read_counters(const char *path, char *text,
   return (struct counters){path, text};
 }
 
+/* A call that a process is in, as /proc/PID/syscall tells it. */
+struct call {
+  const char *pid;
+  long number;
+  unsigned long long first; /* its first argument */
+};
+
+/* Into `path`, the file of the first argument of `call`, as this process can
+ * name it: a descriptor in the calls a freeze holds, but for a truncate(2),
+ * whose path is read from the memory of the process. (Empty if that cannot be
+ * read.) There /proc/self is the process, and not this one. */
+static void name_file(struct call call, char *path, size_t size) {
+  static const char self[] = "/proc/self/";
+  char mem[64];
+  char text[256] = "";
+  ssize_t n;
+  int fd;
+
+  if (call.number != SYS_truncate) {
+    snprintf(path, size, "/proc/%s/fd/%llu", call.pid, call.first);
+    return;
+  }
+  snprintf(mem, sizeof(mem), "/proc/%s/mem", call.pid);
+  fd = open(mem, O_RDONLY | O_CLOEXEC);
+  if (fd != -1) {
+    n = pread(fd, text, sizeof(text) - 1, (off_t)call.first);
+    text[n > 0 ? n : 0] = '\0';
+    close(fd);
+  }
+  if (strncmp(text, self, sizeof(self) - 1) == 0)
+    snprintf(path, size, "/proc/%s/%s", call.pid, text + sizeof(self) - 1);
+  else
+    snprintf(path, size, "%s", text);
+}
+
 /* What the main thread of process `pid` is in, into `where`: its state, and the
- * syscall and the file of its first argument, a descriptor in the calls a
- * freeze holds. Whether it sleeps uninterruptibly there and that file is on the
- * device `dev`: by device, since dcfs reaches the backing tree through a clone
- * of SOURCE's mount, whose descriptors /proc shows from the clone's root. */
+ * syscall and the file of its first argument (name_file). Whether it sleeps
+ * uninterruptibly there and that file is on the device `dev`: by device, since
+ * dcfs reaches the backing tree through a clone of SOURCE's mount, whose
+ * descriptors /proc shows from the clone's root. */
 static int held_on(const char *pid, dev_t dev, char *where, size_t size) {
-  char path[64];
+  char path[512];
   char text[4096];
   char state[64] = "gone";
   char file[256] = "";
   char *args;
   const char *line;
   struct stat st;
-  long call;
+  struct call call = {.pid = pid};
   ssize_t n;
 
   snprintf(path, sizeof(path), "/proc/%s/status", pid);
@@ -267,12 +303,13 @@ static int held_on(const char *pid, dev_t dev, char *where, size_t size) {
              line + 7);
   snprintf(path, sizeof(path), "/proc/%s/syscall", pid);
   read_text(path, text, sizeof(text));
-  call = strtol(text, &args, 10);
-  snprintf(path, sizeof(path), "/proc/%s/fd/%llu", pid,
-           strtoull(args, NULL, 16));
+  call.number = strtol(text, &args, 10);
+  call.first = strtoull(args, NULL, 16);
+  name_file(call, path, sizeof(path));
   n = readlink(path, file, sizeof(file) - 1);
   file[n > 0 ? n : 0] = '\0';
-  snprintf(where, size, "%s in syscall %ld, fd -> %s", state, call, file);
+  snprintf(where, size, "%s in syscall %ld, fd -> %s", state, call.number,
+           file);
   return state[0] == 'D' && stat(path, &st) == 0 && st.st_dev == dev;
 }
 
