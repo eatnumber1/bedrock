@@ -76,4 +76,30 @@ cc_binary(
     ],
 )
 
+# Linked statically, because the test is the fake git too: a link to it runs
+# from another directory.
+cc_test(
+    name = "format_main_test",
+    size = "small",
+    srcs = ["format_main_test.cc"],
+    data = [
+        ":buildifier",
+        ":format",
+    ],
+    env = {"BUILDIFIER": "$(rootpath :buildifier)"},
+    linkstatic = True,
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
 style_findings_here()

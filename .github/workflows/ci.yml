@@ -79,6 +79,7 @@ jobs:
       # them whatever they changed: a conflict that one resolved, say. On the
       # queue's own pull requests this makes the rebase that will be submitted.
       - name: Check that a rebase gives the files that are tested
+        id: rebase
         if: ${{ github.event_name == 'pull_request' }}
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -87,6 +88,7 @@ jobs:
           cd "$RUNNER_TEMP/rebased"
           git -c user.name=ci -c user.email=ci@localhost rebase --keep-base --no-fork-point origin/main
           git diff --exit-code --stat "$HEAD_SHA" HEAD
+          echo "head=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
       # Into ~/.bazelrc, where buildbuddy.bazelrc looks for it, and nowhere else.
       - name: Use BuildBuddy if there is a key
         id: buildbuddy
@@ -149,6 +151,22 @@ jobs:
       - name: Check the whole tree
         if: ${{ !cancelled() && (matrix.name == 'bedrock' || matrix.name == 'rules-example') }}
         run: bazel run --noshow_progress @bedrock//checks:tree_checks
+      # The commits as the queue will submit them.
+      - name: Check the message of each commit
+        if: ${{ !cancelled() && steps.rebase.outcome == 'success' && matrix.name == 'bedrock' }}
+        env:
+          HEAD_SHA: ${{ steps.rebase.outputs.head }}
+        run: bazel run --noshow_progress //commits:commit_subjects -- "origin/main..$HEAD_SHA"
+      - name: Check that each weakened test has a reason
+        if: ${{ !cancelled() && steps.rebase.outcome == 'success' && matrix.name == 'bedrock' }}
+        env:
+          HEAD_SHA: ${{ steps.rebase.outputs.head }}
+        run: bazel run --noshow_progress //weakens:weakens_tool -- --base=origin/main --last="$HEAD_SHA" --config=weakens.conf
+      - name: Check that each longer list of exceptions has a reason
+        if: ${{ !cancelled() && steps.rebase.outcome == 'success' && matrix.name == 'bedrock' }}
+        env:
+          HEAD_SHA: ${{ steps.rebase.outputs.head }}
+        run: bazel run --noshow_progress //grows:grows_tool -- --first="$(git rev-list --reverse "origin/main..$HEAD_SHA" | head -1)" --last="$HEAD_SHA"
       # Only main writes it: what a pull request built is not for others to use.
       - name: Save Bazel's disk cache
         if: ${{ !cancelled() && steps.buildbuddy.outputs.used != 'true' && !startsWith(matrix.name, 'guests') && github.ref == 'refs/heads/main' }}
@@ -183,7 +201,9 @@ jobs:
         if: ${{ steps.buildbuddy.outputs.used == 'true' }}
         run: |
           bazel coverage --noshow_progress --keep_going --build_tests_only -- \
-            //bedrock/... //test/bedrock/... //tools/... -//tools/base/...
+            //bedrock/... //test/bedrock/... //tools/... -//tools/base/... \
+            //checks/... //commits/... //format/... //groundrules/... //grows/... \
+            //test/checks/... //weakens/...
       - name: Compare the report with the floor
         if: ${{ steps.buildbuddy.outputs.used == 'true' }}
         shell: bash  # which fails if any program of a pipe does
