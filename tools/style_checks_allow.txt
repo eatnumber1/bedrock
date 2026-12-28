@@ -86,6 +86,17 @@ bedrock/ret_check.h|RetCheckStreamable|pointer_without_nullability|1
 bedrock/ret_check_test.cc|CheckFalseInStatusOrFunction|cppcoreguidelines-avoid-magic-numbers|1
 bedrock/ret_check_test.cc|CheckOkPropagatesFailure|performance-unnecessary-copy-initialization|1
 bedrock/ret_check_test.cc|EvaluatedOnce|cppcoreguidelines-avoid-magic-numbers|1
+# absl's VLOG declares them in its own expansion (log_impl.h, vlog_config.h).
+bedrock/sqlite.cc|Statement::Step|const_local_value|2
+bedrock/sqlite.cc|Statement::Step|pointer_without_nullability|2
+# SQLite's table of system calls holds C functions, and gives and takes them as
+# its sqlite3_syscall_ptr.
+bedrock/sqlite_files_at.cc|<file scope>|function_pointer|12
+bedrock/sqlite_files_at.cc|Generic|function_pointer|1
+bedrock/sqlite_files_at.cc|Own|function_pointer|1
+bedrock/sqlite_files_at.cc|StatAt|function_pointer|1
+bedrock/sqlite_files_at_test.cc|FakeUnix|function_pointer|2
+bedrock/sqlite_files_at_test.cc|TEST|function_pointer|2
 bedrock/status.cc|ProducedByDcfs|status_dropped|1
 bedrock/status.cc|StatusCodeToErrno|misc-include-cleaner|1
 bedrock/status_test.cc|ExpectHelper|cppcoreguidelines-avoid-magic-numbers|1
