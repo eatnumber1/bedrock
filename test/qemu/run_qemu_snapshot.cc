@@ -44,7 +44,7 @@ constexpr std::string_view kDisk = "virtio-blk-device,drive=snapshot-run";
 constexpr int kMonitorDescriptor = 3;
 
 // QEMU while it saves its guest: the process, and its monitor's protocol
-// (docs/interop/qmp-spec.rst of QEMU 10.0): a line of JSON for each command,
+// (qmp-spec.rst in QEMU 10.0's documentation): a line of JSON for each command,
 // answer and event.
 class SavingQemu {
  public:

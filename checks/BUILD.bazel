@@ -1007,6 +1007,41 @@ cc_test(
 )
 
 cc_library(
+    name = "cited_files",
+    srcs = ["cited_files.cc"],
+    hdrs = ["cited_files.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":comment_text",
+        ":kernel_paths",
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "cited_files_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cited_files_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":cited_files",
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "line_citations",
     srcs = ["line_citations.cc"],
     hdrs = ["line_citations.h"],
@@ -1052,6 +1087,7 @@ cc_library(
     deps = [
         ":binary_files",
         ":check_names",
+        ":cited_files",
         ":comment_names",
         ":exceptions_lib",
         ":licence_checks",

@@ -79,6 +79,7 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = "a.cc",
      .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
              "// GoneThing.\n"},
+    {.check = "cited_files", .path = "a.md", .text = "See docs/gone.md.\n"},
     {.check = "explicit_test_tier",
      .path = "BUILD.bazel",
      .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
@@ -132,6 +133,15 @@ TEST(TreeChecks, RefusesAProjectThatDoesNotRunTheChecks) {
 
 TEST(TreeChecks, ALinkMayNameASharedRule) {
   EXPECT_THAT(Refused({{"docs/rules/style/a.md", "[shared](shared.md)\n"}}),
+              IsEmpty());
+}
+
+// No proof, and none tried: as above.
+TEST(TreeChecks, APageMayNameAFileOfAModuleBelow) {
+  SourceTree tree({{".bazelrc", absl::StrCat(kLicence, kAspect)},
+                   {"tools/b.md", "See tools/example/MODULE.bazel.\n"}},
+                  {}, {"tools/example/MODULE.bazel"});
+  EXPECT_THAT(TextsOfRealRules(TreeChecks(tree, SourceTree({}), {}, {})),
               IsEmpty());
 }
 

@@ -219,6 +219,8 @@ Those of the whole tree are:
 - `explicit_test_tier`: a test in a BUILD or .bzl file that does not give [its
   size and its timeout](/docs/rules/style/test-tiers.md), or a guest test
   that gives a timeout;
+- `cited_files`: prose or a comment that names a file of the project [that is
+  not there](/docs/rules/style/cite-by-symbol.md);
 - `kernel_citation_form`: prose or a comment that cites [a line of the
   kernel](/docs/rules/style/kernel-citation-form.md), or a copy of the kernel
   on a developer's machine;

@@ -22,11 +22,14 @@ class SourceTree {
   // for a file that a check may name and not read.
   using Files = absl::btree_map<std::string, std::optional<std::string>>;
 
-  // `binaries` names the files that git holds for binary.
-  explicit SourceTree(Files files, absl::btree_set<std::string> binaries = {});
+  // `binaries` names the files that git holds for binary, and `nested` those
+  // that WithoutNestedModules left out.
+  explicit SourceTree(Files files, absl::btree_set<std::string> binaries = {},
+                      absl::btree_set<std::string> nested = {});
 
   const Files &files() const { return files_; }
   const absl::btree_set<std::string> &binaries() const { return binaries_; }
+  const absl::btree_set<std::string> &nested() const { return nested_; }
 
   bool IsFile(std::string_view path) const;
 
@@ -40,6 +43,7 @@ class SourceTree {
  private:
   Files files_;
   absl::btree_set<std::string> binaries_;
+  absl::btree_set<std::string> nested_;
 };
 
 // Reads the files that `paths` names below the directory `root`. A path whose
@@ -80,7 +84,7 @@ std::optional<std::string_view> NearestPackage(const SourceTree &tree,
                                                std::string_view path);
 
 // `tree` without the files of the Bazel modules below its root: a directory
-// that has a MODULE.bazel, and all below it.
+// that has a MODULE.bazel, and all below it. Only their names are kept.
 SourceTree WithoutNestedModules(const SourceTree &tree);
 
 }  // namespace groundrules

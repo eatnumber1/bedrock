@@ -27,8 +27,11 @@
 
 namespace groundrules {
 
-SourceTree::SourceTree(Files files, absl::btree_set<std::string> binaries)
-    : files_(std::move(files)), binaries_(std::move(binaries)) {}
+SourceTree::SourceTree(Files files, absl::btree_set<std::string> binaries,
+                       absl::btree_set<std::string> nested)
+    : files_(std::move(files)),
+      binaries_(std::move(binaries)),
+      nested_(std::move(nested)) {}
 
 bool SourceTree::IsFile(std::string_view path) const {
   return files_.contains(path);
@@ -121,14 +124,17 @@ SourceTree WithoutNestedModules(const SourceTree &tree) {
     }
   }
   SourceTree::Files files = tree.files();
-  absl::erase_if(files, [&modules](const auto &file) {
-    return IsBelowOneOf(file.first, modules);
+  absl::btree_set<std::string> nested;
+  absl::erase_if(files, [&modules, &nested](const auto &file) {
+    if (!IsBelowOneOf(file.first, modules)) return false;
+    nested.insert(file.first);
+    return true;
   });
   absl::btree_set<std::string> binaries = tree.binaries();
   absl::erase_if(binaries, [&modules](std::string_view path) {
     return IsBelowOneOf(path, modules);
   });
-  return SourceTree(std::move(files), std::move(binaries));
+  return SourceTree(std::move(files), std::move(binaries), std::move(nested));
 }
 
 }  // namespace groundrules
