@@ -63,6 +63,8 @@ test/checks/BUILD.bazel | -Wno-error | nothing, as a command line that a test ma
 test/checks/BUILD.bazel | -Wno-error | nothing, as a command line that a test makes up | -Wno-error= of one warning is refused
 test/checks/BUILD.bazel | -w | nothing, as a command line that a test makes up | it is refused
 test/checks/BUILD.bazel | -w | nothing, as a command line that a test makes up | it is refused before -Weverything too
+test/checks/BUILD.bazel | -w | nothing, as a command line that a test makes up | it is allowed for a dependency's source
+test/checks/BUILD.bazel | -w | nothing, as a command line that a test makes up | it is refused for our source beside a dependency's
 test/checks/BUILD.bazel | -w | //test/checks:a_program_that_warns, which nobody builds | the test of what refuses it
 tools/blocking/testonly/BUILD.bazel | -Wno-missing-prototypes | //tools/blocking/testonly:example | nothing declares or calls the examples
 tools/blocking/testonly/BUILD.bazel | -Wno-weak-vtables | //tools/blocking/testonly:example | a class of the examples has its table there

@@ -185,6 +185,28 @@ host_programs_found(
         lacks = lacks,
     )
     for name, (judge, argv, lacks) in {
+        "a_source_of_ours": (
+            "compile",
+            [
+                "-w",
+                "-c",
+                "tools/external/a.c",
+            ],
+            [
+                "layering_check",
+                "-Weverything",
+                "-Werror",
+            ],
+        ),
+        "a_source_of_a_dependency": (
+            "compile",
+            [
+                "-w",
+                "-c",
+                "external/sqlite3+/sqlite3.c",
+            ],
+            [],
+        ),
         "all_warnings": (
             "warnings",
             [
