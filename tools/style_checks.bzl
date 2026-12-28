@@ -421,13 +421,13 @@ def _shadow(r, build):
         name = name,
         testonly = True,
         target_compatible_with = select({
-            Label("//tools/build_settings:msan_build"): ["@platforms//:incompatible"],
-            Label("//tools/build_settings:tsan_build"): ["@platforms//:incompatible"],
+            Label("//tools/build_settings:msan_build"): [Label("@platforms//:incompatible")],
+            Label("//tools/build_settings:tsan_build"): [Label("@platforms//:incompatible")],
             Label("//tools/build_settings:asan_build"): (
-                ["@platforms//:incompatible"] if build in ("msan", "tsan") else []
+                [Label("@platforms//:incompatible")] if build in ("msan", "tsan") else []
             ),
             Label("//tools/build_settings:ubsan_build"): (
-                ["@platforms//:incompatible"] if build in ("msan", "tsan") else []
+                [Label("@platforms//:incompatible")] if build in ("msan", "tsan") else []
             ),
             "//conditions:default": [],
         }),
