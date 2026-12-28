@@ -18,7 +18,7 @@ table says otherwise. The header has the details.
 | Target | What it is for |
 | --- | --- |
 | `syscalls` | One wrapper for each system call, in the namespace `syscalls`: a status that carries the errno, and `FileDescriptor` (`fd.h`), which owns a descriptor and gives no `int`. Also typed `ioctl` requests (`ioctl_requests.h`) and the clock of file times (`file_clock.h`) |
-| `syscalls_process` | The same for processes and sockets: `fork`, `execve`, `posix_spawn`, `waitpid`, `kill`, `socket` |
+| `syscalls_process` | The same for processes and sockets: `fork`, `execve`, `posix_spawn`, `waitpid`, `kill`, `socket`, `ustat` |
 | `thread` | A thread with a name and CPUs of its own, whose failure to start is a status |
 | `blocking_pool` | Threads for calls that block, as many as there are such calls ([design](/bedrock/blocking_pool.md)) |
 | `status` | An errno in an `absl::Status` and back, builders for new errors, `LogIfFailed` for a failure that is nobody's to return |
