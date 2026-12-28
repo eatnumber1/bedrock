@@ -55,8 +55,8 @@ rule about one project stays in that project. Those that `OWN_RULES` of the root
    From then on `//:agents_current_test` fails when the page is stale, and
    `//:agents_rules_test` when a rule is not in the language, contradicts
    another or repeats one.
-6. Turn the checks on (the sections below): the line in `.bazelrc`, and the
-   steps of CI.
+6. Turn the checks on (the sections below): the lines in `.bazelrc` and
+   `REPO.bazel`, and the steps of CI.
 
 A rule changes for a project when the project moves its pin of bedrock
 and installs the page again. New rules come with it: nobody has to name them.
@@ -244,7 +244,28 @@ warning](/docs/rules/style/warnings-are-errors.md) or [an
 exception](/docs/rules/style/no-exceptions.md) pass: each compile has
 `-Weverything`, `-Werror` and `-fno-exceptions`, and each link has
 `-Wl,--fatal-warnings`. A project sets them in its `.bazelrc`, as
-[ours](/.bazelrc) does.
+[ours](/.bazelrc) does. Each compile also has Bazel's `layering_check`, with
+which a source that includes the header of a library that its target does not
+[name in `deps`](/docs/rules/style/include-what-you-use.md) does not compile. A
+project turns that on in a file `REPO.bazel` in its root, for all its packages
+and for no other project's:
+
+```starlark
+repo(features = ["layering_check"])
+```
+
+Some libraries of other projects have no headers of their own, because those are
+of a private library below them. `exported_headers`
+([exported_headers.bzl](/tools/exported_headers.bzl)) makes a library of ours
+that has them:
+
+```starlark
+exported_headers(
+    name = "blake3",
+    dep = "@blake3",
+    headers = ["blake3.h"],
+)
+```
 
 A project whose own program reads its files can call `SourceChecks` of
 `@bedrock//checks:source_checks_lib` or `TreeChecks` of

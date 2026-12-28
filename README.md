@@ -111,7 +111,7 @@ So an action that runs `@llvm_release//:bin/llvm-nm` also needs the target
 `//tools:run_program.bzl` is a genrule without a shell.
 
 A dependency's `.bazelrc` is not read. The flags of this one, every warning as
-an error among them, are yours to copy.
+an error among them, are yours to copy, and so is `REPO.bazel`.
 
 ### The lint
 

@@ -4,6 +4,7 @@
 load(
     "//checks:compile_flags.bzl",
     "exception_problems",
+    "header_problems",
     "link_problems",
     "refused_flags",
     "warning_problems",
@@ -11,6 +12,7 @@ load(
 
 _PROBLEMS = {
     "exceptions": exception_problems,
+    "headers": header_problems,
     "link": link_problems,
     "warnings": warning_problems,
 }

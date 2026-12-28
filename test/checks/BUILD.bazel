@@ -7,6 +7,7 @@ load("@rules_cc//cc:cc_shared_library.bzl", "cc_shared_library")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_import", "cc_library")
 load("//checks:linked_licenses.bzl", "licenses")
 load("//third_party/debian:debian_packages.bzl", "debian_files")
+load("//tools:exported_headers.bzl", "exported_headers")
 load("//tools:run_program.bzl", "run_program")
 load(":compile_flags_test.bzl", "command_line_judged", "flags_refused")
 load(":host_programs_test.bzl", "host_programs_found", "runs", "writes_script")
@@ -282,6 +283,40 @@ host_programs_found(
             ],
             [],
         ),
+        "headers_of_direct_dependencies": (
+            "headers",
+            [
+                "-fmodules-strict-decluse",
+                "-c",
+                "a.cc",
+            ],
+            [],
+        ),
+        "headers_of_any_dependency": (
+            "headers",
+            [
+                "-c",
+                "a.cc",
+            ],
+            ["layering_check"],
+        ),
+        "headers_of_any_dependency_in_c": (
+            "headers",
+            [
+                "-c",
+                "a.c",
+            ],
+            ["layering_check"],
+        ),
+        # Bazel gives an assembler file no such flag.
+        "headers_of_an_assembler_file": (
+            "headers",
+            [
+                "-c",
+                "a.S",
+            ],
+            [],
+        ),
         "a_strict_link": (
             "link",
             ["-Wl,--fatal-warnings"],
@@ -360,6 +395,20 @@ flags_refused(
         "in a CppLink, -Wl,--fatal-warnings does not hold",
     ],
     target = ":a_program_that_warns",
+)
+
+# Manual too: it takes back what REPO.bazel sets.
+cc_library(
+    name = "a_library_that_declares_no_header",
+    srcs = ["throws.cc"],
+    features = ["-layering_check"],
+    tags = ["manual"],
+)
+
+flags_refused(
+    name = "a_library_that_declares_no_header_is_refused",
+    says = ["in a CppCompile, layering_check is off"],
+    target = ":a_library_that_declares_no_header",
 )
 
 flags_refused(
@@ -578,3 +627,41 @@ links_refused(
     name = "a_program_to_ship_links_what_it_may",
     target = ":a_program_to_ship",
 )
+
+# A library of another project whose headers are those of a library below it,
+# and that library's own (//tools:exported_headers.bzl).
+cc_library(
+    name = "a_library_below",
+    hdrs = ["deep.h"],
+)
+
+cc_library(
+    name = "a_library_without_headers",
+    deps = [":a_library_below"],
+)
+
+exported_headers(
+    name = "a_library_with_its_headers",
+    dep = ":a_library_without_headers",
+    headers = ["checks/deep.h"],
+)
+
+exported_headers(
+    name = "a_library_with_a_directory",
+    dep = ":a_library_without_headers",
+    headers = ["test/checks/"],
+)
+
+# Each builds only if deep.h is a header of what it depends on.
+[
+    cc_binary(
+        name = "includes_it_from_" + name,
+        testonly = True,
+        srcs = ["includes_deep.cc"],
+        deps = [":" + name],
+    )
+    for name in [
+        "a_library_with_its_headers",
+        "a_library_with_a_directory",
+    ]
+]
