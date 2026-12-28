@@ -74,6 +74,8 @@ constexpr int kTimesAsLong = 4;
 // chosen: most proofs take seconds, and one that takes longer than this would
 // hold up the presubmit.
 constexpr int kProofSeconds = 30;
+// chosen: the labels of one query, as Linux takes 128 KiB in one argument.
+constexpr size_t kMostLabels = 500;
 // chosen: the tests that a new one is compared with, and those in guests, which
 // take 3 to 60 seconds.
 constexpr size_t kMostTests = 10;
@@ -424,6 +426,11 @@ class Range {
         Query(ProgramsIn(absl::StrCat("rdeps(//..., kind('cc_library', "
                                       "same_pkg_direct_rdeps(",
                                       SetOf(files), ")), 1)"))));
+    absl::erase_if(programs, [&](std::string_view program) {
+      std::string test = TestOf(program);
+      return test == target || !tests_.contains(test);
+    });
+    RETURN_IF_ERROR(LeaveOutRebuilt(files, programs));
     std::vector<std::string> sorted(programs.begin(), programs.end());
     // Those of the package first.
     std::string package = target.substr(0, target.find(':') + 1);
@@ -436,7 +443,6 @@ class Range {
     size_t left_out = 0;
     for (const std::string &program : sorted) {
       std::string test = TestOf(program);
-      if (test == target || !tests_.contains(test)) continue;
       size_t &left = RunsInAGuest(program) ? guests_left : programs_left;
       if (left == 0) {
         ++left_out;
@@ -451,6 +457,39 @@ class Range {
                         " other tests of the same code"));
     }
     return users;
+  }
+
+  // Takes out of `programs` those that the build makes of what a program with
+  // `files` in it wrote. Each mistake would have that made again, such as the
+  // two kernels of bedrock's guests, which take 6 minutes.
+  absl::Status LeaveOutRebuilt(const Names &files, Names &programs) {
+    Names tests;
+    for (const std::string &program : programs) tests.insert(TestOf(program));
+    if (tests.empty()) return absl::OkStatus();
+    std::string has_code =
+        absl::StrCat("rdeps(deps(", SetOf(tests), "), ", SetOf(files), ")");
+    ASSIGN_OR_RETURN(Names all, Query(has_code));
+    ASSIGN_OR_RETURN(Names linked, Query(has_code, {"--notool_deps"}));
+    std::vector<std::string> made;
+    absl::c_set_difference(all, linked, std::back_inserter(made));
+    Names rebuilt;
+    for (size_t at = 0; at < made.size(); at += kMostLabels) {
+      size_t end = std::min(made.size(), at + kMostLabels);
+      Names part(made.begin() + static_cast<ptrdiff_t>(at),
+                 made.begin() + static_cast<ptrdiff_t>(end));
+      ASSIGN_OR_RETURN(Names some, Query(absl::StrCat(
+                                       SetOf(tests), " intersect rdeps(deps(",
+                                       SetOf(tests), "), ", SetOf(part), ")")));
+      rebuilt.merge(some);
+    }
+    if (rebuilt.empty()) return absl::OkStatus();
+    say_(absl::StrCat(
+        "not compared, as programs with this code build what they ",
+        "use: ", rebuilt.size(), " other tests"));
+    absl::erase_if(programs, [&](std::string_view program) {
+      return rebuilt.contains(TestOf(program));
+    });
+    return absl::OkStatus();
   }
 
   // The proofs that are nearest to one of `files` in the graph of the build. If
