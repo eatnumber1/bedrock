@@ -765,6 +765,35 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "termination_signals_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["termination_signals_test.cc"],
+    # The run is every test that makes sigaction fail, so the wrapper has to
+    # fire.
+    args = ["--dcfs_wrappers=suite"],
+    linkopts = ["-Wl,--wrap=sigaction"],
+    deps = [
+        ":syscalls",
+        ":syscalls_process",
+        ":termination_signals",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:wrapper_calls",
+        "@absl//absl/base:log_severity",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/log:log_entry",
+        "@absl//absl/log:log_sink",
+        "@absl//absl/log:log_sink_registry",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A thread whose start can fail (thread.h).
 cc_library(
     name = "thread",
