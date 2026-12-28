@@ -272,6 +272,29 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+# A path as a system call takes it.
+cc_library(
+    name = "path_for_kernel",
+    hdrs = ["path_for_kernel.h"],
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "path_for_kernel_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["path_for_kernel_test.cc"],
+    deps = [
+        ":backing_syscalls",
+        ":path_for_kernel",
+        ":status",
+        ":syscalls",
+        "@absl//absl/status",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The timeout syscalls::poll gives poll(2).
 cc_library(
     name = "poll_timeout",
@@ -467,6 +490,7 @@ cc_library(
         ":escape",
         ":fd_raw",
         ":msan",
+        ":path_for_kernel",
         ":poll_timeout",
         ":ret_check",
         ":span_of",

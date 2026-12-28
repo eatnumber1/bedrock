@@ -203,6 +203,13 @@ It fails with the path from the coroutine to the call. Three things to know:
 - **Some calls that may wait are accepted, each with its reason in that list**:
   a line of the log and the `close` of a descriptor's destructor are two.
 
+### Coroutines that must not compute for long
+
+[`bounded_work_test`](tools/bounded/README.md) proves for a whole program that
+each of its coroutines runs no more than a fixed number of instructions between
+two waits. It fails with the way to each loop, copy or recursion that has no
+maximum.
+
 A call that has to block gives its reason in the code:
 `bedrock::BlockOnPurpose("why", [&] { ... })`.
 

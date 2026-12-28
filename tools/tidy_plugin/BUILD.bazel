@@ -4,19 +4,7 @@
 # clang-tidy loads (//tools:style_checks.bzl).
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
-
-# As the release's clang-tidy is built: with GCC's C++ library, C++17 and
-# without RTTI (llvm.org/docs/CodingStandards.html).
-PLUGIN_COPTS = [
-    # :plugin_api has every directory, in the order it needs, and clang would
-    # drop from that order those it adds itself.
-    "-nostdinc",
-    "-std=c++17",
-    "-fno-rtti",
-    "-fPIC",
-    # A plugin is found by the constructor of a global.
-    "-Wno-global-constructors",
-]
+load(":plugin.bzl", "PLUGIN_COPTS")
 
 cc_library(
     name = "checks",
