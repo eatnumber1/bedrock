@@ -10,6 +10,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
+#include "checks/binary_files.h"
 #include "checks/check_names.h"
 #include "checks/comment_names.h"
 #include "checks/exceptions.h"
@@ -38,6 +39,7 @@ struct TreeCheck {
 // its next pin.
 std::vector<TreeCheck> Checks() {
   return {
+      TreeCheck{.name = kBinaryFiles, .run = BinaryFiles},
       TreeCheck{.name = kCommentNames, .run = CommentNames},
       TreeCheck{.name = kNoTestonlyFriends, .run = NoTestonlyFriends},
       TreeCheck{.name = kRepoLineCitations, .run = RepoLineCitations},

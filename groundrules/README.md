@@ -220,6 +220,9 @@ Those of the whole tree are:
   file of tests](/docs/rules/style/no-test-only-things.md);
 - `repo_line_citations`: prose or a comment that cites a file of the project
   [by a line](/docs/rules/style/cite-by-symbol.md);
+- `binary_files`: a file that git holds for
+  [binary](/docs/rules/style/no-binary-blobs.md). A row for one says when russ
+  approved it: "russ, " and the date;
 - `rule_links`: a rule file or AGENTS.md links a file that does not exist;
 - `source_checks_on`: the project's `.bazelrc` lacks the line given above;
 - `spdx_licenses`: a source that does not

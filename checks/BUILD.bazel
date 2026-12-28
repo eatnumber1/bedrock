@@ -151,6 +151,18 @@ cc_test(
 )
 
 cc_library(
+    name = "binary_files",
+    srcs = ["binary_files.cc"],
+    hdrs = ["binary_files.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+    ],
+)
+
+cc_library(
     name = "exceptions_lib",
     srcs = ["exceptions.cc"],
     hdrs = ["exceptions.h"],
@@ -161,11 +173,13 @@ cc_library(
         "//groundrules:refusal",
         "//grows",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@re2",
     ],
 )
 
@@ -980,6 +994,7 @@ cc_library(
     hdrs = ["tree_checks.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":binary_files",
         ":check_names",
         ":comment_names",
         ":exceptions_lib",
