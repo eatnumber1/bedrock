@@ -75,6 +75,7 @@ void RunQemuCalls::SetUp() {
   ASSERT_OK_AND_ASSIGN(Environment ambient, EnvironmentOfThisProcess());
   environment_ = ambient.Without("DCFS_NOISY")
                      .Without("DCFS_SEED")
+                     .Without("TEST_RUN_NUMBER")
                      .Without("DCFS_FORCE_CPUS")
                      .Without("DCFS_FORCE_TCG")
                      .Without("DCFS_PIN_NON_SMT")

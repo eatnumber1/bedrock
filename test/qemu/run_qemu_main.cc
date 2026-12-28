@@ -301,6 +301,10 @@ absl::StatusOr<std::string> Boot::KnobWords() {
   if (host_.Get("DCFS_WALFRAMES") == "1") {
     absl::StrAppend(&words, " dcfs_walframes=1");
   }
+  // Which of --runs_per_test this is. The kernel gives init a word that it does
+  // not know as a variable.
+  std::string run = host_.Get("TEST_RUN_NUMBER");
+  if (!run.empty()) absl::StrAppend(&words, " TEST_RUN_NUMBER=", run);
   return words;
 }
 

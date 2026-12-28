@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# A program that is built with planted mistakes. It is not beside the code of
+# the planter, because that runs in the build, where no coverage is counted.
+load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(
+    default_testonly = True,
+)
+
+# A program with planted mistakes, which the test runs (plant_probe_main.cc).
+cc_binary(
+    name = "plant_probe",
+    srcs = ["plant_probe_main.cc"],
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:whole_file",
+        "//tools/own_mistakes:switched_mistakes",
+        "@absl//absl/status",
+    ],
+)
+
+run_binary(
+    name = "planted_probe_source",
+    outs = ["planted_probe.cc"],
+    args = ["$(execpath planted_probe.cc)"],
+    tool = ":plant_probe",
+)
+
+cc_binary(
+    name = "planted_probe",
+    srcs = ["planted_probe.cc"],
+)
+
+cc_test(
+    name = "planted_probe_test",
+    size = "small",
+    srcs = ["planted_probe_test.cc"],
+    data = [":planted_probe"],
+    deps = [
+        "//bedrock:subprocess",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()
