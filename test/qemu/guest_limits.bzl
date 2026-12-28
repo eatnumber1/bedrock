@@ -90,6 +90,7 @@ GUEST_LIMITS = {
     "//test/qemu:pressure_probe_test": ("long", 108, 4.9, 282.1, "2026-12-25", "plain"),
     "//test/qemu:quiet_kernel_test": ("moderate", 165, 16.6, 44.6, "2026-12-19", "plain"),
     "//test/qemu:run_qemu_verdict_cc_test": ("long", 91, 31.8, 187.3, "2026-12-25", "plain"),
+    "//test/qemu:sanitizer_trap_test": ("short", 5, 4.9, 7.2, "2026-12-28", "asan"),
     "//test/qemu:scsi_disks_test": ("short", 99, 4.3, 13.7, "2026-12-19", "plain"),
     "//test/qemu:shard_test": ("short", 86, 4.2, 18.5, "2026-12-19", "plain"),
     "//test/qemu:testutil_seedfile_test": ("short", 1, 6.0, 6.0, "2026-12-24", "plain"),

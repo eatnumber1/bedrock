@@ -213,10 +213,13 @@ void GuestInit::ExportSettings() {
   // that in $TEST_TMPDIR, and holds it open: no disk of a test may have it.
   tools_.Export("TMPDIR", "/tmp");
   tools_.ExportDefault("TSAN_OPTIONS", "halt_on_error=1:symbolize=0");
-  // A leak check needs ptrace, which the guest does not have.
-  tools_.ExportDefault("ASAN_OPTIONS", "detect_leaks=0");
+  // A leak check needs ptrace, which the guest does not have. handle_sigill:
+  // libc++'s bounds checks (_LIBCPP_HARDENING_MODE) trap, and the sanitizer
+  // then prints the stack of the trap.
+  tools_.ExportDefault("ASAN_OPTIONS", "detect_leaks=0:handle_sigill=1");
   // An exit status that cannot be taken for the test's own.
-  tools_.ExportDefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1");
+  tools_.ExportDefault("UBSAN_OPTIONS",
+                       "print_stacktrace=1:halt_on_error=1:handle_sigill=1");
   // The kernel gives its first process none, and the C library's own default
   // lacks /sbin, where mount(8) looks for its helpers.
   tools_.ExportDefault(

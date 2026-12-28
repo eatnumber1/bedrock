@@ -2073,6 +2073,22 @@ cc_test(
     ],
 )
 
+# A trap is reported with its stack in a sanitizer build (handle_sigill in
+# guest/init_main.cc).
+qemu_cc_test(
+    name = "sanitizer_trap_test",
+    size = "small",
+    srcs = ["guest/sanitizer_trap_test.cc"],
+    kernel_series = "it checks the options of a sanitizer, not a kernel",
+    target_compatible_with = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["@googletest//:gtest_main"],
+)
+
 # Step 5.18: disks behind the one virtio-scsi controller (a disk-spec named
 # sd<letter>) are found by LUN (/dev/dcfs-scsi/sd<letter>: the kernel's own
 # names are in probe order) with the sizes the spec gave, and the first is the
