@@ -73,6 +73,7 @@
 #include "bedrock/file_clock.h"
 #include "bedrock/ioctl_fuse_backing_open.h"
 #include "bedrock/msan.h"
+#include "bedrock/path_for_kernel.h"
 #include "bedrock/poll_timeout.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
@@ -86,7 +87,7 @@ extern "C" int capset(cap_user_header_t header, cap_user_data_t data);
 
 namespace bedrock::syscalls {
 
-absl::Status close(FileDescriptor fd) {
+absl::Status close(FileDescriptor &&fd) {
   // Failure of close is not recoverable... we must leak the fd.
   int fd_i = FdAccess::Release(std::move(fd));
   if (::close(fd_i) == -1) {
@@ -968,27 +969,29 @@ absl::StatusOr<int> call_with_fd(const FileDescriptor &fd,
 
 absl::StatusOr<FileDescriptor> openat(DirFd dirfd, std::string_view pathname,
                                       int flags, mode_t mode) {
-  int new_fd = ::openat(FdAccess::Get(dirfd), std::string(pathname).c_str(),
-                        flags | O_CLOEXEC, mode);
+  std::string path_str = PathForKernel(pathname);
+  int new_fd =
+      ::openat(FdAccess::Get(dirfd), path_str.c_str(), flags | O_CLOEXEC, mode);
   if (new_fd == -1) {
     return ErrnoToStatus(errno,
                          absl::StrFormat("openat(%d, %s)", FdAccess::Get(dirfd),
-                                         EscapeBytes(pathname)));
+                                         EscapeBytes(path_str)));
   }
   return FdAccess::Wrap(new_fd);
 }
 
 absl::StatusOr<FileDescriptor> openat2(DirFd dirfd, std::string_view pathname,
                                        int flags, uint64_t resolve) {
+  std::string path_str = PathForKernel(pathname);
   struct open_how how = {.flags = static_cast<uint64_t>(flags | O_CLOEXEC),
                          .mode = 0,
                          .resolve = resolve};
   int64_t new_fd = ::syscall(SYS_openat2, FdAccess::Get(dirfd),
-                             std::string(pathname).c_str(), &how, sizeof(how));
+                             path_str.c_str(), &how, sizeof(how));
   if (new_fd == -1) {
     return ErrnoToStatus(
         errno, absl::StrFormat("openat2(%d, %s)", FdAccess::Get(dirfd),
-                               EscapeBytes(pathname)));
+                               EscapeBytes(path_str)));
   }
   return FdAccess::Wrap(static_cast<int>(new_fd));
 }
@@ -1065,7 +1068,7 @@ absl::StatusOr<off_t> lseek(const FileDescriptor &fd, off_t offset,
 
 absl::StatusOr<struct statx> statx(DirFd dirfd, std::string_view path,
                                    int flags, unsigned int mask) {
-  std::string path_str(path);
+  std::string path_str = PathForKernel(path);
   struct statx buf{};
   int ret = ::statx(FdAccess::Get(dirfd), path_str.c_str(), flags, mask, &buf);
   if (ret == -1) return ErrnoToStatus(errno, "statx");
@@ -1203,8 +1206,8 @@ absl::Status utimensat(DirFd dirfd, std::string_view path,
 
 absl::Status linkat(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd,
                     std::string_view newpath, int flags) {
-  std::string oldpath_str(oldpath);
-  std::string newpath_str(newpath);
+  std::string oldpath_str = PathForKernel(oldpath);
+  std::string newpath_str = PathForKernel(newpath);
   if (::linkat(FdAccess::Get(olddirfd), oldpath_str.c_str(),
                FdAccess::Get(newdirfd), newpath_str.c_str(), flags) == -1) {
     return ErrnoToStatus(errno, "linkat");
@@ -1213,7 +1216,7 @@ absl::Status linkat(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd,
 }
 
 absl::Status unlinkat(DirFd dirfd, std::string_view path, int flags) {
-  std::string path_str(path);
+  std::string path_str = PathForKernel(path);
   if (::unlinkat(FdAccess::Get(dirfd), path_str.c_str(), flags) == -1) {
     return ErrnoToStatus(errno, "unlinkat");
   }
@@ -1222,8 +1225,8 @@ absl::Status unlinkat(DirFd dirfd, std::string_view path, int flags) {
 
 absl::Status renameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd,
                        std::string_view newpath, unsigned int flags) {
-  std::string oldpath_str(oldpath);
-  std::string newpath_str(newpath);
+  std::string oldpath_str = PathForKernel(oldpath);
+  std::string newpath_str = PathForKernel(newpath);
   if (::renameat2(FdAccess::Get(olddirfd), oldpath_str.c_str(),
                   FdAccess::Get(newdirfd), newpath_str.c_str(), flags) == -1) {
     return ErrnoToStatus(errno, "renameat2");
@@ -1250,8 +1253,8 @@ absl::Status mknodat(DirFd dirfd, std::string_view path, mode_t mode,
 
 absl::Status symlinkat(std::string_view target, DirFd newdirfd,
                        std::string_view linkpath) {
-  std::string target_str(target);
-  std::string linkpath_str(linkpath);
+  std::string target_str = PathForKernel(target);
+  std::string linkpath_str = PathForKernel(linkpath);
   if (::symlinkat(target_str.c_str(), FdAccess::Get(newdirfd),
                   linkpath_str.c_str()) == -1) {
     return ErrnoToStatus(errno, "symlinkat");
