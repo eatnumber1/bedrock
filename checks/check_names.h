@@ -34,6 +34,8 @@ inline constexpr std::string_view kRepoLineCitations = "repo_line_citations";
 inline constexpr std::string_view kRepositoryRulesReproducible =
     "repository_rules_reproducible";
 inline constexpr std::string_view kRuleLinks = "rule_links";
+inline constexpr std::string_view kSharedOwnershipWithoutReason =
+    "shared_ownership_without_reason";
 inline constexpr std::string_view kShellInTheTree = "shell_in_the_tree";
 inline constexpr std::string_view kShrinkOnlyMarkers = "shrink_only_markers";
 inline constexpr std::string_view kSourceChecksOn = "source_checks_on";
@@ -72,6 +74,7 @@ inline std::vector<std::string_view> CheckNames() {
           kRepoLineCitations,
           kRepositoryRulesReproducible,
           kRuleLinks,
+          kSharedOwnershipWithoutReason,
           kShellInTheTree,
           kShrinkOnlyMarkers,
           kSourceChecksOn,

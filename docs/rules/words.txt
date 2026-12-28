@@ -78,6 +78,7 @@ term block comment : comment
 term blocks
 term boolean
 term borrowed descriptor
+term borrowed object : object
 term boundary
 term branch
 term brief
@@ -348,6 +349,7 @@ term image
 term important field
 term imported source file
 term impossible case
+term immutable object : object
 term include block
 term indirect dependency
 term infallible syscall
@@ -666,6 +668,7 @@ term setup
 term several calls
 term sharded test
 term shared list
+term shared ownership
 term shared state
 term shebang
 term shell
@@ -682,6 +685,7 @@ term simple shell command
 term simplest design
 term single commit
 term single dependency
+term single owner
 term single parameterized test
 term single syscall
 term single test target
