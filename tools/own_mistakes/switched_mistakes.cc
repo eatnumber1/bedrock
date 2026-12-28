@@ -15,6 +15,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/strip.h"
 #include "re2/re2.h"
 #include "tools/style/cxx_text.h"
@@ -385,7 +386,8 @@ class Finder {
 // BuildBuddy takes a crash, or too much work or memory, for a failure of its
 // own, so a mistake that leads to one ends the program as a failed test does.
 //
-// chosen: 5 seconds and 256 MiB, as a unit test needs less than a tenth.
+// chosen: 256 MiB, as a unit test needs less than a tenth.
+constexpr std::string_view kWork = "rlimit work = {};";
 constexpr std::string_view kSwitch =
     R"code(#pragma clang diagnostic ignored "-Weverything"
 #ifndef PLANTED_MISTAKE_
@@ -440,7 +442,7 @@ inline int StartPlanted_() {
     sigaction(crash, &ends, nullptr);
   }
   std::set_new_handler([] { _exit(1); });
-  rlimit work = {5, 10};
+  rlimit work = {};
   setrlimit(RLIMIT_CPU, &work);
   rlimit data = {rlim_t{1} << 28, rlim_t{1} << 28};
   setrlimit(RLIMIT_DATA, &data);
@@ -567,13 +569,16 @@ std::vector<SwitchedMistake> FindMistakes(std::string_view text) {
 }
 
 std::string WithSwitches(std::string_view text,
-                         std::span<const SwitchedMistake> mistakes) {
+                         std::span<const SwitchedMistake> mistakes,
+                         int cpu_seconds) {
   std::vector<SwitchedMistake> sorted(mistakes.begin(), mistakes.end());
   absl::c_stable_sort(
       sorted, [](const SwitchedMistake &a, const SwitchedMistake &b) {
         return std::tuple(a.start, b.end) < std::tuple(b.start, a.end);
       });
-  return absl::StrCat(kSwitch,
+  std::string limit =
+      absl::StrCat("rlimit work = {", cpu_seconds, ", ", cpu_seconds + 5, "};");
+  return absl::StrCat(absl::StrReplaceAll(kSwitch, {{kWork, limit}}),
                       Rewrite(text, {.start = 0, .end = text.size()}, sorted));
 }
 
