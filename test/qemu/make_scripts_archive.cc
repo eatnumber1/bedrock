@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// make_scripts_archive [--script=NAME] --list=FILE --out=FILE [--systemd]
+// make_scripts_archive [--script=NAME] --list=FILE --out=FILE
 // [--rare=NAME]... [--helper=NAME]... FILE...:
 // the guest scripts a test needs, from all of them (FILE...). Writes the
 // archive of what the guest gets after the image to --out, compressed with
@@ -45,7 +45,6 @@ struct Options {
   std::vector<std::string> paths;
   absl::btree_set<std::string> rare;
   std::vector<std::string> helpers;
-  bool systemd = false;
 };
 
 Options ParseArguments(const std::vector<std::string> &args) {
@@ -62,8 +61,6 @@ Options ParseArguments(const std::vector<std::string> &args) {
       options.rare.emplace(argument);
     } else if (absl::ConsumePrefix(&argument, "--helper=")) {
       options.helpers.emplace_back(argument);
-    } else if (argument == "--systemd") {
-      options.systemd = true;
     } else {
       options.paths.emplace_back(argument);
     }
@@ -114,8 +111,7 @@ int main(int argc, char **argv) {
     provided.insert(name);
   }
   absl::StatusOr<dcfs::GuestClosureScripts> scripts =
-      dcfs::GuestClosureScriptsFor(*texts, options.script, options.systemd,
-                                   helper_bytes);
+      dcfs::GuestClosureScriptsFor(*texts, options.script, helper_bytes);
   if (!scripts.ok()) return Fail(scripts.status().ToString());
   absl::Status helpers =
       dcfs::CheckGuestHelpers(*texts, scripts->list, options.rare, provided);

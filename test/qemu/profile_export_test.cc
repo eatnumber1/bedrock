@@ -94,8 +94,8 @@ TEST_F(ProfileExportTest, EveryUnreadableProfileIsNamed) {
 
 TEST_F(ProfileExportTest, AMergeThatFailsIsAnError) {
   Profile("a.profraw", "no merge");
-  EXPECT_THAT(Export(), StatusIs(absl::StatusCode::kInternal,
-                                 HasSubstr("merge failed")));
+  EXPECT_THAT(Export(),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("merge failed")));
 }
 
 TEST_F(ProfileExportTest, AnExportThatFailsIsAnError) {
@@ -110,9 +110,8 @@ TEST_F(ProfileExportTest, AnArtifactFailsTheRunAndIsNamed) {
   absl::Status status = Export();
   std::string said = testing::internal::GetCapturedStderr();
   EXPECT_THAT(status, StatusIs(absl::StatusCode::kDataLoss));
-  EXPECT_THAT(
-      said,
-      HasSubstr("\nbedrock/a.cc:9 line count 18446744073709551615\n"));
+  EXPECT_THAT(said,
+              HasSubstr("\nbedrock/a.cc:9 line count 18446744073709551615\n"));
 }
 
 TEST(NameSourcesInTree, OnlyTheCompilationDirectoryIsTakenOff) {
@@ -127,6 +126,12 @@ TEST(UnderflowArtifacts, AreTheCountsFromHalfOfTheRangeOf32BitsOn) {
                                  "SF:b.cc\nBRDA:4,1,2,4294967295\n"),
               ElementsAre("a.cc:2 line count 2147483648",
                           "b.cc:4 branch 1.2 count 4294967295"));
+}
+
+TEST(UnderflowArtifacts, ARecordThatLacksItsCountIsNamed) {
+  EXPECT_THAT(UnderflowArtifacts("SF:a.cc\nDA:1\nDA:1,x\nBRDA:1,0,0\n"),
+              ElementsAre("a.cc: no count: DA:1", "a.cc:1 line count x",
+                          "a.cc: no count: BRDA:1,0,0"));
 }
 
 TEST(UnderflowArtifacts, OtherRecordsHaveNoCount) {

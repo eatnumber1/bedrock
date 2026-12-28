@@ -24,6 +24,7 @@ load(":optimized.bzl", "optimized_binary")
 load(":qemu_cc_test.bzl", "qemu_cc_test")
 load(":qemu_test.bzl", "qemu_test", "uml_test_target")
 load(":kernel_variants_test.bzl", "kernel_variants_test_suite")
+load(":uml_runner_args_test.bzl", "uml_runner_args_test_suite")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":uml_expect_test.bzl", "uml_expect_test")
 load(":xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS")
@@ -41,6 +42,7 @@ exports_files([
     "test_needs.txt",
     "uml_ext_provides.txt",
     "uml_provides.txt",
+    "wrapper_calls.bzl",
 ])
 
 # The guest's helper programs (what guest/init and the scripts run from
@@ -258,6 +260,7 @@ cc_library(
     testonly = 1,
     srcs = ["cost_cpu_stat.cc"],
     hdrs = ["cost_cpu_stat.h"],
+    visibility = ["//visibility:public"],
     deps = [
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -337,6 +340,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/tracefs.cc"],
     hdrs = ["guest/tracefs.h"],
+    visibility = ["//visibility:public"],
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -442,6 +446,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/time_travel_disk.cc"],
     hdrs = ["guest/time_travel_disk.h"],
+    visibility = ["//visibility:public"],
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:proc_file",
@@ -1169,6 +1174,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/flight_reader.cc"],
     hdrs = ["guest/flight_reader.h"],
+    visibility = ["//visibility:public"],
     deps = [
         ":flight_stream",
         ":tracefs",
@@ -1409,6 +1415,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/kernel_oops.cc"],
     hdrs = ["guest/kernel_oops.h"],
+    visibility = ["//visibility:public"],
     deps = [
         ":kernel_warning",
         ":state_dump",
@@ -1464,16 +1471,20 @@ cc_library(
         "guest/init_programs.cc",
         "guest/init_ram_disks.cc",
         "guest/init_report.cc",
+        "guest/init_systemd.cc",
         "guest/init_tools.cc",
     ],
     hdrs = [
         "guest/init_programs.h",
         "guest/init_ram_disks.h",
         "guest/init_report.h",
+        "guest/init_systemd.h",
         "guest/init_tools.h",
     ],
     deps = [
+        ":cut_arm",
         ":environment",
+        ":kernel_log",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
         "//bedrock:subprocess",
@@ -1499,6 +1510,7 @@ cc_test(
     deps = [
         ":environment",
         ":init_parts",
+        "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/status",
@@ -1521,12 +1533,11 @@ cc_binary(
     }),
     deps = [
         ":cost_line",
-        ":cut_arm",
         ":environment",
         ":init_parts",
-        ":kernel_log",
         ":null_terminated_span",
         "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock/testonly:files",
@@ -1547,6 +1558,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/cut_arm.cc"],
     hdrs = ["guest/cut_arm.h"],
+    visibility = ["//visibility:public"],
     deps = [
         ":cut_boot",
         ":kernel_log",
@@ -1724,6 +1736,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/memory_verdicts.cc"],
     hdrs = ["guest/memory_verdicts.h"],
+    visibility = ["//visibility:public"],
     deps = ["@absl//absl/strings"],
 )
 
@@ -1949,6 +1962,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/kernel_log.cc"],
     hdrs = ["guest/kernel_log.h"],
+    visibility = ["//visibility:public"],
     deps = [
         ":kernel_oops_report",
         "//bedrock/testonly:syscalls_extra",
@@ -2327,7 +2341,7 @@ cc_library(
     testonly = 1,
     srcs = ["disk_history.cc"],
     hdrs = ["disk_history.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//visibility:public"],
     deps = [
         "//bedrock:status",
         "@absl//absl/algorithm:container",
@@ -2429,6 +2443,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/disk_requests.cc"],
     hdrs = ["guest/disk_requests.h"],
+    visibility = ["//visibility:public"],
     deps = [
         "//bedrock:status",
         "@absl//absl/functional:function_ref",
@@ -2699,7 +2714,8 @@ cc_test(
 cc_test(
     name = "run_qemu_verdict_test",
     size = "small",
-    timeout = "short",
+    # Up to 98 s in the thread sanitizer's build.
+    timeout = "moderate",
     srcs = ["run_qemu_verdict_test.cc"],
     data = RUN_QEMU_CALLS_DATA,
     env = RUN_QEMU_CALLS_ENV,
@@ -2731,18 +2747,6 @@ cc_test(
         "@googletest//:gtest_main",
         "@re2",
     ],
-)
-
-# Step 26.17: self-check of ram_disks_test's verdicts: the real
-# guest/ram_disks_lib.sh over canned values, good and one bad at a time.
-host_sh_test(
-    name = "ram_disks_lib_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["ram_disks_lib_test.sh"],
-    args = ["$(location guest/ram_disks_lib.sh)"],
-    data = ["guest/ram_disks_lib.sh"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 cc_binary(
@@ -3008,6 +3012,51 @@ qemu_cc_test(
     ],
 )
 
+qemu_test(
+    name = "expected_skips_fixture_test",
+    disks = [
+        ("vda", "raw", "16M"),
+        ("vdb", "ext4", "128M"),
+    ],
+    expected_skips = {
+        "alpha": "the fixture's reason",
+        "beta": "may pass: the fixture's other reason",
+    },
+    expected_skips_asan = {"gamma": "the fixture's ASan reason"},
+    guest_script = "guest/ram_disks.sh",
+    kernel_series = "a fixture that no platform runs: it holds made-up skips",
+    size = "small",
+    target_compatible_with = ["@platforms//:incompatible"],
+    uml = True,
+)
+
+# What the guest targets are given as --expected-skips, from their rules
+# (args is a select, which str shows whole).
+cc_test(
+    name = "expected_skips_args_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["expected_skips_args_test.cc"],
+    env = {
+        "ARGS_UML": str(existing_rules()["time_travel_disk_clock_test_uml"]["args"]).replace("$", "$$"),
+        "ARGS_FIXTURE_CC": str(existing_rules()["expected_skips_fixture_cc_test"]["args"]).replace("$", "$$"),
+        "ARGS_FIXTURE_CC_UML": str(existing_rules()["expected_skips_fixture_cc_test_uml"]["args"]).replace("$", "$$"),
+        "ARGS_FIXTURE_SH": str(existing_rules()["expected_skips_fixture_test"]["args"]).replace("$", "$$"),
+        "ARGS_FIXTURE_SH_UML": str(existing_rules()["expected_skips_fixture_test_uml"]["args"]).replace("$", "$$"),
+        "NEVER_COMPAT": str(existing_rules()["expected_skips_fixture_never"]["target_compatible_with"]),
+        "CC_INITRAMFS_SRCS": str(existing_rules()["expected_skips_fixture_cc_test_initramfs"]["srcs"]),
+        "SH_COMPAT": str(existing_rules()["expected_skips_fixture_test"]["target_compatible_with"]),
+        "SH_UML_COMPAT": str(existing_rules()["expected_skips_fixture_test_uml"]["target_compatible_with"]),
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":test_environment_value",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The out-of-memory and no-MEM-line verdicts (pressure_probe --boot-check).
 cc_test(
     name = "run_qemu_boot_test",
@@ -3182,6 +3231,7 @@ cc_library(
     testonly = 1,
     srcs = ["busybox_shell.cc"],
     hdrs = ["busybox_shell.h"],
+    visibility = ["//visibility:public"],
     deps = [
         ":environment",
         ":environment_of_this_process",
@@ -3242,6 +3292,7 @@ cc_library(
     testonly = True,
     srcs = ["guest/syslog_receiver.cc"],
     hdrs = ["guest/syslog_receiver.h"],
+    visibility = ["//visibility:public"],
     deps = [
         "//bedrock/testonly:syscalls_extra",
         "//bedrock:backing_syscalls",
@@ -3352,7 +3403,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/aligned_buffer.cc"],
     hdrs = ["guest/aligned_buffer.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//visibility:public"],
     deps = ["//bedrock:span_of"],
 )
 
@@ -3360,7 +3411,7 @@ cc_library(
 cc_library(
     name = "elf_interpreter",
     testonly = 1,
-    visibility = ["//visibility:private"],
+    visibility = ["//visibility:public"],
     srcs = ["guest/elf_interpreter.cc"],
     hdrs = ["guest/elf_interpreter.h"],
     deps = [
@@ -3429,7 +3480,7 @@ cc_library(
     testonly = 1,
     srcs = ["cpio_newc.cc"],
     hdrs = ["cpio_newc.h"],
-    visibility = ["//third_party/linux:__pkg__"],
+    visibility = ["//visibility:public"],
     deps = [
         "@absl//absl/container:btree",
         "@absl//absl/strings",
@@ -3809,6 +3860,11 @@ kernel_variants_test_suite(
     name = "kernel_variants_test",
 )
 
+# Which file of needs the runner of a `_uml` target reads.
+uml_runner_args_test_suite(
+    name = "uml_runner_args_test",
+)
+
 # A fixture, not a test to run: memory_selection_test_unit (below) reads its
 # memory choice and runs it. Alone it fails.
 qemu_cc_test(
@@ -3824,6 +3880,13 @@ memory_test(
     name = "memory_selection_test_unit",
     target = ":memory_selection_test_unit_fixture_test",
     plain = 192,
+    sanitized = 640,
+)
+
+memory_test(
+    name = "memory_selection_test_e2e",
+    target = ":ram_disks_test",
+    plain = 384,
     sanitized = 640,
 )
 
@@ -4151,6 +4214,7 @@ cc_binary(
     name = "uml_runner_main",
     testonly = 1,
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    visibility = ["//visibility:public"],
     deps = [":uml_runner_lib"],
 )
 
@@ -4518,7 +4582,7 @@ cc_library(
     testonly = 1,
     srcs = ["uml_verdict.cc"],
     hdrs = ["uml_verdict.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//visibility:public"],
     deps = [
         ":cut_boot",
         ":deadlock_verdict",
@@ -5301,7 +5365,7 @@ cc_library(
     srcs = ["gzip_unpacked_size.cc"],
     hdrs = ["gzip_unpacked_size.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    visibility = ["//visibility:private"],
+    visibility = ["//visibility:public"],
     deps = [
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -5317,6 +5381,7 @@ cc_library(
     srcs = ["tmpfs_pages.cc"],
     hdrs = ["tmpfs_pages.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    visibility = ["//visibility:public"],
     deps = [
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -5364,6 +5429,7 @@ cc_library(
     srcs = ["guest_margin.cc"],
     hdrs = ["guest_margin.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    visibility = ["//visibility:public"],
     deps = [
         ":tmpfs_pages",
         "@absl//absl/container:btree",

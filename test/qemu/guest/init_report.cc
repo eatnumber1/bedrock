@@ -26,7 +26,9 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/files.h"
+#include "test/qemu/guest/cut_arm.h"
 #include "test/qemu/guest/init_tools.h"
+#include "test/qemu/guest/kernel_log.h"
 
 namespace dcfs {
 namespace {
@@ -105,6 +107,16 @@ std::string ScanKernelLog(const InitTools &tools) {
   int status = tools.Run({"kernel_oops"});
   if (status == 0) return "";
   return absl::StrCat("KERNEL-OOPS: kernel_oops status ", status);
+}
+
+void SayKernelFailures(const InitTools &tools) {
+  absl::StatusOr<std::string> log = KernelLog();
+  if (log.ok()) {
+    for (const std::string &line : OutOfMemoryLines(*log)) Say(line);
+  } else {
+    LogIfFailed(log, "the kernel's lines about memory it ran out of");
+  }
+  if (std::string failed = ScanKernelLog(tools); !failed.empty()) Say(failed);
 }
 
 void DumpProfiles(const InitTools &tools,

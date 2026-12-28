@@ -215,6 +215,13 @@ def _series_impl(ctx):
         ["//test/env:kernel_6_12_shrinker", "//test/env:kernel_latest_shrinker"],
         [v["kernel"] for v in series["variants"]],
     )
+
+    # Another repository names the same kernel through this one's name.
+    asserts.equals(
+        env,
+        series,
+        kernel_series("t", "@bedrock//test/env:kernel_shrinker", ["x"], None, "p"),
+    )
     return unittest.end(env)
 
 def _off_reason_impl(ctx):

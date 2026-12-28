@@ -264,7 +264,10 @@ The first disk is `TEST_TMPDIR`. `root_test` runs on Linux 6.18. `root_test_6_12
 - `uml = True` adds a test on User-Mode Linux, whose clock can jump ahead while
   the guest waits.
 - `tables` takes your `guest_tables`: how long each test took, for its time
-  limit. Without them it is Bazel's longest.
+  limit. Without them it is Bazel's longest. Their `needs` names the file that
+  says what a test on User-Mode Linux needs of it.
+- `kernel_facts_test` runs a test on each kernel. If your tests have a macro of
+  their own over `qemu_cc_test`, give it as `macro`.
 
 A guest can also make files for a build. `guest_run` runs a script with its
 `inputs` in `/in`, and the build gets what it leaves in `/out`:

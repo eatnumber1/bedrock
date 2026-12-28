@@ -36,7 +36,13 @@ def _declaration(name, wrappers, args, linkopts):
         ],
     )
 
-def wrapped_qemu_cc_test(name, wrappers, args = [], linkopts = [], **kwargs):
+def wrapped_qemu_cc_test(
+        name,
+        wrappers,
+        args = [],
+        linkopts = [],
+        macro = qemu_cc_test,
+        **kwargs):
     """qemu_cc_test(name, ...) that declares what its wrappers' check covers.
 
     Args:
@@ -44,10 +50,11 @@ def wrapped_qemu_cc_test(name, wrappers, args = [], linkopts = [], **kwargs):
       wrappers: "suite", "scenario" or "off".
       args: the guest arguments; the declaration is put before them.
       linkopts: the binary's linkopts, with the -Wl,--wrap flags.
-      **kwargs: the rest of qemu_cc_test's arguments.
+      macro: qemu_cc_test, or another repository's macro that calls it.
+      **kwargs: the rest of the macro's arguments.
     """
     declared = _declaration(name, wrappers, args, linkopts)
-    qemu_cc_test(
+    macro(
         name = name,
         args = declared.args,
         linkopts = declared.linkopts,
