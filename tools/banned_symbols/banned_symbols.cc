@@ -82,11 +82,16 @@ absl::StatusOr<std::string> Output(groundrules::CommandRunner &runner,
          << result.output;
 }
 
+// The types of a strong definition, and of a weak one: what a header defines is
+// weak in each object that uses it.
+constexpr std::string_view kStrong = "TDBR";
+constexpr std::string_view kWeak = "VW";
+
 // The names that `nm` lists with `option` for the file at `path`, without
-// their version; with `strong`, only those of strong definitions.
+// their version; with `types`, only those of one of these.
 absl::StatusOr<absl::btree_set<std::string>> Names(
     groundrules::CommandRunner &runner, std::string_view nm,
-    std::string_view option, std::string_view path, bool strong) {
+    std::string_view option, std::string_view path, std::string_view types) {
   // nm -P: a name, its type and, for a definition, where it is.
   static const absl::NoDestructor<RE2> kLine(R"((\S+) (\S)(?: .*)?)");
   ASSIGN_OR_RETURN(std::string output,
@@ -97,7 +102,7 @@ absl::StatusOr<absl::btree_set<std::string>> Names(
   std::string_view type;
   for (std::string_view line : absl::StrSplit(output, '\n')) {
     if (!RE2::FullMatch(line, *kLine, &name, &type)) continue;
-    if (strong && !absl::StrContains("TDBR", type)) continue;
+    if (!types.empty() && !absl::StrContains(types, type)) continue;
     names.emplace(name.substr(0, name.find('@')));
   }
   return names;
@@ -156,15 +161,17 @@ class Checker {
       : runner_(runner), tools_(tools), list_(list) {}
 
   absl::Status CheckObject(const std::string &path) {
-    ASSIGN_OR_RETURN(
-        absl::btree_set<std::string> undefined,
-        Names(runner_, tools_.nm, "--undefined-only", path, false));
+    ASSIGN_OR_RETURN(absl::btree_set<std::string> referenced,
+                     Names(runner_, tools_.nm, "--undefined-only", path, ""));
+    ASSIGN_OR_RETURN(absl::btree_set<std::string> inlined,
+                     Names(runner_, tools_.nm, "--defined-only", path, kWeak));
+    referenced.merge(inlined);
     std::string_view origin = OriginOf(path);
     object_ = path;
     code_.clear();
     data_.clear();
     read_ = false;
-    for (const std::string &symbol : undefined) {
+    for (const std::string &symbol : referenced) {
       const BanLine *ban = BanOf(symbol);
       if (ban == nullptr) continue;
       referenced_.insert(symbol);
@@ -182,7 +189,7 @@ class Checker {
   // Judges what the binary defines, after its objects.
   absl::Status CheckBinary(std::string_view path) {
     ASSIGN_OR_RETURN(absl::btree_set<std::string> defined,
-                     Names(runner_, tools_.nm, "--defined-only", path, false));
+                     Names(runner_, tools_.nm, "--defined-only", path, ""));
     for (const std::string &symbol : defined) {
       const BanLine *ban = BanOf(symbol);
       if (ban == nullptr || referenced_.contains(symbol)) continue;
@@ -336,11 +343,12 @@ absl::StatusOr<std::vector<std::string>> UnscannedInputs(
   static const absl::NoDestructor<RE2> kNeeded(
       R"((?s)NeededLibraries \[\n(.*?)\])");
   ASSIGN_OR_RETURN(absl::btree_set<std::string> linked,
-                   Names(runner, tools.nm, "--defined-only", binary, true));
+                   Names(runner, tools.nm, "--defined-only", binary, kStrong));
   std::vector<std::string> inputs;
   for (std::string_view archive : archives) {
-    ASSIGN_OR_RETURN(absl::btree_set<std::string> names,
-                     Names(runner, tools.nm, "--defined-only", archive, true));
+    ASSIGN_OR_RETURN(
+        absl::btree_set<std::string> names,
+        Names(runner, tools.nm, "--defined-only", archive, kStrong));
     if (absl::c_any_of(names, [&](std::string_view name) {
           return linked.contains(name);
         })) {
