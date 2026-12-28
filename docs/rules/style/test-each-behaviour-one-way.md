@@ -33,10 +33,17 @@ then delete our tests. Prefer to use theirs."
 (Reading agreed with the Product session, 2026-12-11, not russ's words:)
 two tests duplicate each other when every assertion one makes about dcfs
 is also made by the other. The mechanism used (which device-mapper target,
-which harness) does not decide it. Partial overlap is not duplication, and
-neither is the same property checked over different operation sequences.
-When the overlap is complete, keep the upstream suite's test and delete
-ours; when ours asserts more, keep ours and do not run the subsumed
-upstream test.
+which harness) does not decide it. Partial overlap is not duplication (but
+see below, of guest tests), and neither is the same property checked over
+different operation sequences. When the overlap is complete, keep the
+upstream suite's test and delete ours; when ours asserts more, keep ours and
+do not run the subsumed upstream test.
+
+**Two guest tests that nearly overlap become one.** When one guest test
+makes all but a few of another's checks, move those checks to it and delete
+the other: each costs the time of a guest. A unit test that overlaps a guest
+test stays: it is fast, and it shows where a fault is. russ, 2026-12-28, to
+this proposal: "Agreed". Two tests with like names are often no such pair:
+the caller, the path into dcfs or the filesystem differs. Read both.
 
 **Mechanically:** none yet.
