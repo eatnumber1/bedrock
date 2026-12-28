@@ -14,8 +14,9 @@
 
 // The static is in the section dcfs_wrappers, which the linker collects
 // whether or not the wrapper ever runs, and its label carries the X of the
-// wrapper's --wrap=X: //tools:wrap_binds_tree_test finds the label in each
-// linked binary, so a --wrap without a counter fails the build.
+// wrapper's --wrap=X: the shared checks (checks/wrap_binds.h)
+// find the label in each linked binary, so a --wrap without a counter fails the
+// build.
 
 // The target declares what its run covers, not the filter's shape:
 // wrapped_qemu_cc_test (wrapper_calls.bzl) passes --dcfs_wrappers=suite

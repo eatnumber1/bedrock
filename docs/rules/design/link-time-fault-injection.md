@@ -1,7 +1,7 @@
 ---
 id: rule-link-time-fault-injection
 kind: local
-mechanized: none
+mechanized: //checks:wraps.bzl
 audience: [author, correctness]
 strength: rule
 section: link-time-fault-injection
@@ -14,9 +14,14 @@ index_text: Syscall fault injection stays link-time (russ, 2026-10-16: "I agree.
 ---
 
 A test must inject a syscall failure with a `--wrap` fake. Each syscall library
-must be a separate Bazel target.
+must be a separate Bazel target. A `--wrap` fake must count each call of the
+`--wrap` fake.
 
 <!-- background -->
+
+The aspect `source_checks` reads the symbols of each program that is linked with
+`--wrap`. The linker ignores a `--wrap` of a name that nothing calls, and the
+test then passes without its fault.
 
 On 2026-10-12 russ approved replacing the link-time `-Wl,--wrap` fakes with
 an injected virtual `Syscalls` class; the

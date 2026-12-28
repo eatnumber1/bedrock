@@ -14,6 +14,7 @@ load(":compile_flags_test.bzl", "command_line_judged", "flags_refused")
 load(":host_programs_test.bzl", "host_programs_found", "runs", "writes_script")
 load(":linked_licenses_test.bzl", "license_judged", "links_refused")
 load(":remote_cpus_test.bzl", "cpus_refused")
+load(":wraps_test.bzl", "wraps_seen")
 
 # What host_programs.bzl has to find. They are manual, because the aspect
 # refuses them.
@@ -744,3 +745,40 @@ exported_headers(
         ),
     ]
 ]
+
+# The flags of a program are its own and those of its libraries.
+cc_library(
+    name = "a_wrapping_library",
+    linkopts = [
+        "-Wl,--wrap=read",
+        "-Wl,-z,now",
+    ],
+)
+
+cc_library(
+    name = "another_wrapping_library",
+    linkopts = ["-Wl,--wrap=openat"],
+)
+
+cc_library(
+    name = "a_library_above_it",
+    implementation_deps = [":another_wrapping_library"],
+    linkopts = ["-Wl,--wrap=write"],
+    deps = [":a_wrapping_library"],
+)
+
+wraps_seen(
+    name = "wraps_of_a_library",
+    target = ":a_library_above_it",
+    wraps = [
+        "-Wl,--wrap=openat",
+        "-Wl,--wrap=read",
+        "-Wl,--wrap=write",
+    ],
+)
+
+wraps_seen(
+    name = "wraps_of_a_library_without_any",
+    target = "//checks:source_checks_lib",
+    wraps = [],
+)
