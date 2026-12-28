@@ -187,7 +187,9 @@ def crux_run(
         flags.append("--entry-point=" + entry)
     crux = CRUX + "/bin/crux-llvm"
     link = _tool("@llvm_release//:bin/llvm-link")
-    seeded = _tool("//bedrock/proof:seeded_z3")
+
+    # Not this tree's, as MODULE.bazel says at proof_runner.
+    seeded = _tool("@proof_runner//bedrock/proof:seeded_z3")
     run_program(
         name = name,
         testonly = True,
@@ -207,7 +209,7 @@ def crux_run(
             "--solver=z3",
             "--no-compile",
         ] + flags + [_path(module)],
-        program = _tool("//bedrock/proof:crux_run"),
+        program = _tool("@proof_runner//bedrock/proof:crux_run"),
         tags = tags,
         target_compatible_with = TARGETS,
         tools = [

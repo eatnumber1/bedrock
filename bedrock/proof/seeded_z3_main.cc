@@ -4,6 +4,9 @@
 // crux-llvm (crux_run.h), which starts a program named z3 and has no option for
 // its seed. It is that program: it becomes the Z3 that $CRUX_RUN_Z3 names, with
 // the seed before the arguments it was given.
+//
+// The proofs run this from @proof_runner, bedrock at a fixed commit: for a
+// change here to reach them, move that pin (MODULE.bazel).
 #include <cstddef>
 #include <span>
 #include <string>

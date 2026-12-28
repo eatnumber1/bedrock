@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+//
+// The proofs run this from @proof_runner, bedrock at a fixed commit: for a
+// change here to reach them, move that pin (MODULE.bazel).
 #include "bedrock/proof/crux_run.h"
 
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
