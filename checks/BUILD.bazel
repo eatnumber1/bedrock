@@ -876,6 +876,41 @@ cc_test(
 )
 
 cc_library(
+    name = "totw_citations",
+    srcs = ["totw_citations.cc"],
+    hdrs = ["totw_citations.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "totw_citations_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["totw_citations_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":source_tree",
+        ":totw_citations",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "testonly_friends",
     srcs = ["testonly_friends.cc"],
     hdrs = ["testonly_friends.h"],
@@ -1200,6 +1235,7 @@ cc_library(
         ":test_tiers",
         ":testonly_friends",
         ":third_party_readmes",
+        ":totw_citations",
         ":tree_refusal",
         ":warning_checks",
         "//groundrules:refusal",
