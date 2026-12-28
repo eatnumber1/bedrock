@@ -1106,9 +1106,9 @@ cc_library(
     testonly = 1,
     hdrs = ["guest/pin_to_cpu.h"],
     deps = [
+        "//bedrock:cpu_set",
         "//bedrock:syscalls_process",
         "@absl//absl/status",
-        "@absl//absl/strings",
     ],
 )
 

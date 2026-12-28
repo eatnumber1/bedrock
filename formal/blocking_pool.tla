@@ -34,14 +34,17 @@ VARIABLES
   work,     \* [Works -> ...]: "new", "waiting", "begun", "done", "withdrawn".
   queue,    \* waiting_: the works that no thread has.
   pc,       \* [Threads -> ...]: where the thread is.  "none" before its start
-            \* and after its join, "begins" until Arrive, "sleeps" in idle_,
-            \* "woken", "looks" when it is about to take the lock for more
-            \* work, "starts" while it starts another, "records" and "refused"
-            \* before it notes how that went, "calls", "leaves" once it is to
-            \* end, "joins" the one that ended before it, "gone".
+            \* and after its join, "begins" until Arrive, "sleeps" once
+            \* idle_ counts it,
+            \* "woken", "looks" from the end of its call (BindNearCaller) until
+            \* it takes the lock for more work, "starts" while it starts
+            \* another, "records" and "refused" before it notes how that went,
+            \* "calls", "leaves" once it is to end, "joins" the one that ended
+            \* before it, "gone".
   has,      \* [Threads -> work]: what it took.
   other,    \* [Threads -> thread]: the one that it started, or joins.
-  idle,     \* idle_: the threads that sleep, the last to do so at the end.
+  idle,     \* idle_free_ and idle_near_: the threads that sleep, the last to
+            \* do so at the end.
   coming,   \* coming_: threads that are started or woken, and have not looked
             \* for work since.
   count,    \* threads_: those that have not left.
@@ -79,13 +82,15 @@ Init ==
 -----------------------------------------------------------------------------
 (* What the pool's user does.                                               *)
 
-\* WakeLatest: the thread that has slept least.
+\* WakeOne.  Any thread that sleeps: which one TakeBestFor takes, by the CPU of
+\* the caller and by who slept last, is a matter of speed.
 Wake ==
   IF idle = <<>> \/ Mistake = "wake nobody"
     THEN UNCHANGED <<idle, pc, coming>>
-    ELSE /\ idle' = SubSeq(idle, 1, Len(idle) - 1)
-         /\ pc' = [pc EXCEPT ![idle[Len(idle)]] = "woken"]
-         /\ coming' = coming + 1
+    ELSE \E t \in Range(idle) :
+           /\ idle' = SelectSeq(idle, LAMBDA sleeper : sleeper # t)
+           /\ pc' = [pc EXCEPT ![t] = "woken"]
+           /\ coming' = coming + 1
 
 Submit(w) ==
   /\ work[w] = "new"
@@ -177,17 +182,18 @@ ArriveRefused(t) ==
   /\ UNCHANGED <<work, queue, has, other, idle, count, handles, last, end,
                  most>>
 
-\* WaitUntilWoken returns because of WakeLatest.
+\* WaitUntilWoken returns because of WakeOne.
 Awake(t) ==
   /\ pc[t] = "woken"
   /\ Look(t, coming - 1)
   /\ UNCHANGED <<other, handles, last, end>>
 
-\* WaitUntilWoken returns because of kIdleTime.  The thread at the bottom has
-\* none.
+\* WaitUntilWoken returns because of kIdleTime.  The only thread that sleeps
+\* goes on.  In the code the first to sleep has no timeout either, until it is
+\* woken.
 TimeOut(t) ==
   /\ pc[t] = "sleeps"
-  /\ \/ idle[1] # t
+  /\ \/ Len(idle) > 1
      \/ Mistake = "all may time out"
   /\ idle' = SelectSeq(idle, LAMBDA sleeper : sleeper # t)
   /\ pc' = [pc EXCEPT ![t] = "leaves"]

@@ -50,6 +50,13 @@ proof(
             old = "T *first = first_;",
         ),
         planted(
+            name = "oldest_taken",
+            src = "//bedrock:intrusive_list.h",
+            check = "taken == expected.Newest()",
+            new = "T *last = first_;",
+            old = "T *last = last_;",
+        ),
+        planted(
             name = "removed_for_nothing",
             src = "//bedrock:intrusive_list.h",
             check = "list.Remove(object) == listed.at(chosen)",
