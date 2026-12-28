@@ -49,3 +49,42 @@ package(default_testonly = True)
         ("wake nobody", "pool_dependent.cfg", "ThreadOnItsWay"),
     ]
 ]
+
+# The tasks of a ComputeQueue.
+[
+    tlc_test(
+        name = config + "_test",
+        size = "medium",
+        timeout = "moderate",
+        srcs = ["compute_queue.tla"],
+        config = config + ".cfg",
+        resources = "default",
+        spec = "MCcompute_queue.tla",
+    )
+    for config in [
+        "compute_each",
+        "compute_mixed",
+    ]
+]
+
+[
+    broken_model(
+        name = "compute_%s_test" % mistake.replace(" ", "_"),
+        size = "medium",
+        timeout = "moderate",
+        srcs = ["compute_queue.tla"],
+        change = {'Mistake = "none"': 'Mistake = "%s"' % mistake},
+        config = "compute_mixed.cfg",
+        resources = "small",
+        spec = "MCcompute_queue.tla",
+        violation = "Invariant %s is violated" % invariant,
+    )
+    for mistake, invariant in [
+        ("a large one waits", "RoomIsUsed"),
+        ("forget who waits", "RoomIsUsed"),
+        ("others pass by", "InOrder"),
+        ("start one", "RoomIsUsed"),
+        ("withdraw keeps the room", "CountsRight"),
+        ("withdraw starts none", "RoomIsUsed"),
+    ]
+]

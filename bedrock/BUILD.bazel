@@ -22,6 +22,7 @@ exports_files(
     [
         "backing_syscalls.cc",
         "cpu_set.h",
+        "compute_line.cc",
         "dirents.h",
         "escape.cc",
         "intrusive_list.h",
@@ -1011,6 +1012,73 @@ wrapped_cc_test(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/synchronization",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Which of the tasks of a compute_queue may start: what a proof can follow.
+cc_library(
+    name = "compute_line",
+    srcs = ["compute_line.cc"],
+    hdrs = ["compute_line.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":intrusive_list",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# Tasks that compute, on the threads of a blocking_pool.
+cc_library(
+    name = "compute_queue",
+    srcs = ["compute_queue.cc"],
+    hdrs = ["compute_queue.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":blocking_pool",
+        ":compute_line",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/synchronization",
+    ],
+)
+
+cc_test(
+    name = "compute_queue_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["compute_queue_test.cc"],
+    deps = [
+        ":blocking_pool",
+        ":compute_line",
+        ":compute_queue",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/synchronization",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Apart, because it replaces what starts a thread for the whole program.
+wrapped_cc_test(
+    name = "compute_queue_refused_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["compute_queue_refused_test.cc"],
+    linkopts = ["-Wl,--wrap=pthread_attr_init"],
+    wrappers = "suite",
+    deps = [
+        ":blocking_pool",
+        ":compute_line",
+        ":compute_queue",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:wrapper_calls",
+        "@absl//absl/base:nullability",
         "@absl//absl/synchronization",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
