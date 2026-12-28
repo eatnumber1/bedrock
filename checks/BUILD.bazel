@@ -1005,6 +1005,7 @@ cc_library(
         ":source_checks_on",
         ":source_tree",
         ":style_calls",
+        ":test_tiers",
         ":testonly_friends",
         ":third_party_readmes",
         ":tree_refusal",
@@ -1258,6 +1259,43 @@ cc_test(
         "//groundrules:refusal",
         "//groundrules:refusal_testonly",
         "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "test_tiers",
+    srcs = ["test_tiers.cc"],
+    hdrs = ["test_tiers.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":starlark",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "test_tiers_test",
+    size = "small",
+    srcs = ["test_tiers_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":source_tree",
+        ":test_tiers",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
