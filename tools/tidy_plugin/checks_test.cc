@@ -94,6 +94,13 @@ TEST(MacroDefinitionTest, AHeaderGuardIsNone) {
                        "#endif  // SOURCE_H_\n",
                        "source.h"),
               IsOkAndHolds(IsEmpty()));
+  // It still guards the whole file.
+  EXPECT_THAT(Reported("#ifndef SOURCE_H_\n"
+                       "int a;\n"
+                       "#define SOURCE_H_\n"
+                       "#endif\n",
+                       "source.h"),
+              IsOkAndHolds(IsEmpty()));
   // The guard of nothing: the file goes on after it.
   EXPECT_THAT(Reported("#ifndef SOURCE_H_\n"
                        "#define SOURCE_H_\n"
@@ -101,6 +108,23 @@ TEST(MacroDefinitionTest, AHeaderGuardIsNone) {
                        "int a;\n",
                        "source.h"),
               IsOkAndHolds(ElementsAre("SOURCE_H_")));
+}
+
+TEST(MacroDefinitionTest, WhatOnlyLooksLikeAHeaderGuardIsReported) {
+  for (std::string_view text : {
+           // It has a value.
+           "#ifndef SOURCE_H_\n#define SOURCE_H_ 4096\n#endif\n",
+           // It is not first in the file.
+           "int a;\n#ifndef SOURCE_H_\n#define SOURCE_H_\n#endif\n",
+           // The #ifndef is of another name.
+           "#ifndef OTHER_H_\n#define SOURCE_H_\n#endif\n",
+           // There is no #ifndef.
+           "#define SOURCE_H_\nint a;\n",
+       }) {
+    EXPECT_THAT(Reported(text, "source.h"),
+                IsOkAndHolds(ElementsAre("SOURCE_H_")))
+        << text;
+  }
 }
 
 TEST(MacroDefinitionTest, AnotherProjectsAreNotReported) {
