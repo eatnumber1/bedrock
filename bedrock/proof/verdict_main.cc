@@ -17,7 +17,7 @@
 namespace {
 
 constexpr size_t kWithoutWhat = 3;  // the program, the mode, the file
-constexpr size_t kWithWhat = 4;
+constexpr size_t kWithWhat = 4;     // and what is proved
 constexpr size_t kMode = 1;
 constexpr size_t kFile = 2;
 constexpr size_t kWhat = 3;

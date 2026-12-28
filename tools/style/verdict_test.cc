@@ -268,13 +268,46 @@ TEST_F(VerdictTest, AnAllowanceDropsTheFindingsOfItsMacro) {
       "RET_CHECK_EQ|exempt|2026-10-19|r|russ\n"
       "STALE|exempt|2026-10-19|r|russ\n"
       "NONE|exempt|2026-10-19||russ\n";
-  EXPECT_THAT(TreeProblems(kMacros),
+  std::string text(kMacros);
+  for (std::string_view name : {"RET_CHECK_EQ", "STALE", "NONE"}) {
+    absl::StrAppend(&text, "./dcfs/a.h:3:9: warning: macro '", name,
+                    "' is defined [bedrock-macro-definition]\n");
+  }
+  EXPECT_THAT(TreeProblems(text),
               ElementsAre(StartsWith("new: dcfs/a.h|<file scope>|"
                                      "cppcoreguidelines-macro-usage|2 "),
                           HasSubstr("the allowance of STALE is stale")));
   EXPECT_THAT(ProblemsIn(kMacros, {"dcfs/a.h"}),
               ElementsAre(StartsWith("new: dcfs/a.h|<file scope>|"
                                      "cppcoreguidelines-macro-usage|2 ")));
+}
+
+constexpr std::string_view kDefinitions =
+    "./dcfs/a.h:3:9: error: macro 'APPROVED' is defined "
+    "[bedrock-macro-definition,-warnings-as-errors]\n"
+    "./dcfs/a.h:4:9: error: macro 'NEW' is defined "
+    "[bedrock-macro-definition,-warnings-as-errors]\n"
+    "external/abseil-cpp+/absl/x.h:1:9: error: macro 'THEIRS' is defined "
+    "[bedrock-macro-definition,-warnings-as-errors]\n";
+
+TEST_F(VerdictTest, AMacroThatNoLineApprovesIsRefused) {
+  lists_.macros = "APPROVED|exempt|2026-10-19||russ\n";
+  auto refusal = AllOf(
+      StartsWith("new: dcfs/a.h|<file scope>|bedrock-macro-definition|1 "),
+      HasSubstr("needs russ's approval"));
+  EXPECT_THAT(TreeProblems(kDefinitions), ElementsAre(refusal));
+  EXPECT_THAT(ProblemsIn(kDefinitions, {"dcfs/a.h"}), ElementsAre(refusal));
+}
+
+TEST_F(VerdictTest, AnApprovedMacroThatNothingDefinesIsStale) {
+  lists_.macros =
+      "APPROVED|exempt|2026-10-19||russ\n"
+      "NEW|third_party|2026-10-19||absl\n"
+      "THEIRS|third_party|2026-10-19||absl\n";
+  EXPECT_THAT(TreeProblems(kDefinitions),
+              ElementsAre(HasSubstr("THEIRS is listed but defined nowhere")));
+  // A part of the tree cannot tell.
+  EXPECT_THAT(ProblemsIn(kDefinitions, {"dcfs/a.h"}), IsEmpty());
 }
 
 TEST_F(VerdictTest, AssertIsAFindingInProductionCodeAlone) {

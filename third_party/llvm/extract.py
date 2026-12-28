@@ -13,7 +13,8 @@ minutes of every pin change. The members matched by SKIP are not written, and
 neither is a link whose target is one of them (`bin/llvm-ml64 -> llvm-ml`
 would dangle); a chain of links that still dangles afterwards is an error. Everything the toolchain uses is kept: clang, lld, the llvm-*
 binutils, llvm-profdata and llvm-cov, clang-tidy, clang-format and
-clang-query, the headers, libc++, libunwind and compiler-rt;
+clang-query, libc++ with its headers, libunwind and compiler-rt, and in
+plugin_api/ the headers that a plugin of clang-tidy needs;
 //third_party/llvm:extract_test checks the list against what toolchains_llvm
 refers to. The repository rule watches this file, so editing the skip list
 refetches the repository.
@@ -61,8 +62,8 @@ SKIP = re.compile(
         r"lib/(liblldb[^/]*|libclang\.so[^/]*|libLTO\.so[^/]*|LLVMPolly\.so"
         r"|libRemarks\.so[^/]*|libmlir_[^/]*)",
         # Headers of the compiler libraries (libc++'s are include/c++).
-        r"include/(llvm|llvm-c|clang|clang-c|mlir|mlir-c|flang|lld|lldb"
-        r"|polly|clang-tidy|clang-include-fixer)(/.*)?",
+        r"include/(clang-c|mlir|mlir-c|flang|lld|lldb"
+        r"|polly|clang-include-fixer)(/.*)?",
         # Tools nothing here runs.
         r"bin/(mlir-[^/]*|flang[^/]*|f18[^/]*|fir-[^/]*|bbc|tco|lldb[^/]*"
         r"|clang-repl|clang-check|clang-doc|clang-change-namespace"
@@ -76,6 +77,12 @@ SKIP = re.compile(
         r"|llvm-profgen|llvm-mca|llvm-rtdyld|llvm-debuginfo-analyzer"
         r"|llvm-ml|sancov|dsymutil|perf2bolt|merge-fdata)",
     ]))
+
+# The headers of clang-tidy's own libraries, for a plugin of it
+# (//tools/tidy_plugin). They are written below PLUGIN_API: toolchains_llvm
+# gives every compile action all of include/.
+PLUGIN_HEADERS = re.compile(r"include/(llvm|llvm-c|clang|clang-tidy)(/.*)?")
+PLUGIN_API = "plugin_api/"
 
 
 # Decoders at once, and the largest block decoded whole in memory (LLVM's are
@@ -301,6 +308,12 @@ def extract_llvm(archive, prefix, out):
                     target is not None and SKIP.fullmatch(target)):
                 skipped += member.size
                 continue
+            if PLUGIN_HEADERS.fullmatch(member.name):
+                if target is not None:
+                    raise ExtractError(
+                        f"{archive}: {member.name} is a link, and the headers"
+                        " of a plugin are moved one by one")
+                member.name = PLUGIN_API + member.name
             kept += 1
             tar.extract(member, out, filter="data")
     if not kept:

@@ -34,6 +34,8 @@ itself uses:
 - `lib/`: the shared libraries the release's binaries link, from pinned Debian
   packages: libstdc++, libgcc_s, zlib and libgmp, and the sysroot's libc,
   libm and loader.
+- `plugin_api/`: the headers a plugin of clang-tidy is compiled against
+  (`:plugin_api`).
 - `bin/NAME` for each program of the release is `launcher` (launcher.h), and
   the program itself is `bin/real/NAME`. The launcher starts it with the loader
   and the libraries of `lib/`, so no program of the release takes the host's.
@@ -61,6 +63,10 @@ _LAUNCHER_HEADER = Label("//third_party/llvm:launcher.h")
 
 # What a program of the release loads from the C library, and the loader.
 _LIBC = ["ld-linux-x86-64.so.2", "libc.so.6", "libm.so.6"]
+
+# The major version of the GCC whose C++ library runtime_debs and
+# plugin_api_debs name.
+_LIBSTDCXX = "14"
 
 # Where _unpack_libc puts them.
 _LIBC_LIB = "libc6/data/usr/lib/x86_64-linux-gnu"
@@ -91,6 +97,28 @@ filegroup(
         "lib/libstdc++.so.6*",
         "lib/libz.so.1*",
     ]),
+    visibility = ["//visibility:public"],
+)
+"""
+
+# What a plugin of clang-tidy (//tools/tidy_plugin) is compiled against: the
+# headers of its libraries, and those of the C++ library that the release's
+# programs are linked with, which is GCC's and not the toolchain's. A plugin
+# has its symbols from the clang-tidy that loads it. The compiler's and the C
+# library's headers are named too: libstdc++ takes <stdlib.h> from the next
+# directory, which would be the toolchain's libc++.
+_PLUGIN_API = """
+cc_library(
+    name = "plugin_api",
+    hdrs = glob(["plugin_api/**"]),
+    includes = [
+        "plugin_api/libstdc++/c++/%s",
+        "plugin_api/libstdc++/x86_64-linux-gnu/c++/%s",
+        "plugin_api/include",
+        "lib/clang/%s/include",
+        "sysroot/usr/include/x86_64-linux-gnu",
+        "sysroot/usr/include",
+    ],
     visibility = ["//visibility:public"],
 )
 """
@@ -310,7 +338,8 @@ def _llvm_distribution_impl(rctx):
     template = _with_runtime_libs(rctx.read(_BUILD_TEMPLATE))
     rctx.file("BUILD.bazel", template.format(
         LLVM_VERSION = rctx.attr.llvm_major_version,
-    ) + _RUNTIME_FILEGROUP + _CFG_FILEGROUP + _PROGRAM_FILEGROUPS)
+    ) + _RUNTIME_FILEGROUP + _CFG_FILEGROUP + _PROGRAM_FILEGROUPS +
+              _PLUGIN_API % (_LIBSTDCXX, _LIBSTDCXX, rctx.attr.llvm_major_version))
     _unpack_libc(rctx)
     rctx.download(rctx.attr.url, "llvm.tar.xz", sha256 = rctx.attr.sha256)
     _python(
@@ -347,6 +376,11 @@ filegroup(
         _unpack_deb(rctx, url, spec[0], index, "lib", spec[1])
         index += 1
 
+    # The headers of that C++ library.
+    for url, sha256 in rctx.attr.plugin_api_debs.items():
+        _unpack_deb(rctx, url, sha256, index, "plugin_api/libstdc++", "usr/include")
+        index += 1
+
     _compile_launcher(rctx)
     _python(
         rctx,
@@ -369,6 +403,11 @@ llvm_distribution = repository_rule(
     implementation = _llvm_distribution_impl,
     attrs = {
         "llvm_major_version": attr.string(mandatory = True),
+        "plugin_api_debs": attr.string_dict(
+            doc = "{URL of a .deb: sha256}, whose usr/include goes to " +
+                  "plugin_api/libstdc++: the C++ library of the release's " +
+                  "programs.",
+        ),
         "runtime_debs": attr.string_list_dict(
             doc = "{URL of a .deb: [sha256, directory of the package whose " +
                   "files go to lib/]}.",

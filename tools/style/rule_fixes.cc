@@ -238,10 +238,15 @@ std::string RuleFix(std::string_view rule) {
     return absl::StrCat("; fix: ", matcher->fix, "; see docs/rules/style/",
                         matcher->rule_file);
   }
-  if (rule == kMacroUsageRule) {
+  if (rule == kMacroUsageRule || rule == kMacroDefinitionRule) {
     return "; fix: use no new macro: one needs russ's approval, and is "
            "reported instead of added to tools/approved_macros.txt; see "
            "docs/style.md, macros are discouraged";
+  }
+  if (rule == "bedrock-constant-comment") {
+    return "; fix: say above the constant where its number comes from: a "
+           "manual page or a line of the kernel, a measurement, or a ruling; "
+           "see docs/style.md, the comment of a limit";
   }
   return absl::StrCat(
       "; fix: change the code so the check is satisfied; only where it "

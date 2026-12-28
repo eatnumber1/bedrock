@@ -14,6 +14,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "re2/re2.h"
 #include "tools/style/cxx_text.h"
 
@@ -21,6 +22,9 @@ namespace dcfs {
 namespace {
 
 constexpr std::string_view kMatcherPrefix = "custom-";
+// Its findings are judged against the list of approved macros, and only there
+// (tools/style/verdict.cc).
+constexpr std::string_view kMacroCheck = "bedrock-macro-definition";
 
 // The rest of a comment's line after the word that silences clang-tidy for the
 // line, the next one or a range.
@@ -37,6 +41,12 @@ bool IsReasonLine(std::string_view line) {
   return (line.starts_with("//") || line.starts_with("/*") ||
           line.ends_with("*/")) &&
          !RE2::PartialMatch(line, Suppression()) && HasReason(line);
+}
+
+// Whether `entry` of Checks, a name or a prefix before a `*`, means `check`.
+bool IsOrMatches(std::string_view entry, std::string_view check) {
+  return absl::ConsumeSuffix(&entry, "*") ? check.starts_with(entry)
+                                          : check == entry;
 }
 
 // The problem of the suppression whose word `rest` follows, whose line comes
@@ -56,6 +66,12 @@ std::optional<std::string> ProblemOf(std::string_view rest,
   std::vector<std::string_view> matchers;
   for (std::string_view check : absl::StrSplit(checks, ',')) {
     check = absl::StripAsciiWhitespace(check);
+    if (check == kMacroCheck) {
+      return absl::StrCat("NOLINT(", kMacroCheck,
+                          ") silences the check of the macros that russ "
+                          "approved; a macro has no suppression: take it out, "
+                          "or have it approved in tools/approved_macros.txt");
+    }
     if (check.starts_with(kMatcherPrefix)) {
       matchers.push_back(check);
     }
@@ -125,7 +141,7 @@ std::vector<std::string> DenialProblems(std::string_view config) {
     }
   }
   static const absl::NoDestructor<RE2> kDenied(
-      R"(-(custom-.*|[a-z][a-z0-9-]*))");
+      R"(-(custom-.*|[a-z][a-z0-9-]*\*?))");
   std::vector<std::string> problems;
   for (std::string_view entry :
        absl::StrSplit(checks, absl::ByAnyChar(", \t\n"), absl::SkipEmpty())) {
@@ -138,7 +154,13 @@ std::vector<std::string> DenialProblems(std::string_view config) {
           ".clang-tidy denies ", check,
           ", a custom check: the matchers of tools/style_matchers cannot be "
           "switched off there; fix: take it out of Checks"));
-    } else if (!absl::c_linear_search(reasoned, check)) {
+    } else if (IsOrMatches(check, kMacroCheck)) {
+      problems.push_back(absl::StrCat(
+          ".clang-tidy denies ", check,
+          ", which holds the macros to tools/approved_macros.txt; fix: take it "
+          "out of Checks"));
+    } else if (!check.ends_with('*') &&
+               !absl::c_linear_search(reasoned, check)) {
       problems.push_back(absl::StrCat(".clang-tidy denies ", check,
                                       " with no `#   ", check,
                                       ": reason` line"));

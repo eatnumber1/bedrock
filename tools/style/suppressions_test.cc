@@ -106,6 +106,23 @@ TEST(SuppressionProblemsTest, OneOfAMatcherIsRefused) {
       SizeIs(1));
 }
 
+// A macro has its approval from the list of them, not from who writes it.
+TEST(SuppressionProblemsTest, OneOfTheMacroCheckIsRefused) {
+  for (std::string_view comment :
+       {"// NOLINT(bedrock-macro-definition) the reason is here",
+        "// NOLINT(misc-a, bedrock-macro-definition) the reason is x",
+        "// NOLINTNEXTLINE(bedrock-macro-definition): it is very handy",
+        "// NOLINT-BEGIN(bedrock-macro-definition) because of reasons"}) {
+    EXPECT_THAT(Problems("dcfs/x.cc", absl::StrCat(comment, "\n#define A 1")),
+                ElementsAre(HasSubstr("tools/approved_macros.txt")))
+        << comment;
+  }
+  EXPECT_THAT(
+      Problems("dcfs/x.cc",
+               "int a;  // NOLINT(bedrock-constant-comment) this has a reason"),
+      IsEmpty());
+}
+
 constexpr std::string_view kDenies =
     "Checks: >\n  -*,\n  misc-*,\n  -misc-a\nWarningsAsErrors: '*'\n";
 
@@ -133,6 +150,16 @@ TEST(DenialProblemsTest, AMatcherCannotBeDenied) {
           "Checks: >\n  -*,\n  custom-*,\n  -custom-banned-std\nX: 1\n"),
       ElementsAre(
           AllOf(HasSubstr("custom-banned-std"), HasSubstr("a custom check"))));
+}
+
+TEST(DenialProblemsTest, TheMacroCheckCannotBeDenied) {
+  EXPECT_THAT(DenialProblems("#   bedrock-macro-definition: because.\n"
+                             "Checks: >\n  -*,\n  -bedrock-macro-definition\n"
+                             "X: 1\n"),
+              ElementsAre(AllOf(HasSubstr("bedrock-macro-definition"),
+                                HasSubstr("tools/approved_macros.txt"))));
+  EXPECT_THAT(DenialProblems("Checks: >\n  -*,\n  -bedrock-*\nX: 1\n"),
+              ElementsAre(HasSubstr("tools/approved_macros.txt")));
 }
 
 TEST(HasReasonTest, CountsWordsAndNotPunctuation) {

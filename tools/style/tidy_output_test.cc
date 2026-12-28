@@ -230,6 +230,9 @@ TEST(ReportedMacroTest, IsReadFromTheMessage) {
   EXPECT_THAT(ReportedMacro(finding), Eq("RET_CHECK_EQ"));
   finding.rule = "misc-a";
   EXPECT_THAT(ReportedMacro(finding), Eq(""));
+  finding.message = "macro 'E' is defined";
+  finding.rule = std::string(kMacroDefinitionRule);
+  EXPECT_THAT(ReportedMacro(finding), Eq("E"));
 }
 
 TEST(AnalysedFilesTest, AreThoseWithAnOutputAndTheirTargets) {

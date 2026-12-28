@@ -132,6 +132,8 @@ absl::Status CheckKprobes() {
   RETURN_IF_ERROR(
       dcfs::Access("/sys/bus/event_source/devices/kprobe/type", R_OK));
   constexpr int kMapCreate = 0;  // BPF_MAP_CREATE, <linux/bpf.h>
+  // More than the fields that a map needs: bpf(2) takes a longer attr whose
+  // rest is zero.
   constexpr unsigned kAttrBytes = 128;
   std::array<char, kAttrBytes> attr = {};
   absl::Status bpf = dcfs::Bpf(kMapCreate, attr.data(), kAttrBytes).status();
@@ -441,7 +443,7 @@ constexpr int kLinux618 = 18;
 // Whether the release ("6.18.68") is Linux 6 of minor `since` or later.
 bool ReleaseHas(std::string_view release, int since) {
   constexpr size_t kReleaseParts = 2;  // major and minor, then the rest
-  constexpr int kMajor = 6;
+  constexpr int kMajor = 6;  // the series that `since` is a minor of
   std::vector<std::string_view> parts = absl::StrSplit(release, '.');
   int major = 0;
   int minor = 0;

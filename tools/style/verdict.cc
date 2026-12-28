@@ -179,14 +179,19 @@ std::vector<std::string> Report(const Allowlist &found) {
   return report;
 }
 
-// The allowances of `text` (tools/approved_macros.txt) that no finding names.
-absl::StatusOr<std::vector<std::string>> StaleAllowances(
-    std::string_view text, const absl::flat_hash_set<std::string> &reported) {
+// The lines of `text` (tools/approved_macros.txt) whose macro no file of ours
+// defines, and the allowances that no finding names.
+absl::StatusOr<std::vector<std::string>> StaleMacros(
+    std::string_view text, const LintFindings &found) {
   ASSIGN_OR_RETURN(std::vector<ApprovedMacro> macros,
                    ParseApprovedMacros(text));
   std::vector<std::string> problems;
   for (const ApprovedMacro &macro : macros) {
-    if (!macro.allowance.empty() && !reported.contains(macro.name)) {
+    if (!found.defined.contains(macro.name)) {
+      problems.push_back(absl::StrCat("tools/approved_macros.txt: ", macro.name,
+                                      " is listed but defined nowhere: take it "
+                                      "out"));
+    } else if (!macro.allowance.empty() && !found.macros.contains(macro.name)) {
       problems.push_back(absl::StrCat(
           "tools/approved_macros.txt: the allowance of ", macro.name,
           " is stale: ", kMacroUsageRule,
@@ -198,15 +203,20 @@ absl::StatusOr<std::vector<std::string>> StaleAllowances(
   return problems;
 }
 
-// The names in `text` (tools/approved_macros.txt) that have an allowance.
-absl::StatusOr<absl::flat_hash_set<std::string>> AllowedMacros(
-    std::string_view text) {
+// What a list of approved macros lets pass.
+struct AllowedMacros {
+  absl::flat_hash_set<std::string> defined;
+  absl::flat_hash_set<std::string> used;  // those with an allowance
+};
+
+absl::StatusOr<AllowedMacros> ReadAllowedMacros(std::string_view text) {
   ASSIGN_OR_RETURN(std::vector<ApprovedMacro> macros,
                    ParseApprovedMacros(text));
-  absl::flat_hash_set<std::string> allowed;
+  AllowedMacros allowed;
   for (const ApprovedMacro &macro : macros) {
+    allowed.defined.insert(macro.name);
     if (!macro.allowance.empty()) {
-      allowed.insert(macro.name);
+      allowed.used.insert(macro.name);
     }
   }
   return allowed;
@@ -219,25 +229,27 @@ struct Reported {
   absl::btree_set<std::string> failures;
   std::vector<StyleFinding> functions;
   absl::flat_hash_set<std::string> macros;
+  absl::flat_hash_set<std::string> defined;
 };
 
 // Puts `finding` where it belongs in `reported`, unless it is not in a file of
-// ours or it is of a macro in `allowed`.
-void Take(StyleFinding finding, const absl::flat_hash_set<std::string> &allowed,
+// ours or `allowed` lets it pass.
+void Take(StyleFinding finding, const AllowedMacros &allowed,
           Reported &reported) {
   if (!IsOurs(finding.file)) {
     return;
   }
   std::string macro = ReportedMacro(finding);
+  bool definition = finding.rule == kMacroDefinitionRule;
   if (finding.rule == kFunctionRule) {
     reported.functions.push_back(std::move(finding));
   } else if (finding.rule.starts_with("clang-diagnostic-")) {
     reported.failures.insert(CompilerFailure(finding));
-  } else if (!allowed.contains(macro)) {
+  } else if (!(definition ? allowed.defined : allowed.used).contains(macro)) {
     reported.findings.insert(std::move(finding));
   }
   if (!macro.empty()) {
-    reported.macros.insert(std::move(macro));
+    (definition ? reported.defined : reported.macros).insert(std::move(macro));
   }
 }
 
@@ -246,8 +258,7 @@ void Take(StyleFinding finding, const absl::flat_hash_set<std::string> &allowed,
 absl::StatusOr<LintFindings> ReadLintFindings(
     std::span<const std::string> outputs, std::string_view macros,
     const Sources &sources) {
-  ASSIGN_OR_RETURN(absl::flat_hash_set<std::string> allowed,
-                   AllowedMacros(macros));
+  ASSIGN_OR_RETURN(AllowedMacros allowed, ReadAllowedMacros(macros));
   Reported reported;
   for (const std::string &path : outputs) {
     ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
@@ -270,7 +281,8 @@ absl::StatusOr<LintFindings> ReadLintFindings(
       .findings = {reported.findings.begin(), reported.findings.end()},
       .functions = ListFunctions(reported.functions, sources),
       .failures = {reported.failures.begin(), reported.failures.end()},
-      .macros = std::move(reported.macros)};
+      .macros = std::move(reported.macros),
+      .defined = std::move(reported.defined)};
 }
 
 std::vector<std::string> UnanalysedProblems(
@@ -319,7 +331,7 @@ absl::StatusOr<StyleVerdict> JudgeTree(const LintFindings &found,
   Append(std::move(unlisted), verdict.problems);
   Append(UnexplainedWalks(lists.walk_allowlist), verdict.problems);
   ASSIGN_OR_RETURN(std::vector<std::string> stale,
-                   StaleAllowances(lists.macros, found.macros));
+                   StaleMacros(lists.macros, found));
   Append(std::move(stale), verdict.problems);
   return verdict;
 }

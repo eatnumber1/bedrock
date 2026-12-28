@@ -55,7 +55,14 @@ KNOWN_SKIPPED = [
     "lib/libLLVMSupport.a", "lib/libclangAST.a", "lib/libMLIRIR.a",
     "lib/liblldb.so.23.1.8", "lib/libclang.so.23.1.8",
     "lib/libLTO.so.23.1", "lib/cmake/llvm/LLVMConfig.cmake",
+    "include/clang-c/Index.h", "include/mlir/IR/Value.h",
+]
+
+# What a plugin of clang-tidy includes: written elsewhere than in include/, all
+# of which is an input of every compile action.
+PLUGIN_HEADERS = [
     "include/llvm/ADT/StringRef.h", "include/clang/Basic/LLVM.h",
+    "include/clang-tidy/ClangTidyCheck.h", "include/llvm-c/DataTypes.h",
 ]
 
 # (link, target): kept links, and one whose target is skipped.
@@ -105,7 +112,8 @@ class ExtractLlvmTest(unittest.TestCase):
         self.archive = os.path.join(self.tmp.name, "llvm.tar.xz")
         self.out = os.path.join(self.tmp.name, "out")
         os.mkdir(self.out)
-        files = set(KNOWN_NEEDED) | set(KNOWN_SKIPPED) | template_paths()
+        files = (set(KNOWN_NEEDED) | set(KNOWN_SKIPPED) | set(PLUGIN_HEADERS)
+                 | template_paths())
         # The template also names directories (include/c++, lib/clang/23/lib):
         # the files below them make them.
         files = {f for f in files
@@ -136,6 +144,20 @@ class ExtractLlvmTest(unittest.TestCase):
         for name in KNOWN_SKIPPED:
             self.assertFalse(os.path.lexists(os.path.join(self.out, name)),
                              f"{name} is written")
+
+    def test_the_headers_of_a_plugin_are_apart(self):
+        self.run_extract()
+        for name in PLUGIN_HEADERS:
+            self.assertFalse(os.path.lexists(os.path.join(self.out, name)))
+            self.assertTrue(os.path.isfile(
+                os.path.join(self.out, "plugin_api", name)))
+
+    def test_a_link_among_the_headers_of_a_plugin_fails(self):
+        linked = os.path.join(self.tmp.name, "linked.tar.xz")
+        build_release(linked, ["include/llvm/A.h"],
+                      [("include/llvm/B.h", "A.h")])
+        with self.assertRaisesRegex(extract.ExtractError, "llvm/B.h"):
+            extract.extract_llvm(linked, PREFIX, self.out)
 
     def test_no_written_link_dangles(self):
         self.run_extract()

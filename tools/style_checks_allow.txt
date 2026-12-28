@@ -825,3 +825,57 @@ test/bedrock/syscalls_test.cc|TEST_F|readability-math-missing-parentheses|1
 test/bedrock/syscalls_test.cc|TEST|const_local_value|2
 test/bedrock/syscalls_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|11
 test/bedrock/syscalls_test.cc|TEST|failure_dropped|1
+# The constants with a number and no comment when that check was switched on.
+bedrock/mountinfo.cc|ParseMountinfoLine|bedrock-constant-comment|4
+bedrock/proc_file.cc|ReadToEnd|bedrock-constant-comment|1
+bedrock/proc_status.cc|<file scope>|bedrock-constant-comment|1
+bedrock/proc_status.cc|ParseProcSyscall|bedrock-constant-comment|1
+bedrock/proc_status.cc|ShowsItsOwnSyscallStat|bedrock-constant-comment|2
+bedrock/proc_status.h|<file scope>|bedrock-constant-comment|1
+bedrock/proof/crux_run.cc|<file scope>|bedrock-constant-comment|1
+bedrock/proof/guid_list.cc|<file scope>|bedrock-constant-comment|1
+bedrock/proof/proof_only/errno_stubs.cc|<file scope>|bedrock-constant-comment|1
+bedrock/proof/proof_only/own_argument.h|<file scope>|bedrock-constant-comment|1
+bedrock/proof/proof_only/stubs.cc|<file scope>|bedrock-constant-comment|1
+bedrock/proof/replaced_names_main.cc|<file scope>|bedrock-constant-comment|2
+bedrock/proof/verdict_main.cc|<file scope>|bedrock-constant-comment|1
+bedrock/subprocess.cc|Exchange|bedrock-constant-comment|1
+bedrock/syscalls.cc|<file scope>|bedrock-constant-comment|3
+bedrock/syscalls.cc|statmount_id_maps|bedrock-constant-comment|1
+bedrock/syscalls_proof/expect.h|<file scope>|bedrock-constant-comment|1
+bedrock/syscalls_proof/libc_calls.h|<file scope>|bedrock-constant-comment|2
+bedrock/syscalls_proof/processes.h|<file scope>|bedrock-constant-comment|6
+bedrock/syscalls_proof/proof_only/libc_stubs.cc|LibcPoll|bedrock-constant-comment|1
+bedrock/syscalls_proof/proof_only/libc_stubs.cc|LibcRecvmsg|bedrock-constant-comment|1
+bedrock/syscalls_proof/proof_only/libc_stubs.cc|LibcSendmsg|bedrock-constant-comment|1
+bedrock/syscalls_proof/proof_only/libc_stubs.cc|LibcSocketpair|bedrock-constant-comment|1
+bedrock/syscalls_proof/proof_only/libc_stubs.cc|Text|bedrock-constant-comment|1
+bedrock/whole_file.h|MakeDirectory|bedrock-constant-comment|1
+third_party/debian/dpkg_status_main.cc|Run|bedrock-constant-comment|1
+third_party/debian/dpkg_status_main.cc|main|bedrock-constant-comment|1
+third_party/debian/mkrootfs.cc|AddHostFiles|bedrock-constant-comment|1
+third_party/debian/mkrootfs.cc|AddUnshipped|bedrock-constant-comment|1
+third_party/debian/mkrootfs.cc|Change|bedrock-constant-comment|1
+third_party/debian/mkrootfs.cc|FirstPartition|bedrock-constant-comment|2
+third_party/debian/mkrootfs.cc|ParseSize|bedrock-constant-comment|1
+third_party/debian/rootfs_expectation.cc|ExpectedOf|bedrock-constant-comment|1
+third_party/debian/rootfs_expectation.cc|Resolved|bedrock-constant-comment|1
+third_party/debian/rootfs_tree.cc|<file scope>|bedrock-constant-comment|1
+third_party/debian/tar_entries.cc|<file scope>|bedrock-constant-comment|11
+third_party/debian/tar_entries.cc|Number|bedrock-constant-comment|1
+third_party/debian/unpacked_debs.cc|UsableMode|bedrock-constant-comment|4
+third_party/linux/qemu_boot_init.cc|<file scope>|bedrock-constant-comment|1
+third_party/linux/qemu_boot_init.cc|CheckDmTarget|bedrock-constant-comment|1
+third_party/linux/qemu_boot_init.cc|CheckLoop|bedrock-constant-comment|1
+tools/capture/capture_main.cc|<file scope>|bedrock-constant-comment|1
+tools/capture/capture_main.cc|WriteFile|bedrock-constant-comment|1
+tools/copy_file/copy_file.cc|Copy|bedrock-constant-comment|1
+tools/coverage/coverage_floor.cc|<file scope>|bedrock-constant-comment|3
+tools/coverage/coverage_floor.cc|ParseFloor|bedrock-constant-comment|1
+tools/coverage/coverage_floor.cc|ReadLine|bedrock-constant-comment|2
+tools/coverage/coverage_floor_main.cc|main|bedrock-constant-comment|1
+tools/style/allowlist.cc|<file scope>|bedrock-constant-comment|1
+tools/style/function_listing.cc|DeclarationEnd|bedrock-constant-comment|1
+tools/style/function_listing.cc|OwnerOfBody|bedrock-constant-comment|1
+tools/style/query_files.cc|MarksAnAlias|bedrock-constant-comment|1
+tools/style/suppressions.cc|HasReason|bedrock-constant-comment|1
