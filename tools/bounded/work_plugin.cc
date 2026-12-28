@@ -175,6 +175,7 @@ class Targets {
     auto tables = tables_.find(type);
     if (tables == tables_.end()) return methods;
     for (const auto &[table, start] : tables->second) {
+      if (IsOnlyABase(table->getName())) continue;
       if (!table->hasInitializer()) return std::nullopt;
       // It changes neither, and takes no const.
       const llvm::Constant *method = llvm::getPointerAtOffset(
@@ -198,6 +199,13 @@ class Targets {
     return (type.starts_with("_ZTSSt") || type.starts_with("_ZTSNSt")) &&
            !type.contains("__shared_count") &&
            !type.contains("__shared_weak_count");
+  }
+
+  // Whether `table` is of a class that no object is of itself: the two bases of
+  // what a shared_ptr counts with, whose tables only the C++ library has.
+  static bool IsOnlyABase(llvm::StringRef table) {
+    return table == "_ZTVNSt3__114__shared_countE" ||
+           table == "_ZTVNSt3__119__shared_weak_countE";
   }
 
   const llvm::Module &module_;
