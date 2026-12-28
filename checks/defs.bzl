@@ -4,10 +4,11 @@
 A project turns it on in its .bazelrc (README.md, "The checks of the sources").
 Each target that a command builds, and each that it depends on, then has a step
 that fails for a file that a check refuses. A target that uses a program of the
-machine is refused before that (host_programs.bzl). README.md says what is not
-read.
+machine (host_programs.bzl), or whose flags let a warning pass
+(compile_flags.bzl), is refused before that. README.md says what is not read.
 """
 
+load(":compile_flags.bzl", "refused_flags")
 load(
     ":host_programs.bzl",
     "HostPrograms",
@@ -78,7 +79,7 @@ def _source_checks_impl(target, ctx):
         ctx.rule.attr.tags,
         target[HostPrograms],
         ctx.attr._host_programs_allowed[HostProgramsAllowed].names,
-    )
+    ) + refused_flags(target, ctx)
     if refused:
         fail("\n".join(refused))
     files = _own_files(target, ctx)
@@ -94,7 +95,7 @@ def _source_checks_impl(target, ctx):
 
 source_checks = aspect(
     doc = "Fails a target with a C or C++ file that a check refuses, or that " +
-          "uses a program of the host.",
+          "uses a program of the host, or whose flags let a warning pass.",
     implementation = _source_checks_impl,
     # `bazel test --build_tests_only` names only the tests: their libraries are
     # reached from them.

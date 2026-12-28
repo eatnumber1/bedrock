@@ -1,7 +1,7 @@
 ---
 id: rule-no-exceptions
 kind: local
-mechanized: none
+mechanized: //checks:compile_flags.bzl
 audience: [author, style-review]
 strength: rule
 section: 1.2
@@ -27,10 +27,9 @@ including external source builds. Any dependency requiring exceptions
 must be listed with its reason and the step that removes the exception;
 no dependency is silently exempt.
 
-The compiler check is `tools/warnings/no_exceptions_test.bzl`,
-`_no_exceptions_test_impl`: replay the throwing library's compile action
-and require Clang's exceptions-disabled diagnostic, not just any failure.
-The fixture is manual so `bazel build //...` does not build invalid code.
+The aspect `source_checks` of groundrules refuses a target of ours, for the
+project or for a tool of the build, whose last flag about exceptions is not
+`-fno-exceptions`. The flags of a dependency are the same line of `.bazelrc`.
 
 [Clang's flag reference](
 https://clang.llvm.org/docs/ClangCommandLineReference.html)

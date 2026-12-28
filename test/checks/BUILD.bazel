@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# What //checks:host_programs.bzl finds. The targets here need more than a
-# project that loads //checks has to fetch.
+# What the Starlark of //checks finds. The targets here need more than a project
+# that loads //checks has to fetch.
 load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
 load("//third_party/debian:debian_packages.bzl", "debian_files")
+load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//tools:run_program.bzl", "run_program")
+load(":compile_flags_test.bzl", "command_line_judged", "flags_refused")
 load(":host_programs_test.bzl", "host_programs_found", "runs", "writes_script")
 
 # What host_programs.bzl has to find. They are manual, because the aspect
@@ -151,5 +153,121 @@ host_programs_found(
 host_programs_found(
     name = "one_of_our_programs_uses_none",
     refused = 0,
+    target = "//checks:source_checks",
+)
+
+[
+    command_line_judged(
+        name = name,
+        argv = argv,
+        judge = judge,
+        lacks = lacks,
+    )
+    for name, (judge, argv, lacks) in {
+        "all_warnings": (
+            "warnings",
+            ["-Weverything", "-Werror", "-Wno-padded"],
+            [],
+        ),
+        "no_warning_flag": ("warnings", [], ["-Weverything", "-Werror"]),
+        "warnings_that_are_no_errors": (
+            "warnings",
+            ["-Weverything", "-Werror", "-Wno-error"],
+            ["-Werror"],
+        ),
+        "errors_after_all": (
+            "warnings",
+            ["-Weverything", "-Wno-error", "-Werror"],
+            [],
+        ),
+        "warnings_that_are_off": (
+            "warnings",
+            ["-Weverything", "-Werror", "-w"],
+            ["-Weverything"],
+        ),
+        # clang heeds it wherever it stands.
+        "warnings_that_were_off_before": (
+            "warnings",
+            ["-w", "-Weverything", "-Werror"],
+            ["-Weverything"],
+        ),
+        "a_warning_that_is_no_error": (
+            "warnings",
+            ["-Wno-error=unused-variable", "-Weverything", "-Werror"],
+            ["-Werror"],
+        ),
+        "no_exceptions": ("exceptions", ["-fno-exceptions", "-c", "a.cc"], []),
+        "exceptions_by_default": (
+            "exceptions",
+            ["-c", "a.cc"],
+            ["-fno-exceptions"],
+        ),
+        "exceptions_turned_on": (
+            "exceptions",
+            ["-fno-exceptions", "-fexceptions", "-c", "a.cc"],
+            ["-fno-exceptions"],
+        ),
+        "exceptions_of_c": ("exceptions", ["-c", "a.c"], []),
+        "a_strict_link": ("link", ["-Wl,--fatal-warnings"], []),
+        "a_lax_link": ("link", ["-Wl,-s"], ["-Wl,--fatal-warnings"]),
+        "a_link_that_is_strict_at_last": (
+            "link",
+            ["-Wl,--no-fatal-warnings", "-Wl,-s,--fatal-warnings"],
+            [],
+        ),
+        "a_link_that_is_lax_at_last": (
+            "link",
+            ["-Wl,--fatal-warnings", "-Wl,-s,--no-fatal-warnings"],
+            ["-Wl,--fatal-warnings"],
+        ),
+        "a_link_that_is_lax_by_another_spelling": (
+            "link",
+            ["-Wl,--fatal-warnings", "-Xlinker", "-no-fatal-warnings"],
+            ["-Wl,--fatal-warnings"],
+        ),
+        "a_link_without_warnings": (
+            "link",
+            ["-Wl,--no-warnings", "-Wl,--fatal-warnings"],
+            ["-Wl,--fatal-warnings"],
+        ),
+    }.items()
+]
+
+# Its BUILD file takes back what .bazelrc sets. Manual, because the aspect
+# refuses it.
+cc_binary(
+    name = "a_program_that_throws",
+    srcs = ["throws.cc"],
+    copts = ["-fexceptions"],
+    tags = ["manual"],
+)
+
+flags_refused(
+    name = "a_program_that_throws_is_refused",
+    says = ["in a CppCompile, -fno-exceptions does not hold"],
+    target = ":a_program_that_throws",
+)
+
+# Manual too. Bazel puts what a BUILD file says before what .bazelrc does, but
+# these two flags hold wherever they stand.
+cc_binary(
+    name = "a_program_that_warns",
+    srcs = ["throws.cc"],
+    copts = ["-w"],
+    linkopts = ["-Wl,--no-warnings"],
+    tags = ["manual"],
+)
+
+flags_refused(
+    name = "a_program_that_warns_is_refused",
+    says = [
+        "in a CppCompile, -Weverything does not hold",
+        "in a CppLink, -Wl,--fatal-warnings does not hold",
+    ],
+    target = ":a_program_that_warns",
+)
+
+flags_refused(
+    name = "one_of_our_programs_is_not",
     target = "//checks:source_checks",
 )

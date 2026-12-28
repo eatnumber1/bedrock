@@ -1,7 +1,7 @@
 ---
 id: rule-warnings-are-errors
 kind: local
-mechanized: none
+mechanized: //checks:compile_flags.bzl
 audience: [author, style-review]
 strength: rule
 purpose: Tolerated warnings pile up until nobody notices the real bug among them; a tool often warns where it may be wrong, so fixing every warning is what gets the true ones fixed (russ, 2026-12-22).
@@ -30,3 +30,7 @@ Why (russ, 2026-12-22): tolerated warnings pile up until nobody notices the
 one that is a real bug (an agent's inference, which he confirmed), "and
 because warnings are sometimes used when the tool has false positives. If we
 can fix all warnings the true positives are avoided".
+
+The aspect `source_checks` of groundrules refuses a target of ours that is
+compiled without `-Weverything -Werror`, or linked without
+`-Wl,--fatal-warnings`, whatever took the flag away.

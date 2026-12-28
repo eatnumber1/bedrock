@@ -220,6 +220,13 @@ build --@bedrock//checks:host_programs_allowed=@@gawk+//:config_h
 
 No check finds such a line that is no longer needed.
 
+Last, it refuses a target whose command lines let [a
+warning](/docs/rules/style/warnings-are-errors.md) or [an
+exception](/docs/rules/style/no-exceptions.md) pass: each compile has
+`-Weverything`, `-Werror` and `-fno-exceptions`, and each link has
+`-Wl,--fatal-warnings`. A project sets them in its `.bazelrc`, as
+[ours](/.bazelrc) does.
+
 A project whose own program reads its files can call `SourceChecks` of
 `@bedrock//checks:source_checks_lib` or `TreeChecks` of
 `@bedrock//checks:tree_checks_lib` instead.
