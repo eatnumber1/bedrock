@@ -7,6 +7,7 @@
 #include <asm-generic/socket.h>
 #include <bits/types/sigset_t.h>
 #include <bits/types/struct_iovec.h>
+#include <fcntl.h>
 #include <linux/mount.h>
 #include <linux/openat2.h>
 // NOLINTNEXTLINE(modernize-deprecated-headers): struct sigaction's header
@@ -244,6 +245,11 @@ ssize_t LibcListxattr(const void *absl_nonnull path, void *absl_nullable list,
 int LibcFcntl(int fd, int command, int argument) __asm__("proof_fcntl");
 int LibcFcntl(int fd, int command, int argument) {
   return Number(CallOf(Libc::kFcntl, fd, command, argument));
+}
+int LibcFcntlLock(int fd, int command,
+                  struct flock *absl_nonnull lock) __asm__("proof_fcntl_lock");
+int LibcFcntlLock(int fd, int command, struct flock *absl_nonnull lock) {
+  return Filled(LockCallOf(fd, command, *lock), lock);
 }
 int LibcOpen(const void *absl_nonnull path, int flags,
              mode_t mode) __asm__("proof_open");
