@@ -86,9 +86,7 @@ cc_library(
 )
 
 # clang-tidy (//:.clang-tidy) and the matchers (//tools/style_matchers) over
-# the C++ of this repository, but for the programs of the shared rules (checks/,
-# commits/, format/, groundrules/, grows/ and weakens/), which came without this
-# lint.
+# the C++ of this repository.
 style_checks_test(
     name = "style_checks_test",
     allowed = "style_checks_allow.txt",
@@ -99,7 +97,12 @@ style_checks_test(
         "//bedrock/proof:style_findings",
         "//bedrock/syscalls_proof:style_findings",
         "//bedrock/testonly:style_findings",
+        "//checks:style_findings",
+        "//commits:style_findings",
         "//examples/no_daemon:style_findings",
+        "//format:style_findings",
+        "//groundrules:style_findings",
+        "//grows:style_findings",
         "//test/bedrock:style_findings",
         "//test/qemu:style_findings",
         "//third_party/debian:style_findings",
@@ -114,6 +117,7 @@ style_checks_test(
         "//tools/style:style_findings",
         "//tools/test_similarity:style_findings",
         "//tools/tidy_plugin:style_findings",
+        "//weakens:style_findings",
     ],
     own_findings = True,
     thin_syscall_twin_sites = "thin_syscall_twin_sites.txt",

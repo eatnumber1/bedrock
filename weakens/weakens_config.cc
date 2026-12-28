@@ -8,6 +8,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -25,7 +26,7 @@ constexpr std::string_view kSeparator = " | ";
 
 // Why a line does not fit, and how to mend it.
 absl::Status Refusal(std::string_view what, std::string_view fix) {
-  return absl::InvalidArgumentError(absl::StrCat(what, "; fix: ", fix));
+  return bedrock::InvalidArgumentErrorBuilder() << what << "; fix: " << fix;
 }
 
 // Whether `name` is only letters, digits and `_`, and is not empty.
@@ -45,8 +46,9 @@ absl::Status CheckName(std::string_view name) {
 // fields after the first.
 struct Kind {
   std::string_view form;
-  absl::Status (*read)(absl::Span<const std::string_view> fields,
-                       WeakensConfig &config);
+  absl::FunctionRef<absl::Status(absl::Span<const std::string_view> fields,
+                                 WeakensConfig &config)>
+      read;
 };
 
 absl::Status CheckPattern(std::string_view pattern) {
@@ -133,21 +135,23 @@ absl::Status ReadJudge(absl::Span<const std::string_view> fields,
   return absl::OkStatus();
 }
 
-constexpr Kind kKinds[] = {
-    {.form = "test | PATTERN | WHY", .read = ReadTest},
-    {.form = "macro | NAME | WHY", .read = ReadMacro},
-    {.form = "exclusion | MACRO.ATTRIBUTE | WHY", .read = ReadExclusion},
-    {.form = "list | MACRO.ATTRIBUTE | WHY", .read = ReadList},
-    {.form = "assertion | PATTERN | NAME | WHY", .read = ReadAssertion},
-    {.form = "input | KEY | DIRECTION | WHY", .read = ReadInput},
-    {.form = "labels | WHY", .read = ReadLabels},
-    {.form = "judge | WORDS", .read = ReadJudge},
-};
+std::vector<Kind> Kinds() {
+  return {
+      {.form = "test | PATTERN | WHY", .read = ReadTest},
+      {.form = "macro | NAME | WHY", .read = ReadMacro},
+      {.form = "exclusion | MACRO.ATTRIBUTE | WHY", .read = ReadExclusion},
+      {.form = "list | MACRO.ATTRIBUTE | WHY", .read = ReadList},
+      {.form = "assertion | PATTERN | NAME | WHY", .read = ReadAssertion},
+      {.form = "input | KEY | DIRECTION | WHY", .read = ReadInput},
+      {.form = "labels | WHY", .read = ReadLabels},
+      {.form = "judge | WORDS", .read = ReadJudge},
+  };
+}
 
 // Reads one line that is no comment.
 absl::Status ReadLine(std::string_view line, WeakensConfig &config) {
   std::string_view first = line.substr(0, line.find(" |"));
-  for (const Kind &kind : kKinds) {
+  for (const Kind &kind : Kinds()) {
     std::vector<std::string_view> form = absl::StrSplit(kind.form, kSeparator);
     if (form.front() != first) continue;
     // The last field is prose, which may have the separator in it.
@@ -169,6 +173,7 @@ absl::Status ReadLine(std::string_view line, WeakensConfig &config) {
 
 // Whether the whole of `text` fits `pattern`, whose `*` is any text without a
 // `/`.
+// NOLINTNEXTLINE(misc-no-recursion): one level for each star of a pattern.
 bool Fits(std::string_view text, std::string_view pattern) {
   size_t star = pattern.find('*');
   if (star == std::string_view::npos) return text == pattern;
@@ -176,7 +181,6 @@ bool Fits(std::string_view text, std::string_view pattern) {
   text.remove_prefix(star);
   pattern.remove_prefix(star + 1);
   size_t end = text.substr(0, text.find('/')).size();
-  // NOLINTNEXTLINE(misc-no-recursion): one level for each star of a pattern.
   for (size_t taken = 0; taken <= end; ++taken) {
     if (Fits(text.substr(taken), pattern)) return true;
   }
@@ -211,10 +215,8 @@ absl::StatusOr<WeakensConfig> ParseWeakensConfig(std::string_view name,
     ++number;
     line = absl::StripAsciiWhitespace(line);
     if (line.empty() || line.starts_with('#')) continue;
-    if (absl::Status read = ReadLine(line, config); !read.ok()) {
-      return absl::InvalidArgumentError(
-          absl::StrCat(name, " line ", number, " ", read.message()));
-    }
+    RETURN_IF_ERROR(ReadLine(line, config)).SetPrepend()
+        << name << " line " << number << " ";
   }
   return config;
 }

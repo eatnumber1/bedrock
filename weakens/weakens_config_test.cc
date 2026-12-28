@@ -6,7 +6,6 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
-#include "absl/status/statusor.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -71,37 +70,44 @@ struct Refused {
   std::string_view says;
 };
 
-class WeakensConfigRefuses : public ::testing::TestWithParam<Refused> {};
-
-TEST_P(WeakensConfigRefuses, ALineThatDoesNotFit) {
-  EXPECT_THAT(
-      ParseWeakensConfig("weakens.conf",
-                         std::string("# one\n").append(GetParam().line)),
-      StatusIs(absl::StatusCode::kInvalidArgument,
-               AllOf(HasSubstr("weakens.conf line 2 "),
-                     HasSubstr(GetParam().says), HasSubstr("; fix: "))));
+TEST(WeakensConfig, RefusesALineThatDoesNotFit) {
+  for (const Refused &refused : {
+           Refused{.line = "tests | a/ | why", .says = "starts with `tests`"},
+           Refused{.line = "test | a/",
+                   .says = "is not `test | PATTERN | WHY`"},
+           Refused{.line = "test | a/ | ",
+                   .says = "is not `test | PATTERN | WHY`"},
+           Refused{.line = "test |  | why",
+                   .says = "is not `test | PATTERN | WHY`"},
+           Refused{.line = "test | /a/ | why", .says = "starts with a `/`"},
+           Refused{.line = "macro | lean proof | why",
+                   .says = "`lean proof` is not a name"},
+           Refused{.line = "exclusion | nightly | why",
+                   .says = "`nightly` is not"},
+           Refused{.line = "exclusion | a.b.c | why", .says = "`a.b.c` is not"},
+           Refused{.line = "list | nightly | why", .says = "`nightly` is not"},
+           Refused{.line = "assertion | /a | Check | why",
+                   .says = "`/a` starts with"},
+           Refused{.line = "assertion | a/ | a.b | why",
+                   .says = "`a.b` is not a name"},
+           Refused{.line = "assertion | a/ | why",
+                   .says = "is not `assertion | PATTERN"},
+           Refused{.line = "input | ops | why",
+                   .says = "is not `input | KEY | DIRECTION | WHY`"},
+           Refused{.line = "input | o-p | grows | why",
+                   .says = "`o-p` is not a name"},
+           Refused{.line = "input | ops | shrinks | why", .says = "`shrinks`"},
+           Refused{.line = "labels", .says = "is not `labels | WHY`"},
+           Refused{.line = "judge", .says = "is not `judge | WORDS`"},
+       }) {
+    EXPECT_THAT(ParseWeakensConfig("weakens.conf",
+                                   std::string("# one\n").append(refused.line)),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         AllOf(HasSubstr("weakens.conf line 2 "),
+                               HasSubstr(refused.says), HasSubstr("; fix: "))))
+        << refused.line;
+  }
 }
-
-INSTANTIATE_TEST_SUITE_P(
-    Lines, WeakensConfigRefuses,
-    ::testing::Values(
-        Refused{"tests | a/ | why", "starts with `tests`"},
-        Refused{"test | a/", "is not `test | PATTERN | WHY`"},
-        Refused{"test | a/ | ", "is not `test | PATTERN | WHY`"},
-        Refused{"test |  | why", "is not `test | PATTERN | WHY`"},
-        Refused{"test | /a/ | why", "starts with a `/`"},
-        Refused{"macro | lean proof | why", "`lean proof` is not a name"},
-        Refused{"exclusion | nightly | why", "`nightly` is not"},
-        Refused{"exclusion | a.b.c | why", "`a.b.c` is not"},
-        Refused{"list | nightly | why", "`nightly` is not"},
-        Refused{"assertion | /a | Check | why", "`/a` starts with"},
-        Refused{"assertion | a/ | a.b | why", "`a.b` is not a name"},
-        Refused{"assertion | a/ | why", "is not `assertion | PATTERN"},
-        Refused{"input | ops | why", "is not `input | KEY | DIRECTION | WHY`"},
-        Refused{"input | o-p | grows | why", "`o-p` is not a name"},
-        Refused{"input | ops | shrinks | why", "`shrinks`"},
-        Refused{"labels", "is not `labels | WHY`"},
-        Refused{"judge", "is not `judge | WORDS`"}));
 
 TEST(WeakensConfig, AKeyGivenTwiceIsRefused) {
   EXPECT_THAT(ParseWeakensConfig("c",

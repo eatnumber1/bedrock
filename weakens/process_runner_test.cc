@@ -45,7 +45,7 @@ absl::StatusOr<CommandResult> RunFake(std::vector<std::string> arguments) {
 
 TEST(ProcessRunnerTest, FindsTheProgramOnThePath) {
   ProcessRunner runner(absl::StrCat("/nonexistent:", kPrograms));
-  const std::vector<std::string> argv = {"fake_program", "say", "hi"};
+  std::vector<std::string> argv = {"fake_program", "say", "hi"};
   ASSERT_OK_AND_ASSIGN(CommandResult result, runner.Run(argv));
   EXPECT_EQ(result.exit_code, 0);
   EXPECT_EQ(result.output, "hi\n");
@@ -54,7 +54,7 @@ TEST(ProcessRunnerTest, FindsTheProgramOnThePath) {
 TEST(ProcessRunnerTest, AnAbsolutePathIsNotSearched) {
   ASSERT_OK_AND_ASSIGN(std::string directory, bedrock::syscalls::getcwd());
   ProcessRunner runner("/nonexistent");
-  const std::vector<std::string> argv = {
+  std::vector<std::string> argv = {
       absl::StrCat(directory, "/", kPrograms, "/fake_program"), "say",
       "direct"};
   ASSERT_OK_AND_ASSIGN(CommandResult result, runner.Run(argv));
@@ -63,7 +63,7 @@ TEST(ProcessRunnerTest, AnAbsolutePathIsNotSearched) {
 
 TEST(ProcessRunnerTest, TheProgramStartsInTheDirectory) {
   ProcessRunner runner("/nonexistent", kPrograms);
-  const std::vector<std::string> argv = {"./fake_program", "say", "here"};
+  std::vector<std::string> argv = {"./fake_program", "say", "here"};
   ASSERT_OK_AND_ASSIGN(CommandResult result, runner.Run(argv));
   EXPECT_EQ(result.output, "here\n");
 }
@@ -87,7 +87,7 @@ TEST(ProcessRunnerTest, OutputLargerThanAPipeBufferIsAllRead) {
 
 TEST(ProcessRunnerTest, AProgramNotOnThePathIsNotFound) {
   ProcessRunner runner(kPrograms);
-  const std::vector<std::string> argv = {"no-such-program-here"};
+  std::vector<std::string> argv = {"no-such-program-here"};
   EXPECT_THAT(runner.Run(argv), StatusIs(absl::StatusCode::kNotFound,
                                          HasSubstr("no-such-program-here")));
 }
@@ -104,7 +104,9 @@ class ResolveTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(dir_, bedrock::syscalls::mkdtemp(::testing::TempDir() +
                                                           "/resolve.XXXXXX"));
   }
-  void TearDown() override { bedrock::syscalls::chdir("/").IgnoreError(); }
+  void TearDown() override {
+    EXPECT_THAT(bedrock::syscalls::chdir("/"), absl_testing::IsOk());
+  }
 
   // Makes `dir_/name` a file with `mode`.
   void MakeFile(const std::string &name, mode_t mode) {
@@ -121,7 +123,7 @@ class ResolveTest : public ::testing::Test {
 TEST_F(ResolveTest, AProgramThatCannotBeExecutedExits127) {
   MakeFile("data", kDataMode);
   ProcessRunner runner(kPrograms);
-  const std::vector<std::string> argv = {dir_ + "/data"};
+  std::vector<std::string> argv = {dir_ + "/data"};
   ASSERT_OK_AND_ASSIGN(CommandResult result, runner.Run(argv));
   EXPECT_EQ(result.exit_code, 127);
 }

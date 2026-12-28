@@ -37,8 +37,11 @@
 #include "groundrules/rule_check.h"
 #include "groundrules/rule_language.h"
 
+// NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
+// are looked up by name from other translation units.
 ABSL_FLAG(std::string, without, "",
           "a file that names the shared rules to leave out");
+// NOLINTEND(misc-use-internal-linkage)
 
 namespace {
 

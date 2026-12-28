@@ -56,7 +56,7 @@ std::vector<UnusableWaiver> UnusableWaivers(
     const std::vector<WeakensEntry> &entries, const WeakensConfig &config);
 
 // The words of a refusal that say how to waive a test, the grammar exactly.
-std::string WaiverGrammar();
+std::string_view WaiverGrammar();
 
 // Whether `word` is a label: `//pkg:name`, one colon, a name after it.
 bool IsLabel(std::string_view word);
@@ -83,7 +83,7 @@ std::string RussProblem(std::string_view rest, std::string_view date);
 }  // namespace groundrules
 
 namespace dcfs {
-// They moved out of dcfs, whose tools still use them by its name.
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
 using namespace groundrules;
 }  // namespace dcfs
 

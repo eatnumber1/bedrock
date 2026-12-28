@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "absl/base/no_destructor.h"
+#include "absl/base/nullability.h"
 #include "absl/strings/strip.h"
 #include "bedrock/span_of.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -47,7 +48,7 @@ TEST(CheckNames, HasEachCheckThatARuleNames) {
 }  // namespace
 }  // namespace groundrules
 
-int main(int argc, char **argv) {
+int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   testing::InitGoogleTest(&argc, argv);
   for (std::string_view path :
        bedrock::SpanOf(argv, static_cast<size_t>(argc)).subspan(1)) {

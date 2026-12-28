@@ -86,7 +86,7 @@ SourceTree WithoutNestedModules(const SourceTree &tree);
 }  // namespace groundrules
 
 namespace dcfs {
-// They moved out of dcfs, whose tools still use them by its name.
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
 using namespace groundrules;
 }  // namespace dcfs
 

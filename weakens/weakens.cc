@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <initializer_list>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
@@ -287,7 +289,7 @@ std::string CloserBefore(std::string_view contents, int line) {
 // starts inside (empty: none), as the lines before it in its side of the file
 // leave it.
 struct SideLine {
-  const DiffHunkLine *line = nullptr;
+  const DiffHunkLine *absl_nullable line = nullptr;
   std::string closer;
 };
 
@@ -414,7 +416,7 @@ struct HunkSides {
 // A line of the pairing of removed and added lines: its text squeezed and
 // normalized, and whether it is paired yet.
 struct PairLine {
-  const DiffHunkLine *line = nullptr;
+  const DiffHunkLine *absl_nullable line = nullptr;
   size_t hunk = 0;  // the index of its hunk
   std::string squeezed;
   std::string normalized;
@@ -441,9 +443,10 @@ std::vector<PairLine> PairLines(const std::vector<HunkSides> &hunks,
 
 // The lines' texts, one per line.
 std::string JoinTexts(const std::vector<SideLine> &lines) {
-  return absl::StrJoin(lines, "\n", [](std::string *out, const SideLine &line) {
-    absl::StrAppend(out, line.line->text);
-  });
+  return absl::StrJoin(lines, "\n",
+                       [](std::string *absl_nonnull out, const SideLine &line) {
+                         absl::StrAppend(out, line.line->text);
+                       });
 }
 
 // A side of a hunk squeezed and normalized as one text.
@@ -1685,7 +1688,9 @@ class PythonReader {
       scope.name = Qualified(name);
       function_scope_ = scopes_.size();
       result_.functions.insert(scope.name);
-      if (name.starts_with("test_")) result_.tests[scope.name] = name;
+      if (name.starts_with("test_")) {
+        result_.tests[scope.name] = std::move(name);
+      }
     }
     scopes_.push_back(std::move(scope));
     scopes_opened_ = true;
@@ -2045,7 +2050,7 @@ StatementsByFunction ByFunction(const FileStatements &side) {
 WeakensFinding StatementFinding(const FileDiff &file,
                                 const std::string &function,
                                 const AssertionStatement &statement,
-                                const AssertionStatement *partner,
+                                const AssertionStatement *absl_nullable partner,
                                 const FileDiff &partner_file) {
   WeakensFinding finding{
       .kind = partner == nullptr ? WeakensFindingKind::kRemovedAssertion
@@ -2197,8 +2202,8 @@ absl::flat_hash_set<std::string> MoveTargets(
 // Where a function that is gone from its file went: its statements in
 // another file of the commit that a test builds, and the file.
 struct Destination {
-  const FileDiff *file = nullptr;
-  const StatementList *statements = nullptr;
+  const FileDiff *absl_nullable file = nullptr;
+  const StatementList *absl_nullable statements = nullptr;
 };
 using Destinations = absl::flat_hash_map<std::string, Destination>;
 
@@ -2949,6 +2954,69 @@ absl::Status ElideSameTarget(CommandRunner &runner, const Change &change,
   return absl::OkStatus();
 }
 
+// The judges that read the file `path`.
+std::vector<const FileJudge *absl_nonnull> JudgesOf(
+    std::string_view path, absl::Span<const FileJudge *const> judges) {
+  std::vector<const FileJudge *absl_nonnull> readers;
+  absl::c_copy_if(judges, std::back_inserter(readers),
+                  [path](const FileJudge *absl_nonnull judge) {
+                    return judge->Reads(path);
+                  });
+  return readers;
+}
+
+// The files of a change that this tool reads, by what reads them.
+struct SortedFiles {
+  std::vector<FileDiff> tests;
+  std::vector<FileDiff> starlark;
+  absl::flat_hash_set<std::string> deleted;
+  std::vector<std::pair<const FileJudge *absl_nonnull, FileDiff>> judged;
+};
+
+absl::StatusOr<SortedFiles> SortFiles(
+    CommandRunner &runner, const Change &change, std::vector<FileDiff> files,
+    const WeakensConfig &config, absl::Span<const FileJudge *const> judges) {
+  SortedFiles sorted;
+  for (FileDiff &file : files) {
+    bool is_test = IsTestFile(file.path, config);
+    bool is_starlark = IsStarlark(file.path);
+    std::vector<const FileJudge *absl_nonnull> readers =
+        JudgesOf(file.path, judges);
+    if (!is_test && !is_starlark && readers.empty()) continue;
+    ASSIGN_OR_RETURN(file.old_contents,
+                     FileAt(runner, change.before, file.path));
+    ASSIGN_OR_RETURN(file.new_contents,
+                     FileAt(runner, change.after, file.path));
+    for (const FileJudge *absl_nonnull judge : readers) {
+      sorted.judged.emplace_back(judge, file);
+    }
+    // A file without cases, such as a shell script, is judged by nothing else.
+    if (is_test && file.new_contents.empty() &&
+        !DeclaredCases(file.path, file.old_contents).empty()) {
+      sorted.deleted.insert(file.path);
+    }
+    if (is_starlark) sorted.starlark.push_back(file);
+    if (is_test) sorted.tests.push_back(std::move(file));
+  }
+  return sorted;
+}
+
+// What the judges of the project find in their files.
+std::vector<WeakensFinding> JudgesFindings(const SortedFiles &files) {
+  // The targets the change adds, wherever its BUILD files are.
+  absl::flat_hash_set<std::string> added_targets;
+  for (const FileDiff &file : files.tests) {
+    absl::flat_hash_set<std::string> added = AddedTargets(file);
+    added_targets.insert(added.begin(), added.end());
+  }
+  std::vector<WeakensFinding> loosened;
+  for (const auto &[judge, file] : files.judged) {
+    std::vector<WeakensFinding> found = judge->Findings(file, added_targets);
+    loosened.insert(loosened.end(), found.begin(), found.end());
+  }
+  return loosened;
+}
+
 // What `change` does to the tests and the expectation files: the test sources'
 // findings, then those of the project's own judges (FileJudge). The
 // test-source checks look at the test files only (IsTestFile): a reworded
@@ -2960,43 +3028,10 @@ absl::StatusOr<std::vector<WeakensFinding>> ChangeFindings(
     const WeakensConfig &config, absl::Span<const FileJudge *const> judges) {
   ASSIGN_OR_RETURN(std::string diff, Capture(runner, change.diff));
   ASSIGN_OR_RETURN(std::vector<FileDiff> files, ParseWeakensDiff(diff));
-  std::vector<FileDiff> tests;
-  std::vector<FileDiff> starlark;
-  absl::flat_hash_set<std::string> deleted;
-  std::vector<std::pair<const FileJudge *, FileDiff>> judged;
-  for (FileDiff &file : files) {
-    bool is_test = IsTestFile(file.path, config);
-    auto reads = [&](const FileJudge *judge) {
-      return judge->Reads(file.path);
-    };
-    bool is_starlark = IsStarlark(file.path);
-    if (!is_test && !is_starlark && !absl::c_any_of(judges, reads)) continue;
-    ASSIGN_OR_RETURN(file.old_contents,
-                     FileAt(runner, change.before, file.path));
-    ASSIGN_OR_RETURN(file.new_contents,
-                     FileAt(runner, change.after, file.path));
-    for (const FileJudge *judge : judges) {
-      if (reads(judge)) judged.emplace_back(judge, file);
-    }
-    // A file without cases, such as a shell script, is judged by nothing else.
-    if (is_test && file.new_contents.empty() &&
-        !DeclaredCases(file.path, file.old_contents).empty()) {
-      deleted.insert(file.path);
-    }
-    if (is_starlark) starlark.push_back(file);
-    if (is_test) tests.push_back(std::move(file));
-  }
-  // The targets the change adds, wherever its BUILD files are.
-  absl::flat_hash_set<std::string> added_targets;
-  for (const FileDiff &file : tests) {
-    absl::flat_hash_set<std::string> added = AddedTargets(file);
-    added_targets.insert(added.begin(), added.end());
-  }
-  std::vector<WeakensFinding> loosened;
-  for (const auto &[judge, file] : judged) {
-    std::vector<WeakensFinding> found = judge->Findings(file, added_targets);
-    loosened.insert(loosened.end(), found.begin(), found.end());
-  }
+  ASSIGN_OR_RETURN(SortedFiles sorted,
+                   SortFiles(runner, change, std::move(files), config, judges));
+  std::vector<WeakensFinding> loosened = JudgesFindings(sorted);
+  auto &[tests, starlark, deleted, judged] = sorted;
   for (FileDiff &file : tests) {
     RETURN_IF_ERROR(ElideSameTarget(runner, change, config.input_keys, file));
   }
@@ -3025,7 +3060,7 @@ absl::StatusOr<std::vector<WeakensFinding>> ChangeFindings(
 
 std::optional<std::string> GtestCase(std::string_view line) {
   line = absl::StripLeadingAsciiWhitespace(line);
-  if (line.starts_with("//") || line.starts_with("*")) return std::nullopt;
+  if (line.starts_with("//") || line.starts_with('*')) return std::nullopt;
   for (std::string_view prefix : kGtestPrefixes) {
     if (!absl::ConsumePrefix(&line, prefix)) continue;
     line = line.substr(0, line.find(')'));

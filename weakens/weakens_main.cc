@@ -14,12 +14,15 @@
 // refused one. 2 (usage, or the check could not be made) and 1 (a flag Abseil
 // does not know) mean there is no verdict.
 
+// include-cleaner attributes CLOCK_REALTIME to this header, not <ctime>.
+#include <bits/time.h>
 #include <fcntl.h>
 
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "absl/base/nullability.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
 #include "absl/flags/usage.h"
@@ -30,7 +33,6 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "absl/time/clock.h"
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
 #include "bedrock/subprocess.h"
@@ -80,9 +82,11 @@ absl::StatusOr<groundrules::WeakensMessage> MessageIn(const std::string &path) {
   ASSIGN_OR_RETURN(bedrock::FileDescriptor fd,
                    bedrock::syscalls::open(path, O_RDONLY));
   ASSIGN_OR_RETURN(std::string text, bedrock::ReadAll(fd));
+  ASSIGN_OR_RETURN(auto now, bedrock::syscalls::clock_gettime(CLOCK_REALTIME));
   return groundrules::WeakensMessage{
       .text = std::move(text),
-      .date = absl::FormatTime("%Y-%m-%d", absl::Now(), absl::LocalTimeZone())};
+      .date = absl::FormatTime("%Y-%m-%d", absl::TimeFromTimespec(now),
+                               absl::LocalTimeZone())};
 }
 
 // The exit code when the check could not be made: the reason on standard
@@ -97,7 +101,7 @@ int NoVerdict(const absl::Status &status) {
 // The standard library throws only on allocation failure, which this tool does
 // not handle (no catch).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
-int main(int argc, char **argv) {
+int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   absl::SetProgramUsageMessage(kUsage);
   if (absl::ParseCommandLine(argc, argv).size() > 1) {
     absl::FPrintF(stderr, "%s", kUsage);

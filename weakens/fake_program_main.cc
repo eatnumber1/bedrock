@@ -5,6 +5,8 @@
 //   fake_program both WORD WORD CODE   the second to standard error
 //   fake_program fill BYTES
 //   fake_program die
+// include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the name's header.
 #include <signal.h>
 
 #include <cstddef>
@@ -26,8 +28,9 @@ int main(int argc, char *argv[]) {
     return 0;
   }
   int code = 0;
-  if (mode == "both" && arguments.size() == 4 &&
-      absl::SimpleAtoi(arguments[3], &code)) {
+  constexpr size_t kBothArguments = 4;  // both WORD WORD CODE
+  if (mode == "both" && arguments.size() == kBothArguments &&
+      absl::SimpleAtoi(arguments.back(), &code)) {
     absl::PrintF("%s\n", arguments[1]);
     // Before the other stream, as a shell's echo would.
     if (std::fflush(stdout) != 0) return 2;
@@ -40,6 +43,7 @@ int main(int argc, char *argv[]) {
     absl::PrintF("%s", std::string(size, 'x'));
     return 0;
   }
-  if (mode == "die") raise(SIGKILL);
+  // Only a raise that failed returns.
+  if (mode == "die" && raise(SIGKILL) != 0) return 1;
   return 2;
 }

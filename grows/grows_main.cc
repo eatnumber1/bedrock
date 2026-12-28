@@ -15,6 +15,7 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/base/nullability.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
 #include "absl/flags/usage.h"
@@ -61,7 +62,7 @@ absl::StatusOr<std::string> EnvValue(std::string_view name) {
 // The standard library throws only on allocation failure, which this tool does
 // not handle (no catch).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
-int main(int argc, char **argv) {
+int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   absl::SetProgramUsageMessage(groundrules::kGrowsUsage);
   if (absl::ParseCommandLine(argc, argv).size() > 1) {
     absl::FPrintF(stderr, "%s", groundrules::kGrowsUsage);

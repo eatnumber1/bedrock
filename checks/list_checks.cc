@@ -33,6 +33,7 @@ std::vector<std::string_view> LinesWithText(std::string_view text) {
 }
 
 bool IsGenerated(const std::vector<std::string_view> &lines) {
+  // The programs that make lists say so in one of the first lines.
   constexpr size_t kHeaderLines = 5;
   return std::any_of(lines.begin(),
                      lines.begin() + static_cast<std::ptrdiff_t>(

@@ -46,18 +46,26 @@ TEST(Exceptions, AWrongRowIsAnErrorThatNamesItsLine) {
     std::string_view problem;
   };
   for (const Case &wrong : std::vector<Case>{
-           {"a.cc | why | confession_comments",
-            "line 3 is not `PATH | REASON | CHECK | COUNT`: a.cc | why"},
-           {"a.cc | w | h | confession_comments | 1", "line 3 is not `PATH"},
-           {" | why | confession_comments | 1", "line 3 names no file"},
-           {"a.cc | | confession_comments | 1", "line 3 has no reason"},
-           {"a.cc | why | confessions | 1", "line 3 names no check"},
-           {"a.cc | why | confession_comments | 0", "line 3 has no count"},
-           {"a.cc | why | confession_comments | x", "line 3 has no count"},
-           {"* | why | confession_comments | 2", "for which the count is 1"},
-           {"a.cc | why | confession_comments | 1\n"
-            "a.cc | why not | confession_comments | 2",
-            "line 4 is there twice"}}) {
+           {.rows = "a.cc | why | confession_comments",
+            .problem =
+                "line 3 is not `PATH | REASON | CHECK | COUNT`: a.cc | why"},
+           {.rows = "a.cc | w | h | confession_comments | 1",
+            .problem = "line 3 is not `PATH"},
+           {.rows = " | why | confession_comments | 1",
+            .problem = "line 3 names no file"},
+           {.rows = "a.cc | | confession_comments | 1",
+            .problem = "line 3 has no reason"},
+           {.rows = "a.cc | why | confessions | 1",
+            .problem = "line 3 names no check"},
+           {.rows = "a.cc | why | confession_comments | 0",
+            .problem = "line 3 has no count"},
+           {.rows = "a.cc | why | confession_comments | x",
+            .problem = "line 3 has no count"},
+           {.rows = "* | why | confession_comments | 2",
+            .problem = "for which the count is 1"},
+           {.rows = "a.cc | why | confession_comments | 1\n"
+                    "a.cc | why not | confession_comments | 2",
+            .problem = "line 4 is there twice"}}) {
     EXPECT_THAT(
         Parse(List(wrong.rows)),
         StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr(wrong.problem)))
@@ -100,10 +108,9 @@ std::vector<Refusal> Refusals(int count) {
 // What is left of `count` refusals of another_check for a.cc.
 std::vector<std::string> Left(int count, std::string_view rows) {
   absl::StatusOr<std::vector<Exception>> exceptions = Parse(List(rows));
-  EXPECT_THAT(exceptions, absl_testing::IsOk());
+  if (!exceptions.ok()) return {exceptions.status().ToString()};
   return TextsOfRealRules(
-      AfterExceptions("another_check", "a.cc", Refusals(count),
-                      exceptions.value_or(std::vector<Exception>())));
+      AfterExceptions("another_check", "a.cc", Refusals(count), *exceptions));
 }
 
 TEST(AfterExceptions, ACheckIsOffForEveryFile) {

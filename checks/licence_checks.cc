@@ -64,6 +64,7 @@ struct ThirdPartyFile {
 using ThirdPartyFiles = absl::btree_map<std::string, ThirdPartyFile>;
 
 ThirdPartyFiles ReadThirdPartyFiles(const SourceTree &tree) {
+  // PATH | LICENCE | ROLE, as the header of the list says.
   constexpr size_t kFields = 3;
   ThirdPartyFiles files;
   for (std::vector<std::string> &row :

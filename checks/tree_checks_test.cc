@@ -57,19 +57,26 @@ struct Breach {
 
 // A breach of each check of the tree that these files have nothing else of.
 constexpr auto kBreaches = std::to_array<Breach>({
-    {"comment_names", "a.cc",
-     "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
-     "// GoneThing.\n"},
-    {"no_testonly_friends", "a.h",
-     "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
-     "class A { friend void F(); };\n"},
-    {"repo_line_citations", "a.md", "It is at a.md:1.\n"},
-    {"rule_links", "docs/rules/style/a.md", "[gone](gone.md)\n"},
-    {"spdx_licenses", "a.cc", "int a;\n"},
-    {"third_party_readmes", "third_party/a/b", ""},
-    {"warning_suppressions", "a.cc",
-     "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
-     "#pragma GCC system_header\n"},
+    {.check = "comment_names",
+     .path = "a.cc",
+     .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "// GoneThing.\n"},
+    {.check = "no_testonly_friends",
+     .path = "a.h",
+     .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "class A { friend void F(); };\n"},
+    {.check = "repo_line_citations",
+     .path = "a.md",
+     .text = "It is at a.md:1.\n"},
+    {.check = "rule_links",
+     .path = "docs/rules/style/a.md",
+     .text = "[gone](gone.md)\n"},
+    {.check = "spdx_licenses", .path = "a.cc", .text = "int a;\n"},
+    {.check = "third_party_readmes", .path = "third_party/a/b", .text = ""},
+    {.check = "warning_suppressions",
+     .path = "a.cc",
+     .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "#pragma GCC system_header\n"},
 });
 
 TEST(TreeChecks, RunsEachCheckByItsName) {

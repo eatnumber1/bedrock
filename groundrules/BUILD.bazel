@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The programs that check rule files and make a project's AGENTS.md of them.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
 package(features = ["layering_check"])
@@ -174,6 +175,7 @@ cc_test(
     deps = [
         "//bedrock:subprocess",
         "//bedrock/testonly:files",
+        "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -250,6 +252,7 @@ cc_binary(
     deps = [
         ":agents_md_lib",
         ":left_out",
+        "//bedrock:backing_syscalls",
         "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
@@ -274,7 +277,7 @@ cc_test(
     deps = [
         "//bedrock:subprocess",
         "//bedrock/testonly:files",
-        "@absl//absl/status",
+        "//tools:script_test",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -282,3 +285,5 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+style_findings_here()

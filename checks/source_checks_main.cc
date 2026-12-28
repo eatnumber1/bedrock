@@ -59,11 +59,11 @@ absl::StatusOr<std::vector<groundrules::Exception>> Exceptions() {
   std::string path = absl::GetFlag(FLAGS_exceptions);
   if (path.empty()) return std::vector<groundrules::Exception>();
   ASSIGN_OR_RETURN(std::string text, ReadFile(path));
-  absl::StatusOr<std::vector<groundrules::Exception>> rows =
-      groundrules::ParseExceptions(text, groundrules::CheckNames());
-  if (rows.ok()) return rows;
-  return bedrock::InvalidArgumentErrorBuilder()
-         << path << ": " << rows.status().message();
+  ASSIGN_OR_RETURN(
+      std::vector<groundrules::Exception> rows,
+      groundrules::ParseExceptions(text, groundrules::CheckNames()),
+      _.SetPrepend() << path << ": ");
+  return rows;
 }
 
 // Makes the file that --stamp names.

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "checks/tree_checks.h"
 
-#include <array>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -10,6 +9,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
+#include "absl/functional/function_ref.h"
 #include "checks/check_names.h"
 #include "checks/comment_names.h"
 #include "checks/exceptions.h"
@@ -30,21 +30,23 @@ namespace {
 
 struct TreeCheck {
   std::string_view name;
-  std::vector<TreeRefusal> (*run)(const SourceTree &tree);
+  absl::FunctionRef<std::vector<TreeRefusal>(const SourceTree &tree)> run;
 };
 
 // Every check that reads the tree. A project has a new one of this list with
 // its next pin.
-constexpr std::array kChecks = {
-    TreeCheck{.name = kCommentNames, .run = CommentNames},
-    TreeCheck{.name = kNoTestonlyFriends, .run = NoTestonlyFriends},
-    TreeCheck{.name = kRepoLineCitations, .run = RepoLineCitations},
-    TreeCheck{.name = kRuleLinks, .run = RuleLinks},
-    TreeCheck{.name = kSourceChecksOn, .run = SourceChecksOn},
-    TreeCheck{.name = kSpdxLicenses, .run = SpdxLicenses},
-    TreeCheck{.name = kThirdPartyReadmes, .run = ThirdPartyReadmes},
-    TreeCheck{.name = kWarningSuppressions, .run = WarningSuppressions},
-};
+std::vector<TreeCheck> Checks() {
+  return {
+      TreeCheck{.name = kCommentNames, .run = CommentNames},
+      TreeCheck{.name = kNoTestonlyFriends, .run = NoTestonlyFriends},
+      TreeCheck{.name = kRepoLineCitations, .run = RepoLineCitations},
+      TreeCheck{.name = kRuleLinks, .run = RuleLinks},
+      TreeCheck{.name = kSourceChecksOn, .run = SourceChecksOn},
+      TreeCheck{.name = kSpdxLicenses, .run = SpdxLicenses},
+      TreeCheck{.name = kThirdPartyReadmes, .run = ThirdPartyReadmes},
+      TreeCheck{.name = kWarningSuppressions, .run = WarningSuppressions},
+  };
+}
 
 // `tree` with the files of `shared`. A file of the tree goes before a shared
 // one of its path.
@@ -54,12 +56,9 @@ SourceTree With(const SourceTree &tree, const SourceTree &shared) {
   return SourceTree(std::move(files), tree.binaries());
 }
 
-}  // namespace
-
-std::vector<Refusal> TreeChecks(const SourceTree &tree,
-                                const SourceTree &shared,
-                                const std::vector<Exception> &exceptions,
-                                std::vector<ProgramCheck> programs) {
+// A row for a file that is not there.
+std::vector<Refusal> RowsWithoutAFile(
+    const SourceTree &tree, const std::vector<Exception> &exceptions) {
   std::vector<Refusal> refusals;
   for (const Exception &row : exceptions) {
     if (row.path == kEveryFile || tree.IsFile(row.path)) continue;
@@ -69,26 +68,44 @@ std::vector<Refusal> TreeChecks(const SourceTree &tree,
         Phrase("take the row out, or give it the file's new path"),
         Rule("docs/rules/process/test-weakening.md"));
   }
+  return refusals;
+}
+
+// What `check` found in `tree`, which may link the files of `shared`, by file.
+absl::btree_map<std::string, std::vector<Refusal>> FoundByFile(
+    ProgramCheck check, const SourceTree &tree, const SourceTree &shared,
+    const std::vector<Exception> &exceptions) {
+  absl::btree_map<std::string, std::vector<Refusal>> found;
+  // A file with a row is asked for even if nothing is found in it.
+  for (const Exception &row : exceptions) {
+    if (row.check == check.name && tree.IsFile(row.path)) found[row.path];
+  }
+  for (TreeRefusal &refusal : check.refusals) {
+    // What the shared files break is bedrock's own to mend.
+    if (shared.IsFile(refusal.path) && !tree.IsFile(refusal.path)) continue;
+    found[refusal.path].push_back(std::move(refusal.refusal));
+  }
+  return found;
+}
+
+}  // namespace
+
+std::vector<Refusal> TreeChecks(const SourceTree &tree,
+                                const SourceTree &shared,
+                                const std::vector<Exception> &exceptions,
+                                std::vector<ProgramCheck> programs) {
+  std::vector<Refusal> refusals = RowsWithoutAFile(tree, exceptions);
   SourceTree all = With(tree, shared);
   std::vector<ProgramCheck> checks = std::move(programs);
-  for (const TreeCheck &check : kChecks) {
+  for (const TreeCheck &check : Checks()) {
     checks.push_back({.name = check.name, .refusals = check.run(all)});
   }
   for (ProgramCheck &check : checks) {
-    absl::btree_map<std::string, std::vector<Refusal>> found;
-    // A file with a row is asked for even if nothing is found in it.
-    for (const Exception &row : exceptions) {
-      if (row.check == check.name && tree.IsFile(row.path)) found[row.path];
-    }
-    for (TreeRefusal &refusal : check.refusals) {
-      // What the shared files break is bedrock's own to mend.
-      if (shared.IsFile(refusal.path) && !tree.IsFile(refusal.path)) continue;
-      found[refusal.path].push_back(std::move(refusal.refusal));
-    }
-    for (auto &[path, of_file] : found) {
-      absl::c_move(
-          AfterExceptions(check.name, path, std::move(of_file), exceptions),
-          std::back_inserter(refusals));
+    std::string_view name = check.name;
+    for (auto &[path, of_file] :
+         FoundByFile(std::move(check), tree, shared, exceptions)) {
+      absl::c_move(AfterExceptions(name, path, std::move(of_file), exceptions),
+                   std::back_inserter(refusals));
     }
   }
   for (const SourceFile &file : FilesOf(tree, [&tree](std::string_view path) {

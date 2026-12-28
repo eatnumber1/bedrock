@@ -157,7 +157,7 @@ TEST(AgentsPageTest, RefusesARuleLeftOutToNoEffect) {
   };
   EXPECT_THAT(PageWithout(kProject, {{"docs/rules/style/x.md", "Why."}}),
               refused("docs/rules/style/x.md is no rule file"));
-  const LeftOut a = {{"docs/rules/style/a.md", "Why."}};
+  LeftOut a = {{"docs/rules/style/a.md", "Why."}};
   EXPECT_THAT(PageWithout("<!-- rule: style/b -->", a),
               refused("style/a.md is left out, but the template has no line "
                       "<!-- shared rules -->"));

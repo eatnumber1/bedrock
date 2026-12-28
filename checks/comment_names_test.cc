@@ -39,6 +39,7 @@ SourceTree With(std::string_view path, std::string_view text) {
 
 std::vector<std::string> Texts(std::vector<TreeRefusal> found) {
   std::vector<Refusal> refusals;
+  refusals.reserve(found.size());
   for (TreeRefusal &refusal : found) {
     refusals.push_back(std::move(refusal.refusal));
   }

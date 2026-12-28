@@ -51,6 +51,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
@@ -58,6 +59,8 @@
 #include "groundrules/agents_md.h"
 #include "groundrules/left_out.h"
 
+// NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
+// are looked up by name from other translation units.
 ABSL_FLAG(std::string, shared_url, "",
           "where the versions of the shared rule files are, such as "
           "https://github.com/OWNER/REPOSITORY/blob");
@@ -72,12 +75,13 @@ ABSL_FLAG(std::string, without, "",
           "a file that names the shared rules to leave out");
 ABSL_FLAG(std::string, output, "",
           "the file that the page is written to, instead of standard output");
+// NOLINTEND(misc-use-internal-linkage)
 
 namespace {
 
 constexpr std::string_view kRuleDirectory = "docs/rules/";
 constexpr std::string_view kIndex = "docs/rules/index.md";
-constexpr size_t kCommitLength = 40;
+constexpr size_t kCommitLength = 40;  // the hexadecimal digits of a SHA-1
 
 absl::StatusOr<std::string> ReadFile(std::string_view path) {
   ASSIGN_OR_RETURN(bedrock::FileDescriptor fd,
@@ -90,8 +94,8 @@ absl::Status WriteFile(const std::string &path, std::string_view contents) {
       bedrock::FileDescriptor fd,
       bedrock::syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644));
   while (!contents.empty()) {
-    ASSIGN_OR_RETURN(size_t written, bedrock::syscalls::write(
-                                         fd, contents.data(), contents.size()));
+    ASSIGN_OR_RETURN(size_t written, bedrock::BackingWrite(fd, contents.data(),
+                                                           contents.size()));
     contents.remove_prefix(written);
   }
   return absl::OkStatus();
@@ -259,7 +263,8 @@ absl::Status CheckCurrent(const std::string &path, std::string_view built) {
 }
 
 absl::Status Run(std::span<const std::string> arguments) {
-  if (arguments.size() == 3 && arguments[0] == "check") {
+  constexpr size_t kCheckArguments = 3;  // check PAGE BUILT
+  if (arguments.size() == kCheckArguments && arguments[0] == "check") {
     return CheckCurrent(arguments[1], arguments[2]);
   }
   bool index = !arguments.empty() && arguments[0] == "index";

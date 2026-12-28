@@ -3,10 +3,8 @@
 // files of its own.
 #include <sys/wait.h>
 
-#include <filesystem>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -17,6 +15,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/script_test.h"
 
 namespace groundrules {
 namespace {
@@ -95,7 +94,7 @@ TEST_F(RuleCheckMainTest, AWordListThatIsRefusedExitsTwo) {
 }
 
 TEST_F(RuleCheckMainTest, AProjectAddsAWordListOfItsOwn) {
-  const std::string own_words = absl::StrCat(::testing::TempDir(), "own.txt");
+  std::string own_words = absl::StrCat(::testing::TempDir(), "own.txt");
   ASSERT_THAT(bedrock::WriteStringToFile(own_words, "verb nuke nukes\n"),
               IsOk());
   ASSERT_THAT(WriteRule("Code must nuke."), IsOk());
@@ -105,7 +104,7 @@ TEST_F(RuleCheckMainTest, AProjectAddsAWordListOfItsOwn) {
 }
 
 TEST_F(RuleCheckMainTest, AnErrorInAWordListNamesItsFileAndLine) {
-  const std::string own_words = absl::StrCat(::testing::TempDir(), "again.txt");
+  std::string own_words = absl::StrCat(::testing::TempDir(), "again.txt");
   ASSERT_THAT(bedrock::WriteStringToFile(own_words, "\nterm code\n"), IsOk());
   Result result = RunTool({Words(), own_words, Rule()});
   EXPECT_EQ(result.exit_code, 2);
@@ -115,21 +114,17 @@ TEST_F(RuleCheckMainTest, AnErrorInAWordListNamesItsFileAndLine) {
 
 TEST_F(RuleCheckMainTest, DoesNotReadASharedRuleThatTheProjectLeavesOut) {
   // One file that is refused, as a shared rule and as one of the project.
-  const std::string home = absl::StrCat(::testing::TempDir(), "/home/");
-  const std::string own = "docs/rules/style/a.md";
-  const std::string shared = absl::StrCat(home, own);
-  std::error_code error;
+  std::string home = absl::StrCat(::testing::TempDir(), "/home/");
+  std::string own = "docs/rules/style/a.md";
+  std::string shared = absl::StrCat(home, own);
   for (const std::string &path : {own, shared}) {
-    std::filesystem::create_directories(
-        std::filesystem::path(path).parent_path(), error);
-    ASSERT_FALSE(error);
-    ASSERT_THAT(bedrock::WriteStringToFile(
-                    path, "---\nid: rule-b\n---\n\nCode must nuke."),
-                IsOk());
+    ASSERT_THAT(
+        dcfs::ScriptWriteFile(path, "---\nid: rule-b\n---\n\nCode must nuke."),
+        IsOk());
   }
-  const std::string left_out = absl::StrCat(::testing::TempDir(), "left_out");
+  std::string left_out = absl::StrCat(::testing::TempDir(), "left_out");
   ASSERT_THAT(bedrock::WriteStringToFile(left_out, "style/a: Why.\n"), IsOk());
-  const std::string without = absl::StrCat("--without=", left_out);
+  std::string without = absl::StrCat("--without=", left_out);
 
   EXPECT_EQ(RunTool({Words(), Rule(), shared}).exit_code, 3);
   EXPECT_EQ(RunTool({without, Words(), Rule(), shared}).exit_code, 0);
