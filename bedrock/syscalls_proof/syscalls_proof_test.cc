@@ -52,6 +52,7 @@
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
 #include "bedrock/proof/proved_test.h"
+#include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_proof/expect.h"
@@ -426,6 +427,8 @@ PROOF(SyscallsProofTest, OfTheProcess) {
              CallOf(Libc::kMsync, bytes.data(), count, number));
   ExpectDone(syscalls::mincore(bytes.data(), count, &page),
              CallOf(Libc::kMincore, bytes.data(), count, &page));
+  ExpectDone(syscalls::madvise(SpanOf(bytes.data(), count), number),
+             CallOf(Libc::kMadvise, bytes.data(), count, number));
   int protection = AnyInt("protection");
   absl::StatusOr<void *> mapped =
       syscalls::mmap(bytes.data(), count, protection, number, fd.get(), offset);

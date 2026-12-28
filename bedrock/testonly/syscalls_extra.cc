@@ -79,10 +79,7 @@ absl::StatusOr<size_t> Sendfile(const FileDescriptor &out,
 }
 
 absl::Status Madvise(void *addr, size_t length, int advice) {
-  if (::madvise(addr, length, advice) == -1) {
-    return ErrnoToStatus(errno, absl::StrCat("madvise(", advice, ")"));
-  }
-  return absl::OkStatus();
+  return syscalls::madvise(SpanOf(static_cast<char *>(addr), length), advice);
 }
 
 absl::Status Mprotect(void *addr, size_t length, int prot) {
@@ -126,10 +123,8 @@ absl::Status FsconfigFd(const FileDescriptor &context, std::string_view key,
 }
 
 absl::Status MadviseDontFork(void *address, size_t length) {
-  if (::madvise(address, length, MADV_DONTFORK) == -1) {
-    return ErrnoToStatus(errno, "madvise(MADV_DONTFORK)");
-  }
-  return absl::OkStatus();
+  return syscalls::madvise(SpanOf(static_cast<char *>(address), length),
+                           MADV_DONTFORK);
 }
 
 absl::StatusOr<uint64_t> IoSetup(unsigned events) {

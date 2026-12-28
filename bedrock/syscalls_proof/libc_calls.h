@@ -63,6 +63,7 @@ enum class Libc : uint8_t {
   kLinkat,
   kListxattr,
   kLseek,
+  kMadvise,
   kMincore,
   kMkdir,
   kMkdirat,
