@@ -44,6 +44,13 @@ TEST(ParseReachedCodeTest, HasTheLinesAndTheSidesOfBranchesThatRan) {
                                                 "other/b.h:7")));
 }
 
+TEST(ParseReachedCodeTest, HasHowOftenEachRan) {
+  EXPECT_THAT(
+      ParseReachedCode("SF:/proc/self/cwd/lib/a.cc\nDA:1,5\nBRDA:1,0,0,4\n",
+                       Prefixes(), Points::kTimes),
+      IsOkAndHolds(UnorderedElementsAre("lib/a.cc:1 5", "lib/a.cc:1:0:0 4")));
+}
+
 TEST(ParseReachedCodeTest, LeavesOutTestsAndOtherDirectories) {
   EXPECT_THAT(ParseReachedCode("SF:lib/a_test.cc\nDA:1,1\n"
                                "SF:lib/testonly/b.cc\nDA:1,1\n"

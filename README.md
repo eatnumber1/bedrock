@@ -400,7 +400,7 @@ bazel run //tools/test_similarity -- --code=bedrock/ \
 
 prints each pair of tests where the second runs at least 95% of the code that
 the first runs, and code that few tests run counts for more. A test is a Bazel
-target, so all cases of a `TEST_P` are one. A test that is declared again for
+target here, so all its cases are one. A test that is declared again for
 another file system or kernel is a target of its own, and a pair of those is
 alike on purpose. To leave such pairs out, say where the tests come from:
 
@@ -415,6 +415,23 @@ and add `--targets=/tmp/targets`. Two tests are variants if one has every
 declared in the same place, as the targets of one list are. The pairs left out
 come last, after `# variant`: look through them too, since the targets of one
 list can also check different things.
+
+The cases of one target are compared by themselves. Build the target with
+coverage, make an empty directory for its files, and run:
+
+```bash
+bazel build --collect_code_coverage //bedrock:mountinfo_test
+bazel run //tools/test_similarity -- --code=bedrock/ --scratch=/tmp/cases \
+    --program="$PWD/bazel-bin/bedrock/mountinfo_test"
+```
+
+It runs each case in a process of its own, and here two cases are alike if they
+ran the same lines *as often*: most cases of a suite run the same lines. For
+dircachefs's `dir_cache_fs_test`, 1,461 cases, that takes three and a half
+minutes with 4 processors and leaves 87 cases to read. **The program runs as
+you, in no sandbox**: a test that mounts, kills or needs root is only for a
+machine that can be thrown away, such as a cloud thread's. A case that fails
+there is named and left out.
 
 What the tests run is not what they check, so a second step plants mistakes in a
 scratch checkout and says whether the first test caught one that the second

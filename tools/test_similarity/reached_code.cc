@@ -15,6 +15,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -50,30 +51,32 @@ absl::StatusOr<bool> Ran(std::string_view count, std::string_view record) {
   return times > 0;
 }
 
-using Weights = absl::flat_hash_map<std::string_view, double>;
+// Which tests ran a point, by their places in the order of names.
+using Runners = std::vector<size_t>;
 
-Weights WeightsOf(const ReachedByTest &reached) {
-  Weights weights;
+// What a set of tests weighs together: the weights of the points that they and
+// no other test ran, in millionths. Rounded: two tests that ran the same code
+// weigh the same, whatever order it is summed in.
+absl::flat_hash_map<Runners, int64_t> WeightsByRunners(
+    const ReachedByTest &reached) {
+  absl::flat_hash_map<std::string_view, Runners> runners;
+  size_t at = 0;
   for (const auto &[test, code] : reached) {
-    for (std::string_view point : code) ++weights[point];
+    for (std::string_view point : code) runners[point].push_back(at);
+    ++at;
   }
-  auto tests = static_cast<double>(reached.size());
-  for (auto &[point, weight] : weights) weight = std::log(tests / weight);
-  return weights;
-}
-
-// What the points of `code` that `other` has weigh, in millionths. The sum is
-// over a set in its random order, so it is rounded: two tests that ran the same
-// code weigh the same.
-int64_t SharedWeight(const ReachedCode &code, const ReachedCode &other,
-                     const Weights &weights) {
+  // Most lines run with the line before them, so there are far fewer sets than
+  // points.
+  absl::flat_hash_map<Runners, int64_t> weights;
   // chosen: a millionth is far below what a line weighs.
   constexpr double kMillion = 1e6;
-  double sum = 0;
-  for (std::string_view point : code) {
-    if (other.contains(point)) sum += weights.at(point);
+  auto tests = static_cast<double>(reached.size());
+  for (auto &[point, who] : runners) {
+    int64_t weight = std::llround(
+        std::log(tests / static_cast<double>(who.size())) * kMillion);
+    if (weight != 0) weights[std::move(who)] += weight;
   }
-  return static_cast<int64_t>(std::llround(sum * kMillion));
+  return weights;
 }
 
 // The label of the test whose log directory is `path` under the testlogs:
@@ -90,17 +93,45 @@ std::string LabelOf(std::string_view path) {
   return absl::StrCat("//", path.substr(0, slash), ":", path.substr(slash + 1));
 }
 
-struct WeighedTest {
-  // In millionths.
-  int64_t weight = 0;
-  std::string_view name;
-  const ReachedCode &code;
-};
+// The point of a DA (LINE,COUNT[,CHECKSUM]) or BRDA (LINE,BLOCK,BRANCH,COUNT)
+// record, whose `values` follow its name: empty if it did not run.
+absl::StatusOr<std::string> PointOf(std::string_view values, bool is_branch,
+                                    std::string_view record, Points points) {
+  std::vector<std::string_view> fields = absl::StrSplit(values, ',');
+  // lcov, geninfo(1): the count is the fourth field.
+  constexpr size_t kBranchCount = 3;
+  size_t count = is_branch ? kBranchCount : 1;
+  if (fields.size() <= count) {
+    return InvalidArgumentErrorBuilder()
+           << "the lcov record '" << record << "' has too few fields";
+  }
+  ASSIGN_OR_RETURN(bool ran, Ran(fields[count], record));
+  if (!ran) return "";
+  std::string point(fields[0]);
+  if (is_branch) absl::StrAppend(&point, ":", fields[1], ":", fields[2]);
+  if (points == Points::kTimes) absl::StrAppend(&point, " ", fields[count]);
+  return point;
+}
+
+// What each two tests share, in rows, and in the diagonal what each weighs.
+absl::FixedArray<int64_t> SharedWeights(const ReachedByTest &reached) {
+  size_t tests = reached.size();
+  absl::FixedArray<int64_t> shared(tests * tests, 0);
+  for (const auto &[runners, weight] : WeightsByRunners(reached)) {
+    for (size_t one : runners) {
+      std::span<int64_t> row =
+          std::span<int64_t>(shared).subspan(one * tests, tests);
+      for (size_t other : runners) row[other] += weight;
+    }
+  }
+  return shared;
+}
 
 }  // namespace
 
 absl::StatusOr<ReachedCode> ParseReachedCode(
-    std::string_view lcov, std::span<const std::string> prefixes) {
+    std::string_view lcov, std::span<const std::string> prefixes,
+    Points points) {
   ReachedCode reached;
   std::string_view file;
   bool counted = false;
@@ -108,27 +139,18 @@ absl::StatusOr<ReachedCode> ParseReachedCode(
     std::string_view record = line;
     if (absl::ConsumePrefix(&line, "SF:")) {
       file = line;
+      // How the compiler names the directory of a build in Bazel's sandbox.
+      absl::ConsumePrefix(&file, "/proc/self/cwd/");
       counted = IsCounted(file, prefixes);
       continue;
     }
-    // DA:LINE,COUNT[,CHECKSUM] and BRDA:LINE,BLOCK,BRANCH,COUNT.
     bool is_branch = absl::ConsumePrefix(&line, "BRDA:");
     if (!counted || (!is_branch && !absl::ConsumePrefix(&line, "DA:"))) {
       continue;
     }
-    std::vector<std::string_view> fields = absl::StrSplit(line, ',');
-    // lcov, geninfo(1): the count is the fourth field.
-    constexpr size_t kBranchCount = 3;
-    size_t count = is_branch ? kBranchCount : 1;
-    if (fields.size() <= count) {
-      return InvalidArgumentErrorBuilder()
-             << "the lcov record '" << record << "' has too few fields";
-    }
-    ASSIGN_OR_RETURN(bool ran, Ran(fields[count], record));
-    if (!ran) continue;
-    std::string point = absl::StrCat(file, ":", fields[0]);
-    if (is_branch) absl::StrAppend(&point, ":", fields[1], ":", fields[2]);
-    reached.insert(std::move(point));
+    ASSIGN_OR_RETURN(std::string point,
+                     PointOf(line, is_branch, record, points));
+    if (!point.empty()) reached.insert(absl::StrCat(file, ":", point));
   }
   return reached;
 }
@@ -165,27 +187,26 @@ absl::StatusOr<ReachedByTest> ReadTestLogs(
 
 std::vector<Containment> RankContainments(const ReachedByTest &reached,
                                           double least) {
-  Weights weights = WeightsOf(reached);
-  std::vector<WeighedTest> tests;
-  tests.reserve(reached.size());
-  for (const auto &[name, code] : reached) {
-    tests.push_back({.weight = SharedWeight(code, code, weights),
-                     .name = name,
-                     .code = code});
+  std::vector<std::string_view> names;
+  names.reserve(reached.size());
+  for (const auto &[name, code] : reached) names.push_back(name);
+  absl::FixedArray<int64_t> shared = SharedWeights(reached);
+  std::vector<int64_t> weights;
+  weights.reserve(names.size());
+  for (size_t at = 0; at < names.size(); ++at) {
+    weights.push_back(shared[(at * names.size()) + at]);
   }
   std::vector<Containment> ranked;
-  for (const WeighedTest &test : tests) {
-    if (test.weight == 0) continue;
-    for (const WeighedTest &in : tests) {
-      if (std::tie(in.weight, in.name) <= std::tie(test.weight, test.name)) {
-        continue;
-      }
-      double share =
-          static_cast<double>(SharedWeight(test.code, in.code, weights)) /
-          static_cast<double>(test.weight);
+  for (size_t test = 0; test < names.size(); ++test) {
+    if (weights[test] == 0) continue;
+    for (size_t in = 0; in < names.size(); ++in) {
+      // Of two that weigh the same, the first name is the one asked of.
+      if (std::tie(weights[in], in) <= std::tie(weights[test], test)) continue;
+      double share = static_cast<double>(shared[(test * names.size()) + in]) /
+                     static_cast<double>(weights[test]);
       if (share < least) continue;
-      ranked.push_back({.test = std::string(test.name),
-                        .in = std::string(in.name),
+      ranked.push_back({.test = std::string(names[test]),
+                        .in = std::string(names[in]),
                         .share = share});
     }
   }

@@ -11,6 +11,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/environment.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -131,6 +132,24 @@ TEST_F(TestSimilarityTest, LeavesOutTheVariantsOfOneTest) {
             "0.525 //:small_test //:big_test\n");
 }
 
+TEST_F(TestSimilarityTest, ComparesTheCasesOfOneProgram) {
+  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  std::vector<std::string> arguments = {
+      absl::StrCat("--program=", environment["SAMPLE_CASES"]),
+      absl::StrCat("--llvm_cov=", environment["LLVM_COV_PROGRAM"]),
+      absl::StrCat("--llvm_profdata=", environment["LLVM_PROFDATA_PROGRAM"]),
+      absl::StrCat("--scratch=", top_, "/logs"),
+      "--code=tools/test_similarity/sample.h",
+      "--smallest=1"};
+  ASSERT_OK_AND_ASSIGN(Ended ended, RunTool(arguments));
+  EXPECT_EQ(ended.code, 0);
+  EXPECT_EQ(ended.output,
+            "left out, as it failed here: SampleTest.Dies\n"
+            "left out, as it failed here: SampleTest.Fails\n"
+            "# 4 tests\n"
+            "1.000 SampleTest.Three SampleTest.ThreeAgain\n");
+}
+
 TEST_F(TestSimilarityTest, SaysThatTheSmallerCaughtOneAlone) {
   ASSERT_OK_AND_ASSIGN(Ended ended, Plant("s"));
   EXPECT_EQ(ended.code, 0);
@@ -147,14 +166,28 @@ TEST_F(TestSimilarityTest, SaysThatTheSmallerCaughtNothingAlone) {
                         "alone (both caught 0, only the second 0, neither 1)"));
 }
 
+TEST_F(TestSimilarityTest, SaysWhatItsFlagsMean) {
+  ASSERT_OK_AND_ASSIGN(Ended ended, RunTool({"--help"}));
+  EXPECT_THAT(ended.output, HasSubstr("usage: test_similarity --testlogs="));
+  EXPECT_THAT(ended.output, HasSubstr("Compare this program's test cases."));
+}
+
 TEST_F(TestSimilarityTest, ExitsWith2WithoutAnAnswer) {
   for (const std::vector<std::string> &arguments :
        {std::vector<std::string>{},
         {"--code=lib/", "word"},
         {"--code=lib/", "--pairs=x", "--tree=x"},
+        {"--code=lib/", "--program=x"},
+        {"--code=lib/", "--scratch=x"},
+        {"--code=lib/", "--program=x", "--scratch=x", "--jobs=0"},
+        {"--code=lib/", "--program=/nonexistent", "--scratch=x"},
+        {"--code=lib/", "--program=x", "--scratch=x", "--pairs=x", "--tree=x",
+         "--", "git"},
         {"--code=lib/", "--testlogs=/nonexistent"},
         {"--code=lib/", absl::StrCat("--testlogs=", top_, "/logs"),
-         "--targets=/nonexistent"}}) {
+         "--targets=/nonexistent"},
+        {"--code=lib/", absl::StrCat("--testlogs=", top_, "/logs"),
+         absl::StrCat("--targets=", top_, "/pairs")}}) {
     ASSERT_OK_AND_ASSIGN(Ended ended, RunTool(arguments));
     EXPECT_EQ(ended.code, 2);
   }
