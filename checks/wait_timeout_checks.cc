@@ -85,12 +85,19 @@ bool IsCall(std::string_view before, std::string_view name) {
   static const absl::NoDestructor<RE2> kObject(R"((?:\.|->)\s*$)");
   static const absl::NoDestructor<RE2> kKeyword(
       R"(\b(?:return|co_return|co_await|co_yield|else|do|case|throw)\s*$)");
+  // A value of an expression comes after these, and no type.
+  static const absl::NoDestructor<RE2> kInExpression(
+      R"((?:^|[^=!<>])=|^\s*(?:return|co_return)\b)");
   static const absl::NoDestructor<RE2> kType(
       R"((?:\w\s*|[^-]>\s*|\w\s*[*&]+\s*)$)");
   // A type may be qualified, and its last word is no part of the call's name.
   std::string code(before.substr(before.find_last_of(";{}") + 1));
   if (RE2::PartialMatch(code, *kObject)) {
     return name.ends_with("WithTimeout") || name.ends_with("WithDeadline");
+  }
+  if (absl::c_count(code, '(') > absl::c_count(code, ')') ||
+      RE2::PartialMatch(code, *kInExpression)) {
+    return true;
   }
   RE2::Replace(&code, *kQualified, "");
   if (RE2::PartialMatch(code, *kKeyword)) return true;

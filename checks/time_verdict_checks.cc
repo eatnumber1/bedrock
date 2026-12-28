@@ -185,6 +185,30 @@ void AddAssignments(std::string_view code, const Body &body,
   }
 }
 
+// `TYPE NAME(VALUE);`, and the same with braces.
+void AddDefinitions(std::string_view code, const Body &body,
+                    std::vector<Event> &events) {
+  static const absl::NoDestructor<RE2> kDefinition(
+      R"([;{}]\s*(?:const\s+)?([\w:]+)(?:<[^;(){}]*>)?\s+(\w+)([({]))");
+  static const absl::NoDestructor<RE2> kKeyword("(?:co_)?return|else|new");
+  std::string_view rest = code.substr(0, body.end);
+  rest.remove_prefix(body.begin);
+  std::string type;
+  std::string name;
+  std::string opener;
+  while (RE2::FindAndConsume(&rest, *kDefinition, &type, &name, &opener)) {
+    if (RE2::FullMatch(type, *kKeyword)) continue;
+    size_t begin = body.end - rest.size();
+    size_t end = dcfs::ClosingOffset(code, begin - 1, opener[0],
+                                     opener == "(" ? ')' : '}')
+                     .value_or(body.end);
+    events.push_back({.at = end,
+                      .end = end,
+                      .assigned = name,
+                      .sides = {code.substr(begin, end - begin)}});
+  }
+}
+
 // What a call of `macro` with `arguments` does, or nullopt.
 std::optional<Event> EventOf(std::string_view macro,
                              const std::vector<std::string_view> &arguments) {
@@ -265,6 +289,7 @@ std::vector<Event> Verdicts(std::string_view code, const Body &body,
                             Names &names) {
   std::vector<Event> events;
   AddAssignments(code, body, events);
+  AddDefinitions(code, body, events);
   AddMacros(code, body, events);
   AddOperators(code, body, events);
   absl::c_stable_sort(
