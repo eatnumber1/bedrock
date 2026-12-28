@@ -241,6 +241,7 @@ class FindUnprovenTest : public ::testing::Test {
         {"rdeps(//..., kind('cc_library', "
          "same_pkg_direct_rdeps(set(//a:b.cc))), 1)",
          {.output = "//a:b_test\n//a:c_test\n//a:tool_bin\n"}},
+        {" rdeps(deps(set(", {}},
         {" --notool_deps let proofs = kind(planted_proof_test, rdeps(//..., "
          "set(//a:b.cc), ",
          {}},
@@ -949,6 +950,23 @@ TEST_F(FindUnprovenTest, LeavesOutWhatDoesNotPassAsItIs) {
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(said_,
               Contains("not judged, as it does not pass here: //a:b_test"));
+}
+
+// Such as a kernel for a guest, which a program with that code builds.
+TEST_F(FindUnprovenTest, LeavesOutWhatIsBuiltByProgramsWithTheMistakes) {
+  std::string_view asked = " rdeps(deps(set(//a:c_test)), set(//a:b.cc))";
+  Answer(asked, {.output = "//a:b.cc\n//a:c_test\n//a:image\n"});
+  Answer(absl::StrCat(" --notool_deps", asked),
+         {.output = "//a:b.cc\n//a:c_test\n"});
+  Answer(
+      " set(//a:c_test) intersect rdeps(deps(set(//a:c_test)), "
+      "set(//a:image))",
+      {.output = "//a:c_test\n"});
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(said_, Contains("not compared, as programs with this code build "
+                              "what they use: 1 other tests"));
+  EXPECT_THAT(said_, Contains(HasSubstr("beside 0 other tests")));
+  ExpectEachFailureIsTheResult();
 }
 
 TEST_F(FindUnprovenTest, AFirstRunThatSaysNothingIsAnError) {
