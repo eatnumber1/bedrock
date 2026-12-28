@@ -37,6 +37,16 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# What the pages of a project may link: the rules and their index.
+filegroup(
+    name = "linked_rules",
+    srcs = [
+        "docs/rules/index.md",
+        ":rules",
+    ],
+    visibility = ["//checks:__pkg__"],
+)
+
 # The page that a project's AGENTS.md links for the rules that are not on it.
 rules_index(
     name = "rules_index",

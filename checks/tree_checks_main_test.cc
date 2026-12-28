@@ -14,6 +14,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -99,6 +100,17 @@ TEST_F(TreeChecksMainTest, ACheckoutWithNothingToRefuseExitsZero) {
   dcfs::ScriptOutcome run = Run();
   EXPECT_EQ(run.exit_code, 0);
   EXPECT_THAT(run.output, IsEmpty());
+}
+
+// No proof, and none tried: which files Bazel gives the command is in no code
+// that a prover reads.
+TEST_F(TreeChecksMainTest, AProjectMayLinkTheIndexOfTheSharedRules) {
+  Add("AGENTS.md",
+      "[index](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/"
+      "index.md)\n");
+  std::vector<std::string> args =
+      absl::StrSplit(dcfs::ScriptEnv("LINKED_RULES"), ' ');
+  EXPECT_EQ(Run(std::move(args)).output, "");
 }
 
 TEST_F(TreeChecksMainTest, WhatIsRefusedIsPrintedAndExitsThree) {

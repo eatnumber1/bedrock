@@ -1097,10 +1097,10 @@ cc_binary(
     srcs = ["tree_checks_main.cc"],
     args = [
         "--buildifier=$(rootpath //format:buildifier)",
-        "$(rootpaths //:rules)",
+        "$(rootpaths //:linked_rules)",
     ],
     data = [
-        "//:rules",
+        "//:linked_rules",
         "//format:buildifier",
     ],
     features = STATIC_PROGRAM,
@@ -1139,9 +1139,13 @@ cc_test(
     srcs = ["tree_checks_main_test.cc"],
     data = [
         ":tree_checks",
+        "//:linked_rules",
         "//format:buildifier",
     ],
-    env = {"BUILDIFIER": "$(rootpath //format:buildifier)"},
+    env = {
+        "BUILDIFIER": "$(rootpath //format:buildifier)",
+        "LINKED_RULES": "$(rootpaths //:linked_rules)",
+    },
     linkstatic = True,
     deps = [
         "//bedrock:span_of",
