@@ -12,7 +12,7 @@ order: 10
 layout: block
 title: Move the pin
 index: process
-index_order: 108
+index_order: 761
 index_text: Whoever lands a rule or a check in groundrules moves the pin in every project that uses it (russ, 2026-12-28).
 ---
 
