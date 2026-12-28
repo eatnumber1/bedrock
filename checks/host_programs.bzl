@@ -142,7 +142,7 @@ def refused_host_programs(label, tags, programs, allowed):
         what it depends on is judged where another target needs it.
       programs: the target's HostPrograms.
       allowed: packages and targets that may use a program of the host, as
-        `//tools`, `//tools:a` and `@@gawk+//:config_h`.
+        `//tools`, `//tools:a`, `@@gawk+//:config_h` and `@@apt+trixie_*`.
 
     Returns:
       A list of sentences, empty if nothing is wrong.

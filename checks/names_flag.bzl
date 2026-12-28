@@ -19,7 +19,9 @@ def is_named(label, names):
 
     Args:
       label: the target's.
-      names: such as `//tools`, `//tools/...`, `//tools:a` and `@@gawk+//:a`.
+      names: such as `//tools`, `//tools/...`, `//tools:a` and `@@gawk+//:a`,
+        and `@@apt+trixie_*` for every repository whose name starts so: an
+        extension may make hundreds.
 
     Returns:
       Whether it is.
@@ -34,6 +36,10 @@ def is_named(label, names):
     for each in names:
         if each.endswith("/...") and (package + "/").startswith(
             each.removesuffix("..."),
+        ):
+            return True
+        if each.startswith("@@") and each.endswith("*") and name.startswith(
+            each.removesuffix("*"),
         ):
             return True
     return False

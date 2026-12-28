@@ -220,9 +220,11 @@ line, each with its reason above it:
 ```text
 build --@bedrock//checks:host_programs_allowed=//third_party/llvm
 build --@bedrock//checks:host_programs_allowed=@@gawk+//:config_h
+build --@bedrock//checks:host_programs_allowed=@@dircachefs++pinned+*
 ```
 
-No check finds such a line that is no longer needed.
+The last one names each repository whose name starts so. No check finds such a
+line that is no longer needed.
 
 It refuses a program that links [AGPL, GPL or LGPL
 code](/docs/rules/licenses/gpl-no-linking.md), or that has glibc in it: a
