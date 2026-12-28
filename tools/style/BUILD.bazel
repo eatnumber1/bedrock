@@ -33,7 +33,6 @@ cc_library(
 
 cc_library(
     name = "cxx_text",
-    testonly = True,
     srcs = ["cxx_text.cc"],
     hdrs = ["cxx_text.h"],
     visibility = ["//visibility:public"],
