@@ -122,8 +122,8 @@ debian_files(
     }.items()
 ]
 
-# What a project allows: a package of its own, a target of its own, and a target
-# of another repository.
+# What a project allows: a package of its own, a target of its own, a target of
+# another repository, and every repository whose name starts so.
 [
     host_programs_found(
         name = name + "_allowed",
@@ -148,6 +148,11 @@ debian_files(
             _GENRULE,
             [_GENRULE + ": a genrule runs its command in the host's shell"],
         ),
+        (
+            "a_package_of_debian",
+            "@@rules_distroless++apt+*",
+            [_BASH + ":data: a genrule runs its command in the host's shell"],
+        ),
     ]
 ]
 
@@ -156,6 +161,9 @@ host_programs_found(
     allowed = [
         "//test/checks:a_name",
         "//tools",
+        # Only a repository may have a star.
+        "//test/*",
+        "@@bazel_tools*",
     ],
     finds = ["Action runs /bin/sh of the host"],
     refused = 1,
