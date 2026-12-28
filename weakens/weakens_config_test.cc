@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "weakens/weakens_config.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -56,6 +57,18 @@ TEST(WeakensConfig, EachKindOfLineIsRead) {
   EXPECT_EQ(config.judge, "the reviewer, or russ");
 }
 
+TEST(WeakensConfig, AFileOfExpectedOutcomesIsWhatTheFirstPatternThatFitsSays) {
+  ASSERT_OK_AND_ASSIGN(
+      WeakensConfig config,
+      ParseWeakensConfig("weakens.conf",
+                         "expected | a/*.failures | names | they may fail\n"
+                         "expected | a/ | least | counts of checks\n"));
+
+  EXPECT_EQ(ExpectationKindOf("a/x.failures", config), ExpectationKind::kNames);
+  EXPECT_EQ(ExpectationKindOf("a/x.counts", config), ExpectationKind::kLeast);
+  EXPECT_EQ(ExpectationKindOf("b/x.failures", config), std::nullopt);
+}
+
 TEST(WeakensConfig, AFileOfCommentsIsTheDefaults) {
   ASSERT_OK_AND_ASSIGN(WeakensConfig config,
                        ParseWeakensConfig("weakens.conf", "# nothing\n"));
@@ -97,6 +110,12 @@ TEST(WeakensConfig, RefusesALineThatDoesNotFit) {
            Refused{.line = "input | o-p | grows | why",
                    .says = "`o-p` is not a name"},
            Refused{.line = "input | ops | shrinks | why", .says = "`shrinks`"},
+           Refused{.line = "expected | a | names",
+                   .says = "is not `expected | PATTERN | KIND | WHY`"},
+           Refused{.line = "expected | /a | names | why",
+                   .says = "starts with a `/`"},
+           Refused{.line = "expected | a | budgets | why",
+                   .says = "has the kind `budgets`"},
            Refused{.line = "labels", .says = "is not `labels | WHY`"},
            Refused{.line = "judge", .says = "is not `judge | WORDS`"},
        }) {

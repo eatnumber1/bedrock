@@ -2,8 +2,10 @@
 #include "weakens/weakens_config.h"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -123,6 +125,23 @@ absl::Status ReadInput(absl::Span<const std::string_view> fields,
   return absl::OkStatus();
 }
 
+absl::Status ReadExpected(absl::Span<const std::string_view> fields,
+                          WeakensConfig &config) {
+  static constexpr std::pair<std::string_view, ExpectationKind> kKinds[] = {
+      {"names", ExpectationKind::kNames}, {"rows", ExpectationKind::kRows},
+      {"lines", ExpectationKind::kLines}, {"golden", ExpectationKind::kGolden},
+      {"least", ExpectationKind::kLeast}, {"most", ExpectationKind::kMost}};
+  RETURN_IF_ERROR(CheckPattern(fields[0]));
+  for (const auto &[word, kind] : kKinds) {
+    if (word != fields[1]) continue;
+    config.expectations.push_back(
+        {.path = std::string(fields[0]), .kind = kind});
+    return absl::OkStatus();
+  }
+  return Refusal(absl::StrCat("has the kind `", fields[1], "`"),
+                 "use `names`, `rows`, `lines`, `golden`, `least` or `most`");
+}
+
 absl::Status ReadLabels(absl::Span<const std::string_view> /*fields*/,
                         WeakensConfig &config) {
   config.asks_labels = true;
@@ -143,6 +162,7 @@ std::vector<Kind> Kinds() {
       {.form = "list | MACRO.ATTRIBUTE | WHY", .read = ReadList},
       {.form = "assertion | PATTERN | NAME | WHY", .read = ReadAssertion},
       {.form = "input | KEY | DIRECTION | WHY", .read = ReadInput},
+      {.form = "expected | PATTERN | KIND | WHY", .read = ReadExpected},
       {.form = "labels | WHY", .read = ReadLabels},
       {.form = "judge | WORDS", .read = ReadJudge},
   };
@@ -168,7 +188,7 @@ absl::Status ReadLine(std::string_view line, WeakensConfig &config) {
   }
   return Refusal(absl::StrCat("starts with `", first, "`"),
                  "start it with `test`, `macro`, `exclusion`, `list`, "
-                 "`assertion`, `input`, `labels`, `judge` or `#`");
+                 "`assertion`, `input`, `expected`, `labels`, `judge` or `#`");
 }
 
 // Whether the whole of `text` fits `pattern`, whose `*` is any text without a
@@ -227,6 +247,14 @@ bool IsConfiguredTest(std::string_view path, const WeakensConfig &config) {
                           return FitsPath(path, pattern);
                         }) ||
          !AssertionNames(path, config).empty();
+}
+
+std::optional<ExpectationKind> ExpectationKindOf(std::string_view path,
+                                                 const WeakensConfig &config) {
+  for (const ExpectationFiles &files : config.expectations) {
+    if (FitsPath(path, files.path)) return files.kind;
+  }
+  return std::nullopt;
 }
 
 std::vector<std::string> AssertionNames(std::string_view path,
