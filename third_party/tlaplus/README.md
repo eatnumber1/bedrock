@@ -2,7 +2,8 @@
 
 [TLC](https://github.com/tlaplus/tlaplus) checks a TLA+ model: it goes through
 every order of the model's steps. It is a Java program in one jar, and runs on a
-pinned JDK, never on the machine's.
+pinned JDK, never on the machine's. [formal](/formal/README.md) has bedrock's
+models.
 
 ## What it is
 
@@ -50,6 +51,6 @@ All are declared in [MODULE.bazel](/MODULE.bazel).
    `tla2tools.jar` twice, to be sure that the file is stable.
 2. Change `urls` and `sha256` of `tla2tools` in `MODULE.bazel`, and the version
    above. Copy `StatePoolWriter.java` anew, or delete it.
-3. Run `bazel test //tools:tlc_test_runner_test`, and the models. The verdict reads
+3. Run `bazel test //formal/... //tools:tlc_test_runner_test`. The verdict reads
    TLC's last line, its count of the states left and its exit statuses. The
    tests of the models' mistakes fail if TLC no longer reports what they expect.
