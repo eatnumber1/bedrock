@@ -235,6 +235,7 @@ style_checks_test(
         "//tools/style:style_findings",
         "//tools/test_similarity:style_findings",
         "//tools/tidy_plugin:style_findings",
+        "//tools/toolchain:style_findings",
         "//weakens:style_findings",
     ],
     own_findings = True,

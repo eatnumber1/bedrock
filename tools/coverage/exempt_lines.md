@@ -29,6 +29,8 @@ program links. Write a `|` in a cell as `\|`.
 | `tools/test_similarity/test_similarity_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
 | `tools/test_similarity/case_runs.cc` | `RunProgram(argv[0], argv, Capture::` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/test_similarity/case_runs.cc` | `Thread::Start({.name = "case"}, work)` | pthread_create(3) fails only at the limit on threads |
+| `tools/toolchain/toolchain_probe_main.cc` | `if (run.ok()) return *std::move(run);` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
+| `tools/toolchain/toolchain_probe_main.cc` | `return {.wait_status = -1` | as the row above |
 | `bedrock/unforked_memory.cc` | `ASSIGN_OR_RETURN(` | proved, and so tested by nothing else (docs/rules/style/proofs-instead-of-tests.md): `UnforkedMemoryProofTest.IsWholeOrAnError` has every mmap(2) that fails |
 | `bedrock/sqlite.cc` | `while (true) {` | the loop of ForEachRow ends by its returns alone, so the false edge does not exist |
 | `bedrock/sqlite.cc` | `RET_CHECK_EQ(sqlite3_db_config(db` | sqlite3_db_config(3) fails only for an option that the library does not know, and ours is of the version that is linked |

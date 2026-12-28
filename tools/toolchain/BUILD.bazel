@@ -1,0 +1,248 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The C++ toolchain of //third_party/llvm is the pinned one, and takes nothing
+# from the machine.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:run_program.bzl", "run_program")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
+load(":toolchain_probe.bzl", "PROBE_TOOLS", "RELEASE_BIN_TOOLS", "TOOLCHAIN_BIN_TOOLS")
+
+cc_test(
+    name = "toolchain_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["toolchain_test.cc"],
+    data = [
+        "testdata/gcc.txt",
+        "testdata/llvm_22.txt",
+        "testdata/llvm_23.txt",
+        ":cc_toolchain_probe.txt",
+    ],
+    env = {"INFO": "$(rootpath :cc_toolchain_probe.txt)"},
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What the toolchain finds outside the workspace: the C library
+# files, the include search list, the configuration file the compiler reads,
+# and, under LD_DEBUG=libs, the libraries of every process of a link and of a
+# `--version` run of each tool of tools/toolchain/toolchain_probe.bzl by the path an
+# action uses, with its exit code. toolchain_hermetic_test requires a record of
+# every tool, and that each library, the C library's too, is in the release's
+# own lib/ (third_party/llvm/README.md). Each file of the record is followed by
+# its real path: where a file is is judged by it.
+run_program(
+    name = "cc_toolchain_probe",
+    testonly = True,
+    outs = [
+        "cc_toolchain_probe.txt",
+        "cc_toolchain_probe_link",
+        "cc_toolchain_probe_link.c",
+    ],
+    # libz.so.1 is a file of lib/ that the toolchain's own binaries always
+    # load, so lib/ is never empty of it.
+    arguments = [
+        "$(execpath :cc_toolchain_probe.txt)",
+        "0",
+        "$(execpath :toolchain_probe)",
+        "$(CC)",
+        "$(AR)",
+        "external/+toolchain+llvm_release/lib/libz.so.1",
+        "external/+toolchain+llvm_release/bin/clang",
+        "$(execpath :cc_toolchain_probe_link.c)",
+        "$(execpath :cc_toolchain_probe_link)",
+    ] + TOOLCHAIN_BIN_TOOLS + [
+        "$(execpath @llvm_release//:bin/%s)" % tool
+        for tool in RELEASE_BIN_TOOLS
+    ],
+    program = "//tools/capture",
+    toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
+    tools = [
+        ":toolchain_probe",
+        "@bazel_tools//tools/cpp:current_cc_toolchain",
+    ] + [
+        "@llvm_release//:%s%s" % (directory, tool)
+        for tool in RELEASE_BIN_TOOLS
+        for directory in [
+            "bin/",
+            "",
+        ]
+    ],
+)
+
+# The checks of the probe (toolchain_hermetic.h) and the filter the probe runs
+# over the loader's output.
+cc_library(
+    name = "toolchain_hermetic",
+    testonly = True,
+    srcs = ["toolchain_hermetic.cc"],
+    hdrs = ["toolchain_hermetic.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "toolchain_probe",
+    testonly = True,
+    srcs = ["toolchain_probe_main.cc"],
+    deps = [
+        ":toolchain_hermetic",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "toolchain_probe_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["toolchain_probe_main_test.cc"],
+    data = [":toolchain_probe"],
+    linkstatic = True,
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "toolchain_hermetic_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["toolchain_hermetic_test.cc"],
+    data = [":cc_toolchain_probe.txt"],
+    env = {
+        "PROBE": "$(rootpath :cc_toolchain_probe.txt)",
+        "PROBE_TOOLS": " ".join(PROBE_TOOLS),
+    },
+    deps = [
+        ":toolchain_hermetic",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Self-check of toolchain_hermetic_test: the real checker over a good probe
+# and over one probe per leak (tools/toolchain/testdata/probe_*.txt).
+cc_test(
+    name = "toolchain_hermetic_self_check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["toolchain_hermetic_self_check_test.cc"],
+    data = glob([
+        "testdata/probe_*.txt",
+    ]),
+    env = {"FIXTURES": "tools/toolchain/testdata"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":toolchain_hermetic",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The file sets of @llvm_toolchain's cc_toolchain that run a tool (the
+# archiver, strip, objcopy, dwp and the assembler have no extra-files hook in
+# toolchains_llvm: llvm.bzl adds the libraries to their filegroups; the
+# compiler and linker get them through clang_cfg; all_files is what
+# coverage_files defaults to) each reach every file of @llvm_release's
+# runtime_libs. The probe cannot show it: a rule takes the toolchain's
+# all_files, which holds them through the linker's.
+TOOLCHAIN_FILE_SETS = [
+    "all",
+    "archiver",
+    "assembler",
+    "compiler",
+    "dwp",
+    "linker",
+    "objcopy",
+    "strip",
+]
+
+[
+    genquery(
+        name = "toolchain_files_" + name,
+        expression = "deps(@llvm_toolchain//:%s-files-x86_64-linux)" % name,
+        opts = [
+            "--output=label",
+            "--noimplicit_deps",
+        ],
+        scope = ["@llvm_toolchain//:%s-files-x86_64-linux" % name],
+    )
+    for name in TOOLCHAIN_FILE_SETS
+]
+
+genquery(
+    name = "toolchain_runtime_libs",
+    expression = "deps(@llvm_release//:runtime_libs)",
+    opts = [
+        "--output=label",
+        "--noimplicit_deps",
+    ],
+    scope = ["@llvm_release//:runtime_libs"],
+)
+
+cc_test(
+    name = "toolchain_libs_declared_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["toolchain_libs_declared_test.cc"],
+    data = [":toolchain_runtime_libs"] + [
+        ":toolchain_files_" + name
+        for name in TOOLCHAIN_FILE_SETS
+    ],
+    env = {
+        "FILE_SETS": " ".join([
+            "%s=$(rootpath :toolchain_files_%s)" % (name, name)
+            for name in TOOLCHAIN_FILE_SETS
+        ]),
+        "RUNTIME": "$(rootpath :toolchain_runtime_libs)",
+    },
+    deps = [
+        ":toolchain_hermetic",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()
