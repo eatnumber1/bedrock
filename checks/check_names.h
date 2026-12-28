@@ -30,6 +30,7 @@ inline constexpr std::string_view kKernelCitationForm = "kernel_citation_form";
 inline constexpr std::string_view kLongCommentBlocks = "long_comment_blocks";
 inline constexpr std::string_view kLongLines = "long_lines";
 inline constexpr std::string_view kMarkdownForm = "markdown_form";
+inline constexpr std::string_view kModulePins = "module_pins";
 inline constexpr std::string_view kNeighbourTests = "neighbour_tests";
 inline constexpr std::string_view kNoTestOnlyComments = "no_test_only_comments";
 inline constexpr std::string_view kNoTestonlyFriends = "no_testonly_friends";
@@ -88,6 +89,7 @@ inline std::vector<std::string_view> CheckNames() {
           kLongCommentBlocks,
           kLongLines,
           kMarkdownForm,
+          kModulePins,
           kNeighbourTests,
           kNoTestOnlyComments,
           kNoTestonlyFriends,

@@ -34,6 +34,7 @@
 #include "checks/check_names.h"
 #include "checks/exceptions.h"
 #include "checks/git_files.h"
+#include "checks/module_pins.h"
 #include "checks/source_tree.h"
 #include "checks/tree_checks.h"
 #include "format/bazel_files.h"
@@ -133,11 +134,15 @@ absl::StatusOr<std::vector<groundrules::Refusal>> Check(
   groundrules::ProcessRunner runner(environment["PATH"]);
   ASSIGN_OR_RETURN(groundrules::SourceTree tree,
                    groundrules::ReadCheckout(root, runner));
+  groundrules::ProgramCheck module_pins = {
+      .name = groundrules::kModulePins,
+      .refusals = groundrules::ModulePins(tree)};
   tree = groundrules::WithoutNestedModules(tree);
   ASSIGN_OR_RETURN(groundrules::ProgramCheck bazel_format,
                    BazelFormat(runner, root, tree));
-  return groundrules::TreeChecks(tree, shared, exceptions,
-                                 {std::move(bazel_format)});
+  return groundrules::TreeChecks(
+      tree, shared, exceptions,
+      {std::move(bazel_format), std::move(module_pins)});
 }
 
 }  // namespace

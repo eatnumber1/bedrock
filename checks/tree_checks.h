@@ -15,8 +15,8 @@
 
 namespace groundrules {
 
-// What a check that runs a program found in the tree. The caller runs it, so
-// that the function below starts nothing.
+// What a check found that the caller runs: one that runs a program, so that the
+// function below starts nothing, or one that reads the modules below the root.
 struct ProgramCheck {
   std::string_view name;
   std::vector<TreeRefusal> refusals;

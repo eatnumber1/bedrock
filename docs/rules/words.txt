@@ -478,6 +478,7 @@ term namespace
 term narrowest scope
 term needs
 term nested
+term nested module
 term nested namespace
 term new boot
 term new check

@@ -434,7 +434,7 @@
   must name the check. When: You propose or change a rule.
 - [MODULE.bazel pins](/docs/rules/style/module-bazel-pins.md): A pin must carry
   a comment on the purpose of the pin. A build must not rewrite
-  `MODULE.bazel.lock`.
+  `MODULE.bazel.lock`. A nested module must have each pin of the project.
 - [Module layout](/docs/rules/style/module-layout.md): A module must have a
   header, a source file and a test. The header comment of a module must state
   the purpose of the module.

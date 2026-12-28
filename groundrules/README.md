@@ -216,6 +216,8 @@ Those of the whole tree are:
   buildifier writes it](/docs/rules/style/bazel-style.md).
   `bazel run @bedrock//format` formats them all. Leave a blank
   line after the licence line, or it can move the licence off line 1;
+- `module_pins`: a module below the root that overrides a module with [another
+  version](/docs/rules/style/module-bazel-pins.md) than the root does;
 - `explicit_test_tier`: a test in a BUILD or .bzl file that does not give [its
   size and its timeout](/docs/rules/style/test-tiers.md), or a guest test
   that gives a timeout;

@@ -531,6 +531,40 @@ cc_library(
 )
 
 cc_library(
+    name = "module_pins",
+    srcs = ["module_pins.cc"],
+    hdrs = ["module_pins.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":starlark",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "module_pins_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["module_pins_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":module_pins",
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "rule_links",
     srcs = ["rule_links.cc"],
     hdrs = ["rule_links.h"],
@@ -1463,6 +1497,7 @@ cc_binary(
         ":check_names",
         ":exceptions_lib",
         ":git_files",
+        ":module_pins",
         ":source_tree",
         ":tree_checks_lib",
         ":tree_refusal",
