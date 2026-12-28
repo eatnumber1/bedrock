@@ -146,6 +146,9 @@ class KernelTree {
   // must not come before the sysroot's.
   absl::Status LinkLibraries();
 
+  // Makes the source the later release of its series that the action wants.
+  absl::Status ApplyReleasePatch() const;
+
   // Does to the source what the action says of it.
   absl::Status ChangeSource() const;
 
@@ -261,6 +264,16 @@ absl::Status KernelTree::LinkLibraries() {
   return syscalls::symlink("/bin/sh", absl::StrCat(shell, "/sh"));
 }
 
+absl::Status KernelTree::ApplyReleasePatch() const {
+  if (action_.release_patch.empty()) return absl::OkStatus();
+  ASSIGN_OR_RETURN(std::string patch,
+                   Run({"xz", "-dc", action_.release_patch}, Capture::kStdout));
+  // No fuzz: the patch is of this very tree.
+  return Run({"patch", "-s", "-p1", "-F0", "-d", source_}, Capture::kNothing,
+             {.input = patch})
+      .status();
+}
+
 absl::Status KernelTree::ChangeSource() const {
   if (!action_.overlay.empty()) {
     RETURN_IF_ERROR(
@@ -297,6 +310,7 @@ absl::Status KernelTree::Prepare() {
   // The one directory of the archive.
   ASSIGN_OR_RETURN(std::string name, Run({"ls", work_}, Capture::kStdout));
   source_ = absl::StrCat(work_, "/", absl::StripAsciiWhitespace(name));
+  RETURN_IF_ERROR(ApplyReleasePatch());
   RETURN_IF_ERROR(DisarmScripts());
   RETURN_IF_ERROR(ChangeSource());
   return action_.library_tree.empty() ? absl::OkStatus() : LinkLibraries();
@@ -464,6 +478,7 @@ absl::StatusOr<KernelAction> ParseKernelAction(
                 {"--config", action.config},
                 {"--jobs", action.jobs},
                 {"--overlay", action.overlay},
+                {"--release_patch", action.release_patch},
                 {"--shell_tree", action.shell_tree}};
   absl::flat_hash_map<std::string_view,
                       std::reference_wrapper<std::vector<std::string>>>
