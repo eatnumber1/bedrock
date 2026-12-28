@@ -153,6 +153,8 @@ absl::StatusOr<size_t> WriteByIoUringWorker(const FileDescriptor &fd,
 // SECCOMP_FILTER_FLAG_TSYNC, the process's other threads too.
 absl::Status RefuseSyscall(uint32_t number, std::optional<uint32_t> argument,
                            int error, unsigned flags);
+// The same, but the kernel kills the process that makes the call (SIGSYS).
+absl::Status KillAtSyscall(uint32_t number);
 
 // reboot(2) of `command` (LINUX_REBOOT_CMD_*, <linux/reboot.h>; glibc's
 // RB_AUTOBOOT is the restart), which ends the machine the way the command
