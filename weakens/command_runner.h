@@ -44,6 +44,7 @@ inline constexpr std::size_t kShortIdLength = 12;
 
 namespace dcfs {
 // They moved out of dcfs, whose tools still use them by its name.
+// NOLINTNEXTLINE(google-build-using-namespace): see above.
 using namespace groundrules;
 }  // namespace dcfs
 

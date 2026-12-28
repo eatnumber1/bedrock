@@ -30,7 +30,7 @@ label_flag(
 #   build --@bedrock//tools/style_matchers:namespaces=co
 string_flag(
     name = "namespaces",
-    build_setting_default = "dcfs,bedrock",
+    build_setting_default = "dcfs,bedrock,groundrules",
     make_variable = "NAMESPACES",
     visibility = ["//visibility:public"],
 )
