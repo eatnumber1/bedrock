@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Finds tests that may be duplicates of others. Run by hand (README.md).
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
+
+package(features = ["layering_check"])
+
+cc_library(
+    name = "reached_code",
+    srcs = ["reached_code.cc"],
+    hdrs = ["reached_code.h"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "reached_code_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reached_code_test.cc"],
+    deps = [
+        ":reached_code",
+        "//bedrock:whole_file",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "planted_mistakes",
+    srcs = ["planted_mistakes.cc"],
+    hdrs = ["planted_mistakes.h"],
+    deps = [
+        ":reached_code",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "//weakens:command_runner",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@simdjson",
+    ],
+)
+
+cc_test(
+    name = "planted_mistakes_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["planted_mistakes_test.cc"],
+    deps = [
+        ":planted_mistakes",
+        ":reached_code",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//weakens:command_runner",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "test_similarity",
+    srcs = ["test_similarity_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":planted_mistakes",
+        ":reached_code",
+        "//bedrock:environment",
+        "//bedrock:whole_file",
+        "//weakens:process_runner",
+        "@absl//absl/base:nullability",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Not git: its stand-in for the test, which finds it by this name.
+cc_binary(
+    name = "git",
+    testonly = True,
+    srcs = ["fake_tools_main.cc"],
+    features = STATIC_PROGRAM,
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:whole_file",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "test_similarity_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["test_similarity_test.cc"],
+    data = [
+        ":git",
+        ":test_similarity",
+    ],
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()

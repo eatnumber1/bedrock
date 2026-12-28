@@ -61,6 +61,13 @@ TEST(ProcessRunnerTest, AnAbsolutePathIsNotSearched) {
   EXPECT_EQ(result.output, "direct\n");
 }
 
+TEST(ProcessRunnerTest, TheProgramStartsInTheDirectory) {
+  ProcessRunner runner("/nonexistent", kPrograms);
+  const std::vector<std::string> argv = {"./fake_program", "say", "here"};
+  ASSERT_OK_AND_ASSIGN(CommandResult result, runner.Run(argv));
+  EXPECT_EQ(result.output, "here\n");
+}
+
 TEST(ProcessRunnerTest, ExitCodeAndBothStreams) {
   ASSERT_OK_AND_ASSIGN(CommandResult result,
                        RunFake({"both", "out", "err", "3"}));

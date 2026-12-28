@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The program itself, both of its steps.
+#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WEXITSTATUS here
+
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/whole_file.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace bedrock {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::HasSubstr;
+
+struct Ended {
+  int code = 0;
+  std::string output;
+};
+
+// Runs the tool with the directory of the fake git (fake_tools_main.cc) as its
+// PATH.
+absl::StatusOr<Ended> RunTool(std::vector<std::string> arguments) {
+  constexpr std::string_view kHere = "tools/test_similarity";
+  ASSIGN_OR_RETURN(std::string start, syscalls::getcwd());
+  std::string here = absl::StrCat(start, "/", kHere);
+  arguments.insert(arguments.begin(), absl::StrCat(here, "/test_similarity"));
+  std::vector<std::pair<std::string, std::string>> environment = {
+      {"PATH", here}};
+  ASSIGN_OR_RETURN(ProgramRun run,
+                   RunProgram(arguments[0], arguments, Capture::kOutput,
+                              {.environment = environment}));
+  return Ended{.code = WEXITSTATUS(run.wait_status), .output = run.output};
+}
+
+// Two tests: big_test runs two of the three lines of small_test, and more.
+class TestSimilarityTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    for (std::string_view directory :
+         {"", "/logs", "/logs/small_test", "/logs/big_test", "/logs/other_test",
+          "/tree", "/tree/lib"}) {
+      ASSERT_THAT(MakeDirectory(absl::StrCat(top_, directory)), IsOk());
+    }
+    for (const auto &[file, text] :
+         std::vector<std::pair<std::string, std::string>>{
+             {"/logs/small_test/coverage.dat",
+              "SF:lib/a.cc\nDA:1,1\nDA:2,1\nDA:3,1\nDA:4,1\n"},
+             {"/logs/big_test/coverage.dat",
+              "SF:lib/a.cc\nDA:1,1\nDA:2,1\nDA:3,1\nDA:5,1\nDA:6,1\nDA:7,1\n"
+              "DA:8,1\n"},
+             {"/logs/other_test/coverage.dat", "SF:lib/a.cc\nDA:9,1\n"},
+             {"/tree/lib/a.cc", "0123\n"},
+             {"/pairs", "//:small_test //:big_test\n"}}) {
+      ASSERT_THAT(WriteStringToFile(absl::StrCat(top_, file), text), IsOk());
+    }
+  }
+
+  // The verdict with a mistake that puts `replacement` in the code.
+  absl::StatusOr<Ended> Plant(std::string_view replacement) {
+    RETURN_IF_ERROR(WriteStringToFile(
+        absl::StrCat(top_, "/mistakes"),
+        absl::StrCat(R"([{"file":"lib/a.cc","line":1,"start":0,"end":1,)",
+                     R"("function":"F","op":"swap","replacement":")",
+                     replacement, R"("}])")));
+    return RunTool({"--testlogs", absl::StrCat(top_, "/logs"), "--code=lib/",
+                    absl::StrCat("--pairs=", top_, "/pairs"),
+                    absl::StrCat("--mistakes=", top_, "/mistakes"),
+                    absl::StrCat("--tree=", top_, "/tree"), "--", "git",
+                    "test"});
+  }
+
+  std::string top_ = absl::StrCat(
+      ::testing::TempDir(), "/",
+      ::testing::UnitTest::GetInstance()->current_test_info()->name());
+};
+
+TEST_F(TestSimilarityTest, PrintsTheRanking) {
+  std::string logs = absl::StrCat("--testlogs=", top_, "/logs");
+  ASSERT_OK_AND_ASSIGN(
+      Ended ended, RunTool({logs, "--code=lib/", "--smallest=1", "--least=0"}));
+  EXPECT_EQ(ended.code, 0) << ended.output;
+  // Lines 1 to 3 weigh log(3/2) each, and line 4 log(3).
+  EXPECT_THAT(ended.output,
+              HasSubstr("# 3 tests\n0.525 //:small_test //:big_test\n"));
+  ASSERT_OK_AND_ASSIGN(ended, RunTool({logs, "--code=lib/", "--smallest=1"}));
+  EXPECT_EQ(ended.output, "# 3 tests\n");
+}
+
+TEST_F(TestSimilarityTest, SaysThatTheSmallerCaughtOneAlone) {
+  ASSERT_OK_AND_ASSIGN(Ended ended, Plant("s"));
+  EXPECT_EQ(ended.code, 0);
+  EXPECT_THAT(ended.output,
+              HasSubstr("//:small_test //:big_test: only the first caught "
+                        "lib/a.cc:1 (F) swap"));
+}
+
+TEST_F(TestSimilarityTest, SaysThatTheSmallerCaughtNothingAlone) {
+  ASSERT_OK_AND_ASSIGN(Ended ended, Plant("o"));
+  EXPECT_EQ(ended.code, 0);
+  EXPECT_THAT(ended.output,
+              HasSubstr("//:small_test //:big_test: the first caught nothing "
+                        "alone (both caught 0, only the second 0, neither 1)"));
+}
+
+TEST_F(TestSimilarityTest, ExitsWith2WithoutAnAnswer) {
+  for (const std::vector<std::string> &arguments :
+       {std::vector<std::string>{},
+        {"--code=lib/", "word"},
+        {"--code=lib/", "--pairs=x", "--tree=x"},
+        {"--code=lib/", "--testlogs=/nonexistent"}}) {
+    ASSERT_OK_AND_ASSIGN(Ended ended, RunTool(arguments));
+    EXPECT_EQ(ended.code, 2);
+  }
+}
+
+}  // namespace
+}  // namespace bedrock
