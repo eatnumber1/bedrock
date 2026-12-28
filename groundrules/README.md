@@ -298,6 +298,16 @@ CPUs](/docs/rules/process/build-on-buildbuddy.md) by `EstimatedCPU` alone, which
 is passed over. `remote_cpus` (`@bedrock//tools:remote_cpus.bzl`) asks for the
 rest.
 
+It refuses a program that is linked with `-Wl,--wrap=X` where [the wrapper takes
+the place of nothing](/docs/rules/design/link-time-fault-injection.md): `X` or
+`__wrap_X` is not in the program, or the wrapper does not count when it fires
+(`bedrock/testonly/wrapper_calls.h`). A program whose wrappers need no counter
+is a line of `.bazelrc`, with its reason above it:
+
+```text
+build --@bedrock//checks:uncounted_wraps=//third_party/pynfs:server
+```
+
 Last, it refuses a target whose command lines let [a
 warning](/docs/rules/style/warnings-are-errors.md) or [an
 exception](/docs/rules/style/no-exceptions.md) pass: each compile has

@@ -19,6 +19,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -42,7 +43,13 @@ decltype(__real_pthread_attr_init) __wrap_pthread_attr_init;
 // The first call of Thread::Start. EAGAIN is what pthread_create(3) gives at a
 // limit on threads.
 int __wrap_pthread_attr_init(void *absl_nonnull attributes) {
-  if (g_no_threads) return EAGAIN;
+  if (g_no_threads) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm("__dcfs_wrapper_calls_pthread_attr_init"){
+            WrapperScope::kSuite, ""};
+    calls.Fired();
+    return EAGAIN;
+  }
   return __real_pthread_attr_init(attributes);
 }
 }
@@ -52,7 +59,13 @@ int __wrap_pthread_attr_init(void *absl_nonnull attributes) {
 absl::Status FakeUnshare(int flags) __asm__(
     "__wrap__ZN7bedrock8syscalls7unshareEi");
 absl::Status FakeUnshare(int) {
-  if (g_no_umasks) return ErrnoToStatus(ENOMEM, "unshare");
+  if (g_no_umasks) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm("__dcfs_wrapper_calls__ZN7bedrock8syscalls7unshareEi"){
+            WrapperScope::kSuite, ""};
+    calls.Fired();
+    return ErrnoToStatus(ENOMEM, "unshare");
+  }
   return absl::OkStatus();
 }
 

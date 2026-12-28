@@ -7,7 +7,7 @@ fires the binary's wrappers, so each counter must fire), "scenario" (the run is
 the one scenario that fires the fault's wrappers, so each scenario counter must
 fire) or "off" (nothing is checked: say why in a comment). It is a required
 argument, so a wrapped target cannot leave it out, and the binary carries the
-symbol __dcfs_check_declared_<mode> that //tools:wrap_binds_tree_test looks for.
+symbol __dcfs_check_declared_<mode> that checks/wrap_binds.h looks for.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_test")

@@ -153,6 +153,77 @@ cc_test(
 )
 
 cc_library(
+    name = "wrap_binds_lib",
+    srcs = ["wrap_binds.cc"],
+    hdrs = ["wrap_binds.h"],
+    deps = [
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "wrap_binds_lib_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["wrap_binds_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":wrap_binds_lib",
+        "//bedrock/testonly:case_name",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "wrap_binds",
+    srcs = ["wrap_binds_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":wrap_binds_lib",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//groundrules:refusal",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "wrap_binds_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["wrap_binds_main_test.cc"],
+    data = [
+        ":wrap_binds",
+        "@llvm_release//:bin/llvm-nm",
+        "@llvm_release//:llvm-nm",
+    ],
+    env = {"NM": "$(rootpath @llvm_release//:bin/llvm-nm)"},
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "check_names",
     hdrs = ["check_names.h"],
     visibility = ["//visibility:public"],
@@ -1390,6 +1461,14 @@ names_flag(
 # (linked_licenses.bzl). A project names its own in its .bazelrc, one to a line.
 names_flag(
     name = "not_shipped",
+    build_setting_default = [],
+    visibility = ["//visibility:public"],
+)
+
+# The programs whose link-time wrappers need not count when they fire
+# (wrap_binds.h). A project names its own in its .bazelrc, one to a line.
+names_flag(
+    name = "uncounted_wraps",
     build_setting_default = [],
     visibility = ["//visibility:public"],
 )

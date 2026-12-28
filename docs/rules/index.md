@@ -30,7 +30,8 @@
   a tie.
 - [Syscall fault injection stays link-time](/docs/rules/design/link-time-fault-injection.md):
   A test must inject a syscall failure with a `--wrap` fake. Each syscall
-  library must be a separate Bazel target.
+  library must be a separate Bazel target. A `--wrap` fake must count each call
+  of the `--wrap` fake.
 - [Reuse the paths you have; don't restate another component's rules](/docs/rules/design/reuse-existing-paths.md):
   When an existing code path handles a situation, code must not add a branch for
   the situation. Code must not copy a limit or a policy of another component.

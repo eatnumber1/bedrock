@@ -7,7 +7,8 @@ that fails for a file that a check refuses. A target that uses a program of the
 machine (host_programs.bzl), or whose flags let a warning pass
 (compile_flags.bzl), or that links what may not be shipped
 (linked_licenses.bzl), or that asks for CPUs in a way that BuildBuddy passes
-over (remote_cpus.bzl), is refused before that. README.md says what is not read.
+over (remote_cpus.bzl), is refused before that. A program that is linked with
+`-Wl,--wrap` has a step of its own (wraps.bzl). README.md says what is not read.
 """
 
 load(":compile_flags.bzl", "refused_flags")
@@ -20,6 +21,7 @@ load(
 load(":linked_licenses.bzl", "Licenses", "linked_labels", "refused_links")
 load(":names_flag.bzl", "Names")
 load(":remote_cpus.bzl", "refused_cpus")
+load(":wraps.bzl", "WRAPPING_ATTRIBUTES", "check_wraps", "wrap_flags")
 
 SourceChecksInfo = provider(
     "What the checks read of a target.",
@@ -27,6 +29,8 @@ SourceChecksInfo = provider(
         "files": "a list of the target's own C and C++ files",
         "stamps": "a depset of what the steps make that check the target and " +
                   "all that it depends on",
+        "wraps": "a depset of the linkopts with which a program that links " +
+                 "the target wraps functions",
     },
 )
 
@@ -79,6 +83,11 @@ def _stamps_below(ctx):
                 stamps.append(each[SourceChecksInfo].stamps)
     return stamps
 
+def _targets_of(ctx, name):
+    """The targets of the attribute `name`, if it is a list."""
+    value = getattr(ctx.rule.attr, name, None)
+    return value if type(value) == "list" else []
+
 def _source_checks_impl(target, ctx):
     refused = refused_host_programs(
         target.label,
@@ -98,12 +107,19 @@ def _source_checks_impl(target, ctx):
     if refused:
         fail("\n".join(refused))
     files = _own_files(target, ctx)
+    wraps = wrap_flags(ctx, [
+        each[SourceChecksInfo].wraps
+        for name in WRAPPING_ATTRIBUTES
+        for each in _targets_of(ctx, name)
+        if SourceChecksInfo in each
+    ])
     stamps = depset(
-        [_check(ctx, files)] if files else [],
+        ([_check(ctx, files)] if files else []) +
+        check_wraps(target, ctx, wraps),
         transitive = _stamps_below(ctx),
     )
     return [
-        SourceChecksInfo(files = files, stamps = stamps),
+        SourceChecksInfo(files = files, stamps = stamps, wraps = wraps),
         # Made with every target that is built, and nobody has to ask for it.
         OutputGroupInfo(_validation = stamps),
     ]
@@ -126,9 +142,25 @@ source_checks = aspect(
             default = "//checks:host_programs_allowed",
         ),
         "_licenses": attr.label(default = "//checks:licenses"),
+        "_nm": attr.label(
+            default = "@llvm_release//:bin/llvm-nm",
+            allow_single_file = True,
+            executable = True,
+            cfg = "exec",
+        ),
+        "_nm_files": attr.label(
+            default = "@llvm_release//:llvm-nm",
+            cfg = "exec",
+        ),
         "_not_shipped": attr.label(default = "//checks:not_shipped"),
         "_source_checks": attr.label(
             default = "//checks:source_checks",
+            executable = True,
+            cfg = "exec",
+        ),
+        "_uncounted_wraps": attr.label(default = "//checks:uncounted_wraps"),
+        "_wrap_binds": attr.label(
+            default = "//checks:wrap_binds",
             executable = True,
             cfg = "exec",
         ),

@@ -819,7 +819,7 @@ cc_test(
     ],
 )
 
-cc_test(
+wrapped_cc_test(
     name = "subprocess_test",
     size = "small",
     timeout = "short",
@@ -838,6 +838,7 @@ cc_test(
     ],
     # A child of its own changes its user and its groups.
     tags = ["requires-root"],
+    wrappers = "suite",
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -890,15 +891,13 @@ cc_test(
     ],
 )
 
-cc_test(
+wrapped_cc_test(
     name = "termination_signals_test",
     size = "small",
     timeout = "short",
     srcs = ["termination_signals_test.cc"],
-    # The run is every test that makes sigaction fail, so the wrapper has to
-    # fire.
-    args = ["--dcfs_wrappers=suite"],
     linkopts = ["-Wl,--wrap=sigaction"],
+    wrappers = "suite",
     deps = [
         ":syscalls",
         ":syscalls_process",
@@ -966,7 +965,7 @@ cc_test(
 
 # Apart, because it replaces the calls that start a thread for the whole
 # program: the test says which of them fail.
-cc_test(
+wrapped_cc_test(
     name = "blocking_pool_refused_test",
     size = "small",
     timeout = "short",
@@ -975,11 +974,13 @@ cc_test(
         "-Wl,--wrap=_ZN7bedrock8syscalls7unshareEi",
         "-Wl,--wrap=pthread_attr_init",
     ],
+    wrappers = "suite",
     deps = [
         ":blocking_pool",
         ":status",
         ":syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:wrapper_calls",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/log:log_entry",
