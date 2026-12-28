@@ -87,6 +87,9 @@ TEST(RamDiskTest, IsAFileOfTheTmpfsOfTheRamDisks) {
                 IsOkAndHolds(absl::StrCat(file, "\n")));
     ASSERT_OK_AND_ASSIGN(struct statfs where, syscalls::statfs(file));
     EXPECT_EQ(where.f_type, TMPFS_MAGIC);
+    // The guest's root is a tmpfs too, of another size.
+    EXPECT_EQ(where.f_blocks * static_cast<uint64_t>(where.f_bsize),
+              kExt4Bytes + kXfsBytes);
   }
 }
 
@@ -205,9 +208,11 @@ absl::StatusOr<uint64_t> BytesWrittenByTheCgroup() {
 }
 
 TEST_F(MountedRamDiskTest, AWriteIsCounted) {
+  ASSERT_THAT(Mount("/dev/vdc", "xfs"), IsOk());
+  // The mount writes too, and more than this test does.
+  syscalls::sync();
   ASSERT_OK_AND_ASSIGN(uint64_t before, CountedSectorsWritten());
   ASSERT_OK_AND_ASSIGN(uint64_t cgroup_before, BytesWrittenByTheCgroup());
-  ASSERT_THAT(Mount("/dev/vdc", "xfs"), IsOk());
   {
     AlignedBuffer data = MakeAlignedBuffer(kMebibyte);
     constexpr mode_t kFileMode = 0644;
@@ -218,11 +223,11 @@ TEST_F(MountedRamDiskTest, AWriteIsCounted) {
     ASSERT_THAT(BackingPwrite(file, data.get(), kMebibyte, 0),
                 IsOkAndHolds(kMebibyte));
   }
-  ASSERT_THAT(Unmount(), IsOk());
   ASSERT_OK_AND_ASSIGN(uint64_t after, CountedSectorsWritten());
   EXPECT_GE(after - before, kMebibyte / kSectorBytes);
   ASSERT_OK_AND_ASSIGN(uint64_t cgroup_after, BytesWrittenByTheCgroup());
   EXPECT_GE(cgroup_after - cgroup_before, kMebibyte);
+  ASSERT_THAT(Unmount(), IsOk());
 }
 
 // A dm-flakey table that drops writes loses what was written after the switch,
