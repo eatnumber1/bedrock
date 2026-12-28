@@ -87,7 +87,8 @@ cc_library(
 
 # clang-tidy (//:.clang-tidy) and the matchers (//tools/style_matchers) over
 # the C++ of this repository, but for the programs of the shared rules (checks/,
-# commits/, groundrules/, grows/ and weakens/), which came without this lint.
+# commits/, format/, groundrules/, grows/ and weakens/), which came without this
+# lint.
 style_checks_test(
     name = "style_checks_test",
     allowed = "style_checks_allow.txt",
@@ -127,6 +128,7 @@ BUILD_PROGRAMS = [
     "//checks:source_checks",
     "//checks:tree_checks",
     "//commits:commit_subjects",
+    "//format",
     "//groundrules:agents_md",
     "//groundrules:rule_check",
     "//grows:grows_tool",

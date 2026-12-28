@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-module(name = "bedrock", version = "0.1.0")
+module(
+    name = "bedrock",
+    version = "0.1.0",
+)
 
 bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name = "absl")
 bazel_dep(name = "bazel_lib", version = "3.1.0")
@@ -77,15 +80,16 @@ trixie = use_extension(
     "apt",
     dev_dependency = True,
 )
-
 trixie.sources_list(
     architectures = ["amd64"],
     components = ["main"],
-    suites = ["trixie", "trixie-updates"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+    ],
     types = ["deb"],
     uris = ["https://snapshot.debian.org/archive/debian/20261006T082722Z"],
 )
-
 trixie.sources_list(
     architectures = ["amd64"],
     components = ["main"],
@@ -93,7 +97,6 @@ trixie.sources_list(
     types = ["deb"],
     uris = ["https://snapshot.debian.org/archive/debian-security/20261210T131311Z"],
 )
-
 trixie.install(
     dependency_set = "debian",
     packages = [
@@ -121,11 +124,15 @@ trixie.install(
         "util-linux",
         "xfsprogs",
     ],
-    suites = ["trixie", "trixie-updates", "trixie-security"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+        "trixie-security",
+    ],
 )
-
 trixie.install(
     dependency_set = "trixie_host",
+    include_transitive = False,
     packages = [
         "adduser",
         "base-passwd",
@@ -287,12 +294,15 @@ trixie.install(
         "zlib1g",
         "zlib1g-dev",
     ],
-    include_transitive = False,
-    suites = ["trixie", "trixie-updates", "trixie-security"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+        "trixie-security",
+    ],
 )
-
 trixie.install(
     dependency_set = "trixie_guest",
+    include_transitive = False,
     packages = [
         "btrfs-progs",
         "busybox-static",
@@ -329,12 +339,15 @@ trixie.install(
         "xfsprogs",
         "zlib1g",
     ],
-    include_transitive = False,
-    suites = ["trixie", "trixie-updates", "trixie-security"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+        "trixie-security",
+    ],
 )
-
 trixie.install(
     dependency_set = "trixie_xfstests",
+    include_transitive = False,
     packages = [
         "acct",
         "acl",
@@ -497,12 +510,15 @@ trixie.install(
         "xz-utils",
         "zlib1g",
     ],
-    include_transitive = False,
-    suites = ["trixie", "trixie-updates", "trixie-security"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+        "trixie-security",
+    ],
 )
-
 trixie.install(
     dependency_set = "trixie_python",
+    include_transitive = False,
     packages = [
         "gcc-14-base",
         "libbz2-1.0",
@@ -526,8 +542,11 @@ trixie.install(
         "readline-common",
         "zlib1g",
     ],
-    include_transitive = False,
-    suites = ["trixie", "trixie-updates", "trixie-security"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+        "trixie-security",
+    ],
 )
 
 # The libraries and headers that compile and link two xfstests programs
@@ -535,6 +554,7 @@ trixie.install(
 # image (third_party/xfstests/README.md).
 trixie.install(
     dependency_set = "trixie_xfstests_build",
+    include_transitive = False,
     packages = [
         "libacl1-dev",
         "libattr1-dev",
@@ -542,10 +562,12 @@ trixie.install(
         "libgdbm-dev",
         "uuid-dev",
     ],
-    include_transitive = False,
-    suites = ["trixie", "trixie-updates", "trixie-security"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+        "trixie-security",
+    ],
 )
-
 use_repo(
     trixie,
     debian_resolved = "debian",
@@ -557,11 +579,9 @@ use_repo(
 )
 
 bazel_lib_toolchains = use_extension("@bazel_lib//lib:extensions.bzl", "toolchains")
-
 use_repo(bazel_lib_toolchains, "zstd_toolchains")
 
 pinned = use_extension("//third_party/debian:pinned.bzl", "pinned")
-
 use_repo(pinned, "debian", "trixie_guest", "trixie_host", "trixie_python", "trixie_xfstests", "trixie_xfstests_build")
 
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
@@ -599,4 +619,15 @@ http_file(
     downloaded_file_path = "linux-7.3.9.tar.xz",
     sha256 = "0b4e36affa68dcfe85fee4575e1760060fbf5d47b1794d63f9509c1a5dcc34ae",
     urls = ["https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.9.tar.xz"],
+)
+
+# buildifier, which formats the Bazel files of each project (//format). The
+# static Linux release binary. To update it, take the version and its sha256 from
+# https://github.com/bazelbuild/buildtools/releases.
+http_file(
+    name = "buildifier",
+    downloaded_file_path = "buildifier",
+    executable = True,
+    sha256 = "31b6a8aa1e5c746696788f428729701770ad91925873d8256cb885c60e12c77e",
+    urls = ["https://github.com/bazelbuild/buildtools/releases/download/v10.1.0/buildifier-linux-amd64"],
 )

@@ -336,8 +336,8 @@ dircachefs, because it reads through a class of fusewire's.
 ## The rules
 
 `docs/rules/` has the rules for agents and code that russ's projects share, and
-`checks/`, `commits/`, `grows/`, `groundrules/` and `weakens/` the programs that
-check them. **A project that uses bedrock uses these too**:
+`checks/`, `commits/`, `format/`, `grows/`, `groundrules/` and `weakens/` the
+programs that check them. **A project that uses bedrock uses these too**:
 [groundrules/README.md](groundrules/README.md) says how. They were a repository
 of their own, [groundrules](https://github.com/eatnumber1/groundrules), up to
 its commit `7c297659f2cd`.
