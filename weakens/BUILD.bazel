@@ -1,0 +1,242 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The check of docs/rules/process/test-weakening.md: a commit that weakens a
+# test says why (weakens.h).
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
+
+package(features = ["layering_check"])
+
+# How the check starts git, so that its unit tests script the processes.
+cc_library(
+    name = "command_runner",
+    srcs = ["command_runner.cc"],
+    hdrs = ["command_runner.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/status:statusor"],
+)
+
+cc_library(
+    name = "process_runner",
+    srcs = ["process_runner.cc"],
+    hdrs = ["process_runner.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":command_runner",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+    ],
+)
+
+cc_binary(
+    name = "fake_program",
+    testonly = True,
+    srcs = ["fake_program_main.cc"],
+    features = STATIC_PROGRAM,
+    deps = [
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "//bedrock:span_of",
+    ],
+)
+
+cc_test(
+    name = "process_runner_test",
+    size = "small",
+    srcs = ["process_runner_test.cc"],
+    data = [":fake_program"],
+    deps = [
+        ":command_runner",
+        ":process_runner",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# How a `Weakens:` line names a test target by its label.
+cc_library(
+    name = "test_label",
+    srcs = ["test_label.cc"],
+    hdrs = ["test_label.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/strings"],
+)
+
+# The `Weakens:` lines of a commit message.
+cc_library(
+    name = "weakens_lines",
+    srcs = ["weakens_lines.cc"],
+    hdrs = ["weakens_lines.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/strings"],
+)
+
+cc_test(
+    name = "weakens_lines_test",
+    size = "small",
+    srcs = ["weakens_lines_test.cc"],
+    deps = [
+        ":weakens_lines",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What the check knows of one project.
+cc_library(
+    name = "weakens_config",
+    srcs = ["weakens_config.cc"],
+    hdrs = ["weakens_config.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+        "//bedrock:status",
+    ],
+)
+
+cc_test(
+    name = "weakens_config_test",
+    size = "small",
+    srcs = ["weakens_config_test.cc"],
+    deps = [
+        ":weakens_config",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "weakens",
+    srcs = [
+        "weakens.cc",
+        "weakens_build.cc",
+        "weakens_rosters.cc",
+        "weakens_strict.cc",
+        "weakens_text.cc",
+        "weakens_waiver.cc",
+    ],
+    hdrs = [
+        "weakens.h",
+        "weakens_build.h",
+        "weakens_rosters.h",
+        "weakens_strict.h",
+        "weakens_text.h",
+        "weakens_waiver.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":command_runner",
+        ":test_label",
+        ":weakens_config",
+        ":weakens_lines",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+        "@absl//absl/types:span",
+        "//bedrock:status",
+    ],
+)
+
+# The check over a scripted runner (the test runs no git).
+cc_test(
+    name = "weakens_test",
+    size = "small",
+    srcs = ["weakens_test.cc"],
+    deps = [
+        ":command_runner",
+        ":test_label",
+        ":weakens",
+        ":weakens_config",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The check from the command line (weakens_main.cc).
+cc_binary(
+    name = "weakens_tool",
+    srcs = ["weakens_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":process_runner",
+        ":weakens",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+    ],
+)
+
+# The test is the fake git too, by a link of that name: linked whole, so that
+# it runs from there.
+cc_test(
+    name = "weakens_main_test",
+    size = "small",
+    srcs = ["weakens_main_test.cc"],
+    data = [":weakens_tool"],
+    linkstatic = True,
+    deps = [
+        ":command_runner",
+        ":process_runner",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+    ],
+)

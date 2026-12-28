@@ -1,9 +1,56 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("//groundrules:defs.bzl", "agents_page", "rules_index")
+
 exports_files([
     ".clang-format",
     ".clang-tidy",
     "LICENSE",
+    "docs/rules/_agents.md",
+    "docs/rules/words.txt",
+    "source_checks.txt",
 ])
+
+# The rules of the lint and of the libraries here, which dircachefs has its own
+# copies of. They are in no other project's rules.
+OWN_RULES = [
+    "docs/rules/google/cpp-self-contained-headers.md",
+    "docs/rules/style/backing-syscalls-only-in-backing.md",
+    "docs/rules/style/context-first.md",
+    "docs/rules/style/exhaustive-switches.md",
+    "docs/rules/style/flat-namespaces.md",
+    "docs/rules/style/no-blocking-in-coroutines.md",
+    "docs/rules/style/one-coroutine-library.md",
+    "docs/rules/style/references-in-coroutines.md",
+    "docs/rules/style/structural-style-checks.md",
+    "docs/rules/style/syscall-helpers-not-in-syscalls.md",
+    "docs/rules/style/unqualified-dcfs-names.md",
+]
+
+# The rules that every project shares (groundrules/README.md).
+filegroup(
+    name = "rules",
+    srcs = glob(
+        ["docs/rules/*/*.md"],
+        exclude = OWN_RULES,
+    ),
+    visibility = ["//visibility:public"],
+)
+
+# The page that a project's AGENTS.md links for the rules that are not on it.
+rules_index(
+    name = "rules_index",
+    page = "docs/rules/index.md",
+    rules = [":rules"],
+)
+
+# This project follows them too.
+agents_page(
+    name = "agents",
+    page = "AGENTS.md",
+    rules = OWN_RULES,
+    template = "docs/rules/_agents.md",
+    words = ["docs/rules/own_words.txt"],
+)
 
 # What the lint's messages cite: //tools:style_matchers_test reads each.
 filegroup(

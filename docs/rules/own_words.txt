@@ -1,0 +1,11 @@
+# The words that only bedrock's own rules need (groundrules/rule_language.h says
+# what a line is). The words of the shared rules are in words.txt.
+
+term awaiter
+term blocking call
+term coroutine
+term coroutine library
+term heap
+term promise type
+term static variable
+state lifetime-bound

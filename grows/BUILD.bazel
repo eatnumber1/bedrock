@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The check of the lists that only shrink (grows.h): one does not grow without
+# a `Grows:` line (docs/rules/process/test-weakening.md).
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
+
+package(features = ["layering_check"])
+
+cc_library(
+    name = "grows",
+    srcs = ["grows.cc"],
+    hdrs = ["grows.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//weakens:command_runner",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock:status",
+    ],
+)
+
+# What the command does with its flags' values (grows_cli.h).
+cc_library(
+    name = "grows_cli",
+    srcs = ["grows_cli.cc"],
+    hdrs = ["grows_cli.h"],
+    deps = [
+        ":grows",
+        "//weakens:command_runner",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "//bedrock:syscalls",
+    ],
+)
+
+# The check from the command line (grows_main.cc).
+cc_binary(
+    name = "grows_tool",
+    srcs = ["grows_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":grows_cli",
+        "//weakens:process_runner",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+    ],
+)
+
+# The test is the fake git too, by a link of that name: linked whole, so that
+# it runs from there.
+cc_test(
+    name = "grows_main_test",
+    size = "small",
+    srcs = ["grows_main_test.cc"],
+    data = [":grows_tool"],
+    linkstatic = True,
+    deps = [
+        "//weakens:command_runner",
+        "//weakens:process_runner",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+    ],
+)
+
+# The check and its command over a scripted git.
+cc_test(
+    name = "grows_test",
+    size = "small",
+    srcs = ["grows_test.cc"],
+    deps = [
+        ":grows",
+        ":grows_cli",
+        "//weakens:command_runner",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)

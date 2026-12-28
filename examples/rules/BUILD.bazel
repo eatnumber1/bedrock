@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@bedrock//groundrules:defs.bzl", "agents_page")
+
+agents_page(
+    name = "agents",
+    page = "AGENTS.md",
+    rules = glob(["docs/rules/*/*.md"]),
+    template = "docs/rules/_agents.md",
+    without = {
+        "process/docker-is-production": "Nothing here runs Docker.",
+    },
+    words = ["docs/rules/words.txt"],
+)
+
+cc_library(
+    name = "greeting",
+    hdrs = ["greeting.h"],
+)
+
+# The exceptions that .bazelrc names.
+exports_files(["source_checks.txt"])

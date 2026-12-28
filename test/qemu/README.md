@@ -19,7 +19,7 @@ faults, is in [fsgauntlet](https://github.com/eatnumber1/fsgauntlet).
 `qemu_test`, `qemu_cc_test` and `guest_run` call it; its options come before the
 kernel:
 
-```
+```text
 run_qemu [OPTION...] --unit KERNEL INITRAMFS [DISK...]
 run_qemu [OPTION...] KERNEL INITRAMFS SCRIPT [DISK...]
 ```

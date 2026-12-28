@@ -10,9 +10,9 @@ layout: block
 title: References in coroutines
 ---
 
-When a coroutine takes a reference, the return type of the coroutine must be
-lifetime-bound. Code must not store a lifetime-bound coroutine in a class, in a
-static variable or on the heap.
+When a coroutine takes a reference, the return type must be lifetime-bound. When
+a coroutine is lifetime-bound, code must not store the coroutine in a class, a
+static variable or the heap.
 
 <!-- background -->
 

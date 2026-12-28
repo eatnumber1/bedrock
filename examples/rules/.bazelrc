@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# What a project's .bazelrc needs (groundrules/README.md in bedrock).
+common --lockfile_mode=off
+build --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
+# No bazel-* links in bedrock's checkout.
+build --symlink_prefix=/
+
+# Each target's sources go through the shared checks, but for what the list
+# names.
+build --aspects=@bedrock//checks:defs.bzl%source_checks
+build --@bedrock//checks:exceptions=//:source_checks.txt
+
+# Where it builds. A project of its own copies the file.
+import %workspace%/../../buildbuddy.bazelrc

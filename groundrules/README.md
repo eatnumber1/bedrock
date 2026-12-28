@@ -1,0 +1,272 @@
+# groundrules
+
+Rules for agents and code that russ's projects share, and the programs that
+check them and put them on a project's `AGENTS.md`. Every project that uses
+bedrock follows them. They came from
+[dcfs](https://github.com/eatnumber1/dircachefs), and were a repository of their
+own before they were part of bedrock.
+
+- `docs/rules/TOPIC/NAME.md` is a rule: sentences in a small part of English
+  ([the language](rule_language.h)), then the reasons. A rule has one home. A
+  project does not copy it.
+- `docs/rules/words.txt` is the words that the rules may use.
+- `groundrules/` holds the programs.
+- `checks/` holds the checks of a project's files ("The checks of the files").
+- `weakens/` holds the check of one rule, [test
+  weakening](/docs/rules/process/test-weakening.md) ("The Weakens check").
+- `commits/` and `grows/` hold the checks of commit messages and of the lists
+  that only shrink ("The other checks of a range").
+- `AGENTS.md` is made from `docs/rules/_agents.md`.
+
+A rule is shared if it would hold in a project that is not a file system. A
+rule about one project stays in that project. Those that `OWN_RULES` of the root
+`BUILD.bazel` names are bedrock's.
+
+## Use it in a project
+
+1. In `MODULE.bazel`, depend on `bedrock` at a commit you pin, with the
+   toolchain lines, as [bedrock's
+   README](/README.md#using-it-from-another-module) says. [The
+   example](/examples/rules/MODULE.bazel) is such a file.
+2. Write `docs/rules/_agents.md`: the page, with the line
+   `<!-- shared rules -->` where the rules of every project go, and a line
+   `<!-- rule: TOPIC/NAME -->` for each rule of the project's own. What the
+   project does differently is prose on that page. Say there that "dcfs" in a
+   rule means the project: most rules were written for it.
+3. Put the project's own rules in `docs/rules/TOPIC/NAME.md`, and words that
+   only they need in a list whose name ends in `.txt`.
+4. In the root `BUILD.bazel`:
+
+   ```starlark
+   load("@bedrock//groundrules:defs.bzl", "agents_page")
+
+   agents_page(
+       name = "agents",
+       page = "AGENTS.md",
+       rules = glob(["docs/rules/*/*.md"], allow_empty = True),
+       template = "docs/rules/_agents.md",
+       # words = ["docs/rules/words.txt"], if it has a list of its own.
+       # without = {"TOPIC/NAME": "REASON"}, for a shared rule that does not
+       # hold.
+   )
+   ```
+
+5. `bazel build //:agents && install -m 644 bazel-bin/agents.md AGENTS.md`.
+   From then on `//:agents_current_test` fails when the page is stale, and
+   `//:agents_rules_test` when a rule is not in the language, contradicts
+   another or repeats one.
+6. Turn the checks on (the sections below): the line in `.bazelrc`, and the
+   steps of CI.
+
+A rule changes for a project when the project moves its pin of bedrock
+and installs the page again. New rules come with it: nobody has to name them.
+The page links each shared rule at the pinned commit.
+
+The rules of every project are those in the sections of [our own
+template](/docs/rules/_agents.md), so a rule that each session needs goes there.
+The others are in [the index](/docs/rules/index.md), which each page links.
+After a change of a rule, install both pages here
+([README.md](/README.md#the-rules)).
+
+To read a shared rule's reasons without the network, build `//:agents` once.
+The pinned files are then in
+`$(bazel info output_base)/external/bedrock+/docs/rules/`.
+
+`examples/rules` is a small project that does all this. It is a module of its
+own, so test it too: `cd examples/rules && bazel test //...`.
+
+## The checks of the files
+
+Each check refuses what breaks a rule. A project runs those of C and C++ with
+one line in its `.bazelrc`:
+
+```text
+build --aspects=@bedrock//checks:defs.bzl%source_checks
+```
+
+Every target that a command builds, and every one that it depends on, then has a
+step that reads its own `srcs`, `hdrs` and `textual_hdrs`, and fails with what
+is refused. Not read are:
+
+- a file that is in no target;
+- a target that the command neither names nor needs: one tagged `manual`, one
+  that Bazel skips as incompatible, and with `--build_tests_only` one that no
+  test needs.
+
+`tree_checks` runs every check on every file that git tracks, and on new files
+that it does not ignore. Make it a step of the project's CI, after the tests:
+
+```sh
+bazel run @bedrock//checks:tree_checks
+```
+
+A check that is new here arrives with the project's next pin, with no other
+change in the project. None reads what is under a `testdata/` directory, and
+most of those of form pass over `third_party/`.
+
+To turn a check off, or to let a file keep what it had when a check came, a
+project has a list, `source_checks.txt`. It exports the list from its
+`BUILD.bazel` with `exports_files`, and names it in its `.bazelrc`
+(`tree_checks` takes another name with `--exceptions=`):
+
+```text
+build --@bedrock//checks:exceptions=//:source_checks.txt
+```
+
+```text
+# shrink-only: bar-count
+* | why we do without it | NAME_OF_THE_CHECK | 1
+parser/old.cc | why it stays for now | confession_comments | 2
+```
+
+A row without a reason or with the name of no check fails, and so does a count
+that is higher than what the file has. `grows_tool`, below, guards what is
+added.
+
+The checks of C and C++ code are:
+
+- `absl_prefixed_status_macros`: `ABSL_RETURN_IF_ERROR` in place of
+  [the short name](/docs/rules/style/propagate-with-macros.md);
+- `absl_std_aliases`: `absl::string_view` and the other aliases of
+  [a std type](/docs/rules/style/std-optional-string-view.md);
+- `debug_logging`: `DLOG`, `DCHECK` and the like, which
+  [the shipped binary does not run](/docs/rules/style/abseil-logging.md);
+- `fixed_arrays`: a local `std::vector` or `std::string`
+  [sized once](/docs/rules/style/fixed-arrays.md), outside tests;
+- `node_hash_without_reason`: a `node_hash_map` or `node_hash_set` with no
+  comment on [why its keys stay put](/docs/rules/style/hash-table-choice.md);
+- `nodiscard_on_status`: `[[nodiscard]]` on a function that
+  [returns a Status](/docs/rules/style/nodiscard.md);
+- `unsafe_buffer_pragma`: a pragma that silences `-Wunsafe-buffer-usage`
+  [in place of SpanOf](/docs/rules/style/span-of-factory.md).
+
+Those of comments are:
+
+- `confession_comments`: "cannot happen", or the like. It asks for a design in
+  which that case is [impossible](/docs/rules/style/reachable-cause.md);
+- `long_comment_blocks`: [more than ten
+  lines](/docs/rules/style/comments-length.md) directly above code;
+- `no_test_only_comments`: [tests as the
+  reason](/docs/rules/style/no-test-only-things.md) for code of the product;
+- `step_numbers_in_comments`:
+  [a step of a plan](/docs/rules/style/no-step-numbers-in-comments.md).
+
+Those of text are:
+
+- `ascii_only`: a character [outside ASCII](/docs/rules/style/ascii-only.md);
+- `code_after_main`: Python code behind the block that runs `main()`
+  ([the rule](/docs/rules/style/python-style.md));
+- `first_person_in_docs`: [I, we, our or
+  us](/docs/rules/style/no-first-person-in-reference-docs.md) in a page directly
+  in `docs/`;
+- `long_lines`: a line over 80 columns of Markdown, Python, shell or Bazel;
+- `markdown_form`: [a bullet that is not a
+  dash](/docs/rules/style/markdown-style.md), and a code fence that names no
+  language;
+- `split_code_spans`: a code span that a line break splits.
+
+Those of the whole tree are:
+
+- `rule_links`: a rule file links a file that does not exist;
+- `source_checks_on`: the project's `.bazelrc` lacks the line given above.
+
+A project whose own program reads its files can call `SourceChecks` of
+`@bedrock//checks:source_checks_lib` or `TreeChecks` of
+`@bedrock//checks:tree_checks_lib` instead.
+
+## The Weakens check
+
+`weakens_tool` lists what a range of commits takes from the tests: a deleted
+case, a lost assertion, a looser expected value, a test tagged out of a run. It
+refuses the range (exit 3) unless a `Weakens: REASON` line of its messages
+answers for each. A project that depends on bedrock has it already:
+
+```sh
+bazel run @bedrock//weakens:weakens_tool -- \
+  --base=origin/main --last=HEAD --config=weakens.conf
+```
+
+Where a pull request lands as one squashed commit, check the message that it
+will land with, before the merge:
+
+```sh
+bazel run @bedrock//weakens:weakens_tool -- \
+  --base=origin/main --last=HEAD --config=weakens.conf --message_file=MESSAGE
+```
+
+Then only the message in the file is read, against what the whole range changes.
+A relative path is from the root of the project. In CI, fetch the whole history
+first: a shallow clone does not have the commit that the two sides share.
+
+`weakens.conf` says what the check cannot know of a project: where its other
+tests are, which macros make a test, which functions assert as the macros of
+gtest do, which lists may only grow, who judges a reason. Its lines are
+described in [weakens_config.h](/weakens/weakens_config.h), and [the
+example](/examples/rules/weakens.conf) has some. The file is read as it was
+before the range, so that a range cannot loosen its own check. Without
+`--config`, the tests are `*_test.{cc,py,sh,bzl}`, the `BUILD.bazel` files and
+what is below a `testdata/` or `testonly/` directory.
+
+A project with expectation files of its own, such as a list of known failures,
+writes a `FileJudge` ([weakens.h](/weakens/weakens.h)) and its own `main`.
+
+What it does not read: the assertions of shell and Starlark, and the statements
+of a proof in Lean. Of such a file it sees the changed strings, and in
+`BUILD.bazel` the proof's target, if a `macro` line names its rule. Of a proof
+by crux it reads the calls of a function that an `assertion` line names.
+
+## The other checks of a range
+
+`commit_subjects` refuses a message that breaks the rules of [the
+subject](/docs/rules/style/commit-subject.md) and [the
+body](/docs/rules/style/commit-body.md): a line over 72 columns, no
+`Co-Authored-By` line, a trailer outside the last paragraph.
+
+```sh
+bazel run @bedrock//commits:commit_subjects -- origin/main..HEAD
+```
+
+`grows_tool` refuses a commit that adds to a list marked `# shrink-only:`,
+unless a `Grows: PATH REASON` line of its message answers for it
+([the formats of a list](/docs/rules/process/test-weakening.md)). Both ends are
+part of the range, so start it at your first commit:
+
+```sh
+bazel run @bedrock//grows:grows_tool -- --first=FIRST --last=HEAD
+```
+
+## BuildBuddy
+
+Builds and tests run on [BuildBuddy](https://app.buildbuddy.io), so that they
+cost the machine little. The key is not in the repository. A machine that builds
+has these lines in the `~/.bazelrc` of its user, with the key from BuildBuddy's
+settings, and the file is readable by nobody else (`chmod 600 ~/.bazelrc`):
+
+```text
+common:remote --remote_header=x-buildbuddy-api-key=KEY
+common:remote --bes_header=x-buildbuddy-api-key=KEY
+common --config=remote
+```
+
+The last line makes it the default for every project on the machine. Without it,
+give `--config=remote` to each command. `--config=local` builds on the machine
+and sends nothing out.
+
+A project that uses these rules needs the `remote` and `local` configurations of
+[ours](/buildbuddy.bazelrc) in its own: Bazel reads no other module's. Without
+them, the lines above are accepted and everything is built on the machine, with
+no warning. The last lines of a remote build count its `remote` processes and
+link to the build on BuildBuddy.
+
+## Not here yet
+
+A few rules name a file that a project must have, such as the
+`tools/licenses.json` of [no GPL
+linking](/docs/rules/licenses/gpl-no-linking.md). Those files, and what reads
+them, are only in dcfs.
+
+The `mechanized:` field of a rule names the checks that refuse every breach of
+it. `groundrules:NAME` is a check of `checks/`, which runs in every project that
+turns them on. The others are dcfs's, so in another project the field says how a
+check could be made, not that one runs. dcfs also keeps its index of when each
+rule applies, its notes on the Google style guides and its style checks.

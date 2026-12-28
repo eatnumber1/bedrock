@@ -61,7 +61,7 @@ exactly the thin kernel boundary.
   `ctx.syscalls().write(fd, buf)` with `buf` a
   `std::span<const std::byte>`, not `(fd, buf, n)`; names are
   `std::string_view`, not `char *`; errors come back as `Status` or
-  `StatusOr` ([`rule-status-only-error-channel`](/docs/rules/style/status-only-error-channel.md)).
+  `StatusOr` ([`rule-status-only-error-channel`](https://github.com/eatnumber1/dircachefs/blob/6504d4e9cdd01929405743aef15e549bf70097d6/docs/rules/style/status-only-error-channel.md)).
   These are the libc deviations (the `char *` rule in section 1.2, step
   25.24; buffers as spans, step 25.37; typed signatures, step 25.38) and
   nothing here changes them (russ, 2026-10-18: "Be sure not to let that
@@ -110,4 +110,4 @@ exactly the thin kernel boundary.
   rulings (free functions take `Context`; three interfaces), and the
   thin `syscalls::` free functions and `RawFd` it then recorded gave way
   to folding the thin layer into `RealSyscalls` ("Ok to Option 1."); see
-  the 2026-10-19 entries in [the plan log](/docs/plan/log.md).
+  the 2026-10-19 entries in [the plan log](https://github.com/eatnumber1/dircachefs/blob/6504d4e9cdd01929405743aef15e549bf70097d6/docs/plan/log.md).

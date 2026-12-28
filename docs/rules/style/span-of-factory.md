@@ -1,7 +1,7 @@
 ---
 id: rule-span-of-factory
 kind: local
-mechanized: repo_shape:unsafe_buffer_pragma
+mechanized: groundrules:unsafe_buffer_pragma
 audience: [author, style-review]
 strength: rule
 section: 1.2
@@ -24,5 +24,6 @@ used for turning a pointer and a count into a span and nowhere else:
 pointer and a count we are given (main's argv, a buffer the kernel or libc
 filled, SQLite); a buffer of ours has a container, which makes its own
 span. `Load<T>` and `Store<T>` in the same header copy a struct in and out of
-a byte span, so that no one casts `span.data()`. `repo_shape.py`
-(`unsafe_buffer_pragma`) refuses the pragma in any other C or C++ file.
+a byte span, so that no one casts `span.data()`. `unsafe_buffer_pragma` of
+`checks/code_checks.h` in groundrules refuses the pragma in any other C or C++
+file: `bedrock/span_of.h` itself is in bedrock's list of exceptions.
