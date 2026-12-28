@@ -173,6 +173,7 @@ cc_test(
     data = ["//:rules"],
     deps = [
         ":exceptions_lib",
+        "//bedrock/testonly:case_name",
         "//groundrules:refusal",
         "//groundrules:refusal_testonly",
         "@absl//absl/status",
@@ -275,6 +276,7 @@ cc_test(
     srcs = ["markdown_text_test.cc"],
     deps = [
         ":markdown_text",
+        "//bedrock/testonly:case_name",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -812,6 +814,7 @@ cc_test(
         ":comment_names",
         ":source_tree",
         ":tree_refusal",
+        "//bedrock/testonly:case_name",
         "//groundrules:refusal",
         "//groundrules:refusal_testonly",
         "@absl//absl/strings",
@@ -846,6 +849,7 @@ cc_test(
         ":source_tree",
         ":tree_refusal",
         ":warning_checks",
+        "//bedrock/testonly:case_name",
         "//groundrules:refusal",
         "//groundrules:refusal_testonly",
         "@absl//absl/strings",

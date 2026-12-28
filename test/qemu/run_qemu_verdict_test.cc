@@ -14,6 +14,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/time/time.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/environment.h"
@@ -128,13 +129,32 @@ INSTANTIATE_TEST_SUITE_P(
         "KERNEL-OOPS: [    1.5] general protection fault, probably for "
         "non-canonical address 0xdead: 0000 [#1] SMP"));
 
-TEST_F(RunQemuVerdictTest, TheTestsOwnWordsAreNoKernelFailure) {
-  Outcome outcome = Unit(
-      "TEST bug-reports PASS\nchecking that a warning is logged\n"
-      "WARNING: All log messages before absl::InitializeLog() is called are "
-      "written to STDERR\n");
+class RunQemuOwnWordsTest : public RunQemuVerdictTest,
+                            public testing::WithParamInterface<
+                                bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RunQemuOwnWordsTest, AreNoFailure) {
+  Outcome outcome = Unit(GetParam().input);
   EXPECT_TRUE(outcome.passed) << outcome.output;
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RunQemuOwnWordsTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "TheTestsOwnWordsAreNoKernelFailure",
+            "TEST bug-reports PASS\nchecking that a warning is logged\n"
+            "WARNING: All log messages before absl::InitializeLog() is called "
+            "are "
+            "written to STDERR\n"},
+        bedrock::NamedInput<std::string_view>{
+            "TheWordsOfAViolationInsideALineAreNone",
+            "TEST no-violation PASS: no DCFS-INVARIANT-VIOLATION line\n"
+            "F1007 invariant_checker.cc:225] invariant violated: tri-state: "
+            "...\n"}),
+    bedrock::CaseName());
 
 TEST_F(RunQemuVerdictTest, AnInvariantViolationFailsTheRunAndIsQuoted) {
   constexpr std::string_view kViolation =
@@ -146,13 +166,6 @@ TEST_F(RunQemuVerdictTest, AnInvariantViolationFailsTheRunAndIsQuoted) {
   EXPECT_THAT(outcome.output,
               HasSubstr("== RESULT: FAIL (dcfs invariant violated"));
   EXPECT_EQ(AfterFirstSuchLine(outcome.output), kViolation);
-}
-
-TEST_F(RunQemuVerdictTest, TheWordsOfAViolationInsideALineAreNone) {
-  Outcome outcome = Unit(
-      "TEST no-violation PASS: no DCFS-INVARIANT-VIOLATION line\n"
-      "F1007 invariant_checker.cc:225] invariant violated: tri-state: ...\n");
-  EXPECT_TRUE(outcome.passed) << outcome.output;
 }
 
 // --expect-kernel-failure SCRIPT: the one exception. An oops is tolerated if

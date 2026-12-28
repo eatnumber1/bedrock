@@ -55,6 +55,7 @@ cc_test(
         "//bedrock:ret_check",
         "//bedrock:subprocess",
         "//bedrock:whole_file",
+        "//bedrock/testonly:case_name",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",

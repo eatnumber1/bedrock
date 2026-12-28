@@ -12,6 +12,7 @@
 
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/testonly/case_name.h"
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
 
@@ -37,12 +38,37 @@ constexpr std::string_view kPassed =
 constexpr std::string_view kMismatch =
     "skipped checks differ from expected_skips";
 
-TEST_F(RunQemuSkipsTest, NoSkipAndAnEmptyListPasses) {
+struct ListWithoutSkip {
+  std::string_view name;
+  std::string_view expected_skips;
+  std::string_view message;
+};
+
+class RunQemuNoSkipTest : public RunQemuSkipsTest,
+                          public testing::WithParamInterface<ListWithoutSkip> {
+};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RunQemuNoSkipTest, PassesAndSaysSo) {
   int status = -1;
-  std::string out = RunWith("", kPassed, &status);
+  std::string out = RunWith(GetParam().expected_skips, kPassed, &status);
   EXPECT_EQ(status, 0) << out;
-  EXPECT_TRUE(absl::StrContains(out, "== RESULT: PASS")) << out;
+  EXPECT_TRUE(absl::StrContains(out, GetParam().message)) << out;
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RunQemuNoSkipTest,
+    testing::Values(
+        ListWithoutSkip{"NoSkipAndAnEmptyListPasses", "", "== RESULT: PASS"},
+        // A check whose branch the kernel's caches choose (fault_recover.sh's
+        // may_succeed: it skips when no device I/O was met) is listed with a
+        // "?": skipping and passing are both its outcomes, and a pass is
+        // reported.
+        ListWithoutSkip{"AMayPassCheckThatPassedPassesAndIsReported",
+                        "?a-check",
+                        "listed as may pass, and did not skip: a-check"}),
+    bedrock::CaseName());
 
 // The check is always on: no flag is the empty list.
 TEST_F(RunQemuSkipsTest, NoFlagComparesAgainstTheEmptyList) {
@@ -62,16 +88,45 @@ TEST_F(RunQemuSkipsTest, AListedSkipPasses) {
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: PASS")) << out;
 }
 
-TEST_F(RunQemuSkipsTest, AnUnlistedSkipFailsAndNamesItWithTheGuestsReason) {
+struct UnlistedSkip {
+  std::string_view name;
+  std::string_view expected_skips;
+  std::string_view skip;
+  std::string_view message;
+  std::string_view other_message;
+};
+
+class RunQemuUnlistedSkipTest
+    : public RunQemuSkipsTest,
+      public testing::WithParamInterface<UnlistedSkip> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RunQemuUnlistedSkipTest, FailsAndIsNamed) {
   int status = -1;
-  std::string out = RunWith(
-      "", absl::StrCat("TEST a-check SKIP (no btrfs)\n", kPassed), &status);
+  std::string out = RunWith(GetParam().expected_skips,
+                            absl::StrCat(GetParam().skip, kPassed), &status);
   EXPECT_NE(status, 0) << out;
-  EXPECT_TRUE(absl::StrContains(out, kMismatch)) << out;
-  EXPECT_TRUE(absl::StrContains(
-      out, "skipped but not in expected_skips: a-check (no btrfs)"))
-      << out;
+  EXPECT_TRUE(absl::StrContains(out, GetParam().message)) << out;
+  EXPECT_TRUE(absl::StrContains(out, GetParam().other_message)) << out;
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RunQemuUnlistedSkipTest,
+    testing::Values(
+        UnlistedSkip{"AnUnlistedSkipFailsAndNamesItWithTheGuestsReason", "",
+                     "TEST a-check SKIP (no btrfs)\n", kMismatch,
+                     "skipped but not in expected_skips: a-check (no btrfs)"},
+        // The names are compared whole.
+        UnlistedSkip{"AListedNameThatPrefixesASkippedOneIsNotThatOne", "one",
+                     "TEST one-more SKIP (r)\n",
+                     "not in expected_skips: one-more (r)",
+                     "in expected_skips but not skipped: one"},
+        UnlistedSkip{"ASkippedNameThatPrefixesAListedOneIsNotThatOne",
+                     "one-more", "TEST one SKIP (r)\n",
+                     "not in expected_skips: one (r)",
+                     "in expected_skips but not skipped: one-more"}),
+    bedrock::CaseName());
 
 TEST_F(RunQemuSkipsTest, AListedCheckThatDidNotSkipFailsAndNamesIt) {
   int status = -1;
@@ -80,18 +135,6 @@ TEST_F(RunQemuSkipsTest, AListedCheckThatDidNotSkipFailsAndNamesIt) {
   EXPECT_TRUE(absl::StrContains(out, kMismatch)) << out;
   EXPECT_TRUE(
       absl::StrContains(out, "in expected_skips but not skipped: a-check"))
-      << out;
-}
-
-// A check whose branch the kernel's caches choose (fault_recover.sh's
-// may_succeed: it skips when no device I/O was met) is listed with a "?":
-// skipping and passing are both its outcomes, and a pass is reported.
-TEST_F(RunQemuSkipsTest, AMayPassCheckThatPassedPassesAndIsReported) {
-  int status = -1;
-  std::string out = RunWith("?a-check", kPassed, &status);
-  EXPECT_EQ(status, 0) << out;
-  EXPECT_TRUE(
-      absl::StrContains(out, "listed as may pass, and did not skip: a-check"))
       << out;
 }
 
@@ -126,13 +169,34 @@ TEST_F(RunQemuSkipsTest, OfTwoSkipsOneListedTheOtherIsNamed) {
   EXPECT_FALSE(absl::StrContains(out, "not in expected_skips: one")) << out;
 }
 
-TEST_F(RunQemuSkipsTest, TheSameNameSkippedTwiceCountsOnce) {
+struct MatchedSkips {
+  std::string_view name;
+  std::string_view expected_skips;
+  std::string_view lines;
+};
+
+class RunQemuMatchedSkipsTest
+    : public RunQemuSkipsTest,
+      public testing::WithParamInterface<MatchedSkips> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RunQemuMatchedSkipsTest, Pass) {
   int status = -1;
-  std::string out = RunWith(
-      "one", absl::StrCat("TEST one SKIP (r)\nTEST one SKIP (r)\n", kPassed),
-      &status);
+  std::string out = RunWith(GetParam().expected_skips,
+                            absl::StrCat(GetParam().lines, kPassed), &status);
   EXPECT_EQ(status, 0) << out;
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RunQemuMatchedSkipsTest,
+    testing::Values(MatchedSkips{"TheSameNameSkippedTwiceCountsOnce", "one",
+                                 "TEST one SKIP (r)\nTEST one SKIP (r)\n"},
+                    // guest/lib.sh's skip prints "SKIP (reason)"; "SKIPPED" is
+                    // another word.
+                    MatchedSkips{"ALineSayingSkippedIsNotASkip", "",
+                                 "TEST x SKIPPED (r)\n"}),
+    bedrock::CaseName());
 
 TEST_F(RunQemuSkipsTest, ASkipLineIsSeenWithANulElsewhereInTheLog) {
   int status = -1;
@@ -209,37 +273,6 @@ TEST_F(RunQemuSkipsTest, AListedGtestTestThatDidNotSkipFails) {
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "in expected_skips but not skipped: A.B"))
       << out;
-}
-
-// The names are compared whole.
-TEST_F(RunQemuSkipsTest, AListedNameThatPrefixesASkippedOneIsNotThatOne) {
-  int status = -1;
-  std::string out = RunWith(
-      "one", absl::StrCat("TEST one-more SKIP (r)\n", kPassed), &status);
-  EXPECT_NE(status, 0) << out;
-  EXPECT_TRUE(absl::StrContains(out, "not in expected_skips: one-more (r)"))
-      << out;
-  EXPECT_TRUE(absl::StrContains(out, "in expected_skips but not skipped: one"))
-      << out;
-}
-
-TEST_F(RunQemuSkipsTest, ASkippedNameThatPrefixesAListedOneIsNotThatOne) {
-  int status = -1;
-  std::string out = RunWith(
-      "one-more", absl::StrCat("TEST one SKIP (r)\n", kPassed), &status);
-  EXPECT_NE(status, 0) << out;
-  EXPECT_TRUE(absl::StrContains(out, "not in expected_skips: one (r)")) << out;
-  EXPECT_TRUE(
-      absl::StrContains(out, "in expected_skips but not skipped: one-more"))
-      << out;
-}
-
-// guest/lib.sh's skip prints "SKIP (reason)"; "SKIPPED" is another word.
-TEST_F(RunQemuSkipsTest, ALineSayingSkippedIsNotASkip) {
-  int status = -1;
-  std::string out =
-      RunWith("", absl::StrCat("TEST x SKIPPED (r)\n", kPassed), &status);
-  EXPECT_EQ(status, 0) << out;
 }
 
 // A power cut's parent compares over both boots of every scenario.

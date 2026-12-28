@@ -3,10 +3,12 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -47,23 +49,32 @@ class FakeFiles : public Files {
   Pairs links_;
 };
 
-TEST(RootOfTest, IsAboveTheDirectoryOfTheProgram) {
-  EXPECT_THAT(RootOf("external/llvm/bin/clang", "llvm",
+class RootOfProgramTest
+    : public testing::TestWithParam<NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RootOfProgramTest, IsTheRepositoryOfLlvm) {
+  EXPECT_THAT(RootOf(GetParam().input, "llvm",
                      FakeFiles({"external/llvm/bin/real/clang"})),
               Optional(Eq("external/llvm")));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RootOfProgramTest,
+    testing::Values(
+        NamedInput<std::string_view>{"IsAboveTheDirectoryOfTheProgram",
+                                     "external/llvm/bin/clang"},
+        // On an executor a link of toolchains_llvm's bin/
+        // is a copy of the launcher.
+        NamedInput<std::string_view>{"IsTheRepositoryBesideOnesOwn",
+                                     "external/toolchain/bin/cc_wrapper.sh"}),
+    CaseName());
 
 // Not resolved to an absolute path: Bazel refuses one in a .d file.
 TEST(RootOfTest, StaysRelativeInsideTheDirectory) {
   EXPECT_THAT(RootOf("./clang", "llvm", FakeFiles({"../bin/real/clang"})),
               Optional(Eq("..")));
-}
-
-// On an executor a link of toolchains_llvm's bin/ is a copy of the launcher.
-TEST(RootOfTest, IsTheRepositoryBesideOnesOwn) {
-  EXPECT_THAT(RootOf("external/toolchain/bin/cc_wrapper.sh", "llvm",
-                     FakeFiles({"external/llvm/bin/real/clang"})),
-              Optional(Eq("external/llvm")));
 }
 
 TEST(RootOfTest, FollowsALink) {

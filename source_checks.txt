@@ -8,7 +8,6 @@ bedrock/fork_split.h | older than the check | step_numbers_in_comments | 1
 bedrock/proc_status.h | older than the check | step_numbers_in_comments | 1
 bedrock/proof/proved_test.bzl | older than the check | long_lines | 8
 bedrock/proof/proved_test.h | older than the check | no_test_only_comments | 1
-bedrock/proof/verdict_unit_test.cc | older than the check | variant_tests | 1
 bedrock/span_of.h | the one place that may silence the warning | unsafe_buffer_pragma | 2
 bedrock/syscalls.h | the wrapper of getrandom(2) itself | unseeded_random | 2
 bedrock/syscalls_proof/BUILD.bazel | older than the check | long_lines | 1
@@ -18,35 +17,21 @@ bedrock/syscalls_proof/libc_rewrite.bzl | older than the check | long_lines | 1
 bedrock/syscalls_proof/subprocess_child_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/subprocess_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/syscalls_proof_test.cc | older than the check | long_comment_blocks | 1
-bedrock/testonly/own_filter_test.cc | older than the check | variant_tests | 1
 bedrock/tsan_fork.cc | older than the check | no_test_only_comments | 1
 bedrock/whole_file.h | older than the check | fixed_arrays | 1
 bedrock/whole_file.h | older than the check | no_test_only_comments | 1
 checks/code_checks.cc | names the sources that the check refuses | unseeded_random | 1
 checks/code_checks_test.cc | plants the sources that the check refuses | unseeded_random | 8
-checks/comment_names_test.cc | older than the check | variant_tests | 2
-checks/exceptions_test.cc | older than the check | variant_tests | 1
-checks/markdown_text_test.cc | older than the check | variant_tests | 1
 checks/source_checks_test.cc | plants a source that the check refuses | unseeded_random | 1
-checks/warning_checks_test.cc | older than the check | variant_tests | 1
-commits/commit_subjects_test.cc | older than the check | variant_tests | 3
 docs/style.md | a page that dircachefs generates | long_lines | 1
 docs/style.md | a page that dircachefs generates | split_code_spans | 1
 examples/no_daemon/BUILD.bazel | older than the check | long_lines | 1
-groundrules/rule_language_test.cc | older than the check | variant_tests | 7
 test/bedrock/syscalls_test.cc | tests the wrapper of getrandom(2), and only that its numbers differ | unseeded_random | 2
-test/bedrock/wrapper_calls_test.cc | older than the check | variant_tests | 4
 test/qemu/BUILD.bazel | older than the check | long_lines | 1
 test/qemu/BUILD.bazel | older than the check | step_numbers_in_comments | 2
 test/qemu/README.md | older than the check | long_lines | 22
 test/qemu/coverage.bzl | older than the check | long_lines | 1
-test/qemu/expected_skips_args_test.cc | older than the check | variant_tests | 1
 test/qemu/fake_qemu.cc | older than the check | long_comment_blocks | 1
-test/qemu/flight_channel_check_test.cc | older than the check | variant_tests | 1
-test/qemu/flight_filter_test.cc | older than the check | variant_tests | 2
-test/qemu/flight_recorder_check_test.cc | older than the check | variant_tests | 1
-test/qemu/guest/elf_interpreter_test.cc | older than the check | variant_tests | 1
-test/qemu/guest/flush_devices_test.cc | older than the check | variant_tests | 3
 test/qemu/guest/guest_run.sh | an example of a guest script, which busybox runs | shell_in_the_tree | 1
 test/qemu/guest/guest_run_input.txt | the words that an example sorts, and no list | shrink_only_markers | 1
 test/qemu/guest/guest_run_rootfs.sh | an example of a guest script, which busybox runs | shell_in_the_tree | 1
@@ -54,9 +39,7 @@ test/qemu/guest/init_parts_test.cc | the loader script of init_programs.cc | she
 test/qemu/guest/init_programs.cc | a program reads the name that a script starts it by | shell_in_the_tree | 1
 test/qemu/guest/init_programs.h | older than the check | long_comment_blocks | 1
 test/qemu/guest/init_ram_disks.h | older than the check | step_numbers_in_comments | 1
-test/qemu/guest/kernel_oops_test.cc | older than the check | variant_tests | 1
 test/qemu/guest/mem_sampler_main.cc | older than the check | long_comment_blocks | 1
-test/qemu/guest/mem_sampler_test.cc | older than the check | variant_tests | 2
 test/qemu/guest/programs.sh | a guest script that is older than the check | shell_in_the_tree | 1
 test/qemu/guest/ram_disks.sh | a guest script that is older than the check | shell_in_the_tree | 1
 test/qemu/guest/rootfs_image.cc | only changes the mode of the device, which it never reads | unseeded_random | 1
@@ -69,26 +52,15 @@ test/qemu/guest_run.bzl | older than the check | long_lines | 2
 test/qemu/guest_tables.bzl | older than the check | long_lines | 1
 test/qemu/make_guest_image.cc | older than the check | long_comment_blocks | 1
 test/qemu/modules.bzl | older than the check | step_numbers_in_comments | 1
-test/qemu/pressure_probe_test.cc | older than the check | variant_tests | 2
 test/qemu/qemu_cc_test.bzl | older than the check | long_lines | 2
 test/qemu/qemu_cc_test.bzl | older than the check | step_numbers_in_comments | 1
 test/qemu/qemu_test.bzl | older than the check | long_comment_blocks | 1
 test/qemu/qemu_test.bzl | older than the check | long_lines | 9
 test/qemu/qemu_test.bzl | older than the check | step_numbers_in_comments | 5
 test/qemu/refusals.bzl | older than the check | long_lines | 1
-test/qemu/request_schedule_test.cc | older than the check | variant_tests | 1
 test/qemu/run_qemu_main.cc | older than the check | step_numbers_in_comments | 1
-test/qemu/run_qemu_shards_test.cc | older than the check | variant_tests | 2
-test/qemu/run_qemu_skips_test.cc | older than the check | variant_tests | 4
-test/qemu/run_qemu_verdict_cc_test.cc | older than the check | variant_tests | 2
 test/qemu/run_qemu_verdict_cc_test.cc | the fake QEMU of the test, older than the check | shell_in_the_tree | 3
-test/qemu/run_qemu_verdict_test.cc | older than the check | variant_tests | 1
 test/qemu/uml_guest.cc | prints the first bytes of the UML kernel's seeded stream, which are the same in every run | unseeded_random | 3
-test/qemu/uml_runner_coverage_test.cc | older than the check | variant_tests | 2
-test/qemu/uml_runner_expect_test.cc | older than the check | variant_tests | 1
-test/qemu/uml_verdict_test.cc | older than the check | variant_tests | 7
-test/qemu/vhost_user_blk_test.cc | older than the check | variant_tests | 14
-test/qemu/waitexit_test.cc | older than the check | variant_tests | 4
 third_party/debian/BUILD.bazel | older than the check | long_comment_blocks | 1
 third_party/debian/debian_root.cc | older than the check | long_comment_blocks | 1
 third_party/debian/tar_entries.cc | older than the check | fixed_arrays | 1
@@ -99,21 +71,15 @@ third_party/llvm/BUILD.bazel | unpacks the compiler, so there is none for it yet
 third_party/llvm/extract.py | unpacks the compiler, so there is none for it yet | python_frozen | 1
 third_party/llvm/extract_test.py | older than the check | step_numbers_in_comments | 1
 third_party/llvm/extract_test.py | the test of extract.py | python_frozen | 1
-third_party/llvm/launcher_test.cc | older than the check | variant_tests | 1
 tools/base/BUILD.bazel | older than the check | long_comment_blocks | 1
 tools/base/testutil.c | older than the check | long_comment_blocks | 2
 tools/base/testutil.c | older than the check | step_numbers_in_comments | 8
 tools/blocking/blocking_calls.bzl | older than the check | long_lines | 1
 tools/coverage/coverage_floor.h | older than the check | long_comment_blocks | 1
 tools/style/query_files.h | older than the check | long_comment_blocks | 1
-tools/style/suppressions_test.cc | older than the check | variant_tests | 1
-tools/style/tidy_output_test.cc | older than the check | variant_tests | 1
 tools/style_checks.bzl | older than the check | long_lines | 6
 tools/style_checks_test.bzl | older than the check | long_lines | 1
 tools/style_matchers/check_in_production_bad.cc | a fixture of what the lint refuses | debug_logging | 2
 tools/style_matchers/kept_element_address_good.cc | a fixture of what the lint takes | node_hash_without_reason | 1
 tools/style_matchers/unordered_walk_bad.cc | a fixture of what the lint refuses | node_hash_without_reason | 1
 tools/test_similarity/sample_cases_test.cc | a sample that the tool must read, with a disabled test | duplicate_tests | 1
-tools/tidy_plugin/checks_test.cc | older than the check | variant_tests | 2
-weakens/weakens_lines_test.cc | older than the check | variant_tests | 2
-weakens/weakens_test.cc | older than the check | variant_tests | 38

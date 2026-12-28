@@ -10,17 +10,20 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <stdlib.h>
 
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <ios>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/subprocess.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/flight_channel_pattern.h"
@@ -96,11 +99,30 @@ class FlightChannelCheckTest : public testing::Test {
 
 std::string Pattern() { return FlightPattern(kFlightPatternBytes); }
 
-TEST_F(FlightChannelCheckTest, AcceptsExactlyThePattern) {
-  WriteFile("flight.raw", Pattern());
+struct FlightLog {
+  std::string_view name;
+  std::string flight_file;
+  std::string log;
+};
+
+class FlightChannelLogTest : public FlightChannelCheckTest,
+                             public testing::WithParamInterface<FlightLog> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FlightChannelLogTest, ThePatternIsAccepted) {
+  WriteFile(GetParam().flight_file, Pattern());
   std::string err;
-  EXPECT_EQ(Check("serial.log", &err), 0) << err;
+  EXPECT_EQ(Check(GetParam().log, &err), 0) << err;
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, FlightChannelLogTest,
+                         testing::Values(FlightLog{"AcceptsExactlyThePattern",
+                                                   "flight.raw", "serial.log"},
+                                         FlightLog{"CheckChecksTheBootsFile",
+                                                   "flight-boot1.raw",
+                                                   "boot1.log"}),
+                         bedrock::CaseName());
 
 TEST_F(FlightChannelCheckTest, RefusesAMissingFile) {
   std::string err;
@@ -154,12 +176,6 @@ TEST_F(FlightChannelCheckTest, QemuArgsNameTheBootsFile) {
   ASSERT_EQ(Run("--qemu-args", "boot1.log", &out), 0);
   EXPECT_THAT(out, HasSubstr(absl::StrCat("path=", work_.string(),
                                           "/flight-boot1.raw ")));
-}
-
-TEST_F(FlightChannelCheckTest, CheckChecksTheBootsFile) {
-  WriteFile("flight-boot1.raw", Pattern());
-  std::string err;
-  EXPECT_EQ(Check("boot1.log", &err), 0) << err;
 }
 
 TEST_F(FlightChannelCheckTest, TwoBootsInOneDirectoryAreIndependent) {

@@ -48,6 +48,7 @@ cc_test(
     srcs = ["launcher_test.cc"],
     deps = [
         ":launcher",
+        "//bedrock/testonly:case_name",
         "@absl//absl/algorithm:container",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

@@ -24,6 +24,7 @@
 #include <signal.h>
 
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -43,6 +44,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/wrapper_calls.h"
 #include "gtest/gtest.h"
 #include "tools/base/testutil.h"
@@ -433,27 +435,40 @@ TEST_F(WaitcountTest, AWatchedPidEndingWithAnEmptyFileNamesTheFile) {
   EXPECT_EQ(holder->Exit(), 0);
 }
 
-TEST_F(WaitcountTest, ReturnsOnlyAfterTheSatisfyingWrite) {
+struct CounterWrites {
+  std::string_view name;
+  std::string other_write;
+  std::string satisfying_write;
+};
+
+class WaitcountWritesTest : public WaitcountTest,
+                            public testing::WithParamInterface<CounterWrites> {
+};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WaitcountWritesTest, OnlyTheSatisfyingOneEndsIt) {
   Write("request.OPEN 00000000000000000001\n");
   Waiter w({file_, "request.OPEN>=3"});
   w.AwaitWaitingLine();
-  Write("request.OPEN 00000000000000000002\n");
+  Write(GetParam().other_write);
   EXPECT_TRUE(w.Running());
-  Write("request.OPEN 00000000000000000003\n");
+  Write(GetParam().satisfying_write);
   EXPECT_EQ(w.Exit(), 0);
 }
 
-TEST_F(WaitcountTest, ChangeToAnotherKeyDoesNotSatisfy) {
-  Write("request.OPEN 00000000000000000001\n");
-  Waiter w({file_, "request.OPEN>=3"});
-  w.AwaitWaitingLine();
-  Write(
-      "request.OPEN 00000000000000000001\nrequest.READ 00000000000000000009\n");
-  EXPECT_TRUE(w.Running());
-  Write(
-      "request.OPEN 00000000000000000004\nrequest.READ 00000000000000000009\n");
-  EXPECT_EQ(w.Exit(), 0);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WaitcountWritesTest,
+    testing::Values(CounterWrites{"ReturnsOnlyAfterTheSatisfyingWrite",
+                                  "request.OPEN 00000000000000000002\n",
+                                  "request.OPEN 00000000000000000003\n"},
+                    CounterWrites{
+                        "ChangeToAnotherKeyDoesNotSatisfy",
+                        "request.OPEN 00000000000000000001\nrequest.READ "
+                        "00000000000000000009\n",
+                        "request.OPEN 00000000000000000004\nrequest.READ "
+                        "00000000000000000009\n"}),
+    bedrock::CaseName());
 
 TEST_F(WaitcountTest, DifferenceForm) {
   Write(
@@ -957,52 +972,55 @@ TEST_F(WaithandlesTest, WatchedPidAndNodesSettleBeforeThePidEnds) {
   EXPECT_EQ(daemon->Exit(), 0);
 }
 
-TEST_F(WaithandlesTest, ACreateGetsARelease) {
-  WriteBefore(Daemon("ok.OPEN 1\nok.CREATE 1\nended.RELEASE 2\n"));
-  Write(
-      Daemon("ok.OPEN 2\nok.CREATE 3\nended.RELEASE 4\n"
-             "ok.OPENDIR 0\nended.RELEASEDIR 0\n"));
+struct HandleCounters {
+  std::string_view name;
+  std::string before;
+  std::string one_open;
+  std::string all_released;
+};
+
+class WaithandlesCountersTest
+    : public WaithandlesTest,
+      public testing::WithParamInterface<HandleCounters> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WaithandlesCountersTest, WaitsForEachRelease) {
+  WriteBefore(Daemon(GetParam().before));
+  Write(Daemon(GetParam().one_open));
   Waiter w({file_, before_}, cmd_waithandles);
   w.AwaitWaitingLine();
-  // Three handles since BEFORE (one OPEN, two CREATEs), two released.
   EXPECT_TRUE(w.Running());
-  Write(
-      Daemon("ok.OPEN 2\nok.CREATE 3\nended.RELEASE 5\n"
-             "ok.OPENDIR 0\nended.RELEASEDIR 0\n"));
+  Write(Daemon(GetParam().all_released));
   EXPECT_EQ(w.Exit(), 0);
 }
 
-// An unnamed file (O_TMPFILE) is opened by its TMPFILE.
-TEST_F(WaithandlesTest, ATmpfileGetsARelease) {
-  WriteBefore(Daemon("ok.OPEN 1\nok.TMPFILE 1\nended.RELEASE 2\n"));
-  Write(Daemon("ok.OPEN 2\nok.TMPFILE 2\nended.RELEASE 3\n"));
-  Waiter w({file_, before_}, cmd_waithandles);
-  w.AwaitWaitingLine();
-  EXPECT_TRUE(w.Running());
-  Write(Daemon("ok.OPEN 2\nok.TMPFILE 2\nended.RELEASE 4\n"));
-  EXPECT_EQ(w.Exit(), 0);
-}
-
-TEST_F(WaithandlesTest, AFailedOpenHasNoReleaseToWaitFor) {
-  WriteBefore(Daemon("request.OPEN 0\nok.OPEN 0\n"));
-  // Three OPENs replied, one of them with an error: two get a RELEASE.
-  Write(Daemon("request.OPEN 3\nok.OPEN 2\nended.RELEASE 1\n"));
-  Waiter w({file_, before_}, cmd_waithandles);
-  w.AwaitWaitingLine();
-  EXPECT_TRUE(w.Running());
-  Write(Daemon("request.OPEN 3\nok.OPEN 2\nended.RELEASE 2\n"));
-  EXPECT_EQ(w.Exit(), 0);
-}
-
-TEST_F(WaithandlesTest, AFailedOpendirHasNoReleasedirToWaitFor) {
-  WriteBefore(Daemon("request.OPENDIR 0\nok.OPENDIR 0\n"));
-  Write(Daemon("request.OPENDIR 2\nok.OPENDIR 1\nended.RELEASEDIR 0\n"));
-  Waiter w({file_, before_}, cmd_waithandles);
-  w.AwaitWaitingLine();
-  EXPECT_TRUE(w.Running());
-  Write(Daemon("request.OPENDIR 2\nok.OPENDIR 1\nended.RELEASEDIR 1\n"));
-  EXPECT_EQ(w.Exit(), 0);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WaithandlesCountersTest,
+    testing::Values(
+        // Three handles since BEFORE (one OPEN, two CREATEs), two released.
+        HandleCounters{"ACreateGetsARelease",
+                       "ok.OPEN 1\nok.CREATE 1\nended.RELEASE 2\n",
+                       "ok.OPEN 2\nok.CREATE 3\nended.RELEASE 4\n"
+                       "ok.OPENDIR 0\nended.RELEASEDIR 0\n",
+                       "ok.OPEN 2\nok.CREATE 3\nended.RELEASE 5\n"
+                       "ok.OPENDIR 0\nended.RELEASEDIR 0\n"},
+        // An unnamed file (O_TMPFILE) is opened by its TMPFILE.
+        HandleCounters{"ATmpfileGetsARelease",
+                       "ok.OPEN 1\nok.TMPFILE 1\nended.RELEASE 2\n",
+                       "ok.OPEN 2\nok.TMPFILE 2\nended.RELEASE 3\n",
+                       "ok.OPEN 2\nok.TMPFILE 2\nended.RELEASE 4\n"},
+        // Three OPENs replied, one of them with an error: two get a RELEASE.
+        HandleCounters{"AFailedOpenHasNoReleaseToWaitFor",
+                       "request.OPEN 0\nok.OPEN 0\n",
+                       "request.OPEN 3\nok.OPEN 2\nended.RELEASE 1\n",
+                       "request.OPEN 3\nok.OPEN 2\nended.RELEASE 2\n"},
+        HandleCounters{
+            "AFailedOpendirHasNoReleasedirToWaitFor",
+            "request.OPENDIR 0\nok.OPENDIR 0\n",
+            "request.OPENDIR 2\nok.OPENDIR 1\nended.RELEASEDIR 0\n",
+            "request.OPENDIR 2\nok.OPENDIR 1\nended.RELEASEDIR 1\n"}),
+    bedrock::CaseName());
 
 TEST_F(WaithandlesTest, NodesWaitsForTheLookupsToBeForgotten) {
   WriteBefore(Daemon("ok.OPEN 0\n"));

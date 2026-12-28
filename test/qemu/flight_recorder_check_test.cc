@@ -13,6 +13,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/flight_decoder_test_helpers.h"
@@ -83,17 +84,26 @@ TEST(FlightRecorderCheckTest, RefusesASetupRecordWithoutAUname) {
                        HasSubstr("setup record has no uname")));
 }
 
-TEST(FlightRecorderCheckTest, RefusesASetupRecordWithoutCpus) {
-  EXPECT_THAT(Check("uname=6.18.55-0-virt\n", Pages(), kStats),
+class FlightRecorderSetupTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FlightRecorderSetupTest, ARecordWithoutACpusCountIsRefused) {
+  EXPECT_THAT(Check(GetParam().input, Pages(), kStats),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("setup record has no cpus")));
 }
 
-TEST(FlightRecorderCheckTest, RefusesACpusCountThatIsNotANumber) {
-  EXPECT_THAT(Check("uname=6.18.55-0-virt\ncpus=two\n", Pages(), kStats),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("setup record has no cpus")));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, FlightRecorderSetupTest,
+                         testing::Values(
+                             bedrock::NamedInput<std::string_view>{
+                                 "RefusesASetupRecordWithoutCpus",
+                                 "uname=6.18.55-0-virt\n"},
+                             bedrock::NamedInput<std::string_view>{
+                                 "RefusesACpusCountThatIsNotANumber",
+                                 "uname=6.18.55-0-virt\ncpus=two\n"}),
+                         bedrock::CaseName());
 
 TEST(FlightRecorderCheckTest, RefusesAStreamWithNoStatsRecord) {
   EXPECT_THAT(Check(kSetup, Pages(), ""),

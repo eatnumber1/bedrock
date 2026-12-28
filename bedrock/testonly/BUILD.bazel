@@ -43,6 +43,15 @@ cc_library(
     ],
 )
 
+# The names of a TEST_P's instances.
+cc_library(
+    name = "case_name",
+    testonly = 1,
+    hdrs = ["case_name.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@googletest//:gtest"],
+)
+
 # File helpers for tests, over the syscalls:: wrappers; and dm_device.h, a
 # device-mapper device a test makes and switches the table of, over the
 # control device's ioctls (a cc test's guest has no dmsetup).
@@ -242,6 +251,7 @@ cc_library(
     srcs = ["own_filter_test.cc"],
     visibility = ["//visibility:public"],
     deps = [
+        ":case_name",
         ":own_filter",
         "//bedrock:subprocess",
         "@absl//absl/status:statusor",

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -211,15 +213,48 @@ TEST(WrapperCallsRun, ASuiteWhoseCounterNeverFiredFailsItsRun) {
   EXPECT_THAT(run.output, HasSubstr("wrapper_calls_test.cc"));
 }
 
-TEST(WrapperCallsRun, AScenarioDoesNotNeedASuiteCounter) {
-  EXPECT_TRUE(
-      RunSelf({"--dcfs_wrappers=scenario", "--gtest_filter=InnerRun.Passes"})
-          .ok);
+class WrapperCallsUncheckedRun
+    : public testing::TestWithParam<NamedInput<std::vector<std::string>>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WrapperCallsUncheckedRun, Passes) {
+  EXPECT_TRUE(RunSelf(GetParam().input).ok);
 }
 
-TEST(WrapperCallsRun, ATargetThatDeclaredNothingChecksNothing) {
-  EXPECT_TRUE(RunSelf({"--gtest_filter=InnerRun.Passes"}).ok);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WrapperCallsUncheckedRun,
+    testing::Values(
+        NamedInput<std::vector<std::string>>{
+            "AScenarioDoesNotNeedASuiteCounter",
+            {"--dcfs_wrappers=scenario", "--gtest_filter=InnerRun.Passes"}},
+        NamedInput<std::vector<std::string>>{
+            "ATargetThatDeclaredNothingChecksNothing",
+            {"--gtest_filter=InnerRun.Passes"}},
+        NamedInput<std::vector<std::string>>{
+            "ASkippedTestTurnsTheCheckOff",
+            {"--dcfs_wrappers=suite", "--gtest_filter=InnerRun.Skips"}},
+
+        // A filter added to the target's own arguments, as a developer's run
+        // would.
+        NamedInput<std::vector<std::string>>{
+            "AnotherFilterOnTheCommandLineTurnsTheCheckOff",
+            {"--dcfs_wrappers=suite", "--gtest_filter=InnerRun.Skips",
+             "--gtest_filter=InnerRun.Passes"}},
+        NamedInput<std::vector<std::string>>{
+            "DisabledTestsTurnTheCheckOff",
+            {"--dcfs_wrappers=suite", "--gtest_also_run_disabled_tests",
+             "--gtest_filter=InnerRun.DISABLED_Disabled"}},
+
+        // gtest does not set up the environments when no test runs.
+        NamedInput<std::vector<std::string>>{
+            "ARunOfNoTestChecksNothing",
+            {"--dcfs_wrappers=suite", "--gtest_filter=Nothing.Matches"}},
+        NamedInput<std::vector<std::string>>{
+            "ARepeatTurnsTheCheckOff",
+            {"--dcfs_wrappers=suite", "--gtest_filter=InnerRun.Passes",
+             "--gtest_repeat=2"}}),
+    CaseName());
 
 TEST(WrapperCallsRun, AFailedRunSaysItsOwnStory) {
   Child run =
@@ -228,35 +263,10 @@ TEST(WrapperCallsRun, AFailedRunSaysItsOwnStory) {
   EXPECT_THAT(run.output, Not(HasSubstr("never fired")));
 }
 
-TEST(WrapperCallsRun, ASkippedTestTurnsTheCheckOff) {
-  EXPECT_TRUE(
-      RunSelf({"--dcfs_wrappers=suite", "--gtest_filter=InnerRun.Skips"}).ok);
-}
-
 TEST(WrapperCallsRun, AFilterFromTheEnvironmentTurnsTheCheckOff) {
   EXPECT_TRUE(
       RunSelf({"--dcfs_wrappers=suite"}, {{"GTEST_FILTER", "InnerRun.Passes"}})
           .ok);
-}
-
-// A filter added to the target's own arguments, as a developer's run would.
-TEST(WrapperCallsRun, AnotherFilterOnTheCommandLineTurnsTheCheckOff) {
-  EXPECT_TRUE(RunSelf({"--dcfs_wrappers=suite", "--gtest_filter=InnerRun.Skips",
-                       "--gtest_filter=InnerRun.Passes"})
-                  .ok);
-}
-
-TEST(WrapperCallsRun, DisabledTestsTurnTheCheckOff) {
-  EXPECT_TRUE(
-      RunSelf({"--dcfs_wrappers=suite", "--gtest_also_run_disabled_tests",
-               "--gtest_filter=InnerRun.DISABLED_Disabled"})
-          .ok);
-}
-
-// gtest does not set up the environments when no test runs.
-TEST(WrapperCallsRun, ARunOfNoTestChecksNothing) {
-  EXPECT_TRUE(
-      RunSelf({"--dcfs_wrappers=suite", "--gtest_filter=Nothing.Matches"}).ok);
 }
 
 TEST(WrapperCallsRun, AShardTurnsTheCheckOff) {
@@ -264,12 +274,6 @@ TEST(WrapperCallsRun, AShardTurnsTheCheckOff) {
       RunSelf({"--dcfs_wrappers=suite", "--gtest_filter=InnerRun.Passes"},
               {{"GTEST_TOTAL_SHARDS", "2"}, {"GTEST_SHARD_INDEX", "0"}})
           .ok);
-}
-
-TEST(WrapperCallsRun, ARepeatTurnsTheCheckOff) {
-  EXPECT_TRUE(RunSelf({"--dcfs_wrappers=suite",
-                       "--gtest_filter=InnerRun.Passes", "--gtest_repeat=2"})
-                  .ok);
 }
 
 }  // namespace

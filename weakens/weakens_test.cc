@@ -27,6 +27,7 @@
 #include "absl/strings/strip.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "weakens/command_runner.h"
@@ -563,24 +564,18 @@ TEST(Weakens, AChangedPythonAssertMethodIsAFinding) {
   EXPECT_EQ(finding.new_text, "    self.assertNotEqual(count, 43)");
 }
 
-// The test is removed from one file and added to another: a rename, not a
-// deletion, so it is not a finding.
-TEST(Weakens, AReAddedTestCaseIsNotADeletion) {
-  std::string diff =
-      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
-      "index 1234567..0000000\n"
-      "--- a/dcfs/foo_test.cc\n"
-      "+++ /dev/null\n"
-      "@@ -1,1 +0,0 @@\n"
-      "-TEST_F(FooTest, Works) {\n"
-      "diff --git a/dcfs/bar_test.cc b/dcfs/bar_test.cc\n"
-      "new file mode 100644\n"
-      "index 0000000..89abcde\n"
-      "--- /dev/null\n"
-      "+++ b/dcfs/bar_test.cc\n"
-      "@@ -0,0 +1,1 @@\n"
-      "+TEST_F(FooTest, Works) {\n";
-  ScriptedRunner runner = TwoCommits(diff, "1.1: move the test\n");
+struct AcceptedCommit {
+  std::string_view name;
+  std::string diff;
+  std::string subject;
+};
+
+class WeakensAcceptedCommit : public testing::TestWithParam<AcceptedCommit> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensAcceptedCommit, HasNoFinding) {
+  std::string diff = GetParam().diff;
+  ScriptedRunner runner = TwoCommits(diff, GetParam().subject);
 
   ASSERT_OK_AND_ASSIGN(WeakensReport report,
                        CheckWeakens(runner, MakeOptions()));
@@ -588,6 +583,60 @@ TEST(Weakens, AReAddedTestCaseIsNotADeletion) {
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.commits, IsEmpty());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensAcceptedCommit,
+    testing::Values(
+        // The test is removed from one file and added to another: a rename, not
+        // a deletion, so it is not a finding.
+        AcceptedCommit{"AReAddedTestCaseIsNotADeletion",
+                       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                       "index 1234567..0000000\n"
+                       "--- a/dcfs/foo_test.cc\n"
+                       "+++ /dev/null\n"
+                       "@@ -1,1 +0,0 @@\n"
+                       "-TEST_F(FooTest, Works) {\n"
+                       "diff --git a/dcfs/bar_test.cc b/dcfs/bar_test.cc\n"
+                       "new file mode 100644\n"
+                       "index 0000000..89abcde\n"
+                       "--- /dev/null\n"
+                       "+++ b/dcfs/bar_test.cc\n"
+                       "@@ -0,0 +1,1 @@\n"
+                       "+TEST_F(FooTest, Works) {\n",
+                       "1.1: move the test\n"},
+        // A commit that touches only a docs file changes no test and no
+        // expectation.
+        AcceptedCommit{"ADocsOnlyCommitHasNoFindings",
+                       "diff --git a/docs/plan/note.md b/docs/plan/note.md\n"
+                       "index 1234567..89abcde\n"
+                       "--- a/docs/plan/note.md\n"
+                       "+++ b/docs/plan/note.md\n"
+                       "@@ -1,1 +1,1 @@\n"
+                       "-old text\n"
+                       "+new text\n",
+                       "1.1: edit the note\n"},
+        // A commit that rewords a string in production code (a file that is not
+        // a test) changes no test and no expected value: the check looks at the
+        // commit's test files only.
+        AcceptedCommit{"AChangedStringInProductionCodeIsNotAFinding",
+                       "diff --git a/dcfs/foo.cc b/dcfs/foo.cc\n"
+                       "index 1234567..89abcde\n"
+                       "--- a/dcfs/foo.cc\n"
+                       "+++ b/dcfs/foo.cc\n"
+                       "@@ -10,1 +10,1 @@\n"
+                       "-    \"old message line\"\n"
+                       "+    \"new message line\"\n",
+                       "1.1: reword the message\n"},
+        AcceptedCommit{"AnIdenticalAddedLineIsNotAChangedValue",
+                       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                       "--- a/dcfs/foo_test.cc\n"
+                       "+++ b/dcfs/foo_test.cc\n"
+                       "@@ -5 +5 @@\n"
+                       "-  EXPECT_EQ(a, 42);\n"
+                       "+  EXPECT_EQ(a, 42);\n",
+                       "1.1: move\n"}),
+    bedrock::CaseName());
 
 // A commit that deletes a check function of the repo's test shell (a guest
 // script's check_*, docs/style.md section 2) deletes a test case.
@@ -720,15 +769,27 @@ TEST(Weakens, AReasonOfAnotherCommitThatNamesTheFileByPathWaivesAndSaysSo) {
                         "'s reason that names dcfs/foo_test.cc"));
 }
 
-TEST(Weakens, AReasonThatNamesTheFileByBaseNameWaives) {
-  EXPECT_TRUE(RangeWithReason("foo_test.cc is replaced").Accepted());
-  EXPECT_TRUE(RangeWithReason("see (foo_test.cc).").Accepted());
+class WeakensReasonThatNamesTheTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensReasonThatNamesTheTest, Waives) {
+  EXPECT_TRUE(RangeWithReason(GetParam().input).Accepted());
 }
 
-TEST(Weakens, AReasonThatNamesTheWholeTestWaives) {
-  EXPECT_TRUE(RangeWithReason("FooTest.Works is replaced").Accepted());
-  EXPECT_TRUE(RangeWithReason("(FooTest.Works)").Accepted());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, WeakensReasonThatNamesTheTest,
+                         testing::Values(
+                             bedrock::NamedInput<std::string_view>{
+                                 "TheFileByItsBaseName",
+                                 "foo_test.cc is replaced"},
+                             bedrock::NamedInput<std::string_view>{
+                                 "TheFileInBrackets", "see (foo_test.cc)."},
+                             bedrock::NamedInput<std::string_view>{
+                                 "TheWholeTest", "FooTest.Works is replaced"},
+                             bedrock::NamedInput<std::string_view>{
+                                 "TheWholeTestInBrackets", "(FooTest.Works)"}),
+                         bedrock::CaseName());
 
 // The case or the function alone (Works, Write, Open) is an ordinary word.
 TEST(Weakens, TheCaseAloneIsAnOrdinaryWordAndNamesNothing) {
@@ -1194,46 +1255,6 @@ TEST(Weakens, AnEmptyWeakensTrailerIsNotAWaiver) {
   EXPECT_EQ(report.commits[0].waiver, std::nullopt);
 }
 
-// A commit that touches only a docs file changes no test and no expectation.
-TEST(Weakens, ADocsOnlyCommitHasNoFindings) {
-  std::string diff =
-      "diff --git a/docs/plan/note.md b/docs/plan/note.md\n"
-      "index 1234567..89abcde\n"
-      "--- a/docs/plan/note.md\n"
-      "+++ b/docs/plan/note.md\n"
-      "@@ -1,1 +1,1 @@\n"
-      "-old text\n"
-      "+new text\n";
-  ScriptedRunner runner = TwoCommits(diff, "1.1: edit the note\n");
-
-  ASSERT_OK_AND_ASSIGN(WeakensReport report,
-                       CheckWeakens(runner, MakeOptions()));
-
-  EXPECT_TRUE(report.Accepted());
-  EXPECT_THAT(report.commits, IsEmpty());
-}
-
-// A commit that rewords a string in production code (a file that is not a
-// test) changes no test and no expected value: the check looks at the
-// commit's test files only.
-TEST(Weakens, AChangedStringInProductionCodeIsNotAFinding) {
-  std::string diff =
-      "diff --git a/dcfs/foo.cc b/dcfs/foo.cc\n"
-      "index 1234567..89abcde\n"
-      "--- a/dcfs/foo.cc\n"
-      "+++ b/dcfs/foo.cc\n"
-      "@@ -10,1 +10,1 @@\n"
-      "-    \"old message line\"\n"
-      "+    \"new message line\"\n";
-  ScriptedRunner runner = TwoCommits(diff, "1.1: reword the message\n");
-
-  ASSERT_OK_AND_ASSIGN(WeakensReport report,
-                       CheckWeakens(runner, MakeOptions()));
-
-  EXPECT_TRUE(report.Accepted());
-  EXPECT_THAT(report.commits, IsEmpty());
-}
-
 TEST(Weakens, GtestCaseFindsGtestDeclarations) {
   EXPECT_EQ(GtestCase("TEST_F(FooTest, Works) {"), "FooTest.Works");
   EXPECT_EQ(GtestCase("TEST(FooTest, Works) {"), "FooTest.Works");
@@ -1653,21 +1674,6 @@ TEST(Weakens, AStarlarkTestCallWithoutANameIsNamedByItsMacro) {
   EXPECT_EQ(report.commits[0].findings[0].name, "qemu_cc_test");
 }
 
-TEST(Weakens, AnIdenticalAddedLineIsNotAChangedValue) {
-  std::string diff =
-      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
-      "--- a/dcfs/foo_test.cc\n"
-      "+++ b/dcfs/foo_test.cc\n"
-      "@@ -5 +5 @@\n"
-      "-  EXPECT_EQ(a, 42);\n"
-      "+  EXPECT_EQ(a, 42);\n";
-  ScriptedRunner runner = TwoCommits(diff, "1.1: move\n");
-  ASSERT_OK_AND_ASSIGN(WeakensReport report,
-                       CheckWeakens(runner, MakeOptions()));
-  EXPECT_TRUE(report.Accepted());
-  EXPECT_THAT(report.commits, IsEmpty());
-}
-
 TEST(Weakens, CheckNamesWhichGitCallFailed) {
   ScriptedRunner none;
   WeakensOptions no_last = {.first = kFirst, .last = ""};
@@ -1808,41 +1814,87 @@ std::vector<WeakensFinding> FindingsOf(
   return report->commits[0].findings;
 }
 
-// A rename that shifts the continuation lines of two calls by a column
-// changes no value: each removed line pairs with the added line that equals
-// it but for whitespace, not with the other call's line of the same shape.
-TEST(Weakens, ReIndentedLinesOfTwoCallsAreNotChangedValues) {
-  EXPECT_THAT(FindingsOf("diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
-                         "--- a/tools/foo_test.py\n"
-                         "+++ b/tools/foo_test.py\n"
-                         "@@ -10,2 +10,2 @@\n"
-                         "-    body = _tar_gz({'DESCRIPTION': b'one',\n"
-                         "-                    'APKINDEX': b'one'})\n"
-                         "+    body = tar_gz({'DESCRIPTION': b'one',\n"
-                         "+                   'APKINDEX': b'one'})\n"
-                         "@@ -20,2 +20,2 @@\n"
-                         "-    other = _tar_gz({'DESCRIPTION': b'two',\n"
-                         "-                     'APKINDEX': b'two'})\n"
-                         "+    other = tar_gz({'DESCRIPTION': b'two',\n"
-                         "+                    'APKINDEX': b'two'})\n"),
-              IsEmpty());
+class WeakensUnchangedValues
+    : public testing::TestWithParam<bedrock::NamedInput<std::string>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensUnchangedValues, AreNoFinding) {
+  EXPECT_THAT(FindingsOf(GetParam().input), IsEmpty());
 }
 
-// Re-wrapped command lines whose words and literals are the same change no
-// value, though a removed line and an added line normalize alike.
-TEST(Weakens, ReWrappedLinesAreNotChangedValues) {
-  EXPECT_THAT(FindingsOf("diff --git a/tools/foo_test.sh b/tools/foo_test.sh\n"
-                         "--- a/tools/foo_test.sh\n"
-                         "+++ b/tools/foo_test.sh\n"
-                         "@@ -30,3 +30,3 @@\n"
-                         "-expect 1 \\\n"
-                         "-  \"refused\" HEAD\n"
-                         "-expect 2 \"no verdict\"   HEAD\n"
-                         "+expect 1 \"refused\" HEAD\n"
-                         "+expect 2 \\\n"
-                         "+  \"no verdict\" HEAD\n"),
-              IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensUnchangedValues,
+    testing::Values(
+        // A rename that shifts the continuation lines of two calls by a column
+        // changes no value: each removed line pairs with the added line that
+        // equals it but for whitespace, not with the other call's line of the
+        // same shape.
+        bedrock::NamedInput<std::string>{
+            "ReIndentedLinesOfTwoCallsAreNotChangedValues",
+            "diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+            "--- a/tools/foo_test.py\n"
+            "+++ b/tools/foo_test.py\n"
+            "@@ -10,2 +10,2 @@\n"
+            "-    body = _tar_gz({'DESCRIPTION': b'one',\n"
+            "-                    'APKINDEX': b'one'})\n"
+            "+    body = tar_gz({'DESCRIPTION': b'one',\n"
+            "+                   'APKINDEX': b'one'})\n"
+            "@@ -20,2 +20,2 @@\n"
+            "-    other = _tar_gz({'DESCRIPTION': b'two',\n"
+            "-                     'APKINDEX': b'two'})\n"
+            "+    other = tar_gz({'DESCRIPTION': b'two',\n"
+            "+                    'APKINDEX': b'two'})\n"},
+        // Re-wrapped command lines whose words and literals are the same change
+        // no value, though a removed line and an added line normalize alike.
+        bedrock::NamedInput<std::string>{
+            "ReWrappedLinesAreNotChangedValues",
+            "diff --git a/tools/foo_test.sh b/tools/foo_test.sh\n"
+            "--- a/tools/foo_test.sh\n"
+            "+++ b/tools/foo_test.sh\n"
+            "@@ -30,3 +30,3 @@\n"
+            "-expect 1 \\\n"
+            "-  \"refused\" HEAD\n"
+            "-expect 2 \"no verdict\"   HEAD\n"
+            "+expect 1 \"refused\" HEAD\n"
+            "+expect 2 \\\n"
+            "+  \"no verdict\" HEAD\n"},
+        // Two added lines that are free of a removed one: it pairs with the
+        // first.
+        bedrock::NamedInput<std::string>{
+            "AnExactLineWithTwoExactCandidatesIsNoFinding",
+            "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+            "--- a/dcfs/foo_test.cc\n"
+            "+++ b/dcfs/foo_test.cc\n"
+            "@@ -10 +10,2 @@\n"
+            "-  EXPECT_EQ(count, 1);\n"
+            "+  EXPECT_EQ(count, 2);\n"
+            "+  EXPECT_EQ(count, 3);\n"},
+        // An assertion moved unchanged to another hunk changes no value.
+        bedrock::NamedInput<std::string>{
+            "AnAssertionMovedToAnotherHunkIsNotAChangedValue",
+            "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+            "--- a/dcfs/foo_test.cc\n"
+            "+++ b/dcfs/foo_test.cc\n"
+            "@@ -10 +9,0 @@\n"
+            "-  EXPECT_EQ(r, 1);\n"
+            "@@ -20,0 +20 @@\n"
+            "+  EXPECT_EQ(r, 1);\n"},
+        // Re-indenting the code around a raw string literal that spans lines,
+        // its lines unchanged, changes no value.
+        bedrock::NamedInput<std::string>{
+            "ReIndentingAroundAMultiLineRawLiteralIsNotAChangedValue",
+            "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+            "--- a/dcfs/foo_test.cc\n"
+            "+++ b/dcfs/foo_test.cc\n"
+            "@@ -5,3 +5,3 @@\n"
+            "-  EXPECT_EQ(Render(),  R\"x(a\n"
+            "-  \"b  c\")x\");\n"
+            "-  EXPECT_EQ(Other(),   \"d\");\n"
+            "+    EXPECT_EQ(Render(), R\"x(a\n"
+            "+  \"b  c\")x\");\n"
+            "+    EXPECT_EQ(Other(), \"d\");\n"}),
+    bedrock::CaseName());
 
 // A value changed in a line that is also re-wrapped is still a change: the
 // hunk is reported whole.
@@ -1940,48 +1992,72 @@ TEST(Weakens, ATrueChangedToFalseIsNoFinding) {
               IsEmpty());
 }
 
-// A THAT is never free, whatever its matchers and literals.
-TEST(Weakens, AChangedLiteralOfAThatIsAFinding) {
-  EXPECT_THAT(FindingsOfCppLine("  ASSERT_THAT(Run(), StatusIs(kA, \"x\"));",
-                                "  ASSERT_THAT(Run(), StatusIs(kA, \"y\"));"),
-              SizeIs(1));
-  EXPECT_THAT(FindingsOfCppLine("  EXPECT_THAT(s, Pointee(Eq(1)));",
-                                "  EXPECT_THAT(s, Pointee(Eq(2)));"),
-              SizeIs(1));
-  EXPECT_THAT(FindingsOfCppLine("  EXPECT_THAT(s, StatusIs(_, Eq(\"a\")));",
-                                "  EXPECT_THAT(s, StatusIs(_, Eq(\"b\")));"),
-              SizeIs(1));
-  // Its first argument is examined too.
-  EXPECT_THAT(FindingsOfCppLine("  EXPECT_THAT(count <= 100, IsTrue());",
-                                "  EXPECT_THAT(count <= 200, IsTrue());"),
-              SizeIs(1));
-  EXPECT_THAT(FindingsOfCppLine(
-                  "  EXPECT_THAT(absl::StrContains(out, \"disk full\"), "
-                  "IsTrue());",
-                  "  EXPECT_THAT(absl::StrContains(out, \"disk\"), IsTrue());"),
-              SizeIs(1));
+struct ChangedLine {
+  std::string_view name;
+  std::string from;
+  std::string to;
+};
+
+class WeakensCppLine : public testing::TestWithParam<ChangedLine> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensCppLine, IsAFinding) {
+  EXPECT_THAT(FindingsOfCppLine(GetParam().from, GetParam().to), SizeIs(1));
 }
 
-// A number or literal that is not a top-level argument of its own, in a
-// call, after an operator or in braces, is not the expected value.
-TEST(Weakens, ALiteralInsideAnArgumentIsAFinding) {
-  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(offset % 4096, 0);",
-                                "  EXPECT_EQ(offset % 512, 0);"),
-              SizeIs(1));
-  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(std::min(used, 100), used);",
-                                "  EXPECT_EQ(std::min(used, 200), used);"),
-              SizeIs(1));
-  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(f(\"x\"), 1);",
-                                "  EXPECT_EQ(f(\"y\"), 1);"),
-              SizeIs(1));
-  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(v, std::vector<int>{1, 2});",
-                                "  EXPECT_EQ(v, std::vector<int>{1, 3});"),
-              SizeIs(1));
-  // The name before a literal is part of its argument.
-  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(x, kLimit + 1);",
-                                "  EXPECT_EQ(x, kLimit + 2);"),
-              SizeIs(1));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensCppLine,
+    testing::Values(
+        // A THAT is never free, whatever its matchers and literals.
+        ChangedLine{"AThatWithAStatus",
+                    "  ASSERT_THAT(Run(), StatusIs(kA, \"x\"));",
+                    "  ASSERT_THAT(Run(), StatusIs(kA, \"y\"));"},
+        ChangedLine{"AThatWithNestedMatchers",
+                    "  EXPECT_THAT(s, Pointee(Eq(1)));",
+                    "  EXPECT_THAT(s, Pointee(Eq(2)));"},
+        ChangedLine{"AThatWithAWildcard",
+                    "  EXPECT_THAT(s, StatusIs(_, Eq(\"a\")));",
+                    "  EXPECT_THAT(s, StatusIs(_, Eq(\"b\")));"},
+
+        // Its first argument is examined too.
+        ChangedLine{"AThatWithAnotherBound",
+                    "  EXPECT_THAT(count <= 100, IsTrue());",
+                    "  EXPECT_THAT(count <= 200, IsTrue());"},
+        ChangedLine{
+            "AThatWithAShorterText",
+            "  EXPECT_THAT(absl::StrContains(out, \"disk full\"), IsTrue());",
+            "  EXPECT_THAT(absl::StrContains(out, \"disk\"), IsTrue());"},
+
+        // A number or literal that is not a top-level argument of its own, in a
+        // call, after an operator or in braces, is not the expected value.
+        ChangedLine{"ANumberAfterAnOperator", "  EXPECT_EQ(offset % 4096, 0);",
+                    "  EXPECT_EQ(offset % 512, 0);"},
+        ChangedLine{"ANumberInACall", "  EXPECT_EQ(std::min(used, 100), used);",
+                    "  EXPECT_EQ(std::min(used, 200), used);"},
+        ChangedLine{"ALiteralInACall", "  EXPECT_EQ(f(\"x\"), 1);",
+                    "  EXPECT_EQ(f(\"y\"), 1);"},
+        ChangedLine{"ANumberInBraces",
+                    "  EXPECT_EQ(v, std::vector<int>{1, 2});",
+                    "  EXPECT_EQ(v, std::vector<int>{1, 3});"},
+
+        // The name before a literal is part of its argument.
+        ChangedLine{"ANumberAfterAName", "  EXPECT_EQ(x, kLimit + 1);",
+                    "  EXPECT_EQ(x, kLimit + 2);"},
+
+        // A move to a looser kind is a finding, from an exact one or not.
+        ChangedLine{"AMoveToAnInequality", "  EXPECT_EQ(x, 5);",
+                    "  EXPECT_GE(x, 5);"},
+        ChangedLine{"AMoveToADifference", "  EXPECT_EQ(x, 5);",
+                    "  EXPECT_NE(x, 5);"},
+
+        // A matcher the check does not know is not exact.
+        ChangedLine{"AnUnknownMatcher", "  EXPECT_THAT(x, Frobs(1));",
+                    "  EXPECT_THAT(x, Frobs(2));"},
+        ChangedLine{"AChoiceOfMatchers",
+                    "  EXPECT_THAT(x, AnyOf(Eq(1), Eq(2)));",
+                    "  EXPECT_THAT(x, AnyOf(Eq(1), Eq(3)));"}),
+    bedrock::CaseName());
 
 // A name that looks like an encoding prefix is no digit separator's start,
 // so the literal after it still hides nothing; and Python's // is no comment.
@@ -2081,18 +2157,6 @@ TEST(Weakens, ATextThatIsNotOneCallOfLiteralsIsAFinding) {
               IsEmpty());
 }
 
-// Two added lines that are free of a removed one: it pairs with the first.
-TEST(Weakens, AnExactLineWithTwoExactCandidatesIsNoFinding) {
-  EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
-                         "--- a/dcfs/foo_test.cc\n"
-                         "+++ b/dcfs/foo_test.cc\n"
-                         "@@ -10 +10,2 @@\n"
-                         "-  EXPECT_EQ(count, 1);\n"
-                         "+  EXPECT_EQ(count, 2);\n"
-                         "+  EXPECT_EQ(count, 3);\n"),
-              IsEmpty());
-}
-
 // A literal of an inequality, a substring or a regex is a bound: changing it
 // loosens or tightens the bound, so it is a finding.
 TEST(Weakens, AChangedBoundIsAFinding) {
@@ -2103,24 +2167,6 @@ TEST(Weakens, AChangedBoundIsAFinding) {
               SizeIs(1));
   EXPECT_THAT(FindingsOfCppLine("  EXPECT_NEAR(x, 1.0, 0.1);",
                                 "  EXPECT_NEAR(x, 1.0, 0.5);"),
-              SizeIs(1));
-}
-
-// A move to a looser kind is a finding, from an exact one or not.
-TEST(Weakens, AMoveToALooserKindIsAFinding) {
-  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(x, 5);", "  EXPECT_GE(x, 5);"),
-              SizeIs(1));
-  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(x, 5);", "  EXPECT_NE(x, 5);"),
-              SizeIs(1));
-}
-
-// A matcher the check does not know is not exact.
-TEST(Weakens, AnUnknownMatcherIsNotExact) {
-  EXPECT_THAT(FindingsOfCppLine("  EXPECT_THAT(x, Frobs(1));",
-                                "  EXPECT_THAT(x, Frobs(2));"),
-              SizeIs(1));
-  EXPECT_THAT(FindingsOfCppLine("  EXPECT_THAT(x, AnyOf(Eq(1), Eq(2)));",
-                                "  EXPECT_THAT(x, AnyOf(Eq(1), Eq(3)));"),
               SizeIs(1));
 }
 
@@ -2494,18 +2540,6 @@ TEST(Weakens, ValuesSwappedBetweenHunksAreChangedValues) {
   EXPECT_EQ(findings[1].new_text, "  EXPECT_LE(r, 1);");
 }
 
-// An assertion moved unchanged to another hunk changes no value.
-TEST(Weakens, AnAssertionMovedToAnotherHunkIsNotAChangedValue) {
-  EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
-                         "--- a/dcfs/foo_test.cc\n"
-                         "+++ b/dcfs/foo_test.cc\n"
-                         "@@ -10 +9,0 @@\n"
-                         "-  EXPECT_EQ(r, 1);\n"
-                         "@@ -20,0 +20 @@\n"
-                         "+  EXPECT_EQ(r, 1);\n"),
-              IsEmpty());
-}
-
 // Whitespace inside a raw string literal is the literal's, quotes inside it
 // included: R"(say "a b")" becoming R"(say "a  b")" changes the value.
 TEST(Weakens, WhitespaceInsideARawLiteralIsAChangedValue) {
@@ -2553,22 +2587,6 @@ TEST(Weakens, WhitespaceInsideAQuotedLineOfARawLiteralIsAChangedValue) {
       "   last)\");\n");
   ASSERT_EQ(findings.size(), 1u);
   EXPECT_EQ(findings[0].line, 6);
-}
-
-// Re-indenting the code around a raw string literal that spans lines, its
-// lines unchanged, changes no value.
-TEST(Weakens, ReIndentingAroundAMultiLineRawLiteralIsNotAChangedValue) {
-  EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
-                         "--- a/dcfs/foo_test.cc\n"
-                         "+++ b/dcfs/foo_test.cc\n"
-                         "@@ -5,3 +5,3 @@\n"
-                         "-  EXPECT_EQ(Render(),  R\"x(a\n"
-                         "-  \"b  c\")x\");\n"
-                         "-  EXPECT_EQ(Other(),   \"d\");\n"
-                         "+    EXPECT_EQ(Render(), R\"x(a\n"
-                         "+  \"b  c\")x\");\n"
-                         "+    EXPECT_EQ(Other(), \"d\");\n"),
-              IsEmpty());
 }
 
 // A raw string literal opened more than three lines above a -U0 hunk: the
@@ -2631,98 +2649,116 @@ TEST(Weakens, WhitespaceInARawLiteralOfAHasSubstrIsAChangedValue) {
             "  \"name\": 1\n})\"));");
 }
 
-// The same with a raw literal that has an encoding prefix and a delimiter:
-// u8R"x(...)x".
-TEST(Weakens, ALineInsideAPrefixedRawLiteralKeepsItsWhitespace) {
-  std::string old_file =
-      "TEST(Render, Json) {\n"
-      "  EXPECT_EQ(Render(), u8R\"x({\n"
-      "first )\"\n"
-      "second\n"
-      "third\n"
-      "  \"name\":\t1\n"
-      "})x\");\n"
-      "}\n";
+struct LineInALiteral {
+  std::string_view name;
+  std::string old_file;
+  std::string diff;
+};
+
+class WeakensLineInALiteral : public testing::TestWithParam<LineInALiteral> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensLineInALiteral, KeepsItsWhitespace) {
+  std::string old_file = GetParam().old_file;
   std::string new_file = old_file;
   new_file.replace(new_file.find('\t'), 1, " ");
-  std::vector<WeakensFinding> findings = FindingsOf(
-      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
-      "--- a/dcfs/foo_test.cc\n"
-      "+++ b/dcfs/foo_test.cc\n"
-      "@@ -6 +6 @@\n"
-      "-  \"name\":\t1\n"
-      "+  \"name\": 1\n",
-      old_file, new_file);
+  std::vector<WeakensFinding> findings =
+      FindingsOf(GetParam().diff, old_file, new_file);
   EXPECT_THAT(findings, IsEmpty());
 }
 
-// The twin with a regex matcher.
-TEST(Weakens, WhitespaceInAPrefixedRawLiteralOfAMatcherIsAChangedValue) {
-  std::string old_file =
-      "TEST(Render, Json) {\n"
-      "  EXPECT_THAT(Render(), ContainsRegex(u8R\"x({\n"
-      "first )\"\n"
-      "  \"name\":\t1\n"
-      "})x\"));\n"
-      "}\n";
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensLineInALiteral,
+    testing::Values(
+        // The same with a raw literal that has an encoding prefix and a
+        // delimiter: u8R"x(...)x".
+        LineInALiteral{"ALineInsideAPrefixedRawLiteralKeepsItsWhitespace",
+                       "TEST(Render, Json) {\n"
+                       "  EXPECT_EQ(Render(), u8R\"x({\n"
+                       "first )\"\n"
+                       "second\n"
+                       "third\n"
+                       "  \"name\":\t1\n"
+                       "})x\");\n"
+                       "}\n",
+                       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                       "--- a/dcfs/foo_test.cc\n"
+                       "+++ b/dcfs/foo_test.cc\n"
+                       "@@ -6 +6 @@\n"
+                       "-  \"name\":\t1\n"
+                       "+  \"name\": 1\n"},
+        // A Python triple-quoted string opened above the hunk is a literal too.
+        LineInALiteral{"ALineInsideATripleQuotedStringKeepsItsWhitespace",
+                       "def test_render(self):\n"
+                       "    self.assertEqual(render(), \"\"\"{\n"
+                       "first\n"
+                       "second\n"
+                       "third\n"
+                       "  \"name\":\t1\n"
+                       "}\"\"\")\n",
+                       "diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+                       "--- a/tools/foo_test.py\n"
+                       "+++ b/tools/foo_test.py\n"
+                       "@@ -6 +6 @@\n"
+                       "-  \"name\":\t1\n"
+                       "+  \"name\": 1\n"}),
+    bedrock::CaseName());
+
+struct WhitespaceInAMatcher {
+  std::string_view name;
+  std::string old_file;
+  std::string diff;
+};
+
+class WeakensWhitespaceInAMatchersLiteral
+    : public testing::TestWithParam<WhitespaceInAMatcher> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensWhitespaceInAMatchersLiteral, IsAChangedValue) {
+  std::string old_file = GetParam().old_file;
   std::string new_file = old_file;
   new_file.replace(new_file.find('\t'), 1, " ");
-  std::vector<WeakensFinding> findings = FindingsOf(
-      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
-      "--- a/dcfs/foo_test.cc\n"
-      "+++ b/dcfs/foo_test.cc\n"
-      "@@ -4 +4 @@\n"
-      "-  \"name\":\t1\n"
-      "+  \"name\": 1\n",
-      old_file, new_file);
+  std::vector<WeakensFinding> findings =
+      FindingsOf(GetParam().diff, old_file, new_file);
   ASSERT_EQ(findings.size(), 1u);
   EXPECT_EQ(findings[0].line, 2);
 }
 
-// A Python triple-quoted string opened above the hunk is a literal too.
-TEST(Weakens, ALineInsideATripleQuotedStringKeepsItsWhitespace) {
-  std::string old_file =
-      "def test_render(self):\n"
-      "    self.assertEqual(render(), \"\"\"{\n"
-      "first\n"
-      "second\n"
-      "third\n"
-      "  \"name\":\t1\n"
-      "}\"\"\")\n";
-  std::string new_file = old_file;
-  new_file.replace(new_file.find('\t'), 1, " ");
-  std::vector<WeakensFinding> findings = FindingsOf(
-      "diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
-      "--- a/tools/foo_test.py\n"
-      "+++ b/tools/foo_test.py\n"
-      "@@ -6 +6 @@\n"
-      "-  \"name\":\t1\n"
-      "+  \"name\": 1\n",
-      old_file, new_file);
-  EXPECT_THAT(findings, IsEmpty());
-}
-
-// The twin with assertIn.
-TEST(Weakens, WhitespaceInATripleQuotedStringOfAssertInIsAChangedValue) {
-  std::string old_file =
-      "def test_render(self):\n"
-      "    self.assertIn(\"\"\"{\n"
-      "first\n"
-      "  \"name\":\t1\n"
-      "}\"\"\", render())\n";
-  std::string new_file = old_file;
-  new_file.replace(new_file.find('\t'), 1, " ");
-  std::vector<WeakensFinding> findings = FindingsOf(
-      "diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
-      "--- a/tools/foo_test.py\n"
-      "+++ b/tools/foo_test.py\n"
-      "@@ -4 +4 @@\n"
-      "-  \"name\":\t1\n"
-      "+  \"name\": 1\n",
-      old_file, new_file);
-  ASSERT_EQ(findings.size(), 1u);
-  EXPECT_EQ(findings[0].line, 2);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensWhitespaceInAMatchersLiteral,
+    testing::Values(
+        // The twin with a regex matcher.
+        WhitespaceInAMatcher{
+            "WhitespaceInAPrefixedRawLiteralOfAMatcherIsAChangedValue",
+            "TEST(Render, Json) {\n"
+            "  EXPECT_THAT(Render(), ContainsRegex(u8R\"x({\n"
+            "first )\"\n"
+            "  \"name\":\t1\n"
+            "})x\"));\n"
+            "}\n",
+            "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+            "--- a/dcfs/foo_test.cc\n"
+            "+++ b/dcfs/foo_test.cc\n"
+            "@@ -4 +4 @@\n"
+            "-  \"name\":\t1\n"
+            "+  \"name\": 1\n"},
+        // The twin with assertIn.
+        WhitespaceInAMatcher{
+            "WhitespaceInATripleQuotedStringOfAssertInIsAChangedValue",
+            "def test_render(self):\n"
+            "    self.assertIn(\"\"\"{\n"
+            "first\n"
+            "  \"name\":\t1\n"
+            "}\"\"\", render())\n",
+            "diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+            "--- a/tools/foo_test.py\n"
+            "+++ b/tools/foo_test.py\n"
+            "@@ -4 +4 @@\n"
+            "-  \"name\":\t1\n"
+            "+  \"name\": 1\n"}),
+    bedrock::CaseName());
 
 // Outside any literal the same change is layout.
 TEST(Weakens, TheSameLineOutsideALiteralIsLayout) {
@@ -2927,11 +2963,34 @@ std::string TargetWith(std::string_view from, std::string_view to) {
   return absl::StrReplaceAll(kTargetBefore, {{from, to}});
 }
 
-TEST(WeakensBuild, ADepSwappedForAnotherIsNoFinding) {
-  EXPECT_THAT(BuildChange(TargetWith("'@a'", "':env'"),
-                          "@@ -4 +4 @@\n-        '@a',\n+        ':env',\n"),
-              IsEmpty());
+struct HarmlessChange {
+  std::string_view name;
+  std::string_view from;
+  std::string_view to;
+  std::string hunks;
+};
+
+class WeakensBuildHarmlessChange
+    : public testing::TestWithParam<HarmlessChange> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensBuildHarmlessChange, IsNoFinding) {
+  EXPECT_THAT(
+      BuildChange(TargetWith(GetParam().from, GetParam().to), GetParam().hunks),
+      IsEmpty());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensBuildHarmlessChange,
+    testing::Values(
+        HarmlessChange{"ADepSwappedForAnotherIsNoFinding", "'@a'", "':env'",
+                       "@@ -4 +4 @@\n-        '@a',\n+        ':env',\n"},
+        HarmlessChange{"ASrcsElementAddedIsNoFinding", "['a.cc', 'b.cc']",
+                       "['a.cc', 'b.cc', 'c.cc']",
+                       "@@ -6 +6 @@\n-    srcs = ['a.cc', 'b.cc'],\n"
+                       "+    srcs = ['a.cc', 'b.cc', 'c.cc'],\n"}),
+    bedrock::CaseName());
 
 TEST(WeakensBuild, ADepAddedOrDroppedIsNoFinding) {
   EXPECT_THAT(BuildChange(TargetWith("        '@a',\n",
@@ -2951,14 +3010,6 @@ TEST(WeakensBuild, ASrcsOrDataElementRemovedIsAFinding) {
   ASSERT_EQ(findings.size(), 1u);
   EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
   EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
-}
-
-TEST(WeakensBuild, ASrcsElementAddedIsNoFinding) {
-  EXPECT_THAT(
-      BuildChange(TargetWith("['a.cc', 'b.cc']", "['a.cc', 'b.cc', 'c.cc']"),
-                  "@@ -6 +6 @@\n-    srcs = ['a.cc', 'b.cc'],\n"
-                  "+    srcs = ['a.cc', 'b.cc', 'c.cc'],\n"),
-      IsEmpty());
 }
 
 // The findings of the commit that changes a BUILD file from `before` to
@@ -3003,48 +3054,6 @@ constexpr char kSuiteSwapped[] =
     "        ':a_test',\n"
     "    ],\n"
     ")\n";
-
-TEST(WeakensBuild, AnEntryRemovedFromATestSuiteIsAFinding) {
-  std::vector<WeakensFinding> findings =
-      SuiteChange(kSuiteTwo, kSuiteOne, "@@ -5 +4,0 @@\n-        ':b_test',\n");
-  ASSERT_EQ(findings.size(), 1u);
-  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
-  EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
-}
-
-TEST(WeakensBuild, AComparisonRemovedFromATestSuiteIsAFinding) {
-  constexpr char kBefore[] =
-      "test_suite(\n"
-      "    name = 'daily',\n"
-      "    tests = [\n"
-      "        t for t in ALL if\n"
-      "        t == ':b_test' or\n"
-      "        t == ':a_test'\n"
-      "    ],\n"
-      ")\n";
-  std::vector<WeakensFinding> findings = SuiteChange(
-      kBefore,
-      absl::StrReplaceAll(kBefore, {{"        t == ':b_test' or\n", ""}}),
-      "@@ -5 +4,0 @@\n-        t == ':b_test' or\n");
-  ASSERT_EQ(findings.size(), 1U);
-  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
-  EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
-}
-
-TEST(WeakensBuild, AnEntryAddedToATestSuiteIsNoFinding) {
-  EXPECT_THAT(
-      SuiteChange(kSuiteOne, kSuiteTwo, "@@ -4,0 +5 @@\n+        ':b_test',\n"),
-      IsEmpty());
-}
-
-TEST(WeakensBuild, AReorderedTestSuiteIsNoFinding) {
-  EXPECT_THAT(SuiteChange(kSuiteTwo, kSuiteSwapped,
-                          "@@ -4,2 +4,2 @@\n-        ':a_test',\n"
-                          "-        ':b_test',\n+        ':b_test',\n"
-                          "+        ':a_test',\n"),
-              IsEmpty());
-}
-
 constexpr char kDailyOne[] =
     "daily_manual_tests_suite(\n"
     "    name = 'daily',\n"
@@ -3069,28 +3078,121 @@ constexpr char kDailySwapped[] =
     "    },\n"
     ")\n";
 
-TEST(WeakensBuild, ANameAddedToNotDailyIsAFinding) {
-  std::vector<WeakensFinding> findings = SuiteChange(
-      kDailyOne, kDailyTwo, "@@ -4,0 +5 @@\n+        'b_test': 'why',\n");
+struct SmallerSuite {
+  std::string_view name;
+  std::string before;
+  std::string after;
+  std::string hunks;
+};
+
+class WeakensSmallerSuite : public testing::TestWithParam<SmallerSuite> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensSmallerSuite, IsAFinding) {
+  std::vector<WeakensFinding> findings =
+      SuiteChange(GetParam().before, GetParam().after, GetParam().hunks);
   ASSERT_EQ(findings.size(), 1u);
   EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
   EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
 }
 
-TEST(WeakensBuild, ANameRemovedFromNotDailyIsNoFinding) {
-  EXPECT_THAT(SuiteChange(kDailyTwo, kDailyOne,
-                          "@@ -5 +4,0 @@\n-        'b_test': 'why',\n"),
-              IsEmpty());
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensSmallerSuite,
+    testing::Values(SmallerSuite{"AnEntryRemovedFromATestSuiteIsAFinding",
+                                 kSuiteTwo, kSuiteOne,
+                                 "@@ -5 +4,0 @@\n-        ':b_test',\n"},
+                    SmallerSuite{"ANameAddedToNotDailyIsAFinding", kDailyOne,
+                                 kDailyTwo,
+                                 "@@ -4,0 +5 @@\n+        'b_test': 'why',\n"}),
+    bedrock::CaseName());
+
+TEST(WeakensBuild, AComparisonRemovedFromATestSuiteIsAFinding) {
+  constexpr char kBefore[] =
+      "test_suite(\n"
+      "    name = 'daily',\n"
+      "    tests = [\n"
+      "        t for t in ALL if\n"
+      "        t == ':b_test' or\n"
+      "        t == ':a_test'\n"
+      "    ],\n"
+      ")\n";
+  std::vector<WeakensFinding> findings = SuiteChange(
+      kBefore,
+      absl::StrReplaceAll(kBefore, {{"        t == ':b_test' or\n", ""}}),
+      "@@ -5 +4,0 @@\n-        t == ':b_test' or\n");
+  ASSERT_EQ(findings.size(), 1U);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
 }
 
-TEST(WeakensBuild, ANotDailyNameMovedIsNoFinding) {
-  EXPECT_THAT(SuiteChange(kDailyTwo, kDailySwapped,
-                          "@@ -4,2 +4,2 @@\n-        'a_test': 'why',\n"
-                          "-        'b_test': 'why',\n"
-                          "+        'b_test': 'why',\n"
-                          "+        'a_test': 'why',\n"),
-              IsEmpty());
+struct SuiteFiles {
+  std::string_view name;
+  std::string before;
+  std::string after;
+  std::string hunks;
+};
+
+class WeakensHarmlessSuiteChange : public testing::TestWithParam<SuiteFiles> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensHarmlessSuiteChange, IsNoFinding) {
+  EXPECT_THAT(
+      SuiteChange(GetParam().before, GetParam().after, GetParam().hunks),
+      IsEmpty());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensHarmlessSuiteChange,
+    testing::Values(
+        SuiteFiles{"AnEntryAddedToATestSuiteIsNoFinding", kSuiteOne, kSuiteTwo,
+                   "@@ -4,0 +5 @@\n+        ':b_test',\n"},
+        SuiteFiles{"AReorderedTestSuiteIsNoFinding", kSuiteTwo, kSuiteSwapped,
+                   "@@ -4,2 +4,2 @@\n-        ':a_test',\n"
+                   "-        ':b_test',\n+        ':b_test',\n"
+                   "+        ':a_test',\n"},
+        SuiteFiles{"ANameRemovedFromNotDailyIsNoFinding", kDailyTwo, kDailyOne,
+                   "@@ -5 +4,0 @@\n-        'b_test': 'why',\n"},
+        SuiteFiles{"ANotDailyNameMovedIsNoFinding", kDailyTwo, kDailySwapped,
+                   "@@ -4,2 +4,2 @@\n-        'a_test': 'why',\n"
+                   "-        'b_test': 'why',\n"
+                   "+        'b_test': 'why',\n"
+                   "+        'a_test': 'why',\n"},
+        // Of a `not_daily` entry only its key is a name: a line that continues
+        // a reason is not.
+        SuiteFiles{"AReasonLineAddedToNotDailyIsNoFinding",
+                   "daily_manual_tests_suite(\n"
+                   "    name = 'daily',\n"
+                   "    not_daily = {\n"
+                   "        'a_test': 'one '\n"
+                   "                  'three',\n"
+                   "    },\n"
+                   ")\n",
+                   "daily_manual_tests_suite(\n"
+                   "    name = 'daily',\n"
+                   "    not_daily = {\n"
+                   "        'a_test': 'one '\n"
+                   "                  'two '\n"
+                   "                  'three',\n"
+                   "    },\n"
+                   ")\n",
+                   "@@ -4,0 +5 @@\n+                  'two '\n"},
+        // A name that is the last thing of its line, with no comma, is a key
+        // too: a reorder in its target is free.
+        SuiteFiles{
+            "ANameWithNoTrailingCommaStillKeysItsTarget",
+            "cc_test(\n    data = [\n        'f.txt',\n        'g.txt',\n"
+            "    ],\n    name = 'a'\n)\n",
+            "cc_test(\n    data = [\n        'g.txt',\n        'f.txt',\n"
+            "    ],\n    name = 'a'\n)\n",
+            "@@ -3,2 +3,2 @@\n-        'f.txt',\n-        'g.txt',\n"
+            "+        'g.txt',\n+        'f.txt',\n"},
+        // A changed line in no call has no target: it is judged by nothing.
+        SuiteFiles{"AChangedLineInNoCallIsNoFinding", "X = ['a']\n",
+                   "X = ['a', 'b']\n",
+                   "@@ -1 +1 @@\n-X = ['a']\n+X = ['a', 'b']\n"}),
+    bedrock::CaseName());
 
 // Only the `tests` of a `test_suite` and the `not_daily` of a
 // `daily_manual_tests_suite` are schedules: another attribute of either is
@@ -3106,28 +3208,6 @@ TEST(WeakensBuild, AnotherAttributeOfASuiteIsNoFinding) {
                     kHunk),
         IsEmpty());
   }
-}
-
-// Of a `not_daily` entry only its key is a name: a line that continues a
-// reason is not.
-TEST(WeakensBuild, AReasonLineAddedToNotDailyIsNoFinding) {
-  EXPECT_THAT(SuiteChange("daily_manual_tests_suite(\n"
-                          "    name = 'daily',\n"
-                          "    not_daily = {\n"
-                          "        'a_test': 'one '\n"
-                          "                  'three',\n"
-                          "    },\n"
-                          ")\n",
-                          "daily_manual_tests_suite(\n"
-                          "    name = 'daily',\n"
-                          "    not_daily = {\n"
-                          "        'a_test': 'one '\n"
-                          "                  'two '\n"
-                          "                  'three',\n"
-                          "    },\n"
-                          ")\n",
-                          "@@ -4,0 +5 @@\n+                  'two '\n"),
-              IsEmpty());
 }
 
 // ---- A literal cancels only within its own target and attribute -------------
@@ -3330,18 +3410,40 @@ std::string Comp(std::string_view name, std::string_view data) {
                       ") for f in ['x']]\n");
 }
 
-// Two comprehensions whose names differ only in the variable are two targets:
-// a data file moved from one to the other is a finding.
-TEST(WeakensBuild, ADataFileMovedBetweenComprehensionsIsAFinding) {
+struct TwoComprehensions {
+  std::string_view name;
+  std::string_view first;
+  std::string_view second;
+};
+
+class WeakensBuildComprehensions
+    : public testing::TestWithParam<TwoComprehensions> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensBuildComprehensions, ADataFileMovedBetweenThemIsAFinding) {
   std::vector<WeakensFinding> findings = SuiteChange(
-      Comp("'a_' + f", kDataFG) + Comp("'a_' + g", kDataG),
-      Comp("'a_' + f", kDataG) + Comp("'a_' + g", kDataGF),
+      Comp(GetParam().first, kDataFG) + Comp(GetParam().second, kDataG),
+      Comp(GetParam().first, kDataG) + Comp(GetParam().second, kDataGF),
       "@@ -4 +3,0 @@\n-        'f.txt',\n@@ -11,0 +11 @@\n+        'f.txt',\n");
   ASSERT_EQ(findings.size(), 1u);
   EXPECT_EQ(findings[0].line, 4);
   EXPECT_EQ(findings[0].old_text, "        'f.txt',");
   EXPECT_EQ(findings[0].new_text, "");
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensBuildComprehensions,
+    testing::Values(
+        // Two comprehensions whose names differ only in the variable are two
+        // targets: a data file moved from one to the other is a finding.
+        TwoComprehensions{"ADataFileMovedBetweenComprehensionsIsAFinding",
+                          "'a_' + f", "'a_' + g"},
+        // A comma inside the brackets of the name expression does not end it:
+        // two comprehensions that differ only after it are two targets.
+        TwoComprehensions{"ACommaInBracketsOfTheNameDoesNotCutTheKey",
+                          "'a_%s_%s' % (f, g)", "'a_%s_%s' % (f, h)"}),
+    bedrock::CaseName());
 
 // A closing bracket with nothing open above it closes nothing: the target
 // below it is read as it stands.
@@ -3364,32 +3466,6 @@ TEST(WeakensBuild, AReorderInAComprehensionWithARespacedNameIsNoFinding) {
                   "@@ -4,2 +4,2 @@\n-        'f.txt',\n"
                   "-        'g.txt',\n+        'g.txt',\n"
                   "+        'f.txt',\n"),
-      IsEmpty());
-}
-
-// A comma inside the brackets of the name expression does not end it: two
-// comprehensions that differ only after it are two targets.
-TEST(WeakensBuild, ACommaInBracketsOfTheNameDoesNotCutTheKey) {
-  std::vector<WeakensFinding> findings = SuiteChange(
-      Comp("'a_%s_%s' % (f, g)", kDataFG) + Comp("'a_%s_%s' % (f, h)", kDataG),
-      Comp("'a_%s_%s' % (f, g)", kDataG) + Comp("'a_%s_%s' % (f, h)", kDataGF),
-      "@@ -4 +3,0 @@\n-        'f.txt',\n@@ -11,0 +11 @@\n+        'f.txt',\n");
-  ASSERT_EQ(findings.size(), 1u);
-  EXPECT_EQ(findings[0].line, 4);
-  EXPECT_EQ(findings[0].old_text, "        'f.txt',");
-  EXPECT_EQ(findings[0].new_text, "");
-}
-
-// A name that is the last thing of its line, with no comma, is a key too: a
-// reorder in its target is free.
-TEST(WeakensBuild, ANameWithNoTrailingCommaStillKeysItsTarget) {
-  EXPECT_THAT(
-      SuiteChange("cc_test(\n    data = [\n        'f.txt',\n        'g.txt',\n"
-                  "    ],\n    name = 'a'\n)\n",
-                  "cc_test(\n    data = [\n        'g.txt',\n        'f.txt',\n"
-                  "    ],\n    name = 'a'\n)\n",
-                  "@@ -3,2 +3,2 @@\n-        'f.txt',\n-        'g.txt',\n"
-                  "+        'g.txt',\n+        'f.txt',\n"),
       IsEmpty());
 }
 
@@ -3424,13 +3500,6 @@ TEST(WeakensBuild, ATagAddedWhileTheNameLineIsSplitIsAFinding) {
   EXPECT_EQ(findings[0].new_text, "    tags = ['x', 'manual'],");
 }
 
-// A changed line in no call has no target: it is judged by nothing.
-TEST(WeakensBuild, AChangedLineInNoCallIsNoFinding) {
-  EXPECT_THAT(SuiteChange("X = ['a']\n", "X = ['a', 'b']\n",
-                          "@@ -1 +1 @@\n-X = ['a']\n+X = ['a', 'b']\n"),
-              IsEmpty());
-}
-
 // The call that is the target is the outermost, not a `glob(` in an attribute.
 TEST(WeakensBuild, AReorderInAGlobOfATargetIsNoFinding) {
   std::string before =
@@ -3461,19 +3530,41 @@ TEST(WeakensBuild, ACallWithNoNameLiteralPairsNothing) {
       SizeIs(2));
 }
 
-TEST(WeakensBuild, AnArgumentValueChangedIsAFinding) {
-  EXPECT_THAT(BuildChange(TargetWith("--n=1", "--n=2"),
-                          "@@ -10 +10 @@\n-        '--n=1',\n"
-                          "+        '--n=2',\n"),
-              SizeIs(1));
+struct BuildChangeFound {
+  std::string_view name;
+  std::string_view from;
+  std::string_view to;
+  std::string hunks;
+};
+
+class WeakensBuildChange : public testing::TestWithParam<BuildChangeFound> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensBuildChange, IsAFinding) {
+  EXPECT_THAT(
+      BuildChange(TargetWith(GetParam().from, GetParam().to), GetParam().hunks),
+      SizeIs(1));
 }
 
-TEST(WeakensBuild, ATagThatTakesTheTestOutOfTheGateIsAFinding) {
-  EXPECT_THAT(BuildChange(TargetWith("['x']", "['x', 'manual']"),
-                          "@@ -7 +7 @@\n-    tags = ['x'],\n"
-                          "+    tags = ['x', 'manual'],\n"),
-              SizeIs(1));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensBuildChange,
+    testing::Values(
+        BuildChangeFound{"AnArgumentValueChangedIsAFinding", "--n=1", "--n=2",
+                         "@@ -10 +10 @@\n-        '--n=1',\n"
+                         "+        '--n=2',\n"},
+        BuildChangeFound{"ATagThatTakesTheTestOutOfTheGateIsAFinding", "['x']",
+                         "['x', 'manual']",
+                         "@@ -7 +7 @@\n-    tags = ['x'],\n"
+                         "+    tags = ['x', 'manual'],\n"},
+        BuildChangeFound{"AChangedShardCountIsAFinding", "    args",
+                         "    shard_count = 4,\n    args",
+                         "@@ -8,0 +9 @@\n+    shard_count = 4,\n"},
+        BuildChangeFound{"ANdebugDefineOnATestIsAFinding", "['-O2']",
+                         "['-O2', '-DNDEBUG']",
+                         "@@ -8 +8 @@\n-    copts = ['-O2'],\n"
+                         "+    copts = ['-O2', '-DNDEBUG'],\n"}),
+    bedrock::CaseName());
 
 TEST(WeakensBuild, AnArgsElementOrEnvEntryOrAnyCoptAddedIsAFinding) {
   EXPECT_THAT(BuildChange(TargetWith("--n=1',\n", "--n=1',\n        '--f',\n"),
@@ -3553,13 +3644,6 @@ TEST(WeakensBuild, AnUnclosedCallWithoutANameIsJudged) {
               SizeIs(1));
 }
 
-TEST(WeakensBuild, AChangedShardCountIsAFinding) {
-  EXPECT_THAT(
-      BuildChange(TargetWith("    args", "    shard_count = 4,\n    args"),
-                  "@@ -8,0 +9 @@\n+    shard_count = 4,\n"),
-      SizeIs(1));
-}
-
 TEST(WeakensBuild, AMacroThatCallsATestRuleIsJudgedAsOne) {
   std::string diff =
       "diff --git a/t/BUILD.bazel b/t/BUILD.bazel\n"
@@ -3605,13 +3689,6 @@ TEST(WeakensBuild, ALoadOfSeveralLinesEndsAtItsClosingParenthesis) {
                     "def d(name):\n    native.cc_library(name = name)\n"});
   EXPECT_TRUE(macros.contains("c"));
   EXPECT_FALSE(macros.contains("d"));
-}
-
-TEST(WeakensBuild, ANdebugDefineOnATestIsAFinding) {
-  EXPECT_THAT(BuildChange(TargetWith("['-O2']", "['-O2', '-DNDEBUG']"),
-                          "@@ -8 +8 @@\n-    copts = ['-O2'],\n"
-                          "+    copts = ['-O2', '-DNDEBUG'],\n"),
-              SizeIs(1));
 }
 
 // ---- A line that names the same target or value (weakens_build.h) ----------
@@ -3682,21 +3759,51 @@ std::string DataHunk(std::string_view label) {
 constexpr char kAliasToOld[] =
     "alias(\n    name = \"x\",\n    actual = \"@alpine_x//:x\",\n)\n";
 
-TEST(WeakensSameTarget, AnAliasOfTheOldLabelIsNoFinding) {
+class WeakensAliasOfTheOldLabel
+    : public testing::TestWithParam<bedrock::NamedInput<std::string>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensAliasOfTheOldLabel, IsNoFinding) {
   EXPECT_THAT(
       SameTargetChange(kDataOld, DataNow("//env:x"), DataHunk("//env:x"),
-                       {{"env/BUILD.bazel", kAliasToOld}}),
+                       {{"env/BUILD.bazel", GetParam().input}}),
       IsEmpty());
 }
 
-TEST(WeakensSameTarget, AnAliasOfAnotherLabelIsAFinding) {
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensAliasOfTheOldLabel,
+    testing::Values(
+        bedrock::NamedInput<std::string>{"AnAliasOfTheOldLabelIsNoFinding",
+                                         kAliasToOld},
+        bedrock::NamedInput<std::string>{
+            "AOneLineAliasIsRead",
+            "alias(name = \"x\", actual = \"@alpine_x//:x\")\n"}),
+    bedrock::CaseName());
+
+class WeakensAliasOfAnother
+    : public testing::TestWithParam<bedrock::NamedInput<std::string>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensAliasOfAnother, IsAFinding) {
   EXPECT_THAT(
       SameTargetChange(kDataOld, DataNow("//env:x"), DataHunk("//env:x"),
-                       {{"env/BUILD.bazel",
-                         "alias(\n    name = \"x\",\n"
-                         "    actual = \"@alpine_y//:y\",\n)\n"}}),
+                       {{"env/BUILD.bazel", GetParam().input}}),
       SizeIs(1));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, WeakensAliasOfAnother,
+                         testing::Values(
+                             bedrock::NamedInput<std::string>{
+                                 "AnAliasOfAnotherLabelIsAFinding",
+                                 "alias(\n    name = \"x\",\n"
+                                 "    actual = \"@alpine_y//:y\",\n)\n"},
+                             bedrock::NamedInput<std::string>{
+                                 "AnAliasOfItselfIsAFinding",
+                                 "alias(\n    name = \"x\",\n"
+                                 "    actual = \"//env:x\",\n)\n"}),
+                         bedrock::CaseName());
 
 TEST(WeakensSameTarget, ALabelWithNoAliasIsAFinding) {
   EXPECT_THAT(
@@ -3817,51 +3924,39 @@ TEST(WeakensSameTarget, AnEnvKeyRenamedInAComprehensionTargetIsNoFinding) {
               IsEmpty());
 }
 
-TEST(WeakensSameTarget, AnEnvKeyRenamedButStillReadUnderTheOldNameIsAFinding) {
+struct EnvChange {
+  std::string_view name;
+  std::string_view key;
+  std::string_view value;
+  std::string source;
+};
+
+class WeakensEnvChange : public testing::TestWithParam<EnvChange> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensEnvChange, IsAFinding) {
   EXPECT_THAT(
-      SameTargetChange(kEnvOld, EnvNow("KEY", "$(rootpath :d)"),
-                       EnvHunk("KEY", "$(rootpath :d)"),
-                       {{"t/t.cc", "Env(\"KEY\"); Env(\"OLD_KEY\");\n"}}),
+      SameTargetChange(kEnvOld, EnvNow(GetParam().key, GetParam().value),
+                       EnvHunk(GetParam().key, GetParam().value),
+                       {{"t/t.cc", GetParam().source}}),
       SizeIs(1));
 }
 
-TEST(WeakensSameTarget, AnEnvKeyRenamedButNeverReadUnderTheNewNameIsAFinding) {
-  EXPECT_THAT(SameTargetChange(kEnvOld, EnvNow("KEY", "$(rootpath :d)"),
-                               EnvHunk("KEY", "$(rootpath :d)"),
-                               {{"t/t.cc", "Env(\"KEY_HOST\");\n"}}),
-              SizeIs(1));
-}
-
-TEST(WeakensSameTarget, AnEnvKeyRenamedWithAnotherValueIsAFinding) {
-  EXPECT_THAT(SameTargetChange(kEnvOld, EnvNow("KEY", "$(rootpath :e)"),
-                               EnvHunk("KEY", "$(rootpath :e)"),
-                               {{"t/t.cc", "x = Env(\"KEY\");\n"}}),
-              SizeIs(1));
-}
-
-TEST(WeakensSameTarget, AnEnvValueChangedUnderTheSameKeyIsAFinding) {
-  EXPECT_THAT(
-      SameTargetChange(kEnvOld, EnvNow("OLD_KEY", "1"), EnvHunk("OLD_KEY", "1"),
-                       {{"t/t.cc", "x = Env(\"OLD_KEY\");\n"}}),
-      SizeIs(1));
-}
-
-TEST(WeakensSameTarget, AOneLineAliasIsRead) {
-  EXPECT_THAT(
-      SameTargetChange(kDataOld, DataNow("//env:x"), DataHunk("//env:x"),
-                       {{"env/BUILD.bazel",
-                         "alias(name = \"x\", actual = \"@alpine_x//:x\")\n"}}),
-      IsEmpty());
-}
-
-TEST(WeakensSameTarget, AnAliasOfItselfIsAFinding) {
-  EXPECT_THAT(
-      SameTargetChange(kDataOld, DataNow("//env:x"), DataHunk("//env:x"),
-                       {{"env/BUILD.bazel",
-                         "alias(\n    name = \"x\",\n"
-                         "    actual = \"//env:x\",\n)\n"}}),
-      SizeIs(1));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensEnvChange,
+    testing::Values(
+        EnvChange{"AnEnvKeyRenamedButStillReadUnderTheOldNameIsAFinding", "KEY",
+                  "$(rootpath :d)", "Env(\"KEY\"); Env(\"OLD_KEY\");\n"},
+        EnvChange{"AnEnvKeyRenamedButNeverReadUnderTheNewNameIsAFinding", "KEY",
+                  "$(rootpath :d)", "Env(\"KEY_HOST\");\n"},
+        EnvChange{"AnEnvKeyRenamedWithAnotherValueIsAFinding", "KEY",
+                  "$(rootpath :e)", "x = Env(\"KEY\");\n"},
+        EnvChange{"AnEnvValueChangedUnderTheSameKeyIsAFinding", "OLD_KEY", "1",
+                  "x = Env(\"OLD_KEY\");\n"},
+        EnvChange{"AnEnvKeyRenamedInASourceThatStartsWithTheOldOneIsAFinding",
+                  "KEY", "$(rootpath :d)", "OLD_KEY"}),
+    bedrock::CaseName());
 
 TEST(WeakensSameTarget, TwoDataLinesThroughOneAliasFileAreNoFinding) {
   std::string before =
@@ -3932,41 +4027,50 @@ TEST(WeakensSameTarget, TextThatIsNoLabelIsComparedAsBefore) {
               SizeIs(1));
 }
 
-TEST(WeakensSameTarget,
-     AnEnvKeyOfAMultiLineDictRenamedWithItsSourceIsNoFinding) {
-  std::string before =
-      "cc_test(\n    name = 't',\n    srcs = [\n        't.cc',\n    ],\n"
-      "    env = {\n        'OLD_KEY': '$(rootpath :d)',\n    },\n)\n";
-  std::string after = absl::StrReplaceAll(before, {{"OLD_KEY", "KEY"}});
-  EXPECT_THAT(
-      SameTargetChange(before, after,
-                       "@@ -7 +7 @@\n-        'OLD_KEY': '$(rootpath :d)',\n"
-                       "+        'KEY': '$(rootpath :d)',\n",
-                       {{"t/t.cc", "XKEY KEY_HOST Env(\"KEY\") KEY"}}),
-      IsEmpty());
-}
+struct RenamedEnvKey {
+  std::string_view name;
+  std::string before;
+  std::string hunks;
+  std::string source;
+};
 
-TEST(WeakensSameTarget,
-     AnEnvKeyRenamedInASourceThatStartsWithTheOldOneIsAFinding) {
-  EXPECT_THAT(SameTargetChange(kEnvOld, EnvNow("KEY", "$(rootpath :d)"),
-                               EnvHunk("KEY", "$(rootpath :d)"),
-                               {{"t/t.cc", "OLD_KEY"}}),
-              SizeIs(1));
-}
+class WeakensEnvKeyRenamedWithItsSource
+    : public testing::TestWithParam<RenamedEnvKey> {};
 
-TEST(WeakensSameTarget, SourcesThatAreLabelsAreNotReadAndAPlainOneIs) {
-  std::string before =
-      "cc_test(\n    name = 't',\n"
-      "    srcs = [':gen', '//p:q', '@r//:s', 't.cc'],\n"
-      "    env = {'OLD_KEY': '$(rootpath :d)'},\n)\n";
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensEnvKeyRenamedWithItsSource, IsNoFinding) {
+  std::string before = GetParam().before;
   std::string after = absl::StrReplaceAll(before, {{"OLD_KEY", "KEY"}});
-  EXPECT_THAT(SameTargetChange(
-                  before, after,
-                  "@@ -4 +4 @@\n-    env = {'OLD_KEY': '$(rootpath :d)'},\n"
-                  "+    env = {'KEY': '$(rootpath :d)'},\n",
-                  {{"t/t.cc", "Env(\"KEY\")"}}),
+  EXPECT_THAT(SameTargetChange(before, after, GetParam().hunks,
+                               {{"t/t.cc", GetParam().source}}),
               IsEmpty());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensEnvKeyRenamedWithItsSource,
+    testing::Values(
+        RenamedEnvKey{
+            "AnEnvKeyOfAMultiLineDictRenamedWithItsSourceIsNoFinding",
+            "cc_test(\n    name = 't',\n    srcs = [\n        't.cc',\n    ],\n"
+            "    env = {\n        'OLD_KEY': '$(rootpath :d)',\n    },\n)\n",
+            "@@ -7 +7 @@\n-        'OLD_KEY': '$(rootpath :d)',\n"
+            "+        'KEY': '$(rootpath :d)',\n",
+            "XKEY KEY_HOST Env(\"KEY\") KEY"},
+        RenamedEnvKey{"SourcesThatAreLabelsAreNotReadAndAPlainOneIs",
+                      "cc_test(\n    name = 't',\n"
+                      "    srcs = [':gen', '//p:q', '@r//:s', 't.cc'],\n"
+                      "    env = {'OLD_KEY': '$(rootpath :d)'},\n)\n",
+                      "@@ -4 +4 @@\n-    env = {'OLD_KEY': '$(rootpath :d)'},\n"
+                      "+    env = {'KEY': '$(rootpath :d)'},\n",
+                      "Env(\"KEY\")"},
+        RenamedEnvKey{"ACallThatNeverClosesIsReadToTheEndOfTheFile",
+                      "cc_test(\n    name = 't',\n    srcs = ['t.cc'],\n"
+                      "    env = {'OLD_KEY': '$(rootpath :d)'},\n",
+                      "@@ -4 +4 @@\n-    env = {'OLD_KEY': '$(rootpath :d)'},\n"
+                      "+    env = {'KEY': '$(rootpath :d)'},\n",
+                      "Env(\"KEY\")"}),
+    bedrock::CaseName());
 
 TEST(WeakensSameTarget, SourcesThatAreNotPlainStringsAreNotRead) {
   std::string before =
@@ -3979,19 +4083,6 @@ TEST(WeakensSameTarget, SourcesThatAreNotPlainStringsAreNotRead) {
                   "+    env = {'KEY': '$(rootpath :d)'},\n",
                   {{"t/t.cc", "Env(\"KEY\")"}}),
               SizeIs(1));
-}
-
-TEST(WeakensSameTarget, ACallThatNeverClosesIsReadToTheEndOfTheFile) {
-  std::string before =
-      "cc_test(\n    name = 't',\n    srcs = ['t.cc'],\n"
-      "    env = {'OLD_KEY': '$(rootpath :d)'},\n";
-  std::string after = absl::StrReplaceAll(before, {{"OLD_KEY", "KEY"}});
-  EXPECT_THAT(SameTargetChange(
-                  before, after,
-                  "@@ -4 +4 @@\n-    env = {'OLD_KEY': '$(rootpath :d)'},\n"
-                  "+    env = {'KEY': '$(rootpath :d)'},\n",
-                  {{"t/t.cc", "Env(\"KEY\")"}}),
-              IsEmpty());
 }
 
 TEST(WeakensSameTarget, AnEnvKeyInTheRootPackageIsReadFromItsSources) {
@@ -4041,32 +4132,39 @@ TEST(WeakensSameTarget, AnAddedEnvPathTheSourceNewlyReadsIsNoFinding) {
   }
 }
 
-TEST(WeakensSameTarget, AnAddedEnvLiteralTheSourceNewlyReadsIsAFinding) {
-  EXPECT_THAT(EnvAddedChange("['t.cc']", "1", "", "Env(\"KEY\")"), SizeIs(1));
-}
+struct AddedEnv {
+  std::string_view name;
+  std::string_view srcs;
+  std::string_view value;
+  std::string_view parent_source;
+  std::string_view source;
+};
 
-TEST(WeakensSameTarget, AnAddedEnvPathTheSourceAlreadyReadIsAFinding) {
-  EXPECT_THAT(EnvAddedChange("['t.cc']", "$(rootpath :d)", "Env(\"KEY\")",
-                             "Env(\"KEY\")"),
+class WeakensAddedEnv : public testing::TestWithParam<AddedEnv> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensAddedEnv, IsAFinding) {
+  EXPECT_THAT(EnvAddedChange(GetParam().srcs, GetParam().value,
+                             GetParam().parent_source, GetParam().source),
               SizeIs(1));
 }
 
-TEST(WeakensSameTarget, AnAddedEnvPathWithNoSourceChangeIsAFinding) {
-  EXPECT_THAT(EnvAddedChange("['t.cc']", "$(rootpath :d)", "", "Env(\"X\")"),
-              SizeIs(1));
-}
-
-TEST(WeakensSameTarget, AnAddedMixedEnvStringIsAFinding) {
-  EXPECT_THAT(
-      EnvAddedChange("['t.cc']", "$(rootpath :d) --flag", "", "Env(\"KEY\")"),
-      SizeIs(1));
-}
-
-TEST(WeakensSameTarget, AnAddedEnvPathOfSourcesThatAreNotPlainIsAFinding) {
-  EXPECT_THAT(EnvAddedChange("['t.cc'] + glob(['*.h'])", "$(rootpath :d)", "",
-                             "Env(\"KEY\")"),
-              SizeIs(1));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensAddedEnv,
+    testing::Values(AddedEnv{"AnAddedEnvLiteralTheSourceNewlyReadsIsAFinding",
+                             "['t.cc']", "1", "", "Env(\"KEY\")"},
+                    AddedEnv{"AnAddedEnvPathTheSourceAlreadyReadIsAFinding",
+                             "['t.cc']", "$(rootpath :d)", "Env(\"KEY\")",
+                             "Env(\"KEY\")"},
+                    AddedEnv{"AnAddedEnvPathWithNoSourceChangeIsAFinding",
+                             "['t.cc']", "$(rootpath :d)", "", "Env(\"X\")"},
+                    AddedEnv{"AnAddedMixedEnvStringIsAFinding", "['t.cc']",
+                             "$(rootpath :d) --flag", "", "Env(\"KEY\")"},
+                    AddedEnv{"AnAddedEnvPathOfSourcesThatAreNotPlainIsAFinding",
+                             "['t.cc'] + glob(['*.h'])", "$(rootpath :d)", "",
+                             "Env(\"KEY\")"}),
+    bedrock::CaseName());
 
 // An env entry line `entry` added to a test whose source t.cc newly reads
 // KEY (and KEY only), in the attribute `attribute`.
@@ -4211,16 +4309,33 @@ std::string CmdlineFindingText(bool comprehension, std::string_view from_first,
       {}));
 }
 
-TEST(WeakensInputs, TheRefusedCaseOfTheTimeTravelStressTestIsNoFinding) {
-  EXPECT_EQ(CmdlineFindingText(false,
-                               "stress_seed=1 stress_fsx_seed=1 "
-                               "stress_ops=60 ",
-                               "stress_fsx_ops=600",
-                               "stress_seed=1 stress_fsx_seed=1 "
-                               "stress_ops=250 ",
-                               "stress_fsx_ops=2500"),
+struct CommandLines {
+  std::string_view name;
+  std::string_view from;
+  std::string_view to;
+};
+
+class WeakensMoreInputs : public testing::TestWithParam<CommandLines> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensMoreInputs, AreNoFinding) {
+  EXPECT_EQ(CmdlineFindingText(false, GetParam().from, "stress_fsx_ops=600",
+                               GetParam().to, "stress_fsx_ops=2500"),
             "");
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensMoreInputs,
+    testing::Values(
+        CommandLines{"TheRefusedCaseOfTheTimeTravelStressTestIsNoFinding",
+                     "stress_seed=1 stress_fsx_seed=1 "
+                     "stress_ops=60 ",
+                     "stress_seed=1 stress_fsx_seed=1 "
+                     "stress_ops=250 "},
+        CommandLines{"AWordWithNoValueKeptIsNoFinding",
+                     "verbose stress_ops=60 ", "verbose stress_ops=250 "}),
+    bedrock::CaseName());
 
 TEST(WeakensInputs, AGrownValueIsNoFindingInAPlainOrAComprehensionTarget) {
   for (bool comprehension : {false, true}) {
@@ -4317,13 +4432,6 @@ TEST(WeakensInputs, AListThatGainsAnElementIsNoFindingAndOneThatLosesIsOne) {
                                  "dcfs_ace_kinds=one,pair,split",
                                  "dcfs_ace_count=20 ", "dcfs_ace_kinds=one"),
               Not(IsEmpty()));
-}
-
-TEST(WeakensInputs, AWordWithNoValueKeptIsNoFinding) {
-  EXPECT_EQ(
-      CmdlineFindingText(false, "verbose stress_ops=60 ", "stress_fsx_ops=600",
-                         "verbose stress_ops=250 ", "stress_fsx_ops=2500"),
-      "");
 }
 
 TEST(WeakensInputs, AValueThatIsNoPlainIntegerIsAFinding) {
@@ -4927,24 +5035,46 @@ TEST(WeakensStatements, TheEquivalencesAreFreeInBothDirections) {
             ChangedText("  ASSERT_GE(a, b);", "  EXPECT_GE(a, c);"));
 }
 
-// Layout is no change: a re-wrapped, re-indented or commented statement, and
-// a statement that moved within its function.
-TEST(WeakensStatements, LayoutAndAMoveWithinTheFunctionAreFree) {
-  EXPECT_EQ(StatementReport(kCc,
-                            "TEST(P, U) {\n"
-                            "  EXPECT_THAT(f(1, 2), ElementsAre(1,2));\n"
-                            "  EXPECT_EQ(a, 1);\n"
-                            "  EXPECT_EQ(b, 2);\n"
-                            "}\n",
-                            "TEST(P, U) {\n"
-                            "  EXPECT_EQ(b, 2);\n"
-                            "      EXPECT_THAT(\n"
-                            "          f(1, 2),  // the pair\n"
-                            "          ElementsAre(1, 2));\n"
-                            "  EXPECT_EQ(a, 1);\n"
-                            "}\n"),
-            "");
+struct SameStatements {
+  std::string_view name;
+  std::string before;
+  std::string after;
+};
+
+class WeakensUnchangedStatements
+    : public testing::TestWithParam<SameStatements> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensUnchangedStatements, AreNoFinding) {
+  EXPECT_EQ(StatementReport(kCc, GetParam().before, GetParam().after), "");
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensUnchangedStatements,
+    testing::Values(
+        // Layout is no change: a re-wrapped, re-indented or commented
+        // statement, and a statement that moved within its function.
+        SameStatements{"LayoutAndAMoveWithinTheFunctionAreFree",
+                       "TEST(P, U) {\n"
+                       "  EXPECT_THAT(f(1, 2), ElementsAre(1,2));\n"
+                       "  EXPECT_EQ(a, 1);\n"
+                       "  EXPECT_EQ(b, 2);\n"
+                       "}\n",
+                       "TEST(P, U) {\n"
+                       "  EXPECT_EQ(b, 2);\n"
+                       "      EXPECT_THAT(\n"
+                       "          f(1, 2),  // the pair\n"
+                       "          ElementsAre(1, 2));\n"
+                       "  EXPECT_EQ(a, 1);\n"
+                       "}\n"},
+        // A line of a comment that is removed after the last statement is no
+        // statement's.
+        SameStatements{"ARemovedCommentAfterAStatementIsNoFinding",
+                       "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n"
+                       "// EXPECT_EQ(a, b);\n",
+                       "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n"}),
+    bedrock::CaseName());
 
 // A repeated statement counts: removing one of two equal ones is a finding.
 TEST(WeakensStatements, OneOfTwoEqualStatementsIsAFinding) {
@@ -5222,16 +5352,6 @@ TEST(WeakensStatements, UnusualCppTextReadsAsItIs) {
                                    {"  // EXPECT_EQ(a, b);\n", ""},
                                    {"EXPECT_EQ(z, 1)", "EXPECT_EQ(z, 2)"}});
   EXPECT_EQ(StatementReport(kCc, before, after), "");
-}
-
-// A line of a comment that is removed after the last statement is no
-// statement's.
-TEST(WeakensStatements, ARemovedCommentAfterAStatementIsNoFinding) {
-  EXPECT_EQ(StatementReport(kCc,
-                            "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n"
-                            "// EXPECT_EQ(a, b);\n",
-                            "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n"),
-            "");
 }
 
 // The equivalence of `x.ok()` and IsOk covers an operand of names, scopes,

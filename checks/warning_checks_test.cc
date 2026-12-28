@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "absl/strings/str_cat.h"
+#include "bedrock/testonly/case_name.h"
 #include "checks/source_tree.h"
 #include "checks/tree_refusal.h"
 #include "gmock/gmock.h"
@@ -50,14 +51,36 @@ TEST(WarningSuppressions, RefusesAPragmaInOurCode) {
               SizeIs(1));
 }
 
-TEST(WarningSuppressions, PassesOverAPragmaThatIsNoCode) {
-  EXPECT_THAT(Suppressions("", {{"dcfs/a.cc",
+struct SourceWithoutSuppression {
+  std::string_view name;
+  std::string path;
+  std::string text;
+};
+
+class NoWarningSuppression
+    : public testing::TestWithParam<SourceWithoutSuppression> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NoWarningSuppression, IsNotReported) {
+  EXPECT_THAT(Suppressions("", {{GetParam().path, GetParam().text}}),
+              IsEmpty());
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, NoWarningSuppression,
+    testing::Values(
+        SourceWithoutSuppression{"PassesOverAPragmaThatIsNoCode", "dcfs/a.cc",
                                  R"("#pragma clang diagnostic ignored \"-Wx\"\n"
 // #pragma GCC diagnostic ignored "-Wx"
 // _Pragma("GCC diagnostic push")
-)"}}),
-              IsEmpty());
-}
+)"},
+        SourceWithoutSuppression{"PassesOverCommentsAndOtherFlags",
+                                 "dcfs/BUILD.bazel", R"(# -Wno-foo goes away
+copts = ["-Werror", "-Wall", "-wrapv", "x-w"],
+x = 1  # -w means off
+)"}),
+    bedrock::CaseName());
 
 TEST(WarningSuppressions, RefusesAFlagInABuildFile) {
   EXPECT_THAT(
@@ -71,14 +94,6 @@ TEST(WarningSuppressions, RefusesAFlagInABuildFile) {
                 ElementsAre(StartsWith(".bazelrc:1: ")))
         << line;
   }
-}
-
-TEST(WarningSuppressions, PassesOverCommentsAndOtherFlags) {
-  EXPECT_THAT(Suppressions("", {{"dcfs/BUILD.bazel", R"(# -Wno-foo goes away
-copts = ["-Werror", "-Wall", "-wrapv", "x-w"],
-x = 1  # -w means off
-)"}}),
-              IsEmpty());
 }
 
 TEST(WarningSuppressions, PassesOverCodeThatIsNotOurs) {

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "absl/strings/str_cat.h"
+#include "bedrock/testonly/case_name.h"
 #include "checks/source_tree.h"
 #include "checks/tree_refusal.h"
 #include "gmock/gmock.h"
@@ -105,29 +106,35 @@ TEST(CommentNames, DoesNotKnowANameOfCommentsAndProse) {
               SizeIs(1));
 }
 
-TEST(CommentNames, KnowsTheStatusCodesOfAbseil) {
-  EXPECT_THAT(Texts(CommentNames(With(
-                  "dcfs/a.cc",
-                  "// InvalidArgument NotFound AlreadyExists PermissionDenied "
-                  "ResourceExhausted FailedPrecondition OutOfRange DataLoss "
-                  "DeadlineExceeded\n"))),
+struct AcceptedComment {
+  std::string_view name;
+  std::string_view path;
+  std::string_view text;
+};
+
+class CommentNamesAccepted : public testing::TestWithParam<AcceptedComment> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CommentNamesAccepted, HasNoRefusal) {
+  EXPECT_THAT(Texts(CommentNames(With(GetParam().path, GetParam().text))),
               IsEmpty());
 }
 
-TEST(CommentNames, PassesOverWhatIsNoName) {
-  EXPECT_THAT(Texts(CommentNames(
-                  With("dcfs/a.cc",
-                       "// Foo, bar, FOO, FOOBar, foo_bar(), fooBar, Read(), "
-                       "x86Foo and Foo2; my_FooBar x_FooBar FooBar_x\n"))),
-              IsEmpty());
-}
-
-TEST(CommentNames, PassesOverTheNameOfALicence) {
-  EXPECT_THAT(
-      Texts(CommentNames(
-          With("a.cc", "// SPDX-License-Identifier: PolyForm-Shield-1.0.0\n"))),
-      IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CommentNamesAccepted,
+    testing::Values(
+        AcceptedComment{
+            "KnowsTheStatusCodesOfAbseil", "dcfs/a.cc",
+            "// InvalidArgument NotFound AlreadyExists PermissionDenied "
+            "ResourceExhausted FailedPrecondition OutOfRange DataLoss "
+            "DeadlineExceeded\n"},
+        AcceptedComment{"PassesOverWhatIsNoName", "dcfs/a.cc",
+                        "// Foo, bar, FOO, FOOBar, foo_bar(), fooBar, Read(), "
+                        "x86Foo and Foo2; my_FooBar x_FooBar FooBar_x\n"},
+        AcceptedComment{"PassesOverTheNameOfALicence", "a.cc",
+                        "// SPDX-License-Identifier: PolyForm-Shield-1.0.0\n"}),
+    bedrock::CaseName());
 
 TEST(CommentNames, ReadsTheCommentsOfOurCxxAlone) {
   EXPECT_THAT(Texts(CommentNames(Tree({

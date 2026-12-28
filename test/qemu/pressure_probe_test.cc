@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <sys/types.h>
 
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -27,6 +28,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -1231,17 +1233,17 @@ TEST_F(SysrqAtTest, ALimitOfZeroSendsNoKeys) {
   EXPECT_EQ(Noted(), std::nullopt);
 }
 
+// The bytes of "a\n" and of "a\nb\n", and a limit past any log here.
+constexpr int kOneLine = 2;
+constexpr int kTwoLines = 4;
+constexpr int kFarPast = 100;
+
 // --end cuts the log of a run that timed out where the limit was, at a line,
 // before it reads it for anything else, notes whether the dump came after it
 // (timed-out.dump), and puts back at the end what run_qemu must still see
 // of what it cut (a lost coverage profile).
 class CutLogTest : public PressureProbeTest {
  protected:
-  // The bytes of "a\n" and of "a\nb\n", and a limit past any log here.
-  static constexpr int kOneLine = 2;
-  static constexpr int kTwoLines = 4;
-  static constexpr int kFarPast = 100;
-
   // Runs --end over `log`, a limit of `at` bytes (none if nullopt) noted
   // beside the file `timed-out`; returns what the log is after.
   // `killed`: the runner ended the guest, which did not end by itself.
@@ -1278,24 +1280,52 @@ TEST_F(CutLogTest, TheLogIsCutAfterItsLastWholeLineWithinTheLimit) {
   EXPECT_TRUE(Dumped());
 }
 
-TEST_F(CutLogTest, ALineTheLimitFallsInCameAfterIt) {
-  EXPECT_EQ(Cut("a\nbcd\nefg\n", kTwoLines), "a\n");
+struct LimitedLog {
+  std::string_view name;
+  std::string_view log;
+  int limit;
+};
+
+class CutLogLinesTest : public CutLogTest,
+                        public testing::WithParamInterface<LimitedLog> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CutLogLinesTest, WholeLinesBeforeTheLimitStay) {
+  EXPECT_EQ(Cut(GetParam().log, GetParam().limit), "a\n");
 }
 
-TEST_F(CutLogTest, TheDumpIsNotedWhenTheKernelsLinesCameAfterTheLimit) {
-  constexpr std::string_view kLog = "a\nsysrq: Show State\ntask:x state:S\n";
-  EXPECT_EQ(Cut(kLog, kOneLine), "a\n");
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CutLogLinesTest,
+    testing::Values(LimitedLog{"ALineTheLimitFallsInCameAfterIt",
+                               "a\nbcd\nefg\n", kTwoLines},
+                    LimitedLog{"ALogShorterThanTheLimitIsNotCut", "a\n",
+                               kFarPast}),
+    bedrock::CaseName());
+
+class CutLogDumpTest : public CutLogTest,
+                       public testing::WithParamInterface<
+                           bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CutLogDumpTest, TheDumpIsNotedAndCutOff) {
+  EXPECT_EQ(Cut(GetParam().input, kOneLine), "a\n");
   EXPECT_TRUE(Dumped());
 }
 
-// The guest runs with printk.time=1: each line of its dump has a stamp.
-TEST_F(CutLogTest, TheDumpIsNotedThroughTheKernelsStamps) {
-  constexpr std::string_view kLog =
-      "a\n^_[   48.735600] sysrq: Show State\n"
-      "[   48.743762] task:x state:S\n";
-  EXPECT_EQ(Cut(kLog, kOneLine), "a\n");
-  EXPECT_TRUE(Dumped());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CutLogDumpTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "TheDumpIsNotedWhenTheKernelsLinesCameAfterTheLimit",
+            "a\nsysrq: Show State\ntask:x state:S\n"},
+        // The guest runs with printk.time=1: each line of its dump has a stamp.
+        bedrock::NamedInput<std::string_view>{
+            "TheDumpIsNotedThroughTheKernelsStamps",
+            "a\n^_[   48.735600] sysrq: Show State\n"
+            "[   48.743762] task:x state:S\n"}),
+    bedrock::CaseName());
 
 TEST_F(CutLogTest, NoDumpNoNote) {
   EXPECT_EQ(Cut("a\nb\nc\n", kOneLine), "a\n");
@@ -1335,10 +1365,6 @@ TEST_F(CutLogTest, AGuestThatEndedByItselfWithNoDumpKeepsItsLog) {
 // The watchdog of kill mode makes the file and no note: nothing is cut.
 TEST_F(CutLogTest, ARunWithoutTheDumpersNoteIsNotCut) {
   EXPECT_EQ(Cut("a\nb\nc\n", std::nullopt), "a\nb\nc\n");
-}
-
-TEST_F(CutLogTest, ALogShorterThanTheLimitIsNotCut) {
-  EXPECT_EQ(Cut("a\n", kFarPast), "a\n");
 }
 
 // The guest that found its own deadlock (guest/deadlock.h) prints its verdict

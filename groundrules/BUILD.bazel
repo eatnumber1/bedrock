@@ -93,6 +93,7 @@ cc_test(
         ":rule_language",
         "//bedrock:status",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",

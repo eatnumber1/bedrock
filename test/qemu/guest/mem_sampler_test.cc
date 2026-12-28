@@ -31,6 +31,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gtest/gtest.h"
 
@@ -318,11 +319,16 @@ TEST_F(MemSamplerTest, AKernelThreadIsReadAgainOnlyEveryTenthSample) {
   EXPECT_EQ(peaks.samples, kFullScanEvery + 1);
 }
 
-TEST_F(MemSamplerTest, AZombieIsNotTakenForAKernelThread) {
+class MemSamplerEndedProcessTest
+    : public MemSamplerTest,
+      public testing::WithParamInterface<bedrock::NamedInput<std::string>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(MemSamplerEndedProcessTest, IsNotTakenForAKernelThread) {
   MemPeaks peaks;
   Write("uptime", "1.00 1.00\n");
   Meminfo(kIdleFigures);
-  Write("5/status", "Name:\tgone\nState:\tZ (zombie)\nPid:\t5\n");
+  Write("5/status", GetParam().input);
   Sample(proc_, 0, &peaks);
   // The pid goes to a process, which the very next sample reads.
   Write("5/status", "Name:\tbig\nState:\tR (running)\nVmHWM:\t 900 kB\n");
@@ -330,20 +336,21 @@ TEST_F(MemSamplerTest, AZombieIsNotTakenForAKernelThread) {
   EXPECT_EQ(peaks.top_name, "big:5");
 }
 
-// A process on its way out has given up its memory, so its status has no
-// VmHWM, and is no zombie yet: only the kernel's own mark, Kthread, tells it
-// from a kernel thread. Taken for one, its pid would go unread for nine
-// samples after another process got it.
-TEST_F(MemSamplerTest, AnExitingProcessIsNotTakenForAKernelThread) {
-  MemPeaks peaks;
-  Write("uptime", "1.00 1.00\n");
-  Meminfo(kIdleFigures);
-  Write("5/status", "Name:\tgoing\nState:\tR (running)\nKthread:\t0\n");
-  Sample(proc_, 0, &peaks);
-  Write("5/status", "Name:\tbig\nState:\tR (running)\nVmHWM:\t 900 kB\n");
-  Sample(proc_, 0, &peaks);
-  EXPECT_EQ(peaks.top_name, "big:5");
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, MemSamplerEndedProcessTest,
+    testing::Values(
+        bedrock::NamedInput<std::string>{
+            "AZombieIsNotTakenForAKernelThread",
+            "Name:\tgone\nState:\tZ (zombie)\nPid:\t5\n"},
+        // A process on its way out has given up its memory, so its status has
+        // no VmHWM, and is no zombie yet: only the kernel's own mark, Kthread,
+        // tells it from a kernel thread. Taken for one, its pid would go unread
+        // for nine samples after another process got it.
+        bedrock::NamedInput<std::string>{
+            "AnExitingProcessIsNotTakenForAKernelThread",
+            "Name:\tgoing\nState:\tR (running)\nKthread:\t0\n"}),
+    bedrock::CaseName());
 
 TEST_F(MemSamplerTest, RamDisksCountOnlyAsAMountOfTheirOwn) {
   constexpr size_t kFileBytes = 8192;
@@ -587,19 +594,33 @@ TEST_F(MemSamplerTest, RunningTheCalibrationGivesItsLine) {
   EXPECT_EQ(line.back(), '\n');
 }
 
-TEST_F(MemSamplerTest, TheAnnounceIsWrittenBeforeTheCalibration) {
+struct ReportStart {
+  std::string_view name;
+  bool announce;
+  std::string_view start;
+};
+
+class MemSamplerFirstLineTest
+    : public MemSamplerTest,
+      public testing::WithParamInterface<ReportStart> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(MemSamplerFirstLineTest, StartsTheReport) {
   std::ostringstream both;
-  EXPECT_TRUE(ReportFirstLine(/*announce=*/true,
+  EXPECT_TRUE(ReportFirstLine(/*announce=*/GetParam().announce,
                               /*iterations=*/3, both, both));
-  EXPECT_EQ(both.str().rfind("first\nCALIBRATION iterations=3 cpu_us=", 0), 0u);
+  EXPECT_EQ(both.str().rfind(GetParam().start, 0), 0u);
 }
 
-TEST_F(MemSamplerTest, WithoutAnAnnounceTheCalibrationIsAllThatIsWritten) {
-  std::ostringstream both;
-  EXPECT_TRUE(ReportFirstLine(/*announce=*/false,
-                              /*iterations=*/3, both, both));
-  EXPECT_EQ(both.str().rfind("CALIBRATION iterations=3 cpu_us=", 0), 0u);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, MemSamplerFirstLineTest,
+    testing::Values(
+        ReportStart{"TheAnnounceIsWrittenBeforeTheCalibration", true,
+                    "first\nCALIBRATION iterations=3 cpu_us="},
+        ReportStart{"WithoutAnAnnounceTheCalibrationIsAllThatIsWritten", false,
+                    "CALIBRATION iterations=3 cpu_us="}),
+    bedrock::CaseName());
 
 TEST_F(MemSamplerTest, AnAnnounceThatCannotBeWrittenIsReported) {
   std::ostringstream closed;

@@ -610,7 +610,7 @@ test/qemu/run_qemu_verdict_cc_test.cc|E2eRunToTheLimit|raw_syscall|2
 test/qemu/run_qemu_verdict_cc_test.cc|GuestTimeout|raw_syscall|1
 test/qemu/run_qemu_verdict_cc_test.cc|KillRun|raw_syscall|3
 test/qemu/run_qemu_verdict_cc_test.cc|SetUp|raw_syscall|3
-test/qemu/run_qemu_verdict_cc_test.cc|TEST_F|raw_syscall|6
+test/qemu/run_qemu_verdict_cc_test.cc|TEST_F|raw_syscall|4
 test/qemu/run_qemu_verdict_cc_test.cc|TearDown|raw_syscall|1
 test/qemu/run_qemu_verdict_cc_test.cc|UnitRun|raw_syscall|1
 test/qemu/run_qemu_verdict_cc_test.cc|Write|raw_syscall|3

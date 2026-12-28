@@ -16,6 +16,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gtest/gtest.h"
 #include "test/qemu/spawn.h"
@@ -192,31 +193,43 @@ TEST_F(UmlRunnerExpectTest, ANonPlainBuildPassesWhateverTheRows) {
   }
 }
 
-TEST_F(UmlRunnerExpectTest, AnUnlistedConfigurationFails) {
-  ASSERT_TRUE(WriteStringToFile(Path("e"), kCostRows).ok());
-  Outcome outcome = Run(Path("e"), "unlisted");
+struct UnmetExpectation {
+  std::string_view name;
+  std::string rows;
+  std::string build;
+  std::string_view message;
+};
+
+class UmlRunnerUnmetExpectationTest
+    : public UmlRunnerExpectTest,
+      public testing::WithParamInterface<UnmetExpectation> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UmlRunnerUnmetExpectationTest, FailsTheRun) {
+  ASSERT_TRUE(WriteStringToFile(Path("e"), GetParam().rows).ok());
+  Outcome outcome = Run(Path("e"), GetParam().build);
   EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
-  EXPECT_TRUE(
-      absl::StrContains(outcome.output, "has no rows for build unlisted"))
+  EXPECT_TRUE(absl::StrContains(outcome.output, GetParam().message))
       << outcome.output;
 }
 
-TEST_F(UmlRunnerExpectTest, APlainBuildFailsWhenTheDaemonsCountsDiffer) {
-  ASSERT_TRUE(WriteStringToFile(Path("e"),
-                                "plain | create | ms | 20\n"
-                                "plain | disk0-read | runs | 1\n"
-                                "plain | disk0-read | bytes | 4096\n"
-                                "cost | daemon | steps | 8\n"
-                                "cost | daemon | transactions | 56\n"
-                                "cost | daemon | backing_calls | 7\n")
-                  .ok());
-  Outcome outcome = Run(Path("e"), "plain");
-  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
-  EXPECT_TRUE(absl::StrContains(
-      outcome.output,
-      "\n-cost | daemon | steps | 8\n+cost | daemon | steps | 7"))
-      << outcome.output;
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, UmlRunnerUnmetExpectationTest,
+    testing::Values(
+        UnmetExpectation{"AnUnlistedConfigurationFails", std::string(kCostRows),
+                         "unlisted", "has no rows for build unlisted"},
+        UnmetExpectation{
+            "APlainBuildFailsWhenTheDaemonsCountsDiffer",
+            "plain | create | ms | 20\n"
+            "plain | disk0-read | runs | 1\n"
+            "plain | disk0-read | bytes | 4096\n"
+            "cost | daemon | steps | 8\n"
+            "cost | daemon | transactions | 56\n"
+            "cost | daemon | backing_calls | 7\n",
+            "plain",
+            "\n-cost | daemon | steps | 8\n+cost | daemon | steps | 7"}),
+    bedrock::CaseName());
 
 // A guest that hung never prints the COST-DAEMON line: the check fails.
 TEST_F(UmlRunnerExpectTest, AMissingDaemonLineFailsInPlain) {

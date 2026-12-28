@@ -13,6 +13,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/flight_filter_eval.h"
@@ -33,13 +34,32 @@ constexpr int kBusyPid = 91;
 
 std::string Filter() { return FlightSchedSwitchFilter(kRecorder); }
 
-TEST(FlightFilterTest, KeepsTheHungTasksSwitchToTheConsoleDriver) {
+struct NextTask {
+  std::string_view name;
+  int next_pid;
+  std::string next_comm;
+};
+
+class FlightFilterKeepsTest : public testing::TestWithParam<NextTask> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FlightFilterKeepsTest, TheHungTasksSwitch) {
   SwitchFields event = {.prev_pid = kHungPid,
-                        .next_pid = kKhvcdPid,
+                        .next_pid = GetParam().next_pid,
                         .prev_comm = std::string(kFlightHungComm),
-                        .next_comm = "khvcd"};
+                        .next_comm = GetParam().next_comm};
   EXPECT_THAT(FilterAdmits(Filter(), event), IsOkAndHolds(true));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, FlightFilterKeepsTest,
+    testing::Values(NextTask{"KeepsTheHungTasksSwitchToTheConsoleDriver",
+                             kKhvcdPid, "khvcd"},
+                    NextTask{"KeepsTheHungTasksSwitchToTheRecorder", kRecorder,
+                             "flight_recorder"},
+                    NextTask{"KeepsAnOrdinarySwitch", kBusyPid, "run"}),
+    bedrock::CaseName());
 
 TEST(FlightFilterTest, DropsABusyTasksSwitchToTheConsoleDriver) {
   SwitchFields event = {.prev_pid = kBusyPid,
@@ -47,22 +67,6 @@ TEST(FlightFilterTest, DropsABusyTasksSwitchToTheConsoleDriver) {
                         .prev_comm = "run",
                         .next_comm = "khvcd"};
   EXPECT_THAT(FilterAdmits(Filter(), event), IsOkAndHolds(false));
-}
-
-TEST(FlightFilterTest, KeepsTheHungTasksSwitchToTheRecorder) {
-  SwitchFields event = {.prev_pid = kHungPid,
-                        .next_pid = kRecorder,
-                        .prev_comm = std::string(kFlightHungComm),
-                        .next_comm = "flight_recorder"};
-  EXPECT_THAT(FilterAdmits(Filter(), event), IsOkAndHolds(true));
-}
-
-TEST(FlightFilterTest, KeepsAnOrdinarySwitch) {
-  SwitchFields event = {.prev_pid = kHungPid,
-                        .next_pid = kBusyPid,
-                        .prev_comm = std::string(kFlightHungComm),
-                        .next_comm = "run"};
-  EXPECT_THAT(FilterAdmits(Filter(), event), IsOkAndHolds(true));
 }
 
 TEST(FlightFilterTest, DropsTheRecordersOwnSwitches) {

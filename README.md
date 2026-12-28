@@ -45,6 +45,7 @@ table says otherwise. The header has the details.
 | Target | What it is for |
 | --- | --- |
 | `assert_ok_and_assign` | `ASSERT_OK_AND_ASSIGN` |
+| `case_name` | `CaseName`, which names the instances of a `TEST_P` by their parameter's `name`, and `NamedInput`, a parameter of one value |
 | `files` | Reads, writes, lists and removes files. Also a device-mapper device (`dm_device.h`) |
 | `process` | Runs commands, and makes user namespaces |
 | `syscalls_extra` | Wrappers of the system calls that only tests make |

@@ -7,6 +7,7 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -29,19 +30,39 @@ std::vector<std::string> Problems(std::string_view path,
       path, absl::StrReplaceAll(text, {{"NOLINT-", "NOLINT"}}));
 }
 
-TEST(SuppressionProblemsTest, OneWithItsChecksAndAReasonHasNone) {
-  EXPECT_THAT(
-      Problems("dcfs/g.cc",
-               "int a;  // NOLINT(misc-a): the linker resolves this name\n"
-               "// The linker resolves this name, so it is external.\n"
-               "// NOLINTNEXTLINE(misc-a,misc-b)\n"
-               "int b;\n"
-               "// A macro cannot take the braces the check wants.\n"
-               "int c;  // NOLINT-BEGIN(bugprone-x.y)\n"
-               "int d;  /* NOLINT(misc-a) the macro needs it here */\n"
-               "// NOLINT-END\n"),
-      IsEmpty());
+struct AcceptedSource {
+  std::string_view name;
+  std::string_view path;
+  std::string_view text;
+};
+
+class AcceptedSuppressionTest : public testing::TestWithParam<AcceptedSource> {
+};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(AcceptedSuppressionTest, HasNoProblem) {
+  EXPECT_THAT(Problems(GetParam().path, GetParam().text), IsEmpty());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, AcceptedSuppressionTest,
+    testing::Values(
+        AcceptedSource{
+            "OneWithItsChecksAndAReasonHasNone", "dcfs/g.cc",
+            "int a;  // NOLINT(misc-a): the linker resolves this name\n"
+            "// The linker resolves this name, so it is external.\n"
+            "// NOLINTNEXTLINE(misc-a,misc-b)\n"
+            "int b;\n"
+            "// A macro cannot take the braces the check wants.\n"
+            "int c;  // NOLINT-BEGIN(bugprone-x.y)\n"
+            "int d;  /* NOLINT(misc-a) the macro needs it here */\n"
+            "// NOLINT-END\n"},
+        AcceptedSource{"OneInALiteralIsNone", "dcfs/s.cc",
+                       "const char *a = \"// NOLINT\";\n"
+                       "const char *b = R\"(\n// NOLINT\n)\";\n"
+                       "const char *d = \"a \\\" NOLINT\";\n"}),
+    bedrock::CaseName());
 
 TEST(SuppressionProblemsTest, TheReasonMayEndABlockCommentAbove) {
   EXPECT_THAT(Problems("dcfs/g.cc",
@@ -72,14 +93,6 @@ TEST(SuppressionProblemsTest, NamesEachOneWithoutThem) {
                   StartsWith("dcfs/b.cc:3: "), StartsWith("dcfs/b.cc:4: "),
                   StartsWith("dcfs/b.cc:6: "), StartsWith("dcfs/b.cc:8: "),
                   StartsWith("dcfs/b.cc:9: ")));
-}
-
-TEST(SuppressionProblemsTest, OneInALiteralIsNone) {
-  EXPECT_THAT(Problems("dcfs/s.cc",
-                       "const char *a = \"// NOLINT\";\n"
-                       "const char *b = R\"(\n// NOLINT\n)\";\n"
-                       "const char *d = \"a \\\" NOLINT\";\n"),
-              IsEmpty());
 }
 
 // clang-tidy honours it.
