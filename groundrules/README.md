@@ -142,6 +142,9 @@ The checks of C and C++ code are:
   comment on [why its keys stay put](/docs/rules/style/hash-table-choice.md);
 - `nodiscard_on_status`: `[[nodiscard]]` on a function that
   [returns a Status](/docs/rules/style/nodiscard.md);
+- `shared_ownership_without_reason`: a `std::shared_ptr`, or what makes one, with
+  no comment on [why one owner is not
+  enough](/docs/rules/style/shared-ownership.md);
 - `unsafe_buffer_pragma`: a pragma that silences `-Wunsafe-buffer-usage`
   [in place of SpanOf](/docs/rules/style/span-of-factory.md);
 - `variant_tests`: a test that differs [only in its

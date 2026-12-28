@@ -590,6 +590,11 @@
   an author may keep the neighbour tests. A test suite should run an expensive
   setup once. A test must not observe an earlier test. When: You add a test
   whose setup another test has, or tests that boot a guest or fill a cache.
+- [One owner, not shared ownership](/docs/rules/style/shared-ownership.md): An
+  object should have a single owner. Code should pass a borrowed object as a
+  reference. Each use of shared ownership must carry a comment. The comment of
+  shared ownership must state the reason. An immutable object must not be the
+  reason of shared ownership.
 - [The signature says whether a call can fail](/docs/rules/style/signature-says-can-fail.md):
   The wrapper of a fallible syscall must return an `absl::Status` or a
   `StatusOr`. The wrapper of an infallible syscall must not return an
