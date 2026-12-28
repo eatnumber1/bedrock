@@ -237,6 +237,8 @@ Those of the whole tree are:
   [binary](/docs/rules/style/no-binary-blobs.md). A row for one says when russ
   approved it: "russ, " and the date;
 - `rule_links`: a rule file or AGENTS.md links a file that does not exist;
+- `shell_in_rules`: a genrule whose command is more than [one
+  statement](/docs/rules/style/cpp-over-shell.md), or a call of `run_shell`;
 - `source_checks_on`: the project's `.bazelrc` lacks the line given above;
 - `spdx_licenses`: a source that does not
   [name its licence](/docs/rules/licenses/spdx-licenses.md) on its first line.

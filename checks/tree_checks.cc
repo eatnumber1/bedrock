@@ -18,6 +18,7 @@
 #include "checks/licence_checks.h"
 #include "checks/line_citations.h"
 #include "checks/rule_links.h"
+#include "checks/rule_shell.h"
 #include "checks/source_checks.h"
 #include "checks/source_checks_on.h"
 #include "checks/source_tree.h"
@@ -52,6 +53,7 @@ std::vector<TreeCheck> Checks() {
       TreeCheck{.name = kRefusalClause, .run = RefusalClause},
       TreeCheck{.name = kRepoLineCitations, .run = RepoLineCitations},
       TreeCheck{.name = kRuleLinks, .run = RuleLinks},
+      TreeCheck{.name = kShellInRules, .run = ShellInRules},
       TreeCheck{.name = kSourceChecksOn, .run = SourceChecksOn},
       TreeCheck{.name = kSpdxLicenses, .run = SpdxLicenses},
       TreeCheck{.name = kStyleFindingsLast, .run = StyleFindingsLast},
