@@ -358,6 +358,31 @@ cc_test(
     ],
 )
 
+# A hash table that grows a few entries at a time.
+cc_library(
+    name = "steady_map",
+    hdrs = ["steady_map.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+    ],
+)
+
+cc_test(
+    name = "steady_map_test",
+    size = "small",
+    srcs = ["steady_map_test.cc"],
+    deps = [
+        ":steady_map",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/random",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The factory that makes a std::span of a pointer and a count somebody else
 # gives us (the one use of the unsafe_buffer_usage pragma), and the copies
 # of a struct in and out of a byte span.

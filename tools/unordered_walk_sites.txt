@@ -84,3 +84,6 @@ bedrock/errno.cc|NameToErrnoTable(absl::flat_hash_map)|unordered_walk|1
 # (the invariant checker's CollectSorted, a fake bookkeeping's copy read
 # only by those same callers, a count) take no order from it
 # a count of the entries that hold a descriptor: addition has no order
+# where the moves into the next table start: all of them go there, and a move
+# returns nothing: no order
+bedrock/steady_map.h|Renew(old_)|unordered_walk|1
