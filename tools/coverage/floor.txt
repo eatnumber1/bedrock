@@ -22,7 +22,6 @@ unmeasured bedrock/proof/crux_module_main.cc
 unmeasured bedrock/proof/crux_run_main.cc
 unmeasured bedrock/proof/replaced_names_main.cc
 unmeasured bedrock/proof/verdict_main.cc
-unmeasured bedrock/termination_signals.cc
 unmeasured bedrock/tsan_fork.cc
 unmeasured tools/base/progress.cc
 unmeasured tools/base/stress_phase.cc

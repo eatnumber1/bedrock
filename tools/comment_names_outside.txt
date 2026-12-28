@@ -8,7 +8,6 @@ AnFsuidMovesTheFilesystemCapabilitiesAlone	dircachefs, test/qemu/guest/kernel_fa
 AnIoUringWorkerIsTheOneItsFlagsName	dircachefs, test/qemu/guest/kernel_facts_caller_syscall_test.cc
 AnOpenGoesOnAfterItsRegistrationEnds	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 AnUnmappedOwnersAccessTimeDoesNotMove	dircachefs, test/qemu/guest/kernel_facts_clock_test.cc
-AnotherSignalsEintrEndsOnlyTheWait	fusewire, fusewire/guest/session_loop_test.cc
 AppendFactsTest	dircachefs, test/qemu/guest/kernel_facts_ext4_append_test.cc
 AsCaller	dircachefs, dcfs/as_caller.h
 AsCallerWithCapFsetidOf	dircachefs, dcfs/as_caller.h
@@ -57,7 +56,6 @@ RenameDiffCounterTest	dircachefs, test/qemu/guest/rename_diff_test.cc
 RunAsCaller	dircachefs, dcfs/as_caller.h
 RunDaemon	dircachefs, dcfs/main.cc
 RunDueSyncPoint	dircachefs, dcfs/dir_cache_fs.h
-SessionLoop	fusewire, fusewire/session_loop.h
 SetAttrFd	dircachefs, dcfs/backing.h
 SetTidNamesTheInnermostNamespaceFirst	dircachefs, test/qemu/guest/kernel_facts_proc_test.cc
 SetidFactsTest	dircachefs, test/qemu/guest/kernel_facts_test.cc
@@ -68,7 +66,6 @@ StoppedFilesystemFactsTest	dircachefs, test/qemu/guest/kernel_facts_shutdown_tes
 SuidgidClearedByWrite	dircachefs, dcfs/backing.cc
 SymlinkFactsTest	dircachefs, test/qemu/guest/kernel_facts_proc_test.cc
 TheCapabilityIsCheckedBeforeTheFlagIsRead	dircachefs, test/qemu/guest/kernel_facts_shutdown_test.cc
-TheFlagNamesTheSignalsWhoseHandlerSetsIt	fusewire, fusewire/guest/session_loop_test.cc
 TheFlagSaysWhatIsWrittenBeforeTheStop	dircachefs, test/qemu/guest/kernel_facts_shutdown_test.cc
 TheKernelsOfferIsTheRecordedOne	fusewire, kernel/facts/kernel_facts_fuse_init_test.cc
 TypedefCase	clang-tidy, readability-identifier-naming
