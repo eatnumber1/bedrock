@@ -10,6 +10,7 @@ layout: bullet
 title: One owner, not shared ownership
 index: style
 index_order: 241
+index_text: An object has one owner and is passed by reference; shared ownership carries a comment with its reason, and data that never changes is none (russ, 2026-12-28).
 ---
 
 An object should have a single owner. Code should pass a borrowed object as a
