@@ -32,6 +32,12 @@ load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
 load("//tools:run_program.bzl", "run_program")
 load("//tools:style_checks.bzl", "style_findings_here")
 
+# A script that no program of the machine may run.
+exports_files(
+    ["guest/programs.sh"],
+    visibility = ["//test/checks:__pkg__"],
+)
+
 # Referenced cross-package by qemu_cc_test.bzl (loaded from dcfs/BUILD.bazel
 # and any other package with unit tests) to build each test's own initramfs.
 exports_files([

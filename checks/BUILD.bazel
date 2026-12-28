@@ -5,6 +5,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 load(":defs_test.bzl", "source_checks_read")
+load(":host_programs.bzl", "host_programs_allowed")
 
 package(features = ["layering_check"])
 
@@ -981,6 +982,15 @@ cc_test(
 label_flag(
     name = "exceptions",
     build_setting_default = ":no_exceptions.txt",
+    visibility = ["//visibility:public"],
+)
+
+# The packages and the targets that may use a program of the host, as
+# refused_host_programs (host_programs.bzl) takes them. A project names its own in
+# its .bazelrc, one to a line.
+host_programs_allowed(
+    name = "host_programs_allowed",
+    build_setting_default = [],
     visibility = ["//visibility:public"],
 )
 
