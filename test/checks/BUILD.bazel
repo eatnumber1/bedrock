@@ -377,6 +377,7 @@ flags_refused(
             "@@mixed+//:include/bsd.h": "BSD-2-Clause",
             "@@mixed+//:lib": "AGPL-3.0-only",
             "@@mpl+": "MPL-2.0",
+            "@@nobodys+": "LicenseRef-Public-Domain",
             "@@uapi+": "GPL-2.0 WITH Linux-syscall-note",
         },
         exempt = {
@@ -406,6 +407,7 @@ flags_refused(
             "@@mpl+//:a",
             "which is MPL-2.0, and nobody judged that; fix: ",
         ),
+        "code_that_nobody_owns": ("@@nobodys+//:a", ""),
         "the_kernels_headers": ("@@uapi+//:a.h", ""),
         "a_repository_that_is_exempt": ("@@build+//a:b", ""),
         "the_longest_start_holds": ("@@mixed+//:include/bsd.h", ""),
