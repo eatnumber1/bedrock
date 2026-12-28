@@ -40,6 +40,7 @@ accept|syscall|the kernel's work, which //tools/blocking looks at
 accept|close|as syscall
 accept|eventfd_read|as syscall
 accept|eventfd_write|as syscall
+accept|fcntl64|as syscall
 accept|fdatasync|as syscall
 accept|fsync|as syscall
 accept|fstat|as syscall
@@ -54,8 +55,11 @@ accept|poll|as syscall
 accept|pread|as syscall
 accept|preadv|as syscall
 accept|preadv2|as syscall
+accept|preadv64v2|as syscall
 accept|pwrite|as syscall
 accept|pwritev|as syscall
+accept|pwritev2|as syscall
+accept|pwritev64v2|as syscall
 accept|read|as syscall
 accept|readv|as syscall
 accept|renameat|as syscall
@@ -97,6 +101,7 @@ accept|absl::StatusCodeToString|the text of an error
 accept|absl::cord_internal::*|the payload of an error
 accept|absl::status_internal::*|the text of an error
 accept|bedrock::ErrnoToStatus|the text of an error
+accept|bedrock::GetErrnoFromStatus|a look for the name of an errno, which is short
 accept|bedrock::StatusToErrno|the text of an error
 
 # What formats a number or a short name. A text of any length that is given to
