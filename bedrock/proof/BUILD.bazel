@@ -871,6 +871,48 @@ cc_library(
     ]
 ]
 
+# The copies of stubs.cc (5) put each byte where C says.
+[
+    (
+        cc_library(
+            name = "moves_%s_lib" % name,
+            srcs = ["proof_only/harness_moves.cc"],
+            local_defines = ["BEDROCK_PROOF"],
+            tags = NOT_BUILT_NATIVELY,
+            deps = [":proved_test"],
+        ),
+        bitcode(
+            name = "moves_%s_bc" % name,
+            dep = ":moves_%s_lib" % name,
+            only_needed = True,
+            overrides = [
+                ":proved_test_stubs",
+                ":stubs",
+            ],
+        ),
+        crux_module(
+            "moves_%s_module" % name,
+            ":moves_%s_bc" % name,
+            extract = False,
+        ),
+        crux_run(
+            "moves_%s_crux" % name,
+            ":moves_%s_module" % name,
+            entry = "proof_Moves_" + entry,
+            strategy = "always-merge",
+        ),
+        verdict_test(
+            "moves_%s_proof_test" % name,
+            "moves_" + name,
+            ["merged"],
+        ),
+    )
+    for name, entry in [
+        ("move", "AMoveMayOverlap"),
+        ("copy", "ACopyIsToAnotherPlace"),
+    ]
+]
+
 # What a status of errno_stubs cannot answer is red.
 [
     (
