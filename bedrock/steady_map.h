@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
 
@@ -51,8 +52,10 @@ class SteadyMap {
     return found == old_.end() ? nullptr : &found->second;
   }
 
-  // The value of `key`, a Value() if it had none.
-  Value &operator[](const Key &key) {
+  // The value of `key`, a Value() if it had none. It and Renew have loops in
+  // Abseil that a user's proof of bounded work (tools/bounded) has to accept by
+  // the function's name, so neither is ever part of its caller.
+  ABSL_ATTRIBUTE_NOINLINE Value &operator[](const Key &key) {
     if (Value *found = Find(key)) return *found;
     MoveSome();
     if (room_ == 0) Renew();
@@ -97,7 +100,7 @@ class SteadyMap {
   }
 
   // Makes a table with room for all that there are and as many again.
-  void Renew() {
+  ABSL_ATTRIBUTE_NOINLINE void Renew() {
     // Not a move: with a sanitizer Abseil may hash all entries again then.
     old_.swap(table_);
     next_ = old_.begin();

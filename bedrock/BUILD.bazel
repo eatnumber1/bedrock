@@ -387,6 +387,7 @@ cc_library(
     hdrs = ["steady_map.h"],
     visibility = ["//visibility:public"],
     deps = [
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/container:flat_hash_map",
     ],
