@@ -132,6 +132,8 @@ co::Task OrdinaryCode(std::string text) {
     co_return 0;
   }
   std::string formatted = absl::StrFormat("%d %s", *words, text);
+  // Shared with the callback only to show that a std::shared_ptr's own code
+  // passes.
   auto shared = std::make_shared<std::string>(std::move(formatted));
   absl::AnyInvocable<int()> size = [shared] {
     return static_cast<int>(shared->size());

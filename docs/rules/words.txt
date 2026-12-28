@@ -78,6 +78,7 @@ term block comment : comment
 term blocks
 term boolean
 term borrowed descriptor
+term borrowed object : object
 term boundary
 term branch
 term brief
@@ -143,6 +144,7 @@ term commit subject
 term compile time
 term complexity
 term component
+term condition variable
 term conditional
 term configuration
 term connection
@@ -347,6 +349,7 @@ term image
 term important field
 term imported source file
 term impossible case
+term immutable object : object
 term include block
 term indirect dependency
 term infallible syscall
@@ -419,6 +422,7 @@ term live object
 term load
 term local style rule
 term local value
+term lock
 term lock order
 term log
 term log line
@@ -664,6 +668,7 @@ term setup
 term several calls
 term sharded test
 term shared list
+term shared ownership
 term shared state
 term shebang
 term shell
@@ -680,6 +685,7 @@ term simple shell command
 term simplest design
 term single commit
 term single dependency
+term single owner
 term single parameterized test
 term single syscall
 term single test target
