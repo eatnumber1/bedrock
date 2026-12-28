@@ -99,6 +99,11 @@ class BlockingPool {
   // Takes `work` back. False when its call has begun, or was never submitted.
   bool Withdraw(Work &work) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_);
 
+  // Whether work waits for a call to return, which it does only where the
+  // system has refused a thread. A call that has more to do returns then, and
+  // submits the rest: what waits is taken in the order in which it came.
+  bool LacksThreads() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_);
+
  private:
   // Of a call that Submit got, and of a thread that is bound to none.
   static constexpr int kNoCpu = -1;

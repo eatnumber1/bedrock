@@ -7,6 +7,7 @@ state. A test that runs the code sees some of those orders.
 | Model | What it covers |
 | --- | --- |
 | [blocking_pool.tla](blocking_pool.tla) | When a thread of a [BlockingPool](/bedrock/blocking_pool.md) starts, sleeps, is woken and ends. [MCblocking_pool.tla](MCblocking_pool.tla) has the values for its constants |
+| [compute_queue.tla](compute_queue.tla) | When a task of a [ComputeQueue](/bedrock/compute_queue.h) starts, runs, is withdrawn and gives its room back. [MCcompute_queue.tla](MCcompute_queue.tla) has the values for its constants |
 
 Each step names the function that it stands for. Who changes such a function
 changes the model in the same commit: nothing compares the two.
@@ -32,12 +33,33 @@ explains TLA+ in five minutes.
 | `pool_refused` | A system that may refuse each thread after the first, or its umask |
 | `pool_shrinks` | Time that passes |
 
+## What has to hold of the compute queue
+
+| Property | In words |
+| --- | --- |
+| `WithinLimits` | The tasks of one urgency and of those below it take no more than its limit together, so the rest is free for the more urgent. One alone may take more |
+| `RoomIsUsed` | The next task waits only for as long as there is no room for it |
+| `InOrder` | Of one urgency, none starts before one that came earlier |
+| `EveryTaskRuns` | What is submitted runs in the end, if no more comes. Here that is so because there are few tasks: while more urgent ones keep coming, one may wait for ever |
+| `EndEnds`, `NoneLeft` | The destructor returns once all have run |
+| `CountsRight`, `TypeOK` | What the queue counts is what runs, and the model itself is right |
+
+`compute_mixed` has tasks of different sizes, one larger than its limit.
+`compute_each` has all three urgencies, with room for one task at a time.
+
+## Mistakes that they find
+
 A model that finds nothing may be one that cannot. So it has mistakes that it is
 given one at a time, by the constant `Mistake`, and a test that TLC finds each.
 [BUILD.bazel](BUILD.bazel) lists them.
 
 ## What is not modelled
 
+- More than 5 tasks. Which one starts is also proved of the code
+  (`bedrock/line_proof`), for limits and sizes that may be anything.
+- When the pool lacks threads for a compute queue: a thread may hand its next
+  task on at any time. That it does so when others wait for it is tested
+  (`bedrock/compute_queue_test.cc`).
 - More than 3 works and 6 threads.
 - On which CPU a thread sleeps, and so which one is woken: the model wakes any.
 - That few threads start for short calls: how many is a matter of speed

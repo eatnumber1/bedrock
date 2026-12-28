@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The proof of //bedrock:compute_line. A package apart, because all that a proof
+# builds is testonly.
+load("@rules_cc//cc:defs.bzl", "cc_test")
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+# The test, and the proof of the same file.
+cc_test(
+    name = "compute_line_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["compute_line_test.cc"],
+    deps = [
+        ":compute_line_named",
+        ":compute_line_sum_named",
+        "//bedrock:compute_line",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "compute_line",
+    plants = [
+        planted(
+            name = "one_too_many",
+            src = "//bedrock:compute_line.cc",
+            check = "started == expected",
+            library = "//bedrock:compute_line",
+            new = "running_.tasks <= limit.tasks",
+            old = "running_.tasks < limit.tasks",
+        ),
+        planted(
+            name = "memory_forgotten",
+            src = "//bedrock:compute_line.cc",
+            check = "started == expected",
+            library = "//bedrock:compute_line",
+            new = "static_cast<void>(bytes);",
+            old = "running_.bytes -= bytes;",
+        ),
+        planted(
+            name = "others_pass_by",
+            src = "//bedrock:compute_line.cc",
+            check = "started == expected",
+            library = "//bedrock:compute_line",
+            new = "if (!HasRoomFor(*next)) continue;",
+            old = "if (!HasRoomFor(*next)) return nullptr;",
+        ),
+        planted(
+            name = "alone_waits",
+            src = "//bedrock:compute_line.cc",
+            check = "alone_starts",
+            library = "//bedrock:compute_line",
+            new = "if (running_.tasks == 0) return false;",
+            old = "if (running_.tasks == 0) return true;",
+        ),
+        planted(
+            name = "sum_too_large",
+            src = "//bedrock:compute_line.cc",
+            check = "started == expected",
+            library = "//bedrock:compute_line",
+            new = "limit.bytes >= running_.bytes + entry.bytes;",
+            old = "HasMemoryFor(entry.bytes, limit.bytes);",
+        ),
+    ],
+    sometimes = [
+        "started != nullptr && running.tasks == 0",
+        "started != nullptr && running.tasks > 0",
+        "started == nullptr && first != nullptr",
+    ],
+    source = "compute_line_test.cc",
+    test = "ComputeLineTest.TheMostUrgentStartsIfThereIsRoom",
+    deps = [
+        "//bedrock:compute_line",
+        "@googletest//:gtest",
+    ],
+)
+
+proof(
+    name = "compute_line_sum",
+    plants = [
+        planted(
+            name = "only_the_last_counts",
+            src = "//bedrock:compute_line.cc",
+            check = "starts == should_start",
+            library = "//bedrock:compute_line",
+            new = "running_.bytes = next->bytes;",
+            old = "running_.bytes += next->bytes;",
+        ),
+        planted(
+            name = "others_forgotten",
+            src = "//bedrock:compute_line.cc",
+            check = "starts == should_start",
+            library = "//bedrock:compute_line",
+            new = "running_.bytes = bytes - bytes;",
+            old = "running_.bytes -= bytes;",
+        ),
+    ],
+    sometimes = [
+        "running.tasks == 2",
+        "running.tasks == 3",
+    ],
+    source = "compute_line_test.cc",
+    test = "ComputeLineTest.TheMemoryOfAllThatRunIsAddedUp",
+    deps = [
+        "//bedrock:compute_line",
+        "@googletest//:gtest",
+    ],
+)
+
+style_findings_here()
