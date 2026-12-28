@@ -7,9 +7,10 @@
 #include <optional>
 #include <random>
 #include <utility>
+#include <vector>
 
 #include "absl/base/nullability.h"
-#include "absl/container/flat_hash_map.h"
+#include "absl/container/btree_map.h"
 #include "absl/random/random.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -19,6 +20,7 @@ namespace {
 
 using ::testing::Eq;
 using ::testing::Le;
+using ::testing::SizeIs;
 
 template <typename Number>
 class SteadyMapOfTest : public testing::Test {};
@@ -27,7 +29,7 @@ class SteadyMapOfTest : public testing::Test {};
 using Numbers = testing::Types<uint32_t, uint64_t>;
 TYPED_TEST_SUITE(SteadyMapOfTest, Numbers);
 
-// Takes each of the three calls many times, in any order and with any key.
+// Makes each of the calls many times, in any order and with any key.
 //
 // No proof tried: crux would have to run the code of absl::flat_hash_map, with
 // its vector instructions and a hash that mixes every bit of a key.
@@ -40,11 +42,13 @@ TYPED_TEST(SteadyMapOfTest, HoldsWhatAPlainMapHolds) {
   constexpr TypeParam kOneWay = 1000;
   // Of this many calls one goes the other way.
   constexpr int kOneIn = 4;
+  // chosen: a walk takes as long as many calls.
+  constexpr TypeParam kWalkedEach = 97;
   // chosen: any number, but the same each time, so that a failure comes again.
   constexpr int kSeed = 20261228;
   absl::BitGen random(std::seed_seq{kSeed});
   SteadyMap<TypeParam, TypeParam> map;
-  absl::flat_hash_map<TypeParam, TypeParam> plain;
+  absl::btree_map<TypeParam, TypeParam> plain;
   for (TypeParam call = 1; call <= kCalls; ++call) {
     TypeParam key = absl::Uniform(random, TypeParam{0}, kKeys);
     bool grows = call / kOneWay % 2 == 0;
@@ -63,6 +67,15 @@ TYPED_TEST(SteadyMapOfTest, HoldsWhatAPlainMapHolds) {
     const TypeParam *found = std::as_const(map).Find(other);
     ASSERT_THAT(found != nullptr, Eq(held != plain.end()));
     if (found != nullptr) ASSERT_THAT(*found, Eq(held->second));
+    if (call % kWalkedEach != 0) continue;
+    std::vector<std::pair<TypeParam, TypeParam>> walked;
+    map.ForEach([&walked](TypeParam at, TypeParam value) {
+      walked.emplace_back(at, value);
+    });
+    ASSERT_THAT(walked, SizeIs(plain.size()));
+    absl::btree_map<TypeParam, TypeParam> walked_map(walked.begin(),
+                                                     walked.end());
+    ASSERT_THAT(walked_map, Eq(plain));
   }
 }
 
