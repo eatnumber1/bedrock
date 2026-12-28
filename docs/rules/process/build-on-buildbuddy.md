@@ -51,5 +51,6 @@ forgotten option away from sending it.
 
 A target that needs many CPUs takes its `exec_properties` from `remote_cpus`
 (tools/remote_cpus.bzl). BuildBuddy passes over `EstimatedCPU` where it is alone
-and sizes the task by a guess, so the aspect of
-[the checks](/groundrules/README.md) refuses that.
+and sizes the task by a guess, so the aspect of [the
+checks](https://github.com/eatnumber1/bedrock/blob/main/groundrules/README.md)
+refuses that.
