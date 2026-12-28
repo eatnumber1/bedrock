@@ -9,6 +9,8 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -17,6 +19,7 @@
 #include "test/qemu/environment.h"
 #include "test/qemu/guest/init_programs.h"
 #include "test/qemu/guest/init_ram_disks.h"
+#include "test/qemu/guest/init_report.h"
 #include "test/qemu/guest/init_systemd.h"
 #include "test/qemu/guest/init_tools.h"
 
@@ -29,6 +32,7 @@ using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::Not;
 using ::testing::Pair;
 
 InitTools HostTools() { return {"/bin", Environment()}; }
@@ -190,6 +194,58 @@ TEST_F(InstallSystemdTestTest, ARebootKeepsWhatTheTestWrote) {
   EXPECT_THAT(ReadFileToString(Path("/etc/fstab")), IsOkAndHolds("a line\n"));
   EXPECT_THAT(ReadFileToString(Path(kUnit)),
               IsOkAndHolds(HasSubstr("guest_init other.sh\n")));
+}
+
+// A directory with programs of the host under the names of a guest's.
+class RunUnderSystemdTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(programs_, MakeTempDirectory(testing::TempDir(), "p"));
+    ASSERT_THAT(Link("true", "systemctl"), IsOk());
+  }
+  void TearDown() override { RemoveAll(programs_); }
+
+  absl::Status Link(std::string_view program, std::string_view name) {
+    return BackingSymlinkat(absl::StrCat("/bin/", program), DirFd::kCwd,
+                            absl::StrCat(programs_, "/", name));
+  }
+  const std::string &programs() const { return programs_; }
+  // What the console says.
+  std::string Run(const std::string &test) {
+    testing::internal::CaptureStdout();
+    EXPECT_THAT(RunUnderSystemd({test},
+                                Environment::FromAssignments(
+                                    {absl::StrCat("PATH=", programs_)}),
+                                programs_),
+                IsOk());
+    return testing::internal::GetCapturedStdout();
+  }
+
+ private:
+  std::string programs_;
+};
+
+TEST_F(RunUnderSystemdTest, TheVerdictIsTheTests) {
+  ASSERT_THAT(Link("true", "mem_sampler"), IsOk());
+  EXPECT_THAT(Run("/bin/true"), HasSubstr("ALL-TESTS-PASSED\n"));
+  EXPECT_THAT(Run("/bin/false"), HasSubstr("TEST-FAILED\n"));
+}
+
+// Without a verdict and a reboot the guest would stand until its time limit.
+TEST_F(RunUnderSystemdTest, ATestThatCannotRunHasFailed) {
+  EXPECT_THAT(Run("/bin/true"),
+              AllOf(HasSubstr("init: "), HasSubstr("TEST-FAILED\n"),
+                    Not(HasSubstr("ALL-TESTS-PASSED"))));
+}
+
+TEST_F(RunUnderSystemdTest, ALineOfAnEarlierSamplerIsNotReported) {
+  ASSERT_THAT(Link("true", "mem_sampler"), IsOk());
+  std::string line = absl::StrCat(testing::TempDir(), "/memory_line");
+  ASSERT_THAT(WriteStringToFile(line, "MEM of the boot\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(MemorySampler sampler,
+                       MemorySampler::Start({programs(), Environment()}, line,
+                                            /*slow=*/false, {}));
+  EXPECT_EQ(sampler.LastLine(), "");
 }
 
 }  // namespace

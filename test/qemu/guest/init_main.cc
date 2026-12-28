@@ -475,8 +475,9 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv,
   if (dcfs::syscalls::getpid() != 1) {
     std::span<char *absl_nonnull> words =
         dcfs::SpanOf(argv, static_cast<size_t>(argc)).subspan(1);
-    absl::Status ran = dcfs::RunUnderSystemd({words.begin(), words.end()},
-                                             std::move(environment));
+    absl::Status ran =
+        dcfs::RunUnderSystemd({words.begin(), words.end()},
+                              std::move(environment), dcfs::kInstalledPrograms);
     if (!ran.ok()) dcfs::Say(absl::StrFormat("init: %v", ran));
     return ran.ok() ? 0 : 1;
   }
