@@ -13,6 +13,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "bedrock/fd.h"
 #include "test/qemu/environment.h"
 
 namespace dcfs {
@@ -28,6 +29,9 @@ void SayError(std::string_view line);
 
 // A size of a disk in bytes: a number with an optional K, M or G.
 absl::StatusOr<int64_t> ParseDiskSize(std::string_view text);
+
+// Writes all of `text` at the position of `fd`.
+absl::Status WriteAll(const FileDescriptor &fd, std::string_view text);
 
 // Appends the file at `path` to the one at `to`, which is made if missing.
 absl::Status AppendFile(std::string_view path, std::string_view to);

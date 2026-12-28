@@ -120,6 +120,14 @@ in 1.6 s under TCG, bzImage 4.7 MB; 6.12.122 in 1.7 s, 4.5 MB.
 two, which have FUSE over io_uring and which nobody maintains any more. They are
 for what is to work from 6.14 on, and come from `releases.txt`.
 
+`0011-x86-tsc-rate-of-a-resumed-guest.patch` is for a guest that was saved on one
+machine and resumes on another, whose TSC may have another rate
+([Guests from a snapshot](/test/qemu/README.md#guests-from-a-snapshot)). The kernel
+measures the rate once, when it boots, and refuses a later change. The patch adds the
+parameter `tsc.resumed_khz`, which can be written once. It registers the clock
+`tsc-resumed` with the new rate, and time goes on from where it was. A kernel that is
+not told of a rate behaves as without the patch.
+
 An x86-64 kernel always builds objtool (`HAVE_STATIC_CALL_INLINE` selects it),
 which links libelf: the kernel links the static `libelf.a`, `libz.a` and
 `libzstd.a` of `//third_party/debian:trixie_host_tree` (`libelf-dev`,

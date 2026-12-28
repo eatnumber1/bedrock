@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
@@ -26,10 +27,12 @@ std::string KernelWord(std::string_view cmdline, std::string_view name);
 // Makes the directory `path` and those above it that are missing.
 absl::Status MakeDirectories(std::string_view path);
 
-// Where the output of a program goes, and where it starts.
+// Where a program starts, what it reads and where its output goes.
 struct ToolSetting {
   std::string output = {};     // a file, made or emptied; empty: the console
   std::string directory = {};  // empty: this process's
+  // Its standard input, from where the file stands; null: this process's.
+  const FileDescriptor *absl_nullable input = nullptr;
 };
 
 struct ToolOutput {
@@ -48,6 +51,8 @@ class InitTools {
   void Export(std::string_view name, std::string_view value);
   // As Export, unless the variable has a value already.
   void ExportDefault(std::string_view name, std::string_view value);
+  // Takes a variable from every program started from now on.
+  void Remove(std::string_view name);
   std::optional<std::string> Get(std::string_view name) const;
 
   // Runs `argv` and waits for its end: its exit status, 128 and the number of

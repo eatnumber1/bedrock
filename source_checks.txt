@@ -39,6 +39,7 @@ test/qemu/guest/init_parts_test.cc | the loader script of init_programs.cc | she
 test/qemu/guest/init_programs.cc | a program reads the name that a script starts it by | shell_in_the_tree | 1
 test/qemu/guest/init_programs.h | older than the check | long_comment_blocks | 1
 test/qemu/guest/init_ram_disks.h | older than the check | step_numbers_in_comments | 1
+test/qemu/guest/init_snapshot.cc | gives the generator of a resumed guest a new key, and reads no number | unseeded_random | 1
 test/qemu/guest/mem_sampler_main.cc | older than the check | long_comment_blocks | 1
 test/qemu/guest/programs.sh | a guest script that is older than the check | shell_in_the_tree | 1
 test/qemu/guest/ram_disks.sh | a guest script that is older than the check | shell_in_the_tree | 1

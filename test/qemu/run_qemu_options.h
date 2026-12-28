@@ -34,6 +34,12 @@ struct RunQemuOptions {
   std::string keep_disks;
   std::string log_name;
   std::string flight_check;
+  // A guest that is resumed, or saved to be (README.md, "Guests from a
+  // snapshot"): the file of the saved guest, and the files of this test, which
+  // the initramfs then lacks.
+  std::string snapshot;
+  std::string save_snapshot;
+  std::string test_archive;
   std::string cmdline;  // the words of every --cmdline, joined by a space
   std::string cov_profdata;
   std::string cov_llvm_cov;

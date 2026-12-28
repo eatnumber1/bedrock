@@ -1,0 +1,74 @@
+--- a/arch/x86/kernel/tsc.c
++++ b/arch/x86/kernel/tsc.c
+@@ -6,6 +6,7 @@
+ #include <linux/sched/clock.h>
+ #include <linux/init.h>
+ #include <linux/export.h>
++#include <linux/moduleparam.h>
+ #include <linux/timer.h>
+ #include <linux/acpi_pmtmr.h>
+ #include <linux/cpufreq.h>
+@@ -1440,6 +1441,63 @@
+ 	schedule_delayed_work(&tsc_irqwork, 0);
+ 	return 0;
+ }
++
++/*
++ * The TSC of a guest that was saved on one machine and resumed on another: it
++ * goes on from the value it had, at the rate of the new machine. The rate that
++ * the boot measured is wrong from then on, and nothing in the guest measures it
++ * again. Rated above clocksource_tsc, so that registering this one replaces it.
++ */
++static struct clocksource clocksource_tsc_resumed = {
++	.name			= "tsc-resumed",
++	.rating			= 350,
++	.read			= read_tsc,
++	.mask			= CLOCKSOURCE_MASK(64),
++	.flags			= CLOCK_SOURCE_IS_CONTINUOUS |
++				  CLOCK_SOURCE_VALID_FOR_HRES,
++	.id			= CSID_X86_TSC,
++	.vdso_clock_mode	= VDSO_CLOCKMODE_TSC,
++	.enable			= tsc_cs_enable,
++	.resume			= tsc_resume,
++	.list			= LIST_HEAD_INIT(clocksource_tsc_resumed.list),
++};
++
++/*
++ * /sys/module/tsc/parameters/resumed_khz: whoever resumed the guest writes the
++ * TSC's rate here, once.
++ */
++static int tsc_set_resumed_khz(const char *val, const struct kernel_param *kp)
++{
++	static atomic_t resumed = ATOMIC_INIT(0);
++	unsigned int khz;
++	int cpu, ret;
++
++	ret = kstrtouint(val, 0, &khz);
++	if (ret)
++		return ret;
++	if (!khz || system_state != SYSTEM_RUNNING || tsc_unstable ||
++	    !boot_cpu_has(X86_FEATURE_TSC))
++		return -EINVAL;
++	if (atomic_xchg(&resumed, 1))
++		return -EBUSY;
++
++	pr_info("Resumed at %u kHz, was %u kHz\n", khz, tsc_khz);
++	tsc_khz = khz;
++	cpu_khz = khz;
++	loops_per_jiffy = DIV_ROUND_CLOSEST_ULL((u64)khz * KHZ, HZ);
++	lapic_update_tsc_freq();
++	for_each_possible_cpu(cpu) {
++		cpu_data(cpu).loops_per_jiffy = loops_per_jiffy;
++		set_cyc2ns_scale(khz, cpu, rdtsc());
++	}
++	return clocksource_register_khz(&clocksource_tsc_resumed, khz);
++}
++
++static const struct kernel_param_ops tsc_resumed_khz_ops = {
++	.set = tsc_set_resumed_khz,
++};
++module_param_cb(resumed_khz, &tsc_resumed_khz_ops, NULL, 0200);
++
+ /*
+  * We use device_initcall here, to ensure we run after the hpet
+  * is fully initialized, which may occur at fs_initcall time.

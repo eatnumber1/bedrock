@@ -14,6 +14,7 @@
 #include <linux/fs.h>
 #include <linux/loop.h>
 #include <linux/nsfs.h>
+#include <linux/random.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 
@@ -228,6 +229,15 @@ struct IoctlRequest<NS_GET_PARENT> {
   static constexpr std::string_view kName = "NS_GET_PARENT";
   using Argument = void;
   using Result = FileDescriptor;
+};
+
+// The random number generator makes its key anew from what it has collected,
+// and with it those of the CPUs (drivers/char/random.c:random_ioctl, Linux
+// v6.18).
+template <>
+struct IoctlRequest<RNDRESEEDCRNG> {
+  static constexpr std::string_view kName = "RNDRESEEDCRNG";
+  using Argument = void;
 };
 
 // A terminal (termios.h): the attributes, and TCSBRK, which takes 0 for a

@@ -24,6 +24,7 @@ exports_files([
     "0008-um-ext-bound-on-calls-without-a-step.patch",
     "0009-um-fixed-fpu-room.patch",
     "0010-um-software-perf-events.patch",
+    "0011-x86-tsc-rate-of-a-resumed-guest.patch",
     "linux.bzl",
     "nfs-0001-apply-attributes-before-installing-a-directory-delegation.patch",
     "required_options.txt",
@@ -88,6 +89,9 @@ qemu_kernel(
     name = "qemu_6_18",
     boot_test = "qemu_boot_test_6_18",
     exceptions = ["qemu/required_exceptions.txt"],
+    # 0011: a guest that resumes on another machine is told the rate that its
+    # TSC has there (test/qemu/README.md, "Guests from a snapshot").
+    patches = ["0011-x86-tsc-rate-of-a-resumed-guest.patch"],
     provides = [
         "qemu/provides.txt",
         "qemu/provides_6_14.txt",
