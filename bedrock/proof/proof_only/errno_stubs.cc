@@ -18,7 +18,11 @@
 
 #include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
+// What this file defines, Abseil declares there.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wprivate-header"
 #include "absl/status/internal/status_internal.h"
+#pragma clang diagnostic pop
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"

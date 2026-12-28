@@ -3,8 +3,6 @@
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
-package(features = ["layering_check"])
-
 # A test with no file system of its own: a GoogleTest binary that runs as root on
 # a disk of each file system, which is TEST_TMPDIR.
 [qemu_cc_test(

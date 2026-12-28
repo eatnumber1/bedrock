@@ -3,11 +3,6 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//tools:run_program.bzl", "run_program")
 load("//tools:style_checks.bzl", "style_findings")
 
-# A target of this package includes only headers of its direct deps
-# (layering_check): the feature is on for the package, so that it cannot slide
-# back while other packages wait.
-package(features = ["layering_check"])
-
 # The commands of the matchers (*.query): one check of clang-tidy each, custom
 # checks of the one clang-tidy run of every translation unit (tidy_config).
 filegroup(

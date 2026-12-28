@@ -7,10 +7,6 @@ load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
-# A target of this package includes only headers of its direct deps
-# (layering_check).
-package(features = ["layering_check"])
-
 cc_library(
     name = "allowlist",
     testonly = True,

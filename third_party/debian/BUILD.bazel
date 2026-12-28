@@ -161,6 +161,7 @@ cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -225,6 +226,7 @@ cc_test(
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -512,12 +514,14 @@ cc_test(
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -542,6 +546,7 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -558,6 +563,7 @@ cc_test(
         "//tools:script_test",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -586,6 +592,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )

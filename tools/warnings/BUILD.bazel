@@ -2,8 +2,6 @@
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//tools:style_checks.bzl", "style_findings")
 
-package(features = ["layering_check"])
-
 # A header that does not compile alone, and a source that includes it first and
 # does not compile either (the target has one only because the style lint parses
 # the headers of a target that has a source file, tools/style_checks.bzl).

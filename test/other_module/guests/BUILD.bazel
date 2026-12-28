@@ -11,8 +11,6 @@ load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
 load(":named_test.bzl", "named_test")
 
-package(features = ["layering_check"])
-
 # How long each test took here. One with no measurement yet is in `unmeasured`.
 TABLES = guest_tables(
     needs = "//guests:test_needs.txt",

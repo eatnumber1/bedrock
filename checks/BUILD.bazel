@@ -9,8 +9,6 @@ load(":defs_test.bzl", "source_checks_read")
 load(":linked_licenses.bzl", "licenses")
 load(":names_flag.bzl", "names_flag")
 
-package(features = ["layering_check"])
-
 cc_library(
     name = "confession_comments",
     srcs = ["confession_comments.cc"],
