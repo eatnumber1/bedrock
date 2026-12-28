@@ -65,7 +65,9 @@ def crux_module(
     made for crux-llvm in another way. `library` is bitcode of which what `bc`
     needs is linked with it. In every module a function copies the structs it is
     given by value (by_value.h), each line number of the source is the same
-    (ForgetLines), and what LLVM 23 writes is made what crux-llvm 0.12 reads;
+    (ForgetLines), the types of accesses are gone (ForgetAccessTypes), the
+    numbers of names count from 1 (stable_names.h), and what LLVM 23 writes is
+    made what crux-llvm 0.12 reads;
     last, the record that it refuses is hidden (guid_list.h).
     """
     if library and extract:
