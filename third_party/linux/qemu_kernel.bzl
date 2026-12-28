@@ -82,6 +82,7 @@ def qemu_kernel(
         exceptions,
         gone = None,
         release_patch = None,
+        patches = [],
         visibility = None):
     """Defines the kernel `name`, its configuration check and its boot test.
 
@@ -101,6 +102,8 @@ def qemu_kernel(
         because the series made the feature always on. The fragment leaves
         them out and the config check requires them absent.
       release_patch: linux_kernel's.
+      patches: labels of patches (`patch -p1`) applied to the source before
+        the build, as linux_kernel's.
       visibility: of the kernel's targets.
     """
     refusal = kernel_release_refusal(name, release)
@@ -141,6 +144,7 @@ def qemu_kernel(
         host_libraries = True,
         extra_used = _EXTRA_USED,
         release_patch = release_patch,
+        patches = patches,
         visibility = visibility,
     )
 
