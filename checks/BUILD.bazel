@@ -39,6 +39,33 @@ cc_test(
 )
 
 cc_library(
+    name = "library_mains",
+    srcs = ["library_mains.cc"],
+    hdrs = ["library_mains.h"],
+    deps = [
+        "//groundrules:refusal",
+        "@absl//absl/base:no_destructor",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "library_mains_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["library_mains_test.cc"],
+    # The rule that its refusals cite.
+    data = ["//:rules"],
+    deps = [
+        ":library_mains",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "source_checks_lib",
     srcs = ["source_checks.cc"],
     hdrs = ["source_checks.h"],
@@ -91,6 +118,7 @@ cc_binary(
     deps = [
         ":check_names",
         ":exceptions_lib",
+        ":library_mains",
         ":source_checks_lib",
         "//bedrock:status",
         "//bedrock:subprocess",

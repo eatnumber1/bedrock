@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Runs each check of this directory on the C and C++ files it is given:
 //
-//   source_checks [--exceptions=LIST] [--stamp=OUT] FILE...
+//   source_checks [--exceptions=LIST] [--library=LABEL] [--stamp=OUT] FILE...
 //
-// LIST is the project's list of exceptions (ParseExceptions). OUT is
-// made, empty, if nothing is refused: an action of Bazel has to make a file.
-//
-// The exit code is 0 if nothing is refused, 3 if something is, and 2 if a file
-// could not be read or is of another language, or
-// LIST is wrong.
+// LIST is the project's list of exceptions (ParseExceptions). LABEL is the
+// cc_library that has the files, if one does. OUT is made, empty, if nothing is
+// refused: an action of Bazel has to make a file. The exit code is 0 if nothing
+// is refused, 3 if something is, and 2 if a file could not be read or is of
+// another language, or LIST is wrong.
 #include <fcntl.h>
 
 #include <iterator>
@@ -30,6 +29,7 @@
 #include "bedrock/syscalls.h"
 #include "checks/check_names.h"
 #include "checks/exceptions.h"
+#include "checks/library_mains.h"
 #include "checks/source_checks.h"
 #include "groundrules/refusal.h"
 
@@ -37,6 +37,7 @@
 // are looked up by name from other translation units
 // (absl::FindCommandLineFlag).
 ABSL_FLAG(std::string, exceptions, "", "The project's list of exceptions.");
+ABSL_FLAG(std::string, library, "", "The cc_library that has the files.");
 ABSL_FLAG(std::string, stamp, "", "The file to make if nothing is refused.");
 // NOLINTEND(misc-use-internal-linkage)
 
@@ -77,10 +78,12 @@ absl::StatusOr<std::vector<groundrules::Refusal>> Check(
     const std::vector<std::string_view> &paths) {
   if (paths.empty()) {
     return bedrock::InvalidArgumentErrorBuilder()
-           << "usage: source_checks [--exceptions=LIST] [--stamp=OUT] FILE...";
+           << "usage: source_checks [--exceptions=LIST] [--library=LABEL] "
+              "[--stamp=OUT] FILE...";
   }
   ASSIGN_OR_RETURN(std::vector<groundrules::Exception> exceptions,
                    Exceptions());
+  std::string library = absl::GetFlag(FLAGS_library);
   std::vector<groundrules::Refusal> refusals;
   for (std::string_view path : paths) {
     if (!groundrules::IsReadByChecks(path)) {
@@ -89,6 +92,9 @@ absl::StatusOr<std::vector<groundrules::Refusal>> Check(
     }
     ASSIGN_OR_RETURN(std::string text, ReadFile(path));
     absl::c_move(groundrules::SourceChecks(path, text, exceptions),
+                 std::back_inserter(refusals));
+    if (library.empty()) continue;
+    absl::c_move(groundrules::LibraryDefinesMain(path, text, library),
                  std::back_inserter(refusals));
   }
   if (refusals.empty()) RETURN_IF_ERROR(Stamp());

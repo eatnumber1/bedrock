@@ -25,6 +25,7 @@ program links. Write a `|` in a cell as `\|`.
 | `tools/agents/guard_main.cc` | `ASSIGN_OR_RETURN(ProgramRun run, RunProgram(git, argv, Capture::kStdout));` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/agents/guard_main.cc` | `program.ok() ? CheckIsCurrent(*program) : program.status();` | a process can read its own /proc/self/exe |
 | `tools/agents/install_main.cc` | `ASSIGN_OR_RETURN(auto environment, ReadEnvironment());` | a process can read its own /proc/self/environ |
+| `checks/source_checks_main.cc` | `ABSL_FLAG(std::string, library` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
 | `tools/test_similarity/test_similarity_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
 | `tools/test_similarity/case_runs.cc` | `RunProgram(argv[0], argv, Capture::` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/test_similarity/case_runs.cc` | `Thread::Start({.name = "case"}, work)` | pthread_create(3) fails only at the limit on threads |
