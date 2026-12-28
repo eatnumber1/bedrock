@@ -15,6 +15,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "bedrock/proof/crux_module.h"
 #include "bedrock/proof/named_arguments.h"
 #include "bedrock/proof/reached_lines.h"
@@ -27,13 +28,14 @@ absl::Status Run(std::span<const std::string> args) {
   ASSIGN_OR_RETURN(
       bedrock::NamedArguments arguments,
       bedrock::ParseNamedArguments(
-          args, {"as", "dis", "entry", "files", "input", "lines", "output"}));
+          args, {"as", "dis", "ends", "files", "input", "lines", "output"}));
   ASSIGN_OR_RETURN(std::string text,
                    bedrock::OutputOf({arguments.Get("dis"),
                                       arguments.Get("input"), "-o", "-"}));
   ASSIGN_OR_RETURN(bedrock::ProbedModule probed,
                    bedrock::ProbeLines(text, arguments.Get("files"),
-                                       arguments.Get("entry")));
+                                       std::vector<std::string>(absl::StrSplit(
+                                           arguments.Get("ends"), ','))));
   std::string written = absl::StrCat(arguments.Get("output"), ".ll");
   RETURN_IF_ERROR(bedrock::WriteStringToFile(written, probed.text));
   RETURN_IF_ERROR(bedrock::OutputOf({arguments.Get("as"), written, "-o",

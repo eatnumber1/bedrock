@@ -223,7 +223,7 @@ def crux_run(
         ],
     )
 
-def reached_lines(name, bc, files, rewrite = [], **run):
+def reached_lines(name, bc, files, rewrite = [], ends = [], **run):
     """NAME.txt: which lines of the sources under `files` a proof runs.
 
     `bc` is the proof's bitcode with what it needs alone (bitcode.bzl,
@@ -231,8 +231,12 @@ def reached_lines(name, bc, files, rewrite = [], **run):
     are crux_module's, and `run` is what crux_run is given for the proof. A line
     `reached FILE:LINE` or `missed FILE:LINE` is there for each line with code
     in the bitcode (reached_lines.h). It judges nothing: the proof's own run
-    does. The run of crux is another one, but code that only moved does not make
-    it run again.
+    does. Only what a run that comes back ran is reached. `ends` are the symbols
+    of functions of the proof whose returns end a run too, for a function that
+    does not come back. Name only one after which the path stops: if a run goes
+    on and an assumption excludes it then, its lines count all the same. It has
+    to be noinline: where it is inlined, its runs are left out. The run of crux
+    is another one, but code that only moved does not make it run again.
     """
     llvm_as = _tool("@llvm_release//:bin/llvm-as")
     llvm_dis = _tool("@llvm_release//:bin/llvm-dis")
@@ -244,7 +248,7 @@ def reached_lines(name, bc, files, rewrite = [], **run):
         arguments = [
             "--as=" + _path(llvm_as),
             "--dis=" + _path(llvm_dis),
-            "--entry=" + (run.get("entry") or "main"),
+            "--ends=" + ",".join([run.get("entry") or "main"] + ends),
             "--files=" + files,
             "--input=" + _path(bc),
             "--lines=" + _path(":" + name + "_lines.txt"),

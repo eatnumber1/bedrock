@@ -509,6 +509,7 @@ cc_library(
     hdrs = ["reached_lines.h"],
     deps = [
         "//bedrock:status",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
@@ -645,6 +646,7 @@ reached_lines(
     "reached_harness_lines",
     ":reached_harness_bc",
     "bedrock/proof/proof_only/",
+    ends = ["proof_end_of_run"],
     strategy = "always-merge",
 )
 

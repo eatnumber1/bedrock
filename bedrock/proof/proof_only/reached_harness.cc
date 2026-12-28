@@ -11,6 +11,8 @@ volatile int64_t g_seen = 0;
 
 constexpr int64_t kSmall = 3;  // chosen: any that the limit is above
 constexpr int64_t kLimit = 7;  // chosen: any
+constexpr int64_t kTwo = 2;    // chosen: any that the limit is above
+constexpr int64_t kFour = 4;   // chosen: any that the limit is above
 constexpr int64_t kFive = 5;   // chosen: any that the limit is above
 constexpr int64_t kNine = 9;   // chosen: any above the limit
 
@@ -46,6 +48,14 @@ constexpr int64_t kNine = 9;   // chosen: any above the limit
                           "reached_harness.cc", 0);
 }
 
+[[gnu::noinline]] void Two() { g_seen = kTwo; }
+[[gnu::noinline]] void Four() { g_seen = kFour; }
+
+// The proof's end of a run that does not come back. (Its symbol is the name
+// that reached_lines is given.)
+[[gnu::noinline]] void EndOfRun() __asm__("proof_end_of_run");
+void EndOfRun() { g_seen = 0; }
+
 }  // namespace
 
 int main() {
@@ -53,6 +63,12 @@ int main() {
   bedrock::CrucibleAssume(static_cast<uint8_t>(value >= 0 && value != kNine),
                           "reached_harness.cc", 0);
   if (value == kFive) Five();
+  if (value == kTwo) {
+    Two();
+    EndOfRun();
+    Four();  // what runs only after the end
+    bedrock::CrucibleAssume(0, "reached_harness.cc", 0);
+  }
   ComesBack(value);
   Sort(value);
   bedrock::CrucibleAssert(static_cast<uint8_t>(value == kSmall), "taken out",
