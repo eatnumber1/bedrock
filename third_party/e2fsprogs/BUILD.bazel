@@ -1,7 +1,47 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@rules_cc//cc:defs.bzl", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
+load("//tools:style_checks.bzl", "style_findings_here")
+
 # e2fsprogs itself is Debian's (//test/env:mke2fs, third_party/debian); what
 # lives here is the checked-in mke2fs profile every test image is made with
 # (MKE2FS_CONFIG), so a filesystem never depends on a host or built-in
 # default. See README.md.
 exports_files(["mke2fs.conf"])
+
+# The profile gives the ext4 features that it names and 4 KiB blocks at every
+# size, and MKE2FS_CONFIG alone decides.
+cc_test(
+    name = "mke2fs_conf_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mke2fs_conf_test.cc"],
+    data = [
+        "mke2fs.conf",
+        "//test/env:debugfs",
+        "//test/env:mke2fs",
+    ],
+    env = {
+        "CONF": "$(rootpath mke2fs.conf)",
+        "DEBUGFS": "$(rootpath //test/env:debugfs)",
+        "MKE2FS": "$(rootpath //test/env:mke2fs)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()

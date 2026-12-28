@@ -19,9 +19,7 @@ into `~/.cache/dcfs` (see "What this replaces" below).
 - Architecture: `amd64` only (the only architecture any dcfs test runs).
 - 137 packages resolved in total: the 23 named in MODULE.bazel's
   `apt.install` below, plus everything they pull in transitively
-  (`include_transitive` defaults to `True`). `tools/sbom/debian_sources.tsv`
-  must list every resolved package, so regenerate it with the pin
-  (tools/sbom/README.md).
+  (`include_transitive` defaults to `True`).
 - Against the bookworm image this replaced, no named package changed its name;
   `python3-standard-xdrlib` is new (Python 3.13 removed `xdrlib`, which
   pynfs's generated XDR code imports). The image's clock
@@ -43,10 +41,8 @@ into `~/.cache/dcfs` (see "What this replaces" below).
        /tmp/pinned.json && cp /tmp/pinned.json third_party/debian/pinned.json
    ```
 
-   Then `bazel test //third_party/debian/...` fails, with a diff, if any
-   resolved package's version or any .deb's checksum changed; update
-   `packages.lock`, `debs.lock` and the trixie sets' lists to match (see
-   "The lock" below) once the new versions are intentional.
+   The diff of `pinned.json` is what to review: every resolved package's
+   version and checksum. `:pinned_test` fails if it was not written.
 4. `bazel build //third_party/debian:rootfs` and re-run
    `bazel test //test/qemu:nfs_test`.
 5. Re-run the full suite (`bazel test //...`).
@@ -170,21 +166,9 @@ The chain from `MODULE.bazel` to the build has a check at each step:
 - `MODULE.bazel.lock` to `pinned.json`: `:pinned_test`.
 - `pinned.json` to what is fetched: the sha256s.
 
-Two lists of each set are the reviewable form of the same facts, so that a
-pin change shows up as a plain-text diff:
-
-- `third_party/debian/packages.lock`: the 23 explicitly requested
-  packages' resolved versions (name and full Debian version, epoch
-  included), checked against the fetched packages
-  (`@debian//:dpkg_status`) by `//third_party/debian:version_check_test`.
-- `third_party/debian/debs.lock` (R3/L9): every .deb of the `debian`
-  set, the transitive ones too (137 lines of `<file name> <sha256>`), which
-  `version_check_test` compares with `MODULE.bazel.lock` (through
-  `debs_lock.h`); regenerate with
-  `bazel run //third_party/debian:lock_debs -- "$PWD"/MODULE.bazel.lock debian >
-  third_party/debian/debs.lock`. (Only the 23 named packages
-  have a dpkg status, so the versions of those are checked in the fetched
-  files, and for the rest the lock file is what is compared.)
+`:locked_debs` is a text of every `.deb` file of all sets, the ones that nothing
+names included, with its sha256. A project's list of the software it uses can
+read it. `lock_debs` with the names of sets prints the same of those.
 
 ## Image assembly
 
@@ -235,7 +219,7 @@ last one counts, as for `tar -x`. `mkrootfs`
    fixed UUID, hash seed and clock, `E2FSPROGS_FAKE_TIME`). `MKE2FS_CONFIG`
    points at the checked-in `//third_party/e2fsprogs:mke2fs.conf` (R3/L5), so
    the image's ext4 features never depend on the host's `/etc/mke2fs.conf`;
-   `ownership_test` also checks that `metadata_csum_seed` and `orphan_file`
+   `rootfs_invariant_test` checks that `metadata_csum_seed` and `orphan_file`
    (which this machine's `/etc/mke2fs.conf` lacks) are present.
 4. Runs `debugfs -w -f` with a `set_inode_field` line for the mode, uid and
    gid of every inode, taken from the tar (see "Ownership"), at the same fixed
@@ -246,9 +230,7 @@ last one counts, as for `tar -x`. `mkrootfs`
 Every file in the resulting image has **real** `root:root` (or whatever
 other owner/setuid/setgid bits the originating `.deb` payload set)
 ownership -- not the uid/gid that ran the Bazel action that assembled it.
-`//third_party/debian:ownership_test` checks this directly on the real image
-(`debugfs stat` on `/`, `/etc/os-release`, `/usr/sbin/rpc.nfsd` and
-`/bin/mount`, plus `/bin/mount`'s setuid bit), and
+`//third_party/debian:rootfs_invariant_test` checks this on the real image, and
 `//third_party/debian:mkrootfs_test` checks ownership, modes, hard links,
 symlinked parents, the fixed-up paths and reproducibility on a small tar.
 
@@ -288,22 +270,10 @@ run, since `run_qemu` copies this cached image into each test's own
 
 ## Test
 
-`//third_party/debian:version_check_test` (host-side, no root, no kernel --
-same spirit as the trixie sets' version checks) extracts `@debian//:dpkg_status`'s synthesized
-`/var/lib/dpkg/status` (scoped to just the 23 explicitly requested
-packages) and fails with a diff the moment any of their resolved versions
-drifts from `packages.lock`. Before `third_party/debian/BUILD.bazel`
-existed, this failed outright (`no such package 'third_party/debian'`);
-see this step's commit log for the exact output.
-
-`//third_party/debian:ownership_test` (host-side, no root, no kernel --
-`debugfs stat`) is the real regression test for this step's "Ownership"
-section: before the image had real ownership, this
-failed with `/etc/os-release` (and every other file) reporting `User:
-1000 Group: 120` -- the build uid/gid, not root (see this step's commit
-log for the exact failing output); it now confirms `/`, `/etc/os-release`
-and `/usr/sbin/rpc.nfsd` are `root:root` and `/bin/mount` is both
-`root:root` and setuid.
+`:rootfs_invariant_test` compares every path of the real image with the tar it
+was made from: type, mode, owner, group, size and hard links, with the setuid
+bit of `/usr/bin/mount` (`debugfs stat`, no root, no kernel). It also checks
+that the image has the features of the checked-in `mke2fs.conf`.
 
 `//test/qemu:nfs_test` (`test/qemu/BUILD.bazel`) is the real end-to-end
 check: it now takes its `rootfs` from `//third_party/debian:rootfs`
@@ -406,10 +376,7 @@ Four more `apt.install` dependency sets, each an explicit package list
   other entry and making `sys.executable` the wrapper (the way perl's
   `DebianConfine` does). `host_tools_test` asserts all of it;
   `trixie_python_closure_test` checks the interpreter and every module of
-  `lib-dynload`. No host tool, guest tree or UML kernel has it. Its 25 `.deb`s
-  are in `trixie_python.lock` (with `trixie_python_packages.lock` and
-  `version_check_trixie_python_test`), part of `:sbom_debs`; all are in the
-  rootfs's `debs.lock` too, so the SBOM needs no new row.
+  `lib-dynload`. No host tool, guest tree or UML kernel has it.
 
 The lists are in `MODULE.bazel` and, as the data a tree is made from, in
 `trixie_packages.bzl`. They are the closure of the plan's packages less what
@@ -431,24 +398,6 @@ from the listed packages' `:data` alone.
   and `libgdbm-compat-dev`: the static libraries and headers that link two
   xfstests programs (`//third_party/xfstests:dev_files`). `:trixie_xfstests_build_tree`
   is an input of those builds only; no image has it.
-
-### Locks and the SBOM
-
-`trixie_host.lock` (174 `.deb`s), `trixie_guest.lock` (64) and
-`trixie_xfstests.lock` (172) and `trixie_xfstests_build.lock` (19) list, as `debs.lock` does for the NFS rootfs,
-every `.deb` Bazel fetches for the set: the listed packages and everything
-`depends_on` reaches, python3 included (`lock_debs`, with the set's
-name). `version_check_trixie_*_test` (`version_check_test.cc`,
-as for the rootfs, with `trixie_*_packages.lock` for the named packages'
-versions) fail when MODULE.bazel.lock and a lock differ.
-
-`tools/sbom` reads the union with `debs.lock` (`:sbom_debs`: 243 `.deb`s;
-the three
-sets hold 222, 116 of them also in the rootfs), so each is an SBOM entry
-under its source package. A package with no row in
-`tools/sbom/debian_sources.tsv` fails `//tools/sbom:sbom_test`. After a
-snapshot or list change, regenerate the locks, then the rows (the rule is in
-`tools/sbom/README.md`).
 
 ### Two host trees
 

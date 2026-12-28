@@ -5,6 +5,7 @@ load("//test/env:kernel.bzl", "KERNEL_RELEASES")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 load(":kernel_fragment.bzl", "kernel_fragment")
 load(":linux.bzl", "linux_prepared_tree_run", "uml_kernel")
 load(":qemu_kernel.bzl", "qemu_kernel")
@@ -23,6 +24,7 @@ exports_files([
     "0010-um-software-perf-events.patch",
     "linux.bzl",
     "required_options.txt",
+    "qemu/eu_search.c",
 ])
 
 # The releases, for a package of another module that calls
@@ -283,14 +285,155 @@ cc_test(
     ],
 )
 
+# The program of linux.bzl's actions (kernel_tree.h).
+cc_library(
+    name = "config_fragments",
+    srcs = ["config_fragments.cc"],
+    hdrs = ["config_fragments.h"],
+    deps = [
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "kernel_tree",
+    srcs = ["kernel_tree.cc"],
+    hdrs = ["kernel_tree.h"],
+    deps = [
+        ":config_fragments",
+        "//bedrock:backing_syscalls",
+        "//bedrock:environment",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//weakens:process_runner",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@re2",
+    ],
+)
+
+cc_binary(
+    name = "kernel_action",
+    srcs = ["kernel_action_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//tools:__pkg__"],
+    deps = [
+        ":kernel_tree",
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "config_fragments_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["config_fragments_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":config_fragments",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "fake_merge_config",
+    testonly = 1,
+    srcs = ["fake_merge_config_main.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//tools:script_test",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "kernel_tree_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["kernel_tree_test.cc"],
+    data = [
+        ":fake_merge_config",
+        ":kernel_action",
+        "//third_party/debian:debian_root",
+        "//third_party/debian:trixie_host_tree",
+    ] + [
+        "//third_party/debian:" + tool
+        for tool in [
+            "cat",
+            "chmod",
+            "cp",
+            "diff",
+            "echo",
+            "env",
+            "false",
+            "find",
+            "ln",
+            "ls",
+            "make",
+            "mkdir",
+            "mv",
+            "nproc",
+            "patch",
+            "rm",
+            "sed",
+            "tar",
+            "tee",
+            "xz",
+        ]
+    ],
+    env = {
+        "FAKE_MERGE_CONFIG": "$(rootpath :fake_merge_config)",
+        "KERNEL_ACTION": "$(rootpath :kernel_action)",
+        "DEBIAN_ROOT": "$(rootpath //third_party/debian:debian_root)",
+        "TOOLS": "third_party/debian",
+        "TREE": "$(rootpath //third_party/debian:trixie_host_tree)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":kernel_tree",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The kernel configuration from the needs a kernel provides
 # (need_fragment.h; kernel_fragment.bzl defines the fragment of a kernel).
 cc_library(
     name = "need_fragment_lib",
     srcs = ["need_fragment.cc"],
     hdrs = ["need_fragment.h"],
-    # tools:test_needs_test reads the table with ParseTable too.
-    visibility = ["//visibility:private"],
+    # A project whose tests name their needs reads the table with ParseTable.
+    visibility = ["//visibility:public"],
     deps = [
         "//bedrock:status",
         "@absl//absl/container:btree",
@@ -409,8 +552,11 @@ cc_test(
 linux_prepared_tree_run(
     name = "compile_log_sample",
     testonly = True,
-    outs = ["compile_log_sample.txt"],
-    cmd = 'cp "$$work/compile.log" "$$exec_root/$@"',
+    out = "compile_log_sample.txt",
+    command = [
+        "cat",
+        "{work}/compile.log",
+    ],
     compile_files = ["fs/fuse/readdir.o"],
     config = ":qemu_6_18_config",
     tarball = ":linux_6_18_tarball",

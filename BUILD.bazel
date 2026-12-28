@@ -60,8 +60,12 @@ filegroup(
     visibility = ["//tools:__pkg__"],
 )
 
-# What the resolver found, which third_party/debian/pinned.json must hold.
+# What the resolver found, which third_party/debian/pinned.json must hold, and
+# what it was asked for.
 exports_files(
-    ["MODULE.bazel.lock"],
+    [
+        "MODULE.bazel",
+        "MODULE.bazel.lock",
+    ],
     visibility = ["//third_party/debian:__pkg__"],
 )

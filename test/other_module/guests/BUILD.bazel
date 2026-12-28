@@ -7,6 +7,7 @@ load("@bedrock//test/qemu:kernel_facts.bzl", "kernel_facts_test")
 load("@bedrock//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("@bedrock//test/qemu:qemu_test.bzl", "qemu_test")
 load("@bedrock//third_party/debian:guest_rootfs.bzl", "guest_rootfs")
+load("@bedrock//third_party/linux:linux.bzl", "linux_kernel", "linux_prepared_tree_run")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
 load(":named_test.bzl", "named_test")
@@ -20,6 +21,34 @@ TABLES = guest_tables(
         "//guests:root_test_uml",
         "//guests:script_test",
     ],
+)
+
+# A kernel's source with a change of this module's, and what its build makes of
+# it. The edit fails the build if it finds nothing to change.
+linux_kernel(
+    name = "changed_kernel",
+    added = {"kernel/of_ours.c": "of_ours.c"},
+    arch = "um",
+    edits = ["kernel/of_ours.c=s/BEFORE == 'A'/AFTER == 'A'/"],
+    make_target = "kernel/of_ours.o",
+    outputs = {"o": "kernel/of_ours.o"},
+    tarball = "@bedrock//third_party/linux:linux_6_18_tarball",
+)
+
+# The command that compiles a file of a kernel.
+linux_prepared_tree_run(
+    name = "readdir_command",
+    testonly = True,
+    out = "readdir_command.txt",
+    command = [
+        "grep",
+        "-F",
+        "fs/fuse/readdir.c",
+        "{work}/compile.log",
+    ],
+    compile_files = ["fs/fuse/readdir.o"],
+    config = "@bedrock//third_party/linux:qemu_6_18_config",
+    tarball = "@bedrock//third_party/linux:linux_6_18_tarball",
 )
 
 # A program of this module, which the guests below run.
