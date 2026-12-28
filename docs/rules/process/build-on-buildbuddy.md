@@ -1,7 +1,7 @@
 ---
 id: rule-build-on-buildbuddy
 kind: local
-mechanized: none
+mechanized: //checks:remote_cpus.bzl
 audience: [author, orchestrator]
 strength: rule
 purpose: Builds cost russ's machines little (russ, 2026-12-26).
@@ -48,3 +48,8 @@ machine](/docs/rules/process/keys-stay-on-this-machine.md)).
 A remote build sends out sources, inputs, command lines, outputs and logs. What
 must not leave the machine is never given to Bazel: `--config=local` is one
 forgotten option away from sending it.
+
+A target that needs many CPUs takes its `exec_properties` from `remote_cpus`
+(tools/remote_cpus.bzl). BuildBuddy passes over `EstimatedCPU` where it is alone
+and sizes the task by a guess, so the aspect of
+[the checks](/groundrules/README.md) refuses that.
