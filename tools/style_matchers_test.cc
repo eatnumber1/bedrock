@@ -212,6 +212,20 @@ TEST(PathFilterTest, AManpageNameMayStandInTheFilesOfTheWrappers) {
   EXPECT_THAT(Taken(filter, kLeft), IsEmpty());
 }
 
+TEST(PathFilterTest, ADescriptorsNumberMayStandInTheTestsOfTheWrappers) {
+  ASSERT_OK_AND_ASSIGN(std::string filter,
+                       PathFilter("raw_fd_access", "test/bedrock/"));
+  static constexpr std::array<std::string_view, 5> kTaken = {
+      "test/bedrock/fd_test.cc", "test/bedrock/syscalls_test.cc",
+      "test/bedrock/syscalls_process_test.cc", "./test/bedrock/fd_test.cc",
+      "/x/execroot/_main/test/bedrock/fd_test.cc"};
+  static constexpr std::array<std::string_view, 4> kLeft = {
+      "test/bedrock/files_test.cc", "test/bedrock/syscalls_extra_test.cc",
+      "test/bedrock/fd_test.h", "test/qemu/fd_test.cc"};
+  EXPECT_THAT(Taken(filter, kTaken), ElementsAreArray(kTaken));
+  EXPECT_THAT(Taken(filter, kLeft), IsEmpty());
+}
+
 TEST(PathFilterTest, ACharPointerMayLeaveInTheExitFiles) {
   ASSERT_OK_AND_ASSIGN(std::string filter,
                        PathFilter("char_pointer_string", "dcfs/(syscalls"));

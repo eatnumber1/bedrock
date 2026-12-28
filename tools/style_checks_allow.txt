@@ -789,3 +789,39 @@ third_party/debian/tree_links_test.cc|Link|raw_syscall|2
 third_party/debian/tree_links_test.cc|TEST_F|raw_syscall|2
 third_party/debian/tree_links_test.cc|Target|raw_syscall|1
 test/qemu/host_sh_launcher_test.cc|TEST|failure_dropped|4
+# The tests that came from dircachefs in test/bedrock, with the lines they had
+# in its list.
+test/bedrock/backing_syscalls_hooks_test.cc|<file scope>|pointer_without_nullability|4
+test/bedrock/backing_syscalls_hooks_test.cc|Injected|status_without_builder|1
+test/bedrock/backing_syscalls_hooks_test.cc|WrapBackingRead|pointer_without_nullability|1
+test/bedrock/backing_syscalls_hooks_test.cc|WrapBackingRead|status_without_builder|1
+test/bedrock/backing_syscalls_hooks_test.cc|WrapGetxattr|pointer_without_nullability|1
+test/bedrock/backing_syscalls_hooks_test.cc|WrapListxattr|pointer_without_nullability|1
+test/bedrock/backing_syscalls_hooks_test.cc|WrapRead|pointer_without_nullability|1
+test/bedrock/backing_syscalls_hooks_test_fakes.h|<file scope>|pointer_without_nullability|4
+test/bedrock/backing_syscalls_test.cc|<file scope>|pointer_without_nullability|2
+test/bedrock/backing_syscalls_test.cc|CallEveryBackingWrapper|cppcoreguidelines-avoid-magic-numbers|5
+test/bedrock/backing_syscalls_test.cc|FileStat|failure_dropped|1
+test/bedrock/backing_syscalls_test.cc|Names|failure_dropped|1
+test/bedrock/backing_syscalls_test.cc|TEST|const_local_value|1
+test/bedrock/backing_syscalls_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
+test/bedrock/fd_test.cc|OpenTmpdir|char_pointer_string|1
+test/bedrock/fd_test.cc|OpenTmpdir|concurrency-mt-unsafe|1
+test/bedrock/fd_test.cc|TEST|bugprone-use-after-move|2
+test/bedrock/fd_test.cc|TEST|const_local_value|6
+test/bedrock/fd_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
+test/bedrock/syscalls_extra_test.cc|SecondByteOf|pointer_without_nullability|2
+test/bedrock/syscalls_extra_test.cc|TEST|failure_dropped|1
+test/bedrock/syscalls_process_test.cc|<file scope>|modernize-deprecated-headers|1
+test/bedrock/syscalls_process_test.cc|TEST|const_local_value|2
+test/bedrock/syscalls_process_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
+test/bedrock/syscalls_test.cc|SetUp|char_pointer_string|1
+test/bedrock/syscalls_test.cc|SetUp|concurrency-mt-unsafe|1
+test/bedrock/syscalls_test.cc|TEST_F|const_local_value|25
+test/bedrock/syscalls_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|7
+test/bedrock/syscalls_test.cc|TEST_F|failure_dropped|4
+test/bedrock/syscalls_test.cc|TEST_F|misc-include-cleaner|2
+test/bedrock/syscalls_test.cc|TEST_F|readability-math-missing-parentheses|1
+test/bedrock/syscalls_test.cc|TEST|const_local_value|2
+test/bedrock/syscalls_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|11
+test/bedrock/syscalls_test.cc|TEST|failure_dropped|1

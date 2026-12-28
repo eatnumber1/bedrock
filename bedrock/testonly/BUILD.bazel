@@ -51,6 +51,35 @@ cc_library(
     ],
 )
 
+# A backing descriptor for a test whose descriptor some other call made. It is
+# testonly, so no shipped target can depend on it.
+cc_library(
+    name = "backing_adopt",
+    testonly = 1,
+    srcs = ["backing_adopt.cc"],
+    hdrs = ["backing_adopt.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:backing_fd",
+        "//bedrock:syscalls",
+    ],
+)
+
+# The wait for the file of a program that has ended.
+cc_library(
+    name = "program_file",
+    testonly = 1,
+    srcs = ["program_file.cc"],
+    hdrs = ["program_file.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+    ],
+)
+
 # F1560: linked into every qemu_cc_test binary (qemu_cc_test.bzl): a
 # `bazel test --test_filter` that the target's own --gtest_filter would
 # override fails the run instead of running other cases.
