@@ -1,7 +1,7 @@
 ---
 id: rule-cpp-over-shell
 kind: local
-mechanized: groundrules:shell_in_the_tree
+mechanized: [groundrules:shell_in_the_tree, groundrules:shell_in_rules]
 audience: [author, style-review]
 strength: rule
 section: 4
