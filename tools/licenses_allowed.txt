@@ -1,0 +1,6 @@
+# The licences that a file's SPDX header may name
+# (docs/rules/licenses/spdx-licenses.md). Format: id | reason.
+# A vocabulary, not findings.
+# shrink-only: no
+PolyForm-Noncommercial-1.0.0 | ours
+MIT | copied permissive code, listed in third_party_files.txt

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The TLA+ tools: see README.md. The jar itself is @tla2tools//file
+# (MODULE.bazel); tlc.bzl defines tlc_test.
+load(":tlc.bzl", "tlc_run_classes")
+
+# The program of every tlc_test's action.
+tlc_run_classes(
+    name = "tlc_run",
+    src = "run/TlcRun.java",
+    visibility = ["//visibility:public"],
+)
+
+# A class of TLC's in place of the pinned jar's, mended (README.md).
+tlc_run_classes(
+    name = "tlc_patches",
+    src = "patches/tlc2/util/StatePoolWriter.java",
+    visibility = ["//visibility:public"],
+)
+
+# What wakes the thread that the class above is, for //tools:tlc_test_runner_test.
+tlc_run_classes(
+    name = "stray_wake",
+    src = "testdata/StrayWake.java",
+    visibility = ["//tools:__pkg__"],
+)

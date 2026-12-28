@@ -22,6 +22,7 @@ exports_files(
         "backing_syscalls.cc",
         "dirents.h",
         "escape.cc",
+        "intrusive_list.h",
         "mountinfo.cc",
         "proc_status.cc",
         "status.cc",
@@ -802,6 +803,87 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
+)
+
+# Threads for calls that block (blocking_pool.md).
+cc_library(
+    name = "blocking_pool",
+    srcs = ["blocking_pool.cc"],
+    hdrs = ["blocking_pool.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":intrusive_list",
+        ":syscalls",
+        ":thread",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/log",
+        "@absl//absl/memory",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/synchronization",
+        "@absl//absl/time",
+    ],
+)
+
+cc_test(
+    name = "blocking_pool_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["blocking_pool_test.cc"],
+    deps = [
+        ":blocking_pool",
+        ":syscalls",
+        ":thread",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/synchronization",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Apart, because it replaces the calls that start a thread for the whole
+# program: the test says which of them fail.
+cc_test(
+    name = "blocking_pool_refused_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["blocking_pool_refused_test.cc"],
+    linkopts = [
+        "-Wl,--wrap=_ZN7bedrock8syscalls7unshareEi",
+        "-Wl,--wrap=pthread_attr_init",
+    ],
+    deps = [
+        ":blocking_pool",
+        ":status",
+        ":syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/log:log_entry",
+        "@absl//absl/log:log_sink",
+        "@absl//absl/log:log_sink_registry",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+        "@absl//absl/synchronization",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A list made of its objects' own members.
+cc_library(
+    name = "intrusive_list",
+    hdrs = ["intrusive_list.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/base:nullability"],
 )
 
 # A thread whose start can fail (thread.h).

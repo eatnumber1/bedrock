@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The tests of tlc_test's attributes and refusals. They are scripts of
+# bazel_skylib's, which the machine's shell runs: a package apart, so that
+# .bazelrc allows that here alone.
+load(":refusals_test.bzl", "tlc_refusals_test_suite")
+load(":tlc_classes_test.bzl", "tlc_classes_test")
+
+tlc_classes_test(name = "tlc_classes_test")
+
+tlc_refusals_test_suite(name = "refusals_test")

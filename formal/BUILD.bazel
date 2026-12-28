@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The models of bedrock's concurrency: see README.md. Each test is one run of
+# TLC, the model checker of TLA+, on the host.
+load("//third_party/tlaplus:model.bzl", "broken_model")
+load("//third_party/tlaplus:tlc.bzl", "tlc_test")
+
+package(default_testonly = True)
+
+# The threads of a BlockingPool. blocking_pool.tla says what each configuration
+# is for.
+[
+    tlc_test(
+        name = config + "_test",
+        size = "medium",
+        timeout = "moderate",
+        srcs = ["blocking_pool.tla"],
+        config = config + ".cfg",
+        resources = "default",
+        spec = "MCblocking_pool.tla",
+    )
+    for config in [
+        "pool_dependent",
+        "pool_refused",
+        "pool_shrinks",
+    ]
+]
+
+# Mistakes that this model has to find.
+[
+    broken_model(
+        name = "pool_%s_test" % mistake.replace(" ", "_"),
+        size = "medium",
+        timeout = "moderate",
+        srcs = ["blocking_pool.tla"],
+        change = {'Mistake = "none"': 'Mistake = "%s"' % mistake},
+        config = config,
+        resources = "small",
+        spec = "MCblocking_pool.tla",
+        violation = "Invariant %s is violated" % invariant,
+    )
+    for mistake, config, invariant in [
+        ("all may time out", "pool_dependent.cfg", "ThreadOnItsWay"),
+        ("count no woken thread", "pool_dependent.cfg", "FewThreads"),
+        ("end with work", "pool_dependent.cfg", "ThreadOnItsWay"),
+        ("end without a handle", "pool_dependent.cfg", "JoinsKnown"),
+        ("forget a refusal", "pool_refused.cfg", "ComingRight"),
+        ("start after the call", "pool_dependent.cfg", "ThreadOnItsWay"),
+        ("start none", "pool_dependent.cfg", "ThreadOnItsWay"),
+        ("wake nobody", "pool_dependent.cfg", "ThreadOnItsWay"),
+    ]
+]
