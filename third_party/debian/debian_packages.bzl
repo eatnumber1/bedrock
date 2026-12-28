@@ -15,42 +15,48 @@ _MembersInfo = provider(
     "The members of some packages' .deb files.",
     fields = {
         "controls": "A depset of the control.tar of each package that is named.",
-        "data": "A depset of the data.tar of each package.",
+        "data": "A depset of the data.tar of each package, and of other tars.",
+        "refused": "What cannot be read so, or an empty string.",
         "status": "Whether there is a dpkg_status among the targets.",
     },
 )
 
+def _members_info(data = depset(), controls = depset(), status = False, refused = ""):
+    return _MembersInfo(
+        controls = controls,
+        data = data,
+        refused = refused,
+        status = status,
+    )
+
+def _of_genrule(target, ctx):
+    # rules_distroless's deb_postfix, which compresses the data anew. Any other
+    # genrule makes a tar of its own.
+    if [file.basename for file in target.files.to_list()] != ["content.tar.gz"]:
+        return _members_info(data = target.files)
+    if "--confirmation" in ctx.rule.attr.cmd:
+        return _members_info(refused = "%s merges /usr; " % target.label +
+                                       "fix: leave mergedusr out of apt.install")
+    return _members_info(data = depset(ctx.rule.files.srcs))
+
 def _members_impl(target, ctx):
     kind = ctx.rule.kind
     if kind == "dpkg_status":
-        return [_MembersInfo(
-            controls = depset(ctx.rule.files.controls),
-            data = depset(),
-            status = True,
-        )]
+        return [_members_info(controls = depset(ctx.rule.files.controls), status = True)]
     if kind == "genrule":
-        # Of `mergedusr`, whose genrule renames files.
-        if "--confirmation" in ctx.rule.attr.cmd:
-            fail("%s merges /usr, which debian_files does not; " % target.label +
-                 "fix: leave mergedusr out of apt.install")
-        return [_MembersInfo(
-            controls = depset(),
-            data = depset(ctx.rule.files.srcs),
-            status = False,
-        )]
+        return [_of_genrule(target, ctx)]
     if kind == "deb_data":
-        return [_MembersInfo(
-            controls = depset(),
-            data = depset([ctx.rule.file.src]),
-            status = False,
-        )]
+        return [_members_info(data = depset([ctx.rule.file.src]))]
+    if kind not in ["alias", "filegroup", "flatten"]:
+        return [_members_info(data = target.files)]
     below = []
     for name in ["actual", "srcs", "tars"]:
         value = getattr(ctx.rule.attr, name, None)
         for each in value if type(value) == "list" else [value]:
-            if type(each) == "Target" and _MembersInfo in each:
-                below.append(each[_MembersInfo])
-    return [_MembersInfo(
+            if type(each) == "Target":
+                # A source file has no aspect.
+                below.append(each[_MembersInfo] if _MembersInfo in each else _members_info(data = each.files))
+    return [_members_info(
         # The order in which the rules themselves take the files.
         controls = depset(
             transitive = [each.controls for each in below],
@@ -60,6 +66,7 @@ def _members_impl(target, ctx):
             transitive = [each.data for each in below],
             order = "preorder",
         ),
+        refused = "; ".join([each.refused for each in below if each.refused]),
         status = any([each.status for each in below]),
     )]
 
@@ -90,15 +97,24 @@ def _status(ctx, members, out):
     _join(ctx, members.controls, controls)
     ctx.actions.run(
         executable = ctx.executable._dpkg_status,
-        arguments = [controls.path, out.path],
+        arguments = [str(len(members.controls.to_list())), controls.path, out.path],
         inputs = [controls],
         outputs = [out],
         mnemonic = "DpkgStatus",
         progress_message = "Listing the packages of %{label}",
     )
 
+def _members_of(ctx):
+    packages = ctx.attr.packages
+    if _MembersInfo not in packages:
+        return _members_info(data = packages.files)
+    members = packages[_MembersInfo]
+    if members.refused:
+        fail(members.refused)
+    return members
+
 def _debian_status_impl(ctx):
-    members = ctx.attr.packages[_MembersInfo]
+    members = _members_of(ctx)
     if not members.status:
         fail("%s has no dpkg_status" % ctx.attr.packages.label)
     out = ctx.actions.declare_file(ctx.label.name + ".tar")
@@ -106,7 +122,7 @@ def _debian_status_impl(ctx):
     return [DefaultInfo(files = depset([out]))]
 
 def _debian_files_impl(ctx):
-    members = ctx.attr.packages[_MembersInfo]
+    members = _members_of(ctx)
     if not members.data:
         fail("%s has no packages" % ctx.attr.packages.label)
     tars = [members.data]
@@ -122,7 +138,10 @@ _ATTRS = {
     "packages": attr.label(
         mandatory = True,
         aspects = [_members],
-        doc = "A target of a package set of rules_distroless's `apt`.",
+        allow_files = True,
+        doc = "A target of a package set of rules_distroless's `apt`, or a " +
+              "filegroup or `flatten` of such and other tars, which it takes " +
+              "as they are.",
     ),
     "_dpkg_status": attr.label(
         default = "//third_party/debian:dpkg_status",

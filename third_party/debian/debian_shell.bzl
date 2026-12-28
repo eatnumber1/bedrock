@@ -11,9 +11,12 @@ machine's programs: the tree is at /usr and /bin (debian_root.cc).
 def _debian_shell_impl(ctx):
     tree = ctx.file.tree
     text = ctx.expand_location(ctx.attr.cmd)
-    text = ctx.expand_make_variables("cmd", text, {
-        "@": ctx.outputs.outs[0].path,
-    })
+    outs = ctx.outputs.outs
+    text = ctx.expand_make_variables(
+        "cmd",
+        text,
+        {"@": outs[0].path} if len(outs) == 1 else {},
+    )
     script = ctx.actions.declare_file(ctx.label.name + ".script")
     ctx.actions.write(script, text)
     ctx.actions.run(
@@ -21,12 +24,17 @@ def _debian_shell_impl(ctx):
         # The options of a genrule's bash.
         arguments = [tree.path, "/bin/bash", "-e", "-o", "pipefail", script.path],
         inputs = ctx.files.srcs + [script],
-        tools = ctx.files.tools + [tree],
-        outputs = ctx.outputs.outs,
+        # A program comes with its runfiles, as a genrule's.
+        tools = [
+            tool[DefaultInfo].files_to_run
+            for tool in ctx.attr.tools
+            if tool[DefaultInfo].files_to_run.executable
+        ] + ctx.files.tools + [tree],
+        outputs = outs,
         mnemonic = "DebianShell",
         progress_message = "Running the script of %{label}",
     )
-    return [DefaultInfo(files = depset(ctx.outputs.outs))]
+    return [DefaultInfo(files = depset(outs))]
 
 debian_shell = rule(
     implementation = _debian_shell_impl,
@@ -34,7 +42,8 @@ debian_shell = rule(
         "cmd": attr.string(
             mandatory = True,
             doc = "bash, as a genrule's `cmd`: $(location ...) of `srcs`, " +
-                  "`tools` and `outs`, $@ for a single output, and $$ for $.",
+                  "`tools` and `outs`, $@ for a single output, and $$ for $. " +
+                  "Not $(SRCS), $< and $(@D).",
         ),
         "outs": attr.output_list(mandatory = True),
         "srcs": attr.label_list(allow_files = True),

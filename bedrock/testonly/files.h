@@ -11,19 +11,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <ranges>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
-#include "bedrock/dirents.h"
 #include "bedrock/fd.h"
 #include "bedrock/fd_raw.h"
 #include "bedrock/syscalls.h"
@@ -90,28 +87,6 @@ inline absl::StatusOr<int> LowestFreeDescriptor() {
   ASSIGN_OR_RETURN(FileDescriptor probe,
                    BackingOpenat(DirFd::kCwd, "/dev/null", O_RDONLY));
   return DescriptorNumber(probe);
-}
-
-// The names in the directory at `path` (without "." and ".."), sorted, read
-// with getdents64.
-inline absl::StatusOr<std::vector<std::string>> ListDirectory(
-    std::string_view path) {
-  ASSIGN_OR_RETURN(FileDescriptor dir,
-                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY));
-  std::vector<std::string> names;
-  // chosen: 32 KiB, room for many entries per getdents64 call; the loop reads
-  // to the end, so any size lists the same names.
-  constexpr size_t kBufferBytes = 32768;
-  std::vector<char> buf(kBufferBytes);
-  while (true) {
-    ASSIGN_OR_RETURN(ssize_t n, BackingGetdents64(dir, buf.data(), buf.size()));
-    if (n == 0) break;
-    RETURN_IF_ERROR(ForEachDirentName(
-        std::span<const char>(buf).first(static_cast<size_t>(n)),
-        [&](std::string_view name) { names.emplace_back(name); }));
-  }
-  absl::c_sort(names);
-  return names;
 }
 
 // Every path below the directory `path` (symlinks are not followed), each

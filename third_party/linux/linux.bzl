@@ -550,7 +550,7 @@ linux_prepared_tree_run = macro(
     attrs = {
         "cmd": attr.string(
             configurable = False,
-            doc = "shell, as a genrule's cmd.",
+            doc = "bash, as a debian_shell's cmd.",
             mandatory = True,
         ),
         "compile_files": attr.string_list(

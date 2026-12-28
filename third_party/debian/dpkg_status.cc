@@ -15,9 +15,11 @@
 
 namespace dcfs {
 
-absl::StatusOr<std::string> DpkgStatus(std::string_view controls) {
+absl::StatusOr<std::string> DpkgStatus(std::string_view controls,
+                                       size_t packages) {
   ASSIGN_OR_RETURN(std::vector<TarEntry> entries, ReadTar(controls));
   std::string list;
+  size_t listed = 0;
   for (const TarEntry &entry : entries) {
     if (absl::StripPrefix(entry.name, "./") != "control") continue;
     // The first field is the package's name, and its status comes next.
@@ -32,9 +34,11 @@ absl::StatusOr<std::string> DpkgStatus(std::string_view controls) {
     absl::StrAppend(&list, fields.substr(0, first),
                     "\nStatus: install ok installed", fields.substr(first),
                     "\n\n");
+    ++listed;
   }
-  if (list.empty()) {
-    return bedrock::InvalidArgumentErrorBuilder() << "no control file";
+  if (listed != packages) {
+    return bedrock::InvalidArgumentErrorBuilder()
+           << listed << " control files of " << packages << " packages";
   }
   return list;
 }
