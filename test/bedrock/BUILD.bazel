@@ -341,4 +341,27 @@ wrapped_qemu_cc_test(
     ],
 )
 
+# For the checks of other modules that ask where a fact is tested.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "*.cc",
+        "*.h",
+    ]),
+    visibility = ["//visibility:public"],
+)
+
+# The tests above on the other kernels that bedrock supports, the oldest and the
+# newest (test/qemu/kernel_variants.bzl). A wildcard leaves them out; CI's
+# check `guests` names this suite.
+test_suite(
+    name = "other_kernels",
+    tags = ["manual"],
+    tests = [
+        name
+        for name in existing_rules()
+        if name.endswith("_test_6_12") or name.endswith("_test_latest")
+    ],
+)
+
 style_findings_here()
