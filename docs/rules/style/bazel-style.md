@@ -1,7 +1,7 @@
 ---
 id: rule-bazel-style
 kind: local
-mechanized: none
+mechanized: [groundrules:long_lines, groundrules:repository_rules_reproducible]
 audience: [author, style-review]
 strength: rule
 section: 3
@@ -19,5 +19,6 @@ not exceed 80 columns.
 <!-- background -->
 
 Bazel's BUILD style guide, as buildifier enforces it (1.1). BUILD, .bzl and
-.bazelrc lines are wrapped at 80 columns (repo_shape long_lines; buildifier
-does not wrap them).
+.bazelrc lines are wrapped at 80 columns (`long_lines` of groundrules;
+buildifier does not wrap them). `repository_rules_reproducible` refuses a
+repository rule that does not say that it is reproducible.

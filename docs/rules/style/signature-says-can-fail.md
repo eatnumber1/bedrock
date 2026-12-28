@@ -25,7 +25,7 @@ Status cannot be silently ignored (it has `[[nodiscard]]`)"). A
 `syscalls::` wrapper for a call that can fail returns `absl::Status` or
 `StatusOr`, which the compiler refuses to drop; one for a call that
 cannot fail returns its value or nothing (`syscalls::setfsuid` returns
-the previous uid, `syscalls.h:34`). So a bare call is correct by
+the previous uid, `syscalls.h`). So a bare call is correct by
 construction and needs no comment, no result check, no read-back and no
 branch (1.10a). The one thing to get right is the wrapper's signature
 (section 1.5): a syscall that can fail must not be wrapped as if it

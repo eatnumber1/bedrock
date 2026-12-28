@@ -32,6 +32,12 @@ using ::testing::StartsWith;
 constexpr char kTool[] = "checks/tree_checks";
 // Where the fake git finds its answer, in the directory it is linked in.
 constexpr std::string_view kListing = "listing";
+constexpr std::string_view kClean =
+    "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+    "int a;\n";
+constexpr std::string_view kRefused =
+    "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+    "// Paranoia.\n";
 
 class TreeChecksMainTest : public ::testing::Test {
  protected:
@@ -43,6 +49,7 @@ class TreeChecksMainTest : public ::testing::Test {
     shared_ = absl::StrCat(root_, "-shared/docs/rules/style/shared.md");
     ASSERT_THAT(dcfs::ScriptWriteFile(shared_, "Text.\n"), IsOk());
     Add(".bazelrc",
+        "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
         "build --aspects=@bedrock//checks:defs.bzl%source_checks\n");
   }
 
@@ -83,21 +90,21 @@ TEST_F(TreeChecksMainTest, ACheckoutWithNothingToRefuseExitsZero) {
   Add("docs/rules/style/a.md", "[shared](shared.md)\n");
   // A module below the root is a project of its own.
   Add("nested/MODULE.bazel", "");
-  Add("nested/a.cc", "// Paranoia.\n");
+  Add("nested/a.cc", kRefused);
   dcfs::ScriptOutcome run = Run();
   EXPECT_EQ(run.exit_code, 0);
   EXPECT_THAT(run.output, IsEmpty());
 }
 
 TEST_F(TreeChecksMainTest, WhatIsRefusedIsPrintedAndExitsThree) {
-  Add("a.cc", "// Paranoia.\n");
+  Add("a.cc", kRefused);
   dcfs::ScriptOutcome run = Run();
   EXPECT_EQ(run.exit_code, 3);
-  EXPECT_THAT(run.output, StartsWith("a.cc:1: says that"));
+  EXPECT_THAT(run.output, StartsWith("a.cc:2: says that"));
 }
 
 TEST_F(TreeChecksMainTest, TheExceptionsAreReadFromTheCheckout) {
-  Add("a.cc", "// Paranoia.\n");
+  Add("a.cc", kRefused);
   Add("list.txt",
       "# shrink-only: bar-count\na.cc | why | confession_comments | 1\n");
   EXPECT_EQ(Run({"--exceptions=list.txt"}).exit_code, 0);
@@ -119,7 +126,7 @@ TEST_F(TreeChecksMainTest, NoVerdictExitsTwo) {
   EXPECT_EQ(no_git.exit_code, 2);
   EXPECT_THAT(no_git.output, HasSubstr("git ls-files failed in "));
 
-  Add("a.cc", "int a;\n");
+  Add("a.cc", kClean);
   EXPECT_EQ(Run().exit_code, 0);
   EXPECT_EQ(Run({"--exceptions=missing.txt"}).exit_code, 2);
 

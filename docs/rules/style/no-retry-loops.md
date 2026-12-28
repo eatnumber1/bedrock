@@ -1,7 +1,7 @@
 ---
 id: rule-no-retry-loops
 kind: local
-mechanized: none
+mechanized: groundrules:waiting_loops
 audience: [author, style-review, correctness]
 strength: rule
 section: 1.12
@@ -37,7 +37,7 @@ necessary, but if you think one is necessary, come to me."
   russ, YYYY-MM-DD: ...") and in `docs/plan/log.md`. The same holds for a
   loop proposed by a reviewer or an agent: the agent stops and reports, it
   does not add one.
-- **Mechanically**, `//tools/repo_shape` (`waiting_loops`) reports, in C, C++,
+- **Mechanically**, `waiting_loops` of groundrules reports, in C, C++,
   shell and Python (all scanned as text: a comment is not in an AST, and the
   approval is a comment), each loop that calls `sleep` in its own body
   or counts attempts: a `while` that compares a variable named for attempts,
@@ -51,8 +51,5 @@ necessary, but if you think one is necessary, come to me."
   or, for a loop that sleeps and never for one that counts attempts,
   `cannot signal: WHAT` and what the interval bounds (the permitted timeout of
   [no timers](/docs/rules/style/no-timers.md): the thing waited for cannot
-  signal). A sleep in a guest script that `tools/repo_shape_sleeps.txt`
-  counts belongs to that list, which only shrinks, and is not reported twice.
-  The unexcused loops of the tree when the check was switched on are counted
-  per file in `tools/repo_shape_waiting_loops.txt`, which only shrinks; any
-  other fails `//tools/repo_shape:every_file_test`.
+  signal). A project counts the loops that it had when the check came in its
+  `source_checks.txt`, which only shrinks.

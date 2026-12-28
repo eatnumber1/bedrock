@@ -2,12 +2,14 @@
 #include "checks/code_checks.h"
 
 #include <cstddef>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "checks/comment_text.h"
@@ -18,6 +20,9 @@
 
 namespace groundrules {
 namespace {
+
+constexpr Rule kUnseededRule(
+    "docs/rules/process/nonreproducible-failure-ratchet.md");
 
 int NumberOf(size_t index) { return static_cast<int>(index) + 1; }
 
@@ -91,6 +96,38 @@ bool IsBufferSizedOnce(std::string_view line) {
   return RE2::PartialMatch(line, *kString) ||
          (RE2::PartialMatch(line, *kVector, &arguments) &&
           !HasCommaOutsideBrackets(arguments));
+}
+
+bool BeginsAComment(std::string_view line) {
+  line = absl::StripLeadingAsciiWhitespace(line);
+  return line.starts_with('#') || line.starts_with("//") ||
+         line.starts_with("/*") || line.starts_with('*');
+}
+
+// The lines of `text`, in any language, that read a source whose bytes nobody
+// can say beforehand.
+std::vector<Refusal> RandomSourcesRead(std::string_view path,
+                                       std::string_view text) {
+  static const absl::NoDestructor<RE2> kSource(
+      R"((/dev/u?random\b|/proc/sys/kernel/random/uuid|\bsrand\s*\(\s*\)))");
+  std::vector<Refusal> refusals;
+  std::vector<std::string_view> lines = TextLines(text);
+  for (size_t i = 0; i < lines.size(); ++i) {
+    std::string_view found;
+    if (BeginsAComment(lines[i]) ||
+        !RE2::PartialMatch(lines[i].substr(0, lines[i].find(" #")), *kSource,
+                           &found)) {
+      continue;
+    }
+    refusals.emplace_back(
+        Phrase::About(At(path, i),
+                      "reads a source whose bytes differ in every run (", found,
+                      ")"),
+        Phrase("take bytes that a fixed seed makes (`testutil seedfile PATH "
+               "BYTES SEED` in a guest): the same in every run"),
+        kUnseededRule);
+  }
+  return refusals;
 }
 
 }  // namespace
@@ -192,6 +229,25 @@ std::vector<Refusal> NodeHashWithoutReason(std::string_view path,
                "the keys must stay put as well"),
         Rule("docs/rules/style/hash-table-choice.md"));
   }
+  return refusals;
+}
+
+std::vector<Refusal> UnseededRandom(std::string_view path,
+                                    std::string_view text) {
+  static const absl::NoDestructor<RE2> kUnseeded(
+      R"((\babsl::(?:Insecure)?BitGen(?:\s+\w+\s*(?:\{\s*\}|;))"
+      R"(|\s*(?:\(\s*\)|\{\s*\}))|\bstd::random_device\b)"
+      R"(|\bgetrandom\s*\())");
+  std::vector<Refusal> refusals = RandomSourcesRead(path, text);
+  if (!IsCxxFile(path) && !path.ends_with(".c")) return refusals;
+  absl::c_move(
+      RefuseInCode(path, text,
+                   {.pattern = *kUnseeded,
+                    .what = "takes a random number that nobody can say "
+                            "beforehand",
+                    .fix = "give the generator a std::seed_seq",
+                    .rule = kUnseededRule}),
+      std::back_inserter(refusals));
   return refusals;
 }
 

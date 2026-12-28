@@ -17,8 +17,10 @@
 #include "checks/comment_text.h"
 #include "checks/confession_comments.h"
 #include "checks/exceptions.h"
+#include "checks/repository_rule_checks.h"
 #include "checks/source_tree.h"
 #include "checks/text_checks.h"
+#include "checks/waiting_loop_checks.h"
 #include "groundrules/refusal.h"
 #include "re2/re2.h"
 
@@ -67,6 +69,15 @@ bool IsReferencePage(std::string_view path) {
 bool IsPython(std::string_view path) { return path.ends_with(".py"); }
 
 bool IsOurs(std::string_view path) { return !path.starts_with("third_party/"); }
+
+bool IsBzl(std::string_view path) { return path.ends_with(".bzl"); }
+
+// A script, or code that is compiled, but for what is not ours.
+bool IsOurProgram(std::string_view path) {
+  return IsOurs(path) &&
+         (IsReadByChecks(path) || IsPython(path) || path.ends_with(".awk") ||
+          path.ends_with(".sh") || BaseName(path) == "init");
+}
 
 // Whether the long lines and the split spans of `path` are ours to mend. A rule
 // file is read in the page that is made from it.
@@ -131,6 +142,9 @@ constexpr std::array kChecks = {
     SourceCheck{.name = kNodiscardOnStatus,
                 .run = NodiscardOnStatus,
                 .reads = IsReadByChecks},
+    SourceCheck{.name = kRepositoryRulesReproducible,
+                .run = RepositoryRulesReproducible,
+                .reads = IsBzl},
     SourceCheck{
         .name = kSplitCodeSpans, .run = SplitCodeSpans, .reads = IsOurMarkdown},
     SourceCheck{.name = kStepNumbersInComments,
@@ -139,6 +153,11 @@ constexpr std::array kChecks = {
     SourceCheck{.name = kUnsafeBufferPragma,
                 .run = UnsafeBufferPragma,
                 .reads = IsReadByChecks},
+    SourceCheck{
+        .name = kUnseededRandom, .run = UnseededRandom, .reads = IsOurProgram},
+    SourceCheck{.name = kWaitingLoops,
+                .run = WaitingLoopsExcused,
+                .reads = HasKnownLoops},
 };
 
 }  // namespace

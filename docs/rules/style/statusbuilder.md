@@ -23,7 +23,7 @@ Code must build a `Status` with `bedrock::ErrnoToStatus`, a builder of
 1. A failed syscall or libc call: `bedrock::ErrnoToStatus(errno, what)`,
    immediately after the call, never `absl::ErrnoToStatus`: only the dcfs
    wrapper attaches the `kErrnoTypeUrl` payload that `GetErrnoFromStatus`
-   and `StatusToErrno` read (`status.h:15-19`). An error the kernel should
+   and `StatusToErrno` read (`status.h`). An error the kernel should
    see as a given errno is built the same way (`ErrnoToStatus(ENOTDIR,
    "the source is not a directory")`, `backing.cc:462`).
 2. Any other new error: a builder helper from `bedrock/status.h`. Abseil has
@@ -55,7 +55,7 @@ only adds (`status_builder.h:162-175`, `:290-297`). The source: the built
 result is made by `StatusRep::Clone(message, include_payloads=true, ...)`
 (`status_builder.cc` `SetMessage`; `internal/status_internal.cc:216`). The
 tests: `ErrnoPayloadTest.SurvivesStatusBuilderAnnotation` and
-`...SurvivesAbslReturnIfErrorAnnotation` (`status_test.cc:86,94`) recover
+`...SurvivesAbslReturnIfErrorAnnotation` (`status_test.cc`) recover
 `ENOENT` from an annotated `ErrnoToStatus`. So add context to an errno
 status with `StatusBuilder`, never by rebuilding it with
 `absl::Status(code, message)` (that drops the payload and `StatusToErrno`

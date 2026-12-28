@@ -17,6 +17,7 @@ using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::SizeIs;
 using ::testing::StartsWith;
 
 TEST(AbslStdAliases, RefusesEachAliasInCode) {
@@ -161,6 +162,68 @@ TEST(UnsafeBufferPragma, RefusesItInCode) {
                   "#pragma clang unsafe_buffer_usage begin\n"
                   "#pragma clang diagnostic push\n")),
               ElementsAre(AllOf(StartsWith("a/x.c:2: "), HasSubstr("SpanOf"))));
+}
+
+TEST(UnseededRandom, RefusesAGeneratorMadeWithoutASeed) {
+  for (std::string_view line :
+       {"absl::BitGen rng;", "absl::BitGen rng{};", "absl::InsecureBitGen rng;",
+        "auto g = absl::BitGen();", "std::random_device rd;",
+        "getrandom(buf, 8, 0);"}) {
+    for (std::string_view path : {"dcfs/x_test.cc", "tools/base/x.c"}) {
+      EXPECT_THAT(TextsOfRealRules(UnseededRandom(
+                      path, absl::StrCat("void f() {\n  ", line, "\n}"))),
+                  ElementsAre(AllOf(StartsWith(absl::StrCat(path, ":2: ")),
+                                    HasSubstr("seed"))))
+          << line;
+    }
+  }
+}
+
+TEST(UnseededRandom, PassesASeededGeneratorAndItsKin) {
+  EXPECT_THAT(TextsOfRealRules(UnseededRandom("dcfs/x_test.cc",
+                                              R"src(
+absl::BitGen a{std::seed_seq{4, 10}};
+absl::BitGen b = SeededBitGen();
+absl::BitGen c(std::seed_seq{1});
+absl::BitGenRef ref = a;
+inline absl::BitGen SeededBitGen() { return absl::BitGen(s); }
+void f(absl::BitGen &gen, absl::BitGen *other);
+std::mt19937 fixed_by_default;
+// absl::BitGen rng; in a comment
+const char *k = "absl::BitGen rng;";
+)src")),
+              IsEmpty());
+}
+
+TEST(UnseededRandom, RefusesAReadOfARandomSource) {
+  for (std::string_view line : {"dd if=/dev/urandom of=/src/x bs=1M count=4",
+                                "head -c 8 /dev/random >/tmp/x",
+                                "id=$(cat /proc/sys/kernel/random/uuid)",
+                                "awk 'BEGIN { srand(); print rand() }'"}) {
+    EXPECT_THAT(
+        TextsOfRealRules(UnseededRandom(
+            "test/qemu/guest/x.sh", absl::StrCat("echo start\n", line, "\n"))),
+        ElementsAre(AllOf(StartsWith("test/qemu/guest/x.sh:2: "),
+                          HasSubstr("seedfile"))))
+        << line;
+  }
+  EXPECT_THAT(TextsOfRealRules(UnseededRandom(
+                  "dcfs/x.cc", R"(int fd = open("/dev/urandom", O_RDONLY);)")),
+              SizeIs(1));
+}
+
+TEST(UnseededRandom, PassesOverCommentsAndASeededAwk) {
+  EXPECT_THAT(TextsOfRealRules(
+                  UnseededRandom("test/x.sh",
+                                 "# /dev/urandom is not read here\n"
+                                 "true # nor /dev/urandom here\n"
+                                 "awk 'BEGIN { srand(7); print rand() }'\n")),
+              IsEmpty());
+  EXPECT_THAT(TextsOfRealRules(UnseededRandom(
+                  "tools/base/x.c",
+                  "// reads /dev/urandom\n/* reads /dev/urandom */\n"
+                  " * and /dev/urandom\n")),
+              IsEmpty());
 }
 
 }  // namespace

@@ -54,10 +54,13 @@ constexpr auto kBreaches = std::to_array<Breach>({
     {"no_test_only_comments", "a.h", "// for testing\n"},
     {"node_hash_without_reason", "a.cc", "absl::node_hash_set<int> a;\n"},
     {"nodiscard_on_status", "a.cc", "[[nodiscard]] absl::Status F();\n"},
+    {"repository_rules_reproducible", "a.bzl", "a = repository_rule(b)\n"},
     {"split_code_spans", "a.md", "`a\nb`"},
     {"step_numbers_in_comments", "a.bzl", "# step 1.2\n"},
     {"unsafe_buffer_pragma", "a.cc",
      "#pragma clang unsafe_buffer_usage begin\n"},
+    {"unseeded_random", "a.awk", "BEGIN { srand() }\n"},
+    {"waiting_loops", "a.py", "while a: sleep(1)\n"},
 });
 
 TEST(SourceChecks, RunsEachCheckByItsName) {

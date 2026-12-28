@@ -49,8 +49,10 @@ cc_library(
         ":comment_text",
         ":confession_comments",
         ":exceptions_lib",
+        ":repository_rule_checks",
         ":source_tree",
         ":text_checks",
+        ":waiting_loop_checks",
         "//groundrules:refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
@@ -467,6 +469,259 @@ cc_test(
 )
 
 cc_library(
+    name = "starlark",
+    srcs = ["starlark.cc"],
+    hdrs = ["starlark.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+        "//bedrock:status",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "starlark_test",
+    size = "small",
+    srcs = ["starlark_test.cc"],
+    deps = [
+        ":starlark",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "repository_rule_checks",
+    srcs = ["repository_rule_checks.cc"],
+    hdrs = ["repository_rule_checks.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":starlark",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "repository_rule_checks_test",
+    size = "small",
+    srcs = ["repository_rule_checks_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":repository_rule_checks",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "waiting_loops",
+    srcs = ["waiting_loops.cc"],
+    hdrs = ["waiting_loops.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "//tools/style:cxx_text",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "waiting_loops_test",
+    size = "small",
+    srcs = ["waiting_loops_test.cc"],
+    deps = [
+        ":comment_text",
+        ":waiting_loops",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "waiting_loop_checks",
+    srcs = ["waiting_loop_checks.cc"],
+    hdrs = ["waiting_loop_checks.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":comment_text",
+        ":source_tree",
+        ":waiting_loops",
+        "//groundrules:refusal",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "waiting_loop_checks_test",
+    size = "small",
+    srcs = ["waiting_loop_checks_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":waiting_loop_checks",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "table_rows",
+    srcs = ["table_rows.cc"],
+    hdrs = ["table_rows.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "table_rows_test",
+    size = "small",
+    srcs = ["table_rows_test.cc"],
+    deps = [
+        ":source_tree",
+        ":table_rows",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "licence_checks",
+    srcs = ["licence_checks.cc"],
+    hdrs = ["licence_checks.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":table_rows",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "licence_checks_test",
+    size = "small",
+    srcs = ["licence_checks_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":licence_checks",
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "warning_checks",
+    srcs = ["warning_checks.cc"],
+    hdrs = ["warning_checks.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":table_rows",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "warning_checks_test",
+    size = "small",
+    srcs = ["warning_checks_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        ":warning_checks",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "line_citations",
+    srcs = ["line_citations.cc"],
+    hdrs = ["line_citations.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":comment_text",
+        ":markdown_text",
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "line_citations_test",
+    size = "small",
+    srcs = ["line_citations_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":line_citations",
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "tree_checks_lib",
     srcs = ["tree_checks.cc"],
     hdrs = ["tree_checks.h"],
@@ -474,11 +729,14 @@ cc_library(
     deps = [
         ":check_names",
         ":exceptions_lib",
+        ":licence_checks",
+        ":line_citations",
         ":rule_links",
         ":source_checks_lib",
         ":source_checks_on",
         ":source_tree",
         ":tree_refusal",
+        ":warning_checks",
         "//groundrules:refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
@@ -495,6 +753,7 @@ cc_test(
         ":source_tree",
         ":tree_checks_lib",
         "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

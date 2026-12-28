@@ -40,6 +40,9 @@ std::vector<int> MarkdownFormProblemLines(std::string_view text);
 // The lines that say I, we, our or us outside code and double quotes.
 std::vector<int> FirstPersonLines(std::string_view text);
 
+// Whether `text` says that a program made it.
+bool IsGeneratedPage(std::string_view text);
+
 // The headings outside code fences, without their `#`s.
 std::vector<std::string_view> MarkdownHeadings(std::string_view text);
 

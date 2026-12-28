@@ -1,7 +1,7 @@
 ---
 id: rule-cite-by-symbol
 kind: local
-mechanized: none
+mechanized: groundrules:repo_line_citations
 audience: [author, style-review, correctness, orchestrator]
 strength: rule
 section: 1.9

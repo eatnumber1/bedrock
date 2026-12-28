@@ -9,6 +9,7 @@ bedrock/proc_status.h | older than the check | step_numbers_in_comments | 1
 bedrock/proof/proved_test.bzl | older than the check | long_lines | 8
 bedrock/proof/proved_test.h | older than the check | no_test_only_comments | 1
 bedrock/span_of.h | the one place that may silence the warning | unsafe_buffer_pragma | 2
+bedrock/syscalls.h | the wrapper of getrandom(2) itself | unseeded_random | 2
 bedrock/syscalls_proof/BUILD.bazel | older than the check | long_lines | 1
 bedrock/syscalls_proof/backing_syscalls_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/dirents_proof_test.cc | older than the check | long_comment_blocks | 1
@@ -19,9 +20,13 @@ bedrock/syscalls_proof/syscalls_proof_test.cc | older than the check | long_comm
 bedrock/tsan_fork.cc | older than the check | no_test_only_comments | 1
 bedrock/whole_file.h | older than the check | fixed_arrays | 1
 bedrock/whole_file.h | older than the check | no_test_only_comments | 1
+checks/code_checks.cc | names the sources that the check refuses | unseeded_random | 1
+checks/code_checks_test.cc | plants the sources that the check refuses | unseeded_random | 8
+checks/source_checks_test.cc | plants a source that the check refuses | unseeded_random | 1
 docs/style.md | a page that dircachefs generates | long_lines | 1
 docs/style.md | a page that dircachefs generates | split_code_spans | 1
 examples/no_daemon/BUILD.bazel | older than the check | long_lines | 1
+test/bedrock/syscalls_test.cc | tests the wrapper of getrandom(2), and only that its numbers differ | unseeded_random | 2
 test/qemu/BUILD.bazel | older than the check | long_lines | 1
 test/qemu/BUILD.bazel | older than the check | step_numbers_in_comments | 2
 test/qemu/README.md | older than the check | long_lines | 22
@@ -30,6 +35,8 @@ test/qemu/fake_qemu.cc | older than the check | long_comment_blocks | 1
 test/qemu/guest/init_programs.h | older than the check | long_comment_blocks | 1
 test/qemu/guest/init_ram_disks.h | older than the check | step_numbers_in_comments | 1
 test/qemu/guest/mem_sampler_main.cc | older than the check | long_comment_blocks | 1
+test/qemu/guest/rootfs_image.cc | only changes the mode of the device, which it never reads | unseeded_random | 1
+test/qemu/guest/time_travel_random_test.cc | shows that the UML kernel's seeded stream is the same in each boot | unseeded_random | 1
 test/qemu/guest_initramfs.bzl | older than the check | long_lines | 1
 test/qemu/guest_run.bzl | older than the check | long_lines | 2
 test/qemu/guest_tables.bzl | older than the check | long_lines | 1
@@ -42,6 +49,7 @@ test/qemu/qemu_test.bzl | older than the check | long_lines | 9
 test/qemu/qemu_test.bzl | older than the check | step_numbers_in_comments | 5
 test/qemu/refusals.bzl | older than the check | long_lines | 1
 test/qemu/run_qemu_main.cc | older than the check | step_numbers_in_comments | 1
+test/qemu/uml_guest.cc | prints the first bytes of the UML kernel's seeded stream, which are the same in every run | unseeded_random | 3
 third_party/debian/BUILD.bazel | older than the check | long_comment_blocks | 1
 third_party/debian/debian_root.cc | older than the check | long_comment_blocks | 1
 third_party/debian/tar_entries.cc | older than the check | fixed_arrays | 1
