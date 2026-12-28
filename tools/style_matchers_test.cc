@@ -219,39 +219,39 @@ TEST(PathFilterTest, ADescriptorsNumberMayStandInTheTestsOfTheWrappers) {
       "test/bedrock/fd_test.cc", "test/bedrock/syscalls_test.cc",
       "test/bedrock/syscalls_process_test.cc", "./test/bedrock/fd_test.cc",
       "/x/execroot/_main/test/bedrock/fd_test.cc"};
-  static constexpr std::array<std::string_view, 4> kLeft = {
+  static constexpr std::array<std::string_view, 5> kLeft = {
       "test/bedrock/files_test.cc", "test/bedrock/syscalls_extra_test.cc",
-      "test/bedrock/fd_test.h", "test/qemu/fd_test.cc"};
+      "test/bedrock/fd_test.h", "test/qemu/fd_test.cc",
+      "dcfs/sqlite_files_at.cc"};
   EXPECT_THAT(Taken(filter, kTaken), ElementsAreArray(kTaken));
   EXPECT_THAT(Taken(filter, kLeft), IsEmpty());
 }
 
 TEST(PathFilterTest, ACharPointerMayLeaveInTheExitFiles) {
   ASSERT_OK_AND_ASSIGN(std::string filter,
-                       PathFilter("char_pointer_string", "dcfs/(syscalls"));
-  static constexpr std::array<std::string_view, 10> kTaken = {
+                       PathFilter("char_pointer_string", "fusewire/fuse_"));
+  static constexpr std::array<std::string_view, 8> kTaken = {
       "bedrock/sqlite.cc",           "bedrock/sqlite_files_at.cc",
       "bedrock/syscalls.cc",         "dcfs/syscalls_flock.cc",
-      "bedrock/syscalls_process.cc", "dcfs/sqlite.cc",
-      "dcfs/sqlite_files_at.cc",     "fusewire/fuse_request.cc",
-      "./bedrock/syscalls.cc",       "/x/execroot/_main/dcfs/sqlite.cc"};
+      "bedrock/syscalls_process.cc", "fusewire/fuse_request.cc",
+      "./bedrock/syscalls.cc",       "/x/execroot/_main/bedrock/sqlite.cc"};
   static constexpr std::array<std::string_view, 18> kLeft = {
       "bedrock/sqlite.h",
       "bedrock/sqlite_test.cc",
       "bedrock/syscalls.h",
       "dcfs/syscalls_flock.h",
       "bedrock/syscalls_process.h",
-      "dcfs/sqlite.h",
+      "dcfs/sqlite.cc",
       "fusewire/fuse_request.h",
       "bedrock/backing_syscalls.cc",
       "bedrock/backing_syscalls.h",
       "dcfs/fuse_ops.cc",
       "dcfs/syscalls_test.cc",
       "dcfs/syscalls_process_test.cc",
-      "dcfs/sqlite_test.cc",
+      "bedrock/sqlite_files_at.h",
       "fusewire/fuse_request_test.cc",
-      "dcfs/sqlite_files_at.h",
-      "dcfs/sqlite_files_at_test.cc",
+      "dcfs/sqlite_files_at.cc",
+      "bedrock/sqlite_files_at_test.cc",
       "dcfs/main.cc",
       "bench/syscalls.cc"};
   EXPECT_THAT(Taken(filter, kTaken), ElementsAreArray(kTaken));
