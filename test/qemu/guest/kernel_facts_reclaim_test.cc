@@ -30,6 +30,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -87,11 +88,15 @@ TEST(ReclaimCheckFactsTest,
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                          BackingOpenat(DirFd::kCwd, path, O_RDONLY));
-    std::vector<char> chunk(kChunkBytes);
+    // To /dev/null inside the kernel: the pages are read into the page cache as
+    // by read(2), and copied nowhere. ThreadSanitizer notes each byte that a
+    // read(2) writes, which took 30 s here of a limit of 45.
+    ASSERT_OK_AND_ASSIGN(FileDescriptor null,
+                         BackingOpenat(DirFd::kCwd, "/dev/null", O_WRONLY));
     uint64_t read = 0;
     while (true) {
-      ASSERT_OK_AND_ASSIGN(size_t n,
-                           BackingRead(fd, chunk.data(), chunk.size()));
+      ASSERT_OK_AND_ASSIGN(
+          size_t n, Sendfile(null, fd, static_cast<off_t>(read), kChunkBytes));
       if (n == 0) break;
       read += n;
     }
