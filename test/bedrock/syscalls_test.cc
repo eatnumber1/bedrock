@@ -667,6 +667,48 @@ TEST_F(SyscallsTest, FcntlTakesALeaseAndItsSignal) {
   EXPECT_THAT(syscalls::fcntl<F_SETLEASE>(reader, F_UNLCK), IsOk());
 }
 
+// A lock of the process and one of an open file are in each other's way, also
+// in one process. That is the kernel's to say, and so no proof can show it.
+// What the wrappers ask it, and give of its answer, is proved
+// (syscalls_proof_test.cc).
+TEST_F(SyscallsTest, FcntlLocksARangeForAProcessOrAnOpenFile) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor other,
+                       BackingOpenat(tmpdir_, "test_file", O_RDWR));
+  constexpr off_t kStart = 5;
+  constexpr off_t kLength = 7;
+  struct flock lock = {.l_type = F_WRLCK,
+                       .l_whence = SEEK_SET,
+                       .l_start = kStart,
+                       .l_len = kLength,
+                       .l_pid = 0};
+  struct flock unlock = lock;
+  unlock.l_type = F_UNLCK;
+
+  ASSERT_THAT(syscalls::fcntl<F_SETLK>(file_, lock), IsOk());
+  EXPECT_EQ(StatusToErrno(syscalls::fcntl<F_OFD_SETLK>(other, lock)), EAGAIN);
+  // One byte of the range is enough to ask.
+  struct flock last = lock;
+  last.l_start = kStart + kLength - 1;
+  last.l_len = 1;
+  ASSERT_OK_AND_ASSIGN(struct flock held,
+                       syscalls::fcntl<F_OFD_GETLK>(other, last));
+  EXPECT_EQ(held.l_type, F_WRLCK);
+  EXPECT_EQ(held.l_start, kStart);
+  EXPECT_EQ(held.l_len, kLength);
+  EXPECT_EQ(held.l_pid, syscalls::getpid());
+
+  ASSERT_THAT(syscalls::fcntl<F_SETLK>(file_, unlock), IsOk());
+  ASSERT_THAT(syscalls::fcntl<F_OFD_SETLKW>(other, lock), IsOk());
+  EXPECT_EQ(StatusToErrno(syscalls::fcntl<F_SETLK>(file_, lock)), EAGAIN);
+  ASSERT_OK_AND_ASSIGN(held, syscalls::fcntl<F_GETLK>(file_, last));
+  EXPECT_EQ(held.l_type, F_WRLCK);
+  // An open file has no process.
+  EXPECT_EQ(held.l_pid, -1);
+
+  ASSERT_THAT(syscalls::fcntl<F_OFD_SETLK>(other, unlock), IsOk());
+  EXPECT_THAT(syscalls::fcntl<F_SETLKW>(file_, lock), IsOk());
+}
+
 TEST_F(SyscallsTest, RlimitClockSleepAndPid) {
   ASSERT_OK_AND_ASSIGN(struct rlimit limit, syscalls::getrlimit(RLIMIT_NOFILE));
   EXPECT_GT(limit.rlim_cur, 0u);
