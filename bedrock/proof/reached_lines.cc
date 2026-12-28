@@ -4,11 +4,13 @@
 #include <cstddef>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -129,8 +131,13 @@ std::optional<int> LocationOf(std::string_view line) {
 // Writes a module's text anew, one line after another.
 class Prober {
  public:
-  Prober(const Places &places, std::string_view entry)
-      : places_(places), entry_(absl::StrCat(" @", entry, "(")) {}
+  Prober(const Places &places, std::span<const std::string> ends)
+      : places_(places) {
+    for (std::string_view end : ends) {
+      not_returned_.insert(absl::StrCat(" @", end, "("));
+    }
+    ends_.assign(not_returned_.begin(), not_returned_.end());
+  }
 
   void Add(std::string_view line) {
     if (IsDebugOnly(line)) return;
@@ -138,7 +145,7 @@ class Prober {
     if (absl::StartsWith(line, "define ") || StartsBlock(line)) {
       in_function_ = true;
       if (absl::StartsWith(line, "define ")) {
-        in_entry_ = absl::StrContains(line, entry_);
+        in_end_ = EndOf(line);
       }
       in_block_.clear();
       after_last_call_ = false;
@@ -152,9 +159,10 @@ class Prober {
   }
 
   absl::StatusOr<ProbedModule> Finish() && {
-    if (returns_.empty()) {
+    if (!not_returned_.empty()) {
       return InvalidArgumentErrorBuilder()
-             << "no function" << entry_ << ") returns, where the checks belong";
+             << "no function" << *not_returned_.begin()
+             << ") returns, where the checks belong";
     }
     // From the last on, so that the places of the others stay.
     for (size_t place : returns_ | std::views::reverse) {
@@ -180,6 +188,15 @@ class Prober {
   }
 
  private:
+  // Which of the ends the function is whose text begins with `line`; "" if
+  // none.
+  std::string EndOf(std::string_view line) const {
+    auto end = absl::c_find_if(ends_, [&](std::string_view name) {
+      return absl::StrContains(line, name);
+    });
+    return end == ends_.end() ? "" : *end;
+  }
+
   static bool IsDebugOnly(std::string_view line) {
     static const absl::NoDestructor<RE2> kNode(
         R"(^![0-9]+ = (?:distinct )?!DI[A-Za-z]+\(.*)");
@@ -213,7 +230,7 @@ class Prober {
            line[kIndent] != ']';
   }
 
-  // What stands before a return of the entry, whose place makes its names its
+  // What stands before a return of an end, whose place makes its names its
   // own: for each line a check of a new value if the line was run.
   std::string ChecksAt(size_t place) const {
     std::string checks;
@@ -245,13 +262,15 @@ class Prober {
                 absl::StrContains(begins, " = landingpad ");
     after_last_call_ = absl::StrContains(begins, "musttail call ");
     if (held) return;
-    bool returns = in_entry_ && absl::StartsWith(begins, "  ret ");
+    bool returns = !in_end_.empty() && absl::StartsWith(begins, "  ret ");
     std::vector<std::string> flags;
     if (location.has_value()) flags = FlagsAt(*location);
     made_.insert(made_.begin() + static_cast<std::ptrdiff_t>(instruction_),
                  flags.begin(), flags.end());
     instruction_ += flags.size();
-    if (returns) returns_.push_back(instruction_);
+    if (!returns) return;
+    returns_.push_back(instruction_);
+    not_returned_.erase(in_end_);
   }
 
   std::vector<std::string> FlagsAt(int location) {
@@ -291,10 +310,12 @@ class Prober {
   }
 
   const Places &places_;
-  // How the text names the function that the proof runs.
-  std::string entry_;
-  bool in_entry_ = false;
-  // Where in `made_` its returns are.
+  // How the text names the functions whose returns end a run, those of them
+  // that have not returned yet, and the one that is being read.
+  std::vector<std::string> ends_;
+  absl::btree_set<std::string> not_returned_;
+  std::string in_end_;
+  // Where in `made_` their returns are.
   std::vector<size_t> returns_;
   std::vector<std::string> made_;
   // Where in `made_` the instruction starts whose text is being read.
@@ -314,14 +335,14 @@ class Prober {
 
 absl::StatusOr<ProbedModule> ProbeLines(std::string_view module,
                                         std::string_view files,
-                                        std::string_view entry) {
+                                        std::span<const std::string> ends) {
   Places places(module, files);
   if (places.empty()) {
     return InvalidArgumentErrorBuilder()
            << "the module names no line of a source; fix: compile it with "
               "-gline-tables-only";
   }
-  Prober prober(places, entry);
+  Prober prober(places, ends);
   for (std::string_view line : absl::StrSplit(module, '\n')) prober.Add(line);
   return std::move(prober).Finish();
 }

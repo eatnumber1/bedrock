@@ -89,7 +89,7 @@ class ReachedLinesProgramsTest : public testing::Test {
                     const std::string &output) {
     return Run(probe_lines_,
                {absl::StrCat("--as=", as), absl::StrCat("--dis=", dis_),
-                "--entry=main", "--files=src/", absl::StrCat("--input=", input),
+                "--ends=main", "--files=src/", absl::StrCat("--input=", input),
                 absl::StrCat("--lines=", PathOf("lines")),
                 absl::StrCat("--output=", output)});
   }

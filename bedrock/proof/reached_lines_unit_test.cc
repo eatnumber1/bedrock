@@ -66,7 +66,7 @@ TEST(ProbeLinesTest, TheFirstInstructionOfALineSetsItsFlag) {
                         "  %3 = add i32 %2, 1, !dbg !4\n"
                         "  call void @g(), !dbg !6, !heapallocsite !2\n"
                         "  ret void, !dbg !6\n"),
-                 "src/", "main"));
+                 "src/", {{"main"}}));
   EXPECT_THAT(made.lines, ElementsAre("src/a.cc:4", "src/a.cc:6"));
   EXPECT_EQ(FunctionOf(made),
             "define void @f(i32 %0) {\n"
@@ -89,7 +89,7 @@ TEST(ProbeLinesTest, TheEntryChecksTheFlagsWhereItReturns) {
                                   "  ret i32 %1\n"
                                   "}\n" +
                                       std::string(kPlaces),
-                                  "src/", "main"));
+                                  "src/", {{"main"}}));
   EXPECT_THAT(
       FunctionOf(made),
       AllOf(HasSubstr("  %1 = add i32 1, 1\n"
@@ -99,16 +99,27 @@ TEST(ProbeLinesTest, TheEntryChecksTheFlagsWhereItReturns) {
                       "  ret i32 %1")));
 }
 
-TEST(ProbeLinesTest, AnEntryThatDoesNotReturnIsAnError) {
-  EXPECT_THAT(ProbeLines(Module("  ret void, !dbg !4\n"), "src/", "mai"),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("@mai() returns")));
+// The place of a function that does not come back.
+TEST(ProbeLinesTest, SoDoesEachOtherEndOfARun) {
+  ASSERT_OK_AND_ASSIGN(
+      ProbedModule made,
+      ProbeLines(Module("  ret void, !dbg !4\n"), "src/", {{"f", "main"}}));
+  EXPECT_THAT(FunctionOf(made), HasSubstr("call void @crucible_assert("));
+  EXPECT_THAT(made.text.substr(FunctionOf(made).size()),
+              HasSubstr("call void @crucible_assert("));
+}
+
+TEST(ProbeLinesTest, AnEndThatDoesNotReturnIsAnError) {
+  EXPECT_THAT(
+      ProbeLines(Module("  ret void, !dbg !4\n"), "src/", {{"main", "mai"}}),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("@mai() returns")));
 }
 
 TEST(ProbeLinesTest, NoPlaceIsLeft) {
   ASSERT_OK_AND_ASSIGN(
       ProbedModule made,
-      ProbeLines(Module("  ret void, !dbg !4\n"), "src/", "main"));
+      ProbeLines(Module("  ret void, !dbg !4\n"), "src/", {{"main"}}));
   EXPECT_THAT(made.text, Not(HasSubstr("!DI")));
   EXPECT_THAT(made.text, Not(HasSubstr("dbg")));
   EXPECT_THAT(made.text, HasSubstr("\n!9 = distinct !{!9, !10}\n"));
@@ -117,7 +128,7 @@ TEST(ProbeLinesTest, NoPlaceIsLeft) {
 
 TEST(ProbeLinesTest, ALineThatWasInlinedIsRunWithTheCallOfIt) {
   EXPECT_THAT(
-      ProbeLines(Module("  ret void, !dbg !5\n"), "src/", "main"),
+      ProbeLines(Module("  ret void, !dbg !5\n"), "src/", {{"main"}}),
       IsOkAndHolds(testing::Field(&ProbedModule::lines,
                                   ElementsAre("src/a.cc:5", "src/a.cc:4"))));
 }
@@ -127,7 +138,7 @@ TEST(ProbeLinesTest, OtherFilesAndPlacesWithoutALineHaveNone) {
       ProbeLines(Module("  %2 = add i32 %0, 1, !dbg !13\n"
                         "  %3 = add i32 %0, 2, !dbg !14\n"
                         "  ret void\n"),
-                 "src/", "main"),
+                 "src/", {{"main"}}),
       IsOkAndHolds(testing::Field(&ProbedModule::lines, testing::IsEmpty())));
 }
 
@@ -146,7 +157,7 @@ TEST(ProbeLinesTest, APlaceThatNamesNoFileHasNoLine) {
                   "\n!22 = distinct !DISubprogram(name: \"i\", file: !98)"
                   "\n!23 = !DILocation(line: 8)");
   EXPECT_THAT(
-      ProbeLines(module, "", "main"),
+      ProbeLines(module, "", {{"main"}}),
       IsOkAndHolds(testing::Field(&ProbedModule::lines, testing::IsEmpty())));
 }
 
@@ -156,7 +167,7 @@ TEST(ProbeLinesTest, EachBlockSetsItsOwn) {
                                          "\n"
                                          "2:\n"
                                          "  ret void, !dbg !4\n"),
-                                  "src/", "main"));
+                                  "src/", {{"main"}}));
   EXPECT_THAT(made.lines, ElementsAre("src/a.cc:4"));
   EXPECT_THAT(FunctionOf(made),
               HasSubstr("2:\n"
@@ -181,7 +192,7 @@ TEST(ProbeLinesTest, AFlagIsSetWhereLlvmTakesAStore) {
                                          "  %6 = landingpad i32\n"
                                          "          cleanup, !dbg !4\n"
                                          "  resume i32 %6, !dbg !4\n"),
-                                  "src/", "main"));
+                                  "src/", {{"main"}}));
   EXPECT_EQ(FunctionOf(made),
             "define void @f(i32 %0) {\n"
             "  %2 = phi i32 [ 1, %0 ]\n"
@@ -209,7 +220,7 @@ TEST(ProbeLinesTest, TheProofsOwnChecksGo) {
                               Module("  tail call void @crucible_assert("
                                      "i8 0, ptr null, i32 1), !dbg !4\n"
                                      "  ret void\n")),
-                 "src/", "main"));
+                 "src/", {{"main"}}));
   EXPECT_THAT(made.text, Not(HasSubstr("call void @crucible_assert(i8 0")));
   EXPECT_THAT(made.text, Not(HasSubstr("ptr null, i32 1)")));
   EXPECT_THAT(made.text, HasSubstr("declare signext i8 @crucible_int8_t(ptr)"));
@@ -221,14 +232,15 @@ TEST(ProbeLinesTest, WhatTheProofDeclaresIsNotDeclaredAgain) {
       ProbedModule made,
       ProbeLines(absl::StrCat("declare i8 @crucible_int8_t(ptr)\n",
                               Module("  ret void, !dbg !4\n")),
-                 "src/", "main"));
+                 "src/", {{"main"}}));
   EXPECT_THAT(made.text, Not(HasSubstr("declare signext i8")));
 }
 
 TEST(ProbeLinesTest, AModuleWithoutPlacesIsAnError) {
-  EXPECT_THAT(ProbeLines("define void @f() {\n  ret void\n}\n", "src/", "main"),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("-gline-tables-only")));
+  EXPECT_THAT(
+      ProbeLines("define void @f() {\n  ret void\n}\n", "src/", {{"main"}}),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("-gline-tables-only")));
 }
 
 TEST(ReachedLinesTest, ALineIsReachedIfItsCheckIsDisproved) {

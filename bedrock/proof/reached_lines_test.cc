@@ -57,6 +57,7 @@ class LinesOfAProofTest : public testing::Test {
 
 TEST_F(LinesOfAProofTest, ALineIsReachedIfAnAllowedInputGetsThere) {
   EXPECT_EQ(Said("Three();"), "reached");
+  EXPECT_EQ(Said("Two();"), "reached");  // before an end that is none of main's
   EXPECT_EQ(Said("Negative();"), "missed");
   EXPECT_EQ(Said("Nine();"), "missed");
   // A line without code.
@@ -73,6 +74,7 @@ TEST_F(LinesOfAProofTest, ALineIsReachedIfAnAllowedInputGetsThere) {
 TEST_F(LinesOfAProofTest, AnInputThatIsExcludedAfterTheLineDoesNotCount) {
   EXPECT_EQ(Said("if (value == kFive) Five();"), "reached");
   EXPECT_EQ(Said("[[gnu::noinline]] void Five()"), "missed");
+  EXPECT_EQ(Said("Four();"), "missed");
 }
 
 TEST_F(LinesOfAProofTest, SoIsALineThatWasInlinedAndTheCallOfIt) {

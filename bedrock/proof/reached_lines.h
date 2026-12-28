@@ -2,14 +2,15 @@
 //
 // Which lines of the source a proof runs (crux.bzl, reached_lines): what a
 // coverage report says of a test. The first instruction of each line in each
-// block of the bitcode sets a flag of the line. Where the proof's entry returns
-// stands, for each flag that is set, a check of a new symbolic value, which
-// crux-llvm disproves if an input that the proof allows ran the line. An input
-// that an assumption excludes only after the line does not count, nor does one
-// that never returns. Such a run proves nothing.
+// block of the bitcode sets a flag of the line. Where the proof's entry, or
+// another end of its runs, returns stands, for each flag that is set, a check
+// of a new symbolic value, which crux-llvm disproves if an input that the proof
+// allows ran the line. An input that an assumption excludes after the line, but
+// before the end, does not count, nor does one that meets no end.
 #ifndef BEDROCK_PROOF_REACHED_LINES_H_
 #define BEDROCK_PROOF_REACHED_LINES_H_
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,18 +28,18 @@ struct ProbedModule {
 };
 
 // The text of `module` (llvm-dis; compiled with -gline-tables-only) with such a
-// check for each line of a file whose path begins with `files`; `entry` is the
-// function that the proof runs. A line is run
-// where it was inlined, too. The proof's own checks are taken out: another run
-// proves them, and this one would only take its time over them.
+// check for each line of a file whose path begins with `files`, also where it
+// was inlined, and without the proof's own checks, which another run proves.
+// The checks stand where one of `ends` returns: the function that the proof
+// runs, and what it calls in the place of one that does not come back
+// (_exit(2)).
 //
-// An instruction that names no place, which the optimizer made of several, has
-// no check, nor has a line of which it left nothing: it is then not said that
-// the proof runs it. An error if the module names no line at all, or `entry`
-// does not return.
+// An instruction that names no place, or a line without one, has no check: it
+// is not said that the proof runs it. An error if the module names no line at
+// all, or one of `ends` does not return.
 absl::StatusOr<ProbedModule> ProbeLines(std::string_view module,
                                         std::string_view files,
-                                        std::string_view entry);
+                                        std::span<const std::string> ends);
 
 // A report of the run of such a module: a line `reached FILE:LINE` or `missed
 // FILE:LINE` for each of `lines`, sorted, from crux-llvm's output (`exit N` at
