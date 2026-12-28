@@ -51,9 +51,9 @@ constexpr size_t kMostParts = 4;
 constexpr double kMostSeconds = 7680;
 constexpr size_t kFilesWithAll = 5;
 // chosen: a small unit test takes less on a busy machine too.
-constexpr double kQuickSeconds = 30;
+constexpr double kQuickSeconds = 5;
 // chosen: with fewer, a new case may well catch none.
-constexpr size_t kFewMistakes = 60;
+constexpr size_t kFewMistakes = 64;
 // chosen: the tests that a new one is compared with, and those in guests, which
 // take 3 to 60 seconds.
 constexpr size_t kMostTests = 10;
@@ -391,10 +391,11 @@ class Range {
     absl::btree_map<std::string, double> seconds_of;
     double sum = 0;
     while (RE2::FindAndConsume(&output, *kPassed, &test, &seconds)) {
-      // chosen: about what a machine needs besides. A quick one counts the same
-      // in each run, or its new cases would not always get the same mistakes.
-      bool is_quick = seconds < kQuickSeconds && !guests_.contains(test);
-      double cost = is_quick ? 1 : seconds + 1;
+      // Steps, as a time that differs a little must not change the number of
+      // mistakes. chosen: a second is about what a machine needs besides.
+      double cost = seconds < kQuickSeconds
+                        ? 1
+                        : std::bit_ceil(static_cast<unsigned>(seconds) + 1);
       costs.emplace_back(test == target ? 0 : cost, test);
       sum += cost;
       seconds_of[test] = seconds;
