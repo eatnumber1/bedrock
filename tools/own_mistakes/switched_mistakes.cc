@@ -278,6 +278,34 @@ class Finder {
     }
   }
 
+  // Where the statement begins that `offset` is in. The braces of a value, as a
+  // row of a table, do not end one.
+  size_t StartOfStatement(size_t offset) const {
+    std::string_view code = code_;
+    int depth = 0;
+    for (size_t at = offset; at > 0; --at) {
+      char sign = code[at - 1];
+      bool is_end =
+          sign == ';' ||
+          (sign == '}' && !absl::StripLeadingAsciiWhitespace(code.substr(at))
+                               .starts_with(','));
+      if (depth == 0 && is_end) return at;
+      if (sign == ')' || sign == '}') ++depth;
+      if (sign != '(' && sign != '{') continue;
+      if (depth > 0) {
+        --depth;
+        continue;
+      }
+      std::string_view before =
+          absl::StripTrailingAsciiWhitespace(code.substr(0, at - 1));
+      // No brace is the first thing in a file.
+      bool is_value = absl::StrContains(
+          "(,={", before.substr(std::max(before.size(), size_t{1}) - 1));
+      if (sign == '{' && !is_value) return at;
+    }
+    return 0;
+  }
+
   // Whether what is there has to be known to the compiler: the line says so,
   // or the statement.
   bool InConstant(size_t offset) const {
@@ -286,7 +314,7 @@ class Finder {
         R"(|\bstatic_assert\b|\bextern\b)");
     std::string_view before = std::string_view(code_).substr(0, offset);
     size_t line = before.rfind('\n') + 1;
-    size_t statement = before.find_last_of(";{}") + 1;
+    size_t statement = StartOfStatement(offset);
     size_t end = std::min(code_.find('\n', offset), code_.size());
     size_t start = std::min(line, statement);
     return RE2::PartialMatch(std::string_view(code_).substr(start, end - start),

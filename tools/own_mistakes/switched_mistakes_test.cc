@@ -91,6 +91,9 @@ TEST(FindMistakesTest, FindsLiterals) {
                   "line 2: `R\"(x|y(?:z|w))\"` has one alternative less",
                   "line 2: `R\"(x|y(?:z|w))\"` has one alternative "
                   "less"));
+  // What is constant ends with its block.
+  EXPECT_THAT(Described("constexpr int F() {}\nint b = 5;"),
+              ElementsAre("line 2: `5` is one more"));
 }
 
 TEST(FindMistakesTest, TakesEachOperandOfAChainOfOneOperator) {
@@ -144,6 +147,8 @@ TEST(FindMistakesTest, FindsTheConditionOfAChoice) {
 TEST(FindMistakesTest, FindsNoneWhereACompilerWouldRefuseIt) {
   EXPECT_THAT(Described("constexpr int kA = 5;\n"
                         "constexpr char kC[] =\n    \"c\";\n"
+                        "constexpr auto kD = To({\n    {.a = \"a\", .b = 3},\n"
+                        "    {.a = \"b\", .b = F(4)},\n});\n"
                         "#define B 6\n"
                         "#include \"d.h\"\n"
                         "virtual int F(int a) const = 0;\n"
