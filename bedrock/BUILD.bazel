@@ -331,6 +331,31 @@ cc_library(
     ],
 )
 
+# A table in parts that each have a lock.
+cc_library(
+    name = "sharded",
+    hdrs = ["sharded.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/base:core_headers",
+        "@absl//absl/synchronization",
+    ],
+)
+
+cc_test(
+    name = "sharded_test",
+    size = "small",
+    srcs = ["sharded_test.cc"],
+    deps = [
+        ":sharded",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/synchronization",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The factory that makes a std::span of a pointer and a count somebody else
 # gives us (the one use of the unsafe_buffer_usage pragma), and the copies
 # of a struct in and out of a byte span.
