@@ -292,9 +292,9 @@
  *       test/qemu/guest/daemon_costs.cc.
  *   testutil waitheld <daemon pid> <dir> <client pid>
  *       Waits until a freeze holds the dcfs daemon: its main thread in
- *       uninterruptible sleep in a syscall whose descriptor is on <dir>'s
- *       filesystem; prints where. <client> is the process whose request the
- *       freeze is to hold. Exits 1, with what it saw, when the daemon has
+ *       uninterruptible sleep in a syscall whose descriptor, or a truncate(2)
+ *       whose path, is on <dir>'s filesystem; prints where. <client> is the
+ *       process whose request the freeze is to hold. Exits 1, with what it saw, when the daemon has
  *       ended, or when <client> has and the daemon is not held: it answers one
  *       request at a time, so it was never held in one of <client>'s, nor in a
  *       sync point that <client>, testutil sync-point, saw to its end. One of
