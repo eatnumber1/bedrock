@@ -9,7 +9,6 @@
 #include <string>
 #include <utility>
 
-#include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/log/log.h"
 #include "absl/memory/memory.h"
@@ -17,7 +16,10 @@
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
+#include "bedrock/cpu_set.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "bedrock/thread.h"
 
 namespace bedrock {
@@ -32,18 +34,9 @@ constexpr absl::Duration kIdleTime = absl::Seconds(10);
 
 }  // namespace
 
-// A thread, and what wakes it. The pool's `mutex_` guards all of it.
-struct BlockingPool::Worker {
-  absl::CondVar wake;
-  // Whether `coming_` counts it.
-  bool coming = true;
-  // Empty until the thread that started it has noted it here.
-  std::optional<Thread> thread;
-};
-
 BlockingPool::BlockingPool(std::string name, absl::Status &started)
     : name_(std::move(name)) {
-  StartAnother();
+  StartAnother(std::nullopt);
   absl::MutexLock lock(mutex_);
   mutex_.Await(absl::Condition(
       +[](const size_t *absl_nonnull coming) { return *coming == 0; },
@@ -63,16 +56,53 @@ absl::StatusOr<absl_nonnull std::unique_ptr<BlockingPool>> BlockingPool::Create(
 BlockingPool::~BlockingPool() {
   absl::MutexLock lock(mutex_);
   ending_ = true;
-  while (!idle_.empty()) WakeLatest();
+  while (WakeOne(kNoCpu)) {
+  }
   mutex_.Await(absl::Condition(
       +[](const size_t *absl_nonnull threads) { return *threads == 0; },
       static_cast<const size_t *>(&threads_)));
 }
 
 void BlockingPool::Submit(Work &work) {
+  work.cpu_ = kNoCpu;
+  Add(work);
+}
+
+void BlockingPool::SubmitNear(Work &work) {
+  work.cpu_ = syscalls::sched_getcpu();
+  Add(work);
+}
+
+void BlockingPool::Add(Work &work) {
   absl::MutexLock lock(mutex_);
   waiting_.Add(work);
-  if (!idle_.empty()) WakeLatest();
+  WakeOne(work.cpu_);
+}
+
+bool BlockingPool::WakeOne(int cpu) {
+  Worker *worker = TakeBestFor(cpu);
+  if (worker == nullptr) return false;
+  --idle_;
+  worker->coming = true;
+  ++coming_;
+  worker->wake.Signal();
+  return true;
+}
+
+// Of those that are free to run anywhere the latest to sleep, so that threads
+// that are not needed sleep long enough to end. One CondVar for all would wake
+// the one that has slept longest.
+BlockingPool::Worker *absl_nullable BlockingPool::TakeBestFor(int cpu) {
+  if (auto near = near_.find(cpu);
+      near != near_.end() && idle_near_.Remove(*near->second)) {
+    return near->second;
+  }
+  Worker *latest = idle_free_.TakeLast();
+  return latest != nullptr ? latest : idle_near_.TakeLast();
+}
+
+BlockingPool::Workers &BlockingPool::IdleLike(const Worker &worker) {
+  return worker.cpu == kNoCpu ? idle_free_ : idle_near_;
 }
 
 bool BlockingPool::Withdraw(Work &work) {
@@ -86,15 +116,71 @@ void BlockingPool::Run(absl_nonnull std::unique_ptr<Worker> worker) {
   NoteStart(own_umask);
   if (own_umask.ok()) {
     while (std::optional<Taken> taken = Take(*worker)) {
-      if (taken->starts_another) StartAnother();
+      // First of all, because a thread that it starts, or a program that the
+      // call does, may run where it may.
+      if (worker->unbound.has_value() &&
+          syscalls::sched_setaffinity(0, *worker->unbound).ok()) {
+        worker->unbound.reset();
+      }
+      if (taken->starts_another) StartAnother(worker->unbound);
       std::move(taken->call)();
+      // While the thread is still free: the end of what the call held may be
+      // slow, or start a thread, as the call may.
+      taken.reset();
+      BindNearCaller(*worker);
     }
   }
   Leave(std::move(worker));
 }
 
-void BlockingPool::StartAnother() {
+// The kernel wakes a thread on another idle CPU while its waker still runs,
+// unless the thread may run on the waker's alone.
+void BlockingPool::BindNearCaller(Worker &worker) {
+  int cpu = kNoCpu;
+  {
+    absl::MutexLock lock(mutex_);
+    worker.call = 0;
+    if (!waiting_.empty()) return;
+    ClaimCallersCpu(worker);
+    cpu = worker.cpu;
+  }
+  if (cpu == kNoCpu) return;
+  cpu_set_t near = CpuSetOf(cpu);
+  absl::StatusOr<cpu_set_t> unbound = syscalls::sched_getaffinity(0);
+  // Where it may not run there, it stays as it is.
+  if (unbound.ok() && HaveACpuInCommon(*unbound, near) &&
+      syscalls::sched_setaffinity(0, near).ok()) {
+    // The first, if the thread could not free itself since.
+    worker.unbound = worker.unbound.value_or(*unbound);
+  }
+}
+
+// Only one thread for a CPU, or a burst of calls from there would bind many,
+// and they would then share it. A thread keeps its CPU during its call, but
+// loses it to one that began and ended a call meanwhile: the call may take for
+// ever, as that for a lock.
+void BlockingPool::ClaimCallersCpu(Worker &worker) {
+  int cpu = worker.callers_cpu;
+  if (cpu == kNoCpu || cpu == worker.cpu) return;
+  if (auto near = near_.find(cpu); near != near_.end()) {
+    Worker &there = *near->second;
+    if (worker.call_there == 0 || there.call != worker.call_there) return;
+    GiveUpCpu(there);
+  }
+  GiveUpCpu(worker);
+  near_.emplace(cpu, &worker);
+  worker.cpu = cpu;
+}
+
+void BlockingPool::GiveUpCpu(Worker &worker) {
+  if (worker.cpu != kNoCpu) near_.erase(worker.cpu);
+  worker.cpu = kNoCpu;
+}
+
+void BlockingPool::StartAnother(absl::optional_ref<const cpu_set_t> unbound) {
   auto new_worker = std::make_unique<Worker>();
+  // It frees itself, where the caller could not.
+  new_worker->unbound = unbound.as_optional();
   // Leave keeps it until `thread` is set.
   Worker &started = *new_worker;
   absl::StatusOr<Thread> thread = Thread::Start(
@@ -125,39 +211,38 @@ std::optional<BlockingPool::Taken> BlockingPool::Take(Worker &worker) {
   // Somebody has to be there for what is submitted while the call blocks. One
   // start at a time: calls that return meanwhile take what waits, so there are
   // few threads for short calls.
-  bool starts_another = idle_.empty() && coming_ == 0;
+  bool starts_another = idle_ == 0 && coming_ == 0;
   if (starts_another) {
     ++coming_;
     ++threads_;
   }
+  worker.call = ++calls_;
+  worker.callers_cpu = work->cpu_;
+  auto near = near_.find(work->cpu_);
+  worker.call_there = near != near_.end() ? near->second->call : 0;
   return Taken{.call = std::move(work->call_),
                .starts_another = starts_another};
 }
 
 bool BlockingPool::WaitUntilWoken(Worker &worker) {
-  // The first to sleep is the last to be woken, so it stays the first of
-  // `idle_`: with no timeout there, one thread always stays.
-  absl::Duration longest = idle_.empty() ? absl::InfiniteDuration() : kIdleTime;
-  idle_.push_back(&worker);
+  // Nobody changes `worker.cpu` while it sleeps, so its list stays the same.
+  IdleLike(worker).Add(worker);
+  ++idle_;
   bool timed_out = false;
-  while (!worker.coming && !timed_out) {
+  while (!worker.coming) {
+    // One thread stays: the only one that sleeps, whatever the others do.
+    bool only = idle_ == 1;
+    if (timed_out && !only) {
+      IdleLike(worker).Remove(worker);
+      --idle_;
+      return false;
+    }
     // cannot signal: that no work comes for a time. It bounds how long a thread
     // that nobody needs stays (russ, 2026-12-28: "Approve, with the timer").
-    timed_out = worker.wake.WaitWithTimeout(&mutex_, longest);
+    timed_out = worker.wake.WaitWithTimeout(
+        &mutex_, only ? absl::InfiniteDuration() : kIdleTime);
   }
-  if (worker.coming) return true;
-  idle_.erase(absl::c_find(idle_, &worker));
-  return false;
-}
-
-// The latest, so that threads that are not needed sleep long enough to end. One
-// CondVar for all would wake the one that has slept longest.
-void BlockingPool::WakeLatest() {
-  Worker &worker = *idle_.back();
-  idle_.pop_back();
-  worker.coming = true;
-  ++coming_;
-  worker.wake.Signal();
+  return true;
 }
 
 void BlockingPool::Arrive(Worker &worker) {
@@ -183,6 +268,7 @@ void BlockingPool::Leave(absl_nonnull std::unique_ptr<Worker> worker) {
   absl_nullable std::unique_ptr<Worker> before;
   absl::MutexLock lock(mutex_);
   Arrive(*worker);
+  GiveUpCpu(*worker);
   mutex_.Await(absl::Condition(
       +[](std::optional<Thread> *absl_nonnull thread) {
         return thread->has_value();

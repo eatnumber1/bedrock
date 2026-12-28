@@ -28,6 +28,8 @@ class IntrusiveList {
   IntrusiveList &operator=(IntrusiveList &&) = delete;
   ~IntrusiveList() = default;
 
+  bool empty() const { return first_ == nullptr; }
+
   // `object` is in no list.
   void Add(T &object) {
     object.*kLinks = {.previous = last_, .in_list = true};
@@ -42,6 +44,13 @@ class IntrusiveList {
     T *first = first_;
     if (first != nullptr) Remove(*first);
     return first;
+  }
+
+  // The same with the last.
+  T *absl_nullable TakeLast() {
+    T *last = last_;
+    if (last != nullptr) Remove(*last);
+    return last;
   }
 
   // Takes `object` out. False when it is in no list.

@@ -46,6 +46,7 @@ qemu_cc_test(
     srcs = ["syscalls_process_test.cc"],
     deps = [
         "//bedrock:backing_syscalls",
+        "//bedrock:cpu_set",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
