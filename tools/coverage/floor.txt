@@ -15,7 +15,6 @@ unmeasured bedrock/proof/proof_only/
 unmeasured bedrock/syscalls_proof/
 unmeasured tools/style_matchers/
 # Only a build, a guest or dircachefs runs these:
-unmeasured bedrock/clock_reading.cc
 unmeasured bedrock/context_switches.cc
 unmeasured bedrock/proc_status.cc
 unmeasured bedrock/proof/crux_module_main.cc
