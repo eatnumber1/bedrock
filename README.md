@@ -417,6 +417,12 @@ name, or if a change lowers the floor or adds such a name. When tests raise it,
 raise the floor to what the check prints. Another project can use the same
 program, `@bedrock//tools/coverage:coverage_floor`, on its own report.
 
+A line that a proof runs can count too. `reached_lines`
+(`bedrock/proof/crux.bzl`) runs crux-llvm once more on a proof's program and
+writes which lines of the source it runs, and
+`//tools/coverage:reached_by_proofs` adds the lines of such reports to that of
+`bazel coverage`.
+
 CI also reads the commits of a pull request, with the
 [Weakens check](/groundrules/README.md#the-weakens-check) (`weakens.conf` says
 what are tests here) and the

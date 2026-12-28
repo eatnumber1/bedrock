@@ -236,6 +236,7 @@ style_checks_test(
         "//tools/capture:style_findings",
         "//tools/copy_file:style_findings",
         "//tools/coverage:style_findings",
+        "//tools/coverage/only_closes:style_findings",
         "//tools/own_mistakes:style_findings",
         "//tools/style:style_findings",
         "//tools/test_similarity:style_findings",

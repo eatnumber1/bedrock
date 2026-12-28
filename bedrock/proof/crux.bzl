@@ -222,3 +222,80 @@ def crux_run(
             _tool("@z3_prebuilt//:all"),
         ],
     )
+
+def reached_lines(name, bc, files, rewrite = [], **run):
+    """NAME.txt: which lines of the sources under `files` a proof runs.
+
+    `bc` is the proof's bitcode with what it needs alone (bitcode.bzl,
+    only_needed), compiled with -gline-tables-only among its `flags`, `rewrite`
+    are crux_module's, and `run` is what crux_run is given for the proof. A line
+    `reached FILE:LINE` or `missed FILE:LINE` is there for each line with code
+    in the bitcode (reached_lines.h). It judges nothing: the proof's own run
+    does. The run of crux is another one, but code that only moved does not make
+    it run again.
+    """
+    llvm_as = _tool("@llvm_release//:bin/llvm-as")
+    llvm_dis = _tool("@llvm_release//:bin/llvm-dis")
+    run_program(
+        name = name + "_probed",
+        testonly = True,
+        srcs = [bc],
+        outs = [name + "_probed.bc", name + "_lines.txt"],
+        arguments = [
+            "--as=" + _path(llvm_as),
+            "--dis=" + _path(llvm_dis),
+            "--entry=" + (run.get("entry") or "main"),
+            "--files=" + files,
+            "--input=" + _path(bc),
+            "--lines=" + _path(":" + name + "_lines.txt"),
+            "--output=" + _path(":" + name + "_probed.bc"),
+        ],
+        program = _tool("//bedrock/proof:probe_lines"),
+        tags = ["manual"],
+        target_compatible_with = TARGETS,
+        tools = [llvm_as, llvm_dis] + [
+            tool.replace(":bin/", ":")
+            for tool in [llvm_as, llvm_dis]
+        ],
+    )
+    crux_module(
+        name + "_module",
+        ":" + name + "_probed.bc",
+        extract = False,
+        rewrite = rewrite,
+    )
+    crux_run(name + "_crux", ":" + name + "_module", **run)
+    run_program(
+        name = name,
+        testonly = True,
+        srcs = [":" + name + "_crux.txt", ":" + name + "_lines.txt"],
+        outs = [name + ".txt"],
+        arguments = [
+            "--crux=" + _path(":" + name + "_crux.txt"),
+            "--lines=" + _path(":" + name + "_lines.txt"),
+            "--output=" + _path(":" + name + ".txt"),
+        ],
+        program = _tool("//bedrock/proof:reached_lines_report"),
+        tags = ["manual"],
+        target_compatible_with = TARGETS,
+    )
+
+def reached_by_any(name, reports):
+    """NAME.txt: `reached FILE:LINE` for each line that a proof of several runs.
+
+    `reports` are the labels of their reached_lines, without the `.txt`.
+    """
+    texts = [report + ".txt" for report in reports]
+    run_program(
+        name = name,
+        testonly = True,
+        srcs = texts,
+        outs = [name + ".txt"],
+        arguments = [
+            _path(text)
+            for text in [":" + name + ".txt"] + texts
+        ],
+        program = _tool("//bedrock/proof:reached_by_any"),
+        tags = ["manual"],
+        target_compatible_with = TARGETS,
+    )

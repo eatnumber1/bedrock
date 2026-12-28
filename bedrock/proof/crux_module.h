@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -47,6 +48,10 @@ std::string ForgetLines(std::string_view module);
 // function has a number that counts the types before it, so other code changed
 // it. Without them a module says less, so nothing more can be proved of it.
 std::string ForgetAccessTypes(std::string_view module);
+
+// What the program argv[0], one of LLVM's, writes to its standard output. An
+// error if it fails.
+absl::StatusOr<std::string> OutputOf(const std::vector<std::string> &argv);
 
 struct CruxModule {
   // The paths of LLVM's programs. `extract` is empty for bitcode that has only

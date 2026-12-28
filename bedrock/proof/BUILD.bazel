@@ -10,7 +10,15 @@ load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 load(":bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
-load(":crux.bzl", "TARGETS", "Z3", "crux_module", "crux_run")
+load(
+    ":crux.bzl",
+    "TARGETS",
+    "Z3",
+    "crux_module",
+    "crux_run",
+    "reached_by_any",
+    "reached_lines",
+)
 load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "planted", "proof")
 load(":verdict_test.bzl", "verdict_test")
 
@@ -488,6 +496,184 @@ cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Which lines of the source a proof runs (crux.bzl, reached_lines).
+cc_library(
+    name = "reached_lines_lib",
+    srcs = ["reached_lines.cc"],
+    hdrs = ["reached_lines.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "reached_lines_unit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reached_lines_unit_test.cc"],
+    deps = [
+        ":reached_lines_lib",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "probe_lines",
+    srcs = ["probe_lines_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":crux_module_lib",
+        ":named_arguments",
+        ":reached_lines_lib",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "reached_lines_report",
+    srcs = ["reached_lines_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":named_arguments",
+        ":reached_lines_lib",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "reached_by_any",
+    srcs = ["reached_by_any_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":reached_lines_lib",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "reached_lines_programs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reached_lines_programs_test.cc"],
+    data = [
+        ":probe_lines",
+        ":reached_by_any",
+        ":reached_lines_report",
+        "@llvm_release//:bin/llvm-as",
+        "@llvm_release//:bin/llvm-dis",
+        "@llvm_release//:llvm-as",
+        "@llvm_release//:llvm-dis",
+    ],
+    env = {
+        "LLVM_AS": "$(rootpath @llvm_release//:bin/llvm-as)",
+        "LLVM_DIS": "$(rootpath @llvm_release//:bin/llvm-dis)",
+        "PROBE_LINES": "$(rootpath :probe_lines)",
+        "REACHED_BY_ANY": "$(rootpath :reached_by_any)",
+        "REACHED_LINES_REPORT": "$(rootpath :reached_lines_report)",
+    },
+    target_compatible_with = TARGETS,
+    deps = [
+        "//bedrock:environment",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The whole of it, on a program of a few lines.
+cc_library(
+    name = "reached_harness_lib",
+    srcs = ["proof_only/reached_harness.cc"],
+    tags = NOT_BUILT_NATIVELY,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":crucible"],
+)
+
+bitcode(
+    name = "reached_harness_bc",
+    dep = ":reached_harness_lib",
+    flags = ["-gline-tables-only"],
+    only_needed = True,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+reached_lines(
+    "reached_harness_lines",
+    ":reached_harness_bc",
+    "bedrock/proof/proof_only/",
+    strategy = "always-merge",
+)
+
+reached_by_any(
+    "reached_harness_reached",
+    [":reached_harness_lines"],
+)
+
+cc_test(
+    name = "reached_lines_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reached_lines_test.cc"],
+    data = [
+        "proof_only/reached_harness.cc",
+        ":reached_harness_lines.txt",
+        ":reached_harness_reached.txt",
+    ],
+    env = {
+        "REACHED": "$(rootpath :reached_harness_reached.txt)",
+        "REPORT": "$(rootpath :reached_harness_lines.txt)",
+        "SOURCE": "$(rootpath proof_only/reached_harness.cc)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//bedrock:environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -1095,6 +1281,7 @@ PROOF_ROOTS = [
     "//bedrock/proof:every_test",
     "//bedrock/syscalls_proof:every_test",
     "//test/qemu/snapshot_choice:every_test",
+    "//tools/coverage/only_closes:every_test",
 ]
 
 # For proof_libraries_test: the libraries that a `bitcode` reads, those of them
@@ -1125,6 +1312,7 @@ STYLE_ROOTS = [
     "//bedrock/proof:style_findings",
     "//bedrock/syscalls_proof:style_findings",
     "//test/qemu/snapshot_choice:style_findings",
+    "//tools/coverage/only_closes:style_findings",
 ]
 
 # For the same test: the targets that clang-tidy reads in the packages with
