@@ -6,6 +6,8 @@
 #include <sched.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/statfs.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -14,11 +16,13 @@
 #include <stdlib.h>
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -34,8 +38,11 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/syscalls_extra.h"
+#include "bedrock/thread.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
 
 namespace bedrock {
 namespace {
@@ -379,6 +386,60 @@ TEST(SyscallsProcessTest, WaitpidOfNoChildIsEchild) {
   ASSERT_FALSE(rc.ok());
   EXPECT_EQ(StatusToErrno(rc.status()), ECHILD);
 }
+
+#ifdef SYS_ustat
+
+// Not proved: the proof of the wrappers has neither a second process nor the
+// kernel's struct.
+TEST(SyscallsProcessTest, UstatInOwnProcessIsOfTheFilesystemWithTheNumber) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor file,
+      BackingOpenat(DirFd::Cwd(), dcfs::TestTmp(), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct stat attributes, BackingFstat(file));
+  ASSERT_OK_AND_ASSIGN(struct statfs numbers, BackingFstatfs(file));
+  std::atomic<pid_t> caller = 0;
+  ASSERT_OK_AND_ASSIGN(
+      struct syscalls::ustat found,
+      syscalls::ustat_in_own_process(attributes.st_dev, caller));
+  EXPECT_EQ(found.f_tinode, numbers.f_ffree);
+  EXPECT_EQ(caller, 0);
+  // No filesystem has the device 0.
+  EXPECT_EQ(StatusToErrno(syscalls::ustat_in_own_process(0, caller).status()),
+            EINVAL);
+  // Its descriptors were its own, and no child is left.
+  EXPECT_THAT(BackingFstat(file), IsOk());
+  EXPECT_EQ(StatusToErrno(syscalls::waitpid(-1, nullptr, __WALL).status()),
+            ECHILD);
+}
+
+// Expects `error` of ustat_in_own_process on a thread that `prepare` ran on,
+// and no `caller` left.
+template <typename Prepare>
+void ExpectUstatErrnoAfter(const Prepare &prepare, int error) {
+  auto call = [&] {
+    ASSERT_THAT(prepare(), IsOk());
+    std::atomic<pid_t> caller = 0;
+    EXPECT_EQ(StatusToErrno(syscalls::ustat_in_own_process(0, caller).status()),
+              error);
+    EXPECT_EQ(caller, 0);
+  };
+  EXPECT_THAT(Thread::Start({.name = "ustat"}, call), IsOk());
+}
+
+TEST(SyscallsProcessTest, UstatInOwnProcessSaysWhatFailed) {
+  ExpectUstatErrnoAfter([] { return KillAtSyscall(SYS_ustat); }, EINTR);
+  // A sanitizer ends the process if its own SIG_SETMASK is refused.
+  ExpectUstatErrnoAfter(
+      [] { return RefuseSyscall(SYS_rt_sigprocmask, SIG_BLOCK, EPERM, 0); },
+      EPERM);
+  for (uint32_t number : {uint32_t{SYS_clone}, uint32_t{SYS_close_range}}) {
+    ExpectUstatErrnoAfter(
+        [number] { return RefuseSyscall(number, std::nullopt, EPERM, 0); },
+        EPERM);
+  }
+}
+
+#endif  // SYS_ustat
 
 TEST(SyscallsProcessTest, SchedSetaffinityOfSelfIsOk) {
   // CPU 0 alone: the lowest bit of a set's first word (sched_setaffinity(2)'s
