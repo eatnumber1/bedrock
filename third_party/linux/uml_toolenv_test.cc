@@ -126,9 +126,9 @@ TEST(UmlToolenv, TheShellsAreTheTrees) {
 // `#!/usr/bin/env NAME` is safe: env looks NAME up on the PATH, which holds
 // only wrappers (the test above), so it finds the wrapper or nothing. The
 // tree's /bin/sh and /bin/bash are the shells the actions run in. The build
-// takes the execute permission off every other script (linux.bzl, _DEFANG),
-// so what is still executable must hold nothing else; a `#!` line that
-// _DEFANG did not understand (a space after the bang) is caught here too.
+// takes the execute permission off every other script (kernel_tree.h), so what
+// is still executable must hold nothing else; a `#!` line that it did not
+// understand (a space after the bang) is caught here too.
 bool IsWrappedInterpreter(const std::string &shebang) {
   std::string_view line = shebang;
   line.remove_prefix(2);  // "#!"
