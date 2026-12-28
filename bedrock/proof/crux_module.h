@@ -71,6 +71,10 @@ struct CruxModule {
 
 absl::Status MakeCruxModule(const CruxModule &module);
 
+// Writes `module.input`, which MakeCruxModule made, to `module.output` with
+// that one planted mistake on (planted_proof.h). Returns its text.
+absl::StatusOr<std::string> TurnMistakeOn(const CruxModule &module, int number);
+
 }  // namespace bedrock
 
 #endif  // BEDROCK_PROOF_CRUX_MODULE_H_

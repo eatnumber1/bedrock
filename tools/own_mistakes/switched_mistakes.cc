@@ -392,6 +392,12 @@ constexpr std::string_view kSwitch =
     R"code(#pragma clang diagnostic ignored "-Weverything"
 #ifndef PLANTED_MISTAKE_
 #define PLANTED_MISTAKE_
+#ifdef BEDROCK_BITCODE
+extern "C" __attribute__((weak, noinline)) int PlantedInProof_(int number) {
+  return number == 1234567890;
+}
+inline bool IsPlanted_(int number) { return PlantedInProof_(number) != 0; }
+#else
 #include <signal.h>
 #include <stdlib.h>
 #include <sys/resource.h>
@@ -418,7 +424,17 @@ inline int ReadPlanted_() {
       std::string host = ',' + PlantedVariable_(all, "TEST_TARGET") + ',';
       bool has_guest =
           PlantedVariable_(all, "PLANTED_GUESTS").find(host) != std::string::npos;
-      return has_guest ? 0 : atoi(number.c_str());
+      if (has_guest) return 0;
+      // The mistakes of the runs, if not each has its own number.
+      std::string numbers = PlantedVariable_(all, "PLANTED_NUMBERS");
+      int run = atoi(number.c_str());
+      if (numbers.empty()) return run;
+      size_t at = 0;
+      for (; run > 0 && at != std::string::npos; --run) {
+        at = numbers.find(',', at);
+        if (at != std::string::npos) ++at;
+      }
+      return at == std::string::npos ? 0 : atoi(numbers.c_str() + at);
     }
     std::string stat = PlantedText_(pid, "/stat");
     size_t name_end = stat.rfind(')');
@@ -452,6 +468,7 @@ inline bool IsPlanted_(int number) {
   static const int planted = StartPlanted_();
   return planted == number;
 }
+#endif
 #endif
 #line 1
 )code";

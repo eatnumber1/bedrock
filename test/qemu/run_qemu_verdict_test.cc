@@ -475,7 +475,12 @@ TEST_F(RunQemuKnobsTest, TheNumberOfTheRunIsInTheEnvironmentOfTheGuest) {
   // The kernel gives init each word that it does not know, as a variable.
   EXPECT_THAT(GuestWith({{"TEST_RUN_NUMBER", "7"}}),
               HasSubstr(" TEST_RUN_NUMBER=7"));
-  EXPECT_THAT(GuestWith({}), Not(HasSubstr("TEST_RUN_NUMBER")));
+  EXPECT_THAT(
+      GuestWith({{"TEST_RUN_NUMBER", "2"}, {"PLANTED_NUMBERS", ",5,9,"}}),
+      HasSubstr(" TEST_RUN_NUMBER=2 PLANTED_NUMBERS=,5,9,"));
+  std::string plain = GuestWith({});
+  EXPECT_THAT(plain, Not(HasSubstr("TEST_RUN_NUMBER")));
+  EXPECT_THAT(plain, Not(HasSubstr("PLANTED_NUMBERS")));
 }
 
 TEST_F(RunQemuKnobsTest, ASeedThatIsNoNumberIsRefused) {

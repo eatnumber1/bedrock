@@ -22,6 +22,7 @@
 #include "bedrock/proof/by_value.h"
 #include "bedrock/proof/guid_list.h"
 #include "bedrock/proof/narrow_integers.h"
+#include "bedrock/proof/planted_proof.h"
 #include "bedrock/proof/stable_names.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
@@ -194,6 +195,17 @@ absl::StatusOr<std::string> Prepare(const CruxModule &module) {
   return prepared;
 }
 
+// Writes the module with that text to `module.output`.
+absl::Status Assemble(const CruxModule &module, std::string_view text) {
+  std::string rewritten = absl::StrCat(module.output, ".ll");
+  std::string assembled = absl::StrCat(module.output, ".llvm23");
+  RETURN_IF_ERROR(WriteStringToFile(rewritten, text));
+  RETURN_IF_ERROR(OutputOf({module.as, rewritten, "-o", assembled}).status());
+  ASSIGN_OR_RETURN(std::string bitcode, ReadFileToString(assembled));
+  ASSIGN_OR_RETURN(bitcode, HideGuidList(std::move(bitcode)));
+  return WriteStringToFile(module.output, bitcode);
+}
+
 }  // namespace
 
 absl::StatusOr<Rewrite> ParseRewrite(std::string_view argument) {
@@ -248,15 +260,16 @@ absl::Status MakeCruxModule(const CruxModule &module) {
   text = RewriteFromLlvm23(ForgetAccessTypes(ForgetLines(text)));
   ASSIGN_OR_RETURN(text, CopyByValueArguments(text));
   if (!module.ready) text = WidenNarrowIntegers(text);
-  text = NumberNamesInOrder(text);
+  return Assemble(module, NumberNamesInOrder(text));
+}
 
-  std::string rewritten = absl::StrCat(module.output, ".ll");
-  std::string assembled = absl::StrCat(module.output, ".llvm23");
-  RETURN_IF_ERROR(WriteStringToFile(rewritten, text));
-  RETURN_IF_ERROR(OutputOf({module.as, rewritten, "-o", assembled}).status());
-  ASSIGN_OR_RETURN(std::string bitcode, ReadFileToString(assembled));
-  ASSIGN_OR_RETURN(bitcode, HideGuidList(std::move(bitcode)));
-  return WriteStringToFile(module.output, bitcode);
+absl::StatusOr<std::string> TurnMistakeOn(const CruxModule &module,
+                                          int number) {
+  ASSIGN_OR_RETURN(std::string text,
+                   OutputOf({module.dis, module.input, "-o", "-"}));
+  text = WithMistakeOn(text, number);
+  RETURN_IF_ERROR(Assemble(module, text));
+  return text;
 }
 
 }  // namespace bedrock

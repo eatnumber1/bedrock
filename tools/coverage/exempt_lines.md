@@ -37,6 +37,7 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/samples/before.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/now.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/predicates.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
+| `bedrock/proof/planted_proof_main.cc` | `(no coverage record)` | `//test/own_mistakes:planted_proof_run_test` runs it with a real proof, in a package that the coverage run leaves out |
 | `tools/own_mistakes/own_mistakes_main.cc` | `ReadEnvironment()` | a process can read its own /proc/self/environ |
 | `tools/own_mistakes/own_mistakes_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
 | `tools/own_mistakes/switched_mistakes.cc` | `switch (mistake.kind) {` | the switch names every MistakeKind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside the enum |

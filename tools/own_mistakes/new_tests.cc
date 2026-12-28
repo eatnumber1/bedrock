@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -46,6 +47,13 @@ constexpr size_t kMostMistakes = 400;
 // chosen: before a case is refused, the mistakes that did not fit in one build
 // are tried too, in up to three more.
 constexpr size_t kMostParts = 4;
+// chosen: of the mistakes that a new case catches, how many the other tests try
+// at once. Most cases differ in one of the first few.
+constexpr size_t kTriedAtOnce = 24;
+// chosen: fewer with a proof, which takes seconds each time.
+constexpr size_t kTriedAtOnceByProofs = 8;
+// The numbers of all have to fit on the command line of a guest's kernel.
+constexpr size_t kMostNumbers = 200;
 // chosen: of all runs for a test file together, 2 minutes with 64 at once, and
 // if a range changes more than five such files, 10 minutes for them all.
 constexpr double kMostSeconds = 7680;
@@ -58,6 +66,13 @@ constexpr size_t kFewMistakes = 64;
 // take 3 to 60 seconds.
 constexpr size_t kMostTests = 10;
 constexpr size_t kMostGuestTests = 4;
+// chosen: the proofs that a new test is compared with. dircachefs has more than
+// a thousand, and one takes seconds with each mistake.
+constexpr size_t kMostProofs = 12;
+// Steps in the graph of the build from a file to the proof of its library, by
+// proved_test.bzl or in dircachefs, and beyond what a library between adds.
+constexpr int kNearestProof = 4;
+constexpr int kFurthestProof = 8;
 // chosen: more than one leaves out the lines that the first errors hid.
 constexpr int kMostBuilds = 8;
 // chosen: most that does not compile is gone after two. Each build after these
@@ -138,6 +153,40 @@ struct Runs {
   // The unit tests that a run has no log of, with its number.
   absl::btree_set<std::pair<std::string, int>> lost;
 };
+
+// A new case that still may repeat another check.
+struct Pending {
+  Unproven found = {};
+  // The cases beside it in its file that have caught all that it has so far,
+  // those of other tests, and the proofs. No value: all, as none has run.
+  std::optional<Names> own = std::nullopt;
+  std::optional<Names> others = std::nullopt;
+  std::optional<Names> proofs = std::nullopt;
+  // The mistakes that it catches of those that are planted.
+  absl::btree_set<int> caught = {};
+};
+
+// Leaves in `names` only what is in `same`.
+void Narrow(std::optional<Names> &names, const Names &same) {
+  if (!names) {
+    names = same;
+    return;
+  }
+  absl::erase_if(*names,
+                 [&](const std::string &name) { return !same.contains(name); });
+}
+
+constexpr std::string_view kPlanted = "_planted";
+
+// The case that a planted_proof_test (bedrock/proof/verdict_test.bzl) writes
+// of itself.
+std::string CaseOfProof(std::string_view target) {
+  target.remove_prefix(target.find(':') + 1);
+  return absl::StrCat("Proof.", absl::StripSuffix(target, kPlanted));
+}
+
+// What a run is of. A proof that cannot be made with a mistake has no log.
+enum class Kind { kTests, kProofs };
 
 class Range {
  public:
@@ -358,6 +407,41 @@ class Range {
     return users;
   }
 
+  // The proofs that are nearest to one of `files` in the graph of the build. If
+  // they are too many, first those with the name of a file, then some of each
+  // kind, as those of one kind have names that begin alike.
+  absl::StatusOr<Names> ProofsOf(const Names &files) {
+    Names nearest;
+    for (int depth = kNearestProof; depth <= kFurthestProof; ++depth) {
+      ASSIGN_OR_RETURN(
+          Names proofs,
+          Query(absl::StrCat("kind(planted_proof_test, rdeps(//..., ",
+                             SetOf(files), ", ", depth, "))")));
+      if (!nearest.empty() && proofs.size() > kMostProofs) break;
+      nearest = std::move(proofs);
+      if (nearest.size() > kMostProofs) break;
+    }
+    if (nearest.size() <= kMostProofs) return nearest;
+    say_(absl::StrCat("not compared, as they are too many: ",
+                      nearest.size() - kMostProofs, " proofs"));
+    std::vector<std::string> named;
+    std::vector<std::string> others;
+    for (const std::string &proof : nearest) {
+      bool is_named = absl::c_any_of(files, [&](std::string_view file) {
+        file.remove_prefix(file.find(':') + 1);
+        return absl::StrContains(proof, file.substr(0, file.rfind('.')));
+      });
+      (is_named ? named : others).push_back(proof);
+    }
+    named.resize(std::min(named.size(), kMostProofs));
+    Names chosen(named.begin(), named.end());
+    size_t left = kMostProofs - chosen.size();
+    for (size_t i = 0; i < left; ++i) {
+      chosen.insert(others[i * others.size() / left]);
+    }
+    return chosen;
+  }
+
   // Takes out of `users` those that do not pass as they are, or not in this
   // build, and the slowest until the rest can try kFewMistakes in the time that
   // there is. Says how many they can try.
@@ -455,42 +539,173 @@ class Range {
                       users.size() - 1, " other tests of ",
                       absl::StrJoin(files, " ")));
     ASSIGN_OR_RETURN(PlantedFiles planted, MistakesOf(files));
-    std::vector<Unproven> left;
-    left.reserve(tests.size());
+    ASSIGN_OR_RETURN(Names proofs, ProofsOf(files));
+    std::vector<Pending> pending;
+    pending.reserve(tests.size());
     for (const std::string &test : tests) {
-      left.emplace_back();
-      left.back().test = test;
-      left.back().target = target;
+      pending.emplace_back();
+      pending.back().found.test = test;
+      pending.back().found.target = target;
     }
+    users.erase(target);
+    auto is_alone = [&](const Pending &each) {
+      // Of one that catches nothing, any other is as good. Proofs that did not
+      // run say nothing of it.
+      bool has_other = !each.others && !users.empty();
+      for (const auto &names : {each.own, each.others, each.proofs}) {
+        has_other |= names && !names->empty();
+      }
+      return !has_other;
+    };
     bool is_first = true;
-    for (const PlantedFiles &part :
-         Parts(planted, std::min(most, kMostMistakes))) {
-      if (left.empty()) break;
-      ASSIGN_OR_RETURN(CaseRecords records, PlantAll(part, users));
-      std::vector<Unproven> still;
-      for (Unproven &each : left) {
-        if (!records.contains(each.test)) {
-          say_(absl::StrCat("not judged, as it does not pass: ", each.test));
+    for (PlantedFiles &part : Parts(planted, std::min(most, kMostMistakes))) {
+      absl::Status judged = JudgePart(part, target, users, proofs, pending);
+      // What comes next would judge the mistakes of a file that keeps them.
+      for (const auto &[path, planted_file] : part) {
+        judged.Update(WriteStringToFile(InTree(path), planted_file.text));
+      }
+      RETURN_IF_ERROR(judged);
+      std::erase_if(pending, is_alone);
+      if (is_first) {
+        RETURN_IF_ERROR(TryNamed(target, users, proofs, pending));
+        std::erase_if(pending, is_alone);
+      }
+      is_first = false;
+      if (pending.empty()) break;
+    }
+    for (Pending &each : pending) {
+      // Two unit tests may have a case of one name.
+      Names same;
+      for (const auto &names : {each.own, each.others, each.proofs}) {
+        if (names) same.insert(names->begin(), names->end());
+      }
+      each.found.others.assign(same.begin(), same.end());
+      unproven.push_back(std::move(each.found));
+    }
+    return absl::OkStatus();
+  }
+
+  // Plants the mistakes of `part`, and leaves for each new case the checks that
+  // catch all of them that it catches. Leaves the mistakes in the files.
+  absl::Status JudgePart(PlantedFiles &part, const std::string &target,
+                         const Names &others, const Names &proofs,
+                         std::vector<Pending> &pending) {
+    Names tests = others;
+    tests.insert(target);
+    RETURN_IF_ERROR(BuildPlanted(part, tests));
+    std::vector<int> all;
+    for (int number = 1; number <= planted_; ++number) all.push_back(number);
+    ASSIGN_OR_RETURN(CaseRecords own, RunAll({target}, all, Kind::kTests));
+    say_(absl::StrCat("mistakes planted: ", planted_));
+    std::erase_if(pending, [&](Pending &each) {
+      const std::string &test = each.found.test;
+      auto record = own.find(test);
+      if (record == own.end()) {
+        say_(absl::StrCat("not judged, as it does not pass: ", test));
+        return true;
+      }
+      each.caught = record->second.caught;
+      each.found.caught += static_cast<int>(each.caught.size());
+      each.found.planted += planted_;
+      std::vector<std::string> same = MayRepeat(own, test);
+      Narrow(each.own, Names(same.begin(), same.end()));
+      return false;
+    });
+    RETURN_IF_ERROR(NarrowBy(others, Kind::kTests, &Pending::others, pending));
+
+    bool has_caught = absl::c_any_of(
+        pending, [](const Pending &each) { return !each.caught.empty(); });
+    if (proofs.empty() || !has_caught) return absl::OkStatus();
+    ASSIGN_OR_RETURN(auto mistakes_of, MistakesOfProofs(proofs));
+    Names users;
+    for (Pending &each : pending) {
+      if (each.caught.empty()) continue;
+      Names same;
+      for (const auto &[proof, mistakes] : mistakes_of) {
+        std::string name = CaseOfProof(proof);
+        // One that has nothing of a mistake cannot find it.
+        if ((each.proofs && !each.proofs->contains(name)) ||
+            !absl::c_includes(mistakes, each.caught)) {
           continue;
         }
-        std::vector<std::string> others = MayRepeat(records, each.test);
-        if (is_first) {
-          RETURN_IF_ERROR(TryNamed(each.test, target, users, others));
-          each.others = std::move(others);
-        } else {
-          std::erase_if(each.others, [&](const std::string &other) {
-            return !absl::c_linear_search(others, other);
-          });
-        }
-        each.caught += static_cast<int>(records[each.test].caught.size());
-        each.planted += planted_;
-        if (!each.others.empty()) still.push_back(std::move(each));
+        same.insert(name);
+        users.insert(proof);
       }
-      left = std::move(still);
-      is_first = false;
+      Narrow(each.proofs, same);
     }
-    absl::c_move(left, std::back_inserter(unproven));
-    return absl::OkStatus();
+    return NarrowBy(users, Kind::kProofs, &Pending::proofs, pending);
+  }
+
+  // Runs `users` with the mistakes that the cases catch, some at a time, until
+  // each case has caught one that no other did, or all are tried.
+  absl::Status NarrowBy(const Names &users, Kind kind,
+                        std::optional<Names> Pending::*names,
+                        std::vector<Pending> &pending) {
+    if (users.empty()) return absl::OkStatus();
+    size_t at_once = kind == Kind::kTests ? kTriedAtOnce : kTriedAtOnceByProofs;
+    absl::btree_set<int> tried;
+    for (;;) {
+      absl::btree_set<int> next;
+      for (const Pending &each : pending) {
+        if (each.*names && (each.*names)->empty()) continue;
+        std::vector<int> left;
+        absl::c_set_difference(each.caught, tried, std::back_inserter(left));
+        // From all of the code, not only where it starts.
+        size_t step = left.size() / at_once + 1;
+        for (size_t at = 0; at < left.size(); at += step) next.insert(left[at]);
+      }
+      if (next.empty()) return absl::OkStatus();
+      while (next.size() > kMostNumbers) next.erase(std::prev(next.end()));
+      ASSIGN_OR_RETURN(CaseRecords records,
+                       RunAll(users, {next.begin(), next.end()}, kind));
+      tried.insert(next.begin(), next.end());
+      for (Pending &each : pending) {
+        CaseRecord own;
+        absl::c_set_intersection(each.caught, next,
+                                 std::inserter(own.caught, own.caught.end()));
+        if (own.caught.empty()) continue;
+        records[each.found.test] = std::move(own);
+        std::vector<std::string> same = MayRepeat(records, each.found.test);
+        records.erase(each.found.test);
+        Narrow(each.*names, Names(same.begin(), same.end()));
+      }
+    }
+  }
+
+  // Which of the planted mistakes each of `proofs` has. Not of one that cannot
+  // be made with them.
+  absl::StatusOr<absl::btree_map<std::string, absl::btree_set<int>>>
+  MistakesOfProofs(const Names &proofs) {
+    std::vector<std::string> command =
+        Bazel({"test", "--noshow_progress", "--keep_going", "--color=no",
+               "--test_output=all", "--test_summary=none",
+               "--test_env=PLANTED_LIST=1", "--"});
+    command.insert(command.end(), proofs.begin(), proofs.end());
+    ASSIGN_OR_RETURN(groundrules::CommandResult result, runner_->Run(command));
+    static const absl::NoDestructor<RE2> kMistakes(
+        R"((?m)^Proof\.(\w+) has the mistakes:([ \d]*)$)");
+    absl::btree_map<std::string, absl::btree_set<int>> of_case;
+    std::string_view output = result.output;
+    std::string name;
+    std::string_view numbers;
+    while (RE2::FindAndConsume(&output, *kMistakes, &name, &numbers)) {
+      absl::btree_set<int> &mistakes = of_case[absl::StrCat("Proof.", name)];
+      static const absl::NoDestructor<RE2> kNumber(R"((\d+))");
+      int number = 0;
+      while (RE2::FindAndConsume(&numbers, *kNumber, &number)) {
+        mistakes.insert(number);
+      }
+    }
+    absl::btree_map<std::string, absl::btree_set<int>> mistakes_of;
+    for (const std::string &proof : proofs) {
+      auto found = of_case.find(CaseOfProof(proof));
+      if (found == of_case.end()) {
+        say_(absl::StrCat("not compared, as it cannot be made: ", proof));
+        continue;
+      }
+      mistakes_of[proof] = found->second;
+    }
+    return mistakes_of;
   }
 
   absl::StatusOr<PlantedFiles> MistakesOf(const Names &files) const {
@@ -548,23 +763,8 @@ class Range {
     return parts;
   }
 
-  // Plants the mistakes of `planted` and says what each case of `users` did
-  // with each.
-  absl::StatusOr<CaseRecords> PlantAll(PlantedFiles planted,
-                                       const Names &users) {
-    absl::StatusOr<CaseRecords> records = RunPlanted(planted, users);
-    // What comes next would judge the mistakes of a file that keeps them.
-    absl::Status restored;
-    for (const auto &[path, file] : planted) {
-      restored.Update(WriteStringToFile(InTree(path), file.text));
-    }
-    RETURN_IF_ERROR(restored);
-    return records;
-  }
-
-  // Leaves the mistakes in the files.
-  absl::StatusOr<CaseRecords> RunPlanted(PlantedFiles &planted,
-                                         const Names &users) {
+  // Leaves the mistakes in the files, but not those that do not compile.
+  absl::Status BuildPlanted(PlantedFiles &planted, const Names &users) {
     for (int build = 0; build < kMostBuilds; ++build) {
       planted_ = 0;
       for (auto &[path, file] : planted) {
@@ -582,7 +782,7 @@ class Range {
       command.insert(command.end(), users.begin(), users.end());
       ASSIGN_OR_RETURN(groundrules::CommandResult result,
                        runner_->Run(command));
-      if (result.exit_code == 0) return RunAll(users);
+      if (result.exit_code == 0) return absl::OkStatus();
       size_t dropped = 0;
       for (auto &[path, file] : planted) {
         dropped +=
@@ -645,44 +845,53 @@ class Range {
     return lines;
   }
 
-  // Runs the tests once for each mistake, by the number of the run. The last
-  // run has no mistake, and says which cases fail anyway.
-  absl::StatusOr<CaseRecords> RunAll(const Names &users) {
-    // Bazel gives a test that it runs once no number.
-    int runs = std::max(planted_ + 1, 2);
-    ASSIGN_OR_RETURN(auto said, Run(users, runs));
+  // Runs `users` once for each of `mistakes`, and once without one, which says
+  // which cases fail anyway.
+  absl::StatusOr<CaseRecords> RunAll(const Names &users,
+                                     const std::vector<int> &mistakes,
+                                     Kind kind) {
+    ASSIGN_OR_RETURN(auto said, Run(users, mistakes, kind));
     auto &[results, lost] = said;
+    int last = LastRun(mistakes);
     for (const std::string &user : users) {
-      if (lost.contains({user, runs})) {
+      if (!lost.contains({user, last})) continue;
+      if (kind == Kind::kTests) {
         return InternalErrorBuilder()
                << "the run without a mistake left no log of " << user;
       }
+      say_(absl::StrCat("not compared, as it does not end: ", user));
     }
     CaseRecords records;
-    const CaseResults &without = results[runs];
+    const CaseResults &without = results[last];
     for (const auto &[test, result] : without) {
       if (result.failed) {
         say_(absl::StrCat("not compared, as it fails without a mistake: ",
                           test));
       }
     }
-    for (auto &[run, cases] : results) {
-      if (run == runs) continue;
+    for (size_t at = 0; at < mistakes.size(); ++at) {
+      CaseResults &cases = results[static_cast<int>(at) + 1];
       absl::erase_if(cases, [&](const auto &each) {
         auto found = without.find(each.first);
         return found == without.end() || found->second.failed;
       });
-      AddResults(run, cases, records);
+      AddResults(mistakes[at], cases, records);
     }
     // A case that no mistake let run is still one.
     for (const auto &[test, result] : without) {
       if (!result.failed) records.try_emplace(test);
     }
-    say_(absl::StrCat("mistakes planted: ", planted_));
     return records;
   }
 
-  absl::StatusOr<Runs> Run(const Names &users, int runs) {
+  // Bazel gives a test that it runs once no number.
+  static int LastRun(const std::vector<int> &mistakes) {
+    return std::max(static_cast<int>(mistakes.size()) + 1, 2);
+  }
+
+  absl::StatusOr<Runs> Run(const Names &users, const std::vector<int> &mistakes,
+                           Kind kind) {
+    int runs = LastRun(mistakes);
     std::vector<std::string> command = Bazel(
         {"test", "--noshow_progress", "--keep_going", "--test_output=summary",
          "--test_summary=none", "--copt=-ferror-limit=0",
@@ -693,10 +902,20 @@ class Range {
          absl::StrCat("--runs_per_test=", runs)});
     // chosen: a mistake can make a test wait for ever, and a unit test takes
     // less than a second. A guest has a limit of its own.
-    if (guests_.empty()) command.emplace_back("--test_timeout=15");
+    if (kind == Kind::kTests && guests_.empty()) {
+      command.emplace_back("--test_timeout=15");
+    }
+    // chosen: most proofs take seconds, and one that takes longer than this
+    // would hold up the presubmit.
+    if (kind == Kind::kProofs) command.emplace_back("--test_timeout=30");
     // What the switches read (switched_mistakes.cc).
     command.push_back(absl::StrCat("--test_env=PLANTED_GUESTS=,",
                                    absl::StrJoin(guests_, ","), ","));
+    // Without it, the number of the run is that of the mistake.
+    if (mistakes.size() < static_cast<size_t>(planted_)) {
+      command.push_back(absl::StrCat("--test_env=PLANTED_NUMBERS=,",
+                                     absl::StrJoin(mistakes, ","), ","));
+    }
     command.emplace_back("--");
     command.insert(command.end(), users.begin(), users.end());
     ASSIGN_OR_RETURN(groundrules::CommandResult result, runner_->Run(command));
@@ -751,36 +970,69 @@ class Range {
     return all;
   }
 
-  // Takes out of `others` each case that misses a mistake which a commit names
-  // for `test`, if `test` catches it.
-  absl::Status TryNamed(const std::string &test, const std::string &target,
-                        const Names &users, std::vector<std::string> &others) {
+  // Takes out of what each case may repeat the checks that miss a mistake which
+  // a commit names for it, if it catches that.
+  absl::Status TryNamed(const std::string &target, const Names &others,
+                        const Names &proofs, std::vector<Pending> &pending) {
     for (const NamedMistake &mistake : named_) {
-      if (others.empty() || mistake.test != test) continue;
+      auto each = absl::c_find_if(pending, [&](const Pending &one) {
+        return one.found.test == mistake.test;
+      });
+      if (each == pending.end()) continue;
       std::string path = InTree(mistake.file);
       ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
       ASSIGN_OR_RETURN(std::string with, WithNamedMistake(text, mistake));
       RETURN_IF_ERROR(WriteStringToFile(path, with));
-      // Both have the mistake. Bazel gives a test that it runs once no number.
-      absl::StatusOr<Runs> runs = Run(users, /*runs=*/2);
-      RETURN_IF_ERROR(WriteStringToFile(path, text));
-      RETURN_IF_ERROR(runs.status());
-      CaseResults cases = std::move(runs->results[1]);
-      cases.merge(runs->results[2]);
-      if (runs->lost.contains({target, 1}) &&
-          runs->lost.contains({target, 2})) {
-        return InternalErrorBuilder()
-               << "the mistake that the Catches line of " << test
-               << " names left no log of " << target;
+      absl::Status tried = TryPlanted(target, others, proofs, mistake, *each);
+      tried.Update(WriteStringToFile(path, text));
+      RETURN_IF_ERROR(tried);
+    }
+    return absl::OkStatus();
+  }
+
+  absl::Status TryPlanted(const std::string &target, const Names &others,
+                          const Names &proofs, const NamedMistake &mistake,
+                          Pending &pending) {
+    const std::string &test = pending.found.test;
+    Names users = others;
+    users.insert(target);
+    // Both have the mistake.
+    ASSIGN_OR_RETURN(Runs runs, Run(users, {}, Kind::kTests));
+    CaseResults cases = std::move(runs.results[1]);
+    cases.merge(runs.results[2]);
+    if (runs.lost.contains({target, 1}) && runs.lost.contains({target, 2})) {
+      return InternalErrorBuilder()
+             << "the mistake that the Catches line of " << test
+             << " names left no log of " << target;
+    }
+    auto own = cases.find(test);
+    if (own == cases.end() || !own->second.failed) {
+      say_(absl::StrCat(test, " does not fail with the mistake that its ",
+                        "Catches line names in ", mistake.file));
+      return absl::OkStatus();
+    }
+    Names same_proofs;
+    absl::c_copy_if(proofs, std::inserter(same_proofs, same_proofs.end()),
+                    [&](const std::string &proof) {
+                      return pending.proofs &&
+                             pending.proofs->contains(CaseOfProof(proof));
+                    });
+    if (!same_proofs.empty()) {
+      ASSIGN_OR_RETURN(Runs of_proofs, Run(same_proofs, {}, Kind::kProofs));
+      cases.merge(of_proofs.results[2]);
+    }
+    if (!pending.others) {
+      Names failed;
+      for (const auto &[name, result] : cases) {
+        if (result.failed && name != test) failed.insert(name);
       }
-      auto own = cases.find(test);
-      if (own == cases.end() || !own->second.failed) {
-        say_(absl::StrCat(test, " does not fail with the mistake that its ",
-                          "Catches line names in ", mistake.file));
-        continue;
-      }
-      // One that did not run may catch it too.
-      std::erase_if(others, [&](const std::string &other) {
+      pending.others = std::move(failed);
+    }
+    // One that did not run may catch it too.
+    for (std::optional<Names> *names :
+         {&pending.own, &pending.others, &pending.proofs}) {
+      if (!*names) continue;
+      absl::erase_if(**names, [&](const std::string &other) {
         auto found = cases.find(other);
         return found != cases.end() && !found->second.failed;
       });

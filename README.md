@@ -540,6 +540,18 @@ refuses a case, it tries what did not fit in one build too, in up to three more.
 It does not judge the new cases of a file that has lost as many: they are likely
 the old ones renamed or merged.
 
+A new case is also compared with the proofs of the same code (`proof` in
+`bedrock/proof/proved_test.bzl`): one that finds every mistake that the case
+catches makes the case needless ([proofs instead of
+tests](docs/rules/style/proofs-instead-of-tests.md)). For that each proof
+`NAME_proof_test` has a target `NAME_proof_test_planted`, which only this
+program runs: a proof as a test, with one of the planted mistakes on. A copy of
+the list's test, whose proof is in `bedrock/list_proof`, was refused after 75
+seconds. The new test runs first, and the others get only the mistakes that it
+catches. It takes the twelve proofs that are nearest to the code, and says how
+many it left out. A proof that needs more than 30 seconds is not compared. One
+test file of dircachefs took about three minutes.
+
 A mistake is a small change of the text: a condition that is always true, a
 statement or a turn of a loop that is left out, a number that is one more, an
 empty string (`switched_mistakes.h` has the kinds). It does not think of every

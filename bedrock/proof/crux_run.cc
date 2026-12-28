@@ -33,7 +33,9 @@
 #include "absl/time/time.h"
 #include "bedrock/environment.h"
 #include "bedrock/fd.h"
+#include "bedrock/proof/named_arguments.h"
 #include "bedrock/proof/verdict.h"
+#include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
@@ -286,6 +288,37 @@ absl::Status RunTriesWithSignal(const CruxRun &run, const SecondTry &second,
 }
 
 }  // namespace
+
+absl::StatusOr<NamedArguments> ParseCruxArguments(
+    std::span<const std::string> args) {
+  return ParseNamedArguments(
+      args, {"keep", "limit", "measure", "output", "programs", "second_after",
+             "seeded_z3", "z3"});
+}
+
+absl::StatusOr<CruxRun> CruxRunOf(std::span<const std::string> args) {
+  ASSIGN_OR_RETURN(NamedArguments arguments, ParseCruxArguments(args));
+  std::string output = arguments.Get("output");
+  CruxRun run = {.argv = arguments.rest,
+                 .programs = absl::StrSplit(arguments.Get("programs"), ','),
+                 .scratch = absl::StrCat(output, ".build")};
+  if (run.argv.empty() ||
+      !absl::ParseDuration(arguments.Get("limit"), &run.limit)) {
+    return InvalidArgumentErrorBuilder()
+           << "crux_run needs a program and a --limit";
+  }
+  if (arguments.named.contains("second_after")) {
+    run.second = SecondTry{.seeded_z3 = arguments.Get("seeded_z3"),
+                           .z3 = arguments.Get("z3")};
+    if (!absl::ParseDuration(arguments.Get("second_after"),
+                             &run.second->after)) {
+      return InvalidArgumentErrorBuilder()
+             << "--second_after is not a duration";
+    }
+  }
+  if (arguments.named.contains("keep")) run.keep = arguments.Get("keep");
+  return run;
+}
 
 absl::StatusOr<CruxOutput> RunCrux(const CruxRun &run) {
   ASSIGN_OR_RETURN(absl::Duration start, Uptime());
