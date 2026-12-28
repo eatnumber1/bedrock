@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What of two programs lies where, and what a specification says of them that
+// cannot be.
+//
+// No proof was tried, for the reason in ir_test.cc: each reads a program.
+#include "bedrock/equivalence/program.h"
+
+#include <cstddef>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "bedrock/equivalence/ir.h"
+#include "bedrock/equivalence/spec.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace bedrock::equivalence {
+namespace {
+
+using ::testing::ElementsAre;
+using ::testing::Field;
+using ::testing::HasSubstr;
+using ::testing::IsNull;
+using ::testing::NotNull;
+
+// A Program and what it points to.
+struct Made {
+  Module before;
+  Module now;
+  Spec spec;
+  std::optional<Program> program = std::nullopt;
+};
+
+absl::StatusOr<std::unique_ptr<Made>> Make(std::string_view before,
+                                           std::string_view now,
+                                           std::string_view spec) {
+  auto made = std::make_unique<Made>();
+  ASSIGN_OR_RETURN(made->before, ParseModule(before));
+  ASSIGN_OR_RETURN(made->now, ParseModule(now));
+  ASSIGN_OR_RETURN(made->spec, ParseSpec(spec));
+  ASSIGN_OR_RETURN(made->program,
+                   Program::Create(made->before, made->now, made->spec));
+  return made;
+}
+
+struct Wrong {
+  std::string_view before;
+  std::string_view now;
+  std::string_view spec;
+  std::string_view why;
+};
+
+class WrongProgramTest : public testing::TestWithParam<Wrong> {};
+
+TEST_P(WrongProgramTest, IsAnError) {
+  auto [before, now, spec, why] = GetParam();
+  absl::Status status = Make(before, now, spec).status();
+  EXPECT_THAT(status.message(), HasSubstr(why));
+}
+
+constexpr std::string_view kTwo = "%struct.a = type { i32, i32 }\n";
+constexpr std::string_view kThree = "%struct.a = type { i32, i32, i32 }\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    ProgramTest, WrongProgramTest,
+    testing::Values(
+        Wrong{kTwo, kTwo, "field struct.a 2", "no member 2 of struct.a"},
+        Wrong{kTwo, kTwo, "field struct.b 0", "no member 0 of struct.b"},
+        // Each would be taken for the other.
+        Wrong{"", "@old = global i32 0\n@new = global i32 1\n",
+              "renamed old new", "the new program has another old"},
+        Wrong{"", "declare void @old()\ndeclare void @new()\n",
+              "renamed old new", "the new program has another old"},
+        Wrong{"", "@new = global i32 0\n@other = global i32 1\n",
+              "renamed old new\nrenamed old other",
+              "the new program has another old"},
+        Wrong{kTwo, kTwo, "field struct.a 0 unless 1 5",
+              "the guard of struct.a.0 has to be a field before it"},
+        Wrong{kTwo, kTwo, "field struct.a 1 5:6\nfield struct.a 0 unless 1 5",
+              "the guard of struct.a.0 has to be a field before it"},
+        Wrong{kThree, kThree,
+              "field struct.a 2\nfield struct.a 1 unless 2 5\n"
+              "field struct.a 0 unless 1 5",
+              "the guard of struct.a.0 has to be a field before it"},
+        Wrong{kTwo, kThree, "field struct.a 2",
+              "the old program has no struct.a.2"},
+        Wrong{"", kTwo, "field struct.a 1",
+              "the old program has no struct.a.1"},
+        Wrong{kTwo, kThree, "", "struct.a has another number of members"},
+        Wrong{kTwo, "%struct.a = type { i32, i64 }", "",
+              "struct.a has another member 1"},
+        Wrong{"%struct.a = type { i64 }", "%struct.a = type { ptr }", "",
+              "struct.a has another member 0"},
+        // Of two in the new version only one is said to be new.
+        Wrong{kTwo, "%struct.a = type { i32, i32, i32, i32 }",
+              "new_member struct.a 1",
+              "struct.a has another number of members"}));
+
+TEST(ProgramTest, AMemberThatMovedHasAMemoryOfItsOwn) {
+  ASSERT_OK_AND_ASSIGN(
+      auto made,
+      Make("%struct.a = type { i32, i32, i32 }\n%struct.gone = type { i8 }\n"
+           "%struct.lost = type { i8, i8 }\n",
+           "%struct.a = type { i32, i32, i32, i32 }\n"
+           "%struct.new = type { i8, i32 }\n"
+           "@g = global { i64, i32 } zeroinitializer\n",
+           "field struct.a 2\nnew_member struct.a 1\n"
+           "new_member struct.lost 1\n"
+           "new_member struct.new 0\nnew_member struct.none 0"));
+  const Program &program = *made->program;
+  // The named one, the new one, and the last, which moved.
+  EXPECT_THAT(program.fields(),
+              ElementsAre(Field(&FieldMemory::name, "struct.a.2"),
+                          Field(&FieldMemory::name, "struct.a.1"),
+                          Field(&FieldMemory::name, "struct.a.3")));
+  EXPECT_EQ(program.fields()[2].offset, 8);
+  EXPECT_EQ(program.OldSize(kNow, 16), 12);
+  EXPECT_EQ(program.OldSize(kNow, 5), 5);
+  EXPECT_EQ(program.OldSize(kBefore, 16), 16);
+  TypeRef only_new = made->now.structs.at("struct.new");
+  EXPECT_EQ(program.Offset(kNow, only_new, 1), 4);
+  EXPECT_EQ(program.Offset(kNow, Known(made->now.globals.at("g").type), 1), 8);
+}
+
+TEST(ProgramTest, FindsAStructWhereverALargerOneHasIt) {
+  constexpr std::string_view kText =
+      "%struct.a = type { i32, i32 }\n"
+      "%struct.array = type { i32, [3 x %struct.a] }\n"
+      "%struct.deep = type { [2 x [2 x %struct.a]], [5 x i8], i64 }\n"
+      "%struct.other = type { i64, i64, i64, i64, i64 }\n";
+  ASSERT_OK_AND_ASSIGN(auto made, Make(kText, kText, "field struct.a 1"));
+  using Span = Program::Span;
+  auto spans = [&](uint64_t size) {
+    return made->program->SpansOf(kNow, 0, size);
+  };
+  EXPECT_THAT(spans(8), ElementsAre(Span{.offset = 0}));
+  EXPECT_THAT(spans(28), ElementsAre(Span{.offset = 4, .size = 24}));
+  EXPECT_THAT(spans(48), ElementsAre(Span{.offset = 0, .size = 16},
+                                     Span{.offset = 16, .size = 16}));
+  EXPECT_THAT(spans(40), ElementsAre());
+}
+
+TEST(ProgramTest, AGlobalHasOneAddressOnlyIfItIsTheSame) {
+  ASSERT_OK_AND_ASSIGN(
+      auto made,
+      Make("@same = global i32 1\n@bytes = global i32 1\n"
+           "@constant = global i32 1\n@defined = global i32 0\n"
+           "@unnamed.1 = unnamed_addr constant i32 7\n@old = global i32 3\n"
+           "@elsewhere = external constant i32\n",
+           "@same = global i32 1\n@bytes = global i32 2\n"
+           "@constant = constant i32 1\n@defined = external global i32\n"
+           "@unnamed.2 = unnamed_addr constant i32 7\n@new = global i32 3\n"
+           "@elsewhere = external constant i32\n",
+           "renamed old new"));
+  auto is_same = [&](std::string_view old_name, std::string_view new_name) {
+    return made->program->FindGlobal(kBefore, old_name)->address ==
+           made->program->FindGlobal(kNow, new_name)->address;
+  };
+  EXPECT_TRUE(is_same("same", "same"));
+  EXPECT_FALSE(is_same("bytes", "bytes"));
+  EXPECT_FALSE(is_same("constant", "constant"));
+  EXPECT_FALSE(is_same("defined", "defined"));
+  EXPECT_TRUE(is_same("unnamed.1", "unnamed.2"));
+  EXPECT_TRUE(is_same("old", "new"));
+  EXPECT_TRUE(is_same("elsewhere", "elsewhere"));
+  // What it is nobody knows.
+  EXPECT_FALSE(made->program->FindGlobal(kNow, "elsewhere")->table.has_value());
+  EXPECT_THAT(made->program->FindGlobal(kNow, "old"), IsNull());
+}
+
+TEST(ProgramTest, AFunctionIsFoundByItsOldName) {
+  constexpr std::string_view kText =
+      "define void @old() {\nentry:\n  ret void\n}\n"
+      "define void @kept() {\nentry:\n  ret void\n}\n";
+  ASSERT_OK_AND_ASSIGN(auto made,
+                       Make(kText,
+                            "define void @new() {\nentry:\n  ret void\n}\n"
+                            "define void @kept() {\nentry:\n  ret void\n}\n",
+                            "renamed old new\nrenamed kept none\n"
+                            "inline kept in new old\ninline old"));
+  const Program &program = *made->program;
+  ASSERT_THAT(program.FindFunction(kNow, "old"), NotNull());
+  EXPECT_EQ(program.FindFunction(kNow, "old")->name, "new");
+  EXPECT_THAT(program.FindFunction(kNow, "kept"), NotNull());
+  EXPECT_THAT(program.FindFunction(kNow, "new"), IsNull());
+  EXPECT_THAT(program.FindFunction(kBefore, "new"), IsNull());
+  EXPECT_TRUE(program.IsInlined("kept", "old"));
+  EXPECT_FALSE(program.IsInlined("kept", "kept"));
+  EXPECT_TRUE(program.IsInlined("old", "kept"));
+  EXPECT_FALSE(program.IsInlined("none", "kept"));
+}
+
+TEST(ProgramTest, TwoMayChangeTheirNames) {
+  constexpr std::string_view kText =
+      "define void @a() {\nentry:\n  ret void\n}\n"
+      "define void @b() {\nentry:\n  ret void\n}\n";
+  ASSERT_OK_AND_ASSIGN(auto made,
+                       Make(kText, kText, "renamed a b\nrenamed b a"));
+  EXPECT_EQ(Known(made->program->FindFunction(kNow, "a"))->name, "b");
+  EXPECT_EQ(Known(made->program->FindFunction(kNow, "b"))->name, "a");
+}
+
+TEST(ProgramTest, WhatAFunctionUsesIsWhatThoseItCallsUse) {
+  constexpr std::string_view kText = R"(
+%struct.a = type { i32, i32 }
+declare void @outside()
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+define void @calls() {
+entry:
+  call void @outside()
+  ret void
+}
+@variable = global i32 0
+define void @calls_a_variable() {
+entry:
+  call void @variable()
+  ret void
+}
+define void @calls_a_pointer(ptr %writes) {
+entry:
+  call void %writes()
+  ret void
+}
+define void @a_first() {
+entry:
+  call void @calls()
+  call void @calls()
+  ret void
+}
+define void @copies(ptr %to, ptr %from, i64 %size) {
+entry:
+  call void @llvm.memcpy.p0.p0.i64(ptr %to, ptr %from, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %to, ptr %from, i64 %size, i1 false)
+  ret void
+}
+define i32 @reads(ptr %a) {
+entry:
+  %second = getelementptr %struct.a, ptr %a, i64 0, i32 1
+  %value = load i32, ptr %second
+  ret i32 %value
+}
+define void @writes(ptr %a, i32 %value) {
+entry:
+  %second = getelementptr %struct.a, ptr %a, i64 0, i32 1
+  store i32 %value, ptr %second
+  ret void
+}
+define void @keeps(ptr %a, ptr %to) {
+entry:
+  %second = getelementptr %struct.a, ptr %a, i64 0, i32 1
+  store ptr %second, ptr %to
+  ret void
+}
+)";
+  ASSERT_OK_AND_ASSIGN(auto made, Make(kText, kText, "field struct.a 1"));
+  const Program &program = *made->program;
+  EXPECT_THAT(program.FindAccess(kNow, "outside"), IsNull());
+  EXPECT_THAT(program.FindAccess(kNow, "none"), IsNull());
+  auto uses = [&](std::string_view name) {
+    const Access &access = *program.FindAccess(kNow, name);
+    return std::pair(!access.reads.empty(), !access.writes.empty());
+  };
+  EXPECT_TRUE(program.FindAccess(kNow, "a_first")->goes_outside);
+  EXPECT_FALSE(program.FindAccess(kNow, "copies")->goes_outside);
+  EXPECT_TRUE(program.FindAccess(kNow, "calls_a_variable")->goes_outside);
+  EXPECT_TRUE(program.FindAccess(kNow, "calls_a_pointer")->goes_outside);
+  EXPECT_EQ(uses("calls_a_pointer"), std::pair(false, false));
+  EXPECT_EQ(uses("copies"), std::pair(true, true));
+  EXPECT_EQ(uses("reads"), std::pair(true, false));
+  EXPECT_EQ(uses("writes"), std::pair(false, true));
+  // Where its address goes, it may be read and written.
+  EXPECT_EQ(uses("keeps"), std::pair(true, true));
+}
+
+}  // namespace
+}  // namespace bedrock::equivalence

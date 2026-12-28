@@ -1,0 +1,1550 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "bedrock/equivalence/machine.h"
+
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <numeric>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
+#include "absl/container/btree_set.h"
+#include "absl/container/fixed_array.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "bedrock/equivalence/ir.h"
+#include "bedrock/equivalence/program.h"
+#include "bedrock/equivalence/term.h"
+
+namespace bedrock::equivalence {
+
+namespace {
+
+constexpr int kByte = 8;
+constexpr int kAddress = 64;
+// chosen: after so many blocks, the solver is asked whether an input takes the
+// way at all, which could be a loop without an end otherwise.
+constexpr int kBlocksUntilAsked = 32;
+// chosen: more blocks than a loop of a constant length has in what was
+// compared so far. A way that goes on beyond it is in a loop that the two
+// versions do not share.
+constexpr int kMostBlocks = 1000;
+// chosen: far more than one takes that has two nested loops.
+constexpr int kMostBlocksOfPredicate = 1'000'000;
+
+// That LLVM keeps such a number in as many bytes as SizeOf has. A bit-field of
+// three bytes is not what a number of four is.
+absl::Status IsWhole(int bits) {
+  if (bits >= kByte && std::has_single_bit(static_cast<unsigned>(bits))) {
+    return absl::OkStatus();
+  }
+  return absl::UnimplementedError(
+      absl::StrCat("an integer of ", bits, " bits in memory"));
+}
+
+// A number that `term` is a multiple of, if none of its sums wraps.
+uint64_t FactorOf(TermRef term) {
+  if (IsConstant(term)) return term->value;
+  if (term->op == Op::kZeroExtend) return FactorOf(term->arguments[0]);
+  uint64_t factor = 1;
+  if (term->op == Op::kMultiply) {
+    for (TermRef part : term->arguments) factor *= FactorOf(part);
+  } else if (term->op == Op::kLinear) {
+    factor = term->value;
+    for (size_t i = 0; i < term->arguments.size(); ++i) {
+      factor = std::gcd(factor,
+                        term->coefficients[i] * FactorOf(term->arguments[i]));
+    }
+  }
+  return factor;
+}
+
+}  // namespace
+
+Oracle::~Oracle() = default;
+
+std::string Runner::LocalName(size_t frame, std::string_view name) const {
+  return absl::StrCat("&", frame, ":", name);
+}
+
+Machine Runner::Enter(Version version, const Function &function,
+                      std::span<const TermRef> arguments, TermRef memory,
+                      std::vector<TermRef> fields) {
+  Machine machine = {.version = version,
+                     .frames = {{.function = &function}},
+                     .memory = memory,
+                     .fields = std::move(fields)};
+  for (size_t i = 0; i < arguments.size(); ++i) {
+    machine.frames[0].registers.insert_or_assign(function.parameters[i].name,
+                                                 arguments[i]);
+  }
+  return machine;
+}
+
+void Runner::Assume(Path &path, TermRef condition, bool value) {
+  if (IsConstant(condition)) {
+    if ((condition->value != 0) != value) {
+      path.facts.push_back(terms_.Bool(false));
+    }
+    return;
+  }
+  if (condition->op == Op::kXor && IsTrue(condition->arguments[1])) {
+    Assume(path, condition->arguments[0], !value);
+    return;
+  }
+  if ((condition->op == Op::kAnd && value) ||
+      (condition->op == Op::kOr && !value)) {
+    Assume(path, condition->arguments[0], value);
+    Assume(path, condition->arguments[1], value);
+    return;
+  }
+  if (!path.known.emplace(condition, value).second) return;
+  path.facts.push_back(value ? condition : terms_.Not(condition));
+  if (condition->op == Op::kEqual && value &&
+      IsConstant(condition->arguments[1])) {
+    path.numbers.emplace(condition->arguments[0], condition->arguments[1]);
+  }
+}
+
+std::optional<bool> Runner::Decide(const Path &path, TermRef condition) const {
+  if (IsConstant(condition)) return condition->value != 0;
+  if (auto found = path.known.find(condition); found != path.known.end()) {
+    return found->second;
+  }
+  if (condition->op == Op::kXor && IsTrue(condition->arguments[1])) {
+    std::optional<bool> inner = Decide(path, condition->arguments[0]);
+    if (inner.has_value()) return !*inner;
+    return std::nullopt;
+  }
+  if (condition->op == Op::kEqual && IsConstant(condition->arguments[1])) {
+    auto found = path.numbers.find(condition->arguments[0]);
+    if (found != path.numbers.end()) {
+      return found->second == condition->arguments[1];
+    }
+  }
+  return std::nullopt;
+}
+
+std::string Runner::Place(const Machine &machine) const {
+  std::string place;
+  for (size_t i = 0; i < machine.frames.size(); ++i) {
+    const Frame &frame = machine.frames[i];
+    absl::StrAppend(&place, i == 0 ? "" : " > ", frame.function->name, "/",
+                    frame.function->blocks[frame.block].name);
+    if (i + 1 < machine.frames.size()) absl::StrAppend(&place, "#", frame.next);
+  }
+  return place;
+}
+
+const absl::btree_set<std::string> &Runner::Live(const Function &function,
+                                                 size_t block) {
+  std::vector<absl::btree_set<std::string>> &live = live_[&function];
+  if (!live.empty()) return live[block];
+  size_t count = function.blocks.size();
+  live.resize(count);
+  absl::FixedArray<absl::btree_set<std::string>> sets(count);
+  // What a block reads for the phis of the next one.
+  absl::FixedArray<absl::btree_set<std::string>> passed(count);
+  auto end_of = [&](size_t i) -> const Instruction & {
+    return function.blocks[i].instructions.back();
+  };
+  for (size_t i = 0; i < count; ++i) {
+    for (const Instruction &instruction : function.blocks[i].instructions) {
+      for (size_t j = 0; j < instruction.operands.size(); ++j) {
+        const Value &operand = instruction.operands[j];
+        if (operand.kind != Value::Kind::kRegister) continue;
+        if (instruction.code == Code::kPhi) {
+          passed[function.block_index.at(instruction.labels[j])].insert(
+              operand.name);
+        } else if (!sets[i].contains(operand.name)) {
+          live[i].insert(operand.name);
+        }
+      }
+      if (instruction.callee.kind == Value::Kind::kRegister &&
+          !sets[i].contains(instruction.callee.name)) {
+        live[i].insert(instruction.callee.name);
+      }
+      if (!instruction.result.empty()) sets[i].insert(instruction.result);
+    }
+  }
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (size_t i = count; i-- > 0;) {
+      absl::btree_set<std::string> after = passed[i];
+      const Instruction &end = end_of(i);
+      if (end.code == Code::kBranch || end.code == Code::kSwitch) {
+        for (const std::string &label : end.labels) {
+          const auto &of_next = live[function.block_index.at(label)];
+          after.insert(of_next.begin(), of_next.end());
+        }
+      }
+      for (const std::string &name : after) {
+        if (!sets[i].contains(name) && live[i].insert(name).second) {
+          changed = true;
+        }
+      }
+    }
+  }
+  return live[block];
+}
+
+std::optional<Runner::Local> Runner::FindLocal(TermRef address) const {
+  if (auto found = locals_.find(address); found != locals_.end()) {
+    return Local{found->second.first, found->second.second,
+                 terms_.Constant(kAddress, 0)};
+  }
+  if (address->op != Op::kLinear) return std::nullopt;
+  for (size_t i = 0; i < address->arguments.size(); ++i) {
+    auto found = locals_.find(address->arguments[i]);
+    if (found == locals_.end()) continue;
+    return Local{found->second.first, found->second.second,
+                 terms_.Subtract(address, address->arguments[i])};
+  }
+  return std::nullopt;
+}
+
+bool Runner::IsClosed(TermRef term) const {
+  if (IsConstant(term)) return true;
+  if (term->op == Op::kSymbol) {
+    return term->name.starts_with('&') || term->name.starts_with('@');
+  }
+  return term->op == Op::kLinear &&
+         absl::c_all_of(term->arguments,
+                        [this](TermRef part) { return IsClosed(part); });
+}
+
+TermRef Runner::Evaluate(const Machine &machine, const Value &value) {
+  if (value.kind == Value::Kind::kRegister) {
+    return machine.frames.back().registers.at(value.name);
+  }
+  if (value.kind == Value::Kind::kNumber) {
+    return terms_.Constant(value.type->bits, value.number);
+  }
+  if (value.kind == Value::Kind::kGlobal) {
+    const GlobalPlace *place = program_.FindGlobal(machine.version, value.name);
+    return terms_.AddConstant(terms_.Symbol(kAddress, Known(place)->address),
+                              value.number);
+  }
+  return terms_.FreshSymbol(value.type->bits, kUndefined);
+}
+
+std::vector<TermRef> Runner::EvaluateAll(const Machine &machine,
+                                         std::span<const Value> values) {
+  std::vector<TermRef> all;
+  all.reserve(values.size());
+  for (const Value &value : values) all.push_back(Evaluate(machine, value));
+  return all;
+}
+
+absl::Status Runner::Defined(Machine &machine, Path &path, std::string what,
+                             std::vector<TermRef> operands,
+                             const Term *absl_nullable condition) {
+  if (condition != nullptr && IsTrue(Known(condition))) return absl::OkStatus();
+  if (IsPredicate(machine)) return absl::OkStatus();
+  std::string text = what;
+  std::pair<std::string, std::vector<TermRef>> key = {std::move(what),
+                                                      std::move(operands)};
+  if (machine.version == kBefore) {
+    path.done.insert(std::move(key));
+    if (condition != nullptr) Assume(path, Known(condition), true);
+    return absl::OkStatus();
+  }
+  if (path.done.contains(key)) return absl::OkStatus();
+  if (condition != nullptr) {
+    ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, Known(condition)));
+    if (holds) return absl::OkStatus();
+  }
+  // The same as something that the old version did, if not written the same.
+  for (const auto &[other, operands_of_other] : path.done) {
+    if (other != key.first) continue;
+    TermRef same = terms_.Bool(true);
+    for (size_t i = 0; i < key.second.size(); ++i) {
+      if (operands_of_other[i]->width != key.second[i]->width) {
+        same = terms_.Bool(false);
+        break;
+      }
+      same =
+          terms_.Both(same, terms_.Equal(operands_of_other[i], key.second[i]));
+    }
+    if (IsFalse(same)) continue;
+    ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, same));
+    if (holds) return absl::OkStatus();
+  }
+  // Or on a way that no input takes.
+  ASSIGN_OR_RETURN(bool never, oracle_.Proves(path, terms_.Bool(false)));
+  if (never) return absl::OkStatus();
+  for (TermRef operand : key.second) {
+    absl::StrAppend(&text, " ", Text(operand));
+  }
+  oracle_.Owes(machine, text);
+  return absl::OkStatus();
+}
+
+absl::StatusOr<TermRef> Runner::Arithmetic(Machine &machine, Path &path,
+                                           const Instruction &instruction) {
+  std::vector<TermRef> operands = EvaluateAll(machine, instruction.operands);
+  TermRef a = operands[0];
+  TermRef b = operands[1];
+  int width = a->width;
+  TermRef zero = terms_.Constant(width, 0);
+  auto negative = [&](TermRef term) {
+    return terms_.Less(Op::kSignedLess, term, zero);
+  };
+  const std::string &word = instruction.word;
+  auto flag = [&](std::string_view name, const Term *absl_nullable condition) {
+    return Defined(machine, path, absl::StrCat(word, " ", name), {a, b},
+                   condition);
+  };
+  if (word == "add") {
+    TermRef sum = terms_.Add(a, b);
+    if (instruction.no_signed_wrap) {
+      TermRef wraps = terms_.Both(terms_.Binary(Op::kXor, a, sum),
+                                  terms_.Binary(Op::kXor, b, sum));
+      RETURN_IF_ERROR(flag("nsw", terms_.Not(negative(wraps))));
+    }
+    if (instruction.no_unsigned_wrap) {
+      RETURN_IF_ERROR(
+          flag("nuw", terms_.Not(terms_.Less(Op::kUnsignedLess, sum, a))));
+    }
+    return sum;
+  }
+  if (word == "sub") {
+    TermRef difference = terms_.Subtract(a, b);
+    if (instruction.no_signed_wrap) {
+      TermRef wraps = terms_.Both(terms_.Binary(Op::kXor, a, b),
+                                  terms_.Binary(Op::kXor, a, difference));
+      RETURN_IF_ERROR(flag("nsw", terms_.Not(negative(wraps))));
+    }
+    if (instruction.no_unsigned_wrap) {
+      RETURN_IF_ERROR(
+          flag("nuw", terms_.Not(terms_.Less(Op::kUnsignedLess, a, b))));
+    }
+    return difference;
+  }
+  if (word == "mul") {
+    TermRef product = terms_.Multiply(a, b);
+    if (instruction.no_signed_wrap) {
+      const Term *condition = nullptr;
+      if (2 * width <= kAddress) {
+        TermRef wide = terms_.Multiply(terms_.SignExtend(a, 2 * width),
+                                       terms_.SignExtend(b, 2 * width));
+        condition = terms_.Equal(wide, terms_.SignExtend(product, 2 * width));
+      }
+      RETURN_IF_ERROR(flag("nsw", condition));
+    }
+    if (instruction.no_unsigned_wrap) RETURN_IF_ERROR(flag("nuw", nullptr));
+    return product;
+  }
+  if (word == "and") return terms_.Binary(Op::kAnd, a, b);
+  if (word == "xor") return terms_.Binary(Op::kXor, a, b);
+  if (word == "or") {
+    if (instruction.is_exact) {
+      RETURN_IF_ERROR(flag("disjoint", terms_.Equal(terms_.Both(a, b), zero)));
+    }
+    return terms_.Binary(Op::kOr, a, b);
+  }
+  if (word == "shl" || word == "lshr" || word == "ashr") {
+    TermRef all = terms_.Constant(width, static_cast<uint64_t>(width));
+    RETURN_IF_ERROR(flag("shift", terms_.Less(Op::kUnsignedLess, b, all)));
+    if (instruction.no_signed_wrap) RETURN_IF_ERROR(flag("nsw", nullptr));
+    if (instruction.no_unsigned_wrap) RETURN_IF_ERROR(flag("nuw", nullptr));
+    if (instruction.is_exact) RETURN_IF_ERROR(flag("exact", nullptr));
+    Op op = word == "shl"    ? Op::kShiftLeft
+            : word == "lshr" ? Op::kShiftRight
+                             : Op::kArithmeticShiftRight;
+    return terms_.Binary(op, a, b);
+  }
+  bool is_signed = word == "sdiv" || word == "srem";
+  TermRef defined = terms_.Not(terms_.Equal(b, zero));
+  if (is_signed) {
+    TermRef lowest = terms_.Constant(width, uint64_t{1} << (width - 1));
+    TermRef minus_one = terms_.Constant(width, ~uint64_t{0});
+    defined = terms_.Both(defined,
+                          terms_.Not(terms_.Both(terms_.Equal(a, lowest),
+                                                 terms_.Equal(b, minus_one))));
+  }
+  RETURN_IF_ERROR(flag("division", defined));
+  Op op = word == "udiv"   ? Op::kUnsignedDivide
+          : word == "urem" ? Op::kUnsignedRemainder
+          : word == "sdiv" ? Op::kSignedDivide
+                           : Op::kSignedRemainder;
+  if (instruction.is_exact) {
+    Op rest = is_signed ? Op::kSignedRemainder : Op::kUnsignedRemainder;
+    RETURN_IF_ERROR(
+        flag("exact", terms_.Equal(terms_.Binary(rest, a, b), zero)));
+  }
+  return terms_.Binary(op, a, b);
+}
+
+absl::StatusOr<TermRef> Runner::Address(Machine &machine, Path &path,
+                                        const Instruction &instruction) {
+  std::vector<TermRef> operands = EvaluateAll(machine, instruction.operands);
+  TermRef address = operands[0];
+  bool is_local = FindLocal(address).has_value();
+  TypeRef type = Known(instruction.type);
+  for (size_t i = 1; i < operands.size(); ++i) {
+    TermRef index = operands[i];
+    if (i > 1 && type->kind == Type::Kind::kStruct) {
+      if (machine.version == kBefore && instruction.in_bounds && !is_local &&
+          !type->name.empty() && !IsPredicate(machine)) {
+        path.structs.emplace(type->name, address);
+      }
+      if (!IsConstant(index) || index->value >= type->members.size()) {
+        return absl::UnimplementedError("an unknown member");
+      }
+      size_t member = index->value;
+      std::optional<size_t> field =
+          is_local ? std::nullopt
+                   : program_.FieldOf(machine.version, type, member);
+      if (field.has_value()) {
+        if (i + 1 != operands.size() || !IsScalar(type->members[member])) {
+          return absl::UnimplementedError(
+              absl::StrCat("a part of ", program_.fields()[*field].name));
+        }
+        TermRef symbol = terms_.Symbol(
+            kAddress, absl::StrCat("field:", program_.fields()[*field].name));
+        field_symbols_.emplace(symbol, *field);
+        return terms_.Add(address, symbol);
+      }
+      address = terms_.AddConstant(
+          address, is_local ? OffsetOf(type, member)
+                            : program_.Offset(machine.version, type, member));
+      type = type->members[member];
+      continue;
+    }
+    if (i > 1) {
+      if (type->kind != Type::Kind::kArray) {
+        return absl::UnimplementedError("an unknown index");
+      }
+      type = type->members[0];
+    }
+    uint64_t size = SizeOf(type);
+    if (program_.OldSize(machine.version, size) != size &&
+        !(IsConstant(index) && index->value == 0)) {
+      return absl::UnimplementedError("an array of a struct that grew");
+    }
+    TermRef wide =
+        index->width < kAddress ? terms_.SignExtend(index, kAddress) : index;
+    if (instruction.in_bounds && size > 0) {
+      // Else the product with `size` might be that of another index.
+      TermRef most = terms_.Constant(kAddress, uint64_t{INT64_MAX} / size);
+      TermRef least = terms_.Constant(kAddress, ~most->value);
+      RETURN_IF_ERROR(Defined(machine, path, "getelementptr index",
+                              {wide, terms_.Constant(kAddress, size)},
+                              terms_.Not(terms_.Either(
+                                  terms_.Less(Op::kSignedLess, most, wide),
+                                  terms_.Less(Op::kSignedLess, wide, least)))));
+    }
+    if (instruction.no_unsigned_wrap) {
+      RETURN_IF_ERROR(
+          Defined(machine, path, "getelementptr nuw", {wide},
+                  terms_.Not(terms_.Less(Op::kSignedLess, wide,
+                                         terms_.Constant(kAddress, 0)))));
+    }
+    address = terms_.Add(
+        address, terms_.Multiply(wide, terms_.Constant(kAddress, size)));
+  }
+  machine.frames.back().pointees.insert_or_assign(instruction.result, type);
+  if (!instruction.in_bounds || address == operands[0]) return address;
+  ASSIGN_OR_RETURN(Target target, Find(machine, address));
+  if (target.kind == Target::Kind::kLocal ||
+      target.kind == Target::Kind::kTable) {
+    RETURN_IF_ERROR(StaysInside(machine, path, target,
+                                terms_.Constant(kAddress, 0), "an address"));
+    return address;
+  }
+  // The struct of a member is there if any other part of it is.
+  bool is_member =
+      operands.size() > 2 && IsConstant(operands[1]) &&
+      operands[1]->value == 0 &&
+      path.structs.contains(std::pair(instruction.type->name, operands[0]));
+  if (machine.version == kBefore && !IsPredicate(machine)) {
+    AssumeExtent(path, address, terms_.Constant(kAddress, 0));
+  }
+  if (!is_member) {
+    RETURN_IF_ERROR(Defined(machine, path, "getelementptr inbounds",
+                            {operands[0], address}, nullptr));
+  }
+  return address;
+}
+
+absl::StatusOr<Runner::Target> Runner::Find(const Machine &machine,
+                                            TermRef address) const {
+  if (std::optional<Local> local = FindLocal(address); local.has_value()) {
+    return Target{.kind = Target::Kind::kLocal,
+                  .address = local->offset,
+                  .frame = local->frame,
+                  .variable = local->name};
+  }
+  if (address->op == Op::kLinear || address->op == Op::kSymbol) {
+    std::span<const TermRef> parts = address->arguments;
+    if (address->op == Op::kSymbol) parts = std::span(&address, 1);
+    for (TermRef part : parts) {
+      if (part->op != Op::kSymbol) continue;
+      if (auto field = field_symbols_.find(part);
+          field != field_symbols_.end()) {
+        return Target{.kind = Target::Kind::kField,
+                      .address = terms_.Subtract(address, part),
+                      .field = field->second};
+      }
+      if (!part->name.starts_with('@')) continue;
+      const GlobalPlace *place =
+          program_.FindAddress(machine.version, part->name);
+      if (place == nullptr) {
+        return absl::UnimplementedError(
+            absl::StrCat("memory at ", part->name.substr(0, 60)));
+      }
+      if (!place->table.has_value()) break;
+      return Target{.kind = Target::Kind::kTable,
+                    .address = terms_.Subtract(address, part),
+                    .table = *place->table,
+                    .global = place->global};
+    }
+  }
+  return Target{.kind = Target::Kind::kMemory, .address = address};
+}
+
+bool Runner::IsOfField(TermRef address) const {
+  if (address->op != Op::kLinear) return field_symbols_.contains(address);
+  return absl::c_any_of(address->arguments, [this](TermRef part) {
+    return field_symbols_.contains(part);
+  });
+}
+
+absl::Status Runner::KeepsFields(const Machine &machine,
+                                 const Instruction &instruction) {
+  // Fill and copy look at what they are given.
+  if (instruction.code == Code::kCall &&
+      instruction.callee.name.starts_with("llvm.")) {
+    return absl::OkStatus();
+  }
+  for (size_t i = 0; i < instruction.operands.size(); ++i) {
+    const Value &operand = instruction.operands[i];
+    if (operand.kind != Value::Kind::kRegister ||
+        instruction.code == Code::kLoad ||
+        (instruction.code == Code::kStore && i == 1)) {
+      continue;
+    }
+    if (IsOfField(Evaluate(machine, operand))) {
+      return absl::UnimplementedError("the address of a field goes further");
+    }
+  }
+  return absl::OkStatus();
+}
+
+absl::Status Runner::IsSeen(const Machine &machine, size_t field,
+                            bool reads) const {
+  if (IsPredicate(machine)) return absl::OkStatus();
+  const Access &access =
+      program_.AccessOf(machine.version, *machine.frames.back().function);
+  if ((reads ? access.reads : access.writes).contains(field)) {
+    return absl::OkStatus();
+  }
+  return absl::UnimplementedError(absl::StrCat(
+      "a use of ", program_.fields()[field].name, " that is not seen"));
+}
+
+bool Runner::IsPredicate(const Machine &machine) {
+  return absl::c_any_of(machine.frames, &Frame::is_predicate);
+}
+
+absl::Status Runner::Use(Machine &machine, Path &path, const Target &target,
+                         uint64_t size, bool writes, uint64_t alignment) {
+  if (target.kind == Target::Kind::kField &&
+      static_cast<int>(size) * kByte != program_.fields()[target.field].cell) {
+    return absl::UnimplementedError("a use of a part of a field");
+  }
+  if (IsPredicate(machine)) return absl::OkStatus();
+  if (machine.version == kBefore && IsConstant(target.address) &&
+      target.kind != Target::Kind::kLocal &&
+      target.kind != Target::Kind::kTable) {
+    // Nothing is at a constant address, such as that of a member of a null
+    // struct.
+    Assume(path, terms_.Bool(false), true);
+    return absl::OkStatus();
+  }
+  std::string what =
+      absl::StrCat(writes ? "a write of " : "a read of ", size, " bytes");
+  if (target.kind == Target::Kind::kMemory ||
+      target.kind == Target::Kind::kField) {
+    if (machine.version == kNow && target.kind == Target::Kind::kField &&
+        path.structs.contains(std::pair(
+            program_.fields()[target.field].field.type, target.address))) {
+      return absl::OkStatus();
+    }
+    auto at_multiples = [&](std::string_view use, uint64_t of) {
+      std::string text = absl::StrCat(use, size, " bytes");
+      if (of != size) absl::StrAppend(&text, " at a multiple of ", of);
+      return text;
+    };
+    if (machine.version == kNow) {
+      return Defined(
+          machine, path,
+          at_multiples(writes ? "a write of " : "a read of ", alignment),
+          {target.address}, nullptr);
+    }
+    // Who may write may read, and a multiple of 8 is one of 4. As most are of
+    // the size, no others are noted for them but 1.
+    std::vector<uint64_t> multiples = {1};
+    if (alignment >= size && size > 1) multiples.push_back(size);
+    for (uint64_t of = 2; alignment != size && of <= alignment; of *= 2) {
+      if (of != size) multiples.push_back(of);
+    }
+    for (std::string_view use : {"a read of ", "a write of "}) {
+      if (use == "a write of " && !writes) continue;
+      for (uint64_t of : multiples) {
+        RETURN_IF_ERROR(Defined(machine, path, at_multiples(use, of),
+                                {target.address}, nullptr));
+      }
+    }
+    return absl::OkStatus();
+  }
+  if (target.kind == Target::Kind::kTable && writes) {
+    return absl::UnimplementedError("a write to a constant");
+  }
+  return StaysInside(machine, path, target, terms_.Constant(kAddress, size),
+                     std::move(what));
+}
+
+TypeRef Runner::TypeOf(const Machine &machine, const Target &target) {
+  if (target.kind == Target::Kind::kTable) return Known(target.global->type);
+  return machine.frames[target.frame].variables.at(target.variable).type;
+}
+
+absl::Status Runner::StaysInside(Machine &machine, Path &path,
+                                 const Target &target, TermRef size,
+                                 std::string_view what) {
+  uint64_t all = SizeOf(TypeOf(machine, target));
+  TermRef end = terms_.Constant(kAddress, all);
+  TermRef passes =
+      terms_.Either(terms_.Less(Op::kUnsignedLess, end, size),
+                    terms_.Less(Op::kUnsignedLess, terms_.Subtract(end, size),
+                                target.address));
+  // The old version did the same only if what it used was as large.
+  return Defined(machine, path, absl::StrCat(what, " of ", all),
+                 {target.address, size}, terms_.Not(passes));
+}
+
+absl::StatusOr<TermRef> Runner::Load(Machine &machine, Path &path,
+                                     TermRef address, TypeRef type,
+                                     uint64_t alignment) {
+  if (!IsScalar(type)) return absl::UnimplementedError("a load of a struct");
+  RETURN_IF_ERROR(IsWhole(type->bits));
+  uint64_t size = SizeOf(type);
+  int width = static_cast<int>(size) * kByte;
+  ASSIGN_OR_RETURN(Target target, Find(machine, address));
+  RETURN_IF_ERROR(Use(machine, path, target, size, false, alignment));
+  TermRef value = terms_.Constant(width, 0);
+  switch (target.kind) {
+    case Target::Kind::kMemory:
+      value = terms_.Load(machine.memory, target.address, width);
+      break;
+    case Target::Kind::kField:
+      value = terms_.Load(machine.fields[target.field], target.address, width);
+      if (const auto &range = program_.fields()[target.field].field.range;
+          range.has_value() && value->op == Op::kLoad &&
+          kept_.contains(value->arguments[0])) {
+        if (range->first == range->second) {
+          value = terms_.Constant(width, static_cast<uint64_t>(range->first));
+          break;
+        }
+        Assume(path, IsWithin(value, *range), true);
+      }
+      if (const auto &extent = program_.fields()[target.field].field.extent;
+          extent.has_value() && value->op == Op::kLoad &&
+          kept_.contains(value->arguments[0])) {
+        extents_.emplace(value, *extent);
+      }
+      if (machine.version == kNow) {
+        ASSIGN_OR_RETURN(value, oracle_.Learn(path, target.field, value));
+      }
+      break;
+    case Target::Kind::kLocal: {
+      const Variable &variable =
+          machine.frames[target.frame].variables.at(target.variable);
+      value = terms_.Load(variable.content, target.address, width);
+      break;
+    }
+    case Target::Kind::kTable: {
+      if (IsConstant(target.address)) {
+        uint64_t offset = target.address->value;
+        // chosen: 8 bytes, the size of an address.
+        constexpr uint64_t kAddressSize = 8;
+        for (const auto &[at, pointed_to] : target.global->addresses) {
+          if (at == offset && size == kAddressSize) {
+            return Evaluate(machine, pointed_to);
+          }
+          if (at < offset + size && offset < at + kAddressSize) {
+            return absl::UnimplementedError("a load of a part of an address");
+          }
+        }
+        if (offset + size <= target.global->bytes.size()) {
+          uint64_t number = 0;
+          for (uint64_t i = size; i-- > 0;) {
+            number = number << kByte | target.global->bytes[offset + i];
+          }
+          return terms_.Constant(width, number);
+        }
+      }
+      value = terms_.Load(terms_.Table(target.table), target.address, width);
+      break;
+    }
+  }
+  return value;
+}
+
+TermRef Runner::IsWithin(TermRef value,
+                         const std::pair<int64_t, int64_t> &range) {
+  auto number = [&](int64_t limit) {
+    return terms_.Constant(value->width, static_cast<uint64_t>(limit));
+  };
+  return terms_.Not(
+      terms_.Either(terms_.Less(Op::kSignedLess, value, number(range.first)),
+                    terms_.Less(Op::kSignedLess, number(range.second), value)));
+}
+
+void Runner::AssumeExtent(Path &path, TermRef address, TermRef size) {
+  std::span<const TermRef> parts = address->arguments;
+  if (address->op != Op::kLinear) parts = std::span(&address, 1);
+  for (TermRef part : parts) {
+    auto extent = extents_.find(part);
+    if (extent == extents_.end()) continue;
+    TermRef most = terms_.Constant(kAddress, extent->second);
+    TermRef offset = terms_.Subtract(address, part);
+    for (TermRef within : {offset, size, terms_.Add(offset, size)}) {
+      Assume(path, terms_.Less(Op::kUnsignedLess, most, within), false);
+    }
+    return;
+  }
+}
+
+absl::Status Runner::KeepsLimits(const Machine &machine, Path &path) {
+  for (const auto &[field, value] : std::exchange(path.written, {})) {
+    const FieldMemory &memory = program_.fields()[field];
+    if (memory.field.range.has_value()) {
+      ASSIGN_OR_RETURN(
+          bool holds,
+          oracle_.Proves(path, IsWithin(value, *memory.field.range)));
+      if (!holds) {
+        oracle_.Fails(
+            machine,
+            absl::StrCat(memory.name, " may leave its range: ", Text(value)));
+      }
+    }
+    if (!memory.field.extent.has_value() ||
+        (IsConstant(value) && value->value == 0)) {
+      continue;
+    }
+    bool holds = false;
+    for (const auto &[address, size] : path.allocated) {
+      if (address != value) continue;
+      TermRef most = terms_.Constant(kAddress, *memory.field.extent);
+      ASSIGN_OR_RETURN(
+          holds, oracle_.Proves(path, terms_.Not(terms_.Less(Op::kUnsignedLess,
+                                                             most, size))));
+    }
+    if (!holds) {
+      oracle_.Fails(machine, absl::StrCat(memory.name,
+                                          " may point to more: ", Text(value)));
+    }
+  }
+  return absl::OkStatus();
+}
+
+void Runner::Forget(Path &path) {
+  path.structs.clear();
+  path.allocated.clear();
+  absl::erase_if(path.done, [](const auto &entry) {
+    return entry.second[0]->width == kAddress;
+  });
+}
+
+absl::Status Runner::Store(Machine &machine, Path &path, TermRef address,
+                           TermRef value, uint64_t alignment) {
+  RETURN_IF_ERROR(IsWhole(value->width));
+  ASSIGN_OR_RETURN(Target target, Find(machine, address));
+  RETURN_IF_ERROR(Use(machine, path, target,
+                      static_cast<uint64_t>(value->width / kByte), true,
+                      alignment));
+  if (target.kind == Target::Kind::kMemory) {
+    machine.memory = terms_.Store(machine.memory, target.address, value);
+  } else if (target.kind == Target::Kind::kField) {
+    const Field &field = program_.fields()[target.field].field;
+    if (!IsPredicate(machine) &&
+        (field.range.has_value() || field.extent.has_value())) {
+      path.written.emplace_back(target.field, value);
+    }
+    machine.fields[target.field] =
+        terms_.Store(machine.fields[target.field], target.address, value);
+  } else {
+    Variable &variable =
+        machine.frames[target.frame].variables.at(target.variable);
+    variable.content = terms_.Store(variable.content, target.address, value);
+  }
+  return absl::OkStatus();
+}
+
+absl::Status Runner::CopyMembers(Machine &machine, Path &path, TypeRef type,
+                                 TermRef to, TermRef from) {
+  bool to_local = FindLocal(to).has_value();
+  bool from_local = FindLocal(from).has_value();
+  for (size_t member = 0; member < type->members.size(); ++member) {
+    TypeRef part = type->members[member];
+    std::optional<size_t> field =
+        program_.FieldOf(machine.version, type, member);
+    auto address = [&](TermRef base, bool is_local) {
+      if (!is_local && field.has_value()) {
+        TermRef symbol = terms_.Symbol(
+            kAddress, absl::StrCat("field:", program_.fields()[*field].name));
+        field_symbols_.emplace(symbol, *field);
+        return terms_.Add(base, symbol);
+      }
+      return terms_.AddConstant(
+          base, is_local ? OffsetOf(type, member)
+                         : program_.Offset(machine.version, type, member));
+    };
+    ASSIGN_OR_RETURN(TermRef value,
+                     Load(machine, path, address(from, from_local), part,
+                          /*alignment=*/1));
+    RETURN_IF_ERROR(Store(machine, path, address(to, to_local), value,
+                          /*alignment=*/1));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status Runner::FillOrCopy(Machine &machine, Path &path,
+                                const Instruction &instruction) {
+  bool is_copy = absl::StrContains(instruction.callee.name, "memcpy");
+  if (instruction.operands.back().number != 0) {
+    return absl::UnimplementedError("no plain memory");
+  }
+  std::vector<TermRef> operands =
+      EvaluateAll(machine, std::span(instruction.operands).first(3));
+  TermRef to = operands[0];
+  TermRef size = terms_.ZeroExtend(operands[2], kAddress);
+  // By the size in this version.
+  auto spans_of = [&, counted = size](size_t field) {
+    return IsConstant(counted)
+               ? program_.SpansOf(machine.version, field, counted->value)
+               : std::vector<Program::Span>();
+  };
+  bool may_be_of_fields = MayBeOfFields(machine.version, size);
+  // The whole of a struct that has grown is the whole of the old one, where the
+  // old version has shown that there is one.
+  uint64_t old_size =
+      IsConstant(size) ? program_.OldSize(machine.version, size->value) : 0;
+  auto is_struct = [&](TermRef address) {
+    return absl::c_any_of(path.structs,
+                          [&](const auto &found) {
+                            return found.second == address &&
+                                   program_.HasGrownTo(found.first,
+                                                       size->value);
+                          }) ||
+           absl::c_any_of(path.allocated, [&](const auto &given) {
+             return given.first == address &&
+                    given.second == terms_.Constant(kAddress, old_size);
+           });
+  };
+  if (IsConstant(size) && old_size != size->value && is_struct(to) &&
+      (!is_copy || is_struct(operands[1]))) {
+    size = terms_.Constant(kAddress, old_size);
+  }
+  if (IsOfField(to) || (is_copy && IsOfField(operands[1]))) {
+    return absl::UnimplementedError("a fill or a copy of a field");
+  }
+  ASSIGN_OR_RETURN(Target target, Find(machine, to));
+  Frame &frame = machine.frames.back();
+  if (is_copy && IsConstant(size)) {
+    TermRef from = operands[1];
+    // A struct is copied by its members, some of which may have a memory of
+    // their own. If the variable is of another struct of this size, those are
+    // not known.
+    bool is_local = FindLocal(to).has_value() && FindLocal(from).has_value();
+    auto is_of_another = [&](TypeRef type) {
+      for (size_t i = 0; i < machine.fields.size(); ++i) {
+        if (!spans_of(i).empty() &&
+            program_.fields()[i].field.type != type->name) {
+          return true;
+        }
+      }
+      return false;
+    };
+    for (const Value &operand : std::span(instruction.operands).first(2)) {
+      auto pointee = frame.pointees.find(operand.name);
+      if (pointee == frame.pointees.end()) continue;
+      TypeRef type = pointee->second;
+      if (IsOfNumbers(type) && SizeOf(type) == size->value &&
+          (is_local || !is_of_another(type))) {
+        return CopyMembers(machine, path, type, to, from);
+      }
+    }
+  }
+  if (target.kind == Target::Kind::kLocal && !is_copy) {
+    Variable &variable =
+        machine.frames[target.frame].variables.at(target.variable);
+    RETURN_IF_ERROR(StaysInside(machine, path, target, size, "a fill"));
+    variable.content =
+        terms_.Fill(variable.content, target.address, size, operands[1]);
+    return absl::OkStatus();
+  }
+  if (may_be_of_fields) {
+    return absl::UnimplementedError("a fill or a copy of several structs");
+  }
+  if (target.kind == Target::Kind::kLocal) {
+    ASSIGN_OR_RETURN(Target source, Find(machine, operands[1]));
+    for (size_t i = 0; i < machine.fields.size(); ++i) {
+      if (source.kind == Target::Kind::kMemory && !spans_of(i).empty()) {
+        return absl::UnimplementedError("a copy of a field to a variable");
+      }
+    }
+    return CopyToVariable(machine, path, target, source, operands[1], size);
+  }
+  if (target.kind != Target::Kind::kMemory) {
+    return absl::UnimplementedError("a fill of a constant");
+  }
+  bool is_allocated = absl::c_any_of(path.allocated, [&](const auto &given) {
+    return given.first == to && given.second == size;
+  });
+  if (machine.version == kBefore && !IsPredicate(machine)) {
+    AssumeExtent(path, to, size);
+  }
+  if (!is_allocated || is_copy) {
+    std::vector<TermRef> used = {to, size};
+    if (is_copy) used.push_back(operands[1]);
+    RETURN_IF_ERROR(Defined(machine, path,
+                            is_copy ? "a copy to, of, from" : "a fill of, of",
+                            std::move(used), nullptr));
+  }
+  if (!is_copy) {
+    TermRef byte = operands[1];
+    machine.memory = terms_.Fill(machine.memory, to, size, byte);
+    for (size_t i = 0; i < machine.fields.size(); ++i) {
+      std::vector<Program::Span> spans = spans_of(i);
+      if (spans.empty()) continue;
+      RETURN_IF_ERROR(IsSeen(machine, i, false));
+      if (!IsConstant(byte) || byte->value != 0) {
+        return absl::UnimplementedError("a fill of a field");
+      }
+      ClearField(machine, i, to, spans);
+    }
+    return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(Target source, Find(machine, operands[1]));
+  if (source.kind != Target::Kind::kMemory) {
+    RETURN_IF_ERROR(StaysInside(machine, path, source, size, "a copy"));
+    for (size_t i = 0; i < machine.fields.size(); ++i) {
+      if (!spans_of(i).empty()) {
+        return absl::UnimplementedError("a copy of a field from a variable");
+      }
+    }
+  }
+  TermRef from_memory = machine.memory;
+  std::vector<TermRef> from_fields = machine.fields;
+  if (source.kind == Target::Kind::kTable) {
+    from_memory = terms_.Table(source.table);
+  } else if (source.kind == Target::Kind::kLocal) {
+    from_memory =
+        machine.frames[source.frame].variables.at(source.variable).content;
+  }
+  machine.memory =
+      terms_.Copy(machine.memory, to, from_memory, source.address, size);
+  if (source.kind != Target::Kind::kMemory) return absl::OkStatus();
+  for (size_t i = 0; i < machine.fields.size(); ++i) {
+    for (const Program::Span &span : spans_of(i)) {
+      RETURN_IF_ERROR(IsSeen(machine, i, true));
+      RETURN_IF_ERROR(IsSeen(machine, i, false));
+      machine.fields[i] = terms_.Copy(
+          machine.fields[i], terms_.AddConstant(to, span.offset),
+          from_fields[i], terms_.AddConstant(operands[1], span.offset),
+          terms_.Constant(kAddress, span.size));
+    }
+  }
+  return absl::OkStatus();
+}
+
+absl::Status Runner::CopyToVariable(Machine &machine, Path &path,
+                                    const Target &target, const Target &source,
+                                    TermRef from, TermRef size) {
+  RETURN_IF_ERROR(StaysInside(machine, path, target, size, "a copy"));
+  TermRef from_memory = machine.memory;
+  if (source.kind == Target::Kind::kMemory) {
+    if (machine.version == kBefore && !IsPredicate(machine)) {
+      AssumeExtent(path, from, size);
+    }
+    RETURN_IF_ERROR(
+        Defined(machine, path, "a copy from, of", {from, size}, nullptr));
+  } else {
+    RETURN_IF_ERROR(StaysInside(machine, path, source, size, "a copy"));
+    if (source.kind == Target::Kind::kTable) {
+      from_memory = terms_.Table(source.table);
+    } else if (source.variable == target.variable) {
+      return absl::UnimplementedError("a copy of a variable to itself");
+    } else {
+      from_memory =
+          machine.frames[source.frame].variables.at(source.variable).content;
+    }
+  }
+  Variable &variable =
+      machine.frames[target.frame].variables.at(target.variable);
+  variable.content = terms_.Copy(variable.content, target.address, from_memory,
+                                 source.address, size);
+  return absl::OkStatus();
+}
+
+bool Runner::MayBeOfFields(Version version, TermRef size) const {
+  if (IsConstant(size) && program_.IsSizeOfStruct(version, size->value)) {
+    return false;
+  }
+  uint64_t factor = FactorOf(size);
+  return factor > 0 &&
+         absl::c_any_of(program_.module(version).structs,
+                        [&](const auto &entry) {
+                          uint64_t of_struct = SizeOf(entry.second);
+                          return of_struct > 0 && factor % of_struct == 0 &&
+                                 program_.HoldsField(entry.second);
+                        });
+}
+
+void Runner::Begin(Machine &machine, const std::string &name) {
+  size_t depth = machine.frames.size() - 1;
+  auto found = machine.frames.back().variables.find(name);
+  if (found == machine.frames.back().variables.end()) {
+    Renew(machine, name);
+    return;
+  }
+  int life = ++machine.lives[LocalName(depth, name)];
+  found->second.content = terms_.AnyMemory(
+      absl::StrCat(kUndefined, " ", LocalName(depth, name), "#", life));
+}
+
+void Runner::Renew(Machine &machine, const std::string &name) {
+  const Frame &frame = machine.frames.back();
+  TermRef address = frame.registers.at(name);
+  int life = ++machine.lives[address->name];
+  machine.memory = terms_.Copy(
+      machine.memory, address,
+      terms_.AnyMemory(absl::StrCat(kUndefined, " ", address->name, "#", life)),
+      terms_.Constant(kAddress, 0),
+      terms_.Constant(kAddress, SizeOf(frame.pointees.at(name))));
+}
+
+absl::Status Runner::Intrinsic(Machine &machine, Path &path,
+                               const Instruction &instruction) {
+  const std::string &name = instruction.callee.name;
+  if (name.starts_with("llvm.lifetime.start")) {
+    Begin(machine, instruction.operands[0].name);
+    return absl::OkStatus();
+  }
+  if (name.starts_with("llvm.lifetime.end")) return absl::OkStatus();
+  if (name.starts_with("llvm.memcpy.") || name.starts_with("llvm.memset.")) {
+    return FillOrCopy(machine, path, instruction);
+  }
+  return absl::UnimplementedError(absl::StrCat("a call of ", name));
+}
+
+TermRef Runner::Allocate(Machine &machine, const Instruction &instruction) {
+  Frame &frame = machine.frames.back();
+  size_t depth = machine.frames.size() - 1;
+  bool escapes =
+      program_.Escaping(*frame.function).contains(instruction.result);
+  std::string name = LocalName(depth, instruction.result);
+  if (escapes) {
+    absl::StrAppend(&name, " ", SizeOf(Known(instruction.type)), " shared");
+  }
+  TermRef address = terms_.Symbol(kAddress, name);
+  frame.pointees.insert_or_assign(instruction.result, instruction.type);
+  if (!escapes) {
+    locals_.emplace(address, std::pair(depth, instruction.result));
+    frame.variables.insert_or_assign(
+        instruction.result, Variable{.content = terms_.FreshMemory("unset"),
+                                     .type = Known(instruction.type)});
+    Begin(machine, instruction.result);
+  } else {
+    frame.registers.insert_or_assign(instruction.result, address);
+    // Unless a call before this one had one there, that is so.
+    if (machine.lives.contains(address->name)) {
+      Renew(machine, instruction.result);
+    }
+  }
+  return address;
+}
+
+absl::Status Runner::Step(Machine &machine, Path &path,
+                          const Instruction &instruction) {
+  Frame &frame = machine.frames.back();
+  auto set = [&](TermRef value) {
+    frame.registers.insert_or_assign(instruction.result, value);
+    return absl::OkStatus();
+  };
+  auto alignment = [&](uint64_t size) {
+    return instruction.alignment == 0 ? size : instruction.alignment;
+  };
+  switch (instruction.code) {
+    case Code::kAlloca:
+      return set(Allocate(machine, instruction));
+    case Code::kLoad: {
+      TermRef address = Evaluate(machine, instruction.operands[0]);
+      TypeRef type = Known(instruction.type);
+      ASSIGN_OR_RETURN(TermRef value, Load(machine, path, address, type,
+                                           alignment(SizeOf(type))));
+      if (instruction.range.has_value()) {
+        TermRef least = terms_.Constant(value->width, instruction.range->first);
+        TermRef end = terms_.Constant(value->width, instruction.range->second);
+        RETURN_IF_ERROR(Defined(
+            machine, path, "a number of a range", {value, least, end},
+            terms_.Not(terms_.Either(
+                terms_.Less(Op::kUnsignedLess, value, least),
+                terms_.Not(terms_.Less(Op::kUnsignedLess, value, end))))));
+      }
+      TermRef zero = terms_.Constant(value->width, 0);
+      if (instruction.is_nonnull) {
+        RETURN_IF_ERROR(Defined(machine, path, "an address that is not null",
+                                {value},
+                                terms_.Not(terms_.Equal(value, zero))));
+      }
+      TermRef multiple = terms_.Constant(value->width, instruction.multiple);
+      if (instruction.multiple > 1) {
+        RETURN_IF_ERROR(Defined(
+            machine, path, "a multiple", {value, multiple},
+            terms_.Equal(terms_.Binary(Op::kUnsignedRemainder, value, multiple),
+                         zero)));
+      }
+      return set(value);
+    }
+    case Code::kStore: {
+      std::vector<TermRef> operands =
+          EvaluateAll(machine, instruction.operands);
+      return Store(machine, path, operands[1], operands[0],
+                   alignment(SizeOf(Known(instruction.type))));
+    }
+    case Code::kAddress: {
+      ASSIGN_OR_RETURN(TermRef address, Address(machine, path, instruction));
+      return set(address);
+    }
+    case Code::kBinary: {
+      ASSIGN_OR_RETURN(TermRef value, Arithmetic(machine, path, instruction));
+      return set(value);
+    }
+    case Code::kCompare: {
+      std::vector<TermRef> operands =
+          EvaluateAll(machine, instruction.operands);
+      std::string_view word = instruction.word;
+      if (word == "eq") return set(terms_.Equal(operands[0], operands[1]));
+      if (word == "ne") {
+        return set(terms_.Not(terms_.Equal(operands[0], operands[1])));
+      }
+      Op op = word.starts_with('s') ? Op::kSignedLess : Op::kUnsignedLess;
+      word.remove_prefix(1);
+      if (word == "lt") return set(terms_.Less(op, operands[0], operands[1]));
+      if (word == "gt") return set(terms_.Less(op, operands[1], operands[0]));
+      if (word == "ge") {
+        return set(terms_.Not(terms_.Less(op, operands[0], operands[1])));
+      }
+      return set(terms_.Not(terms_.Less(op, operands[1], operands[0])));
+    }
+    case Code::kCast: {
+      TermRef value = Evaluate(machine, instruction.operands[0]);
+      int width = instruction.type->bits;
+      if (instruction.word == "sext") {
+        return set(terms_.SignExtend(value, width));
+      }
+      for (auto [promised, name] :
+           {std::pair(instruction.no_signed_wrap, " nsw"),
+            std::pair(instruction.no_unsigned_wrap, " nuw"),
+            std::pair(instruction.is_exact, " nneg")}) {
+        if (!promised) continue;
+        RETURN_IF_ERROR(Defined(machine, path,
+                                absl::StrCat(instruction.word, name), {value},
+                                nullptr));
+      }
+      return set(value->width <= width ? terms_.ZeroExtend(value, width)
+                                       : terms_.Extract(value, 0, width));
+    }
+    case Code::kSelect: {
+      std::vector<TermRef> operands =
+          EvaluateAll(machine, instruction.operands);
+      return set(terms_.Choose(operands[0], operands[1], operands[2]));
+    }
+    case Code::kFreeze: {
+      TermRef value = Evaluate(machine, instruction.operands[0]);
+      return set(value);
+    }
+    default:
+      return absl::InternalError("an instruction out of its place");
+  }
+}
+
+absl::Status Runner::Promised(Machine &machine, Path &path, TermRef value,
+                              std::span<const std::string> promises) {
+  for (const std::string &promise : promises) {
+    const Term *condition = nullptr;
+    if (promise == "nonnull") {
+      condition = terms_.Not(terms_.Equal(value, terms_.Constant(kAddress, 0)));
+    }
+    RETURN_IF_ERROR(Defined(machine, path, absl::StrCat("something ", promise),
+                            {value}, condition));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status Runner::PromisedOfCall(Machine &machine, Path &path,
+                                    const Event &event,
+                                    std::span<const std::string> attributes) {
+  if (attributes.empty()) return absl::OkStatus();
+  // The promise may be true of these arguments and this memory alone. That a
+  // memory is the same is not asked, so it has to be the same term. A variable
+  // that a call is given is in the memory.
+  std::vector<TermRef> operands = {terms_.Bool(true)};
+  std::string memories = absl::StrCat(machine.memory->id);
+  for (TermRef memory : machine.fields) {
+    absl::StrAppend(&memories, " ", memory->id);
+  }
+  operands.insert(operands.end(), event.arguments.begin(),
+                  event.arguments.end());
+  for (const std::string &attribute : attributes) {
+    RETURN_IF_ERROR(Defined(machine, path,
+                            absl::StrCat("a call of ", event.callee, ", ",
+                                         attribute, ", with memory ", memories),
+                            operands, nullptr));
+  }
+  return absl::OkStatus();
+}
+
+Event Runner::Call(Machine &machine, const Instruction &instruction) {
+  Event event = {.kind = Event::Kind::kCall,
+                 .type = instruction.type,
+                 .result = instruction.result,
+                 .extension = instruction.extension,
+                 .call = &instruction};
+  for (const Value &argument : instruction.operands) {
+    event.extensions.push_back(argument.extension);
+  }
+  if (instruction.callee.kind == Value::Kind::kGlobal) {
+    event.callee = program_.OldName(machine.version, instruction.callee.name);
+  } else {
+    event.callee_address = Evaluate(machine, instruction.callee);
+    const Frame &frame = machine.frames.back();
+    event.allocator = program_.FindAllocator(
+        frame.function->blocks[frame.block], instruction);
+  }
+  event.arguments = EvaluateAll(machine, instruction.operands);
+  if (event.allocator != nullptr && event.allocator->sizes.empty()) {
+    event.allocator = nullptr;
+    event.is_release = true;
+  }
+  if (event.allocator != nullptr) {
+    event.asked = event.arguments;
+    for (size_t i : event.allocator->sizes) {
+      if (i >= event.arguments.size() || !IsConstant(event.arguments[i])) {
+        continue;
+      }
+      TermRef &argument = event.arguments[i];
+      argument = terms_.Constant(
+          argument->width, program_.OldSize(machine.version, argument->value));
+    }
+  }
+  return event;
+}
+
+absl::Status Runner::Go(Machine &machine, const std::string &label) {
+  if (++machine.blocks >
+      (IsPredicate(machine) ? kMostBlocksOfPredicate : kMostBlocks)) {
+    return absl::OutOfRangeError(absl::StrCat(
+        "a loop that the versions do not share, at ", Place(machine)));
+  }
+  Frame &frame = machine.frames.back();
+  const std::string &from = frame.function->blocks[frame.block].name;
+  size_t block = frame.function->block_index.at(label);
+  // All read before any is set.
+  std::vector<std::pair<std::string, TermRef>> phis;
+  const std::vector<Instruction> &to =
+      frame.function->blocks[block].instructions;
+  for (size_t i = 0; to[i].code == Code::kPhi; ++i) {
+    const Instruction &instruction = to[i];
+    auto label_at = absl::c_find(instruction.labels, from);
+    auto of_label = static_cast<size_t>(label_at - instruction.labels.begin());
+    TermRef value = Evaluate(machine, instruction.operands.at(of_label));
+    if (IsOfField(value)) {
+      return absl::UnimplementedError("the address of a field goes further");
+    }
+    phis.emplace_back(instruction.result, value);
+  }
+  frame.block = block;
+  frame.next = phis.size();
+  for (const auto &[name, value] : phis) {
+    frame.registers.insert_or_assign(name, value);
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::vector<std::pair<std::string, Path>>> Runner::Ways(
+    const Machine &machine, Path path, const Instruction &instruction) {
+  std::vector<std::pair<std::string, Path>> taken;
+  // On a way that no input takes there is none.
+  if (absl::c_any_of(path.facts, IsFalse)) return taken;
+  if (instruction.operands.empty()) {
+    taken.emplace_back(instruction.labels[0], std::move(path));
+    return taken;
+  }
+  std::vector<TermRef> operands = EvaluateAll(machine, instruction.operands);
+  // Each condition with its label, in order; the last holds if none else does.
+  std::vector<std::pair<TermRef, std::string_view>> ways;
+  if (instruction.code == Code::kBranch) {
+    ways.emplace_back(operands[0], instruction.labels[0]);
+    ways.emplace_back(terms_.Bool(true), instruction.labels[1]);
+  } else {
+    for (size_t i = 1; i < operands.size(); ++i) {
+      ways.emplace_back(terms_.Equal(operands[0], operands[i]),
+                        instruction.labels[i]);
+    }
+    ways.emplace_back(terms_.Bool(true), instruction.labels[0]);
+  }
+  for (size_t i = 0;; ++i) {
+    const auto &[condition, label] = ways[i];
+    std::optional<bool> known = Decide(path, condition);
+    if (!known.has_value() && machine.version == kNow) {
+      ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, condition));
+      if (holds) {
+        known = true;
+      } else {
+        ASSIGN_OR_RETURN(bool fails,
+                         oracle_.Proves(path, terms_.Not(condition)));
+        if (fails) known = false;
+      }
+    }
+    if (known == false) continue;
+    if (known == true) {
+      taken.emplace_back(label, std::move(path));
+      break;
+    }
+    Path here = path;
+    Assume(here, condition, true);
+    taken.emplace_back(label, std::move(here));
+    Assume(path, condition, false);
+  }
+  return taken;
+}
+
+absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
+    const Machine &machine, const Function &predicate) {
+  const Frame &frame = machine.frames.back();
+  std::vector<TermRef> arguments;
+  for (const Value &parameter : predicate.parameters) {
+    std::string name = absl::StrCat(parameter.name, ".addr");
+    if (!frame.registers.contains(name)) name = parameter.name;
+    auto found = frame.registers.find(name);
+    if (found == frame.registers.end()) {
+      return absl::InvalidArgumentError(absl::StrCat("no ", parameter.name,
+                                                     " for ", predicate.name,
+                                                     " at ", Place(machine)));
+    }
+    TermRef value = found->second;
+    auto pointee = frame.pointees.find(name);
+    bool is_variable = pointee != frame.pointees.end() &&
+                       value->op == Op::kSymbol && value->name.starts_with('&');
+    if (is_variable && IsScalar(pointee->second)) {
+      auto variable = frame.variables.find(name);
+      value = terms_.Load(
+          variable == frame.variables.end() ? machine.memory
+                                            : variable->second.content,
+          variable == frame.variables.end() ? value
+                                            : terms_.Constant(kAddress, 0),
+          static_cast<int>(SizeOf(pointee->second)) * kByte);
+    }
+    if (value->width != parameter.type->bits) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          parameter.name, " has another type in ", predicate.name));
+    }
+    arguments.push_back(value);
+  }
+  return arguments;
+}
+
+absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
+    const Function &function, const std::vector<TermRef> &arguments,
+    const Function &predicate) {
+  std::vector<TermRef> given;
+  for (const Value &parameter : predicate.parameters) {
+    auto named = absl::c_find_if(function.parameters, [&](const Value &other) {
+      return other.name == parameter.name;
+    });
+    auto i = static_cast<size_t>(named - function.parameters.begin());
+    if (i >= arguments.size()) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("no ", parameter.name, " for ", predicate.name,
+                       " at a call of ", function.name));
+    }
+    if (arguments[i]->width != parameter.type->bits) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          parameter.name, " has another type in ", predicate.name));
+    }
+    given.push_back(arguments[i]);
+  }
+  return given;
+}
+
+absl::Status Runner::Ask(const Machine &machine, Path path,
+                         const Function &predicate,
+                         std::vector<TermRef> arguments, Answered next) {
+  Machine asked = machine;
+  asked.blocks = 0;
+  Frame frame = {.function = &predicate, .is_predicate = true};
+  for (size_t i = 0; i < arguments.size(); ++i) {
+    frame.registers.insert_or_assign(predicate.parameters[i].name,
+                                     arguments[i]);
+  }
+  asked.frames.push_back(std::move(frame));
+  return Run(
+      std::move(asked), std::move(path),
+      [&](Machine, Path after, Event event) -> absl::Status {
+        if (event.kind != Event::Kind::kReturn || event.value == nullptr) {
+          return absl::InvalidArgumentError(
+              absl::StrCat(predicate.name, " is no predicate"));
+        }
+        return next(
+            std::move(after),
+            terms_.Not(terms_.Equal(Known(event.value),
+                                    terms_.Constant(event.value->width, 0))));
+      });
+}
+
+void Runner::ClearField(Machine &machine, size_t field, TermRef address,
+                        std::span<const Program::Span> spans) {
+  TermRef zero = terms_.Constant(program_.fields()[field].cell, 0);
+  for (const Program::Span &span : spans) {
+    TermRef at = terms_.AddConstant(address, span.offset);
+    TermRef &memory = machine.fields[field];
+    memory = span.size == 1
+                 ? terms_.Store(memory, at, zero)
+                 : terms_.Fill(memory, at, terms_.Constant(kAddress, span.size),
+                               zero);
+  }
+}
+
+absl::Status Runner::Run(Machine machine, Path path, Next next) {
+  for (;;) {
+    Frame &frame = machine.frames.back();
+    const Instruction &instruction =
+        frame.function->blocks[frame.block].instructions[frame.next++];
+    RETURN_IF_ERROR(KeepsFields(machine, instruction));
+    switch (instruction.code) {
+      case Code::kBranch:
+      case Code::kSwitch: {
+        if (machine.blocks % kBlocksUntilAsked == 0 && !IsPredicate(machine)) {
+          ASSIGN_OR_RETURN(bool never,
+                           oracle_.Proves(path, terms_.Bool(false)));
+          if (never) return absl::OkStatus();
+        }
+        ASSIGN_OR_RETURN(auto ways,
+                         Ways(machine, std::move(path), instruction));
+        bool goes_on = false;
+        for (size_t i = 0; i < ways.size(); ++i) {
+          bool is_last = i + 1 == ways.size();
+          Machine there = is_last ? std::move(machine) : machine;
+          RETURN_IF_ERROR(Go(there, ways[i].first));
+          const Frame &at = there.frames.back();
+          if (!IsPredicate(there) &&
+              oracle_.IsPlace(there.version, *at.function, at.block)) {
+            std::string place = Place(there);
+            RETURN_IF_ERROR(
+                next(std::move(there), std::move(ways[i].second),
+                     {.kind = Event::Kind::kPlace, .place = std::move(place)}));
+          } else if (is_last) {
+            machine = std::move(there);
+            path = std::move(ways[i].second);
+            goes_on = true;
+          } else {
+            RETURN_IF_ERROR(
+                Run(std::move(there), std::move(ways[i].second), next));
+          }
+        }
+        if (!goes_on) return absl::OkStatus();
+        break;
+      }
+      case Code::kUnreachable:
+        return next(std::move(machine), std::move(path),
+                    {.kind = Event::Kind::kImpossible});
+      case Code::kReturn: {
+        const Term *value = nullptr;
+        if (!instruction.operands.empty()) {
+          value = Evaluate(machine, instruction.operands[0]);
+        }
+        // What was on the stack is gone.
+        for (const std::string &name : program_.Escaping(*frame.function)) {
+          TermRef address = frame.registers.at(name);
+          TermRef size =
+              terms_.Constant(kAddress, SizeOf(frame.pointees.at(name)));
+          machine.memory = terms_.Fill(machine.memory, address, size,
+                                       terms_.Constant(kByte, 0));
+          ++machine.lives[address->name];
+        }
+        if (machine.frames.size() == 1 || frame.is_predicate) {
+          return next(std::move(machine), std::move(path),
+                      {.kind = Event::Kind::kReturn, .value = value});
+        }
+        if (value != nullptr) {
+          RETURN_IF_ERROR(
+              Promised(machine, path, value, frame.function->promises));
+        }
+        machine.frames.pop_back();
+        Frame &caller = machine.frames.back();
+        const Instruction &call =
+            caller.function->blocks[caller.block].instructions[caller.next - 1];
+        if (value != nullptr) {
+          RETURN_IF_ERROR(Promised(machine, path, value, call.promises));
+          // Without a name nobody reads it.
+          caller.registers.insert_or_assign(call.result, value);
+        }
+        break;
+      }
+      case Code::kCall: {
+        if (instruction.callee.name.starts_with("llvm.")) {
+          RETURN_IF_ERROR(Intrinsic(machine, path, instruction));
+          break;
+        }
+        Event event = Call(machine, instruction);
+        const Function *callee =
+            event.callee.empty()
+                ? nullptr
+                : program_.FindFunction(machine.version, event.callee);
+        if (callee != nullptr && !callee->blocks.empty() &&
+            (IsPredicate(machine) ||
+             program_.IsInlined(
+                 event.callee,
+                 program_.OldName(machine.version,
+                                  machine.frames[0].function->name)))) {
+          Frame inner = {.function = callee};
+          RETURN_IF_ERROR(
+              PromisedOfCall(machine, path, event, callee->attributes));
+          RETURN_IF_ERROR(
+              PromisedOfCall(machine, path, event, instruction.attributes));
+          for (size_t i = 0; i < event.arguments.size(); ++i) {
+            RETURN_IF_ERROR(Promised(machine, path, event.arguments[i],
+                                     callee->parameters[i].promises));
+            RETURN_IF_ERROR(Promised(machine, path, event.arguments[i],
+                                     instruction.operands[i].promises));
+            inner.registers.insert_or_assign(callee->parameters[i].name,
+                                             event.arguments[i]);
+          }
+          machine.frames.push_back(std::move(inner));
+          break;
+        }
+        return next(std::move(machine), std::move(path), std::move(event));
+      }
+      default:
+        RETURN_IF_ERROR(Step(machine, path, instruction));
+    }
+  }
+}
+
+}  // namespace bedrock::equivalence

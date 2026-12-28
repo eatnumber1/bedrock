@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Runs one version of a program on terms, up to the next event that both
+// versions have to agree on.
+#ifndef BEDROCK_EQUIVALENCE_MACHINE_H_
+#define BEDROCK_EQUIVALENCE_MACHINE_H_
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
+#include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "bedrock/equivalence/ir.h"
+#include "bedrock/equivalence/program.h"
+#include "bedrock/equivalence/term.h"
+
+namespace bedrock::equivalence {
+
+// What the names of numbers and memories begin with that nobody has set. No
+// name of a program begins so (ir.cc).
+inline constexpr std::string_view kUndefined = "?undefined";
+
+// A variable on the stack that only its function reads and writes. Offsets
+// into it are the addresses of `content`.
+struct Variable {
+  TermRef content;
+  const Type *absl_nonnull type;
+};
+
+struct Frame {
+  const Function *absl_nonnull function;
+  size_t block = 0;
+  size_t next = 0;  // the instruction
+  absl::btree_map<std::string, TermRef> registers = {};
+  absl::btree_map<std::string, Variable> variables = {};
+  // What registers with addresses point to, where the code says so.
+  absl::btree_map<std::string, const Type *absl_nonnull> pointees = {};
+  // Whether it is a predicate, whose result is wanted.
+  bool is_predicate = false;
+};
+
+struct Machine {
+  Version version;
+  std::vector<Frame> frames = {};
+  TermRef memory;
+  std::vector<TermRef> fields = {};  // by Program::fields
+  // How often each variable began to live, for the names of what it holds then.
+  absl::btree_map<std::string, int> lives = {};
+  int blocks = 0;  // since both versions were at one place
+};
+
+// What holds on one way through a piece of the program.
+struct Path {
+  std::vector<TermRef> facts = {};
+  absl::flat_hash_map<TermRef, bool> known = {};
+  absl::flat_hash_map<TermRef, TermRef> numbers = {};
+  // What the old version did that may be undefined: the new one may do it too.
+  absl::flat_hash_set<std::pair<std::string, std::vector<TermRef>>> done = {};
+  // The structs, by type and address, of which the old version used a member.
+  // They are there as a whole.
+  absl::btree_set<std::pair<std::string, TermRef>> structs = {};
+  // The fields with limits that were written, and with what.
+  std::vector<std::pair<size_t, TermRef>> written = {};
+  // What an allocator gave: its address and size.
+  std::vector<std::pair<TermRef, TermRef>> allocated = {};
+};
+
+struct Event {
+  enum class Kind : uint8_t {
+    kPlace,       // the begin of a block where both are compared
+    kCall,        // of a function that is compared on its own, or unknown
+    kReturn,      // of the outermost function
+    kImpossible,  // the program is undefined
+  };
+  Kind kind;
+  std::string place = {};
+  // Of a call. The callee is the old name, or a term.
+  std::string callee = {};
+  const Term *absl_nullable callee_address = nullptr;
+  std::vector<TermRef> arguments = {};
+  const Type *absl_nullable type = nullptr;
+  std::string result = {};
+  Extension extension = Extension::kNone;  // of the result of a call
+  std::vector<Extension> extensions = {};  // of the arguments
+  const Instruction *absl_nullable call = nullptr;
+  // Of an allocator: the arguments, where `arguments` has the sizes that
+  // structs had in the old version.
+  std::vector<TermRef> asked = {};
+  const Allocator *absl_nullable allocator = nullptr;
+  bool is_release = false;
+  const Term *absl_nullable value = nullptr;  // of a return
+};
+
+// What the machine asks of the proof.
+class Oracle {
+ public:
+  virtual ~Oracle();
+  // Whether `goal` holds wherever the facts of `path` do.
+  virtual absl::StatusOr<bool> Proves(const Path &path, TermRef goal) = 0;
+  virtual bool IsPlace(Version version, const Function &function,
+                       size_t block) = 0;
+  // The new version does what the old one did not, and that may be undefined.
+  virtual void Owes(const Machine &machine, std::string_view what) = 0;
+  // Something that the specification says is not so.
+  virtual void Fails(const Machine &machine, std::string_view what) = 0;
+  // The new version read `value` of a field that may differ. Adds what is known
+  // of it to `path`, and returns the same number, maybe in other words.
+  virtual absl::StatusOr<TermRef> Learn(Path &path, size_t field,
+                                        TermRef value) = 0;
+};
+
+class Runner {
+ public:
+  using Next = absl::FunctionRef<absl::Status(Machine, Path, Event)>;
+
+  Runner(const Program &program, Terms &terms, Oracle &oracle)
+      : program_(program), terms_(terms), oracle_(oracle) {}
+
+  // Calls `next` for each event that comes next, on each way there.
+  absl::Status Run(Machine machine, Path path, Next next);
+
+  // A machine at the begin of `function`.
+  Machine Enter(Version version, const Function &function,
+                std::span<const TermRef> arguments, TermRef memory,
+                std::vector<TermRef> fields);
+
+  // Adds that `condition` is `value`.
+  void Assume(Path &path, TermRef condition, bool value);
+  // Whether the path says so without a proof.
+  std::optional<bool> Decide(const Path &path, TermRef condition) const;
+
+  // The registers that block `block` or a later one reads, besides those that
+  // it sets.
+  const absl::btree_set<std::string> &Live(const Function &function,
+                                           size_t block);
+
+  // Sets the fields of what an allocator gave, or of a struct that is cleared.
+  void ClearField(Machine &machine, size_t field, TermRef address,
+                  std::span<const Program::Span> spans);
+
+  std::string Place(const Machine &machine) const;
+  // Whether `address` is that of a field with a memory of its own, or in it.
+  bool IsOfField(TermRef address) const;
+  // That who calls the function of the last frame knows that it writes `field`,
+  // or reads it, since Program::AccessOf has it.
+  absl::Status IsSeen(const Machine &machine, size_t field, bool reads) const;
+  // The address of a variable that only its function uses.
+  struct Local {
+    size_t frame;
+    std::string name = {};
+    TermRef offset;
+  };
+  std::optional<Local> FindLocal(TermRef address) const;
+  // Only of addresses of the program and its stack, and constants.
+  bool IsClosed(TermRef term) const;
+
+  // Calls `next` with the result of `predicate` where `machine` is, on each way
+  // through it. The predicate has a meaning, always the same, also where a
+  // program would be undefined.
+  using Answered = absl::FunctionRef<absl::Status(Path, TermRef)>;
+  absl::Status Ask(const Machine &machine, Path path, const Function &predicate,
+                   std::vector<TermRef> arguments, Answered next);
+  // That the fields keep to their ranges and extents, wherever `machine` wrote.
+  // This is asked at an event only: by then the old version may have done what
+  // is only defined with a value in its range.
+  absl::Status KeepsLimits(const Machine &machine, Path &path);
+  // That `memory`, of a field, has kept to them so far.
+  void Keeps(TermRef memory) { kept_.insert(memory); }
+  // After a call that may free memory.
+  static void Forget(Path &path);
+  // What the parameters of `predicate` name in the last frame of `machine`.
+  absl::StatusOr<std::vector<TermRef>> ArgumentsOf(const Machine &machine,
+                                                   const Function &predicate);
+  // The same of `arguments`, by the names of the parameters of `function`.
+  static absl::StatusOr<std::vector<TermRef>> ArgumentsOf(
+      const Function &function, const std::vector<TermRef> &arguments,
+      const Function &predicate);
+
+ private:
+  struct Target {
+    enum class Kind : uint8_t { kMemory, kField, kLocal, kTable } kind;
+    TermRef address;  // in what `kind` says
+    size_t field = 0;
+    size_t frame = 0;
+    std::string variable = {};
+    size_t table = 0;
+    const Global *absl_nullable global = nullptr;
+  };
+
+  TermRef Evaluate(const Machine &machine, const Value &value);
+  std::vector<TermRef> EvaluateAll(const Machine &machine,
+                                   std::span<const Value> values);
+  // Makes a variable, and returns its address.
+  TermRef Allocate(Machine &machine, const Instruction &instruction);
+  absl::Status Step(Machine &machine, Path &path,
+                    const Instruction &instruction);
+  absl::StatusOr<TermRef> Arithmetic(Machine &machine, Path &path,
+                                     const Instruction &instruction);
+  absl::StatusOr<TermRef> Address(Machine &machine, Path &path,
+                                  const Instruction &instruction);
+  absl::StatusOr<Target> Find(const Machine &machine, TermRef address) const;
+  // That `size` bytes at `target` may be used, whose address is said to be a
+  // multiple of `alignment`.
+  absl::Status Use(Machine &machine, Path &path, const Target &target,
+                   uint64_t size, bool writes, uint64_t alignment);
+  // That `value` is as `promises`, of a parameter or a result, say.
+  absl::Status Promised(Machine &machine, Path &path, TermRef value,
+                        std::span<const std::string> promises);
+  // What the attributes of a function, or of a call of it, say.
+  absl::Status PromisedOfCall(Machine &machine, Path &path, const Event &event,
+                              std::span<const std::string> attributes);
+  // Whether `size` may be that of several structs with a field.
+  bool MayBeOfFields(Version version, TermRef size) const;
+  // That `instruction` only reads or writes where it is given the address of a
+  // field. Elsewhere that address would be one of the memory.
+  absl::Status KeepsFields(const Machine &machine,
+                           const Instruction &instruction);
+  // Of a variable or a table.
+  static TypeRef TypeOf(const Machine &machine, const Target &target);
+  // That `size` bytes at `target`, a variable or a table, do not pass its end.
+  absl::Status StaysInside(Machine &machine, Path &path, const Target &target,
+                           TermRef size, std::string_view what);
+  absl::StatusOr<TermRef> Load(Machine &machine, Path &path, TermRef address,
+                               TypeRef type, uint64_t alignment);
+  TermRef IsWithin(TermRef value, const std::pair<int64_t, int64_t> &range);
+  // The old version uses `size` bytes at `address`, or gets there.
+  void AssumeExtent(Path &path, TermRef address, TermRef size);
+  absl::Status Store(Machine &machine, Path &path, TermRef address,
+                     TermRef value, uint64_t alignment);
+  absl::Status Intrinsic(Machine &machine, Path &path,
+                         const Instruction &instruction);
+  absl::Status FillOrCopy(Machine &machine, Path &path,
+                          const Instruction &instruction);
+  // Copies `size` bytes at `from`, which is `source`, to a variable that only
+  // its function uses.
+  absl::Status CopyToVariable(Machine &machine, Path &path,
+                              const Target &target, const Target &source,
+                              TermRef from, TermRef size);
+  absl::Status CopyMembers(Machine &machine, Path &path, TypeRef type,
+                           TermRef to, TermRef from);
+  // That something is not undefined, which is a fact of the old version and
+  // owed by the new.
+  absl::Status Defined(Machine &machine, Path &path, std::string what,
+                       std::vector<TermRef> operands,
+                       const Term *absl_nullable condition);
+  // Where a branch may go, each with what is known there.
+  absl::StatusOr<std::vector<std::pair<std::string, Path>>> Ways(
+      const Machine &machine, Path path, const Instruction &instruction);
+  // To the block `label`, past its phis.
+  absl::Status Go(Machine &machine, const std::string &label);
+  Event Call(Machine &machine, const Instruction &instruction);
+  void Begin(Machine &machine, const std::string &name);
+  // Sets what a variable in the memory holds when it begins to live: nothing
+  // that is known.
+  void Renew(Machine &machine, const std::string &name);
+  static bool IsPredicate(const Machine &machine);
+  std::string LocalName(size_t frame, std::string_view name) const;
+
+  const Program &program_;
+  Terms &terms_;
+  Oracle &oracle_;
+  absl::flat_hash_map<const Function *absl_nonnull,
+                      std::vector<absl::btree_set<std::string>>>
+      live_;
+  // The variables that have an address symbol, by it.
+  absl::flat_hash_map<TermRef, std::pair<size_t, std::string>> locals_;
+  absl::flat_hash_map<TermRef, size_t> field_symbols_;
+  // To how many bytes at most a value of a field with an extent points.
+  absl::flat_hash_map<TermRef, uint64_t> extents_;
+  absl::flat_hash_set<TermRef> kept_;
+};
+
+}  // namespace bedrock::equivalence
+
+#endif  // BEDROCK_EQUIVALENCE_MACHINE_H_
