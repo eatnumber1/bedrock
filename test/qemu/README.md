@@ -91,6 +91,23 @@ fourth field is for ext4 alone.
 - The `COST` and `COST-DAEMON` lines: what the guest used. These and the line above
   decide nothing.
 
+### Expected numbers
+
+A guest under virtual time counts the same in every boot. `uml_expect` of
+`qemu_test` and `qemu_cc_test` names a file of such counts, and `uml_runner` holds the
+first boot to it (`--expect FILE --build NAME`). A row is
+`<set> | <step> | <metric> | <value>`, and there are three sets:
+
+- `plain`: exact. What the guest's `TT-LOG` lines say, and the number and bytes of
+  each disk's requests of each kind.
+- `cost`: exact. The counts of the daemon's `COST-DAEMON` line, so a guest without a
+  daemon cannot have such a file.
+- `max`: upper bounds of a disk's requests and their bytes.
+
+The plain build alone is held to them. The sanitizer and coverage builds pass with
+any rows. A run that measures something else fails and prints the rows to put into the
+file.
+
 ## The machine
 
 The guest is QEMU's `microvm` with a direct kernel boot. It has no PCI, so its disks

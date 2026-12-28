@@ -10,6 +10,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gtest/gtest.h"
+#include "test/qemu/test_environment_value.h"
 
 namespace dcfs {
 namespace {
@@ -28,6 +29,12 @@ TEST(ProgramsTest, GuestInitKnowsItsName) {
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        RunProgram("/bin/cat", argv, Capture::kOutput));
   EXPECT_EQ(run.output, "program greeting\n");
+}
+
+// ThreadSanitizer keeps a file open there, which on the disk of $TEST_TMPDIR
+// would hold it from a freeze or a remount.
+TEST(ProgramsTest, TemporaryFilesAreOnNoDiskOfATest) {
+  EXPECT_EQ(TestEnvironmentValue("TMPDIR"), "/tmp");
 }
 
 }  // namespace

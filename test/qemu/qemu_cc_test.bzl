@@ -154,6 +154,7 @@ def qemu_cc_test(
         time_travel_request_log = False,
         uml_boots = 1,
         uml_seed = UML_DEFAULT_SEED,
+        uml_expect = None,
         expected_skips = {},
         expected_skips_asan = {},
         expected_skips_msan = {},
@@ -330,6 +331,8 @@ def qemu_cc_test(
             `uml_boots` boots agree (uml_seed_refusal): None, and any seed but
             the default, need time_travel = "ext", and None needs uml_boots
             of 2 or more.
+        uml_expect: same as qemu_test's: the label of a file of expected
+            numbers, which uml_runner holds boot 1 to.
         expected_skips: the checks that may skip, each with its reason (a
             string that must not be empty): a guest check's name, or a gtest
             test's `Suite.Test` as gtest prints it. run_qemu
@@ -430,6 +433,7 @@ def qemu_cc_test(
             own("//tools/build_settings:asan_build"): [],
             own("//tools/build_settings:ubsan_build"): [],
             own("//tools/build_settings:msan_build"): [],
+            own("//tools/build_settings:tsan_build"): [],
             "//conditions:default": ["fully_static_link"],
         }),
         **kwargs
@@ -543,7 +547,7 @@ def qemu_cc_test(
         own("//test/env:mke2fs"),
         own("//third_party/e2fsprogs:mke2fs.conf"),
         own("//test/env:mkfs_xfs"),
-        own("//test/qemu:pressure_probe"),
+        own("//test/qemu:pressure_probe_of_a_test"),
     ]
     qemu_args = [
         "--mke2fs",
@@ -630,7 +634,7 @@ def qemu_cc_test(
         host_sh_test(
             name = target["name"],
             exec_properties = GUEST_TEST_EXEC_PROPERTIES,
-            srcs = [own("//test/qemu:run_qemu")],
+            srcs = [own("//test/qemu:run_qemu_of_a_test")],
             data = [own(target["kernel"]), modules_archive] + qemu_data +
                    disk_data + [
                 ":" + initramfs_out,
@@ -650,7 +654,7 @@ def qemu_cc_test(
             ] + smp_tags + target["tags"],
             env = dict(
                 env,
-                DCFS_PRESSURE_PROBE = own_rootpath("//test/qemu:pressure_probe"),
+                DCFS_PRESSURE_PROBE = own_rootpath("//test/qemu:pressure_probe_of_a_test"),
                 **dict(block_env, **dict(hang_env, **deadlock_env))
             ),
             size = size,
@@ -693,6 +697,7 @@ def qemu_cc_test(
             seed = uml_seed,
             schedule = time_travel_schedule,
             request_log = time_travel_request_log,
+            expect = uml_expect,
             cov_objects = [":" + bin_name] + program_files.values() + cov_objects,
             modules = modules_archive,
             expected_skips = expected_skips,
