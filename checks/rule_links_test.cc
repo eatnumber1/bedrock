@@ -47,6 +47,14 @@ TEST(RuleLinks, TakesALinkToWhatIsThere) {
       IsEmpty());
 }
 
+// No proof, and none tried: what is read is found by regular expressions, and
+// crux-llvm has no stand-in for RE2.
+TEST(RuleLinks, ReadsAgentsMd) {
+  EXPECT_THAT(Links("[a](docs/rules/style/b.md) [b](docs/gone.md)",
+                    "AGENTS.md"),
+              ElementsAre(StartsWith("AGENTS.md:5: links docs/gone.md, ")));
+}
+
 TEST(RuleLinks, RefusesALinkToWhatIsNot) {
   EXPECT_THAT(Links("One.\n\nSee [gone](/docs/rules/process/gone.md)."),
               ElementsAre(StartsWith(
