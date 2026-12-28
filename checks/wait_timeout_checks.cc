@@ -67,11 +67,14 @@ std::optional<size_t> TimeoutArgument(std::string_view name) {
   return wait->timeout;
 }
 
-// Whether a wait with this `timeout` ends at once or by its event alone.
+// Whether a wait with this `timeout` ends at once or by its event alone, also
+// where a condition picks which.
 bool IsNoTimeout(std::string_view timeout) {
+  static const absl::NoDestructor<RE2> kEither(R"([^?]*\?\s*(?:0|-1)\s*:(.*))");
   static const absl::NoDestructor<RE2> kNone(
       R"(\s*(?:|0|-1|nullptr|NULL|(?:absl::)?(?:Zero|Infinite)Duration\(\)|)"
       R"((?:absl::)?Infinite(?:Future|Past)\(\))\s*)");
+  RE2::FullMatch(timeout, *kEither, &timeout);
   return RE2::FullMatch(timeout, *kNone);
 }
 
