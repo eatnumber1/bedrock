@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE", "PLAIN_ONLY_COMPATIBLE")
 load("//third_party/debian:trixie.bzl", "TEST_HOST_PROGRAMS")
 load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
 load("//tools:run_program.bzl", "run_program")
@@ -15,6 +15,7 @@ load(
 )
 load(":guest_initramfs.bzl", "guest_initramfs")
 load(":guest_run.bzl", "guest_run")
+load(":guest_snapshot.bzl", "guest_snapshot")
 load(":host_sh.bzl", "host_sh_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
 load(":kernel_facts.bzl", "kernel_facts_test")
@@ -28,6 +29,7 @@ load(":stripped.bzl", "stripped")
 load(":tree_zip.bzl", "tree_zip")
 load(":uml_expect_test.bzl", "uml_expect_test")
 load(":uml_runner_args_test.bzl", "uml_runner_args_test_suite")
+load(":unit_initramfs.bzl", "unit_base_initramfs", "unit_initramfs")
 load(":unsanitized.bzl", "unsanitized")
 load(":wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load(":xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS")
@@ -1519,6 +1521,29 @@ cc_test(
     ],
 )
 
+# The guest that unit tests resume, and the image that it booted.
+unit_base_initramfs(
+    name = "unit_base_initramfs",
+    out = "unit_base.cpio.gz",
+    visibility = ["//visibility:public"],
+)
+
+guest_snapshot(
+    name = "unit_snapshot",
+    testonly = 1,
+    initramfs = ":unit_base.cpio.gz",
+    kernel = "//test/env:kernel",
+    visibility = ["//visibility:public"],
+)
+
+# The disk of a guest that resumes from a snapshot, as run_qemu writes it and
+# guest/init reads it.
+cc_library(
+    name = "snapshot_run",
+    testonly = 1,
+    hdrs = ["snapshot_run.h"],
+)
+
 # The first process of a guest (guest/init_main.cc), and its parts, apart from
 # the program so that a host test can give them made-up programs.
 cc_library(
@@ -1550,11 +1575,38 @@ cc_library(
         "//bedrock/testonly:files",
         "//bedrock/testonly:syscalls_extra",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+    ],
+)
+
+# The part of the first process that only a guest that resumes runs. No such
+# guest is in a coverage build (guest_snapshot.bzl), so its lines are not
+# counted; snapshot_test runs them.
+cc_library(
+    name = "init_snapshot",
+    testonly = 1,
+    srcs = ["guest/init_snapshot.cc"],
+    hdrs = ["guest/init_snapshot.h"],
+    features = ["-coverage"],
+    deps = [
+        ":init_parts",
+        ":snapshot_run",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:syscalls_extra",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 
@@ -1594,7 +1646,9 @@ cc_binary(
         ":cost_line",
         ":environment",
         ":init_parts",
+        ":init_snapshot",
         ":null_terminated_span",
+        ":snapshot_run",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
         "//bedrock:status",
@@ -2679,6 +2733,46 @@ cc_library(
 )
 
 cc_library(
+    name = "tsc_meter",
+    testonly = 1,
+    srcs = ["tsc_meter.cc"],
+    hdrs = ["tsc_meter.h"],
+    features = ["-coverage"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "run_qemu_snapshot",
+    testonly = 1,
+    srcs = ["run_qemu_snapshot.cc"],
+    hdrs = ["run_qemu_snapshot.h"],
+    features = ["-coverage"],
+    deps = [
+        ":gzip_unpacked_size_lib",
+        ":run_qemu_host",
+        ":snapshot_run",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
     name = "run_qemu_report",
     testonly = 1,
     srcs = ["run_qemu_report.cc"],
@@ -2713,11 +2807,14 @@ cc_binary(
         ":run_qemu_host",
         ":run_qemu_options",
         ":run_qemu_report",
+        ":run_qemu_snapshot",
+        ":tsc_meter",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock/testonly:files",
+        "//test/qemu/snapshot_choice",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
@@ -3272,6 +3369,93 @@ cc_test(
     ],
 )
 
+# Two guests resume from the snapshot of the unit tests, and one boots: what
+# the test in them finds. TCG and the plain build are where a guest resumes.
+cc_binary(
+    name = "guest_facts",
+    testonly = 1,
+    srcs = ["guest/guest_facts_main.cc"],
+    features = ["fully_static_link"],
+    target_compatible_with = PLAIN_ONLY_COMPATIBLE,
+    deps = [
+        ":null_terminated_span",
+        ":tsc_meter",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+    ],
+)
+
+unit_initramfs(
+    name = "guest_facts_initramfs",
+    out = "guest_facts.cpio.gz",
+    test = ":guest_facts",
+    test_out = "guest_facts_test.cpio.gz",
+)
+
+cc_test(
+    name = "snapshot_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["snapshot_test.cc"],
+    data = [
+        ":guest_facts_test.cpio.gz",
+        ":host_sh_launcher",
+        ":host_tools",
+        ":pressure_probe",
+        ":run_qemu",
+        ":unit_base.cpio.gz",
+        ":unit_snapshot",
+        "//test/env:kernel",
+        "//test/env:mke2fs",
+        "//test/env:mkfs_btrfs",
+        "//test/env:mkfs_xfs",
+        "//test/env:qboot",
+        "//test/env:qemu_system",
+        "//third_party/e2fsprogs:mke2fs.conf",
+    ],
+    env = {
+        "BASE": "$(rootpath :unit_base.cpio.gz)",
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
+        "KERNEL": "$(rootpath //test/env:kernel)",
+        "MKE2FS": "$(rootpath //test/env:mke2fs)",
+        "MKE2FS_CONF": "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
+        "MKFS_BTRFS": "$(rootpath //test/env:mkfs_btrfs)",
+        "MKFS_XFS": "$(rootpath //test/env:mkfs_xfs)",
+        "QBOOT": "$(rootpath //test/env:qboot)",
+        "QEMU": "$(rootpath //test/env:qemu_system)",
+        "RUN_QEMU": "$(rootpath :run_qemu)",
+        "SNAPSHOT": "$(rootpath :unit_snapshot)",
+        "TEST_ARCHIVE": "$(rootpath :guest_facts_test.cpio.gz)",
+    },
+    tags = ["resources:memory:292"],
+    target_compatible_with = PLAIN_ONLY_COMPATIBLE,
+    deps = [
+        ":spawn",
+        ":test_environment_value",
+        ":tsc_meter",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # run_qemu picks KVM when the KVM device is usable and TCG, saying so,
 # otherwise (what the deleted kvm_boot_test showed from inside a guest, on a
 # KVM host only).
@@ -3297,6 +3481,40 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# When run_qemu --snapshot resumes and when it boots instead.
+cc_test(
+    name = "run_qemu_snapshot_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["run_qemu_snapshot_test.cc"],
+    data = [
+        ":fake_qemu",
+        ":host_sh_launcher",
+        ":host_tools",
+        ":pressure_probe",
+        ":run_qemu",
+    ],
+    env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
+        "RUN_QEMU": "$(rootpath :run_qemu)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":gzip_member",
+        ":run_qemu_fake",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

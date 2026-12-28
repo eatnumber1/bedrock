@@ -43,6 +43,9 @@
 #include "test/qemu/run_qemu_host.h"
 #include "test/qemu/run_qemu_options.h"
 #include "test/qemu/run_qemu_report.h"
+#include "test/qemu/run_qemu_snapshot.h"
+#include "test/qemu/snapshot_choice/snapshot_choice.h"
+#include "test/qemu/tsc_meter.h"
 
 namespace dcfs {
 namespace {
@@ -90,9 +93,13 @@ class Boot {
         limit_seconds_(limit_seconds) {}
 
   absl::StatusOr<BootEnd> Run();
+  // Boots the guest of --save-snapshot and writes that file, instead of Run.
+  absl::Status Save();
 
  private:
   absl::Status Prepare();
+  absl::StatusOr<std::string> WhyNoSnapshot() const;
+  absl::Status ChooseStart();
   absl::Status ReadRamDisksKnob();
   absl::Status JoinInitramfs();
   absl::Status LogTools();
@@ -135,6 +142,8 @@ class Boot {
   bool kvm_ = false;
   std::string mem_;
   int cpus_ = 1;
+  bool resumes_ = false;  // from options_.snapshot, instead of a boot
+  TscMeter tsc_;
   std::string directory_;
   std::string log_;
   std::string initramfs_;
@@ -167,7 +176,9 @@ absl::Status Boot::ReadRamDisksKnob() {
 // initramfs, the test's kernel needs and scripts, and the RAM disks' tools.
 absl::Status Boot::JoinInitramfs() {
   initramfs_ = options_.initramfs;
+  if (resumes_) return absl::OkStatus();
   std::vector<std::string> archives = options_.archives;
+  if (!options_.test_archive.empty()) archives.push_back(options_.test_archive);
   if (!options_.ram_disks.empty()) archives.push_back(options_.ram_disks);
   if (archives.empty()) return absl::OkStatus();
   initramfs_ = absl::StrCat(directory_, "/initramfs-with-modules.cpio.gz");
@@ -196,9 +207,13 @@ absl::Status Boot::LogTools() {
   for (const std::string &archive : options_.archives) {
     files.emplace_back("modules", archive);
   }
+  if (!options_.test_archive.empty()) {
+    files.emplace_back("test", options_.test_archive);
+  }
   if (!options_.ram_disks.empty()) {
     files.emplace_back("ram-disks", options_.ram_disks);
   }
+  if (resumes_) files.emplace_back("snapshot", options_.snapshot);
   files.emplace_back("initramfs", initramfs_);
   for (const auto &[name, path] : files) {
     std::string digest = "unavailable";
@@ -301,7 +316,59 @@ absl::StatusOr<std::string> Boot::CommandLine(const GuestDisks &disks) {
                     options_.cmdline, knobs, disks.coverage_words)}));
 }
 
+// Why this run boots although it is given a snapshot; empty if it can resume.
+// A knob of the run or the machine decides, so the log says it.
+absl::StatusOr<std::string> Boot::WhyNoSnapshot() const {
+  std::string knob = host_.Get("DCFS_SNAPSHOT");
+  if (!knob.empty() && knob != "0" && knob != "1") {
+    return InvalidArgumentErrorBuilder()
+           << "DCFS_SNAPSHOT='" << knob << "' is not 0 or 1";
+  }
+  std::string_view kernel_word = FirstKernelWord(options_.cmdline);
+  std::string boot_files;  // the first archive that has one
+  for (const std::string &archive : options_.archives) {
+    ASSIGN_OR_RETURN(bool empty, IsEmptyArchive(archive));
+    if (!empty && boot_files.empty()) boot_files = archive;
+  }
+  switch (WhyItBoots({.turned_off = knob == "0",
+                      .kvm = kvm_,
+                      .sets_memory = !host_.Get("DCFS_MEM").empty(),
+                      .cpus = static_cast<uint32_t>(cpus_),
+                      .has_disk = !disks_.arguments.empty(),
+                      .has_boot_files = !boot_files.empty(),
+                      .has_kernel_word = !kernel_word.empty()})) {
+    case WhyBoot::kResumes:
+      return "";
+    case WhyBoot::kTurnedOff:
+      return "DCFS_SNAPSHOT=0";
+    case WhyBoot::kKvm:
+      return "it is one of a TCG guest";
+    case WhyBoot::kMemory:
+      return "DCFS_MEM is set";
+    case WhyBoot::kCpus:
+      return absl::StrCat("the guest has ", cpus_, " CPUs");
+    case WhyBoot::kDisk:
+      return "the guest has a disk";
+    case WhyBoot::kBootFiles:
+      return absl::StrCat(boot_files, " has files for the boot");
+    case WhyBoot::kKernelWord:
+      return absl::StrCat("the kernel has to read ", kernel_word);
+  }
+}
+
+absl::Status Boot::ChooseStart() {
+  if (options_.snapshot.empty()) return absl::OkStatus();
+  ASSIGN_OR_RETURN(std::string why, WhyNoSnapshot());
+  resumes_ = why.empty();
+  std::string line =
+      resumes_ ? "the guest resumes from a snapshot"
+               : absl::StrCat("the guest boots, without its snapshot: ", why);
+  Say(absl::StrCat("run-qemu.sh: ", line));
+  return Log(line);
+}
+
 absl::Status Boot::Prepare() {
+  ASSIGN_OR_RETURN(tsc_, TscMeter::Start());
   RETURN_IF_ERROR(CheckRunQemuOptions(options_));
   directory_ = host_.Get("TEST_TMPDIR");
   std::string outputs = host_.Get("TEST_UNDECLARED_OUTPUTS_DIR");
@@ -314,13 +381,14 @@ absl::Status Boot::Prepare() {
   host_.Set("KERNEL_FAIL_RE", kKernelFailure);
   host_.Set("MKE2FS_CONFIG", options_.mke2fs_conf);
   RETURN_IF_ERROR(ReadRamDisksKnob());
-  RETURN_IF_ERROR(JoinInitramfs());
-  RETURN_IF_ERROR(LogTools());
   ASSIGN_OR_RETURN(disks_, MakeGuestDisks(host_, options_, directory_, log_));
 
   std::string device = host_.Get("DCFS_KVM_DEVICE");
   if (device.empty()) device = "/dev/kvm";
+  // A guest of KVM has the CPU of its machine, so only one of TCG can go on
+  // elsewhere.
   kvm_ = host_.Get("DCFS_FORCE_TCG").empty() &&
+         options_.save_snapshot.empty() &&
          BackingFaccessat(DirFd::kCwd, device, W_OK, 0).ok();
   if (!kvm_) {
     constexpr std::string_view kTcg =
@@ -330,6 +398,9 @@ absl::Status Boot::Prepare() {
   }
   RETURN_IF_ERROR(SetLimit());
   RETURN_IF_ERROR(ReadCpus());
+  RETURN_IF_ERROR(ChooseStart());
+  RETURN_IF_ERROR(JoinInitramfs());
+  RETURN_IF_ERROR(LogTools());
   ASSIGN_OR_RETURN(command_line_, CommandLine(disks_));
   return LogQemu();
 }
@@ -358,12 +429,24 @@ absl::StatusOr<std::vector<std::string>> Boot::QemuArguments() {
       "stdio,id=con,mux=on,signal=off", "-serial", "chardev:con",
       // The monitor that pressure_probe --sysrq-at gives QEMU as its
       // descriptor 3, for QEMU's view of a hang (qemu_monitor.h).
-      "-chardev", "socket,id=mon,fd=3", "-mon", "chardev=mon", "-no-reboot",
-      "-accel", kvm_ ? "kvm" : "tcg", "-cpu", kvm_ ? "host" : "max", "-m", mem_,
-      "-smp", cpus, "-kernel", options_.kernel, "-initrd", initramfs_,
-      "-append", command_line_};
+      // SaveSnapshot has one that speaks QMP there.
+      "-chardev", "socket,id=mon,fd=3", "-mon",
+      options_.save_snapshot.empty() ? "chardev=mon"
+                                     : "chardev=mon,mode=control",
+      "-no-reboot", "-accel", kvm_ ? "kvm" : "tcg", "-cpu",
+      kvm_ ? "host" : "max", "-m", mem_, "-smp", cpus, "-kernel",
+      options_.kernel, "-initrd", initramfs_, "-append", command_line_};
   arguments.insert(arguments.end(), disks_.arguments.begin(),
                    disks_.arguments.end());
+  if (resumes_) {
+    std::string run_disk = absl::StrCat(directory_, "/snapshot-run.img");
+    ASSIGN_OR_RETURN(uint32_t khz, tsc_.Khz());
+    RETURN_IF_ERROR(
+        WriteRunDisk(run_disk, command_line_, khz, options_.test_archive));
+    for (std::string &word : ResumingArguments(options_.snapshot, run_disk)) {
+      arguments.push_back(std::move(word));
+    }
+  }
   if (!options_.flight_check.empty()) {
     // The device whose port writes to a file as the bytes arrive, so that the
     // file survives QEMU's end however it comes.
@@ -756,6 +839,32 @@ absl::StatusOr<BootEnd> Boot::Run() {
   return Judge();
 }
 
+absl::Status Boot::Save() {
+  options_.AddWords(SnapshotWord());
+  RETURN_IF_ERROR(Prepare());
+  // The kernel can fail to measure the TSC on a busy machine, and gives it up
+  // then. Told a rate it has nothing to measure. The one of the machine that
+  // resumes the guest replaces it.
+  ASSIGN_OR_RETURN(uint32_t khz, tsc_.Khz());
+  absl::StrAppend(&command_line_, " tsc_early_khz=", khz);
+  ASSIGN_OR_RETURN(std::vector<std::string> arguments, QemuArguments());
+  // A guest that never comes to its read sends no event: its limit ends it.
+  std::vector<std::string> argv = {host_.Tool("timeout"),
+                                   absl::StrCat(limit_seconds_)};
+  argv.insert(argv.end(), arguments.begin(), arguments.end());
+  for (std::string &word : SavingArguments()) argv.push_back(std::move(word));
+  absl::Status saved = SaveSnapshot({.argv = std::move(argv),
+                                     .variables = host_.Variables(),
+                                     .log = log_,
+                                     .snapshot = options_.save_snapshot});
+  if (saved.ok()) return absl::OkStatus();
+  if (absl::StatusOr<std::string> console = ReadFileToString(log_);
+      console.ok()) {
+    Say(*console);
+  }
+  return saved;
+}
+
 // A run: one boot, or several over one set of disk images.
 class Runner {
  public:
@@ -927,6 +1036,10 @@ absl::StatusOr<int> Runner::Run() {
   ASSIGN_OR_RETURN(
       limit_seconds_,
       host_.AskProbeNumber({"--guest-limit", host_.Get("TEST_TIMEOUT")}));
+  if (!options_.save_snapshot.empty()) {
+    RETURN_IF_ERROR(Boot(host_, options_, limit_seconds_).Save());
+    return 0;
+  }
   if (options_.boots > 1) return RunBoots();
   if (!options_.power_cuts.empty()) return RunPowerCuts();
   return RunBoot(options_).status;

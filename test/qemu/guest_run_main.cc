@@ -3,7 +3,9 @@
 // guest_run.bzl's action. Runs PROGRAM, which boots a guest, with an empty disk
 // of N MiB whose path stands for each ARG that is {out-disk}; then writes the
 // guest's /out/NAME, which it left on that disk, to FILE. The guest's console
-// is printed if the run fails. Exits 0, or 1 having said why.
+// is printed if the run fails. Exits 0, or 1 having said why. Without both
+// options PROGRAM gets no disk, and what it writes is its own affair
+// (guest_snapshot.bzl).
 #include <sys/types.h>
 
 #include <cstddef>
@@ -66,9 +68,11 @@ absl::StatusOr<Options> ParseArguments(std::span<const std::string> arguments) {
       return InvalidArgumentErrorBuilder() << "unknown argument " << argument;
     }
   }
-  if (options.disk_mb <= 0 || options.outs.empty() || options.command.empty()) {
+  if ((options.disk_mb > 0) == options.outs.empty() ||
+      options.command.empty()) {
     return InvalidArgumentErrorBuilder()
-           << "want --disk-mb, an --out and, after --, a program";
+           << "want --disk-mb and an --out, or neither, and, after --, a "
+              "program";
   }
   return options;
 }
@@ -80,8 +84,10 @@ absl::Status Run(Options options) {
   std::string logs = absl::StrCat(directory, "/logs");
   RETURN_IF_ERROR(MakeDirectory(logs));
   std::string disk = absl::StrCat(directory, "/out.img");
-  RETURN_IF_ERROR(WriteStringToFile(disk, ""));
-  RETURN_IF_ERROR(BackingTruncate(disk, options.disk_mb * kMebibyte));
+  if (!options.outs.empty()) {
+    RETURN_IF_ERROR(WriteStringToFile(disk, ""));
+    RETURN_IF_ERROR(BackingTruncate(disk, options.disk_mb * kMebibyte));
+  }
   for (std::string &argument : options.command) {
     if (argument == kDiskArgument) argument = disk;
   }
@@ -96,6 +102,7 @@ absl::Status Run(Options options) {
     absl::FPrintF(stderr, "%s", run.output);
     return InternalErrorBuilder() << "the guest failed; its console is above";
   }
+  if (options.outs.empty()) return absl::OkStatus();
   ASSIGN_OR_RETURN(std::string tar, ReadFileToString(disk));
   absl::btree_set<std::string> names;
   for (const auto &[name, file] : options.outs) names.insert(name);

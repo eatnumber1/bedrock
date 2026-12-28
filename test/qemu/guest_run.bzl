@@ -44,6 +44,48 @@ _TOOLS = {
     "_qemu": "--qemu",
 }
 
+def runner_arguments(ctx):
+    """run_qemu, as an action starts it, and the options for its programs."""
+    arguments = ctx.actions.args()
+    arguments.add(ctx.executable._launcher)
+    arguments.add(ctx.executable._run_qemu)
+    for attribute, option in _TOOLS.items():
+        arguments.add(option, getattr(ctx.executable, attribute, None) or getattr(ctx.file, attribute))
+    return arguments
+
+def runner_inputs(ctx, files):
+    """`files` and all that run_qemu reads itself.
+
+    What a tool reads beside itself is in its runfiles, whose files are listed
+    here as inputs: they are then where the build made them, as the tool is.
+
+    Args:
+        ctx: of a rule with RUNNER_ATTRIBUTES.
+        files: the inputs of its action.
+
+    Returns:
+        A depset.
+    """
+    tools = [getattr(ctx.attr, name) for name in _TOOLS] + [
+        ctx.attr._host_tools,
+        ctx.attr._launcher,
+        ctx.attr._pressure_probe,
+        ctx.attr._run_qemu,
+    ]
+    return depset(
+        files,
+        transitive = [tool[DefaultInfo].files for tool in tools] +
+                     [tool[DefaultInfo].default_runfiles.files for tool in tools],
+    )
+
+def runner_environment(ctx, timeout_seconds):
+    """What run_qemu reads in its environment."""
+    return {
+        "DCFS_HOST_TOOLS": ctx.file._host_tools.path,
+        "DCFS_PRESSURE_PROBE": ctx.executable._pressure_probe.path,
+        "TEST_TIMEOUT": str(timeout_seconds),
+    }
+
 def _resources(_os, _inputs):
     # Bazel calls this without the target, so it is a small guest's.
     return {"cpu": 1, "memory": E2E_MEM + QEMU_OVERHEAD_MB}
@@ -54,44 +96,24 @@ def _guest_run_impl(ctx):
     for label, out in zip(ctx.attr.outs, ctx.outputs.outs):
         arguments.add("--out=%s=%s" % (label.name, out.path))
     arguments.add("--")
-    arguments.add(ctx.executable._launcher)
-    arguments.add(ctx.executable._run_qemu)
-    for attribute, option in _TOOLS.items():
-        arguments.add(option, getattr(ctx.executable, attribute, None) or getattr(ctx.file, attribute))
-    arguments.add_all(ctx.attr.options)
-    arguments.add("--out-disk", "{out-disk}")
+    guest = ctx.actions.args()
+    guest.add_all(ctx.attr.options)
+    guest.add("--out-disk", "{out-disk}")
     for archive in ctx.files.archives:
-        arguments.add("--modules", archive)
+        guest.add("--modules", archive)
     if ctx.file.rootfs:
-        arguments.add("--rootfs", ctx.file.rootfs)
-    arguments.add_all([ctx.file.kernel, ctx.file.initramfs, ctx.attr.script])
-    arguments.add_all(ctx.attr.disks)
-
-    # What a tool reads beside itself is in its runfiles, whose files are listed
-    # here as inputs: they are then where the build made them, as the tool is.
-    tools = [getattr(ctx.attr, name) for name in _TOOLS] + [
-        ctx.attr._host_tools,
-        ctx.attr._launcher,
-        ctx.attr._pressure_probe,
-        ctx.attr._run_qemu,
-    ]
+        guest.add("--rootfs", ctx.file.rootfs)
+    guest.add_all([ctx.file.kernel, ctx.file.initramfs, ctx.attr.script])
+    guest.add_all(ctx.attr.disks)
     ctx.actions.run(
         outputs = ctx.outputs.outs,
-        inputs = depset(
-            ctx.files.archives + ctx.files.rootfs + [
-                ctx.file.initramfs,
-                ctx.file.kernel,
-            ],
-            transitive = [tool[DefaultInfo].files for tool in tools] +
-                         [tool[DefaultInfo].default_runfiles.files for tool in tools],
-        ),
+        inputs = runner_inputs(ctx, ctx.files.archives + ctx.files.rootfs + [
+            ctx.file.initramfs,
+            ctx.file.kernel,
+        ]),
         executable = ctx.executable._guest_run,
-        arguments = [arguments],
-        env = {
-            "DCFS_HOST_TOOLS": ctx.file._host_tools.path,
-            "DCFS_PRESSURE_PROBE": ctx.executable._pressure_probe.path,
-            "TEST_TIMEOUT": str(ctx.attr.timeout_seconds),
-        },
+        arguments = [arguments, runner_arguments(ctx), guest],
+        env = runner_environment(ctx, ctx.attr.timeout_seconds),
         mnemonic = "GuestRun",
         progress_message = "Running %{label} in a virtual machine",
         resource_set = _resources,
@@ -103,6 +125,21 @@ def _program(label):
 
 def _file(label):
     return attr.label(default = label, cfg = "exec", allow_single_file = True)
+
+# The attributes of a rule whose action runs run_qemu.
+RUNNER_ATTRIBUTES = {
+    "_guest_run": _program("//test/qemu:guest_run"),
+    "_host_tools": _file("//test/qemu:host_tools"),
+    "_launcher": _program("//test/qemu:host_sh_launcher"),
+    "_mke2fs": _program("//test/env:mke2fs"),
+    "_mke2fs_conf": _file("//third_party/e2fsprogs:mke2fs.conf"),
+    "_mkfs_btrfs": _program("//test/env:mkfs_btrfs"),
+    "_mkfs_xfs": _program("//test/env:mkfs_xfs"),
+    "_pressure_probe": _program("//test/qemu:pressure_probe"),
+    "_qboot": _file("//test/env:qboot"),
+    "_qemu": _program("//test/env:qemu_system"),
+    "_run_qemu": _program("//test/qemu:run_qemu"),
+}
 
 _guest_run = rule(
     implementation = _guest_run_impl,
@@ -117,18 +154,7 @@ _guest_run = rule(
         "rootfs": attr.label(allow_single_file = True),
         "script": attr.string(mandatory = True),
         "timeout_seconds": attr.int(mandatory = True),
-        "_guest_run": _program("//test/qemu:guest_run"),
-        "_host_tools": _file("//test/qemu:host_tools"),
-        "_launcher": _program("//test/qemu:host_sh_launcher"),
-        "_mke2fs": _program("//test/env:mke2fs"),
-        "_mke2fs_conf": _file("//third_party/e2fsprogs:mke2fs.conf"),
-        "_mkfs_btrfs": _program("//test/env:mkfs_btrfs"),
-        "_mkfs_xfs": _program("//test/env:mkfs_xfs"),
-        "_pressure_probe": _program("//test/qemu:pressure_probe"),
-        "_qboot": _file("//test/env:qboot"),
-        "_qemu": _program("//test/env:qemu_system"),
-        "_run_qemu": _program("//test/qemu:run_qemu"),
-    },
+    } | RUNNER_ATTRIBUTES,
 )
 
 def guest_run(

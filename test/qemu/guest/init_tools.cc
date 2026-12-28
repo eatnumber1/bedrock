@@ -97,6 +97,10 @@ void InitTools::ExportDefault(std::string_view name, std::string_view value) {
   if (!present.has_value() || present->empty()) Export(name, value);
 }
 
+void InitTools::Remove(std::string_view name) {
+  environment_ = environment_.Without(name);
+}
+
 std::optional<std::string> InitTools::Get(std::string_view name) const {
   return environment_.Get(name);
 }
@@ -119,6 +123,11 @@ int InitTools::Run(const std::vector<std::string> &argv,
   std::vector<syscalls::SpawnAction> actions;
   if (!setting.directory.empty()) {
     actions.push_back(syscalls::SpawnAction::Chdir(setting.directory));
+  }
+  if (setting.input != nullptr) {
+    const FileDescriptor &input = *setting.input;
+    actions.push_back(syscalls::SpawnAction::Dup2(
+        DescriptorNumbers(std::span(&input, 1)).front(), STDIN_FILENO));
   }
   if (!setting.output.empty()) {
     actions.push_back(syscalls::SpawnAction::Open(STDOUT_FILENO, setting.output,

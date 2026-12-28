@@ -951,6 +951,7 @@ test_suite(
 PROOF_ROOTS = [
     "//bedrock/proof:every_test",
     "//bedrock/syscalls_proof:every_test",
+    "//test/qemu/snapshot_choice:every_test",
 ]
 
 # For proof_libraries_test: the libraries that a `bitcode` reads, those of them
@@ -980,6 +981,7 @@ PROOF_ROOTS = [
 STYLE_ROOTS = [
     "//bedrock/proof:style_findings",
     "//bedrock/syscalls_proof:style_findings",
+    "//test/qemu/snapshot_choice:style_findings",
 ]
 
 # For the same test: the targets that clang-tidy reads in the packages with

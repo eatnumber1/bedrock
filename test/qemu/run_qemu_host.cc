@@ -41,14 +41,6 @@ namespace {
 // chosen: rw-r--r--, as a file that a person reads.
 constexpr mode_t kFileMode = 0644;
 
-absl::Status WriteAll(const FileDescriptor &fd, std::string_view text) {
-  while (!text.empty()) {
-    ASSIGN_OR_RETURN(size_t n, BackingWrite(fd, text.data(), text.size()));
-    text.remove_prefix(n);
-  }
-  return absl::OkStatus();
-}
-
 absl::StatusOr<FileDescriptor> OpenToAppend(std::string_view path) {
   return BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_APPEND,
                        kFileMode);
@@ -100,6 +92,14 @@ absl::StatusOr<int64_t> ParseDiskSize(std::string_view text) {
            << "\" is not a size (a number with an optional K, M or G)";
   }
   return number * unit;
+}
+
+absl::Status WriteAll(const FileDescriptor &fd, std::string_view text) {
+  while (!text.empty()) {
+    ASSIGN_OR_RETURN(size_t n, BackingWrite(fd, text.data(), text.size()));
+    text.remove_prefix(n);
+  }
+  return absl::OkStatus();
 }
 
 absl::Status AppendFile(std::string_view path, std::string_view to) {

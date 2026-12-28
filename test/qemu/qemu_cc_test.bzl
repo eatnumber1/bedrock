@@ -39,6 +39,7 @@ load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load("//test/qemu:guest_daemon.bzl", "guest_daemon")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
+load("//test/qemu:guest_snapshot.bzl", "UNIT_MEM", "unit_images")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
 load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
@@ -83,7 +84,6 @@ load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 # Keep the full ASan quarantine and budget its resident shadow, not the huge
 # virtual mapping. README.md "Sanitizer memory budget" derives these from
 # pinned runtime help, current images and the additional dcfs process.
-UNIT_MEM = 192
 UNIT_ASAN_MEM = 640
 UNIT_PROGRAM_ASAN_MEM = 960
 
@@ -436,6 +436,13 @@ def qemu_cc_test(
             binary = label,
         )
         program_files["test/data/" + program] = ":%s_%s" % (name, program)
+
+    # The guest that is saved has the default kernel, UNIT_MEM, one CPU and no
+    # device but the disk that it resumes by.
+    resumes = (kernel == "//test/env:kernel" and mem in (None, UNIT_MEM) and
+               cpus == 1 and not disks and not rootfs and not flight_check and
+               not kill_on and not power_cut and not time_travel)
+    test_archive = name + "_test.cpio.gz"
     unit_initramfs(
         name = name + "_initramfs",
         out = initramfs_out,
@@ -446,6 +453,7 @@ def qemu_cc_test(
         program_files = program_files,
         dmsetup = dmsetup,
         strace = strace,
+        test_out = test_archive if resumes else None,
     )
 
     # A disk-spec with mke2fs options has spaces: Bazel shell-tokenizes `args`.
@@ -559,22 +567,27 @@ def qemu_cc_test(
         "base": None,
     }] + [dict(variant, base = name) for variant in variants]
     for target in targets:
+        images = unit_images(
+            ":" + initramfs_out,
+            ":" + test_archive,
+            resumes and target["name"] == name,
+        )
         host_sh_test(
             name = target["name"],
             exec_properties = GUEST_TEST_EXEC_PROPERTIES,
             srcs = [own("//test/qemu:run_qemu_of_a_test")],
             data = [own(target["kernel"]), modules_archive] + qemu_data +
-                   disk_data + [
-                ":" + initramfs_out,
-            ] + coverage_data([":" + bin_name] + program_files.values() + cov_objects),
+                   disk_data + images.data +
+                   coverage_data(
+                       [":" + bin_name] + program_files.values() + cov_objects,
+                   ),
             args = [
                 "--unit",
-            ] + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + qemu_args + coverage_args([":" + bin_name] + program_files.values() + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + [
+            ] + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + qemu_args + coverage_args([":" + bin_name] + program_files.values() + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + images.options + [
                 "--modules",
                 "$(location " + modules_archive + ")",
                 own_location(target["kernel"]),
-                "$(location :" + initramfs_out + ")",
-            ] + disk_args,
+            ] + images.initramfs + disk_args,
             # run_qemu --unit: -smp 1, or --cpus N, and the allowance above.
             tags = [
                 cpu_tag,

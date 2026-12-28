@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Which guests may resume from a snapshot (/test/qemu/README.md), with its
+# proofs.
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+cc_library(
+    name = "snapshot_choice",
+    hdrs = ["snapshot_choice.h"],
+    visibility = ["//test/qemu:__pkg__"],
+)
+
+proof(
+    name = "machine",
+    plants = [planted(
+        name = "forgets_the_cpus",
+        src = "snapshot_choice.h",
+        check = "resumes == !facts.turned_off && !differs",
+        new = "if (facts.cpus == 0) return WhyBoot::kCpus;",
+        old = "if (facts.cpus != 1) return WhyBoot::kCpus;",
+    )],
+    sometimes = [
+        "resumes",
+        "!resumes",
+    ],
+    source = "snapshot_choice_test.cc",
+    test = "SnapshotChoiceTest.OnlyTheSavedMachineResumes",
+    deps = [
+        ":snapshot_choice",
+        "//bedrock/syscalls_proof:any_bytes",
+        "@googletest//:gtest",
+    ],
+)
+
+proof(
+    name = "word",
+    last = ["//bedrock/syscalls_proof:bytes_stubs"],
+    plants = [
+        planted(
+            name = "stops_at_the_first_word",
+            src = "snapshot_choice.h",
+            check = "found.empty() == all_ours",
+            new = "start = line.size();",
+            old = "start = end + 1;",
+        ),
+        planted(
+            name = "a_part_of_the_word",
+            src = "snapshot_choice.h",
+            check = "all_ours || found_one",
+            new = "return word.substr(0, 1);",
+            old = "return word;",
+        ),
+    ],
+    sometimes = [
+        "all_ours && begins_with_a_word",
+        "found_later && begins_with_a_word",
+    ],
+    source = "snapshot_choice_test.cc",
+    test = "SnapshotChoiceTest.FindsAWordOfTheKernel",
+    deps = [
+        ":snapshot_choice",
+        "//bedrock/syscalls_proof:any_bytes",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "snapshot_choice_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["snapshot_choice_test.cc"],
+    deps = [
+        ":machine_named",
+        ":snapshot_choice",
+        ":word_named",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "//bedrock/syscalls_proof:any_bytes",
+        "//bedrock/syscalls_proof:any_bytes_native",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()
+
+# For //bedrock/proof:proof_libraries_test.
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//bedrock/proof:__pkg__"],
+)
