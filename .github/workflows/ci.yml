@@ -36,7 +36,7 @@ jobs:
             targets: >-
               //examples/... //test/... //third_party/debian/...
               //third_party/linux/... //tools/base/...
-              //test/bedrock:other_kernels
+              //test/bedrock:other_kernels //test/qemu:other_kernels
           # The tests of the harness in each sanitizer build.
           - name: guests-asan
             directory: .
