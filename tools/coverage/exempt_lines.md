@@ -26,6 +26,19 @@ program links. Write a `|` in a cell as `\|`.
 | `tools/agents/guard_main.cc` | `program.ok() ? CheckIsCurrent(*program) : program.status();` | a process can read its own /proc/self/exe |
 | `tools/agents/install_main.cc` | `ASSIGN_OR_RETURN(auto environment, ReadEnvironment());` | a process can read its own /proc/self/environ |
 | `checks/source_checks_main.cc` | `ABSL_FLAG(std::string, library` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
+| `bedrock/equivalence/check.cc` | `ASSIGN_OR_RETURN(Thread worker,` | pthread_create(3) fails only at the limit on threads |
+| `bedrock/equivalence/check.cc` | `reached.outside.contains(name);` | Reach has every name that a function calls, so all are reached; the line is there for when it does not |
+| `bedrock/equivalence/check.cc` | `is not compared` | Reach has every name that a function calls, so all are reached; the line is there for when it does not |
+| `bedrock/equivalence/ir.cc` | `switch (type->kind) {` | the switch names every Type::Kind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
+| `bedrock/equivalence/machine.cc` | `switch (target.kind) {` | the switch names every Target::Kind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
+| `bedrock/equivalence/machine.cc` | `default:` | of Step, whose caller Run does the other instructions itself, and Go has done the phis |
+| `bedrock/equivalence/machine.cc` | `an instruction out of its place` | of Step, whose caller Run does the other instructions itself, and Go has done the phis |
+| `bedrock/equivalence/mutants_main.cc` | `ASSIGN_OR_RETURN(bedrock::Thread worker,` | pthread_create(3) fails only at the limit on threads |
+| `bedrock/equivalence/solver.cc` | `ASSIGN_OR_RETURN(ProgramRun run,` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for want of memory or of descriptors |
+| `bedrock/equivalence/solver.h` | `operator!(const absl::Mutex &mutex)` | only a thread safety annotation names it, which no program evaluates |
+| `bedrock/equivalence/samples/before.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
+| `bedrock/equivalence/samples/now.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
+| `bedrock/equivalence/samples/predicates.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `tools/test_similarity/test_similarity_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
 | `tools/test_similarity/case_runs.cc` | `RunProgram(argv[0], argv, Capture::` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/test_similarity/case_runs.cc` | `Thread::Start({.name = "case"}, work)` | pthread_create(3) fails only at the limit on threads |

@@ -4,9 +4,9 @@ Small C++ libraries for programs that talk to Linux: system calls with typed
 descriptors, `absl::Status` helpers, child processes and `/proc`. They depend on
 Abseil. With them come the tools they are built with, for other projects to use
 too: a pinned LLVM toolchain, a clang-tidy lint, proofs of functions by
-crux-llvm, and tests that run as root in a virtual machine of their own. So do
-the [rules that russ's projects share](groundrules/README.md), which every
-project that uses bedrock follows.
+crux-llvm, proofs that two versions of a program do the same, and tests that run
+as root in a virtual machine of their own. So do the [rules that russ's projects
+share](groundrules/README.md), which every project that uses bedrock follows.
 
 bedrock was part of [dircachefs](https://github.com/eatnumber1/dircachefs).
 
@@ -316,6 +316,13 @@ the pinned TLC, on a pinned JDK. A proof takes steps in a row; a model has what
 several threads do at the same time. `model.bzl`, beside it, has `broken_model`,
 which shows that a model finds a mistake. [formal](/formal/README.md) has
 bedrock's models, as an example.
+
+### The same as before
+
+`bedrock/equivalence` proves that a new version of C or C++ code does what the
+old one does, for every input. It was made for an update of zlib. [Its
+page](bedrock/equivalence/README.md) says how to use it and what it takes for
+granted.
 
 ### Tests in a virtual machine
 

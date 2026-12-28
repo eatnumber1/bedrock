@@ -1,0 +1,45 @@
+# What equivalence_test.cc compares the samples by.
+# shrink-only: no
+renamed old_name new_name
+inline only_now
+field struct.state 0 203:199
+field struct.state 1
+field struct.few 0 range 0 8
+field struct.guarded 0
+field struct.guarded 1 unless 0 7
+field struct.window 0 extent 100
+field struct.noted 1
+field struct.code 0 203:199
+new_member struct.state 2
+allocator struct.user 0 1 2
+allocator struct.window 2 1 2
+differs same_late_store struct.state 1 same_in 0
+differs same_lost_member struct.state 1 same_in 0
+differs same_but_note struct.noted 1 same_in 0 unless -1
+differs same_call_of_note struct.noted 1
+differs differs_note struct.noted 1 same_in 0 unless -1
+requires same_required not_empty
+requires with_requirement not_empty
+case same_case 0 0
+case same_case 0 1
+holds same_held in_the_data for.cond if.end
+holds differs_held in_the_data for.cond if.end
+requires sorts lengths
+case sorts each sym
+holds sorts lengths for.cond for.cond12
+holds sorts counting for.cond
+holds sorts sorting for.cond12
+follows sorts placed for.cond12
+apart sorts if.end
+requires sorts_ends apart_from_work
+case sorts_ends each sym
+holds sorts_ends apart_from_work for.cond for.cond13
+holds sorts_ends counting_ends for.cond
+holds sorts_ends sorting_ends for.cond13
+follows sorts_ends placed_ends for.cond13
+apart sorts_ends if.end
+requires counts apart_from_work
+case counts each sym
+holds counts counting_ends for.cond
+apart same_but_note return
+apart differs_note return
