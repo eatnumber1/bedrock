@@ -60,6 +60,17 @@ TEST(ShellInRules, PassesOneStatement) {
   }
 }
 
+TEST(ShellInRules, RefusesATargetThatIsAScript) {
+  for (std::string_view call :
+       {"sh_binary", "sh_library", "sh_test", "native.sh_test"}) {
+    EXPECT_THAT(RefusedIn("a/BUILD.bazel",
+                          absl::StrCat("# ", call, "()\n", call, "()\n")),
+                ElementsAre(StartsWith("a/BUILD.bazel:2: has a target that is "
+                                       "a shell script; ")))
+        << call;
+  }
+}
+
 TEST(ShellInRules, RefusesRunShell) {
   EXPECT_THAT(
       RefusedIn("a.bzl",

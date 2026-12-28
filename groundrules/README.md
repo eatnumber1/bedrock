@@ -238,7 +238,8 @@ Those of the whole tree are:
   approved it: "russ, " and the date;
 - `rule_links`: a rule file or AGENTS.md links a file that does not exist;
 - `shell_in_rules`: a genrule whose command is more than [one
-  statement](/docs/rules/style/cpp-over-shell.md), or a call of `run_shell`;
+  statement](/docs/rules/style/cpp-over-shell.md), a call of `run_shell`, or a
+  target that is a shell script (`sh_test` and its kind);
 - `source_checks_on`: the project's `.bazelrc` lacks the line given above;
 - `spdx_licenses`: a source that does not
   [name its licence](/docs/rules/licenses/spdx-licenses.md) on its first line.
