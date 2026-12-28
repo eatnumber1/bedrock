@@ -79,8 +79,8 @@ absl::btree_set<std::string> SizelessMacros(const StarlarkFiles &files) {
   // the projects that load them.
   absl::btree_set<std::string> macros = {
       "blocking_calls_test", "bounded_work_test", "exec_properties_test",
-      "guest_margin_test",   "memory_test",       "style_checks_test",
-      "verdict_test"};
+      "guest_margin_test",   "memory_test",       "shared_names_test",
+      "style_checks_test",   "verdict_test"};
   absl::btree_set<std::string> sized;
   for (const auto &[path, file] : files) {
     if (IsBuildFile(path)) continue;

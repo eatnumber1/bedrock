@@ -49,6 +49,15 @@ def refusal(what, fix, rule):
         fail(problem)
     return _join(what, fix, rule)
 
+def shared_names_refusal(name, target):
+    """Why shared_names_test refuses a target that the plain build cannot
+    have: Bazel would skip the test, and nobody would hear of it."""
+    return refusal(
+        "%s: %s is not compatible with the plain build" % (name, target),
+        "take it out of targets",
+        "tools/type_names/type_names.bzl, \"shared_names_test: targets\"",
+    )
+
 def style_constraint_refusal(name, constraint):
     """Why style_findings_here refuses a target_compatible_with that is no
     select(): it holds in every build or in none."""

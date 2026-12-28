@@ -217,6 +217,24 @@ two waits. It fails with the way to each loop, copy or recursion that has no
 maximum. `work_count_test` (`bedrock/testonly/work_count_test.bzl`) is a test
 that can ask how much one step really ran, in a number that hardly varies.
 
+### Two C++ types of one name
+
+If two types that are linked together have one name, the linker keeps the code
+of one template or inline function for both and says nothing, and the program
+corrupts its memory. The address sanitizer compares only variables. At the end
+of a BUILD file, this fails for two such types in what the file's targets link:
+
+```starlark
+load("@bedrock//tools/type_names:type_names.bzl", "shared_names_test")
+
+shared_names_test(name = "shared_names_test")
+```
+
+It compiles everything once more with debug information, borrowed libraries too,
+and compares the file, line and size of each type. It does not see functions,
+nor targets that nothing in the file links or that the plain build cannot have,
+such as one for `--config=asan` alone.
+
 ### Symbols that a program must not reference
 
 Some rules hold for a whole program, with every library that it links: no

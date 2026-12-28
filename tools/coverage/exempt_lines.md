@@ -30,6 +30,7 @@ program links. Write a `|` in a cell as `\|`.
 | `tools/test_similarity/case_runs.cc` | `RunProgram(argv[0], argv, Capture::` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/test_similarity/case_runs.cc` | `Thread::Start({.name = "case"}, work)` | pthread_create(3) fails only at the limit on threads |
 | `checks/wrap_binds_main.cc` | `ASSIGN_OR_RETURN(` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
+| `tools/type_names/type_names_main.cc` | `ASSIGN_OR_RETURN(` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/toolchain/toolchain_probe_main.cc` | `if (run.ok()) return *std::move(run);` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/toolchain/toolchain_probe_main.cc` | `return {.wait_status = -1` | as the row above |
 | `bedrock/unforked_memory.cc` | `ASSIGN_OR_RETURN(` | proved, and so tested by nothing else (docs/rules/style/proofs-instead-of-tests.md): `UnforkedMemoryProofTest.IsWholeOrAnError` has every mmap(2) that fails |
