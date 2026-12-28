@@ -142,6 +142,7 @@ BUILD_PROGRAMS = [
     "//third_party/debian:debian_root",
     "//third_party/debian:dpkg_status",
     "//third_party/debian:make_debian_tree",
+    "//third_party/linux:kernel_action",
     "//tools/blocking",
     "//tools/capture",
     "//tools/copy_file",

@@ -129,13 +129,12 @@ meet. Each option is in one fragment only. Build `:NAME_config` alone to try a
 fragment: it fails, naming the line, when Kconfig drops or changes an option
 a fragment sets or two fragments set one option, and the kernel action
 checks the same lines again on the `.config` it ends up with. `uml_kernel`
-is a wrapper of `linux_kernel(name, arch, tarball, fragments, base, kbuild,
-make_target, outputs, toolchain, extra_tools, patches)` (`linux.bzl`): `arch`
-is make's ARCH, `base` the make target that writes the starting `.config`
-(`defconfig`, `tinyconfig`), `kbuild` the package of the build's tools
-(`//third_party/debian`), `outputs`
-the files of the build tree to keep and `toolchain` the make arguments that
-name the compiler and linker. A QEMU kernel built from source is the same
+is a wrapper of `linux_kernel` (`linux.bzl`, whose attributes say what each is):
+`arch` is make's ARCH, `base` the make target that writes the starting `.config`
+(`defconfig`, `tinyconfig`), `outputs` the files of the build tree to keep and
+`toolchain` the make arguments that name the compiler and linker. Another module
+can call it, and can change the source first (`overlay`, `patches`, `added`,
+`edits`). A QEMU kernel built from source is the same
 rule with `arch = "x86_64"`, `base = "tinyconfig"`, fragments from
 `kernel_fragment`, `make_target = "bzImage"`, `LLVM=1` as its `toolchain`
 and the llvm binutils as `extra_tools` (`qemu_kernel.bzl`).
@@ -158,8 +157,9 @@ python3.13 with a tree of its own: `resolve_btfids` runs `scripts/bpf_doc.py`);
 `uml_toolenv_test` also lists every script the kernel could exec and requires
 its `#!` interpreter to be `/usr/bin/env` (which finds a wrapper by the PATH),
 `/bin/sh` or `/bin/bash`, the tree's: the build takes the execute permission off every
-other script (`_DEFANG`), so an absolute `#!/usr/bin/perl` fails and never
-runs a perl that the checks do not see. The actions are `debian_shell`s, so the
+other script (`MayStayExecutable` in `kernel_tree.h`), so an absolute `#!/usr/bin/perl` fails and never
+runs a perl that the checks do not see. The actions are `debian_shell`s that run
+one program, `kernel_action` (`kernel_tree.h`), so the
 Debian tree is at `/usr`, `/bin` and `/lib64`: bash, make's shell and
 `CONFIG_SHELL`, and the loader and glibc that run clang and the wrappers. What
 stays the host's is the kernel. The Debian packages are
