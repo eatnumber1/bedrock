@@ -66,7 +66,10 @@ class TreeChecksMainTest : public ::testing::Test {
 
   // The command over the checkout, as `bazel run` starts it.
   dcfs::ScriptOutcome Run(std::vector<std::string> args = {}) {
-    args.insert(args.begin(), shared_);
+    args.insert(
+        args.begin(),
+        {absl::StrCat("--buildifier=", dcfs::ScriptPathFromEnv("BUILDIFIER")),
+         shared_});
     return RunWithRoot(root_, args);
   }
 
@@ -117,6 +120,23 @@ TEST_F(TreeChecksMainTest, TheExceptionsAreReadFromTheCheckout) {
   dcfs::ScriptOutcome wrong = Run({"--exceptions=wrong.txt"});
   EXPECT_EQ(wrong.exit_code, 2);
   EXPECT_THAT(wrong.output, HasSubstr("wrong.txt: line 1 is not `PATH"));
+}
+
+TEST_F(TreeChecksMainTest, ABazelFileThatIsNotFormattedIsRefused) {
+  constexpr std::string_view kUnformatted =
+      "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+      "x = [ 'b' ]\n";
+  Add("a.bzl", kUnformatted);
+  Add("b.bzl",
+      "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+      "x = [\"b\"]\n");
+  // Not in a module below the root.
+  Add("nested/MODULE.bazel", kUnformatted);
+  dcfs::ScriptOutcome run = Run();
+  EXPECT_EQ(run.exit_code, 3);
+  EXPECT_EQ(run.output,
+            "a.bzl: is not as buildifier writes it; fix: run `bazel run "
+            "@bedrock//format`; see docs/rules/style/bazel-style.md\n");
 }
 
 TEST_F(TreeChecksMainTest, NoVerdictExitsTwo) {

@@ -1,7 +1,7 @@
 ---
 id: rule-bazel-dependency-lists
 kind: local
-mechanized: none
+mechanized: groundrules:bazel_format
 audience: [author, style-review]
 strength: rule
 section: 3
@@ -19,5 +19,4 @@ contain a single dependency.
 <!-- background -->
 
 Dependency lists: one per line, sorted (`:local`, `//`, `@`), elements
-indented 4 spaces (buildifier's format; no check runs buildifier yet,
-`//tools:format_test` covers C/C++ only).
+indented 4 spaces (buildifier's format).

@@ -35,7 +35,10 @@
 #include "checks/git_files.h"
 #include "checks/source_tree.h"
 #include "checks/tree_checks.h"
+#include "checks/tree_refusal.h"
+#include "format/bazel_files.h"
 #include "groundrules/refusal.h"
+#include "weakens/command_runner.h"
 #include "weakens/process_runner.h"
 
 // NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
@@ -47,6 +50,7 @@ ABSL_FLAG(std::string, exceptions, "",
 ABSL_FLAG(std::string, workspace, "",
           "The checkout to read (default: $BUILD_WORKSPACE_DIRECTORY, which "
           "`bazel run` sets).");
+ABSL_FLAG(std::string, buildifier, "", "The program (the BUILD file sets it).");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -93,6 +97,27 @@ absl::StatusOr<std::vector<groundrules::Exception>> Exceptions(
          << path << ": " << rows.status().message();
 }
 
+// The files of `tree`, the checkout at `root`, that buildifier would change.
+absl::StatusOr<groundrules::ProgramCheck> BazelFormat(
+    groundrules::CommandRunner &runner, const std::string &root,
+    const groundrules::SourceTree &tree) {
+  ASSIGN_OR_RETURN(std::vector<std::string> unformatted,
+                   groundrules::UnformattedBazelFiles(
+                       runner, absl::GetFlag(FLAGS_buildifier), root,
+                       groundrules::BazelFiles(tree)));
+  groundrules::ProgramCheck check = {.name = groundrules::kBazelFormat,
+                                     .refusals = {}};
+  for (const std::string &path : unformatted) {
+    check.refusals.push_back(
+        {.path = path,
+         .refusal = groundrules::Refusal(
+             groundrules::Phrase::About(path, "is not as buildifier writes it"),
+             groundrules::Phrase("run `bazel run @bedrock//format`"),
+             groundrules::Rule("docs/rules/style/bazel-style.md"))});
+  }
+  return check;
+}
+
 absl::StatusOr<std::vector<groundrules::Refusal>> Check(
     const std::vector<std::string_view> &shared_rules) {
   ASSIGN_OR_RETURN(auto environment, bedrock::ReadEnvironment());
@@ -108,8 +133,11 @@ absl::StatusOr<std::vector<groundrules::Refusal>> Check(
   groundrules::ProcessRunner runner(environment["PATH"]);
   ASSIGN_OR_RETURN(groundrules::SourceTree tree,
                    groundrules::ReadCheckout(root, runner));
-  return groundrules::TreeChecks(groundrules::WithoutNestedModules(tree),
-                                 shared, exceptions);
+  tree = groundrules::WithoutNestedModules(tree);
+  ASSIGN_OR_RETURN(groundrules::ProgramCheck bazel_format,
+                   BazelFormat(runner, root, tree));
+  return groundrules::TreeChecks(tree, shared, exceptions,
+                                 {std::move(bazel_format)});
 }
 
 }  // namespace

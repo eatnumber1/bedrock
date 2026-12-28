@@ -5,21 +5,32 @@
 #ifndef GROUNDRULES_CHECKS_TREE_CHECKS_H_
 #define GROUNDRULES_CHECKS_TREE_CHECKS_H_
 
+#include <string_view>
 #include <vector>
 
 #include "checks/exceptions.h"
 #include "checks/source_tree.h"
+#include "checks/tree_refusal.h"
 #include "groundrules/refusal.h"
 
 namespace groundrules {
 
-// What the checks refuse of `tree`, after `exceptions`. An exception for a file
+// What a check that runs a program found in the tree. The caller runs it, so
+// that the function below starts nothing.
+struct ProgramCheck {
+  std::string_view name;
+  std::vector<TreeRefusal> refusals;
+};
+
+// What the checks refuse of `tree`, after `exceptions`, those of `programs`
+// too. An exception for a file
 // that the tree does not have is refused too. `shared` has the rule files of
 // bedrock, which a link may name by their path there, as those of the
 // project.
 std::vector<Refusal> TreeChecks(const SourceTree &tree,
                                 const SourceTree &shared,
-                                const std::vector<Exception> &exceptions);
+                                const std::vector<Exception> &exceptions,
+                                std::vector<ProgramCheck> programs);
 
 }  // namespace groundrules
 
