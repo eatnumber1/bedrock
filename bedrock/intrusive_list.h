@@ -39,6 +39,9 @@ class IntrusiveList {
     last_ = &object;
   }
 
+  // The first, which stays. Null when the list is empty.
+  T *absl_nullable First() { return first_; }
+
   // Takes the first out. Null when the list is empty.
   T *absl_nullable Take() {
     T *first = first_;

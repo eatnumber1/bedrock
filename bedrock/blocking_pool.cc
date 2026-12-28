@@ -110,6 +110,13 @@ bool BlockingPool::Withdraw(Work &work) {
   return waiting_.Remove(work);
 }
 
+// With threads, one that begins a call leaves another asleep or on its way, and
+// Add wakes one that sleeps.
+bool BlockingPool::LacksThreads() {
+  absl::MutexLock lock(mutex_);
+  return !waiting_.empty() && coming_ == 0;
+}
+
 void BlockingPool::Run(absl_nonnull std::unique_ptr<Worker> worker) {
   // The umask is of the fs_struct, which threads share without this.
   absl::Status own_umask = syscalls::unshare(CLONE_FS);
