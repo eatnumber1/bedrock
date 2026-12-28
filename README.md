@@ -109,9 +109,11 @@ The toolchain, the lint, the proofs and the rules for guests run no program of
 the machine. What needs a shell, as the build of a kernel does, is a
 `debian_shell` (`third_party/debian/debian_shell.bzl`): it has a pinned Debian's
 programs at `/usr` and `/bin`. That takes a user namespace, as Bazel's own
-sandbox does. Each tool of LLVM, crux-llvm and z3 is started by a small static
-program, `third_party/llvm/launcher.h`, with the C library of `@llvm_release`.
-So an action that runs `@llvm_release//:bin/llvm-nm` also needs the target
+sandbox does. On BuildBuddy it runs in a virtual machine, because some of the
+containers there refuse one (`tools/user_namespace.bzl`). Each tool of LLVM,
+crux-llvm and z3 is started by a small static program,
+`third_party/llvm/launcher.h`, with the C library of `@llvm_release`. So an
+action that runs `@llvm_release//:bin/llvm-nm` also needs the target
 `@llvm_release//:llvm-nm`: the program, the launcher and the libraries.
 `//tools:run_program.bzl` is a genrule without a shell.
 
