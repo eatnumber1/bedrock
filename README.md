@@ -55,6 +55,7 @@ table says otherwise. The header has the details.
 | `assert_ok_and_assign` | `ASSERT_OK_AND_ASSIGN` |
 | `case_name` | `CaseName`, which names the instances of a `TEST_P` by their parameter's `name`, and `NamedInput`, a parameter of one value |
 | `files` | Reads, writes, lists and removes files. Also a device-mapper device (`dm_device.h`) |
+| `work_count` | How many blocks of code a thread has run, for a `work_count_test` |
 | `process` | Runs commands, and makes user namespaces |
 | `syscalls_extra` | Wrappers of the system calls that only tests make |
 | `process_in_call` | A child held at the start of a system call, as its `/proc` file shows it |
@@ -204,15 +205,16 @@ It fails with the path from the coroutine to the call. Three things to know:
 - **Some calls that may wait are accepted, each with its reason in that list**:
   a line of the log and the `close` of a descriptor's destructor are two.
 
+A call that has to block gives its reason in the code:
+`bedrock::BlockOnPurpose("why", [&] { ... })`.
+
 ### Coroutines that must not compute for long
 
 [`bounded_work_test`](tools/bounded/README.md) proves for a whole program that
 each of its coroutines runs no more than a fixed number of instructions between
 two waits. It fails with the way to each loop, copy or recursion that has no
-maximum.
-
-A call that has to block gives its reason in the code:
-`bedrock::BlockOnPurpose("why", [&] { ... })`.
+maximum. `work_count_test` (`bedrock/testonly/work_count_test.bzl`) is a test
+that can ask how much one step really ran, in a number that hardly varies.
 
 ### Symbols that a program must not reference
 
