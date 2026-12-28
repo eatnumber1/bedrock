@@ -79,16 +79,22 @@ class RunQemuFake : public testing::Test {
     std::string sh = absl::StrCat(tools.substr(0, tools.rfind('/')), "/sh");
     std::vector<std::string> argv = {sh, "-c", command};
     // The script runs without the knobs of the noisy job (DCFS_NOISY,
-    // DCFS_SEED), which every test of a noisy run has in its environment:
-    // what a test pins of the script's decisions is for the test to give in
-    // env_, not for the job to change.
+    // DCFS_SEED), which every test of a noisy run has in its environment, and
+    // without the shard of the test itself, which is not the script's: what a
+    // test pins of the script's decisions is for the test to give in env_, not
+    // for the job to change.
     absl::StatusOr<Environment> ambient = EnvironmentOfThisProcess();
     if (!ambient.ok()) {
       ADD_FAILURE() << "environment: " << ambient.status();
       return "";
     }
     std::vector<std::pair<std::string, std::string>> variables =
-        ambient->Without("DCFS_NOISY").Without("DCFS_SEED").Entries();
+        ambient->Without("DCFS_NOISY")
+            .Without("DCFS_SEED")
+            .Without("TEST_TOTAL_SHARDS")
+            .Without("TEST_SHARD_INDEX")
+            .Without("TEST_SHARD_STATUS_FILE")
+            .Entries();
     SpawnOptions options;
     options.environment = variables;
     options.replace_environment = true;
