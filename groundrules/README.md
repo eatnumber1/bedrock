@@ -157,6 +157,9 @@ Those of C, C++, shell and Python code are:
 - `unseeded_random`: a generator without a seed, or a read of `/dev/urandom` or
   the like, whose [failure nobody can
   repeat](/docs/rules/process/nonreproducible-failure-ratchet.md);
+- `wait_timeouts`: a `poll`, an `epoll_wait` or another wait that a timeout can
+  end, with no comment that says [what cannot
+  signal](/docs/rules/style/no-timers.md). It reads C and C++;
 - `waiting_loops`: a loop that sleeps or counts attempts, with no comment that
   says [who approved it](/docs/rules/style/no-retry-loops.md) or why nothing
   better can be known.

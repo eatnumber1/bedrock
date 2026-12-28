@@ -332,6 +332,7 @@ int cmd_waitheld(char *const args[], int count) {
     fds[k] = (struct pollfd){.fd = watch_pid(args[k == 0 ? 0 : 2], &gone[k]),
                              .events = POLLIN};
   for (int pause = 0; rc == -1; pause = kBetweenMs) {
+    /* cannot signal: a process that has gone to sleep on its I/O. */
     if (poll(fds, 2, pause) == -1 && errno != EINTR) {
       print_err(errno);
       rc = 2;

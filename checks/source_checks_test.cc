@@ -101,6 +101,7 @@ constexpr auto kBreaches = std::to_array<Breach>({
     {.check = "variant_tests",
      .path = "a_test.cc",
      .text = "TEST(A, B) { a(1); }\nTEST(A, C) { a(2); }\n"},
+    {.check = "wait_timeouts", .path = "a.c", .text = "poll(a, 1, ms);\n"},
     {.check = "waiting_loops", .path = "a.c", .text = "while (a) sleep(1);\n"},
 });
 

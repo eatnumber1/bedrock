@@ -160,6 +160,7 @@ absl::Status Guest::AwaitEvent() {
       {{.fd = console_, .events = POLLIN}, {.fd = child_, .events = POLLIN}}};
   auto &[console, child] = entries;
   ASSIGN_OR_RETURN(absl::Duration left, TimeLeft());
+  // cannot signal: a guest that hangs. The test's limit bounds the wait.
   absl::StatusOr<int> ready = syscalls::poll(entries, left);
   if (!ready.ok()) return OkIfErrno(ready.status(), EINTR);
   if (*ready == 0) {

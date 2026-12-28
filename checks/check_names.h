@@ -47,6 +47,7 @@ inline constexpr std::string_view kThirdPartyReadmes = "third_party_readmes";
 inline constexpr std::string_view kUnsafeBufferPragma = "unsafe_buffer_pragma";
 inline constexpr std::string_view kUnseededRandom = "unseeded_random";
 inline constexpr std::string_view kVariantTests = "variant_tests";
+inline constexpr std::string_view kWaitTimeouts = "wait_timeouts";
 inline constexpr std::string_view kWaitingLoops = "waiting_loops";
 inline constexpr std::string_view kWarningSuppressions = "warning_suppressions";
 
@@ -85,6 +86,7 @@ inline std::vector<std::string_view> CheckNames() {
           kUnsafeBufferPragma,
           kUnseededRandom,
           kVariantTests,
+          kWaitTimeouts,
           kWaitingLoops,
           kWarningSuppressions};
 }
