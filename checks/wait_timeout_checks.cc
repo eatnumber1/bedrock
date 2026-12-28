@@ -11,9 +11,8 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
-#include "absl/strings/ascii.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "checks/code_statements.h"
 #include "checks/comment_text.h"
 #include "groundrules/refusal.h"
 #include "re2/re2.h"
@@ -68,23 +67,6 @@ std::optional<size_t> TimeoutArgument(std::string_view name) {
   return wait->timeout;
 }
 
-// The arguments that `list`, the inside of a call's parentheses, holds.
-std::vector<std::string_view> Arguments(std::string_view list) {
-  std::vector<std::string_view> arguments;
-  int depth = 0;
-  size_t start = 0;
-  for (size_t at = 0; at < list.size(); ++at) {
-    if (absl::StrContains("({[", list[at])) ++depth;
-    if (absl::StrContains(")}]", list[at])) --depth;
-    if (list[at] == ',' && depth == 0) {
-      arguments.push_back(list.substr(start, at - start));
-      start = at + 1;
-    }
-  }
-  arguments.push_back(list.substr(start));
-  return arguments;
-}
-
 // Whether a wait with this `timeout` ends at once or by its event alone.
 bool IsNoTimeout(std::string_view timeout) {
   static const absl::NoDestructor<RE2> kNone(
@@ -134,25 +116,10 @@ std::optional<Use> UseAt(std::string_view code, std::string_view name,
   if (!IsCall(code.substr(0, begin), name)) return std::nullopt;
   use.end = dcfs::ClosingOffset(code, open, '(', ')').value_or(code.size());
   std::vector<std::string_view> arguments =
-      Arguments(code.substr(open + 1, use.end - open - 1));
+      CodeArguments(code.substr(open + 1, use.end - open - 1));
   size_t which = std::min(*timeout, arguments.size() - 1);
   if (IsNoTimeout(arguments[which])) return std::nullopt;
   return use;
-}
-
-int LineOf(std::string_view code, size_t at) {
-  return static_cast<int>(absl::c_count(code.substr(0, at), '\n')) + 1;
-}
-
-// Where the statement around `at` begins.
-size_t StatementBegin(std::string_view code, size_t at) {
-  size_t begin = code.substr(0, at).find_last_of(";{}");
-  begin = begin == std::string_view::npos ? 0 : begin + 1;
-  while (begin < at &&
-         absl::ascii_isspace(static_cast<unsigned char>(code[begin]))) {
-    ++begin;
-  }
-  return begin;
 }
 
 bool SaysWhy(std::string_view comment) {
@@ -160,20 +127,6 @@ bool SaysWhy(std::string_view comment) {
       R"(\b(?:cannot signal|unknowable):\s*\S|)"
       R"(\b[Tt]he caller's (?:timeout|deadline)\b)");
   return RE2::PartialMatch(comment, *kWhy);
-}
-
-// Whether a comment in the lines `first` to `last`, or in the lines of comment
-// directly above them, says why the wait may end by the clock.
-bool IsExplained(const CommentLines &comments, int first, int last) {
-  for (auto line = comments.lower_bound(first);
-       line != comments.end() && line->first <= last; ++line) {
-    if (SaysWhy(line->second.text)) return true;
-  }
-  for (int above = first - 1;; --above) {
-    auto line = comments.find(above);
-    if (line == comments.end() || !line->second.alone) return false;
-    if (SaysWhy(line->second.text)) return true;
-  }
 }
 
 }  // namespace
@@ -191,12 +144,11 @@ std::vector<Refusal> WaitTimeoutsExplained(std::string_view path,
     std::optional<Use> use =
         UseAt(code, name, code.size() - rest.size() - name.size());
     if (!use.has_value() ||
-        IsExplained(comments, LineOf(code, StatementBegin(code, use->begin)),
-                    LineOf(code, use->end))) {
+        StatementHasComment(comments, code, use->begin, use->end, SaysWhy)) {
       continue;
     }
     refusals.emplace_back(
-        Phrase::About(absl::StrCat(path, ":", LineOf(code, use->begin)),
+        Phrase::About(absl::StrCat(path, ":", LineOfOffset(code, use->begin)),
                       "a timeout can end this ", use->name,
                       ", and no comment says why"),
         Phrase("wait on the event with no timeout; if a timeout must stay, say "

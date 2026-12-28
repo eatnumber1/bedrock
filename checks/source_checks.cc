@@ -23,6 +23,7 @@
 #include "checks/source_tree.h"
 #include "checks/test_case_checks.h"
 #include "checks/text_checks.h"
+#include "checks/time_verdict_checks.h"
 #include "checks/wait_timeout_checks.h"
 #include "checks/waiting_loop_checks.h"
 #include "groundrules/refusal.h"
@@ -76,6 +77,14 @@ bool IsOurs(std::string_view path) { return !path.starts_with("third_party/"); }
 
 bool IsOurCompiledCode(std::string_view path) {
   return IsOurs(path) && (IsCxxFile(path) || path.ends_with(".c"));
+}
+
+// What a test runs to its verdict. The harness around it, in test/ too, ends a
+// hang by the clock.
+bool IsOurVerdictCode(std::string_view path) {
+  return IsOurCompiledCode(path) &&
+         (IsTest(path) || absl::StrContains(path, "/testonly/") ||
+          path.starts_with("test/qemu/guest/"));
 }
 
 // A page of docs/ is no list that a check reads.
@@ -182,6 +191,9 @@ std::vector<SourceCheck> Checks() {
       SourceCheck{.name = kStepNumbersInComments,
                   .run = StepNumbersInComments,
                   .reads = HasKnownComments},
+      SourceCheck{.name = kTimeVerdicts,
+                  .run = TimeVerdictsExplained,
+                  .reads = IsOurVerdictCode},
       SourceCheck{.name = kUnsafeBufferPragma,
                   .run = UnsafeBufferPragma,
                   .reads = IsReadByChecks},

@@ -246,6 +246,7 @@ void RaceRounds(std::string_view name, const std::string &path,
     ASSERT_OK_AND_ASSIGN(Round round, RunRound(path, buffer, chunk, chunks));
     ASSERT_THAT(round.slept, IsOk());
     EXPECT_EQ(round.bytes, chunk * chunks);
+    // lower bound: a sleep is never shorter than what was asked for
     EXPECT_GE(GuestMs(round.start, round.timer_end), kMsPerSecond);
     // The ranks are 1 and 2 in some order.
     EXPECT_EQ(round.read_rank + round.timer_rank, 3);
@@ -310,6 +311,7 @@ TEST_F(TimeTravelIowaitTest, AThirtySecondSleepCostsFewTimerInterrupts) {
   absl::PrintF("TT-SLEEP guest_s=%.1f host_s=%.3f timer_interrupts=%d\n",
                GuestMs(start, end) / kMsPerSecond,
                HostMs(start, end) / kMsPerSecond, interrupts);
+  // lower bound: a sleep is never shorter than what was asked for
   EXPECT_GE(GuestMs(start, end), kLongSleepSeconds * kMsPerSecond);
   EXPECT_LT(interrupts, kMaxSleepInterrupts);
 }
