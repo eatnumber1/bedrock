@@ -59,6 +59,9 @@ actions:
       - run: bazel run //commits:commit_subjects -- origin/main..HEAD || echo "FAILED commit_subjects" | tee -a /tmp/failed
       - run: bazel run //weakens:weakens_tool -- --base=origin/main --last=HEAD --config=weakens.conf || echo "FAILED weakens_tool" | tee -a /tmp/failed
       - run: git merge-base --is-ancestor HEAD origin/main || bazel run //grows:grows_tool -- --first="$(git rev-list --reverse origin/main..HEAD | head -1)" --last="$(git rev-parse HEAD)" || echo "FAILED grows_tool" | tee -a /tmp/failed
+      # Whether each new unit test catches a mistake of its own. It plants them in
+      # this checkout, so nothing else runs meanwhile.
+      - run: bazel run //tools/own_mistakes -- --base=origin/main || { git checkout -q .; echo "FAILED own_mistakes" | tee -a /tmp/failed; }
       # The harness and the library with each sanitizer.
       - run: bazel test --keep_going --build_tests_only --config=asan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests asan" | tee -a /tmp/failed
       - run: bazel test --keep_going --build_tests_only --config=ubsan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests ubsan" | tee -a /tmp/failed
