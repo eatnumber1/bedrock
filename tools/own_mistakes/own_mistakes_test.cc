@@ -46,6 +46,7 @@ class OwnMistakesTest : public ::testing::Test {
     Write("f00d", "f00d\n");
     Write("changed", "a/b_test.cc\n");
     Write("test", "//a:b_test\n");
+    Write("passed", "//a:b_test   PASSED in 0.1s\n");
     Write("files", "//a:b.cc\n//a:b_test.cc\n");
     Write("logs_at", absl::StrCat(tree_, "/logs\n"));
     Write("answers",
@@ -58,6 +59,7 @@ class OwnMistakesTest : public ::testing::Test {
           "kind('source\t0\tfiles\n"
           " query \t0\ttest\n"
           " build \t0\tnothing\n"
+          "--skip_incompatible_explicit_targets\t0\tpassed\n"
           " test \t3\tnothing\n"
           " info \t0\tlogs_at\n");
     WriteLog(2, "OK", "OK");

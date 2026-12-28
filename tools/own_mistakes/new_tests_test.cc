@@ -21,6 +21,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -59,6 +60,16 @@ class FakeTools : public groundrules::CommandRunner {
       built.push_back(code);
       return build(built.size(), code);
     }
+    bool is_first = !absl::StrContains(command, " --runs_per_test=");
+    if (argv[0] != "git" && argv[1] == "test" && is_first) {
+      groundrules::CommandResult result;
+      for (const std::string &word : argv) {
+        if (!word.starts_with("//")) continue;
+        auto [found, _] = passes.try_emplace(word, "PASSED in 0.1s");
+        absl::StrAppend(&result.output, word, "    ", found->second, "\n");
+      }
+      return result;
+    }
     if (argv[0] != "git" && argv[1] == "test") return Test(argv);
     for (const auto &[part, result] : answers) {
       if (absl::StrContains(command, part)) return result;
@@ -75,6 +86,9 @@ class FakeTools : public groundrules::CommandRunner {
   std::function<Cases(std::string_view target, int run, std::string_view code)>
       ends;
   groundrules::CommandResult tested = {.exit_code = 3};
+  // What Bazel says of a target before the mistakes, if it is not that it
+  // passed at once.
+  std::map<std::string, std::string> passes;
   std::vector<std::string> commands;
   std::vector<std::string> built;
   // The command that cannot be run, by its place from 1.
@@ -147,14 +161,17 @@ class FindUnprovenTest : public ::testing::Test {
         {"git show f00d:a/b_test.cc", {.output = "TEST(S, Old) { Old(); }\n"}},
         {"git show f00d:a/gone_test.cc",
          {.output = "TEST(S, Moved) { Moved(); }\n"}},
-        {"kind(cc_test, same_pkg_direct_rdeps(a/b_test.cc))",
+        {"git diff --unified=0 --no-renames f00d HEAD", {}},
+        {"tests(//...)",
+         {.output = "//a:b_test\n//a:c_test\n//a:guest_test\n"}},
+        {"let all = same_pkg_direct_rdeps(a/b_test.cc) in kind(cc_test, ",
          {.output = "WARNING: something\n//a:b_test\n"}},
         {"kind('source file', deps(//a:b_test, 2))",
          {.output = "//a:b.cc\n//a:b.h\n//a:b_test.cc\n//a:c.cc\n"
                     "//a:test_helper.h\n"}},
         {"rdeps(//..., kind('cc_library', "
          "same_pkg_direct_rdeps(set(//a:b.cc))), 1)",
-         {.output = "//a:b_test\n//a:c_test\n"}},
+         {.output = "//a:b_test\n//a:c_test\n//a:tool_bin\n"}},
         {"bazel info", {.output = absl::StrCat(tree_, "/logs\n")}},
     };
     // By default the new case and an old one catch the same mistake.
@@ -197,6 +214,20 @@ class FindUnprovenTest : public ::testing::Test {
     return FindUnproven(
         tools_, {.tree = tree_, .base = "main"},
         [&](std::string_view line) { said_.emplace_back(line); });
+  }
+
+  // Of the commands that Find() runs, one after the other.
+  void ExpectEachFailureIsTheResult() {
+    tools_.commands.clear();
+    ASSERT_THAT(Find(), IsOk());
+    size_t commands = tools_.commands.size();
+    for (size_t at = 1; at <= commands; ++at) {
+      tools_.commands.clear();
+      tools_.fails_at = at;
+      EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kAborted)) << at;
+      EXPECT_THAT(ReadFileToString(absl::StrCat(tree_, "/a/b.cc")),
+                  ::absl_testing::IsOkAndHolds(kCode));
+    }
   }
 
   std::string tree_ = absl::StrCat(
@@ -261,6 +292,23 @@ TEST_F(FindUnprovenTest, LeavesOutTheMistakesThatDoNotCompile) {
   EXPECT_THAT(said_, Contains("left out, as they do not compile: 1"));
 }
 
+TEST_F(FindUnprovenTest, LeavesOutMoreAndMoreAroundAnErrorThatStays) {
+  std::string code;
+  for (int line = 0; line < 30; ++line) absl::StrAppend(&code, "f(1);\n");
+  Write("a/b.cc", code);
+  tools_.build = [](size_t, std::string_view built) {
+    return groundrules::CommandResult{
+        .exit_code = absl::StrContains(built,
+                                       "\nf(1);\nf(1);\nf(1);\nf(1);\n"
+                                       "f(1);\nf(1);\nf(1);\nf(1);\n")
+                         ? 0
+                         : 1,
+        .output = "a/b.cc:15:1: error: no\n"};
+  };
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(tools_.built, SizeIs(5));
+}
+
 TEST_F(FindUnprovenTest, ADefaultThatDoesNotCompileLeavesTheOthersOfItsLine) {
   tools_.build = [](size_t build, std::string_view) {
     return groundrules::CommandResult{.exit_code = build == 1 ? 1 : 0,
@@ -286,7 +334,7 @@ TEST_F(FindUnprovenTest, ABuildThatNoMistakeBreaksIsAnError) {
 
 TEST_F(FindUnprovenTest, GivesUpOnABuildThatFailsAgainAndAgain) {
   std::string code;
-  for (int line = 0; line < 20; ++line) absl::StrAppend(&code, "f(1);\n");
+  for (int line = 0; line < 200; ++line) absl::StrAppend(&code, "f(1);\n");
   Write("a/b.cc", code);
   tools_.build = [](size_t, std::string_view) {
     return groundrules::CommandResult{.exit_code = 1,
@@ -411,20 +459,12 @@ TEST_F(FindUnprovenTest, EveryCaseOfAFileWithoutABaseIsNew) {
   Answer("git show f00d:a/b_test.cc", {.exit_code = 128});
   ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
   ASSERT_THAT(unproven, SizeIs(2));
-  EXPECT_EQ(unproven[0].test, "S.Old");
+  EXPECT_EQ(unproven[1].test, "S.Old");
 }
 
 TEST_F(FindUnprovenTest, WhatFailsIsTheResultAndLeavesNoMistake) {
   Name("S.New");
-  ASSERT_THAT(Find(), IsOk());
-  size_t commands = tools_.commands.size();
-  for (size_t at = 1; at <= commands; ++at) {
-    tools_.commands.clear();
-    tools_.fails_at = at;
-    EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kAborted)) << at;
-    EXPECT_THAT(ReadFileToString(absl::StrCat(tree_, "/a/b.cc")),
-                ::absl_testing::IsOkAndHolds(kCode));
-  }
+  ExpectEachFailureIsTheResult();
 }
 
 TEST_F(FindUnprovenTest, AFileThatKeepsItsMistakesIsAnError) {
@@ -442,11 +482,135 @@ TEST_F(FindUnprovenTest, AFileThatKeepsItsMistakesIsAnError) {
   EXPECT_THAT(said_, Contains("mistakes planted: 5"));
 }
 
-TEST_F(FindUnprovenTest, ATestOfAGuestIsNotJudged) {
-  Answer("kind(cc_test, same_pkg_direct_rdeps(", {});
+TEST_F(FindUnprovenTest, AFileOfNoUnitTestIsNotJudged) {
+  Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)",
+         {.output = "//a:tool_bin\n"});
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(said_, ElementsAre("not judged, as no cc_test has it: "
+  EXPECT_THAT(said_, ElementsAre("not judged, as no unit test has it: "
                                  "a/b_test.cc"));
+}
+
+// a/guest_test.cc is in a guest, and //a:b_test uses the same code outside.
+class FindUnprovenInGuestTest : public FindUnprovenTest {
+ protected:
+  void SetUp() override {
+    FindUnprovenTest::SetUp();
+    Write("a/guest_test.cc", "TEST(G, New) { New(); }\n");
+    Answer("git diff --name-only",
+           {.output = "a/b.cc\na/guest_test.cc\na/daemon.cc\n"});
+    Answer("git show f00d:a/guest_test.cc", {.exit_code = 128});
+    Answer("let all = same_pkg_direct_rdeps(a/guest_test.cc)",
+           {.output = "//a:guest_test_bin\n"});
+    Answer("deps(//a:guest_test_bin, 2)", {.output = "//a:b.cc\n"});
+    Answer("rdeps(//...",
+           {.output = "//a:b_test\n//a:c_test\n//a:guest_test_bin\n"});
+    tools_.ends = [](std::string_view target, int run, std::string_view) {
+      std::string end = run == 1 ? "FAILED" : "OK";
+      if (target == "//a:guest_test") return Cases{{"G.New", end}};
+      return Cases{{target == "//a:b_test" ? "S.Old" : "C.Other", end}};
+    };
+  }
+};
+
+TEST_F(FindUnprovenInGuestTest, ItIsComparedWithTheTestsOutside) {
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_EQ(unproven[0].target, "//a:guest_test");
+  EXPECT_THAT(unproven[0].others, ElementsAre("C.Other", "S.Old"));
+  // The guest keeps its own limit, and only it is named as one.
+  EXPECT_THAT(
+      tools_.commands,
+      Contains(AllOf(HasSubstr("bazel test "), Not(HasSubstr("--test_timeout")),
+                     HasSubstr("=PLANTED_GUESTS=,//a:guest_test, --"))));
+}
+
+TEST_F(FindUnprovenInGuestTest, WithoutAChangeOfItsCodeTheProgramsInItCount) {
+  Write("a/daemon.cc", "f(1);\n");
+  Answer("deps(//a:guest_test_bin, 2)", {.output = "//a:c.cc\n"});
+  Answer("deps(//a:guest_test)",
+         {.output = "//a:c.cc\n//a:daemon.cc\n//test/qemu:run.cc\n"});
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(said_, Contains(HasSubstr("other tests of //a:daemon.cc")));
+  ExpectEachFailureIsTheResult();
+  tools_.fails_at = 0;
+  // It has none that changed.
+  Write("a/c.cc", "f(1);\n");
+  Answer("deps(//a:guest_test)", {.output = "//a:c.cc\n"});
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(said_, Contains(HasSubstr("other tests of //a:c.cc")));
+}
+
+TEST_F(FindUnprovenInGuestTest, IsComparedWithTheNearestFew) {
+  std::string programs = "//a:b_test\n//z:gone_test_bin\n";
+  std::string tests = "//a:guest_test\n//a:b_test\n";
+  for (int test = 0; test < 20; ++test) {
+    absl::StrAppend(&programs, "//0:t", test, "_test\n//0:g", test,
+                    "_test_bin\n");
+    absl::StrAppend(&tests, "//0:t", test, "_test\n//0:g", test, "_test\n");
+  }
+  Answer("rdeps(//...", {.output = programs});
+  Answer("tests(//...)", {.output = tests});
+  ASSERT_THAT(MakeDirectory(absl::StrCat(tree_, "/logs/0")), IsOk());
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(said_, Contains("not compared, as they are too many: 27 other "
+                              "tests of the same code"));
+  EXPECT_THAT(said_, Contains(HasSubstr("beside 14 other tests")));
+  EXPECT_THAT(tools_.commands,
+              Contains(AllOf(HasSubstr("bazel test "), HasSubstr("//a:b_test"),
+                             Not(HasSubstr("gone")))));
+}
+
+TEST_F(FindUnprovenTest, LeavesOutWhatDoesNotPassAsItIs) {
+  tools_.passes["//a:c_test"] = "SKIPPED";
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(said_, Contains(HasSubstr("beside 0 other tests")));
+  tools_.passes["//a:b_test"] = "FAILED in 0.1s";
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_,
+              Contains("not judged, as it does not pass here: //a:b_test"));
+}
+
+TEST_F(FindUnprovenTest, LeavesOutWhatTakesTooLong) {
+  tools_.passes["//a:c_test"] = "(cached) PASSED in 150.0s";
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(said_,
+              Contains("not compared, as it takes too long: //a:c_test"));
+  tools_.passes["//a:b_test"] = "PASSED in 300.0s";
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, Contains("not judged, as it takes too long: //a:b_test"));
+}
+
+TEST_F(FindUnprovenTest, CasesInPlaceOfOthersAreNotNew) {
+  Answer("git show f00d:a/b_test.cc", {.output = "TEST(S, Old) {}\n"
+                                                 "TEST(S, OldName) {}\n"});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(
+      said_, ElementsAre("not judged, as 1 other cases are gone: a/b_test.cc"));
+}
+
+TEST_F(FindUnprovenTest, TriesTheMistakesOfTheAddedLinesFirst) {
+  std::string code;
+  for (int line = 0; line < 1000; ++line) absl::StrAppend(&code, "f(1);\n");
+  Write("a/b.cc", code);
+  // Lines 500 to 502, each with one mistake.
+  Answer("git diff --unified=0",
+         {.output = "+++ b/a/b.cc\n@@ -499,0 +500,3 @@\n+a\n+b\n+c\n"});
+  EXPECT_THAT(Find(), IsOk());
+  ASSERT_THAT(tools_.built, SizeIs(1));
+  std::vector<std::string> lines = absl::StrSplit(
+      tools_.built[0].substr(tools_.built[0].find("#line 1\n")), '\n');
+  for (size_t line : {500U, 501U, 502U}) {
+    EXPECT_THAT(lines[line], HasSubstr("IsPlanted_("));
+  }
+  // And others, but not all.
+  EXPECT_THAT(lines, Contains("f(1);").Times(testing::Gt(500)));
+}
+
+TEST_F(FindUnprovenTest, ARangeWithoutANewCaseNeedsNoBuild) {
+  Answer("git show", {.output = "TEST(S, New) {}\nTEST(S, Old) {}\n"
+                                "TEST(S, Moved) {}\n"});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(tools_.commands, Not(Contains(HasSubstr("bazel"))));
 }
 
 TEST_F(FindUnprovenTest, ATestOfNoCodeIsNotJudged) {
@@ -486,6 +650,9 @@ TEST_F(FindUnprovenTest, WithoutAVerdictThereIsAnError) {
   Answer("git log", {});
   Answer("kind('source file'", {.output = "//a:b.cc\n"});
   Answer("git diff", {.output = "a/b.cc\na/b_test.cc\n"});
+  Answer("git diff --unified=0", {.output = "+++ \"a\n"});
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument));
+  Answer("git diff --unified=0", {});
   Answer("bazel info", {});
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
                                HasSubstr("no bazel-testlogs")));

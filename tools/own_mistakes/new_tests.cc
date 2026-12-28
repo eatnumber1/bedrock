@@ -27,6 +27,7 @@
 #include "bedrock/whole_file.h"
 #include "checks/test_cases.h"
 #include "re2/re2.h"
+#include "tools/coverage/diff_coverage.h"
 #include "tools/own_mistakes/case_outcomes.h"
 #include "tools/own_mistakes/catches_lines.h"
 #include "tools/own_mistakes/switched_mistakes.h"
@@ -39,8 +40,21 @@ using Names = absl::btree_set<std::string>;
 
 // chosen: a run of a small test takes a second on BuildBuddy, and 64 at once.
 constexpr size_t kMostMistakes = 400;
+// chosen: of all runs for a test file together, 2 minutes with 64 at once, and
+// if a range changes more than five such files, 10 minutes for them all.
+constexpr double kMostSeconds = 7680;
+constexpr size_t kFilesWithAll = 5;
+// chosen: with fewer, a new case may well catch none.
+constexpr size_t kFewMistakes = 60;
+// chosen: the tests that a new one is compared with, and those in guests, which
+// take 3 to 60 seconds.
+constexpr size_t kMostTests = 10;
+constexpr size_t kMostGuestTests = 4;
 // chosen: more than one leaves out the lines that the first errors hid.
 constexpr int kMostBuilds = 8;
+// chosen: most that does not compile is gone after two. Each build after these
+// leaves out the mistakes around an error, twice as far as the one before.
+constexpr int kExactBuilds = 3;
 
 bool IsTestFile(std::string_view path) {
   return absl::EndsWith(path, "_test.cc");
@@ -65,8 +79,34 @@ std::string SetOf(const Names &names) {
   return absl::StrCat("set(", absl::StrJoin(names, " "), ")");
 }
 
+// The programs among `expression` that are a unit test: a cc_test, and what a
+// qemu_cc_test runs in its virtual machine, which is NAME_bin.
+std::string ProgramsIn(std::string_view expression) {
+  return absl::StrCat("let all = ", expression,
+                      " in kind(cc_test, $all) + filter('_bin$', "
+                      "attr(testonly, 1, kind(cc_binary, $all)))");
+}
+
+bool RunsInAGuest(std::string_view program) {
+  return absl::EndsWith(program, "_bin");
+}
+
+// The test that runs `program`.
+std::string TestOf(std::string_view program) {
+  return std::string(absl::StripSuffix(program, "_bin"));
+}
+
 Names Lines(std::string_view output) {
   return absl::StrSplit(output, '\n', absl::SkipWhitespace());
+}
+
+// The names of the cases in `code`.
+Names CasesOf(std::string_view code) {
+  Names names;
+  for (const groundrules::TestCase &test : groundrules::ReadTestCases(code)) {
+    names.insert(absl::StrCat(test.suite, ".", test.name));
+  }
+  return names;
 }
 
 // One case, and the unit test it is in.
@@ -127,6 +167,14 @@ class Range {
       by_file[each.file].push_back(std::move(each.test));
     }
     std::vector<Unproven> unproven;
+    if (by_file.empty()) return unproven;
+    ASSIGN_OR_RETURN(std::string diff, Ask({"git", "diff", "--unified=0",
+                                            "--no-renames", base_, "HEAD"}));
+    ASSIGN_OR_RETURN(added_, ParseChangedLines(diff));
+    ASSIGN_OR_RETURN(tests_, Query("tests(//...)"));
+    most_seconds_ =
+        kMostSeconds * kFilesWithAll /
+        static_cast<double>(std::max(by_file.size(), kFilesWithAll));
     for (const auto &[file, tests] : by_file) {
       RETURN_IF_ERROR(JudgeFile(file, tests, unproven));
     }
@@ -170,88 +218,209 @@ class Range {
   }
 
   // The cases that the head has and the base has not, by their names: one that
-  // moved to another file is not new.
+  // moved to another file is not new. Not those of a file that has lost as many
+  // or more, which may be their old names, or cases that were merged.
   absl::StatusOr<std::vector<NewCase>> NewCases() {
     Names old;
-    std::vector<NewCase> cases;
+    Names now;
+    struct File {
+      Names old;
+      Names now;
+    };
+    absl::btree_map<std::string, File> files;
     for (const std::string &path : changed_) {
       if (!IsTestFile(path)) continue;
+      File &file = files[path];
       std::vector<std::string> show = {"git", "show",
                                        absl::StrCat(base_, ":", path)};
       ASSIGN_OR_RETURN(groundrules::CommandResult before, runner_->Run(show));
       // A file that is new has no text there.
-      if (before.exit_code == 0) {
-        for (const groundrules::TestCase &test :
-             groundrules::ReadTestCases(before.output)) {
-          old.insert(absl::StrCat(test.suite, ".", test.name));
-        }
-      }
+      if (before.exit_code == 0) file.old = CasesOf(before.output);
       absl::StatusOr<std::string> after = ReadFileToString(InTree(path));
-      // Nor has one that is gone.
-      if (absl::IsNotFound(after.status())) continue;
-      RETURN_IF_ERROR(after.status());
-      for (const groundrules::TestCase &test :
-           groundrules::ReadTestCases(*after)) {
-        cases.push_back(
-            {.test = absl::StrCat(test.suite, ".", test.name), .file = path});
+      // Nor has one that is gone here.
+      if (!absl::IsNotFound(after.status())) {
+        RETURN_IF_ERROR(after.status());
+        file.now = CasesOf(*after);
+      }
+      old.insert(file.old.begin(), file.old.end());
+      now.insert(file.now.begin(), file.now.end());
+    }
+    std::vector<NewCase> cases;
+    for (auto &[path, file] : files) {
+      absl::erase_if(file.now, [&](const std::string &test) {
+        return old.contains(test) || absl::StrContains(test, ".DISABLED_");
+      });
+      absl::erase_if(file.old, [&](const std::string &test) {
+        return now.contains(test);
+      });
+      if (file.now.empty()) continue;
+      if (file.old.size() >= file.now.size()) {
+        say_(absl::StrCat("not judged, as ", file.old.size(),
+                          " other cases are gone: ", path));
+        continue;
+      }
+      for (const std::string &test : file.now) {
+        cases.push_back({.test = test, .file = path});
       }
     }
-    std::erase_if(cases, [&](const NewCase &each) {
-      return old.contains(each.test) ||
-             absl::StrContains(each.test, ".DISABLED_");
-    });
     return cases;
   }
 
-  // The files that the unit test tests: of those that it uses directly, the
-  // ones that the range changes. If it changes none, those with the name of the
-  // test, or all.
-  absl::StatusOr<Names> ProductFiles(const std::string &target) {
+  // The files of code among `expression`.
+  absl::StatusOr<Names> CodeIn(std::string_view expression) {
     ASSIGN_OR_RETURN(Names files,
-                     Query(absl::StrCat("kind('source file', deps(", target,
-                                        ", 2)) intersect //...:*")));
+                     Query(absl::StrCat("kind('source file', ", expression,
+                                        ") intersect //...:*")));
     absl::erase_if(
         files, [](const std::string &label) { return !IsProductFile(label); });
-    Names changed;
+    return files;
+  }
+
+  Names Changed(Names files) const {
+    absl::erase_if(files, [&](const std::string &label) {
+      return !changed_.contains(PathOf(label));
+    });
+    return files;
+  }
+
+  // The files that the unit test tests: of those that it uses directly, the
+  // ones that the range changes. If it changes none, those of the programs that
+  // the guest has, such as a daemon. If it changes none of them, those that are
+  // used directly and have the name of the test, or all.
+  absl::StatusOr<Names> ProductFiles(const std::string &program,
+                                     const std::string &target) {
+    ASSIGN_OR_RETURN(Names files,
+                     CodeIn(absl::StrCat("deps(", program, ", 2)")));
+    if (Names changed = Changed(files); !changed.empty()) return changed;
+    if (RunsInAGuest(program)) {
+      ASSIGN_OR_RETURN(Names all, CodeIn(absl::StrCat("deps(", target, ")")));
+      // Not the harness.
+      absl::erase_if(all, [](std::string_view label) {
+        return absl::StartsWith(label, "//test/");
+      });
+      if (Names changed = Changed(all); !changed.empty()) return changed;
+    }
     Names namesakes;
     for (const std::string &label : files) {
-      if (changed_.contains(PathOf(label))) changed.insert(label);
       std::string_view stem = label;
+      stem = stem.substr(stem.rfind(':'));
       stem = stem.substr(0, stem.rfind('.'));
-      if (absl::StrCat(stem, "_test") == target) namesakes.insert(label);
+      if (absl::EndsWith(target, absl::StrCat(stem, "_test"))) {
+        namesakes.insert(label);
+      }
     }
-    if (!changed.empty()) return changed;
     return namesakes.empty() ? files : namesakes;
+  }
+
+  // `target` and the next few unit tests that use one of `files` directly, and
+  // none that reads the source, such as a lint. Without `target`, if it does
+  // not run in this build.
+  absl::StatusOr<Names> TestsOf(const Names &files, const std::string &target) {
+    ASSIGN_OR_RETURN(
+        Names programs,
+        Query(ProgramsIn(absl::StrCat("rdeps(//..., kind('cc_library', "
+                                      "same_pkg_direct_rdeps(",
+                                      SetOf(files), ")), 1)"))));
+    std::vector<std::string> sorted(programs.begin(), programs.end());
+    // Those of the package first.
+    std::string package = target.substr(0, target.find(':') + 1);
+    absl::c_stable_partition(sorted, [&](std::string_view program) {
+      return absl::StartsWith(program, package);
+    });
+    Names users = {target};
+    size_t programs_left = kMostTests;
+    size_t guests_left = kMostGuestTests;
+    size_t left_out = 0;
+    for (const std::string &program : sorted) {
+      std::string test = TestOf(program);
+      if (test == target || !tests_.contains(test)) continue;
+      size_t &left = RunsInAGuest(program) ? guests_left : programs_left;
+      if (left == 0) {
+        ++left_out;
+        continue;
+      }
+      --left;
+      if (RunsInAGuest(program)) guests_.insert(test);
+      users.insert(test);
+    }
+    if (left_out > 0) {
+      say_(absl::StrCat("not compared, as they are too many: ", left_out,
+                        " other tests of the same code"));
+    }
+    return users;
+  }
+
+  // Takes out of `users` those that do not pass as they are, or not in this
+  // build, and the slowest until the rest can try kFewMistakes in the time that
+  // there is. Says how many they can try.
+  absl::StatusOr<size_t> KeepWhatThereIsTimeFor(const std::string &target,
+                                                Names &users) {
+    std::vector<std::string> command =
+        Bazel({"test", "--noshow_progress", "--keep_going", "--color=no",
+               "--test_output=summary", "--skip_incompatible_explicit_targets",
+               "--test_sharding_strategy=disabled", "--"});
+    command.insert(command.end(), users.begin(), users.end());
+    ASSIGN_OR_RETURN(groundrules::CommandResult result, runner_->Run(command));
+    static const absl::NoDestructor<RE2> kPassed(
+        R"((?m)^(//\S+) +(?:\(cached\) )?PASSED in ([\d.]+)s)");
+    std::string_view output = result.output;
+    std::string test;
+    double seconds = 0;
+    std::vector<std::pair<double, std::string>> costs;
+    double sum = 0;
+    while (RE2::FindAndConsume(&output, *kPassed, &test, &seconds)) {
+      // chosen: about what a machine needs besides.
+      costs.emplace_back(test == target ? 0 : seconds + 1, test);
+      sum += seconds + 1;
+    }
+    absl::c_sort(costs);
+    while (costs.size() > 1 && sum * kFewMistakes > most_seconds_) {
+      say_(absl::StrCat("not compared, as it takes too long: ",
+                        costs.back().second));
+      sum -= costs.back().first;
+      costs.pop_back();
+    }
+    users.clear();
+    for (const auto &[cost, user] : costs) users.insert(user);
+    return static_cast<size_t>(most_seconds_ / std::max(sum, 1.0));
   }
 
   absl::Status JudgeFile(const std::string &file,
                          const std::vector<std::string> &tests,
                          std::vector<Unproven> &unproven) {
-    ASSIGN_OR_RETURN(Names targets,
-                     Query(absl::StrCat("kind(cc_test, same_pkg_direct_rdeps(",
-                                        file, "))")));
-    if (targets.empty()) {
-      say_(absl::StrCat("not judged, as no cc_test has it: ", file));
+    ASSIGN_OR_RETURN(
+        Names programs,
+        Query(ProgramsIn(absl::StrCat("same_pkg_direct_rdeps(", file, ")"))));
+    auto program = absl::c_find_if(programs, [&](const std::string &each) {
+      return tests_.contains(TestOf(each));
+    });
+    if (program == programs.end()) {
+      say_(absl::StrCat("not judged, as no unit test has it: ", file));
       return absl::OkStatus();
     }
-    const std::string &target = *targets.begin();
-    ASSIGN_OR_RETURN(Names files, ProductFiles(target));
+    std::string target = TestOf(*program);
+    ASSIGN_OR_RETURN(Names files, ProductFiles(*program, target));
     if (files.empty()) {
       say_(absl::StrCat("not judged, as it uses no code directly: ", target));
       return absl::OkStatus();
     }
-    // The unit tests that use the same files directly, and none that reads
-    // the source, such as a lint.
-    ASSIGN_OR_RETURN(
-        Names users,
-        Query(absl::StrCat("kind(cc_test, rdeps(//..., kind('cc_library', "
-                           "same_pkg_direct_rdeps(",
-                           SetOf(files), ")), 1))")));
-    users.insert(target);
+    guests_.clear();
+    if (RunsInAGuest(*program)) guests_.insert(target);
+    ASSIGN_OR_RETURN(Names users, TestsOf(files, target));
+    ASSIGN_OR_RETURN(size_t most, KeepWhatThereIsTimeFor(target, users));
+    if (!users.contains(target)) {
+      say_(absl::StrCat("not judged, as it does not pass here: ", target));
+      return absl::OkStatus();
+    }
+    if (most < kFewMistakes) {
+      say_(absl::StrCat("not judged, as it takes too long: ", target));
+      return absl::OkStatus();
+    }
     say_(absl::StrCat(target, ": ", tests.size(), " new cases, beside ",
                       users.size() - 1, " other tests of ",
                       absl::StrJoin(files, " ")));
-    ASSIGN_OR_RETURN(CaseRecords records, PlantAll(files, users));
+    ASSIGN_OR_RETURN(CaseRecords records,
+                     PlantAll(files, users, std::min(most, kMostMistakes)));
     for (const std::string &test : tests) {
       if (!records.contains(test)) {
         say_(absl::StrCat("not judged, as it does not pass: ", test));
@@ -272,7 +441,8 @@ class Range {
 
   // Plants the mistakes that are found in `files` and says what each case of
   // `users` did with each.
-  absl::StatusOr<CaseRecords> PlantAll(const Names &files, const Names &users) {
+  absl::StatusOr<CaseRecords> PlantAll(const Names &files, const Names &users,
+                                       size_t most) {
     PlantedFiles planted;
     size_t count = 0;
     for (const std::string &label : files) {
@@ -281,13 +451,7 @@ class Range {
       file.mistakes = FindMistakes(file.text);
       count += file.mistakes.size();
     }
-    // Every so many of them, so that they are of all the code.
-    size_t step = count / kMostMistakes + 1;
-    size_t at = 0;
-    for (auto &[path, file] : planted) {
-      std::erase_if(file.mistakes,
-                    [&](const SwitchedMistake &) { return at++ % step != 0; });
-    }
+    if (count > most) Thin(planted, most);
     absl::StatusOr<CaseRecords> records = RunPlanted(planted, users);
     // What comes next would judge the mistakes of a file that keeps them.
     absl::Status restored;
@@ -296,6 +460,37 @@ class Range {
     }
     RETURN_IF_ERROR(restored);
     return records;
+  }
+
+  // Leaves about `most` mistakes: those on lines that the range adds first, and
+  // of what are too many every so many, so that they are of all the code.
+  void Thin(PlantedFiles &planted, size_t most) const {
+    for (bool is_added : {true, false}) {
+      size_t count = 0;
+      auto each = [&](absl::FunctionRef<bool()> goes) {
+        for (auto &[path, file] : planted) {
+          absl::btree_set<int> added;
+          if (auto found = added_.find(path); found != added_.end()) {
+            for (const ChangedLine &line : found->second) {
+              added.insert(line.number);
+            }
+          }
+          std::erase_if(file.mistakes, [&](const SwitchedMistake &mistake) {
+            auto line = added.lower_bound(mistake.first_line);
+            bool on_added = line != added.end() && *line <= mistake.last_line;
+            return on_added == is_added && goes();
+          });
+        }
+      };
+      each([&] {
+        ++count;
+        return false;
+      });
+      size_t step = count / std::max<size_t>(most, 1) + 1;
+      size_t at = 0;
+      each([&] { return at++ % step != 0; });
+      most -= std::min(most, count / step);
+    }
   }
 
   // Leaves the mistakes in the files.
@@ -320,7 +515,9 @@ class Range {
       if (result.exit_code == 0) return RunAll(users);
       size_t dropped = 0;
       for (auto &[path, file] : planted) {
-        dropped += DropRefused(ErrorLines(result.output, path), file.mistakes);
+        dropped +=
+            DropRefused(ErrorLines(result.output, path),
+                        build < kExactBuilds ? 0 : 1 << build, file.mistakes);
       }
       if (dropped == 0) {
         return InternalErrorBuilder()
@@ -332,21 +529,25 @@ class Range {
            << "still does not build after " << kMostBuilds << " tries";
   }
 
-  // Takes out the mistakes at `lines`: on each line that has one, the returns
-  // of a default alone, which many types refuse, so that the others get another
-  // build. If no line has a mistake, the first one behind each goes: the
-  // compiler may name the start of what a mistake is in.
-  static size_t DropRefused(const absl::btree_set<int> &lines,
+  // Takes out the mistakes up to `around` lines from one of `lines`: at first,
+  // on each line that has one, the returns of a default alone, which many types
+  // refuse, so that the others get another build. If there is none, the next
+  // one on either side goes: the compiler may name the start of what a mistake
+  // is in, or a use of what is gone.
+  static size_t DropRefused(const absl::btree_set<int> &lines, int around,
                             std::vector<SwitchedMistake> &mistakes) {
     size_t before = mistakes.size();
     for (int line : lines) {
       auto is_there = [&](const SwitchedMistake &mistake) {
-        return mistake.first_line <= line && line <= mistake.last_line;
+        return mistake.first_line <= line + around &&
+               line - around <= mistake.last_line;
       };
-      size_t defaults =
-          std::erase_if(mistakes, [&](const SwitchedMistake &mistake) {
-            return is_there(mistake) && mistake.kind == MistakeKind::kDefault;
-          });
+      size_t defaults = 0;
+      if (around == 0) {
+        defaults = std::erase_if(mistakes, [&](const SwitchedMistake &mistake) {
+          return is_there(mistake) && mistake.kind == MistakeKind::kDefault;
+        });
+      }
       if (defaults == 0) std::erase_if(mistakes, is_there);
     }
     if (mistakes.size() != before) return before - mistakes.size();
@@ -354,7 +555,8 @@ class Range {
       auto behind = absl::c_find_if(mistakes, [&](const SwitchedMistake &one) {
         return one.first_line > line;
       });
-      if (behind != mistakes.end()) mistakes.erase(behind);
+      if (behind != mistakes.end()) behind = mistakes.erase(behind);
+      if (behind != mistakes.begin()) mistakes.erase(std::prev(behind));
     }
     return before - mistakes.size();
   }
@@ -416,12 +618,16 @@ class Range {
          "--test_summary=none", "--copt=-ferror-limit=0",
          // Also of the tests that pass, when another could not run.
          "--remote_download_regex=/test\\.log$",
-         // chosen: a mistake can make a test wait for ever, and a unit test
-         // takes less than a second.
-         "--test_timeout=15",
          // A shard has its log elsewhere.
          "--test_sharding_strategy=disabled",
-         absl::StrCat("--runs_per_test=", runs), "--"});
+         absl::StrCat("--runs_per_test=", runs)});
+    // chosen: a mistake can make a test wait for ever, and a unit test takes
+    // less than a second. A guest has a limit of its own.
+    if (guests_.empty()) command.emplace_back("--test_timeout=15");
+    // What the switches read (switched_mistakes.cc).
+    command.push_back(absl::StrCat("--test_env=PLANTED_GUESTS=,",
+                                   absl::StrJoin(guests_, ","), ","));
+    command.emplace_back("--");
     command.insert(command.end(), users.begin(), users.end());
     ASSIGN_OR_RETURN(groundrules::CommandResult result, runner_->Run(command));
     // A machine of BuildBuddy may take a crash of the test for one of its own
@@ -517,8 +723,12 @@ class Range {
   absl::FunctionRef<void(std::string_view)> say_;
   std::string base_;
   Names changed_;
+  ChangedLines added_;
+  Names tests_;  // all of the project
   std::vector<NamedMistake> named_;
-  int planted_ = 0;  // in the last build
+  double most_seconds_ = 0;  // for the runs of a test file
+  int planted_ = 0;          // in the last build
+  Names guests_;  // of the tests that are compared, those that run in one
 };
 
 }  // namespace

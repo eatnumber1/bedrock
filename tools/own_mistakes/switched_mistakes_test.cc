@@ -53,6 +53,7 @@ TEST(FindMistakesTest, FindsAPlaceForEachKind) {
 TEST(FindMistakesTest, FindsTheStatementsThatCanBeLeftOut) {
   EXPECT_THAT(Described("{\n  Do();\n  a->b.Do(c);\n  ++d;\n  continue;\n"
                         "  RETURN_IF_ERROR(e);\n  ASSIGN_OR_RETURN(f, g);\n"
+                        "  CO_ASSIGN_OR_RETURN(f, g);\n"
                         "  int h = i;\n}\n"),
               ElementsAre("line 2: `Do();` does not run",
                           "line 3: `a->b.Do(c);` does not run",

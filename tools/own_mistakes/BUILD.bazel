@@ -8,6 +8,7 @@ cc_library(
     name = "switched_mistakes",
     srcs = ["switched_mistakes.cc"],
     hdrs = ["switched_mistakes.h"],
+    visibility = ["//test/own_mistakes:__pkg__"],
     deps = [
         "//tools/style:cxx_text",
         "@absl//absl/algorithm:container",
@@ -91,6 +92,7 @@ cc_library(
         "//bedrock:status",
         "//bedrock:whole_file",
         "//checks:test_cases",
+        "//tools/coverage:diff_coverage_lib",
         "//weakens:command_runner",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
