@@ -11,6 +11,25 @@ package(default_testonly = 1)
 
 exports_files(["wrapper_calls.h"])  # //tools:wrap_binds_test
 
+cc_library(
+    name = "glob_match",
+    testonly = 1,
+    srcs = ["glob_match.cc"],
+    hdrs = ["glob_match.h"],
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "glob_match_test",
+    size = "small",
+    srcs = ["glob_match_test.cc"],
+    deps = [
+        ":glob_match",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The one ASSERT_OK_AND_ASSIGN for every test (the pinned Abseil has none).
 cc_library(
     name = "assert_ok_and_assign",

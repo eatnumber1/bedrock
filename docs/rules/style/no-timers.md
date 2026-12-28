@@ -67,7 +67,7 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
 - **Mechanically:** `tools/banned_symbols.txt` bans `sleep`, `usleep`,
   `nanosleep`, `clock_nanosleep`, `alarm`, `timer_create`, `timerfd_create`,
   `sqlite3_busy_timeout` and `sqlite3_busy_handler` in the shipped binary
-  (`//tools:banned_symbols_test`). A SQLite lock that is not free is an
+  (`//tools/banned_symbols:banned_symbols_test.bzl`). A SQLite lock that is not free is an
   immediate, clear error: one daemon owns a cache database (the `flock`
   `main.cc` takes), so a conflict is that check or a bug, never something to
   retry. `//tools/repo_shape` refuses a bare `sleep` in a `test/qemu/guest`

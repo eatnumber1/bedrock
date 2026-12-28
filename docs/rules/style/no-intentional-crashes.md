@@ -1,7 +1,7 @@
 ---
 id: rule-no-intentional-crashes
 kind: local
-mechanized: [//tools:banned_symbols_test, style_matcher:check_in_production, style_matcher:exit_after_failed_restore]
+mechanized: [//tools/banned_symbols:banned_symbols_test.bzl, style_matcher:check_in_production, style_matcher:exit_after_failed_restore]
 audience: [author, style-review, correctness]
 strength: rule
 section: 1.6b

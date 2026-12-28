@@ -1,0 +1,7 @@
+# What the program fixture.cc must not reference (banned_symbols.h).
+# shrink-only: no
+ban sleep | no timers
+ban realpath | no paths after startup
+allow tools/banned_symbols/_objs/* sleep via main | the test of an allowed use
+allow tools/banned_symbols/_objs/* realpath | the test of an allowed use
+input system needed:lib* | the C library, which bedrock's programs link
