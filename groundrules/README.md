@@ -189,6 +189,10 @@ Those of text are:
 
 Those of the whole tree are:
 
+- `bazel_format`: a BUILD, `MODULE.bazel` or `.bzl` file that is [not as
+  buildifier writes it](/docs/rules/style/bazel-style.md).
+  `bazel run @bedrock//format` formats them all. Leave a blank
+  line after the licence line, or it can move the licence off line 1;
 - `no_testonly_friends`: a class whose friend is [a template or a function of a
   file of tests](/docs/rules/style/no-test-only-things.md);
 - `repo_line_citations`: prose or a comment that cites a file of the project
@@ -229,7 +233,9 @@ exception](/docs/rules/style/no-exceptions.md) pass: each compile has
 
 A project whose own program reads its files can call `SourceChecks` of
 `@bedrock//checks:source_checks_lib` or `TreeChecks` of
-`@bedrock//checks:tree_checks_lib` instead.
+`@bedrock//checks:tree_checks_lib` instead. The second starts no program:
+`UnformattedBazelFiles` of `@bedrock//format:bazel_files` finds what
+`bazel_format` refuses, and its refusals are given to `TreeChecks`.
 
 ## The Weakens check
 

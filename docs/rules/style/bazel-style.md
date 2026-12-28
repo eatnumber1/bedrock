@@ -1,7 +1,7 @@
 ---
 id: rule-bazel-style
 kind: local
-mechanized: [groundrules:long_lines, groundrules:repository_rules_reproducible]
+mechanized: [groundrules:bazel_format, groundrules:long_lines, groundrules:repository_rules_reproducible]
 audience: [author, style-review]
 strength: rule
 section: 3
@@ -20,5 +20,6 @@ not exceed 80 columns.
 
 Bazel's BUILD style guide, as buildifier enforces it (1.1). BUILD, .bzl and
 .bazelrc lines are wrapped at 80 columns (`long_lines` of groundrules;
-buildifier does not wrap them). `repository_rules_reproducible` refuses a
+buildifier does not wrap them). `bazel run @bedrock//format` formats the BUILD,
+MODULE.bazel and .bzl files. `repository_rules_reproducible` refuses a
 repository rule that does not say that it is reproducible.

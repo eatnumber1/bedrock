@@ -10,7 +10,9 @@
 #include "absl/strings/str_cat.h"
 #include "checks/exceptions.h"
 #include "checks/source_tree.h"
+#include "checks/tree_refusal.h"
 #include "gmock/gmock.h"
+#include "groundrules/refusal.h"
 #include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
 
@@ -30,12 +32,13 @@ constexpr std::string_view kAspect =
 
 // The texts of what is refused of a project with `files`, with one shared rule
 // beside them.
-std::vector<std::string> Refused(
-    SourceTree::Files files, const std::vector<Exception> &exceptions = {}) {
+std::vector<std::string> Refused(SourceTree::Files files,
+                                 const std::vector<Exception> &exceptions = {},
+                                 std::vector<ProgramCheck> programs = {}) {
   files.try_emplace(".bazelrc", absl::StrCat(kLicence, kAspect));
   SourceTree shared({{"docs/rules/style/shared.md", "[gone](gone.md)\n"}});
-  return TextsOfRealRules(
-      TreeChecks(SourceTree(std::move(files)), shared, exceptions));
+  return TextsOfRealRules(TreeChecks(SourceTree(std::move(files)), shared,
+                                     exceptions, std::move(programs)));
 }
 
 TEST(TreeChecks, RunsTheChecksOfTheTreeAndOfEachFile) {
@@ -108,6 +111,22 @@ TEST(TreeChecks, LeavesOutWhatTheExceptionsAllow) {
   EXPECT_THAT(Refused({{"docs/rules/style/a.md", "Text.\n"}}, {links}),
               ElementsAre(StartsWith(
                   "docs/rules/style/a.md: breaks rule_links 0 time(s)")));
+}
+
+TEST(TreeChecks, TheExceptionsHoldForWhatAProgramFoundToo) {
+  auto found = [](std::string_view path) {
+    return TreeRefusal{
+        .path = std::string(path),
+        .refusal = Refusal(Phrase::About(path, "is wrong"), Phrase("mend it"),
+                           Rule("docs/rules/style/bazel-style.md"))};
+  };
+  Exception old = {
+      .path = "old.bzl", .reason = "why", .check = "bazel_format", .count = 1};
+  std::string text(kLicence);
+  EXPECT_THAT(Refused({{"new.bzl", text}, {"old.bzl", text}}, {old},
+                      {{.name = "bazel_format",
+                        .refusals = {found("new.bzl"), found("old.bzl")}}}),
+              ElementsAre(StartsWith("new.bzl: is wrong")));
 }
 
 TEST(TreeChecks, AnExceptionNamesAFile) {

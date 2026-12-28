@@ -919,6 +919,8 @@ cc_test(
         ":exceptions_lib",
         ":source_tree",
         ":tree_checks_lib",
+        ":tree_refusal",
+        "//groundrules:refusal",
         "//groundrules:refusal_testonly",
         "@absl//absl/strings",
         "@googletest//:gtest",
@@ -930,8 +932,14 @@ cc_test(
 cc_binary(
     name = "tree_checks",
     srcs = ["tree_checks_main.cc"],
-    args = ["$(rootpaths //:rules)"],
-    data = ["//:rules"],
+    args = [
+        "--buildifier=$(rootpath //format:buildifier)",
+        "$(rootpaths //:rules)",
+    ],
+    data = [
+        "//:rules",
+        "//format:buildifier",
+    ],
     features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
@@ -940,11 +948,14 @@ cc_binary(
         ":git_files",
         ":source_tree",
         ":tree_checks_lib",
+        ":tree_refusal",
         "//bedrock:environment",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock:whole_file",
+        "//format:bazel_files",
         "//groundrules:refusal",
+        "//weakens:command_runner",
         "//weakens:process_runner",
         "@absl//absl/base:nullability",
         "@absl//absl/flags:flag",
@@ -963,7 +974,11 @@ cc_test(
     name = "tree_checks_main_test",
     size = "small",
     srcs = ["tree_checks_main_test.cc"],
-    data = [":tree_checks"],
+    data = [
+        ":tree_checks",
+        "//format:buildifier",
+    ],
+    env = {"BUILDIFIER": "$(rootpath //format:buildifier)"},
     linkstatic = True,
     deps = [
         "//bedrock:span_of",

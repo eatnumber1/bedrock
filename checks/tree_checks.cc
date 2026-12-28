@@ -58,7 +58,8 @@ SourceTree With(const SourceTree &tree, const SourceTree &shared) {
 
 std::vector<Refusal> TreeChecks(const SourceTree &tree,
                                 const SourceTree &shared,
-                                const std::vector<Exception> &exceptions) {
+                                const std::vector<Exception> &exceptions,
+                                std::vector<ProgramCheck> programs) {
   std::vector<Refusal> refusals;
   for (const Exception &row : exceptions) {
     if (row.path == kEveryFile || tree.IsFile(row.path)) continue;
@@ -69,13 +70,17 @@ std::vector<Refusal> TreeChecks(const SourceTree &tree,
         Rule("docs/rules/process/test-weakening.md"));
   }
   SourceTree all = With(tree, shared);
+  std::vector<ProgramCheck> checks = std::move(programs);
   for (const TreeCheck &check : kChecks) {
+    checks.push_back({.name = check.name, .refusals = check.run(all)});
+  }
+  for (ProgramCheck &check : checks) {
     absl::btree_map<std::string, std::vector<Refusal>> found;
     // A file with a row is asked for even if nothing is found in it.
     for (const Exception &row : exceptions) {
       if (row.check == check.name && tree.IsFile(row.path)) found[row.path];
     }
-    for (TreeRefusal &refusal : check.run(all)) {
+    for (TreeRefusal &refusal : check.refusals) {
       // What the shared files break is bedrock's own to mend.
       if (shared.IsFile(refusal.path) && !tree.IsFile(refusal.path)) continue;
       found[refusal.path].push_back(std::move(refusal.refusal));
