@@ -1,8 +1,11 @@
 // Known-bad input of banned_std.query.
 #include <chrono>
+#include <condition_variable>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <set>
+#include <shared_mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -33,6 +36,26 @@ long double BadParseLongDouble(const std::string &text) { return std::stold(text
 
 int BadAdd(int a, int b) { return a + b; }
 auto bad_bound = std::bind(BadAdd, 1, std::placeholders::_1);  // HIT
+
+std::condition_variable bad_condition;  // HIT
+std::condition_variable_any bad_any_condition;  // HIT
+
+void BadLocks() {
+  std::timed_mutex timed;  // HIT
+  std::shared_mutex shared;  // HIT
+  std::shared_timed_mutex shared_timed;  // HIT
+  std::lock_guard<std::timed_mutex> guard(timed);  // HIT
+  std::unique_lock<std::shared_timed_mutex> unique(shared_timed);  // HIT
+  std::shared_lock<std::shared_mutex> reader(shared);  // HIT
+}
+
+void BadDeducedLocks() {
+  std::mutex mutex;  // HIT
+  std::recursive_mutex recursive;  // HIT
+  std::recursive_timed_mutex recursive_timed;  // HIT
+  std::lock_guard guard(mutex);  // HIT
+  std::scoped_lock scoped(recursive, recursive_timed);  // HIT
+}
 
 // A name spelled in a template argument, an alias or a return type is a use
 // of the type where it is spelled: the matcher reports that line.

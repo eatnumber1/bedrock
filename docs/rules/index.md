@@ -258,7 +258,8 @@
   must use Abseil instead of a libc string function.
 - [Banned std names](/docs/rules/style/banned-std-names.md): Code must not use
   `std::function`, `std::unordered_*`, `std::map`, `std::set`, `std::bind`,
-  `std::to_string`, `std::sto*` or `std::chrono`.
+  `std::to_string`, `std::sto*` or `std::chrono`. Code must not use a `std::`
+  mutex, a `std::` lock or a `std::` condition variable.
 - [Bazel comments](/docs/rules/style/bazel-comments.md): When the name of a
   Bazel target does not explain the Bazel target, the Bazel target must carry a
   comment. An unusual flag, a `--wrap` option or a shared list must carry a
@@ -589,6 +590,11 @@
   an author may keep the neighbour tests. A test suite should run an expensive
   setup once. A test must not observe an earlier test. When: You add a test
   whose setup another test has, or tests that boot a guest or fill a cache.
+- [One owner, not shared ownership](/docs/rules/style/shared-ownership.md): An
+  object should have a single owner. Code should pass a borrowed object as a
+  reference. Each use of shared ownership must carry a comment. The comment of
+  shared ownership must state the reason. An immutable object must not be the
+  reason of shared ownership.
 - [The signature says whether a call can fail](/docs/rules/style/signature-says-can-fail.md):
   The wrapper of a fallible syscall must return an `absl::Status` or a
   `StatusOr`. The wrapper of an infallible syscall must not return an

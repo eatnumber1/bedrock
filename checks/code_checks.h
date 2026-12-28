@@ -40,6 +40,12 @@ std::vector<Refusal> NodiscardOnStatus(std::string_view path,
 std::vector<Refusal> NodeHashWithoutReason(std::string_view path,
                                            std::string_view text);
 
+// A comment beside or above a std::shared_ptr, or what makes one, speaks of the
+// owners or of what is shared (docs/rules/style/shared-ownership.md). A use of
+// an alias of the type needs none. Whether the reason is good is for a reader.
+std::vector<Refusal> SharedOwnershipWithoutReason(std::string_view path,
+                                                  std::string_view text);
+
 // No generator is made without a seed, and nothing reads a source whose bytes
 // nobody can say beforehand, such as /dev/urandom. `path` may be a script too.
 // A file that needs such a number, as a key does, goes in the list of
