@@ -289,11 +289,15 @@ class Range {
     return command;
   }
 
-  absl::StatusOr<Names> Query(const std::string &query) {
-    ASSIGN_OR_RETURN(
-        std::string output,
-        Ask(Bazel({"query", "--noshow_progress", "--ui_event_filters=-info",
-                   "--output=label", query})));
+  // `options` are more words of the command, before the query.
+  absl::StatusOr<Names> Query(const std::string &query,
+                              const std::vector<std::string> &options = {}) {
+    std::vector<std::string> words = {"query", "--noshow_progress",
+                                      "--ui_event_filters=-info",
+                                      "--output=label"};
+    words.insert(words.end(), options.begin(), options.end());
+    words.push_back(query);
+    ASSIGN_OR_RETURN(std::string output, Ask(Bazel(std::move(words))));
     Names labels = Lines(output);
     // What Bazel says besides, such as a warning.
     absl::erase_if(labels, [](std::string_view line) {
@@ -441,14 +445,22 @@ class Range {
 
   // The proofs that are nearest to one of `files` in the graph of the build. If
   // they are too many, first those with the name of a file, then some of each
-  // kind, as those of one kind have names that begin alike.
+  // kind, as those of one kind have names that begin alike. Code that only the
+  // programs of a proof use, and not the module that it proves, does not count:
+  // each such proof would be built again, and could find nothing.
   absl::StatusOr<Names> ProofsOf(const Names &files) {
     Names nearest;
     for (int depth = kNearestProof; depth <= kFurthestProof; ++depth) {
+      std::string near =
+          absl::StrCat("rdeps(//..., ", SetOf(files), ", ", depth, ")");
       ASSIGN_OR_RETURN(
           Names proofs,
-          Query(absl::StrCat("kind(planted_proof_test, rdeps(//..., ",
-                             SetOf(files), ", ", depth, "))")));
+          Query(absl::StrCat("let proofs = kind(planted_proof_test, ", near,
+                             ") in kind(planted_proof_test, rdeps($proofs, "
+                             "filter('_module[.]bc$', labels(data, $proofs)) "
+                             "intersect ",
+                             near, ", 1))"),
+                {"--notool_deps"}));
       if (!nearest.empty() && proofs.size() > kMostProofs) break;
       nearest = std::move(proofs);
       if (nearest.size() > kMostProofs) break;
