@@ -180,6 +180,9 @@ needs a blocking call, the coroutine must pass the blocking call to
 `co::Blocking`. When a coroutine makes a blocking call on purpose, the coroutine
 must pass a reason to `bedrock::BlockOnPurpose`. [details](/docs/rules/style/no-blocking-in-coroutines.md)
 
+A coroutine must limit the work of the coroutine.
+[details](/docs/rules/style/bounded-work-in-coroutines.md)
+
 Only a coroutine library may define a promise type or an awaiter.
 [details](/docs/rules/style/one-coroutine-library.md)
 

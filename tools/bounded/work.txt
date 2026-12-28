@@ -1,0 +1,108 @@
+# What //tools/bounded:bounded_work_test takes on trust: functions whose work it
+# does not follow. calls.txt of //tools/blocking says how a NAME is read.
+#   never|NAME          it never does much, whatever it is given
+#   accept|NAME|REASON  it may, and is not reported all the same
+#   waits|NAME          neither, though a NAME that ends in * covers it
+# A name that is not here and has no body to read is reported, so that nothing
+# passes unread. A module adds its own list (bounded_work_test's `calls`).
+# shrink-only: no
+
+# The allocator.
+never|free
+never|operator delete
+accept|aligned_alloc|as malloc
+accept|calloc|as malloc
+accept|malloc|it may look for free memory for a while, and that is not measured
+accept|operator new|as malloc
+
+# libc. What it copies or searches is judged where the size is given.
+never|__cxa_atexit
+never|__cxa_pure_virtual
+never|__errno_location
+never|abort
+never|clock_gettime
+never|getpid
+never|gettimeofday
+never|pthread_getspecific
+never|pthread_key_create
+never|pthread_mutex_init
+never|pthread_self
+never|pthread_setspecific
+never|pthread_sigmask
+never|sched_getcpu
+never|std::chrono::steady_clock::now
+never|std::chrono::system_clock::now
+never|sysconf
+
+# The kernel. What it does for a call is the caller's to weigh, and
+# //tools/blocking looks for the calls that may wait.
+accept|syscall|the kernel's work, which //tools/blocking looks at
+accept|close|as syscall
+accept|eventfd_read|as syscall
+accept|eventfd_write|as syscall
+accept|fdatasync|as syscall
+accept|fsync|as syscall
+accept|fstat|as syscall
+accept|ioctl|as syscall
+accept|linkat|as syscall
+accept|madvise|as syscall
+accept|mmap|as syscall
+accept|munmap|as syscall
+accept|open|as syscall
+accept|openat|as syscall
+accept|poll|as syscall
+accept|pread|as syscall
+accept|preadv|as syscall
+accept|preadv2|as syscall
+accept|pwrite|as syscall
+accept|pwritev|as syscall
+accept|read|as syscall
+accept|readv|as syscall
+accept|renameat|as syscall
+accept|renameat2|as syscall
+accept|stat|as syscall
+accept|statx|as syscall
+accept|symlinkat|as syscall
+accept|unlinkat|as syscall
+accept|unshare|as syscall
+accept|write|as syscall
+accept|writev|as syscall
+
+# Abseil's locks spin for a bounded while, then sleep. //tools/blocking looks at
+# those. One that waits for a condition runs a function of the caller, so it is
+# not taken on trust.
+waits|absl::Mutex::Await*
+waits|absl::Mutex::LockWhen*
+waits|absl::Mutex::ReaderLockWhen*
+waits|absl::Mutex::WriterLockWhen*
+accept|absl::CondVar::*|a lock
+accept|absl::Mutex::*|a lock
+accept|absl::MutexLock::~MutexLock|a lock
+accept|absl::base_internal::SpinLock*|a lock
+
+# What it runs, it runs once in a process.
+accept|absl::base_internal::CallOnceImpl|once in a process
+accept|__cxa_guard_*|once in a process
+
+# A line of the log is cut at 15,000 bytes (log_internal::kLogMessageBufferSize).
+# What the sinks then do with it is not measured.
+accept|absl::log_internal::*|a line of the log, which has a maximum
+accept|absl::raw_log_internal::*|a line of the log, which has a maximum
+
+# Errors. Their text is a few names and numbers.
+accept|absl::Cord::*|the payload of an error
+accept|absl::Status::*|the text of an error
+accept|absl::StatusBuilder::*|the text of an error
+accept|absl::StatusCodeToString|the text of an error
+accept|absl::cord_internal::*|the payload of an error
+accept|absl::status_internal::*|the text of an error
+accept|bedrock::ErrnoToStatus|the text of an error
+accept|bedrock::StatusToErrno|the text of an error
+
+# What formats a number or a short name. A text of any length that is given to
+# it is not seen.
+accept|absl::StrAppend|the text of an error or of the log
+accept|absl::StrCat|the text of an error or of the log
+accept|absl::str_format_internal::*|the text of an error or of the log
+accept|std::__put_character_sequence|the text of an error or of the log
+accept|std::basic_ostream::*|the text of an error or of the log

@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Proves that coroutines do a bounded amount of work (README.md).
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:host_only.bzl", "NOT_SANITIZER_COMPATIBLE")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
+load("//tools/tidy_plugin:plugin.bzl", "PLUGIN_COPTS")
+
+exports_files(
+    ["work.txt"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "work_plugin",
+    srcs = ["work_plugin.cc"],
+    copts = PLUGIN_COPTS,
+    deps = ["@llvm_release//:plugin_api"],
+    alwayslink = True,
+)
+
+# Its undefined symbols are those of the clang that loads it.
+cc_binary(
+    name = "work_plugin.so",
+    # As //tools/tidy_plugin:tidy_plugin.so.
+    features = ["-fully_static_link"],
+    linkshared = True,
+    visibility = ["//visibility:public"],
+    deps = [":work_plugin"],
+)
+
+cc_library(
+    name = "bounded_work",
+    srcs = ["bounded_work.cc"],
+    hdrs = ["bounded_work.h"],
+    deps = [
+        "//bedrock:status",
+        "//tools/blocking:blocking_calls_lib",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "bounded",
+    srcs = ["bounded_work_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":bounded_work",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//tools/blocking:blocking_calls_lib",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "bounded_work_unit_test",
+    size = "small",
+    srcs = ["bounded_work_unit_test.cc"],
+    deps = [
+        ":bounded_work",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools/blocking:blocking_calls_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "programs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["programs_test.cc"],
+    data = [
+        "work.txt",
+        ":bounded",
+        ":work_plugin.so",
+        "//tools/bounded/testonly:calls.ll",
+        "//tools/bounded/testonly:plain_bc.bc",
+        "//tools/bounded/testonly:plain_report.txt",
+        "@llvm_release//:bin/clang",
+        "@llvm_release//:clang",
+    ],
+    env = {
+        "BITCODE": "$(rootpath //tools/bounded/testonly:plain_bc.bc)",
+        "BOUNDED": "$(rootpath :bounded)",
+        "CALLS": "$(rootpath //tools/bounded/testonly:calls.ll)",
+        "CLANG": "$(rootpath @llvm_release//:bin/clang)",
+        "PLUGIN": "$(rootpath :work_plugin.so)",
+        "REPORT": "$(rootpath //tools/bounded/testonly:plain_report.txt)",
+        "WORK": "$(rootpath work.txt)",
+    },
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        "//bedrock:environment",
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()
