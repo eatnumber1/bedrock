@@ -1,7 +1,7 @@
 ---
 id: rule-test-each-behaviour-one-way
 kind: local
-mechanized: [groundrules:duplicate_tests, groundrules:variant_tests]
+mechanized: [groundrules:duplicate_tests, groundrules:variant_tests, //tools/own_mistakes:own_mistakes]
 audience: [author, style-review, correctness]
 strength: rule
 purpose: A duplicate costs time and upkeep but adds no protection (russ, 2026-12-22: "Yes to your guess.").
@@ -17,7 +17,8 @@ index_text: A behaviour is tested one way: two tests that cover the same behavio
 ---
 
 A test that lacks an own claim is a duplicate test. An author must not write a
-duplicate test. Only the cheapest check may make a claim. A single
+duplicate test. When a new test lacks an own planted mistake, the commit must
+carry a `Catches` line. Only the cheapest check may make a claim. A single
 parameterized test must cover the variants of a test. When an upstream test
 duplicates a dcfs test, the author must delete the dcfs test. When a dcfs test
 subsumes an upstream test, an author must not run the upstream test.
@@ -69,6 +70,25 @@ Tests that do the same and claim different things are
 its file. `variant_tests` refuses one that differs from another in its file
 only in values, unless a value that differs is what a check expects. Both read
 the text, so they miss a duplicate that is written in another way or is in
-another file, and they do not compare a test with a proof. For those,
-`//tools/test_similarity` lists the pairs worth reading, and a planted mistake
-tells which claims a test makes.
+another file.
+
+`//tools/own_mistakes` judges the unit tests that a change adds, by what they
+catch. It plants mistakes in the code that they test, and refuses a test if
+another one misses none of the mistakes that it catches. Merge the two, or show
+that they differ, with a line in the last paragraph of the commit's message:
+
+```text
+Catches: SUITE.CASE in FILE: `OLD` becomes `NEW`
+```
+
+The program then plants that mistake, and the test must fail while each of the
+others passes. It is the mistake above that shows that a test is no duplicate.
+russ, on 2026-12-28, chose "The presubmit refuses them" for new tests that may
+be duplicates, and asked that the program learn from these lines: "every time an
+author names a mistake, we implement support for that mistake in the tool". So
+if the mistake is of a kind that the program could make by itself, add the kind
+to `switched_mistakes.h`, with that line as its test.
+
+It does not judge a test that runs in a guest, and it does not compare a test
+with a proof. For those, `//tools/test_similarity` lists the pairs worth
+reading.
