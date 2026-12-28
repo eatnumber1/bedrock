@@ -93,6 +93,37 @@ absl::Status WriteIn(const std::string &directory, std::string_view name,
   return WriteStringToFile(absl::StrCat(directory, "/", name), text);
 }
 
+// Runs the test and gives the report of the guest: the exit status of the test.
+absl::StatusOr<int> RunReported(InitTools &tools,
+                                const std::vector<std::string> &arguments) {
+  if (arguments.empty()) {
+    return InvalidArgumentErrorBuilder() << "no test to run";
+  }
+  const std::string &test = arguments.front();
+  // Counted from where guest/init began, whose sampler ended with its root.
+  absl::StatusOr<std::string> base = ReadFileToString(kSystemdReclaimBase);
+  LogIfFailed(base, "the counters of reclaim at the boot");
+  std::string reclaim_base(
+      absl::StripAsciiWhitespace(base.ok() ? *base : "0 0"));
+  tools.Export("RECLAIM_BASE", reclaim_base);
+  std::vector<std::string> names = {"0"};
+  names.insert(names.end(), arguments.begin() + 1, arguments.end());
+  ASSIGN_OR_RETURN(
+      MemorySampler sampler,
+      MemorySampler::Start(tools, kMemoryLine, /*slow=*/false, names));
+
+  int status = absl::StartsWith(test, "/")
+                   ? tools.Run({test})
+                   : tools.Run({"/bin/sh", absl::StrCat("/tests/", test)});
+
+  for (const std::string &line :
+       MemoryLines(tools, sampler.LastLine(), reclaim_base)) {
+    Say(line);
+  }
+  SayKernelFailures(tools);
+  return status;
+}
+
 }  // namespace
 
 absl::Status InstallSystemdTest(const std::string &root,
@@ -130,34 +161,13 @@ absl::Status InstallSystemdTest(const std::string &root,
 }
 
 absl::Status RunUnderSystemd(const std::vector<std::string> &arguments,
-                             Environment environment) {
-  if (arguments.empty()) {
-    return InvalidArgumentErrorBuilder() << "no test to run";
-  }
-  const std::string &test = arguments.front();
-  InitTools tools(std::string(kInstalledPrograms), std::move(environment));
-  // Counted from where guest/init began, whose sampler ended with its root.
-  absl::StatusOr<std::string> base = ReadFileToString(kSystemdReclaimBase);
-  LogIfFailed(base, "the counters of reclaim at the boot");
-  std::string reclaim_base(
-      absl::StripAsciiWhitespace(base.ok() ? *base : "0 0"));
-  tools.Export("RECLAIM_BASE", reclaim_base);
-  std::vector<std::string> names = {"0"};
-  names.insert(names.end(), arguments.begin() + 1, arguments.end());
-  ASSIGN_OR_RETURN(
-      MemorySampler sampler,
-      MemorySampler::Start(tools, kMemoryLine, /*slow=*/false, names));
-
-  int status = absl::StartsWith(test, "/")
-                   ? tools.Run({test})
-                   : tools.Run({"/bin/sh", absl::StrCat("/tests/", test)});
-
-  for (const std::string &line :
-       MemoryLines(tools, sampler.LastLine(), reclaim_base)) {
-    Say(line);
-  }
-  SayKernelFailures(tools);
-  Say(status == 0 ? "ALL-TESTS-PASSED" : "TEST-FAILED");
+                             Environment environment,
+                             std::string_view programs) {
+  InitTools tools(std::string(programs), std::move(environment));
+  absl::StatusOr<int> status = RunReported(tools, arguments);
+  // The runner says of a verdict that is not there that the guest died.
+  if (!status.ok()) Say(absl::StrFormat("init: %v", status.status()));
+  Say(status.ok() && *status == 0 ? "ALL-TESTS-PASSED" : "TEST-FAILED");
   // Every unit stops before the machine restarts, which is long after the
   // console has sent the verdict. By its name: a test can put a systemctl of
   // its own first in PATH, which cuts the power instead.

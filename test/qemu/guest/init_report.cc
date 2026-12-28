@@ -52,6 +52,8 @@ MemorySampler::MemorySampler(pid_t pid, FileDescriptor announced,
 absl::StatusOr<MemorySampler> MemorySampler::Start(
     const InitTools &tools, std::string_view out, bool slow,
     const std::vector<std::string> &args) {
+  // One that an earlier sampler left would pass for this one's.
+  RETURN_IF_ERROR(OkIfErrno(BackingUnlinkat(DirFd::kCwd, out, 0), ENOENT));
   ASSIGN_OR_RETURN((auto [reader, writer]),
                    syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   std::vector<std::string> argv = {"mem_sampler", "--announce"};

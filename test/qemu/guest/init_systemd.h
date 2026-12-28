@@ -36,9 +36,12 @@ absl::Status InstallSystemdTest(const std::string &root,
 // program of the image, gives the report that guest/init gives of other guests,
 // and reboots. The other arguments are the names that the test's programs are
 // started by, for the memory sampler. The reboot takes the test's mounts down
-// as a real one does, so that the next boot sees a clean shutdown.
+// as a real one does, so that the next boot sees a clean shutdown. A test that
+// could not be run has failed, and the guest reboots all the same. `programs`
+// is the directory of the programs of the image.
 absl::Status RunUnderSystemd(const std::vector<std::string> &arguments,
-                             Environment environment);
+                             Environment environment,
+                             std::string_view programs);
 
 }  // namespace dcfs
 
