@@ -21,6 +21,7 @@
 #include "checks/source_checks.h"
 #include "checks/source_checks_on.h"
 #include "checks/source_tree.h"
+#include "checks/starlark_refusals.h"
 #include "checks/style_calls.h"
 #include "checks/test_tiers.h"
 #include "checks/testonly_friends.h"
@@ -45,8 +46,10 @@ std::vector<TreeCheck> Checks() {
       TreeCheck{.name = kCitedFiles, .run = CitedFiles},
       TreeCheck{.name = kCommentNames, .run = CommentNames},
       TreeCheck{.name = kExplicitTestTier, .run = ExplicitTestTier},
+      TreeCheck{.name = kFailTakesRefusals, .run = FailTakesRefusals},
       TreeCheck{.name = kKernelCitationForm, .run = KernelCitationForm},
       TreeCheck{.name = kNoTestonlyFriends, .run = NoTestonlyFriends},
+      TreeCheck{.name = kRefusalClause, .run = RefusalClause},
       TreeCheck{.name = kRepoLineCitations, .run = RepoLineCitations},
       TreeCheck{.name = kRuleLinks, .run = RuleLinks},
       TreeCheck{.name = kSourceChecksOn, .run = SourceChecksOn},

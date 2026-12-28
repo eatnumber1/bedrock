@@ -1,7 +1,7 @@
 ---
 id: rule-bazel-style
 kind: local
-mechanized: [groundrules:bazel_format, groundrules:long_lines, groundrules:repository_rules_reproducible]
+mechanized: [groundrules:bazel_format, groundrules:fail_takes_refusals, groundrules:long_lines, groundrules:refusal_clause, groundrules:repository_rules_reproducible]
 audience: [author, style-review]
 strength: rule
 section: 3
@@ -23,3 +23,9 @@ Bazel's BUILD style guide, as buildifier enforces it (1.1). BUILD, .bzl and
 buildifier does not wrap them). `bazel run @bedrock//format` formats the BUILD,
 MODULE.bazel and .bzl files. `repository_rules_reproducible` refuses a
 repository rule that does not say that it is reproducible.
+
+A macro says what is wrong with a call, how to fix it and which rule asks for it.
+A package whose macros do has a `refusals.bzl`, with a function `X_refusal` for
+each misuse, which returns `None` or `refusal(WHAT, FIX, RULE)`, and its macros
+pass only those to `fail()`: `refusal_clause` and `fail_takes_refusals` refuse
+anything else.
