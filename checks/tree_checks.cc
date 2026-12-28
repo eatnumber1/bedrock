@@ -43,6 +43,7 @@ std::vector<TreeCheck> Checks() {
       TreeCheck{.name = kBinaryFiles, .run = BinaryFiles},
       TreeCheck{.name = kCommentNames, .run = CommentNames},
       TreeCheck{.name = kExplicitTestTier, .run = ExplicitTestTier},
+      TreeCheck{.name = kKernelCitationForm, .run = KernelCitationForm},
       TreeCheck{.name = kNoTestonlyFriends, .run = NoTestonlyFriends},
       TreeCheck{.name = kRepoLineCitations, .run = RepoLineCitations},
       TreeCheck{.name = kRuleLinks, .run = RuleLinks},

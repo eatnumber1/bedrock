@@ -405,6 +405,9 @@
 - [Include what you use, enforced](/docs/rules/style/include-what-you-use.md): A
   Bazel target must not include the header of an indirect dependency. Code must
   not contain an unused include.
+- [How to cite the kernel](/docs/rules/style/kernel-citation-form.md): A kernel
+  citation must name the path and the version. A kernel citation should name the
+  symbol. A kernel citation must not name a line.
 - [Tests are load-agnostic](/docs/rules/style/load-agnostic-tests.md): The
   verdict of a test must not depend on the load or the speed of the host. A test
   must decide from a count of events or an event. A test may use a time only as

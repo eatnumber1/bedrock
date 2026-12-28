@@ -219,6 +219,9 @@ Those of the whole tree are:
 - `explicit_test_tier`: a test in a BUILD or .bzl file that does not give [its
   size and its timeout](/docs/rules/style/test-tiers.md), or a guest test
   that gives a timeout;
+- `kernel_citation_form`: prose or a comment that cites [a line of the
+  kernel](/docs/rules/style/kernel-citation-form.md), or a copy of the kernel
+  on a developer's machine;
 - `no_testonly_friends`: a class whose friend is [a template or a function of a
   file of tests](/docs/rules/style/no-test-only-things.md);
 - `repo_line_citations`: prose or a comment that cites a file of the project
