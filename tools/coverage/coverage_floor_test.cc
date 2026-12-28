@@ -191,11 +191,25 @@ TEST(JudgeCoverageTest, FailsForACountThatWentBelowZero) {
   ASSERT_OK_AND_ASSIGN(
       CoverageJudgement judgement,
       JudgeCoverage("SF:lib/a.cc\nDA:7,1\nBRDA:7,0,0,4294967295\n"
-                    "end_of_record\n",
+                    "BRDA:9,0,0,4294967295\nend_of_record\n",
                     "lib/ lines 0 branches 0", "", ""));
   EXPECT_FALSE(judgement.passed);
-  EXPECT_THAT(judgement.report,
-              HasSubstr("lib/a.cc:7 has a branch that ran 4294967295 times"));
+  EXPECT_THAT(
+      judgement.report,
+      AllOf(HasSubstr("lib/a.cc:7 has a branch that ran 4294967295 times"),
+            HasSubstr("lib/a.cc:9 has a branch that ran")));
+}
+
+// A model of refold's runs one branch five billion times.
+// No proof, and none tried: the report is a text of any length, which is split
+// into strings of any length.
+TEST(JudgeCoverageTest, TakesALargeCountThatItsLineHasToo) {
+  ASSERT_OK_AND_ASSIGN(
+      CoverageJudgement judgement,
+      JudgeCoverage("SF:lib/a.cc\nBRDA:7,0,0,4294967295\nDA:7,5000000000\n"
+                    "end_of_record\n",
+                    "lib/ lines 0 branches 0", "", "lib/a.cc\n"));
+  EXPECT_TRUE(judgement.passed) << judgement.report;
 }
 
 TEST(JudgeCoverageTest, RefusesAFloorThatItCannotRead) {
