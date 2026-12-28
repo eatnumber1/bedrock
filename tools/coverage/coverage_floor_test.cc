@@ -24,8 +24,10 @@ namespace bedrock {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
+using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -133,6 +135,15 @@ TEST(JudgeCoverageTest, FailsForASourceWithoutALine) {
   ASSERT_OK_AND_ASSIGN(judgement,
                        JudgeCoverage(kWithEmpty, kNamed, kNamed, kFiles));
   EXPECT_TRUE(judgement.passed) << judgement.report;
+}
+
+TEST(UnmeasuredNamesTest, AreThoseOfTheFloor) {
+  EXPECT_THAT(UnmeasuredNames("lib/ lines 1 branches 1\n"
+                              "unmeasured lib/plans/  # why\n"
+                              "unmeasured lib/a.cc\n"),
+              IsOkAndHolds(ElementsAre("lib/a.cc", "lib/plans/")));
+  EXPECT_THAT(UnmeasuredNames("lib/a.cc"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 TEST(JudgeCoverageTest, FailsForAnUnmeasuredNameThatNoFileNeeds) {

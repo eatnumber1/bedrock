@@ -218,3 +218,15 @@ jobs:
             "$(bazel info output_path)/_coverage/_coverage_report.dat" \
             "$PWD/$floor" "$RUNNER_TEMP/old_floor" "$RUNNER_TEMP/sources" |
             tee -a "$GITHUB_STEP_SUMMARY"
+      # On main the range is empty.
+      - name: Check that the tests run each changed line
+        if: ${{ !cancelled() && steps.buildbuddy.outputs.used == 'true' }}
+        run: |
+          bazel run --noshow_progress //tools/coverage:diff_coverage -- \
+            --base=origin/main \
+            --lcov="$(bazel info output_path)/_coverage/_coverage_report.dat" \
+            --prefix=bedrock/ --prefix=checks/ --prefix=commits/ \
+            --prefix=format/ --prefix=groundrules/ --prefix=grows/ \
+            --prefix=tools/ --prefix=weakens/ --namespace=bedrock \
+            --floor=tools/coverage/floor.txt \
+            --exemptions=tools/coverage/exempt_lines.md

@@ -62,4 +62,183 @@ cc_test(
     ],
 )
 
+cc_library(
+    name = "unchanged_lines_lib",
+    srcs = ["unchanged_lines.cc"],
+    hdrs = ["unchanged_lines.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "diff_coverage_lib",
+    srcs = ["diff_coverage.cc"],
+    hdrs = ["diff_coverage.h"],
+    deps = [
+        ":judge",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "git_range",
+    srcs = ["git_range.cc"],
+    hdrs = ["git_range.h"],
+    deps = [
+        ":diff_coverage_lib",
+        ":unchanged_lines_lib",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//weakens:process_runner",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "diff_coverage",
+    srcs = ["diff_coverage_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":diff_coverage_lib",
+        ":git_range",
+        ":judge",
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "unchanged_lines",
+    srcs = ["unchanged_lines_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":git_range",
+        ":unchanged_lines_lib",
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "unchanged_lines_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["unchanged_lines_test.cc"],
+    deps = [
+        ":unchanged_lines_lib",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "diff_coverage_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["diff_coverage_test.cc"],
+    deps = [
+        ":diff_coverage_lib",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "git_range_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["git_range_test.cc"],
+    deps = [
+        ":git_range",
+        ":unchanged_lines_lib",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+# The test is the fake git too, by a link of that name: linked whole, so that
+# it runs from there.
+cc_test(
+    name = "diff_coverage_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["diff_coverage_main_test.cc"],
+    data = [
+        ":diff_coverage",
+        ":unchanged_lines",
+    ],
+    env = {
+        "DIFF_COVERAGE": "$(rootpath :diff_coverage)",
+        "UNCHANGED_LINES": "$(rootpath :unchanged_lines)",
+    },
+    linkstatic = True,
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
 style_findings_here()

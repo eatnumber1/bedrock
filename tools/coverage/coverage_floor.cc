@@ -218,12 +218,6 @@ std::string LoweredFrom(const Floor &old_floor, const Floor &floor) {
   return faults;
 }
 
-// Whether `name`, of a floor's unmeasured, stands for `file`.
-bool StandsFor(std::string_view name, std::string_view file) {
-  return name == file ||
-         (absl::EndsWith(name, "/") && absl::StartsWith(file, name));
-}
-
 bool IsMeasured(std::string_view file, const Report &report) {
   auto found = report.files.find(file);
   return found != report.files.end() && found->second.lines > 0;
@@ -242,7 +236,7 @@ std::string UnmeasuredFaults(std::string_view sources, const Floor &floor,
                   });
     if (!counts || IsMeasured(file, report)) continue;
     auto name = absl::c_find_if(floor.unmeasured, [&](std::string_view each) {
-      return StandsFor(each, file);
+      return NameStandsFor(each, file);
     });
     if (name != floor.unmeasured.end()) {
       needed.insert(*name);
@@ -262,6 +256,18 @@ std::string UnmeasuredFaults(std::string_view sources, const Floor &floor,
 }
 
 }  // namespace
+
+absl::StatusOr<std::vector<std::string>> UnmeasuredNames(
+    std::string_view floor) {
+  ASSIGN_OR_RETURN(Floor parsed, ParseFloor(floor));
+  return std::vector<std::string>(parsed.unmeasured.begin(),
+                                  parsed.unmeasured.end());
+}
+
+bool NameStandsFor(std::string_view name, std::string_view file) {
+  return name == file ||
+         (absl::EndsWith(name, "/") && absl::StartsWith(file, name));
+}
 
 absl::StatusOr<CoverageJudgement> JudgeCoverage(std::string_view lcov,
                                                 std::string_view floor,
