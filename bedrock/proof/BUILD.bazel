@@ -9,7 +9,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
-load(":crux.bzl", "TARGETS", "crux_module", "crux_run")
+load(":crux.bzl", "TARGETS", "Z3", "crux_module", "crux_run")
 load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "planted", "proof")
 load(":verdict_test.bzl", "verdict_test")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
@@ -412,12 +412,18 @@ cc_library(
         "//bedrock:environment",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock:thread",
         "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/synchronization",
         "@absl//absl/time",
     ],
 )
@@ -441,13 +447,36 @@ cc_binary(
     ],
 )
 
+cc_binary(
+    name = "seeded_z3",
+    srcs = ["seeded_z3_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock:syscalls_process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 cc_test(
     name = "crux_run_test",
     size = "small",
     timeout = "short",
     srcs = ["crux_run_test.cc"],
+    data = [
+        ":seeded_z3",
+        Z3,
+        "@z3_prebuilt//:all",
+    ],
+    local_defines = ['Z3_PATH=\\"$(rootpath %s)\\"' % Z3],
     deps = [
         ":crux_run_lib",
+        "//bedrock:subprocess",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/status:status_matchers",
