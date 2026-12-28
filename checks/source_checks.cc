@@ -79,6 +79,9 @@ bool IsOurCompiledCode(std::string_view path) {
   return IsOurs(path) && (IsCxxFile(path) || path.ends_with(".c"));
 }
 
+// C has no status to return.
+bool IsOurCxx(std::string_view path) { return IsOurs(path) && IsCxxFile(path); }
+
 // What a test runs to its verdict. The harness around it, in test/ too, ends a
 // hang by the clock.
 bool IsOurVerdictCode(std::string_view path) {
@@ -149,6 +152,9 @@ std::vector<SourceCheck> Checks() {
           .name = kDebugLogging, .run = DebugLogging, .reads = IsReadByChecks},
       SourceCheck{
           .name = kDuplicateTests, .run = DuplicateTests, .reads = IsTest},
+      SourceCheck{.name = kErrnoOutsideWrappers,
+                  .run = ErrnoOutsideWrappers,
+                  .reads = IsOurCxx},
       SourceCheck{.name = kFirstPersonInDocs,
                   .run = FirstPersonInDocs,
                   .reads = IsReferencePage},

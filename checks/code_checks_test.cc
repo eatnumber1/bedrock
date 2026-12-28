@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "checks/code_checks.h"
 
+#include <array>
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -73,6 +75,45 @@ const char *k = "DCHECK(x)";
 void f() { MYDCHECK(x); LOG(INFO) << 1; CHECK(x); VLOG(1); }
 )src")),
               IsEmpty());
+}
+
+// No proof, and none tried: what is read is found by regular expressions, and
+// crux-llvm has no stand-in for RE2.
+TEST(ErrnoOutsideWrappers, RefusesEachLineOfCodeThatUsesIt) {
+  EXPECT_THAT(
+      TextsOfRealRules(ErrnoOutsideWrappers("a/x.cc",
+                                            "#include <asm-generic/errno.h>\n"
+                  "#include <asm-generic/errno-base.h>\n"
+                                            "// errno is read\n"
+                                            "const char *k = \"errno\";\n"
+                                            "int ioctl_errno = errno_name;\n"
+                                            "int f() { return errno; }\n"
+                                            "void g() { errno = 0; }\n")),
+      ElementsAre(StartsWith("a/x.cc:6: uses errno"),
+                  StartsWith("a/x.cc:7: uses errno")));
+}
+
+// No proof, and none tried: what is read is found by regular expressions, and
+// crux-llvm has no stand-in for RE2.
+TEST(ErrnoOutsideWrappers, KnowsTheWrappersFromTheirTests) {
+  struct File {
+    std::string_view path;
+    size_t refusals;
+  };
+  for (const File &file : std::to_array<File>({
+           {.path = "bedrock/syscalls.cc", .refusals = 0},
+           {.path = "bedrock/syscalls_process.h", .refusals = 0},
+           {.path = "bedrock/backing_syscalls.cc", .refusals = 0},
+           {.path = "bedrock/testonly/syscalls_extra.cc", .refusals = 0},
+           {.path = "bedrock/syscalls_test.cc", .refusals = 1},
+           {.path = "bedrock/raw_syscalls.cc", .refusals = 1},
+           {.path = "bedrock/syscalls_proof/a.cc", .refusals = 1},
+       })) {
+    EXPECT_THAT(
+        TextsOfRealRules(ErrnoOutsideWrappers(file.path, "return errno;")),
+        SizeIs(file.refusals))
+        << file.path;
+  }
 }
 
 TEST(FixedArrays, RefusesALocalBufferSizedOnce) {
