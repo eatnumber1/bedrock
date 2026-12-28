@@ -17,6 +17,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/status.h"
+#include "checks/check_names.h"
 #include "groundrules/refusal.h"
 #include "grows/grows.h"
 
@@ -48,6 +49,9 @@ absl::StatusOr<Exception> ReadRow(int number, std::string_view line,
   if (row.reason.empty()) return WrongRow(number, line, "has no reason");
   if (!absl::c_linear_search(checks, row.check)) {
     return WrongRow(number, line, "names no check of groundrules");
+  }
+  if (absl::c_linear_search(ChecksWithoutExceptions(), row.check)) {
+    return WrongRow(number, line, "names a check that has no exceptions");
   }
   if (!absl::SimpleAtoi(fields.back(), &row.count) || row.count < 1) {
     return WrongRow(number, line, "has no count above zero");

@@ -120,8 +120,9 @@ parser/old.cc | why it stays for now | confession_comments | 2
 ```
 
 A row without a reason or with the name of no check fails, and so does a count
-that is higher than what the file has. `grows_tool`, below, guards what is
-added.
+that is higher than what the file has. So does any row for
+`absl_prefixed_status_macros`, which has no exceptions (russ, 2026-12-28).
+`grows_tool`, below, guards what is added.
 
 The checks of C and C++ code are:
 
