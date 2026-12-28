@@ -36,6 +36,7 @@ table says otherwise. The header has the details.
 | `clock_reading` | The time, or the errno of the failure to read it, in two registers |
 | `poll_timeout` | An `absl::Duration` as `poll(2)` takes it |
 | `dirents` | The walk over what `getdents64(2)` returns |
+| `unforked_memory` | Memory that a fork leaves out, for what the kernel writes to while other threads run |
 | `escape` | Bytes, such as a file's name, as printable text and back |
 | `intrusive_list` | A queue whose links are in its elements, so that it allocates nothing |
 | `span_of` | A `std::span` of a pointer and a count that a C interface gives |

@@ -26,3 +26,4 @@ program links. Write a `|` in a cell as `\|`.
 | `tools/test_similarity/test_similarity_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
 | `tools/test_similarity/case_runs.cc` | `RunProgram(argv[0], argv, Capture::` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/test_similarity/case_runs.cc` | `Thread::Start({.name = "case"}, work)` | pthread_create(3) fails only at the limit on threads |
+| `bedrock/unforked_memory.cc` | `ASSIGN_OR_RETURN(` | proved, and so tested by nothing else (docs/rules/style/proofs-instead-of-tests.md): `UnforkedMemoryProofTest.IsWholeOrAnError` has every mmap(2) that fails |

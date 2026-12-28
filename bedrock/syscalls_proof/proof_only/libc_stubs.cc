@@ -402,6 +402,11 @@ int LibcMsync(void *absl_nullable address, size_t count,
 int LibcMsync(void *absl_nullable address, size_t count, int flags) {
   return Done(CallOf(Libc::kMsync, address, count, flags));
 }
+int LibcMadvise(void *absl_nullable address, size_t count,
+                int advice) __asm__("madvise");
+int LibcMadvise(void *absl_nullable address, size_t count, int advice) {
+  return Done(CallOf(Libc::kMadvise, address, count, advice));
+}
 int LibcMincore(void *absl_nullable address, size_t count,
                 void *absl_nullable pages) __asm__("mincore");
 int LibcMincore(void *absl_nullable address, size_t count,
