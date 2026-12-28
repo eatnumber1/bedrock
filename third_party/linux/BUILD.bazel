@@ -5,6 +5,7 @@ load("//test/env:kernel.bzl", "KERNEL_RELEASES")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:user_namespace.bzl", "TEST_USER_NAMESPACE")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 load(":kernel_fragment.bzl", "kernel_fragment")
 load(":linux.bzl", "linux_prepared_tree_run", "uml_kernel")
@@ -466,6 +467,7 @@ cc_test(
         "TOOLS": "third_party/debian",
         "TREE": "$(rootpath //third_party/debian:trixie_host_tree)",
     },
+    exec_properties = TEST_USER_NAMESPACE,
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":kernel_tree",
