@@ -69,6 +69,12 @@ absl::StatusOr<TestOrigins> ParseOrigins(std::string_view queries) {
   for (auto &[test, origin] : origins) {
     origin.sources = TestSourcesOf(test, parts);
   }
+  if (absl::c_all_of(origins, [](const auto &origin) {
+        return origin.second.sources.empty();
+      })) {
+    return InvalidArgumentErrorBuilder()
+           << "the queries have no *_test.cc file of a test";
+  }
   return origins;
 }
 
