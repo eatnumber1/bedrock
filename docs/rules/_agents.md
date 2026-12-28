@@ -32,6 +32,7 @@ threads.
 
 ## What protects the product
 
+<!-- rule: style/proofs-instead-of-tests -->
 <!-- rule: style/test-first -->
 <!-- rule: process/test-weakening -->
 <!-- rule: style/never-lower-coverage -->

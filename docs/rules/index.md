@@ -347,9 +347,9 @@
   `EXPECT_*` instead of `ASSERT_*`. When a later check depends on a value, a
   test may check the value with `ASSERT_*`.
 - [Extend an existing test or write a new one](/docs/rules/style/extend-or-new-test.md):
-  When a behaviour is new, an author must write a new test. When a setup is new,
-  an author must write a new test. When an existing scenario lacks a check, an
-  author must extend the existing test.
+  When an unprovable behaviour is new, an author must write a new test. When a
+  setup is new, an author must write a new test. When an existing scenario lacks
+  a check, an author must extend the existing test.
 - [A failure that can happen is handled](/docs/rules/style/failure-handled.md):
   Code must handle each failure of a call. Code must not drop a failure with
   `IgnoreError()`, a `void` cast or `.value_or()`.
@@ -531,6 +531,12 @@
 - [Program output is absl::PrintF](/docs/rules/style/program-output.md): A
   program must print output with `absl::PrintF`, `absl::FPrintF`,
   `absl::SNPrintF` or `absl::StrFormat`.
+- [Proofs instead of tests](/docs/rules/style/proofs-instead-of-tests.md): When
+  a proof is possible, an author must write the proof instead of a test. When a
+  proof is impossible, an author may write a test. The comment of the test must
+  state each attempted proof and the reason. When a proof subsumes a test, an
+  author must delete the test. A failing proof is a failing test. When: You are
+  about to write a test, or read one that a proof could replace.
 - [Propagate with the short Abseil macros](/docs/rules/style/propagate-with-macros.md):
   Code must forward an error with `RETURN_IF_ERROR` or `ASSIGN_OR_RETURN`. Code
   must not use the `ABSL_` form of a status macro.

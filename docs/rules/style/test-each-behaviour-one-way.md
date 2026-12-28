@@ -46,4 +46,8 @@ test stays: it is fast, and it shows where a fault is. russ, 2026-12-28, to
 this proposal: "Agreed". Two tests with like names are often no such pair:
 the caller, the path into dcfs or the filesystem differs. Read both.
 
+**A proof comes before both.** A test that a proof subsumes goes, a unit test
+too ([proofs instead of
+tests](/docs/rules/style/proofs-instead-of-tests.md)).
+
 **Mechanically:** none yet.
