@@ -4,14 +4,16 @@
 load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:cc_shared_library.bzl", "cc_shared_library")
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_import", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_import", "cc_library", "cc_test")
 load("//checks:linked_licenses.bzl", "licenses")
 load("//third_party/debian:debian_packages.bzl", "debian_files")
 load("//tools:exported_headers.bzl", "exported_headers")
+load("//tools:remote_cpus.bzl", "remote_cpus")
 load("//tools:run_program.bzl", "run_program")
 load(":compile_flags_test.bzl", "command_line_judged", "flags_refused")
 load(":host_programs_test.bzl", "host_programs_found", "runs", "writes_script")
 load(":linked_licenses_test.bzl", "license_judged", "links_refused")
+load(":remote_cpus_test.bzl", "cpus_refused")
 
 # What host_programs.bzl has to find. They are manual, because the aspect
 # refuses them.
@@ -685,5 +687,60 @@ exported_headers(
     for name in [
         "a_library_with_its_headers",
         "a_library_with_a_directory",
+    ]
+]
+
+# What remote_cpus.bzl has to find. They are manual, because the aspect refuses
+# those that ask for CPUs alone.
+[
+    cc_test(
+        name = "a_test_" + name,
+        size = "small",
+        timeout = "short",
+        srcs = ["does_nothing.cc"],
+        exec_properties = properties,
+        tags = ["manual"],
+    )
+    for name, properties in [
+        (
+            "without_cpus",
+            {"EstimatedMemory": "1GB"},
+        ),
+        (
+            "with_cpus_alone",
+            {"EstimatedCPU": "4"},
+        ),
+        (
+            "with_units",
+            remote_cpus(4, 1024),
+        ),
+        (
+            "that_runs_with_cpus_alone",
+            {
+                "EstimatedComputeUnits": "4",
+                "test.EstimatedCPU": "4",
+            },
+        ),
+    ]
+]
+
+[
+    cpus_refused(
+        name = "cpus_of_a_test_" + name,
+        testonly = True,
+        names = names,
+        target = ":a_test_" + name,
+    )
+    for name, names in [
+        ("without_cpus", []),
+        (
+            "with_cpus_alone",
+            ["EstimatedCPU"],
+        ),
+        ("with_units", []),
+        (
+            "that_runs_with_cpus_alone",
+            ["test.EstimatedCPU"],
+        ),
     ]
 ]

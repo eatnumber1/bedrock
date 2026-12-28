@@ -13,8 +13,8 @@ task of more than 32 GiB: 16 units without a memory figure are refused. So
 the memory is a required argument.
 
 Every action that asks for CPUs does it through remote_cpus
-(//tools:remote_cpus_exec_properties_test fails the build graph on a rule
-that sets `EstimatedCPU` without `EstimatedComputeUnits`).
+(//checks:remote_cpus.bzl refuses a target that sets `EstimatedCPU` without
+`EstimatedComputeUnits`).
 """
 
 def remote_cpus(cpus, memory_mb):

@@ -6,7 +6,8 @@ Each target that a command builds, and each that it depends on, then has a step
 that fails for a file that a check refuses. A target that uses a program of the
 machine (host_programs.bzl), or whose flags let a warning pass
 (compile_flags.bzl), or that links what may not be shipped
-(linked_licenses.bzl), is refused before that. README.md says what is not read.
+(linked_licenses.bzl), or that asks for CPUs in a way that BuildBuddy passes
+over (remote_cpus.bzl), is refused before that. README.md says what is not read.
 """
 
 load(":compile_flags.bzl", "refused_flags")
@@ -18,6 +19,7 @@ load(
 )
 load(":linked_licenses.bzl", "Licenses", "linked_labels", "refused_links")
 load(":names_flag.bzl", "Names")
+load(":remote_cpus.bzl", "refused_cpus")
 
 SourceChecksInfo = provider(
     "What the checks read of a target.",
@@ -88,6 +90,10 @@ def _source_checks_impl(target, ctx):
         ctx,
         ctx.attr._licenses[Licenses],
         ctx.attr._not_shipped[Names].names,
+    ) + refused_cpus(
+        target.label,
+        ctx.rule.attr.tags,
+        getattr(ctx.rule.attr, "exec_properties", {}),
     )
     if refused:
         fail("\n".join(refused))
@@ -104,8 +110,9 @@ def _source_checks_impl(target, ctx):
 
 source_checks = aspect(
     doc = "Fails a target with a C or C++ file that a check refuses, or that " +
-          "uses a program of the host, whose flags let a warning pass, or " +
-          "that links what may not be shipped.",
+          "uses a program of the host, whose flags let a warning pass, that " +
+          "links what may not be shipped, or that asks for CPUs in a way " +
+          "that BuildBuddy passes over.",
     implementation = _source_checks_impl,
     # `bazel test --build_tests_only` names only the tests: their libraries are
     # reached from them.
