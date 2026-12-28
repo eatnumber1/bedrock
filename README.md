@@ -42,6 +42,7 @@ table says otherwise. The header has the details.
 | `sharded` | A table in parts that each have a lock, so that threads seldom wait for each other |
 | `sqlite` | SQLite with a status for each error: connections, cached statements, transactions, and whether a commit is on the disk |
 | `sqlite_files_at` | Has SQLite reach a database from its directory's descriptor, never by path |
+| `steady_map` | A hash table that grows a few entries at a time, so that no insertion takes long |
 | `span_of` | A `std::span` of a pointer and a count that a C interface gives |
 | `msan` | What the kernel wrote, for MemorySanitizer |
 | `concat` | `CONCAT`: two tokens pasted into one name |
