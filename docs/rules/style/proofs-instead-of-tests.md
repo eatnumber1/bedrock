@@ -58,4 +58,16 @@ What follows is an agent's reading, not russ's words.
 - **Test first holds.** Quote the failure of the proof on the unchanged code
   ([test first](/docs/rules/style/test-first.md)).
 
-**Mechanically:** none yet. The review asks each new test for its comment.
+**Mechanically:** `weakens_tool` refuses a range of commits that adds a C++ test
+case without the comment ([the Weakens
+check](/groundrules/README.md#the-weakens-check)). It looks for the words
+"no proof" and "tried", right above the case, or above the first `#include` for
+the whole file:
+
+```cpp
+// No proof: tried crux-llvm, which has no stand-in for RE2.
+```
+
+It does not see whether the reason is true, or whether anything was tried when
+the comment says that nothing was. The review reads that. Nor does it see a test
+in another language, or one that a project's own macro makes.

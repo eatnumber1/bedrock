@@ -305,6 +305,11 @@ Then only the message in the file is read, against what the whole range changes.
 A relative path is from the root of the project. In CI, fetch the whole history
 first: a shallow clone does not have the commit that the two sides share.
 
+It also refuses a range that adds a C++ test case without a comment that says
+why it is no proof, and what was tried ([proofs instead of
+tests](/docs/rules/style/proofs-instead-of-tests.md)). No line of a message
+answers for that. A case that the range renames or moves is not new.
+
 `weakens.conf` says what the check cannot know of a project: where its other
 tests are, which macros make a test, which functions assert as the macros of
 gtest do, which lists may only grow, which files list the tests that may fail
