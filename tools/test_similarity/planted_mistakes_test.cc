@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/test_similarity/planted_mistakes.h"
 
+#include <cstddef>
 #include <span>
 #include <string>
 #include <string_view>
@@ -109,6 +110,7 @@ class FakeTools : public groundrules::CommandRunner {
     }
     ASSIGN_OR_RETURN(std::string code, ReadFileToString(file_));
     ran.push_back(code);
+    ran_afresh.push_back(absl::c_linear_search(argv, "--nocache_test_results"));
     groundrules::CommandResult result;
     for (const std::string &word : argv) {
       if (!absl::StartsWith(word, "//")) continue;
@@ -126,6 +128,8 @@ class FakeTools : public groundrules::CommandRunner {
   std::string dirt;
   // Each run's code.
   std::vector<std::string> ran;
+  // And whether it took no result from Bazel's cache.
+  std::vector<bool> ran_afresh;
 
  private:
   // //:small catches a, s and x, and f once; //:big catches a, b and x.
@@ -200,6 +204,8 @@ TEST_F(JudgePairsTest, AMistakeThatOnlyTheSmallerCatchesClosesThePair) {
   EXPECT_EQ(verdicts[0].only_test, "s");
   // With no mistake, with the first one, and with it again.
   EXPECT_THAT(tools_.ran, ElementsAre(kCode, "s123456789\n", "s123456789\n"));
+  // Else the pass of the bigger one would be the first run's.
+  EXPECT_THAT(tools_.ran_afresh, ElementsAre(false, false, true));
 }
 
 TEST_F(JudgePairsTest, AFailureThatDoesNotComeAgainSaysNothing) {
@@ -218,6 +224,21 @@ TEST_F(JudgePairsTest, AMistakeThatDoesNotBuildSaysNothing) {
 TEST_F(JudgePairsTest, PlantsNoMoreThanTheLimit) {
   EXPECT_THAT(Judge("ooooo", /*limit=*/2), IsOk());
   EXPECT_THAT(tools_.ran, SizeIs(3));
+}
+
+TEST_F(JudgePairsTest, TheLimitCountsOnlyWhatIsPlanted) {
+  // chosen: so many that one of them comes first, whatever the order.
+  constexpr size_t kNotPlanted = 50;
+  std::vector<PlantedMistake> mistakes(
+      kNotPlanted, {.file = "a.cc", .line = 2, .what = "not planted"});
+  mistakes.push_back({.file = "a.cc",
+                      .line = 1,
+                      .start = 0,
+                      .end = 1,
+                      .replacement = "o",
+                      .what = "planted"});
+  EXPECT_THAT(JudgeThese(mistakes, /*limit=*/1), IsOk());
+  EXPECT_THAT(progress_, ElementsAre(HasSubstr("planted: caught by 0 of 2")));
 }
 
 TEST_F(JudgePairsTest, PlantsOnlyOnLinesThatBothRun) {

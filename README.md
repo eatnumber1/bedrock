@@ -353,7 +353,8 @@ bazel run //tools/test_similarity -- --code=bedrock/ \
 The mistakes are those of dircachefs's `tools/mutation` (`mutate generate`), and
 each takes a build and a run of the tests of all pairs: about 40 seconds for
 dircachefs. A test that caught nothing alone may be a duplicate. Read both
-before you merge them
+before you merge them: a flaky failure of the second test counts as a catch, so
+a pair can look more alike than it is
 ([the rule](docs/rules/style/test-each-behaviour-one-way.md)).
 
 The tests of the libraries that need root, a disk or a kernel of their own are
