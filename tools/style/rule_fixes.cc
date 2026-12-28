@@ -31,6 +31,9 @@ constexpr MatcherFix kMatcherFixes[] = {
             "void swap(T &, T &) {...}`), in the class's namespace; not at "
             "namespace scope, not in another file",
      .rule_file = "adl-hooks-hidden-friends.md"},
+    {.rule = "awaits_in_log",
+     .fix = "wait first, into a variable, and log that",
+     .rule_file = "logging-in-coroutines.md"},
     {.rule = "backing_access",
      .fix = "call the Backing* function; a BackingFd is unwrapped only "
             "through BackingAccess, in its holders (bedrock/backing_fd.h)",
@@ -105,6 +108,10 @@ constexpr MatcherFix kMatcherFixes[] = {
      .fix = "keep the thin calls of the Backing* layer in step with "
             "tools/thin_syscall_twin_sites.txt",
      .rule_file = "backing-syscalls-only-in-backing.md"},
+    {.rule = "errno_in_coroutine",
+     .fix = "await the call of co::syscalls, or make it in co::Blocking, and "
+            "log the status that it gives",
+     .rule_file = "logging-in-coroutines.md"},
     {.rule = "exit_after_failed_restore",
      .fix = "let ExitAfterFailedCredentialRestore do nothing but log, flush "
             "the log sinks and _Exit",
@@ -148,6 +155,9 @@ constexpr MatcherFix kMatcherFixes[] = {
             "absl::node_hash_map or node_hash_set only when the key must "
             "keep its address too (rare), with a comment that says why",
      .rule_file = "hash-table-choice.md"},
+    {.rule = "log_sink_outside_main",
+     .fix = "install it in the program's main file",
+     .rule_file = "abseil-logging.md"},
     {.rule = "nested_dcfs_namespace",
      .fix = "put the code in the project's namespace itself (only `syscalls`, "
             "and bedrock::sqlite3, are nested)",
