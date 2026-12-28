@@ -194,6 +194,8 @@ PROOF(BackingSyscallsProofTest, TwinsThatChange) {
   ExpectDone(BackingSyncfs(fd.get()), CallOf(Libc::kSyncfs, fd.number));
   ExpectDone(BackingFallocate(fd.get(), flags, offset, length),
              CallOf(Libc::kFallocate, fd.number, flags, offset, length));
+  ExpectDone(BackingPosixFadvise(fd.get(), offset, length, flags),
+             CallOf(Libc::kPosixFadvise, fd.number, offset, length, flags));
   ExpectDone(BackingFaccessat(fd.get(), path.view(), flags, 1),
              CallOf(Libc::kFaccessat, fd.number, path.text(), flags, 1));
   ExpectDone(BackingFchmodat2(fd.get(), path.view(), mode, flags),

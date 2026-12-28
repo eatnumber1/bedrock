@@ -63,6 +63,7 @@ syncfs
 sync
 fallocate
 posix_fallocate
+posix_fadvise
 mmap
 munmap
 msync

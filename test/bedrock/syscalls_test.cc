@@ -204,6 +204,15 @@ TEST_F(SyscallsTest, SyncFileRange) {
             EINVAL);
 }
 
+// It returns its error and sets no errno: an advice it does not know is EINVAL
+// (mm/fadvise.c:generic_fadvise, Linux v7.3).
+TEST_F(SyscallsTest, PosixFadvise) {
+  constexpr int kUnknownAdvice = 0x80;
+  EXPECT_THAT(BackingPosixFadvise(file_, 0, 0, POSIX_FADV_WILLNEED), IsOk());
+  EXPECT_EQ(StatusToErrno(BackingPosixFadvise(file_, 0, 0, kUnknownAdvice)),
+            EINVAL);
+}
+
 TEST_F(SyscallsTest, FchmodAndFstatat) {
   const mode_t new_mode = 0644;
   EXPECT_THAT(BackingFchmod(file_, new_mode), IsOk());

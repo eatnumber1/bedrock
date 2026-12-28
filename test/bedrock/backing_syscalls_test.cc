@@ -81,6 +81,9 @@ TEST(BackingSyscallsTest, FailedSyscallsCarryTheErrno) {
   EXPECT_EQ(StatusToErrno(BackingFchownat(not_open, "x", 0, 0, 0)), EBADF);
   EXPECT_EQ(StatusToErrno(BackingFtruncate(not_open, 0)), EBADF);
   EXPECT_EQ(StatusToErrno(BackingFallocate(not_open, 0, 0, 1)), EBADF);
+  EXPECT_EQ(StatusToErrno(
+                BackingPosixFadvise(not_open, 0, 0, POSIX_FADV_WILLNEED)),
+            EBADF);
   EXPECT_EQ(StatusToErrno(BackingPread(not_open, buf, sizeof buf, 0).status()),
             EBADF);
   EXPECT_EQ(StatusToErrno(BackingPwrite(not_open, buf, sizeof buf, 0).status()),
@@ -151,6 +154,8 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
       {"Fdatasync", BackingFdatasync(not_open)},
       {"Syncfs", BackingSyncfs(not_open)},
       {"Fallocate", BackingFallocate(not_open, 0, 0, 1)},
+      {"PosixFadvise",
+       BackingPosixFadvise(not_open, 0, 0, POSIX_FADV_WILLNEED)},
       {"Pread", BackingPread(not_open, buf, sizeof(buf), 0).status()},
       {"Preadv", BackingPreadv(not_open, &iov, 1, 0).status()},
       {"CopyFileRange",

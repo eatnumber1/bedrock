@@ -1429,6 +1429,14 @@ absl::Status fallocate(const FileDescriptor &fd, int mode, off_t offset,
   return absl::OkStatus();
 }
 
+absl::Status posix_fadvise(const FileDescriptor &fd, off_t offset, off_t len,
+                           int advice) {
+  // It returns the error and leaves errno as it was.
+  int error = ::posix_fadvise(FdAccess::Get(fd), offset, len, advice);
+  if (error != 0) return ErrnoToStatus(error, "posix_fadvise");
+  return absl::OkStatus();
+}
+
 absl::StatusOr<size_t> copy_file_range(const FileDescriptor &fd_in,
                                        off_t off_in,
                                        const FileDescriptor &fd_out,

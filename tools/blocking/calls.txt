@@ -138,6 +138,7 @@ waits|pidfd_getfd
 waits|pivot_root
 waits|poll
 waits|popen
+waits|posix_fadvise
 waits|posix_fallocate
 waits|posix_spawn
 waits|posix_spawnp
