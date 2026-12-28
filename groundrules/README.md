@@ -146,6 +146,9 @@ The checks of C and C++ code are:
 - `shared_ownership_without_reason`: a `std::shared_ptr`, or what makes one, with
   no comment on [why one owner is not
   enough](/docs/rules/style/shared-ownership.md);
+- `time_verdicts`: a test that compares how long something took, with no comment
+  that says why [load cannot fail
+  it](/docs/rules/style/load-agnostic-tests.md);
 - `unsafe_buffer_pragma`: a pragma that silences `-Wunsafe-buffer-usage`
   [in place of SpanOf](/docs/rules/style/span-of-factory.md);
 - `variant_tests`: a test that differs [only in its

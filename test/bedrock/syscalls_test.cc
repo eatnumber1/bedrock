@@ -680,6 +680,7 @@ TEST_F(SyscallsTest, RlimitClockSleepAndPid) {
   ASSERT_THAT(syscalls::nanosleep(nap), IsOk());
   ASSERT_OK_AND_ASSIGN(struct timespec after,
                        syscalls::clock_gettime(CLOCK_MONOTONIC));
+  // lower bound: a sleep is never shorter than what was asked for
   EXPECT_GE((after.tv_sec - before.tv_sec) * 1'000'000'000L +
                 (after.tv_nsec - before.tv_nsec),
             5'000'000L);

@@ -1,7 +1,7 @@
 ---
 id: rule-load-agnostic-tests
 kind: local
-mechanized: none
+mechanized: groundrules:time_verdicts
 audience: [author, style-review, correctness]
 strength: rule
 section: 2
@@ -56,5 +56,14 @@ its measurement, twice its worst passing run, in test/qemu/guest_limits.bzl.
 A limit that fires says "hang suspected", never a failure.
 Mechanically: the guest test macros set the class from that table and refuse a
 `timeout`, and `repo_shape`'s `explicit_test_tier` asks a guest test for a
-size and no timeout. A check that no guest script or test turns elapsed
-time into a verdict (`guest_time_verdicts`) is in review and not on main.
+size and no timeout. `time_verdicts` of groundrules reads the C and C++ of the
+tests and refuses a comparison of a time that was measured: a difference or a
+sum with a reading of a clock in it, or a name of the file that holds one
+(russ, 2026-12-28: "this sounds like something that should go in bedrock now").
+A comment `lower bound: REASON` in the statement or directly above it excuses a
+test whose subject is time and that load can only make longer. An upper bound
+gets no such comment. Two readings may be compared with each other: which came
+first is no question of speed. A reading that a function of another file
+returns is not seen, nor is a comparison in a function that gets the time as an
+argument; a reviewer looks for those. A wait that ends by the clock is
+[no-timers](no-timers.md)'s.
