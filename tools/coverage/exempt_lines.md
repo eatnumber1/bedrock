@@ -29,3 +29,15 @@ program links. Write a `|` in a cell as `\|`.
 | `tools/test_similarity/case_runs.cc` | `RunProgram(argv[0], argv, Capture::` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/test_similarity/case_runs.cc` | `Thread::Start({.name = "case"}, work)` | pthread_create(3) fails only at the limit on threads |
 | `bedrock/unforked_memory.cc` | `ASSIGN_OR_RETURN(` | proved, and so tested by nothing else (docs/rules/style/proofs-instead-of-tests.md): `UnforkedMemoryProofTest.IsWholeOrAnError` has every mmap(2) that fails |
+| `bedrock/sqlite.cc` | `while (true) {` | the loop of ForEachRow ends by its returns alone, so the false edge does not exist |
+| `bedrock/sqlite.cc` | `RET_CHECK_EQ(sqlite3_db_config(db` | sqlite3_db_config(3) fails only for an option that the library does not know, and ours is of the version that is linked |
+| `bedrock/sqlite.cc` | `RET_CHECK_EQ(sqlite3_file_control(db_, "main", SQLITE_FCNTL_JOURNAL_POINTER,` | sqlite3_file_control(3) fails for this request only without a database "main", which every connection has |
+| `bedrock/sqlite.cc` | `RET_CHECK_EQ(wal->pMethods->xFileSize(wal, &size), SQLITE_OK);` | xFileSize is fstat(2) of the open log, which fails on no file system that a test here has |
+| `bedrock/sqlite.cc` | `RET_CHECK(wal != nullptr && wal->pMethods != nullptr)` | opening a database file in WAL mode, which ConnectionFactory does or fails, opens its log |
+| `bedrock/sqlite.cc` | `DataVersion());` | DataVersion fails only without a database "main", which every connection has |
+| `bedrock/sqlite.cc` | `RET_CHECK_EQ(rc, SQLITE_OK) << "every connection has a main database";` | sqlite3_file_control(3) fails for this request only without a database "main" |
+| `bedrock/sqlite.cc` | `RET_CHECK(has_row) << "PRAGMA` | SQLite answers these two pragmas with one row, or fails |
+| `bedrock/sqlite.cc` | `RET_CHECK_NE(rc, SQLITE_OK);` | sqlite3_open_v2(3) gives no handle only when it fails |
+| `bedrock/sqlite.cc` | `ASSIGN_OR_RETURN(Statement pragma,` | it fails only without memory, and the pragmas before it in ConnectionFactory::Open have just had, and given back, more than it asks for (OutOfMemoryTest.AnOpenSaysSo, with steps of 16 bytes too) |
+| `bedrock/sqlite.cc` | `ASSIGN_OR_RETURN(bool has_row, pragma.Step());` | it fails only without memory, and the pragmas before it in ConnectionFactory::Open have just had, and given back, more than it asks for (OutOfMemoryTest.AnOpenSaysSo, with steps of 16 bytes too) |
+| `bedrock/sqlite.cc` | `ASSIGN_OR_RETURN(int frames, AutocheckpointFrames(conn));` | it fails only without memory, and the pragmas before it in ConnectionFactory::Open have just had, and given back, more than it asks for (OutOfMemoryTest.AnOpenSaysSo, with steps of 16 bytes too) |

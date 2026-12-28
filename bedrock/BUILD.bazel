@@ -8,6 +8,7 @@
 # about the file system, or a check names each user of it.
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
 exports_files([
@@ -945,6 +946,139 @@ cc_library(
     hdrs = ["intrusive_list.h"],
     visibility = ["//visibility:public"],
     deps = ["@absl//absl/base:nullability"],
+)
+
+# SQLite with statuses for errors (sqlite.h). A project that proves its use of
+# it needs the source.
+exports_files(
+    ["sqlite.cc"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "sqlite",
+    srcs = ["sqlite.cc"],
+    hdrs = ["sqlite.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":ret_check",
+        ":span_of",
+        ":status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_builder",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:cord",
+        "@sqlite//:sqlite3",
+    ],
+)
+
+cc_test(
+    name = "sqlite_test",
+    size = "small",
+    srcs = ["sqlite_test.cc"],
+    deps = [
+        ":backing_syscalls",
+        ":ret_check",
+        ":sqlite",
+        ":status",
+        ":syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/log",
+        "@absl//absl/log:globals",
+        "@absl//absl/log:log_entry",
+        "@absl//absl/log:log_sink",
+        "@absl//absl/log:log_sink_registry",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:cord",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@sqlite//:sqlite3",
+    ],
+)
+
+# Apart, because it replaces fsync, with which SQLite syncs, for the whole
+# program.
+wrapped_cc_test(
+    name = "sqlite_durable_test",
+    size = "small",
+    srcs = ["sqlite_durable_test.cc"],
+    linkopts = ["-Wl,--wrap=fsync"],
+    wrappers = "suite",
+    deps = [
+        ":backing_syscalls",
+        ":sqlite",
+        ":status",
+        ":syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:wrapper_calls",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@sqlite//:sqlite3",
+    ],
+)
+
+# SQLite's files reached from a directory's descriptor (sqlite_files_at.h).
+cc_library(
+    name = "sqlite_files_at",
+    srcs = ["sqlite_files_at.cc"],
+    hdrs = ["sqlite_files_at.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":backing_syscalls",
+        ":fd_raw",
+        ":sqlite",
+        ":status",
+        ":syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@sqlite//:sqlite3",
+    ],
+)
+
+cc_test(
+    name = "sqlite_files_at_test",
+    size = "small",
+    srcs = ["sqlite_files_at_test.cc"],
+    deps = [
+        ":backing_syscalls",
+        ":sqlite",
+        ":sqlite_files_at",
+        ":status",
+        ":syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/log:check",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@sqlite//:sqlite3",
+    ],
 )
 
 # A thread whose start can fail (thread.h).

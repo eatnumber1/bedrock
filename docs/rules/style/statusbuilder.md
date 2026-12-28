@@ -67,7 +67,7 @@ added`, so start it with words, not `;` or a space.
 - `kFailedPrecondition` (16): a startup check failed (`main.cc:144,186,300`),
   the cache database is corrupt or belongs to another filesystem
   (`migrate.cc:54,75,301`, `backing.cc:483`), an object used in a state it
-  cannot be (`sqlite.cc:335`).
+  cannot be (`Connection::Transaction` in `sqlite.cc`).
 - `kNotFound` (10): the cache has no such row; callers use
   `absl::IsNotFound` (`metadata_cache.cc:88`, `mount_fds.cc:25`).
 - `kInternal` (5, and every `RET_CHECK`): a broken invariant, or a libfuse
