@@ -1,0 +1,6 @@
+# The need (test/qemu/test_needs.txt) that only a QEMU guest kernel of 6.14 or
+# later provides, in the form of provides.txt, which every kernel provides
+# besides.
+# The needs a kernel provides, checked against its config.
+# shrink-only: no
+fuse_io_uring | CONFIG_FUSE_IO_URING=y (Linux 6.14 or later)

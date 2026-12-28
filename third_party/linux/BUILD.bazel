@@ -10,6 +10,7 @@ load(":kernel_fragment.bzl", "kernel_fragment")
 load(":linux.bzl", "linux_prepared_tree_run", "uml_kernel")
 load(":qemu_kernel.bzl", "qemu_kernel")
 load(":refusals_test.bzl", "linux_refusals_test_suite")
+load(":releases.bzl", "RELEASES", "linux_release", "linux_release_configs")
 
 exports_files([
     "0001-um-stub-static-stack.patch",
@@ -87,6 +88,7 @@ qemu_kernel(
     exceptions = ["qemu/required_exceptions.txt"],
     provides = [
         "qemu/provides.txt",
+        "qemu/provides_6_14.txt",
         "qemu/provides_6_18.txt",
         "qemu/provides_nfs.txt",
     ],
@@ -106,6 +108,7 @@ qemu_kernel(
     ],
     provides = [
         "qemu/provides.txt",
+        "qemu/provides_6_14.txt",
         "qemu/provides_6_18.txt",
         "qemu/provides_no_nfs.txt",
     ],
@@ -123,6 +126,7 @@ qemu_kernel(
     exceptions = ["qemu/required_exceptions.txt"],
     provides = [
         "qemu/provides.txt",
+        "qemu/provides_6_14.txt",
         "qemu/provides_6_18.txt",
         "qemu/provides_nfs.txt",
         "qemu/provides_failslab.txt",
@@ -141,6 +145,7 @@ qemu_kernel(
     exceptions = ["qemu/required_exceptions.txt"],
     provides = [
         "qemu/provides.txt",
+        "qemu/provides_6_14.txt",
         "qemu/provides_6_18.txt",
         "qemu/provides_nfs.txt",
         "qemu/provides_shrinker_debug.txt",
@@ -177,6 +182,7 @@ qemu_kernel(
     gone = "qemu/gone_latest.txt",
     provides = [
         "qemu/provides.txt",
+        "qemu/provides_6_14.txt",
         "qemu/provides_6_18.txt",
         "qemu/provides_nfs.txt",
         "qemu/provides_shrinker_debug.txt",
@@ -202,6 +208,31 @@ qemu_kernel(
     visibility = ["//visibility:public"],
 )
 
+# The series between the two, which have FUSE over io_uring and are no longer
+# maintained: the last release of each, for what is to work from 6.14 on.
+[
+    qemu_kernel(
+        name = "qemu_" + series,
+        boot_test = "qemu_boot_test_" + series,
+        exceptions = ["qemu/required_exceptions.txt"],
+        provides = [
+            "qemu/provides.txt",
+            "qemu/provides_6_14.txt",
+            "qemu/provides_nfs.txt",
+        ],
+        release = KERNEL_RELEASES[series],
+        release_patch = linux_release(KERNEL_RELEASES[series]).patch,
+        tarball = linux_release(KERNEL_RELEASES[series]).tarball,
+        visibility = ["//visibility:public"],
+    )
+    for series in [
+        "6_14",
+        "6_15",
+        "6_16",
+        "6_17",
+    ]
+]
+
 # The newest stable kernel (README.md, "Moving the latest kernel"): the needs
 # of qemu_6_18, whose kernel-version facts hold from 6.18 on.
 qemu_kernel(
@@ -214,11 +245,35 @@ qemu_kernel(
     gone = "qemu/gone_latest.txt",
     provides = [
         "qemu/provides.txt",
+        "qemu/provides_6_14.txt",
         "qemu/provides_6_18.txt",
         "qemu/provides_nfs.txt",
     ],
     release = KERNEL_RELEASES["latest"],
     tarball = "@linux_latest_tarball//file",
+    visibility = ["//visibility:public"],
+)
+
+# The .config of every release of releases.txt, for the trees that are prepared
+# and not built (README.md, "Every release"): the options of qemu_6_18, whose
+# needs all have their options in each release but for those of gone_latest.txt.
+[
+    kernel_fragment(
+        name = "release_fragment" + suffix,
+        gone = gone,
+        provides_file = ":qemu_6_18_provides.txt",
+        runner = "qemu/runner.config",
+    )
+    for suffix, gone in [
+        ("", None),
+        ("_from_7_0", "qemu/gone_latest.txt"),
+    ]
+]
+
+linux_release_configs(
+    name = "release",
+    fragment = ":release_fragment.config",
+    fragment_from_7_0 = ":release_fragment_from_7_0.config",
     visibility = ["//visibility:public"],
 )
 
@@ -562,6 +617,57 @@ linux_prepared_tree_run(
     tarball = ":linux_6_18_tarball",
 )
 
+# The same of a release that is a patch of its series' first.
+linux_prepared_tree_run(
+    name = "release_compile_log_sample",
+    testonly = True,
+    out = "release_compile_log_sample.txt",
+    command = [
+        "cat",
+        "{work}/compile.log",
+    ],
+    compile_files = ["fs/fuse/dev_uring.o"],
+    config = linux_release("6.14.11").config,
+    release_patch = linux_release("6.14.11").patch,
+    tarball = linux_release("6.14.11").tarball,
+)
+
+# The first and the last release of each series: what differs between two of
+# one series is a patch that applied, and the options come from the series.
+CHECKED_RELEASES = [
+    release
+    for release, following in zip(
+        RELEASES,
+        RELEASES[1:] + [""],
+    )
+    if release.count(".") == 1 or following.count(".") != 2
+]
+
+cc_test(
+    name = "release_configs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["release_configs_test.cc"],
+    data = [linux_release(release).config for release in CHECKED_RELEASES],
+    env = {
+        "CONFIGS": " ".join([
+            "%s=$(rootpath %s)" % (
+                release,
+                linux_release(release).config,
+            )
+            for release in CHECKED_RELEASES
+        ]),
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Each step of a kernel.
 [no_host_shell_test(
     name = name + "_no_host_shell_test",
@@ -572,6 +678,7 @@ linux_prepared_tree_run(
     "qemu_6_18_config",
     "qemu_6_18_fragment",
     "qemu_6_18_provides",
+    "release_compile_log_sample",
     "uml_6_18_build",
 ]]
 

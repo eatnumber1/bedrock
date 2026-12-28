@@ -174,6 +174,39 @@ TEST_F(KernelTreeTest, BuildPatchesTheSourceAndKeepsTheOutputs) {
                                                       tools_, " dcfs\n")));
 }
 
+// The patch is of the unpacked tree and nothing else, and a script that it adds
+// loses its execute permission as those of the tarball do.
+TEST_F(KernelTreeTest, AReleasePatchMakesTheTarballALaterRelease) {
+  std::vector<std::pair<std::string, std::string>> path = {{"PATH", tools_}};
+  auto compress = [&](std::string_view first_line) {
+    Write("patch-1.2.3",
+          absl::StrCat("--- a/text\n+++ b/text\n@@ -1 +1 @@\n-old\n+later\n"
+                       "diff --git a/c.pl b/c.pl\nnew file mode 100755\n"
+                       "--- /dev/null\n+++ b/c.pl\n@@ -0,0 +1 @@\n"
+                       "+#!/usr/bin/perl\n"
+                       "--- a/Makefile\n+++ b/Makefile\n@@ -1,5 +1,5 @@\n ",
+                       first_line,
+                       "\n testconfig:\n-\tmkdir -p $(O)\n+\tmkdir -p $(O)/\n"
+                       " \techo CONFIG_BASE=y >$(O)/.config\n"
+                       " olddefconfig:\n"));
+    return RunScript(absl::StrCat(tools_, "/xz"), {"-kf", Path("patch-1.2.3")},
+                     {.environment = path});
+  };
+  std::vector<std::string> run = {"--config=config",
+                                  "--release_patch=patch-1.2.3.xz",
+                                  "--",
+                                  "find",
+                                  "{src}/text",
+                                  "{src}/c.pl",
+                                  "-printf",
+                                  "%f %m %s\\n"};
+  EXPECT_THAT(compress(""), Passes(_));
+  EXPECT_THAT(Act("run", run), Passes("text 644 6\nc.pl 644 16\n"));
+  // By default patch(1) takes a hunk whose outermost context is another.
+  EXPECT_THAT(compress("other"), Passes(_));
+  EXPECT_THAT(Act("run", run), Fails("patch"));
+}
+
 TEST_F(KernelTreeTest, EveryActionChangesTheSourceFirst) {
   Write("over/text", "over\n");
   Write("over/more", "one\n");

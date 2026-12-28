@@ -622,6 +622,12 @@ http_file(
     urls = ["https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.9.tar.xz"],
 )
 
+# Every stable release since 6.14, for what is to hold on each
+# (third_party/linux/README.md, "Every release"). Each is fetched only when a
+# target of it is built.
+linux_releases = use_extension("//third_party/linux:kernel_releases.bzl", "kernel_releases")
+use_repo(linux_releases, "linux_releases")
+
 # buildifier, which formats the Bazel files of each project (//format). The
 # static Linux release binary. To update it, take the version and its sha256 from
 # https://github.com/bazelbuild/buildtools/releases.
