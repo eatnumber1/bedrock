@@ -13,8 +13,8 @@ index_order: 1020
 index_with: adl-hooks-hidden-friends
 ---
 
-A pin must carry a comment on the purpose of the pin. A build must not
-rewrite `MODULE.bazel.lock`. A nested module must have each pin of the project.
+A pin must carry a comment on the purpose of the pin. A build must not rewrite
+`MODULE.bazel.lock`. A nested module must have each pin of the project.
 
 <!-- background -->
 
