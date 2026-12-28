@@ -1,3 +1,4 @@
 # What this project may break of the shared checks: PATH | REASON | CHECK | COUNT,
-# or `*` in place of the path to turn a check off. There is nothing yet.
+# or `*` in place of the path to turn a check off.
 # shrink-only: bar-count
+BUILD.bazel | the example shows the rules without the lint | style_findings_last | 1
