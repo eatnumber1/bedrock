@@ -53,6 +53,16 @@ build --repo_env=ANDROID_HOME=
 # (groundrules/README.md, "The checks of the files").
 build --aspects=@bedrock//checks:defs.bzl%source_checks
 build --@bedrock//checks:exceptions=//:source_checks.txt
+# What still runs a program of the host. The analysis tests are scripts of
+# bazel_skylib's, and those of the guests are in test/qemu.
+build --@bedrock//checks:host_programs_allowed=//test/qemu
+build --@bedrock//checks:host_programs_allowed=//third_party/debian
+build --@bedrock//checks:host_programs_allowed=//third_party/linux
+build --@bedrock//checks:host_programs_allowed=//tools
+# extract.py, which has no compiler yet.
+build --@bedrock//checks:host_programs_allowed=//third_party/llvm
+# A step of gawk's own that copies a file.
+build --@bedrock//checks:host_programs_allowed=@@gawk+//:config_h
 
 test --test_output=errors
 

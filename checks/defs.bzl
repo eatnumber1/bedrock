@@ -1,10 +1,20 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The aspect that runs the checks of this directory on a project's sources.
+"""The aspect that runs the checks of this directory on a project's targets.
 
 A project turns it on in its .bazelrc (README.md, "The checks of the sources").
 Each target that a command builds, and each that it depends on, then has a step
-that fails for a file that a check refuses. README.md says what is not read.
+that fails for a file that a check refuses. A target that uses a program of the
+machine is refused before that (host_programs.bzl). README.md says what is not
+read.
 """
+
+load(
+    ":host_programs.bzl",
+    "HostPrograms",
+    "HostProgramsAllowed",
+    "host_programs",
+    "refused_host_programs",
+)
 
 SourceChecksInfo = provider(
     "What the checks read of a target.",
@@ -63,6 +73,14 @@ def _stamps_below(ctx):
     return stamps
 
 def _source_checks_impl(target, ctx):
+    refused = refused_host_programs(
+        target.label,
+        ctx.rule.attr.tags,
+        target[HostPrograms],
+        ctx.attr._host_programs_allowed[HostProgramsAllowed].names,
+    )
+    if refused:
+        fail("\n".join(refused))
     files = _own_files(target, ctx)
     stamps = depset(
         [_check(ctx, files)] if files else [],
@@ -75,7 +93,8 @@ def _source_checks_impl(target, ctx):
     ]
 
 source_checks = aspect(
-    doc = "Fails a target with a C or C++ file that a check refuses.",
+    doc = "Fails a target with a C or C++ file that a check refuses, or that " +
+          "uses a program of the host.",
     implementation = _source_checks_impl,
     # `bazel test --build_tests_only` names only the tests: their libraries are
     # reached from them.
@@ -85,6 +104,9 @@ source_checks = aspect(
             default = "//checks:exceptions",
             allow_single_file = True,
         ),
+        "_host_programs_allowed": attr.label(
+            default = "//checks:host_programs_allowed",
+        ),
         "_source_checks": attr.label(
             default = "//checks:source_checks",
             executable = True,
@@ -92,4 +114,5 @@ source_checks = aspect(
         ),
     },
     provides = [SourceChecksInfo],
+    requires = [host_programs],
 )

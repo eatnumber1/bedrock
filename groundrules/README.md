@@ -206,6 +206,20 @@ Those of the whole tree are:
   `tools/warning_suppressions.txt`. [Ours](/tools/warning_suppressions.txt) says
   what a row has.
 
+The aspect also refuses a build step or a test that uses [a program of the
+machine](/docs/rules/process/no-host-programs.md): a `genrule`, an action that
+runs `/bin/sh` or a bare name such as `python3`, a script, a `sh_` or `py_`
+rule, or a target of another repository that does so. It does not judge a target
+tagged `manual`. What may stay is a package or a target in `.bazelrc`, one to a
+line, each with its reason above it:
+
+```text
+build --@bedrock//checks:host_programs_allowed=//third_party/llvm
+build --@bedrock//checks:host_programs_allowed=@@gawk+//:config_h
+```
+
+No check finds such a line that is no longer needed.
+
 A project whose own program reads its files can call `SourceChecks` of
 `@bedrock//checks:source_checks_lib` or `TreeChecks` of
 `@bedrock//checks:tree_checks_lib` instead.

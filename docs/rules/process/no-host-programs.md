@@ -1,7 +1,7 @@
 ---
 id: rule-no-host-programs
 kind: local
-mechanized: none
+mechanized: //checks:host_programs.bzl
 audience: [author, orchestrator, style-review]
 strength: rule
 purpose: A program of the machine can give another result on another machine, or none (russ, 2026-12-27: "I want the project to be entirely hermetic from the host").
@@ -47,3 +47,7 @@ bedrock's compiler, linters and proof tools use nothing of the machine from
 bedrock 05aa8199 on. A project that pins an older bedrock has that gap in every
 compile step. bedrock's rules for kernels, Debian images and guests still use a
 shell.
+
+The aspect `source_checks` of groundrules refuses a step or a test that uses a program of
+the host, by what Bazel knows of it. It cannot see what a program starts, nor
+which libraries it loads. A project names in its `.bazelrc` what still does.
