@@ -4,6 +4,9 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
+# A project's test compares its settings with it.
+exports_files(["hook.json"])
+
 cc_library(
     name = "shell_command",
     srcs = ["shell_command.cc"],
