@@ -3,6 +3,7 @@
 
 load(
     "//checks:compile_flags.bzl",
+    "compile_problems",
     "exception_problems",
     "header_problems",
     "link_problems",
@@ -11,6 +12,7 @@ load(
 )
 
 _PROBLEMS = {
+    "compile": lambda argv: compile_problems(argv, is_of_the_build = False),
     "exceptions": exception_problems,
     "headers": header_problems,
     "link": link_problems,

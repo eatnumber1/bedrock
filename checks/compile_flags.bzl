@@ -5,7 +5,7 @@ And with layering_check, so that a source includes no header of a library that
 its target does not name. Lines of .bazelrc and of REPO.bazel set those flags,
 and nothing else notices when one is gone or when a BUILD file takes it back.
 The aspect of defs.bzl reads the command line of each step. A dependency's code
-is not judged.
+is not judged, also when a target of ours compiles it.
 """
 
 _FLAGS_RULE = "docs/rules/style/warnings-are-errors.md"
@@ -89,6 +89,29 @@ def link_problems(argv):
         return []
     return ["-Wl,--fatal-warnings does not hold (%s)" % _FLAGS_RULE]
 
+def _compiles_a_dependency(argv):
+    """Whether the command line compiles a source of another repository."""
+    return "-c" in argv and argv[argv.index("-c") + 1].startswith("external/")
+
+def compile_problems(argv, is_of_the_build):
+    """What the command line `argv` of a compile lacks.
+
+    Args:
+      argv: the command line.
+      is_of_the_build: whether what it compiles is for a program that the build
+        runs. --per_file_copt is not of those, and their sources are compiled
+        for the project too, with the warnings.
+
+    Returns:
+      A list of what does not hold, empty if nothing is wrong.
+    """
+    if _compiles_a_dependency(argv):
+        return []
+    problems = exception_problems(argv) + header_problems(argv)
+    if not is_of_the_build:
+        problems += warning_problems(argv)
+    return problems
+
 def refused_flags(target, ctx):
     """What is wrong with the flags of a target of this project.
 
@@ -102,17 +125,13 @@ def refused_flags(target, ctx):
     if target.label.repo_name or "manual" in ctx.rule.attr.tags:
         return []
 
-    # --per_file_copt and --linkopt are not of the programs that the build runs.
-    # Their sources are compiled for the project too, with the warnings.
+    # --linkopt is not of the programs that the build runs.
     is_of_the_build = "-exec" in ctx.bin_dir.path
     refused = {}
     for action in target.actions:
         problems = []
         if action.mnemonic == "CppCompile":
-            problems = exception_problems(action.argv)
-            problems += header_problems(action.argv)
-            if not is_of_the_build:
-                problems += warning_problems(action.argv)
+            problems = compile_problems(action.argv, is_of_the_build)
         elif action.mnemonic == "CppLink" and not is_of_the_build:
             problems = link_problems(action.argv)
         for problem in problems:
