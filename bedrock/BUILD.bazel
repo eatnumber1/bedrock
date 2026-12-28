@@ -21,6 +21,7 @@ exports_files([
 exports_files(
     [
         "backing_syscalls.cc",
+        "cpu_set.h",
         "dirents.h",
         "escape.cc",
         "intrusive_list.h",
@@ -919,6 +920,13 @@ wrapped_cc_test(
     ],
 )
 
+# The sets of CPUs of sched_setaffinity(2).
+cc_library(
+    name = "cpu_set",
+    hdrs = ["cpu_set.h"],
+    visibility = ["//visibility:public"],
+)
+
 # Threads for calls that block (blocking_pool.md).
 cc_library(
     name = "blocking_pool",
@@ -926,13 +934,15 @@ cc_library(
     hdrs = ["blocking_pool.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":cpu_set",
         ":intrusive_list",
         ":not_held",
         ":syscalls",
+        ":syscalls_process",
         ":thread",
-        "@absl//absl/algorithm:container",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/log",
         "@absl//absl/memory",
@@ -940,6 +950,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/synchronization",
         "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
     ],
 )
 
@@ -950,14 +961,18 @@ cc_test(
     srcs = ["blocking_pool_test.cc"],
     deps = [
         ":blocking_pool",
+        ":cpu_set",
         ":syscalls",
+        ":syscalls_process",
         ":thread",
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/synchronization",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -972,22 +987,28 @@ wrapped_cc_test(
     timeout = "short",
     srcs = ["blocking_pool_refused_test.cc"],
     linkopts = [
+        "-Wl,--wrap=_ZN7bedrock8syscalls17sched_getaffinityEi",
+        "-Wl,--wrap=_ZN7bedrock8syscalls17sched_setaffinityEiRK9cpu_set_t",
         "-Wl,--wrap=_ZN7bedrock8syscalls7unshareEi",
         "-Wl,--wrap=pthread_attr_init",
     ],
     wrappers = "suite",
     deps = [
         ":blocking_pool",
+        ":cpu_set",
         ":status",
         ":syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
         "//bedrock/testonly:wrapper_calls",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/log:log_entry",
         "@absl//absl/log:log_sink",
         "@absl//absl/log:log_sink_registry",
         "@absl//absl/status",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/synchronization",
         "@googletest//:gtest",

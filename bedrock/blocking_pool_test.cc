@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Runs the pool with real threads. No proof can: crux runs one thread. The
-// model in formal/blocking_pool.tla has every order of the steps, but not the
-// code, and bedrock/list_proof/intrusive_list_test.cc proves the list alone.
+// Runs the pool with real threads.
+//
+// No proof, and none tried: crux runs one thread, and has no kernel that
+// chooses a CPU. The model in formal/blocking_pool.tla has every order of the
+// steps, but not the code, and bedrock/list_proof/intrusive_list_test.cc proves
+// the list alone.
 #include "bedrock/blocking_pool.h"
 
 #include <bits/pthreadtypes.h>
 #include <pthread.h>
+#include <sched.h>
 #include <sys/types.h>
 
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <deque>
 #include <memory>
@@ -19,14 +24,18 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/synchronization/barrier.h"
 #include "absl/synchronization/blocking_counter.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/synchronization/notification.h"
+#include "bedrock/cpu_set.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/thread.h"
 #include "gmock/gmock.h"
@@ -35,6 +44,7 @@
 namespace bedrock {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::Eq;
 using ::testing::Gt;
@@ -182,20 +192,47 @@ void Burst(BlockingPool &pool, int calls, absl::FunctionRef<void()> call) {
   returned.Wait();
 }
 
+// Has a call made near this thread, and gives the thread that made it.
+pid_t ThreadOfANearCall(BlockingPool &pool) {
+  std::atomic<pid_t> thread = 0;
+  absl::Notification ran;
+  BlockingPool::Work work([&] {
+    thread.store(syscalls::gettid());
+    ran.Notify();
+  });
+  pool.SubmitNear(work);
+  ran.WaitForNotification();
+  return thread.load();
+}
+
 // Takes the 10 seconds that a thread sleeps before it ends.
 TEST(BlockingPoolTest, AllThreadsButOneEndWhenThereIsNothingToDo) {
+  constexpr int kQuiet = 8;
+  constexpr int kNearCalls = 100;
   EndedThreads ended;
-  absl::Notification ran;
-  BlockingPool::Work late([&] { ran.Notify(); });
-  // Its one thread sleeps already, so it would end before those of the other.
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<BlockingPool> quiet,
-                       BlockingPool::Create("quiet"));
+  absl::Notification go_on;
+  absl::BlockingCounter ran(kQuiet);
+  std::deque<BlockingPool::Work> works;
+  // Their threads sleep before those of the other pool, so they would end
+  // first. Two sleep in each. The one on this CPU, which the calls ran on, was
+  // not the first to sleep, and yet it must stay when the other goes into a
+  // call. If it does not sleep yet, it takes that call itself: hence several.
+  std::vector<absl_nonnull std::unique_ptr<BlockingPool>> quiet;
+  for (int i = 0; i < kQuiet; ++i) {
+    ASSERT_OK_AND_ASSIGN(quiet.emplace_back(), BlockingPool::Create("quiet"));
+    for (int j = 0; j < kNearCalls; ++j) ThreadOfANearCall(*quiet.back());
+    quiet.back()->Submit(
+        works.emplace_back([&] { go_on.WaitForNotification(); }));
+  }
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<BlockingPool> pool,
                        BlockingPool::Create("pool"));
   Burst(*pool, EndedThreads::kEnough + 1, [&] { ended.SeeItsEnd(); });
   ended.WaitForEnough();
-  quiet->Submit(late);
-  ran.WaitForNotification();
+  for (const std::unique_ptr<BlockingPool> &each : quiet) {
+    each->Submit(works.emplace_back([&] { ran.DecrementCount(); }));
+  }
+  ran.Wait();
+  go_on.Notify();
 }
 
 // So that the others sleep for long enough to end. A pool that wakes the one
@@ -227,9 +264,96 @@ TEST(BlockingPoolTest, TheThreadThatSleptLeastIsWoken) {
   EXPECT_THAT(among_latest, Gt(kCalls / 2));
 }
 
+// Runs `body` on a thread that stays on one CPU, and waits for it.
+void OnOneCpu(absl::FunctionRef<void()> body) {
+  absl::StatusOr<Thread> thread = Thread::Start(
+      {.name = "caller", .affinity = CpuSetOf(syscalls::sched_getcpu())}, body);
+  EXPECT_THAT(thread, IsOk());
+}
+
+// Whether calls from this thread, which stays on one CPU, come to be made by a
+// thread that sleeps bound to it. Not each is: a call that finds that thread
+// not asleep yet goes to another, and the two may take turns.
+bool CallsBecomeNear(BlockingPool &pool) {
+  constexpr int kEnough = 1000;
+  constexpr int kMostCalls = 100 * kEnough;
+  auto ours = std::bit_cast<CpuSetWords>(CpuSetOf(syscalls::sched_getcpu()));
+  auto is_near = [&](pid_t thread) {
+    absl::StatusOr<cpu_set_t> found = syscalls::sched_getaffinity(thread);
+    return found.ok() && std::bit_cast<CpuSetWords>(*found) == ours;
+  };
+  int near_calls = 0;
+  pid_t before = ThreadOfANearCall(pool);
+  pid_t last = before;
+  for (int i = 0; i < kMostCalls && near_calls < kEnough; ++i) {
+    pid_t near = is_near(before) ? before : last;
+    bool sleeps_near = is_near(near);
+    before = std::exchange(last, ThreadOfANearCall(pool));
+    if (sleeps_near && last == near) ++near_calls;
+  }
+  return near_calls == kEnough;
+}
+
+TEST(BlockingPoolTest, NearCallsWakeAThreadOnTheCpuOfTheirCaller) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<BlockingPool> pool,
+                       BlockingPool::Create("pool"));
+  OnOneCpu([&] { EXPECT_TRUE(CallsBecomeNear(*pool)); });
+}
+
+// The call takes the thread that slept on this CPU.
+TEST(BlockingPoolTest, NearCallsStayNearWhileOneOfThemTakesForEver) {
+  absl::Notification go_on;
+  BlockingPool::Work endless([&] { go_on.WaitForNotification(); });
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<BlockingPool> pool,
+                       BlockingPool::Create("pool"));
+  OnOneCpu([&] {
+    EXPECT_TRUE(CallsBecomeNear(*pool));
+    pool->SubmitNear(endless);
+    EXPECT_TRUE(CallsBecomeNear(*pool));
+  });
+  go_on.Notify();
+}
+
+// Also what the call holds, which ends after it, and the calls on threads that
+// such a call's thread has started.
+TEST(BlockingPoolTest, ANearCallMayRunWhereverItsProgramMay) {
+  constexpr int kRounds = 100;
+  constexpr int kThreads = 4;
+  ASSERT_OK_AND_ASSIGN(cpu_set_t ours, syscalls::sched_getaffinity(0));
+  std::atomic<int> bound = 0;
+  auto look = [&] {
+    absl::StatusOr<cpu_set_t> found = syscalls::sched_getaffinity(0);
+    if (!found.ok() || std::bit_cast<CpuSetWords>(*found) !=
+                           std::bit_cast<CpuSetWords>(ours)) {
+      ++bound;
+    }
+  };
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<BlockingPool> pool,
+                       BlockingPool::Create("pool"));
+  for (int round = 0; round < kRounds; ++round) {
+    absl::Barrier all_begun(kThreads);
+    absl::BlockingCounter ended(kThreads);
+    std::deque<BlockingPool::Work> works;
+    for (int i = 0; i < kThreads; ++i) {
+      absl::Cleanup end = [&] {
+        look();
+        ended.DecrementCount();
+      };
+      pool->SubmitNear(works.emplace_back([&, held = std::move(end)] {
+        look();
+        // True for one, which would delete a barrier that is on the heap.
+        static_cast<void>(all_begun.Block());
+      }));
+    }
+    ended.Wait();
+  }
+  EXPECT_THAT(bound.load(), Eq(0));
+}
+
 TEST(BlockingPoolTest, ThreadsSubmitAndWithdrawAtOnce) {
   constexpr int kThreads = 4;
   constexpr int kWorks = 500;
+  constexpr int kNearEach = 3;
   std::atomic<int> settled = 0;
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<BlockingPool> pool,
                        BlockingPool::Create("pool"));
@@ -241,7 +365,11 @@ TEST(BlockingPoolTest, ThreadsSubmitAndWithdrawAtOnce) {
         ++settled;
         ran.DecrementCount();
       });
-      pool->Submit(work);
+      if (i % kNearEach == 0) {
+        pool->SubmitNear(work);
+      } else {
+        pool->Submit(work);
+      }
       if (i % 2 == 0 && pool->Withdraw(work)) {
         ++settled;
         ran.DecrementCount();

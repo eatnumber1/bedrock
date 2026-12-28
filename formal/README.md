@@ -39,6 +39,7 @@ given one at a time, by the constant `Mistake`, and a test that TLC finds each.
 ## What is not modelled
 
 - More than 3 works and 6 threads.
+- On which CPU a thread sleeps, and so which one is woken: the model wakes any.
 - That few threads start for short calls: how many is a matter of speed
   ([blocking_pool.md](/bedrock/blocking_pool.md) has measurements).
 - The order of memory accesses. Each step is one that holds the pool's lock, or

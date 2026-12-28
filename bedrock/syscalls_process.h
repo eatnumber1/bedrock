@@ -30,11 +30,11 @@ namespace bedrock::syscalls {
 // this library only). fork(2), execv(2) (returns only on failure; `argv[0]`
 // is the program's name for itself, not searched for), waitpid(2) (returns
 // the pid it reaped, 0 with WNOHANG when nothing changed), kill(2), dup2(2),
-// pause(2), waitid(2), sched_setaffinity(2), sched_getaffinity(2) and
-// _exit(2). Also socket(2) and bind(2): the receiving end of the notifications
-// a daemon sends through $NOTIFY_SOCKET (sd_notify(3)), which a supervisor
-// makes; and connect(2), by which a daemonized dcfs reaches the syslog socket
-// once, before its mount (dcfs/syslog_sink.h).
+// pause(2), waitid(2), sched_setaffinity(2), sched_getaffinity(2),
+// sched_getcpu(3) and _exit(2). Also socket(2) and bind(2): the receiving end
+// of the notifications a daemon sends through $NOTIFY_SOCKET (sd_notify(3)),
+// which a supervisor makes; and connect(2), by which a daemonized dcfs reaches
+// the syslog socket once, before its mount (dcfs/syslog_sink.h).
 absl::StatusOr<pid_t> fork();
 // clone3(2), which glibc does not wrap, as fork(2) is (exit_signal SIGCHLD,
 // no flags) but at the pids `set_tid` names, the caller's own pid namespace's
@@ -189,6 +189,9 @@ absl::Status sched_setaffinity(pid_t pid, const cpu_set_t &mask);
 // thread) may run on. EINVAL on a kernel built for more CPUs than a cpu_set_t
 // holds, CPU_SETSIZE.
 absl::StatusOr<cpu_set_t> sched_getaffinity(pid_t pid);
+// sched_getcpu(3): the CPU that the calling thread runs on, which may be
+// another by now. -1 where the kernel does not say (ENOSYS).
+int sched_getcpu();
 // sched_setscheduler(2): the policy and static priority of thread or process
 // `pid` (0 for the calling thread): SCHED_FIFO or SCHED_RR with a priority
 // from 1 up makes a thread run in preference to any ordinary one.

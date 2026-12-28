@@ -19,8 +19,12 @@ a prototype of plain pthreads, made before the pool was.
    threads. The speed of the machine limits the growth, without a timer.
 3. **The thread that went idle last gets the next call.** Threads that are not
    needed then stay idle long enough to be noticed.
-4. **A thread that is idle for 10 seconds ends**, except one, which waits
-   without a timer. A quiet program has one pool thread and no wakeups.
+4. **A thread that is idle for 10 seconds ends**, unless no other is idle. The
+   first to go idle waits without a timer, and so does one that is left alone. A
+   quiet program has one idle pool thread and no wakeups.
+5. **A thread can sleep on the CPU of its caller.** `SubmitNear` is for a caller
+   that is about to sleep, such as a ring's thread. It wakes the thread that
+   sleeps there before any other ([below](#on-which-cpu-a-thread-wakes)).
 
 ### What it guarantees
 
@@ -139,6 +143,52 @@ efficiency, if russ approves it. "Not needed any more" has no event to wait for.
 Without a timer, a thread could check how long the oldest one has been idle
 whenever a call returns. That works while calls arrive, but after a burst and
 then silence every thread stays.
+
+## On which CPU a thread wakes
+
+When a thread wakes another, it is still running itself, so the kernel puts the
+woken one on another CPU if one is idle. To wake that CPU costs more than most
+calls do. `SubmitNear` avoids it: after its call, a thread binds itself to the
+CPU that the call came from, and sleeps there. When it takes its next call it
+frees itself first, so that a long call can move to a CPU that is idle, and that
+a program or a thread that the call starts isn't bound.
+
+Time until the caller has its answer, in microseconds, on the real pool, with 4
+CPUs:
+
+| Calls | `Submit` | `SubmitNear` |
+| --- | --- | --- |
+| One empty call | 24 | 7 |
+| One call that computes for 10 us | 34 | 19 |
+| One call that computes for 5 us and sleeps for 100 us | 187 | 174 |
+| 16 at once that compute for 50 us each | 389 | 344 |
+| One call that computes for 100 us, while the caller does too | 125 | 198 |
+
+The last row is why the caller has to choose. The kernel doesn't move a call
+soon enough from a caller that goes on computing, so computing work belongs in
+`Submit`.
+
+fusewire's example loopback has its calls made for threads that serve rings, on
+the same machine, with `tmpfs` below it. In microseconds per operation, with 1
+and 4 clients:
+
+| Operation | `Submit` | `SubmitNear` |
+| --- | --- | --- |
+| Create a file and unlink it | 173, 654 | 108, 390 |
+| Open a file and close it | 65, 78 | 44, 56 |
+| Look up a name that is missing | 40, 50 | 14, 42 |
+
+- **To wake the thread that last ran on the caller's CPU isn't enough.** The
+  kernel moves it all the same: no call of 1,000 ran there.
+- **Only one thread is bound to a CPU**, and it keeps that place during its
+  call. When any idle thread could take the place of one that was in a call, a
+  burst bound one thread after another to the same CPU. 16 calls of 50 us then
+  took 700 us.
+- **A call that never ends must not hold the place.** Another thread takes it
+  once it has begun and ended a call while that one lasted.
+- **A thread gets back the CPUs that it had before.** CPUs that the system adds
+  for the program later, while it runs, are then not used by the threads that
+  were bound before, nor by those that they start.
 
 ## Why not gloop's pool
 
