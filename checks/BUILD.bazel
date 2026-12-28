@@ -1007,6 +1007,41 @@ cc_test(
 )
 
 cc_library(
+    name = "cited_files",
+    srcs = ["cited_files.cc"],
+    hdrs = ["cited_files.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":comment_text",
+        ":kernel_paths",
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "cited_files_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cited_files_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":cited_files",
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "line_citations",
     srcs = ["line_citations.cc"],
     hdrs = ["line_citations.h"],
@@ -1045,6 +1080,104 @@ cc_test(
 )
 
 cc_library(
+    name = "shell_statement",
+    srcs = ["shell_statement.cc"],
+    hdrs = ["shell_statement.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "shell_statement_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["shell_statement_test.cc"],
+    deps = [
+        ":shell_statement",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "rule_shell",
+    srcs = ["rule_shell.cc"],
+    hdrs = ["rule_shell.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":shell_statement",
+        ":source_tree",
+        ":starlark",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "rule_shell_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_shell_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":rule_shell",
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "starlark_refusals",
+    srcs = ["starlark_refusals.cc"],
+    hdrs = ["starlark_refusals.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":markdown_text",
+        ":source_tree",
+        ":starlark",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "starlark_refusals_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["starlark_refusals_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":source_tree",
+        ":starlark_refusals",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "tree_checks_lib",
     srcs = ["tree_checks.cc"],
     hdrs = ["tree_checks.h"],
@@ -1052,14 +1185,17 @@ cc_library(
     deps = [
         ":binary_files",
         ":check_names",
+        ":cited_files",
         ":comment_names",
         ":exceptions_lib",
         ":licence_checks",
         ":line_citations",
         ":rule_links",
+        ":rule_shell",
         ":source_checks_lib",
         ":source_checks_on",
         ":source_tree",
+        ":starlark_refusals",
         ":style_calls",
         ":test_tiers",
         ":testonly_friends",

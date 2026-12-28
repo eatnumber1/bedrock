@@ -79,10 +79,15 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = "a.cc",
      .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
              "// GoneThing.\n"},
+    {.check = "cited_files", .path = "a.md", .text = "See docs/gone.md.\n"},
     {.check = "explicit_test_tier",
      .path = "BUILD.bazel",
      .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
              "sh_test(name = 'a')\n"},
+    {.check = "fail_takes_refusals",
+     .path = "a/refusals.bzl",
+     .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "fail('x')\n"},
     {.check = "kernel_citation_form",
      .path = "a.md",
      .text = "It is at mm/filemap.c:1.\n"},
@@ -90,12 +95,20 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = "a.h",
      .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
              "class A { friend void F(); };\n"},
+    {.check = "refusal_clause",
+     .path = "a/refusals.bzl",
+     .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "def x_refusal():\n    return 'raw'\n"},
     {.check = "repo_line_citations",
      .path = "a.md",
      .text = "It is at a.md:1.\n"},
     {.check = "rule_links",
      .path = "docs/rules/style/a.md",
      .text = "[gone](gone.md)\n"},
+    {.check = "shell_in_rules",
+     .path = "a.bzl",
+     .text = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+             "genrule(cmd = 'a; b')\n"},
     {.check = "spdx_licenses", .path = "a.cc", .text = "int a;\n"},
     {.check = "style_findings_last",
      .path = "BUILD.bazel",
@@ -132,6 +145,15 @@ TEST(TreeChecks, RefusesAProjectThatDoesNotRunTheChecks) {
 
 TEST(TreeChecks, ALinkMayNameASharedRule) {
   EXPECT_THAT(Refused({{"docs/rules/style/a.md", "[shared](shared.md)\n"}}),
+              IsEmpty());
+}
+
+// No proof, and none tried: as above.
+TEST(TreeChecks, APageMayNameAFileOfAModuleBelow) {
+  SourceTree tree({{".bazelrc", absl::StrCat(kLicence, kAspect)},
+                   {"tools/b.md", "See tools/example/MODULE.bazel.\n"}},
+                  {}, {"tools/example/MODULE.bazel"});
+  EXPECT_THAT(TextsOfRealRules(TreeChecks(tree, SourceTree({}), {}, {})),
               IsEmpty());
 }
 

@@ -1,7 +1,7 @@
 ---
 id: rule-cite-by-symbol
 kind: local
-mechanized: groundrules:repo_line_citations
+mechanized: [groundrules:repo_line_citations, groundrules:cited_files]
 audience: [author, style-review, correctness, orchestrator]
 strength: rule
 section: 1.9
@@ -14,6 +14,7 @@ index_text: Durable text that cites this repository (notes, docs, READMEs, code 
 ---
 
 - Durable text must cite a symbol instead of a line.
+- Durable text must not name a missing file.
 - Durable text may cite a line of a pinned external source.
 - A review finding and a report must cite a line.
 
@@ -32,7 +33,7 @@ file:function instead? Up to you." Main decided:
    cited line goes stale at the next merge.
 2. An external source at an exact immutable pin (libfuse fuse-3.18.2, QEMU at a
    tag) keeps `path:line` and the version. The kernel is cited as
-   [how to cite the kernel](https://github.com/eatnumber1/dircachefs/blob/6504d4e9cdd01929405743aef15e549bf70097d6/docs/rules/style/kernel-citation-form.md) says,
+   [how to cite the kernel](kernel-citation-form.md) says,
    and so is the version of a QEMU line citation of a path the kernel also
    has.
 3. A review finding and a report describe one commit, so they keep `file:line`.

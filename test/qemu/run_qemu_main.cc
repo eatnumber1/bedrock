@@ -756,17 +756,14 @@ absl::StatusOr<BootEnd> Boot::JudgeCut() {
         absl::StrCat("HANG-SUSPECTED (", hung.watchdog, "; see ", log_, ")");
     return Ends(text, std::move(hung));
   }
-  if (!guest_.cut) {
-    SayError(
-        "QEMU had ended on its own when its marker was read, so it was not "
-        "cut");
-    return Ends(Fail("QEMU was not killed at the cut"));
-  }
+  // A QEMU that ends as the marker is read may still take the kill: only its
+  // status says what ended it.
   constexpr int kKilledStatus = 137;
-  if (guest_.status != kKilledStatus) {
-    SayError(absl::StrCat("QEMU's status was ", guest_.status, ", not ",
-                          kKilledStatus, " (our SIGKILL)"));
-    return Ends(Fail("QEMU did not die of our kill"));
+  if (!guest_.cut || guest_.status != kKilledStatus) {
+    SayError(absl::StrCat("QEMU had ended on its own as its marker was read, ",
+                          "with the status ", guest_.status,
+                          ", so it was not cut"));
+    return Ends(Fail("QEMU was not killed at the cut"));
   }
   ASSIGN_OR_RETURN(bool flight_fails, FlightCheckFails());
   if (flight_fails) return Ends(Fail("flight check"));

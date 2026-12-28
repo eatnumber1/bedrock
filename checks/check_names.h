@@ -14,6 +14,7 @@ inline constexpr std::string_view kAbslStdAliases = "absl_std_aliases";
 inline constexpr std::string_view kAsciiOnly = "ascii_only";
 inline constexpr std::string_view kBazelFormat = "bazel_format";
 inline constexpr std::string_view kBinaryFiles = "binary_files";
+inline constexpr std::string_view kCitedFiles = "cited_files";
 inline constexpr std::string_view kCodeAfterMain = "code_after_main";
 inline constexpr std::string_view kCommentNames = "comment_names";
 inline constexpr std::string_view kConfessionComments = "confession_comments";
@@ -22,6 +23,7 @@ inline constexpr std::string_view kDuplicateTests = "duplicate_tests";
 inline constexpr std::string_view kErrnoOutsideWrappers =
     "errno_outside_wrappers";
 inline constexpr std::string_view kExplicitTestTier = "explicit_test_tier";
+inline constexpr std::string_view kFailTakesRefusals = "fail_takes_refusals";
 inline constexpr std::string_view kFirstPersonInDocs = "first_person_in_docs";
 inline constexpr std::string_view kFixedArrays = "fixed_arrays";
 inline constexpr std::string_view kKernelCitationForm = "kernel_citation_form";
@@ -35,12 +37,14 @@ inline constexpr std::string_view kNodeHashWithoutReason =
     "node_hash_without_reason";
 inline constexpr std::string_view kNodiscardOnStatus = "nodiscard_on_status";
 inline constexpr std::string_view kPythonFrozen = "python_frozen";
+inline constexpr std::string_view kRefusalClause = "refusal_clause";
 inline constexpr std::string_view kRepoLineCitations = "repo_line_citations";
 inline constexpr std::string_view kRepositoryRulesReproducible =
     "repository_rules_reproducible";
 inline constexpr std::string_view kRuleLinks = "rule_links";
 inline constexpr std::string_view kSharedOwnershipWithoutReason =
     "shared_ownership_without_reason";
+inline constexpr std::string_view kShellInRules = "shell_in_rules";
 inline constexpr std::string_view kShellInTheTree = "shell_in_the_tree";
 inline constexpr std::string_view kShellSleeps = "shell_sleeps";
 inline constexpr std::string_view kShrinkOnlyMarkers = "shrink_only_markers";
@@ -65,6 +69,7 @@ inline std::vector<std::string_view> CheckNames() {
           kAsciiOnly,
           kBazelFormat,
           kBinaryFiles,
+          kCitedFiles,
           kCodeAfterMain,
           kCommentNames,
           kConfessionComments,
@@ -72,6 +77,7 @@ inline std::vector<std::string_view> CheckNames() {
           kDuplicateTests,
           kErrnoOutsideWrappers,
           kExplicitTestTier,
+          kFailTakesRefusals,
           kFirstPersonInDocs,
           kFixedArrays,
           kKernelCitationForm,
@@ -84,10 +90,12 @@ inline std::vector<std::string_view> CheckNames() {
           kNodeHashWithoutReason,
           kNodiscardOnStatus,
           kPythonFrozen,
+          kRefusalClause,
           kRepoLineCitations,
           kRepositoryRulesReproducible,
           kRuleLinks,
           kSharedOwnershipWithoutReason,
+          kShellInRules,
           kShellInTheTree,
           kShellSleeps,
           kShrinkOnlyMarkers,
