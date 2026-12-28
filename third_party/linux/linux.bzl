@@ -63,10 +63,11 @@ def _action(mode, flags):
         words += [shell.quote("--%s=%s" % (name, v)) for v in values]
     return " ".join(words)
 
-def _source(tarball):
+def _source(tarball, release_patch):
     """The flags of what every action unpacks and runs."""
     return [
         ("tarball", "$(execpath %s)" % tarball),
+        ("release_patch", _locations([release_patch] if release_patch else [])),
         ("clang", "$(execpath %s)" % _CLANG),
         ("wrapper", "$(execpath %s)" % _own("//third_party/debian:flex")),
     ]
@@ -81,6 +82,9 @@ def llvm_programs(names):
         for directory in ["bin/", ""]
         for name in names
     ]
+
+def _release_files(tarball, release_patch):
+    return [tarball] + ([release_patch] if release_patch else [])
 
 # What the build runs of LLVM: the compiler (a link to clang-23; clang.cfg
 # beside it names the sysroot and the lld linker), which links the kernel's
@@ -240,11 +244,12 @@ def _linux_kernel_impl(
         patches,
         added,
         edits,
-        one_job):
+        one_job,
+        release_patch):
     # What every action gets: its PATH reaches exactly the pinned clang's
     # directory and the wrappers of the Debian tools.
-    source = _source(tarball)
-    source_srcs = [tarball] + _LLVM_DATA
+    source = _source(tarball, release_patch)
+    source_srcs = _release_files(tarball, release_patch) + _LLVM_DATA
     if host_libraries:
         eu_search = _own("//third_party/linux:qemu/eu_search.c")
         source += [
@@ -327,6 +332,12 @@ def _linux_kernel_impl(
         tools = tools,
         visibility = visibility,
     )
+
+_RELEASE_PATCH = attr.label(
+    configurable = False,
+    doc = "kernel.org's patch-A.B.C.xz, where `tarball` is linux-A.B.tar.xz " +
+          "and the kernel is to be A.B.C (releases.bzl).",
+)
 
 # A symbolic macro, so that a package of another module can call it: Bazel asks
 # whether a target that the macro names is visible to this package, not to the
@@ -413,6 +424,7 @@ linux_kernel = macro(
             doc = "patches (`patch -p1`, from the source's root), in the " +
                   "order they are applied.",
         ),
+        "release_patch": _RELEASE_PATCH,
         "tarball": attr.label(
             configurable = False,
             doc = "the kernel.org tar.xz release.",
@@ -462,10 +474,86 @@ _PREPARE_ARGS = [
     "HOSTLDFLAGS=-static",
 ]
 
+# The tools of an action on a tree that is prepared, not built.
+_PREPARE_TOOLS = [_ACTION, _TREE] + [
+    _debian(tool)
+    for tool in _KBUILD_TOOLS + ["diff", "pahole"]
+] + _LLVM_TOOLS + llvm_programs([
+    "llvm-ar",
+    "llvm-nm",
+    "llvm-objcopy",
+    "llvm-objdump",
+    "llvm-readelf",
+    "llvm-strip",
+])
+
+def _linux_config_impl(
+        name,
+        visibility,
+        tarball,
+        release_patch,
+        arch,
+        base,
+        fragments,
+        tags):
+    debian_shell(
+        name = name,
+        srcs = _release_files(tarball, release_patch) + _LLVM_DATA + fragments,
+        outs = [name + ".config"],
+        cmd = _action("config", _source(tarball, release_patch) + [
+            ("make_arg", ["-s", "ARCH=" + arch] + _PREPARE_ARGS),
+            ("fragment", _locations(fragments)),
+            ("base", base),
+            ("output", ".config=$@"),
+        ]),
+        tags = tags,
+        tools = _PREPARE_TOOLS,
+        visibility = visibility,
+    )
+
+# A symbolic macro, as linux_kernel is.
+linux_config = macro(
+    implementation = _linux_config_impl,
+    doc = """The .config of a tree for linux_prepared_tree_run, as `NAME.config`.
+
+    It is `base` with the fragments merged over it, then `make olddefconfig`,
+    and the action fails as linux_kernel's where a fragment does not get an
+    option that it sets.
+    """,
+    attrs = {
+        "arch": attr.string(
+            configurable = False,
+            default = "x86_64",
+            doc = "make's ARCH.",
+        ),
+        "base": attr.string(
+            configurable = False,
+            default = "defconfig",
+            doc = "the make target that writes the starting .config.",
+        ),
+        "fragments": attr.label_list(
+            configurable = False,
+            doc = "Kconfig fragments. No option is set by two of them.",
+        ),
+        "release_patch": _RELEASE_PATCH,
+        "tags": attr.string_list(
+            configurable = False,
+            doc = "of the target.",
+        ),
+        "tarball": attr.label(
+            configurable = False,
+            doc = "the kernel.org tar.xz release.",
+            mandatory = True,
+        ),
+    },
+)
+
 def _linux_prepared_tree_run_impl(
         name,
         visibility,
         tarball,
+        release_patch,
+        arch,
         config,
         compile_files,
         command,
@@ -475,25 +563,13 @@ def _linux_prepared_tree_run_impl(
         tools,
         tags,
         testonly):
-    kbuild_tools = [_TREE] + [
-        _debian(tool)
-        for tool in _KBUILD_TOOLS + ["diff", "pahole"]
-    ]
-    llvm_binutils = llvm_programs([
-        "llvm-ar",
-        "llvm-nm",
-        "llvm-objcopy",
-        "llvm-objdump",
-        "llvm-readelf",
-        "llvm-strip",
-    ])
     debian_shell(
         name = name,
-        srcs = [tarball, config] + _LLVM_DATA + srcs,
+        srcs = _release_files(tarball, release_patch) + [config] + _LLVM_DATA + srcs,
         outs = [out] + outs,
         cmd = " ".join([
-            _action("run", _source(tarball) + [
-                ("make_arg", ["ARCH=x86_64"] + _PREPARE_ARGS),
+            _action("run", _source(tarball, release_patch) + [
+                ("make_arg", ["ARCH=" + arch] + _PREPARE_ARGS),
                 ("config", "$(execpath %s)" % config),
                 ("target", compile_files),
             ]),
@@ -505,7 +581,7 @@ def _linux_prepared_tree_run_impl(
         # (306 s against 140 s, two runs each, 2026-12-23).
         tags = tags,
         testonly = testonly,
-        tools = [_ACTION] + kbuild_tools + _LLVM_TOOLS + llvm_binutils + tools,
+        tools = _PREPARE_TOOLS + tools,
         visibility = visibility,
     )
 
@@ -514,7 +590,8 @@ linux_prepared_tree_run = macro(
     implementation = _linux_prepared_tree_run_impl,
     doc = """Runs a program in a kernel tree that is prepared, not built.
 
-    The tree is the x86-64 source of `tarball` with `config` as its .config
+    The tree is the source of `tarball`, or of the later release that
+    `release_patch` makes of it, for `arch`, with `config` as its .config
     (the action fails if `make olddefconfig` would change it, so the tree is
     what that kernel is built from), `make prepare` run, and `compile_files`
     compiled with `V=1`: {work}/compile.log has the compile command that
@@ -523,6 +600,11 @@ linux_prepared_tree_run = macro(
     `linux_kernel`'s (the top of this file).
     """,
     attrs = {
+        "arch": attr.string(
+            configurable = False,
+            default = "x86_64",
+            doc = "make's ARCH, the architecture that `config` is for.",
+        ),
         "command": attr.string_list(
             configurable = False,
             doc = "the program and its arguments, as words of a debian_shell's " +
@@ -538,7 +620,7 @@ linux_prepared_tree_run = macro(
         ),
         "config": attr.label(
             configurable = False,
-            doc = "the kernel's .config (`NAME_config` of a kernel).",
+            doc = "the kernel's .config (`NAME_config` of a kernel, or a linux_config).",
             mandatory = True,
         ),
         "out": attr.output(
@@ -549,6 +631,7 @@ linux_prepared_tree_run = macro(
         "outs": attr.output_list(
             doc = "the other files the program writes.",
         ),
+        "release_patch": _RELEASE_PATCH,
         "srcs": attr.label_list(
             configurable = False,
             doc = "what `command` reads.",

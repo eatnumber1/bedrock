@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bedrock//third_party/linux:linux.bzl", "linux_config", "linux_prepared_tree_run")
+load("@bedrock//third_party/linux:releases.bzl", "linux_release")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+package(features = ["layering_check"])
+
+RELEASE = linux_release("6.14.11")
+
+# A release for another architecture, configured and compiled from here.
+linux_config(
+    name = "arm64_config",
+    arch = "arm64",
+    fragments = ["fuse.config"],
+    release_patch = RELEASE.patch,
+    tarball = RELEASE.tarball,
+)
+
+linux_prepared_tree_run(
+    name = "arm64",
+    testonly = True,
+    out = "arm64.txt",
+    arch = "arm64",
+    command = [
+        "cat",
+        "{work}/compile.log",
+    ],
+    compile_files = ["fs/fuse/dev_uring.o"],
+    config = ":arm64_config",
+    release_patch = RELEASE.patch,
+    tarball = RELEASE.tarball,
+)
+
+cc_test(
+    name = "arm64_test",
+    size = "small",
+    srcs = ["arm64_test.cc"],
+    data = [":arm64.txt"],
+    env = {"COMPILE_LOG": "$(rootpath :arm64.txt)"},
+    deps = [
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Last: it takes the targets declared above it.
+style_findings_here()

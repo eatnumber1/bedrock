@@ -64,6 +64,28 @@ Measured 2026-12-16: 7.3.9 (kernel.org `latest_stable`) builds and boots.
 Linux 7.0 is no longer maintained: kernel.org's releases.json lists no 7.0.y
 and its last release is 7.0.14 (2026-06-27).
 
+## Every release
+
+What is to hold on every kernel, such as fusewire's table of what each sends, is
+checked against the source of each: `releases.txt` pins every stable release
+since 6.14, the first with FUSE over io_uring. A series is the tarball of its
+first release, and each later release is that tarball with kernel.org's own
+patch (`patch-6.14.3.xz`), so 196 releases are 11 tarballs and 268 MB of
+patches. The tree is the one of the release's own tarball: compared for 6.14.11
+and 6.18.71 on 2026-12-28, every file and its mode are the same.
+
+`releases.bzl` gives `RELEASES`, and `linux_release("6.14.3")` the tarball, the
+patch and an x86-64 `.config`, which are arguments of `linux_prepared_tree_run`
+(`linux.bzl`). That macro takes the architecture too; `linux_config` makes the
+`.config` of another one. Nothing here is fetched or built before a target that
+uses it is.
+
+To add a release, copy its line from kernel.org's `sha256sums.asc` (the top of
+`releases.txt` says which). A new series may have dropped an option: its
+`_config` target then fails and names it. The option goes in a new list of
+`release_fragment`, for the releases from that series on: `qemu/gone_latest.txt`
+is for all from 7.0 on, and for the latest guest.
+
 ## Kernel matrix (not yet)
 
 Testing the minimum supported kernel (6.9) as well would need a kernel with
