@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -91,6 +92,28 @@ struct Report {
   std::string impossible_counts;
 };
 
+// What the record of one file says of lines whose count is suspect. Its lines
+// may come after its branches.
+struct Record {
+  absl::btree_map<std::string, int64_t> line_counts;
+  std::vector<std::pair<std::string, int64_t>> large_branches;
+};
+
+// A count that went below zero is near a multiple of 2^32 or 2^64. A branch
+// may truly run that often, but no more often than its line.
+void JudgeLargeBranches(std::string_view file, const Record &record,
+                        Report &report) {
+  for (const auto &[line, count] : record.large_branches) {
+    auto found = record.line_counts.find(line);
+    if (found != record.line_counts.end() && count <= found->second) continue;
+    absl::StrAppendFormat(
+        &report.impossible_counts,
+        "FAIL: %s:%s has a branch that ran %d times, which is no count: "
+        "measure again\n",
+        file, line, count);
+  }
+}
+
 absl::StatusOr<int64_t> ParseCount(std::string_view text,
                                    std::string_view line) {
   int64_t count = 0;
@@ -105,7 +128,7 @@ absl::StatusOr<int64_t> ParseCount(std::string_view text,
 // BRDA:LINE,BLOCK,BRANCH,COUNT a branch, whose count is `-` where its line did
 // not run.
 absl::Status ReadLine(std::string_view line, std::string_view file,
-                      Report &report) {
+                      Record &record, Report &report) {
   std::string_view fields = line;
   bool is_branch = absl::ConsumePrefix(&fields, "BRDA:");
   if (!is_branch && !absl::ConsumePrefix(&fields, "DA:")) {
@@ -126,28 +149,29 @@ absl::Status ReadLine(std::string_view line, std::string_view file,
   if (is_branch && values[count_at] == "-") return absl::OkStatus();
   ASSIGN_OR_RETURN(int64_t count, ParseCount(values[count_at], line));
   if (count > 0) ++run;
-  constexpr int64_t kFirstImpossible = int64_t{3} << 30;
-  if (is_branch && count >= kFirstImpossible) {
-    absl::StrAppendFormat(
-        &report.impossible_counts,
-        "FAIL: %s:%s has a branch that ran %d times, which is no count: "
-        "measure again\n",
-        file, values[0], count);
+  constexpr int64_t kFirstLarge = int64_t{3} << 30;
+  if (!is_branch) {
+    record.line_counts[values[0]] = count;
+  } else if (count >= kFirstLarge) {
+    record.large_branches.emplace_back(values[0], count);
   }
   return absl::OkStatus();
 }
 
 absl::StatusOr<Report> ReadReport(std::string_view lcov) {
   Report report;
+  Record record;
   std::string_view file;
   for (std::string_view line : absl::StrSplit(lcov, '\n')) {
     std::string_view source = line;
     if (absl::ConsumePrefix(&source, "SF:")) {
       file = source;
     } else if (line == "end_of_record") {
+      JudgeLargeBranches(file, record, report);
+      record = Record();
       file = "";
     } else {
-      RETURN_IF_ERROR(ReadLine(line, file, report));
+      RETURN_IF_ERROR(ReadLine(line, file, record, report));
     }
   }
   if (!file.empty()) {
