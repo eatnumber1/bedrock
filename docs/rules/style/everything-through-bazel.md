@@ -1,7 +1,7 @@
 ---
 id: rule-everything-through-bazel
 kind: local
-mechanized: none
+mechanized: groundrules:uncached_tests
 audience: [author, style-review]
 strength: rule
 purpose: Declared inputs are what make Bazel's caching of builds and test results sound.

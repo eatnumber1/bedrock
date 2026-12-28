@@ -252,6 +252,10 @@ Those of the whole tree are:
   `README.md`](/docs/rules/style/third-party-by-bazel.md);
 - `totw_citations`: code or a document that cites a [Tip of the
   Week](/docs/rules/style/precedence-abseil-tips.md) that is not published;
+- `uncached_tests`: a target whose tags take it out of Bazel's cache or sandbox
+  or pin it to this machine (`external`, `local`, `no-remote-exec` and the
+  like), or a test that is given `//:MODULE.bazel` and so can read [files that
+  it does not declare](/docs/rules/style/everything-through-bazel.md);
 - `warning_suppressions`: a flag or a pragma that [silences a
   warning](/docs/rules/style/suppress-narrowly.md) and has no row in
   `tools/warning_suppressions.txt`. [Ours](/tools/warning_suppressions.txt) says
