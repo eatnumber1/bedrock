@@ -155,7 +155,8 @@ using PlantedFiles = absl::btree_map<std::string, Planted>;
 struct Runs {
   // By the number of the run, from 1.
   absl::btree_map<int, CaseResults> results;
-  // The unit tests that a run has no log of, with its number.
+  // The tests that a run has no log of, or the proofs that did not end in it,
+  // with its number.
   absl::btree_set<std::pair<std::string, int>> lost;
 };
 
@@ -217,7 +218,7 @@ std::string CaseOfProof(std::string_view target) {
   return absl::StrCat("Proof.", absl::StripSuffix(target, kPlanted));
 }
 
-// What a run is of. A proof that cannot be made with a mistake has no log.
+// What a run is of. A proof may not end with a mistake.
 enum class Kind { kTests, kProofs };
 
 class Range {
@@ -1057,10 +1058,38 @@ class Range {
           continue;
         }
         RETURN_IF_ERROR(log.status());
+        if (kind == Kind::kProofs && !HasEnd(*log)) {
+          all.lost.emplace(user, run);
+          continue;
+        }
         AddCaseResults(*log, all.results[run]);
       }
     }
+    if (kind == Kind::kProofs) TakeLostAsMissed(users, runs, all);
     return all;
+  }
+
+  // Of a proof that was stopped, or that broke off, the case only begins.
+  static bool HasEnd(std::string_view log) {
+    static const absl::NoDestructor<RE2> kEnd(
+        R"((?m)^\[ *(?:OK|FAILED) *\] Proof\.)");
+    return RE2::PartialMatch(log, *kEnd);
+  }
+
+  // A mistake that hangs a unit test is caught. A proof may only take longer
+  // with it and still hold. All runs but the last are with a mistake.
+  void TakeLostAsMissed(const Names &proofs, int runs, Runs &all) const {
+    for (const std::string &proof : proofs) {
+      bool is_said = false;
+      for (int run = 1; run < runs; ++run) {
+        if (!all.lost.contains({proof, run})) continue;
+        all.results[run][CaseOfProof(proof)] = {.failed = false};
+        if (!std::exchange(is_said, true)) {
+          say_(absl::StrCat("taken as not finding a mistake with which it does ",
+                            "not end: ", proof));
+        }
+      }
+    }
   }
 
   // Takes out of what each case may repeat the checks that miss a mistake which
@@ -1111,7 +1140,8 @@ class Range {
                     });
     if (!same_proofs.empty()) {
       ASSIGN_OR_RETURN(Runs of_proofs, Run(same_proofs, {}, Kind::kProofs));
-      cases.merge(of_proofs.results[2]);
+      // Both have the mistake here too.
+      cases.merge(of_proofs.results[1]);
     }
     LeaveWhatFails(cases, pending);
     return absl::OkStatus();

@@ -549,8 +549,9 @@ program runs: a proof as a test, with one of the planted mistakes on. A copy of
 the list's test, whose proof is in `bedrock/list_proof`, was refused after 75
 seconds. The new test runs first, and the others get only the mistakes that it
 catches. It takes the twelve proofs that are nearest to the code, and says how
-many it left out. A proof that needs more than 30 seconds is not compared. One
-test file of dircachefs took about three minutes.
+many it left out. A proof that needs more than 30 seconds is not compared, and
+one that needs them only with a mistake is taken as not finding it. One test
+file of dircachefs took about three minutes.
 
 A mistake is a small change of the text: a condition that is always true, a
 statement or a turn of a loop that is left out, a number that is one more, an
