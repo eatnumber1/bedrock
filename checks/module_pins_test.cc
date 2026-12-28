@@ -18,6 +18,7 @@ namespace groundrules {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::Field;
 using ::testing::IsEmpty;
 using ::testing::StartsWith;
 
@@ -67,10 +68,20 @@ TEST(ModulePins, RefusesAModuleWithoutAnOverrideOfTheRoot) {
   EXPECT_THAT(
       RefusalsOf(kOurs,
                  "git_override(module_name = 'a', commit = '1', remote = 'r')\n"
-                 "git_override(module_name = 'other', commit = '2')\n"
                  "git_override(commit = '2')\n"),
       ElementsAre(StartsWith("t/MODULE.bazel: lacks the override of b that"),
                   StartsWith("t/MODULE.bazel: lacks the override of c that")));
+}
+
+TEST(ModulePins, RefusesAnOverrideThatTheRootDoesNotHave) {
+  EXPECT_THAT(RefusalsOf("module(name = 'ours')\n",
+                         "git_override(module_name = 'ours', commit = '1')\n"
+                         "local_path_override(module_name = 'a', path = 'a')\n"
+                         "git_override(module_name = 'b', commit = '1')\n"),
+              ElementsAre(StartsWith("t/MODULE.bazel:3: overrides b, which")));
+  EXPECT_THAT(RefusalsOf("module()\n",
+                         "git_override(module_name = 'b', commit = '1')\n"),
+              ElementsAre(StartsWith("t/MODULE.bazel:1: overrides b, which")));
 }
 
 TEST(ModulePins, ACopyOrAPathOfThisMachineIsNotRefused) {
@@ -80,13 +91,18 @@ TEST(ModulePins, ACopyOrAPathOfThisMachineIsNotRefused) {
       "                 urls = ['u/1', 'v/1'], patches = ['@o//:p'])\n"
       "single_version_override(module_name = 'c', version = '1')\n";
   EXPECT_THAT(RefusalsOf(kOurs, kCopy), IsEmpty());
-  EXPECT_THAT(RefusalsOf("", kOurs), IsEmpty());
   // A path of the root is one of its own directory.
   EXPECT_THAT(
       RefusalsOf("local_path_override(module_name = 'd', path = 'd')\n", ""),
       IsEmpty());
-  // Another check reports what does not parse.
-  EXPECT_THAT(RefusalsOf("git_override(", kOurs), IsEmpty());
+}
+
+TEST(ModulePins, RefusesAFileThatItCannotRead) {
+  EXPECT_THAT(RefusalsOf(kOurs, "git_override("),
+              ElementsAre(StartsWith("t/MODULE.bazel: does not parse, so")));
+  std::vector<TreeRefusal> refusals =
+      ModulePins(SourceTree({{"MODULE.bazel", "git_override("}}));
+  EXPECT_THAT(refusals, ElementsAre(Field(&TreeRefusal::path, "MODULE.bazel")));
 }
 
 }  // namespace
