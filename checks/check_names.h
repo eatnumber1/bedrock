@@ -14,6 +14,7 @@ inline constexpr std::string_view kAbslStdAliases = "absl_std_aliases";
 inline constexpr std::string_view kAsciiOnly = "ascii_only";
 inline constexpr std::string_view kBazelFormat = "bazel_format";
 inline constexpr std::string_view kBinaryFiles = "binary_files";
+inline constexpr std::string_view kCitedFiles = "cited_files";
 inline constexpr std::string_view kCodeAfterMain = "code_after_main";
 inline constexpr std::string_view kCommentNames = "comment_names";
 inline constexpr std::string_view kConfessionComments = "confession_comments";
@@ -65,6 +66,7 @@ inline std::vector<std::string_view> CheckNames() {
           kAsciiOnly,
           kBazelFormat,
           kBinaryFiles,
+          kCitedFiles,
           kCodeAfterMain,
           kCommentNames,
           kConfessionComments,

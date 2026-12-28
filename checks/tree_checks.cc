@@ -12,6 +12,7 @@
 #include "absl/functional/function_ref.h"
 #include "checks/binary_files.h"
 #include "checks/check_names.h"
+#include "checks/cited_files.h"
 #include "checks/comment_names.h"
 #include "checks/exceptions.h"
 #include "checks/licence_checks.h"
@@ -41,6 +42,7 @@ struct TreeCheck {
 std::vector<TreeCheck> Checks() {
   return {
       TreeCheck{.name = kBinaryFiles, .run = BinaryFiles},
+      TreeCheck{.name = kCitedFiles, .run = CitedFiles},
       TreeCheck{.name = kCommentNames, .run = CommentNames},
       TreeCheck{.name = kExplicitTestTier, .run = ExplicitTestTier},
       TreeCheck{.name = kKernelCitationForm, .run = KernelCitationForm},
@@ -60,7 +62,7 @@ std::vector<TreeCheck> Checks() {
 SourceTree With(const SourceTree &tree, const SourceTree &shared) {
   SourceTree::Files files = tree.files();
   files.insert(shared.files().begin(), shared.files().end());
-  return SourceTree(std::move(files), tree.binaries());
+  return SourceTree(std::move(files), tree.binaries(), tree.nested());
 }
 
 // A row for a file that is not there.

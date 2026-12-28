@@ -289,9 +289,9 @@
 - [Branching is not error handling](/docs/rules/style/branching-not-error-handling.md):
   Code may return a `Status` with `RETURN_IF_ERROR`.
 - [Cite this repository by symbol, not by line](/docs/rules/style/cite-by-symbol.md):
-  Durable text must cite a symbol instead of a line. Durable text may cite a
-  line of a pinned external source. A review finding and a report must cite a
-  line.
+  Durable text must cite a symbol instead of a line. Durable text must not name
+  a missing file. Durable text may cite a line of a pinned external source. A
+  review finding and a report must cite a line.
 - [Comments are facts at the line](/docs/rules/style/comments-are-facts.md): A
   comment must state a fact at the line that needs the fact. A comment must not
   narrate a statement.

@@ -82,6 +82,7 @@ TEST(WithoutNestedModules, KeepsTheRootAndDropsWhatIsBelowAModule) {
                                              {"a.bin", std::nullopt},
                                              {"ab/MODULE.bazel.md", ""}}));
   EXPECT_THAT(root.binaries(), ElementsAre("a.bin"));
+  EXPECT_THAT(root.nested(), ElementsAre("a/MODULE.bazel", "a/b/c.bin"));
 }
 
 }  // namespace

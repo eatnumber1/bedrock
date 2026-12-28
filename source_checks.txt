@@ -3,11 +3,15 @@
 # shrink-only: bar-count
 bedrock/BUILD.bazel | older than the check | step_numbers_in_comments | 1
 bedrock/BUILD.bazel | tests from before the rule | explicit_test_tier | 3
+bedrock/BUILD.bazel | written in dircachefs, which has the file or had it | cited_files | 1
 bedrock/blocking.h | older than the check | no_test_only_comments | 1
 bedrock/capability_set.h | lines from before the rule | kernel_citation_form | 1
 bedrock/credentials.h | lines from before the rule | kernel_citation_form | 1
 bedrock/escape.h | older than the check | long_comment_blocks | 1
+bedrock/escape.h | written in dircachefs, which has the file or had it | cited_files | 1
 bedrock/fork_split.h | older than the check | step_numbers_in_comments | 1
+bedrock/fork_split.h | written in dircachefs, which has the file or had it | cited_files | 1
+bedrock/poll_timeout.cc | written in dircachefs, which has the file or had it | cited_files | 1
 bedrock/proc_status.cc | lines from before the rule | kernel_citation_form | 1
 bedrock/proc_status.h | lines from before the rule | kernel_citation_form | 1
 bedrock/proc_status.h | older than the check | step_numbers_in_comments | 1
@@ -20,6 +24,7 @@ bedrock/sqlite_test.cc | fakes a libc call, or reads the errno of one that it ma
 bedrock/subprocess_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
 bedrock/syscalls.h | lines from before the rule | kernel_citation_form | 2
 bedrock/syscalls.h | the wrapper of getrandom(2) itself | unseeded_random | 2
+bedrock/syscalls_process.h | written in dircachefs, which has the file or had it | cited_files | 1
 bedrock/syscalls_proof/BUILD.bazel | older than the check | long_lines | 1
 bedrock/syscalls_proof/BUILD.bazel | tests from before the rule | explicit_test_tier | 5
 bedrock/syscalls_proof/backing_syscalls_proof_test.cc | older than the check | long_comment_blocks | 1
@@ -29,41 +34,112 @@ bedrock/syscalls_proof/subprocess_child_proof_test.cc | older than the check | l
 bedrock/syscalls_proof/subprocess_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/syscalls_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/syscalls_proof_test.cc | proves the wrapper of poll(2) for any timeout | wait_timeouts | 1
+bedrock/termination_signals.h | written in dircachefs, which has the file or had it | cited_files | 1
 bedrock/termination_signals_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
 bedrock/testonly/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
+bedrock/testonly/dm_device.h | written in dircachefs, which has the file or had it | cited_files | 1
 bedrock/tsan_fork.cc | older than the check | no_test_only_comments | 1
 bedrock/whole_file.h | older than the check | fixed_arrays | 1
 bedrock/whole_file.h | older than the check | no_test_only_comments | 1
 checks/BUILD.bazel | tests from before the rule | explicit_test_tier | 35
 checks/code_checks.cc | names the sources that the check refuses | unseeded_random | 1
 checks/code_checks_test.cc | plants the sources that the check refuses | unseeded_random | 8
+checks/rule_links.h | a made-up name | cited_files | 1
 checks/source_checks_test.cc | plants a source that the check refuses | unseeded_random | 1
 commits/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
 docs/rules/design/reuse-existing-paths.md | lines from before the rule | kernel_citation_form | 2
+docs/rules/design/reuse-existing-paths.md | written in dircachefs, which has the file or had it | cited_files | 2
+docs/rules/index.md | written in dircachefs, which has the file or had it | cited_files | 2
+docs/rules/licenses/gpl-no-linking.md | written in dircachefs, which has the file or had it | cited_files | 9
+docs/rules/licenses/lgpl-header-layouts.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/process/fail-no-answer.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/process/main-checkout-never-dirty.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/process/no-conflict-files.md | written in dircachefs, which has the file or had it | cited_files | 4
+docs/rules/process/no-direct-test-run.md | a made-up name | cited_files | 1
+docs/rules/process/parallelism-and-budget.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/process/test-weakening.md | a made-up name, and a file that dircachefs has or had | cited_files | 2
+docs/rules/process/warm-lanes-only.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/abseil-logging.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/backing-syscalls-only-in-backing.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/branching-discouraged.md | written in dircachefs, which has the file or had it | cited_files | 2
+docs/rules/style/cite-by-symbol.md | a made-up name | cited_files | 1
+docs/rules/style/comments-invariants.md | written in dircachefs, which has the file or had it | cited_files | 2
+docs/rules/style/comments-length.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/comments-name-source.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/commit-subject.md | written in dircachefs, which has the file or had it | cited_files | 2
+docs/rules/style/cpp-over-shell.md | written in dircachefs, which has the file or had it | cited_files | 2
+docs/rules/style/deciding-measures.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/kernel-citation-form.md | written in dircachefs, which has the file or had it | cited_files | 2
+docs/rules/style/load-agnostic-tests.md | written in dircachefs, which has the file or had it | cited_files | 2
+docs/rules/style/no-crashes-mechanized.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/no-intentional-crashes.md | written in dircachefs, which has the file or had it | cited_files | 2
+docs/rules/style/no-raw-syscalls.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/no-retry-loops.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/no-step-numbers-in-comments.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/no-timers.md | written in dircachefs, which has the file or had it | cited_files | 3
+docs/rules/style/one-copy-of-each-library.md | written in dircachefs, which has the file or had it | cited_files | 3
 docs/rules/style/pidfds-over-pids.md | lines from before the rule | kernel_citation_form | 5
+docs/rules/style/prose-style.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/python-release-on-error.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/python-style.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/python-tests.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/reach-for-abseil.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/reachable-cause.md | written in dircachefs, which has the file or had it | cited_files | 4
+docs/rules/style/status-messages.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/syscall-wrappers.md | written in dircachefs, which has the file or had it | cited_files | 1
+docs/rules/style/unqualified-dcfs-names.md | written in dircachefs, which has the file or had it | cited_files | 1
 docs/style.md | a page that dircachefs generates | first_person_in_docs | 2
 docs/style.md | a page that dircachefs generates | long_lines | 1
 docs/style.md | a page that dircachefs generates | split_code_spans | 1
+docs/style.md | written in dircachefs, which has the file or had it | cited_files | 53
 examples/no_daemon/BUILD.bazel | older than the check | long_lines | 1
 format/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
 groundrules/BUILD.bazel | tests from before the rule | explicit_test_tier | 8
+groundrules/README.md | a made-up name, and a file that dircachefs has or had | cited_files | 3
+groundrules/agents_md.h | a made-up name | cited_files | 1
+groundrules/agents_md_main.cc | a made-up name | cited_files | 1
 groundrules/defs.bzl | tests from before the rule | explicit_test_tier | 2
+groundrules/left_out.h | a made-up name | cited_files | 1
+groundrules/rule_file.h | written in dircachefs, which has the file or had it | cited_files | 1
 grows/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
+grows/grows.h | a made-up name | cited_files | 1
 test/bedrock/syscalls_test.cc | gives poll(2) timeouts that it cannot take, and waits for none | wait_timeouts | 2
 test/bedrock/syscalls_test.cc | lines from before the rule | kernel_citation_form | 3
 test/bedrock/syscalls_test.cc | tests the wrapper of getrandom(2), and only that its numbers differ | unseeded_random | 2
+test/bedrock/syscalls_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
 test/checks/BUILD.bazel | fixtures of what the checks refuse | style_findings_last | 1
+test/env/BUILD.bazel | written in dircachefs, which has the file or had it | cited_files | 2
+test/env/kernel.bzl | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/BUILD.bazel | older than the check | long_lines | 1
 test/qemu/BUILD.bazel | older than the check | step_numbers_in_comments | 2
 test/qemu/BUILD.bazel | tests from before the rule | explicit_test_tier | 3
+test/qemu/BUILD.bazel | written in dircachefs, which has the file or had it | cited_files | 6
 test/qemu/README.md | older than the check | long_lines | 22
+test/qemu/cost_line.h | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/coverage.bzl | older than the check | long_lines | 1
 test/qemu/fake_qemu.cc | older than the check | long_comment_blocks | 1
 test/qemu/flight_channel_pattern.h | lines from before the rule | kernel_citation_form | 1
+test/qemu/flight_channel_pattern.h | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/flight_decoder.cc | lines from before the rule | kernel_citation_form | 2
+test/qemu/flight_decoder.h | written in dircachefs, which has the file or had it | cited_files | 1
+test/qemu/flight_decoder_test_helpers.h | written in dircachefs, which has the file or had it | cited_files | 1
+test/qemu/flight_filter_eval.h | written in dircachefs, which has the file or had it | cited_files | 1
+test/qemu/flight_recorder_check.h | written in dircachefs, which has the file or had it | cited_files | 1
+test/qemu/guest/cpus_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/guest/deadlock_state_test.cc | makes the wait that is told from a deadlock | wait_timeouts | 1
+test/qemu/guest/flight_channel_kill_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
+test/qemu/guest/flight_channel_sender.h | written in dircachefs, which has the file or had it | cited_files | 1
+test/qemu/guest/flight_channel_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/guest/flight_pages_test.cc | lines from before the rule | kernel_citation_form | 2
+test/qemu/guest/flight_pages_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
+test/qemu/guest/flight_probe_test.cc | written in dircachefs, which has the file or had it | cited_files | 3
+test/qemu/guest/flight_reader.h | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/guest/flight_reader_test.cc | lines from before the rule | kernel_citation_form | 1
+test/qemu/guest/flight_reader_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
+test/qemu/guest/flight_recorder.cc | written in dircachefs, which has the file or had it | cited_files | 2
+test/qemu/guest/flight_recorder_kill_test.cc | written in dircachefs, which has the file or had it | cited_files | 2
+test/qemu/guest/flight_recorder_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
+test/qemu/guest/guest.h | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/guest/guest_run.sh | an example of a guest script, which busybox runs | shell_in_the_tree | 1
 test/qemu/guest/guest_run_input.txt | the words that an example sorts, and no list | shrink_only_markers | 1
 test/qemu/guest/guest_run_rootfs.sh | an example of a guest script, which busybox runs | shell_in_the_tree | 1
@@ -73,18 +149,26 @@ test/qemu/guest/init_programs.h | older than the check | long_comment_blocks | 1
 test/qemu/guest/init_ram_disks.h | older than the check | step_numbers_in_comments | 1
 test/qemu/guest/init_snapshot.cc | gives the generator of a resumed guest a new key, and reads no number | unseeded_random | 1
 test/qemu/guest/mem_sampler_main.cc | older than the check | long_comment_blocks | 1
+test/qemu/guest/noisy_kernel_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/guest/programs.sh | a guest script that is older than the check | shell_in_the_tree | 1
+test/qemu/guest/quiet_disks_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/guest/ram_disks.sh | a guest script that is older than the check | shell_in_the_tree | 1
 test/qemu/guest/rootfs_image.cc | only changes the mode of the device, which it never reads | unseeded_random | 1
 test/qemu/guest/shard_test.cc | one test for each shard to run, whichever test it is | duplicate_tests | 2
 test/qemu/guest/test_filter_test.cc | each half of the filter must drop a test | duplicate_tests | 1
+test/qemu/guest/time_travel_cross_disk_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/guest/time_travel_random_test.cc | shows that the UML kernel's seeded stream is the same in each boot | unseeded_random | 1
+test/qemu/guest/tracefs.cc | written in dircachefs, which has the file or had it | cited_files | 1
+test/qemu/guest/tracefs.h | written in dircachefs, which has the file or had it | cited_files | 2
 test/qemu/guest_image_test.cc | any text would do, and nothing runs it | shell_in_the_tree | 2
 test/qemu/guest_initramfs.bzl | older than the check | long_lines | 1
+test/qemu/guest_limits.bzl | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/guest_run.bzl | older than the check | long_lines | 2
 test/qemu/guest_tables.bzl | older than the check | long_lines | 1
+test/qemu/host_only.bzl | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/make_guest_image.cc | older than the check | long_comment_blocks | 1
 test/qemu/modules.bzl | older than the check | step_numbers_in_comments | 1
+test/qemu/pressure_probe.cc | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/qemu_cc_test.bzl | older than the check | long_lines | 2
 test/qemu/qemu_cc_test.bzl | older than the check | step_numbers_in_comments | 1
 test/qemu/qemu_test.bzl | older than the check | long_comment_blocks | 1
@@ -92,6 +176,7 @@ test/qemu/qemu_test.bzl | older than the check | long_lines | 9
 test/qemu/qemu_test.bzl | older than the check | step_numbers_in_comments | 5
 test/qemu/refusals.bzl | older than the check | long_lines | 1
 test/qemu/refusals_test.bzl | tests from before the rule | explicit_test_tier | 1
+test/qemu/request_schedule.h | written in dircachefs, which has the file or had it | cited_files | 2
 test/qemu/run_qemu_main.cc | older than the check | step_numbers_in_comments | 1
 test/qemu/run_qemu_verdict_cc_test.cc | the fake QEMU of the test, older than the check | shell_in_the_tree | 3
 test/qemu/spawn.cc | older than the check | errno_outside_wrappers | 4
@@ -120,16 +205,24 @@ tools/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
 tools/agents/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
 tools/banned_symbols/BUILD.bazel | tests from before the rule | explicit_test_tier | 3
 tools/base/BUILD.bazel | older than the check | long_comment_blocks | 1
+tools/base/BUILD.bazel | written in dircachefs, which has the file or had it | cited_files | 3
 tools/base/testutil.c | older than the check | long_comment_blocks | 2
 tools/base/testutil.c | older than the check | step_numbers_in_comments | 8
+tools/base/testutil.c | written in dircachefs, which has the file or had it | cited_files | 4
 tools/blocking/BUILD.bazel | tests from before the rule | explicit_test_tier | 4
 tools/blocking/blocking_calls.bzl | older than the check | long_lines | 1
 tools/blocking/testonly/BUILD.bazel | a fixture of what //tools/blocking refuses | style_findings_last | 1
 tools/bounded/BUILD.bazel | the lint has 28 findings in it that are not mended yet | style_findings_last | 1
 tools/bounded/testonly/BUILD.bazel | a fixture of what //tools/bounded refuses | style_findings_last | 1
+tools/build_settings/host_only.bzl | written in dircachefs, which has the file or had it | cited_files | 1
+tools/coverage/coverage_floor.h | a made-up name | cited_files | 1
 tools/coverage/coverage_floor.h | older than the check | long_comment_blocks | 1
 tools/script_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 2
+tools/style/allowlist.h | written in dircachefs, which has the file or had it | cited_files | 1
+tools/style/function_listing.cc | written in dircachefs, which has the file or had it | cited_files | 1
+tools/style/function_listing.h | written in dircachefs, which has the file or had it | cited_files | 1
 tools/style/query_files.h | older than the check | long_comment_blocks | 1
+tools/style/tidy_output.h | written in dircachefs, which has the file or had it | cited_files | 1
 tools/style_checks.bzl | older than the check | long_lines | 6
 tools/style_checks_test.bzl | older than the check | long_lines | 1
 tools/style_matchers/BUILD.bazel | fixtures of what the lint refuses | style_findings_last | 1
