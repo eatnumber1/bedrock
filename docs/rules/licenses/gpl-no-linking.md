@@ -28,8 +28,9 @@ our code links against it. Same goes for xfstests or any other GPL software we
 use.").
 
 The aspect of the shared checks (`linked_licenses.bzl` of
-`@bedrock//checks`, [how to use it](/groundrules/README.md)) enforces it for
-each project: a `cc_binary` or `cc_shared_library` that is neither `testonly`
+`@bedrock//checks`, [how to use
+it](https://github.com/eatnumber1/bedrock/blob/main/groundrules/README.md))
+enforces it for each project: a `cc_binary` or `cc_shared_library` that is neither `testonly`
 nor tagged `manual` may link only what has a licence that the check or the
 project declares, and that is none of the three, and may not have glibc in it.
 What nobody ships is named in `.bazelrc`.
