@@ -991,6 +991,65 @@ def _host_sh_env_impl(ctx):
         )
     return unittest.end(env)
 
+def _host_sh_srcs_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, host_sh_srcs_refusal("h", ["a.sh"]))
+    for srcs in [[], ["a.sh", "b.sh"]]:
+        asserts.equals(
+            env,
+            "host_sh_test h: one script in srcs; fix: list exactly one " +
+            "script in srcs; see test/qemu/host_sh.bzl, " +
+            "\"host_sh_test: srcs\"",
+            host_sh_srcs_refusal("h", srcs),
+        )
+    return unittest.end(env)
+
+def _guest_margin_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, guest_margin_label_refusal(":a"))
+    asserts.equals(
+        env,
+        "//x:a is not in this package; fix: name the archive by a label " +
+        "of this package, such as :name; see test/qemu/README.md, " +
+        "\"Guest image margin\"",
+        guest_margin_label_refusal("//x:a"),
+    )
+    asserts.equals(env, None, guest_margin_row_refusal("g", "1", "2", "i", "m"))
+    see = "; see test/qemu/README.md, \"Guest image margin\""
+    asserts.equals(
+        env,
+        "g: no --mem for the default build in its arguments; fix: give " +
+        "the guest's args a --mem for the default build" + see,
+        guest_margin_row_refusal("g", "", "2", "i", "m"),
+    )
+    asserts.equals(
+        env,
+        "g: no image archive in its arguments; fix: give the guest's " +
+        "args the image archive" + see,
+        guest_margin_row_refusal("g", "1", "2", None, "m"),
+    )
+    asserts.equals(
+        env,
+        "g: no modules archive in its arguments; fix: give the guest's " +
+        "args the modules archive" + see,
+        guest_margin_row_refusal("g", "1", "2", "i", None),
+    )
+    asserts.equals(
+        env,
+        "g: no --cpus in its arguments; fix: give the guest's args a " +
+        "--cpus" + see,
+        guest_margin_row_refusal("g", "1", None, "i", "m"),
+    )
+    asserts.equals(
+        env,
+        "g: an e2e guest of kind k, which guest_margin_test does not know " +
+        "how to read the archives and memory of; fix: give it a kind it " +
+        "reads (_host_sh_test or _tla_trace_test), or teach " +
+        "guest_margin_test to read the new kind" + see,
+        guest_margin_kind_refusal("g", "k"),
+    )
+    return unittest.end(env)
+
 def _power_cut_impl(ctx):
     env = unittest.begin(ctx)
     refused = (
@@ -1256,6 +1315,8 @@ def _wrappers_impl(ctx):
     )
     return unittest.end(env)
 
+_host_sh_srcs_test = unittest.make(_host_sh_srcs_impl)
+_guest_margin_test = unittest.make(_guest_margin_impl)
 _direct_fails_test = unittest.make(_direct_fails_impl)
 _wrappers_test = unittest.make(_wrappers_impl)
 
@@ -1287,6 +1348,8 @@ _TESTS = {
     "uml": _uml_test,
     "shard": _shard_test,
     "host_sh_env": _host_sh_env_test,
+    "host_sh_srcs": _host_sh_srcs_test,
+    "guest_margin": _guest_margin_test,
     "kernel": _kernel_test,
     "cc_kernel_failure": _cc_kernel_failure_test,
     "power_cut": _power_cut_test,
