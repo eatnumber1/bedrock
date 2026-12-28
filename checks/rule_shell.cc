@@ -43,6 +43,12 @@ bool HasSeveralStatements(const StarlarkNode &call) {
   return false;
 }
 
+// Whether `call` makes a target of a shell script.
+bool MakesAShellTarget(const StarlarkNode &call) {
+  std::string_view name = CalledName(call);
+  return name == "sh_binary" || name == "sh_library" || name == "sh_test";
+}
+
 }  // namespace
 
 std::vector<TreeRefusal> ShellInRules(const SourceTree &tree) {
@@ -62,6 +68,12 @@ std::vector<TreeRefusal> ShellInRules(const SourceTree &tree) {
             {.path = file.path,
              .refusal =
                  Refusal(Phrase::About(place, "calls run_shell"), fix, rule)});
+      } else if (MakesAShellTarget(*call)) {
+        refusals.push_back(
+            {.path = file.path,
+             .refusal = Refusal(
+                 Phrase::About(place, "has a target that is a shell script"),
+                 Phrase("write the program or the test in C++"), rule)});
       } else if (CalledName(*call) == "genrule" &&
                  HasSeveralStatements(*call)) {
         refusals.push_back(
