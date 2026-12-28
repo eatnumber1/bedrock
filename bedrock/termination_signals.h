@@ -7,20 +7,19 @@
 // fuse_set_signal_handlers and fuse_remove_signal_handlers), with the same
 // rules:
 //
-// - SIGHUP, SIGINT and SIGTERM set a TerminationFlag, which the session loop
-//   looks at (fusewire/session_loop.h). While the loop runs, those given a
-//   handler (TerminationFlag::signals) are blocked on its thread and read
-//   from a signalfd instead; the handlers serve the time before (a signal
-//   ends the start's wait for an earlier daemon's lock: umount_helper.cc's
-//   LockOldFile, whose flock then fails with EINTR) and the instant after
-//   the loop (a signal pending when the loop restores the mask runs the
-//   handler once). RunDaemon then blocks them again to the process's exit
-//   (dcfs/main.cc, row F3201): a signal in the shutdown interrupts no call
-//   of it and cannot end dcfs before it marks the shutdown clean.
-// - SIGPIPE gets a handler that does nothing, not SIG_IGN: a SIGPIPE then
-//   ends a wait with EINTR (session_loop_test's
-//   AnotherSignalsEintrEndsOnlyTheWait) instead of killing the daemon, which
-//   writes to the startup channel and the device.
+// - SIGHUP, SIGINT and SIGTERM set a TerminationFlag, which the daemon's loop
+//   looks at. While the loop runs, those given a handler
+//   (TerminationFlag::signals) are blocked on its thread and read from a
+//   signalfd instead; the handlers serve the time before (a signal ends the
+//   start's wait for an earlier daemon's lock: umount_helper.cc's LockOldFile,
+//   whose flock then fails with EINTR) and the instant after the loop (a signal
+//   pending when the loop restores the mask runs the handler once). RunDaemon
+//   then blocks them again to the process's exit (dcfs/main.cc, row F3201): a
+//   signal in the shutdown interrupts no call of it and cannot end dcfs before
+//   it marks the shutdown clean.
+// - SIGPIPE gets a handler that does nothing, not SIG_IGN: a SIGPIPE then ends
+//   a wait with EINTR (termination_signals_test's SigpipeEndsAWait) instead of
+//   killing the daemon, which writes to the startup channel and the device.
 // - No SA_RESTART: a restartable syscall a handler interrupts (flock, a read)
 //   fails with EINTR rather than going on (signal(7)), which is how a signal
 //   ends the lock wait.
@@ -48,8 +47,8 @@ class TerminationFlag {
   bool IsSet() const { return set_.load(std::memory_order_relaxed); }
   void Set() { set_.store(true, std::memory_order_relaxed); }
   // The termination signals whose handler sets this flag while the
-  // TerminationSignals that installed it lives: those SessionLoop::Run
-  // blocks and reads from its signalfd. Empty otherwise.
+  // TerminationSignals that installed it lives: those a daemon's loop blocks
+  // and reads from a signalfd. Empty otherwise.
   const sigset_t &signals() const { return signals_; }
 
  private:
