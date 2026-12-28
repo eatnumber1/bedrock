@@ -1,7 +1,7 @@
 ---
 id: rule-freeze-python
 kind: local
-mechanized: none
+mechanized: groundrules:python_frozen
 audience: [author, style-review]
 strength: rule
 section: 5
@@ -22,14 +22,13 @@ An author must not add a Python tool. An existing Python tool may grow.
 Python code added, but no new tools can be written in any language other
 than C++."). A new tool is C++ ([new tools are
 C++](/docs/rules/style/cpp-over-shell.md)). **How to apply** (Main's
-reading, 2026-11-14, not russ's words): `tools/repo_shape_python_files.txt`
-lists every `.py` file outside the unmodified carried copies (the project-owned
-Python under `third_party/` included) and every `py_binary` and `py_library`
-target, and only shrinks: a port that lands removes its lines. A tool grows in
-the files that it has. `//tools/repo_shape` (`python_frozen`) refuses a `.py`
-file or a target that the list does not have, and a line for one that is gone.
-It sees only the tree, not its history: a line that is added needs a `Grows`
-line in its commit. A research note's one-off script is C++ or is not checked
+reading, 2026-11-14, not russ's words): `python_frozen` of groundrules refuses
+every `.py` file and every `py_binary` and `py_library` target (the
+project-owned Python under `third_party/` included) that has no row in the
+project's `source_checks.txt`, and a row for one that is gone. The rows only
+shrink: a port that lands removes its own. A tool grows in the files that it
+has. The check sees only the tree, not its history: a row that is added needs a
+`Grows` line in its commit. A research note's one-off script is C++ or is not checked
 in.
 
 **Why** (Main's reading of russ's words of 2026-10-25, not his): every new

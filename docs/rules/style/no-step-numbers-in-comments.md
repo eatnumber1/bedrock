@@ -1,7 +1,7 @@
 ---
 id: rule-no-step-numbers-in-comments
 kind: local
-mechanized: none
+mechanized: [groundrules:step_numbers_in_comments, groundrules:comment_names]
 audience: [author, style-review]
 strength: rule
 waits_for: [F571]
@@ -27,6 +27,11 @@ one which stands-alone"). It holds in tests too: the test's name states the
 behaviour, and the comment does not open with a step. A source or a row a
 comment names is for a reader who wants more, never what the comment needs to
 make sense.
+
+**A name in a comment is one that a reader can find.** `comment_names` of
+groundrules refuses a CamelCase name in a comment of C or C++ that the project
+has nowhere. A name of another project is listed, with where it comes from, in
+`tools/comment_names_outside.txt`.
 
 **So no plan-step number in a code comment** (`.c`, `.cc`, `.h`, `.py`, `.sh`,
 `.bzl` and BUILD files): "step 23.2" is a ledger reference that goes stale

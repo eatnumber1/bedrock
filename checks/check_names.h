@@ -13,6 +13,7 @@ inline constexpr std::string_view kAbslPrefixedStatusMacros =
 inline constexpr std::string_view kAbslStdAliases = "absl_std_aliases";
 inline constexpr std::string_view kAsciiOnly = "ascii_only";
 inline constexpr std::string_view kCodeAfterMain = "code_after_main";
+inline constexpr std::string_view kCommentNames = "comment_names";
 inline constexpr std::string_view kConfessionComments = "confession_comments";
 inline constexpr std::string_view kDebugLogging = "debug_logging";
 inline constexpr std::string_view kFirstPersonInDocs = "first_person_in_docs";
@@ -21,18 +22,23 @@ inline constexpr std::string_view kLongCommentBlocks = "long_comment_blocks";
 inline constexpr std::string_view kLongLines = "long_lines";
 inline constexpr std::string_view kMarkdownForm = "markdown_form";
 inline constexpr std::string_view kNoTestOnlyComments = "no_test_only_comments";
+inline constexpr std::string_view kNoTestonlyFriends = "no_testonly_friends";
 inline constexpr std::string_view kNodeHashWithoutReason =
     "node_hash_without_reason";
 inline constexpr std::string_view kNodiscardOnStatus = "nodiscard_on_status";
+inline constexpr std::string_view kPythonFrozen = "python_frozen";
 inline constexpr std::string_view kRepoLineCitations = "repo_line_citations";
 inline constexpr std::string_view kRepositoryRulesReproducible =
     "repository_rules_reproducible";
 inline constexpr std::string_view kRuleLinks = "rule_links";
+inline constexpr std::string_view kShellInTheTree = "shell_in_the_tree";
+inline constexpr std::string_view kShrinkOnlyMarkers = "shrink_only_markers";
 inline constexpr std::string_view kSourceChecksOn = "source_checks_on";
 inline constexpr std::string_view kSpdxLicenses = "spdx_licenses";
 inline constexpr std::string_view kSplitCodeSpans = "split_code_spans";
 inline constexpr std::string_view kStepNumbersInComments =
     "step_numbers_in_comments";
+inline constexpr std::string_view kThirdPartyReadmes = "third_party_readmes";
 inline constexpr std::string_view kUnsafeBufferPragma = "unsafe_buffer_pragma";
 inline constexpr std::string_view kUnseededRandom = "unseeded_random";
 inline constexpr std::string_view kWaitingLoops = "waiting_loops";
@@ -43,6 +49,7 @@ inline std::vector<std::string_view> CheckNames() {
           kAbslStdAliases,
           kAsciiOnly,
           kCodeAfterMain,
+          kCommentNames,
           kConfessionComments,
           kDebugLogging,
           kFirstPersonInDocs,
@@ -51,15 +58,20 @@ inline std::vector<std::string_view> CheckNames() {
           kLongLines,
           kMarkdownForm,
           kNoTestOnlyComments,
+          kNoTestonlyFriends,
           kNodeHashWithoutReason,
           kNodiscardOnStatus,
+          kPythonFrozen,
           kRepoLineCitations,
           kRepositoryRulesReproducible,
           kRuleLinks,
+          kShellInTheTree,
+          kShrinkOnlyMarkers,
           kSourceChecksOn,
           kSpdxLicenses,
           kSplitCodeSpans,
           kStepNumbersInComments,
+          kThirdPartyReadmes,
           kUnsafeBufferPragma,
           kUnseededRandom,
           kWaitingLoops,

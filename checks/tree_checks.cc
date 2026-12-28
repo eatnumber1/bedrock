@@ -11,6 +11,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "checks/check_names.h"
+#include "checks/comment_names.h"
 #include "checks/exceptions.h"
 #include "checks/licence_checks.h"
 #include "checks/line_citations.h"
@@ -18,6 +19,8 @@
 #include "checks/source_checks.h"
 #include "checks/source_checks_on.h"
 #include "checks/source_tree.h"
+#include "checks/testonly_friends.h"
+#include "checks/third_party_readmes.h"
 #include "checks/tree_refusal.h"
 #include "checks/warning_checks.h"
 #include "groundrules/refusal.h"
@@ -33,10 +36,13 @@ struct TreeCheck {
 // Every check that reads the tree. A project has a new one of this list with
 // its next pin.
 constexpr std::array kChecks = {
+    TreeCheck{.name = kCommentNames, .run = CommentNames},
+    TreeCheck{.name = kNoTestonlyFriends, .run = NoTestonlyFriends},
     TreeCheck{.name = kRepoLineCitations, .run = RepoLineCitations},
     TreeCheck{.name = kRuleLinks, .run = RuleLinks},
     TreeCheck{.name = kSourceChecksOn, .run = SourceChecksOn},
     TreeCheck{.name = kSpdxLicenses, .run = SpdxLicenses},
+    TreeCheck{.name = kThirdPartyReadmes, .run = ThirdPartyReadmes},
     TreeCheck{.name = kWarningSuppressions, .run = WarningSuppressions},
 };
 

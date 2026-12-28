@@ -49,6 +49,8 @@ cc_library(
         ":comment_text",
         ":confession_comments",
         ":exceptions_lib",
+        ":language_checks",
+        ":list_checks",
         ":repository_rule_checks",
         ":source_tree",
         ":text_checks",
@@ -652,6 +654,167 @@ cc_test(
 )
 
 cc_library(
+    name = "language_checks",
+    srcs = ["language_checks.cc"],
+    hdrs = ["language_checks.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":starlark",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "language_checks_test",
+    size = "small",
+    srcs = ["language_checks_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":language_checks",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "list_checks",
+    srcs = ["list_checks.cc"],
+    hdrs = ["list_checks.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        "//groundrules:refusal",
+        "//grows",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "list_checks_test",
+    size = "small",
+    srcs = ["list_checks_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":list_checks",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "third_party_readmes",
+    srcs = ["third_party_readmes.cc"],
+    hdrs = ["third_party_readmes.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "third_party_readmes_test",
+    size = "small",
+    srcs = ["third_party_readmes_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":source_tree",
+        ":third_party_readmes",
+        ":tree_refusal",
+        "//groundrules:refusal_testonly",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "testonly_friends",
+    srcs = ["testonly_friends.cc"],
+    hdrs = ["testonly_friends.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//tools/style:cxx_text",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "testonly_friends_test",
+    size = "small",
+    srcs = ["testonly_friends_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":source_tree",
+        ":testonly_friends",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "comment_names",
+    srcs = ["comment_names.cc"],
+    hdrs = ["comment_names.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":comment_text",
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "comment_names_test",
+    size = "small",
+    srcs = ["comment_names_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":comment_names",
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "warning_checks",
     srcs = ["warning_checks.cc"],
     hdrs = ["warning_checks.h"],
@@ -728,6 +891,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":check_names",
+        ":comment_names",
         ":exceptions_lib",
         ":licence_checks",
         ":line_citations",
@@ -735,6 +899,8 @@ cc_library(
         ":source_checks_lib",
         ":source_checks_on",
         ":source_tree",
+        ":testonly_friends",
+        ":third_party_readmes",
         ":tree_refusal",
         ":warning_checks",
         "//groundrules:refusal",

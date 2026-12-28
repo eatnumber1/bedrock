@@ -1,7 +1,7 @@
 ---
 id: rule-test-weakening
 kind: local
-mechanized: none
+mechanized: groundrules:shrink_only_markers
 audience: [author, orchestrator, correctness]
 strength: rule
 purpose: A weakened test still passes but protects less (russ, 2026-12-22: "yes, a weakened test still passes but protects less").
