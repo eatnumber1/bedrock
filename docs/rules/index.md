@@ -258,7 +258,8 @@
   must use Abseil instead of a libc string function.
 - [Banned std names](/docs/rules/style/banned-std-names.md): Code must not use
   `std::function`, `std::unordered_*`, `std::map`, `std::set`, `std::bind`,
-  `std::to_string`, `std::sto*` or `std::chrono`.
+  `std::to_string`, `std::sto*` or `std::chrono`. Code must not use a `std::`
+  mutex, a `std::` lock or a `std::` condition variable.
 - [Bazel comments](/docs/rules/style/bazel-comments.md): When the name of a
   Bazel target does not explain the Bazel target, the Bazel target must carry a
   comment. An unusual flag, a `--wrap` option or a shared list must carry a

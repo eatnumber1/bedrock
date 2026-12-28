@@ -143,6 +143,7 @@ term commit subject
 term compile time
 term complexity
 term component
+term condition variable
 term conditional
 term configuration
 term connection
@@ -419,6 +420,7 @@ term live object
 term load
 term local style rule
 term local value
+term lock
 term lock order
 term log
 term log line

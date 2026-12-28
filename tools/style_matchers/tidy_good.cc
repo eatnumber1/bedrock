@@ -6,11 +6,11 @@
 
 #include <charconv>
 #include <memory>
-#include <mutex>
 #include <string_view>
 #include <system_error>
 #include <type_traits>
 
+#include "absl/synchronization/mutex.h"
 #include "tools/style_matchers/testonly/coroutines.h"
 
 namespace {
@@ -161,9 +161,9 @@ struct NamedWidth {
 
 // The lock ends before the coroutine goes on.
 [[maybe_unused]] co::Task LocksElsewhere(int value) {
-  std::mutex mutex;
+  absl::Mutex mutex;
   value += co_await co::Blocking([&mutex, value] {
-    std::unique_lock<std::mutex> lock(mutex);
+    absl::MutexLock lock(mutex);
     return value;
   });
   co_return value;
