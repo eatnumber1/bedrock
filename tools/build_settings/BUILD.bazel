@@ -20,6 +20,9 @@ package(default_visibility = ["//visibility:public"])
 string_flag(
     name = "sanitizer",
     build_setting_default = "",
+    # The programs that build steps run are not built with the sanitizer. The
+    # default is the same, but Bazel reads only a scope that is written.
+    scope = "target",
     values = [
         "",
         "asan",
