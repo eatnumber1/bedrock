@@ -66,6 +66,34 @@ linked_objects(
     binaries = [":fixture"],
 )
 
+# A program that only links a library that waits by the clock, as
+# banned_symbols_in_libraries_test makes one.
+cc_library(
+    name = "timed_wait",
+    testonly = True,
+    srcs = ["testonly/timed_wait.cc"],
+    hdrs = ["testonly/timed_wait.h"],
+    deps = [
+        "@absl//absl/synchronization",
+        "@absl//absl/time",
+    ],
+)
+
+cc_binary(
+    name = "timed_wait_program",
+    testonly = True,
+    deps = [
+        ":empty_main",
+        ":timed_wait",
+    ],
+)
+
+linked_objects(
+    name = "timed_wait_objects",
+    testonly = True,
+    binaries = [":timed_wait_program"],
+)
+
 cc_test(
     name = "banned_symbols_engine_test",
     size = "small",
@@ -74,10 +102,16 @@ cc_test(
     data = [
         ":fixture",
         ":fixture_objects",
+        ":no_timers.txt",
+        ":timed_wait_objects",
+        ":timed_wait_program",
     ] + SYMBOL_TOOLS_DATA,
     env = SYMBOL_TOOLS_ENV | {
         "FIXTURE": "$(rootpath :fixture)",
         "FIXTURE_OBJECTS": "$(rootpath :fixture_objects)",
+        "NO_TIMERS": "$(rootpath :no_timers.txt)",
+        "TIMED_WAIT": "$(rootpath :timed_wait_program)",
+        "TIMED_WAIT_OBJECTS": "$(rootpath :timed_wait_objects)",
     },
     deps = [
         ":banned_symbols",
@@ -128,6 +162,7 @@ banned_symbols_in_libraries_test(
     name = "no_timers_test",
     libraries = [
         "//bedrock:blocking",
+        "//bedrock:blocking_pool",
         "//bedrock:context_switches",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
@@ -143,6 +178,7 @@ cc_binary(
     testonly = True,
     srcs = ["testonly/no_timers_fixture.cc"],
     deps = [
+        "//bedrock:blocking_pool",
         "//bedrock:syscalls",
         "@absl//absl/base:core_headers",
         "@absl//absl/synchronization",

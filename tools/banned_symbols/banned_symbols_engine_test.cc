@@ -185,6 +185,26 @@ TEST_F(BannedSymbolsTest, AViaLineDoesNotCoverAReferenceFromData) {
   }
 }
 
+// No proof, and none tried: it starts nm on object files.
+TEST_F(BannedSymbolsTest, SeesATimedWaitThatAHeaderDefines) {
+  ASSERT_OK_AND_ASSIGN(
+      std::string objects,
+      ReadFileToString(::dcfs::ScriptEnv("TIMED_WAIT_OBJECTS")));
+  ASSERT_OK_AND_ASSIGN(std::string text,
+                       ReadFileToString(::dcfs::ScriptEnv("NO_TIMERS")));
+  ASSERT_OK_AND_ASSIGN(DenyList list, Parsed(text));
+  ASSERT_OK_AND_ASSIGN(
+      SymbolReport report,
+      CheckBannedSymbols(runner_, tools_, ::dcfs::ScriptEnv("TIMED_WAIT"),
+                         SplitList(objects, '\n'), list));
+  EXPECT_THAT(
+      report.problems,
+      ElementsAre(AllOf(StartsWith("banned symbol _ZN4absl"),
+                        HasSubstr("CondVar15WaitWithTimeout"),
+                        HasSubstr(" referenced by "
+                                  "tools/banned_symbols/_objs/timed_wait/"))));
+}
+
 // Runs the programs of another runner, but not the one after `left` others.
 class FailingRunner : public groundrules::CommandRunner {
  public:
@@ -208,8 +228,8 @@ TEST_F(BannedSymbolsTest, AToolThatFailsIsAnError) {
   EXPECT_THAT(CheckBannedSymbols(runner_, tools_, "no/such/binary", {}, {}),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("exit ")));
 
-  // nm and both runs of objdump over the object, then nm over the binary.
-  constexpr int kPrograms = 4;
+  // Both runs of nm and of objdump over the object, then nm over the binary.
+  constexpr int kPrograms = 5;
   ASSERT_OK_AND_ASSIGN(DenyList list,
                        Parsed("ban sleep | no timers\n"
                               "allow tools/* sleep via main | test"));
