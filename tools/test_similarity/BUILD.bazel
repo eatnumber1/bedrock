@@ -17,6 +17,7 @@ cc_library(
         "//bedrock:whole_file",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
+        "@absl//absl/container:fixed_array",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status:status_macros",
@@ -114,12 +115,101 @@ cc_test(
     ],
 )
 
+cc_library(
+    name = "case_runs",
+    srcs = ["case_runs.cc"],
+    hdrs = ["case_runs.h"],
+    deps = [
+        ":reached_code",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:thread",
+        "//bedrock:whole_file",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "sample",
+    testonly = True,
+    hdrs = ["sample.h"],
+)
+
+# A test program with coverage in every build. Not a cc_test: two cases of it
+# fail on purpose.
+cc_binary(
+    name = "sample_cases",
+    testonly = True,
+    srcs = ["sample_cases_test.cc"],
+    copts = [
+        "-fprofile-instr-generate",
+        "-fcoverage-mapping",
+    ],
+    linkopts = ["-fprofile-instr-generate"],
+    deps = [
+        ":sample",
+        "//bedrock:whole_file",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "case_runs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["case_runs_test.cc"],
+    data = [
+        ":sample_cases",
+        "@llvm_release//:bin/llvm-cov",
+        "@llvm_release//:bin/llvm-profdata",
+        "@llvm_release//:llvm-cov",
+        "@llvm_release//:llvm-profdata",
+    ],
+    env = {
+        "LLVM_COV_PROGRAM": "$(rootpath @llvm_release//:bin/llvm-cov)",
+        "LLVM_PROFDATA_PROGRAM": "$(rootpath @llvm_release//:bin/llvm-profdata)",
+        "SAMPLE_CASES": "$(rootpath :sample_cases)",
+    },
+    deps = [
+        ":case_runs",
+        ":sample",
+        "//bedrock:environment",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_binary(
     name = "test_similarity",
     srcs = ["test_similarity_main.cc"],
+    args = [
+        "--llvm_cov=$(rootpath @llvm_release//:bin/llvm-cov)",
+        "--llvm_profdata=$(rootpath @llvm_release//:bin/llvm-profdata)",
+    ],
+    data = [
+        "@llvm_release//:bin/llvm-cov",
+        "@llvm_release//:bin/llvm-profdata",
+        "@llvm_release//:llvm-cov",
+        "@llvm_release//:llvm-profdata",
+    ],
     features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
+        ":case_runs",
         ":planted_mistakes",
         ":reached_code",
         ":variants",
@@ -132,6 +222,7 @@ cc_binary(
         "@absl//absl/flags:usage",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
     ],
 )
@@ -158,9 +249,20 @@ cc_test(
     srcs = ["test_similarity_test.cc"],
     data = [
         ":git",
+        ":sample_cases",
         ":test_similarity",
+        "@llvm_release//:bin/llvm-cov",
+        "@llvm_release//:bin/llvm-profdata",
+        "@llvm_release//:llvm-cov",
+        "@llvm_release//:llvm-profdata",
     ],
+    env = {
+        "LLVM_COV_PROGRAM": "$(rootpath @llvm_release//:bin/llvm-cov)",
+        "LLVM_PROFDATA_PROGRAM": "$(rootpath @llvm_release//:bin/llvm-profdata)",
+        "SAMPLE_CASES": "$(rootpath :sample_cases)",
+    },
     deps = [
+        "//bedrock:environment",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock:whole_file",

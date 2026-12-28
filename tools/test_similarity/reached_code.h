@@ -19,16 +19,26 @@
 namespace bedrock {
 
 // The lines and the sides of branches that a test ran: `FILE:LINE` and
-// `FILE:LINE:BLOCK:BRANCH`.
+// `FILE:LINE:BLOCK:BRANCH`, and with Points::kTimes ` COUNT` after each.
 using ReachedCode = absl::flat_hash_set<std::string>;
+
+// What two tests must share to be alike.
+enum class Points {
+  kRan,    // the lines that they ran
+  kTimes,  // and how often: for the cases of one suite, of which most run the
+           // same lines
+};
+
 // By the test's name.
 using ReachedByTest = absl::btree_map<std::string, ReachedCode>;
 
 // What an lcov file says ran of the files whose paths begin with one of
-// `prefixes`. Not a test's own (*_test.cc, testonly/): two tests are not alike
-// for the helpers that they share.
+// `prefixes`, where Bazel's sandbox is the root of a path. Not a test's own
+// (*_test.cc, testonly/): two tests are not alike for the helpers that they
+// share.
 absl::StatusOr<ReachedCode> ParseReachedCode(
-    std::string_view lcov, std::span<const std::string> prefixes);
+    std::string_view lcov, std::span<const std::string> prefixes,
+    Points points = Points::kRan);
 
 // What each test under `testlogs` ran, by the label of the test: Bazel's
 // bazel-testlogs, where `bazel coverage` leaves a coverage.dat for each test,

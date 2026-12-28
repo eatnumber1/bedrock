@@ -29,12 +29,14 @@ constexpr std::string_view kQueries =
     "/w/t/BUILD.bazel:30:5: cc_test rule //t:chown\n"
     "/w/t/BUILD.bazel:40:5: cc_test rule //t:one\n"
     "/w/t/BUILD.bazel:40:5: cc_test rule //t:two\n"
+    "WARNING: a line that is no location\n"
     "digraph mygraph {\n"
     "  node [shape=box];\n"
     "  \"//t:a_ext4\"\n"
     "  \"//t:a_ext4\" -> \"//t:a_ext4_bin\"\n"
     "  \"//t:a_ext4_bin\" -> \"//t:guest/a_test.cc\"\n"
     "  \"//t:a_ext4_bin\" -> \"//t:helper.cc\"\n"
+    "  \"//t:a_ext4\" -> \"//t:helper.cc\"\n"
     "  \"//t:a_xfs\" -> \"//t:guest/a_test.cc\"\n"
     "  \"//t:a_tcg\" -> \"//t:guest/a_test.cc\"\n"
     "  \"//t:a_tcg\" -> \"//t:guest/boot_test.cc\"\n"
@@ -76,7 +78,9 @@ TEST(AreVariantsTest, GoesByTheTestSourcesAndThenByThePlace) {
   EXPECT_TRUE(AreVariants(origins, "//t:write", "//t:chown"));
   EXPECT_FALSE(AreVariants(origins, "//t:one", "//t:two"));
   EXPECT_FALSE(AreVariants(origins, "//t:write", "//t:one"));
+  EXPECT_FALSE(AreVariants(origins, "//t:one", "//t:write"));
   EXPECT_FALSE(AreVariants(origins, "//t:gone", "//t:gone_too"));
+  EXPECT_FALSE(AreVariants(origins, "//t:one", "//t:gone"));
 }
 
 }  // namespace
