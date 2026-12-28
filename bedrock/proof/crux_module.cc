@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "bedrock/proof/crux_module.h"
 
-#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WIFEXITED here
-
 #include <cstddef>
 #include <initializer_list>
 #include <memory>
@@ -165,17 +163,6 @@ std::string EachLine(std::string_view module,
   return rewritten;
 }
 
-// What the program argv[0] writes to its standard output.
-absl::StatusOr<std::string> OutputOf(const std::vector<std::string> &argv) {
-  ASSIGN_OR_RETURN(ProgramRun run,
-                   RunProgram(argv.front(), argv, Capture::kStdout));
-  if (!WIFEXITED(run.wait_status) || WEXITSTATUS(run.wait_status) != 0) {
-    return InternalErrorBuilder()
-           << argv.front() << " " << DescribeWaitStatus(run.wait_status);
-  }
-  return std::move(run).output;
-}
-
 // The path of the bitcode whose text is read: `input`, or what is cut from it
 // or linked with it.
 absl::StatusOr<std::string> Prepare(const CruxModule &module) {
@@ -207,6 +194,16 @@ absl::Status Assemble(const CruxModule &module, std::string_view text) {
 }
 
 }  // namespace
+
+absl::StatusOr<std::string> OutputOf(const std::vector<std::string> &argv) {
+  ASSIGN_OR_RETURN(ProgramRun run,
+                   RunProgram(argv.front(), argv, Capture::kStdout));
+  if (run.wait_status != 0) {
+    return InternalErrorBuilder()
+           << argv.front() << " " << DescribeWaitStatus(run.wait_status);
+  }
+  return std::move(run).output;
+}
 
 absl::StatusOr<Rewrite> ParseRewrite(std::string_view argument) {
   std::vector<std::string> sides = absl::StrSplit(argument, "=>");

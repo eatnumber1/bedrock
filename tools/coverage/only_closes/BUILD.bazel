@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Which lines of a source only close what is open, with its proof.
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+cc_library(
+    name = "only_closes",
+    testonly = False,  # the coverage tools use it
+    hdrs = ["only_closes.h"],
+    visibility = ["//tools/coverage:__pkg__"],
+)
+
+proof(
+    name = "every_line",
+    last = ["//bedrock/syscalls_proof:bytes_stubs"],
+    plants = [
+        planted(
+            name = "a_divided_line",
+            src = "only_closes.h",
+            check = "only_closes == one_closes && !another_byte",
+            new = "return closes; //",
+            old = "return closes &&",
+        ),
+        planted(
+            name = "a_blank_line",
+            src = "only_closes.h",
+            check = "only_closes == one_closes && !another_byte",
+            new = "bool closes = true;",
+            old = "bool closes = false;",
+        ),
+        planted(
+            name = "any_byte",
+            src = "only_closes.h",
+            check = "only_closes == one_closes && !another_byte",
+            new = "break;",
+            old = "return false;",
+        ),
+    ],
+    sometimes = [
+        "only_closes && has_comment",
+        "!only_closes && one_closes",
+    ],
+    source = "only_closes_test.cc",
+    test = "OnlyClosesTest.AskedOfEveryLine",
+    deps = [
+        ":only_closes",
+        "//bedrock/syscalls_proof:any_bytes",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "only_closes_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["only_closes_test.cc"],
+    deps = [
+        ":every_line_named",
+        ":only_closes",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "//bedrock/syscalls_proof:any_bytes",
+        "//bedrock/syscalls_proof:any_bytes_native",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# For //bedrock/proof:proof_libraries_test.
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//bedrock/proof:__pkg__"],
+)
+
+style_findings_here()

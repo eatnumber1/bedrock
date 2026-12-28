@@ -60,6 +60,66 @@ cc_test(
     ],
 )
 
+# Counts the lines that proofs run (//bedrock/proof:crux.bzl, reached_lines).
+cc_library(
+    name = "reached_by_proofs_lib",
+    srcs = ["reached_by_proofs.cc"],
+    hdrs = ["reached_by_proofs.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:status",
+        "//tools/coverage/only_closes",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "reached_by_proofs",
+    srcs = ["reached_by_proofs_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":reached_by_proofs_lib",
+        "//bedrock:span_of",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "reached_by_proofs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reached_by_proofs_test.cc"],
+    data = [":reached_by_proofs"],
+    env = {"REACHED_BY_PROOFS": "$(rootpath :reached_by_proofs)"},
+    deps = [
+        ":reached_by_proofs_lib",
+        "//bedrock:environment",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "unchanged_lines_lib",
     srcs = ["unchanged_lines.cc"],
