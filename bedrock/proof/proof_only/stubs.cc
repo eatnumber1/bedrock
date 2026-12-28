@@ -12,7 +12,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <initializer_list>
 #include <span>
 #include <string>
@@ -178,14 +177,20 @@ void Copy(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
 }
 void Move(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
   if (n == 0) return;
-  if (std::less_equal<>()(d, s)) {
-    Copy(d, s, n);
-    return;
-  }
   std::span<unsigned char> to =
       SpanOf(static_cast<unsigned char *absl_nonnull>(d), n);
   std::span<const unsigned char> from =
       SpanOf(static_cast<const unsigned char *absl_nonnull>(s), n);
+  // Whether the destination is a byte of the source behind its first. Asked for
+  // each byte: of `d <= s` crux knows nothing where the two are in different
+  // objects, and would follow both ways of each copy.
+  bool is_ahead = false;
+#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
+  for (size_t i = 1; i < n && !is_ahead; ++i) is_ahead = &from[i] == d;
+  if (!is_ahead) {
+    Copy(d, s, n);
+    return;
+  }
 #pragma clang loop vectorize(disable) interleave(disable)
   for (size_t left = n; left > 0; --left) to[left - 1] = from[left - 1];
 }
