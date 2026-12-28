@@ -29,7 +29,7 @@ linux_kernel(
     name = "changed_kernel",
     added = {"kernel/of_ours.c": "of_ours.c"},
     arch = "um",
-    edits = ["kernel/of_ours.c=s/BEFORE/AFTER/"],
+    edits = ["kernel/of_ours.c=s/BEFORE == 'A'/AFTER == 'A'/"],
     make_target = "kernel/of_ours.o",
     outputs = {"o": "kernel/of_ours.o"},
     tarball = "@bedrock//third_party/linux:linux_6_18_tarball",

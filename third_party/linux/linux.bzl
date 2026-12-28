@@ -36,6 +36,7 @@ What a QEMU kernel (F1338 S4) passes: `arch = "x86_64"`, `base =
 Debian tools of objtool and BTF (qemu_kernel.bzl).
 """
 
+load("@bazel_skylib//lib:shell.bzl", "shell")
 load("//third_party/debian:debian_shell.bzl", "debian_shell")
 load("//tools:remote_cpus.bzl", "remote_cpus")
 
@@ -53,17 +54,13 @@ def _own(label):
 _ACTION = _own("//third_party/linux:kernel_action")
 _CLANG = _own("@llvm_release//:bin/clang")
 
-def _quoted(argument):
-    """One argument of a debian_shell's command."""
-    return "'%s'" % argument
-
 def _action(mode, flags):
     """A debian_shell's command: `mode` of kernel_action with `flags`, each a name
     and its value or list of values."""
     words = ["$(execpath %s)" % _ACTION, mode]
     for name, value in flags:
         values = value if type(value) == "list" else [value]
-        words += [_quoted("--%s=%s" % (name, v)) for v in values]
+        words += [shell.quote("--%s=%s" % (name, v)) for v in values]
     return " ".join(words)
 
 def _source(tarball):
@@ -501,7 +498,7 @@ def _linux_prepared_tree_run_impl(
                 ("target", compile_files),
             ]),
             "--",
-        ] + [_quoted(word) for word in command] + ["> $(execpath %s)" % out]),
+        ] + [shell.quote(word) for word in command] + ["> $(execpath %s)" % out]),
         # No CPUs asked for: the parallel part is `make prepare`, 1 to 2 s,
         # and the analysis that follows ran twice as long on the 6 CPUs that
         # 4 compute units give as on the 3 an action gets by default

@@ -432,8 +432,8 @@ cc_library(
     name = "need_fragment_lib",
     srcs = ["need_fragment.cc"],
     hdrs = ["need_fragment.h"],
-    # tools:test_needs_test reads the table with ParseTable too.
-    visibility = ["//visibility:private"],
+    # A project whose tests name their needs reads the table with ParseTable.
+    visibility = ["//visibility:public"],
     deps = [
         "//bedrock:status",
         "@absl//absl/container:btree",

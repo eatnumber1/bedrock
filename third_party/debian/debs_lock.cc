@@ -2,6 +2,7 @@
 #include "third_party/debian/debs_lock.h"
 
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,6 +18,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/status.h"
 #include "simdjson.h"
@@ -182,6 +184,19 @@ absl::StatusOr<std::string> LockedDebs(std::string_view module_lock,
                    NamedPackages(lock_content, set));
   ASSIGN_OR_RETURN(absl::btree_set<std::string> lines,
                    Closure(debs, std::move(todo)));
+  return absl::StrCat(absl::StrJoin(lines, "\n"), "\n");
+}
+
+absl::StatusOr<std::string> LockedDebsOfSets(
+    std::string_view module_lock, std::span<const std::string> sets) {
+  absl::btree_set<std::string> lines;
+  for (const std::string &set : sets) {
+    ASSIGN_OR_RETURN(std::string of_set, LockedDebs(module_lock, set));
+    for (std::string_view line :
+         absl::StrSplit(of_set, '\n', absl::SkipEmpty())) {
+      lines.emplace(line);
+    }
+  }
   return absl::StrCat(absl::StrJoin(lines, "\n"), "\n");
 }
 

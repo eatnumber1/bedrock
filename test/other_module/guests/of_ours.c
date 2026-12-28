@@ -2,9 +2,9 @@
 // A file for a kernel. It compiles once BEFORE is changed to AFTER.
 #include <linux/build_bug.h>
 
-#define AFTER 1
+#define AFTER 'A'
 int dcfs_of_ours(void);
 int dcfs_of_ours(void) {
-  static_assert(BEFORE == 1);
+  static_assert(BEFORE == 'A');
   return 0;
 }
