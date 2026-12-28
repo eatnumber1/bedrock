@@ -91,6 +91,7 @@ enum class Libc : uint8_t {
   kPrctl,
   kPread,
   kPreadv,
+  kPreadv2,
   kProcessVmReadv,
   kPthreadSigmask,
   kPwrite,

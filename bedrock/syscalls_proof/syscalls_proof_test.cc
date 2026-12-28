@@ -92,6 +92,8 @@ PROOF(SyscallsProofTest, Transfers) {
                CallOf(Libc::kPreadv, in, iov.data(), parts, offset));
   ExpectNumber(syscalls::pwritev(fd.get(), iov.data(), parts, offset),
                CallOf(Libc::kPwritev, in, iov.data(), parts, offset));
+  ExpectNumber(syscalls::preadv2(fd.get(), iov, offset, flags),
+               CallOf(Libc::kPreadv2, in, iov.data(), 2, offset, flags));
   ExpectNumber(syscalls::pwritev2(fd.get(), iov, offset, flags),
                CallOf(Libc::kPwritev2, in, iov.data(), 2, offset, flags));
   ExpectNumber(syscalls::getdents64(fd.get(), &byte, count),
