@@ -40,6 +40,8 @@ table says otherwise. The header has the details.
 | `escape` | Bytes, such as a file's name, as printable text and back |
 | `intrusive_list` | A queue whose links are in its elements, so that it allocates nothing |
 | `sharded` | A table in parts that each have a lock, so that threads seldom wait for each other |
+| `sqlite` | SQLite with a status for each error: connections, cached statements, transactions, and whether a commit is on the disk |
+| `sqlite_files_at` | Has SQLite reach a database from its directory's descriptor, never by path |
 | `span_of` | A `std::span` of a pointer and a count that a C interface gives |
 | `msan` | What the kernel wrote, for MemorySanitizer |
 | `concat` | `CONCAT`: two tokens pasted into one name |
