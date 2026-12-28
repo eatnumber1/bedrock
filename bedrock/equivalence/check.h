@@ -6,8 +6,10 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/solver.h"
@@ -21,6 +23,8 @@ struct FunctionReport {
   std::vector<std::string> failures = {};
   int places = 0;  // where the two are compared
   int paths = 0;   // between two such places
+  // The functions and blocks of these places, in the old version.
+  absl::btree_set<std::pair<std::string, std::string>> stops = {};
 };
 
 struct Report {

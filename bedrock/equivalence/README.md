@@ -70,7 +70,7 @@ may have become one, with one of the names.
 | `releaser S M` | The member points to a function that takes memory back. It uses no member that is kept apart, and calls nothing of the programs |
 | `case F P VALUE ... [each VARIABLE ...]` | `F` is only called with such parameters, which is checked, and is compared for each case. A loop that counts with a variable after `each` is followed turn by turn |
 | `requires F PREDICATE` | The predicate holds at each call of `F`, which is checked |
-| `holds F PREDICATE BLOCK ...` | It holds whenever the old `F` comes to a block, which is checked |
+| `holds F PREDICATE BLOCK ...` | It holds whenever the old `F` comes to a block, which is checked. The block is one where a proof stops, such as the start of a loop. If none does, the report says so, and nothing is proven |
 | `follows F PREDICATE BLOCK ...` | The same, but it is proven from the `holds` lines of the block. The solver is quicker when it is told once what it would find again and again |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
 
