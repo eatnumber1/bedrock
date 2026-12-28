@@ -345,9 +345,24 @@ bazel run //tools/test_similarity -- --code=bedrock/ \
 ```
 
 prints each pair of tests where the second runs at least 95% of the code that
-the first runs, and code that few tests run counts for more. That says what the
-tests run and not what they check, so a second step plants mistakes in a scratch
-checkout and says whether the first test caught one that the second missed:
+the first runs, and code that few tests run counts for more. A test is a Bazel
+target, so all cases of a `TEST_P` are one. A test that is declared again for
+another file system or kernel is a target of its own, and a pair of those is
+alike on purpose. To leave such pairs out, say where the tests come from:
+
+```bash
+bazel query 'tests(//...)' --output=location > /tmp/targets
+bazel query 'deps(tests(//...)) intersect //...' --output=graph \
+    --nograph:factored >> /tmp/targets
+```
+
+and add `--targets=/tmp/targets`. Two tests are variants if one has every
+`*_test.cc` file of the other, or, where Bazel shows no such file, if they are
+declared in the same place, as the targets of one list are.
+
+What the tests run is not what they check, so a second step plants mistakes in a
+scratch checkout and says whether the first test caught one that the second
+missed:
 
 ```bash
 bazel run //tools/test_similarity -- --code=bedrock/ \
