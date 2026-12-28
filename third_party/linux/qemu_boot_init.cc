@@ -438,7 +438,7 @@ absl::Status CheckFusePassthrough() {
 }
 
 // The minor of the series that adds FUSE_IO_URING.
-constexpr int kLinux618 = 18;
+constexpr int kLinux614 = 14;
 
 // Whether the release ("6.18.68") is Linux 6 of minor `since` or later.
 bool ReleaseHas(std::string_view release, int since) {
@@ -461,8 +461,8 @@ bool ReleaseHas(std::string_view release, int since) {
 struct NeedCheck {
   std::string_view name;
   Check check;
-  // The first minor of Linux 6 that provides the need (provides_6_18.txt
-  // lists those of 18), 0 for all.
+  // The first minor of Linux 6 that provides the need (provides_6_14.txt
+  // lists those of 14), 0 for all.
   int since_minor = 0;
   // A path that exists only in a kernel that has the need's options, for a
   // need that only some kernels provide (provides_failslab.txt): the check
@@ -483,7 +483,7 @@ constexpr NeedCheck kNeedChecks[] = {
     {.name = "FS_VERITY", .check = CheckFsVerity},
     {.name = "FUSE_IO_URING",
      .check = CheckFuseIoUring,
-     .since_minor = kLinux618},
+     .since_minor = kLinux614},
     {.name = "FUSE_PASSTHROUGH", .check = CheckFusePassthrough},
 #ifdef __x86_64__
     {.name = "IA32_EMULATION", .check = CheckIa32Emulation},

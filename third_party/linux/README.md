@@ -100,8 +100,8 @@ builds from kernel.org tarballs (`@linux_6_18_tarball`, shared with UML,
 6.18.68; `@linux_6_12_tarball`, 6.12.122, the latest 6.12 point release when
 pinned). `qemu_kernel.bzl` defines each:
 `tinyconfig` plus the fragment `need_fragment` writes from the needs of
-`qemu/provides.txt` (and, for 6.18, `qemu/provides_6_18.txt`: the needs a 6.12
-kernel cannot provide), `qemu/runner.config` and the baseline of
+`qemu/provides.txt` (and, from 6.14 on, `qemu/provides_6_14.txt`, and from 6.18
+on, `qemu/provides_6_18.txt`: the needs an older kernel cannot provide), `qemu/runner.config` and the baseline of
 `test/qemu/need_kernel_config.txt`. Everything is built in
 (`CONFIG_MODULES` is off). The bzImage is gzip-compressed.
 
@@ -110,6 +110,10 @@ kernel cannot provide), `qemu/runner.config` and the baseline of
 microvm, qboot) with an initramfs of one static init and check the release
 `uname` reports. Measured on a BuildBuddy executor: 6.18.55 boots to userspace
 in 1.6 s under TCG, bzImage 4.7 MB; 6.12.122 in 1.7 s, 4.5 MB.
+
+`:qemu_6_14` to `:qemu_6_17` are the last releases of the series between the
+two, which have FUSE over io_uring and which nobody maintains any more. They are
+for what is to work from 6.14 on, and come from `releases.txt`.
 
 An x86-64 kernel always builds objtool (`HAVE_STATIC_CALL_INLINE` selects it),
 which links libelf: the kernel links the static `libelf.a`, `libz.a` and
