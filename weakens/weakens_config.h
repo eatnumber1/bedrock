@@ -4,6 +4,7 @@
 #ifndef GROUNDRULES_WEAKENS_WEAKENS_CONFIG_H_
 #define GROUNDRULES_WEAKENS_WEAKENS_CONFIG_H_
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +35,31 @@ struct AssertionName {
   std::string name;  // `*` in it is any text
 };
 
+// What a line of a file of expected outcomes says, and so which change of one
+// lets a run do worse (weakens_expectations.h). A blank line and one that
+// starts with `#` say nothing.
+enum class ExpectationKind {
+  // `NAME WHY`, of what may fail or does not run: an added name.
+  kNames,
+  // `WORDS | WHY`: other words before the ` | `.
+  kRows,
+  // The whole line counts, such as a pattern of what a run may show, or
+  // `NAME REASON` where the test compares the reason: any other line.
+  kLines,
+  // A line of an expected output: any line added or gone.
+  kGolden,
+  // `NAME NUMBER`, a count that a run has to reach: a lower number, or none.
+  kLeast,
+  // `NAME NUMBER`, a cost that a run stays within: a higher number, or none.
+  kMost
+};
+
+// Files of expected outcomes.
+struct ExpectationFiles {
+  std::string path;  // a pattern as `test_paths`
+  ExpectationKind kind;
+};
+
 struct WeakensConfig {
   // The files that are tests besides those of IsTestFile (weakens.h), as path
   // patterns from the root of the repository. `*` is any text without a `/`;
@@ -53,6 +79,8 @@ struct WeakensConfig {
   // body of a function that is gone or changed is a finding.
   std::vector<AssertionName> assertions = {};
   InputKeys input_keys = {};
+  // The files of expected outcomes. A file is what the first that it fits says.
+  std::vector<ExpectationFiles> expectations = {};
   // Whether something later compares the tests that ran before and after the
   // slice, as the history gate of dircachefs does. Then a waiver of a deleted
   // target must name its label, and one that gives a label must fit the forms
@@ -71,6 +99,8 @@ struct WeakensConfig {
 //   list | MACRO.ATTRIBUTE | WHY
 //   assertion | PATTERN | NAME | WHY
 //   input | KEY | grows or gains | WHY
+//   expected | PATTERN | names, rows, lines, golden, least or most
+//       | WHY (on one line)
 //   labels | WHY
 //   judge | WORDS
 
@@ -81,6 +111,10 @@ absl::StatusOr<WeakensConfig> ParseWeakensConfig(std::string_view name,
 
 // Whether `path` fits one of the `test_paths` or `assertions` of `config`.
 bool IsConfiguredTest(std::string_view path, const WeakensConfig &config);
+
+// What the lines of the file `path` say, if it is a file of expected outcomes.
+std::optional<ExpectationKind> ExpectationKindOf(std::string_view path,
+                                                 const WeakensConfig &config);
 
 // The names, `*` in them any text, of the `assertions` of `config` whose
 // pattern `path` fits.

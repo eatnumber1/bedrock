@@ -130,9 +130,9 @@ struct WeakensFinding {
   // For kRemovedAssertion: how many statements of the function have this
   // text (one finding is made for all of them).
   int count = 1;
-  // For kLoosened (an expectation file, weakens_lists.h): the entry, in
+  // For kLoosened (weakens_expectations.h, FileJudge): the entry, in
   // `name`, the old and new line of it in the texts (the new one empty for a
-  // removed budget), and the rule of the file's kind that it breaks.
+  // removed number), and the rule of the file's kind that it breaks.
   std::string rule = {};
   // For a kDeletedTest or kChangedValue of a test source other than a BUILD
   // file: the test case the removed line is in, in the commit's parent (empty
@@ -187,8 +187,8 @@ struct WeakensCommit {
   bool Accepted() const;
 };
 
-// Reads the expectation files of one project that the check has no rule for
-// (budgets, lists of known failures): what a project adds in C++.
+// Reads the files of expected outcomes that no kind of weakens_config.h fits:
+// what a project adds in C++.
 class FileJudge {
  public:
   FileJudge() = default;

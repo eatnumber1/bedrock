@@ -307,14 +307,15 @@ first: a shallow clone does not have the commit that the two sides share.
 
 `weakens.conf` says what the check cannot know of a project: where its other
 tests are, which macros make a test, which functions assert as the macros of
-gtest do, which lists may only grow, who judges a reason. Its lines are
+gtest do, which lists may only grow, which files list the tests that may fail
+or the numbers that a run is held to, who judges a reason. Its lines are
 described in [weakens_config.h](/weakens/weakens_config.h), and [the
 example](/examples/rules/weakens.conf) has some. The file is read as it was
 before the range, so that a range cannot loosen its own check. Without
 `--config`, the tests are `*_test.{cc,py,sh,bzl}`, the `BUILD.bazel` files and
 what is below a `testdata/` or `testonly/` directory.
 
-A project with expectation files of its own, such as a list of known failures,
+A project with a file of expected outcomes that no kind of `expected` line fits
 writes a `FileJudge` ([weakens.h](/weakens/weakens.h)) and its own `main`.
 
 What it does not read: the assertions of shell and Starlark, and the statements

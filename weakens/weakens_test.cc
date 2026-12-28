@@ -7157,6 +7157,28 @@ TEST(WeakensProject, ALabelIsAskedForOnlyWhereTheProjectSaysSo) {
   EXPECT_FALSE(with.Accepted());
 }
 
+TEST(WeakensProject, AConfiguredFileOfExpectedOutcomesIsJudged) {
+  std::vector<FileEdit> edits = {
+      Edit("a/known.failures", "one why\n", "one why\ntwo why\n")};
+  ASSERT_OK_AND_ASSIGN(WeakensReport without, CheckWith("# none\n", edits));
+  ASSERT_OK_AND_ASSIGN(
+      WeakensReport with,
+      CheckWith("expected | a/*.failures | names | may fail\n", edits));
+  ASSERT_OK_AND_ASSIGN(
+      WeakensReport waived,
+      CheckWith(
+          "expected | a/*.failures | names | may fail\n", edits,
+          "1.1: change\n\nWeakens: a/known.failures: two needs a disk\n"));
+
+  EXPECT_THAT(without.commits, IsEmpty());
+  EXPECT_FALSE(with.Accepted());
+  EXPECT_THAT(
+      FormatWeakensReport(with),
+      HasSubstr("a/known.failures:2: two\n"
+                "    an entry added to a list of what may fail or not run\n"));
+  EXPECT_TRUE(waived.Accepted());
+}
+
 // Reads `limits.txt`, and finds each change of it.
 class LimitsJudge : public FileJudge {
  public:
