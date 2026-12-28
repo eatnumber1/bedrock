@@ -421,6 +421,55 @@ absl::Status fcntl<F_SETSIG>(const FileDescriptor &fd, int argument) {
   return FcntlStatus(fd, F_SETSIG, argument).status();
 }
 
+namespace {
+
+// `lock` as the call leaves it.
+absl::StatusOr<struct flock> FcntlLock(const FileDescriptor &fd, int command,
+                                       struct flock lock) {
+  if (::fcntl(FdAccess::Get(fd), command, &lock) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("fcntl(", FdAccess::Get(fd), ")"));
+  }
+  return lock;
+}
+
+}  // namespace
+
+template <>
+absl::StatusOr<struct flock> fcntl<F_GETLK>(const FileDescriptor &fd,
+                                            const struct flock &lock) {
+  return FcntlLock(fd, F_GETLK, lock);
+}
+
+template <>
+absl::StatusOr<struct flock> fcntl<F_OFD_GETLK>(const FileDescriptor &fd,
+                                                const struct flock &lock) {
+  return FcntlLock(fd, F_OFD_GETLK, lock);
+}
+
+template <>
+absl::Status fcntl<F_SETLK>(const FileDescriptor &fd,
+                            const struct flock &lock) {
+  return FcntlLock(fd, F_SETLK, lock).status();
+}
+
+template <>
+absl::Status fcntl<F_SETLKW>(const FileDescriptor &fd,
+                             const struct flock &lock) {
+  return FcntlLock(fd, F_SETLKW, lock).status();
+}
+
+template <>
+absl::Status fcntl<F_OFD_SETLK>(const FileDescriptor &fd,
+                                const struct flock &lock) {
+  return FcntlLock(fd, F_OFD_SETLK, lock).status();
+}
+
+template <>
+absl::Status fcntl<F_OFD_SETLKW>(const FileDescriptor &fd,
+                                 const struct flock &lock) {
+  return FcntlLock(fd, F_OFD_SETLKW, lock).status();
+}
+
 absl::StatusOr<std::string> realpath(std::string_view path) {
   const std::string path_str(path);
   char *resolved = ::realpath(path_str.c_str(), nullptr);

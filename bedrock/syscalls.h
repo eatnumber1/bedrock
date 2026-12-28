@@ -246,6 +246,38 @@ absl::Status fcntl<F_SETLEASE>(const FileDescriptor &fd, int argument);
 template <>
 absl::Status fcntl<F_SETSIG>(const FileDescriptor &fd, int argument);
 
+// fcntl(2)'s locks of a range of a file. F_GETLK returns a lock that stands in
+// the way of `lock`, or `lock` with an l_type of F_UNLCK if none does. F_SETLK
+// takes or gives up `lock`, or says EAGAIN if another is in the way, and
+// F_SETLKW waits for that one. The process owns these, and any close of the
+// file in it gives them up. The open file owns those of the F_OFD_ commands,
+// whose l_pid must be 0.
+template <int kCommand>
+  requires(kCommand == F_GETLK || kCommand == F_OFD_GETLK)
+absl::StatusOr<struct flock> fcntl(const FileDescriptor &fd,
+                                   const struct flock &lock);
+template <int kCommand>
+  requires(kCommand == F_SETLK || kCommand == F_SETLKW ||
+           kCommand == F_OFD_SETLK || kCommand == F_OFD_SETLKW)
+absl::Status fcntl(const FileDescriptor &fd, const struct flock &lock);
+template <>
+absl::StatusOr<struct flock> fcntl<F_GETLK>(const FileDescriptor &fd,
+                                            const struct flock &lock);
+template <>
+absl::StatusOr<struct flock> fcntl<F_OFD_GETLK>(const FileDescriptor &fd,
+                                                const struct flock &lock);
+template <>
+absl::Status fcntl<F_SETLK>(const FileDescriptor &fd, const struct flock &lock);
+template <>
+absl::Status fcntl<F_SETLKW>(const FileDescriptor &fd,
+                             const struct flock &lock);
+template <>
+absl::Status fcntl<F_OFD_SETLK>(const FileDescriptor &fd,
+                                const struct flock &lock);
+template <>
+absl::Status fcntl<F_OFD_SETLKW>(const FileDescriptor &fd,
+                                 const struct flock &lock);
+
 // realpath(3): the canonical absolute path.
 absl::StatusOr<std::string> realpath(std::string_view path);
 
