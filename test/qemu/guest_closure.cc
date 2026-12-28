@@ -22,9 +22,6 @@
 namespace dcfs {
 namespace {
 
-// What guest/init runs to install a test in a systemd image.
-constexpr std::string_view kSystemd = "systemd_install.sh";
-
 // A character a file name does not start after or end before: the word the
 // name is in would be another one (my_lib.sh, lib.sh.orig).
 bool InWord(char c) {
@@ -160,22 +157,19 @@ absl::Status CheckGuestHelpers(const GuestClosureTexts &texts,
 }
 
 absl::StatusOr<GuestClosureScripts> GuestClosureScriptsFor(
-    const GuestClosureTexts &texts, std::string_view script, bool systemd,
+    const GuestClosureTexts &texts, std::string_view script,
     const absl::btree_map<std::string, std::string> &helpers) {
-  std::vector<std::string> wanted;
-  if (!script.empty()) wanted.emplace_back(script);
-  if (systemd) wanted.emplace_back(kSystemd);
-  auto closures = GuestClosures(texts);
   absl::btree_set<std::string> files;
-  for (const std::string &name : wanted) {
-    auto closure = closures.find(name);
+  if (!script.empty()) {
+    auto closures = GuestClosures(texts);
+    auto closure = closures.find(script);
     if (closure == closures.end()) {
       return NotFoundErrorBuilder()
-             << "the test needs guest/" << name << ", which its package does "
+             << "the test needs guest/" << script << ", which its package does "
              << "not have";
     }
-    files.insert(name);
-    files.insert(closure->second.begin(), closure->second.end());
+    files = {closure->second.begin(), closure->second.end()};
+    files.insert(std::string(script));
   }
   GuestClosureScripts scripts;
   scripts.list.assign(files.begin(), files.end());

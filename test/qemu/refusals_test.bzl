@@ -591,15 +591,14 @@ def _uml_impl(ctx):
     asserts.equals(
         env,
         None,
-        uml_refusal("c", 1, None, None, None, {}, None),
+        uml_refusal("c", 1, None, None, {}, None),
     )
     for what, args in [
-        ("cpus > 1", (2, None, None, None, {}, None)),
-        ("flight_check", (1, "//x:y", None, None, {}, None)),
-        ("kill_on", (1, None, "WORD", None, {}, None)),
-        ("rootfs", (1, None, None, "//x:r", {}, None)),
-        ("env", (1, None, None, None, {"DCFS_FORCE_TCG": "1"}, None)),
-        ("flight_recorder", (1, None, None, None, {}, "off")),
+        ("cpus > 1", (2, None, None, {}, None)),
+        ("flight_check", (1, "//x:y", None, {}, None)),
+        ("kill_on", (1, None, "WORD", {}, None)),
+        ("env", (1, None, None, {"DCFS_FORCE_TCG": "1"}, None)),
+        ("flight_recorder", (1, None, None, {}, "off")),
     ]:
         asserts.equals(
             env,
@@ -1108,13 +1107,8 @@ def _block_size_impl(ctx):
 
 def _scripts_cpio_names_impl(ctx):
     env = unittest.begin(ctx)
-    asserts.equals(env, "scripts_cancel", scripts_cpio_name("cancel.sh", False))
-    asserts.equals(env, "scripts__none__systemd", scripts_cpio_name("", True))
-    systemd_of_mount = scripts_cpio_name("mount_dcfs.sh", True)
-    plain_of_systemd_mount = scripts_cpio_name("mount_dcfs_systemd.sh", False)
-    asserts.equals(env, "scripts_mount_dcfs__systemd", systemd_of_mount)
-    asserts.equals(env, "scripts_mount_dcfs_systemd", plain_of_systemd_mount)
-    asserts.false(env, systemd_of_mount == plain_of_systemd_mount)
+    asserts.equals(env, "scripts_cancel", scripts_cpio_name("cancel.sh"))
+    asserts.equals(env, "scripts__none", scripts_cpio_name(""))
     return unittest.end(env)
 
 def _scripts_cpio_refusals_impl(ctx):
@@ -1125,7 +1119,7 @@ def _scripts_cpio_refusals_impl(ctx):
         env,
         "the archive of cancel.sh is declared with another command: a != b; " +
         "fix: give this test the declared command: its archive name is set " +
-        "by script, ram_disks and systemd (scripts_cpio_name); see " +
+        "by the script alone (scripts_cpio_name); see " +
         "test/qemu/refusals.bzl, \"scripts_cpio_refusal: existing_cmd\"",
         scripts_cpio_refusal("cancel.sh", "a", "b"),
     )

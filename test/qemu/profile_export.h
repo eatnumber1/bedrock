@@ -38,7 +38,8 @@ std::string NameSourcesInTree(std::string_view lcov);
 // `FILE:LINE line count N` or `FILE:LINE branch B.N count N`. That is no count
 // but a negative difference of region counters, printed as 2^32-1 or 2^64-1: a
 // function that returns in two processes (a fork) makes one. Summed into a
-// combined report it would look like a count.
+// combined report it would look like a count. A record that lacks its count is
+// named too, as `FILE: no count: RECORD`.
 std::vector<std::string> UnderflowArtifacts(std::string_view lcov);
 
 }  // namespace dcfs

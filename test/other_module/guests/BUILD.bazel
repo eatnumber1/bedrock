@@ -3,18 +3,24 @@ load("@bedrock//test/qemu:guest_helper.bzl", "guest_helper_binary")
 load("@bedrock//test/qemu:guest_initramfs.bzl", "guest_initramfs")
 load("@bedrock//test/qemu:guest_run.bzl", "guest_run")
 load("@bedrock//test/qemu:guest_tables.bzl", "guest_tables")
+load("@bedrock//test/qemu:kernel_facts.bzl", "kernel_facts_test")
 load("@bedrock//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("@bedrock//test/qemu:qemu_test.bzl", "qemu_test")
 load("@bedrock//third_party/debian:guest_rootfs.bzl", "guest_rootfs")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
 
+load(":named_test.bzl", "named_test")
+
 package(features = ["layering_check"])
 
 # How long each test took here. One with no measurement yet is in `unmeasured`.
 TABLES = guest_tables(
+    needs = "//guests:test_needs.txt",
     unmeasured = [
+        "//guests:fact_test",
         "//guests:root_test",
+        "//guests:root_test_uml",
         "//guests:script_test",
     ],
 )
@@ -38,6 +44,26 @@ qemu_cc_test(
     srcs = ["root_test.cc"],
     disks = [("vdb", "ext4", "64M")],
     programs = {"whoami": ":whoami"},
+    tables = TABLES,
+    uml = True,
+    deps = [
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The same through this module's own macro, on the kernels that it names.
+kernel_facts_test(
+    name = "fact_test",
+    size = "small",
+    srcs = ["root_test.cc"],
+    disks = [("vdb", "ext4", "64M")],
+    kernels = ["6_18"],
+    macro = named_test,
     tables = TABLES,
     deps = [
         "@bedrock//bedrock:subprocess",

@@ -41,13 +41,11 @@ struct GuestClosureScripts {
 };
 
 // What the guest of the test that runs `script` (a file name) gets: the
-// script, its closure, and with `systemd` the script that guest/init runs for a
-// systemd image (systemd_install.sh, of the test's package) and its closure. An
-// error if `script` is not one of `texts`. An empty `script` is a test that
-// runs a binary of its image: the archive holds what the image needs alone. The
+// script and its closure. An error if `script` is not one of `texts`. An empty
+// `script` is a test that runs a binary of its image: it needs none. The
 // archive also holds /bin/<name> of each of `helpers` (name to bytes).
 absl::StatusOr<GuestClosureScripts> GuestClosureScriptsFor(
-    const GuestClosureTexts &texts, std::string_view script, bool systemd,
+    const GuestClosureTexts &texts, std::string_view script,
     const absl::btree_map<std::string, std::string> &helpers = {});
 
 // The rare helpers (programs of /bin that only some guests run, and so are

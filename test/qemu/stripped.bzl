@@ -8,6 +8,7 @@ the debug sections, which no guest reads, are not unpacked into its RAM.
 .symtab, the build ID and the coverage sections stay.
 """
 
+load("//test/qemu:labels.bzl", "own")
 load("//tools:run_program.bzl", "run_program")
 
 def stripped(name, src, out, **kwargs):
@@ -31,8 +32,8 @@ def stripped(name, src, out, **kwargs):
             "$(execpath %s)" % out,
             "$(execpath %s)" % src,
         ],
-        program = "@llvm_release//:bin/llvm-strip",
-        tools = ["@llvm_release//:llvm-strip"],
+        program = own("@llvm_release//:bin/llvm-strip"),
+        tools = [own("@llvm_release//:llvm-strip")],
         **kwargs
     )
 

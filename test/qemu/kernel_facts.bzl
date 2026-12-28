@@ -29,6 +29,7 @@ def kernel_facts_test(
         size,
         kernels = SERIES,
         expected_skips_by_kernel = {},
+        macro = qemu_cc_test,
         **kwargs):
     """Declares `name` and its variants on the other kernels of `kernels`.
 
@@ -39,7 +40,8 @@ def kernel_facts_test(
         on; the default kernel's is `name` itself.
       expected_skips_by_kernel: the expected_skips of the variant on a kernel
         (as qemu_cc_test's), for a case that skips on one kernel only.
-      **kwargs: the arguments of qemu_cc_test.
+      macro: qemu_cc_test, or another repository's macro that calls it.
+      **kwargs: the arguments of the macro.
     """
     refusal = kernel_skips_refusal(
         name,
@@ -61,7 +63,7 @@ def kernel_facts_test(
             for tag in facts_variant_tags(kernel)
             if tag not in base_tags
         ]
-        qemu_cc_test(
+        macro(
             name = name if kernel == DEFAULT_KERNEL else name + "_" + kernel,
             kernel = kernel_label(kernel),
             kernel_series = "a kernel facts test declares its kernels itself " +

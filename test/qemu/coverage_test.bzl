@@ -37,7 +37,11 @@ _objects = aspect(implementation = _objects_impl)
 def _coverage_objects_impl(ctx):
     env = analysistest.begin(ctx)
     info = analysistest.target_under_test(env)[_ObjectsInfo]
-    asserts.equals(env, sorted(ctx.attr.objects), sorted(info.named))
+    asserts.equals(
+        env,
+        sorted([_label(label) for label in ctx.attr.objects]),
+        sorted(info.named),
+    )
     asserts.equals(
         env,
         [],
@@ -46,11 +50,24 @@ def _coverage_objects_impl(ctx):
     )
     return analysistest.end(env)
 
-# `target_under_test`, analysed as under `bazel coverage`, hands over exactly
-# `objects`.
-coverage_objects_test = analysistest.make(
+_coverage_objects_test = analysistest.make(
     _coverage_objects_impl,
     attrs = {"objects": attr.string_list(mandatory = True)},
     config_settings = {"//command_line_option:collect_code_coverage": True},
     extra_target_under_test_aspects = [_objects],
 )
+
+def coverage_objects_test(name, objects, **kwargs):
+    """`target_under_test`, analysed as under `bazel coverage`, names `objects`.
+
+    Args:
+        name: the test's name.
+        objects: the labels, as the calling package writes them, that it hands
+            over, and no others.
+        **kwargs: the test's other attributes, target_under_test among them.
+    """
+    _coverage_objects_test(
+        name = name,
+        objects = [str(native.package_relative_label(o)) for o in objects],
+        **kwargs
+    )

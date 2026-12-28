@@ -9,7 +9,7 @@
 // and, once after the first line, a CALIBRATION line (guest/mem_sampler.h).
 // RAMDISKS is 1 where the RAM disks are on the tmpfs at /ramdisks. PROGRAM is
 // a name that a program of the test is started by (MemPeaks::programs). With
-// --announce it prints "first" once OUT has a line (guest/systemd_run.sh).
+// --announce it prints "first" once OUT has a line (guest/init_report.h).
 #include <fcntl.h>
 #include <termios.h>
 #include <unistd.h>

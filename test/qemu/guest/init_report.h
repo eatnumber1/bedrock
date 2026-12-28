@@ -17,6 +17,12 @@
 
 namespace dcfs {
 
+// The sampler's file: in devtmpfs, no file system that a test uses.
+inline constexpr std::string_view kMemoryLine = "/dev/memstat";
+// Where a guest with a systemd image finds the counters to count reclaim from.
+inline constexpr std::string_view kSystemdReclaimBase =
+    "/dev/dcfs-reclaim-base";
+
 // The guest's memory sampler (guest/mem_sampler_main.cc), which keeps the MEM
 // line of the extremes so far in a file until it is stopped. Its fields:
 // guest/mem_sampler.h, MemLine.
@@ -59,6 +65,12 @@ std::vector<std::string> MemoryLines(const InitTools &tools,
 // nothing, which is a KERNEL-OOPS: line too, not a clean boot: that line, or
 // empty.
 std::string ScanKernelLog(const InitTools &tools);
+
+// Prints what the kernel said of its own failures and of memory it ran out of.
+// The console's loglevel hides these lines: without them a guest that lost a
+// process to memory pressure would fail on some check that has nothing to do
+// with it.
+void SayKernelFailures(const InitTools &tools);
 
 // Stops every process of `programs` and testutil, waits for their ends, and
 // writes `directory`, where they leave their profiles, to `disk` as a tar.
