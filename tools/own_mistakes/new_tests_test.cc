@@ -580,6 +580,14 @@ TEST_F(FindUnprovenTest, LeavesOutWhatTakesTooLong) {
   EXPECT_THAT(said_, Contains("not judged, as it takes too long: //a:b_test"));
 }
 
+TEST_F(FindUnprovenTest, ASlowTestMayWorkForLonger) {
+  EXPECT_THAT(Find(), IsOk());
+  tools_.passes["//a:c_test"] = "PASSED in 19.5s";
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(tools_.built, ElementsAre(HasSubstr("rlimit work = {6, 11};"),
+                                        HasSubstr("rlimit work = {44, 49};")));
+}
+
 TEST_F(FindUnprovenTest, CasesInPlaceOfOthersAreNotNew) {
   Answer("git show f00d:a/b_test.cc", {.output = "TEST(S, Old) {}\n"
                                                  "TEST(S, OldName) {}\n"});

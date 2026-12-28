@@ -2,6 +2,8 @@
 #include "tools/own_mistakes/new_tests.h"
 
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <string>
@@ -44,6 +46,8 @@ constexpr size_t kMostMistakes = 400;
 // if a range changes more than five such files, 10 minutes for them all.
 constexpr double kMostSeconds = 7680;
 constexpr size_t kFilesWithAll = 5;
+// chosen: a small unit test takes less on a busy machine too.
+constexpr double kQuickSeconds = 30;
 // chosen: with fewer, a new case may well catch none.
 constexpr size_t kFewMistakes = 60;
 // chosen: the tests that a new one is compared with, and those in guests, which
@@ -367,11 +371,16 @@ class Range {
     std::string test;
     double seconds = 0;
     std::vector<std::pair<double, std::string>> costs;
+    absl::btree_map<std::string, double> seconds_of;
     double sum = 0;
     while (RE2::FindAndConsume(&output, *kPassed, &test, &seconds)) {
-      // chosen: about what a machine needs besides.
-      costs.emplace_back(test == target ? 0 : seconds + 1, test);
-      sum += seconds + 1;
+      // chosen: about what a machine needs besides. A quick one counts the same
+      // in each run, or its new cases would not always get the same mistakes.
+      bool is_quick = seconds < kQuickSeconds && !guests_.contains(test);
+      double cost = is_quick ? 1 : seconds + 1;
+      costs.emplace_back(test == target ? 0 : cost, test);
+      sum += cost;
+      seconds_of[test] = seconds;
     }
     absl::c_sort(costs);
     while (costs.size() > 1 && sum * kFewMistakes > most_seconds_) {
@@ -381,8 +390,16 @@ class Range {
       costs.pop_back();
     }
     users.clear();
-    for (const auto &[cost, user] : costs) users.insert(user);
-    return static_cast<size_t>(most_seconds_ / std::max(sum, 1.0));
+    double longest = 0;
+    for (const auto &[cost, user] : costs) {
+      users.insert(user);
+      longest = std::max(longest, seconds_of[user]);
+    }
+    // chosen: twice, as other machines are slower, and 5 for a quick test.
+    cpu_seconds_ = 5 + static_cast<int>(std::ceil(2 * longest));
+    // Mostly the same number, also when the machines are slower.
+    return std::bit_floor(
+        static_cast<size_t>(most_seconds_ / std::max(sum, 1.0)));
   }
 
   absl::Status JudgeFile(const std::string &file,
@@ -503,7 +520,8 @@ class Range {
           mistake.number = ++planted_;
         }
         RETURN_IF_ERROR(WriteStringToFile(
-            InTree(path), WithSwitches(file.text, file.mistakes)));
+            InTree(path),
+            WithSwitches(file.text, file.mistakes, cpu_seconds_)));
       }
       std::vector<std::string> command =
           Bazel({"build", "--noshow_progress", "--keep_going", "--color=no",
@@ -726,6 +744,7 @@ class Range {
   ChangedLines added_;
   Names tests_;  // all of the project
   std::vector<NamedMistake> named_;
+  int cpu_seconds_ = 0;      // that a program may work for
   double most_seconds_ = 0;  // for the runs of a test file
   int planted_ = 0;          // in the last build
   Names guests_;  // of the tests that are compared, those that run in one

@@ -19,6 +19,6 @@ int main(int argc, char *argv[]) {
   for (bedrock::SwitchedMistake &mistake : mistakes) mistake.number = ++number;
   absl::Status written = bedrock::WriteStringToFile(
       bedrock::SpanOf(argv, static_cast<size_t>(argc))[1],
-      bedrock::WithSwitches(kProbe, mistakes));
+      bedrock::WithSwitches(kProbe, mistakes, 5));
   return written.ok() ? 0 : 1;
 }

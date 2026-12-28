@@ -51,9 +51,11 @@ struct SwitchedMistake {
 std::vector<SwitchedMistake> FindMistakes(std::string_view text);
 
 // `text` with every one of `mistakes` in it, behind its switch. The lines keep
-// their numbers.
+// their numbers. A program that works for more than `cpu_seconds` with a
+// mistake is taken for one that never ends.
 std::string WithSwitches(std::string_view text,
-                         std::span<const SwitchedMistake> mistakes);
+                         std::span<const SwitchedMistake> mistakes,
+                         int cpu_seconds);
 
 // What the mistake is, for a reader: `line 12: "a > b" is always true`.
 std::string Describe(std::string_view text, const SwitchedMistake &mistake);
