@@ -56,6 +56,8 @@ TEST(TimeVerdictsExplained, KnowsEachFormOfAComparison) {
            "  while (absl::Now() < before + kWait) Run();\n",
            "  EXPECT_LT(absl::Since(before), kWait);\n",
            "  auto took = absl::Now() - before;\n  EXPECT_LT(took, kWait);\n",
+           "  Duration took(absl::Now() - before);\n  EXPECT_LT(took, 5);\n",
+           "  auto took{absl::Now() - before};\n  EXPECT_LT(took, 5);\n",
            "  auto end = before + kWait;\n  if (absl::Now() > end) return;\n",
            "  took += Ms(absl::Now() - before);\n  EXPECT_LT(took, kWait);\n",
        }) {
