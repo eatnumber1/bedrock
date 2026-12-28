@@ -53,7 +53,8 @@ In a rule, "dcfs" is this project.
   bound. The efficiency of a design may depend on a time bound.
 - [Test each behaviour one way](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md):
   A test that lacks an own claim is a duplicate test. An author must not write a
-  duplicate test. Only the cheapest check may make a claim. A single
+  duplicate test. When a new test lacks an own planted mistake, the commit must
+  carry a `Catches` line. Only the cheapest check may make a claim. A single
   parameterized test must cover the variants of a test. When an upstream test
   duplicates a dcfs test, the author must delete the dcfs test. When a dcfs test
   subsumes an upstream test, an author must not run the upstream test.

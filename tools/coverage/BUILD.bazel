@@ -77,6 +77,7 @@ cc_library(
     name = "diff_coverage_lib",
     srcs = ["diff_coverage.cc"],
     hdrs = ["diff_coverage.h"],
+    visibility = ["//tools/own_mistakes:__pkg__"],
     deps = [
         ":judge",
         "//bedrock:status",

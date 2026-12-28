@@ -469,6 +469,20 @@ TEST_F(RunQemuKnobsTest, TheSeedIsAWord) {
               HasSubstr(" dcfs_seed=42 dcfs_noisy=1"));
 }
 
+// No proof, none tried: it is about how the text of QEMU's command line looks,
+// which is written out here once more, and a proof would have to repeat it too.
+TEST_F(RunQemuKnobsTest, TheNumberOfTheRunIsInTheEnvironmentOfTheGuest) {
+  // The kernel gives init each word that it does not know, as a variable.
+  EXPECT_THAT(GuestWith({{"TEST_RUN_NUMBER", "7"}}),
+              HasSubstr(" TEST_RUN_NUMBER=7"));
+  EXPECT_THAT(
+      GuestWith({{"TEST_RUN_NUMBER", "2"}, {"PLANTED_NUMBERS", ",5,9,"}}),
+      HasSubstr(" TEST_RUN_NUMBER=2 PLANTED_NUMBERS=,5,9,"));
+  std::string plain = GuestWith({});
+  EXPECT_THAT(plain, Not(HasSubstr("TEST_RUN_NUMBER")));
+  EXPECT_THAT(plain, Not(HasSubstr("PLANTED_NUMBERS")));
+}
+
 TEST_F(RunQemuKnobsTest, ASeedThatIsNoNumberIsRefused) {
   environment_ = environment_.With("DCFS_SEED", "4x2");
   ExpectRefusedToBoot({}, "is not a number");

@@ -3,11 +3,13 @@
 #define BEDROCK_PROOF_CRUX_RUN_H_
 
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "bedrock/proof/named_arguments.h"
 
 namespace bedrock {
 
@@ -60,6 +62,11 @@ struct CruxOutput {
   // limit (137).
   int status = 0;
 };
+
+// The arguments of crux_run_main.cc, which says what they are.
+absl::StatusOr<NamedArguments> ParseCruxArguments(
+    std::span<const std::string> args);
+absl::StatusOr<CruxRun> CruxRunOf(std::span<const std::string> args);
 
 // Not for two threads at once: with a second try it uses SIGUSR1.
 absl::StatusOr<CruxOutput> RunCrux(const CruxRun &run);

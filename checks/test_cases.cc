@@ -38,6 +38,10 @@ bool IsWord(std::string_view token) {
          token.front() == '_';
 }
 
+bool IsCapital(std::string_view token) {
+  return absl::ascii_isupper(static_cast<unsigned char>(token.front()));
+}
+
 bool IsCheck(std::string_view token) {
   return token.starts_with("EXPECT_") || token.starts_with("ASSERT_");
 }
@@ -100,6 +104,11 @@ size_t BehindTheCall(Tokens tokens) {
   return tokens.size();
 }
 
+// Whether `token` is a function that finds its second argument in its first.
+bool IsSearch(std::string_view token) {
+  return token == "StrContains" || token == "StartsWith" || token == "EndsWith";
+}
+
 // `tokens` with every value blanked but those that a check expects.
 std::string WithoutValues(Tokens tokens) {
   std::vector<std::string_view> kept;
@@ -109,6 +118,10 @@ std::string WithoutValues(Tokens tokens) {
     if (at >= expected_to && IsCheck(tokens[at])) {
       expected_from = at + BeforeTheExpected(tokens.subspan(at));
       expected_to = at + BehindTheCall(tokens.subspan(at));
+    }
+    // `EXPECT_TRUE(StrContains(a, "b"))` expects the text.
+    if (at < expected_from && IsSearch(tokens[at])) {
+      expected_from = at + BeforeTheExpected(tokens.subspan(at));
     }
     bool is_expected = expected_from <= at && at < expected_to;
     kept.push_back(!is_expected && IsValue(tokens, at)
@@ -131,12 +144,21 @@ std::vector<Tokens> StatementsOf(Tokens body) {
       begin = at + 1;
     }
   }
+  // What no `;` ends, such as a macro's call.
+  if (begin < body.size()) statements.push_back(body.subspan(begin));
   return statements;
 }
 
 // Whether `statement` expects something of what it only reads.
 bool IsExpectationOfARead(Tokens statement) {
   if (!statement.front().starts_with("EXPECT_")) return false;
+  // `a.Close()` acts wherever it is. A matcher has no object before it.
+  for (size_t at = 1; at + 1 < statement.size(); ++at) {
+    if ((statement[at - 1] == "." || statement[at - 1] == "->") &&
+        statement[at + 1] == "(" && IsCapital(statement[at])) {
+      return false;
+    }
+  }
   // Behind the name of the check and its bracket.
   Tokens read = statement.first(BeforeTheExpected(statement)).subspan(2);
   if (absl::c_any_of(read, [](std::string_view token) {
@@ -148,9 +170,7 @@ bool IsExpectationOfARead(Tokens statement) {
     if (read[at] != "(" || !IsWord(read[at - 1])) continue;
     bool has_an_argument = read[at + 1] != ")";
     // An accessor is named like a variable: `size()`, and not `Close()`.
-    bool may_act =
-        absl::ascii_isupper(static_cast<unsigned char>(read[at - 1].front()));
-    if (has_an_argument || may_act) return false;
+    if (has_an_argument || IsCapital(read[at - 1])) return false;
   }
   return true;
 }
