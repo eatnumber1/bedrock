@@ -8,8 +8,8 @@ package(features = ["layering_check"])
 
 cc_binary(
     name = "capture",
-    features = STATIC_PROGRAM,
     srcs = ["capture_main.cc"],
+    features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
         "//bedrock:backing_syscalls",

@@ -162,6 +162,7 @@ def kernel_series(name, kernel, tags, off, package, tables = None):
     problem = kernel_series_refusal(name, off)
     if problem:
         fail(problem)
+
     # Another repository writes the label with this one's name before it.
     kernel_of = Label(kernel)
     flavours = {Label(label): flavour for label, flavour in FLAVOURS.items()}

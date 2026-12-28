@@ -73,13 +73,13 @@ _SETUP = (
     'clang -c -o "$$work/eu_search.o" $(location %s)\n' % _EU_SEARCH +
     'host="$$exec_root/$(execpath %s:trixie_host_tree)"\n' % _TRIXIE +
     'mkdir "$$work/hostinc" "$$work/hostlib"\n' +
-    'for h in libelf.h gelf.h nlist.h zlib.h zconf.h zstd.h zstd_errors.h ' +
-    'zdict.h elfutils; do\n' +
+    "for h in libelf.h gelf.h nlist.h zlib.h zconf.h zstd.h zstd_errors.h " +
+    "zdict.h elfutils; do\n" +
     '  ln -s "$$host/usr/include/$$h" "$$work/hostinc/$$h"\n' +
-    'done\n' +
-    'for l in libelf.a libz.a libzstd.a; do\n' +
+    "done\n" +
+    "for l in libelf.a libz.a libzstd.a; do\n" +
     '  ln -s "$$host/usr/lib/x86_64-linux-gnu/$$l" "$$work/hostlib/$$l"\n' +
-    'done\n' +
+    "done\n" +
     'mkdir "$$work/shell"\n' +
     'ln -s /bin/sh "$$work/shell/sh"\n' +
     'export PATH="$$PATH:$$work/shell"'

@@ -39,10 +39,10 @@ cc_library(
     hdrs = ["backing_fd.h"],
     visibility = ["//visibility:public"],
     deps = [
-      ":syscalls",
-      "@absl//absl/base:core_headers",
-      "@absl//absl/base:nullability",
-      "@absl//absl/status",
+        ":syscalls",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
     ],
 )
 
@@ -57,11 +57,11 @@ cc_library(
     hdrs = ["backing_syscalls.h"],
     visibility = ["//visibility:public"],
     deps = [
-      ":backing_fd",
-      ":syscalls",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
+        ":backing_fd",
+        ":syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
     ],
 )
 
@@ -118,8 +118,8 @@ cc_test(
 # A set of capabilities (capability_set.h): what capget(2) and /proc report.
 cc_library(
     name = "capability_set",
-    visibility = ["//visibility:public"],
     hdrs = ["capability_set.h"],
+    visibility = ["//visibility:public"],
 )
 
 cc_library(
@@ -128,9 +128,9 @@ cc_library(
     hdrs = ["clock_reading.h"],
     visibility = ["//visibility:public"],
     deps = [
-      ":status",
-      "@absl//absl/status:statusor",
-      "@absl//absl/time",
+        ":status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
     ],
 )
 
@@ -144,8 +144,8 @@ cc_library(
 
 cc_library(
     name = "credentials",
-    visibility = ["//visibility:public"],
     hdrs = ["credentials.h"],
+    visibility = ["//visibility:public"],
     deps = [":capability_set"],
 )
 
@@ -180,12 +180,12 @@ cc_library(
 
 cc_library(
     name = "escape",
-    visibility = ["//visibility:public"],
-    hdrs = ["escape.h"],
     srcs = ["escape.cc"],
+    hdrs = ["escape.h"],
     # Optimized even in a fastbuild: the exhaustive test below calls it 33
     # million times and the unit-test guest gives a test 60 seconds.
     copts = ["-O2"],
+    visibility = ["//visibility:public"],
 )
 
 # The passkey of FileDescriptor's raw int (fd_raw.h): only the syscall layer
@@ -204,9 +204,9 @@ cc_library(
     hdrs = ["fork_split.h"],
     visibility = ["//visibility:public"],
     deps = [
-      ":syscalls_process",
-      "@absl//absl/status",
-      "@absl//absl/status:statusor",
+        ":syscalls_process",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
     ],
 )
 
@@ -246,17 +246,17 @@ cc_test(
 # dcfs's own detached fusectl mount (fusectl.h, row F1630): main's.
 cc_library(
     name = "fusectl",
-    visibility = ["//visibility:public"],
     srcs = ["fusectl.cc"],
     hdrs = ["fusectl.h"],
+    visibility = ["//visibility:public"],
     deps = [
-      ":backing_syscalls",
-      ":status",
-      ":syscalls",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
+        ":backing_syscalls",
+        ":status",
+        ":syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 
@@ -270,9 +270,9 @@ cc_library(
 # The timeout syscalls::poll gives poll(2).
 cc_library(
     name = "poll_timeout",
-    visibility = ["//visibility:public"],
-    hdrs = ["poll_timeout.h"],
     srcs = ["poll_timeout.cc"],
+    hdrs = ["poll_timeout.h"],
+    visibility = ["//visibility:public"],
     deps = [
         ":ret_check",
         "@absl//absl/status:statusor",
@@ -283,9 +283,9 @@ cc_library(
 # A line of the mount table, taken apart.
 cc_library(
     name = "mountinfo",
-    visibility = ["//visibility:public"],
-    hdrs = ["mountinfo.h"],
     srcs = ["mountinfo.cc"],
+    hdrs = ["mountinfo.h"],
+    visibility = ["//visibility:public"],
     deps = ["@absl//absl/strings"],
 )
 
@@ -303,28 +303,28 @@ cc_test(
 # A procfs file's whole text (mountinfo, a task's status).
 cc_library(
     name = "proc_file",
-    visibility = ["//visibility:public"],
-    hdrs = ["proc_file.h"],
     srcs = ["proc_file.cc"],
+    hdrs = ["proc_file.h"],
+    visibility = ["//visibility:public"],
     deps = [
-      ":syscalls",
-      "@absl//absl/functional:function_ref",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
+        ":syscalls",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 
 cc_library(
     name = "ret_check",
-    visibility = ["//visibility:public"],
     hdrs = ["ret_check.h"],
+    visibility = ["//visibility:public"],
     deps = [
-      ":status",
-      "@absl//absl/base:core_headers",
-      "@absl//absl/status",
-      "@absl//absl/status:status_builder",
-      "@absl//absl/types:source_location",
+        ":status",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/status",
+        "@absl//absl/status:status_builder",
+        "@absl//absl/types:source_location",
     ],
 )
 
@@ -340,27 +340,27 @@ cc_library(
 
 cc_library(
     name = "status",
-    visibility = ["//visibility:public"],
+    srcs = [
+        "errno.cc",
+        "status.cc",
+    ],
+    hdrs = ["status.h"],
     # Abseil's unprefixed RETURN_IF_ERROR / ASSIGN_OR_RETURN for every
     # dependent (style 1.6, russ 2026-10-10); bedrock/status.h refuses to build
     # without it.
     defines = ["ABSL_DEFINE_UNQUALIFIED_STATUS_MACROS"],
-    hdrs = ["status.h"],
-    srcs = [
-      "status.cc",
-      "errno.cc",
-    ],
+    visibility = ["//visibility:public"],
     deps = [
-      "@absl//absl/base:no_destructor",
-      "@absl//absl/container:flat_hash_map",
-      "@absl//absl/log",
-      "@absl//absl/status",
-      "@absl//absl/status:status_builder",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/strings:cord",
-      "@absl//absl/types:source_location",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_builder",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:cord",
+        "@absl//absl/types:source_location",
     ],
 )
 
@@ -371,19 +371,19 @@ cc_library(
     hdrs = ["subprocess.h"],
     visibility = ["//visibility:public"],
     deps = [
-      ":span_of",
-      ":status",
-      ":syscalls",
-      ":syscalls_process",
-      "@absl//absl/algorithm:container",
-      "@absl//absl/base:nullability",
-      "@absl//absl/functional:function_ref",
-      "@absl//absl/log",
-      "@absl//absl/status",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/time",
-      "@absl//absl/types:optional_ref",
+        ":span_of",
+        ":status",
+        ":syscalls",
+        ":syscalls_process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
     ],
 )
 
@@ -392,42 +392,42 @@ cc_library(
 # thin_syscall_twin check), so any target may depend on this one.
 cc_library(
     name = "syscalls",
-    visibility = ["//visibility:public"],
-    hdrs = [
-      "syscalls.h",
-      "fd.h",
-      "file_clock.h",
-      "ioctl_fuse_backing_open.h",
-      "ioctl_requests.h",
-    ],
     srcs = [
-      "syscalls.cc",
-      "fd.cc",
+        "fd.cc",
+        "syscalls.cc",
     ],
+    hdrs = [
+        "fd.h",
+        "file_clock.h",
+        "ioctl_fuse_backing_open.h",
+        "ioctl_requests.h",
+        "syscalls.h",
+    ],
+    visibility = ["//visibility:public"],
     deps = [
-      ":capability_set",
-      ":clock_reading",
-      ":escape",
-      ":fd_raw",
-      ":msan",
-      ":poll_timeout",
-      ":ret_check",
-      ":span_of",
-      ":status",
-      "@absl//absl/base:core_headers",
-      "@absl//absl/base:nullability",
-      "@absl//absl/cleanup",
-      "@absl//absl/container:fixed_array",
-      "@absl//absl/functional:any_invocable",
-      "@absl//absl/functional:function_ref",
-      "@absl//absl/log",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/strings:str_format",
-      "@absl//absl/time",
-      "@absl//absl/types:optional_ref",
+        ":capability_set",
+        ":clock_reading",
+        ":escape",
+        ":fd_raw",
+        ":msan",
+        ":poll_timeout",
+        ":ret_check",
+        ":span_of",
+        ":status",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
     ],
 )
 
@@ -473,14 +473,14 @@ cc_library(
     hdrs = ["syscalls_process.h"],
     visibility = ["//visibility:public"],
     deps = [
-      ":fd_raw",
-      ":status",
-      ":syscalls",
+        ":fd_raw",
+        ":status",
+        ":syscalls",
+        "@absl//absl/base:nullability",
         "@absl//absl/container:fixed_array",
-      "@absl//absl/base:nullability",
-      "@absl//absl/status",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ] + select({
         "//tools/build_settings:tsan_build": [":tsan_fork"],
         "//conditions:default": [],
@@ -491,19 +491,19 @@ cc_library(
 # namespace, as /proc shows them (ProcDir reads them).
 cc_library(
     name = "proc_status",
-    visibility = ["//visibility:public"],
-    hdrs = ["proc_status.h"],
     srcs = ["proc_status.cc"],
+    hdrs = ["proc_status.h"],
+    visibility = ["//visibility:public"],
     deps = [
+        ":capability_set",
+        ":mountinfo",
+        ":status",
+        ":syscalls",
         "@absl//absl/algorithm:container",
-      ":capability_set",
-      ":mountinfo",
-      ":status",
-      ":syscalls",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 
@@ -515,12 +515,12 @@ cc_library(
     hdrs = ["termination_signals.h"],
     visibility = ["//visibility:public"],
     deps = [
-      ":status",
-      ":syscalls",
-      "@absl//absl/base:nullability",
-      "@absl//absl/container:inlined_vector",
-      "@absl//absl/status",
-      "@absl//absl/status:statusor",
+        ":status",
+        ":syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:inlined_vector",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
     ],
 )
 
@@ -528,7 +528,10 @@ cc_library(
 # that read what they are linked with.
 filegroup(
     name = "all_cxx_sources",
-    srcs = glob(["*.cc", "*.h"]),
+    srcs = glob([
+        "*.cc",
+        "*.h",
+    ]),
     visibility = ["//visibility:public"],
 )
 
@@ -672,10 +675,10 @@ cc_library(
     srcs = ["proc_file_test.cc"],
     visibility = ["//visibility:public"],
     deps = [
+        "//bedrock:backing_syscalls",
         "//bedrock:proc_file",
         "//bedrock:status",
         "//bedrock:syscalls",
-        "//bedrock:backing_syscalls",
         "//bedrock:syscalls_process",
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
@@ -700,8 +703,6 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["subprocess_test.cc"],
-    # A child of its own changes its user and its groups.
-    tags = ["requires-root"],
     linkopts = [
         "-Wl,--wrap=read",
         "-Wl,--wrap=send",
@@ -714,15 +715,17 @@ cc_test(
         "-Wl,--wrap=_ZN7bedrock8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi",
         "-Wl,--wrap=_ZN7bedrock8syscalls15pthread_sigmaskEiRK10__sigset_t",
     ],
+    # A child of its own changes its user and its groups.
+    tags = ["requires-root"],
     deps = [
-        "//bedrock/testonly:wrapper_calls",
+        "//bedrock:backing_syscalls",
         "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
-        "//bedrock/testonly:files",
         "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock:backing_syscalls",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:wrapper_calls",
         "@absl//absl/base:log_severity",
         "@absl//absl/cleanup",
         "@absl//absl/log:scoped_mock_log",

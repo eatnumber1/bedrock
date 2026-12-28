@@ -6,12 +6,12 @@ One skylib unit test per refusal, each asserting the exact message
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":style_checks.bzl", "style_builds_of")
 load(
     ":refusals.bzl",
     "style_build_refusal",
     "style_constraint_refusal",
 )
+load(":style_checks.bzl", "style_builds_of")
 
 def _style_impl(ctx):
     env = unittest.begin(ctx)
@@ -65,15 +65,21 @@ def _build_impl(ctx):
 
     # The builds a select holds in; the first is where it is analysed.
     for text, builds in (
-        (_select([(asan_build, _INCOMPATIBLE), (default, "()")]),
-         ["", "ubsan", "msan", "tsan"]),
+        (
+            _select([(asan_build, _INCOMPATIBLE), (default, "()")]),
+            ["", "ubsan", "msan", "tsan"],
+        ),
         (one, everywhere),
         (_select([(cpu, "()"), (default, "()")]), everywhere),
         (asan, ["asan"]),
-        (_select([("//tools/build_settings:tsan_build", "()"), (default, _INCOMPATIBLE)]),
-         ["tsan"]),
-        (_select([("//tools/build_settings:plain_build", "()"), (default, _INCOMPATIBLE)]),
-         [""]),
+        (
+            _select([("//tools/build_settings:tsan_build", "()"), (default, _INCOMPATIBLE)]),
+            ["tsan"],
+        ),
+        (
+            _select([("//tools/build_settings:plain_build", "()"), (default, _INCOMPATIBLE)]),
+            [""],
+        ),
     ):
         asserts.equals(env, builds, style_builds_of(text))
 

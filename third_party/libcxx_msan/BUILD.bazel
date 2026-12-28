@@ -21,6 +21,7 @@ cc_library(
         "//tools/build_settings:msan_build": ["-nostdlib++"],
         "//conditions:default": [],
     }),
+    visibility = ["//visibility:public"],
     deps = select({
         "//tools/build_settings:msan_build": [
             "@libcxx_source//:c++_msan",
@@ -28,7 +29,6 @@ cc_library(
         ],
         "//conditions:default": [],
     }),
-    visibility = ["//visibility:public"],
 )
 
 style_findings_here()

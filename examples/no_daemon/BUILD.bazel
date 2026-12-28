@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-load("//tools:style_checks.bzl", "style_findings_here")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
 
 package(features = ["layering_check"])
 
@@ -13,15 +13,15 @@ package(features = ["layering_check"])
     srcs = ["filesystem_test.cc"],
     disks = [disk],
     deps = [
-        "//test/qemu:posix_acl",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/strings",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "//test/qemu:posix_acl",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

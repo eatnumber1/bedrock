@@ -9,7 +9,6 @@ load("@bedrock//test/qemu:qemu_test.bzl", "qemu_test")
 load("@bedrock//third_party/debian:guest_rootfs.bzl", "guest_rootfs")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
-
 load(":named_test.bzl", "named_test")
 
 package(features = ["layering_check"])
@@ -94,26 +93,26 @@ qemu_test(
 # A file that the script makes in a guest as a build step, for a test to read.
 guest_run(
     name = "made",
+    outs = ["made.txt"],
     guest_script = "guest/make.sh",
     initramfs = ":initramfs",
     inputs = {"question": "guest/question.txt"},
-    outs = ["made.txt"],
 )
 
 # A root file system of packages that this module chose, and a file that one of
 # their programs makes in it.
 guest_rootfs(
     name = "rootfs",
+    size = "128M",
     # The snapshot's time (MODULE.bazel).
     epoch = 1791275242,
     packages = "@guest_packages//:flat",
-    size = "128M",
 )
 
 guest_run(
     name = "made_in_rootfs",
-    guest_script = "guest/hello.sh",
     outs = ["hello.txt"],
+    guest_script = "guest/hello.sh",
     rootfs = ":rootfs",
 )
 

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@bedrock//bedrock/proof:proved_test.bzl", "planted", "proof")
-load("@bedrock//tools/blocking:blocking_calls.bzl", "blocking_calls_test")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
+load("@bedrock//tools/blocking:blocking_calls.bzl", "blocking_calls_test")
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 
 package(default_testonly = True)

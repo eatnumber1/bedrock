@@ -21,8 +21,8 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":refusal",
-        "@absl//absl/status:statusor",
         "//bedrock:syscalls",
+        "@absl//absl/status:statusor",
         "@googletest//:gtest",
     ],
 )
@@ -46,12 +46,12 @@ cc_library(
     hdrs = ["rule_file.h"],
     visibility = ["//visibility:public"],
     deps = [
+        "//bedrock:status",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "//bedrock:status",
     ],
 )
 
@@ -61,9 +61,9 @@ cc_test(
     srcs = ["rule_file_test.cc"],
     deps = [
         ":rule_file",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
-        "//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -74,6 +74,7 @@ cc_library(
     srcs = ["rule_language.cc"],
     hdrs = ["rule_language.h"],
     deps = [
+        "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
@@ -82,7 +83,6 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/types:span",
-        "//bedrock:status",
     ],
 )
 
@@ -92,13 +92,13 @@ cc_test(
     srcs = ["rule_language_test.cc"],
     deps = [
         ":rule_language",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "//bedrock:status",
-        "//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -133,11 +133,11 @@ cc_test(
         ":refusal_testonly",
         ":rule_check_lib",
         ":rule_language",
+        "//bedrock:status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "//bedrock:status",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -153,6 +153,9 @@ cc_binary(
         ":refusal",
         ":rule_check_lib",
         ":rule_language",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/base:nullability",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
@@ -160,9 +163,6 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "//bedrock:status",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
     ],
 )
 
@@ -172,12 +172,12 @@ cc_test(
     srcs = ["rule_check_main_test.cc"],
     data = [":rule_check"],
     deps = [
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "//bedrock:subprocess",
-        "//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -188,10 +188,10 @@ cc_library(
     srcs = ["left_out.cc"],
     hdrs = ["left_out.h"],
     deps = [
+        "//bedrock:status",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "//bedrock:status",
     ],
 )
 
@@ -216,12 +216,12 @@ cc_library(
         ":left_out",
         ":rule_check_lib",
         ":rule_file",
+        "//bedrock:status",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "//bedrock:status",
     ],
 )
 
@@ -250,6 +250,9 @@ cc_binary(
     deps = [
         ":agents_md_lib",
         ":left_out",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
@@ -260,9 +263,6 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "//bedrock:status",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
     ],
 )
 
@@ -272,12 +272,12 @@ cc_test(
     srcs = ["agents_md_main_test.cc"],
     data = [":agents_md"],
     deps = [
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "//bedrock:subprocess",
-        "//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

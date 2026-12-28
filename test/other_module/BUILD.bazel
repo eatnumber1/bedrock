@@ -14,6 +14,8 @@ cc_test(
         "@bedrock//third_party/llvm:toolchain.bzl",
     ],
     deps = [
+        "@absl//absl/status",
+        "@absl//absl/time",
         "@bedrock//bedrock:capability_set",
         "@bedrock//bedrock:clock_reading",
         "@bedrock//bedrock:concat",
@@ -42,8 +44,6 @@ cc_test(
         "@bedrock//bedrock/testonly:syscalls_extra",
         "@bedrock//bedrock/testonly:thread_at_fsuid",
         "@bedrock//bedrock/testonly:wrapper_calls",
-        "@absl//absl/status",
-        "@absl//absl/time",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

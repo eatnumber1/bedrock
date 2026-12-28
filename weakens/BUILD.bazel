@@ -22,13 +22,13 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":command_runner",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "//bedrock:status",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
     ],
 )
 
@@ -38,9 +38,9 @@ cc_binary(
     srcs = ["fake_program_main.cc"],
     features = STATIC_PROGRAM,
     deps = [
+        "//bedrock:span_of",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "//bedrock:span_of",
     ],
 )
 
@@ -52,13 +52,13 @@ cc_test(
     deps = [
         ":command_runner",
         ":process_runner",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "//bedrock:backing_syscalls",
-        "//bedrock:syscalls",
-        "//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -100,6 +100,7 @@ cc_library(
     hdrs = ["weakens_config.h"],
     visibility = ["//visibility:public"],
     deps = [
+        "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -108,7 +109,6 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/types:span",
-        "//bedrock:status",
     ],
 )
 
@@ -118,10 +118,10 @@ cc_test(
     srcs = ["weakens_config_test.cc"],
     deps = [
         ":weakens_config",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
-        "//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -151,6 +151,7 @@ cc_library(
         ":test_label",
         ":weakens_config",
         ":weakens_lines",
+        "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
@@ -164,7 +165,6 @@ cc_library(
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
         "@absl//absl/types:span",
-        "//bedrock:status",
     ],
 )
 
@@ -178,6 +178,7 @@ cc_test(
         ":test_label",
         ":weakens",
         ":weakens_config",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -186,7 +187,6 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -201,6 +201,8 @@ cc_binary(
     deps = [
         ":process_runner",
         ":weakens",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
@@ -210,8 +212,6 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
     ],
 )
 
@@ -226,17 +226,17 @@ cc_test(
     deps = [
         ":command_runner",
         ":process_runner",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "//bedrock:backing_syscalls",
-        "//bedrock:span_of",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
-        "//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
     ],
 )
