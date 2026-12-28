@@ -1510,6 +1510,7 @@ cc_test(
     deps = [
         ":environment",
         ":init_parts",
+        "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
@@ -5669,6 +5670,39 @@ run_program(
     visibility = ["//visibility:public"],
 )
 
+cc_binary(
+    name = "ram_disks_checks",
+    testonly = 1,
+    srcs = ["guest/ram_disks_test.cc"],
+    features = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    deps = [
+        ":aligned_buffer",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+guest_initramfs(
+    name = "ram_disks_initramfs",
+    programs = {"ram_disks_checks": ":ram_disks_checks"},
+)
+
 qemu_test(
     name = "ram_disks_test",
     size = "small",
@@ -5680,8 +5714,10 @@ qemu_test(
         ("vdc", "xfs", "320M"),
     ],
     guest_script = "guest/ram_disks.sh",
+    initramfs = ":ram_disks_initramfs",
     kernel_series = "a harness self-test that starts no daemon",
     mem = 384,
+    modules = ["dm_flakey"],
     ram_disks = True,
 )
 
