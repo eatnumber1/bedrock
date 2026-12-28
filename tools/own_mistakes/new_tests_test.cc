@@ -336,6 +336,10 @@ TEST_F(FindUnprovenTest, NamesTheNewCaseThatAnotherSubsumes) {
       Contains(AllOf(HasSubstr("bazel test "), HasSubstr(" --runs_per_test=6 "),
                      Not(HasSubstr("PLANTED_NUMBERS")),
                      testing::EndsWith(" -- //a:b_test"))));
+  // No check of the sources reads a planted mistake.
+  EXPECT_THAT(tools_.commands,
+              Not(Contains(AllOf(HasSubstr(" --copt=-ferror-limit=0 "),
+                                 Not(HasSubstr(" --norun_validations "))))));
   // The other test has only what the new case catches.
   EXPECT_THAT(tools_.commands,
               Contains(AllOf(HasSubstr(" --runs_per_test=2 "),
@@ -735,6 +739,7 @@ TEST_F(FindProofTest, OnlyTheNearestProofsAreCompared) {
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
   EXPECT_THAT(tools_.commands,
               Contains(AllOf(HasSubstr("PLANTED_LIST=1"),
+                             HasSubstr(" --norun_validations "),
                              testing::EndsWith(" -- //a:p_test_planted"))));
 }
 

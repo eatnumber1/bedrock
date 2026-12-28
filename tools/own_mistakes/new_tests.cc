@@ -221,6 +221,9 @@ void Narrow(std::optional<Names> &names, const Names &same) {
 }
 
 constexpr std::string_view kPlanted = "_planted";
+// The checks of the sources read a planted mistake as the author's own: a 0
+// that becomes a 1 is a timeout without a comment. They run as validations.
+constexpr std::string_view kNoChecks = "--norun_validations";
 
 // The case that a planted_proof_test (bedrock/proof/verdict_test.bzl) writes
 // of itself.
@@ -799,7 +802,7 @@ class Range {
     std::vector<std::string> command =
         Bazel({"test", "--noshow_progress", "--keep_going", "--color=no",
                "--test_output=all", "--test_summary=none",
-               "--test_env=PLANTED_LIST=1", "--"});
+               "--test_env=PLANTED_LIST=1", std::string(kNoChecks), "--"});
     command.insert(command.end(), proofs.begin(), proofs.end());
     ASSIGN_OR_RETURN(groundrules::CommandResult result, runner_->Run(command));
     static const absl::NoDestructor<RE2> kMistakes(
@@ -908,7 +911,7 @@ class Range {
       std::vector<std::string> command =
           Bazel({"build", "--noshow_progress", "--keep_going", "--color=no",
                  // Every error at once, and none of a planted condition.
-                 "--copt=-ferror-limit=0", "--"});
+                 "--copt=-ferror-limit=0", std::string(kNoChecks), "--"});
       command.insert(command.end(), users.begin(), users.end());
       ASSIGN_OR_RETURN(groundrules::CommandResult result,
                        runner_->Run(command));
@@ -1032,15 +1035,16 @@ class Range {
   std::vector<std::string> CommandOf(const Names &users,
                                      const std::vector<int> &mistakes,
                                      Kind kind) const {
-    std::vector<std::string> command = Bazel(
-        {"test", "--noshow_progress", "--keep_going", "--test_output=summary",
-         "--test_summary=none", "--copt=-ferror-limit=0",
-         // Also of the tests that pass, when another could not run.
-         "--remote_download_regex=/test\\.log$",
-         // A shard has its log elsewhere.
-         "--test_sharding_strategy=disabled",
-         absl::StrCat("--runs_per_test=", LastRun(mistakes)),
-         absl::StrCat("--test_timeout=", LimitOf(users, kind))});
+    std::vector<std::string> command =
+        Bazel({"test", "--noshow_progress", "--keep_going",
+               "--test_output=summary", "--test_summary=none",
+               "--copt=-ferror-limit=0", std::string(kNoChecks),
+               // Also of the tests that pass, when another could not run.
+               "--remote_download_regex=/test\\.log$",
+               // A shard has its log elsewhere.
+               "--test_sharding_strategy=disabled",
+               absl::StrCat("--runs_per_test=", LastRun(mistakes)),
+               absl::StrCat("--test_timeout=", LimitOf(users, kind))});
     // What the switches read (switched_mistakes.cc).
     command.push_back(absl::StrCat("--test_env=PLANTED_GUESTS=,",
                                    absl::StrJoin(guests_, ","), ","));
