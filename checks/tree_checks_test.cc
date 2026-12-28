@@ -23,6 +23,8 @@ using ::testing::StartsWith;
 
 constexpr std::string_view kLicence =
     "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n";
+constexpr std::string_view kCxxLicence =
+    "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n";
 constexpr std::string_view kAspect =
     "build --aspects=@bedrock//checks:defs.bzl%source_checks\n";
 
@@ -37,13 +39,11 @@ std::vector<std::string> Refused(
 }
 
 TEST(TreeChecks, RunsTheChecksOfTheTreeAndOfEachFile) {
-  EXPECT_THAT(
-      Refused({{"docs/rules/style/a.md", "[gone](gone.md)\n"},
-               {"a.py", absl::StrCat(kLicence,
-                                     "if __name__ == '__main__': a()\nb()\n")},
-               {"a.md", "This cannot happen.\n"}}),
-      ElementsAre(StartsWith("docs/rules/style/a.md:1: links "),
-                  StartsWith("a.py:3: ")));
+  EXPECT_THAT(Refused({{"docs/rules/style/a.md", "[gone](gone.md)\n"},
+                       {"a.cc", absl::StrCat(kCxxLicence, "DCHECK(a);\n")},
+                       {"a.md", "This cannot happen.\n"}}),
+              ElementsAre(StartsWith("docs/rules/style/a.md:1: links "),
+                          StartsWith("a.cc:2: ")));
 }
 
 struct Breach {
@@ -54,9 +54,16 @@ struct Breach {
 
 // A breach of each check of the tree that these files have nothing else of.
 constexpr auto kBreaches = std::to_array<Breach>({
+    {"comment_names", "a.cc",
+     "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+     "// GoneThing.\n"},
+    {"no_testonly_friends", "a.h",
+     "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+     "class A { friend void F(); };\n"},
     {"repo_line_citations", "a.md", "It is at a.md:1.\n"},
     {"rule_links", "docs/rules/style/a.md", "[gone](gone.md)\n"},
     {"spdx_licenses", "a.cc", "int a;\n"},
+    {"third_party_readmes", "third_party/a/b", ""},
     {"warning_suppressions", "a.cc",
      "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
      "#pragma GCC system_header\n"},
@@ -64,7 +71,9 @@ constexpr auto kBreaches = std::to_array<Breach>({
 
 TEST(TreeChecks, RunsEachCheckByItsName) {
   for (const auto &[check, path, text] : kBreaches) {
-    SourceTree::Files files = {{std::string(path), std::string(text)}};
+    SourceTree::Files files = {
+        {std::string(path), std::string(text)},
+        {"b_test.h", absl::StrCat(kCxxLicence, "void F();\n")}};
     EXPECT_THAT(Refused(files),
                 ElementsAre(StartsWith(absl::StrCat(path, ":"))))
         << check;

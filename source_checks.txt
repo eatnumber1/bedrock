@@ -32,11 +32,19 @@ test/qemu/BUILD.bazel | older than the check | step_numbers_in_comments | 2
 test/qemu/README.md | older than the check | long_lines | 22
 test/qemu/coverage.bzl | older than the check | long_lines | 1
 test/qemu/fake_qemu.cc | older than the check | long_comment_blocks | 1
+test/qemu/guest/guest_run.sh | an example of a guest script, which busybox runs | shell_in_the_tree | 1
+test/qemu/guest/guest_run_input.txt | the words that an example sorts, and no list | shrink_only_markers | 1
+test/qemu/guest/guest_run_rootfs.sh | an example of a guest script, which busybox runs | shell_in_the_tree | 1
+test/qemu/guest/init_parts_test.cc | the loader script of init_programs.cc | shell_in_the_tree | 1
+test/qemu/guest/init_programs.cc | a program reads the name that a script starts it by | shell_in_the_tree | 1
 test/qemu/guest/init_programs.h | older than the check | long_comment_blocks | 1
 test/qemu/guest/init_ram_disks.h | older than the check | step_numbers_in_comments | 1
 test/qemu/guest/mem_sampler_main.cc | older than the check | long_comment_blocks | 1
+test/qemu/guest/programs.sh | a guest script that is older than the check | shell_in_the_tree | 1
+test/qemu/guest/ram_disks.sh | a guest script that is older than the check | shell_in_the_tree | 1
 test/qemu/guest/rootfs_image.cc | only changes the mode of the device, which it never reads | unseeded_random | 1
 test/qemu/guest/time_travel_random_test.cc | shows that the UML kernel's seeded stream is the same in each boot | unseeded_random | 1
+test/qemu/guest_image_test.cc | any text would do, and nothing runs it | shell_in_the_tree | 2
 test/qemu/guest_initramfs.bzl | older than the check | long_lines | 1
 test/qemu/guest_run.bzl | older than the check | long_lines | 2
 test/qemu/guest_tables.bzl | older than the check | long_lines | 1
@@ -49,13 +57,18 @@ test/qemu/qemu_test.bzl | older than the check | long_lines | 9
 test/qemu/qemu_test.bzl | older than the check | step_numbers_in_comments | 5
 test/qemu/refusals.bzl | older than the check | long_lines | 1
 test/qemu/run_qemu_main.cc | older than the check | step_numbers_in_comments | 1
+test/qemu/run_qemu_verdict_cc_test.cc | the fake QEMU of the test, older than the check | shell_in_the_tree | 3
 test/qemu/uml_guest.cc | prints the first bytes of the UML kernel's seeded stream, which are the same in every run | unseeded_random | 3
 third_party/debian/BUILD.bazel | older than the check | long_comment_blocks | 1
 third_party/debian/debian_root.cc | older than the check | long_comment_blocks | 1
 third_party/debian/tar_entries.cc | older than the check | fixed_arrays | 1
 third_party/linux/qemu_boot_init.cc | older than the check | fixed_arrays | 2
+third_party/linux/required_options.txt | says which shebang the kernel has to know | shell_in_the_tree | 1
 third_party/linux/uml_toolenv_test.cc | older than the check | long_comment_blocks | 1
+third_party/llvm/BUILD.bazel | unpacks the compiler, so there is none for it yet | python_frozen | 1
+third_party/llvm/extract.py | unpacks the compiler, so there is none for it yet | python_frozen | 1
 third_party/llvm/extract_test.py | older than the check | step_numbers_in_comments | 1
+third_party/llvm/extract_test.py | the test of extract.py | python_frozen | 1
 tools/base/BUILD.bazel | older than the check | long_comment_blocks | 1
 tools/base/testutil.c | older than the check | long_comment_blocks | 2
 tools/base/testutil.c | older than the check | step_numbers_in_comments | 8

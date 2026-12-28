@@ -49,6 +49,17 @@ bedrock/testonly/own_filter.cc | #pragma clang diagnostic pop | one declaration 
 bedrock/testonly/wrapper_calls.cc | #pragma clang diagnostic push | one declaration | the main is gtest_main's, so only a global's constructor runs before it
 bedrock/testonly/wrapper_calls.cc | #pragma clang diagnostic ignored "-Wglobal-constructors" | one declaration | the main is gtest_main's, so only a global's constructor runs before it
 bedrock/testonly/wrapper_calls.cc | #pragma clang diagnostic pop | one declaration | the main is gtest_main's, so only a global's constructor runs before it
+checks/compile_flags.bzl | -Wno-everything | nothing, as the words of a check | what undoes -Weverything
+checks/compile_flags.bzl | -w | nothing, as the words of a check | what undoes -Weverything
+checks/compile_flags.bzl | -Wno-error | nothing, as the words of a check | what undoes -Werror
+checks/compile_flags.bzl | -Wno-error | nothing, as a flag that the check looks for | -Wno-error= of one warning
+test/checks/BUILD.bazel | -Wno-padded | nothing, as a command line that a test makes up | one warning may be off
+test/checks/BUILD.bazel | -Wno-error | nothing, as a command line that a test makes up | it is refused
+test/checks/BUILD.bazel | -Wno-error | nothing, as a command line that a test makes up | a later -Werror wins
+test/checks/BUILD.bazel | -Wno-error | nothing, as a command line that a test makes up | -Wno-error= of one warning is refused
+test/checks/BUILD.bazel | -w | nothing, as a command line that a test makes up | it is refused
+test/checks/BUILD.bazel | -w | nothing, as a command line that a test makes up | it is refused before -Weverything too
+test/checks/BUILD.bazel | -w | //test/checks:a_program_that_warns, which nobody builds | the test of what refuses it
 tools/blocking/testonly/BUILD.bazel | -Wno-missing-prototypes | //tools/blocking/testonly:example | nothing declares or calls the examples
 tools/blocking/testonly/BUILD.bazel | -Wno-weak-vtables | //tools/blocking/testonly:example | a class of the examples has its table there
 tools/style_matchers/BUILD.bazel | -Wno-missing-prototypes | the fixtures of //tools/style_matchers | a fixture is a function or a global nothing declares

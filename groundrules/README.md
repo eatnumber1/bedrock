@@ -157,6 +157,10 @@ Those of comments are:
   lines](/docs/rules/style/comments-length.md) directly above code;
 - `no_test_only_comments`: [tests as the
   reason](/docs/rules/style/no-test-only-things.md) for code of the product;
+- `comment_names`: a CamelCase name that [the project has
+  nowhere](/docs/rules/style/no-step-numbers-in-comments.md), in C or C++. A name
+  of another project goes in `tools/comment_names_outside.txt`, with a tab and
+  where it comes from;
 - `step_numbers_in_comments`:
   [a step of a plan](/docs/rules/style/no-step-numbers-in-comments.md).
 
@@ -172,13 +176,21 @@ Those of text are:
 - `markdown_form`: [a bullet that is not a
   dash](/docs/rules/style/markdown-style.md), and a code fence that names no
   language;
+- `python_frozen`: [a Python file](/docs/rules/style/freeze-python.md), or a
+  `py_binary` or `py_library`;
 - `repository_rules_reproducible`: a repository rule in a `.bzl` file that does
   not end in `return rctx.repo_metadata(reproducible = True)`, and has no
   comment `# not reproducible: REASON` above it;
+- `shell_in_the_tree`: [a shell script](/docs/rules/style/cpp-over-shell.md),
+  or the shebang of one in another file;
+- `shrink_only_markers`: a `.txt` list that does not say [whether it only
+  shrinks](/docs/rules/process/test-weakening.md);
 - `split_code_spans`: a code span that a line break splits.
 
 Those of the whole tree are:
 
+- `no_testonly_friends`: a class whose friend is [a template or a function of a
+  file of tests](/docs/rules/style/no-test-only-things.md);
 - `repo_line_citations`: prose or a comment that cites a file of the project
   [by a line](/docs/rules/style/cite-by-symbol.md);
 - `rule_links`: a rule file links a file that does not exist;
@@ -187,10 +199,33 @@ Those of the whole tree are:
   [name its licence](/docs/rules/licenses/spdx-licenses.md) on its first line.
   A project with code under another licence than ours lists the licence in
   `tools/licenses_allowed.txt` and the file in `tools/third_party_files.txt`;
+- `third_party_readmes`: a directory of `third_party/` that [has no
+  `README.md`](/docs/rules/style/third-party-by-bazel.md);
 - `warning_suppressions`: a flag or a pragma that [silences a
   warning](/docs/rules/style/suppress-narrowly.md) and has no row in
   `tools/warning_suppressions.txt`. [Ours](/tools/warning_suppressions.txt) says
   what a row has.
+
+The aspect also refuses a build step or a test that uses [a program of the
+machine](/docs/rules/process/no-host-programs.md): a `genrule`, an action that
+runs `/bin/sh` or a bare name such as `python3`, a script, a `sh_` or `py_`
+rule, or a target of another repository that does so. It does not judge a target
+tagged `manual`. What may stay is a package or a target in `.bazelrc`, one to a
+line, each with its reason above it:
+
+```text
+build --@bedrock//checks:host_programs_allowed=//third_party/llvm
+build --@bedrock//checks:host_programs_allowed=@@gawk+//:config_h
+```
+
+No check finds such a line that is no longer needed.
+
+Last, it refuses a target whose command lines let [a
+warning](/docs/rules/style/warnings-are-errors.md) or [an
+exception](/docs/rules/style/no-exceptions.md) pass: each compile has
+`-Weverything`, `-Werror` and `-fno-exceptions`, and each link has
+`-Wl,--fatal-warnings`. A project sets them in its `.bazelrc`, as
+[ours](/.bazelrc) does.
 
 A project whose own program reads its files can call `SourceChecks` of
 `@bedrock//checks:source_checks_lib` or `TreeChecks` of

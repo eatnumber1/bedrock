@@ -1,5 +1,6 @@
 # The least that the tests run, in percent (coverage_floor.h). Raise it to what
-# CI's check `coverage` prints; it is never lowered.
+# CI's check `coverage` prints; it is never lowered, so its numbers grow.
+# shrink-only: no
 bedrock/ lines 91.78 branches 85.70
 tools/ lines 95.63 branches 91.56
 # What no test measures. No name is ever added. The lint and the proofs read

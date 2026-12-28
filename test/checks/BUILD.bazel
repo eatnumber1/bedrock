@@ -1,0 +1,273 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# What the Starlark of //checks finds. The targets here need more than a project
+# that loads //checks has to fetch.
+load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
+load("//third_party/debian:debian_packages.bzl", "debian_files")
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("//tools:run_program.bzl", "run_program")
+load(":compile_flags_test.bzl", "command_line_judged", "flags_refused")
+load(":host_programs_test.bzl", "host_programs_found", "runs", "writes_script")
+
+# What host_programs.bzl has to find. They are manual, because the aspect
+# refuses them.
+genrule(
+    name = "a_genrule",
+    outs = ["a_genrule.txt"],
+    cmd = "touch $@",
+    tags = ["manual"],
+)
+
+runs(
+    name = "a_shell",
+    program = "/bin/sh",
+    tags = ["manual"],
+)
+
+runs(
+    name = "a_name",
+    program = "python3",
+    tags = ["manual"],
+)
+
+# A guest's scripts: packed for it, packed by another program, and run to pack
+# them.
+[
+    run_program(
+        name = name,
+        srcs = ["//test/qemu:guest/programs.sh"] if script_in_srcs else [],
+        outs = [name + ".txt"],
+        arguments = [],
+        program = program,
+        tags = ["manual"],
+        testonly = True,
+        tools = [] if script_in_srcs else ["//test/qemu:guest/programs.sh"],
+    )
+    for name, program, script_in_srcs in [
+        ("a_guests_script", "//test/qemu:make_scripts_archive", True),
+        ("a_guests_script_elsewhere", "//checks:source_checks", True),
+        ("a_guests_tool", "//test/qemu:make_scripts_archive", False),
+    ]
+]
+
+run_binary(
+    name = "a_source",
+    outs = ["a_source.txt"],
+    args = ["$(execpath a_source.txt)"],
+    tags = ["manual"],
+    tool = "//test/qemu:guest/programs.sh",
+)
+
+writes_script(
+    name = "a_script",
+    tags = ["manual"],
+)
+
+_BASH = "@@rules_distroless++apt+trixie_bash-amd64_5.2.37-2-b10//"
+
+# Another genrule of another module, that Bazel always has.
+_GENRULE = "@@bazel_tools//tools/osx:xcode-locator-genrule"
+
+filegroup(
+    name = "a_package_of_debian",
+    # A file, not the step that makes it. rules_distroless repacks each package
+    # in a genrule. Nothing here runs it: debian_files reads the genrule's
+    # inputs.
+    srcs = [_BASH + ":content.tar.gz"],
+    tags = ["manual"],
+)
+
+# The package's genrule never runs for this, and the other one does.
+filegroup(
+    name = "a_package_and_a_genrule",
+    srcs = [
+        ":a_package_of_debian",
+        _GENRULE,
+    ],
+    tags = ["manual"],
+)
+
+debian_files(
+    name = "files_of_debian",
+    packages = ":a_package_and_a_genrule",
+    tags = ["manual"],
+)
+
+[
+    host_programs_found(
+        name = name + "_found",
+        finds = finds,
+        refused = len(finds),
+        target = name,
+        testonly = True,
+    )
+    for name, finds in {
+        "a_guests_script": [],
+        "a_guests_script_elsewhere": ["programs.sh is a script"],
+        "a_guests_tool": ["programs.sh is a script"],
+        "a_genrule": ["a genrule runs its command in the host's shell"],
+        "a_package_of_debian": [
+            _BASH + ":data: a genrule runs its command in the host's shell",
+        ],
+        "files_of_debian": [
+            _GENRULE + ": a genrule runs its command in the host's shell",
+        ],
+        "a_script": ["a_script.sh is a script for /bin/sh"],
+        "a_name": ["Action runs python3 of the host"],
+        "a_shell": ["Action runs /bin/sh of the host"],
+        "a_source": ["programs.sh is a script"],
+    }.items()
+]
+
+# What a project allows: a package of its own, a target of its own, and a target
+# of another repository.
+[
+    host_programs_found(
+        name = name + "_allowed",
+        allowed = [allowed],
+        finds = finds,
+        refused = 0,
+        target = name,
+    )
+    for name, allowed, finds in [
+        ("a_shell", "//test/checks", ["Action runs /bin/sh of the host"]),
+        ("a_name", "//test/checks:a_name", ["Action runs python3 of the host"]),
+        (
+            "files_of_debian",
+            _GENRULE,
+            [_GENRULE + ": a genrule runs its command in the host's shell"],
+        ),
+    ]
+]
+
+host_programs_found(
+    name = "a_shell_of_another_target_is_refused",
+    allowed = [
+        "//test/checks:a_name",
+        "//tools",
+    ],
+    finds = ["Action runs /bin/sh of the host"],
+    refused = 1,
+    target = ":a_shell",
+)
+
+host_programs_found(
+    name = "one_of_our_programs_uses_none",
+    refused = 0,
+    target = "//checks:source_checks",
+)
+
+[
+    command_line_judged(
+        name = name,
+        argv = argv,
+        judge = judge,
+        lacks = lacks,
+    )
+    for name, (judge, argv, lacks) in {
+        "all_warnings": (
+            "warnings",
+            ["-Weverything", "-Werror", "-Wno-padded"],
+            [],
+        ),
+        "no_warning_flag": ("warnings", [], ["-Weverything", "-Werror"]),
+        "warnings_that_are_no_errors": (
+            "warnings",
+            ["-Weverything", "-Werror", "-Wno-error"],
+            ["-Werror"],
+        ),
+        "errors_after_all": (
+            "warnings",
+            ["-Weverything", "-Wno-error", "-Werror"],
+            [],
+        ),
+        "warnings_that_are_off": (
+            "warnings",
+            ["-Weverything", "-Werror", "-w"],
+            ["-Weverything"],
+        ),
+        # clang heeds it wherever it stands.
+        "warnings_that_were_off_before": (
+            "warnings",
+            ["-w", "-Weverything", "-Werror"],
+            ["-Weverything"],
+        ),
+        "a_warning_that_is_no_error": (
+            "warnings",
+            ["-Wno-error=unused-variable", "-Weverything", "-Werror"],
+            ["-Werror"],
+        ),
+        "no_exceptions": ("exceptions", ["-fno-exceptions", "-c", "a.cc"], []),
+        "exceptions_by_default": (
+            "exceptions",
+            ["-c", "a.cc"],
+            ["-fno-exceptions"],
+        ),
+        "exceptions_turned_on": (
+            "exceptions",
+            ["-fno-exceptions", "-fexceptions", "-c", "a.cc"],
+            ["-fno-exceptions"],
+        ),
+        "exceptions_of_c": ("exceptions", ["-c", "a.c"], []),
+        "a_strict_link": ("link", ["-Wl,--fatal-warnings"], []),
+        "a_lax_link": ("link", ["-Wl,-s"], ["-Wl,--fatal-warnings"]),
+        "a_link_that_is_strict_at_last": (
+            "link",
+            ["-Wl,--no-fatal-warnings", "-Wl,-s,--fatal-warnings"],
+            [],
+        ),
+        "a_link_that_is_lax_at_last": (
+            "link",
+            ["-Wl,--fatal-warnings", "-Wl,-s,--no-fatal-warnings"],
+            ["-Wl,--fatal-warnings"],
+        ),
+        "a_link_that_is_lax_by_another_spelling": (
+            "link",
+            ["-Wl,--fatal-warnings", "-Xlinker", "-no-fatal-warnings"],
+            ["-Wl,--fatal-warnings"],
+        ),
+        "a_link_without_warnings": (
+            "link",
+            ["-Wl,--no-warnings", "-Wl,--fatal-warnings"],
+            ["-Wl,--fatal-warnings"],
+        ),
+    }.items()
+]
+
+# Its BUILD file takes back what .bazelrc sets. Manual, because the aspect
+# refuses it.
+cc_binary(
+    name = "a_program_that_throws",
+    srcs = ["throws.cc"],
+    copts = ["-fexceptions"],
+    tags = ["manual"],
+)
+
+flags_refused(
+    name = "a_program_that_throws_is_refused",
+    says = ["in a CppCompile, -fno-exceptions does not hold"],
+    target = ":a_program_that_throws",
+)
+
+# Manual too. Bazel puts what a BUILD file says before what .bazelrc does, but
+# these two flags hold wherever they stand.
+cc_binary(
+    name = "a_program_that_warns",
+    srcs = ["throws.cc"],
+    copts = ["-w"],
+    linkopts = ["-Wl,--no-warnings"],
+    tags = ["manual"],
+)
+
+flags_refused(
+    name = "a_program_that_warns_is_refused",
+    says = [
+        "in a CppCompile, -Weverything does not hold",
+        "in a CppLink, -Wl,--fatal-warnings does not hold",
+    ],
+    target = ":a_program_that_warns",
+)
+
+flags_refused(
+    name = "one_of_our_programs_is_not",
+    target = "//checks:source_checks",
+)

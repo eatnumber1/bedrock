@@ -1,7 +1,7 @@
 ---
 id: rule-cpp-over-shell
 kind: local
-mechanized: none
+mechanized: groundrules:shell_in_the_tree
 audience: [author, style-review]
 strength: rule
 section: 4
@@ -46,6 +46,10 @@ force rewrites into C++, not change design decisions to avoid existing
 shell."). When this ratchet blocks a change, the change rewrites the shell
 it touches into C++, as much as it needs, and the design is chosen on its
 merits: "needs less shell" counts neither for a design nor against it.
+
+`shell_in_the_tree` of groundrules refuses a shell script, and a file that
+holds the shebang of one. A project counts what it had when the check came in
+its `source_checks.txt`, which only shrinks.
 
 **A step of a CI workflow runs one shell statement** (russ, 2026-12-26, on
 what may stay shell: single statements in CI and in Bazel rules, "no semicolon
