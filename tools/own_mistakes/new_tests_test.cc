@@ -380,6 +380,13 @@ TEST_F(FindUnprovenTest, TriesTheOtherMistakesBeforeItRefuses) {
       return cases;
     };
   };
+  // The first that tells them apart is enough.
+  tools_.ends = [](std::string_view, int run, std::string_view) {
+    return Cases{{"S.New", run == 1 ? "FAILED" : "OK"}, {"S.Old", "OK"}};
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(tools_.built, SizeIs(1));
+  tools_.built.clear();
   last_catches("S.New");
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(tools_.built, SizeIs(2));
@@ -625,13 +632,37 @@ TEST_F(FindUnprovenTest, AFirstRunThatSaysNothingIsAnError) {
 }
 
 TEST_F(FindUnprovenTest, LeavesOutWhatTakesTooLong) {
-  tools_.passes["//a:c_test"] = "(cached) PASSED in 150.0s";
-  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  // At 123 s about 60 mistakes fit, which is less than 64.
+  for (std::string_view passed :
+       {"PASSED in 123.0s", "(cached) PASSED in 150.0s"}) {
+    tools_.passes["//a:c_test"] = passed;
+    EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1))) << passed;
+  }
   EXPECT_THAT(said_,
               Contains("not compared, as it takes too long: //a:c_test"));
   tools_.passes["//a:b_test"] = "PASSED in 300.0s";
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(said_, Contains("not judged, as it takes too long: //a:b_test"));
+}
+
+TEST_F(FindUnprovenTest, ASlowTestGetsFewerMistakes) {
+  std::string code;
+  for (int line = 0; line < 250; ++line) absl::StrAppend(&code, "f(1);\n");
+  Write("a/b.cc", code);
+  // As a machine is slower, a time may be more, and the number is the same.
+  for (const auto &[passed, most] :
+       {std::pair("0.1", 400), std::pair("4.0", 400), std::pair("18.0", 128),
+        std::pair("25.0", 128)}) {
+    tools_.passes["//a:c_test"] = absl::StrCat("PASSED in ", passed, "s");
+    tools_.built.clear();
+    EXPECT_THAT(Find(), IsOk());
+    ASSERT_THAT(tools_.built, Not(IsEmpty()));
+    EXPECT_THAT(tools_.built[0],
+                testing::AllOf(
+                    HasSubstr(absl::StrCat("IsPlanted_(", most, ")")),
+                    Not(HasSubstr(absl::StrCat("IsPlanted_(", most + 1, ")")))))
+        << passed;
+  }
 }
 
 TEST_F(FindUnprovenTest, ASlowTestMayWorkForLonger) {

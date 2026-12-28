@@ -496,7 +496,7 @@ machine, such as a daemon. That takes a minute or more: a copy of a case of
 `//test/bedrock:fd_test` was refused after 81 seconds. The tests run once
 without a mistake first, and that says how many mistakes there is time for, in
 about two minutes for each test file that the range changes. A test that is too
-slow for 60 mistakes is not judged, and the program says so. Before the program
+slow for 64 mistakes is not judged, and the program says so. Before the program
 refuses a case, it tries what did not fit in one build too, in up to three more.
 It does not judge the new cases of a file that has lost as many: they are likely
 the old ones renamed or merged.
