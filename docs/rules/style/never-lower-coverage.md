@@ -1,7 +1,7 @@
 ---
 id: rule-never-lower-coverage
 kind: local
-mechanized: [//tools/diff_coverage:diff_coverage_test, //tools:coverage_gate_test, //tools:gated_files_test, //tools:history_gate_test]
+mechanized: [//tools/coverage:diff_coverage_test, //tools:coverage_gate_test, //tools:gated_files_test, //tools:history_gate_test]
 audience: [author, style-review, correctness]
 strength: rule
 purpose: russ, 2026-10-11: "You must not lower the coverage baseline. That's why it exists. Only ever increase it."
@@ -25,7 +25,9 @@ each new line.
 New code arrives covered, error paths included (from phase 7/8).
 **Never lower the coverage baseline** (russ, 2026-10-11: "You must not lower
 the coverage baseline. That's why it exists. Only ever increase it."). CI
-fails if total coverage drops. A change that would drop coverage adds tests to
+fails if total coverage drops, and, line by line, if a change adds or touches a
+line or a branch that no test runs and that the project does not list with a
+reason (`@bedrock//tools/coverage:diff_coverage`). A change that would drop coverage adds tests to
 keep or raise the baseline, never lowers `dcfs/coverage_baseline.txt`. A raise
 of it needs no approval of russ's per change: it merges only if every value is
 greater than or equal to the old one and a coverage run whose values equal

@@ -335,6 +335,31 @@ CI also reads the commits of a pull request, with the
 what are tests here) and the
 [checks of messages and lists](/groundrules/README.md#the-other-checks-of-a-range).
 
+The floor holds only the totals, so the check also runs
+`//tools/coverage:diff_coverage`: each line and branch that a pull request adds
+or changes needs a hit in the report ([the
+rule](docs/rules/style/never-lower-coverage.md)). It passes over a line that
+only moved in its place, a comment, an `#include`, a test, and a file that the
+floor names as unmeasured. A line that no test can run gets a row in
+`tools/coverage/exempt_lines.md`. To see it before a push, commit, measure the
+tests of the change with `bazel coverage`, and run
+
+```bash
+bazel run //tools/coverage:diff_coverage -- --base=origin/main \
+    --lcov="$(bazel info output_path)/_coverage/_coverage_report.dat" \
+    --prefix=bedrock/ --prefix=checks/ --prefix=commits/ --prefix=format/ \
+    --prefix=groundrules/ --prefix=grows/ --prefix=tools/ --prefix=weakens/ \
+    --namespace=bedrock \
+    --floor=tools/coverage/floor.txt --exemptions=tools/coverage/exempt_lines.md
+```
+
+Another project runs `@bedrock//tools/coverage:diff_coverage` with its own
+names. `--head=REV`, `--unmeasured=NAME` (a file, or a directory with a `/`, as
+the floor has them) and `--workspace=DIR` are the other options, and `--floor`,
+`--exemptions` and `--namespace` may be left out. `--namespace` is the namespace
+of the project's code: where a change takes away a namespace within it, a line
+that lost only its qualifier changes nothing.
+
 `tools/test_similarity` finds tests that may be duplicates of others. It is run
 by hand, here or in another project (`@bedrock//tools/test_similarity`), after
 `bazel coverage`:

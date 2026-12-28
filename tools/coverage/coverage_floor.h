@@ -4,6 +4,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/statusor.h"
 
@@ -42,6 +43,13 @@ absl::StatusOr<CoverageJudgement> JudgeCoverage(std::string_view lcov,
                                                 std::string_view floor,
                                                 std::string_view old_floor,
                                                 std::string_view sources);
+
+// The files, and the directories with a `/`, that `floor` names as unmeasured.
+absl::StatusOr<std::vector<std::string>> UnmeasuredNames(
+    std::string_view floor);
+
+// Whether `name`, one of them, stands for `file`.
+bool NameStandsFor(std::string_view name, std::string_view file);
 
 }  // namespace bedrock
 
