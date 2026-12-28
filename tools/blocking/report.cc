@@ -20,9 +20,12 @@ std::string ReportProblems(std::string_view report,
   }
   absl::btree_set<std::string> found;
   std::string problems;
+  std::string_view advice;
   bool unexpected = false;
   for (std::string_view line : absl::StrSplit(report, '\n')) {
-    if (absl::StrContains(line, " -> ")) {
+    if (absl::StartsWith(line, "fix: ")) {
+      advice = line;
+    } else if (absl::StrContains(line, " -> ")) {
       found.emplace(line);
       unexpected = !expected.contains(line);
     } else if (!absl::StartsWith(line, " ")) {
@@ -33,13 +36,7 @@ std::string ReportProblems(std::string_view report,
     }
   }
   if (!problems.empty()) {
-    absl::StrAppend(
-        &problems,
-        "\nEach is a call in a coroutine that may block its thread, and every "
-        "coroutine there; fix: await its namesake in co::syscalls, or "
-        "co::Blocking(call). If it has to block here, "
-        "bedrock::BlockOnPurpose(\"why\", call). If the call is not in a list "
-        "of known calls, add it to one (tools/blocking/calls.txt says how)\n");
+    absl::StrAppend(&problems, "\n", advice, "\n");
   }
   for (std::string_view call : expected) {
     if (!found.contains(call)) {

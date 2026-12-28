@@ -66,6 +66,8 @@ test/checks/BUILD.bazel | -w | nothing, as a command line that a test makes up |
 test/checks/BUILD.bazel | -w | //test/checks:a_program_that_warns, which nobody builds | the test of what refuses it
 tools/blocking/testonly/BUILD.bazel | -Wno-missing-prototypes | //tools/blocking/testonly:example | nothing declares or calls the examples
 tools/blocking/testonly/BUILD.bazel | -Wno-weak-vtables | //tools/blocking/testonly:example | a class of the examples has its table there
+tools/bounded/testonly/BUILD.bazel | -Wno-missing-prototypes | //tools/bounded/testonly:example | nothing declares or calls the examples
+tools/bounded/testonly/BUILD.bazel | -Wno-weak-vtables | //tools/bounded/testonly:example | a class of the examples has its table there
 tools/style_matchers/BUILD.bazel | -Wno-missing-prototypes | the fixtures of //tools/style_matchers | a fixture is a function or a global nothing declares
 tools/style_matchers/BUILD.bazel | -Wno-missing-variable-declarations | the fixtures of //tools/style_matchers | a fixture is a global nothing declares
 tools/style_matchers/BUILD.bazel | -Wno-global-constructors | the fixtures of //tools/style_matchers | a fixture holds a global with a constructor
@@ -83,4 +85,4 @@ tools/style_matchers/BUILD.bazel | -Wno-global-constructors | //tools/style_matc
 tools/style_matchers/BUILD.bazel | -Wno-global-constructors | //tools/style_matchers:matcher_fixture_header_main | ABSL_FLAG is a global with a constructor
 tools/style_matchers/BUILD.bazel | -Wno-missing-prototypes | //tools/style_matchers:matcher_fixture_header_main | the main is defined and declared nowhere
 tools/style_matchers/BUILD.bazel | -Wno-misleading-indentation | //tools/style_matchers:tidy_fixtures | the fixtures have the code that clang-tidy is to find
-tools/tidy_plugin/BUILD.bazel | -Wno-global-constructors | //tools/tidy_plugin | a plugin is found by the constructor of a global
+tools/tidy_plugin/plugin.bzl | -Wno-global-constructors | //tools/tidy_plugin, //tools/bounded:work_plugin | a plugin is found by the constructor of a global

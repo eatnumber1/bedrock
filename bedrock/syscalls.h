@@ -80,7 +80,9 @@ using IoctlResult = IoctlResultType<kRequest>::Type;
 
 namespace bedrock::syscalls {
 
-absl::Status close(FileDescriptor fd);
+// By reference, for ~FileDescriptor: a parameter of its own would end as one
+// too, a recursion that no compiler can see the end of.
+absl::Status close(FileDescriptor &&fd);
 
 // fcntl(fd, F_DUPFD_CLOEXEC, 0).
 absl::StatusOr<FileDescriptor> dup(const FileDescriptor &fd);

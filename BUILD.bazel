@@ -16,6 +16,7 @@ exports_files([
 OWN_RULES = [
     "docs/rules/google/cpp-self-contained-headers.md",
     "docs/rules/style/backing-syscalls-only-in-backing.md",
+    "docs/rules/style/bounded-work-in-coroutines.md",
     "docs/rules/style/context-first.md",
     "docs/rules/style/exhaustive-switches.md",
     "docs/rules/style/flat-namespaces.md",

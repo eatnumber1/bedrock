@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# What //tools/bounded has to find, and to pass. The lint does not read this
+# package: it is written wrong on purpose.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//tools:run_program.bzl", "run_program")
+load("//tools/bounded:bounded_work.bzl", "bounded_work_test")
+
+# For //tools/bounded:programs_test.
+package(default_visibility = ["//tools/bounded:__pkg__"])
+
+exports_files(["calls.ll"])
+
+cc_library(
+    name = "example",
+    testonly = True,
+    srcs = [
+        "example.cc",
+        "example_twin.cc",
+        "task.h",
+    ],
+    # Nothing declares or calls the examples, and a class of theirs has its
+    # table here.
+    copts = [
+        "-Wno-missing-prototypes",
+        "-Wno-weak-vtables",
+    ],
+    # One of its functions is defined nowhere.
+    tags = ["manual"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/log:check",
+    ],
+)
+
+# All the ways to do too much that the check knows, and what it has to pass.
+bounded_work_test(
+    name = "example_test",
+    dep = ":example",
+    finds = [
+        "dcfs::works::AfterAWait -> loop in dcfs::works::Late",
+        "dcfs::works::AwaitsTheRecursiveTwin -> recursion in dcfs::works::InARecursiveTwin",
+        "dcfs::works::InACallback -> loop in dcfs::works::CalledBack",
+        "dcfs::works::InACopy -> bytes in dcfs::works::InACopy",
+        "dcfs::works::InACycle -> cycle in dcfs::works::Jump",
+        "dcfs::works::InAClassOfTheLibrary -> pointer in dcfs::works::InAClassOfTheLibrary",
+        "dcfs::works::InAFunctionFromElsewhere -> pointer in dcfs::works::InAFunctionFromElsewhere",
+        "dcfs::works::InAFunctionPointer -> loop in dcfs::works::CountDown",
+        "dcfs::works::InAFunctionWithoutSource -> bedrock_example_unread (not in a list of known calls)",
+        "dcfs::works::InAHelper -> loop in dcfs::works::Helper",
+        "dcfs::works::InALongLoop -> loop in dcfs::works::InALongLoop",
+        "dcfs::works::InAnAlias -> loop in bedrock_example_hash",
+        "dcfs::works::InAnArgument -> bytes in dcfs::works::InAnArgument",
+        "dcfs::works::InARecursion -> recursion in dcfs::works::Depth",
+        "dcfs::works::InATaskThatItRuns -> resume in dcfs::works::InATaskThatItRuns",
+        "dcfs::works::InATwin -> loop in dcfs::works::InATwin",
+        "dcfs::works::InAVectorThatGrows -> bytes in dcfs::works::InAVectorThatGrows",
+        "dcfs::works::InAVirtualMethod -> loop in dcfs::works::Long::HashOf",
+        "dcfs::works::InAssembly -> asm in dcfs::works::InAssembly",
+        "dcfs::works::InItself -> loop in dcfs::works::InItself",
+        "dcfs::works::InManyShortLoops -> too many steps",
+        "dcfs::works::InTasksThatEndTogether -> recursion in dcfs::works::InTasksThatEndTogether",
+    ],
+)
+
+# What the test above reads and finds, of a build without coverage counts also
+# where //tools/bounded:programs_test counts them.
+[
+    run_program(
+        name = "plain_" + file,
+        testonly = True,
+        outs = ["plain_%s.%s" % (file, extension)],
+        arguments = [
+            "$(execpath :example_test_%s)" % file,
+            "$(execpath :plain_%s.%s)" % (file, extension),
+        ],
+        program = "//tools/copy_file",
+        tools = [":example_test_" + file],
+    )
+    for file, extension in [
+        ("bc", "bc"),
+        ("report", "txt"),
+    ]
+]
