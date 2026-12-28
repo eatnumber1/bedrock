@@ -49,6 +49,9 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .text = "if __name__ == '__main__': a()\nb()\n"},
     {.check = "confession_comments", .path = "a.cc", .text = kConfession},
     {.check = "debug_logging", .path = "a.cc", .text = "  DCHECK(a);\n"},
+    {.check = "duplicate_tests",
+     .path = "a_test.cc",
+     .text = "TEST(A, B) { a(); }\nTEST(A, C) { a(); }\n"},
     {.check = "first_person_in_docs", .path = "docs/a.md", .text = "We do.\n"},
     {.check = "fixed_arrays",
      .path = "a.cc",
@@ -61,6 +64,10 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .text = "build --one=1234567890 --two=1234567890 --three=1234567890 "
              "--four=1234567890 --five\n"},
     {.check = "markdown_form", .path = "a.md", .text = "* a\n"},
+    {.check = "neighbour_tests",
+     .path = "a_test.cc",
+     .text = "TEST(A, B) { a(); EXPECT_TRUE(b); }\n"
+             "TEST(A, C) { a(); EXPECT_TRUE(c); }\n"},
     {.check = "no_test_only_comments",
      .path = "a.h",
      .text = "// for testing\n"},
@@ -88,6 +95,9 @@ constexpr auto kBreaches = std::to_array<Breach>({
     {.check = "unseeded_random",
      .path = "a.awk",
      .text = "BEGIN { srand() }\n"},
+    {.check = "variant_tests",
+     .path = "a_test.cc",
+     .text = "TEST(A, B) { a(1); }\nTEST(A, C) { a(2); }\n"},
     {.check = "waiting_loops", .path = "a.c", .text = "while (a) sleep(1);\n"},
 });
 

@@ -9,12 +9,18 @@ term agent
 term another agent : agent
 term another session : session
 term author : agent
+term cheapest check
 term cloud thread : agent
 term dcfs
+term earlier test
+term expensive setup
 term Integration : agent
+term neighbour tests
+term own claim
 term reviewer : agent
 term russ
 term session : agent
+term variants
 term worker : agent
 
 # Things.
@@ -674,6 +680,7 @@ term simple shell command
 term simplest design
 term single commit
 term single dependency
+term single parameterized test
 term single syscall
 term single test target
 term single transaction
@@ -1008,6 +1015,7 @@ verb write writes
 # What a thing is, or how a thing is done.
 state alone
 state atomic
+state cheap
 state conditional
 state degraded
 state durable
