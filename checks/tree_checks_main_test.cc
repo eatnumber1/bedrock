@@ -78,8 +78,11 @@ class TreeChecksMainTest : public ::testing::Test {
 
   dcfs::ScriptOutcome RunWithRoot(const std::string &root,
                                   const std::vector<std::string> &args) {
+    // The coverage run reads the program's counts where LLVM_PROFILE_FILE says.
     std::vector<std::pair<std::string, std::string>> environment = {
-        {"PATH", git_}, {"BUILD_WORKSPACE_DIRECTORY", root}};
+        {"PATH", git_},
+        {"BUILD_WORKSPACE_DIRECTORY", root},
+        {"LLVM_PROFILE_FILE", dcfs::ScriptEnv("LLVM_PROFILE_FILE")}};
     absl::StatusOr<dcfs::ScriptOutcome> run = dcfs::RunScript(
         kTool, args, {.environment = environment, .replace_environment = true});
     if (!run.ok()) return {.exit_code = -1, .output = run.status().ToString()};
@@ -151,6 +154,17 @@ TEST_F(TreeChecksMainTest, ABazelFileThatIsNotFormattedIsRefused) {
   EXPECT_EQ(run.output,
             "a.bzl: is not as buildifier writes it; fix: run `bazel run "
             "@bedrock//format`; see docs/rules/style/bazel-style.md\n");
+}
+
+// No proof, and none tried: the test starts the program.
+TEST_F(TreeChecksMainTest, AModuleBelowTheRootHasThePinsOfTheRoot) {
+  Add("MODULE.bazel",
+      "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+      "git_override(\n    module_name = \"a\",\n    commit = \"1\",\n)\n");
+  Add("nested/MODULE.bazel", "git_override(module_name = 'a', commit = '2')\n");
+  dcfs::ScriptOutcome run = Run();
+  EXPECT_EQ(run.exit_code, 3);
+  EXPECT_THAT(run.output, StartsWith("nested/MODULE.bazel:1: overrides a "));
 }
 
 TEST_F(TreeChecksMainTest, NoVerdictExitsTwo) {
