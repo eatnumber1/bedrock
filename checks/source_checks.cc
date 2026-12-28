@@ -163,6 +163,9 @@ std::vector<SourceCheck> Checks() {
       SourceCheck{.name = kRepositoryRulesReproducible,
                   .run = RepositoryRulesReproducible,
                   .reads = IsBzl},
+      SourceCheck{.name = kSharedOwnershipWithoutReason,
+                  .run = SharedOwnershipWithoutReason,
+                  .reads = IsReadByChecks},
       SourceCheck{
           .name = kShellInTheTree, .run = ShellInTheTree, .reads = IsAny},
       SourceCheck{.name = kShrinkOnlyMarkers,

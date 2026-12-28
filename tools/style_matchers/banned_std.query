@@ -1,16 +1,17 @@
 # docs/style.md 1.2: std::function, std::unordered_map, std::unordered_set,
 # std::map, std::set (and the multi forms), std::bind, std::to_string, the
-# std::sto* parsers and std::chrono are banned everywhere, tests included:
+# std::sto* parsers, std::chrono and the mutexes, locks and condition variables
+# of std are banned everywhere, tests included:
 # absl::AnyInvocable or FunctionRef, absl::flat_hash_map/flat_hash_set,
 # absl::btree_map/btree_set, a lambda, absl::StrCat, absl::SimpleAtoi (std::sto*
 # report bad input by throwing, and we build with -fno-exceptions),
-# absl::Time/Duration/Now().
+# absl::Time/Duration/Now(), absl::Mutex/MutexLock/CondVar.
 # A use of the type (a TypeLoc: a declaration, a template argument, a cast) or
 # of a name from std::chrono (a function, a constant).
 # A type written without its template arguments (`std::set s{1, 2};`) has no
 # banned declaration at the TypeLoc, which is not deduced there: the variable,
 # the temporary or the `new` it belongs to has the deduced type.
-let bannedDecl namedDecl(anyOf(hasAnyName("::std::function", "::std::unordered_map", "::std::unordered_set", "::std::unordered_multimap", "::std::unordered_multiset", "::std::map", "::std::set", "::std::multimap", "::std::multiset", "::std::bind", "::std::to_string", "::std::stoi", "::std::stol", "::std::stoul", "::std::stoll", "::std::stoull", "::std::stof", "::std::stod", "::std::stold"), hasAncestor(namespaceDecl(hasName("::std::chrono")))))
+let bannedDecl namedDecl(anyOf(hasAnyName("::std::function", "::std::unordered_map", "::std::unordered_set", "::std::unordered_multimap", "::std::unordered_multiset", "::std::map", "::std::set", "::std::multimap", "::std::multiset", "::std::bind", "::std::to_string", "::std::stoi", "::std::stol", "::std::stoul", "::std::stoll", "::std::stoull", "::std::stof", "::std::stod", "::std::stold", "::std::mutex", "::std::timed_mutex", "::std::recursive_mutex", "::std::recursive_timed_mutex", "::std::shared_mutex", "::std::shared_timed_mutex", "::std::lock_guard", "::std::unique_lock", "::std::scoped_lock", "::std::shared_lock", "::std::condition_variable", "::std::condition_variable_any"), hasAncestor(namespaceDecl(hasName("::std::chrono")))))
 match typeLoc(loc(qualType(hasDeclaration(bannedDecl))), ours).bind("banned_std")
 let bannedType qualType(hasCanonicalType(hasDeclaration(bannedDecl)))
 let writtenWithoutArguments hasTypeLoc(loc(deducedTemplateSpecializationType()))
