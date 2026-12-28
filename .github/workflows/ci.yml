@@ -149,7 +149,7 @@ jobs:
         if: ${{ steps.buildbuddy.outputs.used == 'true' }}
         run: |
           bazel coverage --noshow_progress --keep_going --build_tests_only -- \
-            //bedrock/... //tools/... -//tools/base/...
+            //bedrock/... //test/bedrock/... //tools/... -//tools/base/...
       - name: Compare the report with the floor
         if: ${{ steps.buildbuddy.outputs.used == 'true' }}
         shell: bash  # which fails if any program of a pipe does

@@ -36,3 +36,5 @@ third_party/linux/qemu_boot_init.cc|CheckOverlay|thin_syscall_twin|1
 third_party/linux/qemu_boot_init.cc|MountPseudo|thin_syscall_twin|1
 third_party/linux/qemu_boot_init.cc|OpenConsole|thin_syscall_twin|1
 third_party/linux/qemu_boot_init.cc|WriteCommand|thin_syscall_twin|1
+# syscalls_test.cc tests the thin read itself, on a socket pair, a directory and a duplicated descriptor.
+test/bedrock/syscalls_test.cc|TEST|thin_syscall_twin|4

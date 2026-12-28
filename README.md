@@ -308,18 +308,16 @@ with `--strategy=TestRunner=local --run_under="sudo -E"`.
 `--config=asan`, `--config=ubsan` and `--config=tsan` build with a sanitizer. CI
 runs the libraries' tests with each.
 
-`bazel coverage //bedrock/... //tools/...` measures which lines and branches the
-tests run. CI's check `coverage` fails if that falls below
+`bazel coverage //bedrock/... //test/bedrock/... //tools/...` measures which lines
+and branches the tests run. CI's check `coverage` fails if that falls below
 `tools/coverage/floor.txt`, if no test measures a file that the floor doesn't
 name, or if a change lowers the floor or adds such a name. When tests raise it,
 raise the floor to what the check prints. Another project can use the same
 program, `@bedrock//tools/coverage:coverage_floor`, on its own report.
 
-The tests of the libraries that need root, a kernel of their own or code of
-dircachefs are in dircachefs still, whose tests run in a virtual machine:
-`syscalls_test`, `syscalls_process_test`, `proc_status_test` and, of
-`bedrock/testonly`, `files_test`, `process_test`, `syscalls_extra_test` and
-`wrapper_calls_test`.
+The tests of the libraries that need root, a disk or a kernel of their own are in
+`test/bedrock` and run in virtual machines. `proc_status_test` is still in
+dircachefs, because it reads through a class of fusewire's.
 
 The rules that the lint cites are in `docs/`. They are copies from dircachefs,
 and some of their links lead to files that are only there.
