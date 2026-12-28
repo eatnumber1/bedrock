@@ -374,6 +374,39 @@ cc_binary(
     ],
 )
 
+cc_test(
+    name = "planted_proof_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["planted_proof_main_test.cc"],
+    data = [
+        ":planted_proof_main",
+        "@llvm_release//:bin/llvm-as",
+        "@llvm_release//:bin/llvm-dis",
+        "@llvm_release//:llvm-as",
+        "@llvm_release//:llvm-dis",
+    ],
+    env = {
+        "LLVM_AS": "$(rootpath @llvm_release//:bin/llvm-as)",
+        "LLVM_DIS": "$(rootpath @llvm_release//:bin/llvm-dis)",
+    },
+    target_compatible_with = TARGETS,
+    deps = [
+        ":planted_proof",
+        "//bedrock:environment",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "crux_module_lib",
     srcs = ["crux_module.cc"],
