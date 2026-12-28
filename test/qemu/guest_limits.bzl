@@ -10,24 +10,23 @@ his 2026-12-11 "One generous limit".
 GUEST_LIMITS maps the label of a test to (class, runs, median s, max s, date,
 build): the uncached runs of the gate's logs in the seven days to the date, the
 median and the longest of their durations over the builds, and the build that
-gave the longest (plain, from the gate's logs; asan, ubsan, msan or coverage,
-from one run of the build on the date, with the timeout lifted so that a slow
-test shows its time). A GitHub runner can be slower than both, up to five times
-(2026-12-23), so an entry whose limit is under twice the longest run of CI's
-jobs takes that run, its date and its build. Bazel's `timeout` is not
+gave the longest (plain, from the gate's logs; asan, ubsan, msan, tsan or
+coverage, from one run of the build on the date, with the timeout lifted so
+that a slow test shows its time). A GitHub runner can be slower than both, up to
+five times (2026-12-23), so an entry whose limit is under twice the longest run
+of CI's jobs takes that run, its date and its build. Bazel's `timeout` is not
 configurable, so one class serves every build and is sized from the slowest. A
-test that a build does not run (incompatible, or large or enormous for
-coverage) is sized from the builds that ran it. The class is the smallest
-whose limit, as the guest has it (pressure_probe --guest-limit, which
-run_qemu and uml_runner both use: Bazel's limit less the smaller of 60 s and
-a quarter of it: short 45 s, moderate 240 s, long 840 s, eternal 3540 s), is at
-least twice the longest run. The rows of 2026-12-26 take the uncached runs of
-CI's jobs and of the developer's machine together. The latter were up to twelve
-times as long, beside other builds, so a test that had not run there has one
-class more than CI's runs ask for. UNMEASURED is the tests with no usable
-measurement, which have the class eternal: no observation, fewer than five
-uncached runs, or no
-twofold headroom even at an hour. It is a list that only shrinks
+test that a build does not run (incompatible, or large or enormous for coverage)
+is sized from the builds that ran it. The class is the smallest whose limit, as
+the guest has it (pressure_probe --guest-limit, which run_qemu and uml_runner
+both use: Bazel's limit less the smaller of 60 s and a quarter of it: short 45
+s, moderate 240 s, long 840 s, eternal 3540 s), is at least twice the longest
+run. The rows of 2026-12-26 take the uncached runs of CI's jobs and of the
+developer's machine together. The latter were up to twelve times as long, beside
+other builds, so a test that had not run there has one class more than CI's runs
+ask for. UNMEASURED is the tests with no usable measurement, which have the
+class eternal: no observation, fewer than five uncached runs, or no twofold
+headroom even at an hour. It is a list that only shrinks
 (test/qemu/guest_limits_unmeasured.txt, which //tools:repo_shape_test keeps
 equal to it): a test leaves it by getting an entry of GUEST_LIMITS.
 
@@ -121,9 +120,9 @@ GUEST_LIMITS = {
     "//test/qemu:kernel_facts_guest_clocks_test": ("short", 1, 5, 5, "2026-12-24", "plain"),
     "//test/qemu:kernel_facts_guest_clocks_test_6_12": ("short", 1, 5, 5, "2026-12-24", "plain"),
     "//test/qemu:kernel_facts_guest_clocks_test_latest": ("short", 1, 5, 5, "2026-12-24", "plain"),
-    "//test/qemu:kernel_facts_reclaim_test": ("short", 24, 3.15, 11.9, "2026-12-26", "msan"),
-    "//test/qemu:kernel_facts_reclaim_test_6_12": ("short", 8, 1.65, 5.2, "2026-12-26", "asan"),
-    "//test/qemu:kernel_facts_reclaim_test_latest": ("short", 8, 1.15, 4, "2026-12-26", "plain"),
+    "//test/qemu:kernel_facts_reclaim_test": ("moderate", 51, 42.3, 57.2, "2026-12-28", "tsan"),
+    "//test/qemu:kernel_facts_reclaim_test_6_12": ("moderate", 10, 57.2, 62.3, "2026-12-28", "tsan"),
+    "//test/qemu:kernel_facts_reclaim_test_latest": ("moderate", 10, 51.5, 59.2, "2026-12-28", "tsan"),
     "//test/qemu:noisy_kernel_test": ("moderate", 11, 1.6, 2.3, "2026-12-26", "asan"),
     "//test/qemu:sysrq_count_test_uml": ("moderate", 14, 60.1, 62.3, "2026-12-26", "coverage"),
     "//test/qemu:sysrq_hang_ext_test_uml": ("moderate", 14, 60.05, 61.7, "2026-12-26", "coverage"),
