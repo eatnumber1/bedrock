@@ -39,6 +39,7 @@
 #include "weakens/test_label.h"
 #include "weakens/weakens_build.h"
 #include "weakens/weakens_config.h"
+#include "weakens/weakens_expectations.h"
 #include "weakens/weakens_lines.h"
 #include "weakens/weakens_rosters.h"
 #include "weakens/weakens_strict.h"
@@ -2971,6 +2972,7 @@ struct SortedFiles {
   std::vector<FileDiff> starlark;
   absl::flat_hash_set<std::string> deleted;
   std::vector<std::pair<const FileJudge *absl_nonnull, FileDiff>> judged;
+  std::vector<std::pair<ExpectationKind, FileDiff>> expectations;
 };
 
 absl::StatusOr<SortedFiles> SortFiles(
@@ -2982,7 +2984,11 @@ absl::StatusOr<SortedFiles> SortFiles(
     bool is_starlark = IsStarlark(file.path);
     std::vector<const FileJudge *absl_nonnull> readers =
         JudgesOf(file.path, judges);
-    if (!is_test && !is_starlark && readers.empty()) continue;
+    std::optional<ExpectationKind> expected =
+        ExpectationKindOf(file.path, config);
+    if (!is_test && !is_starlark && !expected.has_value() && readers.empty()) {
+      continue;
+    }
     ASSIGN_OR_RETURN(file.old_contents,
                      FileAt(runner, change.before, file.path));
     ASSIGN_OR_RETURN(file.new_contents,
@@ -2990,6 +2996,7 @@ absl::StatusOr<SortedFiles> SortFiles(
     for (const FileJudge *absl_nonnull judge : readers) {
       sorted.judged.emplace_back(judge, file);
     }
+    if (expected.has_value()) sorted.expectations.emplace_back(*expected, file);
     // A file without cases, such as a shell script, is judged by nothing else.
     if (is_test && file.new_contents.empty() &&
         !DeclaredCases(file.path, file.old_contents).empty()) {
@@ -3001,8 +3008,9 @@ absl::StatusOr<SortedFiles> SortFiles(
   return sorted;
 }
 
-// What the judges of the project find in their files.
-std::vector<WeakensFinding> JudgesFindings(const SortedFiles &files) {
+// What the change loosens in the files of expected outcomes: those that the
+// config names, and those of the project's own judges.
+std::vector<WeakensFinding> LoosenedFindings(const SortedFiles &files) {
   // The targets the change adds, wherever its BUILD files are.
   absl::flat_hash_set<std::string> added_targets;
   for (const FileDiff &file : files.tests) {
@@ -3010,6 +3018,10 @@ std::vector<WeakensFinding> JudgesFindings(const SortedFiles &files) {
     added_targets.insert(added.begin(), added.end());
   }
   std::vector<WeakensFinding> loosened;
+  for (const auto &[kind, file] : files.expectations) {
+    std::vector<WeakensFinding> found = ExpectationFindings(kind, file);
+    loosened.insert(loosened.end(), found.begin(), found.end());
+  }
   for (const auto &[judge, file] : files.judged) {
     std::vector<WeakensFinding> found = judge->Findings(file, added_targets);
     loosened.insert(loosened.end(), found.begin(), found.end());
@@ -3030,8 +3042,8 @@ absl::StatusOr<std::vector<WeakensFinding>> ChangeFindings(
   ASSIGN_OR_RETURN(std::vector<FileDiff> files, ParseWeakensDiff(diff));
   ASSIGN_OR_RETURN(SortedFiles sorted,
                    SortFiles(runner, change, std::move(files), config, judges));
-  std::vector<WeakensFinding> loosened = JudgesFindings(sorted);
-  auto &[tests, starlark, deleted, judged] = sorted;
+  std::vector<WeakensFinding> loosened = LoosenedFindings(sorted);
+  auto &[tests, starlark, deleted, judged, expectations] = sorted;
   for (FileDiff &file : tests) {
     RETURN_IF_ERROR(ElideSameTarget(runner, change, config.input_keys, file));
   }
