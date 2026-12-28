@@ -19,10 +19,11 @@
 namespace groundrules {
 namespace {
 
+// AGENTS.md, by which a session finds the rules, and the rules.
 std::vector<SourceFile> RuleFiles(const SourceTree &tree) {
   return FilesOf(tree, [](std::string_view path) {
     static const absl::NoDestructor<RE2> kRuleFile(
-        R"(docs/rules/[^/]+/[^/_][^/]*\.md)");
+        R"(AGENTS\.md|docs/rules/[^/]+/[^/_][^/]*\.md)");
     return RE2::FullMatch(path, *kRuleFile);
   });
 }

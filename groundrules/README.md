@@ -220,7 +220,7 @@ Those of the whole tree are:
   file of tests](/docs/rules/style/no-test-only-things.md);
 - `repo_line_citations`: prose or a comment that cites a file of the project
   [by a line](/docs/rules/style/cite-by-symbol.md);
-- `rule_links`: a rule file links a file that does not exist;
+- `rule_links`: a rule file or AGENTS.md links a file that does not exist;
 - `source_checks_on`: the project's `.bazelrc` lacks the line given above;
 - `spdx_licenses`: a source that does not
   [name its licence](/docs/rules/licenses/spdx-licenses.md) on its first line.
