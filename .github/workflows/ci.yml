@@ -37,6 +37,23 @@ jobs:
               //examples/... //test/... //third_party/debian/...
               //third_party/linux/... //tools/base/...
               //test/bedrock:other_kernels
+          # The tests of the harness in each sanitizer build.
+          - name: guests-asan
+            directory: .
+            config: asan
+            targets: //test/qemu/... //tools/base/...
+          - name: guests-ubsan
+            directory: .
+            config: ubsan
+            targets: //test/qemu/... //tools/base/...
+          - name: guests-msan
+            directory: .
+            config: msan
+            targets: //test/qemu/... //tools/base/...
+          - name: guests-tsan
+            directory: .
+            config: tsan
+            targets: //test/qemu/... //tools/base/...
           - name: other-module
             directory: test/other_module
             targets: //...
@@ -77,8 +94,13 @@ jobs:
             echo "used=true" >>"$GITHUB_OUTPUT"
           fi
       - name: Test on BuildBuddy
-        if: ${{ steps.buildbuddy.outputs.used == 'true' }}
+        if: ${{ steps.buildbuddy.outputs.used == 'true' && !matrix.config }}
         run: bazel test --noshow_progress --keep_going -- ${{ matrix.targets }}
+      - name: Test the guests with a sanitizer
+        if: ${{ steps.buildbuddy.outputs.used == 'true' && matrix.config }}
+        run: >-
+          bazel test --noshow_progress --keep_going --build_tests_only
+          --config=${{ matrix.config }} -- ${{ matrix.targets }}
       # Its tests run on this runner (.bazelrc), without root.
       - name: Test with ThreadSanitizer
         if: ${{ !cancelled() && steps.buildbuddy.outputs.used == 'true' && matrix.name == 'bedrock' }}
@@ -98,17 +120,17 @@ jobs:
       # build a dozen kernels first. The queue takes no such pull request
       # (.mergify.yml), and runs the guests on what it submits.
       - name: Say that no guest ran
-        if: ${{ steps.buildbuddy.outputs.used != 'true' && matrix.name == 'guests' }}
+        if: ${{ steps.buildbuddy.outputs.used != 'true' && startsWith(matrix.name, 'guests') }}
         run: echo "::warning::No BuildBuddy key, so the tests in virtual machines did not run."
       - name: Restore Bazel's disk cache
-        if: ${{ steps.buildbuddy.outputs.used != 'true' && matrix.name != 'guests' }}
+        if: ${{ steps.buildbuddy.outputs.used != 'true' && !startsWith(matrix.name, 'guests') }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-disk
           key: bazel-${{ matrix.name }}-${{ github.sha }}
           restore-keys: bazel-${{ matrix.name }}-
       - name: Test
-        if: ${{ steps.buildbuddy.outputs.used != 'true' && matrix.name != 'guests' }}
+        if: ${{ steps.buildbuddy.outputs.used != 'true' && !startsWith(matrix.name, 'guests') }}
         run: |
           bazel test --disk_cache="$HOME/.cache/bazel-disk" --noshow_progress --keep_going \
             --test_tag_filters=-requires-root -- ${{ matrix.targets_without_key || matrix.targets }}
@@ -121,7 +143,7 @@ jobs:
             --strategy=TestRunner=local --run_under="sudo -E" -- ${{ matrix.targets }}
       # Only main writes it: what a pull request built is not for others to use.
       - name: Save Bazel's disk cache
-        if: ${{ !cancelled() && steps.buildbuddy.outputs.used != 'true' && matrix.name != 'guests' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.buildbuddy.outputs.used != 'true' && !startsWith(matrix.name, 'guests') && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-disk
