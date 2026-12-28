@@ -65,6 +65,15 @@ constexpr size_t kFilesWithAll = 5;
 constexpr double kQuickSeconds = 5;
 // chosen: with fewer, a new case may well catch none.
 constexpr size_t kFewMistakes = 64;
+// chosen: a mistake can make a test wait for ever, and a unit test takes less
+// than a second.
+constexpr int kTestSeconds = 15;
+// chosen: one that takes longer without a mistake, such as a guest that starts,
+// has that many times it besides.
+constexpr int kTimesAsLong = 4;
+// chosen: most proofs take seconds, and one that takes longer than this would
+// hold up the presubmit.
+constexpr int kProofSeconds = 30;
 // chosen: the tests that a new one is compared with, and those in guests, which
 // take 3 to 60 seconds.
 constexpr size_t kMostTests = 10;
@@ -516,7 +525,7 @@ class Range {
     std::string test;
     double seconds = 0;
     std::vector<std::pair<double, std::string>> costs;
-    absl::btree_map<std::string, double> seconds_of;
+    seconds_of_.clear();
     double sum = 0;
     while (RE2::FindAndConsume(&output, *kPassed, &test, &seconds)) {
       // Steps, as a time that differs a little must not change the number of
@@ -526,7 +535,7 @@ class Range {
                         : std::bit_ceil(static_cast<unsigned>(seconds) + 1);
       costs.emplace_back(test == target ? 0 : cost, test);
       sum += cost;
-      seconds_of[test] = seconds;
+      seconds_of_[test] = seconds;
     }
     absl::c_sort(costs);
     while (costs.size() > 1 && sum * kFewMistakes > most_seconds_) {
@@ -539,7 +548,7 @@ class Range {
     double longest = 0;
     for (const auto &[cost, user] : costs) {
       users.insert(user);
-      longest = std::max(longest, seconds_of[user]);
+      longest = std::max(longest, seconds_of_[user]);
     }
     // chosen: twice, as other machines are slower, and more for a quick test.
     cpu_seconds_ = static_cast<int>(kQuickSeconds + std::ceil(2 * longest));
@@ -971,6 +980,16 @@ class Range {
     return std::max(static_cast<int>(mistakes.size()) + 1, 2);
   }
 
+  // Seconds after which a run is stopped.
+  int LimitOf(const Names &users, Kind kind) const {
+    if (kind == Kind::kProofs) return kProofSeconds;
+    double longest = 0;
+    for (const std::string &user : users) {
+      longest = std::max(longest, seconds_of_.at(user));
+    }
+    return kTestSeconds + static_cast<int>(kTimesAsLong * longest);
+  }
+
   std::vector<std::string> CommandOf(const Names &users,
                                      const std::vector<int> &mistakes,
                                      Kind kind) const {
@@ -981,15 +1000,8 @@ class Range {
          "--remote_download_regex=/test\\.log$",
          // A shard has its log elsewhere.
          "--test_sharding_strategy=disabled",
-         absl::StrCat("--runs_per_test=", LastRun(mistakes))});
-    // chosen: a mistake can make a test wait for ever, and a unit test takes
-    // less than a second. A guest has a limit of its own.
-    if (kind == Kind::kTests && guests_.empty()) {
-      command.emplace_back("--test_timeout=15");
-    }
-    // chosen: most proofs take seconds, and one that takes longer than this
-    // would hold up the presubmit.
-    if (kind == Kind::kProofs) command.emplace_back("--test_timeout=30");
+         absl::StrCat("--runs_per_test=", LastRun(mistakes)),
+         absl::StrCat("--test_timeout=", LimitOf(users, kind))});
     // What the switches read (switched_mistakes.cc).
     command.push_back(absl::StrCat("--test_env=PLANTED_GUESTS=,",
                                    absl::StrJoin(guests_, ","), ","));
@@ -1034,12 +1046,30 @@ class Range {
     return all;
   }
 
+  // The runs without a log are in the result, and the cases are not yet.
+  absl::StatusOr<Runs> RunCommands(const Names &users,
+                                   const std::vector<int> &mistakes,
+                                   Kind kind) {
+    // Apart, as one command has one limit for all its tests.
+    std::array<Names, 2> parts;
+    for (const std::string &user : users) {
+      parts[guests_.contains(user) ? 1 : 0].insert(user);
+    }
+    Runs all;
+    for (const Names &part : parts) {
+      if (part.empty()) continue;
+      ASSIGN_OR_RETURN(groundrules::CommandResult result,
+                       runner_->Run(CommandOf(part, mistakes, kind)));
+      ASSIGN_OR_RETURN(Runs of_part, LostRuns(result));
+      all.lost.merge(of_part.lost);
+    }
+    return all;
+  }
+
   absl::StatusOr<Runs> Run(const Names &users, const std::vector<int> &mistakes,
                            Kind kind) {
     int runs = LastRun(mistakes);
-    ASSIGN_OR_RETURN(groundrules::CommandResult result,
-                     runner_->Run(CommandOf(users, mistakes, kind)));
-    ASSIGN_OR_RETURN(Runs all, LostRuns(result));
+    ASSIGN_OR_RETURN(Runs all, RunCommands(users, mistakes, kind));
     ASSIGN_OR_RETURN(std::string logs, Ask(Bazel({"info", "--noshow_progress",
                                                   "--ui_event_filters=-info",
                                                   "bazel-testlogs"})));
@@ -1053,12 +1083,12 @@ class Range {
         absl::StatusOr<std::string> log = ReadFileToString(
             absl::StrCat(said.back(), "/", PathOf(user), "/run_", run, "_of_",
                          runs, "/test.log"));
-        if (absl::IsNotFound(log.status())) {
-          all.lost.emplace(user, run);
-          continue;
+        bool is_lost = absl::IsNotFound(log.status());
+        if (!is_lost) {
+          RETURN_IF_ERROR(log.status());
+          is_lost = kind == Kind::kProofs && !HasEnd(*log);
         }
-        RETURN_IF_ERROR(log.status());
-        if (kind == Kind::kProofs && !HasEnd(*log)) {
+        if (is_lost) {
           all.lost.emplace(user, run);
           continue;
         }
@@ -1085,8 +1115,9 @@ class Range {
         if (!all.lost.contains({proof, run})) continue;
         all.results[run][CaseOfProof(proof)] = {.failed = false};
         if (!std::exchange(is_said, true)) {
-          say_(absl::StrCat("taken as not finding a mistake with which it does ",
-                            "not end: ", proof));
+          say_(
+              absl::StrCat("taken as not finding a mistake with which it does ",
+                           "not end: ", proof));
         }
       }
     }
@@ -1174,7 +1205,8 @@ class Range {
   ChangedLines added_;
   Names tests_;  // all of the project
   std::vector<NamedMistake> named_;
-  int cpu_seconds_ = 0;      // that a program may work for
+  int cpu_seconds_ = 0;  // that a program may work for
+  absl::btree_map<std::string, double> seconds_of_;  // that a test took
   double most_seconds_ = 0;  // for the runs of a test file
   int planted_ = 0;          // in the last build
   Names guests_;  // of the tests that are compared, those that run in one

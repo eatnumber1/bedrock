@@ -28,7 +28,7 @@ int EndOfTheProbe(
   return run.ok() ? WEXITSTATUS(run->wait_status) : -1;
 }
 
-TEST(PlantedProbeTest, TheNumberOfTheRunTurnsAMistakeOnButInTheHostOfAGuest) {
+TEST(PlantedProbeTest, TheNumberOfTheRunTurnsAMistakeOnInNoHost) {
   EXPECT_EQ(EndOfTheProbe({{"TEST_RUN_NUMBER", "1"}}), 0);
   EXPECT_EQ(EndOfTheProbe({{"TEST_RUN_NUMBER", "2"}}), 8);
   EXPECT_EQ(EndOfTheProbe({{"TEST_RUN_NUMBER", "3"}}), 7);
