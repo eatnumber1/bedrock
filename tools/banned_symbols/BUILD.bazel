@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The test that a program references no symbol that its project bans.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+load(
+    ":banned_symbols_test.bzl",
+    "SYMBOL_TOOLS_DATA",
+    "SYMBOL_TOOLS_ENV",
+    "banned_symbols_test",
+)
+load(":linked_objects.bzl", "linked_objects")
+
+package(features = ["layering_check"])
+
+cc_library(
+    name = "banned_symbols",
+    testonly = True,
+    srcs = ["banned_symbols.cc"],
+    hdrs = ["banned_symbols.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock/testonly:glob_match",
+        "//weakens:command_runner",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+# The test of banned_symbols_test.bzl, for any module.
+cc_library(
+    name = "banned_symbols_test_lib",
+    testonly = True,
+    srcs = ["banned_symbols_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":banned_symbols",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "//weakens:process_runner",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+    alwayslink = True,
+)
+
+cc_binary(
+    name = "fixture",
+    testonly = True,
+    srcs = ["fixture.cc"],
+)
+
+linked_objects(
+    name = "fixture_objects",
+    testonly = True,
+    binaries = [":fixture"],
+)
+
+cc_test(
+    name = "banned_symbols_engine_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["banned_symbols_engine_test.cc"],
+    data = [
+        ":fixture",
+        ":fixture_objects",
+    ] + SYMBOL_TOOLS_DATA,
+    env = SYMBOL_TOOLS_ENV | {
+        "FIXTURE": "$(rootpath :fixture)",
+        "FIXTURE_OBJECTS": "$(rootpath :fixture_objects)",
+    },
+    deps = [
+        ":banned_symbols",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "//weakens:command_runner",
+        "//weakens:process_runner",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The macro on a program that keeps to its list.
+cc_binary(
+    name = "fixture_that_is_good",
+    testonly = True,
+    srcs = ["fixture.cc"],
+)
+
+banned_symbols_test(
+    name = "banned_symbols_test",
+    binary = ":fixture_that_is_good",
+    deny_list = "fixture.txt",
+)
+
+style_findings_here()

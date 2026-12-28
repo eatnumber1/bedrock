@@ -1,7 +1,7 @@
 ---
 id: rule-no-crashes-mechanized
 kind: local
-mechanized: [//tools:banned_symbols_test, style_matcher:check_in_production]
+mechanized: [//tools/banned_symbols:banned_symbols_test.bzl, style_matcher:check_in_production]
 audience: [author, style-review, correctness]
 strength: rule
 section: 1.6b
@@ -27,8 +27,8 @@ objects, so those allow lines name the functions they cover (`via`). With
 exceptions disabled, Abseil's `ThrowStd*` fallback references `abort`
 and the prebuilt runtime still defines `std::terminate`; their allow
 lines cover only that upstream object and the runtime, respectively.
-`//tools:banned_symbols_test` checks the origins; a first-party call
-remains a violation. `tools/style_matchers/check_in_production.query` (25.21)
+`//tools/banned_symbols:banned_symbols_test.bzl` checks the origins; a
+first-party call remains a violation. `tools/style_matchers/check_in_production.query` (25.21)
 reports a `CHECK`, `QCHECK`, `DCHECK`, `LOG(FATAL)`, `LOG(DFATAL)`,
 `DLOG(FATAL)`, `ABSL_RAW_CHECK`, an `ABSL_RAW_LOG` or `LOG(LEVEL(...))`
 whose severity is not INFO, WARNING or ERROR (or a choice between them),

@@ -41,7 +41,7 @@ irrelevant; a missing wrapper is added to `syscalls.h`, not worked around. The
 judged: `tools/base/fhtest.c` is a copy of fuse-generation-qemu's
 `guest/fhtest.c` kept in sync by hand (third-party code, never restyled) and
 `tools/base/testutil.c` is a C program for the guest, kept in C alongside it;
-neither can use the C++ wrappers; and `tools/banned_symbols_fixture.cc` makes
+neither can use the C++ wrappers; and `tools/banned_symbols/fixture.cc` makes
 banned calls on purpose.
 
 The check is the matcher `tools/style_matchers/raw_syscall.query`

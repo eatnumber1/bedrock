@@ -1,7 +1,7 @@
 ---
 id: rule-no-polling-loops
 kind: local
-mechanized: [groundrules:waiting_loops, //tools:banned_symbols_test, //tools/agents:bash_guard_test]
+mechanized: [groundrules:waiting_loops, //tools/banned_symbols:banned_symbols_test.bzl, //tools/agents:bash_guard_test]
 audience: [author]
 strength: rule
 purpose: About 90 orphaned loops, each waiting on a pattern that matched itself, were found on 2026-10-07.
@@ -31,5 +31,5 @@ orphaned background loops, each waiting on a pattern that matched its own
 command line, were found on 2026-10-07.
 
 Mechanized: `groundrules:waiting_loops` (checked-in loops),
-`//tools:banned_symbols_test` (sleep and timers in the daemon) and
-`//tools/agents:bash_guard_test` (`pkill -f` of your own pattern).
+`//tools/banned_symbols:banned_symbols_test.bzl` (sleep and timers in the
+daemon) and `//tools/agents:bash_guard_test` (`pkill -f` of your own pattern).

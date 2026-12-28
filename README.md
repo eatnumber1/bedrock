@@ -196,6 +196,35 @@ It fails with the path from the coroutine to the call. Three things to know:
 A call that has to block gives its reason in the code:
 `bedrock::BlockOnPurpose("why", [&] { ... })`.
 
+### Symbols that a program must not reference
+
+Some rules hold for a whole program, with every library that it links: no
+timers, no crashes, no path names after the start. A test reads the compiled
+objects of a program and fails for a banned function that one of them refers to:
+
+```starlark
+load("@bedrock//tools/banned_symbols:banned_symbols_test.bzl", "banned_symbols_test")
+
+banned_symbols_test(
+    name = "banned_symbols_test",
+    binary = ":your_program",
+    deny_list = "banned_symbols.txt",
+)
+```
+
+The list is yours, with a line for each banned name, each use that is allowed
+and each library of the toolchain that the program links:
+
+```text
+ban sleep | no timers: wait on the event
+allow some_library+/* sleep via main | why this use does not break the rule
+input system needed:libc.so.6 | the C library
+```
+
+Names are the mangled ones, and `*` stands for any text. A line that nothing
+needs fails the test too.
+[banned_symbols.h](tools/banned_symbols/banned_symbols.h) has the format.
+
 ### Proofs
 
 `bedrock/proof` compiles a library to LLVM bitcode, runs crux-llvm on it for
