@@ -1,8 +1,8 @@
 # The needs (test/qemu/test_needs.txt) that a QEMU guest kernel of every
 # series we build (6.12 and later) provides, one for each line: `need | why`.
 # third_party/linux/BUILD.bazel builds the kernels' fragments from it with
-# test/qemu/need_kernel_config.txt and runner.config; provides_6_18.txt adds
-# what only 6.18 or later can provide.
+# test/qemu/need_kernel_config.txt and runner.config; provides_6_14.txt
+# and provides_6_18.txt add what only 6.14 or 6.18 and later can provide.
 #
 # Left off, because the kernel does not or need not provide them:
 #   - the needs that are not kernel options (cpus_faster, io_counters, kvm,

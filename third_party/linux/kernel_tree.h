@@ -20,6 +20,9 @@ namespace bedrock {
 struct KernelAction {
   std::string mode;     // "config", "build", "toolenv" or "run"
   std::string tarball;  // linux-RELEASE.tar.xz
+  // kernel.org's patch-RELEASE.xz, which makes the tarball of a series' first
+  // release a later one of it; empty for the tarball itself.
+  std::string release_patch;
   // A program of the directory of the pinned clang and one of the directory of
   // the wrappers of the Debian tools. The PATH is those two.
   std::string clang;
