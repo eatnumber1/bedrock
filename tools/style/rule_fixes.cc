@@ -147,7 +147,7 @@ constexpr MatcherFix kMatcherFixes[] = {
      .rule_file = "hash-table-choice.md"},
     {.rule = "nested_dcfs_namespace",
      .fix = "put the code in the project's namespace itself (only `syscalls`, "
-            "and dcfs::sqlite3, are nested)",
+            "and bedrock::sqlite3, are nested)",
      .rule_file = "flat-namespaces.md"},
     {.rule = "optional_ref_argument",
      .fix = "take absl::optional_ref<const T>, or std::optional<T> by value "

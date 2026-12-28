@@ -45,6 +45,8 @@ build --per_file_copt=.*(_test|_guest)[^/]*\\.(cc|h),-external/.*,-\\x40.*@-Wno-
 build --per_file_copt=.*(_test|_guest)[^/]*\\.(cc|h),-external/.*,-\\x40.*@-Wno-global-constructors
 build --per_file_copt=.*_main\\.cc,-external/.*,-\\x40.*@-Wno-global-constructors
 build --per_file_copt=bedrock/testonly/.*\\.cc@-Wno-reserved-identifier
+# sqlite3_syscall_ptr is void(*)(), and SQLite's API takes no other type.
+build --per_file_copt=bedrock/sqlite_files_at(_test)?\\.cc@-Wno-cast-function-type-strict
 
 # A dependency's rules_android reads the machine's Android SDK without this.
 build --repo_env=ANDROID_HOME=
