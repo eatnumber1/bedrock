@@ -91,6 +91,9 @@ TEST(FindMistakesTest, FindsLiterals) {
                   "line 2: `R\"(x|y(?:z|w))\"` has one alternative less",
                   "line 2: `R\"(x|y(?:z|w))\"` has one alternative "
                   "less"));
+  // The quotes in a raw string with a name are no ends of others.
+  EXPECT_THAT(Described("f(R\"re(\")\"'b')re\");"),
+              ElementsAre("line 1: `R\"re(\")\"'b')re\"` is empty"));
   // What is constant ends with its block.
   EXPECT_THAT(Described("constexpr int F() {}\nint b = 5;"),
               ElementsAre("line 2: `5` is one more"));
