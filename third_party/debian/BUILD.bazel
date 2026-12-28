@@ -457,7 +457,7 @@ debian_packages_test_suite(name = "debian_packages_test")
 
 no_host_shell_test(
     name = "debian_files_no_host_shell_test",
-    target_under_test = ":rootfs_packages",
+    target_under_test = ":rootfs_debian_files",
 )
 
 no_host_shell_test(
