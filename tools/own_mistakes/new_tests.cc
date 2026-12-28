@@ -2,6 +2,7 @@
 #include "tools/own_mistakes/new_tests.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -361,10 +362,23 @@ class Range {
                                                 Names &users) {
     std::vector<std::string> command =
         Bazel({"test", "--noshow_progress", "--keep_going", "--color=no",
-               "--test_output=summary", "--skip_incompatible_explicit_targets",
+               "--test_output=summary", "--test_summary=short",
+               "--skip_incompatible_explicit_targets",
                "--test_sharding_strategy=disabled", "--"});
     command.insert(command.end(), users.begin(), users.end());
     ASSIGN_OR_RETURN(groundrules::CommandResult result, runner_->Run(command));
+    // Bazel's words for: one does not build, one fails, there is none.
+    if (!absl::c_linear_search(std::array{0, 1, 3, 4}, result.exit_code)) {
+      return InternalErrorBuilder()
+             << "cannot run the tests: " << result.output;
+    }
+    for (const std::string &user : users) {
+      if (!absl::StrContains(absl::StrCat("\n", result.output),
+                             absl::StrCat("\n", user, " "))) {
+        return InternalErrorBuilder()
+               << "Bazel says nothing of " << user << ": " << result.output;
+      }
+    }
     static const absl::NoDestructor<RE2> kPassed(
         R"((?m)^(//\S+) +(?:\(cached\) )?PASSED in ([\d.]+)s)");
     std::string_view output = result.output;
