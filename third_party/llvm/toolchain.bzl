@@ -45,6 +45,10 @@ def _toolchain_impl(module_ctx):
     llvm_distribution(
         name = "llvm_release",
         llvm_major_version = "23",
+        # Of the version of libstdc++6 below.
+        plugin_api_debs = {
+            "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libstdc++-14-dev_14.2.0-19_amd64.deb": "4b962fac5f1af0bd8b1b3f97e0f47b9d8e9a79e88802143f00ebfbd78ad87a7b",
+        },
         # libstdc++ 14 and libgmp are for z3 and crux-llvm (launched_archive.bzl).
         runtime_debs = {
             "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_amd64.deb": [

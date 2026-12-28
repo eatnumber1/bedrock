@@ -77,8 +77,8 @@ const int kGlobalConst = 2;
 // const_local_value's to report).
 [[maybe_unused]] int Automatics() {
   constexpr int local_constexpr = 1;
-  constexpr int kLocalConstexpr = 3;
-  static const int kStaticLocal = 4;
+  constexpr int kLocalConstexpr = 1;
+  static const int kStaticLocal = 2;
   return local_constexpr + kLocalConstexpr + kStaticLocal;
 }
 
@@ -97,7 +97,7 @@ struct GoodTemplate {
 
 class ClassMembers {
  public:
-  static constexpr int kClassConstant = 3;
+  static constexpr int kClassConstant = 2;
   [[nodiscard]] int Value() const { return protected_ + pool_; }
 
  protected:
@@ -137,9 +137,9 @@ struct GoodTemplateTemplateParameter {
 
 // The same code as tidy_bad.cc's magic numbers, with named constants (a const
 // initializer is where a number is named); 0, 1 and 2 are written bare.
-constexpr int kBlockSize = 4096;
-constexpr double kScale = 0.75;
-constexpr unsigned kFlagBits = 3;
+constexpr int kBlockSize = 4096;   // a page
+constexpr double kScale = 0.75;    // three quarters
+constexpr unsigned kFlagBits = 3;  // three flags
 
 [[maybe_unused]] int NamedLiteral(int x) { return x + kBlockSize + 0 + 1 + 2; }
 
@@ -170,6 +170,20 @@ struct NamedWidth {
 }
 
 }  // namespace good_namespace
+}  // namespace
+
+// Approved (tools/approved_macros.txt).
+#define E(x) #x
+
+namespace {
+
+// The size of a page on x86-64.
+constexpr int kExplained = 4096;
+
+[[maybe_unused]] int UsesConstants() {
+  return kExplained + static_cast<int>(sizeof(E(a)));
+}
+
 }  // namespace
 
 #endif  // DCFS_TIDY_GOOD_GUARD_H_

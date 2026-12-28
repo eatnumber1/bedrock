@@ -40,11 +40,14 @@ struct LintFindings {
   std::vector<std::string> failures;
   // The macros that cppcoreguidelines-macro-usage reports, allowed ones too.
   absl::flat_hash_set<std::string> macros;
+  // The macros that some file of ours defines, approved ones too.
+  absl::flat_hash_set<std::string> defined;
 };
 
 // The findings in the files `outputs` (`*.tidy.txt` and `*.parse.txt`), each
-// once however many files include its header, less the reports of macros that
-// have an allowance in `macros` (tools/approved_macros.txt). The calls of
+// once however many files include its header, less what `macros`
+// (tools/approved_macros.txt) allows: the definitions of its macros, and the
+// use of those that have an allowance. The calls of
 // `assert` in `sources` are findings too: clang-tidy skips what a macro of a
 // system header expands to.
 absl::StatusOr<LintFindings> ReadLintFindings(
@@ -69,8 +72,8 @@ absl::StatusOr<StyleVerdict> JudgeTree(const LintFindings &found,
 
 // The problems of the files `scope` alone, when `found` is of some
 // translation units: what JudgeTree says of those files, less what a part of
-// the outputs cannot answer. That is a stale allowance of a macro, and a
-// stale line of a header, whose findings come from every translation unit
+// the outputs cannot answer. That is a stale line or allowance of a macro, and
+// a stale line of a header, whose findings come from every translation unit
 // that includes it.
 absl::StatusOr<std::vector<std::string>> JudgeFiles(
     const LintFindings &found, const StyleLists &lists, const Sources &sources,

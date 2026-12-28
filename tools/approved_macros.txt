@@ -19,9 +19,10 @@
 # (the names not marked prefixed), and tools/style/verdict.cc drops the
 # cppcoreguidelines-macro-usage findings of the names with an allowance.
 # //tools:approved_macros_test fails when .clang-tidy disagrees with this
-# file, when a C++ source defines a macro that is neither a header guard nor
-# listed here, and when a name here is defined nowhere.
-# //tools:style_checks_test fails when an allowance names a macro that
+# file. //tools:style_checks_test fails when a C++ source that a target
+# compiles defines a macro that is neither a header guard nor listed here (the
+# check bedrock-macro-definition of tools/tidy_plugin), when a name here is
+# defined nowhere, and when an allowance names a macro that
 # cppcoreguidelines-macro-usage no longer reports. The check only reads C++;
 # the macros of the .c files are not listed.
 #
@@ -55,7 +56,6 @@ RET_CHECK_LE|exempt|2026-10-19|returns from its caller, which streams a message 
 RET_CHECK_LT|exempt|2026-10-19|returns from its caller, which streams a message onto the returned builder|russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
 RET_CHECK_NE|exempt|2026-10-19|returns from its caller, which streams a message onto the returned builder|russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
 RET_CHECK_OK|exempt|2026-10-19||russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
-RETURN_IF_ERROR|third_party|2026-10-19||absl (tools/mutation/fixture_macros.h stands in for it)
 ASSERT_OK_AND_ASSIGN|exempt|2026-10-19|declares a name in its caller's scope and returns from the test body on failure|russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
 DCFS_RET_CHECK_OP_|exempt|2026-10-19||orchestrator, under russ 2026-10-19 (internal helper of RET_CHECK_EQ and the others; the trailing underscore marks it private, which UPPER_CASE refuses)
 DCFS_RET_CHECK_ELSE_BLOCKER_|exempt|2026-10-19||orchestrator, under russ 2026-10-19 (internal helper of RET_CHECK; the trailing underscore marks it private, which UPPER_CASE refuses)

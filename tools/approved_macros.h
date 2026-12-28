@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The macros dcfs may define: tools/approved_macros.txt, whose header has the
-// format, against the C++ sources and .clang-tidy. The scan of the sources is
-// what enforces approval: clang-tidy's cppcoreguidelines-macro-usage reports
-// only the macros that another feature of the language could express.
+// format, against .clang-tidy. bedrock-macro-definition (tools/tidy_plugin) is
+// what enforces approval: clang-tidy's own cppcoreguidelines-macro-usage
+// reports only the macros that another feature of the language could express.
 #ifndef DCFS_TOOLS_APPROVED_MACROS_H_
 #define DCFS_TOOLS_APPROVED_MACROS_H_
 
@@ -48,13 +48,6 @@ std::vector<std::string> ConfigProblems(std::span<const ApprovedMacro> macros,
 // `config` with MacroOptions(`macros`).
 std::string WithMacroOptions(std::span<const ApprovedMacro> macros,
                              std::string_view config);
-
-// The macros the C++ `sources` (text by path) define that are neither the
-// header guard of their file nor among `macros`, and the members of `macros`
-// that none defines.
-std::vector<std::string> SourceProblems(
-    std::span<const ApprovedMacro> macros,
-    const absl::btree_map<std::string, std::string> &sources);
 
 }  // namespace dcfs
 

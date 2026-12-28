@@ -239,3 +239,11 @@ co::Task HoldsASharedLock(std::shared_mutex &mutex) {
   std::shared_lock<std::shared_mutex> lock(mutex);  // HIT misc-coroutine-hostile-raii
   co_return co_await co::syscalls::read(0);
 }
+
+// What else the plugin reports is for //tools/tidy_plugin:checks_test.
+#define UNAPPROVED 1  // HIT bedrock-macro-definition
+
+constexpr int kNoComment =  // HIT bedrock-constant-comment
+    4096;
+
+[[maybe_unused]] int UsesNoComment() { return kNoComment; }

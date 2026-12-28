@@ -28,7 +28,9 @@ and the matchers (one file per rule in `tools/style_matchers/`, each
 beginning with the style section it enforces, with a known-bad and a
 known-good fixture that `//tools:style_matchers_test` checks), which
 clang-tidy runs in the same pass as custom checks (`--experimental-custom-checks`,
-the configuration generated from the files at build time: F4044), over `dcfs/`,
+the configuration generated from the files at build time: F4044) and a plugin
+of clang-tidy (`tools/tidy_plugin`, for what is not in the syntax tree: macros
+and comments), over `dcfs/`,
 `bench/` and `tools/` with the build's own flags (`tools/style_checks.bzl`:
 Bazel actions, cached per file). So `bazel test --config=fast //tools/...`
 finds a violation in a diff with no one reading it. The findings that

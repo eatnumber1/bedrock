@@ -24,40 +24,9 @@ constexpr std::string_view kAllowed =
     "cppcoreguidelines-macro-usage.AllowedRegexp";
 constexpr std::string_view kIgnored =
     "readability-identifier-naming.MacroDefinitionIgnoredRegexp";
-// Exempt in general. That a name of this shape is a guard is SourceProblems's.
+// Exempt in general. That a macro of this shape is a guard is for clang to say
+// (tools/tidy_plugin).
 constexpr std::string_view kGuards = "[A-Z][A-Z0-9_]*_H_";
-
-struct Directive {
-  std::string_view keyword;
-  std::string_view name;
-  std::string_view rest;
-};
-
-std::vector<Directive> Directives(std::string_view text) {
-  static const absl::NoDestructor<RE2> kDirective(
-      R"((?m)^[ \t]*#[ \t]*(\w+)[ \t]*(\w*)([^\n]*))");
-  std::vector<Directive> directives;
-  Directive found;
-  while (RE2::FindAndConsume(&text, *kDirective, &found.keyword, &found.name,
-                             &found.rest)) {
-    directives.push_back(found);
-  }
-  return directives;
-}
-
-// The name of the header guard of a file with `directives`: an `#ifndef` and a
-// `#define` of it with no body come first and an `#endif` last. Empty without
-// one.
-std::string_view GuardOf(std::span<const Directive> directives) {
-  static const absl::NoDestructor<RE2> kNoBody(R"(\s*(?://.*|/\*.*)?)");
-  if (directives.empty() || directives.back().keyword != "endif") return "";
-  const Directive &first = directives.front();
-  if (first.keyword != "ifndef") return "";
-  const Directive &second = directives[1];
-  bool is_guard = second.keyword == "define" && second.name == first.name &&
-                  RE2::FullMatch(second.rest, *kNoBody);
-  return is_guard ? first.name : "";
-}
 
 }  // namespace
 
@@ -132,35 +101,6 @@ std::string WithMacroOptions(std::span<const ApprovedMacro> macros,
     }
   }
   return absl::StrJoin(lines, "\n");
-}
-
-std::vector<std::string> SourceProblems(
-    std::span<const ApprovedMacro> macros,
-    const absl::btree_map<std::string, std::string> &sources) {
-  absl::btree_set<std::string_view> listed;
-  for (const ApprovedMacro &macro : macros) listed.insert(macro.name);
-  absl::btree_set<std::string_view> defined;
-  std::vector<std::string> problems;
-  for (const auto &[path, text] : sources) {
-    std::vector<Directive> directives = Directives(text);
-    std::string_view guard = GuardOf(directives);
-    for (const Directive &directive : directives) {
-      if (directive.keyword != "define" || directive.name == guard) continue;
-      defined.insert(directive.name);
-      if (listed.contains(directive.name)) continue;
-      problems.push_back(absl::StrCat(
-          path, ": macro ", directive.name,
-          " is not in tools/approved_macros.txt: a new macro needs russ's "
-          "approval; report it instead of adding it to the list"));
-    }
-  }
-  for (std::string_view name : listed) {
-    if (defined.contains(name)) continue;
-    problems.push_back(absl::StrCat("tools/approved_macros.txt: ", name,
-                                    " is listed but defined nowhere: take it "
-                                    "out"));
-  }
-  return problems;
 }
 
 }  // namespace dcfs

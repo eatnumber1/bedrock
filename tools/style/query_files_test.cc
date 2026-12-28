@@ -46,15 +46,17 @@ QueryFiles WithBannedStd(std::string_view text) {
           {"banned_std", std::string(text)}};
 }
 
-TEST(TidyConfigTest, EnablesTheMatchersAfterTheCatchAllDenial) {
+TEST(TidyConfigTest, EnablesTheMatchersAndThePluginAfterTheCatchAllDenial) {
   ASSERT_OK_AND_ASSIGN(
       std::string config,
       TidyConfig(kTidy,
                  {{std::string(kFunctionsFile), std::string(kFunctions)}}, "",
                  kNamespaces));
-  EXPECT_THAT(config,
-              AllOf(HasSubstr("Checks: >\n  -*,\n  custom-*,\n  google-*,"),
-                    HasSubstr("CheckOptions:\n  misc-a.B: 1\n")));
+  EXPECT_THAT(
+      config,
+      AllOf(
+          HasSubstr("Checks: >\n  -*,\n  custom-*,\n  bedrock-*,\n  google-*,"),
+          HasSubstr("CheckOptions:\n  misc-a.B: 1\n")));
 }
 
 TEST(TidyConfigTest, AMatcherIsACheckBehindThePrelude) {

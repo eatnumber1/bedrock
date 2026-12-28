@@ -114,8 +114,10 @@ an error among them, are yours to copy.
 
 ### The lint
 
-clang-tidy with `.clang-tidy`, and matchers of our own
-(`tools/style_matchers`), run as Bazel actions. At the end of each BUILD file:
+clang-tidy with `.clang-tidy`, matchers of our own (`tools/style_matchers`) and
+a plugin (`tools/tidy_plugin`) for what a matcher cannot see: a macro that
+`approved_macros.txt` does not list, and a constant with a number in it that no
+comment explains. They run as Bazel actions. At the end of each BUILD file:
 
 ```starlark
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")

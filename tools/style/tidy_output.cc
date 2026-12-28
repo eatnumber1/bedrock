@@ -260,7 +260,7 @@ std::vector<std::string> HeaderFailures(std::string_view text,
 std::string ReportedMacro(const StyleFinding &finding) {
   static const absl::NoDestructor<RE2> kMacro(R"(macro '(\w+)')");
   std::string name;
-  if (finding.rule == kMacroUsageRule) {
+  if (finding.rule == kMacroUsageRule || finding.rule == kMacroDefinitionRule) {
     RE2::PartialMatch(finding.message, *kMacro, &name);
   }
   return name;

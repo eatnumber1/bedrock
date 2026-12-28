@@ -7,9 +7,11 @@ runs, for every .cc file and for the headers of a target with no .cc file,
 clang-tidy with //tools/style_matchers:tidy_config: the checked-in
 //:.clang-tidy and, as custom checks (`--experimental-custom-checks`), every
 matcher file of //tools/style_matchers:matchers, which a build action turns
-into the configuration (//tools/style:tidy_config_maker). One parse serves
-the checks and the matchers. It runs as an ordinary Bazel action: the pinned
-LLVM (@llvm_release) is the tool, the inputs are the file, its transitive headers and the toolchain's files, and
+into the configuration (//tools/style:tidy_config_maker). The plugin
+//tools/tidy_plugin (`bedrock-*`) sees what those cannot: macros and comments.
+One parse serves them all. It runs as an ordinary Bazel action: the pinned
+LLVM (@llvm_release) and the plugin are the tools, the inputs are the file, its
+transitive headers and the toolchain's files, and
 the flags are the compile action's, from cc_common (the toolchain's flags,
 the --copt flags, the rule's copts, includes and defines). So the result is
 sandboxed, hermetic and cached per file, and `bazel test --config=fast
@@ -84,6 +86,7 @@ def _tidy_action(ctx, source, flags, inputs, tools, output, config, mnemonic, me
             .add("1")
             .add(ctx.file._tidy)
             .add("--quiet")
+            .add(ctx.file._plugin, format = "--load=%s")
             .add_all(config)
             .add(source)
             .add("--")
@@ -111,7 +114,7 @@ def _aspect_impl(target, ctx):
         transitive = [cc_ctx.headers, cc_toolchain.all_files],
     )
     tools = depset(
-        [ctx.file._tidy] + ctx.files._runtime,
+        [ctx.file._tidy, ctx.file._plugin] + ctx.files._runtime,
     )
     flags = compile_flags(ctx, target, cc_toolchain, feature_configuration)
 
@@ -185,6 +188,11 @@ style_aspect = aspect(
         "_capture": attr.label(
             default = "//tools/capture",
             executable = True,
+            cfg = "exec",
+        ),
+        "_plugin": attr.label(
+            default = "//tools/tidy_plugin:tidy_plugin.so",
+            allow_single_file = True,
             cfg = "exec",
         ),
         "_runtime": attr.label_list(

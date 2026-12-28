@@ -27,6 +27,10 @@ inline constexpr std::string_view kCheckInProductionRule =
     "check_in_production";
 inline constexpr std::string_view kMacroUsageRule =
     "cppcoreguidelines-macro-usage";
+// Reports every macro but the header guards (tools/tidy_plugin); which are
+// approved is for the reader.
+inline constexpr std::string_view kMacroDefinitionRule =
+    "bedrock-macro-definition";
 
 // The directories of the exec root that are not the project's own: what other
 // modules hold and what the build makes. Everything else is ours, whatever its
@@ -83,8 +87,8 @@ std::string ParsedHeader(std::string_view path);
 std::vector<std::string> HeaderFailures(std::string_view text,
                                         std::string_view header);
 
-// The macro that `finding` of cppcoreguidelines-macro-usage names; empty for
-// any other finding.
+// The macro that `finding` of kMacroUsageRule or kMacroDefinitionRule names;
+// empty for any other finding.
 std::string ReportedMacro(const StyleFinding &finding);
 
 // The source files that have a clang-tidy output among `outputs`

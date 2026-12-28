@@ -554,6 +554,8 @@ absl::StatusOr<std::string> TidyConfig(
   RE2::GlobalReplace(&config, *kComment, "");
   if (!RE2::Replace(&config, *kChecks,
                     R"(\1\2custom-*,)"
+                    "\n"
+                    R"(\2bedrock-*,)"
                     "\n")) {
     return InvalidArgumentErrorBuilder()
            << ".clang-tidy: Checks has no `-*,` line to follow";
