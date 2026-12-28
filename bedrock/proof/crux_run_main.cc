@@ -2,7 +2,8 @@
 //
 // Runs crux-llvm (crux_run.h). The arguments are --programs=PATH,PATH,
 // --limit=DURATION, --keep=WHAT, --output=FILE for its text and
-// --measure=FILE, then `--`, the program and its own.
+// --measure=FILE, then `--`, the program and its own. For a second try also
+// --second_after=DURATION, --seeded_z3=PATH and --z3=PATH (SecondTry).
 #include <cstddef>
 #include <span>
 #include <string>
@@ -28,10 +29,10 @@ namespace {
 constexpr int kNoVerdict = 128;
 
 absl::StatusOr<int> Run(std::span<const std::string> args) {
-  ASSIGN_OR_RETURN(
-      bedrock::NamedArguments arguments,
-      bedrock::ParseNamedArguments(
-          args, {"keep", "limit", "measure", "output", "programs"}));
+  ASSIGN_OR_RETURN(bedrock::NamedArguments arguments,
+                   bedrock::ParseNamedArguments(
+                       args, {"keep", "limit", "measure", "output", "programs",
+                              "second_after", "seeded_z3", "z3"}));
   std::string output = arguments.Get("output");
   bedrock::CruxRun run = {
       .argv = arguments.rest,
@@ -41,6 +42,15 @@ absl::StatusOr<int> Run(std::span<const std::string> args) {
       !absl::ParseDuration(arguments.Get("limit"), &run.limit)) {
     return bedrock::InvalidArgumentErrorBuilder()
            << "crux_run needs a program and a --limit";
+  }
+  if (arguments.named.contains("second_after")) {
+    run.second = bedrock::SecondTry{.seeded_z3 = arguments.Get("seeded_z3"),
+                                    .z3 = arguments.Get("z3")};
+    if (!absl::ParseDuration(arguments.Get("second_after"),
+                             &run.second->after)) {
+      return bedrock::InvalidArgumentErrorBuilder()
+             << "--second_after is not a duration";
+    }
   }
   if (arguments.named.contains("keep")) run.keep = arguments.Get("keep");
   ASSIGN_OR_RETURN(bedrock::CruxOutput made, bedrock::RunCrux(run));
