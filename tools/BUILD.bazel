@@ -347,6 +347,42 @@ cc_test(
     ],
 )
 
+# docs/clang-tidy.md has a row for every check of the pinned clang-tidy, in the
+# state that .clang-tidy gives it.
+cc_test(
+    name = "clang_tidy_inventory_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["clang_tidy_inventory_test.cc"],
+    data = [
+        "//:.clang-tidy",
+        "//:docs/clang-tidy.md",
+        "@llvm_release//:bin/clang-tidy",
+        "@llvm_release//:clang-tidy",
+    ] + glob(["testdata/clang_tidy_inventory/*"]),
+    env = {
+        "CLANG_TIDY": "$(rootpath @llvm_release//:bin/clang-tidy)",
+        "CONFIG": "$(rootpath //:.clang-tidy)",
+        "INVENTORY": "$(rootpath //:docs/clang-tidy.md)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":script_test",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
 tools_refusals_test_suite(name = "refusals_test")
 
 # The end of a name of another header. Manual, because it is refused.

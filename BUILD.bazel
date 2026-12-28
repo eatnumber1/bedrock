@@ -5,6 +5,7 @@ exports_files([
     ".clang-format",
     ".clang-tidy",
     "LICENSE",
+    "docs/clang-tidy.md",
     "docs/rules/_agents.md",
     "docs/rules/index.md",
     "docs/rules/words.txt",
