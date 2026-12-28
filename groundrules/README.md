@@ -390,7 +390,7 @@ link to the build on BuildBuddy.
 ## Not here yet
 
 A few rules name a file that a project must have, such as the
-`tools/licenses.json` of [no GPL
+`tools/licenses.bzl` of [no GPL
 linking](/docs/rules/licenses/gpl-no-linking.md). Those files, and what reads
 them, are only in dcfs.
 

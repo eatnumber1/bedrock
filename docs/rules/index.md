@@ -39,8 +39,8 @@
 
 - [No AGPL, GPL or LGPL is linked into a shipped binary](/docs/rules/licenses/gpl-no-linking.md):
   A shipped binary must not link an AGPL library, a GPL library or an LGPL
-  library statically. `tools/licenses.json` must list each linked label.
-  `tools/licenses.json` must list each GPL file by the label of the GPL file. A
+  library statically. `tools/licenses.bzl` must list each linked label.
+  `tools/licenses.bzl` must list each GPL file by the label of the GPL file. A
   shipped binary may contain the start-up objects of glibc.
 - [From a header under the LGPL, only what its licence leaves unrestricted](/docs/rules/licenses/lgpl-header-layouts.md):
   A shipped binary may use an LGPL header only for a layout, a number, a short
