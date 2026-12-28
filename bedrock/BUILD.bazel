@@ -81,6 +81,22 @@ cc_library(
     ],
 )
 
+cc_test(
+    name = "whole_file_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["whole_file_test.cc"],
+    deps = [
+        ":whole_file",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A call that blocks a coroutine on purpose, with its reason (blocking.h).
 cc_library(
     name = "blocking",

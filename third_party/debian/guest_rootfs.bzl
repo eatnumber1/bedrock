@@ -23,7 +23,8 @@ def guest_rootfs(
     bash, so the packages have to have bash, and coreutils.
 
     Args:
-        name: the target's name; the image is <name>.ext4.
+        name: the target's name; the image is <name>.ext4. <name>_debian_files
+            is the tar of its packages.
         packages: the packages: "@SET//:flat" of an apt.install of
             rules_distroless with that dependency_set in the module's
             MODULE.bazel (test/other_module has one). That tar is not made: its
@@ -39,7 +40,7 @@ def guest_rootfs(
     mke2fs = own("//test/env:mke2fs")
     debugfs = own("//test/env:debugfs")
     conf = own("//third_party/e2fsprogs:mke2fs.conf")
-    files = name + "_packages"
+    files = name + "_debian_files"
     debian_files(
         name = files,
         testonly = True,
