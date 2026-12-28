@@ -176,10 +176,11 @@ _LLVM_DATA = [
 _UML_TOOLCHAIN = (
     'LD="$$tools/ld" ' +
     'HOSTCC=clang MAKE="$$tools/make" SHELL=/bin/bash ' +
-         'CONFIG_SHELL=/bin/sh ' +
-         'CC="clang --start-no-unused-arguments --ld-path=$$tools/ld ' +
-         '--end-no-unused-arguments" HOSTLDFLAGS=-static ' +
-         'KCFLAGS=-momit-leaf-frame-pointer ')
+    "CONFIG_SHELL=/bin/sh " +
+    'CC="clang --start-no-unused-arguments --ld-path=$$tools/ld ' +
+    '--end-no-unused-arguments" HOSTLDFLAGS=-static ' +
+    "KCFLAGS=-momit-leaf-frame-pointer "
+)
 
 # A kernel script that starts with `#!` and is executable is run by the kernel
 # itself, through the interpreter it names: `#!/usr/bin/perl` is the tree's
@@ -219,13 +220,59 @@ done
 # The tools the kernel build runs: each must resolve to a declared input of
 # the action (a path under external/), never to the executor image's.
 _USED = [
-    "ar", "as", "awk", "basename", "cat", "chmod", "clang", "cmp", "cp", "cut",
-    "date", "dirname", "echo", "env", "expr", "false", "find", "flex",
-    "getconf", "grep", "gzip", "head", "ld", "ln", "ls", "make", "mkdir",
-    "mktemp", "mv", "nm", "nproc", "objcopy", "patch", "perl", "printf",
+    "ar",
+    "as",
+    "awk",
+    "basename",
+    "cat",
+    "chmod",
+    "clang",
+    "cmp",
+    "cp",
+    "cut",
+    "date",
+    "dirname",
+    "echo",
+    "env",
+    "expr",
+    "false",
+    "find",
+    "flex",
+    "getconf",
+    "grep",
+    "gzip",
+    "head",
+    "ld",
+    "ln",
+    "ls",
+    "make",
+    "mkdir",
+    "mktemp",
+    "mv",
+    "nm",
+    "nproc",
+    "objcopy",
+    "patch",
+    "perl",
+    "printf",
     "readlink",
-    "rm", "rmdir", "sed", "sha1sum", "sort", "tail", "tar", "tee", "test",
-    "touch", "tr", "true", "uname", "uniq", "wc", "xargs", "xz",
+    "rm",
+    "rmdir",
+    "sed",
+    "sha1sum",
+    "sort",
+    "tail",
+    "tar",
+    "tee",
+    "test",
+    "touch",
+    "tr",
+    "true",
+    "uname",
+    "uniq",
+    "wc",
+    "xargs",
+    "xz",
 ]
 
 # The wrappers the actions' tools are (a wrapper is a `:NAME` target of the
@@ -252,8 +299,20 @@ _KBUILD_TOOLS = [t for t in _USED if t != "clang"] + ["bc", "bison", "m4"]
 # of ours (the repository's Python freeze does not apply), and nothing else
 # uses it: no guest tree, no other host tool, no UML kernel (still absent).
 _ABSENT = [
-    "bindgen", "c++", "cc", "g++", "git", "ld.bfd", "ld.gold", "objdump",
-    "pahole", "python3", "ranlib", "readelf", "rustc", "strip",
+    "bindgen",
+    "c++",
+    "cc",
+    "g++",
+    "git",
+    "ld.bfd",
+    "ld.gold",
+    "objdump",
+    "pahole",
+    "python3",
+    "ranlib",
+    "readelf",
+    "rustc",
+    "strip",
 ]
 
 def linux_kernel(
@@ -310,6 +369,7 @@ def linux_kernel(
         kbuild would make twice at once.
       visibility: of every target.
     """
+
     # The environment of every action: what its PATH reaches is exactly the
     # pinned clang's directory and the kbuild wrappers.
     make = ('make -s -C "$$src" O="$$work/build" ARCH=%s ' % arch +
@@ -317,6 +377,7 @@ def linux_kernel(
     env = _ENV.replace("__KBUILD__", kbuild)
     prologue = (env + _UNPACK.format(tarball = tarball) + _DEFANG +
                 (setup + "\n" if setup else ""))
+
     # A genrule's tools bring no runfiles, and a wrapper finds its tree beside
     # it, in its own (the exec) configuration: the tree is a tool as well.
     kbuild_root = kbuild + ":trixie_host_tree"
@@ -352,7 +413,7 @@ def linux_kernel(
         cmd = (prologue + _CHECK + apply_patches +
                'mkdir "$$work/build"\n' +
                'cp $(location :%s_config) "$$work/build/.config"\n' % name +
-               make + 'olddefconfig\n' +
+               make + "olddefconfig\n" +
                'check_fragments "$$work/build/.config" %s\n' % frags +
                make + ("-j1" if one_job else '-j"$$(nproc)"') +
                " %s\n" % make_target +
@@ -394,43 +455,43 @@ def linux_kernel(
                # repository's files wherever --repo_contents_cache says, not
                # under external/REPO; write each back under external/REPO so
                # that "declared" does not depend on that cache's location.
-               'map=\n' +
+               "map=\n" +
                'for d in "$$exec_root"/external/*; do\n' +
                '  map="$$map"$$\'\\n\'"s|^$$(readlink -f "$$d")/|$$d/|"\n' +
-               'done\n' +
-               '{\n' +
+               "done\n" +
+               "{\n" +
                _SHEBANGS +
-               'for tool in %s; do\n' % " ".join(_USED + extra_used) +
+               "for tool in %s; do\n" % " ".join(_USED + extra_used) +
                '  echo "used $$tool $$(type -P "$$tool" || true)"\n' +
-               'done\n' +
-               '(IFS=:; for dir in $$PATH; do\n' +
+               "done\n" +
+               "(IFS=:; for dir in $$PATH; do\n" +
                '  echo "$$(readlink -f "$$dir")/" |\n' +
                '    sed -e "$$map" -e "s|^|path |" -e "s|/$$||"\n' +
-               'done)\n' +
+               "done)\n" +
                # Whether what programs name by these paths is the tree's.
-               'tree=$(execpath %s)\n' % kbuild_root +
-               'for file in bash sh env; do\n' +
-               '  for path in /bin/$$file /usr/bin/$$file; do\n' +
+               "tree=$(execpath %s)\n" % kbuild_root +
+               "for file in bash sh env; do\n" +
+               "  for path in /bin/$$file /usr/bin/$$file; do\n" +
                '    if [ "$$path" -ef "$$tree/usr/bin/$$file" ]; then\n' +
                '      echo "root $$path tree"\n' +
-               '    else\n' +
+               "    else\n" +
                '      echo "root $$path machine"\n' +
-               '    fi\n' +
-               '  done\n' +
-               'done\n' +
-               'for exe in clang ld.lld; do\n' +
+               "    fi\n" +
+               "  done\n" +
+               "done\n" +
+               "for exe in clang ld.lld; do\n" +
                '  LD_DEBUG=libs "$$llvm/$$exe" --version 2>&1 >/dev/null |\n' +
                '    sed -n "s|.*calling init: \\(/.*\\)|\\1|p" |\n' +
                '    sed -e "$$map" -e "s|^|loaded $$exe |"\n' +
-               'done\n' +
-               'for tool in %s; do\n' % " ".join([t for t in _ABSENT if t not in extra_used]) +
+               "done\n" +
+               "for tool in %s; do\n" % " ".join([t for t in _ABSENT if t not in extra_used]) +
                '  if command -v "$$tool" >/dev/null; then\n' +
                '    echo "absent $$tool found"\n' +
-               '  else\n' +
+               "  else\n" +
                '    echo "absent $$tool absent"\n' +
-               '  fi\n' +
-               'done\n' +
-               '} >$@\n'),
+               "  fi\n" +
+               "done\n" +
+               "} >$@\n"),
         tools = tools,
         visibility = visibility,
     )
@@ -462,12 +523,12 @@ def uml_kernel(name, tarball, config_fragments, patches = [], visibility = None)
 # headers and compile commands do not need: `install`, libelf, pahole).
 _PREPARE_ARGS = (
     'LLVM=1 HOSTCC=clang MAKE="$$tools/make" SHELL=/bin/bash ' +
-    'CONFIG_SHELL=/bin/sh HOSTLDFLAGS=-static '
+    "CONFIG_SHELL=/bin/sh HOSTLDFLAGS=-static "
 )
 
 # What `make prepare` and the compiles also get: the options whose tools the
 # headers and compile commands do not need.
-_PREPARE_OFF = 'CONFIG_OBJTOOL= CONFIG_DEBUG_INFO_BTF= '
+_PREPARE_OFF = "CONFIG_OBJTOOL= CONFIG_DEBUG_INFO_BTF= "
 
 def _own(label):
     """The label of a target that this file names, from any module's package."""

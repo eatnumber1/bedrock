@@ -8,11 +8,11 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 load(":bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load(":crux.bzl", "TARGETS", "Z3", "crux_module", "crux_run")
 load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "planted", "proof")
 load(":verdict_test.bzl", "verdict_test")
-load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
 package(default_testonly = True)
 
@@ -344,8 +344,8 @@ cc_library(
 
 cc_binary(
     name = "crux_module",
-    features = STATIC_PROGRAM,
     srcs = ["crux_module_main.cc"],
+    features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
         ":crux_module_lib",
@@ -430,8 +430,8 @@ cc_library(
 
 cc_binary(
     name = "crux_run",
-    features = STATIC_PROGRAM,
     srcs = ["crux_run_main.cc"],
+    features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
         ":crux_run_lib",
@@ -503,8 +503,8 @@ cc_library(
 
 cc_binary(
     name = "replaced_names",
-    features = STATIC_PROGRAM,
     srcs = ["replaced_names_main.cc"],
+    features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
         ":replaced_names_lib",
@@ -817,8 +817,8 @@ cc_library(
         cc_library(
             name = "other_checks_%s_lib" % name,
             srcs = ["proof_only/harness_other_checks.cc"],
-            tags = NOT_BUILT_NATIVELY,
             local_defines = ["BEDROCK_PROOF"],
+            tags = NOT_BUILT_NATIVELY,
             deps = [
                 ":proved_test",
                 "@googletest//:gtest",
@@ -848,7 +848,10 @@ cc_library(
         verdict_test(
             "other_checks_%s_canary_test" % name,
             "other_checks_" + name,
-            ["found", what],
+            [
+                "found",
+                what,
+            ],
         ),
     )
     for name, entry, what in [
@@ -865,8 +868,8 @@ cc_library(
         cc_library(
             name = "errno_refusals_%s_lib" % name,
             srcs = ["proof_only/harness_errno_refusals.cc"],
-            tags = NOT_BUILT_NATIVELY,
             local_defines = ["BEDROCK_PROOF"],
+            tags = NOT_BUILT_NATIVELY,
             deps = [
                 ":proved_test",
                 "//bedrock:status",
@@ -900,7 +903,10 @@ cc_library(
         verdict_test(
             "errno_refusals_%s_canary_test" % name,
             "errno_refusals_" + name,
-            ["found", "'%s'" % what],
+            [
+                "found",
+                "'%s'" % what,
+            ],
         ),
     )
     for name, entry, what in [

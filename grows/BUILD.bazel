@@ -12,6 +12,7 @@ cc_library(
     hdrs = ["grows.h"],
     visibility = ["//visibility:public"],
     deps = [
+        "//bedrock:status",
         "//weakens:command_runner",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
@@ -19,7 +20,6 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "//bedrock:status",
     ],
 )
 
@@ -30,12 +30,12 @@ cc_library(
     hdrs = ["grows_cli.h"],
     deps = [
         ":grows",
+        "//bedrock:syscalls",
         "//weakens:command_runner",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "//bedrock:syscalls",
     ],
 )
 
@@ -47,6 +47,8 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":grows_cli",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "//weakens:process_runner",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
@@ -56,8 +58,6 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
     ],
 )
 
@@ -70,6 +70,11 @@ cc_test(
     data = [":grows_tool"],
     linkstatic = True,
     deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
         "//weakens:command_runner",
         "//weakens:process_runner",
         "@absl//absl/status",
@@ -78,11 +83,6 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "//bedrock:backing_syscalls",
-        "//bedrock:span_of",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
-        "//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
     ],
 )
@@ -95,6 +95,7 @@ cc_test(
     deps = [
         ":grows",
         ":grows_cli",
+        "//bedrock/testonly:assert_ok_and_assign",
         "//weakens:command_runner",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
@@ -102,7 +103,6 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

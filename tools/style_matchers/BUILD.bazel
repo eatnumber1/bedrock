@@ -44,8 +44,8 @@ string_flag(
 run_program(
     name = "tidy_config",
     srcs = [
-        ":matchers",
         ":clang_tidy_config",
+        ":matchers",
         "//tools:raw_syscalls_names.txt",
     ],
     outs = ["tidy_config.yaml"],
@@ -111,7 +111,6 @@ filegroup(
 cc_library(
     name = "matcher_fixtures",
     testonly = 1,
-    copts = FIXTURE_COPTS,
     srcs = glob(
         [
             "*_bad.cc",
@@ -129,10 +128,13 @@ cc_library(
             "flags_outside_main_paths/dcfs/header_main.cc",
         ],
     ),
+    copts = FIXTURE_COPTS,
+    visibility = ["//visibility:public"],
     deps = [
         ":coroutines_fixture",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:log_severity",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
@@ -140,7 +142,6 @@ cc_library(
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/container:node_hash_map",
         "@absl//absl/flags:flag",
-        "@absl//absl/base:no_destructor",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/functional:function_ref",
         "@absl//absl/log",
@@ -154,15 +155,14 @@ cc_library(
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
     ],
-    visibility = ["//visibility:public"],
 )
 
 # ringwork's `co` as the checks of coroutines know it, and wrappers of bedrock.
 cc_library(
     name = "coroutines_fixture",
     testonly = 1,
-    copts = FIXTURE_COPTS,
     hdrs = ["testonly/coroutines.h"],
+    copts = FIXTURE_COPTS,
     visibility = ["//tools/blocking/testonly:__pkg__"],
     deps = [
         "//bedrock:blocking",
@@ -177,9 +177,9 @@ cc_library(
 cc_binary(
     name = "matcher_fixture_programs",
     testonly = 1,
+    srcs = ["flags_outside_main_good.cc"],
     # ABSL_FLAG is a global with a constructor.
     copts = ["-Wno-global-constructors"],
-    srcs = ["flags_outside_main_good.cc"],
     deps = ["@absl//absl/flags:flag"],
 )
 
@@ -197,15 +197,15 @@ cc_binary(
 cc_binary(
     name = "matcher_fixture_header_main",
     testonly = 1,
+    srcs = [
+        "flags_outside_main_paths/dcfs/header_main.cc",
+        "testonly/flags_outside_main_entry.h",
+    ],
     copts = [
         # ABSL_FLAG is a global with a constructor.
         "-Wno-global-constructors",
         # The main is defined and declared nowhere.
         "-Wno-missing-prototypes",
-    ],
-    srcs = [
-        "flags_outside_main_paths/dcfs/header_main.cc",
-        "testonly/flags_outside_main_entry.h",
     ],
     deps = ["@absl//absl/flags:flag"],
 )
@@ -217,11 +217,11 @@ cc_binary(
 cc_library(
     name = "tidy_fixtures",
     testonly = 1,
-    copts = FIXTURE_COPTS + ["-Wno-misleading-indentation"],
     srcs = [
         "tidy_bad.cc",
         "tidy_good.cc",
     ],
+    copts = FIXTURE_COPTS + ["-Wno-misleading-indentation"],
     deps = [":coroutines_fixture"],
 )
 

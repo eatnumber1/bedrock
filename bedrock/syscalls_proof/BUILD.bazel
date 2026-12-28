@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+
 # The proofs of the system call wrappers (//bedrock:syscalls and what is built
 # on it) over stand-ins for the C library (libc_stubs.cc): each failure comes
 # back with its errno, each descriptor is closed once, and each argument reaches
 # the call.
 load("//bedrock/proof:proved_test.bzl", "planted", "proof")
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
-load(":libc_rewrite.bzl", "libc_rewrite")
 load("//tools:style_checks.bzl", "style_findings_here")
+load(":libc_rewrite.bzl", "libc_rewrite")
 
 package(default_testonly = True)
 
@@ -196,304 +198,364 @@ OUTCOMES = {
         ],
     )
     for name, test, plants in [
-        ("transfers", "Transfers", [
-            (
-                "read_from_the_start",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "::pread(FdAccess::Get(fd), buf, count, offset)",
-                "::pread(FdAccess::Get(fd), buf, count, offset / 2)",
-            ),
-            (
-                "all_that_was_asked_for",
-                "static_cast<int64_t>(*answer) == g_libc.answer",
-                "    return ErrnoToStatus(errno, \"pread\");\n" +
-                "  }\n" +
-                "  return nbytes;",
-                "    return ErrnoToStatus(errno, \"pread\");\n" +
-                "  }\n" +
-                "  return count;",
-            ),
-        ]),
-        ("descriptors", "Descriptors", [
-            (
-                "a_tree_left_open_to_programs",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "flags | OPEN_TREE_CLOEXEC",
-                "flags",
-            ),
-            (
-                "one_left_open",
-                "g_libc.closes == static_cast<int>(ok)",
-                "\"fsopen(\", EscapeBytes(fsname), \")\"));\n" +
-                "  }\n" +
-                "  return FdAccess::Wrap(new_fd);",
-                "\"fsopen(\", EscapeBytes(fsname), \")\"));\n" +
-                "  }\n" +
-                "  return FileDescriptor();",
-            ),
-            (
-                "another_descriptor",
-                "g_libc.closed == g_libc.answer",
-                "\"pidfd_open(\", pid, \")\"));\n" +
-                "  }\n" +
-                "  return FdAccess::Wrap(fd);",
-                "\"pidfd_open(\", pid, \")\"));\n" +
-                "  }\n" +
-                "  return FdAccess::Wrap(pid);",
-            ),
-        ]),
-        ("changes_by_descriptor", "ChangesByDescriptor", [
-            (
-                "a_failed_sync_is_done",
-                "StatusToErrno(status) == g_libc.error",
-                "  if (::fsync(FdAccess::Get(fd)) == -1) {",
-                "  if (::fsync(FdAccess::Get(fd)) == 1) {",
-            ),
-            (
-                "synced_twice",
-                "g_libc.calls == 1",
-                "  if (::fdatasync(FdAccess::Get(fd)) == -1) {",
-                "  ::fdatasync(FdAccess::Get(fd));\n" +
-                "  if (::fdatasync(FdAccess::Get(fd)) == -1) {",
-            ),
-            (
-                "the_callers_descriptor_closed",
-                "g_libc.closes == 0",
-                "  if (::syncfs(FdAccess::Get(fd)) == -1) {",
-                "  bool failed = ::syncfs(FdAccess::Get(fd)) == -1;\n" +
-                "  ::close(FdAccess::Get(fd));\n" +
-                "  if (failed) {",
-            ),
-            (
-                "the_key_as_the_value",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "                 std::string(value).c_str(), 0) == -1) {",
-                "                 std::string(key).c_str(), 0) == -1) {",
-            ),
-        ]),
-        ("changes_by_name", "ChangesByName", [
-            (
-                "a_link_to_itself",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "::symlink(target_str.c_str(), linkpath_str.c_str())",
-                "::symlink(linkpath_str.c_str(), linkpath_str.c_str())",
-            ),
-        ]),
-        ("facts", "Facts", [
-            (
-                "a_failed_stat_is_a_file",
-                "StatusToErrno(status) == g_libc.error",
-                "if (ret == -1) return ErrnoToStatus(errno, \"fstat\");",
-                "if (ret == -2) return ErrnoToStatus(errno, \"fstat\");",
-            ),
-            (
-                "nothing_of_the_filesystem",
-                "first == g_libc.filled",
-                "return ErrnoToStatus(errno, \"fstatfs\");\n" +
-                "  return buf;",
-                "return ErrnoToStatus(errno, \"fstatfs\");\n" +
-                "  return decltype(buf){};",
-            ),
-        ]),
-        ("waits", "Waits", [
-            (
-                "the_errno_that_no_call_set",
-                "StatusToErrno(status) == g_libc.error",
-                "  int rc = ::pthread_sigmask(how, &set, nullptr);\n" +
-                "  if (rc != 0) {\n" +
-                "    return ErrnoToStatus(rc,",
-                "  int rc = ::pthread_sigmask(how, &set, nullptr);\n" +
-                "  if (rc != 0) {\n" +
-                "    return ErrnoToStatus(errno,",
-            ),
-        ]),
-        ("poll", "Poll", [
-            (
-                "asked_for_is_ready",
-                "answered",
-                "static_cast<short>(0) : pfd.revents;",
-                "static_cast<short>(0) : events;",
-            ),
-            (
-                "one_is_ready",
-                "static_cast<int64_t>(*answer) == g_libc.answer",
-                "fds[i].revents = polled[i].revents;\n" +
-                "  return n;",
-                "fds[i].revents = polled[i].revents;\n" +
-                "  return n == 0 ? 0 : 1;",
-            ),
-            (
-                "no_word_of_which",
-                "of_both == g_libc.filled",
-                "fds[i].revents = polled[i].revents;",
-                "fds[i].revents = 0;",
-            ),
-        ]),
-        ("pairs", "Pairs", [
-            (
-                "one_twice",
-                "g_libc.closed == ExpectedEnd(second)",
-                "FdAccess::Wrap(fds[1])",
-                "FdAccess::Wrap(fds[0])",
-            ),
-        ]),
-        ("of_the_process", "OfTheProcess", [
-            (
-                "the_saved_user_kept",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "::setresuid(real, effective, saved)",
-                "::setresuid(real, effective, saved / 2)",
-            ),
-            (
-                "every_thread_for_one",
-                "g_libc.last.function == expected.function",
-                "::syscall(SYS_setresgid, real, effective, saved)",
-                "::setresgid(real, effective, saved)",
-            ),
-            (
-                "mapped_where_asked",
-                "std::bit_cast<int64_t>(*mapped) == g_libc.answer",
-                "  return mapped;",
-                "  return std::bit_cast<void *>(std::bit_cast<uint64_t>(mapped) + 1);",
-            ),
-            (
-                "always_the_default",
-                "std::bit_cast<uint64_t>(*handler) == g_libc.filled",
-                "  return action.sa_handler;",
-                "  return SIG_DFL;",
-            ),
-            (
-                "the_flags_for_the_protection",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "::mmap(addr, length, prot, flags,",
-                "::mmap(addr, length, flags, prot,",
-            ),
-        ]),
-        ("opened_by_others", "OpenedByOthers", [
-            (
-                "beyond_the_root",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "                         .resolve = resolve};",
-                "                         .resolve = resolve / 2};",
-            ),
-            (
-                "the_mount_for_its_superblock",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "Statmount(mnt_id, STATMOUNT_SB_BASIC, result)",
-                "Statmount(mnt_id, STATMOUNT_MNT_BASIC, result)",
-            ),
-            (
-                "the_superblocks_flags_twice",
-                "*mount == g_libc.filled",
-                "  return result.mnt_attr;",
-                "  return result.sb_flags;",
-            ),
-            (
-                "the_mounts_flags_for_the_superblocks",
-                "*superblock == g_libc.superblock",
-                "  return result.sb_flags;",
-                "  return static_cast<uint32_t>(result.mnt_attr);",
-            ),
-            (
-                "the_pattern_kept",
-                "pattern.front() == name",
-                "int fd = ::mkostemp(pattern.data(), O_CLOEXEC);",
-                "int fd = ::mkostemp(std::string(pattern).data(), O_CLOEXEC);",
-            ),
-        ]),
-        ("texts", "Texts", [
-            (
-                "the_target_with_what_follows",
-                "text->size() == wanted.size()",
-                "return std::string(target.data(), static_cast<size_t>(n));",
-                "return std::string(target.data(), 2);",
-            ),
-            (
-                "the_pattern_for_the_name",
-                "(*text)[i] == wanted[i]",
-                "\"mkdtemp(\", EscapeBytes(pattern), \")\"));\n" +
-                "  }\n" +
-                "  return name;",
-                "\"mkdtemp(\", EscapeBytes(pattern), \")\"));\n" +
-                "  }\n" +
-                "  return std::string(pattern);",
-            ),
-            (
-                "a_directory_with_its_nul",
-                "text->size() == wanted.size()",
-                "  std::string result(cwd);",
-                "  std::string result(cwd, 1);",
-            ),
-        ]),
-        ("messages", "Messages", [
-            (
-                "a_cut_message_taken",
-                "absl::IsDataLoss(message.status())",
-                "(message.msg_flags & MSG_CTRUNC) != 0 ||",
-                "",
-            ),
-            (
-                "one_too_many_not_closed",
-                "g_libc.closes == static_cast<int>(received)",
-                "    fds.push_back(FdAccess::Wrap(Load<int>(data)));",
-                "    if (fds.empty()) fds.push_back(FdAccess::Wrap(Load<int>(data)));",
-            ),
-            (
-                "the_whole_buffer",
-                "static_cast<int64_t>(message->size) == g_libc.answer",
-                "received.size = static_cast<size_t>(count);",
-                "received.size = buffer.size();",
-            ),
-            (
-                "open_to_programs",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "&message, MSG_CMSG_CLOEXEC);",
-                "&message, 0);",
-            ),
-            (
-                "the_descriptor_left_out",
-                "message->fds.size() == received",
-                "    fds.push_back(FdAccess::Wrap(Load<int>(data)));",
-                "    if (data.empty()) fds.push_back(FdAccess::Wrap(Load<int>(data)));",
-            ),
-        ]),
-        ("sent", "Sent", [
-            (
-                "the_first_twice",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "      room = room.subspan(sizeof(int));\n",
-                "",
-            ),
-        ]),
-        ("signals", "Signals", [
-            (
-                "a_part_of_a_signal",
-                "signal.ok() == whole",
-                "  RET_CHECK_EQ(n, static_cast<ssize_t>(sizeof(info)));\n",
-                "",
-            ),
-            (
-                "another_field",
-                "AsNumber(*signal) == g_libc.filled",
-                "static_cast<int>(info.ssi_signo)",
-                "info.ssi_errno",
-            ),
-        ]),
-        ("close", "Close", [
-            (
-                "closed_twice",
-                "g_libc.closes == 1",
-                "  int fd_i = FdAccess::Release(std::move(fd));",
-                "  int fd_i = FdAccess::Release(std::move(fd));\n" +
-                "  ::close(fd_i);",
-            ),
-            (
-                "a_failed_close_is_done",
-                "StatusToErrno(closed) == g_libc.close_error",
-                "  if (::close(fd_i) == -1) {",
-                "  if (::close(fd_i) == 1) {",
-            ),
-        ]),
+        (
+            "transfers",
+            "Transfers",
+            [
+                (
+                    "read_from_the_start",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "::pread(FdAccess::Get(fd), buf, count, offset)",
+                    "::pread(FdAccess::Get(fd), buf, count, offset / 2)",
+                ),
+                (
+                    "all_that_was_asked_for",
+                    "static_cast<int64_t>(*answer) == g_libc.answer",
+                    "    return ErrnoToStatus(errno, \"pread\");\n" +
+                    "  }\n" +
+                    "  return nbytes;",
+                    "    return ErrnoToStatus(errno, \"pread\");\n" +
+                    "  }\n" +
+                    "  return count;",
+                ),
+            ],
+        ),
+        (
+            "descriptors",
+            "Descriptors",
+            [
+                (
+                    "a_tree_left_open_to_programs",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "flags | OPEN_TREE_CLOEXEC",
+                    "flags",
+                ),
+                (
+                    "one_left_open",
+                    "g_libc.closes == static_cast<int>(ok)",
+                    "\"fsopen(\", EscapeBytes(fsname), \")\"));\n" +
+                    "  }\n" +
+                    "  return FdAccess::Wrap(new_fd);",
+                    "\"fsopen(\", EscapeBytes(fsname), \")\"));\n" +
+                    "  }\n" +
+                    "  return FileDescriptor();",
+                ),
+                (
+                    "another_descriptor",
+                    "g_libc.closed == g_libc.answer",
+                    "\"pidfd_open(\", pid, \")\"));\n" +
+                    "  }\n" +
+                    "  return FdAccess::Wrap(fd);",
+                    "\"pidfd_open(\", pid, \")\"));\n" +
+                    "  }\n" +
+                    "  return FdAccess::Wrap(pid);",
+                ),
+            ],
+        ),
+        (
+            "changes_by_descriptor",
+            "ChangesByDescriptor",
+            [
+                (
+                    "a_failed_sync_is_done",
+                    "StatusToErrno(status) == g_libc.error",
+                    "  if (::fsync(FdAccess::Get(fd)) == -1) {",
+                    "  if (::fsync(FdAccess::Get(fd)) == 1) {",
+                ),
+                (
+                    "synced_twice",
+                    "g_libc.calls == 1",
+                    "  if (::fdatasync(FdAccess::Get(fd)) == -1) {",
+                    "  ::fdatasync(FdAccess::Get(fd));\n" +
+                    "  if (::fdatasync(FdAccess::Get(fd)) == -1) {",
+                ),
+                (
+                    "the_callers_descriptor_closed",
+                    "g_libc.closes == 0",
+                    "  if (::syncfs(FdAccess::Get(fd)) == -1) {",
+                    "  bool failed = ::syncfs(FdAccess::Get(fd)) == -1;\n" +
+                    "  ::close(FdAccess::Get(fd));\n" +
+                    "  if (failed) {",
+                ),
+                (
+                    "the_key_as_the_value",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "                 std::string(value).c_str(), 0) == -1) {",
+                    "                 std::string(key).c_str(), 0) == -1) {",
+                ),
+            ],
+        ),
+        (
+            "changes_by_name",
+            "ChangesByName",
+            [
+                (
+                    "a_link_to_itself",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "::symlink(target_str.c_str(), linkpath_str.c_str())",
+                    "::symlink(linkpath_str.c_str(), linkpath_str.c_str())",
+                ),
+            ],
+        ),
+        (
+            "facts",
+            "Facts",
+            [
+                (
+                    "a_failed_stat_is_a_file",
+                    "StatusToErrno(status) == g_libc.error",
+                    "if (ret == -1) return ErrnoToStatus(errno, \"fstat\");",
+                    "if (ret == -2) return ErrnoToStatus(errno, \"fstat\");",
+                ),
+                (
+                    "nothing_of_the_filesystem",
+                    "first == g_libc.filled",
+                    "return ErrnoToStatus(errno, \"fstatfs\");\n" +
+                    "  return buf;",
+                    "return ErrnoToStatus(errno, \"fstatfs\");\n" +
+                    "  return decltype(buf){};",
+                ),
+            ],
+        ),
+        (
+            "waits",
+            "Waits",
+            [
+                (
+                    "the_errno_that_no_call_set",
+                    "StatusToErrno(status) == g_libc.error",
+                    "  int rc = ::pthread_sigmask(how, &set, nullptr);\n" +
+                    "  if (rc != 0) {\n" +
+                    "    return ErrnoToStatus(rc,",
+                    "  int rc = ::pthread_sigmask(how, &set, nullptr);\n" +
+                    "  if (rc != 0) {\n" +
+                    "    return ErrnoToStatus(errno,",
+                ),
+            ],
+        ),
+        (
+            "poll",
+            "Poll",
+            [
+                (
+                    "asked_for_is_ready",
+                    "answered",
+                    "static_cast<short>(0) : pfd.revents;",
+                    "static_cast<short>(0) : events;",
+                ),
+                (
+                    "one_is_ready",
+                    "static_cast<int64_t>(*answer) == g_libc.answer",
+                    "fds[i].revents = polled[i].revents;\n" +
+                    "  return n;",
+                    "fds[i].revents = polled[i].revents;\n" +
+                    "  return n == 0 ? 0 : 1;",
+                ),
+                (
+                    "no_word_of_which",
+                    "of_both == g_libc.filled",
+                    "fds[i].revents = polled[i].revents;",
+                    "fds[i].revents = 0;",
+                ),
+            ],
+        ),
+        (
+            "pairs",
+            "Pairs",
+            [
+                (
+                    "one_twice",
+                    "g_libc.closed == ExpectedEnd(second)",
+                    "FdAccess::Wrap(fds[1])",
+                    "FdAccess::Wrap(fds[0])",
+                ),
+            ],
+        ),
+        (
+            "of_the_process",
+            "OfTheProcess",
+            [
+                (
+                    "the_saved_user_kept",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "::setresuid(real, effective, saved)",
+                    "::setresuid(real, effective, saved / 2)",
+                ),
+                (
+                    "every_thread_for_one",
+                    "g_libc.last.function == expected.function",
+                    "::syscall(SYS_setresgid, real, effective, saved)",
+                    "::setresgid(real, effective, saved)",
+                ),
+                (
+                    "mapped_where_asked",
+                    "std::bit_cast<int64_t>(*mapped) == g_libc.answer",
+                    "  return mapped;",
+                    "  return std::bit_cast<void *>(std::bit_cast<uint64_t>(mapped) + 1);",
+                ),
+                (
+                    "always_the_default",
+                    "std::bit_cast<uint64_t>(*handler) == g_libc.filled",
+                    "  return action.sa_handler;",
+                    "  return SIG_DFL;",
+                ),
+                (
+                    "the_flags_for_the_protection",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "::mmap(addr, length, prot, flags,",
+                    "::mmap(addr, length, flags, prot,",
+                ),
+            ],
+        ),
+        (
+            "opened_by_others",
+            "OpenedByOthers",
+            [
+                (
+                    "beyond_the_root",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "                         .resolve = resolve};",
+                    "                         .resolve = resolve / 2};",
+                ),
+                (
+                    "the_mount_for_its_superblock",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "Statmount(mnt_id, STATMOUNT_SB_BASIC, result)",
+                    "Statmount(mnt_id, STATMOUNT_MNT_BASIC, result)",
+                ),
+                (
+                    "the_superblocks_flags_twice",
+                    "*mount == g_libc.filled",
+                    "  return result.mnt_attr;",
+                    "  return result.sb_flags;",
+                ),
+                (
+                    "the_mounts_flags_for_the_superblocks",
+                    "*superblock == g_libc.superblock",
+                    "  return result.sb_flags;",
+                    "  return static_cast<uint32_t>(result.mnt_attr);",
+                ),
+                (
+                    "the_pattern_kept",
+                    "pattern.front() == name",
+                    "int fd = ::mkostemp(pattern.data(), O_CLOEXEC);",
+                    "int fd = ::mkostemp(std::string(pattern).data(), O_CLOEXEC);",
+                ),
+            ],
+        ),
+        (
+            "texts",
+            "Texts",
+            [
+                (
+                    "the_target_with_what_follows",
+                    "text->size() == wanted.size()",
+                    "return std::string(target.data(), static_cast<size_t>(n));",
+                    "return std::string(target.data(), 2);",
+                ),
+                (
+                    "the_pattern_for_the_name",
+                    "(*text)[i] == wanted[i]",
+                    "\"mkdtemp(\", EscapeBytes(pattern), \")\"));\n" +
+                    "  }\n" +
+                    "  return name;",
+                    "\"mkdtemp(\", EscapeBytes(pattern), \")\"));\n" +
+                    "  }\n" +
+                    "  return std::string(pattern);",
+                ),
+                (
+                    "a_directory_with_its_nul",
+                    "text->size() == wanted.size()",
+                    "  std::string result(cwd);",
+                    "  std::string result(cwd, 1);",
+                ),
+            ],
+        ),
+        (
+            "messages",
+            "Messages",
+            [
+                (
+                    "a_cut_message_taken",
+                    "absl::IsDataLoss(message.status())",
+                    "(message.msg_flags & MSG_CTRUNC) != 0 ||",
+                    "",
+                ),
+                (
+                    "one_too_many_not_closed",
+                    "g_libc.closes == static_cast<int>(received)",
+                    "    fds.push_back(FdAccess::Wrap(Load<int>(data)));",
+                    "    if (fds.empty()) fds.push_back(FdAccess::Wrap(Load<int>(data)));",
+                ),
+                (
+                    "the_whole_buffer",
+                    "static_cast<int64_t>(message->size) == g_libc.answer",
+                    "received.size = static_cast<size_t>(count);",
+                    "received.size = buffer.size();",
+                ),
+                (
+                    "open_to_programs",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "&message, MSG_CMSG_CLOEXEC);",
+                    "&message, 0);",
+                ),
+                (
+                    "the_descriptor_left_out",
+                    "message->fds.size() == received",
+                    "    fds.push_back(FdAccess::Wrap(Load<int>(data)));",
+                    "    if (data.empty()) fds.push_back(FdAccess::Wrap(Load<int>(data)));",
+                ),
+            ],
+        ),
+        (
+            "sent",
+            "Sent",
+            [
+                (
+                    "the_first_twice",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "      room = room.subspan(sizeof(int));\n",
+                    "",
+                ),
+            ],
+        ),
+        (
+            "signals",
+            "Signals",
+            [
+                (
+                    "a_part_of_a_signal",
+                    "signal.ok() == whole",
+                    "  RET_CHECK_EQ(n, static_cast<ssize_t>(sizeof(info)));\n",
+                    "",
+                ),
+                (
+                    "another_field",
+                    "AsNumber(*signal) == g_libc.filled",
+                    "static_cast<int>(info.ssi_signo)",
+                    "info.ssi_errno",
+                ),
+            ],
+        ),
+        (
+            "close",
+            "Close",
+            [
+                (
+                    "closed_twice",
+                    "g_libc.closes == 1",
+                    "  int fd_i = FdAccess::Release(std::move(fd));",
+                    "  int fd_i = FdAccess::Release(std::move(fd));\n" +
+                    "  ::close(fd_i);",
+                ),
+                (
+                    "a_failed_close_is_done",
+                    "StatusToErrno(closed) == g_libc.close_error",
+                    "  if (::close(fd_i) == -1) {",
+                    "  if (::close(fd_i) == 1) {",
+                ),
+            ],
+        ),
     ]
 ]
 
@@ -580,127 +642,155 @@ cc_test(
         ],
     )
     for name, test, plants in [
-        ("twins", "Twins", [
-            (
-                "half_the_offset",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "return syscalls::pread(fd, buf, count, offset);",
-                "return syscalls::pread(fd, buf, count, offset / 2);",
-            ),
-            (
-                "a_read_that_writes",
-                "g_libc.last.function == expected.function",
-                "return syscalls::readv(fd, iov, iovcnt);",
-                "return syscalls::writev(fd, iov, iovcnt);",
-            ),
-        ]),
-        ("twins_that_change", "TwinsThatChange", [
-            (
-                "the_link_turned_round",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "syscalls::linkat(olddirfd, oldpath, newdirfd, newpath, flags)",
-                "syscalls::linkat(newdirfd, newpath, olddirfd, oldpath, flags)",
-            ),
-            (
-                "waits_for_the_first_byte",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "std::numeric_limits<int64_t>::max() - 1,",
-                "0,",
-            ),
-            (
-                "written_and_not_waited_for",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "SYNC_FILE_RANGE_WRITE |\n" +
-                "                                  SYNC_FILE_RANGE_WAIT_AFTER",
-                "SYNC_FILE_RANGE_WRITE",
-            ),
-            (
-                "a_failed_sync_forgotten",
-                "StatusToErrno(status) == g_libc.error",
-                "  return syscalls::fdatasync(fd);",
-                "  syscalls::fdatasync(fd).IgnoreError();\n" +
-                "  return absl::OkStatus();",
-            ),
-        ]),
-        ("overloads", "Overloads", [
-            (
-                "copied_the_wrong_way",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "BackingAccess::Get(fd_in), off_in,\n" +
-                "                                   BackingAccess::Get(fd_out), off_out",
-                "BackingAccess::Get(fd_out), off_out,\n" +
-                "                                   BackingAccess::Get(fd_in), off_in",
-            ),
-            (
-                "a_count_of_one_more",
-                "static_cast<int64_t>(*answer) == g_libc.answer",
-                "  return syscalls::writev(BackingAccess::Get(fd), iov, iovcnt);",
-                "  ASSIGN_OR_RETURN(size_t count,\n" +
-                "                   syscalls::writev(BackingAccess::Get(fd), iov, iovcnt));\n" +
-                "  return count + 1;",
-            ),
-        ]),
-        ("overloads_that_change", "OverloadsThatChange", [
-            (
-                "at_the_current_directory",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                ": DirFd(BackingAccess::Get(*fd))",
-                ": DirFd::kCwd",
-            ),
-            (
-                "closed_before_it_is_used",
-                "g_libc.closes == 0",
-                "  return BackingAccess::Wrap(std::move(fd));",
-                "  return BackingFd();",
-            ),
-        ]),
-        ("by_the_proc_path", "ByTheProcPath", [
-            (
-                "half_the_mode",
-                "g_libc.last.arguments[i] == expected.arguments[i]",
-                "ProcFdPath(BackingAccess::Get(fd)),\n" +
-                "                            mode, 0);",
-                "ProcFdPath(BackingAccess::Get(fd)),\n" +
-                "                            mode / 2, 0);",
-            ),
-        ]),
-        ("watched_at_the_link", "WatchedAtTheLink", [
-            (
-                "a_watch_of_the_link",
-                "absl::IsInvalidArgument(status)",
-                "(mask & IN_DONT_FOLLOW) != 0",
-                "mask == 0",
-            ),
-            (
-                "a_watch_before_the_refusal",
-                "g_libc.calls == 0",
-                "  if ((mask & IN_DONT_FOLLOW) != 0) {\n",
-                "  if ((mask & IN_DONT_FOLLOW) != 0) {\n" +
-                "    static_cast<void>(\n" +
-                "        syscalls::inotify_add_watch(inotify, \"w\", mask));\n",
-            ),
-            (
-                "the_path_of_the_watcher",
-                "g_path_of == &fd",
-                "inotify, ProcFdPath(BackingAccess::Get(target)), mask",
-                "inotify, ProcFdPath(BackingAccess::Get(target).valid() ? inotify : inotify), mask",
-            ),
-        ]),
-        ("opened_at_the_link", "OpenedAtTheLink", [
-            (
-                "an_open_of_the_link",
-                "absl::IsInvalidArgument(status)",
-                "(flags & O_NOFOLLOW) != 0 ||",
-                "flags == 0 ||",
-            ),
-            (
-                "a_file_in_place_of_the_link",
-                "absl::IsInvalidArgument(status)",
-                " ||\n" +
-                "      (flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)",
-                "",
-            ),
-        ]),
+        (
+            "twins",
+            "Twins",
+            [
+                (
+                    "half_the_offset",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "return syscalls::pread(fd, buf, count, offset);",
+                    "return syscalls::pread(fd, buf, count, offset / 2);",
+                ),
+                (
+                    "a_read_that_writes",
+                    "g_libc.last.function == expected.function",
+                    "return syscalls::readv(fd, iov, iovcnt);",
+                    "return syscalls::writev(fd, iov, iovcnt);",
+                ),
+            ],
+        ),
+        (
+            "twins_that_change",
+            "TwinsThatChange",
+            [
+                (
+                    "the_link_turned_round",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "syscalls::linkat(olddirfd, oldpath, newdirfd, newpath, flags)",
+                    "syscalls::linkat(newdirfd, newpath, olddirfd, oldpath, flags)",
+                ),
+                (
+                    "waits_for_the_first_byte",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "std::numeric_limits<int64_t>::max() - 1,",
+                    "0,",
+                ),
+                (
+                    "written_and_not_waited_for",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "SYNC_FILE_RANGE_WRITE |\n" +
+                    "                                  SYNC_FILE_RANGE_WAIT_AFTER",
+                    "SYNC_FILE_RANGE_WRITE",
+                ),
+                (
+                    "a_failed_sync_forgotten",
+                    "StatusToErrno(status) == g_libc.error",
+                    "  return syscalls::fdatasync(fd);",
+                    "  syscalls::fdatasync(fd).IgnoreError();\n" +
+                    "  return absl::OkStatus();",
+                ),
+            ],
+        ),
+        (
+            "overloads",
+            "Overloads",
+            [
+                (
+                    "copied_the_wrong_way",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "BackingAccess::Get(fd_in), off_in,\n" +
+                    "                                   BackingAccess::Get(fd_out), off_out",
+                    "BackingAccess::Get(fd_out), off_out,\n" +
+                    "                                   BackingAccess::Get(fd_in), off_in",
+                ),
+                (
+                    "a_count_of_one_more",
+                    "static_cast<int64_t>(*answer) == g_libc.answer",
+                    "  return syscalls::writev(BackingAccess::Get(fd), iov, iovcnt);",
+                    "  ASSIGN_OR_RETURN(size_t count,\n" +
+                    "                   syscalls::writev(BackingAccess::Get(fd), iov, iovcnt));\n" +
+                    "  return count + 1;",
+                ),
+            ],
+        ),
+        (
+            "overloads_that_change",
+            "OverloadsThatChange",
+            [
+                (
+                    "at_the_current_directory",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    ": DirFd(BackingAccess::Get(*fd))",
+                    ": DirFd::kCwd",
+                ),
+                (
+                    "closed_before_it_is_used",
+                    "g_libc.closes == 0",
+                    "  return BackingAccess::Wrap(std::move(fd));",
+                    "  return BackingFd();",
+                ),
+            ],
+        ),
+        (
+            "by_the_proc_path",
+            "ByTheProcPath",
+            [
+                (
+                    "half_the_mode",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "ProcFdPath(BackingAccess::Get(fd)),\n" +
+                    "                            mode, 0);",
+                    "ProcFdPath(BackingAccess::Get(fd)),\n" +
+                    "                            mode / 2, 0);",
+                ),
+            ],
+        ),
+        (
+            "watched_at_the_link",
+            "WatchedAtTheLink",
+            [
+                (
+                    "a_watch_of_the_link",
+                    "absl::IsInvalidArgument(status)",
+                    "(mask & IN_DONT_FOLLOW) != 0",
+                    "mask == 0",
+                ),
+                (
+                    "a_watch_before_the_refusal",
+                    "g_libc.calls == 0",
+                    "  if ((mask & IN_DONT_FOLLOW) != 0) {\n",
+                    "  if ((mask & IN_DONT_FOLLOW) != 0) {\n" +
+                    "    static_cast<void>(\n" +
+                    "        syscalls::inotify_add_watch(inotify, \"w\", mask));\n",
+                ),
+                (
+                    "the_path_of_the_watcher",
+                    "g_path_of == &fd",
+                    "inotify, ProcFdPath(BackingAccess::Get(target)), mask",
+                    "inotify, ProcFdPath(BackingAccess::Get(target).valid() ? inotify : inotify), mask",
+                ),
+            ],
+        ),
+        (
+            "opened_at_the_link",
+            "OpenedAtTheLink",
+            [
+                (
+                    "an_open_of_the_link",
+                    "absl::IsInvalidArgument(status)",
+                    "(flags & O_NOFOLLOW) != 0 ||",
+                    "flags == 0 ||",
+                ),
+                (
+                    "a_file_in_place_of_the_link",
+                    "absl::IsInvalidArgument(status)",
+                    " ||\n" +
+                    "      (flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)",
+                    "",
+                ),
+            ],
+        ),
     ]
 ]
 
@@ -774,10 +864,13 @@ REACHED = {
             "NS4_15source_locationE",
         ],
         rewrite = PROCESS_REWRITE,
-        sometimes = REACHED.get(name, [
-            "run.ok()",
-            "!run.ok()",
-        ]),
+        sometimes = REACHED.get(
+            name,
+            [
+                "run.ok()",
+                "!run.ok()",
+            ],
+        ),
         source = "subprocess_child_proof_test.cc" if name.startswith("child_") else "subprocess_proof_test.cc",
         strategy = "split-dfs",
         stubs = [
@@ -795,254 +888,298 @@ REACHED = {
         ],
     )
     for name, test, plants in [
-        ("subprocess_reads_all", "SubprocessProofTest.ReadsAll", [
-            (
-                "half_a_text",
-                "output.size() == g_processes.output_size",
-                "    text.append(buffer, n);",
-                "    text.append(buffer, n / 2);",
-            ),
-        ]),
-        ("subprocess_waits", "SubprocessProofTest.Waits", [
-            (
-                "another_status",
-                "run->wait_status == g_processes.wait_status",
-                "    if (reaped.ok()) break;",
-                "    if (reaped.ok()) {\n" +
-                "      run.wait_status = 0;\n" +
-                "      break;\n" +
-                "    }",
-            ),
-            (
-                "a_wait_cut_short",
-                "g_processes.waited == g_processes.forked",
-                "StatusToErrno(reaped.status()) != EINTR",
-                "StatusToErrno(reaped.status()) != 0",
-            ),
-        ]),
-        ("subprocess_reads_the_output", "SubprocessProofTest.ReadsTheOutput", [
-            (
-                "a_failure_forgotten",
-                "StatusToErrno(run.status()) == g_processes.failure",
-                "  RETURN_IF_ERROR(read);\n" +
-                "  return run;",
-                "  return run;",
-            ),
-            (
-                "a_poll_cut_short",
-                "StatusToErrno(run.status()) == g_processes.failure",
-                " == EINTR) continue;\n" +
-                "    RETURN_IF_ERROR(ready.status());",
-                " == -1) continue;\n" +
-                "    RETURN_IF_ERROR(ready.status());",
-            ),
-            (
-                "over_what_was_read",
-                "output[i] == g_processes.output[i]",
-                "std::span(streams.output).subspan(old_size);",
-                "std::span(streams.output).subspan(0);",
-            ),
-            (
-                "all_of_it_each_time",
-                "watcher.seen == g_processes.output_size",
-                "std::string_view(streams.output).substr(old_size));",
-                "std::string_view(streams.output).substr(0));",
-            ),
-            (
-                "a_wait_for_a_blocked_child",
-                "no wait for a child that waits for its parent",
-                "    LogIfFailed(pipe.first.Close(), \"the close of the child's output\");\n",
-                "",
-            ),
-            (
-                "the_first_piece_each_time",
-                "piece[i] == g_processes.output[seen + i]",
-                "std::string_view(streams.output).substr(old_size));",
-                "std::string_view(streams.output).substr(0, *got));",
-            ),
-        ]),
-        ("subprocess_sends_the_input", "SubprocessProofTest.SendsTheInput", [
-            (
-                "a_poll_of_nothing",
-                "a poll that something can end",
-                "  if (rest.empty()) EndInput(streams);",
-                "  if (rest.empty()) LogIfFailed(streams.input_socket.first.Close(), \"\");",
-            ),
-            (
-                "a_child_that_reads_no_more",
-                "StatusToErrno(run.status()) == g_processes.failure",
-                "if (error != EPIPE && error != ECONNRESET)",
-                "if (error != EPIPE)",
-            ),
-            (
-                "closed_twice",
-                "a close of an open descriptor",
-                "  LogIfFailed(streams.input_socket.first.Close(),\n",
-                "  LogIfFailed(const_cast<FileDescriptor &>(BorrowedFd(10).get()).Close(), \"\");\n" +
-                "  LogIfFailed(streams.input_socket.first.Close(),\n",
-            ),
-            (
-                "one_send_is_all",
-                "g_processes.sent == 2",
-                "    rest.remove_prefix(*sent);",
-                "    rest = {};",
-            ),
-            (
-                "the_same_bytes_again",
-                "the rest of the input",
-                "    rest.remove_prefix(*sent);\n",
-                "",
-            ),
-            (
-                "an_input_with_no_end",
-                "the child reads the end of its input",
-                "  LogIfFailed(streams.input_socket.first.Close(),\n",
-                "  LogIfFailed(absl::OkStatus(),\n",
-            ),
-        ]),
-        ("subprocess_sends_and_reads", "SubprocessProofTest.SendsAndReads", [
-            (
-                "the_child_keeps_an_end",
-                "no end of the child is left with its parent",
-                "  LogIfFailed(pipe.second.Close(), \"the close of the child's end\");\n",
-                "",
-            ),
-            (
-                "sent_on_the_outputs_pair",
-                "a send of the input",
-                "syscalls::send(\n" +
-                "      streams.input_socket.first,",
-                "syscalls::send(\n" +
-                "      streams.output_socket.first,",
-            ),
-            (
-                "read_from_the_inputs_pair",
-                "a read of the output",
-                "syscalls::read(streams.output_socket.first,",
-                "syscalls::read(streams.input_socket.first,",
-            ),
-            (
-                "an_input_that_is_not_ended",
-                "an input that was sent is ended before the next poll",
-                "  LogIfFailed(streams.input_socket.first.Close(),\n",
-                "  LogIfFailed(absl::OkStatus(),\n",
-            ),
-        ]),
-        ("subprocess_sends_to_the_childs_end", "SubprocessProofTest.SendsToTheChildsEnd", [
-            (
-                "an_end_of_no_output",
-                "an end of the output",
-                "  if (!streams.reading) return absl::OkStatus();\n",
-                "",
-            ),
-        ]),
-        ("subprocess_reads_to_the_childs_end", "SubprocessProofTest.ReadsToTheChildsEnd", [
-            (
-                "a_pidfd_left_open",
-                "g_processes.left_open == 0",
-                "    ASSIGN_OR_RETURN(ends_with, OpenChild(child));\n",
-                "    ASSIGN_OR_RETURN(ends_with, OpenChild(child));\n" +
-                "    std::move(ends_with).Leak();\n",
-            ),
-            (
-                "one_read_is_all",
-                "g_processes.output_ended",
-                "  while (streams.reading) RETURN_IF_ERROR(ReadSome(streams));",
-                "  if (streams.reading) RETURN_IF_ERROR(ReadSome(streams));",
-            ),
-        ]),
-        ("subprocess_forwards_signals", "SubprocessProofTest.ForwardsSignals", [
-            (
-                "left_to_run",
-                "g_processes.killed == g_processes.to_kill",
-                "syscalls::kill(child, SIGKILL);",
-                "absl::OkStatus();",
-            ),
-            (
-                "a_signal_kept",
-                "g_processes.signals == 0",
-                "syscalls::pidfd_send_signal(forwarding.child, signal);",
-                "absl::OkStatus();",
-            ),
-        ]),
-        ("subprocess_forwards_and_reads", "SubprocessProofTest.ForwardsAndReads", [
-            (
-                "another_signal",
-                "the signal that was read, once",
-                "syscalls::pidfd_send_signal(forwarding.child, signal);",
-                "syscalls::pidfd_send_signal(forwarding.child, 15);",
-            ),
-            (
-                "forwards_to_a_blocked_child",
-                "no wait for a child that waits for its parent",
-                "    read = exchanged;\n",
-                "    read = exchanged;\n" +
-                "    if (streams.forwarding.has_value()) ForwardUntilExit(*streams.forwarding);\n",
-            ),
-        ]),
-        ("child_every_step", "SubprocessChildProofTest.EveryStep", [
-            (
-                "the_user_before_the_group",
-                "the steps in their order",
-                "    changed.Update(syscalls::setresgid_of_this_thread(gid, gid, gid));\n" +
-                "    changed.Update(syscalls::setresuid_of_this_thread(uid, uid, uid));\n",
-                "    changed.Update(syscalls::setresuid_of_this_thread(uid, uid, uid));\n" +
-                "    changed.Update(syscalls::setresgid_of_this_thread(gid, gid, gid));\n",
-            ),
-            (
-                "no_look_for_the_caller",
-                "g_processes.identity == last",
-                "if (syscalls::getppid() != caller) {",
-                "if (caller == 0) {",
-            ),
-            (
-                "another_end",
-                "status == expected",
-                "      syscalls::_exit(kNotRedirected);",
-                "      syscalls::_exit(kNotRedirected + 1);",
-            ),
-            (
-                "a_refused_user_runs",
-                "!g_processes.refused",
-                "  if (!SetIdentity(setting, caller).ok()) syscalls::_exit(kNotExecuted);",
-                "  static_cast<void>(SetIdentity(setting, caller));",
-            ),
-            (
-                "entered_as_the_other_user",
-                "the directory is entered before the change of user",
-                "  if (plan.Enter() != 0) syscalls::_exit(kNotExecuted);\n",
-                "  if (!SetIdentity(setting, caller).ok()) syscalls::_exit(kNotExecuted);\n" +
-                "  if (plan.Enter() != 0) syscalls::_exit(kNotExecuted);\n",
-            ),
-            (
-                "signals_left_blocked",
-                "g_processes.unblocked == g_expected.every_step",
-                "    if (!syscalls::pthread_sigmask(SIG_SETMASK, none).ok()) {",
-                "    if (none.__val[0] != 0) {",
-            ),
-        ]),
-        ("child_no_step_unasked", "SubprocessChildProofTest.NoStepUnasked", [
-            (
-                "the_errors_too",
-                "g_processes.streams.error == g_expected.streams.error",
-                "  if (capture == Capture::kOutput) {",
-                "  if (capture != Capture::kNothing) {",
-            ),
-            (
-                "a_child_that_comes_back",
-                "!g_processes.forked",
-                "      syscalls::_exit(kNotRedirected);",
-                "      if (kNotRedirected != 0) return absl::FailedPreconditionError(\"\");",
-            ),
-            (
-                "runs_without_its_stream",
-                "!g_processes.not_redirected",
-                "    if (!Redirect(capture, pipe.second).ok() ||\n" +
-                "        !RedirectInput",
-                "    static_cast<void>(Redirect(capture, pipe.second));\n" +
-                "    if (!RedirectInput",
-            ),
-        ]),
+        (
+            "subprocess_reads_all",
+            "SubprocessProofTest.ReadsAll",
+            [
+                (
+                    "half_a_text",
+                    "output.size() == g_processes.output_size",
+                    "    text.append(buffer, n);",
+                    "    text.append(buffer, n / 2);",
+                ),
+            ],
+        ),
+        (
+            "subprocess_waits",
+            "SubprocessProofTest.Waits",
+            [
+                (
+                    "another_status",
+                    "run->wait_status == g_processes.wait_status",
+                    "    if (reaped.ok()) break;",
+                    "    if (reaped.ok()) {\n" +
+                    "      run.wait_status = 0;\n" +
+                    "      break;\n" +
+                    "    }",
+                ),
+                (
+                    "a_wait_cut_short",
+                    "g_processes.waited == g_processes.forked",
+                    "StatusToErrno(reaped.status()) != EINTR",
+                    "StatusToErrno(reaped.status()) != 0",
+                ),
+            ],
+        ),
+        (
+            "subprocess_reads_the_output",
+            "SubprocessProofTest.ReadsTheOutput",
+            [
+                (
+                    "a_failure_forgotten",
+                    "StatusToErrno(run.status()) == g_processes.failure",
+                    "  RETURN_IF_ERROR(read);\n" +
+                    "  return run;",
+                    "  return run;",
+                ),
+                (
+                    "a_poll_cut_short",
+                    "StatusToErrno(run.status()) == g_processes.failure",
+                    " == EINTR) continue;\n" +
+                    "    RETURN_IF_ERROR(ready.status());",
+                    " == -1) continue;\n" +
+                    "    RETURN_IF_ERROR(ready.status());",
+                ),
+                (
+                    "over_what_was_read",
+                    "output[i] == g_processes.output[i]",
+                    "std::span(streams.output).subspan(old_size);",
+                    "std::span(streams.output).subspan(0);",
+                ),
+                (
+                    "all_of_it_each_time",
+                    "watcher.seen == g_processes.output_size",
+                    "std::string_view(streams.output).substr(old_size));",
+                    "std::string_view(streams.output).substr(0));",
+                ),
+                (
+                    "a_wait_for_a_blocked_child",
+                    "no wait for a child that waits for its parent",
+                    "    LogIfFailed(pipe.first.Close(), \"the close of the child's output\");\n",
+                    "",
+                ),
+                (
+                    "the_first_piece_each_time",
+                    "piece[i] == g_processes.output[seen + i]",
+                    "std::string_view(streams.output).substr(old_size));",
+                    "std::string_view(streams.output).substr(0, *got));",
+                ),
+            ],
+        ),
+        (
+            "subprocess_sends_the_input",
+            "SubprocessProofTest.SendsTheInput",
+            [
+                (
+                    "a_poll_of_nothing",
+                    "a poll that something can end",
+                    "  if (rest.empty()) EndInput(streams);",
+                    "  if (rest.empty()) LogIfFailed(streams.input_socket.first.Close(), \"\");",
+                ),
+                (
+                    "a_child_that_reads_no_more",
+                    "StatusToErrno(run.status()) == g_processes.failure",
+                    "if (error != EPIPE && error != ECONNRESET)",
+                    "if (error != EPIPE)",
+                ),
+                (
+                    "closed_twice",
+                    "a close of an open descriptor",
+                    "  LogIfFailed(streams.input_socket.first.Close(),\n",
+                    "  LogIfFailed(const_cast<FileDescriptor &>(BorrowedFd(10).get()).Close(), \"\");\n" +
+                    "  LogIfFailed(streams.input_socket.first.Close(),\n",
+                ),
+                (
+                    "one_send_is_all",
+                    "g_processes.sent == 2",
+                    "    rest.remove_prefix(*sent);",
+                    "    rest = {};",
+                ),
+                (
+                    "the_same_bytes_again",
+                    "the rest of the input",
+                    "    rest.remove_prefix(*sent);\n",
+                    "",
+                ),
+                (
+                    "an_input_with_no_end",
+                    "the child reads the end of its input",
+                    "  LogIfFailed(streams.input_socket.first.Close(),\n",
+                    "  LogIfFailed(absl::OkStatus(),\n",
+                ),
+            ],
+        ),
+        (
+            "subprocess_sends_and_reads",
+            "SubprocessProofTest.SendsAndReads",
+            [
+                (
+                    "the_child_keeps_an_end",
+                    "no end of the child is left with its parent",
+                    "  LogIfFailed(pipe.second.Close(), \"the close of the child's end\");\n",
+                    "",
+                ),
+                (
+                    "sent_on_the_outputs_pair",
+                    "a send of the input",
+                    "syscalls::send(\n" +
+                    "      streams.input_socket.first,",
+                    "syscalls::send(\n" +
+                    "      streams.output_socket.first,",
+                ),
+                (
+                    "read_from_the_inputs_pair",
+                    "a read of the output",
+                    "syscalls::read(streams.output_socket.first,",
+                    "syscalls::read(streams.input_socket.first,",
+                ),
+                (
+                    "an_input_that_is_not_ended",
+                    "an input that was sent is ended before the next poll",
+                    "  LogIfFailed(streams.input_socket.first.Close(),\n",
+                    "  LogIfFailed(absl::OkStatus(),\n",
+                ),
+            ],
+        ),
+        (
+            "subprocess_sends_to_the_childs_end",
+            "SubprocessProofTest.SendsToTheChildsEnd",
+            [
+                (
+                    "an_end_of_no_output",
+                    "an end of the output",
+                    "  if (!streams.reading) return absl::OkStatus();\n",
+                    "",
+                ),
+            ],
+        ),
+        (
+            "subprocess_reads_to_the_childs_end",
+            "SubprocessProofTest.ReadsToTheChildsEnd",
+            [
+                (
+                    "a_pidfd_left_open",
+                    "g_processes.left_open == 0",
+                    "    ASSIGN_OR_RETURN(ends_with, OpenChild(child));\n",
+                    "    ASSIGN_OR_RETURN(ends_with, OpenChild(child));\n" +
+                    "    std::move(ends_with).Leak();\n",
+                ),
+                (
+                    "one_read_is_all",
+                    "g_processes.output_ended",
+                    "  while (streams.reading) RETURN_IF_ERROR(ReadSome(streams));",
+                    "  if (streams.reading) RETURN_IF_ERROR(ReadSome(streams));",
+                ),
+            ],
+        ),
+        (
+            "subprocess_forwards_signals",
+            "SubprocessProofTest.ForwardsSignals",
+            [
+                (
+                    "left_to_run",
+                    "g_processes.killed == g_processes.to_kill",
+                    "syscalls::kill(child, SIGKILL);",
+                    "absl::OkStatus();",
+                ),
+                (
+                    "a_signal_kept",
+                    "g_processes.signals == 0",
+                    "syscalls::pidfd_send_signal(forwarding.child, signal);",
+                    "absl::OkStatus();",
+                ),
+            ],
+        ),
+        (
+            "subprocess_forwards_and_reads",
+            "SubprocessProofTest.ForwardsAndReads",
+            [
+                (
+                    "another_signal",
+                    "the signal that was read, once",
+                    "syscalls::pidfd_send_signal(forwarding.child, signal);",
+                    "syscalls::pidfd_send_signal(forwarding.child, 15);",
+                ),
+                (
+                    "forwards_to_a_blocked_child",
+                    "no wait for a child that waits for its parent",
+                    "    read = exchanged;\n",
+                    "    read = exchanged;\n" +
+                    "    if (streams.forwarding.has_value()) ForwardUntilExit(*streams.forwarding);\n",
+                ),
+            ],
+        ),
+        (
+            "child_every_step",
+            "SubprocessChildProofTest.EveryStep",
+            [
+                (
+                    "the_user_before_the_group",
+                    "the steps in their order",
+                    "    changed.Update(syscalls::setresgid_of_this_thread(gid, gid, gid));\n" +
+                    "    changed.Update(syscalls::setresuid_of_this_thread(uid, uid, uid));\n",
+                    "    changed.Update(syscalls::setresuid_of_this_thread(uid, uid, uid));\n" +
+                    "    changed.Update(syscalls::setresgid_of_this_thread(gid, gid, gid));\n",
+                ),
+                (
+                    "no_look_for_the_caller",
+                    "g_processes.identity == last",
+                    "if (syscalls::getppid() != caller) {",
+                    "if (caller == 0) {",
+                ),
+                (
+                    "another_end",
+                    "status == expected",
+                    "      syscalls::_exit(kNotRedirected);",
+                    "      syscalls::_exit(kNotRedirected + 1);",
+                ),
+                (
+                    "a_refused_user_runs",
+                    "!g_processes.refused",
+                    "  if (!SetIdentity(setting, caller).ok()) syscalls::_exit(kNotExecuted);",
+                    "  static_cast<void>(SetIdentity(setting, caller));",
+                ),
+                (
+                    "entered_as_the_other_user",
+                    "the directory is entered before the change of user",
+                    "  if (plan.Enter() != 0) syscalls::_exit(kNotExecuted);\n",
+                    "  if (!SetIdentity(setting, caller).ok()) syscalls::_exit(kNotExecuted);\n" +
+                    "  if (plan.Enter() != 0) syscalls::_exit(kNotExecuted);\n",
+                ),
+                (
+                    "signals_left_blocked",
+                    "g_processes.unblocked == g_expected.every_step",
+                    "    if (!syscalls::pthread_sigmask(SIG_SETMASK, none).ok()) {",
+                    "    if (none.__val[0] != 0) {",
+                ),
+            ],
+        ),
+        (
+            "child_no_step_unasked",
+            "SubprocessChildProofTest.NoStepUnasked",
+            [
+                (
+                    "the_errors_too",
+                    "g_processes.streams.error == g_expected.streams.error",
+                    "  if (capture == Capture::kOutput) {",
+                    "  if (capture != Capture::kNothing) {",
+                ),
+                (
+                    "a_child_that_comes_back",
+                    "!g_processes.forked",
+                    "      syscalls::_exit(kNotRedirected);",
+                    "      if (kNotRedirected != 0) return absl::FailedPreconditionError(\"\");",
+                ),
+                (
+                    "runs_without_its_stream",
+                    "!g_processes.not_redirected",
+                    "    if (!Redirect(capture, pipe.second).ok() ||\n" +
+                    "        !RedirectInput",
+                    "    static_cast<void>(Redirect(capture, pipe.second));\n" +
+                    "    if (!RedirectInput",
+                ),
+            ],
+        ),
     ]
 ]
 
@@ -1064,21 +1201,27 @@ REACHED = {
         ],
     )
     for source, names in [
-        ("subprocess_child_proof_test", [
-            "child_every_step",
-            "child_no_step_unasked",
-        ]),
-        ("subprocess_proof_test", [
-            "subprocess_forwards_and_reads",
-            "subprocess_forwards_signals",
-            "subprocess_reads_all",
-            "subprocess_reads_the_output",
-            "subprocess_reads_to_the_childs_end",
-            "subprocess_sends_and_reads",
-            "subprocess_sends_the_input",
-            "subprocess_sends_to_the_childs_end",
-            "subprocess_waits",
-        ]),
+        (
+            "subprocess_child_proof_test",
+            [
+                "child_every_step",
+                "child_no_step_unasked",
+            ],
+        ),
+        (
+            "subprocess_proof_test",
+            [
+                "subprocess_forwards_and_reads",
+                "subprocess_forwards_signals",
+                "subprocess_reads_all",
+                "subprocess_reads_the_output",
+                "subprocess_reads_to_the_childs_end",
+                "subprocess_sends_and_reads",
+                "subprocess_sends_the_input",
+                "subprocess_sends_to_the_childs_end",
+                "subprocess_waits",
+            ],
+        ),
     ]
 ]
 
@@ -1134,102 +1277,114 @@ cc_library(
         ],
     )
     for name, test, plants in [
-        ("every_record", "EveryRecord", [
-            (
-                "a_byte_past_the_end",
-                "memory",
-                "reclen > records.size()",
-                "reclen > records.size() + 1",
-            ),
-            (
-                "a_byte_of_the_offset_in_the_number",
-                "dirent.ino == Number(listing.bytes, at, 8)",
-                "records.subspan(kInoAt)",
-                "records.subspan(kInoAt + 1)",
-            ),
-            (
-                "a_byte_of_the_length_in_the_offset",
-                "static_cast<uint64_t>(dirent.next) == Number(listing.bytes, at + kNextAt, 8)",
-                "records.subspan(kOffAt)",
-                "records.subspan(kOffAt + 1)",
-            ),
-            (
-                "the_name_for_the_type",
-                "dirent.type == Number(listing.bytes, at + kTypeAt, 1)",
-                "records.subspan(kTypeAt)",
-                "records.subspan(kTypeAt + 1)",
-            ),
-            (
-                "what_follows_the_name",
-                "name.data() == &listing.bytes[record.at + kNameAt]",
-                "field.substr(0, length)",
-                "field.substr(length)",
-            ),
-            (
-                "the_name_with_its_padding",
-                "name.size() == record.name_size",
-                "field.substr(0, length)",
-                "field",
-            ),
-            (
-                "the_first_record_alone",
-                "listing.visits == listing.expected.count",
-                "records = records.subspan(reclen);",
-                "records = {};",
-            ),
-            (
-                "a_rest_left_unread",
-                "walked.ok() == listing.expected.whole",
-                "while (!records.empty()) {",
-                "while (records.size() > kNameAt) {",
-            ),
-            (
-                "another_error",
-                "CarriedErrno(walked) == EIO",
-                "EIO, absl::StrCat(",
-                "ENOENT, absl::StrCat(",
-            ),
-            (
-                "an_error_of_the_kernels",
-                "ProducedByDcfs(walked)",
-                "ProducedErrnoToStatus(EIO, \"getdents64: a name",
-                "ErrnoToStatus(EIO, \"getdents64: a name",
-            ),
-        ]),
-        ("each_but_the_dots", "EachButTheDots", [
-            (
-                "the_parent_visited",
-                "name.size() == record.name_size",
-                " && dirent.name != \"..\"",
-                "",
-            ),
-            (
-                "a_name_that_begins_with_dots",
-                "listing.visits == listing.expected.count",
-                "dirent.name != \"..\"",
-                "!dirent.name.starts_with(\"..\")",
-            ),
-            (
-                "the_offset_for_the_number",
-                "ino == Number(listing.bytes, at, 8)",
-                "visit(dirent.ino, dirent.name);",
-                "visit(static_cast<uint64_t>(dirent.next), dirent.name);",
-            ),
-        ]),
-        ("names_but_the_dots", "NamesButTheDots", [
-            (
-                "the_directory_visited",
-                "name.size() == record.name_size",
-                "dirent.name != \".\" && ",
-                "",
-            ),
-            (
-                "the_first_byte_of_a_name",
-                "name.size() == record.name_size",
-                "{ visit(name); }",
-                "{ visit(name.substr(0, 1)); }",
-            ),
-        ]),
+        (
+            "every_record",
+            "EveryRecord",
+            [
+                (
+                    "a_byte_past_the_end",
+                    "memory",
+                    "reclen > records.size()",
+                    "reclen > records.size() + 1",
+                ),
+                (
+                    "a_byte_of_the_offset_in_the_number",
+                    "dirent.ino == Number(listing.bytes, at, 8)",
+                    "records.subspan(kInoAt)",
+                    "records.subspan(kInoAt + 1)",
+                ),
+                (
+                    "a_byte_of_the_length_in_the_offset",
+                    "static_cast<uint64_t>(dirent.next) == Number(listing.bytes, at + kNextAt, 8)",
+                    "records.subspan(kOffAt)",
+                    "records.subspan(kOffAt + 1)",
+                ),
+                (
+                    "the_name_for_the_type",
+                    "dirent.type == Number(listing.bytes, at + kTypeAt, 1)",
+                    "records.subspan(kTypeAt)",
+                    "records.subspan(kTypeAt + 1)",
+                ),
+                (
+                    "what_follows_the_name",
+                    "name.data() == &listing.bytes[record.at + kNameAt]",
+                    "field.substr(0, length)",
+                    "field.substr(length)",
+                ),
+                (
+                    "the_name_with_its_padding",
+                    "name.size() == record.name_size",
+                    "field.substr(0, length)",
+                    "field",
+                ),
+                (
+                    "the_first_record_alone",
+                    "listing.visits == listing.expected.count",
+                    "records = records.subspan(reclen);",
+                    "records = {};",
+                ),
+                (
+                    "a_rest_left_unread",
+                    "walked.ok() == listing.expected.whole",
+                    "while (!records.empty()) {",
+                    "while (records.size() > kNameAt) {",
+                ),
+                (
+                    "another_error",
+                    "CarriedErrno(walked) == EIO",
+                    "EIO, absl::StrCat(",
+                    "ENOENT, absl::StrCat(",
+                ),
+                (
+                    "an_error_of_the_kernels",
+                    "ProducedByDcfs(walked)",
+                    "ProducedErrnoToStatus(EIO, \"getdents64: a name",
+                    "ErrnoToStatus(EIO, \"getdents64: a name",
+                ),
+            ],
+        ),
+        (
+            "each_but_the_dots",
+            "EachButTheDots",
+            [
+                (
+                    "the_parent_visited",
+                    "name.size() == record.name_size",
+                    " && dirent.name != \"..\"",
+                    "",
+                ),
+                (
+                    "a_name_that_begins_with_dots",
+                    "listing.visits == listing.expected.count",
+                    "dirent.name != \"..\"",
+                    "!dirent.name.starts_with(\"..\")",
+                ),
+                (
+                    "the_offset_for_the_number",
+                    "ino == Number(listing.bytes, at, 8)",
+                    "visit(dirent.ino, dirent.name);",
+                    "visit(static_cast<uint64_t>(dirent.next), dirent.name);",
+                ),
+            ],
+        ),
+        (
+            "names_but_the_dots",
+            "NamesButTheDots",
+            [
+                (
+                    "the_directory_visited",
+                    "name.size() == record.name_size",
+                    "dirent.name != \".\" && ",
+                    "",
+                ),
+                (
+                    "the_first_byte_of_a_name",
+                    "name.size() == record.name_size",
+                    "{ visit(name); }",
+                    "{ visit(name.substr(0, 1)); }",
+                ),
+            ],
+        ),
     ]
 ]
 

@@ -28,10 +28,10 @@ allowlist does not fail the build.
 """
 
 load("@rules_cc//cc:action_names.bzl", "CPP_COMPILE_ACTION_NAME")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cpp_toolchain", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
-load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(":refusals.bzl", "style_build_refusal", "style_constraint_refusal")
 
 StyleInfo = provider(
@@ -129,10 +129,20 @@ def _aspect_impl(target, ctx):
         tu_outputs = []
         tidy = ctx.actions.declare_file(stem + ".tidy.txt")
         _tidy_action(
-            ctx, source, flags_of_source, inputs, tools, tidy,
-            ["--config-file", ctx.file._tidy_config,
-             "--experimental-custom-checks"] + only_custom,
-            "StyleTidy", "clang-tidy")
+            ctx,
+            source,
+            flags_of_source,
+            inputs,
+            tools,
+            tidy,
+            [
+                "--config-file",
+                ctx.file._tidy_config,
+                "--experimental-custom-checks",
+            ] + only_custom,
+            "StyleTidy",
+            "clang-tidy",
+        )
         outputs.append(tidy)
         tu_outputs.append(tidy)
 

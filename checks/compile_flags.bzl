@@ -9,6 +9,9 @@ line of each step. A dependency's code is not judged.
 _FLAGS_RULE = "docs/rules/style/warnings-are-errors.md"
 _EXCEPTIONS_RULE = "docs/rules/style/no-exceptions.md"
 
+_REFUSAL = ("%s: in a %s, %s; fix: set it in .bazelrc for our code, and take " +
+            "what undoes it out of the BUILD file")
+
 def _is_c(argv):
     """Whether the command line compiles C, which has no exceptions."""
     return "-c" in argv and argv[argv.index("-c") + 1].endswith(".c")
@@ -96,9 +99,5 @@ def refused_flags(target, ctx):
         elif action.mnemonic == "CppLink" and not is_of_the_build:
             problems = link_problems(action.argv)
         for problem in problems:
-            refused[
-                ("%s: in a %s, %s; fix: set it in .bazelrc for our code, and " +
-                 "take what undoes it out of the BUILD file") %
-                (target.label, action.mnemonic, problem)
-            ] = None
+            refused[_REFUSAL % (target.label, action.mnemonic, problem)] = None
     return refused.keys()

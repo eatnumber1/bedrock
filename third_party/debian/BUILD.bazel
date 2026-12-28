@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
+load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
-load(":debian_packages_test.bzl", "debian_packages_test_suite")
 load(":debian.bzl", "debian_file", "debian_tree")
+load(":debian_packages_test.bzl", "debian_packages_test_suite")
 load(":guest_rootfs.bzl", "guest_rootfs")
-load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
+load(":trixie.bzl", "KBUILD_USERS", "trixie_host_tools", "trixie_python_tool")
 load(
     ":trixie_packages.bzl",
     "TRIXIE_GUEST",
@@ -17,7 +18,6 @@ load(
     "TRIXIE_XFSTESTS",
     "TRIXIE_XFSTESTS_BUILD",
 )
-load(":trixie.bzl", "KBUILD_USERS", "trixie_host_tools", "trixie_python_tool")
 
 # @debian is the apt.install dependency_set (MODULE.bazel); :flat is
 # rules_distroless's own `flatten` rule merging every resolved package's
@@ -374,8 +374,9 @@ cc_binary(
 debian_tree(
     name = "trixie_host_tree",
     # bash is for debian_shell.bzl, of the same snapshot.
-    debs = ["@trixie_host//%s:data" % p for p in TRIXIE_HOST] +
-           ["@debian//bash:data"],
+    debs = ["@trixie_host//%s:data" % p for p in TRIXIE_HOST] + [
+        "@debian//bash:data",
+    ],
     # The kernel builds only: a test that carried its 9,490 files would stage
     # each of them (trixie_packages.bzl, TRIXIE_TEST).
     visibility = KBUILD_USERS,

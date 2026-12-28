@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_cc//cc:defs.bzl", "cc_library")
+
 load("@bedrock//groundrules:defs.bzl", "agents_page")
+load("@rules_cc//cc:defs.bzl", "cc_library")
 
 agents_page(
     name = "agents",

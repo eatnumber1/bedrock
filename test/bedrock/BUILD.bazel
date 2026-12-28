@@ -130,45 +130,45 @@ qemu_cc_test(
 # mangled name.
 wrapped_qemu_cc_test(
     name = "backing_syscalls_hooks_test",
-    wrappers = "suite",
     size = "small",
     srcs = [
-      "backing_syscalls_hooks_test.cc",
-      "backing_syscalls_hooks_test_fakes.h",
+        "backing_syscalls_hooks_test.cc",
+        "backing_syscalls_hooks_test_fakes.h",
     ],
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN7bedrock8syscalls4readERKNS_14FileDescriptorEPvm",
-      "_ZN7bedrock8syscalls4readERKNS_9BackingFdEPvm",
-      "_ZN7bedrock8syscalls6openatENS_5DirFdENSt3__117basic_string_viewIcN" +
-      "S2_11char_traitsIcEEEEij",
-      "_ZN7bedrock8syscalls9renameat2ENS_5DirFdENSt3__117basic_string_viewIcN" +
-      "S2_11char_traitsIcEEEES1_S6_j",
-      "_ZN7bedrock8syscalls15copy_file_rangeERKNS_14FileDescriptorElS3_lmj",
-      "_ZN7bedrock8syscalls5fsyncERKNS_14FileDescriptorE",
-      "_ZN7bedrock8syscalls9fdatasyncERKNS_14FileDescriptorE",
-      "_ZN7bedrock8syscalls6syncfsERKNS_14FileDescriptorE",
-      "_ZN7bedrock8syscalls9open_treeERKNS_9BackingFdENSt3__117basic_st" +
-      "ring_viewIcNS4_11char_traitsIcEEEEj",
-      "_ZN7bedrock8syscalls17inotify_add_watchERKNS_14FileDescriptorERK" +
-      "NS_9BackingFdEj",
-      "_ZN7bedrock8syscalls8getxattrERKNS_9BackingFdENSt3__117basic_str" +
-      "ing_viewIcNS4_11char_traitsIcEEEEPvm",
-      "_ZN7bedrock8syscalls9listxattrERKNS_9BackingFdEPvm",
-      "_ZN7bedrock8syscalls8setxattrERKNS_9BackingFdENSt3__117basic_str" +
-      "ing_viewIcNS4_11char_traitsIcEEEENS4_4spanIKhLm18446744073709551" +
-      "615EEEi",
-      "_ZN7bedrock8syscalls11removexattrERKNS_9BackingFdENSt3__117basic" +
-      "_string_viewIcNS4_11char_traitsIcEEEE",
-      "_ZN7bedrock8syscalls8truncateERKNS_9BackingFdEl",
-      "_ZN7bedrock8syscalls4openERKNS_9BackingFdEij",
-      "_ZN7bedrock8syscalls8fchmodatERKNS_9BackingFdEj",
-      "_ZN7bedrock8syscalls9utimensatERKNS_9BackingFdEPK8timespec",
-      "_ZN7bedrock8syscalls8readlinkERKNS_14FileDescriptorERKNS_9BackingFdE",
-      "_ZN7bedrock8syscalls5ioctlILm1074849025EQaa17IoctlWithArgumentIX" +
-      "T_EEsr3stdE9is_same_vINS_12IoctlRequestIXT_EE8ArgumentERKNS_14Fi" +
-      "leDescriptorEEEEN4absl12lts_202608178StatusOrINS_15IoctlResultTy" +
-      "peIXT_EE4TypeEEES7_RKNS_9BackingFdE",
+        "_ZN7bedrock8syscalls4readERKNS_14FileDescriptorEPvm",
+        "_ZN7bedrock8syscalls4readERKNS_9BackingFdEPvm",
+        "_ZN7bedrock8syscalls6openatENS_5DirFdENSt3__117basic_string_viewIcN" +
+        "S2_11char_traitsIcEEEEij",
+        "_ZN7bedrock8syscalls9renameat2ENS_5DirFdENSt3__117basic_string_viewIcN" +
+        "S2_11char_traitsIcEEEES1_S6_j",
+        "_ZN7bedrock8syscalls15copy_file_rangeERKNS_14FileDescriptorElS3_lmj",
+        "_ZN7bedrock8syscalls5fsyncERKNS_14FileDescriptorE",
+        "_ZN7bedrock8syscalls9fdatasyncERKNS_14FileDescriptorE",
+        "_ZN7bedrock8syscalls6syncfsERKNS_14FileDescriptorE",
+        "_ZN7bedrock8syscalls9open_treeERKNS_9BackingFdENSt3__117basic_st" +
+        "ring_viewIcNS4_11char_traitsIcEEEEj",
+        "_ZN7bedrock8syscalls17inotify_add_watchERKNS_14FileDescriptorERK" +
+        "NS_9BackingFdEj",
+        "_ZN7bedrock8syscalls8getxattrERKNS_9BackingFdENSt3__117basic_str" +
+        "ing_viewIcNS4_11char_traitsIcEEEEPvm",
+        "_ZN7bedrock8syscalls9listxattrERKNS_9BackingFdEPvm",
+        "_ZN7bedrock8syscalls8setxattrERKNS_9BackingFdENSt3__117basic_str" +
+        "ing_viewIcNS4_11char_traitsIcEEEENS4_4spanIKhLm18446744073709551" +
+        "615EEEi",
+        "_ZN7bedrock8syscalls11removexattrERKNS_9BackingFdENSt3__117basic" +
+        "_string_viewIcNS4_11char_traitsIcEEEE",
+        "_ZN7bedrock8syscalls8truncateERKNS_9BackingFdEl",
+        "_ZN7bedrock8syscalls4openERKNS_9BackingFdEij",
+        "_ZN7bedrock8syscalls8fchmodatERKNS_9BackingFdEj",
+        "_ZN7bedrock8syscalls9utimensatERKNS_9BackingFdEPK8timespec",
+        "_ZN7bedrock8syscalls8readlinkERKNS_14FileDescriptorERKNS_9BackingFdE",
+        "_ZN7bedrock8syscalls5ioctlILm1074849025EQaa17IoctlWithArgumentIX" +
+        "T_EEsr3stdE9is_same_vINS_12IoctlRequestIXT_EE8ArgumentERKNS_14Fi" +
+        "leDescriptorEEEEN4absl12lts_202608178StatusOrINS_15IoctlResultTy" +
+        "peIXT_EE4TypeEEES7_RKNS_9BackingFdE",
     ]],
+    wrappers = "suite",
     deps = [
         "//bedrock:backing_fd",
         "//bedrock:backing_syscalls",
@@ -188,17 +188,17 @@ wrapped_qemu_cc_test(
 # test's own before and after its unmount, and when the lookup fails.
 wrapped_qemu_cc_test(
     name = "fusectl_test",
-    wrappers = "suite",
     size = "small",
     srcs = ["fusectl_test.cc"],
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11ch" +
-      "ar_traitsIcEEEEj",
-      "_ZN7bedrock8syscalls8fsconfigERKNS_14FileDescriptorEj",
-      "_ZN7bedrock8syscalls7fsmountERKNS_14FileDescriptorEjj",
-      "_ZN7bedrock14BackingFstatatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
-      "_11char_traitsIcEEEEi",
+        "_ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11ch" +
+        "ar_traitsIcEEEEj",
+        "_ZN7bedrock8syscalls8fsconfigERKNS_14FileDescriptorEj",
+        "_ZN7bedrock8syscalls7fsmountERKNS_14FileDescriptorEjj",
+        "_ZN7bedrock14BackingFstatatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+        "_11char_traitsIcEEEEi",
     ]],
+    wrappers = "suite",
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:fusectl",
@@ -319,10 +319,10 @@ qemu_cc_test(
 # LinkedWrapperCalls finds.
 wrapped_qemu_cc_test(
     name = "wrapper_calls_test",
-    # The InnerRun tests are what the WrapperCallsRun ones run this binary on.
-    args = ["--gtest_filter=-InnerRun.*"],
     size = "small",
     srcs = ["wrapper_calls_test.cc"],
+    # The InnerRun tests are what the WrapperCallsRun ones run this binary on.
+    args = ["--gtest_filter=-InnerRun.*"],
     # getpid and getppid are this test's own wraps.
     linkopts = [
         "-Wl,--wrap=getpid",

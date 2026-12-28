@@ -188,8 +188,7 @@ def _with_runtime_libs(template):
     for name, srcs in _TOOL_FILEGROUPS.items():
         old = 'filegroup(\n    name = "%s",\n    srcs = [%s],\n)' % (
             name,
-            ", ".join(['"%s"' % src for src in srcs]) if len(srcs) == 1 else
-            "\n" + "".join(['        "%s",\n' % src for src in srcs]) + "    ",
+            ", ".join(['"%s"' % src for src in srcs]) if len(srcs) == 1 else "\n" + "".join(['        "%s",\n' % src for src in srcs]) + "    ",
         )
         real = [src.replace("bin/", "bin/real/") for src in srcs]
         new = old.replace(
@@ -337,9 +336,9 @@ def _llvm_distribution_impl(rctx):
 
     template = _with_runtime_libs(rctx.read(_BUILD_TEMPLATE))
     rctx.file("BUILD.bazel", template.format(
-        LLVM_VERSION = rctx.attr.llvm_major_version,
-    ) + _RUNTIME_FILEGROUP + _CFG_FILEGROUP + _PROGRAM_FILEGROUPS +
-              _PLUGIN_API % (_LIBSTDCXX, _LIBSTDCXX, rctx.attr.llvm_major_version))
+                                 LLVM_VERSION = rctx.attr.llvm_major_version,
+                             ) + _RUNTIME_FILEGROUP + _CFG_FILEGROUP + _PROGRAM_FILEGROUPS +
+                             _PLUGIN_API % (_LIBSTDCXX, _LIBSTDCXX, rctx.attr.llvm_major_version))
     _unpack_libc(rctx)
     rctx.download(rctx.attr.url, "llvm.tar.xz", sha256 = rctx.attr.sha256)
     _python(

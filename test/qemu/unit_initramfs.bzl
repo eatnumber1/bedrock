@@ -99,18 +99,18 @@ def unit_initramfs(
         ) + [sysroot],
         outs = [out],
         arguments = [
-            "--out",
-            "$(execpath %s)" % out,
-            "--sysroot",
-            "$(execpath %s)" % sysroot,
-            "--directory",
-            "test/data",
-            "--text",
-            "test/disk0=" + disk0,
-            "--text",
-            "test/args=" + " ".join(args),
-        ] + _pairs("--file", files) +
-               _pairs("--program", program_files) +
-               _pairs("--debian", debian_programs),
+                        "--out",
+                        "$(execpath %s)" % out,
+                        "--sysroot",
+                        "$(execpath %s)" % sysroot,
+                        "--directory",
+                        "test/data",
+                        "--text",
+                        "test/disk0=" + disk0,
+                        "--text",
+                        "test/args=" + " ".join(args),
+                    ] + _pairs("--file", files) +
+                    _pairs("--program", program_files) +
+                    _pairs("--debian", debian_programs),
         program = own("//test/qemu:make_guest_image"),
     )

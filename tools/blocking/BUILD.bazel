@@ -46,8 +46,8 @@ cc_library(
 
 cc_binary(
     name = "blocking",
-    features = STATIC_PROGRAM,
     srcs = ["blocking_calls_main.cc"],
+    features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
         ":blocking_calls_lib",

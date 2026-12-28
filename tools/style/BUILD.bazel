@@ -3,8 +3,8 @@
 # (//tools:style_checks.bzl) and holds them against the lists of the findings
 # we know of. //tools:style_checks_test judges the whole tree with it.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
 # A target of this package includes only headers of its direct deps
@@ -20,11 +20,11 @@ cc_library(
         ":function_listing",
         ":rule_fixes",
         ":tidy_output",
-        "@absl//absl/functional:function_ref",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@re2",
@@ -199,8 +199,8 @@ cc_library(
 # Makes //tools/style_matchers:tidy_config.
 cc_binary(
     name = "tidy_config_maker",
-    features = STATIC_PROGRAM,
     srcs = ["tidy_config_main.cc"],
+    features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
         ":query_files",
