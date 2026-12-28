@@ -38,6 +38,9 @@ NOT_BUILT_NATIVELY = ["manual"]
 
 _FLAGS = [
     "-emit-llvm",
+    # What a planted mistake asks how it is turned on
+    # (//tools/own_mistakes:switched_mistakes.cc).
+    "-DBEDROCK_BITCODE",
     "-O2",
     "-fno-jump-tables",
     "-mllvm",

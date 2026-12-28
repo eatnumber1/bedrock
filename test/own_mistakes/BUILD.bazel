@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# A program that is built with planted mistakes. It is not beside the code of
+# the planter, because that runs in the build, where no coverage is counted.
+load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load(":planted_proof.bzl", "test_of_planted_proof")
+
+package(
+    default_testonly = True,
+)
+
+# A program with planted mistakes, which the test runs (plant_probe_main.cc).
+cc_binary(
+    name = "plant_probe",
+    srcs = ["plant_probe_main.cc"],
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:whole_file",
+        "//tools/own_mistakes:switched_mistakes",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+run_binary(
+    name = "planted_probe_source",
+    outs = ["planted_probe.cc"],
+    args = ["$(execpath planted_probe.cc)"],
+    tool = ":plant_probe",
+)
+
+cc_binary(
+    name = "planted_probe",
+    srcs = ["planted_probe.cc"],
+)
+
+cc_test(
+    name = "planted_probe_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["planted_probe_test.cc"],
+    data = [":planted_probe"],
+    deps = [
+        "//bedrock:subprocess",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A function with planted mistakes, and its proof, which misses one of them.
+run_binary(
+    name = "planted_at_most_nine",
+    srcs = ["at_most_nine.cc"],
+    outs = ["planted_at_most_nine.cc"],
+    args = [
+        "$(execpath planted_at_most_nine.cc)",
+        "$(execpath at_most_nine.cc)",
+    ],
+    tool = ":plant_probe",
+)
+
+cc_library(
+    name = "at_most_nine",
+    srcs = ["planted_at_most_nine.cc"],
+    hdrs = ["at_most_nine.h"],
+)
+
+cc_test(
+    name = "at_most_nine_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["at_most_nine_test.cc"],
+    deps = [
+        ":at_most_nine",
+        ":at_most_nine_named",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "at_most_nine",
+    plants = [
+        planted(
+            name = "ten",
+            src = "at_most_nine.cc",
+            check = "AtMostNine(value) <= 9",
+            library = ":at_most_nine",
+            new = "return 10;",
+            old = "return 9;",
+        ),
+    ],
+    sometimes = ["AtMostNine(value) == 9"],
+    source = "at_most_nine_test.cc",
+    test = "AtMostNineTest.NothingIsMore",
+    deps = [
+        ":at_most_nine",
+        "@googletest//:gtest",
+    ],
+)
+
+test_of_planted_proof(
+    name = "planted_proof_run_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["planted_proof_run_test.cc"],
+    planted = "at_most_nine_proof_test_planted",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//bedrock:environment",
+        "//bedrock:subprocess",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()

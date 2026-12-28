@@ -323,6 +323,91 @@ cc_test(
 )
 
 cc_library(
+    name = "planted_proof",
+    srcs = ["planted_proof.cc"],
+    hdrs = ["planted_proof.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "planted_proof_unit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["planted_proof_unit_test.cc"],
+    deps = [
+        ":planted_proof",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A proof as a test that plants a mistake by the number of its run
+# (verdict_test.bzl, _mistakes_test).
+cc_binary(
+    name = "planted_proof_main",
+    srcs = ["planted_proof_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":crux_module_lib",
+        ":crux_run_lib",
+        ":planted_proof",
+        ":verdict",
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "planted_proof_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["planted_proof_main_test.cc"],
+    data = [
+        ":planted_proof_main",
+        "@llvm_release//:bin/llvm-as",
+        "@llvm_release//:bin/llvm-dis",
+        "@llvm_release//:llvm-as",
+        "@llvm_release//:llvm-dis",
+    ],
+    env = {
+        "LLVM_AS": "$(rootpath @llvm_release//:bin/llvm-as)",
+        "LLVM_DIS": "$(rootpath @llvm_release//:bin/llvm-dis)",
+    },
+    target_compatible_with = TARGETS,
+    deps = [
+        ":planted_proof",
+        "//bedrock:environment",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "crux_module_lib",
     srcs = ["crux_module.cc"],
     hdrs = ["crux_module.h"],
@@ -330,6 +415,7 @@ cc_library(
         ":by_value_copies",
         ":guid_list",
         ":narrow_integers_lib",
+        ":planted_proof",
         ":stable_names",
         "//bedrock:status",
         "//bedrock:subprocess",
@@ -396,6 +482,7 @@ cc_test(
         "//bedrock:environment",
         "//bedrock:status",
         "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -412,8 +499,10 @@ cc_library(
     srcs = ["crux_run.cc"],
     hdrs = ["crux_run.h"],
     deps = [
+        ":named_arguments",
         ":verdict",
         "//bedrock:environment",
+        "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
@@ -488,6 +577,7 @@ cc_test(
         "//bedrock:subprocess",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@absl//absl/time",

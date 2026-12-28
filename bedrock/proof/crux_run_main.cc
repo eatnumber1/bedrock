@@ -15,14 +15,10 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_split.h"
-#include "absl/time/time.h"
 #include "bedrock/proof/crux_run.h"
 #include "bedrock/proof/named_arguments.h"
 #include "bedrock/span_of.h"
-#include "bedrock/status.h"
 #include "bedrock/testonly/files.h"
 
 namespace {
@@ -32,30 +28,10 @@ namespace {
 constexpr int kNoVerdict = 128;
 
 absl::StatusOr<int> Run(std::span<const std::string> args) {
+  ASSIGN_OR_RETURN(bedrock::CruxRun run, bedrock::CruxRunOf(args));
   ASSIGN_OR_RETURN(bedrock::NamedArguments arguments,
-                   bedrock::ParseNamedArguments(
-                       args, {"keep", "limit", "measure", "output", "programs",
-                              "second_after", "seeded_z3", "z3"}));
+                   bedrock::ParseCruxArguments(args));
   std::string output = arguments.Get("output");
-  bedrock::CruxRun run = {
-      .argv = arguments.rest,
-      .programs = absl::StrSplit(arguments.Get("programs"), ','),
-      .scratch = absl::StrCat(output, ".build")};
-  if (run.argv.empty() ||
-      !absl::ParseDuration(arguments.Get("limit"), &run.limit)) {
-    return bedrock::InvalidArgumentErrorBuilder()
-           << "crux_run needs a program and a --limit";
-  }
-  if (arguments.named.contains("second_after")) {
-    run.second = bedrock::SecondTry{.seeded_z3 = arguments.Get("seeded_z3"),
-                                    .z3 = arguments.Get("z3")};
-    if (!absl::ParseDuration(arguments.Get("second_after"),
-                             &run.second->after)) {
-      return bedrock::InvalidArgumentErrorBuilder()
-             << "--second_after is not a duration";
-    }
-  }
-  if (arguments.named.contains("keep")) run.keep = arguments.Get("keep");
   ASSIGN_OR_RETURN(bedrock::CruxOutput made, bedrock::RunCrux(run));
   RETURN_IF_ERROR(bedrock::WriteStringToFile(output, made.text));
   RETURN_IF_ERROR(

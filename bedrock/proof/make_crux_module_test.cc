@@ -16,6 +16,7 @@
 #include "bedrock/proof/crux_module.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -27,6 +28,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
+using ::testing::Not;
 
 // The module that MakeCruxModule makes of the bitcode of `text`. Its files are
 // at `name` in the test's directory.
@@ -123,6 +125,43 @@ TEST(MakeCruxModuleTest, TwoTypesThatGetOneNameAreRefused) {
   EXPECT_THAT(Made("apart", TwoTypes(10)), IsOk());
   EXPECT_THAT(Made("clash", TwoTypes(5)),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("llvm-as")));
+}
+
+// No proof, none tried: it is about what LLVM's own programs write.
+TEST(TurnMistakeOnTest, TheModuleHasTheMistakeOn) {
+  constexpr std::string_view kSwitch =
+      "define i32 @PlantedInProof_(i32 %0) {\n"
+      "  %2 = icmp eq i32 %0, 1234567890\n"
+      "  %3 = zext i1 %2 to i32\n"
+      "  ret i32 %3\n"
+      "}\n";
+  ASSERT_THAT(Made("planted", kSwitch), IsOk());
+  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  std::string path = absl::StrCat(testing::TempDir(), "/planted");
+  CruxModule module = {.dis = environment["LLVM_DIS"],
+                       .as = environment["LLVM_AS"],
+                       .input = absl::StrCat(path, ".made.bc"),
+                       .output = absl::StrCat(path, ".on.bc")};
+  constexpr int kMistake = 12;
+  EXPECT_THAT(TurnMistakeOn(module, kMistake),
+              IsOkAndHolds(HasSubstr("icmp eq i32 %0, 12\n")));
+  module.input = module.output;
+  EXPECT_THAT(TurnMistakeOn(module, 1),
+              IsOkAndHolds(HasSubstr("icmp eq i32 %0, 12\n")));
+
+  module.output = "/none/on.bc";
+  EXPECT_THAT(TurnMistakeOn(module, kMistake), Not(IsOk()));
+  module.input = "/none/off.bc";
+  EXPECT_THAT(TurnMistakeOn(module, kMistake), Not(IsOk()));
+  // One that writes nothing, and one that writes no bitcode.
+  module.dis = "/bin/echo";
+  module.as = "/bin/true";
+  module.output = path;
+  EXPECT_THAT(TurnMistakeOn(module, kMistake),
+              StatusIs(absl::StatusCode::kNotFound));
+  module.as = "/usr/bin/sort";
+  EXPECT_THAT(TurnMistakeOn(module, kMistake),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
 }
 
 }  // namespace
