@@ -27,6 +27,9 @@ struct Expected {
   size_t size = 0;
 
   void Add(Object &object) { objects.at(size++) = &object; }
+  Object *absl_nullable Newest() const {
+    return size > 0 ? objects.at(size - 1) : nullptr;
+  }
   void Remove(const Object &object) {
     Expected kept;
     for (size_t i = 0; i < size; ++i) {
@@ -49,8 +52,8 @@ bool Linked(const Expected &expected) {
   return linked;
 }
 
-enum class Action : uint32_t { kAdd, kTake, kRemove };
-constexpr uint32_t kActions = 3;
+enum class Action : uint32_t { kAdd, kTake, kTakeLast, kRemove };
+constexpr uint32_t kActions = 4;
 // Which objects are in the list: a bit for each.
 constexpr uint32_t kStates = 1U << kObjects;
 
@@ -82,6 +85,10 @@ constexpr uint32_t kStates = 1U << kObjects;
     EXPECT_TRUE(taken == expected.objects.front());
     if (taken != nullptr) expected.Remove(*taken);
     SOMETIMES(taken == nullptr);
+  } else if (action == Action::kTakeLast) {
+    Object *taken = list.TakeLast();
+    EXPECT_TRUE(taken == expected.Newest());
+    if (taken != nullptr) expected.Remove(*taken);
   } else if (action == Action::kRemove) {
     EXPECT_EQ(list.Remove(object), listed.at(chosen));
     expected.Remove(object);

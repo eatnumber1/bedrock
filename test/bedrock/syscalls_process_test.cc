@@ -33,6 +33,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/cpu_set.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
@@ -459,6 +460,13 @@ TEST(SyscallsProcessTest, SchedGetaffinityIsWhatWasSet) {
       IsOk());
   ASSERT_OK_AND_ASSIGN(cpu_set_t mask, syscalls::sched_getaffinity(0));
   EXPECT_EQ(std::bit_cast<Words>(mask), kFirstCpu);
+}
+
+// No proof, and none tried: the kernel answers, and the wrapper only passes it
+// on.
+TEST(SyscallsProcessTest, SchedGetcpuIsTheOneCpuThatIsAllowed) {
+  ASSERT_THAT(syscalls::sched_setaffinity(0, CpuSetOf(0)), IsOk());
+  EXPECT_EQ(syscalls::sched_getcpu(), 0);
 }
 
 TEST(SyscallsProcessTest, SchedGetaffinityOfNoProcessIsEsrch) {
