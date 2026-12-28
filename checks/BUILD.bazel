@@ -981,18 +981,46 @@ cc_test(
 )
 
 cc_library(
+    name = "kernel_paths",
+    srcs = ["kernel_paths.cc"],
+    hdrs = ["kernel_paths.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "kernel_paths_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["kernel_paths_test.cc"],
+    deps = [
+        ":kernel_paths",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "line_citations",
     srcs = ["line_citations.cc"],
     hdrs = ["line_citations.h"],
     visibility = ["//visibility:public"],
     deps = [
         ":comment_text",
+        ":kernel_paths",
         ":markdown_text",
         ":source_tree",
         ":tree_refusal",
         "//groundrules:refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
         "@re2",

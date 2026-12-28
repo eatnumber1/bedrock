@@ -4,8 +4,12 @@
 bedrock/BUILD.bazel | older than the check | step_numbers_in_comments | 1
 bedrock/BUILD.bazel | tests from before the rule | explicit_test_tier | 3
 bedrock/blocking.h | older than the check | no_test_only_comments | 1
+bedrock/capability_set.h | lines from before the rule | kernel_citation_form | 1
+bedrock/credentials.h | lines from before the rule | kernel_citation_form | 1
 bedrock/escape.h | older than the check | long_comment_blocks | 1
 bedrock/fork_split.h | older than the check | step_numbers_in_comments | 1
+bedrock/proc_status.cc | lines from before the rule | kernel_citation_form | 1
+bedrock/proc_status.h | lines from before the rule | kernel_citation_form | 1
 bedrock/proc_status.h | older than the check | step_numbers_in_comments | 1
 bedrock/proof/proved_test.bzl | older than the check | long_lines | 8
 bedrock/proof/proved_test.h | older than the check | no_test_only_comments | 1
@@ -14,6 +18,7 @@ bedrock/sqlite_durable_test.cc | fakes a libc call, or reads the errno of one th
 bedrock/sqlite_files_at.cc | SQLite reads the errno of the calls that this makes for it | errno_outside_wrappers | 2
 bedrock/sqlite_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
 bedrock/subprocess_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
+bedrock/syscalls.h | lines from before the rule | kernel_citation_form | 2
 bedrock/syscalls.h | the wrapper of getrandom(2) itself | unseeded_random | 2
 bedrock/syscalls_proof/BUILD.bazel | older than the check | long_lines | 1
 bedrock/syscalls_proof/BUILD.bazel | tests from before the rule | explicit_test_tier | 5
@@ -34,6 +39,8 @@ checks/code_checks.cc | names the sources that the check refuses | unseeded_rand
 checks/code_checks_test.cc | plants the sources that the check refuses | unseeded_random | 8
 checks/source_checks_test.cc | plants a source that the check refuses | unseeded_random | 1
 commits/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
+docs/rules/design/reuse-existing-paths.md | lines from before the rule | kernel_citation_form | 2
+docs/rules/style/pidfds-over-pids.md | lines from before the rule | kernel_citation_form | 5
 docs/style.md | a page that dircachefs generates | first_person_in_docs | 2
 docs/style.md | a page that dircachefs generates | long_lines | 1
 docs/style.md | a page that dircachefs generates | split_code_spans | 1
@@ -43,6 +50,7 @@ groundrules/BUILD.bazel | tests from before the rule | explicit_test_tier | 8
 groundrules/defs.bzl | tests from before the rule | explicit_test_tier | 2
 grows/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
 test/bedrock/syscalls_test.cc | gives poll(2) timeouts that it cannot take, and waits for none | wait_timeouts | 2
+test/bedrock/syscalls_test.cc | lines from before the rule | kernel_citation_form | 3
 test/bedrock/syscalls_test.cc | tests the wrapper of getrandom(2), and only that its numbers differ | unseeded_random | 2
 test/checks/BUILD.bazel | fixtures of what the checks refuse | style_findings_last | 1
 test/qemu/BUILD.bazel | older than the check | long_lines | 1
@@ -51,7 +59,11 @@ test/qemu/BUILD.bazel | tests from before the rule | explicit_test_tier | 3
 test/qemu/README.md | older than the check | long_lines | 22
 test/qemu/coverage.bzl | older than the check | long_lines | 1
 test/qemu/fake_qemu.cc | older than the check | long_comment_blocks | 1
+test/qemu/flight_channel_pattern.h | lines from before the rule | kernel_citation_form | 1
+test/qemu/flight_decoder.cc | lines from before the rule | kernel_citation_form | 2
 test/qemu/guest/deadlock_state_test.cc | makes the wait that is told from a deadlock | wait_timeouts | 1
+test/qemu/guest/flight_pages_test.cc | lines from before the rule | kernel_citation_form | 2
+test/qemu/guest/flight_reader_test.cc | lines from before the rule | kernel_citation_form | 1
 test/qemu/guest/guest_run.sh | an example of a guest script, which busybox runs | shell_in_the_tree | 1
 test/qemu/guest/guest_run_input.txt | the words that an example sorts, and no list | shrink_only_markers | 1
 test/qemu/guest/guest_run_rootfs.sh | an example of a guest script, which busybox runs | shell_in_the_tree | 1

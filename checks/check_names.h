@@ -24,6 +24,7 @@ inline constexpr std::string_view kErrnoOutsideWrappers =
 inline constexpr std::string_view kExplicitTestTier = "explicit_test_tier";
 inline constexpr std::string_view kFirstPersonInDocs = "first_person_in_docs";
 inline constexpr std::string_view kFixedArrays = "fixed_arrays";
+inline constexpr std::string_view kKernelCitationForm = "kernel_citation_form";
 inline constexpr std::string_view kLongCommentBlocks = "long_comment_blocks";
 inline constexpr std::string_view kLongLines = "long_lines";
 inline constexpr std::string_view kMarkdownForm = "markdown_form";
@@ -73,6 +74,7 @@ inline std::vector<std::string_view> CheckNames() {
           kExplicitTestTier,
           kFirstPersonInDocs,
           kFixedArrays,
+          kKernelCitationForm,
           kLongCommentBlocks,
           kLongLines,
           kMarkdownForm,
