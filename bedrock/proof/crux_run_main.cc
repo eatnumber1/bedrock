@@ -4,6 +4,9 @@
 // --limit=DURATION, --keep=WHAT, --output=FILE for its text and
 // --measure=FILE, then `--`, the program and its own. For a second try also
 // --second_after=DURATION, --seeded_z3=PATH and --z3=PATH (SecondTry).
+//
+// The proofs run this from @proof_runner, bedrock at a fixed commit: for a
+// change here to reach them, move that pin (MODULE.bazel).
 #include <cstddef>
 #include <span>
 #include <string>

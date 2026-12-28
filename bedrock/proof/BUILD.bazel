@@ -433,6 +433,7 @@ cc_library(
     ],
 )
 
+# The proofs run @proof_runner's (MODULE.bazel), not this one.
 cc_binary(
     name = "crux_run",
     srcs = ["crux_run_main.cc"],
@@ -453,6 +454,7 @@ cc_binary(
     ],
 )
 
+# The proofs run @proof_runner's (MODULE.bazel), not this one.
 cc_binary(
     name = "seeded_z3",
     srcs = ["seeded_z3_main.cc"],
