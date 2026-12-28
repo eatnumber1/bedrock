@@ -17,10 +17,10 @@ fragment list, another architecture) is one more call.
 
 The build runs only declared tools: the repository's pinned clang compiles
 it (`CC=clang`, @dcfs_llvm, against its glibc sysroot), and GNU ld, make,
-perl, tar, xz, binutils, coreutils and the rest are Debian 13's (`kbuild`,
-//third_party/debian: the trixie tree, run through its glibc loader). The
-action's PATH is the pinned clang's directory and the wrappers directory of
-`kbuild` (one executable per tool, named for it), so a tool of the executor
+perl, tar, xz, binutils, coreutils and the rest are Debian 13's
+(//third_party/debian: the trixie tree, run through its glibc loader). The
+action's PATH is the pinned clang's directory and the directory of the
+wrappers (one executable per tool, named for it), so a tool of the executor
 image is "not found"; `:NAME_toolenv` (a testonly target) records where each tool of
 `_USED` resolves. The shells are Debian's too: an action is a debian_shell,
 which has that tree at /usr and /bin, so what names /bin/sh (make, popen(3) of
@@ -39,112 +39,48 @@ Debian tools of objtool and BTF (qemu_kernel.bzl).
 load("//third_party/debian:debian_shell.bzl", "debian_shell")
 load("//tools:remote_cpus.bzl", "remote_cpus")
 
-# Every action starts here: the PATH (the pinned clang's directory, then the
-# wrappers of the Debian tools: `$(execpath ...)` of a wrapper is
-# <bin>/third_party/debian/<tool>; the wrappers find their tree from their own
-# path, so the directory itself goes on PATH; bison and flex set their own
-# BISON_PKGDATADIR and M4), a scratch directory and the pinned build identity.
-_ENV = """
-set -eu
-exec_root=$$PWD
-flex=$(execpath __KBUILD__:flex)
-clang=$(execpath @llvm_release//:bin/clang)
-tools=$$exec_root/$${flex%/*}
-llvm=$$exec_root/$${clang%/*}
-export PATH="$$llvm:$$tools"
-work=$$(mktemp -d)
-trap 'rm -rf "$$work"' EXIT
-export KBUILD_BUILD_TIMESTAMP='Thu Jan  1 00:00:00 UTC 1970'
-export KBUILD_BUILD_USER=dcfs KBUILD_BUILD_HOST=dcfs KBUILD_BUILD_VERSION=1
-"""
+def _own(label):
+    """The label of a target that this file names, from any module's package."""
+    return str(Label(label))
 
-# The kernel source of an action that builds: unpacked from the tarball.
-_UNPACK = """
-tar -xJf $(location {tarball}) -C "$$work"
-src=$$(echo "$$work"/linux-*)
-"""
+# The program every action runs (kernel_tree.h). Its PATH is the pinned clang's
+# directory, then the wrappers of the Debian tools: `$(execpath ...)` of a
+# wrapper is <bin>/third_party/debian/<tool>; the wrappers find their tree from
+# their own path, so the directory itself goes on PATH, and bison and flex set
+# their own BISON_PKGDATADIR and M4. The fragments are held to the .config in
+# both actions, on two olddefconfig results: they may be on two compilers
+# (cc-option symbols feed Kconfig).
+_ACTION = _own("//third_party/linux:kernel_action")
+_CLANG = _own("@llvm_release//:bin/clang")
 
-# check_fragments CONFIG FRAGMENT...: a line is `CONFIG_X=value` or `#
-# CONFIG_X is not set`, and CONFIG must hold exactly that line. Kconfig
-# silently drops an option with unmet dependencies, so this proves a fragment
-# got what it asked for. Refused too: an option in two fragments (no override
-# order), and a fragment with no final newline (merge_config.sh would glue its
-# last line to the next fragment's first). It runs in both actions, on two
-# olddefconfig results: they may be on two compilers (cc-option symbols feed
-# Kconfig).
-_CHECK = """
-check_fragments() {
-  config=$$1
-  shift
-  bad=0
-  symbols=$$work/symbols
-  : >"$$symbols"
-  for fragment in "$$@"; do
-    if [ -s "$$fragment" ] && [ -n "$$(tail -c 1 "$$fragment")" ]; then
-      echo "linux_kernel: $$fragment does not end in a newline" >&2
-      bad=1
-    fi
-    while IFS= read -r line || [ -n "$$line" ]; do
-      case "$$line" in
-        '# CONFIG_'*' is not set')
-          name=$${line#"# "}
-          name=$${name% is not set}
-          printf '%s %s\\n' "$$name" "$$fragment" >>"$$symbols"
-          if ! grep -qxF -- "$$line" "$$config"; then
-            echo "linux_kernel: $$fragment: \"$$line\" is not in the config:" \
-                "the symbol is set, or does not exist or has unmet" \
-                "dependencies (then Kconfig omits the line: drop it)" >&2
-            bad=1
-          fi ;;
-        '# CONFIG_'*)
-          echo "linux_kernel: $$fragment: malformed, want exactly" \
-              "'# CONFIG_NAME is not set': $$line" >&2
-          bad=1 ;;
-        '#'*)
-          # A near-miss of a not-set line ('#CONFIG_X is not set', two spaces)
-          # would enforce nothing: only a plain comment may start with '#'.
-          if printf '%s\\n' "$$line" | grep -Eq '^#[[:space:]]*CONFIG_'; then
-            echo "linux_kernel: $$fragment: malformed, want exactly" \
-                "'# CONFIG_NAME is not set': $$line" >&2
-            bad=1
-          fi ;;
-        '') ;;
-        CONFIG_*=*)
-          name=$${line%%=*}
-          printf '%s %s\\n' "$$name" "$$fragment" >>"$$symbols"
-          if ! grep -qxF -- "$$line" "$$config"; then
-            echo "linux_kernel: $$fragment: $$line is not in the config" \
-                "(Kconfig dropped or changed it)" >&2
-            bad=1
-          fi ;;
-        *)
-          echo "linux_kernel: $$fragment: not an option line: $$line" >&2
-          bad=1 ;;
-      esac
-    done <"$$fragment"
-  done
-  for name in $$(cut -d' ' -f1 "$$symbols" | sort | uniq -d); do
-    echo "linux_kernel: $$name is set by more than one fragment:" \
-        "$$(grep "^$$name " "$$symbols" | cut -d' ' -f2 | tr '\\n' ' ')" >&2
-    bad=1
-  done
-  test "$$bad" = 0
-}
-"""
+def _quoted(argument):
+    """One argument of a debian_shell's command."""
+    return "'%s'" % argument
 
-# defconfig, the fragments, olddefconfig, then the check.
-_CONFIGURE = """
-__MAKE____BASE__
-"$$src/scripts/kconfig/merge_config.sh" -m -O "$$work/build" \
-    "$$work/build/.config" __FRAGMENTS__ >/dev/null
-__MAKE__olddefconfig
-check_fragments "$$work/build/.config" __FRAGMENTS__
-"""
+def _action(mode, flags):
+    """A debian_shell's command: `mode` of kernel_action with `flags`, each a name
+    and its value or list of values."""
+    words = ["$(execpath %s)" % _ACTION, mode]
+    for name, value in flags:
+        values = value if type(value) == "list" else [value]
+        words += [_quoted("--%s=%s" % (name, v)) for v in values]
+    return " ".join(words)
+
+def _source(tarball):
+    """The flags of what every action unpacks and runs."""
+    return [
+        ("tarball", "$(execpath %s)" % tarball),
+        ("clang", "$(execpath %s)" % _CLANG),
+        ("wrapper", "$(execpath %s)" % _own("//third_party/debian:flex")),
+    ]
+
+def _locations(labels):
+    return ["$(execpath %s)" % label for label in labels]
 
 def llvm_programs(names):
     """The labels of programs of LLVM, and of all that each needs."""
     return [
-        "@llvm_release//:%s%s" % (directory, name)
+        _own("@llvm_release//:%s%s" % (directory, name))
         for directory in ["bin/", ""]
         for name in names
     ]
@@ -160,10 +96,10 @@ _LLVM_TOOLS = llvm_programs(["clang", "clang-23", "ld.lld", "lld"])
 # headers and compiler-rt and libunwind (the cfg's `--rtlib` and
 # `--unwindlib`).
 _LLVM_DATA = [
-    "@llvm_release//:clang_cfg",
-    "@llvm_release//:include",
-    "@llvm_release//:lib",
-    "@llvm_release//sysroot",
+    _own("@llvm_release//:clang_cfg"),
+    _own("@llvm_release//:include"),
+    _own("@llvm_release//:lib"),
+    _own("@llvm_release//sysroot"),
 ]
 
 # Every `make` of the kernel: clang compiles and GNU ld links (--ld-path
@@ -173,49 +109,17 @@ _LLVM_DATA = [
 # is the wrapper that --ld-path names, so the linker whose version the banner
 # prints is the one that links. SHELL is bash as arch/um/Makefile asks (its
 # vmlinux link and loader script use bash features); CONFIG_SHELL is sh.
-_UML_TOOLCHAIN = (
-    'LD="$$tools/ld" ' +
-    'HOSTCC=clang MAKE="$$tools/make" SHELL=/bin/bash ' +
-    "CONFIG_SHELL=/bin/sh " +
-    'CC="clang --start-no-unused-arguments --ld-path=$$tools/ld ' +
-    '--end-no-unused-arguments" HOSTLDFLAGS=-static ' +
-    "KCFLAGS=-momit-leaf-frame-pointer "
-)
-
-# A kernel script that starts with `#!` and is executable is run by the kernel
-# itself, through the interpreter it names: `#!/usr/bin/perl` is the tree's
-# perl without its wrapper, outside every check of `used` and `path`.
-# `#!/usr/bin/env NAME` looks NAME up on the PATH (the wrappers only), and
-# /bin/sh and /bin/bash are the shells the actions run in. Every other script
-# (awk, sed, make, perl and python3 by an absolute path: the Makefiles that
-# run one name its interpreter as `perl FILE` or `awk -f FILE`, and the kernel
-# never execs it) loses its execute permission after unpacking, so that a build
-# that did exec one would fail, not run another interpreter than the one checked.
-_DEFANG = """
-find "$$src" -type f -perm /111 | while IFS= read -r file; do
-  IFS= read -r line <"$$file" || true
-  case "$$line" in
-    '#!'*)
-      set -- $${line#'#!'}
-      case "$${1:-}" in
-        /usr/bin/env|/bin/sh|/bin/bash) ;;
-        *) chmod a-x "$$file" ;;
-      esac ;;
-  esac
-done
-"""
-
-# `shebang LINE FILE` for each executable script of the unpacked source (after
-# _DEFANG), for uml_toolenv_test: the `#!` line of every file the kernel would
-# exec itself.
-_SHEBANGS = """
-find "$$src" -type f -perm /111 | sort | while IFS= read -r file; do
-  IFS= read -r line <"$$file" || true
-  case "$$line" in
-    '#!'*) echo "shebang $$line $${file#"$$src"/}" ;;
-  esac
-done
-"""
+_UML_TOOLCHAIN = [
+    "LD={tools}/ld",
+    "HOSTCC=clang",
+    "MAKE={tools}/make",
+    "SHELL=/bin/bash",
+    "CONFIG_SHELL=/bin/sh",
+    "CC=clang --start-no-unused-arguments --ld-path={tools}/ld " +
+    "--end-no-unused-arguments",
+    "HOSTLDFLAGS=-static",
+    "KCFLAGS=-momit-leaf-frame-pointer",
+]
 
 # The tools the kernel build runs: each must resolve to a declared input of
 # the action (a path under external/), never to the executor image's.
@@ -275,10 +179,17 @@ _USED = [
     "xz",
 ]
 
-# The wrappers the actions' tools are (a wrapper is a `:NAME` target of the
-# kbuild package, third_party/debian/trixie.bzl).
+# The wrappers the actions' tools are (a wrapper is a `:NAME` target of
+# //third_party/debian, trixie.bzl).
 # Those of _USED but clang.
 _KBUILD_TOOLS = [t for t in _USED if t != "clang"] + ["bc", "bison", "m4"]
+
+def _debian(tool):
+    return _own("//third_party/debian:" + tool)
+
+# The tree of the tools. Neither a genrule nor a debian_shell sees that a
+# wrapper finds its tree beside it: the tree is a tool as well.
+_TREE = _debian("trixie_host_tree")
 
 # Tools of the executor's image that no kernel action may reach. Each is one
 # the 6.18 build adapts to silently, or one that would make the bytes depend
@@ -315,113 +226,75 @@ _ABSENT = [
     "strip",
 ]
 
-def linux_kernel(
+def _linux_kernel_impl(
         name,
+        visibility,
         arch,
         tarball,
         fragments,
-        base = "defconfig",
-        kbuild = "//third_party/debian",
-        make_target = "linux",
-        outputs = {
-            "linux": "linux",
-            "stub_exe": "arch/um/kernel/skas/stub_exe",
-        },
-        toolchain = _UML_TOOLCHAIN,
-        extra_tools = [],
-        setup = "",
-        setup_srcs = [],
-        extra_used = [],
-        patches = [],
-        one_job = False,
-        visibility = None):
-    """Builds one configuration of the kernel of `tarball`.
-
-    Args:
-      name: the target of the first output (`:NAME_config` is the .config).
-      arch: make's ARCH (`um`, `x86_64`).
-      tarball: label of the kernel.org tar.xz release.
-      fragments: labels of the Kconfig fragments merged over `base`. No
-        option is set by two of them.
-      base: the make target that writes the starting .config (`defconfig`,
-        `tinyconfig`).
-      kbuild: the package (`//third_party/debian`) of the build's tools: a
-        `:trixie_host_tree` and one `:TOOL` wrapper per tool of
-        `_KBUILD_TOOLS`.
-      make_target: the make target that builds the kernel.
-      outputs: files of the build tree (relative to its O=) to keep, by key;
-        the first is `:NAME`, each later one `:NAME_KEY` (testonly). The
-        files are `:NAME.KEY`.
-      toolchain: make arguments that name the compiler, linker and shells,
-        after `ARCH=`; ends in a space.
-      extra_tools: labels added to the build's tools (for `LLVM=1`, the llvm
-        binutils).
-      setup: shell run in both actions after the source is unpacked and
-        before the first `make` (it may use `$$work`, `$$exec_root` and the
-        PATH; `$$` stands for a shell `$`, as in a genrule's cmd).
-      setup_srcs: labels of the files `setup` reads.
-      extra_used: names of tools the build runs besides `_USED`, which
-        `:NAME_toolenv` records where they resolve to as well, and which are
-        not looked for as "absent" (pahole, for a kernel with BTF).
-      patches: labels of patches (`patch -p1`, from the source's root) applied
-        to the unpacked source before it is configured, in this order.
-      one_job: whether make runs one job at a time, for a `make_target` that
-        kbuild would make twice at once.
-      visibility: of every target.
-    """
-
-    # The environment of every action: what its PATH reaches is exactly the
-    # pinned clang's directory and the kbuild wrappers.
-    make = ('make -s -C "$$src" O="$$work/build" ARCH=%s ' % arch +
-            toolchain)
-    env = _ENV.replace("__KBUILD__", kbuild)
-    prologue = (env + _UNPACK.format(tarball = tarball) + _DEFANG +
-                (setup + "\n" if setup else ""))
-
-    # A genrule's tools bring no runfiles, and a wrapper finds its tree beside
-    # it, in its own (the exec) configuration: the tree is a tool as well.
-    kbuild_root = kbuild + ":trixie_host_tree"
-    tools = (_LLVM_TOOLS + extra_tools + [kbuild_root] +
-             ["%s:%s" % (kbuild, t) for t in _KBUILD_TOOLS])
-    llvm_inputs = _LLVM_DATA
-    frags = " ".join(["$(location %s)" % f for f in fragments])
+        base,
+        make_target,
+        outputs,
+        toolchain,
+        extra_tools,
+        host_libraries,
+        extra_used,
+        overlay,
+        patches,
+        added,
+        edits,
+        one_job):
+    # What every action gets: its PATH reaches exactly the pinned clang's
+    # directory and the wrappers of the Debian tools.
+    source = _source(tarball)
+    source_srcs = [tarball] + _LLVM_DATA
+    if host_libraries:
+        eu_search = _own("//third_party/linux:qemu/eu_search.c")
+        source += [
+            ("library_tree", "$(execpath %s)" % _TREE),
+            ("eu_search", "$(execpath %s)" % eu_search),
+        ]
+        source_srcs.append(eu_search)
+    if overlay:
+        source.append(("overlay", "$(execpath %s)" % overlay))
+        source_srcs.append(overlay)
+    source += [
+        ("patch", _locations(patches)),
+        ("add", ["%s=$(execpath %s)" % item for item in added.items()]),
+        ("edit", edits),
+    ]
+    source_srcs += patches + added.values()
+    build = source + [
+        ("make_arg", ["-s", "ARCH=" + arch] + toolchain),
+        ("fragment", _locations(fragments)),
+    ]
+    tools = ([_ACTION, _TREE] + _LLVM_TOOLS + extra_tools +
+             [_debian(tool) for tool in _KBUILD_TOOLS])
     keys = list(outputs.keys())
-
-    # Before the configuration too: a patch may add an option.
-    apply_patches = "".join([
-        'patch -p1 -d "$$src" -i "$$exec_root/$(location %s)"\n' % p
-        for p in patches
-    ])
     debian_shell(
         name = name + "_config",
-        srcs = [tarball] + llvm_inputs + fragments + patches + setup_srcs,
+        srcs = source_srcs + fragments,
         outs = [name + ".config"],
-        cmd = (prologue + _CHECK + apply_patches +
-               _CONFIGURE.replace("__MAKE__", make).replace(
-                   "__BASE__",
-                   base,
-               ).replace("__FRAGMENTS__", frags) +
-               'cp "$$work/build/.config" $@\n'),
+        cmd = _action("config", build + [
+            ("base", base),
+            ("output", ".config=$@"),
+        ]),
         tools = tools,
         visibility = visibility,
     )
     debian_shell(
         name = name + "_build",
-        srcs = [tarball, ":" + name + "_config"] +
-               llvm_inputs + fragments + patches + setup_srcs,
+        srcs = source_srcs + [":" + name + "_config"] + fragments,
         outs = ["%s.%s" % (name, k) for k in keys],
-        cmd = (prologue + _CHECK + apply_patches +
-               'mkdir "$$work/build"\n' +
-               'cp $(location :%s_config) "$$work/build/.config"\n' % name +
-               make + "olddefconfig\n" +
-               'check_fragments "$$work/build/.config" %s\n' % frags +
-               make + ("-j1" if one_job else '-j"$$(nproc)"') +
-               " %s\n" % make_target +
-               "".join([
-                   'cp "$$work/build/%s" $(location :%s.%s)\n' %
-                   (outputs[k], name, k)
-                   for k in keys
-               ])),
+        cmd = _action("build", build + [
+            ("config", "$(execpath :%s_config)" % name),
+            ("target", make_target.split(" ")),
+            ("jobs", ["1"] if one_job else []),
+            ("output", [
+                "%s=$(execpath :%s.%s)" % (outputs[k], name, k)
+                for k in keys
+            ]),
+        ]),
         # The kernel's make is parallel: ask the executor for the cores
         # (remote_cpus: 16 gave 19 and 26 s of make where 3 took 141 s).
         exec_properties = {} if one_job else remote_cpus(16, 8192),
@@ -441,60 +314,122 @@ def linux_kernel(
             visibility = visibility,
         )
 
-    # What the actions' PATH reaches (the environment of every action above,
-    # no unpacking), for :uml_toolenv_test: for each tool of the executor's
-    # image that a kernel build must not depend on, whether it is found.
+    # What the actions' PATH reaches, for :uml_toolenv_test: for each tool of
+    # the executor's image that a kernel build must not depend on, whether it is
+    # found.
     debian_shell(
         name = name + "_toolenv",
         testonly = 1,
-        srcs = [tarball] + llvm_inputs + setup_srcs,
+        srcs = source_srcs,
         outs = [name + ".toolenv"],
-        cmd = (env + _UNPACK.format(tarball = tarball) + _DEFANG +
-               (setup + "\n" if setup else "") +
-               # ld.so and readlink print real paths, and Bazel keeps a
-               # repository's files wherever --repo_contents_cache says, not
-               # under external/REPO; write each back under external/REPO so
-               # that "declared" does not depend on that cache's location.
-               "map=\n" +
-               'for d in "$$exec_root"/external/*; do\n' +
-               '  map="$$map"$$\'\\n\'"s|^$$(readlink -f "$$d")/|$$d/|"\n' +
-               "done\n" +
-               "{\n" +
-               _SHEBANGS +
-               "for tool in %s; do\n" % " ".join(_USED + extra_used) +
-               '  echo "used $$tool $$(type -P "$$tool" || true)"\n' +
-               "done\n" +
-               "(IFS=:; for dir in $$PATH; do\n" +
-               '  echo "$$(readlink -f "$$dir")/" |\n' +
-               '    sed -e "$$map" -e "s|^|path |" -e "s|/$$||"\n' +
-               "done)\n" +
-               # Whether what programs name by these paths is the tree's.
-               "tree=$(execpath %s)\n" % kbuild_root +
-               "for file in bash sh env; do\n" +
-               "  for path in /bin/$$file /usr/bin/$$file; do\n" +
-               '    if [ "$$path" -ef "$$tree/usr/bin/$$file" ]; then\n' +
-               '      echo "root $$path tree"\n' +
-               "    else\n" +
-               '      echo "root $$path machine"\n' +
-               "    fi\n" +
-               "  done\n" +
-               "done\n" +
-               "for exe in clang ld.lld; do\n" +
-               '  LD_DEBUG=libs "$$llvm/$$exe" --version 2>&1 >/dev/null |\n' +
-               '    sed -n "s|.*calling init: \\(/.*\\)|\\1|p" |\n' +
-               '    sed -e "$$map" -e "s|^|loaded $$exe |"\n' +
-               "done\n" +
-               "for tool in %s; do\n" % " ".join([t for t in _ABSENT if t not in extra_used]) +
-               '  if command -v "$$tool" >/dev/null; then\n' +
-               '    echo "absent $$tool found"\n' +
-               "  else\n" +
-               '    echo "absent $$tool absent"\n' +
-               "  fi\n" +
-               "done\n" +
-               "} >$@\n"),
+        cmd = _action("toolenv", source + [
+            ("shell_tree", "$(execpath %s)" % _TREE),
+            ("used", _USED + extra_used),
+            ("absent", [t for t in _ABSENT if t not in extra_used]),
+        ]) + " > $@",
         tools = tools,
         visibility = visibility,
     )
+
+# A symbolic macro, so that a package of another module can call it: Bazel asks
+# whether a target that the macro names is visible to this package, not to the
+# caller's (https://bazel.build/extending/macros), so the tools of the kernel
+# build stay closed to every other package (KBUILD_USERS).
+linux_kernel = macro(
+    implementation = _linux_kernel_impl,
+    doc = """Builds one configuration of the kernel of `tarball`.
+
+    `:NAME` is the first output, and `:NAME_config` the .config.
+    """,
+    attrs = {
+        "added": attr.string_keyed_label_dict(
+            configurable = False,
+            doc = "files copied into the source, by their paths there. This, " +
+                  "`overlay`, `patches` and `edits` are done before every " +
+                  "make: the overlay, the patches, these and the edits.",
+        ),
+        "arch": attr.string(
+            configurable = False,
+            doc = "make's ARCH (`um`, `x86_64`).",
+            mandatory = True,
+        ),
+        "base": attr.string(
+            configurable = False,
+            default = "defconfig",
+            doc = "the make target that writes the starting .config " +
+                  "(`defconfig`, `tinyconfig`).",
+        ),
+        "edits": attr.string_list(
+            configurable = False,
+            doc = "what is changed in the source, each FILE=EXPRESSION: a " +
+                  "sed -E expression, which must change the file.",
+        ),
+        "extra_tools": attr.label_list(
+            configurable = False,
+            doc = "more tools of the build (for `LLVM=1`, the llvm binutils).",
+        ),
+        "extra_used": attr.string_list(
+            configurable = False,
+            doc = "names of tools the build runs besides `_USED`, which " +
+                  "`:NAME_toolenv` records where they resolve to as well, " +
+                  "and which are not looked for as \"absent\" (pahole, for " +
+                  "a kernel with BTF).",
+        ),
+        "fragments": attr.label_list(
+            configurable = False,
+            doc = "the Kconfig fragments merged over `base`. No option is " +
+                  "set by two of them.",
+        ),
+        "host_libraries": attr.bool(
+            configurable = False,
+            doc = "whether the kernel's host programs link the Debian " +
+                  "tree's libelf, zlib and zstd, which are then in " +
+                  "{work}/hostinc and {work}/hostlib, with " +
+                  "{work}/eu_search.o (qemu/eu_search.c).",
+        ),
+        "make_target": attr.string(
+            configurable = False,
+            default = "linux",
+            doc = "what make builds: targets with a space between.",
+        ),
+        "one_job": attr.bool(
+            configurable = False,
+            doc = "whether make runs one job at a time, for a " +
+                  "`make_target` that kbuild would make twice at once.",
+        ),
+        "outputs": attr.string_dict(
+            configurable = False,
+            default = {
+                "linux": "linux",
+                "stub_exe": "arch/um/kernel/skas/stub_exe",
+            },
+            doc = "files of the build tree (relative to its O=) to keep, by " +
+                  "key; the first is `:NAME`, each later one `:NAME_KEY` " +
+                  "(testonly). The files are `:NAME.KEY`.",
+        ),
+        "overlay": attr.label(
+            configurable = False,
+            doc = "a tar file unpacked over the source.",
+        ),
+        "patches": attr.label_list(
+            configurable = False,
+            doc = "patches (`patch -p1`, from the source's root), in the " +
+                  "order they are applied.",
+        ),
+        "tarball": attr.label(
+            configurable = False,
+            doc = "the kernel.org tar.xz release.",
+            mandatory = True,
+        ),
+        "toolchain": attr.string_list(
+            configurable = False,
+            default = _UML_TOOLCHAIN,
+            doc = "make arguments that name the compiler, linker and " +
+                  "shells; {tools} is the directory of the wrappers and " +
+                  "{work} the scratch directory.",
+        ),
+    },
+)
 
 def uml_kernel(name, tarball, config_fragments, patches = [], visibility = None):
     """Builds the `linux` executable of one UML configuration.
@@ -521,18 +456,14 @@ def uml_kernel(name, tarball, config_fragments, patches = [], visibility = None)
 # make's arguments for a tree that is prepared, not built: LLVM=1 as the QEMU
 # kernels, objtool and BTF off (they run tools of the Debian tree that the
 # headers and compile commands do not need: `install`, libelf, pahole).
-_PREPARE_ARGS = (
-    'LLVM=1 HOSTCC=clang MAKE="$$tools/make" SHELL=/bin/bash ' +
-    "CONFIG_SHELL=/bin/sh HOSTLDFLAGS=-static "
-)
-
-# What `make prepare` and the compiles also get: the options whose tools the
-# headers and compile commands do not need.
-_PREPARE_OFF = "CONFIG_OBJTOOL= CONFIG_DEBUG_INFO_BTF= "
-
-def _own(label):
-    """The label of a target that this file names, from any module's package."""
-    return str(Label(label))
+_PREPARE_ARGS = [
+    "LLVM=1",
+    "HOSTCC=clang",
+    "MAKE={tools}/make",
+    "SHELL=/bin/bash",
+    "CONFIG_SHELL=/bin/sh",
+    "HOSTLDFLAGS=-static",
+]
 
 def _linux_prepared_tree_run_impl(
         name,
@@ -540,20 +471,16 @@ def _linux_prepared_tree_run_impl(
         tarball,
         config,
         compile_files,
-        cmd,
+        command,
+        out,
         outs,
         srcs,
         tools,
         tags,
         testonly):
-    kbuild = _own("//third_party/debian:flex").removesuffix(":flex")
-    clang = "@llvm_release//:bin/clang"
-    make = ('make -C "$$src" O="$$work/build" ARCH=x86_64 ' + _PREPARE_ARGS)
-    prologue = (_ENV.replace("__KBUILD__", kbuild).replace(clang, _own(clang)) +
-                _UNPACK.format(tarball = tarball) + _DEFANG)
-    kbuild_tools = [
-        "%s:%s" % (kbuild, tool)
-        for tool in ["trixie_host_tree"] + _KBUILD_TOOLS + ["diff", "pahole"]
+    kbuild_tools = [_TREE] + [
+        _debian(tool)
+        for tool in _KBUILD_TOOLS + ["diff", "pahole"]
     ]
     llvm_binutils = llvm_programs([
         "llvm-ar",
@@ -565,53 +492,46 @@ def _linux_prepared_tree_run_impl(
     ])
     debian_shell(
         name = name,
-        srcs = [tarball, config] +
-               [_own(label) for label in _LLVM_DATA] + srcs,
-        outs = outs,
-        cmd = (prologue +
-               'mkdir "$$work/build"\n' +
-               'cp $(location %s) "$$work/build/.config"\n' % config +
-               make + 'olddefconfig >"$$work/olddefconfig.log" 2>&1\n' +
-               'diff "$$work/build/.config" $(location %s) >&2 || {\n' % config +
-               '  echo "the config changed under olddefconfig" >&2; exit 1; }\n' +
-               make + _PREPARE_OFF + '-j"$$(nproc)" prepare >"$$work/prepare.log" 2>&1 || {\n' +
-               '  tail -40 "$$work/prepare.log" >&2; exit 1; }\n' +
-               make + _PREPARE_OFF + 'V=1 %s >"$$work/compile.log" 2>&1 || {\n' % " ".join(compile_files) +
-               '  tail -40 "$$work/compile.log" >&2; exit 1; }\n' +
-               'cd "$$work/build"\n' +
-               cmd),
+        srcs = [tarball, config] + _LLVM_DATA + srcs,
+        outs = [out] + outs,
+        cmd = " ".join([
+            _action("run", _source(tarball) + [
+                ("make_arg", ["ARCH=x86_64"] + _PREPARE_ARGS),
+                ("config", "$(execpath %s)" % config),
+                ("target", compile_files),
+            ]),
+            "--",
+        ] + [_quoted(word) for word in command] + ["> $(execpath %s)" % out]),
         # No CPUs asked for: the parallel part is `make prepare`, 1 to 2 s,
         # and the analysis that follows ran twice as long on the 6 CPUs that
         # 4 compute units give as on the 3 an action gets by default
         # (306 s against 140 s, two runs each, 2026-12-23).
         tags = tags,
         testonly = testonly,
-        tools = kbuild_tools +
-                [_own(label) for label in _LLVM_TOOLS + llvm_binutils] + tools,
+        tools = [_ACTION] + kbuild_tools + _LLVM_TOOLS + llvm_binutils + tools,
         visibility = visibility,
     )
 
-# A symbolic macro, so that a package of another module can call it: Bazel asks
-# whether a target that the macro names is visible to this package, not to the
-# caller's (https://bazel.build/extending/macros), so the tools of the kernel
-# build stay closed to every other package (KBUILD_USERS).
+# A symbolic macro, as linux_kernel is.
 linux_prepared_tree_run = macro(
     implementation = _linux_prepared_tree_run_impl,
-    doc = """Runs `cmd` in a kernel tree that is configured and prepared, not built.
+    doc = """Runs a program in a kernel tree that is prepared, not built.
 
     The tree is the x86-64 source of `tarball` with `config` as its .config
     (the action fails if `make olddefconfig` would change it, so the tree is
     what that kernel is built from), `make prepare` run, and `compile_files`
-    compiled with `V=1` so that `$$work/compile.log` has the compile command
-    that kbuild gives each. `cmd` runs in the build directory (`O=`), with
-    `$$src` the source and `$$work` the scratch directory; it writes `outs`.
+    compiled with `V=1`: {work}/compile.log has the compile command that
+    kbuild gives each. The program runs in the build directory (`O=`).
     The compiler is the pinned clang and the tools are the Debian tree's, as
     `linux_kernel`'s (the top of this file).
     """,
     attrs = {
-        "cmd": attr.string(
+        "command": attr.string_list(
             configurable = False,
-            doc = "bash, as a debian_shell's cmd.",
+            doc = "the program and its arguments, as words of a debian_shell's " +
+                  "cmd with {src} for the source, {work} for the scratch " +
+                  "directory and {root} for the action's directory, from " +
+                  "which $(execpath) names a file.",
             mandatory = True,
         ),
         "compile_files": attr.string_list(
@@ -624,17 +544,21 @@ linux_prepared_tree_run = macro(
             doc = "the kernel's .config (`NAME_config` of a kernel).",
             mandatory = True,
         ),
-        "outs": attr.output_list(
-            doc = "the genrule's outputs, whose names start with the target's.",
+        "out": attr.output(
+            doc = "the file of the program's standard output. Its name, and " +
+                  "those of `outs`, start with the target's.",
             mandatory = True,
+        ),
+        "outs": attr.output_list(
+            doc = "the other files the program writes.",
         ),
         "srcs": attr.label_list(
             configurable = False,
-            doc = "what `cmd` reads.",
+            doc = "what `command` reads.",
         ),
         "tags": attr.string_list(
             configurable = False,
-            doc = "of the genrule.",
+            doc = "of the target.",
         ),
         "tarball": attr.label(
             configurable = False,
@@ -643,11 +567,11 @@ linux_prepared_tree_run = macro(
         ),
         "testonly": attr.bool(
             configurable = False,
-            doc = "of the genrule.",
+            doc = "of the target.",
         ),
         "tools": attr.label_list(
             configurable = False,
-            doc = "what `cmd` runs.",
+            doc = "what `command` runs.",
         ),
     },
 )
