@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The program itself, with LLVM's own programs and a script in place of
+// crux-llvm. No proof, none tried: it starts processes and prints.
+// //test/own_mistakes:planted_proof_run_test runs it with a real proof.
+#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WEXITSTATUS here
+
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/substitute.h"
+#include "bedrock/environment.h"
+#include "bedrock/proof/planted_proof.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace bedrock {
+namespace {
+
+using ::testing::AllOf;
+using ::testing::HasSubstr;
+using ::testing::Not;
+
+using Variables = std::vector<std::pair<std::string, std::string>>;
+
+struct Ended {
+  int code = 0;
+  std::string output;
+};
+
+// chosen: more than tools/own_mistakes ever plants, so in a run of its without
+// a mistake the program has none either.
+constexpr int kMistake = 123456;
+
+// It has a switch of the mistake $0.
+constexpr std::string_view kModule =
+    "define weak i32 @PlantedInProof_(i32 noundef %0) {\n"
+    "  %2 = icmp eq i32 %0, 1234567890\n"
+    "  %3 = zext i1 %2 to i32\n"
+    "  ret i32 %3\n"
+    "}\n"
+    "define i32 @f() {\n"
+    "  %1 = call i32 @PlantedInProof_(i32 noundef $0)\n"
+    "  ret i32 %1\n"
+    "}\n";
+
+// What crux-llvm writes of a proof that holds.
+constexpr std::string_view kProved =
+    "echo '[Crux] Total paths explored: 4\n[Crux]   Total: 3\n"
+    "[Crux]   Proved: 3\n[Crux]   Disproved: 0\n[Crux]   Incomplete: 0\n"
+    "[Crux]   Unknown: 0\n[Crux] Overall status: Valid.'";
+
+class PlantedProofMainTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+    dis_ = environment["LLVM_DIS"];
+    as_ = environment["LLVM_AS"];
+    ASSERT_OK_AND_ASSIGN(mistake_, MistakeOfRun(environment));
+    if (mistake_ == 0) mistake_ = kMistake;
+    MakeModule(mistake_);
+  }
+
+  // Makes `module_`, with the switch of the mistake `number`.
+  void MakeModule(int number) {
+    std::string text = absl::StrCat(testing::TempDir(), "/module.ll");
+    ASSERT_THAT(WriteStringToFile(text, absl::Substitute(kModule, number)),
+                ::absl_testing::IsOk());
+    std::vector<std::string> argv = {as_, text, "-o", module_};
+    ASSERT_OK_AND_ASSIGN(ProgramRun made,
+                         RunProgram(as_, argv, Capture::kOutput));
+    ASSERT_EQ(made.wait_status, 0) << made.output;
+  }
+
+  // The arguments of a proof that ends as `script` does.
+  std::vector<std::string> WordsOf(std::string_view script) const {
+    return {"p_test",     "valid", dis_,      as_,  module_,
+            "--limit=1m", "--",    "/bin/sh", "-c", std::string(script),
+            module_};
+  }
+
+  // Runs the program with the mistake `mistake_`, unless `variables` say
+  // otherwise.
+  absl::StatusOr<Ended> RunMain(const std::vector<std::string> &words,
+                                const Variables &variables = {}) const {
+    std::string program = "bedrock/proof/planted_proof_main";
+    std::vector<std::string> arguments = {program};
+    arguments.insert(arguments.end(), words.begin(), words.end());
+    Variables all = {{"TEST_TMPDIR", testing::TempDir()},
+                     {"TEST_RUN_NUMBER", "1"},
+                     {"PLANTED_NUMBERS", absl::StrCat(",", mistake_)}};
+    all.insert(all.end(), variables.begin(), variables.end());
+    ASSIGN_OR_RETURN(ProgramRun run,
+                     RunProgram(program, arguments, Capture::kOutput,
+                                {.environment = std::move(all)}));
+    return Ended{.code = WEXITSTATUS(run.wait_status), .output = run.output};
+  }
+
+  void ExpectError(const std::vector<std::string> &words,
+                   const Variables &variables = {}) const {
+    ASSERT_OK_AND_ASSIGN(Ended ended, RunMain(words, variables));
+    EXPECT_EQ(ended.code, 2) << ended.output;
+    // It is no end of the proof.
+    EXPECT_THAT(ended.output, Not(HasSubstr("] Proof.p_test (")));
+  }
+
+  std::string module_ = absl::StrCat(testing::TempDir(), "/module.bc");
+  // The mistake that this test runs with, when tools/own_mistakes runs it: then
+  // the program has that one too.
+  int mistake_ = kMistake;
+  std::string dis_;
+  std::string as_;
+};
+
+TEST_F(PlantedProofMainTest, SaysHowTheProofEndsWithTheMistake) {
+  ASSERT_OK_AND_ASSIGN(Ended holds, RunMain(WordsOf(kProved)));
+  EXPECT_EQ(holds.code, 0);
+  EXPECT_THAT(holds.output,
+              AllOf(testing::StartsWith("[ RUN      ] Proof.p_test\n"),
+                    HasSubstr("proved 3"),
+                    testing::EndsWith("[       OK ] Proof.p_test (0 ms)\n")));
+  ASSERT_OK_AND_ASSIGN(Ended fails, RunMain(WordsOf("exit 1")));
+  EXPECT_EQ(fails.code, 1);
+  EXPECT_THAT(fails.output,
+              testing::EndsWith("[  FAILED  ] Proof.p_test (0 ms)\n"));
+}
+
+TEST_F(PlantedProofMainTest, WithoutTheMistakeOrForTheListTheProofDoesNotRun) {
+  int other = mistake_ + 1;
+  MakeModule(other);
+  std::string listed =
+      absl::Substitute("Proof.p_test has the mistakes: $0\n", other);
+  for (const auto &[variables, said] :
+       {std::pair(Variables(), std::string("[ RUN      ] Proof.p_test\n")),
+        std::pair(Variables({{"PLANTED_LIST", "1"}}), listed)}) {
+    ASSERT_OK_AND_ASSIGN(Ended ended, RunMain(WordsOf("echo ran"), variables));
+    EXPECT_EQ(ended.code, 0);
+    EXPECT_THAT(ended.output, AllOf(HasSubstr(said), Not(HasSubstr("ran"))));
+  }
+}
+
+TEST_F(PlantedProofMainTest, AnErrorIsNoEndOfTheProof) {
+  ExpectError({});
+  std::vector<std::string> words = WordsOf("exit 0");
+  ExpectError(words, {{"TEST_RUN_NUMBER", "x"}});
+  std::vector<std::string> no_module = words;
+  absl::c_replace(no_module, module_, std::string("/gone"));
+  ExpectError(no_module);
+  std::vector<std::string> no_limit = words;
+  absl::c_replace(no_limit, std::string("--limit=1m"),
+                  std::string("--limit=x"));
+  ExpectError(no_limit);
+  // The place to build is not a directory.
+  std::string scratch = absl::StrCat(testing::TempDir(), "/planted.bc.build");
+  RemoveAll(scratch);
+  ASSERT_THAT(WriteStringToFile(scratch, ""), ::absl_testing::IsOk());
+  // Without a number the proof runs too.
+  ExpectError(words, {{"PLANTED_NUMBERS", ""}});
+  RemoveAll(scratch);
+}
+
+}  // namespace
+}  // namespace bedrock
