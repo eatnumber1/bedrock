@@ -1,7 +1,7 @@
 ---
 id: rule-no-timers
 kind: local
-mechanized: none
+mechanized: [groundrules:wait_timeouts, //tools/banned_symbols:banned_symbols_test.bzl]
 audience: [author, style-review, protocol, correctness]
 strength: rule
 purpose: russ, 2026-10-09: "Timers are inherently brittle. If things are slow, the system breaks."
@@ -64,14 +64,26 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
   everything you're discussing is timers. Is that appropriate? Go read the
   actual rule, it's not a blanket ban on timers but you need to justify to
   me why this all makes sense or not."
-- **Mechanically:** `tools/banned_symbols.txt` bans `sleep`, `usleep`,
+- **Mechanically:** two checks. `wait_timeouts` of groundrules reports, in C and
+  C++, each wait that a timeout can end: `poll`, `ppoll`, `epoll_wait` and its
+  relatives, `select`, `sigtimedwait`, `recvmmsg` and the like, by any wrapper of
+  the same name, the timeouts of io_uring, `SO_RCVTIMEO`, and Abseil's waits
+  `WithTimeout` and `WithDeadline`. A timeout of 0, which does not wait, and one
+  of -1, which waits for the event alone, are none. The wait is excused by a
+  comment in its statement or directly above it that says one of:
+  `cannot signal: WHAT` and what the time bounds; `unknowable: SOURCE`; or, in a
+  wrapper, that it is "the caller's timeout", for its caller gives the reason. A
+  poll with 0 in a loop polls by the clock too, and is not seen.
+  The test `//tools/banned_symbols:banned_symbols_test.bzl` with the list
+  `NO_TIMERS` (`tools/banned_symbols/no_timers.txt`) refuses `sleep`, `usleep`,
   `nanosleep`, `clock_nanosleep`, `alarm`, `timer_create`, `timerfd_create`,
-  `sqlite3_busy_timeout` and `sqlite3_busy_handler` in the shipped binary
-  (`//tools/banned_symbols:banned_symbols_test.bzl`). A SQLite lock that is not free is an
-  immediate, clear error: one daemon owns a cache database (the `flock`
-  `main.cc` takes), so a conflict is that check or a bug, never something to
-  retry. `//tools/repo_shape` refuses a bare `sleep` in a `test/qemu/guest`
-  script, except the ones still listed in
-  `tools/repo_shape_sleeps.txt`, a list that only shrinks (plan step 6.5
-  removes them). A guest script waits for a process with `wait`, a fifo read, a
-  lock (`flock FILE true`) or a pidfd, not a loop of `sleep 0.1`.
+  `setitimer`, `sqlite3_busy_timeout`, `sqlite3_busy_handler` and the timed
+  waits of pthreads and Abseil in a program, or in the libraries of a project
+  that ships no program (`banned_symbols_in_libraries_test`). A use that must
+  stay is an `allow` line of the project's own list, which names it. A SQLite
+  lock that is not free is an immediate, clear error: one daemon owns a cache
+  database, so a conflict is that check or a bug, never something to retry.
+  dircachefs refuses a bare `sleep` in a guest script too, except those of its
+  `tools/repo_shape_sleeps.txt`, which only shrinks. A guest script waits for a
+  process with `wait`, a fifo read, a lock (`flock FILE true`) or a pidfd, not a
+  loop of `sleep 0.1`.

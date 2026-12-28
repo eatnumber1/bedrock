@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/strings/str_cat.h"
@@ -29,9 +30,19 @@ std::vector<std::string> SplitList(std::string_view text, char separator) {
 class BannedSymbolsTest : public testing::Test {
  protected:
   void SetUp() override {
-    std::string file = ::dcfs::ScriptEnv("DENY_LIST");
-    ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(file));
-    ASSERT_OK_AND_ASSIGN(deny_list_, ParseDenyList(file, text));
+    // The project may have no list of its own.
+    deny_list_.file = "the `deny_list` of the test";
+    for (const std::string &file :
+         SplitList(::dcfs::ScriptEnv("DENY_LIST"), ' ')) {
+      ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(file));
+      ASSERT_OK_AND_ASSIGN(deny_list_, ParseDenyList(file, text));
+    }
+    for (const std::string &shared :
+         SplitList(::dcfs::ScriptEnv("SHARED_LISTS"), ' ')) {
+      ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(shared));
+      ASSERT_OK_AND_ASSIGN(DenyList list, ParseDenyList(shared, text));
+      AddSharedList(std::move(list), deny_list_);
+    }
   }
 
   groundrules::ProcessRunner runner_{""};
@@ -52,7 +63,7 @@ TEST_F(BannedSymbolsTest, TheProgramReferencesNoneAndEveryLineIsUsed) {
   for (size_t i = 0; i < deny_list_.allows.size(); ++i) {
     // A line that covers nothing would let a later reference pass.
     const AllowLine &line = deny_list_.allows[i];
-    EXPECT_TRUE(report.used.contains(i))
+    EXPECT_TRUE(line.shared || report.used.contains(i))
         << "allow " << line.origin << " " << line.symbol
         << (line.via.has_value() ? absl::StrCat(" via ", *line.via) : "")
         << " covers nothing; fix: delete it from " << deny_list_.file;
