@@ -91,6 +91,7 @@ class RunQemuFake : public testing::Test {
     std::vector<std::pair<std::string, std::string>> variables =
         ambient->Without("DCFS_NOISY")
             .Without("DCFS_SEED")
+            .Without("TEST_RUN_NUMBER")
             .Without("TEST_TOTAL_SHARDS")
             .Without("TEST_SHARD_INDEX")
             .Without("TEST_SHARD_STATUS_FILE")

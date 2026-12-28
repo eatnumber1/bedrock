@@ -16,7 +16,7 @@ void AddCaseResults(std::string_view log, CaseResults &results) {
   // sums up at the end names a failed case again.
   static const absl::NoDestructor<RE2> kLine(
       R"((?m)^(?:\x1b\[[\d;]*m)?\[\s*(RUN|OK|FAILED|SKIPPED)\s*\])"
-      R"((?:\x1b\[[\d;]*m)*\s+(?:\w+/)?([A-Za-z_]\w*)(?:/\w+)?\.(\w+))");
+      R"((?:\x1b\[[\d;]*m|\s)+(?:\w+/)?([A-Za-z_]\w*)(?:/\w+)?\.(\w+))");
   std::string running;
   std::string_view what;
   std::string_view suite;

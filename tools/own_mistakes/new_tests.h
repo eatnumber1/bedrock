@@ -6,7 +6,8 @@
 // (catches_lines.h).
 //
 // It compares a case with those of the unit tests that use the same files
-// directly. A case that runs in a virtual machine is not judged.
+// directly, up to ten, and up to four of those that run in a virtual machine
+// (qemu_cc_test). A case of any other test is not judged.
 #ifndef BEDROCK_TOOLS_OWN_MISTAKES_NEW_TESTS_H_
 #define BEDROCK_TOOLS_OWN_MISTAKES_NEW_TESTS_H_
 
