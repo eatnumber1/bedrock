@@ -190,6 +190,7 @@ test/qemu/uml_verdict.cc | older than the check | errno_outside_wrappers | 6
 test/qemu/waitexit_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 2
 third_party/debian/BUILD.bazel | older than the check | long_comment_blocks | 1
 third_party/debian/BUILD.bazel | tests from before the rule | explicit_test_tier | 6
+third_party/debian/BUILD.bazel | trixie_lists_test reads MODULE.bazel alone | uncached_tests | 1
 third_party/debian/debian_packages_test.bzl | tests from before the rule | explicit_test_tier | 2
 third_party/debian/debian_root.cc | older than the check | long_comment_blocks | 1
 third_party/debian/tar_entries.cc | older than the check | fixed_arrays | 1
