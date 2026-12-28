@@ -663,6 +663,36 @@ absl::Status Connection::RunTransaction(
   return UnwindFailedTransaction(depth, std::move(commit_status));
 }
 
+absl::Status Connection::ReadTransaction(
+    absl::FunctionRef<absl::Status()> body) {
+  if (savepoint_depth_ > 0) {
+    return FailedPreconditionErrorBuilder()
+           << "Connection::ReadTransaction: inside another transaction";
+  }
+  RETURN_IF_ERROR(Exec("BEGIN"));
+  ++savepoint_depth_;
+  absl::Status status = body();
+  --savepoint_depth_;
+  if (!InTransaction()) {
+    status.Update(InternalErrorBuilder()
+                  << "Connection::ReadTransaction: the body passed over a "
+                     "failure that ended the transaction");
+  } else if (sqlite3_txn_state(db_, /*zSchema=*/nullptr) == SQLITE_TXN_WRITE) {
+    status.Update(FailedPreconditionErrorBuilder()
+                  << "Connection::ReadTransaction: the body wrote");
+  }
+  // One in the middle of its rows would keep the state that it reads, and with
+  // it the log that a checkpoint could empty.
+  for (sqlite3_stmt *stmt = sqlite3_next_stmt(db_, nullptr); stmt != nullptr;
+       stmt = sqlite3_next_stmt(db_, stmt)) {
+    // It mirrors the failure of the last step, which `body` had.
+    sqlite3_reset(stmt);
+  }
+  undo_failed_ = RollBack(/*depth=*/0);
+  status.Update(undo_failed_);
+  return status;
+}
+
 absl::Status Connection::RollBack(int depth) {
   // SQLite may have rolled the whole transaction back itself (Prepared).
   if (!InTransaction()) return absl::OkStatus();

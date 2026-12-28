@@ -292,6 +292,24 @@ class Connection {
   absl::Status Transaction(absl::FunctionRef<absl::Status()> body,
                            Durability durability = Durability::kNormal);
 
+  // Runs `body`, which only reads, inside a transaction, so that everything it
+  // reads is of one state of the database, and returns its status. It takes no
+  // lock that a writer waits for.
+
+  // When it returns, the transaction has ended and every statement of the
+  // connection is reset, also after a read of the file failed. So a caller can
+  // make it again at once, if `body` may run twice: such a failure has the code
+  // SQLITE_IOERR (GetSqliteCodeFromStatus), is not logged, and is no
+  // StorageFailure(). Should SQLite lack the memory to end the transaction, the
+  // next Prepared() ends it.
+
+  // Not OK, and what `body` changed is undone, if it wrote. Not OK either if it
+  // passed over a failure that ended the transaction: what it read after that
+  // may be of another state. FailedPrecondition inside another transaction. Not
+  // for the function of a ForEachRow of the same connection, which would start
+  // again from its first row.
+  absl::Status ReadTransaction(absl::FunctionRef<absl::Status()> body);
+
   int64_t LastInsertRowId() const;
   int64_t Changes() const;
   // The rows that this connection inserted, changed or deleted since it was
