@@ -1,7 +1,7 @@
 ---
 id: rule-precedence-abseil-tips
 kind: local
-mechanized: none
+mechanized: groundrules:totw_citations
 audience: [author, style-review]
 strength: rule
 section: precedence
@@ -28,8 +28,8 @@ style rules I've established in the past. Coding and review agents should
 use it as design guidance rather than firm rules."
 
 - Coding and review agents use a tip when a design question matches one (the
-  index page lists the titles; read the tip online). Nothing here vendors the
-  tips.
+  index page lists the titles). To read them without a network, run `bazel
+  build @bedrock//third_party/abseil_tips:tips`.
 - A review finding that rests on a tip cites its number (`TotW #NNN`) and is
   **advisory** unless it also breaks a rule above; the author may decline it
   with a reason.

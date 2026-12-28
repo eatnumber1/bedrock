@@ -220,6 +220,7 @@ style_checks_test(
         "//test/bedrock:style_findings",
         "//test/qemu:style_findings",
         "//test/qemu/snapshot_choice:style_findings",
+        "//third_party/abseil_tips:style_findings",
         "//third_party/debian:style_findings",
         "//third_party/e2fsprogs:style_findings",
         "//third_party/libcxx_msan:style_findings",

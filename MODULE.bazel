@@ -655,6 +655,16 @@ http_file(
     urls = ["https://github.com/bazelbuild/buildtools/releases/download/v10.1.0/buildifier-linux-amd64"],
 )
 
+# Abseil's Tips of the Week (third_party/abseil_tips/README.md, which says how
+# to update them).
+http_archive(
+    name = "abseil_tips",
+    build_file = "//third_party/abseil_tips:BUILD.abseil_tips",
+    sha256 = "39ef558457e44fa1908194a8f3db432c186779a438dd0a548c7959ceed90a178",
+    strip_prefix = "abseil.github.io-e9e24835cb889fe25251cb9ec6d51b79233e358d",
+    urls = ["https://github.com/abseil/abseil.github.io/archive/e9e24835cb889fe25251cb9ec6d51b79233e358d.tar.gz"],
+)
+
 # The model checker of TLA+ and the JDK that it runs on
 # (third_party/tlaplus/README.md).
 http_file(

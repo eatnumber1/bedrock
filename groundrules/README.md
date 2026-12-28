@@ -250,6 +250,8 @@ Those of the whole tree are:
   whose findings no `style_checks_test` has;
 - `third_party_readmes`: a directory of `third_party/` that [has no
   `README.md`](/docs/rules/style/third-party-by-bazel.md);
+- `totw_citations`: code or a document that cites a [Tip of the
+  Week](/docs/rules/style/precedence-abseil-tips.md) that is not published;
 - `warning_suppressions`: a flag or a pragma that [silences a
   warning](/docs/rules/style/suppress-narrowly.md) and has no row in
   `tools/warning_suppressions.txt`. [Ours](/tools/warning_suppressions.txt) says

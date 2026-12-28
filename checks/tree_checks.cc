@@ -27,6 +27,7 @@
 #include "checks/test_tiers.h"
 #include "checks/testonly_friends.h"
 #include "checks/third_party_readmes.h"
+#include "checks/totw_citations.h"
 #include "checks/tree_refusal.h"
 #include "checks/warning_checks.h"
 #include "groundrules/refusal.h"
@@ -58,6 +59,7 @@ std::vector<TreeCheck> Checks() {
       TreeCheck{.name = kSpdxLicenses, .run = SpdxLicenses},
       TreeCheck{.name = kStyleFindingsLast, .run = StyleFindingsLast},
       TreeCheck{.name = kThirdPartyReadmes, .run = ThirdPartyReadmes},
+      TreeCheck{.name = kTotwCitations, .run = TotwCitations},
       TreeCheck{.name = kWarningSuppressions, .run = WarningSuppressions},
   };
 }
