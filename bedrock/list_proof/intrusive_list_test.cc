@@ -81,7 +81,9 @@ constexpr uint32_t kStates = 1U << kObjects;
     expected.Add(object);
     SOMETIMES(expected.size == 3);
   } else if (action == Action::kTake) {
+    Object *first = list.First();
     Object *taken = list.Take();
+    EXPECT_TRUE(first == taken);
     EXPECT_TRUE(taken == expected.objects.front());
     if (taken != nullptr) expected.Remove(*taken);
     SOMETIMES(taken == nullptr);
