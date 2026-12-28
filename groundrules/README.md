@@ -131,14 +131,22 @@ The checks of C and C++ code are:
   [a std type](/docs/rules/style/std-optional-string-view.md);
 - `debug_logging`: `DLOG`, `DCHECK` and the like, which
   [the shipped binary does not run](/docs/rules/style/abseil-logging.md);
+- `duplicate_tests`: a test with [the body of
+  another](/docs/rules/style/test-each-behaviour-one-way.md) in its file;
 - `fixed_arrays`: a local `std::vector` or `std::string`
   [sized once](/docs/rules/style/fixed-arrays.md), outside tests;
+- `neighbour_tests`: a test that [only expects other
+  things](/docs/rules/style/share-expensive-setup.md) of what another in its
+  file does;
 - `node_hash_without_reason`: a `node_hash_map` or `node_hash_set` with no
   comment on [why its keys stay put](/docs/rules/style/hash-table-choice.md);
 - `nodiscard_on_status`: `[[nodiscard]]` on a function that
   [returns a Status](/docs/rules/style/nodiscard.md);
 - `unsafe_buffer_pragma`: a pragma that silences `-Wunsafe-buffer-usage`
-  [in place of SpanOf](/docs/rules/style/span-of-factory.md).
+  [in place of SpanOf](/docs/rules/style/span-of-factory.md);
+- `variant_tests`: a test that differs [only in its
+  values](/docs/rules/style/test-each-behaviour-one-way.md) from another in its
+  file, where one `TEST_P` would do.
 
 Those of C, C++, shell and Python code are:
 

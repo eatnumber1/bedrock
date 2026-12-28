@@ -17,11 +17,13 @@ inline constexpr std::string_view kCodeAfterMain = "code_after_main";
 inline constexpr std::string_view kCommentNames = "comment_names";
 inline constexpr std::string_view kConfessionComments = "confession_comments";
 inline constexpr std::string_view kDebugLogging = "debug_logging";
+inline constexpr std::string_view kDuplicateTests = "duplicate_tests";
 inline constexpr std::string_view kFirstPersonInDocs = "first_person_in_docs";
 inline constexpr std::string_view kFixedArrays = "fixed_arrays";
 inline constexpr std::string_view kLongCommentBlocks = "long_comment_blocks";
 inline constexpr std::string_view kLongLines = "long_lines";
 inline constexpr std::string_view kMarkdownForm = "markdown_form";
+inline constexpr std::string_view kNeighbourTests = "neighbour_tests";
 inline constexpr std::string_view kNoTestOnlyComments = "no_test_only_comments";
 inline constexpr std::string_view kNoTestonlyFriends = "no_testonly_friends";
 inline constexpr std::string_view kNodeHashWithoutReason =
@@ -42,6 +44,7 @@ inline constexpr std::string_view kStepNumbersInComments =
 inline constexpr std::string_view kThirdPartyReadmes = "third_party_readmes";
 inline constexpr std::string_view kUnsafeBufferPragma = "unsafe_buffer_pragma";
 inline constexpr std::string_view kUnseededRandom = "unseeded_random";
+inline constexpr std::string_view kVariantTests = "variant_tests";
 inline constexpr std::string_view kWaitingLoops = "waiting_loops";
 inline constexpr std::string_view kWarningSuppressions = "warning_suppressions";
 
@@ -54,11 +57,13 @@ inline std::vector<std::string_view> CheckNames() {
           kCommentNames,
           kConfessionComments,
           kDebugLogging,
+          kDuplicateTests,
           kFirstPersonInDocs,
           kFixedArrays,
           kLongCommentBlocks,
           kLongLines,
           kMarkdownForm,
+          kNeighbourTests,
           kNoTestOnlyComments,
           kNoTestonlyFriends,
           kNodeHashWithoutReason,
@@ -76,6 +81,7 @@ inline std::vector<std::string_view> CheckNames() {
           kThirdPartyReadmes,
           kUnsafeBufferPragma,
           kUnseededRandom,
+          kVariantTests,
           kWaitingLoops,
           kWarningSuppressions};
 }

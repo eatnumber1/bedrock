@@ -57,6 +57,16 @@ TEST(TidyConfigTest, EnablesTheMatchersAndThePluginAfterTheCatchAllDenial) {
       AllOf(
           HasSubstr("Checks: >\n  -*,\n  custom-*,\n  bedrock-*,\n  google-*,"),
           HasSubstr("CheckOptions:\n  misc-a.B: 1\n")));
+  // The listing has a diagnostic per kind, and its lets once.
+  EXPECT_THAT(config, HasSubstr("  - Name: function\n"
+                                "    Query: |\n"
+                                "      let ours isExpansionInFileMatching"
+                                "(\"(^|/)dcfs/\")\n"
+                                "      match functionDecl("));
+  EXPECT_THAT(config,
+              AllOf(HasSubstr("      - BindName: function_with_body\n"),
+                    HasSubstr("      - BindName: function_body\n"),
+                    Not(HasSubstr("      - BindName: function_bodiless\n"))));
 }
 
 TEST(TidyConfigTest, AMatcherIsACheckBehindThePrelude) {
@@ -89,23 +99,6 @@ TEST(TidyConfigTest, AMatcherIsACheckBehindThePrelude) {
           "      - BindName: banned_std\n"
           "        Message: \"banned_std\"\n"
           "        Level: Warning\n"));
-}
-
-TEST(TidyConfigTest, TheListingHasADiagnosticPerKindAndItsLetsOnce) {
-  ASSERT_OK_AND_ASSIGN(
-      std::string config,
-      TidyConfig(kTidy,
-                 {{std::string(kFunctionsFile), std::string(kFunctions)}}, "",
-                 kNamespaces));
-  EXPECT_THAT(config, HasSubstr("  - Name: function\n"
-                                "    Query: |\n"
-                                "      let ours isExpansionInFileMatching"
-                                "(\"(^|/)dcfs/\")\n"
-                                "      match functionDecl("));
-  EXPECT_THAT(config,
-              AllOf(HasSubstr("      - BindName: function_with_body\n"),
-                    HasSubstr("      - BindName: function_body\n"),
-                    Not(HasSubstr("      - BindName: function_bodiless\n"))));
 }
 
 TEST(TidyConfigTest, WithNoListingAMatcherStandsAlone) {

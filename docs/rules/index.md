@@ -584,6 +584,11 @@
   script check must use lower case and hyphens.
 - [Shard with shard_count](/docs/rules/style/shard-count.md): A sharded test
   must use `shard_count`.
+- [Share an expensive setup](/docs/rules/style/share-expensive-setup.md): An
+  author must merge neighbour tests. When the setup of neighbour tests is cheap,
+  an author may keep the neighbour tests. A test suite should run an expensive
+  setup once. A test must not observe an earlier test. When: You add a test
+  whose setup another test has, or tests that boot a guest or fill a cache.
 - [The signature says whether a call can fail](/docs/rules/style/signature-says-can-fail.md):
   The wrapper of a fallible syscall must return an `absl::Status` or a
   `StatusOr`. The wrapper of an infallible syscall must not return an
@@ -621,10 +626,12 @@
   name of the manpage. The return type of a syscall wrapper must state whether
   the syscall fails.
 - [Test each behaviour one way](/docs/rules/style/test-each-behaviour-one-way.md):
-  An author must not write a duplicate test. When an upstream test duplicates a
-  dcfs test, the author must delete the dcfs test. When a dcfs test subsumes an
-  upstream test, an author must not run the upstream test. When: You add a test,
-  or find two that cover the same behaviour.
+  A test that lacks an own claim is a duplicate test. An author must not write a
+  duplicate test. Only the cheapest check may make a claim. A single
+  parameterized test must cover the variants of a test. When an upstream test
+  duplicates a dcfs test, the author must delete the dcfs test. When a dcfs test
+  subsumes an upstream test, an author must not run the upstream test. When: You
+  add a test, or find two that cover the same behaviour.
 - [Test first](/docs/rules/style/test-first.md): When an author changes
   behaviour, the author must first write a failing test. A commit that changes
   behaviour must quote the failure of the test. When: You are about to change

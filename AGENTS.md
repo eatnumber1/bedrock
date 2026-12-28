@@ -79,9 +79,11 @@ threads.
   dcfs. The correctness of a design must not depend on a time bound. The
   efficiency of a design may depend on a time bound.
 - [Test each behaviour one way](docs/rules/style/test-each-behaviour-one-way.md):
-  An author must not write a duplicate test. When an upstream test duplicates a
-  dcfs test, the author must delete the dcfs test. When a dcfs test subsumes an
-  upstream test, an author must not run the upstream test.
+  A test that lacks an own claim is a duplicate test. An author must not write a
+  duplicate test. Only the cheapest check may make a claim. A single
+  parameterized test must cover the variants of a test. When an upstream test
+  duplicates a dcfs test, the author must delete the dcfs test. When a dcfs test
+  subsumes an upstream test, an author must not run the upstream test.
 
 ## What protects the machine
 

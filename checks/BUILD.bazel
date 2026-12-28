@@ -54,6 +54,7 @@ cc_library(
         ":list_checks",
         ":repository_rule_checks",
         ":source_tree",
+        ":test_case_checks",
         ":text_checks",
         ":waiting_loop_checks",
         "//groundrules:refusal",
@@ -1073,3 +1074,57 @@ source_checks_read(
 )
 
 style_findings_here()
+
+cc_library(
+    name = "test_cases",
+    srcs = ["test_cases.cc"],
+    hdrs = ["test_cases.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//tools/style:cxx_text",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "test_cases_test",
+    size = "small",
+    srcs = ["test_cases_test.cc"],
+    deps = [
+        ":test_cases",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "test_case_checks",
+    srcs = ["test_case_checks.cc"],
+    hdrs = ["test_case_checks.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":test_cases",
+        "//groundrules:refusal",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "test_case_checks_test",
+    size = "small",
+    srcs = ["test_case_checks_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":test_case_checks",
+        "//groundrules:refusal_testonly",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)

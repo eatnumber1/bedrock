@@ -1,7 +1,7 @@
 ---
 id: rule-test-each-behaviour-one-way
 kind: local
-mechanized: none
+mechanized: [groundrules:duplicate_tests, groundrules:variant_tests]
 audience: [author, style-review, correctness]
 strength: rule
 purpose: A duplicate costs time and upkeep but adds no protection (russ, 2026-12-22: "Yes to your guess.").
@@ -16,38 +16,59 @@ index_order: 310
 index_text: A behaviour is tested one way: two tests that cover the same behaviour are deduplicated, and a suite that fully subsumes another is not run beside it (russ, 2026-12-11).
 ---
 
-An author must not write a duplicate test. When an upstream test duplicates a
-dcfs test, the author must delete the dcfs test. When a dcfs test subsumes an
-upstream test, an author must not run the upstream test.
+A test that lacks an own claim is a duplicate test. An author must not write a
+duplicate test. Only the cheapest check may make a claim. A single
+parameterized test must cover the variants of a test. When an upstream test
+duplicates a dcfs test, the author must delete the dcfs test. When a dcfs test
+subsumes an upstream test, an author must not run the upstream test.
 
 <!-- background -->
 
-**A behaviour is tested one way; two tests that cover the same behaviour
-are deduplicated.** russ, 2026-12-11: "You should set a goal (rule?) that
-we only want to test behaviors one way. Two tests which cover the same
-behavior should be deduplicated." And: "We keep our tests. If our tests
-fully subsume the xfstests, then don't run the xfstests." Earlier the same
-day, on xfstests' fault tests: "if it overlaps our fault tests completely,
-then delete our tests. Prefer to use theirs."
+russ, 2026-12-11: "You should set a goal (rule?) that we only want to test
+behaviors one way. Two tests which cover the same behavior should be
+deduplicated." On 2026-12-28 russ asked for "a clear definition of what
+"duplicate test" even means", and of the definitions below: "I like your
+definitions now. Let's make them rules, and mechanically enforce as much as
+possible."
 
-(Reading agreed with the Product session, 2026-12-11, not russ's words:)
-two tests duplicate each other when every assertion one makes about dcfs
-is also made by the other. The mechanism used (which device-mapper target,
-which harness) does not decide it. Partial overlap is not duplication (but
-see below, of guest tests), and neither is the same property checked over
-different operation sequences. When the overlap is complete, keep the
-upstream suite's test and delete ours; when ours asserts more, keep ours and
-do not run the subsumed upstream test.
+**A claim** is a situation, what happens in it, and what dcfs must then do.
+The order of the operations is part of the situation. The name of a test, the
+harness it runs in and the lines of code it runs are not part of a claim.
 
-**Two guest tests that nearly overlap become one.** When one guest test
-makes all but a few of another's checks, move those checks to it and delete
-the other: each costs the time of a guest. A unit test that overlaps a guest
-test stays: it is fast, and it shows where a fault is. russ, 2026-12-28, to
-this proposal: "Agreed". Two tests with like names are often no such pair:
-the caller, the path into dcfs or the filesystem differs. Read both.
+**A duplicate** is a test whose every claim one other check makes too, a test
+or a proof that we run. In other words, no mistake in dcfs could fail this test
+and leave the other check green. One such mistake shows that a test is no
+duplicate. To find none does not show that it is one, so read both. A test that
+compares an assumption of a proof with the real kernel is no duplicate.
 
-**A proof comes before both.** A test that a proof subsumes goes, a unit test
-too ([proofs instead of
-tests](/docs/rules/style/proofs-instead-of-tests.md)).
+**An overlap** is two tests that share claims while each has its own. If the
+situation is the same, move the claims that one lacks to it, and delete the
+other. If a proof has some of the claims, extend the proof; until then the test
+keeps only what the proof leaves out.
 
-**Mechanically:** none yet.
+**A variant** has the steps and the claims of another test, and another input:
+an errno, a file system, a kernel. It is no duplicate. Write the test once, as
+a `TEST_P`, or as one Bazel target per setup of the machine.
+
+**The cheapest check that can make a claim makes it**, and no other does: a
+proof, else a unit test, else a guest test. So a guest test keeps only the
+claims that need a guest. Until 2026-12-28 a unit test could stay beside a guest
+test that made the same claims. russ: "If the tests truly are duplicate, why
+not just keep the fast one?"
+
+**Upstream suites.** russ, 2026-12-11: "We keep our tests. If our tests fully
+subsume the xfstests, then don't run the xfstests." Earlier the same day, on
+xfstests' fault tests: "if it overlaps our fault tests completely, then delete
+our tests. Prefer to use theirs." So when both make the same claims, keep the
+upstream suite's test. When ours claims more, keep ours.
+
+Tests that do the same and claim different things are
+[neighbours](/docs/rules/style/share-expensive-setup.md).
+
+**Mechanically:** `duplicate_tests` refuses a test with the body of another in
+its file. `variant_tests` refuses one that differs from another in its file
+only in values, unless a value that differs is what a check expects. Both read
+the text, so they miss a duplicate that is written in another way or is in
+another file, and they do not compare a test with a proof. For those,
+`//tools/test_similarity` lists the pairs worth reading, and a planted mistake
+tells which claims a test makes.

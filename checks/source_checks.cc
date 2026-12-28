@@ -21,6 +21,7 @@
 #include "checks/list_checks.h"
 #include "checks/repository_rule_checks.h"
 #include "checks/source_tree.h"
+#include "checks/test_case_checks.h"
 #include "checks/text_checks.h"
 #include "checks/waiting_loop_checks.h"
 #include "groundrules/refusal.h"
@@ -132,6 +133,8 @@ std::vector<SourceCheck> Checks() {
                   .reads = IsCode},
       SourceCheck{
           .name = kDebugLogging, .run = DebugLogging, .reads = IsReadByChecks},
+      SourceCheck{
+          .name = kDuplicateTests, .run = DuplicateTests, .reads = IsTest},
       SourceCheck{.name = kFirstPersonInDocs,
                   .run = FirstPersonInDocs,
                   .reads = IsReferencePage},
@@ -144,6 +147,8 @@ std::vector<SourceCheck> Checks() {
           .name = kLongLines, .run = LongLines, .reads = IsWrappedByHand},
       SourceCheck{
           .name = kMarkdownForm, .run = MarkdownForm, .reads = IsMarkdown},
+      SourceCheck{
+          .name = kNeighbourTests, .run = NeighbourTests, .reads = IsTest},
       SourceCheck{.name = kNoTestOnlyComments,
                   .run = NoTestOnlyComments,
                   .reads = IsProductCodeButTools},
@@ -175,6 +180,7 @@ std::vector<SourceCheck> Checks() {
       SourceCheck{.name = kUnseededRandom,
                   .run = UnseededRandom,
                   .reads = IsOurProgram},
+      SourceCheck{.name = kVariantTests, .run = VariantTests, .reads = IsTest},
       SourceCheck{.name = kWaitingLoops,
                   .run = WaitingLoopsExcused,
                   .reads = HasKnownLoops},
