@@ -62,9 +62,9 @@ class FakeTools : public groundrules::CommandRunner {
     }
     bool is_first = !absl::StrContains(command, " --runs_per_test=");
     if (argv[0] != "git" && argv[1] == "test" && is_first) {
-      groundrules::CommandResult result;
+      groundrules::CommandResult result = {.exit_code = first_exit_code};
       for (const std::string &word : argv) {
-        if (!word.starts_with("//")) continue;
+        if (!word.starts_with("//") || word == left_out) continue;
         auto [found, _] = passes.try_emplace(word, "PASSED in 0.1s");
         absl::StrAppend(&result.output, word, "    ", found->second, "\n");
       }
@@ -89,6 +89,9 @@ class FakeTools : public groundrules::CommandRunner {
   // What Bazel says of a target before the mistakes, if it is not that it
   // passed at once.
   std::map<std::string, std::string> passes;
+  // How Bazel ends then, and a target that it says nothing of.
+  int first_exit_code = 0;
+  std::string left_out;
   std::vector<std::string> commands;
   std::vector<std::string> built;
   // The command that cannot be run, by its place from 1.
@@ -568,6 +571,23 @@ TEST_F(FindUnprovenTest, LeavesOutWhatDoesNotPassAsItIs) {
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(said_,
               Contains("not judged, as it does not pass here: //a:b_test"));
+}
+
+TEST_F(FindUnprovenTest, AFirstRunThatSaysNothingIsAnError) {
+  for (int exit_code : {1, 3, 4}) {
+    tools_.first_exit_code = exit_code;
+    EXPECT_THAT(Find(), IsOk());
+  }
+  tools_.first_exit_code = 38;
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
+                               HasSubstr("cannot run the tests: ")));
+  tools_.first_exit_code = 0;
+  tools_.left_out = "//a:c_test";
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
+                               HasSubstr("says nothing of //a:c_test: ")));
+  EXPECT_THAT(tools_.commands.back(),
+              // A project's own setting may leave out what passes.
+              HasSubstr(" --test_summary=short "));
 }
 
 TEST_F(FindUnprovenTest, LeavesOutWhatTakesTooLong) {
