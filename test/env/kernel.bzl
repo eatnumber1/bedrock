@@ -7,6 +7,10 @@
 # kernel its target boots exactly (boot_test, qemu_test's kernel_release), so
 # a bump of a pin fails there only if the kernel is not the one pinned.
 KERNEL_RELEASES = {
+    "6_14": "6.14.11",
+    "6_15": "6.15.11",
+    "6_16": "6.16.12",
+    "6_17": "6.17.13",
     "6_18": "6.18.68",
     "6_12": "6.12.122",
     "latest": "7.3.9",
@@ -29,6 +33,10 @@ KERNELS = {
     "6_18": "qemu_6_18",
     "6_12": "qemu_6_12",
     "latest": "qemu_latest",
+    "6_14": "qemu_6_14",
+    "6_15": "qemu_6_15",
+    "6_16": "qemu_6_16",
+    "6_17": "qemu_6_17",
     "no_nfs": "qemu_6_18_no_nfs",
     "failslab": "qemu_6_18_failslab",
     "shrinker": "qemu_6_18_shrinker",

@@ -81,6 +81,7 @@ def qemu_kernel(
         provides,
         exceptions,
         gone = None,
+        release_patch = None,
         visibility = None):
     """Defines the kernel `name`, its configuration check and its boot test.
 
@@ -99,6 +100,7 @@ def qemu_kernel(
         options of the need table that the kernel's Kconfig no longer has,
         because the series made the feature always on. The fragment leaves
         them out and the config check requires them absent.
+      release_patch: linux_kernel's.
       visibility: of the kernel's targets.
     """
     refusal = kernel_release_refusal(name, release)
@@ -138,6 +140,7 @@ def qemu_kernel(
         extra_tools = _LLVM_BINUTILS + _OBJTOOL_NEEDS,
         host_libraries = True,
         extra_used = _EXTRA_USED,
+        release_patch = release_patch,
         visibility = visibility,
     )
 

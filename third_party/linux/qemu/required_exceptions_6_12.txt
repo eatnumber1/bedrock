@@ -3,4 +3,4 @@
 # 6.12 kernel's exceptions besides that file's.
 # Kernel options a version lacks, with reasons: not tolerated findings.
 # shrink-only: no
-CONFIG_FUSE_IO_URING | Linux 6.14 or later (the need fuse_io_uring is in provides_6_18.txt)
+CONFIG_FUSE_IO_URING | Linux 6.14 or later (the need fuse_io_uring is in provides_6_14.txt)
