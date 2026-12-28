@@ -1,4 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+//
+// No proof was tried: the claim is what two programs do that run at one time,
+// and what the kernel does to them (fork, execv, signals, the end of a process).
+// crux-llvm runs one function of one process and has no threads, and a stand-in
+// for a program that is started would be the claim itself. That Z3 takes an
+// option is a claim on Z3.
 #include "bedrock/proof/crux_run.h"
 
 #include <string>
@@ -11,6 +17,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
@@ -19,6 +26,7 @@
 namespace bedrock {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
 using ::testing::MatchesRegex;
 using ::testing::Not;
@@ -163,7 +171,8 @@ TEST(CruxRunOfTest, RefusesWhatItCannotRun) {
 // after `after`.
 CruxRun TwoTries(std::string_view first, std::string_view second,
                  absl::Duration after) {
-  CruxRun run = RunOf(absl::StrCat("if [ -z \"$CRUX_RUN_Z3\" ]; then ", first,
+  CruxRun run = RunOf(absl::StrCat("if [ \"$CRUX_RUN_Z3_OPTION\" != ",
+                                   "smt.random_seed=1 ]; then ", first,
                                    "; else ", second, "; fi"));
   run.second =
       SecondTry{.after = after, .seeded_z3 = "/seeded/z3", .z3 = "/second/z3"};
@@ -184,11 +193,16 @@ std::string FreshFile(std::string_view name) {
   return path;
 }
 
+// Says which Z3 a try has, by which program, and with which option.
+constexpr std::string_view kSayZ3 =
+    "echo $CRUX_RUN_Z3 $(readlink ${PATH%%:*}/z3) $CRUX_RUN_Z3_OPTION";
+
 TEST(RunCruxTest, ARunThatEndsInTimeHasOneTry) {
   ASSERT_OK_AND_ASSIGN(
       CruxOutput output,
-      RunCrux(TwoTries("echo first", "echo second", absl::Minutes(1))));
-  EXPECT_EQ(output.text, "first\nexit 0\n");
+      RunCrux(TwoTries(kSayZ3, "echo second", absl::Minutes(1))));
+  EXPECT_EQ(output.text,
+            absl::StrCat("/second/z3 /seeded/z3 ", kFirstOption, "\nexit 0\n"));
   EXPECT_THAT(output.measure, HasSubstr(" try 1\n"));
 }
 
@@ -199,11 +213,11 @@ TEST(RunCruxTest, ASecondTryAnswersForAFirstThatDoesNot) {
       RunCrux(TwoTries(
           absl::StrCat("sleep infinity & echo $! > ", left, "; wait"),
           absl::StrCat("until [ -s ", left, " ]; do sleep 0.1; done; ",
-                       "echo $CRUX_RUN_Z3 $(readlink ${PATH%%:*}/z3); ",
-                       kDisprove),
+                       kSayZ3, "; ", kDisprove),
           absl::ZeroDuration())));
   EXPECT_EQ(output.text,
-            absl::StrCat("/second/z3 /seeded/z3\n", kDisproved, "exit 1\n"));
+            absl::StrCat("/second/z3 /seeded/z3 ", kSecondOption, "\n",
+                         kDisproved, "exit 1\n"));
   EXPECT_EQ(output.status, 1);
   EXPECT_THAT(output.measure, HasSubstr(" try 2\n"));
   // The first is stopped, with what it started.
@@ -260,30 +274,70 @@ TEST(RunCruxTest, TheLimitIsThatOfBothTries) {
   EXPECT_EQ(output.status, 137);
 }
 
-// What crux-llvm starts as Z3 in a second try.
+// Each try has a place to build of its own.
+TEST(RunCruxTest, ATryWithoutAPlaceToBuildIsAnError) {
+  std::string file = FreshFile("file");
+  ASSERT_THAT(WriteStringToFile(file, ""), IsOk());
+  CruxRun first = TwoTries("true", "true", absl::Minutes(1));
+  first.scratch = absl::StrCat(file, "/scratch");
+  EXPECT_FALSE(RunCrux(first).ok());
+
+  CruxRun second = TwoTries("true", "true", absl::Minutes(1));
+  second.scratch = FreshFile("with_a_file");
+  ASSERT_THAT(WriteStringToFile(absl::StrCat(second.scratch, ".second"), ""), IsOk());
+  EXPECT_FALSE(RunCrux(second).ok());
+}
+
+// Then a relative path cannot be made absolute.
+TEST(RunCruxTest, ADirectoryThatIsGoneIsAnError) {
+  ASSERT_OK_AND_ASSIGN(std::string before, syscalls::getcwd());
+  std::string gone = FreshFile("gone");
+  ASSERT_THAT(MakeDirectory(gone), IsOk());
+  ASSERT_THAT(syscalls::chdir(gone), IsOk());
+  RemoveAll(gone);
+  CruxRun two = TwoTries("true", "true", absl::Minutes(1));
+  two.programs = {"tools/z3"};
+  CruxRun one = RunOf("true");
+  one.programs = two.programs;
+  EXPECT_FALSE(RunCrux(two).ok());
+  EXPECT_FALSE(RunCrux(one).ok());
+  ASSERT_THAT(syscalls::chdir(before), IsOk());
+}
+
+// What crux-llvm starts as Z3 in a run with a second try.
 constexpr std::string_view kSeededZ3 = "bedrock/proof/seeded_z3";
 
 // As crux-llvm starts it.
 std::vector<std::string> Z3Arguments() { return {"z3", "-smt2", "-in"}; }
 
-TEST(SeededZ3Test, ItGivesZ3TheSeedAndItsOwnArguments) {
+TEST(SeededZ3Test, ItGivesZ3TheOptionAndItsOwnArguments) {
   std::vector<std::pair<std::string, std::string>> environment = {
-      {"CRUX_RUN_Z3", "/bin/echo"}};
+      {"CRUX_RUN_Z3", "/bin/echo"}, {"CRUX_RUN_Z3_OPTION", "an.option=1"}};
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        RunProgram(kSeededZ3, Z3Arguments(), Capture::kStdout,
                                   {.environment = environment}));
-  EXPECT_EQ(run.output, "smt.random_seed=1 -smt2 -in\n");
+  EXPECT_EQ(run.output, "an.option=1 -smt2 -in\n");
 }
 
-TEST(SeededZ3Test, Z3TakesTheSeed) {
-  std::vector<std::pair<std::string, std::string>> environment = {
-      {"CRUX_RUN_Z3", Z3_PATH}};
+TEST(SeededZ3Test, WithoutAZ3ItSaysSo) {
   ASSERT_OK_AND_ASSIGN(
-      ProgramRun run,
-      RunProgram(kSeededZ3, Z3Arguments(), Capture::kOutput,
-                 {.environment = environment, .input = "(check-sat)\n"}));
-  EXPECT_EQ(run.output, "sat\n");
-  EXPECT_EQ(run.wait_status, 0);
+      ProgramRun run, RunProgram(kSeededZ3, Z3Arguments(), Capture::kOutput));
+  EXPECT_THAT(run.output, HasSubstr("$CRUX_RUN_Z3: "));
+  EXPECT_NE(run.wait_status, 0);
+}
+
+TEST(SeededZ3Test, Z3TakesTheOptions) {
+  for (std::string_view option : {kFirstOption, kSecondOption}) {
+    SCOPED_TRACE(option);
+    std::vector<std::pair<std::string, std::string>> environment = {
+        {"CRUX_RUN_Z3", Z3_PATH}, {"CRUX_RUN_Z3_OPTION", std::string(option)}};
+    ASSERT_OK_AND_ASSIGN(
+        ProgramRun run,
+        RunProgram(kSeededZ3, Z3Arguments(), Capture::kOutput,
+                   {.environment = environment, .input = "(check-sat)\n"}));
+    EXPECT_EQ(run.output, "sat\n");
+    EXPECT_EQ(run.wait_status, 0);
+  }
 }
 
 }  // namespace

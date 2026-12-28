@@ -110,16 +110,9 @@ absl::StatusOr<Environment> EnvironmentOf(std::span<const std::string> programs,
                      {"LC_ALL", "C.UTF-8"}};
 }
 
-absl::StatusOr<Try> FirstTry(const CruxRun &run) {
-  ASSIGN_OR_RETURN(Environment environment,
-                   EnvironmentOf(run.programs, run.scratch));
-  return Try{.environment = std::move(environment),
-             .scratch = run.scratch,
-             .limit = run.limit};
-}
-
-absl::StatusOr<Try> MakeSecondTry(const CruxRun &run, const SecondTry &second) {
-  std::string scratch = absl::StrCat(run.scratch, ".second");
+// A try whose Z3 has `option`.
+absl::StatusOr<Try> TryWith(const CruxRun &run, const SecondTry &second,
+                            std::string scratch, std::string_view option) {
   absl::Status made = MakeDirectory(scratch);
   if (!made.ok() && !absl::IsAlreadyExists(made)) return made;
   // By the name that crux-llvm looks for.
@@ -132,9 +125,19 @@ absl::StatusOr<Try> MakeSecondTry(const CruxRun &run, const SecondTry &second) {
   ASSIGN_OR_RETURN(Environment environment, EnvironmentOf(programs, scratch));
   ASSIGN_OR_RETURN(std::string z3, Absolute(second.z3));
   environment.emplace_back("CRUX_RUN_Z3", z3);
+  environment.emplace_back("CRUX_RUN_Z3_OPTION", option);
   return Try{.environment = std::move(environment),
              .scratch = std::move(scratch),
-             .limit = run.limit - second.after};
+             .limit = run.limit};
+}
+
+// The only try of a run without a second.
+absl::StatusOr<Try> OnlyTry(const CruxRun &run) {
+  ASSIGN_OR_RETURN(Environment environment,
+                   EnvironmentOf(run.programs, run.scratch));
+  return Try{.environment = std::move(environment),
+             .scratch = run.scratch,
+             .limit = run.limit};
 }
 
 // The text and the status of a try. `stop`: ProgramSetting::forwarded_signals.
@@ -252,8 +255,12 @@ class Tries {
 // time. The threads have ended when it returns.
 absl::Status RunTries(const CruxRun &run, const SecondTry &second,
                       const FileDescriptor &stop, Tries &tries) {
-  ASSIGN_OR_RETURN(Try first_try, FirstTry(run));
-  ASSIGN_OR_RETURN(Try second_try, MakeSecondTry(run, second));
+  ASSIGN_OR_RETURN(Try first_try,
+                   TryWith(run, second, run.scratch, kFirstOption));
+  ASSIGN_OR_RETURN(Try second_try,
+                   TryWith(run, second, absl::StrCat(run.scratch, ".second"),
+                           kSecondOption));
+  second_try.limit -= second.after;
   ASSIGN_OR_RETURN(Thread first, Thread::Start({.name = "first try"}, [&] {
                      tries.SetFirst(RunTry(run, first_try, &stop));
                    }));
@@ -326,7 +333,7 @@ absl::StatusOr<CruxOutput> RunCrux(const CruxRun &run) {
   if (run.second.has_value()) {
     RETURN_IF_ERROR(RunTriesWithSignal(run, *run.second, tries));
   } else {
-    ASSIGN_OR_RETURN(Try only, FirstTry(run));
+    ASSIGN_OR_RETURN(Try only, OnlyTry(run));
     tries.SetFirst(RunTry(run, only, nullptr));
   }
   ASSIGN_OR_RETURN(absl::Duration end, Uptime());
