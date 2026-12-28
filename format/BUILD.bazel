@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+# The format of the Bazel files of a project (groundrules/README.md, "The
+# format of the Bazel files").
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
+
+package(features = ["layering_check"])
+
+# The program, which MODULE.bazel pins.
+alias(
+    name = "buildifier",
+    actual = "@buildifier//file",
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "bazel_files",
+    srcs = ["bazel_files.cc"],
+    hdrs = ["bazel_files.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:status",
+        "//checks:source_tree",
+        "//weakens:command_runner",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "bazel_files_test",
+    size = "small",
+    srcs = ["bazel_files_test.cc"],
+    data = [":buildifier"],
+    env = {"BUILDIFIER": "$(rootpath :buildifier)"},
+    deps = [
+        ":bazel_files",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//checks:source_tree",
+        "//tools:script_test",
+        "//weakens:process_runner",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "format",
+    srcs = ["format_main.cc"],
+    args = ["--buildifier=$(rootpath :buildifier)"],
+    data = [":buildifier"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":bazel_files",
+        "//bedrock:environment",
+        "//bedrock:status",
+        "//checks:git_files",
+        "//checks:source_tree",
+        "//weakens:process_runner",
+        "@absl//absl/base:nullability",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
