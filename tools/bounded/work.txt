@@ -40,6 +40,7 @@ accept|syscall|the kernel's work, which //tools/blocking looks at
 accept|close|as syscall
 accept|eventfd_read|as syscall
 accept|eventfd_write|as syscall
+accept|fcntl64|as syscall
 accept|fdatasync|as syscall
 accept|fsync|as syscall
 accept|fstat|as syscall
@@ -54,8 +55,11 @@ accept|poll|as syscall
 accept|pread|as syscall
 accept|preadv|as syscall
 accept|preadv2|as syscall
+accept|preadv64v2|as syscall
 accept|pwrite|as syscall
 accept|pwritev|as syscall
+accept|pwritev2|as syscall
+accept|pwritev64v2|as syscall
 accept|read|as syscall
 accept|readv|as syscall
 accept|renameat|as syscall
@@ -97,12 +101,27 @@ accept|absl::StatusCodeToString|the text of an error
 accept|absl::cord_internal::*|the payload of an error
 accept|absl::status_internal::*|the text of an error
 accept|bedrock::ErrnoToStatus|the text of an error
+accept|bedrock::GetErrnoFromStatus|a look for the name of an errno, which is short
 accept|bedrock::StatusToErrno|the text of an error
 
 # What formats a number or a short name. A text of any length that is given to
 # it is not seen.
 accept|absl::StrAppend|the text of an error or of the log
 accept|absl::StrCat|the text of an error or of the log
+accept|absl::strings_internal::CatPieces|the text of an error or of the log
 accept|absl::str_format_internal::*|the text of an error or of the log
 accept|std::__put_character_sequence|the text of an error or of the log
 accept|std::basic_ostream::*|the text of an error or of the log
+
+# The end of a shared pointer: a count, which two threads may change at once.
+# What is destroyed with the last one is a call that the proof follows.
+accept|std::__shared_weak_count::__release_weak|it changes a count
+accept|std::__shared_weak_count::lock|it changes a count
+
+# Looks into a hash table. The proof doesn't follow the key's own hash and ==
+# in them, so a key must be short. The hash of a text loops over it and is
+# refused: name absl::hash_internal's functions in your own list, with the
+# maximum of your key. A table that grows moves all of it and is refused too:
+# bedrock/steady_map.h has one that moves a few at a time.
+accept|absl::container_internal::raw_hash_set::AssertHashEqConsistent|a check of a table of up to 16, in debug builds
+accept|absl::container_internal::raw_hash_set::find_large|few entries, if the hash is good

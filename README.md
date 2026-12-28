@@ -21,6 +21,7 @@ table says otherwise. The header has the details.
 | `syscalls_process` | The same for processes and sockets: `fork`, `execve`, `posix_spawn`, `waitpid`, `kill`, `socket`, `ustat` |
 | `thread` | A thread with a name and CPUs of its own, whose failure to start is a status |
 | `blocking_pool` | Threads for calls that block, as many as there are such calls ([design](/bedrock/blocking_pool.md)) |
+| `background_log` | A log that never makes the thread that logs wait: a thread of its own writes, and what comes too fast is lost and counted. For a program whose threads run coroutines ([design](/bedrock/background_log.md)) |
 | `status` | An errno in an `absl::Status` and back, builders for new errors, `LogIfFailed` for a failure that is nobody's to return |
 | `blocking` | `BlockOnPurpose`: a call that blocks a coroutine on purpose, with its reason |
 | `ret_check` | `RET_CHECK` and its kind: an internal error where an invariant does not hold |
@@ -54,6 +55,7 @@ table says otherwise. The header has the details.
 | `assert_ok_and_assign` | `ASSERT_OK_AND_ASSIGN` |
 | `case_name` | `CaseName`, which names the instances of a `TEST_P` by their parameter's `name`, and `NamedInput`, a parameter of one value |
 | `files` | Reads, writes, lists and removes files. Also a device-mapper device (`dm_device.h`) |
+| `work_count` | How many blocks of code a thread has run, for a `work_count_test` |
 | `process` | Runs commands, and makes user namespaces |
 | `syscalls_extra` | Wrappers of the system calls that only tests make |
 | `process_in_call` | A child held at the start of a system call, as its `/proc` file shows it |
@@ -203,15 +205,16 @@ It fails with the path from the coroutine to the call. Three things to know:
 - **Some calls that may wait are accepted, each with its reason in that list**:
   a line of the log and the `close` of a descriptor's destructor are two.
 
+A call that has to block gives its reason in the code:
+`bedrock::BlockOnPurpose("why", [&] { ... })`.
+
 ### Coroutines that must not compute for long
 
 [`bounded_work_test`](tools/bounded/README.md) proves for a whole program that
 each of its coroutines runs no more than a fixed number of instructions between
 two waits. It fails with the way to each loop, copy or recursion that has no
-maximum.
-
-A call that has to block gives its reason in the code:
-`bedrock::BlockOnPurpose("why", [&] { ... })`.
+maximum. `work_count_test` (`bedrock/testonly/work_count_test.bzl`) is a test
+that can ask how much one step really ran, in a number that hardly varies.
 
 ### Symbols that a program must not reference
 

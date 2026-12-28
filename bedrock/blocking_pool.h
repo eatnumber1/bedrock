@@ -26,17 +26,9 @@
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
 #include "bedrock/intrusive_list.h"
+#include "bedrock/not_held.h"
 
 namespace bedrock {
-
-// clang's -Wthread-safety-negative reads `!mutex_` in an annotation through an
-// operator! that answers the mutex itself, which absl::Mutex lacks (clang's
-// thread safety analysis documentation, "Negative capabilities").
-inline const absl::Mutex &operator!(const absl::Mutex &mutex) {
-  // The analysis wants the mutex itself back, not a copy.
-  // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
-  return mutex;
-}
 
 // While the system gives it threads, no call waits for another to return: a
 // call may wait for one that is submitted after it. It ends threads that have

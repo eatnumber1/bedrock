@@ -24,6 +24,7 @@ exports_files(
         "dirents.h",
         "escape.cc",
         "intrusive_list.h",
+        "log_buffer.h",
         "mountinfo.cc",
         "proc_status.cc",
         "status.cc",
@@ -926,6 +927,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":intrusive_list",
+        ":not_held",
         ":syscalls",
         ":thread",
         "@absl//absl/algorithm:container",
@@ -1132,6 +1134,80 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@sqlite//:sqlite3",
+    ],
+)
+
+# A log whose writer is a thread of its own (background_log.h).
+cc_library(
+    name = "log_buffer",
+    hdrs = ["log_buffer.h"],
+    visibility = ["//bedrock/log_proof:__pkg__"],
+)
+
+# `!mutex` in an annotation (not_held.h).
+cc_library(
+    name = "not_held",
+    hdrs = ["not_held.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/synchronization"],
+)
+
+cc_library(
+    name = "background_log",
+    srcs = ["background_log.cc"],
+    hdrs = ["background_log.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":blocking",
+        ":log_buffer",
+        ":not_held",
+        ":status",
+        ":syscalls",
+        ":thread",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:log_severity",
+        "@absl//absl/base:nullability",
+        "@absl//absl/log:globals",
+        "@absl//absl/log:log_entry",
+        "@absl//absl/log:log_sink",
+        "@absl//absl/log:log_sink_registry",
+        "@absl//absl/memory",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/synchronization",
+    ],
+)
+
+cc_test(
+    name = "background_log_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["background_log_test.cc"],
+    deps = [
+        ":background_log",
+        ":backing_syscalls",
+        ":subprocess",
+        ":syscalls",
+        ":syscalls_process",
+        ":thread",
+        ":whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:syscalls_extra",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:log_severity",
+        "@absl//absl/base:nullability",
+        "@absl//absl/log",
+        "@absl//absl/log:globals",
+        "@absl//absl/log:initialize",
+        "@absl//absl/log:log_sink_registry",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 

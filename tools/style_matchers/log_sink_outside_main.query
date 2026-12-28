@@ -1,0 +1,12 @@
+# docs/style.md 1.7 and docs/rules/style/abseil-logging.md: only the main file of a program says where
+# its log goes, so a library installs no log sink. Reported: a use of
+# absl::AddLogSink, absl::InitializeLog or bedrock::BackgroundLog::Start, unless
+# it is written in the main file of a translation unit that defines a function
+# named main (as flags_outside_main.query has it), in a test, or in
+# BackgroundLog.
+# What this does not see: a library that writes with ToSinkAlso or ToSinkOnly,
+# which is about its own lines alone.
+# alias: the functions go by their own names, which no alias hides.
+let inMainOfAMainTu allOf(isExpansionInMainFile(), hasAncestor(translationUnitDecl(hasDescendant(functionDecl(isMain(), isDefinition(), isExpansionInMainFile())))))
+let notTest unless(isExpansionInFileMatching("_test[.]cc$|(^|/)testonly/"))
+match declRefExpr(ours, to(functionDecl(hasAnyName("::absl::AddLogSink", "::absl::InitializeLog", "::bedrock::BackgroundLog::Start"))), notTest, unless(inMainOfAMainTu), unless(hasAncestor(cxxMethodDecl(ofClass(hasName("::bedrock::BackgroundLog")))))).bind("log_sink_outside_main")

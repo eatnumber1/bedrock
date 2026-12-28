@@ -42,3 +42,9 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/sqlite.cc` | `ASSIGN_OR_RETURN(Statement pragma,` | it fails only without memory, and the pragmas before it in ConnectionFactory::Open have just had, and given back, more than it asks for (OutOfMemoryTest.AnOpenSaysSo, with steps of 16 bytes too) |
 | `bedrock/sqlite.cc` | `ASSIGN_OR_RETURN(bool has_row, pragma.Step());` | it fails only without memory, and the pragmas before it in ConnectionFactory::Open have just had, and given back, more than it asks for (OutOfMemoryTest.AnOpenSaysSo, with steps of 16 bytes too) |
 | `bedrock/sqlite.cc` | `ASSIGN_OR_RETURN(int frames, AutocheckpointFrames(conn));` | it fails only without memory, and the pragmas before it in ConnectionFactory::Open have just had, and given back, more than it asks for (OutOfMemoryTest.AnOpenSaysSo, with steps of 16 bytes too) |
+| `bedrock/background_log.cc` | `ASSIGN_OR_RETURN(` | pthread_create(3) fails only at the limit on threads |
+| `bedrock/background_log.cc` | `if (!thread_.has_value()) return;` | the same: a thread that did not start |
+| `bedrock/background_log.cc` | `== absl::LogSeverity::kFatal` | a fatal line that lives on does not exist: `BackgroundLogTest.AFatalLineComesBehindThoseBeforeIt` runs it in a child that ends by abort(3), which writes no counts |
+| `bedrock/background_log.cc` | `    Flush();` | `BackgroundLogTest.AFatalLineComesBehindThoseBeforeIt` runs it in a child that ends by abort(3), which writes no counts |
+| `bedrock/background_log.cc` | `    WriteNow(entry);` | `BackgroundLogTest.AFatalLineComesBehindThoseBeforeIt` runs it in a child that ends by abort(3), which writes no counts |
+| `bedrock/background_log.cc` | `entry.stacktrace().empty()` | a fatal line alone has a stack: `BackgroundLogTest.AFatalLineComesBehindThoseBeforeIt` runs it in a child that ends by abort(3), which writes no counts |

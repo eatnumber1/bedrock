@@ -1,0 +1,13 @@
+# docs/style.md 1.5 and docs/rules/style/logging-in-coroutines.md: no co_await or co_yield stands in
+# what a log statement prints. The message exists from its LOG on, with the time
+# and the errno of then, and the coroutine would keep it while others run.
+# Reported: one inside the expression of a LOG, VLOG or PLOG of any form, or
+# behind a CHECK of any form.
+# The condition of a CHECK or a LOG_IF, and the two sides of a CHECK_EQ, are read
+# before the message exists, so they are not judged.
+# A lambda among what a LOG prints waits in a frame of its own, and is not
+# judged. A log statement within that lambda is not either.
+# alias: the class of a log statement is that of the operator that Abseil's
+# macros write, which no alias hides.
+let logs cxxOperatorCallExpr(callee(cxxMethodDecl(ofClass(hasName("::absl::log_internal::Voidify")))))
+match expr(anyOf(coawaitExpr(), coyieldExpr()), hasAncestor(logs), unless(hasAncestor(lambdaExpr(hasAncestor(logs)))), ours).bind("awaits_in_log")

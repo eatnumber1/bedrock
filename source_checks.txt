@@ -134,6 +134,8 @@ tools/style_checks.bzl | older than the check | long_lines | 6
 tools/style_checks_test.bzl | older than the check | long_lines | 1
 tools/style_matchers/BUILD.bazel | fixtures of what the lint refuses | style_findings_last | 1
 tools/style_matchers/check_in_production_bad.cc | a fixture of what the lint refuses | debug_logging | 2
+tools/style_matchers/errno_in_coroutine_bad.cc | a fixture of what the lint refuses | errno_outside_wrappers | 3
+tools/style_matchers/errno_in_coroutine_good.cc | a fixture of what the lint takes | errno_outside_wrappers | 3
 tools/style_matchers/kept_element_address_good.cc | a fixture of what the lint takes | node_hash_without_reason | 1
 tools/style_matchers/status_without_builder_bad.cc | a fixture of what the lint refuses | errno_outside_wrappers | 1
 tools/style_matchers/unordered_walk_bad.cc | a fixture of what the lint refuses | node_hash_without_reason | 1

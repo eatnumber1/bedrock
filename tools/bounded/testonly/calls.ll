@@ -16,6 +16,9 @@ declare i1 @llvm.type.test(ptr, metadata)
     !type !10, !type !11, !type !12, !type !13, !type !14
 @table_too = constant [3 x ptr] [ptr null, ptr @other, ptr null], !type !11
 @unread = external constant [3 x ptr], !type !15
+@_ZTVNSt3__114__shared_countE = external constant [3 x ptr], !type !13
+@_ZTVNSt3__119__shared_weak_countE = external constant [3 x ptr],
+    !type !13, !type !14
 
 define void @Places() !dbg !3 {
   call void @elsewhere(), !dbg !7

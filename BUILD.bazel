@@ -20,6 +20,7 @@ OWN_RULES = [
     "docs/rules/style/context-first.md",
     "docs/rules/style/exhaustive-switches.md",
     "docs/rules/style/flat-namespaces.md",
+    "docs/rules/style/logging-in-coroutines.md",
     "docs/rules/style/no-blocking-in-coroutines.md",
     "docs/rules/style/one-coroutine-library.md",
     "docs/rules/style/references-in-coroutines.md",
