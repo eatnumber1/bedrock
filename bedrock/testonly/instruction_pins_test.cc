@@ -89,6 +89,59 @@ constexpr uint64_t kDumpServeSelf = 40;
 
 constexpr std::string_view kLoopEntry = "program::Loop::ServeMessage(";
 
+// ServeMessage gets memory three times: twice from malloc through operator new,
+// and once from realloc, which calls malloc itself.
+constexpr std::string_view kDumpWithMalloc =
+    R"(desc: Trigger: Client Request: getattr
+events: Ir
+totals: 127
+
+fn=Test::loop()
+20 7
+cfn=program::Loop::ServeMessage(std::span<char const>)
+calls=1 0
+21 120
+
+fn=program::Loop::ServeMessage(std::span<char const>)
+10 40
+cfn=operator new(unsigned long)
+calls=2 0
+11 40
+cfn=realloc
+calls=1 0
+12 20
+cfn=posix_memalign
+calls=5 0
+12 20
+
+fn=operator new(unsigned long)
+13 10
+cfn=malloc
+calls=2 0
+14 30
+
+fn=posix_memalign
+18 5
+cfn=_mid_memalign.isra.0
+calls=5 0
+18 15
+
+fn=_mid_memalign.isra.0
+19 5
+cfn=malloc
+calls=5 0
+19 10
+
+fn=realloc
+15 5
+cfn=malloc
+calls=1 0
+16 15
+
+fn=malloc
+17 55
+)";
+
 // The test's own code, as the guest test names it.
 constexpr std::array<std::string_view, 3> kTestOnly = {"__wrap_",
                                                        "Hook::", "testing::"};
@@ -495,6 +548,14 @@ SYSCALL[7,1](229) sys_clock_getres( 1, 0x1ffe )[sync] --> Success(0x0)
 ==7== I   refs:      146,836
 )";
 
+TEST(InstructionPinsTest, EachBlockFromTheHeapCountsOnce) {
+  ASSERT_OK_AND_ASSIGN(OperationProfile profile,
+                       ParseCallgrindDump(kDumpWithMalloc, Code()));
+  EXPECT_EQ(profile.allocations, 8);
+  ASSERT_OK_AND_ASSIGN(profile, ParseCallgrindDump(kDump, Code()));
+  EXPECT_EQ(profile.allocations, 0);
+}
+
 TEST(InstructionPinsTest, EachSystemCallOfTheLogCountsOnce) {
   EXPECT_THAT(SystemCallsInLog(kLog),
               ElementsAre(Pair("clone", 1), Pair("close", 1), Pair("fcntl", 1),
@@ -504,21 +565,21 @@ TEST(InstructionPinsTest, EachSystemCallOfTheLogCountsOnce) {
 
 TEST(InstructionPinsTest, ASystemCallMoreOrFewerFails) {
   absl::btree_map<std::string, Pin> pins;
-  pins["read"] = Pin{.served = kPinned,
-                     .system_calls = {{"close", 1}, {"open", 1}, {"read", 1}}};
+  pins["read"] =
+      Pin{.served = kPinned, .exact = {{"close", 1}, {"open", 1}, {"read", 1}}};
   absl::btree_map<std::string, OperationProfile> measured;
   measured["read"] = Profile("read", kPinned, {});
-  measured["read"].system_calls = {{"open", 1}, {"read", 2}, {"stat", 1}};
+  measured["read"].exact = {{"open", 1}, {"read", 2}, {"stat", 1}};
   EXPECT_THAT(
       ComparePins(pins, measured),
       ElementsAre(
-          "read: other system calls"
-          "\n    close: 0 calls against the pin of 1, fewer: lower the pin to "
+          "read: other calls"
+          "\n    close: 0 against the pin of 1, fewer: lower the pin to "
           "keep the gain"
-          "\n    read: 2 calls against the pin of 1, more: explain the added "
-          "calls or remove them"
-          "\n    stat: 1 calls against the pin of 0, more: explain the added "
-          "calls or remove them"));
+          "\n    read: 2 against the pin of 1, more: explain the rise "
+          "or remove it"
+          "\n    stat: 1 against the pin of 0, more: explain the rise "
+          "or remove it"));
   // The instructions moved too: both are said.
   measured["read"].served = kPastTheLimitAbove;
   std::vector<std::string> failures = ComparePins(pins, measured);
@@ -526,11 +587,28 @@ TEST(InstructionPinsTest, ASystemCallMoreOrFewerFails) {
   EXPECT_THAT(failures[0], AllOf(HasSubstr("above"), HasSubstr("stat: 1")));
 }
 
+TEST(InstructionPinsTest, HeldBytesHaveTheMarginOfInstructions) {
+  absl::btree_map<std::string, Pin> pins;
+  pins["wait"] =
+      Pin{.served = kPinned, .exact = {{std::string(kHeldBytes), kPinned}}};
+  absl::btree_map<std::string, OperationProfile> measured;
+  measured["wait"] = Profile("wait", kPinned, {});
+  uint64_t &held = measured["wait"].exact[kHeldBytes];
+  for (uint64_t within : {kPinned, kPinned + 1, kPinned - 1}) {
+    held = within;
+    EXPECT_THAT(ComparePins(pins, measured), IsEmpty()) << within;
+  }
+  for (uint64_t outside : {kPastTheLimitAbove, kPastTheLimitBelow}) {
+    held = outside;
+    EXPECT_THAT(ComparePins(pins, measured), SizeIs(1)) << outside;
+  }
+}
+
 TEST(InstructionPinsTest, SystemCallsHaveRowsOfTheirOperation) {
   constexpr std::array<std::string_view, 1> kOrder = {"read"};
   absl::btree_map<std::string, OperationProfile> measured;
   measured["read"] = Profile("read", kPinned, {});
-  measured["read"].system_calls = {{"open", 1}, {"read", 2}};
+  measured["read"].exact = {{"open", 1}, {"read", 2}};
   std::string text = RenderPins("", kOrder, {}, measured);
   EXPECT_EQ(text, absl::StrCat("op/read ", kPinned, "\n",
                                "op/read:open 1\nop/read:read 2\n"));

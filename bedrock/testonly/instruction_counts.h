@@ -18,6 +18,10 @@ struct CountedOperations {
   // Each of letters, digits and `_`. In the order of the pins file.
   std::span<const std::string_view> names;
   CountedCode code;
+  // Whether the pins file has how often each asks for memory from the heap.
+  bool allocations = true;
+  // Those of `names` that count with CountHeld.
+  std::span<const std::string_view> held = {};
 };
 
 // Counts the instructions and the system calls of `counted`, and nothing else
@@ -26,9 +30,16 @@ struct CountedOperations {
 void CountInstructions(std::string_view operation,
                        absl::FunctionRef<void()> counted);
 
+// As CountInstructions, for a `counted` that leaves something behind: counts
+// the bytes of the heap that it holds then, too, with what malloc adds to each
+// block. malloc keeps no blocks of its own for each thread here: it takes them
+// for held when they are free. So the instructions of `operation`, which has to
+// be in CountedOperations::held, are a little more than they would be.
+void CountHeld(std::string_view operation, absl::FunctionRef<void()> counted);
+
 // Fails the test unless each operation runs as many instructions as the pins
-// file says, to kInstructionPolicyPercent, and makes just the system calls that
-// it says. The failure says how to correct the file.
+// file says, to kInstructionPolicyPercent, and makes just the calls that it
+// says. The failure says how to correct the file.
 //
 // It is all that a test does. valgrind runs the test again for each operation,
 // and there this calls `run` with it: so `run` gets the state that the

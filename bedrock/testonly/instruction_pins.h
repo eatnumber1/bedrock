@@ -35,8 +35,13 @@ inline constexpr size_t kPinnedFunctionCount = 20;
 // two lines of a wide terminal.
 inline constexpr size_t kPinnedNameBytes = 200;
 
-// How often a program made each system call, by the kernel's name of it.
-using SystemCalls = absl::btree_map<std::string, uint64_t>;
+// What a program did how often, by its name. A system call has the kernel's
+// name of it.
+using ExactCounts = absl::btree_map<std::string, uint64_t>;
+// Among them, how often it had memory from the heap, and how many bytes of it
+// it still had at the end.
+inline constexpr std::string_view kAllocations = "allocations";
+inline constexpr std::string_view kHeldBytes = "held_bytes";
 
 // One dump of callgrind (`CALLGRIND_DUMP_STATS_AT(name)`): one operation.
 struct OperationProfile {
@@ -57,9 +62,11 @@ struct OperationProfile {
   // Test-only functions the loop reached that are none of the known hooks or
   // trampolines: test code that is not accounted for, which fails the test.
   std::vector<std::string> unexpected;
-  // The calls of all that is counted, of the test's own code too. They are not
-  // in the dump: SystemCallsInLog has them.
-  SystemCalls system_calls = {};
+  // The calls that got memory from the heap, of all that is in the dump.
+  uint64_t allocations = 0;
+  // Of all that is counted, of the test's own code too. The dump does not say
+  // them: SystemCallsInLog has the system calls.
+  ExactCounts exact = {};
 };
 
 // Which functions of a dump are the test's own, by the prefix of their
@@ -90,13 +97,13 @@ absl::StatusOr<OperationProfile> ParseCallgrindDump(std::string_view dump,
 // brk(2), whose number varies from run to run. A call
 // that a signal interrupts and the kernel restarts counts once more, so do not
 // count an operation that gets signals.
-SystemCalls SystemCallsInLog(std::string_view log);
+ExactCounts SystemCallsInLog(std::string_view log);
 
 // What the pins file keeps of an operation.
 struct Pin {
   uint64_t served = 0;
   // One that is not here is one that the operation does not make.
-  SystemCalls system_calls = {};
+  ExactCounts exact = {};
   // Function and its own instructions, the most first.
   std::vector<std::pair<std::string, uint64_t>> top = {};
 };
