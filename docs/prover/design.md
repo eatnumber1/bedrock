@@ -480,8 +480,9 @@ Behind it, today's engines keep working until ours can replace them.
 3. **State machines in C++,** with liveness, from which TLA+ is generated
    (begun: `bedrock/state_machine`; its first machine is the pool of threads).
    Next `lifetime.tla`, and compare the reachable states with TLC's.
-4. **Our own engine on LLVM IR,** with invariants for any size and proofs that
-   Lean checks. Threads are part of its design from the start.
+4. **Our own engine on LLVM IR** (tried, see below), with invariants for any
+   size and proofs that Lean checks. Threads are part of its design from the
+   start.
 5. **The big claims:** the lifter, liveness of the real code, dcfs against the
    native file system, and the bridge to the seed. How a file system must
    behave is stated once, in C++, in fsgauntlet: for example, after a rename the
@@ -499,8 +500,71 @@ Behind it, today's engines keep working until ours can replace them.
 Steps 1 to 3 need no new engine, and nothing in them is lost if the engine turns
 out differently. Step 4 is the uncertain one. xv6iris needed 1.6 million lines
 of proof for 6,657 lines of C, so we can't prove everything at that depth by the
-same method. Before step 4, three of our hardest proofs should run on a small
-version of the engine.
+same method. So step 4 began with [a trial](#what-the-trial-of-our-own-engine-shows)
+on a small version of the engine.
+
+### What the trial of our own engine shows
+
+Tried on 2026-12-29, on a branch, with `bedrock/equivalence` as the engine. That
+program compares two versions of a function, for loops of any length. A property
+of one program is such a comparison, too: a check that returns whether the
+property holds, against one that returns true. A loop needs an invariant, which
+is an ordinary C++ function. All else is followed as crux does.
+
+**It proves what crux can't,** since crux unrolls each loop. This is `LogBuffer`
+after any number of lines, each of any length, and `any` is any place in the
+text:
+
+```c++
+bool SoFar(const Buffer &buffer, size_t any, size_t size, uint64_t lost,
+           char expected) {
+  return size <= kRoom && buffer.text().size() == size &&
+         buffer.lost() == lost &&
+         (any >= size || buffer.text()[any] == expected);
+}
+```
+
+| Proof | crux | The trial |
+| --- | --- | --- |
+| `LogBuffer`, any number of lines of any length | not possible | 13 s |
+| The largest of an array of any length | not possible | 0.4 s |
+| `LogBuffer`, three short lines, crux's own proof unchanged | 5.6 s | 11 s |
+| `numbers_test`, unchanged | 1.1 s | 0.4 s |
+| A set of one CPU, unchanged | not measured | 0.3 s |
+| A copy to another place (`Moves`), unchanged | not measured | 18 s |
+
+It refused every planted mistake that it was given: the 8 that those crux proofs
+have, 4 in the buffer for any number of lines, and those in the largest.
+
+The first proof assumes one thing, and says so: the caller's lines do not lie in
+the buffer itself, nor in the check's own variables.
+
+**Most of bedrock's crux proofs do not pass in it yet.** Of the 21 tried, 4
+hold. Most others had no answer in 20 to 25 seconds, among them `poll_timeout`,
+`compute_line` and `setjmp`. The rest need something that it lacks. No proof of
+dcfs has been tried.
+
+**What made the difference** was what the engine knows without its solver:
+
+- Two variables on the stack are in different places, and a pointer from before
+  a variable existed does not point to it. The solver alone was too slow at
+  this.
+- Each load is made simple when it happens, and not when a question needs it.
+
+**What is missing before its word counts:**
+
+- Undefined behaviour of a single program. It asks only whether the new version
+  has more of it than the old one. The two points above rely on there being
+  none, so this comes first.
+- Its answers rest on its own simplifications and on Z3, with nothing written
+  out for Lean to check.
+- That a loop ends, and threads.
+- The first values of globals, new objects from the heap, calls with a variable
+  number of arguments, and `volatile`.
+
+**So step 4 goes on from `bedrock/equivalence`**, in this order: the property
+of one program as a rule of its own, with undefined behaviour as an error; then
+crux's proofs, one after the other, each run by both while they are compared.
 
 ### What Linux guarantees, from its source
 
