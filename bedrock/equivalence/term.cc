@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1232,11 +1233,73 @@ class SmtWriter {
       WriteApply(term);
       return;
     }
+    if (WriteDivision(term)) return;
     std::string sort = term->width == 0
                            ? MemorySort(CellOf(term))
                            : absl::StrCat("(_ BitVec ", term->width, ")");
     absl::StrAppendFormat(&out_, "(define-fun t%d () %s %s)\n", term->id, sort,
                           Body(term));
+  }
+
+  // Writes a division by a number as what it means, and says whether it did:
+  // `a` is `quotient` * `b` + `rest`, in so many bits that nothing wraps, and
+  // the rest is less than `b`, with the sign of `a`. No other two are so. The
+  // solver looks at a division of its own bit by bit, and rarely finds that.
+  // By a power of 2 it only drops bits, so that is left to it, as is 0.
+  bool WriteDivision(TermRef term) {
+    bool is_signed =
+        term->op == Op::kSignedDivide || term->op == Op::kSignedRemainder;
+    bool is_quotient =
+        term->op == Op::kSignedDivide || term->op == Op::kUnsignedDivide;
+    if (!is_signed && !is_quotient && term->op != Op::kUnsignedRemainder) {
+      return false;
+    }
+    TermRef by = term->arguments[1];
+    int width = term->width;
+    // A signed one is not less than 0 then.
+    uint64_t most = MostOf(is_signed ? width - 1 : width);
+    if (!IsConstant(by) || by->value > most) return false;
+    bool is_0_or_power = (by->value & (by->value - 1)) == 0;
+    if (is_0_or_power) return false;
+    TermRef divided = term->arguments[0];
+    auto [found, is_new] = divisions_.try_emplace(
+        std::tuple(divided, by->value, is_signed), term->id);
+    std::string quotient = absl::StrCat("q", found->second);
+    std::string rest = absl::StrCat("r", found->second);
+    if (is_new) {
+      SayDivision(Name(divided), by, is_signed, quotient, rest);
+    }
+    absl::StrAppendFormat(&out_, "(define-fun t%d () (_ BitVec %d) %s)\n",
+                          term->id, width, is_quotient ? quotient : rest);
+    return true;
+  }
+
+  void SayDivision(std::string_view a, TermRef by, bool is_signed,
+                   std::string_view quotient, std::string_view rest) {
+    int width = by->width;
+    int more = std::bit_width(by->value) + 1;
+    auto wide = [&](std::string_view number) {
+      return absl::StrFormat("((_ %s_extend %d) %s)",
+                             is_signed ? "sign" : "zero", more, number);
+    };
+    absl::StrAppendFormat(&out_,
+                          "(declare-const %s (_ BitVec %d))\n"
+                          "(declare-const %s (_ BitVec %d))\n"
+                          "(assert (= %s (bvadd (bvmul %s %s) %s)))\n",
+                          quotient, width, rest, width, wide(a), wide(quotient),
+                          Number(width + more, by->value), wide(rest));
+    std::string b = Name(by);
+    if (!is_signed) {
+      absl::StrAppendFormat(&out_, "(assert (bvult %s %s))\n", rest, b);
+      return;
+    }
+    std::string zero = Number(width, 0);
+    // Negated, the least number stays as it is, and is large without a sign.
+    absl::StrAppendFormat(&out_,
+                          "(assert (ite (bvslt %s %s) "
+                          "(and (bvsle %s %s) (bvult (bvneg %s) %s)) "
+                          "(and (bvsge %s %s) (bvslt %s %s))))\n",
+                          a, zero, rest, zero, rest, b, rest, zero, rest, b);
   }
 
   // A function of the solver has the name and the widths, and is any one.
@@ -1406,6 +1469,8 @@ class SmtWriter {
   absl::flat_hash_set<TermRef> done_;
   std::vector<TermRef> variables_;  // of the stack
   absl::flat_hash_map<std::string, size_t> functions_;
+  // By what is divided, by what, and whether both are signed: the first term.
+  absl::flat_hash_map<std::tuple<TermRef, uint64_t, bool>, int> divisions_;
 };
 
 }  // namespace
