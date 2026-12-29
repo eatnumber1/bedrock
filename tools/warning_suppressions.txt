@@ -50,6 +50,9 @@ bedrock/syscalls_process.cc | #pragma clang diagnostic pop | one definition | th
 bedrock/syscalls_process.h | #pragma clang diagnostic push | one declaration | the wrapper has the name of libc's _Exit
 bedrock/syscalls_process.h | #pragma clang diagnostic ignored "-Wreserved-identifier" | one declaration | the wrapper has the name of libc's _Exit
 bedrock/syscalls_process.h | #pragma clang diagnostic pop | one declaration | the wrapper has the name of libc's _Exit
+bedrock/testonly/fd_census_listener.cc | #pragma clang diagnostic push | one declaration | the main is gtest_main's, so only a global's constructor runs before it
+bedrock/testonly/fd_census_listener.cc | #pragma clang diagnostic ignored "-Wglobal-constructors" | one declaration | the main is gtest_main's, so only a global's constructor runs before it
+bedrock/testonly/fd_census_listener.cc | #pragma clang diagnostic pop | one declaration | the main is gtest_main's, so only a global's constructor runs before it
 bedrock/testonly/own_filter.cc | #pragma clang diagnostic push | one declaration | the main is gtest_main's, so only a global's constructor runs before it
 bedrock/testonly/own_filter.cc | #pragma clang diagnostic ignored "-Wglobal-constructors" | one declaration | the main is gtest_main's, so only a global's constructor runs before it
 bedrock/testonly/own_filter.cc | #pragma clang diagnostic pop | one declaration | the main is gtest_main's, so only a global's constructor runs before it

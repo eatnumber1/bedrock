@@ -39,6 +39,10 @@ class FileDescriptor {
   FileDescriptor &operator=(const FileDescriptor &) = delete;
 
  private:
+  friend class BorrowedFd;
+  struct Borrowed {};
+  FileDescriptor(Borrowed, int fd);
+
   int fd_ = -1;
 };
 
@@ -97,6 +101,11 @@ std::string ProcFdPath(const FileDescriptor &fd);
 
 // "/proc/self/fdinfo/<n>": the descriptor's fdinfo file.
 std::string ProcFdInfoPath(const FileDescriptor &fd);
+
+// Under the address sanitizer, the formatted call stack at which `fd` was
+// wrapped by FdAccess::Wrap; empty if none was recorded or outside that build.
+// NOLINTNEXTLINE(modernize-use-string-view): returns dynamic text under ASan.
+std::string FormatDescriptorOpenStack(int fd);
 
 }  // namespace bedrock
 
