@@ -9,15 +9,19 @@
 
 namespace bedrock {
 
-// What setjmp and longjmp of one build of glibc run. Places are offsets from
+// What some functions of one build of glibc run. Places are offsets from
 // where the C library is loaded.
 struct GlibcCode {
   std::span<const Code> code;
   uint64_t setjmp;   // `_setjmp`, which is what <setjmp.h> makes of setjmp.
   uint64_t longjmp;  // `longjmp`.
+  // Those of <ucontext.h>.
+  uint64_t getcontext = 0;
+  uint64_t makecontext = 0;
+  uint64_t setcontext = 0;
   // The word that has the address of __pointer_chk_guard, which glibc has had
   // since 2.44. 0 if the guard is in the thread's memory.
-  uint64_t guard_address;
+  uint64_t guard_address = 0;
 };
 
 // The build that is linked: a glibc_code (glibc.bzl) defines it.

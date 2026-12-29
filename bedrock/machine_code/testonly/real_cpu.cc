@@ -9,6 +9,7 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <signal.h>
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WIFSTOPPED here
+#include <xmmintrin.h>
 
 #include <algorithm>
 #include <array>
@@ -20,6 +21,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_format.h"
 #include "bedrock/fd.h"
 #include "bedrock/machine_code/glibc_code.h"
 #include "bedrock/machine_code/jump_scene.h"
@@ -60,6 +62,7 @@ enum class Flag : uint64_t {
   kCarry = 1U << 0,
   kZero = 1U << 6,
   kSign = 1U << 7,
+  kTrap = 1U << 8,
   kOverflow = 1U << 11,
 };
 uint64_t BitIf(bool set, Flag flag) {
@@ -84,6 +87,8 @@ absl::StatusOr<RealCpu> RealCpu::Start() {
       SpanOf(static_cast<uint64_t *>(start), kBytes / kWordBytes);
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid == 0) {
+    // This process may have set flags of what its calculations met.
+    _mm_setcsr(kNewMxcsr);
     bool ok = Ptrace(PTRACE_TRACEME, 0).ok() &&
               syscalls::kill(syscalls::getpid(), SIGSTOP).ok();
     syscalls::_exit(ok ? 0 : 1);
@@ -159,8 +164,13 @@ absl::Status RealCpu::Compare(std::span<const Region> regions,
            << "the flags are " << flags << ", not " << Word(cpu.flags);
   }
   for (const Region &region : regions) {
-    if (std::ranges::equal(WordsOf(region), region.words)) continue;
-    return InternalErrorBuilder() << "the memory at " << region.base;
+    auto [real_word, word] =
+        std::ranges::mismatch(WordsOf(region), region.words);
+    if (word == region.words.end()) continue;
+    return InternalErrorBuilder()
+           << "the memory at " << region.base << " has "
+           << absl::StrFormat("%#x, not %#x, in word %d", *real_word, *word,
+                              word - region.words.begin());
   }
   return absl::OkStatus();
 }
@@ -181,6 +191,9 @@ absl::StatusOr<Outcome> RealCpu::RunBoth(const GlibcCode &glibc, Memory &memory,
   Program program = {.base = at.program, .code = glibc.code};
   for (size_t i = 0; i < kMostSteps; ++i) {
     uint64_t from = cpu.rip - at.program;
+    ASSIGN_OR_RETURN(user_regs_struct before, PtraceGetRegisters(pid_));
+    // The CPU still has the flag for a single step then.
+    cpu.after_syscall = before.eflags | static_cast<uint64_t>(Flag::kTrap);
     Outcome outcome = Step(program, regions, cpu);
     if (outcome != Outcome::kDone) return outcome;
     RETURN_IF_ERROR(StepOnce()) << "at " << from;
