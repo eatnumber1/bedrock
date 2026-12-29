@@ -7,11 +7,13 @@
 
 // include-cleaner attributes ENOTBLK to this header, not <cerrno>.
 #include <asm-generic/errno-base.h>
-// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+// include-cleaner attributes struct iovec and sigset_t to these headers.
+#include <bits/types/sigset_t.h>
 #include <bits/types/struct_iovec.h>
 #include <elf.h>  // AT_PAGESZ
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/fanotify.h>
 #include <linux/fs.h>
 #include <linux/fuse.h>
 #include <linux/limits.h>
@@ -23,6 +25,9 @@
 #include <linux/quota.h>
 #include <linux/stat.h>
 #include <sched.h>
+// include-cleaner looks for SIGRTMIN, sigemptyset and sigaddset in <signal.h>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header
+#include <signal.h>
 #include <sys/auxv.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
@@ -74,6 +79,7 @@
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -665,6 +671,36 @@ TEST_F(SyscallsTest, FcntlTakesALeaseAndItsSignal) {
   ASSERT_THAT(writer.Close(), IsOk());
   EXPECT_THAT(syscalls::fcntl<F_SETLEASE>(reader, F_WRLCK), IsOk());
   EXPECT_THAT(syscalls::fcntl<F_SETLEASE>(reader, F_UNLCK), IsOk());
+}
+
+// F_NOTIFY attaches a dnotify watch (DN_MULTISHOT is 0x80000000) to a
+// directory, delivers the F_SETSIG signal on creation, clears the watch with
+// 0, and refuses a regular file with ENOTDIR (fs/notify/dnotify/dnotify.c:
+// fcntl_dirnotify, Linux v7.3-rc7). No proof: tried crux-llvm
+// (syscalls_proof_test.cc), whose stand-in proves the fcntl(2) call, not the
+// kernel's dnotify delivery or ENOTDIR.
+TEST_F(SyscallsTest, FcntlNotifyWatchesADirectoryAndRefusesAFile) {
+  absl::Status not_dir = syscalls::fcntl<F_NOTIFY>(file_, DN_CREATE);
+  EXPECT_EQ(StatusToErrno(not_dir), ENOTDIR);
+  EXPECT_THAT(not_dir, StatusIs(::testing::_, ::testing::HasSubstr("fcntl(")));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       BackingOpenat(tmpdir_, ".", O_RDONLY | O_DIRECTORY));
+  sigset_t set = {};
+  sigemptyset(&set);
+  sigaddset(&set, SIGRTMIN);
+  ASSERT_OK_AND_ASSIGN(sigset_t saved,
+                       syscalls::pthread_sigmask_old(SIG_BLOCK, set));
+  absl::Cleanup restore = [&] {
+    EXPECT_THAT(syscalls::pthread_sigmask(SIG_SETMASK, saved), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor signals, syscalls::signalfd(set));
+  ASSERT_THAT(syscalls::fcntl<F_SETSIG>(dir, SIGRTMIN), IsOk());
+  ASSERT_THAT(syscalls::fcntl<F_NOTIFY>(dir, DN_CREATE | DN_MULTISHOT), IsOk());
+  ASSERT_THAT(BackingOpenat(tmpdir_, "dnotify_made", O_CREAT | O_RDWR,
+                            S_IRUSR | S_IWUSR),
+              IsOk());
+  EXPECT_THAT(syscalls::signalfd_read(signals), IsOkAndHolds(SIGRTMIN));
+  EXPECT_THAT(syscalls::fcntl<F_NOTIFY>(dir, 0), IsOk());
 }
 
 // A lock of the process and one of an open file are in each other's way, also
@@ -1424,6 +1460,96 @@ TEST_F(SyscallsTest, InotifyInitAndAddWatch) {
       StatusToErrno(
           syscalls::inotify_add_watch(fd, dir + "/none", IN_CREATE).status()),
       ENOENT);
+}
+
+// fanotify_init(2) sets FD_CLOEXEC on group and event fds (create_fd in
+// fs/notify/fanotify/fanotify_user.c, Linux v7.3-rc7); fanotify_mark(2) marks
+// by path or dirfd alone (nullopt, fanotify_find_path) and accepts
+// FAN_OPEN_PERM; without CAP_SYS_ADMIN only FAN_REPORT_FID succeeds and
+// FAN_MARK_MOUNT is EPERM (SYSCALL_DEFINE2(fanotify_init), do_fanotify_mark).
+// No proof: tried crux-llvm (syscalls_proof_test.cc), whose stand-ins cannot
+// check event delivery, event-fd CLOEXEC, permission marks or CAP_SYS_ADMIN.
+TEST_F(SyscallsTest, FanotifyInitAndMarkDeliverCloseOnExecEvents) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor group,
+      syscalls::fanotify_init(FAN_CLASS_NOTIF | FAN_NONBLOCK, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFD>(group));
+  EXPECT_NE(flags & FD_CLOEXEC, 0);
+
+  ASSERT_THAT(syscalls::fanotify_mark(group, FAN_MARK_ADD, FAN_OPEN, tmpdir_,
+                                      "test_file"),
+              IsOk());
+  ASSERT_THAT(BackingOpenat(tmpdir_, "test_file", O_RDONLY), IsOk());
+  struct fanotify_event_metadata event = {};
+  ASSERT_OK_AND_ASSIGN(size_t got, BackingRead(group, &event, sizeof(event)));
+  ASSERT_EQ(got, sizeof(event));
+  EXPECT_EQ(event.vers, FANOTIFY_METADATA_VERSION);
+  EXPECT_NE(event.mask & FAN_OPEN, 0u);
+  ASSERT_GE(event.fd, 0);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor event_fd,
+                       AdoptInheritedDescriptor(event.fd));
+  ASSERT_OK_AND_ASSIGN(int event_fd_flags, syscalls::fcntl<F_GETFD>(event_fd));
+  EXPECT_NE(event_fd_flags & FD_CLOEXEC, 0);
+
+  EXPECT_THAT(syscalls::fanotify_mark(group, FAN_MARK_REMOVE, FAN_OPEN, tmpdir_,
+                                      "test_file"),
+              IsOk());
+  EXPECT_THAT(syscalls::fanotify_mark(group, FAN_MARK_FLUSH, 0, DirFd::kCwd,
+                                      std::nullopt),
+              IsOk());
+
+  // Marking dirfd directly with nullopt (not an O_PATH fd, which
+  // fanotify_find_path rejects with EBADF).
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       BackingOpenat(tmpdir_, ".", O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(
+      syscalls::fanotify_mark(group, FAN_MARK_ADD, FAN_OPEN, dir, std::nullopt),
+      IsOk());
+
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor perm,
+      syscalls::fanotify_init(FAN_CLASS_CONTENT | FAN_NONBLOCK, O_RDONLY));
+  EXPECT_THAT(syscalls::fanotify_mark(perm, FAN_MARK_ADD, FAN_OPEN_PERM,
+                                      tmpdir_, "test_file"),
+              IsOk());
+
+  // Invalid O_ACCMODE (both bits set) is EINVAL
+  // (fs/notify/fanotify/fanotify_user.c:SYSCALL_DEFINE2(fanotify_init),
+  // Linux v7.3-rc7).
+  absl::Status bad_init =
+      syscalls::fanotify_init(FAN_CLASS_NOTIF, O_ACCMODE).status();
+  EXPECT_EQ(StatusToErrno(bad_init), EINVAL);
+  EXPECT_THAT(bad_init,
+              StatusIs(::testing::_, ::testing::HasSubstr("fanotify_init")));
+  absl::Status missing = syscalls::fanotify_mark(group, FAN_MARK_ADD, FAN_OPEN,
+                                                 tmpdir_, "no_such_file");
+  EXPECT_EQ(StatusToErrno(missing), ENOENT);
+  EXPECT_THAT(missing,
+              StatusIs(::testing::_, ::testing::HasSubstr("fanotify_mark(")));
+  absl::Status bad_fd = syscalls::fanotify_mark(
+      group, FAN_MARK_ADD, FAN_OPEN, FileDescriptor(), std::nullopt);
+  EXPECT_EQ(StatusToErrno(bad_fd), EBADF);
+  EXPECT_THAT(bad_fd,
+              StatusIs(::testing::_, ::testing::HasSubstr("fanotify_mark(")));
+
+  // Drop CAP_SYS_ADMIN on a dedicated thread so the test thread stays
+  // privileged: FAN_CLASS_NOTIF alone is EPERM, FAN_REPORT_FID succeeds, and
+  // FAN_MARK_MOUNT on it is EPERM.
+  std::thread([] {
+    ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets sets, syscalls::capget());
+    sets.effective.Remove(CAP_SYS_ADMIN);
+    ASSERT_THAT(syscalls::capset(sets), IsOk());
+    EXPECT_EQ(StatusToErrno(
+                  syscalls::fanotify_init(FAN_CLASS_NOTIF, O_RDONLY).status()),
+              EPERM);
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor unpriv,
+        syscalls::fanotify_init(FAN_CLASS_NOTIF | FAN_REPORT_FID, O_RDONLY));
+    EXPECT_EQ(StatusToErrno(syscalls::fanotify_mark(
+                  unpriv, FAN_MARK_ADD | FAN_MARK_MOUNT, FAN_OPEN, DirFd::kCwd,
+                  "/tmp")),
+              EPERM);
+  }).join();
 }
 
 // The counter adds what is written and is taken whole by a read, which

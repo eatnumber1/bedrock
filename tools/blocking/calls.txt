@@ -40,6 +40,8 @@ waits|execv
 waits|execve
 waits|faccessat
 waits|fallocate
+waits|fanotify_init
+waits|fanotify_mark
 waits|fchdir
 waits|fchmod
 waits|fchmodat

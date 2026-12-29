@@ -179,6 +179,9 @@ CONFIG_EPOLL=y
 CONFIG_SIGNALFD=y
 CONFIG_TIMERFD=y
 CONFIG_INOTIFY_USER=y
+CONFIG_DNOTIFY=y
+CONFIG_FANOTIFY=y
+CONFIG_FANOTIFY_ACCESS_PERMISSIONS=y
 CONFIG_FILE_LOCKING=y
 CONFIG_FUTEX=y
 CONFIG_POSIX_MQUEUE=y
@@ -251,7 +254,7 @@ CONFIG_XFS_QUOTA=y
 # Considered and left off (nothing needs them today; add here if a later
 # phase does, e.g. when enumerating the Phase 17 xfstests subset's needs):
 # CHECKPOINT_RESTORE and PROC_CHILDREN (CRIU), CACHESTAT_SYSCALL, SYSFS_SYSCALL, SGETMASK_SYSCALL,
-# MAGIC_SYSRQ, FANOTIFY/DNOTIFY (a handful of xfstests only), XFS_RT,
+# MAGIC_SYSRQ, XFS_RT,
 # DM_SNAPSHOT/DM_THIN_PROVISIONING
 # (xfstests' dm-thin tests are not in the planned subset), COREDUMP,
 # BINFMT_MISC, PRINTK_TIME. xfstests (Phase 17) generic tests on the

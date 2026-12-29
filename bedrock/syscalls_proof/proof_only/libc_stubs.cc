@@ -320,6 +320,17 @@ int LibcInotifyAddWatch(int fd, const void *absl_nonnull path,
 int LibcInotifyAddWatch(int fd, const void *absl_nonnull path, uint32_t mask) {
   return Number(CallOf(Libc::kInotifyAddWatch, fd, Text(path), mask));
 }
+int LibcFanotifyInit(unsigned int flags,
+                     unsigned int event_f_flags) __asm__("fanotify_init");
+int LibcFanotifyInit(unsigned int flags, unsigned int event_f_flags) {
+  return Number(CallOf(Libc::kFanotifyInit, flags, event_f_flags));
+}
+int LibcFanotifyMark(int fd, unsigned int flags, uint64_t mask, int dirfd,
+                     const void *absl_nullable path) __asm__("fanotify_mark");
+int LibcFanotifyMark(int fd, unsigned int flags, uint64_t mask, int dirfd,
+                     const void *absl_nullable path) {
+  return Done(CallOf(Libc::kFanotifyMark, fd, flags, mask, dirfd, Text(path)));
+}
 int LibcEventfd(unsigned int value, int flags) __asm__("eventfd");
 int LibcEventfd(unsigned int value, int flags) {
   return Number(CallOf(Libc::kEventfd, value, flags));

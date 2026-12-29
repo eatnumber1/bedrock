@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <ctime>
 #include <limits>
+#include <optional>
 #include <utility>
 
 #include "absl/base/attributes.h"
@@ -374,6 +375,15 @@ PROOF(BackingSyscallsProofTest, OverloadsThatChange) {
                               BackingDirFd(fd.get()), name.view(), flags),
              CallOf(Libc::kLinkat, AT_FDCWD, path.text(), fd.number,
                     name.text(), flags));
+  AnyDescriptor fanotify("fanotify");
+  ExpectDone(syscalls::fanotify_mark(fanotify.get(), unsigned_flags, count,
+                                     BackingDirFd(fd.get()), path.view()),
+             CallOf(Libc::kFanotifyMark, fanotify.number, flags, count,
+                    fd.number, path.text()));
+  ExpectDone(syscalls::fanotify_mark(fanotify.get(), unsigned_flags, count,
+                                     BackingDirFd::kCwd, std::nullopt),
+             CallOf(Libc::kFanotifyMark, fanotify.number, flags, count,
+                    AT_FDCWD, 0));
 }
 
 PROOF(BackingSyscallsProofTest, ByTheProcPath) {

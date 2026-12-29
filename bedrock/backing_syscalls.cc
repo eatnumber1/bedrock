@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <ctime>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -569,6 +570,13 @@ absl::StatusOr<int> syscalls::inotify_add_watch(const FileDescriptor &inotify,
   }
   return syscalls::inotify_add_watch(
       inotify, ProcFdPath(BackingAccess::Get(target)), mask);
+}
+
+absl::Status syscalls::fanotify_mark(const FileDescriptor &fd,
+                                     unsigned int flags, uint64_t mask,
+                                     BackingDirFd dirfd,
+                                     std::optional<std::string_view> pathname) {
+  return syscalls::fanotify_mark(fd, flags, mask, ThinDirFd(dirfd), pathname);
 }
 
 absl::StatusOr<size_t> syscalls::getxattr(const BackingFd &fd,
