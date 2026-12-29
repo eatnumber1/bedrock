@@ -36,8 +36,11 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
+        "@absl//absl/container:fixed_array",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/numeric:int128",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -51,6 +54,7 @@ cc_library(
     hdrs = ["spec.h"],
     deps = [
         "//bedrock:status",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -112,6 +116,7 @@ cc_library(
         "//bedrock:status",
         "//bedrock:thread",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",
@@ -174,6 +179,7 @@ cc_binary(
         "//bedrock:status",
         "//bedrock:thread",
         "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:fixed_array",
         "@absl//absl/status",
@@ -228,6 +234,43 @@ program_text(
 program_text(
     name = "now",
     dep = ":samples_now",
+)
+
+cc_library(
+    name = "assembly_before_lib",
+    srcs = [
+        "samples/assembly.S",
+        "samples/assembly_before.c",
+    ],
+    tags = NOT_BUILT_NATIVELY,
+)
+
+program_text(
+    name = "assembly_before",
+    assembly = ["assembly"],
+    dep = ":assembly_before_lib",
+)
+
+cc_library(
+    name = "assembly_now_lib",
+    srcs = [
+        "samples/assembly.S",
+        "samples/assembly_now.c",
+    ],
+    tags = NOT_BUILT_NATIVELY,
+)
+
+program_text(
+    name = "assembly_now",
+    assembly = ["assembly"],
+    dep = ":assembly_now_lib",
+)
+
+equivalence_test(
+    name = "assembly_test",
+    before = ":assembly_before.ll",
+    now = ":assembly_now.ll",
+    spec = "samples/assembly.txt",
 )
 
 cc_test(
@@ -330,6 +373,8 @@ cc_test(
         ":term",
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/container:btree",
+        "@absl//absl/numeric:int128",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -377,6 +422,7 @@ cc_test(
     deps = [
         ":ir",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",

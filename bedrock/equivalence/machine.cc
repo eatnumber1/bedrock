@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "bedrock/equivalence/machine.h"
 
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +16,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -23,6 +26,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/program.h"
 #include "bedrock/equivalence/term.h"
@@ -31,6 +35,17 @@
 namespace bedrock {
 
 namespace {
+
+// Whether a function is one of LLVM's language that the comparison has to know.
+// The others both versions have to call alike, as a function outside: to stop,
+// to clear registers of the processor, and to read the arguments past those
+// that a function names, which its callers pass alike.
+bool IsIntrinsic(std::string_view name) {
+  static const absl::NoDestructor<absl::btree_set<std::string_view>> kOutside(
+      {"llvm.trap", "llvm.x86.avx.vzeroupper", "llvm.va_start.p0",
+       "llvm.va_copy.p0", "llvm.va_end.p0"});
+  return name.starts_with("llvm.") && !kOutside->contains(name);
+}
 
 // source: C's char on every target of ours, 8 bits.
 constexpr int kByte = 8;
@@ -49,8 +64,9 @@ constexpr int kMostBlocks = 1000;
 constexpr int kMostBlocksOfPredicate = 1'000'000;
 
 // That LLVM keeps such a number in as many bytes as SizeOf has. A bit-field of
-// three bytes is not what a number of four is.
+// three bytes is not what a number of four is. One bit is a byte of 0 or 1.
 absl::Status IsWhole(int bits) {
+  if (bits == 1) return absl::OkStatus();
   if (bits >= kByte && std::has_single_bit(static_cast<unsigned>(bits))) {
     return absl::OkStatus();
   }
@@ -240,21 +256,31 @@ bool Runner::IsClosed(TermRef term) const {
 }
 // NOLINTEND(misc-no-recursion)
 
+// NOLINTNEXTLINE(misc-no-recursion): it goes as deep as the value is made.
 TermRef Runner::Evaluate(const Machine &machine, const Value &value) {
   if (value.kind == Value::Kind::kRegister) {
     return machine.frames.back().registers.at(value.name);
   }
   if (value.kind == Value::Kind::kNumber) {
+    if (value.type->bits > kAddress) {
+      std::array halves = {terms_.Constant(kAddress, value.number),
+                           terms_.Constant(kAddress, value.high)};
+      return terms_.Concat(halves);
+    }
     return terms_.Constant(value.type->bits, value.number);
+  }
+  if (value.kind == Value::Kind::kElements) {
+    return terms_.Concat(EvaluateAll(machine, value.elements));
   }
   if (value.kind == Value::Kind::kGlobal) {
     const GlobalPlace *place = program_.FindGlobal(machine.version, value.name);
     return terms_.AddConstant(terms_.Symbol(kAddress, Known(place)->address),
                               value.number);
   }
-  return terms_.FreshSymbol(value.type->bits, kUndefined);
+  return terms_.FreshSymbol(WidthOf(Known(value.type)), kUndefined);
 }
 
+// NOLINTNEXTLINE(misc-no-recursion): it goes as deep as the values are made.
 std::vector<TermRef> Runner::EvaluateAll(const Machine &machine,
                                          std::span<const Value> values) {
   std::vector<TermRef> all;
@@ -308,9 +334,277 @@ absl::Status Runner::Defined(Machine &machine, Path &path, std::string what,
   return absl::OkStatus();
 }
 
-absl::StatusOr<TermRef> Runner::Arithmetic(Machine &machine, Path &path,
+TermRef Runner::WideProduct(TermRef a, TermRef b) {
+  TermRef x = terms_.Extract(a, 0, kAddress);
+  TermRef y = terms_.Extract(b, 0, kAddress);
+  TermRef first = x->id < y->id ? x : y;
+  TermRef second = first == x ? y : x;
+  // The solver knows no more of it than that it is always the same.
+  TermRef upper =
+      terms_.Apply(kAddress, "the high half of a product", {first, second});
+  upper = terms_.Add(upper,
+                     terms_.Multiply(x, terms_.Extract(b, kAddress, kAddress)));
+  upper = terms_.Add(upper,
+                     terms_.Multiply(terms_.Extract(a, kAddress, kAddress), y));
+  std::array halves = {terms_.Multiply(x, y), upper};
+  return terms_.Concat(halves);
+}
+
+TermRef Runner::WideShift(std::string_view word, TermRef a, TermRef by) {
+  int width = a->width;
+  by = terms_.Extract(by, 0, kAddress);
+  if (!IsConstant(by) || std::cmp_greater_equal(by->value, width)) {
+    return terms_.Apply(width, word, {a, by});
+  }
+  int count = static_cast<int>(by->value);
+  if (count == 0) return a;
+  if (word == "shl") {
+    std::array parts = {terms_.Constant(count, 0),
+                        terms_.Extract(a, 0, width - count)};
+    return terms_.Concat(parts);
+  }
+  TermRef rest = terms_.Extract(a, count, width - count);
+  return word == "lshr" ? terms_.ZeroExtend(rest, width)
+                        : terms_.SignExtend(rest, width);
+}
+
+absl::StatusOr<TermRef> Runner::WideArithmetic(Machine &machine, Path &path,
+                                               const Instruction &instruction,
+                                               TermRef a, TermRef b) {
+  int width = a->width;
+  const std::string &word = instruction.word;
+  auto flag = [&](std::string_view name, const Term *absl_nullable condition) {
+    return Defined(machine, path, absl::StrCat(word, " ", name), {a, b},
+                   condition);
+  };
+  if (instruction.no_signed_wrap) RETURN_IF_ERROR(flag("nsw", nullptr));
+  if (instruction.no_unsigned_wrap) RETURN_IF_ERROR(flag("nuw", nullptr));
+  if (instruction.is_exact) RETURN_IF_ERROR(flag("exact", nullptr));
+  if (word == "and") return terms_.Binary(Op::kAnd, a, b);
+  if (word == "or") return terms_.Binary(Op::kOr, a, b);
+  if (word == "xor") return terms_.Binary(Op::kXor, a, b);
+  auto low = [&](TermRef term) { return terms_.Extract(term, 0, kAddress); };
+  auto high = [&](TermRef term) {
+    return terms_.Extract(term, kAddress, kAddress);
+  };
+  auto join = [&](TermRef lower, TermRef upper) {
+    std::array halves = {lower, upper};
+    return terms_.Concat(halves);
+  };
+  auto carry = [&](TermRef condition) {
+    return terms_.ZeroExtend(condition, kAddress);
+  };
+  if (word == "mul") return WideProduct(a, b);
+  if (word == "add") {
+    TermRef sum = terms_.Add(low(a), low(b));
+    TermRef carried = carry(terms_.Less(Op::kUnsignedLess, sum, low(a)));
+    return join(sum, terms_.Add(terms_.Add(high(a), high(b)), carried));
+  }
+  if (word == "sub") {
+    TermRef borrowed = carry(terms_.Less(Op::kUnsignedLess, low(a), low(b)));
+    return join(terms_.Subtract(low(a), low(b)),
+                terms_.Subtract(terms_.Subtract(high(a), high(b)), borrowed));
+  }
+  if (word == "shl" || word == "lshr" || word == "ashr") {
+    TermRef all = terms_.Constant(width, static_cast<uint64_t>(width));
+    RETURN_IF_ERROR(flag("shift", terms_.Less(Op::kUnsignedLess, b, all)));
+    return WideShift(word, a, b);
+  }
+  RETURN_IF_ERROR(flag("division", nullptr));
+  return terms_.Apply(width, word, {a, b});
+}
+
+absl::StatusOr<TermRef> Runner::OfEach(const Instruction &instruction,
+                                       std::span<const TermRef> operands,
+                                       OfElement make) {
+  TypeRef type = Known(instruction.type);
+  if (type->kind != Type::Kind::kVector) return make(type, operands);
+  std::vector<TermRef> made;
+  for (uint64_t i = 0; i < type->count; ++i) {
+    std::vector<TermRef> given;
+    for (TermRef operand : operands) {
+      int width = operand->width / static_cast<int>(type->count);
+      given.push_back(
+          terms_.Extract(operand, static_cast<int>(i) * width, width));
+    }
+    ASSIGN_OR_RETURN(TermRef one, make(type->members[0], given));
+    made.push_back(one);
+  }
+  return terms_.Concat(made);
+}
+
+TermRef Runner::ElementOf(std::span<const TermRef> two, int index, int count) {
+  int width = two[0]->width / count;
+  if (index < 0) return terms_.FreshSymbol(width, kUndefined);
+  return terms_.Extract(two[index < count ? 0 : 1], index % count * width,
+                        width);
+}
+
+absl::StatusOr<TermRef> Runner::OfElements(const Machine &machine,
                                            const Instruction &instruction) {
   std::vector<TermRef> operands = EvaluateAll(machine, instruction.operands);
+  TypeRef type = Known(instruction.operands[0].type);
+  TermRef whole = operands[0];
+  if (instruction.code == Code::kExtractValue ||
+      instruction.code == Code::kInsertValue) {
+    auto member = static_cast<size_t>(instruction.indices[0]);
+    int begin = BitOf(type, member);
+    int end = BitOf(type, member + 1);
+    if (instruction.code == Code::kExtractValue) {
+      return terms_.Extract(whole, begin, end - begin);
+    }
+    return With(whole, begin, operands[1]);
+  }
+  auto count = static_cast<int>(type->count);
+  int width = whole->width / count;
+  if (instruction.code == Code::kShuffle) {
+    std::vector<TermRef> parts;
+    parts.reserve(instruction.indices.size());
+    for (int64_t index : instruction.indices) {
+      parts.push_back(ElementOf(operands, static_cast<int>(index), count));
+    }
+    return terms_.Concat(parts);
+  }
+  TermRef index = operands.back();
+  if (!IsConstant(index) || std::cmp_greater_equal(index->value, count)) {
+    return UnimplementedErrorBuilder() << "an unknown element of a vector";
+  }
+  int begin = static_cast<int>(index->value) * width;
+  if (instruction.code == Code::kExtractElement) {
+    return terms_.Extract(whole, begin, width);
+  }
+  return With(whole, begin, operands[1]);
+}
+
+TermRef Runner::Flagged(const Instruction &instruction, TermRef value) {
+  if (!absl::StrContains(instruction.word, ' ')) return value;
+  return terms_.Apply(value->width, instruction.word, {value});
+}
+
+TermRef Runner::With(TermRef whole, int begin, TermRef part) {
+  std::vector<TermRef> parts;
+  int end = begin + part->width;
+  if (begin > 0) parts.push_back(terms_.Extract(whole, 0, begin));
+  parts.push_back(part);
+  if (end < whole->width) {
+    parts.push_back(terms_.Extract(whole, end, whole->width - end));
+  }
+  return terms_.Concat(parts);
+}
+
+absl::StatusOr<TermRef> Runner::LoadAny(Machine &machine, Path &path,
+                                        TermRef address, TypeRef type,
+                                        uint64_t alignment) {
+  if (IsScalar(type) && type->bits <= kAddress) {
+    return Load(machine, path, address, type, alignment);
+  }
+  ASSIGN_OR_RETURN(std::vector<Piece> pieces,
+                   PiecesOf(machine, path, address, type, alignment));
+  std::vector<TermRef> parts;
+  for (const Piece &piece : pieces) {
+    ASSIGN_OR_RETURN(
+        TermRef part,
+        Load(machine, path, terms_.AddConstant(address, piece.offset),
+             &piece.type, std::min(alignment, SizeOf(&piece.type))));
+    parts.push_back(part);
+  }
+  return terms_.Concat(parts);
+}
+
+absl::Status Runner::StoreAny(Machine &machine, Path &path, TermRef address,
+                              TermRef value, TypeRef type, uint64_t alignment) {
+  if (IsScalar(type) && type->bits <= kAddress) {
+    return Store(machine, path, address, value, alignment);
+  }
+  ASSIGN_OR_RETURN(std::vector<Piece> pieces,
+                   PiecesOf(machine, path, address, type, alignment));
+  int bit = 0;
+  for (const Piece &piece : pieces) {
+    RETURN_IF_ERROR(Store(machine, path,
+                          terms_.AddConstant(address, piece.offset),
+                          terms_.Extract(value, bit, piece.type.bits),
+                          std::min(alignment, SizeOf(&piece.type))));
+    bit += piece.type.bits;
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::vector<Runner::Piece>> Runner::PiecesOf(
+    Machine &machine, Path &path, TermRef address, TypeRef type,
+    uint64_t alignment) {
+  std::vector<Piece> pieces;
+  if (type->kind == Type::Kind::kStruct) {
+    if (program_.HoldsField(type) ||
+        !absl::c_all_of(type->members, [](TypeRef member) {
+          return IsScalar(member) && member->bits <= kAddress;
+        })) {
+      return UnimplementedErrorBuilder() << "a load or a store of a struct";
+    }
+    for (size_t i = 0; i < type->members.size(); ++i) {
+      pieces.push_back(
+          {.offset = OffsetOf(type, i), .type = *type->members[i]});
+    }
+  } else {
+    RETURN_IF_ERROR(IsWhole(WidthOf(type)));
+    int width = std::min(WidthOf(type), kAddress);
+    for (int bit = 0; bit < WidthOf(type); bit += width) {
+      pieces.push_back({.offset = static_cast<uint64_t>(bit / kByte),
+                        .type = {.kind = Type::Kind::kInteger, .bits = width}});
+    }
+  }
+  // The pieces ask for less.
+  RETURN_IF_ERROR(Defined(machine, path,
+                          absl::StrCat("a use at a multiple of ", alignment),
+                          {address}, MultipleOf(address, alignment)));
+  return pieces;
+}
+
+absl::Status Runner::Atomic(Machine &machine, Path &path,
+                            const Instruction &instruction) {
+  std::vector<TermRef> operands = EvaluateAll(machine, instruction.operands);
+  TypeRef type = Known(instruction.operands[1].type);
+  uint64_t alignment =
+      instruction.alignment == 0 ? SizeOf(type) : instruction.alignment;
+  ASSIGN_OR_RETURN(TermRef old,
+                   LoadAny(machine, path, operands[0], type, alignment));
+  TermRef made = operands[1];
+  TermRef result = old;
+  if (instruction.code == Code::kExchange) {
+    TermRef same = terms_.Equal(old, operands[1]);
+    made = terms_.Choose(same, operands[2], old);
+    std::array both = {old, same};
+    result = terms_.Concat(both);
+  } else if (instruction.word != "xchg") {
+    std::array both = {old, operands[1]};
+    ASSIGN_OR_RETURN(made, Calculated(machine, path, instruction, both));
+  }
+  machine.frames.back().registers.insert_or_assign(instruction.result, result);
+  return StoreAny(machine, path, operands[0], made, type, alignment);
+}
+
+absl::StatusOr<TermRef> Runner::Calculated(Machine &machine, Path &path,
+                                           const Instruction &instruction,
+                                           std::span<const TermRef> operands) {
+  TermRef a = operands[0];
+  int width = a->width;
+  if (instruction.word.starts_with("fneg")) {
+    return Flagged(
+        instruction,
+        terms_.Binary(Op::kXor, a,
+                      terms_.Constant(width, uint64_t{1} << (width - 1))));
+  }
+  if (instruction.word.starts_with('f')) {
+    return terms_.Apply(width, instruction.word, {a, operands[1]});
+  }
+  if (width > kAddress) {
+    return WideArithmetic(machine, path, instruction, a, operands[1]);
+  }
+  return Arithmetic(machine, path, instruction, operands);
+}
+
+absl::StatusOr<TermRef> Runner::Arithmetic(Machine &machine, Path &path,
+                                           const Instruction &instruction,
+                                           std::span<const TermRef> operands) {
   TermRef a = operands[0];
   TermRef b = operands[1];
   int width = a->width;
@@ -653,9 +947,6 @@ absl::Status Runner::StaysInside(Machine &machine, Path &path,
 absl::StatusOr<TermRef> Runner::Load(Machine &machine, Path &path,
                                      TermRef address, TypeRef type,
                                      uint64_t alignment) {
-  if (!IsScalar(type)) {
-    return UnimplementedErrorBuilder() << "a load of a struct";
-  }
   RETURN_IF_ERROR(IsWhole(type->bits));
   uint64_t size = SizeOf(type);
   int width = static_cast<int>(size) * kByte;
@@ -717,6 +1008,12 @@ absl::StatusOr<TermRef> Runner::Load(Machine &machine, Path &path,
       value = terms_.Load(terms_.Table(target.table), target.address, width);
       break;
     }
+  }
+  if (type->bits == 1) {
+    RETURN_IF_ERROR(Defined(
+        machine, path, "a read of a bit", {value},
+        terms_.Less(Op::kUnsignedLess, value, terms_.Constant(kByte, 2))));
+    return terms_.Extract(value, 0, 1);
   }
   return value;
 }
@@ -792,6 +1089,7 @@ void Runner::Forget(Path &path) {
 absl::Status Runner::Store(Machine &machine, Path &path, TermRef address,
                            TermRef value, uint64_t alignment) {
   RETURN_IF_ERROR(IsWhole(value->width));
+  if (value->width == 1) value = terms_.ZeroExtend(value, kByte);
   ASSIGN_OR_RETURN(Target target, Find(machine, address));
   RETURN_IF_ERROR(Use(machine, path, target,
                       static_cast<uint64_t>(value->width / kByte), true,
@@ -842,14 +1140,28 @@ absl::Status Runner::CopyMembers(Machine &machine, Path &path, TypeRef type,
   return absl::OkStatus();
 }
 
+absl::Status Runner::DefinedAt(Machine &machine, Path &path,
+                               std::string_view name, TermRef to, TermRef size,
+                               TermRef from) {
+  if (absl::StrContains(name, "memset")) {
+    return Defined(machine, path, "a fill of, of", {to, size}, nullptr);
+  }
+  bool is_move = absl::StrContains(name, "memmove");
+  // What memcpy may do, memmove may too.
+  if (is_move || machine.version == kBefore) {
+    RETURN_IF_ERROR(Defined(machine, path, "a move to, of, from",
+                            {to, size, from}, nullptr));
+  }
+  if (is_move) return absl::OkStatus();
+  return Defined(machine, path, "a copy to, of, from", {to, size, from},
+                 nullptr);
+}
+
 absl::Status Runner::FillOrCopy(Machine &machine, Path &path,
                                 const Instruction &instruction) {
   // source: LLVM's memcpy and memset: to, from or the byte, and the size.
   constexpr size_t kFilled = 3;
-  bool is_copy = absl::StrContains(instruction.callee.name, "memcpy");
-  if (instruction.operands.back().number != 0) {
-    return UnimplementedErrorBuilder() << "no plain memory";
-  }
+  bool is_copy = !absl::StrContains(instruction.callee.name, "memset");
   std::vector<TermRef> operands =
       EvaluateAll(machine, std::span(instruction.operands).first(kFilled));
   TermRef to = operands[0];
@@ -941,11 +1253,8 @@ absl::Status Runner::FillOrCopy(Machine &machine, Path &path,
     AssumeExtent(path, to, size);
   }
   if (!is_allocated || is_copy) {
-    std::vector<TermRef> used = {to, size};
-    if (is_copy) used.push_back(operands[1]);
-    RETURN_IF_ERROR(Defined(machine, path,
-                            is_copy ? "a copy to, of, from" : "a fill of, of",
-                            std::move(used), nullptr));
+    RETURN_IF_ERROR(DefinedAt(machine, path, instruction.callee.name, to, size,
+                              operands[1]));
   }
   if (!is_copy) {
     TermRef byte = operands[1];
@@ -1061,6 +1370,77 @@ void Runner::Renew(Machine &machine, const std::string &name) {
       terms_.Constant(kAddress, SizeOf(frame.pointees.at(name))));
 }
 
+TermRef Runner::Swapped(TermRef value, int width) {
+  std::vector<TermRef> parts;
+  for (int begin = 0; begin < value->width; begin += width) {
+    // The last word of a number is the first one then.
+    std::vector<TermRef> words;
+    for (int bit = 0; bit < width; bit += kAddress) {
+      words.push_back(SwappedWord(
+          terms_.Extract(value, begin + bit, std::min(kAddress, width - bit))));
+    }
+    parts.insert(parts.end(), words.rbegin(), words.rend());
+  }
+  return terms_.Concat(parts);
+}
+
+TermRef Runner::SwappedWord(TermRef value) {
+  TermRef swapped = terms_.Constant(value->width, 0);
+  for (int bit = 0; bit < value->width; bit += kByte) {
+    TermRef byte =
+        terms_.ZeroExtend(terms_.Extract(value, bit, kByte), value->width);
+    TermRef factor = terms_.Constant(
+        value->width, uint64_t{1} << (value->width - kByte - bit));
+    swapped = terms_.Add(swapped, terms_.Multiply(byte, factor));
+  }
+  return swapped;
+}
+
+absl::Status Runner::Assume(Machine &machine, Path &path,
+                            const Instruction &instruction) {
+  std::vector<TermRef> operands = EvaluateAll(machine, instruction.operands);
+  RETURN_IF_ERROR(
+      Defined(machine, path, "an assumption", {operands[0]}, operands[0]));
+  size_t first = 1;
+  for (const auto &[what, count] : instruction.bundles) {
+    auto begin = operands.begin() + static_cast<std::ptrdiff_t>(first);
+    std::vector<TermRef> of(begin, begin + static_cast<std::ptrdiff_t>(count));
+    first += count;
+    const Term *condition = nullptr;
+    if (what == "align" && count == 2 && IsConstant(of[1])) {
+      condition = MultipleOf(of[0], of[1]->value);
+    }
+    RETURN_IF_ERROR(Defined(machine, path,
+                            absl::StrCat("an assumption of ", what),
+                            std::move(of), condition));
+  }
+  return absl::OkStatus();
+}
+
+const Term *absl_nullable Runner::MultipleOf(TermRef address, uint64_t number) {
+  if (!std::has_single_bit(number)) return nullptr;
+  return terms_.Equal(
+      terms_.Both(address, terms_.Constant(kAddress, number - 1)),
+      terms_.Constant(kAddress, 0));
+}
+
+// Whether an intrinsic reads and writes no memory, and so gives always the same
+// of the same numbers.
+bool Runner::IsOnlyOfItsNumbers(Version version,
+                                const Instruction &instruction) const {
+  const std::string &name = instruction.callee.name;
+  // Though LLVM says so of these, they are of the place where they are.
+  bool is_of_the_place = name.starts_with("llvm.returnaddress") ||
+                         name.starts_with("llvm.frameaddress") ||
+                         name.starts_with("llvm.objectsize.");
+  // The reader refuses a call of what is not declared.
+  const Function &declared =
+      program_.ModuleOf(version).functions.find(name)->second;
+  return !is_of_the_place && !instruction.operands.empty() &&
+         WidthOf(Known(instruction.type)) > 0 &&
+         absl::c_linear_search(declared.attributes, "memory(none)");
+}
+
 absl::Status Runner::Intrinsic(Machine &machine, Path &path,
                                const Instruction &instruction) {
   const std::string &name = instruction.callee.name;
@@ -1068,9 +1448,41 @@ absl::Status Runner::Intrinsic(Machine &machine, Path &path,
     Begin(machine, instruction.operands[0].name);
     return absl::OkStatus();
   }
-  if (name.starts_with("llvm.lifetime.end")) return absl::OkStatus();
-  if (name.starts_with("llvm.memcpy.") || name.starts_with("llvm.memset.")) {
+  if (name.starts_with("llvm.lifetime.end") ||
+      name.starts_with("llvm.prefetch.")) {
+    return absl::OkStatus();
+  }
+  if (name.starts_with("llvm.memcpy.") || name.starts_with("llvm.memset.") ||
+      name.starts_with("llvm.memmove.")) {
+    RETURN_IF_ERROR(WatchFill(machine, instruction));
     return FillOrCopy(machine, path, instruction);
+  }
+  std::vector<TermRef> operands = EvaluateAll(machine, instruction.operands);
+  auto set = [&](TermRef value) {
+    machine.frames.back().registers.insert_or_assign(instruction.result, value);
+    return absl::OkStatus();
+  };
+  // There is one thread. The other gives its first operand, and says what that
+  // is most often.
+  if (name.starts_with("llvm.threadlocal.address.") ||
+      name.starts_with("llvm.expect.")) {
+    return set(operands[0]);
+  }
+  if (name.starts_with("llvm.bswap.")) {
+    TypeRef type = Known(instruction.type);
+    bool is_vector = type->kind == Type::Kind::kVector;
+    return set(
+        Swapped(operands[0], WidthOf(is_vector ? type->members[0] : type)));
+  }
+  if (name == "llvm.assume") return Assume(machine, path, instruction);
+  // Of what it does with them, nothing is known.
+  if (IsOnlyOfItsNumbers(machine.version, instruction)) {
+    RETURN_IF_ERROR(Defined(machine, path, absl::StrCat("a call of ", name),
+                            operands, nullptr));
+    std::string_view flags = instruction.word;
+    absl::ConsumePrefix(&flags, "call");
+    return set(terms_.Apply(WidthOf(Known(instruction.type)),
+                            absl::StrCat(name, flags), operands));
   }
   return UnimplementedErrorBuilder() << "a call of " << name;
 }
@@ -1102,10 +1514,11 @@ TermRef Runner::Allocate(Machine &machine, const Instruction &instruction) {
   return address;
 }
 
-TermRef Runner::Compared(const Machine &machine,
-                         const Instruction &instruction) {
-  std::vector<TermRef> operands = EvaluateAll(machine, instruction.operands);
-  std::string_view word = instruction.word;
+TermRef Runner::Compared(std::string_view word,
+                         std::span<const TermRef> operands) {
+  if (word.starts_with("fcmp")) {
+    return terms_.Apply(1, word, {operands.begin(), operands.end()});
+  }
   if (word == "eq") return terms_.Equal(operands[0], operands[1]);
   if (word == "ne") {
     return terms_.Not(terms_.Equal(operands[0], operands[1]));
@@ -1121,9 +1534,25 @@ TermRef Runner::Compared(const Machine &machine,
 }
 
 absl::StatusOr<TermRef> Runner::Converted(Machine &machine, Path &path,
-                                          const Instruction &instruction) {
-  TermRef value = Evaluate(machine, instruction.operands[0]);
-  int width = instruction.type->bits;
+                                          const Instruction &instruction,
+                                          TermRef value, TypeRef type) {
+  int width = type->bits;
+  // Without what is said of how exact it has to be.
+  std::string_view word = instruction.word;
+  word = word.substr(0, word.find(' '));
+  // Of floating-point numbers.
+  if (word == "fpext" || word == "fptrunc" || word.ends_with("tofp") ||
+      word.starts_with("fpto")) {
+    if (word.starts_with("fpto")) {
+      RETURN_IF_ERROR(Defined(machine, path, absl::StrCat(word, " ", width),
+                              {value}, nullptr));
+    }
+    if (instruction.is_exact) {
+      RETURN_IF_ERROR(Defined(machine, path, absl::StrCat(word, " nneg"),
+                              {value}, nullptr));
+    }
+    return terms_.Apply(width, instruction.word, {value});
+  }
   if (instruction.word == "sext") {
     return terms_.SignExtend(value, width);
   }
@@ -1140,6 +1569,92 @@ absl::StatusOr<TermRef> Runner::Converted(Machine &machine, Path &path,
                                : terms_.Extract(value, 0, width);
 }
 
+void Runner::Watch(Machine &machine, std::string_view what,
+                   std::vector<TermRef> operands) {
+  if (machine.uses != nullptr) operands.push_back(Known(machine.uses));
+  machine.uses = terms_.Apply(kAddress, absl::StrCat("volatile ", what),
+                              std::move(operands));
+}
+
+absl::Status Runner::WatchFill(Machine &machine,
+                               const Instruction &instruction) {
+  if (instruction.operands.back().number == 0) return absl::OkStatus();
+  if (!instruction.callee.name.starts_with("llvm.memset.")) {
+    return UnimplementedErrorBuilder() << "a volatile copy";
+  }
+  Watch(machine, "fill", EvaluateAll(machine, instruction.operands));
+  return absl::OkStatus();
+}
+
+uint64_t Runner::AlignmentAt(const Instruction &instruction) {
+  TypeRef type = Known(instruction.type);
+  if (instruction.alignment != 0) return instruction.alignment;
+  return IsScalar(type) ? SizeOf(type) : AlignmentOf(type);
+}
+
+absl::StatusOr<TermRef> Runner::Loaded(Machine &machine, Path &path,
+                                       const Instruction &instruction) {
+  TermRef address = Evaluate(machine, instruction.operands[0]);
+  TypeRef type = Known(instruction.type);
+  ASSIGN_OR_RETURN(TermRef value, LoadAny(machine, path, address, type,
+                                          AlignmentAt(instruction)));
+  if (instruction.is_volatile) {
+    Watch(machine, absl::StrCat("load", value->width), {address});
+    // Whatever there is may have changed it.
+    value = terms_.Apply(value->width, "volatile", {Known(machine.uses)});
+  }
+  if (instruction.range.has_value()) {
+    TermRef least = terms_.Constant(value->width, instruction.range->first);
+    TermRef end = terms_.Constant(value->width, instruction.range->second);
+    RETURN_IF_ERROR(
+        Defined(machine, path, "a number of a range", {value, least, end},
+                terms_.Not(terms_.Either(
+                    terms_.Less(Op::kUnsignedLess, value, least),
+                    terms_.Not(terms_.Less(Op::kUnsignedLess, value, end))))));
+  }
+  TermRef zero = terms_.Constant(value->width, 0);
+  if (instruction.is_nonnull) {
+    RETURN_IF_ERROR(Defined(machine, path, "an address that is not null",
+                            {value}, terms_.Not(terms_.Equal(value, zero))));
+  }
+  TermRef multiple = terms_.Constant(value->width, instruction.multiple);
+  if (instruction.multiple > 1) {
+    RETURN_IF_ERROR(Defined(
+        machine, path, "a multiple", {value, multiple},
+        terms_.Equal(terms_.Binary(Op::kUnsignedRemainder, value, multiple),
+                     zero)));
+  }
+  return value;
+}
+
+absl::StatusOr<TermRef> Runner::Computed(Machine &machine, Path &path,
+                                         const Instruction &instruction) {
+  std::vector<TermRef> operands = EvaluateAll(machine, instruction.operands);
+  // One bit for a whole vector, or the same bits as another type.
+  if ((instruction.code == Code::kSelect && operands[0]->width == 1) ||
+      (instruction.code == Code::kCast && instruction.word == "bitcast")) {
+    if (instruction.code == Code::kCast) return operands[0];
+    return Flagged(instruction,
+                   terms_.Choose(operands[0], operands[1], operands[2]));
+  }
+  return OfEach(instruction, operands,
+                [&](TypeRef type,
+                    std::span<const TermRef> given) -> absl::StatusOr<TermRef> {
+                  if (instruction.code == Code::kBinary) {
+                    return Calculated(machine, path, instruction, given);
+                  }
+                  if (instruction.code == Code::kCompare) {
+                    return Compared(instruction.word, given);
+                  }
+                  if (instruction.code == Code::kCast) {
+                    return Converted(machine, path, instruction, given[0],
+                                     type);
+                  }
+                  return Flagged(instruction,
+                                 terms_.Choose(given[0], given[1], given[2]));
+                });
+}
+
 absl::Status Runner::Step(Machine &machine, Path &path,
                           const Instruction &instruction) {
   Frame &frame = machine.frames.back();
@@ -1147,64 +1662,43 @@ absl::Status Runner::Step(Machine &machine, Path &path,
     frame.registers.insert_or_assign(instruction.result, value);
     return absl::OkStatus();
   };
-  auto alignment = [&](uint64_t size) {
-    return instruction.alignment == 0 ? size : instruction.alignment;
-  };
   if (instruction.code == Code::kAlloca) {
     return set(Allocate(machine, instruction));
   }
   if (instruction.code == Code::kLoad) {
-    TermRef address = Evaluate(machine, instruction.operands[0]);
-    TypeRef type = Known(instruction.type);
-    ASSIGN_OR_RETURN(TermRef value, Load(machine, path, address, type,
-                                         alignment(SizeOf(type))));
-    if (instruction.range.has_value()) {
-      TermRef least = terms_.Constant(value->width, instruction.range->first);
-      TermRef end = terms_.Constant(value->width, instruction.range->second);
-      RETURN_IF_ERROR(Defined(
-          machine, path, "a number of a range", {value, least, end},
-          terms_.Not(terms_.Either(
-              terms_.Less(Op::kUnsignedLess, value, least),
-              terms_.Not(terms_.Less(Op::kUnsignedLess, value, end))))));
-    }
-    TermRef zero = terms_.Constant(value->width, 0);
-    if (instruction.is_nonnull) {
-      RETURN_IF_ERROR(Defined(machine, path, "an address that is not null",
-                              {value}, terms_.Not(terms_.Equal(value, zero))));
-    }
-    TermRef multiple = terms_.Constant(value->width, instruction.multiple);
-    if (instruction.multiple > 1) {
-      RETURN_IF_ERROR(Defined(
-          machine, path, "a multiple", {value, multiple},
-          terms_.Equal(terms_.Binary(Op::kUnsignedRemainder, value, multiple),
-                       zero)));
-    }
+    ASSIGN_OR_RETURN(TermRef value, Loaded(machine, path, instruction));
     return set(value);
   }
   if (instruction.code == Code::kStore) {
     std::vector<TermRef> operands = EvaluateAll(machine, instruction.operands);
-    return Store(machine, path, operands[1], operands[0],
-                 alignment(SizeOf(Known(instruction.type))));
+    TypeRef type = Known(instruction.type);
+    if (instruction.is_volatile) Watch(machine, "store", operands);
+    return StoreAny(machine, path, operands[1], operands[0], type,
+                    AlignmentAt(instruction));
   }
   if (instruction.code == Code::kAddress) {
     ASSIGN_OR_RETURN(TermRef address, Address(machine, path, instruction));
     return set(address);
   }
-  if (instruction.code == Code::kBinary) {
-    ASSIGN_OR_RETURN(TermRef value, Arithmetic(machine, path, instruction));
+  if (instruction.code == Code::kBinary || instruction.code == Code::kCompare ||
+      instruction.code == Code::kCast || instruction.code == Code::kSelect) {
+    ASSIGN_OR_RETURN(TermRef value, Computed(machine, path, instruction));
     return set(value);
   }
-  if (instruction.code == Code::kCompare) {
-    return set(Compared(machine, instruction));
-  }
-  if (instruction.code == Code::kCast) {
-    ASSIGN_OR_RETURN(TermRef value, Converted(machine, path, instruction));
+  if (instruction.code == Code::kExtractValue ||
+      instruction.code == Code::kInsertValue ||
+      instruction.code == Code::kExtractElement ||
+      instruction.code == Code::kInsertElement ||
+      instruction.code == Code::kShuffle) {
+    ASSIGN_OR_RETURN(TermRef value, OfElements(machine, instruction));
     return set(value);
   }
-  if (instruction.code == Code::kSelect) {
-    std::vector<TermRef> operands = EvaluateAll(machine, instruction.operands);
-    return set(terms_.Choose(operands[0], operands[1], operands[2]));
+  if (instruction.code == Code::kAtomic ||
+      instruction.code == Code::kExchange) {
+    return Atomic(machine, path, instruction);
   }
+  // There is one thread.
+  if (instruction.code == Code::kFence) return absl::OkStatus();
   if (instruction.code == Code::kFreeze) {
     TermRef value = Evaluate(machine, instruction.operands[0]);
     return set(value);
@@ -1258,7 +1752,9 @@ Event Runner::Call(Machine &machine, const Instruction &instruction) {
   for (const Value &argument : instruction.operands) {
     event.extensions.push_back(argument.extension);
   }
-  if (instruction.callee.kind == Value::Kind::kGlobal) {
+  if (instruction.callee.kind == Value::Kind::kAssembly) {
+    event.callee = instruction.callee.name;
+  } else if (instruction.callee.kind == Value::Kind::kGlobal) {
     event.callee = program_.OldName(machine.version, instruction.callee.name);
   } else {
     event.callee_address = Evaluate(machine, instruction.callee);
@@ -1307,7 +1803,7 @@ absl::Status Runner::Go(Machine &machine, const std::string &label) {
       return UnimplementedErrorBuilder()
              << "the address of a field goes further";
     }
-    phis.emplace_back(instruction.result, value);
+    phis.emplace_back(instruction.result, Flagged(instruction, value));
   }
   frame.block = block;
   frame.next = phis.size();
@@ -1391,7 +1887,7 @@ absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
                                             : terms_.Constant(kAddress, 0),
           static_cast<int>(SizeOf(pointee->second)) * kByte);
     }
-    if (value->width != parameter.type->bits) {
+    if (value->width != WidthOf(Known(parameter.type))) {
       return InvalidArgumentErrorBuilder()
              << parameter.name << " has another type in " << predicate.name;
     }
@@ -1414,7 +1910,7 @@ absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
              << "no " << parameter.name << " for " << predicate.name
              << " at a call of " << function.name;
     }
-    if (arguments[i]->width != parameter.type->bits) {
+    if (arguments[i]->width != WidthOf(Known(parameter.type))) {
       return InvalidArgumentErrorBuilder()
              << parameter.name << " has another type in " << predicate.name;
     }
@@ -1482,6 +1978,18 @@ const Term *absl_nullable Runner::Leave(Machine &machine,
 absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
                           const Event &event, const Instruction &call) {
   Frame inner = {.function = &callee};
+  if (event.arguments.size() != callee.parameters.size()) {
+    return UnimplementedErrorBuilder()
+           << callee.name << " followed into, which names not all it is given";
+  }
+  for (const Value &parameter : callee.parameters) {
+    if (absl::c_any_of(parameter.promises, [](const std::string &promise) {
+          return promise.starts_with("byval");
+        })) {
+      return UnimplementedErrorBuilder()
+             << callee.name << " followed into, which is given a copy";
+    }
+  }
   RETURN_IF_ERROR(PromisedOfCall(machine, path, event, callee.attributes));
   RETURN_IF_ERROR(PromisedOfCall(machine, path, event, call.attributes));
   for (size_t i = 0; i < event.arguments.size(); ++i) {
@@ -1564,7 +2072,7 @@ absl::Status Runner::Run(Machine machine, Path path, Next next) {
       continue;
     }
     if (instruction.code == Code::kCall) {
-      if (instruction.callee.name.starts_with("llvm.")) {
+      if (IsIntrinsic(instruction.callee.name)) {
         RETURN_IF_ERROR(Intrinsic(machine, path, instruction));
         continue;
       }

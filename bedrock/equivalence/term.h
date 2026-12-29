@@ -47,19 +47,23 @@ enum class Op : uint8_t {
   // Memories: their width is 0. But for a table, `value` is the width of a
   // cell, of which each address has its own, or 0 if they are bytes.
   kAnyMemory,
-  kTable,  // a constant of the program (`value` is its index)
-  kStore,  // memory, address, number
-  kFill,   // memory, address, size, byte or cell
-  kCopy,   // memory, address, memory read, address read, size
+  kTable,   // a constant of the program (`value` is its index)
+  kStore,   // memory, address, number
+  kFill,    // memory, address, size, byte or cell
+  kCopy,    // memory, address, memory read, address read, size
+  kConcat,  // side by side, the lowest bits first
+  kApply,   // what `name` makes of numbers: always the same of the same ones
 };
 
 struct Term {
   Op op;
-  int width = 0;       // in bits; 0 for a memory
+  // In bits; 0 for a memory. A number of more than 64 is never a constant, but
+  // has them side by side.
+  int width = 0;
   uint64_t value = 0;  // of a constant, or what `op` says
   std::vector<const Term *absl_nonnull> arguments = {};
   std::vector<uint64_t> coefficients = {};  // of kLinear
-  std::string name = {};                    // of kSymbol and kAnyMemory
+  std::string name = {};                    // of kSymbol, kAnyMemory and kApply
   int id = 0;                               // the order of making
 };
 
@@ -80,6 +84,7 @@ class Terms {
   using Others = absl::flat_hash_map<TermRef, TermRef>;
 
   TermRef Constant(int width, uint64_t value);
+  // NOLINTNEXTLINE(misc-no-recursion): one bit has no parts.
   TermRef Bool(bool value) { return Constant(1, value ? 1 : 0); }
   TermRef Symbol(int width, std::string_view name);
   TermRef AnyMemory(std::string_view name);
@@ -98,6 +103,7 @@ class Terms {
   // `op` is kUnsignedLess or kSignedLess.
   TermRef Less(Op op, TermRef a, TermRef b);
   TermRef Not(TermRef a);
+  // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as terms are in terms.
   TermRef Both(TermRef a, TermRef b) { return Binary(Op::kAnd, a, b); }
   // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as terms are in terms.
   TermRef Either(TermRef a, TermRef b) { return Binary(Op::kOr, a, b); }
@@ -105,6 +111,9 @@ class Terms {
   TermRef ZeroExtend(TermRef a, int width);
   TermRef SignExtend(TermRef a, int width);
   TermRef Extract(TermRef a, int first_bit, int width);
+  TermRef Concat(std::span<const TermRef> parts);
+  TermRef Apply(int width, std::string_view name,
+                std::vector<TermRef> arguments);
 
   // Little-endian. Of cells one is read or written, and a size counts them.
   TermRef Load(TermRef memory, TermRef address, int width);
@@ -142,6 +151,18 @@ class Terms {
   TermRef Keep(Term term);
   TermRef Make(Op op, int width, std::vector<TermRef> arguments,
                uint64_t value = 0);
+  // The 64 bits of `a` and `b` that belong together, or fewer at the end, the
+  // lowest first.
+  std::vector<std::pair<TermRef, TermRef>> WordsOf(TermRef a, TermRef b);
+  // One term for the two side by side, if they are constants or neighbours.
+  const Term *absl_nullable Joined(TermRef low, TermRef high);
+  // What `a` and `b` have in common, if one of them is minus a bit: the other,
+  // where that is 1.
+  const Term *absl_nullable Masked(TermRef a, TermRef b);
+  TermRef LessByWords(Op op, TermRef a, TermRef b);
+  // Extract, of kConcat and of the low bits of kLinear.
+  TermRef ExtractOfParts(TermRef a, int first_bit, int width);
+  TermRef LowBitsOfSum(TermRef sum, int width);
   // Makes one part of the bits that say which value a number has: of a == 1 and
   // a == 2, that a is one of them.
   void JoinValues(int width, Parts &parts);

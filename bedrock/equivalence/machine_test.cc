@@ -43,9 +43,38 @@ constexpr std::string_view kAround = R"(
 @places = constant [2 x ptr] [ptr @table, ptr @take]
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
 declare void @llvm.trap()
+declare void @llvm.x86.avx.vzeroupper()
+declare void @llvm.unheard.of()
+declare i32 @llvm.unheard.too(i32)
+declare void @llvm.unheard.nothing(i32) #1
+declare ptr @llvm.returnaddress(i32) #1
+declare ptr @llvm.frameaddress.p0(i32) #1
+declare void @llvm.assume(i1)
+declare void @llvm.prefetch.p0(ptr, i32, i32, i32)
+declare void @llvm.va_start.p0(ptr)
+declare ptr @llvm.threadlocal.address.p0(ptr)
+declare i64 @llvm.expect.i64(i64, i64)
+declare i32 @llvm.bswap.i32(i32)
+declare i64 @llvm.bswap.i64(i64)
+declare i128 @llvm.bswap.i128(i128)
+declare <2 x i32> @llvm.bswap.v2i32(<2 x i32>)
+declare i32 @llvm.ctlz.i32(i32, i1) #1
+declare double @llvm.fabs.f64(double) #1
+declare i64 @llvm.objectsize.i64.p0(ptr, i1, i1, i1) #1
+attributes #1 = { memory(none) }
 declare void @take(ptr)
+declare void @prints(ptr, ...)
 declare i32 @undefined()
+define i32 @more(i32 %first, ...) {
+entry:
+  ret i32 %first
+}
+define i32 @copied(ptr byval(i32) %x) {
+entry:
+  ret i32 1
+}
 define i32 @inner(i32 %x) {
 entry:
   ret i32 %x
@@ -212,6 +241,48 @@ INSTANTIATE_TEST_SUITE_P(
              "%c = load ptr, ptr %p, !nonnull !8\n  ret i32 1"},
         Pair{"%c = load ptr, ptr %p\n  ret i32 1",
              "%c = load ptr, ptr %p, !align !8\n  ret i32 1"},
+        Pair{"ret i32 1",
+             "%c = icmp ult i32 %a, 7\n  call void @llvm.assume(i1 %c)\n"
+             "  ret i32 1"},
+        Pair{"ret i32 1",
+             "call void @llvm.assume(i1 true) [ \"align\"(ptr %p, i64 8) ]\n"
+             "  ret i32 1"},
+        Pair{"call void @llvm.assume(i1 true) [ \"align\"(ptr %p, i64 8) ]\n"
+             "  ret i32 1",
+             "call void @llvm.assume(i1 true) [ \"nonnull\"(ptr %p), "
+             "\"align\"(ptr %q, i64 8) ]\n  ret i32 1"},
+        Pair{"call void @llvm.memmove.p0.p0.i64(ptr %p, ptr %q, i64 9, i1 "
+             "false)\n  ret i32 1",
+             "call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 9, i1 "
+             "false)\n  ret i32 1"},
+        Pair{"%c = load i8, ptr %p\n  ret i32 1",
+             "%c = load i1, ptr %p\n  ret i32 1"},
+        Pair{"%c = load <2 x i64>, ptr %p, align 1\n  ret i32 1",
+             "%c = load <2 x i64>, ptr %p, align 16\n  ret i32 1"},
+        // Of numbers with more than 64 bits, and of each in a vector.
+        Pair{"%c = zext i64 %w to i128\n  %d = add i128 %c, %c\n  ret i32 1",
+             "%c = zext i64 %w to i128\n  %d = add nsw i128 %c, %c\n"
+             "  ret i32 1"},
+        Pair{"%c = zext i64 %w to i128\n  %d = add i128 %c, %c\n  ret i32 1",
+             "%c = zext i64 %w to i128\n  %d = add nuw i128 %c, %c\n"
+             "  ret i32 1"},
+        Pair{"%c = zext i64 %w to i128\n  ret i32 1",
+             "%c = zext i64 %w to i128\n  %d = lshr exact i128 %c, 3\n"
+             "  ret i32 1"},
+        Pair{"%c = zext i64 %w to i128\n  ret i32 1",
+             "%c = zext i64 %w to i128\n  %d = shl i128 1, %c\n  ret i32 1"},
+        Pair{"%c = zext i64 %w to i128\n  ret i32 1",
+             "%c = zext i64 %w to i128\n  %d = udiv i128 1, %c\n  ret i32 1"},
+        Pair{"%c = insertelement <2 x i32> zeroinitializer, i32 %a, i32 1\n"
+             "  %d = add <2 x i32> %c, splat (i32 1)\n  ret i32 1",
+             "%c = insertelement <2 x i32> zeroinitializer, i32 %a, i32 1\n"
+             "  %d = add nsw <2 x i32> %c, splat (i32 1)\n  ret i32 1"},
+        Pair{"ret i32 1",
+             "%c = bitcast i32 %a to float\n  %d = fptosi float %c to i32\n"
+             "  ret i32 1"},
+        // What a call of one that the tool does not know asks for.
+        Pair{"ret i32 1",
+             "%c = call i32 @llvm.ctlz.i32(i32 %a, i1 true)\n  ret i32 1"},
         // An index that is less than 0.
         Pair{"%c = getelementptr inbounds i32, ptr %p, i64 %w\n"
              "  %d = load i32, ptr %c\n  ret i32 %d",
@@ -345,6 +416,32 @@ TEST_P(ItselfTest, IsTheSame) {
 INSTANTIATE_TEST_SUITE_P(
     Machine, ItselfTest,
     testing::Values(
+        // Of floating-point numbers, nothing is known but that they are the
+        // same each time.
+        Itself{"%c = sitofp i32 %a to double\n  %d = fadd fast double %c, 1.5\n"
+               "  %e = call fast double @llvm.fabs.f64(double %d)\n"
+               "  %g = fcmp nnan olt double %e, %c\n"
+               "  %h = select nnan i1 %g, double %e, double %c\n"
+               "  %i = fptosi double %h to i32\n  ret i32 %i"},
+        Itself{"%c = load float, ptr %p\n  %d = fpext float %c to double\n"
+               "  %e = fptrunc double %d to float\n  store float %e, ptr %q\n"
+               "  ret i32 1"},
+        Itself{"%c = load i128, ptr %p\n  %d = shl i128 %c, 200\n"
+               "  %e = trunc i128 %d to i32\n  ret i32 %e"},
+        // To stop, and what a list of arguments begins with.
+        Itself{"call void @llvm.x86.avx.vzeroupper()\n"
+               "  call void @llvm.trap()\n  unreachable"},
+        Itself{"%x = alloca [24 x i8]\n"
+               "  call void @llvm.va_start.p0(ptr %x)\n"
+               "  call void @take(ptr %x)\n  ret i32 1"},
+        Itself{"call void @llvm.memset.p0.i64(ptr %p, i8 0, i64 4, i1 true)\n"
+               "  store volatile i32 1, ptr %p\n"
+               "  %c = load volatile i32, ptr %p\n  ret i32 %c"},
+        Itself{"call void @llvm.assume(i1 true) #1 [ \"align\"(ptr %p, i64 8), "
+               "\"nonnull\"(ptr %q), \"align\"(ptr %p, i64 8, i64 4), "
+               "\"align\"(ptr %p, i64 %w), \"align\"(ptr %p, i64 3) ]\n"
+               "  ret i32 1"},
+        Itself{"%c = call i32 asm \"rdtsc\", \"={ax}\"()\n  ret i32 %c"},
         // What is called was read in a block before.
         Itself{"%c = load ptr, ptr %p\n  %z = icmp eq i32 %a, 0\n"
                "  br i1 %z, label %one, label %two\n"
@@ -467,6 +564,127 @@ INSTANTIATE_TEST_SUITE_P(
     Machine, SameTest,
     testing::Values(
         Pair{"%c = freeze i32 %a\n ret i32 %c", "ret i32 %a"},
+        // Of numbers with more than 64 bits, what 64 have.
+        Pair{"%c = zext i64 %w to i128\n  %d = add i128 %c, %c\n"
+             "  %e = lshr i128 %d, 64\n  %g = trunc i128 %e to i32\n"
+             "  ret i32 %g",
+             "%c = lshr i64 %w, 63\n  %d = trunc i64 %c to i32\n  ret i32 %d"},
+        Pair{"%c = zext i64 %w to i128\n  %d = sub i128 0, %c\n"
+             "  %e = ashr i128 %d, 64\n  %g = trunc i128 %e to i32\n"
+             "  ret i32 %g",
+             "%c = icmp ne i64 %w, 0\n  %d = sext i1 %c to i32\n  ret i32 %d"},
+        Pair{"%c = sext i64 %w to i128\n  %d = icmp slt i128 %c, 0\n"
+             "  %e = zext i1 %d to i32\n  ret i32 %e",
+             "%c = icmp slt i64 %w, 0\n  %e = zext i1 %c to i32\n"
+             "  ret i32 %e"},
+        Pair{"%c = zext i64 %w to i128\n  %d = shl i128 %c, 68\n"
+             "  %x = or i128 %d, 1\n  %y = and i128 %x, -1\n"
+             "  %z = xor i128 %y, 1\n  %s = shl i128 %z, 0\n"
+             "  %e = lshr i128 %s, 68\n"
+             "  %g = trunc i128 %e to i32\n  ret i32 %g",
+             "%c = trunc i64 %w to i32\n  ret i32 %c"},
+        // Whichever comes first, a product is the same.
+        Pair{"%c = zext i64 %w to i128\n  %x = ptrtoint ptr %p to i64\n"
+             "  %d = sext i64 %x to i128\n  %e = mul i128 %c, %d\n"
+             "  store i128 %e, ptr %q\n  ret i32 1",
+             "%x = ptrtoint ptr %p to i64\n  %d = sext i64 %x to i128\n"
+             "  %c = zext i64 %w to i128\n  %e = mul i128 %d, %c\n"
+             "  store i128 %e, ptr %q\n  ret i32 1"},
+        Pair{"%c = zext i64 %w to i128\n  %d = udiv i128 %c, 3\n"
+             "  store i128 %d, ptr %q\n  ret i32 1",
+             "%x = zext i64 %w to i128\n  %d = udiv i128 %x, 3\n"
+             "  store i128 %d, ptr %q\n  ret i32 1"},
+        // A vector is its elements, and a struct its members.
+        Pair{"%c = insertelement <2 x i32> undef, i32 %a, i32 0\n"
+             "  %d = shufflevector <2 x i32> %c, <2 x i32> <i32 8, i32 9>, "
+             "<4 x i32> <i32 0, i32 3, i32 0, i32 undef>\n"
+             "  %e = add <4 x i32> %d, <i32 1, i32 2, i32 3, i32 4>\n"
+             "  %x = extractelement <4 x i32> %e, i32 1\n"
+             "  %y = extractelement <4 x i32> %e, i32 2\n"
+             "  %z = add i32 %x, %y\n  ret i32 %z",
+             "%c = add i32 %a, 14\n  ret i32 %c"},
+        Pair{"%c = load <2 x i32>, ptr %p, align 4\n"
+             "  %d = icmp ult <2 x i32> %c, splat (i32 5)\n"
+             "  %e = select <2 x i1> %d, <2 x i32> %c, <2 x i32> "
+             "zeroinitializer\n"
+             "  %g = bitcast <2 x i32> %e to i64\n"
+             "  %h = lshr i64 %g, 32\n  %i = trunc i64 %h to i32\n"
+             "  ret i32 %i",
+             "%x = load <2 x i32>, ptr %p, align 4\n"
+             "  %c = extractelement <2 x i32> %x, i32 1\n"
+             "  %d = icmp ult i32 %c, 5\n"
+             "  %e = select i1 %d, i32 %c, i32 0\n  ret i32 %e"},
+        Pair{"%c = insertvalue { i8, i32 } undef, i32 %a, 1\n"
+             "  %d = insertvalue { i8, i32 } %c, i8 7, 0\n"
+             "  store { i8, i32 } %d, ptr %p\n"
+             "  %e = load { i8, i32 }, ptr %p\n"
+             "  %g = extractvalue { i8, i32 } %e, 0\n"
+             "  %h = zext i8 %g to i32\n  ret i32 %h",
+             "store i8 7, ptr %p\n"
+             "  %q2 = getelementptr i8, ptr %p, i64 4\n"
+             "  store i32 %a, ptr %q2\n  ret i32 7"},
+        // One bit is a byte of 0 or 1.
+        Pair{"%c = icmp eq i32 %a, 0\n  store i1 %c, ptr %p\n"
+             "  %d = load i1, ptr %p\n  %e = zext i1 %d to i32\n  ret i32 %e",
+             "%c = icmp eq i32 %a, 0\n  %d = zext i1 %c to i8\n"
+             "  store i8 %d, ptr %p\n  %e = zext i1 %c to i32\n"
+             "  ret i32 %e"},
+        // With one thread, these are what they do.
+        Pair{"%c = atomicrmw add ptr %p, i32 %a seq_cst, align 4\n"
+             "  fence seq_cst\n  ret i32 %c",
+             "%c = load atomic i32, ptr %p acquire, align 4\n"
+             "  %d = add i32 %c, %a\n"
+             "  store atomic i32 %d, ptr %p syncscope(\"singlethread\") "
+             "release, align 4\n  ret i32 %c"},
+        Pair{"%c = atomicrmw xchg ptr %p, i32 %a seq_cst, align 4\n"
+             "  ret i32 %c",
+             "%c = load i32, ptr %p\n  store i32 %a, ptr %p\n  ret i32 %c"},
+        Pair{"%c = cmpxchg weak ptr %p, i32 %a, i32 %b seq_cst monotonic\n"
+             "  %d = extractvalue { i32, i1 } %c, 1\n"
+             "  %e = extractvalue { i32, i1 } %c, 0\n"
+             "  %g = select i1 %d, i32 7, i32 %e\n  ret i32 %g",
+             "%c = load i32, ptr %p\n  %d = icmp eq i32 %c, %a\n"
+             "  %e = select i1 %d, i32 %b, i32 %c\n  store i32 %e, ptr %p\n"
+             "  %g = select i1 %d, i32 7, i32 %c\n  ret i32 %g"},
+        // The sign goes into each bit that is new.
+        Pair{"%c = sext i64 %w to i128\n  %d = ashr i128 %c, 1\n"
+             "  store i128 %d, ptr %q\n  ret i32 1",
+             "%c = ashr i64 %w, 1\n  %d = sext i64 %c to i128\n"
+             "  store i128 %d, ptr %q\n  ret i32 1"},
+        Pair{"%c = zext i64 %w to i128\n"
+             "  %d = call i128 @llvm.bswap.i128(i128 %c)\n"
+             "  %e = lshr i128 %d, 64\n  %g = trunc i128 %e to i64\n"
+             "  store i64 %g, ptr %q\n  ret i32 1",
+             "%c = call i64 @llvm.bswap.i64(i64 %w)\n  store i64 %c, ptr %q\n"
+             "  ret i32 1"},
+        Pair{"%c = load <2 x i32>, ptr %p\n"
+             "  %d = call <2 x i32> @llvm.bswap.v2i32(<2 x i32> %c)\n"
+             "  %e = extractelement <2 x i32> %d, i32 1\n  ret i32 %e",
+             "%c = load <2 x i32>, ptr %p\n"
+             "  %d = extractelement <2 x i32> %c, i32 1\n"
+             "  %e = call i32 @llvm.bswap.i32(i32 %d)\n  ret i32 %e"},
+        Pair{"%c = call i32 @llvm.bswap.i32(i32 %a)\n"
+             "  %d = lshr i32 %c, 24\n  ret i32 %d",
+             "%d = and i32 %a, 255\n  ret i32 %d"},
+        Pair{"%c = call i32 @llvm.bswap.i32(i32 %a)\n"
+             "  %d = and i32 %c, 65280\n  ret i32 %d",
+             "%c = lshr i32 %a, 8\n  %d = and i32 %c, 65280\n  ret i32 %d"},
+        Pair{"%c = call i64 @llvm.expect.i64(i64 %w, i64 0)\n"
+             "  %d = call ptr @llvm.threadlocal.address.p0(ptr %p)\n"
+             "  call void @llvm.prefetch.p0(ptr %p, i32 0, i32 3, i32 1)\n"
+             "  store i64 %c, ptr %d\n  ret i32 1",
+             "store i64 %w, ptr %p\n  ret i32 1"},
+        Pair{"call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 9, i1 "
+             "false)\n  ret i32 1",
+             "call void @llvm.memmove.p0.p0.i64(ptr %p, ptr %q, i64 9, i1 "
+             "false)\n  ret i32 1"},
+        Pair{"%c = call i32 @llvm.ctlz.i32(i32 %a, i1 true)\n  ret i32 %c",
+             "%d = add i32 %a, 0\n"
+             "  %c = call i32 @llvm.ctlz.i32(i32 %d, i1 true)\n  ret i32 %c"},
+        // A number with a sign: the sign is the other one, and nothing else.
+        Pair{"%c = bitcast i32 %a to float\n  %d = fneg float %c\n"
+             "  %e = bitcast float %d to i32\n  ret i32 %e",
+             "%c = xor i32 %a, -2147483648\n  ret i32 %c"},
         // The old one does what is not defined, so the new one may do anything.
         Pair{"unreachable", "ret i32 1"}, Pair{"ret i32 undef", "ret i32 %a"},
         Pair{"%c = icmp sge i32 %a, %b\n %d = zext i1 %c to i32\n ret i32 %d",
@@ -499,14 +717,157 @@ TEST_P(DiffersTest, IsNotProven) {
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Machine, DiffersTest,
-    testing::Values(Pair{"ret i32 %a", "ret i32 undef"},
-                    Pair{"ret i32 1", "unreachable"},
-                    Pair{"store i32 1, ptr %p\n ret i32 1",
-                         "store i8 1, ptr %p\n ret i32 1"},
-                    // One number that nobody set, and it cannot be two.
-                    Pair{"%x = alloca i32\n %c = load i32, ptr %x\n"
-                         " store i32 %c, ptr %p\n ret i32 %c",
-                         "store i32 1, ptr %p\n ret i32 2"}));
+    testing::Values(
+        Pair{"ret i32 %a", "ret i32 undef"}, Pair{"ret i32 1", "unreachable"},
+        Pair{"store i32 1, ptr %p\n ret i32 1",
+             "store i8 1, ptr %p\n ret i32 1"},
+        Pair{"%c = bitcast i32 %a to float\n"
+             " %d = fadd float %c, 1.0\n"
+             " %e = bitcast float %d to i32\n ret i32 %e",
+             "%c = bitcast i32 %a to float\n"
+             " %d = fsub float %c, 1.0\n"
+             " %e = bitcast float %d to i32\n ret i32 %e"},
+        Pair{"%c = bitcast i32 %a to float\n"
+             " %d = fadd float %c, 1.0\n"
+             " %e = bitcast float %d to i32\n ret i32 %e",
+             "%c = bitcast i32 %a to float\n"
+             " %d = fadd nnan float %c, 1.0\n"
+             " %e = bitcast float %d to i32\n ret i32 %e"},
+        Pair{"call void @llvm.trap()\n  ret i32 1", "ret i32 1"},
+        // The processor has other registers for other numbers.
+        Pair{"%c = bitcast i64 %w to double\n"
+             "  call void (ptr, ...) @prints(ptr %p, double %c)\n"
+             "  ret i32 1",
+             "call void (ptr, ...) @prints(ptr %p, i64 %w)\n"
+             "  ret i32 1"},
+        Pair{"%c = call i32 @undefined()\n  store i32 %c, ptr %p\n"
+             "  ret i32 1",
+             "%c = call float @undefined()\n"
+             "  store float %c, ptr %p\n  ret i32 1"},
+        // A function that is given a copy, and one that is not.
+        Pair{"call void @take(ptr byval(i32) %p)\n  ret i32 1",
+             "call void @take(ptr %p)\n  ret i32 1"},
+        // To round is not to cut.
+        Pair{"%c = load double, ptr %p\n"
+             "  %d = fptrunc nnan double %c to float\n"
+             "  store float %d, ptr %q\n  ret i32 1",
+             "%c = load i64, ptr %p\n  %d = trunc i64 %c to i32\n"
+             "  store i32 %d, ptr %q\n  ret i32 1"},
+        Pair{"%c = load float, ptr %p\n"
+             "  %d = fpext nnan float %c to double\n"
+             "  store double %d, ptr %q\n  ret i32 1",
+             "%c = load i32, ptr %p\n  %d = zext i32 %c to i64\n"
+             "  store i64 %d, ptr %q\n  ret i32 1"},
+        Pair{"%c = load float, ptr %p\n  %d = fneg float %c\n"
+             "  store float %d, ptr %q\n  ret i32 1",
+             "%c = load float, ptr %p\n  %d = fneg nnan float %c\n"
+             "  store float %d, ptr %q\n  ret i32 1"},
+        Pair{"%c = uitofp i32 %a to float\n"
+             "  store float %c, ptr %q\n  ret i32 1",
+             "%c = uitofp nneg i32 %a to float\n"
+             "  store float %c, ptr %q\n  ret i32 1"},
+        Pair{"%c = load float, ptr %p\n"
+             "  %d = fadd float %c, 0x7FF4000000000000\n"
+             "  store float %d, ptr %q\n  ret i32 1",
+             "%c = load float, ptr %p\n"
+             "  %d = fadd float %c, 0x7FFC000000000000\n"
+             "  store float %d, ptr %q\n  ret i32 1"},
+        Pair{"%c = load float, ptr %p\n"
+             "  %d = fadd float %c, 0xFFF4000000000000\n"
+             "  store float %d, ptr %q\n  ret i32 1",
+             "%c = load float, ptr %p\n"
+             "  %d = fadd float %c, 0xFFFC000000000000\n"
+             "  store float %d, ptr %q\n  ret i32 1"},
+        Pair{"%c = load float, ptr %p\n"
+             "  %d = fadd float %c, 0xFFFC000000000000\n"
+             "  store float %d, ptr %q\n  ret i32 1",
+             "%c = load float, ptr %p\n"
+             "  %d = fadd float %c, 0x7FFC000000000000\n"
+             "  store float %d, ptr %q\n  ret i32 1"},
+        Pair{"%c = load <2 x i32>, ptr %p\n"
+             "  %d = call <2 x i32> @llvm.bswap.v2i32(<2 x i32> "
+             "%c)\n  store <2 x i32> %d, ptr %q\n  ret i32 1",
+             "%c = load i64, ptr %p, align 8\n"
+             "  %d = call i64 @llvm.bswap.i64(i64 %c)\n"
+             "  store i64 %d, ptr %q\n  ret i32 1"},
+        Pair{"%c = load i128, ptr %p\n"
+             "  %d = call i128 @llvm.bswap.i128(i128 %c)\n"
+             "  store i128 %d, ptr %q\n  ret i32 1",
+             "%c = load i128, ptr %p\n  %x = shl i128 %c, 64\n"
+             "  %y = lshr i128 %c, 64\n  %z = or i128 %x, %y\n"
+             "  %d = call i128 @llvm.bswap.i128(i128 %z)\n"
+             "  store i128 %d, ptr %q\n  ret i32 1"},
+        Pair{"call void @llvm.memset.p0.i64(ptr %p, i8 0, i64 9, i1 false)\n"
+             "  ret i32 1",
+             "call void @llvm.memset.p0.i64(ptr %p, i8 0, i64 9, i1 true)\n"
+             "  ret i32 1"},
+        Pair{"%c = load i32, ptr %p\n  ret i32 %c",
+             "%c = load volatile i32, ptr %p\n  ret i32 %c"},
+        Pair{"store i32 1, ptr %p\n  ret i32 1",
+             "store volatile i32 1, ptr %p\n  ret i32 1"},
+        // The use of a device by a smaller part of it.
+        Pair{"%c = load volatile i32, ptr %p\n  %d = load i8, ptr %p\n"
+             "  %e = zext i8 %d to i32\n  ret i32 %e",
+             "%c = load volatile i8, ptr %p\n  %d = load i8, ptr %p\n"
+             "  %e = zext i8 %d to i32\n  ret i32 %e"},
+        // Volatile uses: each one, its kind, its number and what
+        // it gives.
+        Pair{"store volatile i32 0, ptr %p\n"
+             "  store volatile i32 1, ptr %p\n  ret i32 1",
+             "store volatile i32 1, ptr %p\n  ret i32 1"},
+        Pair{"%c = load volatile i32, ptr %p\n  ret i32 1", "ret i32 1"},
+        Pair{"%c = load i32, ptr %p\n"
+             "  store volatile i32 %c, ptr %p\n  ret i32 1",
+             "%c = load volatile i32, ptr %p\n  ret i32 1"},
+        Pair{"%c = load volatile i32, ptr %p\n"
+             "  %d = load volatile i32, ptr %p\n"
+             "  %e = sub i32 %c, %d\n  ret i32 %e",
+             "%c = load volatile i32, ptr %p\n"
+             "  %d = load volatile i32, ptr %p\n  ret i32 0"},
+        Pair{"store volatile i32 0, ptr %p\n"
+             "  call void @take(ptr %q)\n  ret i32 1",
+             "store i32 0, ptr %p\n"
+             "  call void @take(ptr %q)\n  ret i32 1"},
+        Pair{"call void @llvm.memset.p0.i64(ptr %p, i8 0, i64 4, i1 "
+             "true)\n  ret i32 1",
+             "call void @llvm.memset.p0.i64(ptr %p, i8 0, i64 4, i1 "
+             "false)\n  ret i32 1"},
+        Pair{"%z = icmp eq i32 %a, 0\n"
+             "  br i1 %z, label %one, label %two\n"
+             "one:\n  store volatile i32 0, ptr %p\n"
+             "  br label %two\n"
+             "two:\n  store i32 0, ptr %p\n  ret i32 1",
+             "%z = icmp eq i32 %a, 0\n"
+             "  br i1 %z, label %one, label %two\n"
+             "one:\n  store i32 0, ptr %p\n  br label %two\n"
+             "two:\n  store i32 0, ptr %p\n  ret i32 1"},
+        Pair{"%c = bitcast i64 %w to <2 x i32>\n"
+             " %d = add <2 x i32> %c, %c\n"
+             " %e = extractelement <2 x i32> %d, i32 1\n"
+             " ret i32 %e",
+             "%c = bitcast i64 %w to <2 x i32>\n"
+             " %d = add nsw <2 x i32> %c, %c\n"
+             " %e = extractelement <2 x i32> %d, i32 1\n"
+             " ret i32 %e"},
+        Pair{"%c = call i32 asm \"rdtsc\", \"\"()\n ret i32 %c",
+             "%c = call i32 asm \"rdpmc\", \"\"()\n ret i32 %c"},
+        Pair{"%c = insertvalue { i32, i32 } undef, i32 %a, 0\n"
+             "  %d = extractvalue { i32, i32 } %c, 0\n"
+             "  ret i32 %d",
+             "%c = insertvalue { i32, i32 } undef, i32 %a, 0\n"
+             "  %d = extractvalue { i32, i32 } %c, 1\n"
+             "  ret i32 %d"},
+        // The upper half of a product.
+        Pair{"%c = zext i64 %w to i128\n"
+             "  %d = mul i128 %c, %c\n  store i128 %d, ptr %p\n"
+             "  ret i32 1",
+             "%c = sext i64 %w to i128\n"
+             "  %d = mul i128 %c, %c\n  store i128 %d, ptr %p\n"
+             "  ret i32 1"},
+        // One number that nobody set, and it cannot be two.
+        Pair{"%x = alloca i32\n %c = load i32, ptr %x\n"
+             " store i32 %c, ptr %p\n ret i32 %c",
+             "store i32 1, ptr %p\n ret i32 2"}));
 
 struct Unknown {
   std::string_view body;
@@ -550,10 +911,25 @@ INSTANTIATE_TEST_SUITE_P(
         Unknown{"call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr @take, i64 4, i1 "
                 "false)\n  ret i32 1",
                 "memory at @take"},
-        Unknown{"%c = load i1, ptr %p\n  ret i32 1",
-                "an integer of 1 bits in memory"},
         Unknown{"%c = load i24, ptr %p\n  ret i32 1",
                 "an integer of 24 bits in memory"},
+        Unknown{"call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 4, i1 "
+                "true)\n  ret i32 1",
+                "a volatile copy"},
+        Unknown{"%c = load { i32, i24 }, ptr %p\n  ret i32 1",
+                "an integer of 24 bits in memory"},
+        Unknown{"%c = atomicrmw add ptr %p, i24 1 seq_cst\n  ret i32 1",
+                "an integer of 24 bits in memory"},
+        Unknown{"%c = load { i32, i128 }, ptr %p\n  ret i32 1",
+                "a load or a store of a struct"},
+        Unknown{"%c = call ptr @llvm.returnaddress(i32 0)\n  ret i32 1",
+                "llvm.returnaddress"},
+        Unknown{"%c = call ptr @llvm.frameaddress.p0(i32 0)\n  ret i32 1",
+                "llvm.frameaddress"},
+        Unknown{"%c = call i32 @llvm.unheard.too(i32 0)\n  ret i32 1",
+                "llvm.unheard.too"},
+        Unknown{"call void @llvm.unheard.nothing(i32 0)\n  ret i32 1",
+                "llvm.unheard.nothing"},
         Unknown{"store i40 1, ptr %p\n  ret i32 1",
                 "an integer of 40 bits in memory"},
         // The address of a field that is kept apart is no address in the
@@ -679,14 +1055,28 @@ INSTANTIATE_TEST_SUITE_P(
                 "  ret i32 1",
                 "struct.c.0 may point to more", "field struct.c 0 extent 8"},
         Unknown{"%c = load %struct.a, ptr %p\n  ret i32 1",
-                "a load of a struct"},
+                "a load or a store of a struct", "field struct.a 1"},
+        Unknown{"store %struct.b undef, ptr %p\n  ret i32 1",
+                "a load or a store of a struct"},
+        Unknown{"%c = load <3 x i32>, ptr %p\n  ret i32 1",
+                "an integer of 96 bits in memory"},
+        Unknown{"%c = extractelement <2 x i32> undef, i32 %a\n  ret i32 %c",
+                "an unknown element of a vector"},
+        Unknown{"%c = extractelement <2 x i32> undef, i32 2\n  ret i32 %c",
+                "an unknown element of a vector"},
+        Unknown{"%c = call i64 @llvm.objectsize.i64.p0(ptr %p, i1 false, i1 "
+                "false, i1 false)\n  ret i32 1",
+                "a call of llvm.objectsize"},
+        Unknown{"call void @llvm.unheard.of()\n  ret i32 1",
+                "a call of llvm.unheard.of"},
+        Unknown{"%c = call i32 @copied(ptr byval(i32) %p)\n  ret i32 %c",
+                "which is given a copy", "inline copied"},
+        Unknown{"%c = call i32 (i32, ...) @more(i32 %a, i32 %b)\n"
+                "  ret i32 %c",
+                "names not all it is given", "inline more"},
         Unknown{"store i32 1, ptr @table\n  ret i32 1",
                 "a write to a constant"},
         Unknown{"%c = load i32, ptr @take\n  ret i32 %c", "memory at @take"},
-        Unknown{"call void @llvm.trap()\n  ret i32 1", "a call of llvm.trap"},
-        Unknown{"call void @llvm.memset.p0.i64(ptr %p, i8 0, i64 4, i1 "
-                "true)\n  ret i32 1",
-                "no plain memory"},
         Unknown{"call void @llvm.memset.p0.i64(ptr @table, i8 0, i64 4, i1 "
                 "false)\n  ret i32 1",
                 "a fill of a constant"},

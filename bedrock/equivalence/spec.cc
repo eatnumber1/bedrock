@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -200,6 +201,29 @@ absl::StatusOr<Spec> ParseSpec(std::string_view text) {
         ParseLine(words[0], words[1], Words(words).subspan(2), spec));
   }
   return spec;
+}
+
+std::vector<std::string> PredicatesOf(const Spec &spec) {
+  std::vector<std::string> all;
+  for (const auto &[of, predicates] : spec.required) {
+    all.insert(all.end(), predicates.begin(), predicates.end());
+  }
+  for (const auto *of_blocks : {&spec.held, &spec.following}) {
+    for (const auto &[at, predicates] : *of_blocks) {
+      all.insert(all.end(), predicates.begin(), predicates.end());
+    }
+  }
+  return all;
+}
+
+std::vector<std::string> RootsOf(const Spec &spec) {
+  if (spec.entries.empty()) return {};
+  std::vector<std::string> roots = PredicatesOf(spec);
+  roots.insert(roots.end(), spec.entries.begin(), spec.entries.end());
+  for (const auto &[now, old] : spec.old_names) {
+    if (absl::c_linear_search(spec.entries, old)) roots.push_back(now);
+  }
+  return roots;
 }
 
 }  // namespace bedrock

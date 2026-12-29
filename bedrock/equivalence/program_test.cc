@@ -163,17 +163,23 @@ TEST(ProgramTest, AGlobalHasOneAddressOnlyIfItIsTheSame) {
       Make("@same = global i32 1\n@bytes = global i32 1\n"
            "@constant = global i32 1\n@defined = global i32 0\n"
            "@unnamed.1 = unnamed_addr constant i32 7\n@old = global i32 3\n"
-           "@elsewhere = external constant i32\n",
+           "@elsewhere = external constant i32\n"
+           "@unset = constant { i8, i32 } { i8 1, i32 undef }\n"
+           "@set = constant { i8, i32 } { i8 1, i32 undef }\n",
            "@same = global i32 1\n@bytes = global i32 2\n"
            "@constant = constant i32 1\n@defined = external global i32\n"
            "@unnamed.2 = unnamed_addr constant i32 7\n@new = global i32 3\n"
-           "@elsewhere = external constant i32\n",
+           "@elsewhere = external constant i32\n"
+           "@unset = constant { i8, i32 } { i8 1, i32 undef }\n"
+           "@set = constant { i8, i32 } { i8 1, i32 0 }\n",
            "renamed old new"));
   auto is_same = [&](std::string_view old_name, std::string_view new_name) {
     return ProgramOf(*made).FindGlobal(kBefore, old_name)->address ==
            ProgramOf(*made).FindGlobal(kNow, new_name)->address;
   };
   EXPECT_TRUE(is_same("same", "same"));
+  EXPECT_TRUE(is_same("unset", "unset"));
+  EXPECT_FALSE(is_same("set", "set"));
   EXPECT_FALSE(is_same("bytes", "bytes"));
   EXPECT_FALSE(is_same("constant", "constant"));
   EXPECT_FALSE(is_same("defined", "defined"));

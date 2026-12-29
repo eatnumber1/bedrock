@@ -41,9 +41,11 @@ absl::Status Run(std::span<const std::string> arguments) {
                    bedrock::ReadFileToString(arguments[2]));
   ASSIGN_OR_RETURN(std::string spec_text,
                    bedrock::ReadFileToString(arguments[3]));
-  ASSIGN_OR_RETURN(bedrock::Module before, bedrock::ParseModule(before_text));
-  ASSIGN_OR_RETURN(bedrock::Module now, bedrock::ParseModule(now_text));
   ASSIGN_OR_RETURN(bedrock::Spec spec, bedrock::ParseSpec(spec_text));
+  std::vector<std::string> roots = bedrock::RootsOf(spec);
+  ASSIGN_OR_RETURN(bedrock::Module before,
+                   bedrock::ParseModule(before_text, roots));
+  ASSIGN_OR_RETURN(bedrock::Module now, bedrock::ParseModule(now_text, roots));
   bedrock::Solver solver(arguments[0]);
   ASSIGN_OR_RETURN(
       bedrock::Report report,

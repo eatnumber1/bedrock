@@ -22,8 +22,10 @@ namespace bedrock {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::IsEmpty;
 using ::testing::Optional;
 using ::testing::Pair;
+using ::testing::UnorderedElementsAre;
 
 // `any` is up to how far the last letter is from `first`.
 char From(char first, uint32_t any) {
@@ -111,6 +113,20 @@ TEST(ParseSpecTest, NumbersMayBeNegative) {
                        ParseSpec("differs f struct.a 1 same_in 0 unless -2\n"));
   EXPECT_THAT(spec.differences.at("f")[0].except_results,
               ElementsAre(static_cast<uint64_t>(int64_t{-2})));
+}
+
+TEST(RootsOfTest, AProofBeginsWithTheEntriesAndThePredicates) {
+  constexpr std::string_view kLines =
+      "requires f p\nholds g q entry\nfollows g r entry\n";
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec(kLines));
+  EXPECT_THAT(PredicatesOf(spec), UnorderedElementsAre("p", "q", "r"));
+  // Then each function is one.
+  EXPECT_THAT(RootsOf(spec), IsEmpty());
+  ASSERT_OK_AND_ASSIGN(
+      spec, ParseSpec(std::string(kLines) +
+                      "entry f\nentry h\nrenamed f k\nrenamed a b\n"));
+  EXPECT_THAT(RootsOf(spec),
+              UnorderedElementsAre("p", "q", "r", "f", "h", "k"));
 }
 
 class WrongLineTest : public testing::TestWithParam<std::string_view> {};

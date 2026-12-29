@@ -8,12 +8,15 @@
 #include "bedrock/equivalence/ir.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -26,6 +29,8 @@ namespace {
 
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::Key;
+using ::testing::Pair;
 
 std::string WithBody(std::string_view body) {
   return absl::StrCat("define i32 @f(i32 %a, ptr %p) {\nentry:\n  ", body,
@@ -35,11 +40,15 @@ std::string WithBody(std::string_view body) {
 TEST(ParseModuleTest, KeepsWhatMakesAResultUndefined) {
   ASSERT_OK_AND_ASSIGN(Module module,
                        ParseModule(WithBody("%b = add nsw i32 %a, 1\n"
+                                            "  %c = call range(i32 0, 5) i32 "
+                                            "@f(i32 %a, ptr %p)\n"
                                             "  ret i32 %b")));
   const Instruction &add = module.functions.at("f").blocks[0].instructions[0];
   EXPECT_EQ(add.word, "add");
   EXPECT_TRUE(add.no_signed_wrap);
   EXPECT_FALSE(add.no_unsigned_wrap);
+  EXPECT_THAT(module.functions.at("f").blocks[0].instructions[1].promises,
+              ElementsAre("range(i320,5)"));
 }
 
 // Each kind of line and value, and nothing that the reader skips.
@@ -153,15 +162,281 @@ TEST_P(UnknownTest, IsAnError) {
 INSTANTIATE_TEST_SUITE_P(
     ParseModuleTest, UnknownTest,
     testing::Values(
-        "%b = fadd float 1.0, 2.0",
-        "%b = atomicrmw add ptr %p, i32 1 seq_cst, align 4", "fence seq_cst",
-        "%b = extractelement <4 x i32> zeroinitializer, i32 0",
-        "%b = add i128 0, 1", "%b = icmp samesign ult i32 %a, 1",
+        "%b = add i256 0, 1", "%b = icmp samesign ult i32 %a, 1",
         "%b = load i32, ptr %p, !invariant.load !5",
         "%b = load i32, ptr %p, align x", "%b = call i32 @f(i32 %a), !range !5",
-        "%b = call range(i32 0, 5) i32 @f(i32 %a)",
-        "%b = load volatile i32, ptr %p",
-        "store atomic i32 1, ptr %p seq_cst, align 4", "ret float 1.5"));
+        "%b = fcmp bad float 1.0, 2.0", "%b = fadd float 1.0, x, !dbg !5",
+        "%b = fadd float f0xg, 2.0", "%b = fadd float 0xg, 2.0",
+        "%b = fadd half 1.0, 2.0", "%b = add i128 x, 1",
+        "%b = add i64 18446744073709551616, 1",
+        "%b = atomicrmw nand ptr %p, i32 1 seq_cst",
+        "%b = atomicrmw add ptr %p, i32 1, !dbg !5", "fence, !dbg !5",
+        "%b = cmpxchg ptr %p, i32 1, i32 2 seq_cst, !dbg !5",
+        "%b = load atomic i32, ptr %p, align 4", "%b = extractvalue i32 %a, 0",
+        "%b = extractvalue { i32 } undef, 1, !dbg !5",
+        "%b = extractvalue { i32 } { i32 x }, 0",
+        "%b = extractvalue { { i32 } } { { i32 } { i32 1 } }, 0",
+        "%b = extractvalue { { i32 } } zeroinitializer, 0",
+        "%b = insertvalue { i32 } undef, i32 1, x, !dbg !5",
+        "%b = extractelement i32 %a, i32 0, !dbg !5",
+        "%b = add <0 x i32> undef, undef", "%b = add <2 x ix> undef, undef",
+        "%b = add i32 1+2, 1",
+        "%b = extractvalue { i32 } splat (i32 1), 0, !dbg !5",
+        "%b = shufflevector <2 x i32> undef, <2 x i32> undef, i32 1, !dbg !5",
+        "%b = add <x x i32> undef, undef", "%b = add <2 x {}> undef, undef",
+        "%b = add <2 x i32> [i32 1, i32 1], undef",
+        "%b = add <2 x i32> <i32 1>, undef",
+        "%b = add <2 x i32> splat (i32 x), undef",
+        "%b = add <2 x ptr> <ptr @f, ptr @f>, undef",
+        "%b = shufflevector i32 1, i32 1, i32 1, !dbg !5",
+        "%b = shufflevector <2 x i32> undef, <2 x i32> undef, <1 x i32> <i32 "
+        "4>, !dbg !5",
+        "%b = shufflevector <2 x i32> undef, <2 x i32> undef, <1 x i32> undef, "
+        "!dbg !5",
+        "%b = add i32 ptrtoint (ptr @f to i32), 1",
+        "call void @llvm.assume(i1 true) [ \"align\"(ptr %p, x 8) ]"));
+
+// Each kind of value, and what became of it.
+TEST(ParseModuleTest, ReadsNumbersOfEachKind) {
+  auto first = [](std::string_view body) -> absl::StatusOr<Value> {
+    ASSIGN_OR_RETURN(Module module, ParseModule(WithBody(body)));
+    return module.functions.at("f").blocks[0].instructions[0].operands[0];
+  };
+  struct Number {
+    std::string_view body = {};
+    uint64_t low = 0;
+    uint64_t high = 0;
+  };
+  // source: IEEE 754: 1.5 is 0x3fc00000, and as a double 0x3ff8000000000000.
+  for (const Number &number :
+       {Number{.body = "%b = fadd float 1.500000e+00, 0.0", .low = 0x3fc00000},
+        Number{.body = "%b = fadd double 1.500000e+00, 0.0",
+               .low = 0x3ff8000000000000},
+        Number{.body = "%b = fadd float 0x3FF8000000000000, 0.0",
+               .low = 0x3fc00000},
+        Number{.body = "%b = fadd double 0x3FF8000000000000, 0.0",
+               .low = 0x3ff8000000000000},
+        Number{.body = "%b = fadd float f0x3FC00000, 0.0", .low = 0x3fc00000},
+        Number{.body = "%b = add i128 18446744073709551617, 0",
+               .low = 1,
+               .high = 1},
+        Number{.body = "%b = add i128 -2, 0",
+               .low = ~uint64_t{1},
+               .high = ~uint64_t{0}}}) {
+    ASSERT_OK_AND_ASSIGN(Value value, first(number.body));
+    EXPECT_EQ(value.number, number.low) << number.body;
+    EXPECT_EQ(value.high, number.high) << number.body;
+  }
+  ASSERT_OK_AND_ASSIGN(Value all, first("%b = add <3 x i8> splat (i8 7), "
+                                        "zeroinitializer"));
+  EXPECT_EQ(all.elements.size(), 3);
+  EXPECT_EQ(all.elements[2].number, 7);
+  ASSERT_OK_AND_ASSIGN(
+      Value pair, first("%b = extractvalue { i8, i32 } { i8 1, i32 2 }, 1"));
+  EXPECT_EQ(pair.elements[1].number, 2);
+  ASSERT_OK_AND_ASSIGN(Value place,
+                       first("%b = add i64 ptrtoint (ptr @f to i64), 0"));
+  EXPECT_EQ(place.name, "f");
+}
+
+TEST(ParseModuleTest, ReadsWhatVariablesHave) {
+  ASSERT_OK_AND_ASSIGN(
+      Module module,
+      ParseModule(
+          "@one = global i32 1\n"
+          "@same = alias i32, ptr @one\n"
+          "@again = internal alias void (ptr), ptr @same\n"
+          "@to = global ptr @again\n"
+          "@some = constant { i8, i32 } { i8 1, i32 undef }\n"
+          "@poisoned = global i32 poison\n"
+          "@floats = global { i8, <2 x float>, float } zeroinitializer\n"
+          "@table = global { [3 x ptr] } zeroinitializer\n"
+          "@virtual = global ptr getelementptr inbounds inrange(-16, 8) "
+          "({ [3 x ptr] }, ptr @table, i32 0, i32 0, i32 2)\n"
+          "@many = global <2 x i16> <i16 1, i16 2>\n"
+          "@wide = global i128 18446744073709551617\n"
+          "@slash = constant [2 x i8] c\"\\\\a\"\n"
+          "@mine = thread_local global i32 0\n"
+          "@away = extern_weak global i32\n"
+          "define void @first() section \"start\" {\nentry:\n"
+          "  call void @other(ptr @same)\n  ret void\n}\n"
+          "define void @other(ptr byval(i32) %p) {\nentry:\n"
+          "  call void asm sideeffect \"nop\", \"\"()\n"
+          "  ret void\n}\n"
+          "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr "
+          "}] [{ i32, ptr, ptr } { i32 258, ptr @first, ptr null }]"));
+  EXPECT_EQ(module.globals.at("to").addresses.at(0).name, "one");
+  const Instruction &call =
+      module.functions.at("first").blocks[0].instructions[0];
+  EXPECT_EQ(call.operands[0].name, "one");
+  EXPECT_THAT(module.globals.at("some").undefined, ElementsAre(Pair(4, 4)));
+  EXPECT_THAT(module.globals.at("poisoned").undefined, ElementsAre(Pair(0, 4)));
+  // A byte, seven for the alignment, two numbers and one, and the end.
+  EXPECT_EQ(module.globals.at("floats").bytes.size(), 24);
+  EXPECT_EQ(module.globals.at("virtual").addresses.at(0).number, 16);
+  EXPECT_THAT(module.globals.at("many").bytes, ElementsAre(1, 0, 2, 0));
+  EXPECT_EQ(module.globals.at("wide").bytes[8], 1);
+  EXPECT_THAT(module.globals.at("slash").bytes, ElementsAre('\\', 'a'));
+  EXPECT_FALSE(module.globals.at("away").is_defined);
+  EXPECT_THAT(
+      module.functions.at("other").blocks[0].instructions[0].callee.name,
+      HasSubstr("nop"));
+  ASSERT_EQ(module.constructors.size(), 1);
+  EXPECT_EQ(module.constructors[0].function, "first");
+  EXPECT_EQ(module.constructors[0].priority, 258);
+  // By another name.
+  ASSERT_OK_AND_ASSIGN(
+      Module other,
+      ParseModule("@other = alias void (), ptr @first\n"
+                  "define void @first() {\nentry:\n  ret void\n}\n"
+                  "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr "
+                  "}] [{ i32, ptr, ptr } { i32 1, ptr @other, ptr null }]"));
+  EXPECT_EQ(other.constructors[0].function, "first");
+}
+
+constexpr std::string_view kMuch = R"(
+%struct.x = type { x86_fp80 }
+%struct.y = type { %struct.x }
+%struct.used = type { i32 }
+%struct.opaque = type opaque
+@counted = global i32 0
+@other = global i32 0
+@odd = global x86_fp80 0.0
+@llvm.global_ctors = appending global [3 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 1, ptr @counts, ptr null }, { i32, ptr, ptr } { i32 2, ptr @apart, ptr null }, { i32, ptr, ptr } { i32 3, ptr @through, ptr null }]
+define void @counts() {
+entry:
+  store i32 1, ptr @counted
+  store i32 1, ptr @other
+  ret void
+}
+define void @through() {
+entry:
+  store i32 2, ptr @other
+  ret void
+}
+define void @apart() {
+entry:
+  ret void
+}
+define i32 @f() {
+entry:
+  %x = load %struct.used, ptr @counted
+  %a = load i32, ptr @counted
+  ret i32 %a
+}
+define i32 @calls() {
+entry:
+  %a = call i32 @unknown()
+  %b = load i32, ptr @counted, !range !9
+  ret i32 %a
+}
+define i32 @of_missing() {
+entry:
+  %a = call i32 @missing()
+  ret i32 %a
+}
+define i32 @of_opaque() {
+entry:
+  %a = getelementptr %struct.opaque, ptr @counted, i64 0
+  ret i32 1
+}
+define i32 @unknown() {
+entry:
+  %a = load i32, ptr @counted, !range !9
+  %b = what is this
+  ret i32 %none
+}
+define i32 @of_odd() {
+entry:
+  %a = load i32, ptr @odd
+  ret i32 %a
+}
+define i32 @of_type() {
+entry:
+  %a = getelementptr %struct.y, ptr @counted, i64 0
+  ret i32 1
+}
+)";
+
+TEST(ParseModuleTest, WhatIsNotNeededMayBeUnknown) {
+  EXPECT_FALSE(ParseModule(kMuch).ok());
+  ASSERT_OK_AND_ASSIGN(Module module,
+                       ParseModule(kMuch, std::array<std::string, 1>{"f"}));
+  // What runs before is there for a variable that is needed, or for one that
+  // another of those uses.
+  EXPECT_THAT(module.functions,
+              ElementsAre(Key("counts"), Key("f"), Key("through")));
+  EXPECT_THAT(module.globals, ElementsAre(Key("counted"), Key("other")));
+  EXPECT_THAT(module.structs, ElementsAre(Key("struct.used")));
+  EXPECT_EQ(module.constructors.size(), 2);
+}
+
+TEST(ParseModuleTest, WhatIsNeededIsKnown) {
+  auto error = [](std::string entry) {
+    std::array entries = {std::move(entry)};
+    return absl::StrCat(ParseModule(kMuch, entries).status());
+  };
+  EXPECT_THAT(error("calls"), HasSubstr("unknown: UNIMPLEMENTED: line"));
+  EXPECT_THAT(error("of_odd"), HasSubstr("odd: UNIMPLEMENTED: line"));
+  EXPECT_THAT(error("of_missing"), HasSubstr("missing"));
+  EXPECT_THAT(error("of_opaque"),
+              HasSubstr("of_opaque: the type struct.opaque: opaque"));
+  EXPECT_THAT(error("of_type"), HasSubstr("of_type: the type struct.x: "
+                                          "UNIMPLEMENTED: line"));
+}
+
+// What runs before may do to a variable whatever it is that is not known.
+TEST(ParseModuleTest, WhatRunsBeforeAndIsUnknownIsNeeded) {
+  auto parse = [](std::string_view line) {
+    return absl::StrCat(
+        ParseModule(
+            absl::StrCat("@a = global i32 0\n@odd = global x86_fp80 0.0\n"
+                         "@five = constant i32 5\n"
+                         "define void @g() {\nentry:\n  ret void\n}\n"
+                         "define void @runs() {\nentry:\n  ",
+                         line,
+                         "\n  ret void\n}\n"
+                         "define i32 @f() {\nentry:\n"
+                         "  %a = load i32, ptr @a\n  ret i32 %a\n}\n"
+                         "@llvm.global_ctors = appending global [1 x { i32, "
+                         "ptr, ptr }] [{ i32, ptr, ptr } { i32 1, ptr @runs, "
+                         "ptr null }]\n"),
+            std::array<std::string, 1>{"f"})
+            .status());
+  };
+  // Nor may what the reader does not know of these be left out.
+  auto with = [](std::string_view line) {
+    return absl::StrCat(
+        ParseModule(absl::StrCat("@a = global i32 0\n"
+                                 "define void @f() {\nentry:\n  ret void\n}\n",
+                                 line),
+                    std::array<std::string, 1>{"f"})
+            .status());
+  };
+  EXPECT_THAT(with("@llvm.global_dtors = appending global [1 x { i32, ptr, ptr "
+                   "}] [{ i32, ptr, ptr } { i32 1, ptr @f, ptr null }]\n"),
+              HasSubstr("a appending"));
+  EXPECT_THAT(with("@llvm.global_ctors = appending global [1 x { i32, ptr, ptr "
+                   "}] [{ i32, ptr, ptr } { i32 1, ptr @f, ptr @a }]\n"),
+              HasSubstr("a constructor with data"));
+  EXPECT_EQ(with("@llvm.used = appending global [1 x ptr] [ptr @f]\n"), "OK");
+  EXPECT_EQ(with("@llvm.compiler.used = appending global [1 x ptr] [ptr @f]\n"),
+            "OK");
+  EXPECT_THAT(parse("store i32 1, ptr @odd"), HasSubstr("odd: UNIMPLEMENTED"));
+  EXPECT_EQ(parse("call void @g()"), "OK");
+  EXPECT_EQ(parse("%b = load i32, ptr @five"), "OK");
+}
+
+TEST(ParseModuleTest, WhatIsNotNeededMayHaveNoEnd) {
+  std::array entries = {std::string("f")};
+  constexpr std::string_view kF = "define void @f() {\nentry:\n  ret void\n}\n";
+  for (std::string_view rest :
+       {"define what", "define void @g() {\nentry:\n  what"}) {
+    ASSERT_OK_AND_ASSIGN(Module module,
+                         ParseModule(absl::StrCat(kF, rest), entries));
+    EXPECT_THAT(module.functions, ElementsAre(Key("f")));
+  }
+}
 
 TEST(ParseModuleTest, SkipsWhatChangesNothing) {
   // The last line has no end.
@@ -240,6 +515,10 @@ INSTANTIATE_TEST_SUITE_P(
         "define void @f() {\nentry:\n  store i32 0, ptr @a, !nonnull !5\n"
         "  ret void\n}\n!5 = !{}",
         "!5 = !{i32 x}", "!5 !{i32 1}", "!5 = ! i32 1",
+        // Several addresses.
+        "define ptr @f(ptr %p) {\nentry:\n"
+        "  %q = getelementptr i8, ptr %p, <2 x i64> splat (i64 1)\n"
+        "  ret ptr %q\n}",
         // Past the end, or before the start.
         "@b = global ptr getelementptr inbounds (i32, ptr @a, i64 2)",
         "@b = global ptr getelementptr inbounds (i32, ptr @a, i64 -1)",
@@ -248,7 +527,7 @@ INSTANTIATE_TEST_SUITE_P(
         // Promises of an address without the one on its end.
         "define ptr @f(ptr %p, i64 %i) {\nentry:\n"
         "  %q = getelementptr nuw i8, ptr %p, i64 %i\n  ret ptr %q\n}",
-        "@b = global ix 0", "@b = global i32 undef", "@b = local i32 0",
+        "@b = global ix 0", "@b = local i32 0",
         "@b = global ptr getelementptr (i32, ptr @a, i64 undef)",
         "@b = global ptr getelementptr (i32, ptr @a)",
         "@b = global ptr getelementptr (i32, ptr null, i64 1)",
@@ -257,6 +536,19 @@ INSTANTIATE_TEST_SUITE_P(
         "@b = global ptr getelementptr (i32, ptr @a, i64 0",
         "@b = global [3 x i8] c\"a\\2\"", "@b = global [3 x i8] c\"a\\zz\"",
         "@b = global [2 x i8] c\"abc\"", "@b = global [2 x i8] c",
+        "@b = global ptr ptrtoint (ptr @a to i32)",
+        "@b = global i64 ptrtoint (ptr x to i64)",
+        "@b = global i64 ptrtoint (ptr @a to ix)",
+        "@b = global i64 ptrtoint (i32 5 to i64)", "@b = alias ix, ptr @a",
+        // Each is the other.
+        "@b = alias i32, ptr @c\n@c = alias i32, ptr @b\n@d = global ptr @b",
+        "@b = appending global [1 x ptr] [ptr @a]",
+        "define void @f() {\nentry:\n  call void asm \"nop\"",
+        "define void @f() {\nentry:\n  call void asm \"nop\"\n}",
+        "@b = global ptr inttoptr (i64 5, ptr)", "@b = alias i32, i32 5",
+        "@b = alias i32 ptr @a", "@b = alias i32, ptr null",
+        "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, "
+        "ptr, ptr } { i32 1, ptr @a, ptr @a }]",
         "declare void @f(ptr align(", "define void @f() { ret void }",
         "define i32 @f() {\nentry:\n  ret i32 %b\n}",
         "define ptr @f() {\nentry:\n  ret ptr @b\n}",

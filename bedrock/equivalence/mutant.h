@@ -3,6 +3,7 @@
 #ifndef BEDROCK_EQUIVALENCE_MUTANT_H_
 #define BEDROCK_EQUIVALENCE_MUTANT_H_
 
+#include <span>
 #include <string>
 #include <vector>
 
@@ -22,9 +23,9 @@ struct Mutant {
 // do the same as the function does.
 std::vector<Mutant> MutantsOf(const Function &function);
 
-// `module` without the functions that `open` do not come to. It uses the types
+// `module` without the functions that `names` do not come to. It uses the types
 // of `module`, which has to stay.
-Module OnlyFor(const Module &module, std::vector<std::string> open);
+Module OnlyFor(const Module &module, std::span<const std::string> names);
 
 }  // namespace bedrock
 
