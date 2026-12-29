@@ -24,6 +24,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -35,7 +36,6 @@ using ::absl_testing::IsOk;
 using ::dcfs::RunScript;
 using ::dcfs::ScriptNewDirectory;
 using ::dcfs::ScriptOutcome;
-using ::dcfs::ScriptPathFromEnv;
 using ::dcfs::ScriptReadFile;
 using ::dcfs::ScriptWriteFile;
 using ::testing::FieldsAre;
@@ -90,14 +90,14 @@ class CommandTest : public testing::Test {
     ASSERT_THAT(ScriptWriteFile(absl::StrCat(work_, "/", path), text), IsOk());
   }
 
-  // The program that `variable` names, with no program but the fake git and
-  // with `environment`.
+  // The program that the argument `program` names, with no program but the fake
+  // git and with `environment`.
   ScriptOutcome Run(
-      std::string_view variable, const std::vector<std::string> &arguments,
+      std::string_view program, const std::vector<std::string> &arguments,
       std::vector<std::pair<std::string, std::string>> environment = {}) {
     environment.emplace_back("PATH", git_);
     absl::StatusOr<ScriptOutcome> run = RunScript(
-        ScriptPathFromEnv(variable), arguments, {.environment = environment});
+        TestArgumentPath(program), arguments, {.environment = environment});
     EXPECT_THAT(run, IsOk());
     return run.ok() ? *std::move(run) : ScriptOutcome{.exit_code = -1};
   }
@@ -107,7 +107,7 @@ class CommandTest : public testing::Test {
                       std::vector<std::string> arguments = {}) {
     arguments.insert(arguments.begin(), {"--base=HEAD^", "--prefix=lib/",
                                          absl::StrCat("--lcov=", report)});
-    return Run("DIFF_COVERAGE", arguments,
+    return Run("diff_coverage", arguments,
                {{"BUILD_WORKSPACE_DIRECTORY", work_ + "/repo"}});
   }
 
@@ -166,11 +166,11 @@ TEST_F(CommandTest, WithoutItsInputsThereIsNoVerdict) {
   for (const auto &[arguments, message] : cases) {
     EXPECT_THAT(Judge("covered", arguments), FieldsAre(2, HasSubstr(message)));
   }
-  EXPECT_THAT(Run("DIFF_COVERAGE", {"--base=HEAD^", "--lcov=covered"}),
+  EXPECT_THAT(Run("diff_coverage", {"--base=HEAD^", "--lcov=covered"}),
               FieldsAre(2, HasSubstr("are needed")));
   // Not run by Bazel, and not told where the checkout is.
   EXPECT_THAT(
-      Run("DIFF_COVERAGE", {"--base=HEAD^", "--lcov=x", "--prefix=lib/"}),
+      Run("diff_coverage", {"--base=HEAD^", "--lcov=x", "--prefix=lib/"}),
       FieldsAre(2, HasSubstr("no workspace")));
   ASSERT_THAT(syscalls::unlink(git_ + "/diff"), IsOk());
   EXPECT_THAT(Judge("covered"), FieldsAre(2, HasSubstr("git diff failed")));
@@ -181,10 +181,10 @@ TEST_F(CommandTest, WithoutItsInputsThereIsNoVerdict) {
 TEST_F(CommandTest, UnchangedLinesPrintsItsRows) {
   std::string workspace = absl::StrCat("--workspace=", work_, "/repo");
   EXPECT_THAT(
-      Run("UNCHANGED_LINES", {workspace, "--base=HEAD^", "--head=HEAD"}),
+      Run("unchanged_lines", {workspace, "--base=HEAD^", "--head=HEAD"}),
       FieldsAre(0, "file 2 lib/a.cc\nunchanged 3 lib/a.cc\n"));
   // The current directory is no such repository.
-  EXPECT_THAT(Run("UNCHANGED_LINES", {"--base=HEAD^", "--head=HEAD"}),
+  EXPECT_THAT(Run("unchanged_lines", {"--base=HEAD^", "--head=HEAD"}),
               FieldsAre(0, ""));
   for (const std::vector<std::string> &arguments :
        std::vector<std::vector<std::string>>{
@@ -193,7 +193,7 @@ TEST_F(CommandTest, UnchangedLinesPrintsItsRows) {
            {"--base=-p", "--head=HEAD"},
            {"--base=HEAD^", "--head=HEAD", "--lcov=x"},
            {workspace + "/none", "--base=HEAD^", "--head=HEAD"}}) {
-    EXPECT_THAT(Run("UNCHANGED_LINES", arguments),
+    EXPECT_THAT(Run("unchanged_lines", arguments),
                 FieldsAre(2, StartsWith("unchanged_lines: ")));
   }
 }

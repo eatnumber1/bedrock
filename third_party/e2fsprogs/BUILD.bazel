@@ -17,21 +17,22 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["mke2fs_conf_test.cc"],
+    args = [
+        "--conf=$(rootpath mke2fs.conf)",
+        "--debugfs=$(rootpath //test/env:debugfs)",
+        "--mke2fs=$(rootpath //test/env:mke2fs)",
+    ],
     data = [
         "mke2fs.conf",
         "//test/env:debugfs",
         "//test/env:mke2fs",
     ],
-    env = {
-        "CONF": "$(rootpath mke2fs.conf)",
-        "DEBUGFS": "$(rootpath //test/env:debugfs)",
-        "MKE2FS": "$(rootpath //test/env:mke2fs)",
-    },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:status",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/container:btree",
         "@absl//absl/status",

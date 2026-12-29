@@ -13,6 +13,7 @@
 
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -25,10 +26,9 @@ using ::testing::IsEmpty;
 
 TEST(ToolchainLibsDeclaredTest, EveryFileSetHasTheRuntimeLibraries) {
   ASSERT_OK_AND_ASSIGN(std::string runtime,
-                       ReadFileToString(ToolchainEnvOrEmpty("RUNTIME")));
+                       ReadFileToString(TestArgument("runtime")));
   std::vector<std::pair<std::string, std::string>> file_sets;
-  for (std::string_view arg :
-       absl::StrSplit(ToolchainEnvOrEmpty("FILE_SETS"), ' ')) {
+  for (std::string_view arg : absl::StrSplit(TestArgument("file_sets"), ' ')) {
     std::pair<std::string, std::string> name_and_file =
         absl::StrSplit(arg, absl::MaxSplits('=', 1));
     ASSERT_OK_AND_ASSIGN(std::string labels,

@@ -7,11 +7,10 @@
 #include <string>
 #include <string_view>
 
-#include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
-#include "bedrock/environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -21,15 +20,15 @@ namespace {
 using ::testing::IsEmpty;
 using ::testing::Not;
 
-// The targets of the genquery whose output is the file that `variable` names.
-absl::StatusOr<std::string> Listed(std::string_view variable) {
-  auto environment = ReadEnvironment();
-  return ReadFileToString(environment[variable]);
+// The targets of the genquery whose output is the file that the argument `name`
+// names.
+absl::StatusOr<std::string> Listed(std::string_view name) {
+  return ReadFileToString(TestArgument(name));
 }
 
 TEST(ProofLibrariesTest, NoneIsBuiltNatively) {
-  ASSERT_OK_AND_ASSIGN(std::string libraries, Listed("PROOF_LIBRARIES"));
-  ASSERT_OK_AND_ASSIGN(std::string native, Listed("BUILT_NATIVELY"));
+  ASSERT_OK_AND_ASSIGN(std::string libraries, Listed("proof_libraries"));
+  ASSERT_OK_AND_ASSIGN(std::string native, Listed("built_natively"));
   EXPECT_THAT(libraries, Not(IsEmpty())) << "the query finds no library";
   EXPECT_THAT(native, IsEmpty())
       << "libraries that a `bitcode` reads and `//...` builds; fix: give each "
@@ -37,8 +36,8 @@ TEST(ProofLibrariesTest, NoneIsBuiltNatively) {
 }
 
 TEST(ProofLibrariesTest, EachVerdictHasTheTagOfASlowBuild) {
-  ASSERT_OK_AND_ASSIGN(std::string verdicts, Listed("VERDICTS"));
-  ASSERT_OK_AND_ASSIGN(std::string untagged, Listed("UNTAGGED"));
+  ASSERT_OK_AND_ASSIGN(std::string verdicts, Listed("verdicts"));
+  ASSERT_OK_AND_ASSIGN(std::string untagged, Listed("untagged"));
   EXPECT_THAT(verdicts, Not(IsEmpty())) << "the query finds no verdict";
   EXPECT_THAT(untagged, IsEmpty())
       << "verdicts without the tag `slow-build`; fix: make each with "
@@ -48,9 +47,9 @@ TEST(ProofLibrariesTest, EachVerdictHasTheTagOfASlowBuild) {
 // Such a copy differs from its source, which clang-tidy reads, by the planted
 // defect alone.
 TEST(ProofLibrariesTest, ClangTidyReadsNoPlantedSource) {
-  ASSERT_OK_AND_ASSIGN(std::string planted, Listed("PLANTED_SOURCES"));
-  ASSERT_OK_AND_ASSIGN(std::string targets, Listed("TARGETS_READ"));
-  ASSERT_OK_AND_ASSIGN(std::string read, Listed("PLANTED_SOURCES_READ"));
+  ASSERT_OK_AND_ASSIGN(std::string planted, Listed("planted_sources"));
+  ASSERT_OK_AND_ASSIGN(std::string targets, Listed("targets_read"));
+  ASSERT_OK_AND_ASSIGN(std::string read, Listed("planted_sources_read"));
   EXPECT_THAT(planted, Not(IsEmpty())) << "the query finds no planted source";
   EXPECT_THAT(targets, Not(IsEmpty())) << "the query finds no target";
   EXPECT_THAT(read, IsEmpty())

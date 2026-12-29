@@ -3880,13 +3880,13 @@ constexpr char kEnvOld[] =
     "cc_test(\n    name = 't',\n    srcs = ['t.cc'],\n"
     "    env = {'OLD_KEY': '$(rootpath :d)'},\n)\n";
 
-std::string EnvNow(std::string_view key, std::string_view value) {
+std::string KeyNow(std::string_view key, std::string_view value) {
   return absl::StrCat(
       "cc_test(\n    name = 't',\n    srcs = ['t.cc'],\n    env = {'", key,
       "': '", value, "'},\n)\n");
 }
 
-std::string EnvHunk(std::string_view key, std::string_view value) {
+std::string KeyHunk(std::string_view key, std::string_view value) {
   return absl::StrCat(
       "@@ -4 +4 @@\n-    env = {'OLD_KEY': '$(rootpath :d)'},\n",
       "+    env = {'", key, "': '", value, "'},\n");
@@ -3894,8 +3894,8 @@ std::string EnvHunk(std::string_view key, std::string_view value) {
 
 TEST(WeakensSameTarget, AnEnvKeyRenamedWithItsSourceIsNoFinding) {
   EXPECT_THAT(SameTargetChange(
-                  kEnvOld, EnvNow("KEY", "$(rootpath :d)"),
-                  EnvHunk("KEY", "$(rootpath :d)"),
+                  kEnvOld, KeyNow("KEY", "$(rootpath :d)"),
+                  KeyHunk("KEY", "$(rootpath :d)"),
                   {{"t/t.cc", "x = Env(\"KEY\");  // KEY_HOST is more\n"}}),
               IsEmpty());
 }
@@ -3936,8 +3936,8 @@ class WeakensEnvChange : public testing::TestWithParam<EnvChange> {};
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(WeakensEnvChange, IsAFinding) {
   EXPECT_THAT(
-      SameTargetChange(kEnvOld, EnvNow(GetParam().key, GetParam().value),
-                       EnvHunk(GetParam().key, GetParam().value),
+      SameTargetChange(kEnvOld, KeyNow(GetParam().key, GetParam().value),
+                       KeyHunk(GetParam().key, GetParam().value),
                        {{"t/t.cc", GetParam().source}}),
       SizeIs(1));
 }

@@ -11,10 +11,10 @@
 
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/environment.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -49,12 +49,11 @@ constexpr std::string_view kModule =
 class ReachedLinesProgramsTest : public testing::Test {
  protected:
   void SetUp() override {
-    auto environment = ReadEnvironment();
-    as_ = environment["LLVM_AS"];
-    dis_ = environment["LLVM_DIS"];
-    probe_lines_ = environment["PROBE_LINES"];
-    report_ = environment["REACHED_LINES_REPORT"];
-    any_ = environment["REACHED_BY_ANY"];
+    as_ = TestArgument("llvm_as");
+    dis_ = TestArgument("llvm_dis");
+    probe_lines_ = TestArgument("probe_lines");
+    report_ = TestArgument("reached_lines_report");
+    any_ = TestArgument("reached_by_any");
   }
 
   static std::string PathOf(std::string_view name) {

@@ -21,6 +21,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "simdjson.h"
@@ -38,7 +39,6 @@ using ::dcfs::RunScript;
 using ::dcfs::ScriptEnv;
 using ::dcfs::ScriptNewDirectory;
 using ::dcfs::ScriptOutcome;
-using ::dcfs::ScriptPathFromEnv;
 using ::dcfs::ScriptWriteFile;
 using ::testing::AllOf;
 using ::testing::HasSubstr;
@@ -117,7 +117,7 @@ class InstalledGuardTest : public testing::Test {
         {"BUILD_WORKSPACE_DIRECTORY", workspace},
         {std::string(kProfile), ScriptEnv(kProfile)}};
     absl::StatusOr<ScriptOutcome> outcome =
-        RunScript(ScriptPathFromEnv("INSTALL"), {ScriptPathFromEnv("GUARD")},
+        RunScript(TestArgumentPath("install"), {TestArgumentPath("guard")},
                   {.environment = environment, .replace_environment = true});
     return RunOrFailure(std::move(outcome));
   }
@@ -160,7 +160,7 @@ class InstalledGuardTest : public testing::Test {
     std::string_view command;
     std::string_view on_failure;
     simdjson::dom::element settings;
-    EXPECT_EQ(parser.load(ScriptPathFromEnv("HOOK")).get(settings),
+    EXPECT_EQ(parser.load(TestArgumentPath("hook")).get(settings),
               simdjson::SUCCESS);
     EXPECT_EQ(settings.at_pointer("/hooks/PreToolUse/0").get(group),
               simdjson::SUCCESS);
@@ -474,13 +474,12 @@ TEST_F(InstalledGuardTest, AnInstallThatCannotBeDoneSaysWhy) {
   ASSERT_THAT(ScriptWriteFile(absl::StrCat(main_, "/.guard"), ""), IsOk());
   EXPECT_EQ(Install(main_).exit_code, 1);
   ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
-                       RunScript(ScriptPathFromEnv("INSTALL"), {}));
+                       RunScript(TestArgumentPath("install"), {}));
   EXPECT_THAT(run.output, HasSubstr("usage: install"));
   std::vector<std::pair<std::string, std::string>> environment = {
       {"BUILD_WORKSPACE_DIRECTORY", main_}};
-  ASSERT_OK_AND_ASSIGN(run,
-                       RunScript(ScriptPathFromEnv("INSTALL"), {"/missing"},
-                                 {.environment = environment}));
+  ASSERT_OK_AND_ASSIGN(run, RunScript(TestArgumentPath("install"), {"/missing"},
+                                      {.environment = environment}));
   EXPECT_EQ(run.exit_code, 1);
   EXPECT_THAT(run.output, HasSubstr("/missing"));
 }

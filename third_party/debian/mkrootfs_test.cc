@@ -25,6 +25,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "third_party/debian/image_inodes.h"
@@ -101,9 +102,9 @@ absl::StatusOr<std::string> Tar(std::string_view name,
 
 absl::StatusOr<ScriptOutcome> Mkrootfs(std::vector<std::string> args,
                                        int64_t epoch = kEpoch) {
-  args.insert(args.end(), {"--debugfs", ScriptPathFromEnv("DEBUGFS"),
+  args.insert(args.end(), {"--debugfs", TestArgumentPath("debugfs"),
                            "--source-date-epoch", absl::StrCat(epoch)});
-  return RunScript(ScriptPathFromEnv("MKROOTFS"), args);
+  return RunScript(TestArgumentPath("mkrootfs"), args);
 }
 
 // The command line for an image of `tar` at `out`.
@@ -112,8 +113,8 @@ std::vector<std::string> NewImageArgs(const std::string &tar,
   return {"--flat",        tar,
           "--out",         out,
           "--size",        "32M",
-          "--mke2fs",      ScriptPathFromEnv("MKE2FS"),
-          "--mke2fs-conf", ScriptPathFromEnv("MKE2FS_CONF")};
+          "--mke2fs",      TestArgumentPath("mke2fs"),
+          "--mke2fs-conf", TestArgumentPath("mke2fs_conf")};
 }
 
 // The image of `entries`, in a new directory `name`, and its path.
@@ -136,14 +137,14 @@ absl::StatusOr<std::string> Debugfs(const std::string &image,
                                     std::string request) {
   ASSIGN_OR_RETURN(
       ScriptOutcome outcome,
-      RunScript(ScriptPathFromEnv("DEBUGFS"), {"-R", std::move(request), image},
+      RunScript(TestArgumentPath("debugfs"), {"-R", std::move(request), image},
                 {.capture = ScriptCapture::kStdout}));
   return outcome.output;
 }
 
 absl::StatusOr<Inodes> InodesOf(const std::string &image,
                                 const std::vector<std::string> &paths) {
-  return ImageInodes(ScriptPathFromEnv("DEBUGFS"), image, paths);
+  return ImageInodes(TestArgumentPath("debugfs"), image, paths);
 }
 
 std::vector<TarEntry> SmallTree() {
@@ -382,9 +383,9 @@ TEST(MkrootfsRefusalTest, ACommandLineUsedWronglyIsAnError) {
     EXPECT_THAT(Mkrootfs(test.args),
                 IsOkAndHolds(FieldsAre(1, HasSubstr(test.message))));
   }
-  EXPECT_THAT(RunScript(ScriptPathFromEnv("MKROOTFS"), {"--flat"}),
+  EXPECT_THAT(RunScript(TestArgumentPath("mkrootfs"), {"--flat"}),
               IsOkAndHolds(FieldsAre(1, HasSubstr("--flat needs a value"))));
-  EXPECT_THAT(RunScript(ScriptPathFromEnv("MKROOTFS"),
+  EXPECT_THAT(RunScript(TestArgumentPath("mkrootfs"),
                         {"--flat", "t", "--out", "o", "--debugfs", "d",
                          "--source-date-epoch", "now"}),
               IsOkAndHolds(FieldsAre(1, HasSubstr("not a number: now"))));
@@ -464,7 +465,7 @@ class DeriveTest : public testing::Test {
   static absl::Status Convert(const std::string &from, const std::string &to,
                               const std::string &format) {
     ASSIGN_OR_RETURN(ScriptOutcome outcome,
-                     RunScript(ScriptPathFromEnv("QEMU_IMG"),
+                     RunScript(TestArgumentPath("qemu_img"),
                                {"convert", "-O", format, from, to}));
     if (outcome.exit_code == 0) return absl::OkStatus();
     return InternalErrorBuilder() << "qemu-img: " << outcome.output;
@@ -476,7 +477,7 @@ class DeriveTest : public testing::Test {
     std::string out = absl::StrCat(overlay_, ".", name);
     std::vector<std::string> args = {
         "--base",        base_,
-        "--qemu-img",    ScriptPathFromEnv("QEMU_IMG"),
+        "--qemu-img",    TestArgumentPath("qemu_img"),
         "--flat",        overlay_,
         "--out",         out,
         "--passwd-line", "_rpc:x:989:65534::/run/rpcbind:/usr/sbin/nologin",

@@ -7,15 +7,14 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "bedrock/environment.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -31,15 +30,11 @@ using ::testing::Ne;
 
 class ProgramsTest : public ::testing::Test {
  protected:
-  void SetUp() override { environment_ = ReadEnvironment(); }
-
-  std::string Variable(const std::string &name) { return environment_[name]; }
-
   // What the plugin prints for the module at `path`.
   std::string Work(const std::string &path) {
     std::vector<std::string> argv = {
-        Variable("CLANG"),
-        absl::StrCat("-fpass-plugin=", Variable("PLUGIN")),
+        TestArgument("clang"),
+        absl::StrCat("-fpass-plugin=", TestArgument("plugin")),
         "-O0",
         "-S",
         "-emit-llvm",
@@ -55,16 +50,13 @@ class ProgramsTest : public ::testing::Test {
   }
 
   ProgramRun RunBounded(const std::vector<std::string> &arguments) {
-    std::vector<std::string> argv = {Variable("BOUNDED")};
+    std::vector<std::string> argv = {TestArgument("bounded")};
     argv.insert(argv.end(), arguments.begin(), arguments.end());
     absl::StatusOr<ProgramRun> run =
         RunProgram(argv.front(), argv, Capture::kOutput);
     EXPECT_THAT(run, IsOk());
     return run.value_or(ProgramRun());
   }
-
- private:
-  absl::flat_hash_map<std::string, std::string> environment_;
 };
 
 // What the plugin finds in each function of testonly/calls.ll.
@@ -105,7 +97,7 @@ TEST_F(ProgramsTest, ReadWhatClangMakesOnlySometimes) {
   std::string found;
   std::string function;
   bool nothing = false;
-  std::string work = Work(Variable("CALLS"));
+  std::string work = Work(TestArgument("calls"));
   for (std::string_view line : absl::StrSplit(work, '\n', absl::SkipEmpty())) {
     std::vector<std::string_view> fields = absl::StrSplit(line, '\t');
     if (fields.front() == "file") continue;
@@ -125,16 +117,16 @@ TEST_F(ProgramsTest, ReadWhatClangMakesOnlySometimes) {
 // are made from one source, so what the report says is not judged here.
 TEST_F(ProgramsTest, ReportWhatTheBuildReports) {
   std::string work = absl::StrCat(::testing::TempDir(), "/work.txt");
-  ASSERT_THAT(WriteStringToFile(work, Work(Variable("BITCODE"))), IsOk());
+  ASSERT_THAT(WriteStringToFile(work, Work(TestArgument("bitcode"))), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string report,
-                       ReadFileToString(Variable("REPORT")));
-  ProgramRun bounded = RunBounded({work, "10000000", Variable("WORK")});
+                       ReadFileToString(TestArgument("report")));
+  ProgramRun bounded = RunBounded({work, "10000000", TestArgument("work")});
   EXPECT_EQ(bounded.wait_status, 0);
   EXPECT_EQ(bounded.output, report);
 }
 
 TEST_F(ProgramsTest, SayWhatIsWrongWithTheArguments) {
-  std::string work = Variable("WORK");
+  std::string work = TestArgument("work");
   EXPECT_THAT(RunBounded({}).output, HasSubstr("usage: "));
   EXPECT_THAT(RunBounded({work, "many"}).output, HasSubstr("usage: "));
   // It is a list, and says nothing of any function's work.
@@ -144,7 +136,8 @@ TEST_F(ProgramsTest, SayWhatIsWrongWithTheArguments) {
   // A directory opens, and can't be read.
   EXPECT_THAT(RunBounded({"/", "1"}).wait_status, Ne(0));
   EXPECT_THAT(RunBounded({work, "1", "/"}).wait_status, Ne(0));
-  EXPECT_THAT(RunBounded({work, "1", Variable("REPORT")}).wait_status, Ne(0));
+  EXPECT_THAT(RunBounded({work, "1", TestArgument("report")}).wait_status,
+              Ne(0));
 }
 
 }  // namespace

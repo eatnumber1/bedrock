@@ -154,14 +154,16 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["tla_test.cc"],
+    args = [
+        "--pool_machine_tla=$(rootpath :pool_machine_tla)",
+    ],
     data = [":pool_machine_tla"],
-    env = {"POOL_MACHINE_TLA": "$(rootpath :pool_machine_tla)"},
     deps = [
         ":state_machine",
-        "//bedrock:environment",
         "//bedrock:subprocess",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

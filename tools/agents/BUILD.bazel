@@ -294,16 +294,16 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["installed_guard_test.cc"],
+    args = [
+        "--guard=$(rootpath :guard_main)",
+        "--hook=$(rootpath hook.json)",
+        "--install=$(rootpath :install)",
+    ],
     data = [
         "hook.json",
         ":guard_main",
         ":install",
     ],
-    env = {
-        "GUARD": "$(rootpath :guard_main)",
-        "HOOK": "$(rootpath hook.json)",
-        "INSTALL": "$(rootpath :install)",
-    },
     deps = [
         ":agent_checkout",
         ":guard_cases_testonly",
@@ -312,6 +312,7 @@ cc_test(
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",

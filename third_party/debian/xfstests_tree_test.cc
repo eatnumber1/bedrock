@@ -28,9 +28,9 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/test_environment_value.h"
 #include "third_party/debian/elf_structure.h"
 #include "tools/script_test.h"
 
@@ -156,7 +156,7 @@ absl::StatusOr<std::vector<std::string>> Problems(
 
 TEST(XfstestsTreeTest, HasEveryLibraryAndProgram) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> problems,
-                       Problems(TestEnvironmentValue("TREE"), kRequired));
+                       Problems(TestArgument("tree"), kRequired));
   EXPECT_THAT(problems, IsEmpty());
 }
 
@@ -172,9 +172,9 @@ class ProblemsTest : public testing::Test {
 
   // Copies the real tree's file `path`, or what it links to, to the same path.
   void Copy(const std::string &path) {
-    ASSERT_OK_AND_ASSIGN(std::string data,
-                         ReadFileToString(absl::StrCat(
-                             TestEnvironmentValue("TREE"), "/", path)));
+    ASSERT_OK_AND_ASSIGN(
+        std::string data,
+        ReadFileToString(absl::StrCat(TestArgument("tree"), "/", path)));
     ASSERT_THAT(ScriptWriteFile(absl::StrCat(tree_, "/", path), data),
                 absl_testing::IsOk());
   }

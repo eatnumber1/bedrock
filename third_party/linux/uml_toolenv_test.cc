@@ -18,20 +18,20 @@
 
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/script_test.h"
 
 namespace {
 
-using ::dcfs::ScriptEnv;
+using ::bedrock::TestArgument;
 using ::testing::IsEmpty;
 
 // Whether the build puts /bin/sh, the tree's, on the PATH as `sh` (a link in
 // a directory of its own: qemu_kernel.bzl, for the vdso Makefile of 6.12), the
 // one tool and directory of the PATH that are not declared inputs. The UML
 // build does not.
-bool ShellByName() { return ScriptEnv("TOOLENV_SH") == "1"; }
+bool ShellByName() { return TestArgument("toolenv_sh") == "1"; }
 
 // Whether a tool or PATH directory is a declared input: the pinned LLVM's, or
 // a wrapper of the Debian trixie tools (third_party/debian), which are built
@@ -43,7 +43,7 @@ bool IsToolDeclared(const std::string &line) {
 }
 
 std::vector<std::string> Lines() {
-  std::string path = ScriptEnv("TOOLENV");
+  std::string path = TestArgument("toolenv");
   if (path.empty()) {
     ADD_FAILURE() << "TOOLENV is not set";
     return {};

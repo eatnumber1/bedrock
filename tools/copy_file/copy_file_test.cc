@@ -8,16 +8,15 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
-#include "bedrock/environment.h"
 #include "bedrock/fd.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -30,8 +29,7 @@ using ::testing::HasSubstr;
 
 absl::StatusOr<ProgramRun> CopyFile(std::string_view from,
                                     std::string_view to) {
-  absl::flat_hash_map<std::string, std::string> environment = ReadEnvironment();
-  std::string program = environment["COPY_FILE"];
+  std::string program = TestArgument("copy_file");
   std::vector<std::string> argv = {program, std::string(from), std::string(to)};
   return RunProgram(program, argv, Capture::kOutput);
 }

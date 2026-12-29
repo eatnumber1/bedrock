@@ -25,9 +25,9 @@ TOOLCHAIN_ARCHIVES = [
 ]
 
 _TOOLS = {
-    "NM": "llvm-nm",
-    "OBJDUMP": "llvm-objdump",
-    "READOBJ": "llvm-readobj",
+    "nm": "llvm-nm",
+    "objdump": "llvm-objdump",
+    "readobj": "llvm-readobj",
 }
 
 # What a test that runs the engine needs.
@@ -36,15 +36,15 @@ SYMBOL_TOOLS_DATA = TOOLCHAIN_ARCHIVES + [
     for tool in _TOOLS.values()
     for prefix in ["", "bin/"]
 ]
-SYMBOL_TOOLS_ENV = {
-    variable: "$(rootpath %s)" % Label("@llvm_release//:bin/" + tool)
-    for variable, tool in _TOOLS.items()
-} | {
-    "ARCHIVES": " ".join([
+SYMBOL_TOOLS_ARGS = [
+    "--%s=$(rootpath %s)" % (argument, Label("@llvm_release//:bin/" + tool))
+    for argument, tool in _TOOLS.items()
+] + [
+    "'--archives=" + " ".join([
         "$(rootpath %s)" % archive
         for archive in TOOLCHAIN_ARCHIVES
-    ]),
-}
+    ]) + "'",
+]
 
 # The list of what waits by the clock.
 NO_TIMERS = str(Label("//tools/banned_symbols:no_timers.txt"))
@@ -87,15 +87,18 @@ def banned_symbols_test(name, binary, deny_list = None, shared_lists = [], **kwa
         size = kwargs.pop("size", "small"),
         timeout = kwargs.pop("timeout", "moderate"),
         data = [objects, unoptimized] + own + shared_lists + SYMBOL_TOOLS_DATA,
-        env = SYMBOL_TOOLS_ENV | {
-            "BINARY": "$(rootpath %s)" % unoptimized,
-            "BINARY_OBJECTS": "$(rootpath %s)" % objects,
-            "DENY_LIST": " ".join(["$(rootpath %s)" % file for file in own]),
-            "SHARED_LISTS": " ".join([
+        args = SYMBOL_TOOLS_ARGS + [
+            "--binary=$(rootpath %s)" % unoptimized,
+            "--binary_objects=$(rootpath %s)" % objects,
+            "'--deny_list=" + " ".join([
+                "$(rootpath %s)" % file
+                for file in own
+            ]) + "'",
+            "'--shared_lists=" + " ".join([
                 "$(rootpath %s)" % shared
                 for shared in shared_lists
-            ]),
-        },
+            ]) + "'",
+        ],
         target_compatible_with = _PLAIN_BUILD,
         deps = [Label("//tools/banned_symbols:banned_symbols_test_lib")],
         **kwargs

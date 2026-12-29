@@ -44,9 +44,6 @@ std::string AddRealPaths(
     std::string_view ld_debug,
     absl::FunctionRef<std::string(std::string_view)> resolve);
 
-// The environment variable `name`, or "" if it is not set.
-std::string ToolchainEnvOrEmpty(std::string_view name);
-
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_TOOLCHAIN_HERMETIC_H_

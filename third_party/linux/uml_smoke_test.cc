@@ -44,6 +44,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls_environment.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -52,6 +53,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
+using ::bedrock::TestArgument;
 using ::testing::Contains;
 using ::testing::HasSubstr;
 using ::testing::IsSupersetOf;
@@ -197,10 +199,10 @@ absl::btree_set<std::string> WordsOf(const std::string &output,
 }
 
 TEST(UmlSmoke, BootsTheKernelAndItsGuestSeesFuse) {
-  fs::path kernel = fs::absolute(dcfs::ScriptEnv("UML_KERNEL"));
-  fs::path init = fs::absolute(dcfs::ScriptEnv("UML_INIT"));
-  std::string release = dcfs::ScriptEnv("UML_RELEASE");
-  std::string compiler = dcfs::ScriptEnv("UML_COMPILER");
+  fs::path kernel = fs::absolute(TestArgument("uml_kernel"));
+  fs::path init = fs::absolute(TestArgument("uml_init"));
+  std::string release = TestArgument("uml_release");
+  std::string compiler = TestArgument("uml_compiler");
 
   // A kernel that asks for a dynamic loader runs only where the builder's
   // glibc is (this test runs where it was built, so it could not notice).

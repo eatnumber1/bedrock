@@ -12,6 +12,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -27,7 +28,7 @@ using ::testing::SizeIs;
 TEST(ReleaseConfigsTest, EachIsOfItsReleaseAndArchitectureWithFuseOverIoUring) {
   int checked = 0;
   for (std::string_view entry :
-       absl::StrSplit(ScriptEnv("CONFIGS"), ' ', absl::SkipEmpty())) {
+       absl::StrSplit(TestArgument("configs"), ' ', absl::SkipEmpty())) {
     std::pair<std::string, std::string> config =
         absl::StrSplit(entry, absl::MaxSplits('=', 1));
     std::pair<std::string, std::string> built =

@@ -11,6 +11,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -36,7 +37,7 @@ std::string CommandOf(std::string_view log) {
 TEST(ArchCompileLogTest, EachIsCompiledForItsArchitecture) {
   absl::btree_map<std::string, std::string> commands;
   for (std::string_view entry :
-       absl::StrSplit(ScriptEnv("LOGS"), ' ', absl::SkipEmpty())) {
+       absl::StrSplit(TestArgument("logs"), ' ', absl::SkipEmpty())) {
     std::pair<std::string, std::string> log =
         absl::StrSplit(entry, absl::MaxSplits('=', 1));
     ASSERT_OK_AND_ASSIGN(std::string text, ScriptReadFile(log.second));

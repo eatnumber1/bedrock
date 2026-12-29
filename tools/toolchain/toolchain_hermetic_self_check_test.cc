@@ -14,6 +14,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -34,8 +35,7 @@ const std::vector<std::string> &Tools() {
 }
 
 absl::StatusOr<std::string> Fixture(std::string_view name) {
-  return ReadFileToString(
-      absl::StrCat(ToolchainEnvOrEmpty("FIXTURES"), "/", name));
+  return ReadFileToString(absl::StrCat(TestArgument("fixtures"), "/", name));
 }
 
 // Each library and program line is followed by what the resolver says of its

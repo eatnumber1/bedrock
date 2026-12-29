@@ -15,11 +15,11 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/banned_symbols/banned_symbols.h"
-#include "tools/script_test.h"
 #include "weakens/command_runner.h"
 #include "weakens/process_runner.h"
 
@@ -79,14 +79,14 @@ class BannedSymbolsTest : public testing::Test {
 
   static absl::StatusOr<std::vector<std::string>> FixtureObjects() {
     ASSIGN_OR_RETURN(std::string objects,
-                     ReadFileToString(::dcfs::ScriptEnv("FIXTURE_OBJECTS")));
+                     ReadFileToString(TestArgument("fixture_objects")));
     return SplitList(objects, '\n');
   }
 
   absl::StatusOr<SymbolReport> CheckWith(const DenyList &list) {
     ASSIGN_OR_RETURN(std::vector<std::string> objects, FixtureObjects());
-    return CheckBannedSymbols(runner_, tools_, ::dcfs::ScriptEnv("FIXTURE"),
-                              objects, list);
+    return CheckBannedSymbols(runner_, tools_, TestArgument("fixture"), objects,
+                              list);
   }
 
   // Judges the fixture with kDenyList and `line`.
@@ -96,9 +96,9 @@ class BannedSymbolsTest : public testing::Test {
   }
 
   groundrules::ProcessRunner runner_{""};
-  ObjectTools tools_ = {.nm = ::dcfs::ScriptEnv("NM"),
-                        .objdump = ::dcfs::ScriptEnv("OBJDUMP"),
-                        .readobj = ::dcfs::ScriptEnv("READOBJ")};
+  ObjectTools tools_ = {.nm = TestArgument("nm"),
+                        .objdump = TestArgument("objdump"),
+                        .readobj = TestArgument("readobj")};
   DenyList deny_list_;
 };
 
@@ -122,7 +122,7 @@ TEST_F(BannedSymbolsTest, AReferenceIsRefusedWithItsRuleAndItsFix) {
 }
 
 TEST_F(BannedSymbolsTest, TheFixtureIsAProgramThatWorks) {
-  std::vector<std::string> argv = {::dcfs::ScriptEnv("FIXTURE")};
+  std::vector<std::string> argv = {TestArgument("fixture")};
   ASSERT_OK_AND_ASSIGN(groundrules::CommandResult result, runner_.Run(argv));
   EXPECT_EQ(result.exit_code, 0) << result.output;
 }
@@ -187,15 +187,14 @@ TEST_F(BannedSymbolsTest, AViaLineDoesNotCoverAReferenceFromData) {
 
 // No proof, and none tried: it starts nm on object files.
 TEST_F(BannedSymbolsTest, SeesATimedWaitThatAHeaderDefines) {
-  ASSERT_OK_AND_ASSIGN(
-      std::string objects,
-      ReadFileToString(::dcfs::ScriptEnv("TIMED_WAIT_OBJECTS")));
+  ASSERT_OK_AND_ASSIGN(std::string objects,
+                       ReadFileToString(TestArgument("timed_wait_objects")));
   ASSERT_OK_AND_ASSIGN(std::string text,
-                       ReadFileToString(::dcfs::ScriptEnv("NO_TIMERS")));
+                       ReadFileToString(TestArgument("no_timers")));
   ASSERT_OK_AND_ASSIGN(DenyList list, Parsed(text));
   ASSERT_OK_AND_ASSIGN(
       SymbolReport report,
-      CheckBannedSymbols(runner_, tools_, ::dcfs::ScriptEnv("TIMED_WAIT"),
+      CheckBannedSymbols(runner_, tools_, TestArgument("timed_wait"),
                          SplitList(objects, '\n'), list));
   EXPECT_THAT(
       report.problems,
@@ -233,7 +232,7 @@ TEST_F(BannedSymbolsTest, AToolThatFailsIsAnError) {
   ASSERT_OK_AND_ASSIGN(DenyList list,
                        Parsed("ban sleep | no timers\n"
                               "allow tools/* sleep via main | test"));
-  std::string binary = ::dcfs::ScriptEnv("FIXTURE");
+  std::string binary = TestArgument("fixture");
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> objects, FixtureObjects());
   for (int left = 0; left < kPrograms; ++left) {
     FailingRunner runner(runner_, left);
@@ -295,14 +294,13 @@ TEST_F(BannedSymbolsTest, AnUnscannedInputDefinesAStrongSymbolOfTheBinary) {
   // The fixture's object stands for an archive whose code is in the binary.
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> archives, FixtureObjects());
   ASSERT_THAT(archives, SizeIs(1));
-  for (const std::string &archive :
-       SplitList(::dcfs::ScriptEnv("ARCHIVES"), ' ')) {
+  for (const std::string &archive : SplitList(TestArgument("archives"), ' ')) {
     if (archive.ends_with("/libc++experimental.a")) archives.push_back(archive);
   }
   ASSERT_THAT(archives, SizeIs(2));
   ASSERT_OK_AND_ASSIGN(
       std::vector<std::string> inputs,
-      UnscannedInputs(runner_, tools_, ::dcfs::ScriptEnv("FIXTURE"), archives));
+      UnscannedInputs(runner_, tools_, TestArgument("fixture"), archives));
   EXPECT_THAT(inputs, Contains(OriginOf(archives.front())));
   EXPECT_THAT(inputs, Not(Contains(OriginOf(archives.back()))));
   EXPECT_THAT(inputs, Contains("needed:libc.so.6"));

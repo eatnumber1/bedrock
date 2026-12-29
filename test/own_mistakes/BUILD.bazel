@@ -175,6 +175,7 @@ test_of_planted_proof(
     deps = [
         "//bedrock:environment",
         "//bedrock:subprocess",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",

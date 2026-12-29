@@ -41,6 +41,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
@@ -60,11 +61,7 @@ struct ProbeRun {
   std::string output;
 };
 
-std::string ProbePath() {
-  std::optional<std::string> path = syscalls::getenv("FD_CENSUS_PROBE");
-  CHECK(path.has_value()) << "FD_CENSUS_PROBE env var must be set";
-  return *path;
-}
+std::string ProbePath() { return TestArgument("fd_census_probe"); }
 
 std::string TempDir() {
   std::optional<std::string> dir = syscalls::getenv("TEST_TMPDIR");

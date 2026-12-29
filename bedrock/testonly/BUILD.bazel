@@ -270,6 +270,43 @@ cc_test(
     ],
 )
 
+# What the BUILD file tells a test, in the `args` of its target.
+cc_library(
+    name = "test_argument",
+    testonly = True,
+    srcs = ["test_argument.cc"],
+    hdrs = ["test_argument.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:proc_file",
+        "//bedrock:syscalls",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "test_argument_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["test_argument_test.cc"],
+    args = [
+        "--absolute=/a/b",
+        "--nothing=",
+        "--relative=a/b",
+        "'--words=two words=2'",
+    ],
+    deps = [
+        ":assert_ok_and_assign",
+        ":test_argument",
+        "//bedrock:syscalls",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # How much a thread computes (work_count_test.bzl).
 cc_library(
     name = "work_count",
@@ -284,11 +321,13 @@ work_count_test(
     size = "small",
     timeout = "short",
     srcs = ["work_count_test.cc"],
-    args = ["--gtest_also_run_disabled_tests"],
+    args = [
+        "--gtest_also_run_disabled_tests",
+        "--its_data=$(rootpath work_count.h)",
+    ],
     data = ["work_count.h"],
-    env = {"ITS_DATA": "$(rootpath work_count.h)"},
     deps = [
-        "//bedrock:environment",
+        ":test_argument",
         "//bedrock:whole_file",
         "@absl//absl/base:core_headers",
         "@absl//absl/status:status_matchers",
@@ -308,6 +347,7 @@ cc_library(
         ":assert_ok_and_assign",
         ":instruction_pins",
         ":synthetic_cpu",
+        ":test_argument",
         "//bedrock:environment",
         "//bedrock:status",
         "//bedrock:subprocess",
@@ -446,6 +486,7 @@ cc_library(
         ":case_name",
         ":fd_census",
         ":files",
+        ":test_argument",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
         "//bedrock:subprocess",
@@ -469,8 +510,10 @@ cc_test(
     name = "fd_census_test",
     size = "small",
     timeout = "short",
+    args = [
+        "--fd_census_probe=$(rootpath :fd_census_probe)",
+    ],
     data = [":fd_census_probe"],
-    env = {"FD_CENSUS_PROBE": "$(rootpath :fd_census_probe)"},
     deps = [
         ":fd_census_test_lib",
         "@googletest//:gtest_main",

@@ -18,6 +18,7 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -36,7 +37,7 @@ constexpr std::string_view kProgram = "usr/sbin/mke2fs";
 class ClosureCheckTest : public testing::Test {
  protected:
   void SetUp() override {
-    std::string real = ScriptPathFromEnv("TREE");
+    std::string real = TestArgumentPath("tree");
     ASSERT_OK_AND_ASSIGN(cut_, ScriptNewDirectory("cut"));
     ASSERT_OK_AND_ASSIGN(needed_, Libraries(real, kProgram));
     ASSERT_THAT(needed_, Not(IsEmpty()));

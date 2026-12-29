@@ -26,6 +26,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -58,7 +59,7 @@ constexpr int kNotFound = 127;
 class HostToolsTest : public testing::Test {
  protected:
   void SetUp() override {
-    std::string tools = ScriptEnv("HOST_TOOLS");
+    std::string tools = TestArgument("host_tools");
     ASSERT_OK_AND_ASSIGN(std::string runfiles, syscalls::getcwd());
     for (std::string_view entry :
          absl::StrSplit(tools, ' ', absl::SkipEmpty())) {
@@ -130,7 +131,7 @@ class HostToolsTest : public testing::Test {
   // tree's glibc loader), because the trixie host tree has none.
   std::vector<std::string> ModulePaths(const Args &args,
                                        const std::string &input = "") {
-    std::string root = ScriptPathFromEnv("STRACE_TREE");
+    std::string root = TestArgumentPath("strace_tree");
     std::string libraries = absl::StrCat(root, "/usr/lib/x86_64-linux-gnu");
     std::string trace = Path("modules.strace");
     Args command = {"--library-path",
@@ -258,7 +259,7 @@ TEST_F(HostToolsTest, TheGuestsQemuOpensNoModule) {
 // QEMU open it from the tree, and that path is reported.
 TEST_F(HostToolsTest, ModuleOpensAreSeen) {
   ASSERT_OK_AND_ASSIGN(std::string tree,
-                       syscalls::realpath(ScriptPathFromEnv("TEST_TREE")));
+                       syscalls::realpath(TestArgumentPath("test_tree")));
   std::vector<std::string> paths = ModulePaths(
       {"-nodefaults", "-no-user-config", "-display", "none", "-S", "-M",
        "microvm", "-device", "virtio-gpu-device", "-monitor", "stdio"},
@@ -322,7 +323,7 @@ TEST_F(HostToolsTest, BtrfsIsMadeAndChecked) {
 // pahole -C exits 1 on an object without BTF (it reads BTF first), so only
 // what it prints is checked; encoding BTF is what the kernel build does.
 TEST_F(HostToolsTest, PaholeReadsDwarfAndEncodesBtf) {
-  std::string object = ScriptPathFromEnv("PROBE_OBJECT");
+  std::string object = TestArgumentPath("probe_object");
   EXPECT_THAT(Ok("pahole", {"--version"}), ContainsRegex("^v1\\.[0-9]+\n$"));
   EXPECT_THAT(Try("pahole", {"-C", "ProbeStruct", object}).output,
               HasSubstr("struct ProbeStruct {"));
@@ -347,7 +348,7 @@ TEST_F(HostToolsTest, BusyboxHasTheAppletsTheHostScriptsRun) {
   std::vector<std::string> have =
       absl::StrSplit(Ok("busybox", {"--list"}), '\n', absl::SkipEmpty());
   ASSERT_OK_AND_ASSIGN(std::string list,
-                       ScriptReadFile(ScriptPathFromEnv("DCFS_HOST_TOOLS")));
+                       ScriptReadFile(TestArgumentPath("dcfs_host_tools")));
   std::vector<std::string> missing;
   for (std::string_view applet : absl::StrSplit(list, '\n')) {
     if (!applet.empty() && !absl::c_linear_search(have, applet)) {
@@ -361,7 +362,7 @@ TEST_F(HostToolsTest, GawkAndPatchelfRun) {
   EXPECT_EQ(Ok("gawk", {"BEGIN { print 1 + 2 }"}), "3\n");
   // gawk's search paths default to the host's directories.
   ASSERT_OK_AND_ASSIGN(std::string tree,
-                       syscalls::realpath(ScriptPathFromEnv("TREE")));
+                       syscalls::realpath(TestArgumentPath("tree")));
   EXPECT_THAT(Ok("gawk", {R"(BEGIN { print ENVIRON["AWKPATH"];
                               print ENVIRON["AWKLIBPATH"] })"}),
               ContainsRegex("^" + tree + "/[^\n]*\n" + tree + "/[^\n]*\n$"));
@@ -388,7 +389,7 @@ TEST_F(HostToolsTest, MakeRunsAMakefile) {
 // /proc/self/exe: the loader.
 TEST_F(HostToolsTest, PerlSeesOnlyTheTreeAndRunsItselfAsTheWrapper) {
   ASSERT_OK_AND_ASSIGN(std::string tree,
-                       syscalls::realpath(ScriptPathFromEnv("TREE")));
+                       syscalls::realpath(TestArgumentPath("tree")));
   std::string inc = Ok("perl", {"-e", R"(print join("\n", @INC), "\n")"});
   for (std::string_view entry : absl::StrSplit(inc, '\n', absl::SkipEmpty())) {
     EXPECT_THAT(std::string(entry), StartsWith(tree + "/"));
@@ -414,7 +415,7 @@ TEST_F(HostToolsTest, PerlFindsItsOwnModules) {
 // python3 again.
 TEST_F(HostToolsTest, Python3SeesOnlyItsTreeAndRunsItselfAsTheWrapper) {
   ASSERT_OK_AND_ASSIGN(std::string tree,
-                       syscalls::realpath(ScriptPathFromEnv("PYTHON_TREE")));
+                       syscalls::realpath(TestArgumentPath("python_tree")));
   std::string path =
       Ok("python3", {"-c", "import sys; print(*sys.path, sep='\\n')"});
   int entries = 0;

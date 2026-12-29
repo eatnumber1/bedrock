@@ -12,15 +12,18 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["toolchain_test.cc"],
+    args = [
+        "--info=$(rootpath :cc_toolchain_probe.txt)",
+    ],
     data = [
         "testdata/gcc.txt",
         "testdata/llvm_22.txt",
         "testdata/llvm_23.txt",
         ":cc_toolchain_probe.txt",
     ],
-    env = {"INFO": "$(rootpath :cc_toolchain_probe.txt)"},
     deps = [
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/strings",
         "@googletest//:gtest",
@@ -139,15 +142,16 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["toolchain_hermetic_test.cc"],
+    args = [
+        "--probe=$(rootpath :cc_toolchain_probe.txt)",
+        "'--probe_tools=" + " ".join(PROBE_TOOLS) + "'",
+    ],
     data = [":cc_toolchain_probe.txt"],
-    env = {
-        "PROBE": "$(rootpath :cc_toolchain_probe.txt)",
-        "PROBE_TOOLS": " ".join(PROBE_TOOLS),
-    },
     deps = [
         ":toolchain_hermetic",
         "//bedrock:whole_file",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
         "@googletest//:gtest",
@@ -162,15 +166,18 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["toolchain_hermetic_self_check_test.cc"],
+    args = [
+        "--fixtures=tools/toolchain/testdata",
+    ],
     data = glob([
         "testdata/probe_*.txt",
     ]),
-    env = {"FIXTURES": "tools/toolchain/testdata"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":toolchain_hermetic",
         "//bedrock:whole_file",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/base:no_destructor",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -225,21 +232,22 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["toolchain_libs_declared_test.cc"],
+    args = [
+        "'--file_sets=" + " ".join([
+            "%s=$(rootpath :toolchain_files_%s)" % (name, name)
+            for name in TOOLCHAIN_FILE_SETS
+        ]) + "'",
+        "--runtime=$(rootpath :toolchain_runtime_libs)",
+    ],
     data = [":toolchain_runtime_libs"] + [
         ":toolchain_files_" + name
         for name in TOOLCHAIN_FILE_SETS
     ],
-    env = {
-        "FILE_SETS": " ".join([
-            "%s=$(rootpath :toolchain_files_%s)" % (name, name)
-            for name in TOOLCHAIN_FILE_SETS
-        ]),
-        "RUNTIME": "$(rootpath :toolchain_runtime_libs)",
-    },
     deps = [
         ":toolchain_hermetic",
         "//bedrock:whole_file",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

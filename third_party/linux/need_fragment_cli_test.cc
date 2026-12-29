@@ -10,12 +10,14 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
 
 namespace {
 
+using ::bedrock::TestArgumentPath;
 using ::dcfs::ScriptOutcome;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -41,7 +43,7 @@ class CliTest : public testing::Test {
                                      absl::StrCat("--provides=", needs),
                                      absl::StrCat("--check=", config_)};
     absl::StatusOr<ScriptOutcome> outcome =
-        dcfs::RunScript(dcfs::ScriptPathFromEnv("NEED_FRAGMENT"), args);
+        dcfs::RunScript(TestArgumentPath("need_fragment"), args);
     EXPECT_THAT(outcome, ::absl_testing::IsOk());
     return outcome.ok() ? *outcome : ScriptOutcome{.exit_code = -1};
   }

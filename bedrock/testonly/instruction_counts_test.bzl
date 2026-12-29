@@ -45,7 +45,7 @@ def instruction_counts_test(name, pins, deps, data = [], **kwargs):
       pins: the file with the numbers.
       deps: the cc_test's. instruction_counts.h is added.
       data: the cc_test's.
-      **kwargs: the cc_test's, but for env, features and target_compatible_with.
+      **kwargs: the cc_test's, but for args, features and target_compatible_with.
     """
     rebuilt_test(
         name = name,
@@ -55,11 +55,11 @@ def instruction_counts_test(name, pins, deps, data = [], **kwargs):
             "//conditions:default": [Label("@platforms//:incompatible")],
         }),
         data = data + [pins] + _VALGRIND_FILES,
-        env = {
-            "INSTRUCTION_PINS": "$(rootpath %s)" % pins,
-            "VALGRIND": "$(rootpath %s)" % _VALGRIND,
-            "VALGRIND_TOOL": "$(rootpath %s)" % _CALLGRIND,
-        },
+        args = [
+            "--instruction_pins=$(rootpath %s)" % pins,
+            "--valgrind=$(rootpath %s)" % _VALGRIND,
+            "--callgrind=$(rootpath %s)" % _CALLGRIND,
+        ],
         features = ["fully_static_link"],
         deps = deps + [str(Label("//bedrock/testonly:instruction_counts"))],
         **kwargs

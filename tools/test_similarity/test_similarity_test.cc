@@ -11,10 +11,10 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/environment.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -133,11 +133,10 @@ TEST_F(TestSimilarityTest, LeavesOutTheVariantsOfOneTest) {
 }
 
 TEST_F(TestSimilarityTest, ComparesTheCasesOfOneProgram) {
-  auto environment = ReadEnvironment();
   std::vector<std::string> arguments = {
-      absl::StrCat("--program=", environment["SAMPLE_CASES"]),
-      absl::StrCat("--llvm_cov=", environment["LLVM_COV_PROGRAM"]),
-      absl::StrCat("--llvm_profdata=", environment["LLVM_PROFDATA_PROGRAM"]),
+      absl::StrCat("--program=", TestArgument("sample_cases")),
+      absl::StrCat("--llvm_cov=", TestArgument("llvm_cov_program")),
+      absl::StrCat("--llvm_profdata=", TestArgument("llvm_profdata_program")),
       absl::StrCat("--scratch=", top_, "/logs"),
       "--code=tools/test_similarity/sample.h",
       "--smallest=1"};
