@@ -320,6 +320,23 @@ qemu_cc_test(
     ],
 )
 
+qemu_cc_test(
+    name = "unforked_memory_test",
+    size = "small",
+    srcs = ["unforked_memory_test.cc"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock:unforked_memory",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:process",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # --wrap=getpid is this test's own: its wrapper is the counter that
 # LinkedWrapperCalls finds.
 wrapped_qemu_cc_test(
