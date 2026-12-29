@@ -23,7 +23,8 @@ class UnforkedMemory {
   // No memory.
   UnforkedMemory() = default;
   // `size` bytes of zeros, more than none. They take up memory once they are
-  // written to.
+  // written to, so there may be more of them than the machine has, unless it
+  // counts all that is mapped (vm.overcommit_memory is 2).
   static absl::StatusOr<UnforkedMemory> OfSize(size_t size);
 
   UnforkedMemory(UnforkedMemory &&other) noexcept;
