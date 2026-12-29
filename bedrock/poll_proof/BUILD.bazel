@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# What //bedrock:poll_timeout promises, its proof, and the stand-in that the
+# promise makes for its callers' proofs.
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//bedrock:__subpackages__"],
+)
+
+cc_library(
+    name = "poll_timeout_promise",
+    hdrs = ["poll_timeout_promise.h"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "any_answer",
+    hdrs = ["any_answer.h"],
+    deps = [
+        "//bedrock/proof:proved_test",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "poll_timeout_stand_in",
+    srcs = ["proof_only/poll_timeout_stand_in.cc"],
+    deps = [
+        ":any_answer",
+        ":poll_timeout_promise",
+        "//bedrock:poll_timeout",
+        "//bedrock/proof:crucible",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+# For the proof of the real one, which makes a text of a timeout it refuses.
+cc_library(
+    name = "duration_text_stub",
+    srcs = ["proof_only/duration_text_stub.cc"],
+    deps = ["@absl//absl/time"],
+)
+
+cc_test(
+    name = "poll_timeout_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["poll_timeout_test.cc"],
+    deps = [
+        ":any_answer",
+        ":poll_timeout_named",
+        ":poll_timeout_one_answer_named",
+        ":poll_timeout_promise",
+        "//bedrock:poll_timeout",
+        "//bedrock:status",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "poll_timeout",
+    errnos = True,
+    plants = [
+        planted(
+            name = "for_ever_is_no_wait",
+            src = "//bedrock:poll_timeout.cc",
+            check = "MayBePollMilliseconds(timeout, answer)",
+            library = "//bedrock:poll_timeout",
+            new = "return 0;",
+            old = "return -1;",
+        ),
+        planted(
+            name = "rounded_up",
+            src = "//bedrock:poll_timeout.cc",
+            check = "MayBePollMilliseconds(timeout, answer)",
+            library = "//bedrock:poll_timeout",
+            new = "absl::ToInt64Milliseconds(timeout) + 1",
+            old = "absl::ToInt64Milliseconds(timeout)",
+        ),
+        planted(
+            name = "the_longest_is_refused",
+            src = "//bedrock:poll_timeout.cc",
+            check = "MayBePollMilliseconds(timeout, answer)",
+            library = "//bedrock:poll_timeout",
+            new = "RET_CHECK_LT",
+            old = "RET_CHECK_LE",
+        ),
+    ],
+    replaced = [
+        "_ZN4absl12lts_2026081714FormatDurationENS0_8DurationE",
+    ],
+    sometimes = [
+        "answer.ok() && *answer > 0",
+        "!answer.ok() && timeout > absl::ZeroDuration()",
+        "!answer.ok() && timeout < absl::ZeroDuration()",
+    ],
+    source = "poll_timeout_test.cc",
+    stubs = [":duration_text_stub"],
+    test = "PollTimeoutTest.AnswersAsPromised",
+    deps = [
+        ":any_answer",
+        ":poll_timeout_promise",
+        "//bedrock:poll_timeout",
+        "//bedrock:status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+    ],
+)
+
+# The promise leaves no choice.
+proof(
+    name = "poll_timeout_one_answer",
+    errnos = True,
+    plants = [planted(
+        name = "nearly_a_millisecond_too_little",
+        src = "poll_timeout_promise.h",
+        check = "*other == *answer",
+        new = "timeout - whole <= absl::Milliseconds(1)",
+        old = "timeout - whole < absl::Milliseconds(1)",
+    )],
+    replaced = [
+        "_ZN4absl12lts_2026081714FormatDurationENS0_8DurationE",
+    ],
+    sometimes = [
+        "allowed && *other > 0",
+        "allowed && !other.ok()",
+    ],
+    source = "poll_timeout_test.cc",
+    stubs = [":duration_text_stub"],
+    test = "PollTimeoutTest.IsPromisedOneAnswer",
+    deps = [
+        ":any_answer",
+        ":poll_timeout_promise",
+        "//bedrock:poll_timeout",
+        "//bedrock:status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+    ],
+)
+
+style_findings_here()

@@ -7,7 +7,8 @@
 
 namespace bedrock::syscalls {
 
-// `timeout` as poll(2) takes it: milliseconds in an int, -1 to wait for ever
+// `timeout` as poll(2) takes it: the whole milliseconds in it (so none, and no
+// wait, for less than one), in an int, or -1 to wait for ever
 // (absl::InfiniteDuration()). An error for a negative one, and for a finite
 // one that an int does not hold.
 absl::StatusOr<int> PollMilliseconds(absl::Duration timeout);

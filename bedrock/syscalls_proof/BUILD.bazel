@@ -7,6 +7,7 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 # back with its errno, each descriptor is closed once, and each argument reaches
 # the call.
 load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//bedrock/proof:rests_on.bzl", "stand_in")
 load("//tools:style_checks.bzl", "style_findings_here")
 load(":libc_rewrite.bzl", "libc_rewrite")
 
@@ -629,6 +630,94 @@ cc_test(
         "//bedrock/proof:proved_test",
         "//bedrock/proof:proved_test_native",
         "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# syscalls::poll with any timeout, over the promise of PollMilliseconds.
+proof(
+    name = "poll_timeout",
+    errnos = True,
+    last = ["//bedrock/proof:log_stubs"],
+    plants = [
+        planted(
+            name = "half_the_time",
+            src = "//bedrock:syscalls.cc",
+            check = "MayBePollMilliseconds(timeout, asked)",
+            library = "//bedrock:syscalls",
+            new = "::poll(polled.data(), polled.size(), *timeout_ms / 2)",
+            old = "::poll(polled.data(), polled.size(), *timeout_ms)",
+        ),
+        planted(
+            name = "no_wait_is_no_call",
+            src = "//bedrock:syscalls.cc",
+            check = "!count.ok()",
+            library = "//bedrock:syscalls",
+            new = "if (!timeout_ms.ok()) return timeout_ms.status();\n" +
+                  "  if (*timeout_ms == 0) return 0;",
+            old = "if (!timeout_ms.ok()) return timeout_ms.status();",
+        ),
+        planted(
+            name = "none_ready_instead_of_an_error",
+            src = "//bedrock:syscalls.cc",
+            check = "MayBePollMilliseconds(timeout, count)",
+            library = "//bedrock:syscalls",
+            new = "if (!timeout_ms.ok()) return 0;",
+            old = "if (!timeout_ms.ok()) return timeout_ms.status();",
+        ),
+    ],
+    replaced = LOG_STUBS,
+    rewrite = LIBC_REWRITE,
+    sometimes = [
+        "status.ok()",
+        "!status.ok()",
+        "refused",
+        "timeout == absl::InfiniteDuration()",
+        "asked > 0",
+    ],
+    source = "poll_timeout_proof_test.cc",
+    stand_ins = [stand_in(
+        library = "//bedrock/poll_proof:poll_timeout_stand_in",
+        proved_by = "//bedrock/poll_proof:poll_timeout_proof_test",
+        symbol = "_ZN7bedrock8syscalls16PollMillisecondsEN4absl12lts_20260817" +
+                 "8DurationE",
+    )],
+    stubs = [
+        ":libc_stubs",
+        ":text_stubs",
+    ],
+    test = "PollTimeoutProofTest.WaitsAsLongAsAsked",
+    deps = [
+        ":expect",
+        ":libc_calls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/poll_proof:any_answer",
+        "//bedrock/poll_proof:poll_timeout_promise",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "poll_timeout_proof_native_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["poll_timeout_proof_test.cc"],
+    deps = [
+        ":expect",
+        ":libc_calls",
+        ":poll_timeout_named",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/poll_proof:any_answer",
+        "//bedrock/poll_proof:poll_timeout_promise",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@googletest//:gtest",

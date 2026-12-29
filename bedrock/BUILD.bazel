@@ -28,6 +28,7 @@ exports_files(
         "intrusive_list.h",
         "log_buffer.h",
         "mountinfo.cc",
+        "poll_timeout.cc",
         "proc_status.cc",
         "status.cc",
         "subprocess.cc",
