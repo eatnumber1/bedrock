@@ -1,0 +1,669 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What a property of one program has to show, and what is undefined in one.
+//
+// No proof was tried, for the reasons in equivalence_test.cc.
+#include <string>
+#include <string_view>
+
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "bedrock/equivalence/check.h"
+#include "bedrock/equivalence/property.h"
+#include "bedrock/equivalence/solver.h"
+#include "bedrock/equivalence/spec.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace bedrock {
+namespace {
+
+using ::testing::Contains;
+using ::testing::HasSubstr;
+using ::testing::Not;
+
+// Answers `left` questions and no more.
+class FailingSolver : public Solver {
+ public:
+  explicit FailingSolver(int left) : Solver(Z3_PATH), left_(left) {}
+  absl::StatusOr<Answer> Ask(const std::string &question,
+                             Effort effort) override {
+    if (left_-- <= 0) return InternalErrorBuilder() << "no solver";
+    return Solver::Ask(question, effort);
+  }
+  // How many more answers it would have given.
+  int left() const { return left_; }
+
+ private:
+  int left_;
+};
+
+absl::StatusOr<Report> ProveText(std::string_view program,
+                                 std::string_view spec_text) {
+  ASSIGN_OR_RETURN(Spec spec, ParseSpec(spec_text));
+  Solver solver(Z3_PATH);
+  return Prove(program, spec, solver, {});
+}
+
+std::string FailuresOf(const Report &report) {
+  std::string failures;
+  for (const FunctionReport &function : report.functions) {
+    absl::StrAppend(&failures, absl::StrJoin(function.failures, "\n"), "\n");
+  }
+  return failures;
+}
+
+// The body of a function that is defined as long as its number is below 4.
+struct Undefined {
+  std::string_view name;
+  std::string_view body;
+  std::string_view why;
+};
+
+std::string Program(std::string_view body) {
+  return absl::StrCat(
+      "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)\n"
+      "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+      "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)\n"
+      "declare void @takes(ptr)\n"
+      "define void @given(ptr nonnull align 4 dereferenceable(4) %p) {\n"
+      "entry:\n  ret void\n}\n"
+      "define i1 @few(i64 %a) {\nentry:\n"
+      "  %few = icmp ult i64 %a, 4\n  ret i1 %few\n}\n"
+      "define i1 @f(i64 %a) {\nentry:\n",
+      body, "  ret i1 true\n}\n");
+}
+
+class UndefinedTest : public testing::TestWithParam<Undefined> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UndefinedTest, IsNotProven) {
+  std::string program = Program(GetParam().body);
+  ASSERT_OK_AND_ASSIGN(Report few,
+                       ProveText(program, "true f\nrequires f few"));
+  EXPECT_THAT(FailuresOf(few), Not(HasSubstr(":")));
+  ASSERT_OK_AND_ASSIGN(Report any, ProveText(program, "true f"));
+  EXPECT_THAT(FailuresOf(any), HasSubstr(GetParam().why));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, UndefinedTest,
+    testing::Values(
+        Undefined{"Overflow", "  %b = add nsw i64 %a, 9223372036854775804\n",
+                  "add nsw"},
+        Undefined{"Shift", "  %b = shl i8 1, 3\n  %c = shl i64 1, %a\n", "shl"},
+        Undefined{"Read",
+                  "  %v = alloca [4 x i8]\n"
+                  "  call void @takes(ptr %v)\n"
+                  "  store i8 1, ptr %v\n"
+                  "  %p = getelementptr i8, ptr %v, i64 %a\n"
+                  "  %b = load i8, ptr %p\n  %one = icmp eq i8 %b, 1\n"
+                  "  br i1 %one, label %other, label %end\n"
+                  "other:\n  br label %end\nend:\n",
+                  "a read of 1 bytes in &0:v"},
+        Undefined{"Write",
+                  "  %v = alloca [4 x i8]\n"
+                  "  call void @takes(ptr %v)\n"
+                  "  %p = getelementptr i8, ptr %v, i64 %a\n"
+                  "  store i8 1, ptr %p\n",
+                  "a write of 1 bytes in &0:v"},
+        Undefined{"Fill",
+                  "  %v = alloca [3 x i8]\n"
+                  "  call void @takes(ptr %v)\n"
+                  "  call void @llvm.memset.p0.i64(ptr %v, i8 0, i64 %a, "
+                  "i1 false)\n",
+                  "a write in &0:v"},
+        Undefined{"CopyFrom",
+                  "  %v = alloca [3 x i8]\n  %w = alloca [9 x i8]\n"
+                  "  call void @takes(ptr %v)\n  call void @takes(ptr %w)\n"
+                  "  %some = and i64 %a, 7\n"
+                  "  call void @llvm.memcpy.p0.p0.i64(ptr %w, ptr %v, "
+                  "i64 %some, i1 false)\n",
+                  "a read in &0:v"},
+        Undefined{"MoveFrom",
+                  "  %v = alloca [3 x i8]\n  %w = alloca [9 x i8]\n"
+                  "  call void @takes(ptr %v)\n  call void @takes(ptr %w)\n"
+                  "  %some = and i64 %a, 7\n"
+                  "  call void @llvm.memmove.p0.p0.i64(ptr %w, ptr %v, "
+                  "i64 %some, i1 false)\n",
+                  "a read in &0:v"},
+        Undefined{"CopyToItself",
+                  "  %v = alloca [9 x i8]\n"
+                  "  call void @takes(ptr %v)\n  %some = and i64 %a, 7\n"
+                  "  %p = getelementptr i8, ptr %v, i64 3\n"
+                  "  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %v, "
+                  "i64 %some, i1 false)\n",
+                  "a copy to a part of itself"},
+        Undefined{"Address",
+                  "  %v = alloca [3 x i8]\n"
+                  "  call void @takes(ptr %v)\n"
+                  "  %p = getelementptr inbounds i8, ptr %v, i64 %a\n",
+                  "an address in &0:v"},
+        Undefined{"Unaligned",
+                  "  %v = alloca [16 x i8], align 8\n"
+                  "  call void @takes(ptr %v)\n"
+                  "  %four = udiv i64 %a, 4\n"
+                  "  %some = and i64 %four, 7\n"
+                  "  %p = getelementptr i8, ptr %v, i64 %some\n"
+                  "  %b = load i32, ptr %p, align 4\n",
+                  "at a multiple of 4"},
+        Undefined{"Reference",
+                  "  %v = alloca [8 x i8], align 4\n"
+                  "  call void @takes(ptr %v)\n"
+                  "  %four = udiv i64 %a, 4\n"
+                  "  %more = shl i64 %four, 3\n"
+                  "  %p = getelementptr i8, ptr %v, i64 %more\n"
+                  "  call void @given(ptr %p)\n",
+                  "a reference in &0:v"},
+        Undefined{"Null",
+                  "  %square = mul i64 %a, %a\n"
+                  "  %four = icmp ugt i64 %square, 9\n"
+                  "  br i1 %four, label %null, label %end\n"
+                  "null:\n  %b = load i8, ptr null\n  br label %end\nend:\n",
+                  "a use of memory at a constant address"},
+        Undefined{"SaidToBeNone",
+                  "  %four = icmp uge i64 %a, 4\n"
+                  "  br i1 %four, label %none, label %end\n"
+                  "none:\n  unreachable\nend:\n",
+                  "a way that is said to be none"},
+        Undefined{"NotSet",
+                  "  %v = alloca i1\n  %few = icmp ult i64 %a, 4\n"
+                  "  br i1 %few, label %set, label %use\n"
+                  "set:\n  store i1 false, ptr %v\n  br label %use\n"
+                  "use:\n  %b = load i1, ptr %v\n"
+                  "  br i1 %b, label %other, label %end\n"
+                  "other:\n  br label %end\nend:\n",
+                  "a way that depends on what nothing set"}),
+    [](const auto &each) { return std::string(each.param.name); });
+
+constexpr std::string_view kCounts = R"(
+declare i1 @outside()
+define void @nothing_returned() {
+entry:
+  ret void
+}
+define i64 @count(i64 %n) {
+entry:
+  %i.addr = alloca i64
+  store i64 0, ptr %i.addr
+  br label %loop
+loop:
+  %a = load i64, ptr %i.addr
+  %more = icmp ult i64 %a, %n
+  br i1 %more, label %turn, label %end
+turn:
+  %b = add i64 %a, 1
+  store i64 %b, ptr %i.addr
+  br label %loop
+end:
+  ret i64 %a
+}
+define i1 @counts_all(i64 %n) {
+entry:
+  %all = call i64 @count(i64 %n)
+  %same = icmp eq i64 %all, %n
+  ret i1 %same
+}
+define i1 @not_past(i64 %i, i64 %n) {
+entry:
+  %kept = icmp ule i64 %i, %n
+  ret i1 %kept
+}
+define i1 @below(i64 %i, i64 %n) {
+entry:
+  %kept = icmp ult i64 %i, %n
+  ret i1 %kept
+}
+define i1 @again(i64 %n) {
+entry:
+  %a = call i1 @again(i64 %n)
+  ret i1 %a
+}
+)";
+
+TEST(PropertyTest, ALoopOfAnyLengthNeedsWhatHoldsInIt) {
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       ProveText(kCounts,
+                                 "true counts_all\nholds count not_past loop\n"
+                                 "holds count below turn"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  ASSERT_OK_AND_ASSIGN(report, ProveText(kCounts, "true counts_all"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+  ASSERT_OK_AND_ASSIGN(
+      report, ProveText(kCounts, "true counts_all\nholds count below loop"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("below does not hold"));
+}
+
+TEST(PropertyTest, WhatACallerGivesIsTakenForGranted) {
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(R"(
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @takes(ptr)
+define i32 @reads(ptr align 4 dereferenceable(4) %p) #0 {
+entry:
+  %a = load i32, ptr %p, align 4
+  ret i32 %a
+}
+define i1 @is_one(ptr %p) {
+entry:
+  %a = load i32, ptr %p, align 4
+  %one = icmp eq i32 %a, 1
+  ret i1 %one
+}
+define i1 @f(ptr %p, ptr %g) {
+entry:
+  %v = alloca i32
+  call void @takes(ptr %v)
+  %a = call i32 @reads(ptr %p)
+  call void @llvm.memcpy.p0.p0.i64(ptr %v, ptr %p, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %v, i64 4, i1 false)
+  call void %g()
+  ret i1 true
+}
+attributes #0 = { memory(read) }
+)",
+                                                "true f\nrequires f is_one"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  for (std::string_view granted :
+       {"a read of 4 bytes is", "a read of 4 bytes at a multiple of 4 is",
+        "a reference is", "something align 4 is",
+        "a copy to a part of itself is", "a call of reads, memory(read) is"}) {
+    EXPECT_THAT(report.assumptions,
+                Contains(HasSubstr(absl::StrCat(granted, " defined"))));
+  }
+}
+
+// Of a whole program: what is not so, or what is only taken for granted.
+struct Said {
+  std::string_view name;
+  std::string_view program;
+  std::string_view failure;
+  std::string_view granted = {};
+  std::string_view more = {};  // of the specification
+};
+
+class SaidTest : public testing::TestWithParam<Said> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SaidTest, IsNotPassedOver) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("declare void @takes(ptr)\n"
+                             "declare void @llvm.lifetime.start.p0(ptr)\n"
+                             "declare void @llvm.lifetime.end.p0(ptr)\n",
+                             GetParam().program),
+                absl::StrCat("true f\n", GetParam().more)));
+  if (GetParam().failure.empty()) {
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+    EXPECT_THAT(report.assumptions, Contains(HasSubstr(GetParam().granted)));
+  } else {
+    EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure));
+  }
+}
+
+constexpr std::string_view kMember =
+    "%struct.s = type { i32, i32 }\n"
+    "define i1 @f(ptr %given, i1 %null) {\nentry:\n"
+    "  %p = select i1 %null, ptr null, ptr %given\n"
+    "  br i1 %null, label %of_null, label %of_given\n"
+    "of_null:\n"
+    "  %q = getelementptr inbounds %struct.s, ptr null, i32 0, i32 1\n"
+    "  %a = load i32, ptr %q, align 4\n  ret i1 true\n"
+    "of_given:\n"
+    "  %r = getelementptr inbounds %struct.s, ptr %given, i32 0, i32 1\n"
+    "  %b = load i32, ptr %r, align 4\n  %c = icmp ult i32 %b, 6\n"
+    "  ret i1 %c\n}\n";
+
+// Parts of variables that a loop leaves as they are, unset where %some is not
+// 0, and memory that the caller gives, which is none of them.
+constexpr std::string_view kParts = R"(
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+define void @walk(i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %turn ]
+  %more = icmp ult i64 %i, %n
+  br i1 %more, label %turn, label %end
+turn:
+  %next = add i64 %i, 1
+  br label %loop
+end:
+  ret void
+}
+define i1 @f(i64 %n, ptr %given) {
+entry:
+  %x = alloca [4 x i32], align 4
+  %y = alloca [4 x i32], align 4
+  %z = alloca [4 x i32], align 4
+  %w = alloca [4 x i32], align 4
+  %one_of = select i1 true, ptr %y, ptr %z
+  store i32 1, ptr %x, align 4
+  store i32 1, ptr %y, align 4
+  store i32 1, ptr %w, align 4
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %z, ptr align 4 %y, i64 16, i1 false)
+  %some = and i64 %n, 3
+  %w_at = getelementptr i32, ptr %w, i64 %some
+  %e = load i32, ptr %w_at, align 4
+  %small = icmp ult i64 %some, 2
+  call void @walk(i64 %some)
+  %g = load i32, ptr %given, align 4
+  %of_given = icmp eq i32 %g, 0
+  br i1 %of_given, label %go_on, label %go_on
+go_on:
+  %other_one = and i64 %n, 3
+  %x_at = getelementptr i32, ptr %x, i64 %other_one
+  %a = load i32, ptr %x_at, align 4
+  %b = add i32 %a, %e
+  %c = icmp eq i32 %b, 0
+  br i1 %c, label %one, label %other
+one:
+  ret i1 true
+other:
+  ret i1 true
+}
+)";
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, SaidTest,
+    testing::Values(
+        // %rem of the loop hides that of its caller, but only until it is dead.
+        Said{"NameOfAnother",
+             "define void @walk(i32 %n, ptr %out) {\nentry:\n"
+             "  br label %loop\nloop:\n"
+             "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+             "  %more = icmp ult i32 %i, %n\n"
+             "  br i1 %more, label %turn, label %end\nturn:\n"
+             "  %rem = urem i32 %i, 7\n  %sum = add i32 %i, %rem\n"
+             "  store i32 %sum, ptr %out, align 4\n"
+             "  %next = add i32 %i, 1\n  br label %loop\n"
+             "end:\n  ret void\n}\n"
+             "define i1 @small(i32 %rem) {\nentry:\n"
+             "  %c = icmp ult i32 %rem, 7\n  ret i1 %c\n}\n"
+             "define i1 @f(i32 %n) {\nentry:\n  %rem = alloca i32, align 4\n"
+             "  store i32 0, ptr %rem, align 4\n"
+             "  call void @walk(i32 %n, ptr %rem)\n"
+             "  %a = load i32, ptr %rem, align 4\n"
+             "  %c = icmp ult i32 %a, 7\n  ret i1 %c\n}\n",
+             "small does not hold", "", "holds walk small loop"},
+        Said{"ResultOfNothing", "define i1 @f() {\nentry:\n  ret i1 undef\n}\n",
+             "a result that depends on what nothing set"},
+        Said{"MemberOfNull", kMember, "a use of memory at a constant address",
+             "", "field struct.s 1"},
+        Said{"RangeOfGiven",
+             "%struct.s = type { i32, i32 }\n"
+             "define i1 @f(ptr %p) {\nentry:\n"
+             "  %r = getelementptr inbounds %struct.s, ptr %p, i32 0, i32 1\n"
+             "  %b = load i32, ptr %r, align 4\n  %c = icmp ult i32 %b, 6\n"
+             "  ret i1 %c\n}\n",
+             "", "Member 1 of struct.s keeps to its limits",
+             "field struct.s 1 range 0 5"},
+        Said{"ExtentOfGiven",
+             "%struct.s = type { ptr, i32 }\n"
+             "define i1 @f(ptr %p) {\nentry:\n"
+             "  %r = getelementptr inbounds %struct.s, ptr %p, i32 0, i32 0\n"
+             "  %b = load ptr, ptr %r, align 8\n  ret i1 true\n}\n",
+             "", "Member 0 of struct.s keeps to its limits",
+             "field struct.s 0 extent 8"},
+        Said{"NotSetAfterALoop",
+             "define i1 @f(i32 %n, ptr %given) {\nentry:\n"
+             "  store i32 1, ptr %given, align 4\n"
+             "  %x = alloca i32, align 4\n"
+             "  br label %loop\nloop:\n"
+             "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+             "  %more = icmp ult i32 %i, %n\n"
+             "  br i1 %more, label %turn, label %end\nturn:\n"
+             "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
+             "  %a = load i32, ptr %x, align 4\n  %c = icmp eq i32 %a, 0\n"
+             "  br i1 %c, label %one, label %other\n"
+             "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
+             "", "a way that depends on what may be unset is"},
+        Said{"MemberNotSetAfterALoop",
+             "%struct.s = type { i32, i32 }\n"
+             "define i1 @f(i32 %n) {\nentry:\n"
+             "  %x = alloca %struct.s, align 4\n"
+             "  %y = alloca i32, align 4\n  call void @takes(ptr %y)\n"
+             "  store i32 1, ptr %x, align 4\n"
+             "  br label %loop\nloop:\n"
+             "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+             "  %more = icmp ult i32 %i, %n\n"
+             "  br i1 %more, label %turn, label %end\nturn:\n"
+             "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
+             "  %some = and i32 %i, 1\n"
+             "  %p = getelementptr i32, ptr %x, i32 %some\n"
+             "  %q = getelementptr i32, ptr %y, i32 %some\n"
+             "  store i32 1, ptr %y, align 4\n"
+             "  %a = load i32, ptr %p, align 4\n  %c = icmp eq i32 %a, 0\n"
+             "  br i1 %c, label %one, label %other\n"
+             "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
+             "", "a way that depends on what may be unset is"},
+        Said{"PartNotSet",
+             "define i1 @f(i64 %n) {\nentry:\n"
+             "  %x = alloca [4 x i32], align 4\n"
+             "  store i32 1, ptr %x, align 4\n  %some = and i64 %n, 3\n"
+             "  %p = getelementptr i32, ptr %x, i64 %some\n"
+             "  %a = load i32, ptr %p, align 4\n  %c = icmp eq i32 %a, 0\n"
+             "  br i1 %c, label %one, label %other\n"
+             "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
+             "", "a way that depends on what may be unset is"},
+        Said{"PartNotSetAfterALoop",
+             "define i1 @f(i32 %n) {\nentry:\n"
+             "  %x = alloca [4 x i32], align 4\n  call void @takes(ptr %x)\n"
+             "  %y = alloca i32, align 4\n  %other_y = select i1 true, ptr %y, "
+             "ptr %x\n  br label %loop\nloop:\n"
+             "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+             "  %more = icmp ult i32 %i, %n\n"
+             "  br i1 %more, label %turn, label %end\nturn:\n"
+             "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
+             "  %a = load i32, ptr %other_y, align 4\n"
+             "  %c = icmp eq i32 %a, 0\n"
+             "  br i1 %c, label %one, label %other\n"
+             "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
+             "", "a way that depends on what may be unset is"},
+        Said{"PartNotSetOfVariables", kParts, "",
+             "a way that depends on what may be unset is"},
+        Said{"BesidesTheMemoryOfACaller",
+             "define i1 @f(i64 %n, ptr %p) {\nentry:\n"
+             "  %x = alloca [4 x i32], align 4\n"
+             "  %y = alloca i32, align 4\n"
+             "  %one_of = select i1 true, ptr %x, ptr %y\n"
+             "  %some = and i64 %n, 3\n"
+             "  %p_at = getelementptr i32, ptr %p, i64 %some\n"
+             "  %x_at = getelementptr i32, ptr %one_of, i64 %some\n"
+             "  %a = load i32, ptr %p_at, align 4\n"
+             "  %b = load i32, ptr %x_at, align 4\n"
+             "  %c = icmp eq i32 %a, %b\n"
+             "  br i1 %c, label %one, label %other\n"
+             "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
+             "", "a way that depends on what may be unset is"},
+        Said{"GivenToTheMemoryOfACaller",
+             "define i1 @f(i64 %n, ptr %p) {\nentry:\n"
+             "  %x = alloca i32, align 4\n"
+             "  %a = load i32, ptr %x, align 4\n  %b = xor i32 %a, 1\n"
+             "  store i32 %b, ptr %p, align 4\n"
+             "  %p_at = getelementptr i32, ptr %p, i64 %n\n"
+             "  %c = load i32, ptr %p_at, align 4\n"
+             "  %d = icmp eq i32 %c, 0\n"
+             "  br i1 %d, label %one, label %other\n"
+             "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
+             "", "a way that depends on what may be unset is"},
+        Said{"GivenToTheMemoryOfACallerBeforeALoop",
+             "define i1 @f(i32 %n, ptr %p) {\nentry:\n"
+             "  %x = alloca i32, align 4\n"
+             "  %a = load i32, ptr %x, align 4\n  %b = xor i32 %a, 1\n"
+             "  store i32 %b, ptr %p, align 4\n  br label %loop\nloop:\n"
+             "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+             "  %more = icmp ult i32 %i, %n\n"
+             "  br i1 %more, label %turn, label %end\nturn:\n"
+             "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
+             "  %c = load i32, ptr %p, align 4\n  %d = icmp eq i32 %c, 0\n"
+             "  br i1 %d, label %one, label %other\n"
+             "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
+             "", "a way that depends on what may be unset is"},
+        Said{"SetInSomeTurns",
+             "define i1 @f(i32 %n) {\nentry:\n  %x = alloca i32, align 4\n"
+             "  br label %loop\nloop:\n"
+             "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+             "  %more = icmp ult i32 %i, %n\n"
+             "  br i1 %more, label %turn, label %end\nturn:\n"
+             "  store i32 %i, ptr %x, align 4\n"
+             "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
+             "  %a = load i32, ptr %x, align 4\n  %c = icmp eq i32 %a, 0\n"
+             "  br i1 %c, label %one, label %other\n"
+             "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
+             "", "a way that depends on what may be unset is"},
+        Said{"CopyOfWhatIsGone",
+             "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+             "define ptr @g() {\nentry:\n  %x = alloca i32, align 4\n"
+             "  store i32 1, ptr %x, align 4\n  ret ptr %x\n}\n"
+             "define i1 @f() {\nentry:\n  %b = alloca i32, align 4\n"
+             "  %p = call ptr @g()\n"
+             "  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %b, "
+             "ptr align 4 %p, i64 4, i1 false)\n  ret i1 true\n}\n",
+             "which is gone"},
+        Said{"CopyNotSet",
+             "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+             "define i1 @f(i64 %n, i1 %a) {\nentry:\n"
+             "  %x = alloca [4 x i32], align 4\n"
+             "  %y = alloca [4 x i32], align 4\n"
+             "  %one_of = select i1 %a, ptr %x, ptr %y\n"
+             "  store i32 1, ptr %x, align 4\n"
+             "  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %y, "
+             "ptr align 4 %x, i64 16, i1 false)\n"
+             "  store i32 2, ptr %x, align 4\n  %some = and i64 %n, 3\n"
+             "  %p = getelementptr i32, ptr %y, i64 %some\n"
+             "  %q = getelementptr i32, ptr %x, i64 %some\n"
+             "  %b = load i32, ptr %p, align 4\n"
+             "  %c = load i32, ptr %q, align 4\n  %d = icmp eq i32 %b, %c\n"
+             "  br i1 %d, label %one, label %other\n"
+             "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
+             "", "a way that depends on what may be unset is"},
+        Said{"LocalThatEnded",
+             "define i1 @f() {\nentry:\n  %x = alloca i32, align 4\n"
+             "  call void @llvm.lifetime.start.p0(ptr %x)\n"
+             "  store i32 3, ptr %x, align 4\n"
+             "  call void @llvm.lifetime.end.p0(ptr %x)\n"
+             "  %a = load i32, ptr %x, align 4\n  %c = icmp eq i32 %a, 0\n"
+             "  br i1 %c, label %one, label %other\n"
+             "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
+             "a way that depends on what nothing set"},
+        Said{"ConstantAtAMultiple",
+             "@table = internal constant [2 x i32] [i32 1, i32 1], align 4\n"
+             "define i1 @f() {\nentry:\n"
+             "  %a = load i32, ptr @table, align 4\n"
+             "  %c = icmp eq i32 %a, 1\n  ret i1 %c\n}\n",
+             "", "a read of 4 bytes at a multiple of 4 is"},
+        Said{"OfAFunctionThatReturned",
+             "define ptr @g() {\nentry:\n  %x = alloca i32, align 4\n"
+             "  store i32 1, ptr %x, align 4\n  ret ptr %x\n}\n"
+             "define i1 @f() {\nentry:\n  %p = call ptr @g()\n"
+             "  %a = load i32, ptr %p, align 4\n  ret i1 true\n}\n",
+             "which is gone"},
+        Said{"OfABlockThatEnded",
+             "define i1 @f() {\nentry:\n  %x = alloca i32, align 4\n"
+             "  call void @llvm.lifetime.start.p0(ptr %x)\n"
+             "  call void @takes(ptr %x)\n"
+             "  call void @llvm.lifetime.end.p0(ptr %x)\n"
+             "  store i32 3, ptr %x, align 4\n  ret i1 true\n}\n",
+             "which is gone"},
+        Said{"OfABlockThatEndedInALoop",
+             "define i1 @f(i32 %n) {\nentry:\n  %x = alloca i32, align 4\n"
+             "  br label %loop\nloop:\n"
+             "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+             "  %more = icmp ult i32 %i, %n\n"
+             "  br i1 %more, label %turn, label %end\nturn:\n"
+             "  call void @llvm.lifetime.start.p0(ptr %x)\n"
+             "  call void @takes(ptr %x)\n"
+             "  call void @llvm.lifetime.end.p0(ptr %x)\n"
+             "  %next = add i32 %i, 1\n  br label %loop\n"
+             "end:\n  store i32 3, ptr %x, align 4\n  ret i1 true\n}\n",
+             "which is gone"},
+        Said{"LocalAtNoMultiple",
+             "define i1 @f() {\nentry:\n  %x = alloca [8 x i8], align 1\n"
+             "  %p = getelementptr i8, ptr %x, i64 1\n"
+             "  store i32 7, ptr %p, align 4\n  ret i1 true\n}\n",
+             "a write of 4 bytes at a multiple of 4"},
+        Said{"VariableAtNoMultiple",
+             "define i1 @f() {\nentry:\n  %v = alloca [8 x i8], align 2\n"
+             "  call void @takes(ptr %v)\n"
+             "  %b = load i32, ptr %v, align 4\n  ret i1 true\n}\n",
+             "a read of 4 bytes at a multiple of 4"},
+        // The two have the same name, depth and size.
+        Said{"AlignedInAnother",
+             "define void @one(i1 %c) {\nentry:\n"
+             "  %v = alloca [8 x i8], align 1\n  call void @takes(ptr %v)\n"
+             "  br i1 %c, label %a, label %b\na:\n  ret void\nb:\n"
+             "  store i32 7, ptr %v, align 4\n  ret void\n}\n"
+             "define void @two() {\nentry:\n  %v = alloca [8 x i8], align 16\n"
+             "  call void @takes(ptr %v)\n  ret void\n}\n"
+             "define i1 @f(i1 %c) {\nentry:\n  call void @one(i1 %c)\n"
+             "  call void @two()\n  ret i1 true\n}\n",
+             "a write of 4 bytes at a multiple of 4"},
+        Said{"CallOfNull",
+             "define i1 @f() {\nentry:\n  call void null()\n"
+             "  ret i1 true\n}\n",
+             "a call of a pointer"},
+        Said{"CallOfGiven",
+             "define i1 @f(ptr %g) {\nentry:\n  call void %g()\n"
+             "  ret i1 true\n}\n",
+             "", "a call of a pointer is"},
+        Said{"MemberPastTheEnd",
+             "%struct.big = type { [100 x i32], i32 }\n"
+             "define i1 @f() {\nentry:\n  %x = alloca i32, align 4\n"
+             "  call void @takes(ptr %x)\n"
+             "  %q = getelementptr inbounds %struct.big, ptr %x, i32 0, i32 1\n"
+             "  ret i1 true\n}\n",
+             "an address in &0:x"}),
+    [](const auto &each) { return std::string(each.param.name); });
+
+TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
+  std::string program = Program("  %b = add nsw i64 %a, 9\n");
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f\nrequires f few"));
+  absl::Status status = absl::InternalError("not run");
+  for (int left = 0; !status.ok(); ++left) {
+    FailingSolver solver(left);
+    status = Prove(program, spec, solver, {}).status();
+    if (!status.ok()) EXPECT_THAT(absl::StrCat(status), HasSubstr("no solver"));
+    // It needs as many as it asks for, not one less.
+    if (status.ok()) EXPECT_EQ(solver.left(), 0);
+  }
+}
+
+struct Wrong {
+  std::string_view spec;
+  std::string_view why;
+  std::string_view program = kCounts;
+};
+
+class WrongTest : public testing::TestWithParam<Wrong> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WrongTest, IsAnError) {
+  absl::StatusOr<Report> report =
+      ProveText(GetParam().program, GetParam().spec);
+  EXPECT_THAT(absl::StrCat(report.status()), HasSubstr(GetParam().why));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, WrongTest,
+    testing::Values(Wrong{"true counts_all\nentry count", "either"},
+                    Wrong{"true count", "count is no property"},
+                    Wrong{"true nothing", "no function nothing"},
+                    Wrong{"true outside", "no function outside"},
+                    Wrong{"true nothing_returned", "it returns no bool"},
+                    Wrong{"true f", "the instruction what",
+                          "define i1 @f() {\nentry:\n  what\n}\n"},
+                    Wrong{"true again", "again may call itself"},
+                    Wrong{"true counts_all\ncase count 0 1",
+                          "count is followed into"},
+                    Wrong{"true counts_all\nrequires count below",
+                          "count is followed into"}));
+
+}  // namespace
+}  // namespace bedrock

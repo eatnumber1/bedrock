@@ -46,6 +46,7 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/samples/before.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/now.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/predicates.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
+| `bedrock/equivalence/samples/property.c` | `(no coverage record)` | no program runs it: a test proves its text in LLVM's language |
 | `bedrock/proof/planted_proof_main.cc` | `bedrock::ReadEnvironment()` | a process can read its own /proc/self/environ |
 | `tools/own_mistakes/own_mistakes_main.cc` | `ReadEnvironment()` | a process can read its own /proc/self/environ |
 | `tools/own_mistakes/own_mistakes_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |

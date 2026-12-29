@@ -305,6 +305,11 @@ struct Place {
   std::vector<size_t> order = {};
   // By field: whether it may differ in any way.
   std::vector<bool> any = {};
+  // Where a property is proven: what nothing has set on some way here, whether
+  // that may be so of a part of the memory, and what has ended.
+  absl::btree_set<Slot> unset = {};
+  UnsetIn unset_in = UnsetIn::kNone;
+  absl::btree_set<TermRef> gone = {};
 };
 
 // A predicate that is taken to hold where a way begins.
@@ -339,6 +344,9 @@ class FunctionCheck : public Oracle {
   void Fails(const Machine &machine, std::string_view what) override {
     Fail(Runner::Place(machine), what);
   }
+  void TakesForGranted(const Machine &machine, std::string_view what) override {
+    report_.granted.insert(absl::StrCat(Runner::Place(machine), ": ", what));
+  }
   absl::StatusOr<TermRef> Learn(Path &path, size_t field,
                                 TermRef value) override;
 
@@ -356,6 +364,13 @@ class FunctionCheck : public Oracle {
   absl::Status Both(Machine before, Machine now, Path path);
   absl::Status Meet(const Machine &before, const Event &old_event, Machine now,
                     Path path, const Event &event);
+  // Drops the registers that no later step reads: they are no part of a place.
+  absl::Status KeepRead(Machine &machine);
+  // How the value of `slot` is called where a proof goes on from `place`.
+  static std::string HintOf(const Place &place, const Slot &slot,
+                            Version version);
+  // Adds what `machine` has not set at `place`, and whether that was more.
+  bool AddUnset(Place &place, const Machine &machine);
   absl::Status Arrive(const Machine &before, const Machine &now,
                       const Path &path, const std::string &name);
   absl::Status CallBoth(Machine before, const Event &old_event, Machine now,
@@ -1370,35 +1385,56 @@ size_t FunctionCheck::OrderOf(const Function &function, size_t block) {
                              found->second.begin());
 }
 
+bool FunctionCheck::AddUnset(Place &place, const Machine &machine) {
+  if (program_.spec().proved.empty()) return false;
+  bool is_more = false;
+  for (const Slot &slot : Slots(machine)) {
+    TermRef value = Read(machine, slot);
+    Unset unset = slot.width == 0 ? UnsetOfMemory(value) : FindUnset(value);
+    if (unset != Unset::kNo && place.unset.insert(slot).second) is_more = true;
+  }
+  if (UnsetIn in = FindUnsetIn(machine.memory); in > place.unset_in) {
+    place.unset_in = in;
+    is_more = true;
+  }
+  for (TermRef variable : machine.gone) {
+    if (place.gone.insert(variable).second) is_more = true;
+  }
+  return is_more;
+}
+
+absl::Status FunctionCheck::KeepRead(Machine &machine) {
+  Frame &frame = machine.frames.back();
+  absl::btree_set<std::string> live =
+      runner_.Live(*frame.function, frame.block);
+  for (const Instruction &instruction :
+       frame.function->blocks[frame.block].instructions) {
+    if (instruction.code == Code::kPhi) live.insert(instruction.result);
+  }
+  absl::erase_if(frame.registers, [&](const auto &entry) {
+    return !live.contains(entry.first) &&
+           !IsVariable(program_, frame, entry.first);
+  });
+  for (Frame &each : machine.frames) {
+    absl::erase_if(each.registers, [&](const auto &entry) {
+      return &each != &frame && runner_.IsOfField(entry.second) &&
+             !IsReadAfter(each, entry.first);
+    });
+    if (absl::c_any_of(each.registers, [&](const auto &entry) {
+          return runner_.IsOfField(entry.second);
+        })) {
+      return UnimplementedErrorBuilder()
+             << "the address of a field goes further";
+    }
+    if (&each != &frame) runner_.KeepLive(each);
+  }
+  return absl::OkStatus();
+}
+
 absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
                                    const Path &path, const std::string &name) {
   std::array machines = {before, now};
-  // What no later step reads is no part of a place.
-  for (Machine &machine : machines) {
-    Frame &frame = machine.frames.back();
-    absl::btree_set<std::string> live =
-        runner_.Live(*frame.function, frame.block);
-    for (const Instruction &instruction :
-         frame.function->blocks[frame.block].instructions) {
-      if (instruction.code == Code::kPhi) live.insert(instruction.result);
-    }
-    absl::erase_if(frame.registers, [&](const auto &entry) {
-      return !live.contains(entry.first) &&
-             !IsVariable(program_, frame, entry.first);
-    });
-    for (Frame &each : machine.frames) {
-      absl::erase_if(each.registers, [&](const auto &entry) {
-        return &each != &frame && runner_.IsOfField(entry.second) &&
-               !IsReadAfter(each, entry.first);
-      });
-      if (absl::c_any_of(each.registers, [&](const auto &entry) {
-            return runner_.IsOfField(entry.second);
-          })) {
-        return UnimplementedErrorBuilder()
-               << "the address of a field goes further";
-      }
-    }
-  }
+  for (Machine &machine : machines) RETURN_IF_ERROR(KeepRead(machine));
   ASSIGN_OR_RETURN(bool same_memory, SameEffects(path, before, now));
   if (!same_memory) {
     Fail(name, "the memory differs");
@@ -1407,13 +1443,15 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
   const Frame &last = before.frames.back();
   report_.stops.emplace(last.function->name,
                         last.function->blocks[last.block].name);
-  for (const Assumed &predicate : AssumedAt(before)) {
+  // As the proof goes on from here with what is left in them.
+  const Machine &left = machines[kBefore];
+  for (const Assumed &predicate : AssumedAt(left)) {
     if (predicate.follows) continue;
     ASSIGN_OR_RETURN(const Function *function, FindPredicate(predicate.name));
     ASSIGN_OR_RETURN(std::vector<TermRef> given,
-                     runner_.ArgumentsOf(before, *function));
+                     runner_.ArgumentsOf(left, *function));
     ASSIGN_OR_RETURN(bool holds,
-                     Holds(before, path, *function, std::move(given)));
+                     Holds(left, path, *function, std::move(given)));
     if (!holds) {
       Fail(name, absl::StrCat(predicate.name, " does not hold, from ", at_));
       return absl::OkStatus();
@@ -1533,6 +1571,7 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
     }
     place.field_facts = std::move(kept_of_fields);
   }
+  weaker = AddUnset(place, left) || weaker;
   for (size_t i = 0; i < place.any.size(); ++i) {
     if (place.any[i]) {
       weaker = KeepSame(place, i, machines) || weaker;
@@ -1554,15 +1593,28 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
   return absl::OkStatus();
 }
 
+std::string FunctionCheck::HintOf(const Place &place, const Slot &slot,
+                                  Version version) {
+  // Not certain, as another way here may have set it.
+  if (place.unset.contains(slot)) return std::string(kPerhapsUndefined);
+  return absl::StrCat(slot.name, "@", version == kBefore ? "old" : "new");
+}
+
+std::string_view NameOfMemory(UnsetIn unset) {
+  if (unset == UnsetIn::kNone) return "memory";
+  return unset == UnsetIn::kStack ? kUnsetStack : kPerhapsUndefined;
+}
+
 absl::Status FunctionCheck::From(const std::string &name) {
   at_ = name;
   const Place &place = places_.at(name);
   Path path;
-  TermRef memory = terms_.FreshMemory("memory");
+  TermRef memory = terms_.FreshMemory(NameOfMemory(place.unset_in));
   std::array<Machine, 2> machines = {
       Machine{.version = kBefore,
               .frames = place.frames[kBefore],
-              .memory = memory},
+              .memory = memory,
+              .gone = place.gone},
       Machine{.version = kNow, .frames = place.frames[kNow], .memory = memory}};
   auto write = [&](Machine &machine, const Slot &slot, TermRef value) {
     Frame &frame = machine.frames[slot.frame];
@@ -1612,8 +1664,7 @@ absl::Status FunctionCheck::From(const std::string &name) {
           return UnimplementedErrorBuilder()
                  << "the address of a part of a variable goes further";
         }
-        std::string hint = absl::StrCat(
-            slot.name, "@", machine.version == kBefore ? "old" : "new");
+        std::string hint = HintOf(place, slot, machine.version);
         value = slot.width == 0 ? terms_.FreshMemory(hint)
                                 : terms_.FreshSymbol(slot.width, hint);
       }
@@ -2269,6 +2320,14 @@ namespace {
 
 // Fails for what is said of a block where no proof ever stops: nothing checked
 // it, and nothing used it.
+void AddGranted(Report &report) {
+  for (const FunctionReport &function : report.functions) {
+    for (const std::string &granted : function.granted) {
+      report.assumptions.push_back(absl::StrCat(granted, " is defined"));
+    }
+  }
+}
+
 void AddUnused(const Spec &spec, Report &report) {
   absl::btree_set<std::pair<std::string, std::string>> stops;
   for (const FunctionReport &function : report.functions) {
@@ -2374,6 +2433,7 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
   if (!options.only.has_value()) AddUnused(spec, report);
   report.differences = DifferencesOf(program);
   report.assumptions = AssumptionsOf(spec, entries, reached);
+  AddGranted(report);
   return report;
 }
 

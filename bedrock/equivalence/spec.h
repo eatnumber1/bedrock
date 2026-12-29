@@ -65,6 +65,9 @@ struct Case {
 struct Spec {
   // The functions that other programs call.
   std::vector<std::string> entries = {};
+  // Those of a single program that return true whenever they return, with
+  // nothing undefined on the way (property.h).
+  std::vector<std::string> proved = {};
   // Of functions and constants with two names: the new one's old name.
   absl::btree_map<std::string, std::string> old_names = {};
   // Functions that are followed into, with the functions in whose proofs they
@@ -97,6 +100,8 @@ struct Spec {
 
 // One line for each thing, as in README.md, "The specification".
 absl::StatusOr<Spec> ParseSpec(std::string_view text);
+// The same, of what compares two programs and so has no properties.
+absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text);
 
 // The predicates that `spec` has a line for.
 std::vector<std::string> PredicatesOf(const Spec &spec);
