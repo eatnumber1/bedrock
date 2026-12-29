@@ -14,6 +14,7 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -56,12 +57,12 @@ Held *g_held = nullptr;
 // sqlite3_syscall_ptr is SQLite's generic function pointer type: its table
 // holds each call as one, and os_unix.c casts it back to the call's type.
 template <typename Call>
-Call Own(sqlite3_syscall_ptr call) {
+Call Own(sqlite3_syscall_ptr call ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   return reinterpret_cast<Call>(call);
 }
 
 template <typename Call>
-sqlite3_syscall_ptr Generic(Call call) {
+sqlite3_syscall_ptr Generic(Call call ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   return reinterpret_cast<sqlite3_syscall_ptr>(call);
 }
 

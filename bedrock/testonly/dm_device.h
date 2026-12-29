@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -120,7 +121,9 @@ class DmDevice {
   // Removes the device; nothing may have it open.
   absl::Status Remove() { return Call<DM_DEV_REMOVE>(0).status(); }
 
-  const std::string &path() const { return path_; }
+  const std::string &path() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return path_;
+  }
 
  private:
   // chosen: room for a flakey table's parameters.

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "absl/base/attributes.h"
 #include "absl/base/optimization.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/synchronization/mutex.h"
@@ -46,13 +47,21 @@ class Sharded {
 
   // The one of `key`. Keys with a pattern, such as addresses or numbers that
   // count up, are spread over all of them.
-  Shard &Of(uint64_t key) { return shards_.at(IndexOf(key)); }
-  const Shard &Of(uint64_t key) const { return shards_.at(IndexOf(key)); }
+  Shard &Of(uint64_t key) ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return shards_.at(IndexOf(key));
+  }
+  const Shard &Of(uint64_t key) const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return shards_.at(IndexOf(key));
+  }
 
   // The one at `index`, modulo kShards, for a caller that has its own way to
   // spread them, such as by CPU.
-  Shard &At(size_t index) { return shards_.at(index % kShards); }
-  const Shard &At(size_t index) const { return shards_.at(index % kShards); }
+  Shard &At(size_t index) ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return shards_.at(index % kShards);
+  }
+  const Shard &At(size_t index) const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return shards_.at(index % kShards);
+  }
 
  private:
   static size_t IndexOf(uint64_t key) {

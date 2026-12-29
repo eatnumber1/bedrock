@@ -89,7 +89,9 @@ class BorrowedFd {
   BorrowedFd(BorrowedFd &&) = delete;
   BorrowedFd &operator=(BorrowedFd &&) = delete;
 
-  const FileDescriptor &get() const { return fd_; }
+  const FileDescriptor &get() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return fd_;
+  }
 
  private:
   FileDescriptor fd_;

@@ -80,7 +80,10 @@ class BackingAccess {
   static BackingFd Wrap(FileDescriptor fd) { return BackingFd(std::move(fd)); }
 
   // The FileDescriptor inside, which the BackingFd keeps owning.
-  static const FileDescriptor &Get(const BackingFd &fd) { return fd.fd_; }
+  static const FileDescriptor &Get(
+      const BackingFd &fd ABSL_ATTRIBUTE_LIFETIME_BOUND) {
+    return fd.fd_;
+  }
 
   // The FileDescriptor inside, which the BackingFd stops owning. The caller
   // passes it by std::move.

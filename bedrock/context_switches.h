@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <utility>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
@@ -38,7 +39,9 @@ class ContextSwitches final {
   absl::StatusOr<bool> Await() const;
 
  private:
-  ContextSwitches(FileDescriptor event, void *absl_nonnull buffer, size_t size)
+  ContextSwitches(FileDescriptor event,
+                  void *absl_nonnull buffer ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                  size_t size)
       : event_(std::move(event)), buffer_(buffer), size_(size) {}
 
   FileDescriptor event_;

@@ -6,6 +6,7 @@
 #include <string_view>
 #include <type_traits>
 
+#include "absl/base/attributes.h"
 #include "absl/base/optimization.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
@@ -52,7 +53,7 @@ inline constexpr bool kIsScopedEnum = IsScopedEnum<T>::value;
 template <typename T, typename = std::enable_if_t<
                           !std::is_same_v<std::decay_t<T>, std::nullptr_t> &&
                           !kIsScopedEnum<T>>>
-const T &RetCheckStreamable(const T &value) {
+const T &RetCheckStreamable(const T &value ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   return value;
 }
 

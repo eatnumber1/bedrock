@@ -18,6 +18,7 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/base/attributes.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/log/check.h"
@@ -252,7 +253,8 @@ TEST(SqliteFilesAtTest, TheRootCanBeTheHeldDirectory) {
 // one is registered again, as the default, after.
 class UnixVfsReplaced {
  public:
-  explicit UnixVfsReplaced(sqlite3_vfs *absl_nullable fake)
+  explicit UnixVfsReplaced(
+      sqlite3_vfs *absl_nullable fake ABSL_ATTRIBUTE_LIFETIME_BOUND)
       : real_(sqlite3_vfs_find("unix")), fake_(fake) {
     if (real_ != nullptr) sqlite3_vfs_unregister(real_);
     if (fake_ != nullptr) sqlite3_vfs_register(fake_, /*makeDflt=*/1);

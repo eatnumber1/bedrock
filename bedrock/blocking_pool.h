@@ -21,6 +21,7 @@
 #include <string>
 #include <utility>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_map.h"
@@ -166,7 +167,8 @@ class BlockingPool {
   Worker *absl_nullable TakeBestFor(int cpu)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
   // The one of the two lists that `worker` sleeps in.
-  Workers &IdleLike(const Worker &worker) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+  Workers &IdleLike(const Worker &worker) ABSL_ATTRIBUTE_LIFETIME_BOUND
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
   // Waits for WakeOne. False when the thread has slept for long enough to end.
   bool WaitUntilWoken(Worker &worker) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
   // `worker` is no longer on its way, if it was.

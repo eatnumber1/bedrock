@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -326,8 +327,8 @@ absl::Status EndWithChild(Streams &streams) {
 }
 
 // `fd` if it is to be polled, else none (poll ignores it).
-absl::optional_ref<const FileDescriptor> Watched(bool active,
-                                                 const FileDescriptor &fd) {
+absl::optional_ref<const FileDescriptor> Watched(
+    bool active, const FileDescriptor &fd ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   if (active) return fd;
   return {};
 }

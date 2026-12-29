@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/log/scoped_mock_log.h"
@@ -793,7 +794,9 @@ class BlockedSigterm {
   BlockedSigterm &operator=(const BlockedSigterm &) = delete;
   BlockedSigterm(BlockedSigterm &&) = delete;
   BlockedSigterm &operator=(BlockedSigterm &&) = delete;
-  const FileDescriptor *signals() const { return &signals_; }
+  const FileDescriptor *signals() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return &signals_;
+  }
   // Pends the signal, as if it had come to this process while no child ran.
   static void Send() {
     EXPECT_THAT(syscalls::kill(syscalls::getpid(), SIGTERM), IsOk());

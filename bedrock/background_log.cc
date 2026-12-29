@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/log_severity.h"
 #include "absl/base/nullability.h"
 #include "absl/base/thread_annotations.h"
@@ -32,7 +33,8 @@ namespace bedrock {
 namespace {
 
 // Gives what could not be written.
-std::string_view WriteAll(const FileDescriptor &to, std::string_view text) {
+std::string_view WriteAll(const FileDescriptor &to,
+                          std::string_view text ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   while (!text.empty()) {
     absl::StatusOr<size_t> wrote =
         syscalls::write(to, text.data(), text.size());

@@ -44,6 +44,8 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/attributes.h"
+
 namespace bedrock {
 
 // When a wrapper that never fired is a failure.
@@ -62,7 +64,8 @@ enum class WrapperScope {
 struct WrapperCalls {
   // `where` is the place of the counter: the wrapper, in a failure's report.
   constexpr WrapperCalls(
-      WrapperScope scope_in, std::string_view reason_in,
+      WrapperScope scope_in,
+      std::string_view reason_in ABSL_ATTRIBUTE_LIFETIME_BOUND,
       std::source_location where_in = std::source_location::current())
       : scope(scope_in), reason(reason_in), where(where_in) {}
 
