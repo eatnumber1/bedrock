@@ -1365,6 +1365,69 @@ TEST(SolverTest, WhatIsTooHardIsUnknown) {
   EXPECT_EQ(answer, Answer::kUnknown);
 }
 
+constexpr auto kDivisions = std::to_array<std::pair<Op, Op>>(
+    {{Op::kUnsignedDivide, Op::kUnsignedRemainder},
+     {Op::kSignedDivide, Op::kSignedRemainder}});
+
+// Bit by bit it is unknown, as above.
+TEST(SolverTest, WhatADivisionMeansIsKnown) {
+  constexpr uint64_t kPart = 1000;
+  Solver solver(Z3_PATH);
+  for (auto [divide, remainder] : kDivisions) {
+    Terms terms;
+    TermRef all = terms.Symbol(kAddress, "all");
+    TermRef part = terms.Constant(kAddress, kPart);
+    TermRef sum =
+        terms.Add(terms.Multiply(terms.Binary(divide, all, part), part),
+                  terms.Binary(remainder, all, part));
+    EXPECT_THAT(
+        solver.Ask(Question({}, terms.Equal(sum, all), {}), Effort::kShort),
+        IsOkAndHolds(Answer::kHolds));
+    EXPECT_THAT(
+        solver.Ask(
+            Question({}, terms.Equal(terms.AddConstant(sum, 1), all), {}),
+            Effort::kShort),
+        IsOkAndHolds(Answer::kFails));
+  }
+}
+
+// The solver is told what a division means, not that it is one.
+TEST(SolverTest, ADivisionGivesWhatItGivesInCpp) {
+  constexpr int kWidth = 8;
+  constexpr auto kNumbers = std::to_array<uint8_t>({0, 1, 7, 127, 128, 255});
+  Terms terms;
+  Solver solver(Z3_PATH);
+  TermRef all = terms.Symbol(kWidth, "all");
+  for (uint8_t by : kNumbers) {
+    if (by == 0) continue;
+    for (uint8_t a : kNumbers) {
+      auto is = [&](Op op, int result) {
+        return terms.Equal(
+            terms.Binary(op, all, terms.Constant(kWidth, by)),
+            terms.Constant(kWidth, static_cast<uint8_t>(result)));
+      };
+      auto signed_a = static_cast<int8_t>(a);
+      auto signed_by = static_cast<int8_t>(by);
+      TermRef each = terms.Both(
+          terms.Both(is(Op::kUnsignedDivide, a / by),
+                     is(Op::kUnsignedRemainder, a % by)),
+          terms.Both(is(Op::kSignedDivide, signed_a / signed_by),
+                     is(Op::kSignedRemainder, signed_a % signed_by)));
+      std::vector<TermRef> facts = {
+          terms.Equal(all, terms.Constant(kWidth, a))};
+      auto answer_to = [&](TermRef goal) {
+        return solver.Ask(Question(facts, goal, {}), Effort::kShort);
+      };
+      EXPECT_THAT(answer_to(each), IsOkAndHolds(Answer::kHolds))
+          << static_cast<int>(a) << " by " << static_cast<int>(by);
+      // Else anything would be proven.
+      facts.push_back(each);
+      EXPECT_THAT(answer_to(terms.Bool(false)), IsOkAndHolds(Answer::kFails))
+          << static_cast<int>(a) << " by " << static_cast<int>(by);
+    }
+  }
+}
+
 TEST(SolverTest, WhatIsNoQuestionIsAnError) {
   Solver solver(Z3_PATH);
   EXPECT_THAT(absl::StrCat(solver.Ask("(nonsense)", Effort::kShort).status()),
