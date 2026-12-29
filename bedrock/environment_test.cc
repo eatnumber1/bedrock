@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Tests of the environment: the wrappers of bedrock/syscalls.h that share a
-// mutex, and the map of them all.
+// Tests of the environment: the wrappers of bedrock/syscalls_environment.h
+// that share a mutex, and the map of them all.
 //
 // No proof: tried none with crux-llvm, which has no stand-in for the
 // environment of glibc, whose own setenv(3) and getenv(3) these tests are
@@ -15,9 +15,10 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/environment_entries.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
-#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -52,7 +53,7 @@ TEST(EnvironmentTest, ANameThatCannotBeOneIsEinval) {
 // does not show.
 TEST(EnvironmentTest, TheMapHasWhatWasSetSinceTheStart) {
   ASSERT_THAT(syscalls::setenv(kName, "a=b", /*overwrite=*/true), IsOk());
-  EXPECT_THAT(syscalls::environ(), Contains(absl::StrCat(kName, "=a=b")));
+  EXPECT_THAT(EnvironmentEntries(), Contains(absl::StrCat(kName, "=a=b")));
   EXPECT_THAT(CallersEnvironment(), Contains(absl::StrCat(kName, "=a=b")));
   auto with = ReadEnvironment();
   ASSERT_TRUE(with.contains(kName));

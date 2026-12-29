@@ -3,6 +3,7 @@
 
 #include "bedrock/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "bedrock/ioctl_requests.h"           // IWYU pragma: keep
+#include "bedrock/syscalls_environment.h"
 
 // include-cleaner attributes ENOTBLK to this header, not <cerrno>.
 #include <asm-generic/errno-base.h>

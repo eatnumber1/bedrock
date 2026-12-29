@@ -20,6 +20,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"

@@ -41,7 +41,6 @@
 #include <sys/xattr.h>
 #include <unistd.h>
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cerrno>
@@ -50,7 +49,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <span>
@@ -59,14 +57,12 @@
 #include <utility>
 #include <vector>
 
-#include "absl/base/no_destructor.h"
 #include "absl/container/fixed_array.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "bedrock/capability_set.h"
 #include "bedrock/clock_reading.h"
@@ -723,67 +719,6 @@ absl::StatusOr<std::string> getcwd() {
   std::string result(cwd);
   ::free(cwd);
   return result;
-}
-
-namespace {
-
-// Held by every use of the environment (getenv and its kind in syscalls.h).
-absl::Mutex &EnvironmentMutex() {
-  static absl::NoDestructor<absl::Mutex> mutex;
-  return *mutex;
-}
-
-}  // namespace
-
-std::optional<std::string> getenv(std::string_view name) {
-  std::string name_str(name);
-  absl::MutexLock lock(EnvironmentMutex());
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): every user holds the mutex.
-  const char *value = ::getenv(name_str.c_str());
-  if (value == nullptr) return std::nullopt;
-  return value;
-}
-
-absl::Status setenv(std::string_view name, std::string_view value,
-                    bool overwrite) {
-  std::string name_str(name);
-  std::string value_str(value);
-  absl::MutexLock lock(EnvironmentMutex());
-  // Every user of the environment holds the mutex, and include-cleaner looks
-  // for this POSIX function in <stdlib.h>, not <cstdlib>.
-  // NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
-  if (::setenv(name_str.c_str(), value_str.c_str(), overwrite ? 1 : 0) == -1) {
-    return ErrnoToStatus(errno,
-                         absl::StrCat("setenv(", EscapeBytes(name), ")"));
-  }
-  return absl::OkStatus();
-}
-
-absl::Status unsetenv(std::string_view name) {
-  std::string name_str(name);
-  absl::MutexLock lock(EnvironmentMutex());
-  // Every user of the environment holds the mutex, and include-cleaner looks
-  // for this POSIX function in <stdlib.h>, not <cstdlib>.
-  // NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
-  if (::unsetenv(name_str.c_str()) == -1) {
-    return ErrnoToStatus(errno,
-                         absl::StrCat("unsetenv(", EscapeBytes(name), ")"));
-  }
-  return absl::OkStatus();
-}
-
-std::vector<std::string> environ() {
-  std::vector<std::string> entries;
-  absl::MutexLock lock(EnvironmentMutex());
-  char **const first = ::environ;
-  if (first == nullptr) return entries;
-  // A null-ended array with no count: ranges::find walks it to the null.
-  auto count = std::distance(
-      first, std::ranges::find(first, std::unreachable_sentinel, nullptr));
-  for (const char *entry : SpanOf(first, static_cast<size_t>(count))) {
-    entries.emplace_back(entry);
-  }
-  return entries;
 }
 
 absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> socketpair(

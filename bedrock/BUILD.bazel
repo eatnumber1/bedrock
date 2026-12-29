@@ -179,8 +179,23 @@ cc_library(
     hdrs = ["environment.h"],
     visibility = ["//visibility:public"],
     deps = [
-        ":syscalls",
+        ":environment_entries",
         "@absl//absl/container:flat_hash_map",
+    ],
+)
+
+# environ(7) and the mutex of its users, apart from getenv(3) and its kind
+# (:syscalls_environment): :subprocess needs no more, so a program that may read
+# no variable links none of those.
+cc_library(
+    name = "environment_entries",
+    srcs = ["environment_entries.cc"],
+    hdrs = ["environment_entries.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":span_of",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/synchronization",
     ],
 )
 
@@ -465,6 +480,7 @@ cc_library(
     hdrs = ["subprocess.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":environment_entries",
         ":status",
         ":syscalls",
         ":syscalls_process",
@@ -510,7 +526,6 @@ cc_library(
         ":span_of",
         ":status",
         "@absl//absl/base:core_headers",
-        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/container:fixed_array",
@@ -521,7 +536,6 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/synchronization",
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
     ],
@@ -590,6 +604,22 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+# The wrappers of getenv(3), setenv(3) and unsetenv(3).
+cc_library(
+    name = "syscalls_environment",
+    srcs = ["syscalls_environment.cc"],
+    hdrs = ["syscalls_environment.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":environment_entries",
+        ":escape",
+        ":status",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+        "@absl//absl/synchronization",
     ],
 )
 
@@ -704,9 +734,10 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//bedrock:environment",
+        "//bedrock:environment_entries",
         "//bedrock:status",
         "//bedrock:subprocess",
-        "//bedrock:syscalls",
+        "//bedrock:syscalls_environment",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
@@ -885,6 +916,7 @@ wrapped_cc_test(
         "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
+        "//bedrock:syscalls_environment",
         "//bedrock:syscalls_process",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",

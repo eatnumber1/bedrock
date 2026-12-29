@@ -24,6 +24,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "gtest/gtest.h"
 
 // The linker defines these for a section named like a C identifier, around

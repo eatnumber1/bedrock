@@ -36,6 +36,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
+#include "bedrock/environment_entries.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
@@ -78,7 +79,7 @@ constexpr int kNotRedirected = 126;
 absl::StatusOr<std::vector<std::string>> ChildEnvironment(
     const ProgramSetting &setting) {
   std::vector<std::string> entries;
-  if (!setting.replace_environment) entries = syscalls::environ();
+  if (!setting.replace_environment) entries = EnvironmentEntries();
   for (const auto &[name, value] : setting.environment) {
     if (name.empty() ||
         name.find_first_of(std::string_view("=\0", 2)) != std::string::npos) {
@@ -476,7 +477,7 @@ absl::Status Watch(int child, const ProgramSetting &setting,
 
 }  // namespace
 
-std::vector<std::string> CallersEnvironment() { return syscalls::environ(); }
+std::vector<std::string> CallersEnvironment() { return EnvironmentEntries(); }
 
 absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                                       std::span<const std::string> argv,
