@@ -568,7 +568,8 @@ empty string (`switched_mistakes.h` has the kinds). It does not think of every
 mistake, so it also refuses tests that are no duplicates: on 13 changes of
 2026-12, it refused 35 of 184 new cases. The line `Catches:` of a commit's
 message names such a mistake, in any file that the test uses and that is no
-test.
+test. The line also says which kind was added to the program for it, or why it
+is of no kind, so that the program refuses fewer good tests with time.
 
 Another project runs `@bedrock//tools/own_mistakes` the same way, with its own
 Bazel at the end if it has one: `-- tools/bazel`.

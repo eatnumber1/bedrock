@@ -2,7 +2,7 @@
 // The line of a commit message by which an author shows that a new test is no
 // duplicate, with a mistake that the program did not think of:
 //
-//   Catches: SUITE.CASE in FILE: `OLD` becomes `NEW`
+//   Catches: SUITE.CASE in FILE: `OLD` becomes `NEW`; kind: KIND
 //
 // It may go on in lines that are indented.
 #ifndef BEDROCK_TOOLS_OWN_MISTAKES_CATCHES_LINES_H_

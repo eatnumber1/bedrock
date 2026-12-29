@@ -49,7 +49,7 @@ absl::StatusOr<int> Judge(const std::string &base,
         "%s of %s %s; fix: merge it into another case, delete it if a proof "
         "catches the same, or name a mistake that it alone catches, in the "
         "last paragraph of the commit's message: "
-        "`Catches: %s in FILE: `OLD` becomes `NEW``; see "
+        "`Catches: %s in FILE: `OLD` becomes `NEW`; kind: WHAT`; see "
         "docs/rules/style/test-each-behaviour-one-way.md\n",
         each.test, each.target,
         each.caught == 0
