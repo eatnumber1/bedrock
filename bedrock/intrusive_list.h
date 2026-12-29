@@ -17,7 +17,7 @@ struct ListLinks {
 // Objects of others in the order in which they were added. The list is made of
 // the member `kLinks` of each, so it allocates nothing, and an object is in one
 // list at most and stays where it is meanwhile.
-// bedrock/list_proof/intrusive_list_test.cc proves it.
+// bedrock/list_proof proves it, for any number of objects.
 template <typename T, ListLinks<T> T::*kLinks>
 class IntrusiveList {
  public:

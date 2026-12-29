@@ -94,7 +94,7 @@ bool ShouldStart(const Unknown &unknown, const Running &running,
 // Not covered: more of them. Those that run are a count and a sum, which are
 // compared with limits that may be anything. Of those that wait only the first
 // of each list is looked at, which
-// bedrock/list_proof/intrusive_list_test.cc proves to be the oldest.
+// bedrock/list_proof proves to be the oldest.
 //
 // The loop gives crux an order of tasks that is known, where it would otherwise
 // carry every pointer as a choice.

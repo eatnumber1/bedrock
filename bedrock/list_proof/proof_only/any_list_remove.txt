@@ -1,0 +1,53 @@
+# Of any_list.cc: what Remove keeps of a list of any objects.
+# shrink-only: no
+true RemoveKeepsEnds
+requires RemoveKeepsEnds AreThereOne
+requires RemoveKeepsEnds ObjectHasBool
+requires RemoveKeepsEnds PreviousHasBool
+requires RemoveKeepsEnds NextHasBool
+requires RemoveKeepsEnds FirstHasBool
+requires RemoveKeepsEnds LastHasBool
+requires RemoveKeepsEnds ListHasEnds
+requires RemoveKeepsEnds ObjectIsLinked
+true RemoveKeepsBetween
+requires RemoveKeepsBetween AreThere
+requires RemoveKeepsBetween ObjectHasBool
+requires RemoveKeepsBetween XHasBool
+requires RemoveKeepsBetween AreTwo
+requires RemoveKeepsBetween ObjectIsLinked
+requires RemoveKeepsBetween XIsLinked
+requires RemoveKeepsBetween AreXAndObjectInOrder
+true RemoveKeepsPrevious
+requires RemoveKeepsPrevious AreThere
+requires RemoveKeepsPrevious ObjectHasBool
+requires RemoveKeepsPrevious XHasBool
+requires RemoveKeepsPrevious PreviousHasBool
+requires RemoveKeepsPrevious PreviousOfXHasBool
+requires RemoveKeepsPrevious AreTwo
+requires RemoveKeepsPrevious ObjectIsAfter
+requires RemoveKeepsPrevious ObjectIsBefore
+requires RemoveKeepsPrevious XIsAfter
+true RemoveKeepsNext
+requires RemoveKeepsNext AreThere
+requires RemoveKeepsNext ObjectHasBool
+requires RemoveKeepsNext XHasBool
+requires RemoveKeepsNext NextHasBool
+requires RemoveKeepsNext NextOfXHasBool
+requires RemoveKeepsNext AreTwo
+requires RemoveKeepsNext ObjectIsAfter
+requires RemoveKeepsNext ObjectIsBefore
+requires RemoveKeepsNext XIsBefore
+true RemoveKeepsOrder
+requires RemoveKeepsOrder AreThere
+requires RemoveKeepsOrder ObjectHasBool
+requires RemoveKeepsOrder XHasBool
+requires RemoveKeepsOrder YHasBool
+requires RemoveKeepsOrder YIsThere
+requires RemoveKeepsOrder AreTwo
+requires RemoveKeepsOrder ObjectIsAfter
+requires RemoveKeepsOrder ObjectIsBefore
+requires RemoveKeepsOrder XIsBefore
+requires RemoveKeepsOrder YIsAfter
+requires RemoveKeepsOrder AreXAndYInOrder
+requires RemoveKeepsOrder AreObjectAndYInOrder
+requires RemoveKeepsOrder AreObjectAndXInOrder
