@@ -4,8 +4,6 @@
 
 ## agents
 
-- [Run in your lane](/docs/rules/agents/cd-into-lane.md): An agent must run each
-  command in the lane of the agent. When: You run a command in a lane.
 - [No pkill of yourself](/docs/rules/agents/no-pkill-self.md): An agent must not
   select a process by a self-matching pattern. When: You are about to use pkill
   or pgrep.
@@ -57,11 +55,11 @@
 - [Bazel with KVM](/docs/rules/process/bazel-kvm.md): When a machine has KVM, an
   agent must run Bazel with KVM. When a Bazel server lacks KVM, the agent must
   stop the Bazel server. When: You start a Bazel server that runs guest tests.
-- [Output bases](/docs/rules/process/bazel-output-bases.md): Only Integration
-  may delete the output base of a lane. Integration must not delete the output
-  base of a live lane. When a run uses an output base, Integration must not
-  delete the output base. When: The disk is short of space or inodes, or you
-  want to clean a Bazel output base.
+- [Output bases](/docs/rules/process/bazel-output-bases.md): Before an agent
+  removes a worktree, the agent must stop the Bazel server of the worktree. An
+  agent must not delete the output base of a live worktree. When a run uses an
+  output base, an agent must not delete the output base. When: The disk is short
+  of space or inodes, or you want to clean a Bazel output base.
 - [Check whether either option is needed before ruling a choice](/docs/rules/process/binary-choice-needed.md):
   Before an agent chooses an option, the agent must check whether a property
   needs the option.
@@ -118,8 +116,6 @@
   agent must not signal a foreign process. An agent may signal an orphan
   process. An agent must signal a process by the PID of the process. When: You
   are about to stop or signal a process.
-- [Lane clones](/docs/rules/process/lane-clones.md): An agent must not work in
-  the main checkout. When: You set up a lane for a new piece of work.
 - [Little process](/docs/rules/process/little-process.md): Before an author adds
   a procedure, the author must delete an old procedure. Work on dcfs, a test or
   a model should come before work on a tool. A worker must not coordinate
@@ -170,10 +166,6 @@
 - [Non-reproducible failures ratchet](/docs/rules/process/nonreproducible-failure-ratchet.md):
   When a failure is irreproducible, an agent must improve the debug output
   before the pass.
-- [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md): When
-  a machine has a lane, an agent must work in a trusted lane. When a machine has
-  a lane, an agent must not create a checkout. Only russ may trust a lane. When:
-  You need a checkout to work in.
 - [One review](/docs/rules/process/one-review.md): A reviewer must read each
   code change once. A reviewer must report each defect of behaviour or a test. A
   reviewer must not report a defect of wording. A reviewer must check whether
@@ -183,9 +175,9 @@
 - [The outcome, not the mechanism](/docs/rules/process/outcome-not-mechanism.md):
   Before an agent reports a fix, the agent must observe the outcome of the fix.
 - [Parallelism and budget](/docs/rules/process/parallelism-and-budget.md): A
-  rule must not limit the number of the live lanes. The `user.bazelrc` of a lane
-  must limit the jobs, the CPU and the memory of the lane. After the work, an
-  agent must stop the Bazel server of the agent.
+  rule must not limit the number of the live worktrees. The `user.bazelrc` of a
+  worktree must limit the jobs, the CPU and the memory of the worktree. After
+  the work, an agent must stop the Bazel server of the agent.
 - [Report only observed](/docs/rules/process/report-only-observed.md): An agent
   must not report an unobserved result. A report must quote the command and the
   output.
@@ -202,9 +194,6 @@
 - [The simplest design that proves the property](/docs/rules/process/simplest-design-proves-property.md):
   A design must be the simplest design that proves the property. The author of a
   larger design must state the reason for the larger design.
-- [Write in your lane](/docs/rules/process/stay-in-lane.md): An agent must not
-  write a file outside the lane of the agent. When: You create, download or edit
-  a file.
 - [Survey and name mechanism](/docs/rules/process/survey-and-name-mechanism.md):
   Before an author writes a new tool or a new check, the author must survey the
   prior art. The brief of a new tool must name the mechanism and the reason for
@@ -230,9 +219,15 @@
 - [Two failures stop](/docs/rules/process/two-failures-stop.md): When an error
   defeats an agent twice, the agent must stop the work. When an error defeats an
   agent twice, the agent must report the error.
-- [Warm lanes only](/docs/rules/process/warm-lanes-only.md): When an agent
-  starts a worker, the agent must name the lane of the worker. When: You give a
-  job or a worker a place to run.
+- [Git worktrees](/docs/rules/process/worktrees.md): An agent must work in a
+  linked worktree of the agent. An agent must not work in the main checkout. An
+  agent must run each command in the worktree of the agent. An agent must not
+  write a file outside the worktree of the agent. When an agent starts a worker,
+  the agent must name the worktree of the worker. An agent must use a worktree
+  for a single change. An agent must reuse the worktree of a change for each
+  review fix. After a change lands, the agent must remove the worktree of the
+  change. An agent must not move or delete a foreign branch. When: You start
+  work or return to a change after review.
 
 ## style
 

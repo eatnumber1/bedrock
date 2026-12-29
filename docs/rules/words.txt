@@ -290,6 +290,7 @@ term flag
 term follow-up
 term follow-up row
 term force
+term foreign branch
 term foreign configuration
 term foreign container
 term foreign data
@@ -393,7 +394,6 @@ term known birth time
 term known generation
 term KVM
 term label
-term lane
 term language
 term larger design
 term last change
@@ -417,9 +417,10 @@ term limits
 term line
 term linked label
 term linked library
+term linked worktree
 term list
-term live lane
-term live lanes
+term live worktree
+term live worktrees
 term live object
 term load
 term local style rule
@@ -637,6 +638,7 @@ term returned error
 term returned value
 term review
 term review finding
+term review fix
 term reviewed tool
 term root
 term row
@@ -688,6 +690,7 @@ term signal
 term similar name
 term simple shell command
 term simplest design
+term single change
 term single commit
 term single dependency
 term single owner
@@ -788,7 +791,6 @@ term trace test
 term tracked file : file
 term trailer
 term transaction
-term trusted lane
 term turn
 term two readings
 term type
@@ -837,6 +839,7 @@ term wording
 term work
 term workaround
 term working memory
+term worktree
 term wrapped object
 term wrapper
 term write
@@ -997,6 +1000,7 @@ verb resolve resolves
 verb restart restarts
 verb restate restates
 verb return returns
+verb reuse reuses
 verb rewrite rewrites
 verb run runs
 verb select selects

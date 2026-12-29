@@ -77,23 +77,22 @@ In a rule, "dcfs" is this project.
   Checked-in code must not contain a polling loop. An agent may run a polling
   loop. The polling loop of an agent must check whether the awaited process
   exists.
-- [Numbered, trusted lanes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/numbered-trusted-lanes.md):
-  When a machine has a lane, an agent must work in a trusted lane. When a
-  machine has a lane, an agent must not create a checkout. Only russ may trust a
-  lane.
-- [Warm lanes only](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/warm-lanes-only.md):
-  When an agent starts a worker, the agent must name the lane of the worker.
+- [Git worktrees](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/worktrees.md):
+  An agent must work in a linked worktree of the agent. An agent must not work
+  in the main checkout. An agent must run each command in the worktree of the
+  agent. An agent must not write a file outside the worktree of the agent. When
+  an agent starts a worker, the agent must name the worktree of the worker. An
+  agent must use a worktree for a single change. An agent must reuse the
+  worktree of a change for each review fix. After a change lands, the agent must
+  remove the worktree of the change. An agent must not move or delete a foreign
+  branch.
 - [Output bases](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-output-bases.md):
-  Only Integration may delete the output base of a lane. Integration must not
-  delete the output base of a live lane. When a run uses an output base,
-  Integration must not delete the output base.
+  Before an agent removes a worktree, the agent must stop the Bazel server of
+  the worktree. An agent must not delete the output base of a live worktree.
+  When a run uses an output base, an agent must not delete the output base.
 
 ## How a change lands
 
-- [Run in your lane](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/cd-into-lane.md):
-  An agent must run each command in the lane of the agent.
-- [Write in your lane](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/stay-in-lane.md):
-  An agent must not write a file outside the lane of the agent.
 - [One review](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/one-review.md):
   A reviewer must read each code change once. A reviewer must report each defect
   of behaviour or a test. A reviewer must not report a defect of wording. A

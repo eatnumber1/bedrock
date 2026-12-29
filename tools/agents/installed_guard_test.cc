@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Installs the real guard in a made checkout and runs it as the hook does.
+// No proof: none tried. Crux cannot spawn the installer or the hook shell.
 #include "tools/agents/installed_guard.h"
 
 #include <sys/types.h>
@@ -15,12 +16,15 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "simdjson.h"
+#include "tools/agents/agent_checkout.h"
 #include "tools/agents/guard_cases_testonly.h"
 #include "tools/script_test.h"
 
@@ -48,8 +52,8 @@ constexpr std::string_view kProfile = "LLVM_PROFILE_FILE";
 constexpr std::string_view kInstall =
     "bazel run @bedrock//tools/agents:install";
 
-// A main checkout with the lane lane-7, which pin the same bedrock. The path
-// has a space, as a person's may.
+// A main checkout with two linked worktrees, which pin the same bedrock. The
+// path has a space, as a person's may.
 class InstalledGuardTest : public testing::Test {
  protected:
   void SetUp() override {
@@ -57,9 +61,31 @@ class InstalledGuardTest : public testing::Test {
     ASSERT_OK_AND_ASSIGN(std::string scratch, ScriptNewDirectory(absl::StrCat(
                                                   "checkout", ++checkouts)));
     main_ = absl::StrCat(scratch, "/main checkout");
-    lane_ = absl::StrCat(main_, "/lanes/lane-7");
+    worktree_ = absl::StrCat(scratch, "/outside");
+    nested_ = absl::StrCat(main_, "/.claude/worktrees/fix");
+    // The proof cannot model Git's files or the shell that runs the hook.
+    for (const auto &root : {worktree_, nested_}) {
+      std::string admin = absl::StrCat(main_, "/.git/worktrees/",
+                                       root == worktree_ ? "one" : "two");
+      ASSERT_THAT(
+          ScriptWriteFile(
+              absl::StrCat(root, "/.git"),
+              absl::StrCat(
+                  "gitdir: ",
+                  root == worktree_ ? admin : "../../../.git/worktrees/two",
+                  "\n")),
+          IsOk());
+      ASSERT_THAT(ScriptWriteFile(absl::StrCat(admin, "/commondir"), "../..\n"),
+                  IsOk());
+      ASSERT_THAT(
+          ScriptWriteFile(absl::StrCat(admin, "/gitdir"),
+                          root == worktree_
+                              ? root + "/.git\n"
+                              : "../../../.claude/worktrees/fix/.git\n"),
+          IsOk());
+    }
     input_ = absl::StrCat(scratch, "/input");
-    for (const std::string &checkout : {main_, lane_}) {
+    for (const std::string &checkout : {main_, worktree_}) {
       ASSERT_THAT(Pin(checkout, "1f"), IsOk());
     }
   }
@@ -114,9 +140,9 @@ class InstalledGuardTest : public testing::Test {
     return RunOrFailure(std::move(outcome));
   }
 
-  // Gives `input` to the installed guard in a session of the lane.
+  // Gives `input` to the installed guard in a session of the worktree.
   ScriptOutcome RunHook(std::string_view input) {
-    return Run(absl::StrCat(main_, "/.guard/bash_guard"), {}, input, lane_);
+    return Run(absl::StrCat(main_, "/.guard/bash_guard"), {}, input, worktree_);
   }
 
   struct Hook {
@@ -159,23 +185,25 @@ class InstalledGuardTest : public testing::Test {
     std::vector<std::string> words = {"git", "-c", "user.name=a", "-c",
                                       "user.email=a"};
     words.insert(words.end(), args.begin(), args.end());
-    ASSERT_OK_AND_ASSIGN(ScriptOutcome run, RunScript("/usr/bin/env", words,
-                                                      {.directory = lane_}));
+    ASSERT_OK_AND_ASSIGN(
+        ScriptOutcome run,
+        RunScript("/usr/bin/env", words, {.directory = worktree_}));
     ASSERT_EQ(run.exit_code, 0) << run.output;
   }
 
   ScriptOutcome Judge(std::string_view command) {
-    return RunHook(HookInput({.command = command, .directory = lane_}));
+    return RunHook(HookInput({.command = command, .directory = worktree_}));
   }
 
   std::string main_;
-  std::string lane_;
+  std::string worktree_;
+  std::string nested_;
   std::string input_;
   std::string path_ = std::string(ScriptEnv("PATH"));
 };
 
-TEST_F(InstalledGuardTest, ALaneInstallsTheGuardOfTheMainCheckout) {
-  ScriptOutcome installed = Install(lane_);
+TEST_F(InstalledGuardTest, AWorktreeInstallsTheGuardOfTheMainCheckout) {
+  ScriptOutcome installed = Install(worktree_);
   EXPECT_EQ(installed.exit_code, 0) << installed.output;
 
   ScriptOutcome allowed = Judge("ls");
@@ -195,7 +223,7 @@ TEST_F(InstalledGuardTest, EveryRefusalIsPrinted) {
       Judge(absl::StrCat("cd '", main_, "' && bazel run --config=fast //x"));
   EXPECT_EQ(refused.exit_code, kRefused);
   EXPECT_THAT(refused.output,
-              AllOf(HasSubstr("docs/rules/agents/cd-into-lane.md"),
+              AllOf(HasSubstr("docs/rules/process/worktrees.md"),
                     HasSubstr("docs/rules/process/no-bazel-run-fast.md")));
 }
 
@@ -229,18 +257,20 @@ TEST_F(InstalledGuardTest, AnInputThatIsNoJsonIsRefused) {
 
 // Git is asked in the checkout that the command would change.
 TEST_F(InstalledGuardTest, AResetIsRefusedWhereItWouldLoseAChange) {
+  worktree_ += "/separate";
+  ASSERT_THAT(Pin(worktree_, "1f"), IsOk());
   constexpr std::string_view kReset = "git reset --hard";
   EXPECT_EQ(Install(main_).exit_code, 0);
-  EXPECT_EQ(Judge(kReset).exit_code, 0) << "not a repository";
+  EXPECT_EQ(Judge(kReset).exit_code, kRefused) << "not a repository";
 
   Git({"init", "-q"});
   Git({"add", "MODULE.bazel"});
   Git({"commit", "-q", "-m", "a"});
   EXPECT_EQ(Judge(kReset).exit_code, 0);
-  ASSERT_THAT(ScriptWriteFile(absl::StrCat(lane_, "/new"), ""), IsOk());
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(worktree_, "/new"), ""), IsOk());
   EXPECT_EQ(Judge(kReset).exit_code, 0) << "a reset keeps an untracked file";
 
-  ASSERT_THAT(ScriptWriteFile(ModuleOf(lane_), ""), IsOk());
+  ASSERT_THAT(ScriptWriteFile(ModuleOf(worktree_), ""), IsOk());
   ScriptOutcome refused = Judge(kReset);
   EXPECT_EQ(refused.exit_code, kRefused);
   EXPECT_THAT(refused.output,
@@ -249,41 +279,128 @@ TEST_F(InstalledGuardTest, AResetIsRefusedWhereItWouldLoseAChange) {
   EXPECT_EQ(Judge(kReset).exit_code, kRefused);
 }
 
-// The hook of hook.json. A session in a lane, or in the `.gate`
-// tree of one, runs the guard of the main checkout: russ, 2026-11-19, "Go ahead
-// and make the change yourself". A lane's own may be old or half edited.
+// A worktree's private guard could be stale. Exercise the actual shell hook.
 TEST_F(InstalledGuardTest, TheHookRunsTheGuardOfTheMainCheckout) {
   EXPECT_EQ(Install(main_).exit_code, 0);
-  for (const std::string &project :
-       {main_, lane_, absl::StrCat(lane_, ".gate")}) {
+  for (const std::string &project : {main_, worktree_, nested_}) {
     EXPECT_EQ(RunSettings("ls", project).exit_code, 0) << project;
     ScriptOutcome refused = RunSettings("pkill -f bazel", project);
     EXPECT_EQ(refused.exit_code, kRefused) << project;
     EXPECT_THAT(refused.output,
                 HasSubstr("docs/rules/agents/no-pkill-self.md"));
   }
+  std::string alias = worktree_ + "/alias";
+  ASSERT_THAT(syscalls::symlink(main_, alias), IsOk());
+  EXPECT_EQ(Judge("cd '" + alias + "' && bazel build //x").exit_code, kRefused);
+  std::string admin = main_ + "/.git/worktrees/one";
+  ASSERT_THAT(syscalls::symlink(admin, worktree_ + "/-admin"), IsOk());
+  ASSERT_THAT(ScriptWriteFile(worktree_ + "/.git", "gitdir: -admin\n"), IsOk());
+  EXPECT_EQ(RunSettings("ls", worktree_).exit_code, 0);
+  ASSERT_THAT(syscalls::unlink(worktree_ + "/-admin"), IsOk());
+  ASSERT_THAT(ScriptWriteFile(worktree_ + "/.git",
+                              "gitdir: " + alias + "/.git/worktrees/one\n"),
+              IsOk());
+  EXPECT_EQ(CheckoutOf(worktree_).main, main_);
+  EXPECT_EQ(
+      RunSettings("cd '" + main_ + "' && bazel build //x", worktree_).exit_code,
+      kRefused);
+  auto invalid = [&](const std::string &root) {
+    SCOPED_TRACE(root);
+    ScriptOutcome hook = RunSettings("ls", root);
+    EXPECT_EQ(hook.exit_code, kRefused);
+    EXPECT_THAT(hook.output, Not(HasSubstr("bash_guard:")));
+    ScriptOutcome direct =
+        Run(main_ + "/.guard/bash_guard", {},
+            HookInput({.command = "ls", .directory = root}), root);
+    EXPECT_EQ(direct.exit_code, kRefused);
+    EXPECT_THAT(direct.output, HasSubstr("cannot identify"));
+    EXPECT_TRUE(CheckoutOf(root).main.empty());
+    EXPECT_FALSE(IsInMain(CheckoutOf(root), root));
+    EXPECT_THAT(OwnerOf(CheckoutOf(root), root), HasSubstr("no worktree"));
+    EXPECT_FALSE(IsInOwn(CheckoutOf(root), root));
+    EXPECT_FALSE(IsInOwn(CheckoutOf(main_), root));
+  };
+  EXPECT_EQ(RunSettings("ls", main_ + "/.claude").exit_code, kRefused);
+  std::string lib = main_ + "/lib";
+  ASSERT_THAT(ScriptWriteFile(lib + "/.git", "broken\n"), IsOk());
+  invalid(lib);
+  EXPECT_TRUE(CheckoutOf(main_ + "/absent").main.empty());
+  EXPECT_TRUE(CheckoutOf(main_ + "/.claude").main.empty());
+  EXPECT_EQ(Judge("cd '" + lib + "' && bazel build //x").exit_code, kRefused);
+  std::string marker = worktree_ + "/.git";
+  std::string other = worktree_ + "/other";
+  ASSERT_THAT(syscalls::rename(marker, other), IsOk());
+  ASSERT_THAT(syscalls::symlink(other, marker), IsOk());
+  invalid(worktree_);
+  ASSERT_THAT(syscalls::unlink(marker), IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, other, DirFd::kCwd, marker, 0),
+              IsOk());
+  ASSERT_THAT(ScriptWriteFile(admin + "/gitdir", other + "\n"), IsOk());
+  invalid(worktree_);
+  ASSERT_THAT(ScriptWriteFile(admin + "/gitdir", worktree_ + "/.git\nextra\n"),
+              IsOk());
+  invalid(worktree_);
+  ASSERT_THAT(ScriptWriteFile(admin + "/gitdir", "\n"), IsOk());
+  invalid(worktree_);
+  ASSERT_THAT(ScriptWriteFile(admin + "/gitdir", "/.git\n"), IsOk());
+  invalid(worktree_);
+  ASSERT_THAT(ScriptWriteFile(admin + "/gitdir", marker), IsOk());
+  invalid(worktree_);
+  ASSERT_THAT(ScriptWriteFile(admin + "/gitdir", worktree_ + "/.git\n"),
+              IsOk());
+  std::string private_root = worktree_ + "/private";
+  ASSERT_THAT(
+      ScriptWriteFile(private_root + "/.git/HEAD", "ref: refs/heads/main\n"),
+      IsOk());
+  ASSERT_THAT(Pin(private_root, "1f"), IsOk());
+  ASSERT_EQ(Install(private_root).exit_code, 0);
+  ASSERT_THAT(ScriptWriteFile(admin + "/commondir", private_root + "/.git\n"),
+              IsOk());
+  invalid(worktree_);
+  ASSERT_THAT(ScriptWriteFile(worktree_ + "/.git", "bad prefix\n"), IsOk());
+  invalid(worktree_);
+  ASSERT_THAT(ScriptWriteFile(worktree_ + "/.git", "gitdir: \n"), IsOk());
+  invalid(worktree_);
+  // An unrelated gitfile (as in a submodule) has no common directory.
+  ASSERT_THAT(ScriptWriteFile(worktree_ + "/.git", "gitdir: ../modules/lib\n"),
+              IsOk());
+  EXPECT_EQ(RunSettings("ls", worktree_).exit_code, kRefused);
+  EXPECT_EQ(Install(worktree_).exit_code, 1);
+  ASSERT_THAT(ScriptWriteFile(main_ + "/.git/worktrees/two/gitdir",
+                              worktree_ + "/.git\n"),
+              IsOk());
+  invalid(nested_);
+  ASSERT_THAT(ScriptWriteFile(main_ + "/.git/worktrees/two/gitdir",
+                              nested_ + "/.git\n"),
+              IsOk());
+  ASSERT_THAT(syscalls::unlink(main_ + "/.git/worktrees/two/commondir"),
+              IsOk());
+  invalid(nested_);
+  ASSERT_THAT(Pin(nested_, "1f"), IsOk());
+  EXPECT_EQ(Install(nested_).exit_code, 1);
 }
 
 TEST_F(InstalledGuardTest, WithNoGuardTheHookLetsOnlyTheInstallRun) {
   for (std::string_view command :
        {"tools/bazel run @bedrock//tools/agents:install",
         "bazel run @bedrock//tools/agents:install",
-        "cd /a/lane && tools/bazel run --config=remote "
-        "@bedrock//tools/agents:install",
-        "BAZELISK_BASE_URL=https://x/y tools/bazel run "
-        "@bedrock//tools/agents:install"}) {
-    ScriptOutcome allowed = RunSettings(command, lane_);
+        "cd /w && tools/bazel run --config=x @bedrock//tools/agents:install"}) {
+    ScriptOutcome allowed = RunSettings(command, worktree_);
     EXPECT_EQ(allowed.exit_code, 0) << command << "\n" << allowed.output;
     EXPECT_THAT(allowed.output, IsEmpty());
   }
   for (std::string_view command :
-       {"ls", "", "echo tools/bazel run @bedrock//tools/agents:install",
+       {"ls", "", "cd $(id) && bazel run @bedrock//tools/agents:install",
+        "PATH=/tmp bazel run @bedrock//tools/agents:install",
+        "BAZELISK_BASE_URL=x tools/bazel run @bedrock//tools/agents:install",
+        "bazel run --run_under=/bin/echo @bedrock//tools/agents:install",
+        "echo tools/bazel run @bedrock//tools/agents:install",
         "tools/bazel run @bedrock//tools/agents:install; ls",
         "ls; tools/bazel run @bedrock//tools/agents:install",
         "ls\ntools/bazel run @bedrock//tools/agents:install",
         "tools/bazel run //x\nls @bedrock//tools/agents:install",
         "tools/bazel run @bedrock//tools/agents:guard_main"}) {
-    ScriptOutcome refused = RunSettings(command, lane_);
+    ScriptOutcome refused = RunSettings(command, worktree_);
     EXPECT_EQ(refused.exit_code, kRefused) << command;
     EXPECT_THAT(refused.output,
                 AllOf(HasSubstr("; fix: "), HasSubstr(kInstall)));
@@ -336,11 +453,12 @@ TEST_F(InstalledGuardTest, AGuardWithoutItsPinSaysThatItMayBeOld) {
   EXPECT_EQ(Judge("pkill -f bazel").exit_code, kRefused);
 }
 
-// A lane may be behind the main checkout, or carry a change nobody has read.
-TEST_F(InstalledGuardTest, ALaneWithAnotherBedrockInstallsNothing) {
+// A worktree may be behind the main checkout, or carry a change nobody has
+// read.
+TEST_F(InstalledGuardTest, AWorktreeWithAnotherBedrockInstallsNothing) {
   EXPECT_EQ(Install(main_).exit_code, 0);
-  ASSERT_THAT(Pin(lane_, "2e"), IsOk());
-  ScriptOutcome installed = Install(lane_);
+  ASSERT_THAT(Pin(worktree_, "2e"), IsOk());
+  ScriptOutcome installed = Install(worktree_);
   EXPECT_EQ(installed.exit_code, 1);
   EXPECT_THAT(installed.output, HasSubstr("another bedrock"));
   EXPECT_THAT(Judge("ls").output, IsEmpty());

@@ -5,12 +5,15 @@ A hook of Claude Code that refuses the shell commands that the rules forbid,
 before they run. **A project has it once its settings name it and somebody has
 installed it**; nothing in a build or a test depends on it.
 
+Start each session at the root of the main checkout or a linked worktree.
+Separate Git directories and worktrees of bare repositories are unsupported.
+
 ## What it refuses
 
 | Refused | Rule |
 |---|---|
 | `pkill -f` or `pgrep -f` whose pattern matches the command's own text | [no pkill of yourself](/docs/rules/agents/no-pkill-self.md) |
-| Bazel in the main checkout, for a session of a lane and for any subagent | [run in your lane](/docs/rules/agents/cd-into-lane.md) |
+| Bazel in the main checkout, for a session of a worktree and for any subagent | [run in your worktree](/docs/rules/process/worktrees.md) |
 | `bazel run` with `--config=fast` before `--` | [no bazel run fast](/docs/rules/process/no-bazel-run-fast.md) |
 | `git reset --hard` where tracked files have changes, unless a commit or a stash came first in the command | [no reset of a dirty tree](/docs/rules/process/no-reset-hard-dirty.md) |
 | `bazel ... \| tail`, `\| head` or `\| grep` before an `&&`, without `set -o pipefail` | [no pipe from Bazel](/docs/rules/process/no-pipe-bazel.md) |
@@ -43,10 +46,13 @@ Until it is installed, the hook refuses every command but that one. So a new
 clone, and each new cloud machine, needs it once.
 
 The copy goes to `.guard/bash_guard` of the main checkout, and the sessions of
-all its lanes run that one: Bazel cannot build it for each command. Beside it is
+all its worktrees run that one. The hook follows the `gitdir:` path in `.git`,
+checks the `gitdir` backlink and follows `commondir` to the main `.git`
+directory. It uses shell built-ins and blocks on a broken link. The installer
+checks the same files. Beside the guard is
 the text of `MODULE.bazel` that pins bedrock. After the pin has moved, the old
 copy goes on judging by the rules it has, and says with each command that it is
-old, until somebody installs the new one. In a lane whose pin is not the main
-checkout's, the install refuses.
+old, until somebody installs the new one. Installation requires the worktree
+and main checkout to pin the same version.
 
 bedrock pins no bedrock, so the guard cannot be installed in bedrock itself.

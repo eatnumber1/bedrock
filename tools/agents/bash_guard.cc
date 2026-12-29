@@ -127,6 +127,12 @@ class CallJudge {
         directory_(call.directory) {}
 
   GuardVerdict Judge() && {
+    if (checkout_.main.empty()) {
+      return {.refusals = {Refusal(
+                  Phrase("cannot identify the project checkout"),
+                  Phrase("start the session at the root of a Git checkout"),
+                  Rule("docs/rules/process/worktrees.md"))}};
+    }
     // An unread command is allowed.
     std::vector<SimpleCommand> commands =
         ParseShellCommand(call_.command).value_or(std::vector<SimpleCommand>());
@@ -163,8 +169,8 @@ class CallJudge {
       Add(CheckMatchesItself(words, call_.command));
     } else if (IsBazel(words)) {
       Add(CheckRunFast(words));
-      if (!checkout_.lane.empty() || call_.is_subagents) {
-        Add(CheckLane(checkout_, directory_));
+      if (!checkout_.worktree.empty() || call_.is_subagents) {
+        Add(CheckWorktree(checkout_, directory_));
       }
     } else if (std::optional<GitCommand> git =
                    ReadGitCommand(words, directory_)) {

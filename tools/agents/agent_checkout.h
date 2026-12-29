@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The checkout that an agent works in: the main one, or a lane of it.
+// The checkout that an agent works in: the main one, or a worktree of it.
 #ifndef BEDROCK_TOOLS_AGENTS_AGENT_CHECKOUT_H_
 #define BEDROCK_TOOLS_AGENTS_AGENT_CHECKOUT_H_
 
@@ -18,17 +18,25 @@ struct AgentCheckout {
   // Empty if the agent's directory is not known.
   std::string main;
   // Empty for an agent of the main checkout.
-  std::string lane;
+  std::string worktree;
 };
 
 // The checkout of an agent whose project directory is `project`.
 AgentCheckout CheckoutOf(std::string_view project);
 
-// Whether `directory` is in the main checkout and in none of its lanes.
+// Whether `directory` is in the main checkout and in none of its worktrees.
 bool IsInMain(const AgentCheckout &checkout, std::string_view directory);
 
-// Whether `directory` is in the agent's lane or the lane's `.gate` tree, or,
-// for an agent of the main checkout, there.
+// Stop at the first Git marker, even if its links are broken.
+std::string CheckoutRoot(std::string_view directory);
+
+// The root of the nearest linked worktree, or empty.
+std::string WorktreeOf(std::string_view directory);
+
+// Whether `path` is `directory` or below it.
+bool IsUnder(std::string_view path, std::string_view directory);
+
+// Whether the agent owns the checkout containing this directory.
 bool IsInOwn(const AgentCheckout &checkout, std::string_view directory);
 
 // Whose `directory` is, for a message.
