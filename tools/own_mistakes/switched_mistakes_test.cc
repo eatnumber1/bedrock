@@ -99,6 +99,25 @@ TEST(FindMistakesTest, FindsLiterals) {
               ElementsAre("line 2: `5` is one more"));
 }
 
+TEST(FindMistakesTest, FindsFlagsThatNothingElseBinds) {
+  EXPECT_THAT(Described("f(A1 |\n  B_, C2 | D1);"),
+              ElementsAre("line 1: `A1 | B_` has one flag less",
+                          "line 1: `A1 | B_` has one flag less",
+                          "line 2: `C2 | D1` has one flag less",
+                          "line 2: `C2 | D1` has one flag less"));
+  EXPECT_THAT(Described("int a = A1 | B1;\nreturn b | C1 | D1;"),
+              ElementsAre("line 1: `A1 | B1` has one flag less",
+                          "line 1: `A1 | B1` has one flag less",
+                          "line 2: `return b | C1 | D1;` returns the default "
+                          "of its type",
+                          "line 2: `C1 | D1` has one flag less",
+                          "line 2: `C1 | D1` has one flag less"));
+  EXPECT_THAT(Described("f(~A1 | B1, A1 | B1 & C1, a | B1, A1 || B1,\n"
+                        "  a == A1 | B1, A1 |  // c\n  B1);"),
+              IsEmpty());
+  EXPECT_THAT(Described("constexpr int a = A1 | B1;"), IsEmpty());
+}
+
 TEST(FindMistakesTest, TakesEachOperandOfAChainOfOneOperator) {
   EXPECT_THAT(
       Described("return a && (b || c) && d;"),
@@ -211,6 +230,12 @@ INSTANTIATE_TEST_SUITE_P(
                 "f((IsPlanted_(9) ? \"\" \"b\" : \"a|\"\n\"b\"))"},
         Planted{"f(\"a|b\")", 2, "f((IsPlanted_(9) ? \"a\" : \"a|b\"))"},
         Planted{"f(\"a|b|c\")", 2, "f((IsPlanted_(9) ? \"a|c\" : \"a|b|c\"))"},
+        Planted{"f(A1 |\nB1 | C1)", 0,
+                "f((IsPlanted_(9) ? B1 | C1 : A1 |\nB1 | C1))"},
+        Planted{"f(A1 |\nB1 | C1)", 1,
+                "f((IsPlanted_(9) ? A1 | C1 : A1 |\nB1 | C1))"},
+        Planted{"f(A1 |\nB1 | C1)", 2,
+                "f((IsPlanted_(9) ? A1 | B1 : A1 |\nB1 | C1))"},
         Planted{"while (a) b;", 0,
                 "for (int turn9_ = 0;  (a) && (!IsPlanted_(9) || turn9_++ == "
                 "0);) b;"},
