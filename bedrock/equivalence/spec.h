@@ -88,10 +88,14 @@ struct Spec {
   absl::btree_map<std::string, std::vector<std::string>> required = {};
   // Of a property: the functions that a proof does not follow into, with the
   // predicates that hold after each call. A predicate is given what the
-  // function was, and then what it returned.
+  // function was, then what it returned, and then what the parameters that it
+  // has beyond these name where the call is.
   absl::btree_map<std::string, std::vector<std::string>> trusted = {};
   // Those of them that leave no address that they are given in the memory.
   absl::btree_set<std::string> keeps_none = {};
+  // Those that change only the variables whose addresses they are given as
+  // these parameters, or nothing if there are none.
+  absl::btree_map<std::string, absl::btree_set<size_t>> changes_only = {};
   // Those that hold whenever the old version comes to a block, by function and
   // block.
   absl::btree_map<std::pair<std::string, std::string>, std::vector<std::string>>

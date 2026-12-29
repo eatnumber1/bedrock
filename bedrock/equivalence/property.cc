@@ -99,10 +99,20 @@ absl::Status AreCalled(const Spec &spec, const Module &program) {
              << "no proof comes to " << name << ", which is trusted";
     }
   }
-  for (const std::string &name : spec.keeps_none) {
-    if (!spec.trusted.contains(name)) {
-      return InvalidArgumentErrorBuilder() << name << " is not trusted";
-    }
+  std::vector<std::string> promising(spec.keeps_none.begin(),
+                                     spec.keeps_none.end());
+  for (const auto &[name, parameters] : spec.changes_only) {
+    promising.push_back(name);
+  }
+  for (const std::string &name : promising) {
+    if (spec.trusted.contains(name)) continue;
+    return InvalidArgumentErrorBuilder() << name << " is not trusted";
+  }
+  for (const auto &[name, parameters] : spec.changes_only) {
+    size_t count = program.functions.at(name).parameters.size();
+    if (parameters.empty() || *parameters.rbegin() < count) continue;
+    return InvalidArgumentErrorBuilder()
+           << name << " has no parameter " << *parameters.rbegin();
   }
   return absl::OkStatus();
 }
@@ -119,6 +129,13 @@ void AddAssumptions(const Spec &spec, Report &report) {
   for (const std::string &name : spec.keeps_none) {
     report.assumptions.push_back(absl::StrCat(
         name, " leaves no address that it is given in the memory"));
+  }
+  for (const auto &[name, parameters] : spec.changes_only) {
+    report.assumptions.push_back(
+        parameters.empty()
+            ? absl::StrCat(name, " changes no memory")
+            : absl::StrCat(name, " changes only what is at its parameters ",
+                           absl::StrJoin(parameters, ", ")));
   }
   for (const Field &field : spec.fields) {
     if (!field.range.has_value() && !field.extent.has_value()) continue;

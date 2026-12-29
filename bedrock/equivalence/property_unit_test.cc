@@ -1291,6 +1291,118 @@ TEST(PropertyTest, WhatACallKeepsNoAddressOfIsNotFoundInTheMemory) {
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
 }
 
+// What `@f` gives `@change`, and what is said of that.
+struct Changes {
+  std::string_view spec;   // more of it
+  std::string_view given;  // the arguments
+  std::string_view claim;  // whose number is 1 after the call, as before
+  bool is_proven;
+};
+
+class ChangesTest : public testing::TestWithParam<Changes> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ChangesTest, AllElseIsAsItWas) {
+  auto [more, given, claim, is_proven] = GetParam();
+  std::string program = absl::StrCat(
+      "declare void @change(ptr, ptr)\ndeclare void @keep(ptr)\n"
+      "define i1 @f(ptr nonnull align 8 dereferenceable(8) %p, i1 %which, "
+      "i64 %some) {\nentry:\n  %a = alloca i64, align 8\n  %b = alloca i64, "
+      "align 8\n"
+      "  %c = alloca [2 x i64], align 8\n"
+      "  %d = getelementptr inbounds i8, ptr %c, i64 8\n"
+      "  %either = select i1 %which, ptr %a, ptr %b\n"
+      "  %past = getelementptr i8, ptr %a, i64 8\n"
+      "  %beyond = getelementptr i8, ptr %a, i64 %some\n"
+      "  call void @keep(ptr %a)\n  store i64 1, ptr %p, align 8\n"
+      "  store i64 1, ptr %a, align 8\n  store i64 1, ptr %b, align 8\n"
+      "  store i64 1, ptr %c, align 8\n  store i64 1, ptr %d, align 8\n"
+      "  call void @change(ptr ",
+      given, ")\n  %n = load i64, ptr ", claim,
+      ", align 8\n  %one = icmp eq i64 %n, 1\n  ret i1 %one\n}\n");
+  std::string spec =
+      absl::StrCat("true f\ntrusted change\ntrusted keep\n", more);
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(program, spec));
+  if (is_proven) {
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(FailuresOf(report), AllOf(HasSubstr("the results differ"),
+                                          Not(HasSubstr("no answer"))));
+  }
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, ChangesTest,
+    testing::Values(
+        // It was given `%a` before, and may have kept it.
+        Changes{"", "%b, ptr %b", "%a", false},
+        Changes{"changes_only change", "%a, ptr %b", "%a", true},
+        Changes{"changes_only change", "%a, ptr %b", "%p", true},
+        Changes{"changes_only change 0", "%a, ptr %b", "%b", true},
+        Changes{"changes_only change 0", "%a, ptr %b", "%p", true},
+        Changes{"changes_only change 0", "%a, ptr %b", "%a", false},
+        // Of a variable it may change more than what is at the address.
+        Changes{"changes_only change 0", "%d, ptr %b", "%c", false},
+        // The address may be that of more than one, or of what a caller has.
+        Changes{"changes_only change 0", "%either, ptr %b", "%a", false},
+        Changes{"changes_only change 0", "%either, ptr %b", "%b", false},
+        Changes{"changes_only change 0", "%p, ptr %b", "%p", false},
+        // Behind `%a`, which may be where `%b` is, or anywhere.
+        Changes{"changes_only change 0", "%past, ptr %b", "%b", false},
+        Changes{"changes_only change 0", "%beyond, ptr %b", "%b", false},
+        Changes{"changes_only change 0", "%beyond, ptr %b", "%a", false},
+        // What it is not given may be any address.
+        Changes{"changes_only change 1", "%a", "%a", false},
+        Changes{"changes_only change 1", "%a, ptr %b", "%a", true},
+        Changes{"changes_only change 1", "%a, ptr %b", "%b", false},
+        Changes{"changes_only change 0 1", "%a, ptr %b", "%b", false}));
+
+TEST(PropertyTest, WhatACallChangesIsListed) {
+  struct Listed {
+    std::string_view line;
+    std::string_view assumed;
+  };
+  for (auto [line, assumed] :
+       {Listed{.line = "changes_only changes",
+               .assumed = "changes changes no memory"},
+        Listed{
+            .line = "changes_only changes 0",
+            .assumed = "changes changes only what is at its parameters 0"}}) {
+    ASSERT_OK_AND_ASSIGN(
+        Report report,
+        ProveText(kTrusts,
+                  absl::StrCat("true keeps\ntrusted changes\n", line)));
+    EXPECT_THAT(report.assumptions, Contains(assumed));
+  }
+}
+
+// `@is_other` takes what `@find` returns, and then `%any` where the call is.
+TEST(PropertyTest, APredicateOfACallTakesMoreOfTheCallerByName) {
+  auto claims = [](std::string_view of) {
+    return ProveText(
+        absl::StrCat(
+            "declare i64 @find()\n"
+            "define i1 @is_other(i64 %found, i64 %any) {\nentry:\n"
+            "  %is = icmp ne i64 %found, %any\n  ret i1 %is\n}\n"
+            "define i1 @f(i64 %n, i64 %other) {\nentry:\n"
+            "  %any = alloca i64, align 8\n  store i64 %n, ptr %any, align 8\n"
+            "  %found = call i64 @find()\n"
+            "  store i64 %other, ptr %any, align 8\n"
+            "  %late = load i64, ptr %any, align 8\n"
+            "  %is = icmp ne i64 %found, ",
+            of, "\n  ret i1 %is\n}\n"),
+        "true f\ntrusted find is_other");
+  };
+  ASSERT_OK_AND_ASSIGN(Report report, claims("%n"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  // Nothing is said of what is there later on.
+  for (std::string_view of : {"%other", "%late"}) {
+    ASSERT_OK_AND_ASSIGN(report, claims(of));
+    EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ")) << of;
+  }
+}
+
 // What has an address is not proven for that: only what is asked is.
 TEST(PropertyTest, WhatIsNotAskedIsNotProven) {
   constexpr std::string_view kHasAnAddress =
@@ -1304,6 +1416,11 @@ TEST(PropertyTest, WhatIsNotAskedIsNotProven) {
 }
 
 TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
+  std::string leaves_most =
+      "declare void @change(ptr)\ndefine i1 @f(i64 %a) {\nentry:\n"
+      "  %v = alloca i64, align 8\n"
+      "  %p = getelementptr i8, ptr %v, i64 %a\n"
+      "  call void @change(ptr %p)\n  ret i1 true\n}\n";
   std::string may_be_false =
       "define i1 @few(i64 %a) {\nentry:\n"
       "  %small = icmp ult i64 %a, 9\n  ret i1 %small\n}\n"
@@ -1314,11 +1431,15 @@ TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
       "no:\n  ret i1 false\n}\n";
   for (const std::string &program :
        {Program("  %b = add nsw i64 %a, 9\n"), CopiesAString(), may_be_false,
-        std::string(kTrusts)}) {
-    ASSERT_OK_AND_ASSIGN(
-        Spec spec, ParseSpec(program == kTrusts ? "true f\ntrue comes_to_none\n"
-                                                  "trusted odd more never"
-                                                : "true f\nrequires f few"));
+        std::string(kTrusts), leaves_most}) {
+    std::string_view lines = "true f\nrequires f few";
+    if (program == kTrusts) {
+      lines = "true f\ntrue comes_to_none\ntrusted odd more never";
+    }
+    if (program == leaves_most) {
+      lines = "true f\ntrusted change\nchanges_only change 0";
+    }
+    ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec(lines));
     absl::Status status = absl::InternalError("not run");
     for (int left = 0; !status.ok(); ++left) {
       FailingSolver solver(left);
@@ -1360,7 +1481,21 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"true f", "the instruction what",
               "define i1 @f() {\nentry:\n  what\n}\n"},
         Wrong{"true f\nkeeps_none odd", "odd is not trusted", kTrusts},
+        Wrong{"true f\nchanges_only odd", "odd is not trusted", kTrusts},
+        Wrong{"true keeps\ntrusted changes\nchanges_only changes 1",
+              "changes has no parameter 1", kTrusts},
         Wrong{"true f\ntrusted changes", "no proof comes to changes", kTrusts},
+        Wrong{"true f\ntrusted odd is_few", "is_few takes other than what odd",
+              "define i64 @odd() {\nentry:\n  what\n}\n"
+              "define i1 @is_few(i32 %n) {\nentry:\n  ret i1 true\n}\n"
+              "define i1 @f() {\nentry:\n  %n = call i64 @odd()\n"
+              "  ret i1 true\n}\n"},
+        Wrong{"true f\ntrusted odd is_other", "no other for is_other",
+              "define i64 @odd() {\nentry:\n  what\n}\n"
+              "define i1 @is_other(i64 %n, i64 %other) {\nentry:\n"
+              "  ret i1 true\n}\n"
+              "define i1 @f() {\nentry:\n  %n = call i64 @odd()\n"
+              "  ret i1 true\n}\n"},
         Wrong{"true f\ntrusted odd is_one", "is_one takes other than what odd",
               kTrusts},
         Wrong{"true f\ntrusted odd missing", "no predicate missing", kTrusts},
