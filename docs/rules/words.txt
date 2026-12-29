@@ -14,7 +14,6 @@ term cloud thread : agent
 term dcfs
 term earlier test
 term expensive setup
-term Integration : agent
 term missing file
 term neighbour tests
 term own claim
@@ -309,6 +308,7 @@ term function pointer
 term FUSE limitation
 term FUSE operation
 term generation
+term GitHub
 term glibc
 term Google Markdown style guide
 term Google Python style guide

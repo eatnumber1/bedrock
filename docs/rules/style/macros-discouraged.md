@@ -15,8 +15,10 @@ index_label: macros are discouraged; a new one needs russ's approval (russ, 2026
 ---
 
 An author should use `constexpr`, a function or a template instead of a
-macro. An author must not add a macro without the approval of russ.
-Integration may approve a helper of an approved macro.
+macro. An author must not add a macro without the approval of russ. When a
+change adds a helper of an approved macro, the reviewer of the change may
+approve the helper. When a change adds a helper of an approved macro, the
+author of the change must not approve the helper.
 
 <!-- background -->
 
@@ -44,7 +46,8 @@ are exempt from the rule and the prefix (russ: "Third-party macros (such as
 FUSE_USE_VERSION, CHECK, LOG, etc.) are all exempt from the rule"): the list
 marks them `third_party` and names the library, and the check never fires on a
 macro defined in a third-party header. A helper used only to implement an
-approved macro may be approved by the orchestrator (russ: "Internal helpers
+approved macro may be approved by the change's reviewer, never its author
+(russ, 2026-12-29: "ok to your suggestion"; earlier, russ: "Internal helpers
 are something you have my permission to approve on your own without asking
 me"); any other new macro needs russ. Approving an existing macro reviews it
 like a new one: its name must fit its current home and audience, and a

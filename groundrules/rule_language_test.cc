@@ -31,11 +31,12 @@ constexpr std::string_view kWords = R"(
 # Whom a rule binds.
 term agent
 term author : agent
-term Integration : agent
+term reviewer : agent
 term cloud thread : agent
 term reader
 
 term baseline
+term Bazel
 term branch
 term main : branch
 term checkout
@@ -226,7 +227,8 @@ TEST(ParseRuleSentenceTest, RefusesAListWithTwoReadings) {
 
 TEST(ParseRuleSentenceTest, ReadsEachShape) {
   for (std::string_view text :
-       {"Only Integration may push main.", "Code should not use a timer.",
+       {"Only a reviewer may push main.", "Bazel must run a test.",
+        "Code should not use a timer.",
         "An author should fix a failure.", "A timeout is not a time bound.",
         "After a failure, the gate must not push main.",
         "Before an agent pushes a branch, the agent must run each test.",
@@ -334,15 +336,15 @@ INSTANTIATE_TEST_SUITE_P(
                  "The gate must not run a large test.", RuleRelation::kNone},
         TwoRules{"WhatOnlyOneMayDoConflictsWithAnothersPermission",
                  "A cloud thread may push a branch.",
-                 "Only Integration may push a branch.",
+                 "Only a reviewer may push a branch.",
                  RuleRelation::kConflict},
         TwoRules{"WhatOnlyOneMayDoConflictsWithWhatOnlyAnotherMay",
                  "Only an author may push main.",
-                 "Only Integration may push a branch.",
+                 "Only a reviewer may push a branch.",
                  RuleRelation::kConflict},
         TwoRules{"WhatOnlyOneMayDoAndTheDutyOfThatOne",
-                 "Integration must push main.",
-                 "Only Integration may push a branch.", RuleRelation::kNone},
+                 "A reviewer must push main.",
+                 "Only a reviewer may push a branch.", RuleRelation::kNone},
         TwoRules{"ANarrowerBanRepeatsABroaderOne",
                  "An author must not push main.",
                  "An agent must not push a branch.", RuleRelation::kRepeats},
@@ -390,16 +392,16 @@ INSTANTIATE_TEST_SUITE_P(
 
 TEST(CompareRulesTest, WhatOnlyTwoMayDoIsLeftToEachOfThem) {
   constexpr std::string_view kTwo =
-      "Only Integration or a cloud thread may push a branch.";
+      "Only a reviewer or a cloud thread may push a branch.";
   EXPECT_THAT(Relation("A cloud thread may push main.", kTwo),
               IsOkAndHolds(RuleRelation::kNone));
-  EXPECT_THAT(Relation("Integration must push main.", kTwo),
+  EXPECT_THAT(Relation("A reviewer must push main.", kTwo),
               IsOkAndHolds(RuleRelation::kNone));
   EXPECT_THAT(Relation("An author may push main.", kTwo),
               IsOkAndHolds(RuleRelation::kConflict));
-  EXPECT_THAT(Relation("Only Integration may push main.", kTwo),
+  EXPECT_THAT(Relation("Only a reviewer may push main.", kTwo),
               IsOkAndHolds(RuleRelation::kNone));
-  EXPECT_THAT(Relation(kTwo, "Only Integration may push a branch."),
+  EXPECT_THAT(Relation(kTwo, "Only a reviewer may push a branch."),
               IsOkAndHolds(RuleRelation::kRepeats));
 }
 
@@ -514,7 +516,7 @@ TEST(CompareRulesTest, ADutyConflictsWithABanUnderACondition) {
                        "When a gate fails, an agent must not run the test."),
               IsOkAndHolds(RuleRelation::kNone));
   EXPECT_THAT(
-      Relation(kDuty, "When a test fails, only Integration may run the test."),
+      Relation(kDuty, "When a test fails, only a reviewer may run the test."),
       IsOkAndHolds(RuleRelation::kConflict));
 }
 
@@ -523,7 +525,7 @@ TEST(CompareRulesTest, ADutyTowardsEachThingIsOneWithShouldToo) {
                        "The gate must not run a large test."),
               IsOkAndHolds(RuleRelation::kConflict));
   EXPECT_THAT(Relation("An agent must run each test.",
-                       "Only Integration may run a large test."),
+                       "Only a reviewer may run a large test."),
               IsOkAndHolds(RuleRelation::kConflict));
   EXPECT_THAT(Relation("The gate must run each test.",
                        "The gate must not run a large test in a tool."),

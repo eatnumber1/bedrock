@@ -108,8 +108,9 @@ In a rule, "dcfs" is this project.
   When an agent lands a rule or a new check in `groundrules`, the agent must
   move the pin of each project.
 - [The main checkout](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/main-checkout-never-dirty.md):
-  An agent must not edit a file in the main checkout. Only Integration may move
-  the main checkout. Integration must move the main checkout by fast-forward.
+  An agent must not edit a file in the main checkout. An agent may move the main
+  checkout only by fast-forward. An agent may move the main checkout only to the
+  main of GitHub.
 
 ## How we stay fast
 
