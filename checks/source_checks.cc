@@ -19,6 +19,7 @@
 #include "checks/exceptions.h"
 #include "checks/language_checks.h"
 #include "checks/list_checks.h"
+#include "checks/promise_checks.h"
 #include "checks/repository_rule_checks.h"
 #include "checks/source_tree.h"
 #include "checks/test_case_checks.h"
@@ -96,6 +97,10 @@ bool MayBeList(std::string_view path) {
 }
 
 bool IsBzl(std::string_view path) { return path.ends_with(".bzl"); }
+
+bool IsBuildOrBzl(std::string_view path) {
+  return IsBzl(path) || BaseName(path) == "BUILD.bazel";
+}
 
 // The first process of a guest is a script with no suffix.
 bool IsOurScript(std::string_view path) {
@@ -182,6 +187,9 @@ std::vector<SourceCheck> Checks() {
       SourceCheck{.name = kNodiscardOnStatus,
                   .run = NodiscardOnStatus,
                   .reads = IsReadByChecks},
+      SourceCheck{.name = kPromisesProved,
+                  .run = PromisesProved,
+                  .reads = IsBuildOrBzl},
       SourceCheck{
           .name = kPythonFrozen, .run = PythonFrozen, .reads = MayAddPython},
       SourceCheck{.name = kRepositoryRulesReproducible,
