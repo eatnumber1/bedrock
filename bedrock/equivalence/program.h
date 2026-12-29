@@ -130,6 +130,8 @@ class Program {
   }
   // The old names of those functions.
   const absl::btree_set<std::string> &pointed_to() const { return pointed_to_; }
+  // Those, what they call by name, what that calls, and so on.
+  absl::btree_set<std::string> CalledThroughPointers(Version version) const;
   // The allocator or releaser that `instruction` of `block` calls, through the
   // member that it has just read.
   const Allocator *absl_nullable FindAllocator(

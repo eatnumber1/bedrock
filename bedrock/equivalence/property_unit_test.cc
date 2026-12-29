@@ -853,6 +853,18 @@ INSTANTIATE_TEST_SUITE_P(
              "  %a = load i32, ptr %m, align 4\n  %c = icmp eq i32 %a, 1\n"
              "  ret i1 %c\n}\n",
              "which may call odd, which can't be read", "",
+             "field struct.s 1"},
+        Said{"MayCallWhatCallsWhatIsNotRead",
+             "%struct.s = type { i32, i32 }\n"
+             "define void @odd() {\nentry:\n  what\n}\n"
+             "define void @mid() {\nentry:\n  call void @takes(ptr null)\n"
+             "  call void @odd()\n  call void @odd()\n  ret void\n}\n"
+             "define i1 @f(ptr %p) {\nentry:\n"
+             "  %m = getelementptr inbounds %struct.s, ptr %p, i32 0, i32 1\n"
+             "  store i32 1, ptr %m, align 4\n  call void @takes(ptr @mid)\n"
+             "  %a = load i32, ptr %m, align 4\n  %c = icmp eq i32 %a, 1\n"
+             "  ret i1 %c\n}\n",
+             "which may call odd, which can't be read", "",
              "field struct.s 1"}),
     [](const auto &each) { return std::string(each.param.name); });
 
@@ -1041,6 +1053,35 @@ TEST(PropertyTest, WhatIsRequiredIsOneFactAndAResultIsManyClaims) {
   EXPECT_EQ(report.functions[0].paths, 1);
 }
 
+TEST(PropertyTest, OnlyWhereItCallsItselfIsNoProof) {
+  auto calls_if = [](std::string_view one) {
+    return absl::StrCat(
+        "define i1 @again(i64 %n) {\nentry:\n"
+        "  %a = call i1 @again(i64 %n)\n  ret i1 %a\n}\n"
+        "define i1 @f(i64 %n) {\nentry:\n  %calls_it = icmp eq i64 1, ",
+        one,
+        "\n  br i1 %calls_it, label %calls, label %end\n"
+        "calls:\n  %a = call i1 @again(i64 %n)\n  br label %end\n"
+        "end:\n  ret i1 true\n}\n");
+  };
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(calls_if("0"), "true f"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  ASSERT_OK_AND_ASSIGN(report, ProveText(calls_if("1"), "true f"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("which calls itself"));
+}
+
+// What has an address is not proven for that: only what is asked is.
+TEST(PropertyTest, WhatIsNotAskedIsNotProven) {
+  constexpr std::string_view kHasAnAddress =
+      "@called = global ptr @other\n"
+      "define i1 @other(i64 %n) {\nentry:\n  ret i1 false\n}\n"
+      "define i1 @f() {\nentry:\n  %p = load ptr, ptr @called, align 8\n"
+      "  %is_there = icmp eq ptr %p, %p\n  ret i1 %is_there\n}\n";
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(kHasAnAddress, "true f"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  EXPECT_THAT(report.functions, SizeIs(1));
+}
+
 TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
   std::string may_be_false =
       "define i1 @few(i64 %a) {\nentry:\n"
@@ -1092,7 +1133,6 @@ INSTANTIATE_TEST_SUITE_P(
                     Wrong{"true nothing_returned", "it returns no bool"},
                     Wrong{"true f", "the instruction what",
                           "define i1 @f() {\nentry:\n  what\n}\n"},
-                    Wrong{"true again", "again may call itself"},
                     Wrong{"true counts_all\ncase count 0 1",
                           "count is followed into"},
                     Wrong{"true counts_all\nrequires count below",

@@ -2602,16 +2602,25 @@ absl::Status Runner::GoBack(Machine &machine, Path &path,
 absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
                           const Event &event, const Instruction &call) {
   Frame inner = {.function = &callee};
+  bool is_there = absl::c_any_of(machine.frames, [&](const Frame &frame) {
+    return frame.function == &callee;
+  });
+  if (is_there) {
+    return UnimplementedErrorBuilder() << Place(machine) << ": " << callee.name
+                                       << " followed into, which calls itself";
+  }
   if (event.arguments.size() != callee.parameters.size()) {
     return UnimplementedErrorBuilder()
-           << callee.name << " followed into, which names not all it is given";
+           << Place(machine) << ": " << callee.name
+           << " followed into, which names not all it is given";
   }
   for (const Value &parameter : callee.parameters) {
     if (absl::c_any_of(parameter.promises, [](const std::string &promise) {
           return promise.starts_with("byval");
         })) {
       return UnimplementedErrorBuilder()
-             << callee.name << " followed into, which is given a copy";
+             << Place(machine) << ": " << callee.name
+             << " followed into, which is given a copy";
     }
   }
   RETURN_IF_ERROR(PromisedOfCall(machine, path, event, callee.attributes));

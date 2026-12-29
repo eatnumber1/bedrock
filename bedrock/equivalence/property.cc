@@ -65,20 +65,6 @@ absl::Status ReturnTrue(Function &function) {
   return absl::OkStatus();
 }
 
-// The functions that `function` calls by name.
-std::vector<std::string> CalledBy(const Function &function) {
-  std::vector<std::string> called;
-  for (const Block &block : function.blocks) {
-    for (const Instruction &instruction : block.instructions) {
-      if (instruction.code == Code::kCall &&
-          instruction.callee.kind == Value::Kind::kGlobal) {
-        called.push_back(instruction.callee.name);
-      }
-    }
-  }
-  return called;
-}
-
 absl::Status Follow(const std::string &name, Spec &spec) {
   if (absl::c_linear_search(spec.proved, name)) return absl::OkStatus();
   if (spec.required.contains(name) || spec.cases.contains(name)) {
@@ -94,9 +80,6 @@ absl::Status Follow(const std::string &name, Spec &spec) {
 absl::Status FollowAll(const Module &program, Spec &spec) {
   for (const auto &[name, function] : program.functions) {
     if (function.blocks.empty()) continue;
-    if (NeededBy(program, CalledBy(function)).contains(name)) {
-      return UnimplementedErrorBuilder() << name << " may call itself";
-    }
     RETURN_IF_ERROR(Follow(name, spec));
     absl::btree_set<size_t> loops = LoopsOf(function);
     for (size_t i = 0; i < function.blocks.size(); ++i) {

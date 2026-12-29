@@ -2053,9 +2053,10 @@ absl::Status FunctionCheck::Meet(const Machine &before, const Event &old_event,
 
 absl::Status FunctionCheck::KnowsWhatIsCalled(const std::string &callee,
                                               std::string_view place) const {
-  if (program_.fields().empty()) return absl::OkStatus();
-  for (const std::string &name : program_.pointed_to()) {
-    const auto &unread = program_.ModuleOf(kBefore).unread;
+  // Of a program that is compared all is read.
+  const auto &unread = program_.ModuleOf(kBefore).unread;
+  if (program_.fields().empty() || unread.empty()) return absl::OkStatus();
+  for (const std::string &name : program_.CalledThroughPointers(kBefore)) {
     auto found = unread.find(name);
     if (found == unread.end()) continue;
     return UnimplementedErrorBuilder()
@@ -2661,6 +2662,18 @@ absl::Status DoAll(
 
 }  // namespace
 
+namespace {
+
+bool IsAsked(const Spec &spec, const CompareOptions &options,
+             const std::string &name) {
+  if (options.only.has_value()) return name == *options.only;
+  // A property follows into what it calls by name. The report has a call
+  // through a pointer as assumed, whatever has an address.
+  return spec.proved.empty() || absl::c_linear_search(spec.proved, name);
+}
+
+}  // namespace
+
 absl::StatusOr<Report> Compare(const Module &before, const Module &now,
                                const Spec &spec, Solver &solver,
                                const CompareOptions &options) {
@@ -2673,7 +2686,7 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
   Reached reached = Reach(program, entries);
   std::vector<Job> jobs;
   for (const auto &[name, functions] : reached.functions) {
-    if (options.only.has_value() && name != *options.only) continue;
+    if (!IsAsked(spec, options, name)) continue;
     if (auto found = spec.cases.find(name); found != spec.cases.end()) {
       for (const Case &of_case : found->second) {
         jobs.push_back(
