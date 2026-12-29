@@ -36,13 +36,18 @@ property_test(
         spec = "proof_only/any_sets.txt",
     )
     for name, function, not_found in [
-        # The first is the variable of a constant, which nothing reads. With the
-        # second, the loop does not end, and a proof is only of what ends.
+        # The variable of a constant, which nothing reads, and whether a fill is
+        # volatile.
         (
             "cpu_set_of",
             "_ZN7bedrock8CpuSetOfEi",
-            ["entry 6: the store is left out"],
+            [
+                "entry 6: 64 is one more",
+                "entry 6: the store is left out",
+                "entry 8: 0 is one more",
+            ],
         ),
+        # The loop does not end, and a proof is only of what ends.
         (
             "in_common",
             "_ZN7bedrock16HaveACpuInCommonERK9cpu_set_tS2_",
