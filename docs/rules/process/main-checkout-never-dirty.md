@@ -7,7 +7,7 @@ strength: rule
 purpose: Twice in one night an agent left uncommitted edits in the main checkout (Main, 2026-11-18).
 who: [everyone]
 applies_when: You bring the main checkout up to date or work near it.
-section: merge-through-merge-lane
+section: main-checkout-never-dirty
 order: 30
 layout: block
 title: The main checkout
@@ -29,12 +29,9 @@ checkout after it, and writes nothing else there:
 git fetch origin && git merge --ff-only origin/main
 ```
 
-A change is edited, tested and committed in a lane, on a branch, and reaches
-the main checkout only this way ([lane
-clones](/docs/rules/process/lane-clones.md)). Before the queue one merge of the
-lane's branch in the main checkout did that (Main, message 704; `--ff-only`
-since row F1117: a conflicted merge leaves `MERGE_HEAD` and unmerged paths
-there, the dirt this rule forbids).
+A change is edited, tested and committed in a worktree, on a branch, and reaches
+the main checkout only this way. A conflicted merge would leave
+`MERGE_HEAD` and unmerged paths there.
 
 Why: twice on the night of 2026-11-18 an agent edited files in the main checkout
 and left them uncommitted (Main, message 704). It worked under russ's

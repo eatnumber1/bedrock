@@ -26,6 +26,7 @@ cc_library(
     srcs = ["process_table.cc"],
     hdrs = ["process_table.h"],
     deps = [
+        ":agent_checkout",
         "//bedrock:proc_file",
         "//bedrock:status",
         "//bedrock:syscalls",
@@ -45,7 +46,10 @@ cc_library(
     srcs = ["agent_checkout.cc"],
     hdrs = ["agent_checkout.h"],
     deps = [
-        ":process_table",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
         "@absl//absl/strings",
     ],
 )
@@ -233,6 +237,7 @@ cc_library(
         "//bedrock/testonly:files",
         "//groundrules:refusal",
         "//tools:script_test",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -270,6 +275,7 @@ cc_test(
     timeout = "short",
     srcs = ["process_table_test.cc"],
     deps = [
+        ":agent_checkout",
         ":guard_cases_testonly",
         ":process_table",
         "//bedrock:syscalls",
@@ -299,8 +305,10 @@ cc_test(
         "INSTALL": "$(rootpath :install)",
     },
     deps = [
+        ":agent_checkout",
         ":guard_cases_testonly",
         ":installed_guard",
+        "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",

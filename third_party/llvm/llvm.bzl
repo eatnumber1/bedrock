@@ -394,7 +394,7 @@ filegroup(
     # watched above: every download is pinned by sha256, the programs that ran
     # are pinned too, with the C library they ran with, and the release's tree
     # is the same for every output base. Bazel's repository contents cache
-    # therefore serves it to every output base, so a cold lane does not extract
+    # therefore serves it to every output base, so a cold worktree does not extract
     # the release again.
     return rctx.repo_metadata(reproducible = True)
 

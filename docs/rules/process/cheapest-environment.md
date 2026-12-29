@@ -24,9 +24,9 @@ QEMU guest, or the host acceptance check (see the host acceptance rule).** A
 test that exercises a path production never takes is a detour, however cheap
 it looks.
 
-Why: a slice of the Debian lane rootfs (F207 slice 2) built an ext4 image and
+Why: a slice of the Debian rootfs (F207 slice 2) built an ext4 image and
 a guest test for it. Production never mounts that image: the extract path
-writes the tree directly. The test proved a property of a path no lane takes,
+writes the tree directly. The test proved a property of a path no build takes,
 and it cost a guest run per check. The check that matters goes through the
 real extract path, on a small synthetic root. russ agreed with the rule
 adjustments on 2026-10-29.

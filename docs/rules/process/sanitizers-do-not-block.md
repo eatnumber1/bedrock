@@ -25,8 +25,8 @@ ASan (and later UBSan) suites are slow, so they are not part of a step's
   touches C++, those targets under `--config=asan`) and the plain full
   suite, then reports. It does not wait for a full ASan suite.
 - The orchestrator merges on a green plain suite and starts the full ASan
-  suite on the merged commit in the background (in a lane checked out at
-  `main`), while lanes move on to their next steps.
+  suite on the merged commit in the background (in a worktree checked out at
+  `main`), while agents move on to their next steps.
 - A sanitizer failure becomes the next step for that area, test first,
   ahead of new work. Every sync point requires the full ASan suite green
   on the commit being synced.

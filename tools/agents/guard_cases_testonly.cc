@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
@@ -27,23 +28,64 @@ using ::groundrules::Refusal;
 
 using ::absl_testing::IsOk;
 
+const std::string &TestHome() {
+  static const absl::NoDestructor<std::string> kPath(
+      dcfs::ScriptEnv("TEST_TMPDIR"));
+  return *kPath;
+}
+
+const std::string &TestMain() {
+  static const absl::NoDestructor<std::string> kPath(TestHome() + "/project");
+  return *kPath;
+}
+
+const std::string &TestWorktree() {
+  static const absl::NoDestructor<std::string> kPath(TestMain() +
+                                                     "/trees/mine");
+  return *kPath;
+}
+
+const std::string &TestOtherWorktree() {
+  static const absl::NoDestructor<std::string> kPath(TestMain() +
+                                                     "/trees/other");
+  return *kPath;
+}
+
+const std::string &TestQuietWorktree() {
+  static const absl::NoDestructor<std::string> kPath(TestHome() + "/quiet");
+  return *kPath;
+}
+
+// Git's files and /proc are outside the proof model.
 FakeProcesses::FakeProcesses() {
+  for (const std::string &root :
+       {TestWorktree(), TestOtherWorktree(), TestQuietWorktree()}) {
+    std::string admin =
+        TestMain() + "/.git/worktrees/" + root.substr(root.rfind('/') + 1);
+    EXPECT_THAT(ScriptWriteFile(root + "/.git", "gitdir: " + admin + "\n"),
+                IsOk());
+    EXPECT_THAT(ScriptWriteFile(admin + "/commondir", "../..\n"), IsOk());
+    EXPECT_THAT(ScriptWriteFile(admin + "/gitdir", root + "/.git\n"), IsOk());
+  }
   static int tables = 0;
   // An error ends the test with its message.
   root_ = *ScriptNewDirectory(absl::StrCat("proc", ++tables));
-  Add({.pid = kCaller, .name = "claude", .directory = kLane, .parent = 1});
+  Add({.pid = kCaller,
+       .name = "claude",
+       .directory = TestWorktree(),
+       .parent = 1});
   Add({.pid = kHook,
        .name = "bash_guard",
-       .directory = kLane,
+       .directory = TestWorktree(),
        .parent = kCaller,
        .session = kCaller});
   Add({.pid = kOtherAgent,
        .name = "claude",
-       .directory = kOtherLane,
+       .directory = TestOtherWorktree(),
        .parent = 1});
   Add({.pid = kForeign,
        .name = "sleep",
-       .directory = kOtherLane,
+       .directory = TestOtherWorktree(),
        .command_line = "sleep 600"});
 }
 

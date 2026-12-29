@@ -25,6 +25,6 @@ index_text: Before adding process, delete some; effort goes to dcfs, its tests a
 From the process reset of 2026-12-10, whose text stood in `AGENTS.md`: "Before
 adding process, delete some." "Effort goes to dcfs, its tests and its model, not
 to more tooling." "russ and a few sessions, with workers for bounded jobs. A
-worker gets a brief, does the job in a lane and reports; it does not
+worker gets a brief, does the job in a worktree and reports; it does not
 coordinate." `tools/agents` changes like any other code (russ, 2026-12-23: "I
 think we can unfreeze tools/agents now").
