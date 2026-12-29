@@ -1,0 +1,5 @@
+# Of any_lines.cc: the buffer has all lines until one doesn't fit.
+# shrink-only: no
+true LinesAreKept
+requires LinesAreKept AreThere
+holds LinesAreKept SoFar for.cond

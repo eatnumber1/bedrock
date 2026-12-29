@@ -145,10 +145,20 @@ def mutants_test(name, before, now, spec, function, each = 1, not_found = []):
     It takes each `each`-th change, and `not_found` has the names of those that
     do the same as the function does.
     """
+    _mutants(name, [before, now], spec, function, each, not_found)
+
+def property_mutants_test(name, program, spec, function, each = 1, not_found = []):
+    """Passes if a property_test fails for small wrong changes of `function`.
+
+    The proof has to come to that function. The rest is as for mutants_test.
+    """
+    _mutants(name, [program], spec, function, each, not_found)
+
+def _mutants(name, programs, spec, function, each, not_found):
     _run(
         name + "_report",
         _label("//bedrock/equivalence:mutants_main"),
-        [before, now],
+        programs,
         spec,
         [function, str(each)],
     )

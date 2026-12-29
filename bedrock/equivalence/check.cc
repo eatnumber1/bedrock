@@ -294,6 +294,13 @@ struct Root {
   const Term *absl_nullable guard = nullptr;  // the memory of the guard
 };
 
+// Eight bytes of a variable in the memory, which hold the same since the entry
+// of its function.
+struct KeptWord {
+  TermRef address;
+  TermRef value;
+};
+
 // A place in both versions, and what is known whenever they are there.
 struct Place {
   std::array<std::vector<Frame>, 2> frames = {};  // of the first time
@@ -303,12 +310,18 @@ struct Place {
   absl::btree_set<std::pair<std::string, Slot>> structs = {};
   // Of the old blocks of its frames.
   std::vector<size_t> order = {};
+  // Whether only variables on the stack were written since the entry.
+  bool keeps_memory = false;
+  std::vector<KeptWord> kept_words = {};
+  // What each way here knows of the arguments and the memory at the entry.
+  std::vector<TermRef> given_facts = {};
   // By field: whether it may differ in any way.
   std::vector<bool> any = {};
-  // Where a property is proven: what nothing has set on some way here, whether
-  // that may be so of a part of the memory, and what has ended.
+  // Where a property is proven: what may be unset here, by slot, by byte of
+  // each variable in the memory, and in the rest of it; and what has ended.
   absl::btree_set<Slot> unset = {};
-  UnsetIn unset_in = UnsetIn::kNone;
+  absl::btree_map<TermRef, std::vector<bool>> unset_bytes = {};
+  bool memory_may_be_unset = false;
   absl::btree_set<TermRef> gone = {};
 };
 
@@ -360,6 +373,25 @@ class FunctionCheck : public Oracle {
   void AlignAll();
   absl::Status RunOnce();
   absl::Status Begin();
+  // Says so of what a property is given.
+  void GiveAll(std::span<const TermRef> arguments, TermRef memory);
+  // Whether what is not on the stack is in `memory` as it was at the entry.
+  bool KeepsMemory(TermRef memory) const;
+  // What is known, and the memory, where a proof goes on from `place`.
+  Path PathAt(const Place &place);
+  TermRef MemoryAt(const Place &place);
+  // `memory` with something that may be unset in each such byte of `variable`.
+  TermRef WithUnset(TermRef memory, TermRef variable,
+                    const std::vector<bool> &unset);
+  // The addresses of those that are in the memory.
+  std::vector<TermRef> VariablesOf(std::span<const Frame> frames) const;
+  std::vector<KeptWord> KeptWords(const Machine &machine);
+  // Whether it says something of nothing but what the function was given.
+  bool IsOfGiven(TermRef fact) const;
+  // Has `place` say what is as it was at the entry on each way there so far.
+  // Whether it says less than before.
+  bool KeepAsAtEntry(Place &place, const Machine &machine, const Path &path,
+                     bool is_new);
   absl::Status From(const std::string &name);
   absl::Status Both(Machine before, Machine now, Path path);
   absl::Status Meet(const Machine &before, const Event &old_event, Machine now,
@@ -371,6 +403,7 @@ class FunctionCheck : public Oracle {
                             Version version);
   // Adds what `machine` has not set at `place`, and whether that was more.
   bool AddUnset(Place &place, const Machine &machine);
+  bool AddUnsetBytes(Place &place, const Machine &machine);
   absl::Status Arrive(const Machine &before, const Machine &now,
                       const Path &path, const std::string &name);
   absl::Status CallBoth(Machine before, const Event &old_event, Machine now,
@@ -379,6 +412,10 @@ class FunctionCheck : public Oracle {
   // How many bytes an allocator gives.
   absl::StatusOr<TermRef> GivenBy(const Event &event,
                                   std::span<const TermRef> arguments);
+  // That `callee`, which is not part of the programs, can call nothing that
+  // could not be read, and that may write a member of its own.
+  absl::Status KnowsWhatIsCalled(const std::string &callee,
+                                 std::string_view place) const;
   absl::Status PassFields(Machine &before, Machine &now, const Path &path,
                           const std::string &callee, const std::string &place);
   // What the function was given as a parameter.
@@ -483,6 +520,8 @@ class FunctionCheck : public Oracle {
   bool looks_past_stores_ = false;
   absl::flat_hash_map<TermRef, std::vector<TermRef>> long_sums_;
   absl::flat_hash_map<TermRef, TermRef> without_sums_;
+  // Where a property begins.
+  const Term *absl_nullable memory_at_entry_ = nullptr;
   bool restart_ = false;
   bool all_failures_;
   std::string at_;
@@ -1153,6 +1192,7 @@ absl::Status FunctionCheck::Begin() {
     }
   }
   TermRef memory = terms_.FreshMemory("memory");
+  GiveAll(arguments, memory);
   std::array<std::vector<TermRef>, 2> fields;
   for (auto &of_version : fields) {
     of_version.assign(program_.fields().size(), memory);
@@ -1176,6 +1216,135 @@ absl::Status FunctionCheck::Begin() {
       Runner::Enter(kBefore, before, arguments, memory,
                     std::move(fields[kBefore])),
       Runner::Enter(kNow, now, arguments, memory, std::move(fields[kNow])), {});
+}
+
+void FunctionCheck::GiveAll(std::span<const TermRef> arguments,
+                            TermRef memory) {
+  if (!runner_.HasProperties()) return;
+  for (TermRef argument : arguments) terms_.Give(argument);
+  terms_.Give(memory);
+  memory_at_entry_ = memory;
+  terms_.Begin(0);
+}
+
+bool FunctionCheck::KeepsMemory(TermRef memory) const {
+  while (memory != memory_at_entry_) {
+    if (memory->arguments.empty() ||
+        VariableOf(memory->arguments[1]) == nullptr) {
+      return false;
+    }
+    memory = memory->arguments[0];
+  }
+  return true;
+}
+
+std::vector<TermRef> FunctionCheck::VariablesOf(
+    std::span<const Frame> frames) const {
+  std::vector<TermRef> variables;
+  for (const Frame &frame : frames) {
+    for (const std::string &name : program_.Escaping(*frame.function)) {
+      auto found = frame.registers.find(name);
+      if (found != frame.registers.end()) variables.push_back(found->second);
+    }
+  }
+  return variables;
+}
+
+bool FunctionCheck::IsOfGiven(TermRef fact) const {
+  absl::flat_hash_set<TermRef> seen;
+  std::vector<TermRef> open = {fact};
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (!seen.insert(at).second || terms_.IsGiven(at)) continue;
+    if (at->op == Op::kSymbol || at->op == Op::kAnyMemory) return false;
+    open.insert(open.end(), at->arguments.begin(), at->arguments.end());
+  }
+  return true;
+}
+
+std::vector<KeptWord> FunctionCheck::KeptWords(const Machine &machine) {
+  // chosen: more than most structs have, and few of an array.
+  constexpr uint64_t kMost = 256;
+  constexpr uint64_t kWord = kAddress / kByte;
+  std::vector<KeptWord> kept;
+  for (TermRef variable : VariablesOf(machine.frames)) {
+    uint64_t size = std::min(ExtentOf(variable).value_or(Extent{}).size, kMost);
+    for (uint64_t i = 0; i + kWord <= size; i += kWord) {
+      TermRef address = terms_.AddConstant(variable, i);
+      TermRef value = terms_.Load(machine.memory, address, kAddress);
+      if (runner_.IsClosed(value)) {
+        kept.push_back({.address = address, .value = value});
+      }
+    }
+  }
+  return kept;
+}
+
+bool FunctionCheck::KeepAsAtEntry(Place &place, const Machine &machine,
+                                  const Path &path, bool is_new) {
+  if (!runner_.HasProperties()) return false;
+  bool keeps_memory = KeepsMemory(machine.memory);
+  if (is_new) {
+    place.keeps_memory = keeps_memory;
+    place.kept_words = KeptWords(machine);
+    absl::c_copy_if(path.facts, std::back_inserter(place.given_facts),
+                    [this](TermRef fact) { return IsOfGiven(fact); });
+    return false;
+  }
+  size_t changed = std::erase_if(place.kept_words, [&](const KeptWord &word) {
+    return terms_.Load(machine.memory, word.address, kAddress) != word.value;
+  });
+  changed += std::erase_if(place.given_facts, [&](TermRef fact) {
+    return !absl::c_linear_search(path.facts, fact);
+  });
+  bool is_less = changed > 0 || (place.keeps_memory && !keeps_memory);
+  place.keeps_memory = place.keeps_memory && keeps_memory;
+  return is_less;
+}
+
+TermRef FunctionCheck::WithUnset(TermRef memory, TermRef variable,
+                                 const std::vector<bool> &unset) {
+  for (size_t i = 0; i < unset.size();) {
+    size_t end = i;
+    while (end < unset.size() && unset[end] == unset[i]) ++end;
+    if (unset[i]) {
+      memory = terms_.Copy(memory, terms_.AddConstant(variable, i),
+                           terms_.FreshMemory(kPerhapsUndefined),
+                           terms_.Constant(kAddress, 0),
+                           terms_.Constant(kAddress, end - i));
+    }
+    i = end;
+  }
+  return memory;
+}
+
+Path FunctionCheck::PathAt(const Place &place) {
+  Path path;
+  for (TermRef fact : place.given_facts) runner_.Assume(path, fact, true);
+  return path;
+}
+
+TermRef FunctionCheck::MemoryAt(const Place &place) {
+  if (!runner_.HasProperties()) return terms_.FreshMemory("memory");
+  TermRef memory =
+      place.keeps_memory
+          ? Known(memory_at_entry_)
+          : terms_.FreshMemory(place.memory_may_be_unset ? kPerhapsUndefined
+                                                         : "memory");
+  TermRef zero = terms_.Constant(kAddress, 0);
+  for (TermRef variable : VariablesOf(place.frames[kBefore])) {
+    const std::vector<bool> &unset = place.unset_bytes.at(variable);
+    if (place.keeps_memory) {
+      memory = terms_.Copy(memory, variable, terms_.FreshMemory(variable->name),
+                           zero, terms_.Constant(kAddress, unset.size()));
+    }
+    memory = WithUnset(memory, variable, unset);
+  }
+  for (const KeptWord &word : place.kept_words) {
+    memory = terms_.Store(memory, word.address, word.value);
+  }
+  return memory;
 }
 
 // Whether `name` is the address of a variable, which is always the same.
@@ -1385,18 +1554,33 @@ size_t FunctionCheck::OrderOf(const Function &function, size_t block) {
                              found->second.begin());
 }
 
+bool FunctionCheck::AddUnsetBytes(Place &place, const Machine &machine) {
+  bool is_more = false;
+  for (TermRef variable : VariablesOf(machine.frames)) {
+    std::vector<bool> now = UnsetBytes(terms_, machine.memory, variable);
+    std::vector<bool> &known = place.unset_bytes[variable];
+    known.resize(now.size());
+    for (size_t i = 0; i < now.size(); ++i) {
+      if (!now[i] || known[i]) continue;
+      known[i] = is_more = true;
+    }
+  }
+  return is_more;
+}
+
 bool FunctionCheck::AddUnset(Place &place, const Machine &machine) {
   if (program_.spec().proved.empty()) return false;
   bool is_more = false;
   for (const Slot &slot : Slots(machine)) {
     TermRef value = Read(machine, slot);
-    Unset unset = slot.width == 0 ? UnsetOfMemory(value) : FindUnset(value);
+    Unset unset = slot.width == 0 ? UnsetOfMemory(terms_, value)
+                                  : FindUnset(terms_, value);
     if (unset != Unset::kNo && place.unset.insert(slot).second) is_more = true;
   }
-  if (UnsetIn in = FindUnsetIn(machine.memory); in > place.unset_in) {
-    place.unset_in = in;
-    is_more = true;
+  if (!place.memory_may_be_unset && MayGiveUnset(terms_, machine.memory)) {
+    place.memory_may_be_unset = is_more = true;
   }
+  if (AddUnsetBytes(place, machine)) is_more = true;
   for (TermRef variable : machine.gone) {
     if (place.gone.insert(variable).second) is_more = true;
   }
@@ -1461,6 +1645,7 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
   Place &place = found->second;
   absl::flat_hash_map<TermRef, TermRef> chosen;
   bool weaker = is_new;
+  bool keeps_less = KeepAsAtEntry(place, before, path, is_new);
   if (is_new) {
     place.frames = {machines[kBefore].frames, machines[kNow].frames};
     place.any.resize(program_.fields().size());
@@ -1530,7 +1715,7 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
       }
       if (holds) kept.push_back(std::move(fact));
     }
-    weaker = kept.size() != count || gone > 0;
+    weaker = kept.size() != count || gone > 0 || keeps_less;
     place.facts = std::move(kept);
     std::vector<FieldFact> kept_of_fields;
     for (FieldFact &fact : place.field_facts) {
@@ -1600,16 +1785,11 @@ std::string FunctionCheck::HintOf(const Place &place, const Slot &slot,
   return absl::StrCat(slot.name, "@", version == kBefore ? "old" : "new");
 }
 
-std::string_view NameOfMemory(UnsetIn unset) {
-  if (unset == UnsetIn::kNone) return "memory";
-  return unset == UnsetIn::kStack ? kUnsetStack : kPerhapsUndefined;
-}
-
 absl::Status FunctionCheck::From(const std::string &name) {
   at_ = name;
   const Place &place = places_.at(name);
-  Path path;
-  TermRef memory = terms_.FreshMemory(NameOfMemory(place.unset_in));
+  Path path = PathAt(place);
+  TermRef memory = MemoryAt(place);
   std::array<Machine, 2> machines = {
       Machine{.version = kBefore,
               .frames = place.frames[kBefore],
@@ -1679,6 +1859,7 @@ absl::Status FunctionCheck::From(const std::string &name) {
                                Read(machines[kNow], Known(fact.now))),
                    true);
   }
+  terms_.Begin(place.frames[kBefore].size() - 1);
   for (const auto &[type, slot] : place.structs) {
     path.structs.emplace(type, Read(machines[kBefore], slot));
   }
@@ -1805,6 +1986,20 @@ absl::Status FunctionCheck::Meet(const Machine &before, const Event &old_event,
   return CallBoth(before, old_event, std::move(now), std::move(path), event);
 }
 
+absl::Status FunctionCheck::KnowsWhatIsCalled(const std::string &callee,
+                                              std::string_view place) const {
+  if (program_.fields().empty()) return absl::OkStatus();
+  for (const std::string &name : program_.pointed_to()) {
+    const auto &unread = program_.ModuleOf(kBefore).unread;
+    auto found = unread.find(name);
+    if (found == unread.end()) continue;
+    return UnimplementedErrorBuilder()
+           << place << " calls " << callee << ", which may call " << name
+           << ", which can't be read: " << found->second;
+  }
+  return absl::OkStatus();
+}
+
 absl::Status FunctionCheck::PassFields(Machine &before, Machine &now,
                                        const Path &path,
                                        const std::string &callee,
@@ -1815,6 +2010,7 @@ absl::Status FunctionCheck::PassFields(Machine &before, Machine &now,
   // through what it may call.
   bool is_known = access[kBefore] != nullptr && access[kNow] != nullptr;
   if (!is_known) {
+    RETURN_IF_ERROR(KnowsWhatIsCalled(callee, place));
     access = {&program_.AccessOfUnknown(kBefore),
               &program_.AccessOfUnknown(kNow)};
   }

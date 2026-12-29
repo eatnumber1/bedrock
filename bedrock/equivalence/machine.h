@@ -32,17 +32,16 @@ namespace bedrock {
 inline constexpr std::string_view kUndefined = "?undefined";
 // The same, if it is only so on some ways, or of a part.
 inline constexpr std::string_view kPerhapsUndefined = "?perhaps undefined";
-// Such a memory, where that is of variables on the stack alone.
-inline constexpr std::string_view kUnsetStack = "?perhaps undefined stack";
 
 // Whether a value depends on what nothing has set.
 enum class Unset : uint8_t { kNo, kPerhaps, kYes };
-Unset FindUnset(TermRef term);
+Unset FindUnset(Terms &terms, TermRef term);
 // The same of all that is in `memory`: perhaps, if some of it was set.
-Unset UnsetOfMemory(TermRef memory);
-// Where a memory may have something unset, each with more than the last.
-enum class UnsetIn : uint8_t { kNone, kStack, kAny };
-UnsetIn FindUnsetIn(TermRef memory);
+Unset UnsetOfMemory(Terms &terms, TermRef memory);
+// Whether something unset may be in it that is not of a variable on the stack.
+bool MayGiveUnset(Terms &terms, TermRef memory);
+// Of each byte that `variable` has in `memory`, whether it may be unset.
+std::vector<bool> UnsetBytes(Terms &terms, TermRef memory, TermRef variable);
 
 // A variable on the stack that only its function reads and writes. Offsets
 // into it are the addresses of `content`.
@@ -189,8 +188,10 @@ class Runner {
     TermRef offset;
   };
   std::optional<Local> FindLocal(TermRef address) const;
-  // Only of addresses of the program and its stack, and constants.
+  // Only of addresses of the program and its stack, of constants, and of what a
+  // property is given.
   bool IsClosed(TermRef term) const;
+  bool HasProperties() const;
 
   // Drops the registers of a frame that waits for a call which it does not read
   // after it. So the same ones are there on each way to a place.
@@ -241,12 +242,11 @@ class Runner {
     uint64_t size = 0;
     uint64_t alignment = 0;
   };
-  std::optional<InVariable> VariableOf(TermRef address) const;
+  std::optional<InVariable> VariableOf(TermRef address);
   // Whether it is the program of a property (property.h), and not a predicate
   // or the program that it is compared with. There, all that `Defined` is told
   // has to be proven.
   bool IsProved(const Machine &machine) const;
-  bool HasProperties() const;
   // Whether nothing is left to ask of `condition`.
   static bool IsSettled(const Machine &machine,
                         const Term *absl_nullable condition);
@@ -276,6 +276,8 @@ class Runner {
   // That `address`, made from `base`, is of the same object.
   absl::Status PointsInto(Machine &machine, Path &path, TermRef base,
                           TermRef address);
+  // That a function that is called could be read.
+  absl::Status IsRead(const Machine &machine, const std::string &callee) const;
   // That `values` were set, where `what` needs them.
   absl::Status AreSet(const Machine &machine, Path &path, std::string_view what,
                       std::span<const TermRef> values);
@@ -295,6 +297,9 @@ class Runner {
   absl::Status ComesToNone(Machine machine, Path path, Next next);
   static std::pair<const Frame *absl_nonnull, std::string> NearestOf(
       const Machine &machine, const std::string &name);
+  // What it loads, as simple as `path` lets it be.
+  absl::StatusOr<TermRef> LoadPast(const Path &path, TermRef memory,
+                                   TermRef address, int width);
   // Makes a variable, and returns its address.
   TermRef Allocate(Machine &machine, const Instruction &instruction);
   // What a comparison, and what a cast, gives.
@@ -455,8 +460,6 @@ class Runner {
       live_;
   // The variables that have an address symbol, by it.
   absl::flat_hash_map<TermRef, std::pair<size_t, std::string>> locals_;
-  // The sizes and alignments of those whose address goes further.
-  absl::flat_hash_map<TermRef, std::pair<uint64_t, uint64_t>> variables_;
   absl::flat_hash_map<TermRef, size_t> field_symbols_;
   // To how many bytes at most a value of a field with an extent points.
   absl::flat_hash_map<TermRef, uint64_t> extents_;

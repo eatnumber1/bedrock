@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -62,9 +63,10 @@ struct Term {
   int width = 0;
   uint64_t value = 0;  // of a constant, or what `op` says
   std::vector<const Term *absl_nonnull> arguments = {};
-  std::vector<uint64_t> coefficients = {};  // of kLinear
-  std::string name = {};                    // of kSymbol, kAnyMemory and kApply
-  int id = 0;                               // the order of making
+  // Of kLinear. Of a kSymbol, what Extent has, if it is a variable.
+  std::vector<uint64_t> coefficients = {};
+  std::string name = {};  // of kSymbol, kAnyMemory and kApply
+  int id = 0;             // the order of making
 };
 
 using TermRef = const Term *absl_nonnull;
@@ -78,6 +80,14 @@ inline constexpr size_t kReadAddress = 3;
 // source: Op above: which one is the size.
 inline constexpr size_t kReadSize = 4;
 
+// Of a variable on the stack, in bytes. The frame that has it is the outermost
+// one if `depth` is 0.
+struct Extent {
+  uint64_t size = 0;
+  uint64_t alignment = 1;
+  uint64_t depth = 0;
+};
+
 // Makes terms and keeps them. Each function simplifies what it is given.
 class Terms {
  public:
@@ -87,6 +97,8 @@ class Terms {
   // NOLINTNEXTLINE(misc-no-recursion): one bit has no parts.
   TermRef Bool(bool value) { return Constant(1, value ? 1 : 0); }
   TermRef Symbol(int width, std::string_view name);
+  // The address of a variable. No other variable is where it is.
+  TermRef Variable(std::string_view name, const Extent &extent);
   TermRef AnyMemory(std::string_view name);
   // Any memory, or any number, that no other term is.
   TermRef FreshMemory(std::string_view hint, int cell = 0);
@@ -122,6 +134,22 @@ class Terms {
   TermRef Copy(TermRef memory, TermRef to, TermRef from_memory, TermRef from,
                TermRef size);
 
+  // These tell Load what cannot be the address of a variable.
+  // `term` was there before all variables: a number, or a memory with what is
+  // in it.
+  void Give(TermRef term) { given_.insert(term); }
+  bool IsGiven(TermRef term) const { return given_.contains(term); }
+  // What there is now was there before the variables that are made from here
+  // on, and those are of deeper frames than `depth`.
+  void Begin(uint64_t depth);
+  // `address` was calculated as a place in what is at `base`.
+  void Derive(TermRef address, TermRef base);
+  // The address `offset` bytes into what is at `base`.
+  TermRef Within(TermRef base, uint64_t offset);
+  // Whether no byte that is read at `address` is one that is written at
+  // `written`, as one of them is in a variable and the other is not.
+  bool IsElsewhere(TermRef address, TermRef written);
+
   // `term` with each number that `facts` say is equal to another put for the
   // other, once. Where the facts hold, the two are equal.
   TermRef Replace(std::span<const TermRef> facts, TermRef term);
@@ -148,6 +176,12 @@ class Terms {
   };
   using Parts = std::vector<std::pair<TermRef, uint64_t>>;
 
+  // `memory` without the last writes, as far as they are elsewhere.
+  TermRef PastElsewhere(TermRef memory, TermRef address);
+  // Whether the number, or what is in the memory, was there before `variable`,
+  // so has not its address.
+  bool IsOlder(TermRef term, TermRef variable);
+
   TermRef Keep(Term term);
   TermRef Make(Op op, int width, std::vector<TermRef> arguments,
                uint64_t value = 0);
@@ -173,6 +207,12 @@ class Terms {
   std::deque<Term> terms_;
   absl::flat_hash_set<TermRef, Hash, Same> known_;
   int fresh_ = 0;
+  absl::flat_hash_set<TermRef> given_;
+  size_t begun_ = 0;  // how many terms there were
+  uint64_t depth_ = 0;
+  // What an address was calculated from, null if that is not one thing.
+  absl::flat_hash_map<TermRef, const Term *absl_nullable> bases_;
+  absl::flat_hash_map<std::pair<TermRef, TermRef>, bool> is_older_;
 };
 
 // The lowest `width` bits.
@@ -189,6 +229,11 @@ inline bool IsTrue(TermRef term) {
 inline bool IsFalse(TermRef term) {
   return IsConstant(term) && term->width == 1 && term->value == 0;
 }
+
+// If `term` is Terms::Variable.
+std::optional<Extent> ExtentOf(TermRef term);
+// The variable that an address is in.
+const Term *absl_nullable VariableOf(TermRef address);
 
 // The width of the cells of a memory, 0 if they are bytes.
 inline int CellOf(TermRef memory) {
