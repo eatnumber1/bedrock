@@ -9,7 +9,6 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
-#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
@@ -276,8 +275,7 @@ TEST(JudgeCoverageTest, RefusesAReportThatItCannotRead) {
 }
 
 absl::StatusOr<ProgramRun> RunTool(const std::vector<std::string> &arguments) {
-  absl::flat_hash_map<std::string, std::string> environment;
-  ASSIGN_OR_RETURN(environment, ReadEnvironment());
+  absl::flat_hash_map<std::string, std::string> environment = ReadEnvironment();
   std::string program = environment["COVERAGE_FLOOR"];
   std::vector<std::string> argv = {program};
   argv.insert(argv.end(), arguments.begin(), arguments.end());

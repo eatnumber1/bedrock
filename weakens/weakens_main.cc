@@ -22,7 +22,6 @@
 #include <fcntl.h>
 
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -35,9 +34,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "absl/time/time.h"
+#include "bedrock/environment.h"
 #include "bedrock/fd.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
@@ -67,21 +65,6 @@ namespace {
 constexpr char kUsage[] =
     "usage: weakens_tool --base=REV|--first=REV --last=REV [--config=PATH] "
     "[--message_file=FILE] [--workspace=DIR]\n";
-
-// The value of `name` in this process's own environment, read from
-// /proc/self/environ rather than getenv, which the style checks refuse
-// (char_pointer_string and concurrency-mt-unsafe).
-absl::StatusOr<std::string> EnvValue(std::string_view name) {
-  ASSIGN_OR_RETURN(bedrock::FileDescriptor fd,
-                   bedrock::syscalls::open("/proc/self/environ", O_RDONLY));
-  ASSIGN_OR_RETURN(std::string text, bedrock::ReadAll(fd));
-  for (std::string_view entry : absl::StrSplit(text, '\0', absl::SkipEmpty())) {
-    if (absl::ConsumePrefix(&entry, name) && absl::ConsumePrefix(&entry, "=")) {
-      return std::string(entry);
-    }
-  }
-  return std::string();
-}
 
 // The message in the file `path`, written today.
 absl::StatusOr<groundrules::WeakensMessage> MessageIn(const std::string &path) {
@@ -113,12 +96,10 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
     absl::FPrintF(stderr, "%s", kUsage);
     return 2;
   }
+  auto environment = bedrock::ReadEnvironment();
   std::string workspace = absl::GetFlag(FLAGS_workspace);
   if (workspace.empty()) {
-    absl::StatusOr<std::string> env_workspace =
-        EnvValue("BUILD_WORKSPACE_DIRECTORY");
-    if (!env_workspace.ok()) return NoVerdict(env_workspace.status());
-    workspace = std::move(*env_workspace);
+    workspace = environment["BUILD_WORKSPACE_DIRECTORY"];
   }
   if (!workspace.empty()) {
     if (absl::Status moved = bedrock::syscalls::chdir(workspace); !moved.ok()) {
@@ -127,9 +108,7 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
       return 2;
     }
   }
-  absl::StatusOr<std::string> path = EnvValue("PATH");
-  if (!path.ok()) return NoVerdict(path.status());
-  groundrules::ProcessRunner runner(std::move(*path));
+  groundrules::ProcessRunner runner(environment["PATH"]);
   groundrules::WeakensOptions options = {
       .first = absl::GetFlag(FLAGS_first),
       .base = absl::GetFlag(FLAGS_base),

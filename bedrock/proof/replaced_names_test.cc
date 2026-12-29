@@ -35,7 +35,7 @@ std::vector<std::string> NamesOfList(std::string_view text) {
 }
 
 TEST(ReplacedNamesTest, WhatTheStubsReplaceIsWrittenDown) {
-  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   ASSERT_OK_AND_ASSIGN(std::string text,
                        ReadFileToString(environment["REPLACED"]));
   ASSERT_OK_AND_ASSIGN(std::string stubs,

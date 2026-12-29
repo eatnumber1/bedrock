@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // No proof: crux cannot run RE2, which reads the module, as dcfs's proofs of
 // its parsers have shown, nor start a program. Not tried again for this.
-#include "bedrock/proof/promise_list.h"
-
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,6 +9,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/environment.h"
+#include "bedrock/proof/promise_list.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -97,7 +96,7 @@ TEST(PromiseListTest, SaysOfEachWhatIsNotProved) {
 }
 
 TEST(PromiseListTest, TheProgramListsAllFilesOfALibraryOrSaysWhyNot) {
-  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   std::string program = environment["PROMISE_LIST"];
   std::string first = absl::StrCat(testing::TempDir(), "/first.ll");
   std::string second = absl::StrCat(testing::TempDir(), "/second.ll");
@@ -116,10 +115,13 @@ TEST(PromiseListTest, TheProgramListsAllFilesOfALibraryOrSaysWhyNot) {
                   "@_ZN7bedrock10StandInForIXadL_Z1gEEE6kNamesE = constant %n "
                   "{ ptr @g, ptr @other }, align 8\n"),
               IsOk());
-  std::vector<std::string> argv = {program, "--output=" + output,
+  std::vector<std::string> argv = {program,
+                                   "--output=" + output,
                                    "--stand_ins=" + stand_ins,
-                                   "--module=" + module, "--entry=g",
-                                   first, second};
+                                   "--module=" + module,
+                                   "--entry=g",
+                                   first,
+                                   second};
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        RunProgram(program, argv, Capture::kOutput));
   EXPECT_EQ(run.wait_status, 0) << run.output;

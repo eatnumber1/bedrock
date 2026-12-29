@@ -76,7 +76,7 @@ TEST(PromiseCodeTest, OneInAnotherFormIsRefusedAndAUseIsNone) {
 }
 
 TEST(PromiseCodeTest, TheProgramWritesTheCodeOfTheHeadersOrSaysWhyNot) {
-  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   std::string program = environment["PROMISE_CODE"];
   std::string header = absl::StrCat(testing::TempDir(), "/b.h");
   std::string output = absl::StrCat(testing::TempDir(), "/promises.cc");

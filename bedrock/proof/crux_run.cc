@@ -91,7 +91,7 @@ absl::StatusOr<std::string> Absolute(std::string_view path) {
 absl::StatusOr<Environment> EnvironmentOf(std::span<const std::string> programs,
                                           std::string_view scratch) {
   using Variables = absl::flat_hash_map<std::string, std::string>;
-  ASSIGN_OR_RETURN(Variables variables, ReadEnvironment());
+  Variables variables = ReadEnvironment();
   std::vector<std::string> path;
   path.reserve(programs.size() + 1);
   for (std::string_view program : programs) {

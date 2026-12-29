@@ -49,7 +49,7 @@ absl::StatusOr<std::string> Rows(std::span<const std::string> arguments) {
     }
   }
   using Environment = absl::flat_hash_map<std::string, std::string>;
-  ASSIGN_OR_RETURN(Environment environment, ReadEnvironment());
+  Environment environment = ReadEnvironment();
   using FileLines = absl::btree_map<std::string, AddedLines>;
   ASSIGN_OR_RETURN(
       FileLines files,

@@ -30,8 +30,7 @@ struct Captured {
 
 absl::StatusOr<Captured> CaptureOf(std::string_view largest,
                                    std::string_view script) {
-  absl::flat_hash_map<std::string, std::string> environment;
-  ASSIGN_OR_RETURN(environment, ReadEnvironment());
+  absl::flat_hash_map<std::string, std::string> environment = ReadEnvironment();
   std::string program = environment["CAPTURE"];
   std::string file = absl::StrCat(testing::TempDir(), "/captured.txt");
   std::vector<std::string> argv = {program,   file, std::string(largest),

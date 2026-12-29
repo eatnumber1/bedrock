@@ -22,7 +22,7 @@ using ::testing::Not;
 
 TEST(StaticProgramsTest, NoProgramNamesALoader) {
   using Variables = absl::flat_hash_map<std::string, std::string>;
-  ASSERT_OK_AND_ASSIGN(Variables variables, ReadEnvironment());
+  Variables variables = ReadEnvironment();
   std::vector<std::string> programs =
       absl::StrSplit(variables["PROGRAMS"], ' ', absl::SkipEmpty());
   ASSERT_THAT(programs, Not(IsEmpty()));

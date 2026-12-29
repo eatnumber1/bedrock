@@ -15,7 +15,6 @@
 #include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
-#include "absl/status/status_macros.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/environment.h"
 #include "bedrock/span_of.h"
@@ -26,7 +25,7 @@ namespace {
 // Returns only on failure.
 absl::Status Become(std::span<const std::string> arguments) {
   using Variables = absl::flat_hash_map<std::string, std::string>;
-  ASSIGN_OR_RETURN(Variables variables, bedrock::ReadEnvironment());
+  Variables variables = bedrock::ReadEnvironment();
   std::string z3 = variables["CRUX_RUN_Z3"];
   // The first names it by its path: that of @z3_prebuilt finds its files so
   // (third_party/llvm/launcher_main.cc).

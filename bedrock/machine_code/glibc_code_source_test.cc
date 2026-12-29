@@ -17,7 +17,6 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
-#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -279,8 +278,7 @@ INSTANTIATE_TEST_SUITE_P(All, StuckTest,
                          CaseName());
 
 absl::StatusOr<ProgramRun> RunMain(const std::vector<std::string> &args) {
-  absl::flat_hash_map<std::string, std::string> environment;
-  ASSIGN_OR_RETURN(environment, ReadEnvironment());
+  absl::flat_hash_map<std::string, std::string> environment = ReadEnvironment();
   std::vector<std::string> argv = {environment["GLIBC_CODE_MAIN"]};
   argv.insert(argv.end(), args.begin(), args.end());
   return RunProgram(argv.front(), argv, Capture::kOutput);

@@ -33,7 +33,7 @@ namespace {
 constexpr int kError = 2;
 
 absl::Status Format() {
-  ASSIGN_OR_RETURN(auto environment, bedrock::ReadEnvironment());
+  auto environment = bedrock::ReadEnvironment();
   std::string root = environment["BUILD_WORKSPACE_DIRECTORY"];
   if (root.empty()) {
     return bedrock::InvalidArgumentErrorBuilder()

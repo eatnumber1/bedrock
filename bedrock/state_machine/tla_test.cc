@@ -74,7 +74,7 @@ PROPERTIES
 }
 
 TEST(TlaTest, TheProgramWritesARunOfThePoolOrSaysWhyNot) {
-  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   std::string program = environment["POOL_MACHINE_TLA"];
   std::string module = testing::TempDir() + "/pool_shrinks.tla";
   std::string config = testing::TempDir() + "/pool_shrinks.cfg";

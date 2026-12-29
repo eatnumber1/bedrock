@@ -113,7 +113,7 @@ define void @other() {
 }
 
 TEST(SometimesListedTest, EachIsListed) {
-  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   ASSERT_OK_AND_ASSIGN(std::string module,
                        ReadFileToString(environment["MODULE"]));
   std::vector<std::string> listed = absl::StrSplit(environment["LISTED"], '\n');

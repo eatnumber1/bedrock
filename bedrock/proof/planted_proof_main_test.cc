@@ -62,7 +62,7 @@ constexpr std::string_view kProved =
 class PlantedProofMainTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+    auto environment = ReadEnvironment();
     dis_ = environment["LLVM_DIS"];
     as_ = environment["LLVM_AS"];
     ASSERT_OK_AND_ASSIGN(mistake_, MistakeOfRun(environment));

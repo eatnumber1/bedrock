@@ -625,12 +625,10 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":need_fragment_lib",
-        "//bedrock:environment",
         "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
-        "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -849,6 +847,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//bedrock:span_of",
+        "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "//tools:script_test",
         "@absl//absl/container:btree",

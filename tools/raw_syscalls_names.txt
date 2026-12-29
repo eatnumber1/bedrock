@@ -208,3 +208,6 @@ eventfd_read
 eventfd_write
 pthread_create
 pthread_join
+getenv
+setenv
+unsetenv

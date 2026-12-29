@@ -53,7 +53,7 @@ bool IsDirty(const std::string &directory, std::string_view path) {
 }
 
 absl::StatusOr<GuardVerdict> JudgeStandardInput() {
-  ASSIGN_OR_RETURN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   // The hook's input may be a socket, which open(2) of /dev/stdin refuses.
   BorrowedFd standard_input(STDIN_FILENO);
   ASSIGN_OR_RETURN(std::string input, ReadAll(standard_input.get()));

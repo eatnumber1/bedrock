@@ -661,7 +661,6 @@ cc_test(
         "//bedrock:environment",
         "//bedrock:status",
         "//bedrock:subprocess",
-        "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -786,7 +785,6 @@ cc_test(
     deps = [
         "//bedrock:environment",
         "//bedrock:subprocess",
-        "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
         "@absl//absl/status:status_matchers",
@@ -915,7 +913,6 @@ cc_binary(
         "@absl//absl/base:nullability",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
-        "@absl//absl/status:status_macros",
         "@absl//absl/strings:str_format",
     ],
 )
@@ -1606,7 +1603,6 @@ cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

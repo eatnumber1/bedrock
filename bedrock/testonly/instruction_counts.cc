@@ -139,7 +139,7 @@ void CountInstructions(std::string_view operation,
 
 void ExpectPinnedInstructions(const CountedOperations &operations,
                               absl::FunctionRef<void(std::string_view)> run) {
-  ASSERT_OK_AND_ASSIGN(Environment environment, ReadEnvironment());
+  Environment environment = ReadEnvironment();
   if (auto counted = environment.find(kOperation);
       counted != environment.end()) {
     ASSERT_EQ(SyntheticCpu(), kSyntheticCpu)

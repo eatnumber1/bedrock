@@ -29,7 +29,7 @@ namespace {
 
 absl::StatusOr<int> Judge(const std::string &base,
                           std::vector<std::string> bazel) {
-  ASSIGN_OR_RETURN(auto environment, bedrock::ReadEnvironment());
+  auto environment = bedrock::ReadEnvironment();
   const std::string &tree = environment["BUILD_WORKSPACE_DIRECTORY"];
   if (bazel.empty()) bazel = {"bazel"};
   groundrules::ProcessRunner runner(environment["PATH"], tree);

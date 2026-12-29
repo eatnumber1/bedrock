@@ -47,17 +47,12 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":grows_cli",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
+        "//bedrock:environment",
         "//weakens:process_runner",
         "@absl//absl/base:nullability",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
 )

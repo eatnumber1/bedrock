@@ -153,7 +153,6 @@ bedrock/status_test.cc|ExpectHelper|cppcoreguidelines-avoid-magic-numbers|1
 bedrock/status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 bedrock/status_test.cc|TEST|misc-include-cleaner|2
 bedrock/status_test.cc|const struct {|const_local_value|1
-bedrock/subprocess.cc|InheritedEnvironment|char_pointer_string|1
 bedrock/subprocess.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1
 bedrock/subprocess.cc|Signals|optional_ref_argument|1
 bedrock/subprocess_test.cc|<file scope>|char_pointer_string|1
@@ -865,8 +864,6 @@ test/bedrock/backing_syscalls_test.cc|FileStat|failure_dropped|1
 test/bedrock/backing_syscalls_test.cc|Names|failure_dropped|1
 test/bedrock/backing_syscalls_test.cc|TEST|const_local_value|1
 test/bedrock/backing_syscalls_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
-test/bedrock/fd_test.cc|OpenTmpdir|char_pointer_string|1
-test/bedrock/fd_test.cc|OpenTmpdir|concurrency-mt-unsafe|1
 test/bedrock/fd_test.cc|TEST|bugprone-use-after-move|2
 test/bedrock/fd_test.cc|TEST|const_local_value|6
 test/bedrock/fd_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
@@ -875,8 +872,6 @@ test/bedrock/syscalls_extra_test.cc|TEST|failure_dropped|1
 test/bedrock/syscalls_process_test.cc|<file scope>|modernize-deprecated-headers|1
 test/bedrock/syscalls_process_test.cc|TEST|const_local_value|2
 test/bedrock/syscalls_process_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
-test/bedrock/syscalls_test.cc|SetUp|char_pointer_string|1
-test/bedrock/syscalls_test.cc|SetUp|concurrency-mt-unsafe|1
 test/bedrock/syscalls_test.cc|TEST_F|const_local_value|25
 test/bedrock/syscalls_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|7
 test/bedrock/syscalls_test.cc|TEST_F|failure_dropped|4

@@ -1112,10 +1112,6 @@ TEST(CheckGrows, ARenameWithoutItsNewPathIsIgnored) {
   EXPECT_TRUE(report.Accepted());
 }
 
-TEST(RunGrowsTool, NoVerdictForAnEnvironmentItCannotRead) {
-  EXPECT_EQ(GrowsNoVerdict(absl::InternalError("no procfs")), kNoVerdict);
-}
-
 TEST(RunGrowsTool, ExitsAsTheToolStatesIt) {
   ScriptedRunner runner = TwoCommits("add a site\n\nCo-Authored-By: N/A\n");
   GrowsToolResult refused =

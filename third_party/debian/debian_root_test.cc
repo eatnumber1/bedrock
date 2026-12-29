@@ -34,7 +34,7 @@ using ::testing::HasSubstr;
 class DebianRootTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(environment_, ReadEnvironment());
+    environment_ = ReadEnvironment();
     directory_ = absl::StrCat(
         testing::TempDir(), "/",
         testing::UnitTest::GetInstance()->current_test_info()->name());
@@ -110,8 +110,7 @@ TEST_F(DebianRootTest, TheRestOfTheMachineIsWhereItWas) {
 // Bazel's sandbox gives the tree by a path from the directory of the action.
 TEST_F(DebianRootTest, TakesARelativeTree) {
   std::string program;
-  absl::flat_hash_map<std::string, std::string> environment;
-  ASSERT_OK_AND_ASSIGN(environment, ReadEnvironment());
+  absl::flat_hash_map<std::string, std::string> environment = ReadEnvironment();
   ASSERT_OK_AND_ASSIGN(program, syscalls::realpath(environment["DEBIAN_ROOT"]));
   std::vector<std::string> argv = {program, "tree", "/bin/sh", "/usr/bin/which",
                                    "out"};

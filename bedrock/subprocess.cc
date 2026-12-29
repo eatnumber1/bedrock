@@ -18,9 +18,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <ctime>
-#include <iterator>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,7 +37,6 @@
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "bedrock/fd.h"
-#include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
@@ -72,22 +69,6 @@ absl::Status Redirect(Capture capture, const FileDescriptor &fd) {
 // redirected.
 constexpr int kNotRedirected = 126;
 
-// The environment this process was given or has made, each `NAME=value`.
-// environ is a null-ended array with no count: ranges::find walks it to the
-// null (the entries are the library's), and the span is over what it found.
-std::vector<std::string_view> InheritedEnvironment() {
-  std::vector<std::string_view> entries;
-  // Null after clearenv(3): an empty environment.
-  auto *const first = environ;
-  if (first == nullptr) return entries;
-  auto count = std::distance(
-      first, std::ranges::find(first, std::unreachable_sentinel, nullptr));
-  for (std::string_view entry : SpanOf(first, static_cast<size_t>(count))) {
-    entries.emplace_back(entry);
-  }
-  return entries;
-}
-
 // The child's whole environment, each entry `NAME=value`, made before the
 // fork: the caller's own with `setting`'s variables laid over it (a variable
 // the caller has is replaced where it stands, a repeated one is the last
@@ -97,11 +78,7 @@ std::vector<std::string_view> InheritedEnvironment() {
 absl::StatusOr<std::vector<std::string>> ChildEnvironment(
     const ProgramSetting &setting) {
   std::vector<std::string> entries;
-  if (!setting.replace_environment) {
-    for (std::string_view entry : InheritedEnvironment()) {
-      entries.emplace_back(entry);
-    }
-  }
+  if (!setting.replace_environment) entries = syscalls::environ();
   for (const auto &[name, value] : setting.environment) {
     if (name.empty() ||
         name.find_first_of(std::string_view("=\0", 2)) != std::string::npos) {
@@ -499,13 +476,7 @@ absl::Status Watch(int child, const ProgramSetting &setting,
 
 }  // namespace
 
-std::vector<std::string> CallersEnvironment() {
-  std::vector<std::string> entries;
-  for (std::string_view entry : InheritedEnvironment()) {
-    entries.emplace_back(entry);
-  }
-  return entries;
-}
+std::vector<std::string> CallersEnvironment() { return syscalls::environ(); }
 
 absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                                       std::span<const std::string> argv,

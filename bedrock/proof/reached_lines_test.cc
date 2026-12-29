@@ -28,7 +28,7 @@ using ::testing::Not;
 class LinesOfAProofTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+    auto environment = ReadEnvironment();
     ASSERT_OK_AND_ASSIGN(report_, ReadFileToString(environment["REPORT"]));
     ASSERT_OK_AND_ASSIGN(source_, ReadFileToString(environment["SOURCE"]));
   }
@@ -65,7 +65,7 @@ TEST_F(LinesOfAProofTest, ALineIsReachedIfAnAllowedInputGetsThere) {
   EXPECT_EQ(Said("case kSmall:"), "nothing");
   // The reports of several proofs, joined: what one proof alone reaches is all
   // that is reached.
-  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   EXPECT_THAT(ReadFileToString(environment["REACHED"]),
               IsOkAndHolds(AllOf(HasSubstr("reached bedrock/proof/proof_only/"),
                                  Not(HasSubstr("missed")))));

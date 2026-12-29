@@ -33,7 +33,7 @@ op/sqlite_commit:ftruncate 1
 op/sqlite_commit:newfstat 1
 op/sqlite_commit:pread64 4
 op/sqlite_commit:pwrite64 2011
-op/run_program 328983
+op/run_program 316550
 op/run_program:clone 20
 op/run_program:close 40
 op/run_program:dup2 20
@@ -237,20 +237,20 @@ fn/sqlite_commit	110462	getPageNormal
 fn/sqlite_commit	101000	sqlite3_reset
 fn/sqlite_commit	98048	__memcmp_avx2_movbe
 fn/run_program	164560	__memset_avx2_unaligned_erms
-fn/run_program	35400	free
-fn/run_program	21138	malloc
-fn/run_program	14080	bedrock::RunProgram(std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::span<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> > const, 1844674...
+fn/run_program	31560	free
+fn/run_program	18858	malloc
+fn/run_program	10440	bedrock::RunProgram(std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::span<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> > const, 1844674...
 fn/run_program	9960	std::__1::vector<char*, std::__1::allocator<char*> >::emplace_back[abi:nqn230108]<char*>(char*&&)::{lambda()#2}::operator()[abi:nqn230108]() const
-fn/run_program	6920	__memcpy_avx_unaligned_erms
 fn/run_program	6840	bedrock::syscalls::ExecPlan::Image::Image(std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::span<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<...
-fn/run_program	6125	_int_malloc
+fn/run_program	6260	__memcpy_avx_unaligned_erms
+fn/run_program	6192	_int_malloc
 fn/run_program	5760	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >* std::__1::vector<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, std::__1:...
 fn/run_program	5640	bedrock::syscalls::poll(std::__1::span<bedrock::syscalls::PollEntry, 18446744073709551615ul>, absl::lts_20260817::Duration)
-fn/run_program	5600	operator new(unsigned long)
-fn/run_program	4320	std::__1::vector<std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::allocator<std::__1::basic_string_view<char, std::__1::char_traits<char> > > >::emplace_back[abi:nqn230108]<s...
+fn/run_program	5000	operator new(unsigned long)
 fn/run_program	3320	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::append(unsigned long, char)
 fn/run_program	3200	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::__init_copy_ctor_external(char const*, unsigned long)
 fn/run_program	2800	bedrock::(anonymous namespace)::ReadSome(bedrock::(anonymous namespace)::Streams&)
+fn/run_program	2540	bedrock::syscalls::environ()
 fn/run_program	2260	bedrock::syscalls::ExecPlan::Image::~Image()
 fn/run_program	2080	_int_free_merge_chunk
 fn/run_program	1840	__strlen_avx2

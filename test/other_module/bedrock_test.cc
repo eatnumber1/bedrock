@@ -106,7 +106,7 @@ TEST(BedrockTest, ProcIsRead) {
   ASSERT_OK_AND_ASSIGN(bedrock::ProcCredentials credentials,
                        bedrock::ParseProcStatus(status));
   EXPECT_EQ(credentials.fsuid, syscalls::fsuid());
-  ASSERT_OK_AND_ASSIGN(auto environment, bedrock::ReadEnvironment());
+  auto environment = bedrock::ReadEnvironment();
   EXPECT_FALSE(environment.empty());
   ASSERT_OK_AND_ASSIGN(std::string mounts,
                        bedrock::ReadProcFile("/proc/self/mountinfo"));

@@ -12,8 +12,6 @@ program links. Write a `|` in a cell as `\|`.
 |---|---|---|
 | `tools/base/waitexit.c` | `(no coverage record)` | it runs in guests alone (`//test/qemu:waitexit_test`), which the coverage run leaves out |
 | `tools/base/testutil.c` | `(no coverage record)` | it runs in guests alone, which the coverage run leaves out |
-| `tools/coverage/diff_coverage_command.cc` | `ReadEnvironment()` | it fails only where a process cannot read its own `/proc/self/environ` |
-| `tools/coverage/unchanged_lines_command.cc` | `ReadEnvironment()` | it fails only where a process cannot read its own `/proc/self/environ` |
 | `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::optional<Entry> entry, Read(top));` | the walk to the agent has just read this entry, and read it well; it fails here only if the kernel fails between the two reads |
 | `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::vector<pid_t> ancestors, Ancestors(pid));` | in IsCallers, AgentAbove has just walked the same entries without a failure; the failure in OwningDirectory is covered |
 | `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::vector<pid_t> all, All());` | in WhyOrphan and HasLiveAgent /proc is a directory whose entries were just read, so it can be listed; the failure in Matching is covered |
@@ -21,10 +19,8 @@ program links. Write a `|` in a cell as `\|`.
 | `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::optional<Entry> entry, Read(pid));` | in HasLiveAgent, WhyOrphan has just read every entry of the table without a failure; the failures in WhyOrphan and IsCallers are covered |
 | `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(bool is_users, IsUsers(pid));` | WhyOrphan has just read the `stat` file below this directory, so stat(2) of it fails only if the process ends between the two |
 | `tools/agents/shell_command.cc` | `switch (token.kind) {` | the switch names every TokenKind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside them |
-| `tools/agents/guard_main.cc` | `ASSIGN_OR_RETURN(auto environment, ReadEnvironment());` | a process can read its own /proc/self/environ |
 | `tools/agents/guard_main.cc` | `ASSIGN_OR_RETURN(ProgramRun run, RunProgram(git, argv, Capture::kStdout));` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/agents/guard_main.cc` | `program.ok() ? CheckIsCurrent(*program) : program.status();` | a process can read its own /proc/self/exe |
-| `tools/agents/install_main.cc` | `ASSIGN_OR_RETURN(auto environment, ReadEnvironment());` | a process can read its own /proc/self/environ |
 | `checks/source_checks_main.cc` | `ABSL_FLAG(std::string, library` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
 | `bedrock/equivalence/check.cc` | `ASSIGN_OR_RETURN(Thread worker,` | pthread_create(3) fails only at the limit on threads |
 | `bedrock/equivalence/check.cc` | `reached.outside.contains(name);` | Reach has every name that a function calls, so all are reached; the line is there for when it does not |
@@ -47,8 +43,6 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/samples/now.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/predicates.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/property.c` | `(no coverage record)` | no program runs it: a test proves its text in LLVM's language |
-| `bedrock/proof/planted_proof_main.cc` | `bedrock::ReadEnvironment()` | a process can read its own /proc/self/environ |
-| `tools/own_mistakes/own_mistakes_main.cc` | `ReadEnvironment()` | a process can read its own /proc/self/environ |
 | `tools/own_mistakes/own_mistakes_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
 | `tools/own_mistakes/switched_mistakes.cc` | `switch (mistake.kind) {` | the switch names every MistakeKind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside the enum |
 | `tools/test_similarity/test_similarity_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |

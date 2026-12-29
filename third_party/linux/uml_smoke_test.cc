@@ -42,6 +42,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/span_of.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -214,8 +215,9 @@ TEST(UmlSmoke, BootsTheKernelAndItsGuestSeesFuse) {
 
   // UML backs the guest's memory with a file of $TMPDIR that it maps
   // executable, so the directory must not be mounted noexec.
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
-  ASSERT_EQ(setenv("TMPDIR", scratch.c_str(), 1), 0);
+  ASSERT_TRUE(bedrock::syscalls::setenv("TMPDIR", scratch.string(),
+                                        /*overwrite=*/true)
+                  .ok());
   // con0 is the console of the guest's init; con=null silences the others.
   // seccomp=on makes a kernel or host without seccomp mode a fatal error,
   // where "auto" would fall back to ptrace.
