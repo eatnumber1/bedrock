@@ -179,12 +179,8 @@ cc_library(
     hdrs = ["environment.h"],
     visibility = ["//visibility:public"],
     deps = [
-        ":subprocess",
         ":syscalls",
         "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
     ],
 )
 
@@ -469,7 +465,6 @@ cc_library(
     hdrs = ["subprocess.h"],
     visibility = ["//visibility:public"],
     deps = [
-        ":span_of",
         ":status",
         ":syscalls",
         ":syscalls_process",
@@ -515,6 +510,7 @@ cc_library(
         ":span_of",
         ":status",
         "@absl//absl/base:core_headers",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/container:fixed_array",
@@ -525,6 +521,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/synchronization",
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
     ],
@@ -696,6 +693,34 @@ cc_test(
     timeout = "short",
     deps = [
         ":dirents_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "environment_test_lib",
+    testonly = True,
+    srcs = ["environment_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:environment",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "environment_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":environment_test_lib",
         "@googletest//:gtest_main",
     ],
 )

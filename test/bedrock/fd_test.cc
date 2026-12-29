@@ -8,7 +8,8 @@
 #include <unistd.h>
 
 #include <cerrno>
-#include <cstdlib>
+#include <optional>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -49,10 +50,10 @@ TEST(FileDescriptorTest, DefaultConstructedInvalid) {
 // An O_PATH descriptor on TEST_TMPDIR, as a plain int the test owns (the
 // tests below hand it to a FileDescriptor and take it back).
 int OpenTmpdir() {
-  const char *tmpdir = std::getenv("TEST_TMPDIR");
-  CHECK(tmpdir != nullptr);
+  std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+  CHECK(tmpdir.has_value());
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::kCwd, tmpdir, O_PATH | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, *tmpdir, O_PATH | O_DIRECTORY);
   CHECK_OK(fd);
   return FdAccess::Release(std::move(*fd));
 }

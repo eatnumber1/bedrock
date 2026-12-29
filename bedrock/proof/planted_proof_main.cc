@@ -39,7 +39,7 @@ absl::StatusOr<bool> Holds(std::span<const std::string> args) {
   if (args.size() < kOwnArguments) {
     return bedrock::InvalidArgumentErrorBuilder() << "too few arguments";
   }
-  ASSIGN_OR_RETURN(auto environment, bedrock::ReadEnvironment());
+  auto environment = bedrock::ReadEnvironment();
   ASSIGN_OR_RETURN(int number, bedrock::MistakeOfRun(environment));
   std::string module = absl::StrCat(environment["TEST_TMPDIR"], "/planted.bc");
   ASSIGN_OR_RETURN(

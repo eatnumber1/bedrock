@@ -133,7 +133,7 @@ TEST_F(TestSimilarityTest, LeavesOutTheVariantsOfOneTest) {
 }
 
 TEST_F(TestSimilarityTest, ComparesTheCasesOfOneProgram) {
-  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   std::vector<std::string> arguments = {
       absl::StrCat("--program=", environment["SAMPLE_CASES"]),
       absl::StrCat("--llvm_cov=", environment["LLVM_COV_PROGRAM"]),

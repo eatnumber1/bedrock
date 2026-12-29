@@ -6,18 +6,17 @@
 
 #include <fcntl.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "bedrock/environment.h"
 #include "bedrock/fd.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
@@ -354,14 +353,12 @@ std::string ReadPath(std::string_view path) {
 
 // The environment variable `variable` that the BUILD rule sets.
 std::string Variable(const std::string &variable) {
-  absl::StatusOr<absl::flat_hash_map<std::string, std::string>> environment =
-      ReadEnvironment();
-  EXPECT_THAT(environment, ::absl_testing::IsOk());
-  if (!environment.ok() || !environment->contains(variable)) {
+  std::optional<std::string> value = syscalls::getenv(variable);
+  if (!value.has_value()) {
     ADD_FAILURE() << variable << " is not set";
     return "";
   }
-  return environment->at(variable);
+  return *std::move(value);
 }
 
 // The file whose path the environment variable `variable` holds.

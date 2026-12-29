@@ -14,14 +14,12 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
 #include "absl/log/check.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "bedrock/environment.h"
 #include "bedrock/fd.h"
 #include "bedrock/span_of.h"
 #include "bedrock/subprocess.h"
@@ -88,13 +86,10 @@ std::string ReadSelf(std::string_view name) {
 // The number of shards this run is one of (1: not sharded), as gtest reads it
 // from the environment (run_qemu passes it into the guest).
 int TotalShards() {
-  absl::StatusOr<absl::flat_hash_map<std::string, std::string>> environment =
-      ReadEnvironment();
-  CHECK_OK(environment);
   int shards = 1;
-  if (auto total = environment->find("GTEST_TOTAL_SHARDS");
-      total != environment->end()) {
-    CHECK(absl::SimpleAtoi(total->second, &shards)) << total->second;
+  if (std::optional<std::string> total = syscalls::getenv("GTEST_TOTAL_SHARDS");
+      total.has_value()) {
+    CHECK(absl::SimpleAtoi(*total, &shards)) << *total;
   }
   return shards;
 }

@@ -6,7 +6,6 @@
 
 #include <string>
 
-#include "absl/status/status.h"
 #include "weakens/command_runner.h"
 
 namespace groundrules {
@@ -30,10 +29,6 @@ inline constexpr char kGrowsUsage[] =
 
 // The exit code of a run that gave no verdict.
 inline constexpr int kNoVerdictExit = 2;
-
-// What the command does when it cannot even read its environment: the status
-// on standard error, and the exit code of no verdict (2).
-int GrowsNoVerdict(const absl::Status &status);
 
 GrowsToolResult RunGrowsTool(const GrowsToolArgs &args, CommandRunner &runner);
 

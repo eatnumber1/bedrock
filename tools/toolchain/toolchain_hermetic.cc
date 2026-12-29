@@ -2,7 +2,6 @@
 #include "tools/toolchain/toolchain_hermetic.h"
 
 #include <cstddef>
-#include <cstdlib>
 #include <iterator>
 #include <span>
 #include <string>
@@ -17,8 +16,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/string_view.h"
 #include "absl/strings/strip.h"
+#include "bedrock/syscalls.h"
 
 namespace dcfs {
 namespace {
@@ -302,9 +301,7 @@ std::string AddRealPaths(
 }
 
 std::string ToolchainEnvOrEmpty(std::string_view name) {
-  std::string key(name);
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the tests have one thread.
-  return std::string(absl::NullSafeStringView(std::getenv(key.c_str())));
+  return bedrock::syscalls::getenv(name).value_or("");
 }
 
 }  // namespace dcfs

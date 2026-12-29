@@ -24,7 +24,7 @@ namespace {
 using ::testing::UnorderedElementsAreArray;
 
 TEST(PromiseListTest, WhatIsNotProvedIsWrittenDown) {
-  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   ASSERT_OK_AND_ASSIGN(std::string list, ReadFileToString(environment["LIST"]));
   std::vector<std::string> unproved;
   std::vector<std::string> globals;

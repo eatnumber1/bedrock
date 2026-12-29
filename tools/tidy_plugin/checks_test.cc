@@ -31,8 +31,7 @@ using ::testing::UnorderedElementsAre;
 // beside it is <system.h>, of another project.
 absl::StatusOr<std::vector<std::string>> Reported(
     std::string_view text, std::string_view file = "source.cc") {
-  absl::flat_hash_map<std::string, std::string> environment;
-  ASSIGN_OR_RETURN(environment, ReadEnvironment());
+  absl::flat_hash_map<std::string, std::string> environment = ReadEnvironment();
   std::string directory = testing::TempDir();
   std::string path = absl::StrCat(directory, "/", file);
   RETURN_IF_ERROR(WriteStringToFile(path, text));

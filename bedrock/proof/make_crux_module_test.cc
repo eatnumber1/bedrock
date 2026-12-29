@@ -16,7 +16,6 @@
 #include "bedrock/proof/crux_module.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
-#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -34,7 +33,7 @@ using ::testing::Not;
 // at `name` in the test's directory.
 absl::StatusOr<std::string> Made(std::string_view name, std::string_view text) {
   std::string path = absl::StrCat(testing::TempDir(), "/", name);
-  ASSIGN_OR_RETURN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   std::string as = environment["LLVM_AS"];
   std::string input = absl::StrCat(path, ".bc");
   RETURN_IF_ERROR(WriteStringToFile(absl::StrCat(path, ".ll"), text));
@@ -149,7 +148,7 @@ TEST(TurnMistakeOnTest, TheModuleHasTheMistakeOn) {
       "  ret i32 %3\n"
       "}\n";
   ASSERT_THAT(Made("planted", kSwitch), IsOk());
-  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   std::string path = absl::StrCat(testing::TempDir(), "/planted");
   CruxModule module = {.dis = environment["LLVM_DIS"],
                        .as = environment["LLVM_AS"],

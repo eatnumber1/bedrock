@@ -8,7 +8,6 @@
 #include <string_view>
 
 #include "absl/container/flat_hash_map.h"
-#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "bedrock/environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -24,7 +23,7 @@ using ::testing::Not;
 
 // The targets of the genquery whose output is the file that `variable` names.
 absl::StatusOr<std::string> Listed(std::string_view variable) {
-  ASSIGN_OR_RETURN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   return ReadFileToString(environment[variable]);
 }
 

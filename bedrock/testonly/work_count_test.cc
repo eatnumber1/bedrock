@@ -9,7 +9,6 @@
 #include "absl/base/attributes.h"
 #include "absl/status/status_matchers.h"
 #include "bedrock/environment.h"
-#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -64,7 +63,7 @@ TEST(WorkCountTest, AnotherThreadsWorkDoesNotCount) {
 // What BUILD.bazel gives a cc_test, it has.
 TEST(WorkCountTest, TheTestHasItsArgumentsDataAndEnvironment) {
   EXPECT_TRUE(GTEST_FLAG_GET(also_run_disabled_tests));
-  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   EXPECT_THAT(ReadFileToString(environment["ITS_DATA"]),
               IsOkAndHolds(HasSubstr("BlocksRun")));
 }

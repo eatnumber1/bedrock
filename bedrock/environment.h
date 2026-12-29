@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// This process's own environment for the tools of //tools: read from
-// /proc/self/environ, not getenv(3), which the style checks refuse
-// (char_pointer_string and concurrency-mt-unsafe).
+// This process's own environment as a map. For one variable, use
+// syscalls::getenv (bedrock/syscalls.h).
 #ifndef DCFS_BEDROCK_ENVIRONMENT_H_
 #define DCFS_BEDROCK_ENVIRONMENT_H_
 
 #include <string>
-#include <string_view>
 
 #include "absl/container/flat_hash_map.h"
-#include "absl/status/statusor.h"
 
 namespace bedrock {
 
-// Every variable of this process's environment (those of the program's start).
-absl::StatusOr<absl::flat_hash_map<std::string, std::string>> ReadEnvironment();
+// Every variable of this process's environment as it stands now, read under the
+// mutex of syscalls::setenv; of a name that is there twice the first, as
+// getenv(3) has it.
+absl::flat_hash_map<std::string, std::string> ReadEnvironment();
 
 }  // namespace bedrock
 

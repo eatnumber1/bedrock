@@ -6,17 +6,11 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_format.h"
 #include "bedrock/syscalls.h"
 #include "grows/grows.h"
 #include "weakens/command_runner.h"
 
 namespace groundrules {
-
-int GrowsNoVerdict(const absl::Status &status) {
-  absl::FPrintF(stderr, "grows_tool: %s\n", status.ToString().c_str());
-  return kNoVerdictExit;
-}
 
 GrowsToolResult RunGrowsTool(const GrowsToolArgs &args, CommandRunner &runner) {
   if (args.first.empty() || args.last.empty()) {

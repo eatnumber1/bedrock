@@ -509,7 +509,7 @@ absl::StatusOr<KernelAction> ParseKernelAction(
 }
 
 absl::Status RunKernelAction(const KernelAction &action) {
-  ASSIGN_OR_RETURN(auto variables, ReadEnvironment());
+  auto variables = ReadEnvironment();
   auto temporary = variables.find("TMPDIR");
   ASSIGN_OR_RETURN(
       std::string work,

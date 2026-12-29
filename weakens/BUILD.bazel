@@ -266,6 +266,7 @@ cc_binary(
         ":new_tests",
         ":process_runner",
         ":weakens",
+        "//bedrock:environment",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//groundrules:refusal",

@@ -140,7 +140,7 @@ std::string WrittenTo(std::string_view name, std::string_view text) {
 }
 
 TEST(ReachedByProofsTest, TakesTheReportsOfAllProofs) {
-  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   std::string program = environment["REACHED_BY_PROOFS"];
   std::string made = absl::StrCat(testing::TempDir(), "/made");
   WrittenTo("a.cc", kSource);
@@ -161,7 +161,7 @@ TEST(ReachedByProofsTest, TakesTheReportsOfAllProofs) {
 }
 
 TEST(ReachedByProofsTest, SaysWhatItCannotRead) {
-  ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   std::string program = environment["REACHED_BY_PROOFS"];
   std::string reached = WrittenTo("reached", "reached none.cc:3\n");
   std::string lcov =

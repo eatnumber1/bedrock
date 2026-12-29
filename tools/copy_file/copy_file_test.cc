@@ -9,7 +9,6 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
-#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -31,8 +30,7 @@ using ::testing::HasSubstr;
 
 absl::StatusOr<ProgramRun> CopyFile(std::string_view from,
                                     std::string_view to) {
-  absl::flat_hash_map<std::string, std::string> environment;
-  ASSIGN_OR_RETURN(environment, ReadEnvironment());
+  absl::flat_hash_map<std::string, std::string> environment = ReadEnvironment();
   std::string program = environment["COPY_FILE"];
   std::vector<std::string> argv = {program, std::string(from), std::string(to)};
   return RunProgram(program, argv, Capture::kOutput);

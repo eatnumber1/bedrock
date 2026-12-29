@@ -44,7 +44,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <ctime>
 #include <future>
 #include <iterator>
@@ -87,10 +86,10 @@ using ::absl_testing::StatusIs;
 class SyscallsTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    const char *tmpdir = std::getenv("TEST_TMPDIR");
-    ASSERT_NE(tmpdir, nullptr);
+    std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+    if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set";
     ASSERT_OK_AND_ASSIGN(
-        tmpdir_, BackingOpenat(DirFd::kCwd, tmpdir, O_PATH | O_DIRECTORY));
+        tmpdir_, BackingOpenat(DirFd::kCwd, *tmpdir, O_PATH | O_DIRECTORY));
 
     // Create a test file
     ASSERT_OK_AND_ASSIGN(

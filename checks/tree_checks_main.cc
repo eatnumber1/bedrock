@@ -121,7 +121,7 @@ absl::StatusOr<groundrules::ProgramCheck> BazelFormat(
 
 absl::StatusOr<std::vector<groundrules::Refusal>> Check(
     const std::vector<std::string_view> &shared_rules) {
-  ASSIGN_OR_RETURN(auto environment, bedrock::ReadEnvironment());
+  auto environment = bedrock::ReadEnvironment();
   std::string root = absl::GetFlag(FLAGS_workspace);
   if (root.empty()) root = environment["BUILD_WORKSPACE_DIRECTORY"];
   if (root.empty()) {

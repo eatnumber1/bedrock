@@ -28,7 +28,7 @@ using ::testing::Key;
 
 // BUILD.bazel says where the programs are.
 absl::StatusOr<CaseSetting> Setting() {
-  ASSIGN_OR_RETURN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   std::string scratch = absl::StrCat(
       ::testing::TempDir(), "/",
       ::testing::UnitTest::GetInstance()->current_test_info()->name());

@@ -31,9 +31,7 @@ using ::testing::Ne;
 
 class ProgramsTest : public ::testing::Test {
  protected:
-  void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(environment_, ReadEnvironment());
-  }
+  void SetUp() override { environment_ = ReadEnvironment(); }
 
   std::string Variable(const std::string &name) { return environment_[name]; }
 

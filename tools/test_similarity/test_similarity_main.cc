@@ -137,7 +137,7 @@ absl::Status PrintVerdicts(const std::vector<std::string> &bazel_test) {
                    bedrock::ReadTestLogs(absl::GetFlag(FLAGS_testlogs),
                                          absl::GetFlag(FLAGS_code),
                                          /*least=*/0));
-  ASSIGN_OR_RETURN(auto environment, bedrock::ReadEnvironment());
+  auto environment = bedrock::ReadEnvironment();
   std::string tree = absl::GetFlag(FLAGS_tree);
   groundrules::ProcessRunner runner(environment["PATH"], tree);
   ASSIGN_OR_RETURN(

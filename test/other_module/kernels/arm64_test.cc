@@ -15,7 +15,7 @@ namespace {
 using ::testing::ContainsRegex;
 
 TEST(Arm64Test, FuseIsCompiledForArm64) {
-  ASSERT_OK_AND_ASSIGN(auto environment, bedrock::ReadEnvironment());
+  auto environment = bedrock::ReadEnvironment();
   ASSERT_OK_AND_ASSIGN(std::string log,
                        bedrock::ReadFileToString(environment["COMPILE_LOG"]));
   EXPECT_THAT(log, ContainsRegex("--target=aarch64-linux-gnu.*dev_uring[.]o"));

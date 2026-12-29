@@ -81,7 +81,7 @@ absl::StatusOr<DiffCoverageVerdict> Check(
     std::span<const std::string> arguments) {
   ASSIGN_OR_RETURN(Options options, ParseOptions(arguments));
   using Environment = absl::flat_hash_map<std::string, std::string>;
-  ASSIGN_OR_RETURN(Environment environment, ReadEnvironment());
+  Environment environment = ReadEnvironment();
   if (options.workspace.empty()) {
     options.workspace = environment["BUILD_WORKSPACE_DIRECTORY"];
   }

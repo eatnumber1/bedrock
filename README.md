@@ -29,7 +29,7 @@ table says otherwise. The header has the details.
 | `subprocess` | `RunProgram`: runs a program and reads its output |
 | `fork_split` | `ForkSplit`: a fork whose two processes run separate functions |
 | `termination_signals` | A flag that SIGHUP, SIGINT and SIGTERM set, for a daemon's loop, and a SIGPIPE that does not kill it |
-| `environment` | The process's environment as a map |
+| `environment` | The process's environment as a map (one variable: `syscalls::getenv`) |
 | `proc_file` | A file of `/proc` or `/sys` as a string, and the mount table |
 | `mountinfo` | A line of the mount table, taken apart |
 | `proc_status` | A task's ids, groups and capabilities, from its `/proc` status file |

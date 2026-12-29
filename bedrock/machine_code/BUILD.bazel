@@ -90,7 +90,6 @@ cc_test(
         "//bedrock/testonly:files",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
-        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

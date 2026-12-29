@@ -23,10 +23,9 @@ using ::testing::Not;
 // What the proof of at_most_nine.cc writes with these variables.
 std::string Written(std::vector<std::pair<std::string, std::string>> with) {
   auto environment = ReadEnvironment();
-  if (!environment.ok()) return environment.status().ToString();
-  std::string program = (*environment)["PROOF_PROGRAM"];
+  std::string program = environment["PROOF_PROGRAM"];
   std::vector<std::string> arguments = {program};
-  for (std::string_view each : absl::StrSplit((*environment)["PROOF"], ' ')) {
+  for (std::string_view each : absl::StrSplit(environment["PROOF"], ' ')) {
     arguments.emplace_back(each);
   }
   with.emplace_back("TEST_TMPDIR", testing::TempDir());

@@ -23,7 +23,7 @@ namespace bedrock {
 namespace {
 
 absl::StatusOr<std::string> Install(std::string_view program) {
-  ASSIGN_OR_RETURN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   const std::string &workspace = environment["BUILD_WORKSPACE_DIRECTORY"];
   if (workspace.empty()) {
     return FailedPreconditionErrorBuilder() << "run this with `bazel run`";
