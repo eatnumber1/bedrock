@@ -29,6 +29,7 @@ enum class MistakeKind {
   kEmpty,     // a string literal is empty
   kOther,     // a character literal is another
   kFewer,     // a regular expression has one alternative less
+  kNoFlag,    // one of the flags that `|` joins is gone
   kOnce,      // a loop stops after its first turn
   kNotFirst,  // a loop leaves out its first turn
 };
@@ -40,7 +41,7 @@ struct SwitchedMistake {
   size_t end = 0;
   int first_line = 0;
   int last_line = 0;
-  // kFewer: the bytes that are gone.
+  // kFewer and kNoFlag: the bytes that are gone.
   size_t gone_start = 0;
   size_t gone_end = 0;
   // What turns it on, from 1. The caller gives it.
