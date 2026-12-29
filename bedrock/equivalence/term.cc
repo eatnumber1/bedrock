@@ -177,6 +177,35 @@ TermRef Terms::Symbol(int width, std::string_view name) {
   return Keep({.op = Op::kSymbol, .width = width, .name = std::string(name)});
 }
 
+TermRef Terms::Variable(std::string_view name, const Extent &extent) {
+  return Keep({.op = Op::kSymbol,
+               .width = kAddress,
+               .coefficients = {extent.size, extent.alignment, extent.depth},
+               .name = std::string(name)});
+}
+
+std::optional<Extent> ExtentOf(TermRef term) {
+  if (term->op != Op::kSymbol || term->coefficients.empty()) {
+    return std::nullopt;
+  }
+  return Extent{.size = term->coefficients[0],
+                .alignment = term->coefficients[1],
+                .depth = term->coefficients[2]};
+}
+
+const Term *absl_nullable VariableOf(TermRef address) {
+  if (ExtentOf(address).has_value()) return address;
+  if (address->op != Op::kLinear) return nullptr;
+  const Term *variable = nullptr;
+  for (size_t i = 0; i < address->arguments.size(); ++i) {
+    if (!ExtentOf(address->arguments[i]).has_value()) continue;
+    // The distance of two is in none.
+    if (variable != nullptr || address->coefficients[i] != 1) return nullptr;
+    variable = address->arguments[i];
+  }
+  return variable;
+}
+
 TermRef Terms::FreshSymbol(int width, std::string_view hint) {
   return Symbol(width, absl::StrCat(hint, "!", ++fresh_));
 }
@@ -740,10 +769,89 @@ TermRef Terms::Extract(TermRef a, int first_bit, int width) {
   return Make(Op::kExtract, width, {a}, static_cast<uint64_t>(first_bit));
 }
 
+void Terms::Begin(uint64_t depth) {
+  begun_ = terms_.size();
+  depth_ = depth;
+  is_older_.clear();
+}
+
+void Terms::Derive(TermRef address, TermRef base) {
+  if (address->op != Op::kLinear) return;
+  auto found = bases_.find(base);
+  const Term *first = found == bases_.end() ? base : found->second;
+  // Else it is not known which part of the sum is the address.
+  auto part = absl::c_find(address->arguments, first);
+  if (part == address->arguments.end() ||
+      address->coefficients[static_cast<size_t>(
+          part - address->arguments.begin())] != 1) {
+    return;
+  }
+  auto [other, is_new] = bases_.try_emplace(address, first);
+  if (!is_new && other->second != first) other->second = nullptr;
+}
+
+TermRef Terms::Within(TermRef base, uint64_t offset) {
+  TermRef address = AddConstant(base, offset);
+  Derive(address, base);
+  return address;
+}
+
+// NOLINTNEXTLINE(misc-no-recursion): it goes as deep as terms are in terms.
+bool Terms::IsOlder(TermRef term, TermRef variable) {
+  if (IsConstant(term) || given_.contains(term)) return true;
+  if (term == variable) return false;
+  if (ExtentOf(term).has_value() || term->op == Op::kTable) return true;
+  if (term->op == Op::kSymbol || term->op == Op::kAnyMemory) {
+    return std::cmp_less(term->id, begun_) &&
+           ExtentOf(variable).value_or(Extent{}).depth > depth_;
+  }
+  if (term->op == Op::kApply) return false;
+  std::pair key(term, variable);
+  if (auto found = is_older_.find(key); found != is_older_.end()) {
+    return found->second;
+  }
+  std::vector<TermRef> parts = term->arguments;
+  if (term->op == Op::kLoad || term->op == Op::kFill) {
+    parts = {term->arguments[0]};
+  } else if (term->op == Op::kStore) {
+    parts = {term->arguments[0], term->arguments.back()};
+  } else if (term->op == Op::kCopy) {
+    parts = {term->arguments[0], term->arguments[kReadMemory]};
+  }
+  // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as terms are in terms.
+  bool is_older = absl::c_all_of(
+      parts, [&](TermRef part) { return IsOlder(part, variable); });
+  is_older_.emplace(key, is_older);
+  return is_older;
+}
+
+bool Terms::IsElsewhere(TermRef address, TermRef written) {
+  const Term *to = VariableOf(written);
+  const Term *from = VariableOf(address);
+  if (to != nullptr && from != nullptr) return to != from;
+  if (to == nullptr && from == nullptr) return false;
+  TermRef other = to == nullptr ? written : address;
+  if (auto found = bases_.find(other); found != bases_.end()) {
+    if (found->second == nullptr) return false;
+    other = found->second;
+  }
+  return IsOlder(other, to == nullptr ? from : to);
+}
+
+TermRef Terms::PastElsewhere(TermRef memory, TermRef address) {
+  while (!memory->arguments.empty() && CellOf(memory) == 0 &&
+         IsElsewhere(address, memory->arguments[1])) {
+    memory = memory->arguments[0];
+  }
+  return memory;
+}
+
 TermRef Terms::Load(TermRef memory, TermRef address, int width) {
   bool is_bytes = CellOf(memory) == 0;
   uint64_t size = is_bytes ? static_cast<uint64_t>(width / kByte) : 1;
-  while (memory->op != Op::kAnyMemory && memory->op != Op::kTable) {
+  for (memory = PastElsewhere(memory, address);
+       memory->op != Op::kAnyMemory && memory->op != Op::kTable;
+       memory = PastElsewhere(memory, address)) {
     TermRef distance = Subtract(address, memory->arguments[1]);
     TermRef last = memory->arguments.back();
     uint64_t length = 1;
@@ -763,7 +871,9 @@ TermRef Terms::Load(TermRef memory, TermRef address, int width) {
     }
     if (distance->value + size > length) break;
     if (memory->op == Op::kCopy) {
-      address = Add(memory->arguments[kReadAddress], distance);
+      TermRef from = memory->arguments[kReadAddress];
+      address = Add(from, distance);
+      Derive(address, from);
       memory = memory->arguments[kReadMemory];
       continue;
     }
@@ -856,6 +966,32 @@ class SmtWriter {
     }
   }
 
+  // Says that the variables are in different places, none of them at null.
+  void PlaceVariables() {
+    absl::c_sort(variables_,
+                 [](TermRef a, TermRef b) { return a->id < b->id; });
+    auto size_of = [](TermRef variable) {
+      return Number(kAddress, ExtentOf(variable).value_or(Extent{}).size);
+    };
+    for (size_t i = 0; i < variables_.size(); ++i) {
+      std::string name = Name(variables_[i]);
+      std::string size = size_of(variables_[i]);
+      // Its end is an address too.
+      absl::StrAppendFormat(&out_,
+                            "(assert (and (bvult (_ bv0 64) %s) "
+                            "(bvule %s (bvnot %s))))\n",
+                            name, name, size);
+      for (size_t j = 0; j < i; ++j) {
+        std::string other = Name(variables_[j]);
+        absl::StrAppendFormat(&out_,
+                              "(assert (or (bvule (bvadd %s %s) %s) "
+                              "(bvule (bvadd %s %s) %s)))\n",
+                              name, size, other, other, size_of(variables_[j]),
+                              name);
+      }
+    }
+  }
+
   static std::string Name(TermRef term) {
     if (IsConstant(term)) return Number(term->width, term->value);
     return absl::StrCat("t", term->id);
@@ -871,6 +1007,7 @@ class SmtWriter {
     if (term->op == Op::kSymbol) {
       absl::StrAppendFormat(&out_, "(declare-const t%d (_ BitVec %d)) ; %s\n",
                             term->id, term->width, term->name);
+      if (ExtentOf(term).has_value()) variables_.push_back(term);
       return;
     }
     if (term->op == Op::kAnyMemory) {
@@ -1055,6 +1192,7 @@ class SmtWriter {
   std::string &out_;
   std::span<const std::vector<uint8_t>> tables_;
   absl::flat_hash_set<TermRef> done_;
+  std::vector<TermRef> variables_;  // of the stack
   absl::flat_hash_map<std::string, size_t> functions_;
 };
 
@@ -1315,6 +1453,7 @@ std::string Question(std::span<const TermRef> facts, TermRef goal,
                           SmtWriter::Name(fact));
   }
   writer.Define(goal);
+  writer.PlaceVariables();
   absl::StrAppendFormat(&out, "(assert (= %s (_ bv0 1)))\n(check-sat)\n",
                         SmtWriter::Name(goal));
   return out;

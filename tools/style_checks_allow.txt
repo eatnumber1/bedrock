@@ -100,7 +100,6 @@ bedrock/equivalence/machine.cc|Runner::Run|readability-function-cognitive-comple
 bedrock/equivalence/machine.cc|Runner::Use|readability-function-cognitive-complexity|39
 bedrock/equivalence/machine.cc|Runner::Ways|readability-function-cognitive-complexity|22
 bedrock/equivalence/mutant.cc|MutantsOf|readability-function-cognitive-complexity|30
-bedrock/equivalence/mutants_main.cc|Run|readability-function-cognitive-complexity|18
 bedrock/equivalence/program.cc|Program::AddFields|readability-function-cognitive-complexity|21
 bedrock/equivalence/program.cc|Program::DirectAccess|readability-function-cognitive-complexity|87
 bedrock/equivalence/program.cc|Program::FindAccesses|readability-function-cognitive-complexity|50

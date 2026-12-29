@@ -187,8 +187,9 @@ uint32_t BitsOfFloat(double number) {
 
 class Parser {
  public:
-  Parser(std::string_view text, std::span<const std::string> entries)
-      : tokens_(text), entries_(entries) {}
+  Parser(std::string_view text, std::span<const std::string> entries,
+         bool is_lenient)
+      : tokens_(text), entries_(entries), is_lenient_(is_lenient) {}
 
   absl::StatusOr<Module> Parse() {
     void_ = NewType({.kind = Type::Kind::kVoid});
@@ -319,12 +320,22 @@ class Parser {
   // Drops what the entries do not need.
   absl::Status KeepNeeded() {
     absl::btree_set<std::string> needed = NeededBy(module_, entries_);
-    KeepConstructors(needed);
+    if (is_lenient_) {
+      module_.constructors.clear();
+    } else {
+      KeepConstructors(needed);
+    }
     std::vector<std::string> unknown;
     for (const std::string &name : needed) {
       std::string why = WhyUnknown(name);
-      if (!why.empty()) unknown.push_back(absl::StrCat(name, ": ", why));
+      if (why.empty()) continue;
+      if (is_lenient_ && !absl::c_linear_search(entries_, name)) {
+        module_.unread.emplace(name, why);
+      } else {
+        unknown.push_back(absl::StrCat(name, ": ", why));
+      }
     }
+    for (const auto &[name, why] : module_.unread) needed.erase(name);
     if (!unknown.empty()) {
       return UnimplementedErrorBuilder() << absl::StrJoin(unknown, "\n");
     }
@@ -336,6 +347,10 @@ class Parser {
     absl::erase_if(module_.structs, [](const auto &named) {
       return FindUnknown(named.second) != nullptr;
     });
+    // Named by what is known.
+    for (const auto &[name, why] : module_.unread) {
+      module_.functions.emplace(name, Function{.name = name, .result = void_});
+    }
     return absl::OkStatus();
   }
 
@@ -863,6 +878,7 @@ class Parser {
     RETURN_IF_ERROR(tokens_.Expect("="));
     bool is_external =
         tokens_.token() == "external" || tokens_.token() == "extern_weak";
+    if (tokens_.token() == "extern_weak") module_.weak.insert(global.name);
     while (tokens_.token() != "constant" && tokens_.token() != "global") {
       if (tokens_.token() == "unnamed_addr") global.is_unnamed = true;
       std::string_view attribute = tokens_.token();
@@ -1040,12 +1056,14 @@ class Parser {
 
   absl::Status ParseFunction() {
     bool is_defined = tokens_.Take() == "define";
+    bool is_weak = tokens_.token() == "extern_weak";
     Function function;
     Attributes of_result = TakeAttributes();
     function.extension = of_result.extension;
     function.promises = std::move(of_result.promises);
     ASSIGN_OR_RETURN(function.result, ParseType());
     function.name = TakeName();
+    if (is_weak) module_.weak.insert(function.name);
     RETURN_IF_ERROR(tokens_.Expect("("));
     while (!tokens_.TakeIf(")")) {
       if (tokens_.TakeIf("...")) continue;
@@ -1618,6 +1636,7 @@ class Parser {
 
   Tokens tokens_;
   std::span<const std::string> entries_;
+  bool is_lenient_;
   Module module_;
   absl::flat_hash_map<std::string, std::string> aliases_;
   // Why something is not known, by its name.
@@ -1785,7 +1804,12 @@ uint64_t SizeOf(TypeRef type) {
 
 absl::StatusOr<Module> ParseModule(std::string_view text,
                                    std::span<const std::string> entries) {
-  return Parser(text, entries).Parse();
+  return Parser(text, entries, /*is_lenient=*/false).Parse();
+}
+
+absl::StatusOr<Module> ParseWhatIsKnown(std::string_view text,
+                                        std::span<const std::string> entries) {
+  return Parser(text, entries, /*is_lenient=*/true).Parse();
 }
 
 absl::btree_set<std::string> NeededBy(const Module &module,

@@ -478,6 +478,29 @@ TEST(ParseModuleTest, SkipsWhatChangesNothing) {
   EXPECT_EQ(AlignmentOf(result), 1);
 }
 
+TEST(ParseWhatIsKnownTest, WhatIsNotKnownIsListed) {
+  constexpr std::string_view kText =
+      "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] "
+      "[{ i32, ptr, ptr } { i32 1, ptr @first, ptr null }]\n"
+      "@here = global i32 0\n@perhaps = extern_weak global i32\n"
+      "declare extern_weak void @perhaps_too()\n"
+      "define void @first() {\nentry:\n  ret void\n}\n"
+      "define void @odd() {\nentry:\n  what\n}\n"
+      "define void @calls() {\nentry:\n  call void @odd()\n  ret void\n}\n";
+  std::vector<std::string> calls = {"calls"};
+  EXPECT_FALSE(ParseModule(kText, calls).ok());
+  ASSERT_OK_AND_ASSIGN(Module module, ParseWhatIsKnown(kText, calls));
+  EXPECT_THAT(module.unread,
+              ElementsAre(Pair("odd", HasSubstr("the instruction what"))));
+  // What calls it finds it.
+  EXPECT_TRUE(module.functions.at("odd").blocks.empty());
+  EXPECT_TRUE(module.constructors.empty());
+  EXPECT_THAT(module.weak, ElementsAre("perhaps", "perhaps_too"));
+  std::vector<std::string> odd = {"odd"};
+  EXPECT_THAT(absl::StrCat(ParseWhatIsKnown(kText, odd).status()),
+              HasSubstr("the instruction what"));
+}
+
 class WrongModuleTest : public testing::TestWithParam<std::string_view> {};
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code

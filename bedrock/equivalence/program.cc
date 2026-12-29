@@ -237,6 +237,9 @@ void Program::PlaceGlobals() {
     for (const auto &[name, function] : ModuleOf(version).functions) {
       Place(version, name);
     }
+    for (const std::string &name : ModuleOf(version).weak) {
+      may_be_null_.insert(Place(version, name));
+    }
   }
 }
 
