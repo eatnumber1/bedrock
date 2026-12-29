@@ -439,7 +439,7 @@ CI is one check, `//:presubmit` (`buildbuddy.yaml`), which
 [BuildBuddy](https://www.buildbuddy.io/docs/workflows-config) runs on each pull
 request: all of the above, the tests in virtual machines included. It starts
 from a saved machine whose Bazel has read the tree already, and `main`'s run
-every two hours keeps that machine fresh. A step that fails lets the next ones
+once a day keeps that machine fresh. A step that fails lets the next ones
 run, and the last step lists those that failed. A pull request from a fork gets
 no key and fails at once. The tests with the tag `requires-root` need root,
 which they have on BuildBuddy. On a machine, run them with
