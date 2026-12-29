@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -23,6 +24,7 @@
 #include "absl/base/attributes.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/log/check.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -54,6 +56,7 @@ using ::testing::AllOf;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::Optional;
 
 struct ProbeRun {
   bool ok = false;
@@ -530,6 +533,147 @@ TEST(FdCensusTest, OpenStackRecordedUnderAsanOnly) {
 #endif
   ASSERT_THAT(fd.Close(), IsOk());
   EXPECT_THAT(FormatDescriptorOpenStack(num), IsEmpty());
+}
+
+struct HeldChild {
+  pid_t pid = -1;
+  FileDescriptor hold_write;
+
+  absl::Status Reap() {
+    RETURN_IF_ERROR(hold_write.Close());
+    int status = 0;
+    RETURN_IF_ERROR(syscalls::waitpid(pid, &status, 0).status());
+    pid = -1;
+    return absl::OkStatus();
+  }
+};
+
+// Spawns a child that blocks on a socketpair until Reap() closes the parent's
+// end and waitpid() synchronously runs release_task() -> __unhash_process() ->
+// detach_pid(PIDTYPE_PID) (kernel/exit.c:wait_task_zombie, Linux v7.3-rc7).
+absl::StatusOr<HeldChild> SpawnHeldChild() {
+  ASSIGN_OR_RETURN(auto hold, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSIGN_OR_RETURN(pid_t child, syscalls::fork());
+  if (child == 0) {
+    CHECK_OK(hold.second.Close());
+    char b = 0;
+    absl::StatusOr<size_t> done = BackingRead(hold.first, &b, 1);
+    LogIfFailed(done.status(), "held child waiting for parent close");
+    syscalls::_exit(done.ok() ? 0 : 1);
+  }
+  RETURN_IF_ERROR(hold.first.Close());
+  return HeldChild{.pid = child, .hold_write = std::move(hold.second)};
+}
+
+TEST(FdCensusTest, ReapedTaskStatReturnsNotLiveAndRealErrorsFail) {
+  ASSERT_OK_AND_ASSIGN(HeldChild child, SpawnHeldChild());
+  absl::Cleanup reap = [&] {
+    if (child.pid > 0) LogIfFailed(child.Reap(), "reaping held child");
+  };
+  // /proc/<child>/task/<child>/stat uses proc_tid_stat via
+  // proc_single_file_operations -> proc_single_show (fs/proc/base.c, Linux
+  // v7.3-rc7), the same inode and file ops as /proc/self/task/<tid>/stat.
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor stat_fd,
+      syscalls::open(
+          absl::StrCat("/proc/", child.pid, "/task/", child.pid, "/stat"),
+          O_RDONLY));
+  EXPECT_THAT(IsTaskStatLive(stat_fd), IsOkAndHolds(true));
+  ASSERT_THAT(child.Reap(), IsOk());
+  EXPECT_THAT(IsTaskStatLive(stat_fd), IsOkAndHolds(false));
+
+  // Real read errors (EISDIR on a directory fd) and malformed stat files must
+  // still fail loudly.
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor dir_fd,
+      syscalls::open("/proc/self/task", O_RDONLY | O_DIRECTORY));
+  absl::StatusOr<bool> dir_res = IsTaskStatLive(dir_fd);
+  EXPECT_FALSE(dir_res.ok());
+  EXPECT_EQ(StatusToErrno(dir_res.status()), EISDIR);
+
+  ASSERT_OK_AND_ASSIGN(std::string dir,
+                       MakeTempDirectory(TempDir(), "bad_stat_"));
+  absl::Cleanup clean = [&] { RemoveAll(dir); };
+  std::string bad_stat = absl::StrCat(dir, "/stat");
+  ASSERT_THAT(WriteStringToFile(bad_stat, "broken"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor bad_fd,
+                       syscalls::open(bad_stat, O_RDONLY));
+  EXPECT_THAT(IsTaskStatLive(bad_fd), Not(IsOk()));
+}
+
+TEST(FdCensusTest, ReapedProcessFdDirReturnsNulloptAndRealErrorsFail) {
+  ASSERT_OK_AND_ASSIGN(HeldChild child, SpawnHeldChild());
+  absl::Cleanup reap = [&] {
+    if (child.pid > 0) LogIfFailed(child.Reap(), "reaping held child");
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor pid_dir,
+                       syscalls::open(absl::StrCat("/proc/", child.pid),
+                                      O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd_dir,
+      syscalls::open(absl::StrCat("/proc/", child.pid, "/fd"),
+                     O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(TakeProcessFdSnapshotAt(pid_dir, "fd"),
+              IsOkAndHolds(Optional(Not(IsEmpty()))));
+  ASSERT_THAT(child.Reap(), IsOk());
+
+  // After waitpid() releases the child:
+  // - openat(pid_dir, "fd") hits proc_pid_permission (fs/proc/base.c, Linux
+  //   v7.3-rc7) -> ESRCH;
+  // - getdents64(fd_dir) hits proc_readfd_common (fs/proc/fd.c, Linux
+  //   v7.3-rc7) -> ENOENT.
+  EXPECT_THAT(TakeProcessFdSnapshotAt(pid_dir, "fd"),
+              IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(TakeFdSnapshotFromDir(fd_dir), IsOkAndHolds(std::nullopt));
+
+  // Real errors on openat (ELOOP) and getdents64 (ENOTDIR) must still fail.
+  ASSERT_OK_AND_ASSIGN(std::string dir,
+                       MakeTempDirectory(TempDir(), "fd_dir_err_"));
+  absl::Cleanup clean = [&] { RemoveAll(dir); };
+  std::string loop_path = absl::StrCat(dir, "/loop");
+  ASSERT_THAT(syscalls::symlink(loop_path, loop_path), IsOk());
+  absl::StatusOr<std::optional<FdSnapshot>> loop_res =
+      TakeProcessFdSnapshotAt(DirFd::kCwd, loop_path);
+  EXPECT_FALSE(loop_res.ok());
+  EXPECT_EQ(StatusToErrno(loop_res.status()), ELOOP);
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dev_null,
+                       syscalls::open("/dev/null", O_RDONLY));
+  absl::StatusOr<std::optional<FdSnapshot>> non_dir_res =
+      TakeFdSnapshotFromDir(dev_null);
+  EXPECT_FALSE(non_dir_res.ok());
+  EXPECT_EQ(StatusToErrno(non_dir_res.status()), ENOTDIR);
+}
+
+TEST(FdCensusTest, SiblingTaskVanishedBeforeOpenIsNotLiveAndRealErrorsFail) {
+  ASSERT_OK_AND_ASSIGN(std::string fake_proc,
+                       MakeTempDirectory(TempDir(), "vanished_task_"));
+  absl::Cleanup clean = [&] { RemoveAll(fake_proc); };
+  constexpr mode_t kDirMode = 0700;
+  std::string self_dir = absl::StrCat(fake_proc, "/self");
+  std::string task_dir = absl::StrCat(self_dir, "/task");
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, self_dir, kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, task_dir, kDirMode), IsOk());
+  // Field 20 (num_threads) is 2 so HasLiveOtherThread scans /self/task.
+  std::string two_threads_stat =
+      "1 (test) S 0 0 0 0 0 0 0 0 0 0 0 0 0 0 20 0 2 0 0 0 0\n";
+  ASSERT_THAT(
+      WriteStringToFile(absl::StrCat(self_dir, "/stat"), two_threads_stat),
+      IsOk());
+
+  // Sibling task directory without stat -> ENOENT on open -> treated as gone.
+  pid_t sibling_tid = syscalls::gettid() + 1;
+  std::string sibling_entry = absl::StrCat(task_dir, "/", sibling_tid);
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, sibling_entry, kDirMode), IsOk());
+  EXPECT_THAT(HasLiveOtherThread(fake_proc), IsOkAndHolds(false));
+
+  // Non-ENOENT error on open (ENOTDIR when the tid entry is a regular file)
+  // must still fail loudly.
+  ASSERT_THAT(syscalls::rmdir(sibling_entry), IsOk());
+  ASSERT_THAT(WriteStringToFile(sibling_entry, "not a directory"), IsOk());
+  absl::StatusOr<std::optional<bool>> err_res = HasLiveOtherThread(fake_proc);
+  EXPECT_FALSE(err_res.ok());
+  EXPECT_EQ(StatusToErrno(err_res.status()), ENOTDIR);
 }
 
 }  // namespace
