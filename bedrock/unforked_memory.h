@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <span>
 
+#include "absl/base/attributes.h"
 #include "absl/status/statusor.h"
 
 namespace bedrock {
@@ -37,7 +38,8 @@ class UnforkedMemory {
   std::span<const char> bytes() const { return bytes_; }
 
  private:
-  explicit UnforkedMemory(std::span<char> bytes) : bytes_(bytes) {}
+  explicit UnforkedMemory(std::span<char> bytes ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      : bytes_(bytes) {}
 
   // Empty when there is no memory.
   std::span<char> bytes_;

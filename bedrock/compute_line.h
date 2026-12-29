@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "bedrock/intrusive_list.h"
 
@@ -60,7 +61,7 @@ class ComputeLine {
  private:
   using List = IntrusiveList<Entry, &Entry::links>;
 
-  List &WaitingLike(const Entry &entry) {
+  List &WaitingLike(const Entry &entry) ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return waiting_.at(static_cast<size_t>(entry.urgency));
   }
   bool HasMemoryFor(uint64_t bytes, uint64_t limit) const;

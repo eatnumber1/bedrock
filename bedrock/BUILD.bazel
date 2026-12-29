@@ -485,6 +485,7 @@ cc_library(
         ":syscalls",
         ":syscalls_process",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/log",
@@ -575,6 +576,7 @@ cc_library(
     deps = [
         ":status",
         ":syscalls",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -591,6 +593,7 @@ cc_library(
         ":span_of",
         ":status",
         ":syscalls",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -686,6 +689,7 @@ cc_library(
     deps = [
         ":status",
         ":syscalls",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/container:inlined_vector",
         "@absl//absl/status",
@@ -929,6 +933,7 @@ wrapped_cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:wrapper_calls",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:log_severity",
         "@absl//absl/cleanup",
         "@absl//absl/log:scoped_mock_log",
@@ -1103,6 +1108,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":intrusive_list",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
     ],
 )
@@ -1168,6 +1174,7 @@ cc_library(
         ":ret_check",
         ":span_of",
         ":status",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/container:flat_hash_map",
@@ -1196,6 +1203,7 @@ cc_test(
         ":syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/log",
@@ -1254,6 +1262,7 @@ cc_library(
         ":sqlite",
         ":status",
         ":syscalls",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -1274,6 +1283,7 @@ cc_test(
         ":status",
         ":syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/log:check",
@@ -1300,7 +1310,10 @@ cc_library(
     name = "not_held",
     hdrs = ["not_held.h"],
     visibility = ["//visibility:public"],
-    deps = ["@absl//absl/synchronization"],
+    deps = [
+        "@absl//absl/base:core_headers",
+        "@absl//absl/synchronization",
+    ],
 )
 
 cc_library(

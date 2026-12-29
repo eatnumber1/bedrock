@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/functional/any_invocable.h"
@@ -61,7 +62,8 @@ class ComputeQueue {
   };
 
   // `pool` outlives it.
-  ComputeQueue(BlockingPool &pool, const ComputeLimits &limits)
+  ComputeQueue(BlockingPool &pool ABSL_ATTRIBUTE_LIFETIME_BOUND,
+               const ComputeLimits &limits)
       : pool_(pool), line_(limits) {}
   ComputeQueue(const ComputeQueue &) = delete;
   ComputeQueue &operator=(const ComputeQueue &) = delete;

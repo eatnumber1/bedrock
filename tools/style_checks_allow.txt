@@ -130,7 +130,6 @@ bedrock/poll_timeout.h|<file scope>|syscalls_helper|1
 bedrock/proc_file_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 bedrock/proc_status.cc|ParseProcStatus|cppcoreguidelines-avoid-magic-numbers|2
 bedrock/ret_check.h|<file scope>|modernize-use-constraints|2
-bedrock/ret_check.h|RetCheckStreamable|bugprone-return-const-ref-from-parameter|1
 bedrock/ret_check.h|RetCheckStreamable|pointer_without_nullability|1
 bedrock/ret_check_test.cc|CheckFalseInStatusOrFunction|cppcoreguidelines-avoid-magic-numbers|1
 bedrock/ret_check_test.cc|CheckOkPropagatesFailure|performance-unnecessary-copy-initialization|1

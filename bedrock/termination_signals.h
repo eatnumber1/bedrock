@@ -34,6 +34,7 @@
 #include <atomic>
 #include <cstddef>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/inlined_vector.h"
 
@@ -49,7 +50,9 @@ class TerminationFlag {
   // The termination signals whose handler sets this flag while the
   // TerminationSignals that installed it lives: those a daemon's loop blocks
   // and reads from a signalfd. Empty otherwise.
-  const sigset_t &signals() const { return signals_; }
+  const sigset_t &signals() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return signals_;
+  }
 
  private:
   friend class TerminationSignals;
@@ -91,7 +94,8 @@ class TerminationSignals {
   ~TerminationSignals();
 
  private:
-  explicit TerminationSignals(TerminationFlag *absl_nullable flag)
+  explicit TerminationSignals(
+      TerminationFlag *absl_nullable flag ABSL_ATTRIBUTE_LIFETIME_BOUND)
       : flag_(flag) {}
 
   // Null once moved from, or when made while another installation lived.

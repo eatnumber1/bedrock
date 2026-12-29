@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/log/globals.h"
@@ -231,8 +232,12 @@ class StepLog final : public ConnectionObserver {
  public:
   void SqliteStep(std::string_view sql) override { steps_.emplace_back(sql); }
   void SqliteTransaction(bool sync) override { syncs_.push_back(sync); }
-  const std::vector<std::string> &steps() const { return steps_; }
-  const std::vector<bool> &syncs() const { return syncs_; }
+  const std::vector<std::string> &steps() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return steps_;
+  }
+  const std::vector<bool> &syncs() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return syncs_;
+  }
 
  private:
   std::vector<std::string> steps_ = {};

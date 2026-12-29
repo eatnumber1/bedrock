@@ -10,6 +10,7 @@
 #include <optional>
 #include <string_view>
 
+#include "absl/base/attributes.h"
 #include "absl/base/log_severity.h"
 #include "absl/base/nullability.h"
 #include "absl/base/thread_annotations.h"
@@ -54,7 +55,8 @@ class BackgroundLog final : public absl::LogSink {
  private:
   using Buffer = LogBuffer<kLogRoom>;
 
-  explicit BackgroundLog(const FileDescriptor &to);
+  explicit BackgroundLog(
+      const FileDescriptor &to ABSL_ATTRIBUTE_LIFETIME_BOUND);
   // Puts it in the place of stderr. Between the two steps a line may come
   // twice.
   void Install();

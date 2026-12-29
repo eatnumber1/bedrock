@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
@@ -222,8 +223,10 @@ class Statement {
 
  private:
   // `observer`: Connection::observer()'s.
-  Statement(sqlite3_stmt &stmt,
-            ConnectionObserver *absl_nullable const &observer);
+  Statement(
+      sqlite3_stmt &stmt ABSL_ATTRIBUTE_LIFETIME_BOUND,
+      ConnectionObserver *absl_nullable const &observer
+          ABSL_ATTRIBUTE_LIFETIME_BOUND);
 
   // Of a Statement() with no statement.
   static constexpr ConnectionObserver *absl_nullable kNoObserver = nullptr;
@@ -325,7 +328,8 @@ class Connection {
   void set_observer(ConnectionObserver *absl_nullable observer);
   // Where the observer is kept: it stays there when the Connection moves, for
   // the statements, none of which outlives the Connection.
-  ConnectionObserver *absl_nullable const &observer() const {
+  ConnectionObserver *absl_nullable const &observer() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return *observer_;
   }
 
@@ -395,7 +399,7 @@ class Connection {
   friend class Statement;
   friend struct ConnectionFactory;
 
-  explicit Connection(::sqlite3 &db);
+  explicit Connection(::sqlite3 &db ABSL_ATTRIBUTE_LIFETIME_BOUND);
 
   // Builds the absl::Status for the most recent failing call on this
   // connection's handle (sqlite3_extended_errcode + sqlite3_errmsg).
