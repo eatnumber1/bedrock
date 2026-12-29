@@ -21,6 +21,7 @@ table says otherwise. The header has the details.
 | `syscalls_process` | The same for processes and sockets: `fork`, `execve`, `posix_spawn`, `waitpid`, `kill`, `socket`, `ustat` |
 | `thread` | A thread with a name and CPUs of its own, whose failure to start is a status |
 | `blocking_pool` | Threads for calls that block, as many as there are such calls ([design](/bedrock/blocking_pool.md)) |
+| `compute_queue` | Tasks that use a core, on the threads of a `blocking_pool`: the most urgent first, and no more together than there are cores and memory for |
 | `background_log` | A log that never makes the thread that logs wait: a thread of its own writes, and what comes too fast is lost and counted. For a program whose threads run coroutines ([design](/bedrock/background_log.md)) |
 | `status` | An errno in an `absl::Status` and back, builders for new errors, `LogIfFailed` for a failure that is nobody's to return |
 | `blocking` | `BlockOnPurpose`: a call that blocks a coroutine on purpose, with its reason |
