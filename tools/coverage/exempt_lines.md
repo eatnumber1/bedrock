@@ -32,6 +32,8 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/ir.cc` | `switch (type->kind) {` | the switch names every Type::Kind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/machine.cc` | `switch (target.kind) {` | the switch names every Target::Kind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/machine.cc` | `ASSIGN_OR_RETURN(made, Calculated(machine, path, instruction, both));` | a calculation fails only for a promise, such as `nsw`, that is not kept, and LLVM's language has none for an atomic one |
+| `bedrock/machine_code/x86_64.cc` | `switch (static_cast<Condition>(` | the switch names every Condition, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
+| `bedrock/machine_code/x86_64.cc` | `switch (operation) {` | the switch names every Operation, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/mutants_main.cc` | `ASSIGN_OR_RETURN(bedrock::Thread worker,` | pthread_create(3) fails only at the limit on threads |
 | `bedrock/equivalence/solver.cc` | `ASSIGN_OR_RETURN(ProgramRun run,` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for want of memory or of descriptors |
 | `bedrock/equivalence/solver.h` | `operator!(const absl::Mutex &mutex)` | only a thread safety annotation names it, which no program evaluates |

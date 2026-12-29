@@ -20,6 +20,7 @@
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
+#include <sys/user.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -278,6 +279,23 @@ absl::Status Ptrace(int request, pid_t pid) {
   }
   return absl::OkStatus();
 }
+
+#ifdef __x86_64__
+absl::StatusOr<user_regs_struct> PtraceGetRegisters(pid_t pid) {
+  user_regs_struct registers = {};
+  if (::ptrace(PTRACE_GETREGS, pid, nullptr, &registers) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("PTRACE_GETREGS of ", pid));
+  }
+  return registers;
+}
+
+absl::Status PtraceSetRegisters(pid_t pid, user_regs_struct registers) {
+  if (::ptrace(PTRACE_SETREGS, pid, nullptr, &registers) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("PTRACE_SETREGS of ", pid));
+  }
+  return absl::OkStatus();
+}
+#endif
 
 absl::StatusOr<size_t> WriteByIoUringWorker(const FileDescriptor &fd,
                                             std::span<const std::byte> data) {

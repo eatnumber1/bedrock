@@ -162,7 +162,16 @@ def body_checks(name, test, lib, sometimes, visibility = None):
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
-def _run(name, source, defines, deps, stubs, plants, keep, entry, options):
+def _run(
+        name,
+        source,
+        defines,
+        deps,
+        stubs,
+        plants,
+        keep,
+        entry,
+        options):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -348,3 +357,20 @@ def proof(
             options,
         )
         verdict_test(run + "_canary_test", run, ["found", "'%s'" % plant.check])
+
+def proof_of_variant(name, source, test, deps):
+    """The body of a `proof`, for another library that it can link.
+
+    Only `NAME_proof_test`: the `proof` of the body shows that its checks are
+    reached and can fail, and //tools/own_mistakes compares tests with it alone.
+    `source` and `test` are its own, and `deps` too, but for the library.
+    """
+    options = struct(
+        last = [],
+        not_inlined = [],
+        rewrite = [],
+        asserts = True,
+        strategy = "always-merge",
+    )
+    _run(name, source, [], deps, [], [], None, entry_of(test), options)
+    verdict_test(name + "_proof_test", name, ["merged"], planted = False)

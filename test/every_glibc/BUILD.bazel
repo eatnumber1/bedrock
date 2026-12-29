@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bedrock//bedrock/machine_code:glibc.bzl", "glibc_proof")
+load("@glibc_builds//:builds.bzl", "BUILDS")
+
+package(default_testonly = True)
+
+[
+    glibc_proof(
+        name = build,
+        library = "@glibc_builds//:" + build,
+    )
+    for build in BUILDS
+]

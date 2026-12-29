@@ -99,8 +99,12 @@ def _planted(name, run, mode):
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
-def verdict_test(name, run, args):
-    """Judges the output of the crux_run of `run` (verdict_main's arguments)."""
+def verdict_test(name, run, args, planted = True):
+    """Judges the output of the crux_run of `run` (verdict_main's arguments).
+
+    Unless `planted` is false, a proof also gets the test NAME_planted, with
+    which //tools/own_mistakes asks whether it finds a mistake.
+    """
     _verdict_test(
         name = name,
         size = "small",
@@ -112,5 +116,5 @@ def verdict_test(name, run, args):
         tags = ["slow-build"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
-    if args[0] in ["valid", "merged"]:
+    if planted and args[0] in ["valid", "merged"]:
         _planted(name + "_planted", run, args[0])

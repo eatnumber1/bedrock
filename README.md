@@ -325,6 +325,15 @@ old one does, for every input. It was made for an update of zlib. [Its
 page](bedrock/equivalence/README.md) says how to use it and what it takes for
 granted.
 
+### Machine code
+
+`bedrock/machine_code` proves what the machine code of a glibc does, from its
+own bytes: that a `longjmp` comes back from another stack to its `_setjmp`. The
+module `test/every_glibc` proves the same of each version that Debian has
+packaged, from 2.38 on. It is run by hand.
+[Its page](bedrock/machine_code/README.md) says how, and what it takes for
+granted.
+
 ### Tests in a virtual machine
 
 A test that needs root, a disk or a kernel of its own runs in a guest, which

@@ -10,6 +10,7 @@
 #define BEDROCK_TESTONLY_SYSCALLS_EXTRA_H_
 
 #include <sys/types.h>
+#include <sys/user.h>
 
 #include <array>
 #include <cstddef>
@@ -142,8 +143,15 @@ absl::StatusOr<int64_t> MakeI386Syscall(
 #endif
 
 // ptrace(2) of the requests that take no address and no data:
-// PTRACE_TRACEME (whose `pid` is ignored) and PTRACE_SYSCALL.
+// PTRACE_TRACEME (whose `pid` is ignored), PTRACE_SYSCALL and
+// PTRACE_SINGLESTEP.
 absl::Status Ptrace(int request, pid_t pid);
+
+#ifdef __x86_64__
+// PTRACE_GETREGS and PTRACE_SETREGS of ptrace(2).
+absl::StatusOr<user_regs_struct> PtraceGetRegisters(pid_t pid);
+absl::Status PtraceSetRegisters(pid_t pid, user_regs_struct registers);
+#endif
 
 // Writes `data` at the start of `fd`'s file with an IORING_OP_WRITE of an
 // io_uring of its own that a worker thread of the kernel does (IOSQE_ASYNC),

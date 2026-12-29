@@ -1,0 +1,236 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Proofs of machine code (README.md).
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
+load(":glibc.bzl", "glibc_code")
+
+package(
+    default_testonly = True,
+    # test/every_glibc is another module.
+    default_visibility = ["//visibility:public"],
+)
+
+exports_files(["setjmp_test.cc"])
+
+cc_library(
+    name = "x86_64",
+    srcs = ["x86_64.cc"],
+    hdrs = ["x86_64.h"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+cc_library(
+    name = "glibc_code",
+    hdrs = ["glibc_code.h"],
+    deps = [":x86_64"],
+)
+
+cc_library(
+    name = "jump_scene",
+    srcs = ["jump_scene.cc"],
+    hdrs = ["jump_scene.h"],
+    deps = [
+        ":glibc_code",
+        ":x86_64",
+    ],
+)
+
+cc_library(
+    name = "glibc_code_source",
+    srcs = ["glibc_code_source.cc"],
+    hdrs = ["glibc_code_source.h"],
+    deps = [
+        ":glibc_code",
+        ":jump_scene",
+        ":x86_64",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "glibc_code_source_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["glibc_code_source_test.cc"],
+    data = [":glibc_code_main"],
+    env = {"GLIBC_CODE_MAIN": "$(rootpath :glibc_code_main)"},
+    deps = [
+        ":glibc_code_source",
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "glibc_code_main",
+    srcs = ["glibc_code_main.cc"],
+    features = STATIC_PROGRAM,
+    deps = [
+        ":glibc_code_source",
+        "//bedrock:span_of",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The glibc that everything here is built with: a change of it proves it again.
+glibc_code(
+    name = "linked_glibc",
+    library = "@llvm_release//:lib/libc.so.6",
+)
+
+# The model against the CPU of the machine: each instruction, and then those of
+# the glibc that is linked.
+cc_test(
+    name = "x86_64_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["x86_64_test.cc"],
+    deps = [
+        ":glibc_code",
+        ":jump_scene",
+        ":x86_64",
+        "//bedrock/machine_code/testonly:real_cpu",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "real_cpu_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["real_cpu_test.cc"],
+    deps = [
+        ":glibc_code",
+        ":jump_scene",
+        ":x86_64",
+        "//bedrock/machine_code/testonly:real_cpu",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "same_as_cpu_test_lib",
+    srcs = ["same_as_cpu_test.cc"],
+    deps = [
+        ":glibc_code",
+        ":jump_scene",
+        ":x86_64",
+        "//bedrock/machine_code/testonly:real_cpu",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "same_as_cpu_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":linked_glibc",
+        ":same_as_cpu_test_lib",
+    ],
+)
+
+proof(
+    name = "setjmp",
+    # Mistakes that leave rip a known number: crux does not end with another.
+    plants = [
+        planted(
+            name = "stops_early",
+            src = "jump_scene.cc",
+            check = "outcome == Outcome::kLeft",
+            library = ":jump_scene",
+            new = "i < 20 &&",
+            old = "i < kMostSteps &&",
+        ),
+        planted(
+            name = "always_moved",
+            src = "x86_64.cc",
+            check = "static_cast<uint32_t>(cpu.At(Register::kRax)) == returned",
+            library = ":x86_64",
+            new = "Holds(opcode) ? value : value",
+            old = "Holds(opcode) ? value : Low(Reg(), prefixes_.width())",
+        ),
+        planted(
+            name = "stack_pointer_lost",
+            src = "setjmp_test.cc",
+            check = "cpu.At(Register::kRsp) == stack_pointer",
+            new = "memory.thread.at(kGuard) = guard; memory.buffer.at(6) = 0;",
+            old = "memory.thread.at(kGuard) = guard;",
+        ),
+        planted(
+            name = "register_lost",
+            src = "setjmp_test.cc",
+            check = "SameKept(cpu, called)",
+            new = "memory.thread.at(kGuard) = guard; memory.buffer.front() = 0;",
+            old = "memory.thread.at(kGuard) = guard;",
+        ),
+        planted(
+            name = "result_not_zero",
+            src = "x86_64.cc",
+            check = "static_cast<uint32_t>(cpu.At(Register::kRax)) == 0",
+            library = ":x86_64",
+            new = "Logic(field_ + prefixes_.rex == 0 ? a | b : a ^ b, width)",
+            old = "Logic(a ^ b, width)",
+        ),
+        planted(
+            name = "memory_changed",
+            src = "setjmp_test.cc",
+            check = "Same(memory.here, before.here)",
+            new = "  static_cast<void>(value);",
+            old = "  before = memory;",
+        ),
+    ],
+    sometimes = [
+        "value == 0",
+        "value == 2",
+    ],
+    source = "setjmp_test.cc",
+    test = "SetjmpTest.ALongjmpComesBackFromAnotherStack",
+    deps = [
+        ":glibc_code",
+        ":jump_scene",
+        ":linked_glibc",
+        ":x86_64",
+        "//bedrock/proof:crucible",
+    ],
+)
+
+style_findings_here()
