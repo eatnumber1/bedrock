@@ -83,6 +83,18 @@ TEST(RewriteForCruxTest, AnAlignBundleIsDropped) {
             "  call void @llvm.assume(i1 true)\n");
 }
 
+// No proof tried: the matching is RE2's, which crux can't run.
+TEST(RewriteForCruxTest, AThreadsVariableIsTheOnlyThreads) {
+  EXPECT_EQ(RewriteForCrux("  %1 = tail call align 8 ptr "
+                           "@llvm.threadlocal.address.p0(ptr align 8 @a.b)\n"
+                           "  %2 = call noundef nonnull align 4 ptr "
+                           "@llvm.threadlocal.address.p0(ptr nonnull @c), "
+                           "!dbg !7\n",
+                           {}),
+            "  %1 = getelementptr i8, ptr @a.b, i64 0\n"
+            "  %2 = getelementptr i8, ptr @c, i64 0, !dbg !7\n");
+}
+
 TEST(RewriteForCruxTest, ACopyOfAnUnknownLengthIsTheStubs) {
   EXPECT_EQ(RewriteForCrux(
                 "  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %a, "

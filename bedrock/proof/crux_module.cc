@@ -89,10 +89,15 @@ void RewriteLine(std::string &line) {
   // An "align" operand bundle of llvm.assume is dropped: an assumption less, so
   // a weaker proof.
   static const absl::NoDestructor<RE2> kAlign(R"re( \[ "align"\([^)]*\) \])re");
+  // crux-llvm runs one thread, so a thread_local is a variable like others.
+  static const absl::NoDestructor<RE2> kThreadLocal(
+      R"re((tail )?call [a-z0-9 ]*ptr @llvm\.threadlocal\.address\.p0\()re"
+      R"re(ptr [a-z0-9 ]*(@[A-Za-z0-9_.$]+)\))re");
   RewritePoison(line);
   RE2::Replace(&line, *kBarrier, R"(or \1 \2, 0)");
   RE2::Replace(&line, *kTailOr, "= or ");
   RE2::Replace(&line, *kAlign, "");
+  RE2::Replace(&line, *kThreadLocal, R"(getelementptr i8, ptr \2, i64 0)");
   RewriteCopies(line);
 }
 
