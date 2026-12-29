@@ -17,6 +17,16 @@ namespace bedrock {
 
 class FileDescriptor;
 
+#if __has_feature(address_sanitizer)
+// Records or clears the call stack for `fd` (bedrock/fd.cc) so leak reports
+// under the address sanitizer say where a wrapped descriptor was opened.
+void RecordWrappedDescriptor(int fd);
+void ForgetWrappedDescriptor(int fd);
+#else
+inline void RecordWrappedDescriptor(int /*fd*/) {}
+inline void ForgetWrappedDescriptor(int /*fd*/) {}
+#endif
+
 class FdKey {
  private:
   friend class FdAccess;
@@ -32,6 +42,7 @@ class FdAccess {
   // for BorrowedFd, which never lets it close the number.
   template <typename Fd = FileDescriptor>
   static Fd Wrap(int fd) {
+    RecordWrappedDescriptor(fd);
     return Fd(FdKey(), fd);
   }
 

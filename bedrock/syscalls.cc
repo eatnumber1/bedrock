@@ -89,6 +89,8 @@ namespace bedrock::syscalls {
 absl::Status close(FileDescriptor &&fd) {
   // Failure of close is not recoverable... we must leak the fd.
   int fd_i = FdAccess::Release(std::move(fd));
+  // Clear any recorded open stack before the kernel can reuse fd_i.
+  ForgetWrappedDescriptor(fd_i);
   if (::close(fd_i) == -1) {
     return ErrnoToStatus(errno, absl::StrCat("close(", fd_i, ")"));
   }

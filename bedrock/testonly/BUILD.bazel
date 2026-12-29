@@ -4,7 +4,7 @@
 # depend on //bedrock and on nothing else of this repository
 # (//tools:bedrock_deps_test).
 
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//bedrock/testonly:work_count_test.bzl", "work_count_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
@@ -372,6 +372,109 @@ cc_library(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = ["@absl//absl/strings:str_format"],
+)
+
+# File descriptor leak census library and gtest listener (fd_census.h).
+cc_library(
+    name = "fd_census",
+    testonly = 1,
+    srcs = ["fd_census.cc"],
+    hdrs = ["fd_census.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:dirents",
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_environment",
+        "//bedrock:whole_file",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
+# Installs FdCensusListener globally before RUN_ALL_TESTS.
+cc_library(
+    name = "fd_census_listener",
+    testonly = 1,
+    srcs = ["fd_census_listener.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":fd_census",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_binary(
+    name = "fd_census_probe",
+    testonly = 1,
+    srcs = ["fd_census_probe_main.cc"],
+    deps = [
+        ":fd_census_listener",
+        ":syscalls_extra",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_environment",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/log:check",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/synchronization",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "fd_census_test_lib",
+    testonly = 1,
+    srcs = ["fd_census_test.cc"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":case_name",
+        ":fd_census",
+        ":files",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_environment",
+        "//bedrock:syscalls_process",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/cleanup",
+        "@absl//absl/log:check",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/synchronization",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "fd_census_test",
+    size = "small",
+    timeout = "short",
+    data = [":fd_census_probe"],
+    env = {"FD_CENSUS_PROBE": "$(rootpath :fd_census_probe)"},
+    deps = [
+        ":fd_census_test_lib",
+        "@googletest//:gtest_main",
+    ],
 )
 
 style_findings_here()

@@ -538,7 +538,15 @@ cc_library(
         "@absl//absl/strings",
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
-    ],
+    ] + select({
+        "//tools/build_settings:asan_build": [
+            "@absl//absl/base:no_destructor",
+            "@absl//absl/debugging:stacktrace",
+            "@absl//absl/debugging:symbolize",
+            "@absl//absl/strings:str_format",
+        ],
+        "//conditions:default": [],
+    }),
 )
 
 # The ThreadSanitizer build's fork(2), whose child has one thread

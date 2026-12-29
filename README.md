@@ -66,6 +66,7 @@ table says otherwise. The header has the details.
 | `thread_at_fsuid` | A thread with a given filesystem uid |
 | `wrapper_calls` | Fails a test whose `-Wl,--wrap` fake never ran, when the test runs with `--dcfs_wrappers=suite` or `=scenario` |
 | `own_filter` | Refuses a `--test_filter` that a target's own filter would override |
+| `fd_census` | Fails a test that leaks a file descriptor, or a child with one beyond 0, 1 and 2; records open stacks under the address sanitizer |
 
 `backing_fd`, `backing_syscalls`, `credentials`, `fd_raw` and `fusectl` are
 for programs that serve a file system from another one. Their headers say what
