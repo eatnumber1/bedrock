@@ -310,6 +310,9 @@ a header.
 - To fix a value that makes a run too big, call one function from several
   `PROOF`s, each with its own constant.
 
+[One prover for all projects](docs/prover/design.md) is the plan for what comes
+after: a property written once, for each of the provers.
+
 ### Models
 
 `tlc_test` (`@bedrock//third_party/tlaplus:tlc.bzl`) checks a TLA+ model with
