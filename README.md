@@ -231,7 +231,10 @@ the same numbers. [`instruction_counts_test.cc`](bedrock/instruction_counts_test
 is that of bedrock.
 
 They are the instructions of the program alone, and say nothing of the kernel's,
-or of time.
+or of time. So the file also has how often each operation makes each system
+call, `op/read_file:read 2000` for one. Those numbers have no margin: one call
+more fails, and so does one fewer. Reading the clock does not count, since it is
+a system call only under valgrind, and neither does `brk`, which varies.
 
 ### Two C++ types of one name
 

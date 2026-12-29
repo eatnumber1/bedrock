@@ -20,14 +20,15 @@ struct CountedOperations {
   CountedCode code;
 };
 
-// Counts the instructions of `counted`, and nothing else that the process does.
+// Counts the instructions and the system calls of `counted`, and nothing else
+// that the process does.
 // Within ExpectPinnedInstructions's `run`, once.
 void CountInstructions(std::string_view operation,
                        absl::FunctionRef<void()> counted);
 
 // Fails the test unless each operation runs as many instructions as the pins
-// file says, to kInstructionPolicyPercent. The failure says how to correct the
-// file.
+// file says, to kInstructionPolicyPercent, and makes just the system calls that
+// it says. The failure says how to correct the file.
 //
 // It is all that a test does. valgrind runs the test again for each operation,
 // and there this calls `run` with it: so `run` gets the state that the

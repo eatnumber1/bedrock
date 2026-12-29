@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// How many instructions bedrock takes for what programs do in each request of
-// theirs. No proof tried: it is callgrind that counts.
+// How many instructions and system calls bedrock takes for what programs do in
+// each request of theirs, and for its larger operations. No proof tried: it is
+// callgrind that counts.
 #include "bedrock/testonly/instruction_counts.h"
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/base/attributes.h"
 #include "absl/log/check.h"
@@ -23,8 +25,10 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/steady_map.h"
+#include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -38,13 +42,14 @@ constexpr uint64_t kTimes = 1000;
 
 // All that is counted runs in here.
 template <typename Work>
-ABSL_ATTRIBUTE_NOINLINE void Counted(const Work &work) {
-  for (uint64_t i = 0; i < kTimes; ++i) work(i);
+ABSL_ATTRIBUTE_NOINLINE void Counted(const Work &work, uint64_t times) {
+  for (uint64_t i = 0; i < times; ++i) work(i);
 }
 
 template <typename Work>
-void Count(std::string_view operation, const Work &work) {
-  CountInstructions(operation, [&] { Counted(work); });
+void Count(std::string_view operation, const Work &work,
+           uint64_t times = kTimes) {
+  CountInstructions(operation, [&] { Counted(work, times); });
 }
 
 void CountErrno(std::string_view operation) {
@@ -125,10 +130,61 @@ void CountSqlite(std::string_view operation) {
         [&](uint64_t i) { CHECK_EQ(row(static_cast<int64_t>(i)), "name"); });
 }
 
+// What makes system calls, in a directory of its own. The names are relative,
+// since a longer name takes more instructions.
+void CountFiles(std::string_view operation) {
+  std::string directory =
+      absl::StrCat(::testing::TempDir(), "/", operation, "_files");
+  ASSERT_THAT(MakeDirectory(directory), IsOk());
+  ASSERT_THAT(syscalls::chdir(directory), IsOk());
+  constexpr std::string_view kFile = "file";
+  ASSERT_THAT(WriteStringToFile(kFile, "text"), IsOk());
+  if (operation == "read_file") {
+    Count(operation, [&](uint64_t /*i*/) {
+      CHECK_EQ(ReadFileToString(kFile).value(), "text");
+    });
+  } else if (operation == "write_file") {
+    Count(operation,
+          [&](uint64_t /*i*/) { CHECK_OK(WriteStringToFile(kFile, "text")); });
+  } else if (operation == "list_directory") {
+    Count(operation, [&](uint64_t /*i*/) {
+      CHECK_EQ(ListDirectory(".").value().size(), 1);
+    });
+  } else {
+    ASSERT_OK_AND_ASSIGN(sqlite3::Connection db,
+                         sqlite3::ConnectionFactory{.path = "db"}.Open());
+    ASSERT_THAT(db.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"), IsOk());
+    auto commit = [&](uint64_t /*i*/) {
+      CHECK_OK(db.Exec("INSERT INTO t DEFAULT VALUES"));
+    };
+    commit(0);
+    Count(operation, commit);
+  }
+}
+
+// This program again, which says what its test is and ends.
+void CountRunProgram(std::string_view operation) {
+  ASSERT_OK_AND_ASSIGN(std::string program,
+                       syscalls::readlink("/proc/self/exe"));
+  std::vector<std::string> command = {program, "--gtest_list_tests"};
+  // chosen: few, since one takes milliseconds under valgrind.
+  constexpr uint64_t kPrograms = 20;
+  Count(
+      operation,
+      [&](uint64_t /*i*/) {
+        absl::StatusOr<ProgramRun> run =
+            RunProgram(program, command, Capture::kStdout);
+        CHECK_OK(run);
+        CHECK_EQ(run->wait_status, 0);
+      },
+      kPrograms);
+}
+
 TEST(InstructionCountsTest, EachOperationHasItsNumber) {
-  constexpr std::array<std::string_view, 7> kOperations = {
-      "errno",  "map_add",     "map_find",  "map_take",
-      "dirent", "proc_status", "sqlite_row"};
+  constexpr std::array<std::string_view, 12> kOperations = {
+      "errno",      "map_add",        "map_find",      "map_take",
+      "dirent",     "proc_status",    "sqlite_row",    "read_file",
+      "write_file", "list_directory", "sqlite_commit", "run_program"};
   ExpectPinnedInstructions(
       {.names = kOperations,
        .code = {.loop_entry = "void bedrock::(anonymous namespace)::Counted<",
@@ -144,8 +200,12 @@ TEST(InstructionCountsTest, EachOperationHasItsNumber) {
           CountProcStatus(operation);
         } else if (operation == "sqlite_row") {
           CountSqlite(operation);
-        } else {
+        } else if (operation == "run_program") {
+          CountRunProgram(operation);
+        } else if (operation.starts_with("map_")) {
           CountMap(operation);
+        } else {
+          CountFiles(operation);
         }
       });
 }

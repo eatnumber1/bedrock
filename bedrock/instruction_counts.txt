@@ -2,16 +2,49 @@
 # (bedrock/testonly/instruction_counts.h) in the `-c opt` build. The
 # test fails when one is more than kInstructionPolicyPercent above or
 # below its number. The `fn/` rows are the functions with the most
-# instructions of their own, to say what moved.
+# instructions of their own, to say what moved. An operation makes
+# exactly the system calls that have a row `op/NAME:CALL`.
 # shrink-only: count prefix=op/
 # op/NAME COUNT, fn/NAME<TAB>COUNT<TAB>FUNCTION
-op/errno 1905294
+op/errno 1905268
+op/errno:gettid 2
 op/map_add 467487
 op/map_find 91704
 op/map_take 264613
 op/dirent 94024
 op/proc_status 6258163
 op/sqlite_row 4111951
+op/read_file 556029
+op/read_file:close 1000
+op/read_file:openat 1000
+op/read_file:read 2000
+op/write_file 400021
+op/write_file:close 1000
+op/write_file:openat 1000
+op/write_file:write 1000
+op/list_directory 34269020
+op/list_directory:close 1000
+op/list_directory:getdents64 2000
+op/list_directory:openat 1000
+op/sqlite_commit 10322437
+op/sqlite_commit:fcntl 6008
+op/sqlite_commit:fsync 3
+op/sqlite_commit:ftruncate 1
+op/sqlite_commit:newfstat 1
+op/sqlite_commit:pread64 4
+op/sqlite_commit:pwrite64 2011
+op/run_program 328983
+op/run_program:clone 20
+op/run_program:close 40
+op/run_program:dup2 20
+op/run_program:execve 20
+op/run_program:getpid 20
+op/run_program:poll 40
+op/run_program:read 40
+op/run_program:rt_sigprocmask 60
+op/run_program:set_robust_list 20
+op/run_program:socketpair 20
+op/run_program:wait4 20
 fn/errno	337685	free
 fn/errno	202327	malloc
 fn/errno	93000	absl::lts_20260817::ErrnoToStatus(int, std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::source_location)
@@ -123,3 +156,103 @@ fn/sqlite_row	72000	bedrock::sqlite3::Statement::StatusFromRc(int) const
 fn/sqlite_row	68000	allocateCursor
 fn/sqlite_row	66000	sqlite3DbNNFreeNN
 fn/sqlite_row	62000	getAndInitPage
+fn/read_file	87029	void bedrock::(anonymous namespace)::Counted<bedrock::(anonymous namespace)::CountFiles(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_0>(bedrock::(anonymous namespace)::CountFile...
+fn/read_file	70000	bedrock::syscalls::read(bedrock::FileDescriptor const&, void*, unsigned long)
+fn/read_file	69000	bedrock::syscalls::openat(bedrock::DirFd, std::__1::basic_string_view<char, std::__1::char_traits<char> >, int, unsigned int)
+fn/read_file	47000	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::append(char const*, unsigned long)
+fn/read_file	40000	__internal_syscall_cancel
+fn/read_file	36000	__syscall_cancel
+fn/read_file	32000	bedrock::FileDescriptor::FileDescriptor(bedrock::FileDescriptor&&)
+fn/read_file	30000	bedrock::syscalls::close(bedrock::FileDescriptor&&)
+fn/read_file	28000	__memcpy_avx_unaligned_erms
+fn/read_file	27000	bedrock::FileDescriptor::~FileDescriptor()
+fn/read_file	26000	openat
+fn/read_file	18000	read
+fn/read_file	11000	close
+fn/read_file	10000	bedrock::FileDescriptor::operator*(bedrock::FdKey) const
+fn/read_file	8000	bedrock::BackingRead(bedrock::FileDescriptor const&, void*, unsigned long)
+fn/read_file	6000	bedrock::FileDescriptor::Release(bedrock::FdKey) &&
+fn/read_file	5000	bedrock::FileDescriptor::FileDescriptor(bedrock::FdKey, int)
+fn/read_file	4000	bedrock::BackingOpenat(bedrock::DirFd, std::__1::basic_string_view<char, std::__1::char_traits<char> >, int, unsigned int)
+fn/read_file	1000	0x0000000000518d70
+fn/read_file	1000	0x0000000000518da0
+fn/write_file	69000	bedrock::syscalls::openat(bedrock::DirFd, std::__1::basic_string_view<char, std::__1::char_traits<char> >, int, unsigned int)
+fn/write_file	59000	bedrock::WriteStringToFile(std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+fn/write_file	32000	bedrock::FileDescriptor::FileDescriptor(bedrock::FileDescriptor&&)
+fn/write_file	30000	__internal_syscall_cancel
+fn/write_file	30000	bedrock::syscalls::close(bedrock::FileDescriptor&&)
+fn/write_file	28000	openat
+fn/write_file	27000	__syscall_cancel
+fn/write_file	27000	bedrock::FileDescriptor::~FileDescriptor()
+fn/write_file	27000	bedrock::syscalls::write(bedrock::FileDescriptor const&, void const*, unsigned long)
+fn/write_file	14000	__memcpy_avx_unaligned_erms
+fn/write_file	12021	void bedrock::(anonymous namespace)::Counted<bedrock::(anonymous namespace)::CountFiles(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_1>(bedrock::(anonymous namespace)::CountFile...
+fn/write_file	11000	close
+fn/write_file	9000	write
+fn/write_file	6000	bedrock::FileDescriptor::Release(bedrock::FdKey) &&
+fn/write_file	5000	bedrock::FileDescriptor::FileDescriptor(bedrock::FdKey, int)
+fn/write_file	5000	bedrock::FileDescriptor::operator*(bedrock::FdKey) const
+fn/write_file	4000	bedrock::BackingOpenat(bedrock::DirFd, std::__1::basic_string_view<char, std::__1::char_traits<char> >, int, unsigned int)
+fn/write_file	4000	bedrock::BackingWrite(bedrock::FileDescriptor const&, void const*, unsigned long)
+fn/write_file	1000	0x0000000000518d70
+fn/write_file	18	bedrock::CountInstructions(std::__1::basic_string_view<char, std::__1::char_traits<char> >, absl::lts_20260817::FunctionRef<void ()>)
+fn/list_directory	32786000	__memset_avx2_unaligned_erms
+fn/list_directory	181000	free
+fn/list_directory	136000	_ZN7bedrock14ForEveryDirentIZNS_13ForEachDirentIZNS_17ForEachDirentNameIZNS_13ListDirectoryENSt3__117basic_string_viewIcNS3_11char_traitsIcEEEEEUlS7_E_EEN4absl12lts_202608176StatusENS3_4spanIKcLm18446...
+fn/list_directory	128000	_int_malloc
+fn/list_directory	126000	bedrock::ListDirectory(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+fn/list_directory	113000	malloc
+fn/list_directory	87000	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >* std::__1::vector<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, std::__1:...
+fn/list_directory	80000	bedrock::syscalls::openat(bedrock::DirFd, std::__1::basic_string_view<char, std::__1::char_traits<char> >, int, unsigned int)
+fn/list_directory	58000	bedrock::syscalls::getdents64(bedrock::FileDescriptor const&, void*, unsigned long)
+fn/list_directory	54000	__memchr_avx2
+fn/list_directory	48000	_int_free_merge_chunk
+fn/list_directory	47000	__memcpy_avx_unaligned_erms
+fn/list_directory	42000	void std::__1::__introsort[abi:nqn230108]<std::__1::_ClassicAlgPolicy, std::__1::__less<void, void>&, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >*, false>(std...
+fn/list_directory	40020	void bedrock::(anonymous namespace)::Counted<bedrock::(anonymous namespace)::CountFiles(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_2>(bedrock::(anonymous namespace)::CountFile...
+fn/list_directory	32000	_int_free_maybe_consolidate.part.0
+fn/list_directory	32000	bedrock::FileDescriptor::FileDescriptor(bedrock::FileDescriptor&&)
+fn/list_directory	30000	bedrock::syscalls::close(bedrock::FileDescriptor&&)
+fn/list_directory	30000	operator new(unsigned long)
+fn/list_directory	27000	bedrock::FileDescriptor::~FileDescriptor()
+fn/list_directory	26000	openat
+fn/sqlite_commit	2264774	walChecksumBytes
+fn/sqlite_commit	1619410	walIndexAppend
+fn/sqlite_commit	594813	unixShmLock
+fn/sqlite_commit	567000	sqlite3VdbeExec
+fn/sqlite_commit	293000	btreeBeginTrans
+fn/sqlite_commit	288448	pthread_mutex_lock
+fn/sqlite_commit	237146	sqlite3PcacheDirtyList
+fn/sqlite_commit	225283	pagerWalFrames
+fn/sqlite_commit	221065	sqlite3BtreeInsert
+fn/sqlite_commit	198308	__pthread_mutex_unlock_usercnt
+fn/sqlite_commit	190000	vdbeCommit
+fn/sqlite_commit	167000	sqlite3_step
+fn/sqlite_commit	147046	walTryBeginRead
+fn/sqlite_commit	126101	__memset_avx2_unaligned_erms
+fn/sqlite_commit	124000	sqlite3VdbeHalt
+fn/sqlite_commit	120160	fcntl
+fn/sqlite_commit	114000	pager_end_transaction
+fn/sqlite_commit	110462	getPageNormal
+fn/sqlite_commit	101000	sqlite3_reset
+fn/sqlite_commit	98048	__memcmp_avx2_movbe
+fn/run_program	164560	__memset_avx2_unaligned_erms
+fn/run_program	35400	free
+fn/run_program	21138	malloc
+fn/run_program	14080	bedrock::RunProgram(std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::span<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> > const, 1844674...
+fn/run_program	9960	std::__1::vector<char*, std::__1::allocator<char*> >::emplace_back[abi:nqn230108]<char*>(char*&&)::{lambda()#2}::operator()[abi:nqn230108]() const
+fn/run_program	6920	__memcpy_avx_unaligned_erms
+fn/run_program	6840	bedrock::syscalls::ExecPlan::Image::Image(std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::span<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<...
+fn/run_program	6125	_int_malloc
+fn/run_program	5760	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >* std::__1::vector<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, std::__1:...
+fn/run_program	5640	bedrock::syscalls::poll(std::__1::span<bedrock::syscalls::PollEntry, 18446744073709551615ul>, absl::lts_20260817::Duration)
+fn/run_program	5600	operator new(unsigned long)
+fn/run_program	4320	std::__1::vector<std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::allocator<std::__1::basic_string_view<char, std::__1::char_traits<char> > > >::emplace_back[abi:nqn230108]<s...
+fn/run_program	3320	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::append(unsigned long, char)
+fn/run_program	3200	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::__init_copy_ctor_external(char const*, unsigned long)
+fn/run_program	2800	bedrock::(anonymous namespace)::ReadSome(bedrock::(anonymous namespace)::Streams&)
+fn/run_program	2260	bedrock::syscalls::ExecPlan::Image::~Image()
+fn/run_program	2080	_int_free_merge_chunk
+fn/run_program	1840	__strlen_avx2
+fn/run_program	1600	bedrock::FileDescriptor::FileDescriptor(bedrock::FileDescriptor&&)
+fn/run_program	1500	bedrock::FileDescriptor::~FileDescriptor()
