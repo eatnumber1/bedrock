@@ -121,10 +121,30 @@ bool ParseEntry(std::string_view kind, const std::string &name, Words rest,
   return true;
 }
 
+// What a call takes for granted, or what is taken for granted after it.
+bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
+                  Spec &spec) {
+  if (kind == "requires" && rest.size() == 1) {
+    spec.required[name].push_back(rest[0]);
+    return true;
+  }
+  if (kind == "trusted") {
+    auto &predicates = spec.trusted[name];
+    predicates.insert(predicates.end(), rest.begin(), rest.end());
+    return true;
+  }
+  if (kind != "keeps_none" || !rest.empty()) return false;
+  spec.keeps_none.insert(name);
+  return true;
+}
+
 // `rest` is what follows the first two words, `kind` and `name`.
 absl::Status ParseLine(std::string_view kind, const std::string &name,
                        Words rest, Spec &spec) {
-  if (ParseEntry(kind, name, rest, spec)) return absl::OkStatus();
+  if (ParseEntry(kind, name, rest, spec) ||
+      ParsePromise(kind, name, rest, spec)) {
+    return absl::OkStatus();
+  }
   if (kind == "renamed" && rest.size() == 1) {
     spec.old_names[rest[0]] = name;
     return absl::OkStatus();
@@ -171,10 +191,6 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
     spec.cases[name].push_back(std::move(of_case));
     return absl::OkStatus();
   }
-  if (kind == "requires" && rest.size() == 1) {
-    spec.required[name].push_back(rest[0]);
-    return absl::OkStatus();
-  }
   if ((kind == "holds" || kind == "follows") && rest.size() > 1) {
     auto &of_kind = kind == "holds" ? spec.held : spec.following;
     for (const std::string &block : rest.subspan(1)) {
@@ -205,20 +221,35 @@ absl::StatusOr<Spec> ParseSpec(std::string_view text) {
     RETURN_IF_ERROR(
         ParseLine(words[0], words[1], Words(words).subspan(2), spec));
   }
+  if (!spec.trusted.empty() && !spec.fields.empty()) {
+    return InvalidArgumentErrorBuilder()
+           << "what a `trusted` function writes is not known, so it can't be "
+              "beside a `field`";
+  }
   return spec;
 }
 
 absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text) {
   ASSIGN_OR_RETURN(Spec spec, ParseSpec(text));
-  if (spec.proved.empty()) return spec;
-  return InvalidArgumentErrorBuilder()
-         << "`true` is of one program, and here are two";
+  std::vector<std::pair<std::string_view, bool>> kinds = {
+      {"true", !spec.proved.empty()},
+      {"trusted", !spec.trusted.empty()},
+      {"keeps_none", !spec.keeps_none.empty()}};
+  for (auto [kind, is_there] : kinds) {
+    if (is_there) {
+      return InvalidArgumentErrorBuilder()
+             << "`" << kind << "` is of one program, and here are two";
+    }
+  }
+  return spec;
 }
 
 std::vector<std::string> PredicatesOf(const Spec &spec) {
   std::vector<std::string> all;
-  for (const auto &[of, predicates] : spec.required) {
-    all.insert(all.end(), predicates.begin(), predicates.end());
+  for (const auto *of_functions : {&spec.required, &spec.trusted}) {
+    for (const auto &[of, predicates] : *of_functions) {
+      all.insert(all.end(), predicates.begin(), predicates.end());
+    }
   }
   for (const auto *of_blocks : {&spec.held, &spec.following}) {
     for (const auto &[at, predicates] : *of_blocks) {
@@ -236,6 +267,13 @@ std::vector<std::string> RootsOf(const Spec &spec) {
     if (absl::c_linear_search(spec.entries, old)) roots.push_back(now);
   }
   return roots;
+}
+
+std::vector<std::string> TrustedOf(const Spec &spec) {
+  std::vector<std::string> names;
+  names.reserve(spec.trusted.size());
+  for (const auto &[name, predicates] : spec.trusted) names.push_back(name);
+  return names;
 }
 
 }  // namespace bedrock

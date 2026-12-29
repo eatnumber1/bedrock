@@ -863,8 +863,17 @@ INSTANTIATE_TEST_SUITE_P(
              "  store i32 1, ptr %m, align 4\n  call void @takes(ptr @mid)\n"
              "  %a = load i32, ptr %m, align 4\n  %c = icmp eq i32 %a, 1\n"
              "  ret i1 %c\n}\n",
-             "which may call odd, which can't be read", "",
-             "field struct.s 1"}),
+             "which may call odd, which can't be read", "", "field struct.s 1"},
+        // Nothing that is called through a pointer calls it here.
+        Said{"CallOfWhatIsNotReadBesideAMember",
+             "%struct.s = type { i32, i32 }\n"
+             "define void @odd() {\nentry:\n  what\n}\n"
+             "define i1 @f(ptr %p) {\nentry:\n"
+             "  %m = getelementptr inbounds %struct.s, ptr %p, i32 0, i32 1\n"
+             "  store i32 1, ptr %m, align 4\n"
+             "  call void @takes(ptr null)\n  call void @odd()\n"
+             "  ret i1 true\n}\n",
+             "calls odd, which can't be read", "", "field struct.s 1"}),
     [](const auto &each) { return std::string(each.param.name); });
 
 // Such as what copies a string: how much it writes is no number.
@@ -950,6 +959,21 @@ TEST(PropertyTest, AWayAgainstWhatIsKnownIsNone) {
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
 }
 
+// Has no answer to the question after the first, which is asked twice.
+class LateSolver : public Solver {
+ public:
+  LateSolver() : Solver(Z3_PATH) {}
+  absl::StatusOr<Answer> Ask(const std::string &question,
+                             Effort effort) override {
+    int before = asked_++;
+    if (before == 1 || before == 2) return Answer::kUnknown;
+    return Solver::Ask(question, effort);
+  }
+
+ private:
+  int asked_ = 0;
+};
+
 // Has no answer to what it is asked with little effort.
 class SlowSolver : public Solver {
  public:
@@ -1012,19 +1036,26 @@ class NoSolver : public Solver {
 // Else a contradiction that is found later on proves anything.
 TEST(PropertyTest, WhatIsAssumedHasToBeKnownToBePossible) {
   constexpr std::string_view kProgram =
+      "declare i64 @odd()\n"
       "define i1 @is_small(i64 %a) {\nentry:\n"
       "  %small = icmp ult i64 %a, 3\n  ret i1 %small\n}\n"
       "define i1 @is_large(i64 %a) {\nentry:\n"
       "  %large = icmp ugt i64 %a, 5\n  ret i1 %large\n}\n"
-      "define i1 @f(i64 %a) {\nentry:\n  ret i1 false\n}\n";
+      "define i1 @f(i64 %a) {\nentry:\n  ret i1 false\n}\n"
+      "define i1 @g() {\nentry:\n  %a = call i64 @odd()\n"
+      "  ret i1 false\n}\n";
   SlowSolver slow;
   NoSolver none;
-  ASSERT_OK_AND_ASSIGN(
-      Spec spec, ParseSpec("true f\nrequires f is_small\nrequires f is_large"));
-  ASSERT_OK_AND_ASSIGN(Report report, Prove(kProgram, spec, slow, {}));
-  EXPECT_THAT(FailuresOf(report), HasSubstr("can't all be true"));
-  ASSERT_OK_AND_ASSIGN(report, Prove(kProgram, spec, none, {}));
-  EXPECT_THAT(FailuresOf(report), HasSubstr("is not known to be possible"));
+  for (std::string_view assumes :
+       {"true f\nrequires f is_small\nrequires f is_large",
+        "true g\ntrusted odd is_small is_large"}) {
+    ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec(assumes));
+    ASSERT_OK_AND_ASSIGN(Report report, Prove(kProgram, spec, slow, {}));
+    EXPECT_THAT(FailuresOf(report), HasSubstr("can't all be true")) << assumes;
+    ASSERT_OK_AND_ASSIGN(report, Prove(kProgram, spec, none, {}));
+    EXPECT_THAT(FailuresOf(report), HasSubstr("is not known to be possible"))
+        << assumes;
+  }
 }
 
 TEST(PropertyTest, NoOtherIsTriedAfterAFailureWhereNoMoreAreWanted) {
@@ -1080,6 +1111,137 @@ TEST(PropertyTest, WhatIsRequiredIsOneFactAndAResultIsManyClaims) {
   EXPECT_EQ(report.functions[0].paths, 1);
 }
 
+// What f calls can't be read, may call itself, or stores.
+constexpr std::string_view kTrusts = R"(
+@shared = global i64 0
+define i64 @odd(i64 %a) {
+entry:
+  what
+}
+define i64 @again(i64 %a) {
+entry:
+  %n = load i64, ptr @shared, align 8, !range !1
+  %b = call i64 @again(i64 %n)
+  ret i64 %b
+}
+define void @changes(ptr %p) {
+entry:
+  store i64 2, ptr %p, align 8
+  ret void
+}
+define i1 @more(i64 %a, i64 %result) {
+entry:
+  %more = icmp ult i64 %a, %result
+  ret i1 %more
+}
+define i1 @is_one(ptr %p) {
+entry:
+  %n = load i64, ptr %p, align 8
+  %one = icmp eq i64 %n, 1
+  ret i1 %one
+}
+define i1 @circular(i64 %a, i64 %result) {
+entry:
+  %b = call i1 @circular(i64 %a, i64 %result)
+  ret i1 %b
+}
+define i1 @never(i64 %a, i64 %result) {
+entry:
+  ret i1 false
+}
+define i1 @f(i64 %a) {
+entry:
+  %b = call i64 @odd(i64 %a)
+  %more = icmp ult i64 %a, %b
+  ret i1 %more
+}
+define i1 @g(i64 %a) {
+entry:
+  %b = call i64 @again(i64 %a)
+  %more = icmp ult i64 %a, %b
+  ret i1 %more
+}
+define i1 @keeps(ptr nonnull align 8 dereferenceable(8) %p) {
+entry:
+  store i64 1, ptr %p, align 8
+  call void @changes(ptr %p)
+  %n = load i64, ptr %p, align 8
+  %one = icmp eq i64 %n, 1
+  ret i1 %one
+}
+define i1 @comes_to_none(i64 %a) {
+entry:
+  %square = mul i64 %a, %a
+  %low = and i64 %square, 3
+  %never = icmp eq i64 %low, 2
+  br i1 %never, label %calls, label %end
+calls:
+  %b = call i64 @odd(i64 %a)
+  br label %end
+end:
+  ret i1 true
+}
+!1 = !{i64 0, i64 9}
+)";
+
+struct Trusted {
+  std::string_view spec;
+  std::string_view failure;  // none if it is proven
+};
+
+class TrustedTest : public testing::TestWithParam<Trusted> {};
+
+// No proof: tried property_test on Prove, but Z3 is another program, which only
+// its answers are known of.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(TrustedTest, IsKnownByItsPredicatesAlone) {
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(kTrusts, GetParam().spec));
+  if (GetParam().failure.empty()) {
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure));
+  }
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, TrustedTest,
+    testing::Values(
+        Trusted{"true f", "can't be read"},
+        Trusted{"true f\ntrusted odd", "the results differ"},
+        Trusted{"true f\ntrusted odd more", ""},
+        Trusted{"true f\ntrusted odd more never",
+                "what is trusted of odd can't all be true"},
+        Trusted{"true f\ntrusted odd circular", "which calls itself"},
+        Trusted{"true comes_to_none\ntrusted odd never", ""},
+        Trusted{"true g\ntrusted again more", ""},
+        Trusted{"true keeps\ntrusted changes", "the results differ"},
+        Trusted{"true keeps\ntrusted changes is_one", ""}));
+
+// Whether anything goes to the call had no answer where the way to it begins.
+TEST(PropertyTest, WhatIsTrustedOfACallThatIsNeverMadeMayBeFalse) {
+  ASSERT_OK_AND_ASSIGN(Spec spec,
+                       ParseSpec("true comes_to_none\ntrusted odd never"));
+  LateSolver solver;
+  ASSERT_OK_AND_ASSIGN(Report report, Prove(kTrusts, spec, solver, {}));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+}
+
+TEST(PropertyTest, WhatIsTrustedIsListed) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(kTrusts,
+                "true f\ntrue keeps\ntrusted odd more\ntrusted odd more\n"
+                "trusted changes\nkeeps_none changes"));
+  EXPECT_THAT(report.assumptions,
+              Contains("odd returns where more and more holds"));
+  EXPECT_THAT(report.assumptions,
+              Contains("changes returns, and anything may be so then"));
+  EXPECT_THAT(
+      report.assumptions,
+      Contains("changes leaves no address that it is given in the memory"));
+}
+
 TEST(PropertyTest, OnlyWhereItCallsItselfIsNoProof) {
   auto calls_if = [](std::string_view one) {
     return absl::StrCat(
@@ -1095,6 +1257,38 @@ TEST(PropertyTest, OnlyWhereItCallsItselfIsNoProof) {
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   ASSERT_OK_AND_ASSIGN(report, ProveText(calls_if("1"), "true f"));
   EXPECT_THAT(FailuresOf(report), HasSubstr("which calls itself"));
+}
+
+// What `takes` was given it can have kept, and find again with no arguments.
+TEST(PropertyTest, WhatACallWasGivenALaterOneMayChange) {
+  constexpr std::string_view kKeeps =
+      "declare void @takes(ptr)\ndeclare void @later()\n"
+      "define i1 @f() {\nentry:\n"
+      "  %a = alloca i64, align 8\n  store i64 1, ptr %a, align 8\n"
+      "  call void @takes(ptr %a)\n  store i64 1, ptr %a, align 8\n"
+      "  call void @later()\n  %n = load i64, ptr %a, align 8\n"
+      "  %one = icmp eq i64 %n, 1\n  ret i1 %one\n}\n";
+  constexpr std::string_view kTrusted =
+      "true f\ntrusted takes\ntrusted later\n";
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(kKeeps, kTrusted));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+}
+
+TEST(PropertyTest, WhatACallKeepsNoAddressOfIsNotFoundInTheMemory) {
+  constexpr std::string_view kFinds =
+      "@place = global ptr null\ndeclare void @takes(ptr)\n"
+      "define i1 @f() {\nentry:\n"
+      "  %a = alloca i64, align 8\n  call void @takes(ptr %a)\n"
+      "  store i64 1, ptr %a, align 8\n"
+      "  %p = load ptr, ptr @place, align 8\n  store i64 5, ptr %p, align 8\n"
+      "  %n = load i64, ptr %a, align 8\n  %one = icmp eq i64 %n, 1\n"
+      "  ret i1 %one\n}\n";
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       ProveText(kFinds, "true f\ntrusted takes"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+  ASSERT_OK_AND_ASSIGN(
+      report, ProveText(kFinds, "true f\ntrusted takes\nkeeps_none takes"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
 }
 
 // What has an address is not proven for that: only what is asked is.
@@ -1119,8 +1313,12 @@ TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
       "yes:\n  ret i1 true\n"
       "no:\n  ret i1 false\n}\n";
   for (const std::string &program :
-       {Program("  %b = add nsw i64 %a, 9\n"), CopiesAString(), may_be_false}) {
-    ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f\nrequires f few"));
+       {Program("  %b = add nsw i64 %a, 9\n"), CopiesAString(), may_be_false,
+        std::string(kTrusts)}) {
+    ASSERT_OK_AND_ASSIGN(
+        Spec spec, ParseSpec(program == kTrusts ? "true f\ntrue comes_to_none\n"
+                                                  "trusted odd more never"
+                                                : "true f\nrequires f few"));
     absl::Status status = absl::InternalError("not run");
     for (int left = 0; !status.ok(); ++left) {
       FailingSolver solver(left);
@@ -1153,17 +1351,22 @@ TEST_P(WrongTest, IsAnError) {
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     All, WrongTest,
-    testing::Values(Wrong{"true counts_all\nentry count", "either"},
-                    Wrong{"true count", "count is no property"},
-                    Wrong{"true nothing", "no function nothing"},
-                    Wrong{"true outside", "no function outside"},
-                    Wrong{"true nothing_returned", "it returns no bool"},
-                    Wrong{"true f", "the instruction what",
-                          "define i1 @f() {\nentry:\n  what\n}\n"},
-                    Wrong{"true counts_all\ncase count 0 1",
-                          "count is followed into"},
-                    Wrong{"true counts_all\nrequires count below",
-                          "count is followed into"}));
+    testing::Values(
+        Wrong{"true counts_all\nentry count", "either"},
+        Wrong{"true count", "count is no property"},
+        Wrong{"true nothing", "no function nothing"},
+        Wrong{"true outside", "no function outside"},
+        Wrong{"true nothing_returned", "it returns no bool"},
+        Wrong{"true f", "the instruction what",
+              "define i1 @f() {\nentry:\n  what\n}\n"},
+        Wrong{"true f\nkeeps_none odd", "odd is not trusted", kTrusts},
+        Wrong{"true f\ntrusted changes", "no proof comes to changes", kTrusts},
+        Wrong{"true f\ntrusted odd is_one", "is_one takes other than what odd",
+              kTrusts},
+        Wrong{"true f\ntrusted odd missing", "no predicate missing", kTrusts},
+        Wrong{"true counts_all\ncase count 0 1", "count is followed into"},
+        Wrong{"true counts_all\nrequires count below",
+              "count is followed into"}));
 
 }  // namespace
 }  // namespace bedrock
