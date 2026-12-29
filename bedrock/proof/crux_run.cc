@@ -172,11 +172,7 @@ absl::StatusOr<CruxOutput> RunTry(const CruxRun &run, const Try &one,
 // clang's -Wthread-safety-negative reads `!mutex_` in an annotation through an
 // operator! that answers the mutex itself, which absl::Mutex lacks. Nothing
 // calls it.
-[[maybe_unused]] const absl::Mutex &operator!(const absl::Mutex &mutex) {
-  // The analysis wants the mutex itself back, not a copy.
-  // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
-  return mutex;
-}
+[[maybe_unused]] const absl::Mutex &operator!(const absl::Mutex &mutex);
 
 // Whether crux-llvm came to an end of its proof. If its Z3 dies, of a lack of
 // memory say, it exits with 1 as for a goal that is disproved, but gives no

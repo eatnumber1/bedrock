@@ -15,8 +15,7 @@ namespace bedrock {
 
 // What `!mutex_` below, for -Wthread-safety-negative, needs: an operator! that
 // answers the mutex itself, which absl::Mutex lacks. Nothing calls it.
-// NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter): so it wants it.
-inline const absl::Mutex &operator!(const absl::Mutex &mutex) { return mutex; }
+const absl::Mutex &operator!(const absl::Mutex &mutex);
 
 enum class Answer { kHolds, kFails, kUnknown };
 enum class Effort { kShort, kLong };

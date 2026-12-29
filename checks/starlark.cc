@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
@@ -50,7 +51,8 @@ absl::Status ErrorAt(int line, std::string_view what) {
 
 // What `piece`, a character of a string or a backslash and a character, stands
 // for.
-std::string_view Unescaped(std::string_view piece) {
+std::string_view Unescaped(
+    std::string_view piece ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   struct Escape {
     std::string_view written;
     std::string_view meant;
@@ -72,7 +74,8 @@ std::string_view Unescaped(std::string_view piece) {
 
 class Lexer {
  public:
-  explicit Lexer(std::string_view text) : rest_(text) {}
+  explicit Lexer(std::string_view text ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      : rest_(text) {}
 
   // The tokens, of which the last is a kEnd.
   absl::StatusOr<std::vector<Token>> Run() && {
@@ -217,7 +220,9 @@ class Parser {
   }
 
  private:
-  const Token &Next() const { return tokens_[at_]; }
+  const Token &Next() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return tokens_[at_];
+  }
 
   bool AtKind(TokenKind kind) const { return Next().kind == kind; }
 

@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -69,9 +70,14 @@ class Program {
     return may_be_null_.contains(address);
   }
   const Spec &spec() const { return *spec_; }
-  const std::vector<FieldMemory> &fields() const { return fields_; }
+  const std::vector<FieldMemory> &fields() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return fields_;
+  }
   // The bytes of each table. None of one with addresses.
-  const std::vector<std::vector<uint8_t>> &tables() const { return tables_; }
+  const std::vector<std::vector<uint8_t>> &tables() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return tables_;
+  }
 
   const GlobalPlace *absl_nullable FindGlobal(Version version,
                                               std::string_view name) const;
@@ -119,17 +125,23 @@ class Program {
   std::vector<Span> SpansOf(Version version, size_t field, uint64_t size) const;
   // By the old name. None of a function that is only declared.
   const Access *absl_nullable FindAccess(Version version,
-                                         std::string_view old_name) const;
+                                         std::string_view old_name) const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // Of a function of this version, which has blocks.
-  const Access &AccessOf(Version version, const Function &function) const {
+  const Access &AccessOf(Version version, const Function &function) const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return accesses_[version].at(function.name);
   }
   // Of what is not known: it may call each function whose address is anywhere.
-  const Access &AccessOfUnknown(Version version) const {
+  const Access &AccessOfUnknown(Version version) const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return unknown_[version];
   }
   // The old names of those functions.
-  const absl::btree_set<std::string> &pointed_to() const { return pointed_to_; }
+  const absl::btree_set<std::string> &pointed_to() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return pointed_to_;
+  }
   // The allocator or releaser that `instruction` of `block` calls, through the
   // member that it has just read.
   const Allocator *absl_nullable FindAllocator(
@@ -137,10 +149,12 @@ class Program {
 
   // The variables on the stack whose address goes further than to a load or a
   // store.
-  const absl::btree_set<std::string> &Escaping(const Function &function) const;
+  const absl::btree_set<std::string> &Escaping(const Function &function) const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
  private:
-  Program(const Module &before, const Module &now, const Spec &spec)
+  Program(const Module &before, const Module &now,
+          const Spec &spec ABSL_ATTRIBUTE_LIFETIME_BOUND)
       : modules_({&before, &now}), spec_(&spec) {}
 
   absl::Status CheckNames() const;

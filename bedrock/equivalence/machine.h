@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -150,7 +151,9 @@ class Runner {
  public:
   using Next = absl::FunctionRef<absl::Status(Machine, Path, Event)>;
 
-  Runner(const Program &program, Terms &terms, Oracle &oracle)
+  Runner(const Program &program ABSL_ATTRIBUTE_LIFETIME_BOUND,
+         Terms &terms ABSL_ATTRIBUTE_LIFETIME_BOUND,
+         Oracle &oracle ABSL_ATTRIBUTE_LIFETIME_BOUND)
       : program_(program), terms_(terms), oracle_(oracle) {}
 
   // Calls `next` for each event that comes next, on each way there.
@@ -168,8 +171,8 @@ class Runner {
 
   // The registers that block `block` or a later one reads, besides those that
   // it sets.
-  const absl::btree_set<std::string> &Live(const Function &function,
-                                           size_t block);
+  const absl::btree_set<std::string> &Live(
+      const Function &function, size_t block) ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
   // Sets the fields of what an allocator gave, or of a struct that is cleared.
   void ClearField(Machine &machine, size_t field, TermRef address,
@@ -320,7 +323,8 @@ class Runner {
   absl::StatusOr<TermRef> OfElements(const Machine &machine,
                                      const Instruction &instruction);
   // What a choice gives if it says how exact a number has to be.
-  TermRef Flagged(const Instruction &instruction, TermRef value);
+  TermRef Flagged(const Instruction &instruction,
+                  TermRef value ABSL_ATTRIBUTE_LIFETIME_BOUND);
   // `whole` with `part` from bit `begin` on.
   TermRef With(TermRef whole, int begin, TermRef part);
   // What a `ret` gives, if anything. What was on the stack is gone then.
@@ -353,7 +357,8 @@ class Runner {
   // Of WideArithmetic. WideShift has a number
   // for a constant that it knows, and otherwise what is only always the same.
   TermRef WideProduct(TermRef a, TermRef b);
-  TermRef WideShift(std::string_view word, TermRef a, TermRef by);
+  TermRef WideShift(std::string_view word,
+                    TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND, TermRef by);
   absl::StatusOr<TermRef> WideArithmetic(Machine &machine, Path &path,
                                          const Instruction &instruction,
                                          TermRef a, TermRef b);
@@ -398,7 +403,8 @@ class Runner {
   absl::StatusOr<std::vector<Piece>> PiecesOf(Machine &machine, Path &path,
                                               TermRef address, TypeRef type,
                                               uint64_t alignment);
-  TermRef IsWithin(TermRef value, const std::pair<int64_t, int64_t> &range);
+  TermRef IsWithin(TermRef value ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                   const std::pair<int64_t, int64_t> &range);
   // The old version uses `size` bytes at `address`, or gets there.
   void AssumeExtent(Path &path, TermRef address, TermRef size);
   absl::Status Store(Machine &machine, Path &path, TermRef address,
@@ -411,11 +417,13 @@ class Runner {
                       const Instruction &instruction);
   // That `address` is a multiple of `number`, or nothing if that is no power of
   // two.
-  const Term *absl_nullable MultipleOf(TermRef address, uint64_t number);
+  const Term *absl_nullable MultipleOf(
+      TermRef address ABSL_ATTRIBUTE_LIFETIME_BOUND, uint64_t number);
   // The same of an address at `offset` in what is at a multiple of `alignment`.
-  const Term *absl_nullable MultipleIn(TermRef offset, uint64_t alignment,
-                                       uint64_t number);
-  TermRef IsNotNull(TermRef address);
+  const Term *absl_nullable MultipleIn(TermRef offset
+                                           ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                                       uint64_t alignment, uint64_t number);
+  TermRef IsNotNull(TermRef address ABSL_ATTRIBUTE_LIFETIME_BOUND);
   bool IsOnlyOfItsNumbers(Version version,
                           const Instruction &instruction) const;
   absl::Status Intrinsic(Machine &machine, Path &path,

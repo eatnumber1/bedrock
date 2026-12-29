@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 
 namespace bedrock {
@@ -28,31 +29,33 @@ void LogText(void *absl_nonnull, std::string_view) __asm__(
 void LogText(void *absl_nonnull, std::string_view) {}
 
 void *absl_nonnull
-LogView(void *absl_nonnull message, std::string_view) __asm__(
+LogView(void *absl_nonnull message ABSL_ATTRIBUTE_LIFETIME_BOUND, std::string_view) __asm__(
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__"
     "117basic_string_viewIcNS3_11char_traitsIcEEEE");
 void *absl_nonnull LogView(void *absl_nonnull message, std::string_view) {
   return message;
 }
 void *absl_nonnull
-LogString(void *absl_nonnull message, const std::string &) __asm__(
+LogString(void *absl_nonnull message ABSL_ATTRIBUTE_LIFETIME_BOUND, const std::string &) __asm__(
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__"
     "112basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE");
 void *absl_nonnull LogString(void *absl_nonnull message, const std::string &) {
   return message;
 }
-void *absl_nonnull LogLong(void *absl_nonnull message, const int64_t &) __asm__(
+void *absl_nonnull
+LogLong(void *absl_nonnull message ABSL_ATTRIBUTE_LIFETIME_BOUND, const int64_t &) __asm__(
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_");
 void *absl_nonnull LogLong(void *absl_nonnull message, const int64_t &) {
   return message;
 }
 void *absl_nonnull
-LogUnsigned(void *absl_nonnull message, const uint64_t &) __asm__(
+LogUnsigned(void *absl_nonnull message ABSL_ATTRIBUTE_LIFETIME_BOUND, const uint64_t &) __asm__(
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_");
 void *absl_nonnull LogUnsigned(void *absl_nonnull message, const uint64_t &) {
   return message;
 }
-void *absl_nonnull LogVerbosity(void *absl_nonnull message, int) __asm__(
+void *absl_nonnull
+LogVerbosity(void *absl_nonnull message ABSL_ATTRIBUTE_LIFETIME_BOUND, int) __asm__(
     "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi");
 void *absl_nonnull LogVerbosity(void *absl_nonnull message, int) {
   return message;

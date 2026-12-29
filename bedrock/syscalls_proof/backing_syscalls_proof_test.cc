@@ -26,6 +26,7 @@
 #include <limits>
 #include <utility>
 
+#include "absl/base/attributes.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/backing_fd.h"
@@ -42,7 +43,7 @@ class AnyBacking {
  public:
   AnyBacking() : AnyBacking(syscalls::openat(BackingDirFd::kCwd, "a", 0)) {}
   bool made() const { return number != -1; }
-  const BackingFd &get() const { return fd_; }
+  const BackingFd &get() const ABSL_ATTRIBUTE_LIFETIME_BOUND { return fd_; }
   int number;
 
  private:

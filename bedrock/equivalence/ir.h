@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -45,7 +46,7 @@ using TypeRef = const Type *absl_nonnull;
 
 // `pointer`, where it is known not to be null.
 template <typename T>
-T *absl_nonnull Known(T *absl_nullable pointer) {
+T *absl_nonnull Known(T *absl_nullable pointer ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   return &*pointer;
 }
 

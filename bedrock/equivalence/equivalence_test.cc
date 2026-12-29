@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
@@ -195,7 +196,7 @@ TEST_P(PartTest, ASmallWrongChangeIsFound) {
 // Answers `left` questions and no more.
 class FailingSolver : public Solver {
  public:
-  FailingSolver(Solver &solver, int left)
+  FailingSolver(Solver &solver ABSL_ATTRIBUTE_LIFETIME_BOUND, int left)
       : Solver(Z3_PATH), solver_(solver), left_(left) {}
   absl::StatusOr<Answer> Ask(const std::string &question,
                              Effort effort) override {

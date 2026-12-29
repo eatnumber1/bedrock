@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -93,50 +94,83 @@ class Terms {
  public:
   using Others = absl::flat_hash_map<TermRef, TermRef>;
 
-  TermRef Constant(int width, uint64_t value);
+  TermRef Constant(int width, uint64_t value) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // NOLINTNEXTLINE(misc-no-recursion): one bit has no parts.
-  TermRef Bool(bool value) { return Constant(1, value ? 1 : 0); }
-  TermRef Symbol(int width, std::string_view name);
+  TermRef Bool(bool value) ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return Constant(1, value ? 1 : 0);
+  }
+  TermRef Symbol(int width,
+                 std::string_view name) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // The address of a variable. No other variable is where it is.
-  TermRef Variable(std::string_view name, const Extent &extent);
-  TermRef AnyMemory(std::string_view name);
+  TermRef Variable(std::string_view name,
+                   const Extent &extent) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef AnyMemory(std::string_view name) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // Any memory, or any number, that no other term is.
-  TermRef FreshMemory(std::string_view hint, int cell = 0);
-  TermRef FreshSymbol(int width, std::string_view hint);
-  TermRef Table(uint64_t index);
+  TermRef FreshMemory(std::string_view hint,
+                      int cell = 0) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef FreshSymbol(int width,
+                      std::string_view hint) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef Table(uint64_t index) ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
-  TermRef Add(TermRef a, TermRef b);
-  TermRef Subtract(TermRef a, TermRef b);
-  TermRef AddConstant(TermRef a, uint64_t value);
-  TermRef Multiply(TermRef a, TermRef b);
+  TermRef Add(TermRef a, TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef Subtract(TermRef a, TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef AddConstant(TermRef a, uint64_t value) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef Multiply(TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                   TermRef b ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // A division, a remainder, a shift or a bitwise operation.
-  TermRef Binary(Op op, TermRef a, TermRef b);
-  TermRef Equal(TermRef a, TermRef b);
+  TermRef Binary(Op op, TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                 TermRef b ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef Equal(TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // `op` is kUnsignedLess or kSignedLess.
-  TermRef Less(Op op, TermRef a, TermRef b);
-  TermRef Not(TermRef a);
+  TermRef Less(Op op, TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND,
+               TermRef b ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef Not(TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as terms are in terms.
-  TermRef Both(TermRef a, TermRef b) { return Binary(Op::kAnd, a, b); }
+  TermRef Both(TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND,
+               TermRef b ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return Binary(Op::kAnd, a, b);
+  }
   // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as terms are in terms.
-  TermRef Either(TermRef a, TermRef b) { return Binary(Op::kOr, a, b); }
-  TermRef Choose(TermRef condition, TermRef a, TermRef b);
-  TermRef ZeroExtend(TermRef a, int width);
-  TermRef SignExtend(TermRef a, int width);
-  TermRef Extract(TermRef a, int first_bit, int width);
-  TermRef Concat(std::span<const TermRef> parts);
+  TermRef Either(TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                 TermRef b ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return Binary(Op::kOr, a, b);
+  }
+  TermRef Choose(TermRef condition ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                 TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                 TermRef b ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef ZeroExtend(TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                     int width) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef SignExtend(TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                     int width) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef Extract(TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND, int first_bit,
+                  int width) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef Concat(std::span<const TermRef> parts) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   TermRef Apply(int width, std::string_view name,
-                std::vector<TermRef> arguments);
+                std::vector<TermRef> arguments) ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
   // Little-endian. Of cells one is read or written, and a size counts them.
-  TermRef Load(TermRef memory, TermRef address, int width);
-  TermRef Store(TermRef memory, TermRef address, TermRef value);
-  TermRef Fill(TermRef memory, TermRef address, TermRef size, TermRef byte);
-  TermRef Copy(TermRef memory, TermRef to, TermRef from_memory, TermRef from,
-               TermRef size);
+  TermRef Load(TermRef memory, TermRef address,
+               int width) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef Store(TermRef memory, TermRef address,
+                TermRef value) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef Fill(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND, TermRef address,
+               TermRef size, TermRef byte) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef Copy(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND, TermRef to,
+               TermRef from_memory, TermRef from,
+               TermRef size) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // The same, with a store for each number of a few bytes. The solver knows
   // more of these, but what was not set is not seen as well.
-  TermRef CopyWords(TermRef memory, TermRef to, TermRef from_memory,
-                    TermRef from, TermRef size);
+  TermRef CopyWords(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND, TermRef to,
+                    TermRef from_memory, TermRef from,
+                    TermRef size) ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
   // These tell Load what cannot be the address of a variable.
   // `term` was there before all variables: a number, or a memory with what is
@@ -149,22 +183,28 @@ class Terms {
   // `address` was calculated as a place in what is at `base`.
   void Derive(TermRef address, TermRef base);
   // The address `offset` bytes into what is at `base`.
-  TermRef Within(TermRef base, uint64_t offset);
+  TermRef Within(TermRef base, uint64_t offset) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // Whether no byte that is read at `address` is one that is written at
   // `written`, as one of them is in a variable and the other is not.
   bool IsElsewhere(TermRef address, TermRef written);
 
   // `term` with each number that `facts` say is equal to another put for the
   // other, once. Where the facts hold, the two are equal.
-  TermRef Replace(std::span<const TermRef> facts, TermRef term);
+  TermRef Replace(std::span<const TermRef> facts,
+                  TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // The same for each key and value of `others`, whose other keys it adds.
-  TermRef ReplaceIn(Others &others, TermRef term);
+  TermRef ReplaceIn(Others &others, TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // The same of a load, a store or a sum.
-  TermRef ReplaceInMany(Others &others, TermRef term);
+  TermRef ReplaceInMany(Others &others,
+                        TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
   // As good as `goal`: where a part of an `or` says that a number does not have
   // a value, the others may take it that it has.
-  TermRef WhereTheRestFails(TermRef goal);
+  TermRef WhereTheRestFails(TermRef goal ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
   // The numbers that are part of an address in `goal` and by `facts` no more
   // than `most`.
@@ -181,30 +221,36 @@ class Terms {
   using Parts = std::vector<std::pair<TermRef, uint64_t>>;
 
   // `memory` without the last writes, as far as they are elsewhere.
-  TermRef PastElsewhere(TermRef memory, TermRef address);
+  TermRef PastElsewhere(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                        TermRef address);
   // Whether the number, or what is in the memory, was there before `variable`,
   // so has not its address.
   bool IsOlder(TermRef term, TermRef variable);
 
-  TermRef Keep(Term term);
+  TermRef Keep(Term term) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   TermRef Make(Op op, int width, std::vector<TermRef> arguments,
-               uint64_t value = 0);
+               uint64_t value = 0) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // The 64 bits of `a` and `b` that belong together, or fewer at the end, the
   // lowest first.
   std::vector<std::pair<TermRef, TermRef>> WordsOf(TermRef a, TermRef b);
   // One term for the two side by side, if they are constants or neighbours.
-  const Term *absl_nullable Joined(TermRef low, TermRef high);
+  const Term *absl_nullable Joined(TermRef low,
+                                   TermRef high) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // What `a` and `b` have in common, if one of them is minus a bit: the other,
   // where that is 1.
-  const Term *absl_nullable Masked(TermRef a, TermRef b);
-  TermRef LessByWords(Op op, TermRef a, TermRef b);
+  const Term *absl_nullable Masked(TermRef a,
+                                   TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef LessByWords(Op op, TermRef a,
+                      TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // Extract, of kConcat and of the low bits of kLinear.
-  TermRef ExtractOfParts(TermRef a, int first_bit, int width);
-  TermRef LowBitsOfSum(TermRef sum, int width);
+  TermRef ExtractOfParts(TermRef a, int first_bit,
+                         int width) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  TermRef LowBitsOfSum(TermRef sum, int width) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // Makes one part of the bits that say which value a number has: of a == 1 and
   // a == 2, that a is one of them.
   void JoinValues(int width, Parts &parts);
-  TermRef Linear(int width, uint64_t constant, Parts parts);
+  TermRef Linear(int width, uint64_t constant,
+                 Parts parts) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   static void Split(TermRef term, uint64_t factor, uint64_t &constant,
                     Parts &parts);
 
@@ -237,7 +283,8 @@ inline bool IsFalse(TermRef term) {
 // If `term` is Terms::Variable.
 std::optional<Extent> ExtentOf(TermRef term);
 // The variable that an address is in.
-const Term *absl_nullable VariableOf(TermRef address);
+const Term *absl_nullable VariableOf(
+    TermRef address ABSL_ATTRIBUTE_LIFETIME_BOUND);
 
 // The width of the cells of a memory, 0 if they are bytes.
 inline int CellOf(TermRef memory) {

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdlib>
 
+#include "absl/base/attributes.h"
 #include "absl/functional/function_ref.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/proof/proved_test.h"
@@ -20,7 +21,9 @@ constexpr int kPassed = 4;
 // A body that counts its runs.
 class CountedBody {
  public:
-  explicit CountedBody(absl::FunctionRef<void()> body) : body_(body) {}
+  explicit CountedBody(
+      absl::FunctionRef<void()> body ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      : body_(body) {}
   void operator()() {
     ++runs_;
     body_();

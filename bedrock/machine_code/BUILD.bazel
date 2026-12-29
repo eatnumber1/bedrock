@@ -21,7 +21,10 @@ cc_library(
     name = "x86_64",
     srcs = ["x86_64.cc"],
     hdrs = ["x86_64.h"],
-    deps = ["@absl//absl/base:nullability"],
+    deps = [
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+    ],
 )
 
 cc_library(

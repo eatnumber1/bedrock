@@ -23,6 +23,7 @@
 #include <span>
 #include <string_view>
 
+#include "absl/base/attributes.h"
 #include "absl/status/status.h"
 #include "bedrock/dirents.h"
 #include "bedrock/proof/proved_test.h"
@@ -101,7 +102,8 @@ Bytes AnyBytes() {
 
 // The walk gets the last `size` of `bytes`, which are an object of their own.
 struct Listing {
-  Listing(const Bytes &all, size_t size, bool with_dots)
+  Listing(const Bytes &all ABSL_ATTRIBUTE_LIFETIME_BOUND, size_t size,
+          bool with_dots)
       : bytes(all),
         start(kMost - size),
         expected(ExpectedOf(all, start, with_dots)) {}

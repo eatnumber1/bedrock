@@ -13,6 +13,7 @@ cc_library(
     deps = [
         "//bedrock:compute_line",
         "//bedrock:intrusive_list",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
     ],
 )

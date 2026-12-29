@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
@@ -188,7 +189,8 @@ std::string UseCopies(std::string_view line,
 // What the lines of a module become, each in turn.
 class Copier {
  public:
-  explicit Copier(const Types &types) : types_(types) {}
+  explicit Copier(const Types &types ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      : types_(types) {}
 
   absl::Status Add(std::string_view line) {
     if (line.starts_with("define ")) {

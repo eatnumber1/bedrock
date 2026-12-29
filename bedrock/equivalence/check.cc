@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_map.h"
@@ -144,7 +145,7 @@ struct Aligned {
 };
 
 // Without the number that clang gives to a name that it had before.
-std::string_view Stem(std::string_view name) {
+std::string_view Stem(std::string_view name ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   while (!name.empty() && name.back() >= '0' && name.back() <= '9') {
     name.remove_suffix(1);
   }
@@ -336,9 +337,10 @@ struct Assumed {
 // What both versions of a function do, for all that they may be given.
 class FunctionCheck : public Oracle {
  public:
-  FunctionCheck(const Program &program, Solver &solver, const Function &before,
-                const Function &now, std::optional<Case> of_case,
-                bool all_failures)
+  FunctionCheck(const Program &program ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                Solver &solver ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                const Function &before, const Function &now,
+                std::optional<Case> of_case, bool all_failures)
       : program_(program),
         solver_(solver),
         functions_({&before, &now}),
@@ -349,7 +351,10 @@ class FunctionCheck : public Oracle {
 
   FunctionReport TakeReport() { return std::move(report_); }
   // The functions that are called, by their old name.
-  const absl::btree_set<std::string> &called() const { return called_; }
+  const absl::btree_set<std::string> &called() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return called_;
+  }
 
   absl::StatusOr<bool> Proves(const Path &path, TermRef goal) override;
   // Whether no question is needed. An error if no more are wanted.
@@ -384,10 +389,11 @@ class FunctionCheck : public Oracle {
   bool KeepsMemory(TermRef memory) const;
   // What is known, and the memory, where a proof goes on from `place`.
   Path PathAt(const Place &place);
-  TermRef MemoryAt(const Place &place);
+  TermRef MemoryAt(const Place &place) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // `memory` with something that may be unset in each such byte of `variable`.
-  TermRef WithUnset(TermRef memory, TermRef variable,
-                    const std::vector<bool> &unset);
+  TermRef WithUnset(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                    TermRef variable, const std::vector<bool> &unset)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // The addresses of those that are in the memory.
   std::vector<TermRef> VariablesOf(std::span<const Frame> frames) const;
   std::vector<KeptWord> KeptWords(const Machine &machine);
@@ -486,9 +492,12 @@ class FunctionCheck : public Oracle {
                                const std::vector<TermRef> &arguments);
   // The predicates of the place where the last frame is.
   std::vector<Assumed> AssumedAt(const Machine &before) const;
-  TermRef MayStandFor(size_t field, TermRef before, TermRef now);
+  TermRef MayStandFor(
+      size_t field, TermRef before ABSL_ATTRIBUTE_LIFETIME_BOUND,
+      TermRef now ABSL_ATTRIBUTE_LIFETIME_BOUND) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // Whether the guard of `field` lets it differ.
-  TermRef IsFree(size_t field, TermRef guard);
+  TermRef IsFree(size_t field, TermRef guard ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
   bool MayDiffer(size_t field) const;
   const Difference *absl_nullable DifferenceOf(std::string_view function,
                                                size_t field) const;
@@ -500,7 +509,8 @@ class FunctionCheck : public Oracle {
   // The variables whose values make places of their own.
   std::string Counts(const Machine &before);
   std::vector<Slot> Slots(const Machine &machine);
-  TermRef Read(const Machine &machine, const Slot &slot);
+  TermRef Read(const Machine &machine,
+               const Slot &slot) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   absl::StatusOr<bool> IsNever(const Path &path);
   // Equal, or not defined in the old version, which may then have any value:
   // it is taken to have the new one's, always the same.
@@ -708,7 +718,7 @@ bool FunctionCheck::HoldsForEachValue(std::span<const TermRef> facts,
                                 terms_.Not(terms_.Equal(number, value)))) {
         continue;
       }
-      auto with_value = [&](TermRef term) {
+      auto with_value = [&](TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND) {
         Terms::Others others = {{number, value}};
         return terms_.ReplaceIn(others, term);
       };

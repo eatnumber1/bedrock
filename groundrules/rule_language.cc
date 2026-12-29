@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -104,13 +105,14 @@ struct NounList {
 
 class Parser {
  public:
-  Parser(std::vector<std::string> tokens, const WordList &words)
+  Parser(std::vector<std::string> tokens,
+         const WordList &words ABSL_ATTRIBUTE_LIFETIME_BOUND)
       : tokens_(std::move(tokens)), words_(words) {}
 
   absl::StatusOr<RuleSentence> Sentence();
 
  private:
-  std::string_view Peek(size_t ahead = 0) const {
+  std::string_view Peek(size_t ahead = 0) const ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return next_ + ahead < tokens_.size() ? tokens_[next_ + ahead]
                                           : std::string_view();
   }

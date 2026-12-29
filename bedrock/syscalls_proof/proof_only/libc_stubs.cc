@@ -26,6 +26,7 @@
 #include <limits>
 #include <span>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/proof/proved_test.h"
@@ -750,7 +751,9 @@ int LibcPoll(struct pollfd *absl_nonnull fds, nfds_t count, int timeout) {
 }
 
 // The file's name instead of the pattern, of which one byte is looked at.
-void *absl_nullable LibcMkdtemp(void *absl_nonnull pattern) __asm__("mkdtemp");
+void *absl_nullable LibcMkdtemp(
+    void *absl_nonnull pattern
+        ABSL_ATTRIBUTE_LIFETIME_BOUND) __asm__("mkdtemp");
 void *absl_nullable LibcMkdtemp(void *absl_nonnull pattern) {
   if (Done(CallOf(Libc::kMkdtemp, Text(pattern))) != 0) return nullptr;
   *static_cast<char *>(pattern) = 'd';

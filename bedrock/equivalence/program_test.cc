@@ -13,6 +13,7 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/base/attributes.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -53,7 +54,7 @@ absl::StatusOr<std::unique_ptr<Made>> Make(std::string_view before,
 }
 
 // Make always gives one.
-const Program &ProgramOf(const Made &made) {
+const Program &ProgramOf(const Made &made ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the caller knows.
   return *made.program;
 }

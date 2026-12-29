@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
@@ -43,14 +44,18 @@ absl::FixedArray<bool> Reached(const StateGraph &graph,
 // other through the set: Tarjan's algorithm, without recursion.
 class Circles {
  public:
-  Circles(const StateGraph &graph, absl::Span<const bool> in)
+  Circles(const StateGraph &graph ABSL_ATTRIBUTE_LIFETIME_BOUND,
+          absl::Span<const bool> in ABSL_ATTRIBUTE_LIFETIME_BOUND)
       : graph_(graph), in_(in), marks_(graph.states.size()) {
     for (size_t state = 0; state < in.size(); ++state) {
       if (in[state] && marks_[state].order == 0) VisitFrom(state);
     }
   }
 
-  const std::vector<std::vector<size_t>> &sets() const { return sets_; }
+  const std::vector<std::vector<size_t>> &sets() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return sets_;
+  }
 
  private:
   struct Mark {

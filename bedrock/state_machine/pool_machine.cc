@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/types/span.h"
 #include "bedrock/state_machine/state_machine.h"
 
@@ -133,8 +134,9 @@ bool OneIsLeft(const State &state) {
 
 // Adds a step to `steps`, and gives the state after it, which is `state` until
 // the caller changes it.
-State &Add(std::vector<MachineStep<State>> &steps, const State &state,
-           std::string_view name, size_t number, std::optional<size_t> duty) {
+State &Add(std::vector<MachineStep<State>> &steps ABSL_ATTRIBUTE_LIFETIME_BOUND,
+           const State &state, std::string_view name, size_t number,
+           std::optional<size_t> duty) {
   steps.push_back(
       {.name = name, .number = number, .duty = duty, .next = state});
   return steps.back().next;

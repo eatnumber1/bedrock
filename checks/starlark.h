@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 
@@ -60,7 +61,8 @@ std::vector<const StarlarkNode *absl_nonnull> CallsOf(
 
 // The name of what the kCall `call` calls: `f` for `f()` and for `x.f()`, or
 // empty.
-std::string_view CalledName(const StarlarkNode &call);
+std::string_view CalledName(
+    const StarlarkNode &call ABSL_ATTRIBUTE_LIFETIME_BOUND);
 
 // The value of the keyword argument `name` of the kCall `call`, or null.
 const StarlarkNode *absl_nullable KeywordArgument(const StarlarkNode &call,

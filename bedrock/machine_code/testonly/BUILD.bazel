@@ -21,6 +21,7 @@ cc_library(
         "//bedrock/machine_code:jump_scene",
         "//bedrock/machine_code:x86_64",
         "//bedrock/testonly:syscalls_extra",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

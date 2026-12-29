@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <span>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 
 namespace bedrock {
@@ -247,7 +248,9 @@ struct Prefixes {
 // no harm, as nobody uses the state then.
 class Instruction {
  public:
-  Instruction(const Program &program, std::span<const Region> memory, Cpu &cpu)
+  Instruction(const Program &program ABSL_ATTRIBUTE_LIFETIME_BOUND,
+              std::span<const Region> memory ABSL_ATTRIBUTE_LIFETIME_BOUND,
+              Cpu &cpu ABSL_ATTRIBUTE_LIFETIME_BOUND)
       : program_(program),
         memory_(memory),
         cpu_(cpu),
