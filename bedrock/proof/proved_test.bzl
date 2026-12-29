@@ -13,6 +13,7 @@ load("//tools:run_program.bzl", "run_program")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
 load(":crux.bzl", "crux_module", "crux_run")
+load(":rests_on.bzl", "rests_on")
 load(":verdict_test.bzl", "plant_source", "verdict_test")
 
 # What :errno_stubs replaces, besides what the stubs of every proof do. The
@@ -162,6 +163,13 @@ def body_checks(name, test, lib, sometimes, visibility = None):
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
+# What each proof has in place of real code, whatever it asks for.
+_EVERY_PROOF_STUBS = [
+    _label("stubs"),
+    _label("heap_stubs"),
+    _label("proved_test_stubs"),
+]
+
 def _run(
         name,
         source,
@@ -183,11 +191,7 @@ def _run(
     bitcode(
         name = name + "_bc",
         dep = ":" + name + "_lib",
-        overrides = [
-            _label("stubs"),
-            _label("heap_stubs"),
-            _label("proved_test_stubs"),
-        ] + stubs,
+        overrides = _EVERY_PROOF_STUBS + stubs,
         only_needed = True,
         plants = plants,
         last = options.last,
@@ -227,7 +231,8 @@ def proof(
         rewrite = [],
         asserts = True,
         strategy = "always-merge",
-        errnos = False):
+        errnos = False,
+        stand_ins = []):
     """The body of `test`, "Suite.Name" in the file `source`, for every value.
 
     Tests: `NAME_proof_test`; `NAME_sometimes_I_test`, green only if some value
@@ -255,6 +260,10 @@ def proof(
     follow it (proof_only/errno_stubs.cc says what a proof may then ask: what it
     may not is red). The `deps` must reach //bedrock:status. Without, a proof
     that makes such a status is red, or knows it as an error alone.
+
+    `stand_ins` (`stand_in`) are stubs of functions of ours, each with the proof
+    of what it answers, or the reason to trust it. `NAME_rests_on.txt` lists
+    them, and the `stubs` and `last`, which nothing here proves.
     """
     if not sometimes:
         fail("%s: no `sometimes`: nothing says that a check is reached" % name)
@@ -268,6 +277,13 @@ def proof(
         last = last + [_label("errno_stubs")]
         replaced = replaced + _ERRNO_REPLACED
         not_inlined = not_inlined + ERRNOS_NOT_INLINED
+    rests_on(
+        name = name + "_rests_on",
+        stand_ins = stand_ins,
+        stubs = _EVERY_PROOF_STUBS + stubs + last,
+    )
+    stubs = stubs + [one.library for one in stand_ins]
+    replaced = replaced + [one.symbol for one in stand_ins]
     entry = entry_of(test)
     options = struct(
         last = last,

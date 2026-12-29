@@ -20,6 +20,8 @@ load(
     "reached_lines",
 )
 load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "planted", "proof")
+load(":rests_on.bzl", "rests_on", "stand_in")
+load(":rests_on_check.bzl", "rests_on_check")
 load(":verdict_test.bzl", "verdict_test")
 
 package(default_testonly = True)
@@ -805,6 +807,40 @@ cc_binary(
         "@absl//absl/status:status_macros",
         "@absl//absl/strings:str_format",
     ],
+)
+
+rests_on(
+    name = "rests_on_sample",
+    stand_ins = [
+        stand_in(
+            library = ":log_stubs",
+            proved_by = ":replaced_names_unit_test",
+            symbol = "a",
+        ),
+        # Two of one proof.
+        stand_in(
+            library = ":errno_stubs",
+            proved_by = ":replaced_names_unit_test",
+            symbol = "b",
+        ),
+        stand_in(
+            library = ":crucible",
+            symbol = "c",
+            trusted = "it is the prover's own",
+        ),
+    ],
+    stubs = [":stubs"],
+)
+
+rests_on_check(
+    name = "rests_on_check",
+    expected = [
+        "crucible is trusted: it is the prover's own",
+        "errno_stubs is proved by //bedrock/proof:replaced_names_unit_test",
+        "log_stubs is proved by //bedrock/proof:replaced_names_unit_test",
+        "stubs is not proved",
+    ],
+    list = ":rests_on_sample",
 )
 
 cc_test(

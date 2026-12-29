@@ -299,6 +299,10 @@ a header.
 - A system call, and what crux cannot run, needs a stand-in that you write
   (`stubs`). The bodies of libc++'s own library, such as those of a long
   `std::string`, are not there: a proof that reaches one is red.
+- A caller of a proved function can be proved with what that function promises
+  in its place: a predicate, written once, that is the check of the function's
+  own proof and what its stand-in assumes (`stand_ins`; `bedrock/poll_proof`).
+  `NAME_rests_on.txt` lists which stand-ins of a proof are proved.
 - `errnos = True` gives a status of `//bedrock:status` its codes and its errno.
   A proof that asks an error for its text or payloads is then red. The symbols
   it replaces carry Abseil's version, so in a module that resolves to another
