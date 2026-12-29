@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // No proof, none tried: it is of what a proof's check refuses, and gtest's run
-// of the same check shows it. poll_proof has the runs of crux.
+// of the same check shows it. //bedrock:poll_timeout_promises_test has the runs of crux.
 #include "bedrock/proof/promised.h"
 
 #include <cerrno>
