@@ -14,6 +14,8 @@ namespace {
 // it is for the SOMETIMES of a caller's proof to show.
 PROVED_TEST(PollTimeoutTest, AnswersAsPromised) {
   auto timeout = AnyOf<absl::Duration>::Make("timeout");
+  // So a caller may give each one that the proof is of.
+  EXPECT_TRUE(AnyOf<absl::Duration>::CanMake(timeout));
   absl::StatusOr<int> answer =
       Promised<&syscalls::PollMilliseconds>::Check(timeout);
   SOMETIMES(answer.ok() && *answer > 0);

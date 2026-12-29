@@ -22,9 +22,10 @@ namespace bedrock {
 // AnyOf<T>::Make(name) is any value of T. It must be able to give each one, or
 // say here which not: a proof is of those that it gives, and a stand-in answers
 // with no other. A type that is not here needs a specialization.
-// AnyOf<T>::CanMake(value) is whether Make gives `value`: a function that
-// answers with another has no proof, or its callers' proofs would not know that
-// answer. A type that has none is for arguments alone.
+// AnyOf<T>::CanMake(value) is whether Make gives `value`, but for the text of
+// an error. A function that answers with another has no proof, or its callers'
+// proofs would not know that answer. Nor has a caller that gives another as an
+// argument: the function's own proof is not of it.
 template <typename T>
 struct AnyOf;
 
@@ -55,6 +56,7 @@ struct AnyOf<absl::Duration> {
     return whole + (Either("half") ? 2 * quarter : absl::ZeroDuration()) +
            (Either("quarter") ? quarter : absl::ZeroDuration());
   }
+  static bool CanMake(absl::Duration) { return true; }
 };
 
 // An error of any code of Abseil's, never OK. Not one with a text, a payload or
@@ -110,6 +112,9 @@ struct PromisedOfType<Answer(Arguments...), function> {
 
   // Any answer that the promise allows.
   static Answer StandIn(Arguments... arguments) {
+    bool are_arguments_of_the_proof =
+        (AnyOf<std::remove_cvref_t<Arguments>>::CanMake(arguments) && ...);
+    EXPECT_TRUE(are_arguments_of_the_proof);
     Answer answer = AnyOf<Answer>::Make("answer");
     CrucibleAssume(
         static_cast<uint8_t>(Promise<function>::Allows(arguments..., answer)),
