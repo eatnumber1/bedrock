@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/strings/str_cat.h"
@@ -247,6 +248,139 @@ TEST(UnsafeBufferPragma, RefusesItInCode) {
                   "#pragma clang unsafe_buffer_usage begin\n"
                   "#pragma clang diagnostic push\n")),
               ElementsAre(AllOf(StartsWith("a/x.c:2: "), HasSubstr("SpanOf"))));
+}
+
+// No proof, and none tried: what is read is found by regular expressions, and
+// crux-llvm has no stand-in for RE2.
+TEST(EnvironmentVariables, RefusesEachWayToReadOrChangeOne) {
+  struct Case {
+    std::string_view path;
+    std::string_view line;
+    std::string_view named;
+  };
+  for (const Case &use : std::vector<Case>{
+           {.path = "a/x.cc",
+            .line = "const char *v = std::getenv(name);",
+            .named = "(getenv)"},
+           {.path = "a/x_test.cc",
+            .line = "v = syscalls::getenv(name);",
+            .named = "(getenv)"},
+           {.path = "a/x.h",
+            .line = "v = secure_getenv(name);",
+            .named = "(secure_getenv)"},
+           {.path = "third_party/a/x.c",
+            .line = "setenv(name, value, 1);",
+            .named = "(setenv)"},
+           {.path = "a/x.cc",
+            .line = "syscalls::unsetenv(name);",
+            .named = "(unsetenv)"},
+           {.path = "a/x.cc", .line = "putenv(entry);", .named = "(putenv)"},
+           {.path = "a/x.cc", .line = "clearenv();", .named = "(clearenv)"},
+           {.path = "a/x.cc",
+            .line = "char **all = ::environ;",
+            .named = "(environ)"},
+           {.path = "a/x.cc",
+            .line = "char **all = __environ;",
+            .named = "(__environ)"},
+           {.path = "a/x.cc",
+            .line = "auto all = ReadEnvironment();",
+            .named = "(ReadEnvironment)"},
+           {.path = "a/x.cc",
+            .line = "EnvironmentEntries();",
+            .named = "(EnvironmentEntries)"},
+           {.path = "a/x.cc",
+            .line = "CallersEnvironment();",
+            .named = "(CallersEnvironment)"},
+           {.path = "a/x.cc",
+            .line = "EnvironmentOfThisProcess();",
+            .named = "(EnvironmentOfThisProcess)"},
+           {.path = "a/x.cc",
+            .line = "ReadFile(\"/proc/self/"
+                    "environ\");",
+            .named = "(/proc/self/"
+                     "environ)"},
+           {.path = "a/x.cc",
+            .line = "ReadFile(\"/proc/1/"
+                    "environ\");",
+            .named = "(/proc/1/"
+                     "environ)"},
+           {.path = "a/x.cc",
+            .line = "int main(int argc, char **argv, char **envp) {",
+            .named = "(main's third parameter)"},
+           {.path = "a/x.cc",
+            .line = "int main(int argc, char **argv,\n         char **e) {",
+            .named = "(main's third parameter)"},
+           {.path = "a/x.cc",
+            .line = "RequiredVariable(\"TABLE\");",
+            .named = "(TABLE)"},
+           {.path = "a/x.cc",
+            .line = "environment[\"TABLE\"];",
+            .named = "(TABLE)"},
+           {.path = "a/x.cc",
+            .line = "env_->Get(\"DCFS_A1\");",
+            .named = "(DCFS_A1)"},
+           {.path = "a/x.cc",
+            .line = "ValueOf(environment, \"WORK\");",
+            .named = "(WORK)"},
+           {.path = "a/x.py",
+            .line = "path = os.environ[\"TABLE\"]",
+            .named = "(TABLE)"},
+           {.path = "a/x.py",
+            .line = "path = os.getenv(name)",
+            .named = "(os.getenv)"},
+           {.path = "a/x.py",
+            .line = "from os import environ",
+            .named = "(from os import environ)"},
+           {.path = "a/x.cc",
+            .line = "FileOr(env, \"TABLE\", other);",
+            .named = "(TABLE)"},
+           {.path = "a/x.bzl",
+            .line = "path = rctx.os.environ.get(\"TABLE\")",
+            .named = "(TABLE)"},
+           {.path = "a/x.bzl",
+            .line = "path = rctx.getenv(name)",
+            .named = "(rctx.getenv)"},
+           {.path = "a/x.cc",
+            .line = "Both(env[\"PATH\"], "
+                    "env[\"TABLE\"]);",
+            .named = "(TABLE)"},
+           {.path = "a/x.cc",
+            .line = "getenv(\"TEST_TREE\");",
+            .named = "(TEST_TREE)"}}) {
+    EXPECT_THAT(TextsOfRealRules(EnvironmentVariables(
+                    use.path, absl::StrCat("\n", use.line, "\n"))),
+                ElementsAre(AllOf(StartsWith(absl::StrCat(use.path, ":2: ")),
+                                  HasSubstr(use.named))))
+        << use.line;
+  }
+}
+
+// No proof, and none tried: what is read is found by regular expressions, and
+// crux-llvm has no stand-in for RE2.
+TEST(EnvironmentVariables, PassesAChildsAndWhatThirdPartyCodeNeeds) {
+  EXPECT_THAT(TextsOfRealRules(EnvironmentVariables("a/x.cc", R"src(
+// getenv(3) in a comment
+const char *k = "getenv";
+absl::Status execve(std::string_view path, std::span<const std::string> envp);
+RunProgram(path, argv, Capture::kStdout, {.environment = {{"PATH", path}}});
+int main(int argc, char **argv) {
+int domain(int a, int b, int c);
+env = env.With("PATH", path);
+environment["TABLE"] = path;
+ExpectNotStarted(environment, "PERMISSION_DENIED");
+EXPECT_EQ(verdict, "FAIL");
+v = syscalls::getenv("SQLITE_TMPDIR").value_or("");
+syscalls::setenv("PATH", path, true);
+work = RequiredVariable("TEST_TMPDIR");
+Both(env["GTEST_FILTER"], env["LLVM_PROFILE_FILE"]);
+)src")),
+              IsEmpty());
+  EXPECT_THAT(TextsOfRealRules(EnvironmentVariables(
+                  "a/BUILD.bazel", "# os.environ\nenv = {\"A\": \"b\"},\n")),
+              IsEmpty());
+  EXPECT_THAT(TextsOfRealRules(EnvironmentVariables(
+                  "a/x.py", "os.environ['PATH'] = os.environ['HOME']\n")),
+              IsEmpty());
 }
 
 TEST(UnseededRandom, RefusesAGeneratorMadeWithoutASeed) {

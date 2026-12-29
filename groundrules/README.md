@@ -160,6 +160,10 @@ The checks of C and C++ code are:
 
 Those of C, C++, shell and Python code are:
 
+- `environment_variables`: a read or a change of [an environment
+  variable](/docs/rules/style/no-environment-variables.md), in Starlark too but
+  not in shell. A name that third-party programs set or read passes. The reason
+  of a row is `third party: CODE`, or `to be removed: WHAT` for an old use;
 - `unseeded_random`: a generator without a seed, or a read of `/dev/urandom` or
   the like, whose [failure nobody can
   repeat](/docs/rules/process/nonreproducible-failure-ratchet.md);

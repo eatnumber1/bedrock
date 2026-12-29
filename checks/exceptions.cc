@@ -63,6 +63,15 @@ absl::StatusOr<Exception> ReadRow(int number, std::string_view line,
                     "lets a binary file in without `russ, YYYY-MM-DD`, the day "
                     "of the approval");
   }
+  // docs/rules/style/no-environment-variables.md
+  static const absl::NoDestructor<RE2> kWhoseVariable(
+      R"((?:third party|to be removed): \S.*)");
+  if (row.check == kEnvironmentVariables &&
+      !RE2::FullMatch(row.reason, *kWhoseVariable)) {
+    return WrongRow(number, line,
+                    "needs a reason `third party: CODE`, the code that needs "
+                    "the variable, or `to be removed: WHAT`");
+  }
   if (!absl::SimpleAtoi(fields.back(), &row.count) || row.count < 1) {
     return WrongRow(number, line, "has no count above zero");
   }
