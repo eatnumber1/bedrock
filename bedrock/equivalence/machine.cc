@@ -439,7 +439,11 @@ void Runner::Assume(Path &path, TermRef condition, bool value) {
     Assume(path, condition->arguments[1], value);
     return;
   }
-  if (!path.known.emplace(condition, value).second) return;
+  if (auto [known, is_new] = path.known.emplace(condition, value); !is_new) {
+    // Nothing goes a way against what is known.
+    if (known->second != value) path.facts.push_back(terms_.Bool(false));
+    return;
+  }
   path.facts.push_back(value ? condition : terms_.Not(condition));
   if (condition->op == Op::kEqual && value &&
       IsConstant(condition->arguments[1])) {
