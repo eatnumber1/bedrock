@@ -133,6 +133,10 @@ class Terms {
   TermRef Fill(TermRef memory, TermRef address, TermRef size, TermRef byte);
   TermRef Copy(TermRef memory, TermRef to, TermRef from_memory, TermRef from,
                TermRef size);
+  // The same, with a store for each number of a few bytes. The solver knows
+  // more of these, but what was not set is not seen as well.
+  TermRef CopyWords(TermRef memory, TermRef to, TermRef from_memory,
+                    TermRef from, TermRef size);
 
   // These tell Load what cannot be the address of a variable.
   // `term` was there before all variables: a number, or a memory with what is

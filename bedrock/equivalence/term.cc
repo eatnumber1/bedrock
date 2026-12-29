@@ -937,6 +937,33 @@ TermRef Terms::Fill(TermRef memory, TermRef address, TermRef size,
   return Make(Op::kFill, 0, {memory, address, size, byte}, memory->value);
 }
 
+namespace {
+
+// source: the 8 bytes of the largest number that a load gives.
+constexpr uint64_t kWord = 8;
+// chosen: a struct of a few members. The solver is told of a store for each.
+constexpr uint64_t kMostWords = 4;
+
+}  // namespace
+
+TermRef Terms::CopyWords(TermRef memory, TermRef to, TermRef from_memory,
+                         TermRef from, TermRef size) {
+  // The solver is told a table's bytes as they are.
+  if (!IsConstant(size) || size->value > kMostWords * kWord ||
+      from_memory->op == Op::kTable) {
+    return Copy(memory, to, from_memory, from, size);
+  }
+  for (uint64_t done = 0; done < size->value;) {
+    // The largest number that is left.
+    uint64_t bytes = std::min(kWord, std::bit_floor(size->value - done));
+    TermRef number =
+        Load(from_memory, Within(from, done), static_cast<int>(bytes) * kByte);
+    memory = Store(memory, Within(to, done), number);
+    done += bytes;
+  }
+  return memory;
+}
+
 TermRef Terms::Copy(TermRef memory, TermRef to, TermRef from_memory,
                     TermRef from, TermRef size) {
   if (IsConstant(size) && size->value == 0) return memory;
