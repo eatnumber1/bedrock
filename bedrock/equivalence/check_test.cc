@@ -428,6 +428,21 @@ std::string_view Changed(std::string_view text, std::string_view from,
   return Kept(absl::StrReplaceAll(text, {{from, to}}));
 }
 
+constexpr std::string_view kNearGlobal = R"(
+@a = external global i32
+define void @g(ptr %p) {
+entry:
+  ret void
+}
+define i1 @f(i64 %n) {
+entry:
+  %p = getelementptr i8, ptr @a, i64 %n
+  call void @g(ptr nonnull %p)
+  %is_in = icmp ule i64 %n, 4
+  ret i1 %is_in
+}
+)";
+
 // `1 + b` may wrap, so it is not at least 1.
 constexpr std::string_view kSumWraps = R"(
 define i1 @f(i32 %a, i32 %b) {
@@ -921,6 +936,19 @@ INSTANTIATE_TEST_SUITE_P(
                  "may do what is not defined", "entry f\ninline g"},
         Versions{kSays, Changed(kSays, "call ptr @g", "call noalias ptr @g"),
                  "may do what is not defined", "entry f\ninline g"},
+        // That an address is not null does not say that it is in `@a`.
+        Versions{kNearGlobal, Changed(kNearGlobal, "i1 %is_in", "i1 true"),
+                 "the results differ", "entry f\ninline g"},
+        // Nor of what has no size: a function, or what only one version has.
+        Versions{Changed(kNearGlobal, "@a = external global i32",
+                         "declare void @a()"),
+                 Changed(Changed(kNearGlobal, "@a = external global i32",
+                                 "declare void @a()"),
+                         "i1 %is_in", "i1 true"),
+                 "the results differ", "entry f\ninline g"},
+        Versions{Changed(kNearGlobal, "@a", "@b"),
+                 Changed(kNearGlobal, "i1 %is_in", "i1 true"),
+                 "the results differ", "entry f\ninline g"},
         Versions{kSays, Changed(kSays, "@g(ptr %q)", "@g(ptr nonnull %q)"),
                  "may do what is not defined", "entry f\ninline g"},
         Versions{
