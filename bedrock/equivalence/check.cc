@@ -351,6 +351,8 @@ class FunctionCheck : public Oracle {
   const absl::btree_set<std::string> &called() const { return called_; }
 
   absl::StatusOr<bool> Proves(const Path &path, TermRef goal) override;
+  // Whether no question is needed. An error if no more are wanted.
+  absl::StatusOr<bool> IsKnown(const Path &path, TermRef goal);
   bool IsPlace(Version version, const Function &function,
                size_t block) override;
   void Owes(const Machine &machine, std::string_view what) override;
@@ -370,6 +372,8 @@ class FunctionCheck : public Oracle {
   };
 
   void Fail(std::string_view place, std::string_view why);
+  // Whether nobody asks for more than what has failed so far.
+  bool IsEnough() const { return !all_failures_ && !report_.failures.empty(); }
   void AlignAll();
   absl::Status RunOnce();
   absl::Status Begin();
@@ -523,6 +527,7 @@ class FunctionCheck : public Oracle {
   // Where a property begins.
   const Term *absl_nullable memory_at_entry_ = nullptr;
   bool restart_ = false;
+  bool stopped_ = false;  // at a failure, as no more are wanted
   bool all_failures_;
   std::string at_;
   FunctionReport report_;
@@ -530,12 +535,20 @@ class FunctionCheck : public Oracle {
 
 // NOLINTBEGIN(misc-no-recursion): one level: PastStores does not come back
 // again.
-absl::StatusOr<bool> FunctionCheck::Proves(const Path &path, TermRef goal) {
+absl::StatusOr<bool> FunctionCheck::IsKnown(const Path &path, TermRef goal) {
   if (IsTrue(goal)) return true;
-  if (std::optional<bool> known = runner_.Decide(path, goal);
-      known.has_value() && *known) {
-    return true;
+  // A property that fails somewhere is not proven, whatever comes after. A
+  // comparison may begin again without the place where it failed.
+  if (runner_.HasProperties() && IsEnough()) {
+    stopped_ = true;
+    return AbortedErrorBuilder() << "one failure is enough";
   }
+  return runner_.Decide(path, goal).value_or(false);
+}
+
+absl::StatusOr<bool> FunctionCheck::Proves(const Path &path, TermRef goal) {
+  ASSIGN_OR_RETURN(bool is_known, IsKnown(path, goal));
+  if (is_known) return true;
   // Where the facts hold, all of these are equal, and one may be much easier.
   goal = terms_.WhereTheRestFails(goal);
   TermRef replaced = terms_.Replace(path.facts, goal);
@@ -1104,7 +1117,7 @@ void FunctionCheck::AlignAll() {
 absl::Status FunctionCheck::Run() {
   AlignAll();
   do {
-    restart_ = false;
+    restart_ = stopped_ = false;
     for (auto &stops : stops_) stops.clear();
     for (const Aligned &aligned : alignment_) {
       for (const auto &[a, b] : aligned.pairs) {
@@ -1130,8 +1143,7 @@ absl::Status FunctionCheck::Run() {
 
 absl::Status FunctionCheck::RunOnce() {
   absl::Status begun = Begin();
-  auto is_enough = [&] { return !all_failures_ && !report_.failures.empty(); };
-  while (begun.ok() && !open_.empty() && !restart_ && !is_enough()) {
+  while (begun.ok() && !open_.empty() && !restart_ && !IsEnough()) {
     // Places in the order of the program: what comes later waits for the rest.
     auto first = absl::c_min_element(open_, [&](const auto &a, const auto &b) {
       return places_.at(a).order < places_.at(b).order;
@@ -1140,6 +1152,7 @@ absl::Status FunctionCheck::RunOnce() {
     open_.erase(first);
     begun = From(name);
   }
+  if (stopped_) return absl::OkStatus();
   // What the tool does not know is no proof, and no error of the run.
   if (absl::IsUnimplemented(begun) || absl::IsOutOfRange(begun)) {
     Fail(at_, absl::StrCat(begun));

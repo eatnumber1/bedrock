@@ -25,6 +25,7 @@ namespace {
 using ::testing::Contains;
 using ::testing::HasSubstr;
 using ::testing::Not;
+using ::testing::SizeIs;
 
 // Answers `left` questions and no more.
 class FailingSolver : public Solver {
@@ -894,6 +895,21 @@ TEST(PropertyTest, ACopyOfAStructIsWhereTheStructIs) {
                 "true f"));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   EXPECT_THAT(report.assumptions, Not(Contains(HasSubstr("may be unset"))));
+}
+
+// The planted mistakes ask no more than whether there is a failure.
+TEST(PropertyTest, OneFailureIsEnoughWhereNoMoreAreWanted) {
+  std::string program = Program(
+      "  %b = add nsw i64 %a, 9\n"
+      "  %c = add nuw i64 %a, 9\n");
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  for (bool all : {true, false}) {
+    Solver solver(Z3_PATH);
+    ASSERT_OK_AND_ASSIGN(Report report,
+                         Prove(program, spec, solver, {.all_failures = all}));
+    ASSERT_THAT(report.functions, SizeIs(1));
+    EXPECT_THAT(report.functions[0].failures, SizeIs(all ? 2 : 1));
+  }
 }
 
 TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {

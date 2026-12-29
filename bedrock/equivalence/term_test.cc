@@ -800,6 +800,39 @@ TEST_F(FormsTest, WhatIsMadeOfAnAddressMayBeOne) {
   EXPECT_FALSE(is_elsewhere(terms_.Apply(kAddress, "f", {at_})));
 }
 
+// No proof: tried none, as this makes terms of any memory, on the heap, which
+// Crux cannot run.
+TEST_F(FormsTest, AStoreInAnArrayIsOfOneElement) {
+  constexpr uint64_t kSize = 16;
+  constexpr uint64_t kElement = 4;
+  TermRef array = terms_.Variable("array", {.size = kSize});
+  TermRef index = terms_.Symbol(kAddress, "index");
+  auto of_index = [&](uint64_t size) {
+    return terms_.Multiply(index, terms_.Constant(kAddress, size));
+  };
+  TermRef second = terms_.AddConstant(array, kElement);
+  auto load = [&](TermRef base, TermRef offset) {
+    TermRef to = terms_.Add(base, offset);
+    return terms_.Load(terms_.Store(memory_, to, x_), second, kInt);
+  };
+  TermRef is_second =
+      terms_.Equal(of_index(kElement), terms_.Constant(kAddress, kElement));
+  TermRef from_before = terms_.Load(memory_, second, kInt);
+  EXPECT_EQ(load(array, of_index(kElement)),
+            terms_.Choose(is_second, x_, from_before));
+  // Two that go over the end of an element, and one that is in no array.
+  EXPECT_EQ(load(array, of_index(kElement / 2))->op, Op::kLoad);
+  EXPECT_EQ(load(array, terms_.AddConstant(of_index(kElement), 1))->op,
+            Op::kLoad);
+  EXPECT_EQ(load(at_, of_index(kElement))->op, Op::kLoad);
+  // Elements of three bytes are not in step after the last address.
+  constexpr int kThree = 24;
+  TermRef small = terms_.Symbol(kThree, "small");
+  TermRef stored =
+      terms_.Store(memory_, terms_.Add(array, of_index(kThree / kByte)), small);
+  EXPECT_EQ(terms_.Load(stored, array, kThree)->op, Op::kLoad);
+}
+
 TEST_F(FormsTest, TheSolverPutsVariablesApart) {
   constexpr uint64_t kSize = 16;
   TermRef v = terms_.Variable("v", {.size = kSize});

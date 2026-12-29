@@ -81,7 +81,7 @@ bedrock/equivalence/check.cc|FunctionCheck::HoldsInEachCase|readability-function
 bedrock/equivalence/check.cc|FunctionCheck::Meet|readability-function-cognitive-complexity|17
 bedrock/equivalence/check.cc|FunctionCheck::PassFields|readability-function-cognitive-complexity|20
 bedrock/equivalence/check.cc|FunctionCheck::PastStores|readability-function-cognitive-complexity|32
-bedrock/equivalence/check.cc|FunctionCheck::Proves|readability-function-cognitive-complexity|37
+bedrock/equivalence/check.cc|FunctionCheck::Proves|readability-function-cognitive-complexity|35
 bedrock/equivalence/check.cc|FunctionCheck::ReturnBoth|readability-function-cognitive-complexity|25
 bedrock/equivalence/check.cc|FunctionCheck::Slots|readability-function-cognitive-complexity|27
 bedrock/equivalence/check.cc|Reach|readability-function-cognitive-complexity|47
@@ -114,7 +114,7 @@ bedrock/equivalence/term.cc|Terms::Binary|readability-function-cognitive-complex
 bedrock/equivalence/term.cc|Terms::Equal|readability-function-cognitive-complexity|44
 bedrock/equivalence/term.cc|Terms::Extract|readability-function-cognitive-complexity|25
 bedrock/equivalence/term.cc|Terms::JoinValues|readability-function-cognitive-complexity|20
-bedrock/equivalence/term.cc|Terms::Load|readability-function-cognitive-complexity|34
+bedrock/equivalence/term.cc|Terms::Load|readability-function-cognitive-complexity|27
 bedrock/equivalence/term.cc|Terms::WhereTheRestFails|readability-function-cognitive-complexity|16
 bedrock/errno.cc|ErrnoToErrorName|misc-include-cleaner|1
 bedrock/errno.cc|NameToErrnoTable|misc-include-cleaner|5

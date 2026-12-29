@@ -11,6 +11,7 @@ tools/ lines 95.63 branches 91.56
 weakens/ lines 99.47 branches 97.99
 # What no test measures. No name is ever added but a `proof_only/`. The lint and
 # the proofs read these directories, and nothing runs them:
+unmeasured bedrock/cpu_set_proof/proof_only/
 unmeasured bedrock/log_proof/proof_only/
 unmeasured bedrock/machine_code/proof_only/
 unmeasured bedrock/poll_proof/proof_only/

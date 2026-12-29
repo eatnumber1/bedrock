@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// LogBuffer for any number of lines, each of any length.
+// LogBuffer for any number of lines, each of any length, and cleared between any
+// two of them.
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -11,12 +12,11 @@
 namespace bedrock {
 namespace {
 
-// source: background_log.h: the room of its two buffers.
-constexpr size_t kRoom = 4096;
-using Buffer = LogBuffer<kRoom>;
+// As BackgroundLog has it.
+using Buffer = LogBuffer<kLogRoom>;
 
-// What the buffer has to hold after the lines so far. A claim of its byte `any`
-// is one of each byte.
+// What the buffer has to hold after the lines since the last Clear(). A claim of
+// its byte `any` is one of each byte.
 struct Wanted {
   size_t size = 0;
   uint64_t lost = 0;
@@ -36,7 +36,7 @@ bool IsLine(std::string_view line) {
 }
 
 void AddOne(Buffer &buffer, std::string_view line, size_t any, Wanted &wanted) {
-  if (wanted.lost > 0 || line.size() > kRoom - wanted.size) {
+  if (wanted.lost > 0 || line.size() > kLogRoom - wanted.size) {
     ++wanted.lost;
   } else {
     if (any >= wanted.size && any - wanted.size < line.size()) {
@@ -65,8 +65,9 @@ bool AreThere(std::span<const std::string_view> lines) {
 
 // At the start of each turn of the loop.
 bool SoFar(const Buffer &buffer, size_t any, const Wanted &wanted) {
-  return wanted.size <= kRoom && buffer.text().size() == wanted.size &&
+  return wanted.size <= kLogRoom && buffer.text().size() == wanted.size &&
          buffer.lost() == wanted.lost &&
+         buffer.empty() == (wanted.size == 0 && wanted.lost == 0) &&
          (any >= wanted.size || buffer.text()[any] == wanted.byte);
 }
 
@@ -76,8 +77,14 @@ bool LinesAreKept(std::span<const std::string_view> lines, size_t any) {
   // By number, as the proof knows no order of the addresses of a caller.
   // NOLINTNEXTLINE(modernize-loop-convert): the same reason.
   for (size_t i = 0; i < lines.size(); ++i) {
-    if (!IsLine(lines[i])) continue;
-    AddOne(buffer, lines[i], any, wanted);
+    if (IsLine(lines[i])) {
+      AddOne(buffer, lines[i], any, wanted);
+    } else {
+      // What is no line stands for a call of Clear().
+      buffer.Clear();
+      wanted.size = 0;
+      wanted.lost = 0;
+    }
   }
   return SoFar(buffer, any, wanted);
 }
