@@ -1088,6 +1088,17 @@ TEST_F(FindUnprovenTest, WithoutAChangeOfCodeItTakesTheFilesOfTheName) {
   EXPECT_THAT(Find(), IsOk());
 }
 
+TEST_F(FindUnprovenTest, WhatNothingNeedsMayBeOutOfReach) {
+  // What a query ends with that has a part of the answer.
+  constexpr int kInPart = 3;
+  Answer("--keep_going --output=label let all = rdeps(//..., ",
+         {.exit_code = kInPart,
+          .output = "ERROR: no such package '@@far+//'\n//a:b_test\n"});
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(said_, Contains("not all that the project names can be loaded: "
+                              "ERROR: no such package '@@far+//'"));
+}
+
 TEST_F(FindUnprovenTest, WithoutAVerdictThereIsAnError) {
   Answer("git status", {.output = " M a/b.cc\n"});
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition));
