@@ -501,6 +501,7 @@ class FunctionCheck : public Oracle {
   std::string Counts(const Machine &before);
   std::vector<Slot> Slots(const Machine &machine);
   TermRef Read(const Machine &machine, const Slot &slot);
+  absl::StatusOr<bool> IsNever(const Path &path);
   // Equal, or not defined in the old version, which may then have any value:
   // it is taken to have the new one's, always the same.
   absl::StatusOr<bool> SameValue(const Path &path, TermRef before, TermRef now,
@@ -1470,6 +1471,16 @@ void Undefined(TermRef term, absl::flat_hash_set<TermRef> &seen,
   for (TermRef argument : term->arguments) Undefined(argument, seen, found);
 }
 
+// Whether nothing goes this way. Proves gives up early on that, since it is
+// asked at many places. Where a property returns false it decides the proof.
+absl::StatusOr<bool> FunctionCheck::IsNever(const Path &path) {
+  ASSIGN_OR_RETURN(
+      Answer answer,
+      solver_.Ask(Question(path.facts, terms_.Bool(false), program_.tables()),
+                  Effort::kLong));
+  return answer == Answer::kHolds;
+}
+
 absl::StatusOr<bool> FunctionCheck::SameValue(
     const Path &path, TermRef before, TermRef now,
     absl::flat_hash_map<TermRef, TermRef> &chosen) {
@@ -1483,7 +1494,11 @@ absl::StatusOr<bool> FunctionCheck::SameValue(
   }
   bool same = before == now;
   if (!same) {
-    ASSIGN_OR_RETURN(same, ProvesAll(path, terms_.Equal(before, now)));
+    TermRef is_same = terms_.Equal(before, now);
+    ASSIGN_OR_RETURN(same, ProvesAll(path, is_same));
+    if (!same && runner_.HasProperties() && IsFalse(is_same)) {
+      ASSIGN_OR_RETURN(same, IsNever(path));
+    }
   }
   if (!same) return false;
   std::vector<TermRef> undefined;

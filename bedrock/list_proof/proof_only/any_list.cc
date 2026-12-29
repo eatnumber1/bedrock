@@ -7,8 +7,7 @@
 // So a list has what was added and not taken, in that order. That is argued
 // here, from the properties: none says it of all calls at once.
 //
-// Not covered: an object that is in another list, which Remove says not to
-// give.
+// Not covered: an object that is in another list.
 #include <concepts>
 #include <cstddef>
 #include <cstdint>

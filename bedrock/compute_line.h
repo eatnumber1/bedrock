@@ -31,7 +31,7 @@ struct ComputeLimit {
 using ComputeLimits = std::array<ComputeLimit, kUrgencies>;
 
 // The tasks of a ComputeQueue that wait, and which of them may start. It has no
-// lock and no thread: bedrock/line_proof/compute_line_test.cc proves it.
+// lock and no thread: bedrock/line_proof proves it, for any tasks and limits.
 class ComputeLine {
  public:
   struct Entry {
