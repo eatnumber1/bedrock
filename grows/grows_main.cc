@@ -5,7 +5,7 @@
 //   bazel run @bedrock//grows:grows_tool --
 //       --first=REV --last=REV [--workspace=DIR]
 //
-// Run it from the lane that holds the branch. It prints the report the merge
+// Run it from the worktree that holds the branch. It prints the report the merge
 // record quotes; the exit code is 0 for an accepted range and 3 for a refused
 // one. 2 (usage, or the check could not be made) and 1 (a flag Abseil does
 // not know) mean there is no verdict.

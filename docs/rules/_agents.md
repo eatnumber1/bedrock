@@ -17,8 +17,8 @@ The sections below are on the page of every project that uses these rules
 ([groundrules/README.md](/groundrules/README.md#use-it-in-a-project)).
 
 What bedrock is, how to test it and how a change is submitted are in
-[README.md](/README.md). bedrock has no Integration session, history gate or
-lane. Until it has, a rule that needs one does not hold, and this does:
+[README.md](/README.md). bedrock has no Integration session or history gate.
+Until it has, a rule that needs one does not hold, and this does:
 
 - Landing: an agent pushes only branches of its own, and never by force over
   another's work. After the one review of a code change, below, an agent puts
@@ -51,14 +51,11 @@ threads.
 <!-- rule: process/kill-only-your-own -->
 <!-- rule: agents/no-pkill-self -->
 <!-- rule: agents/no-polling-loops -->
-<!-- rule: process/numbered-trusted-lanes -->
-<!-- rule: process/warm-lanes-only -->
+<!-- rule: process/worktrees -->
 <!-- rule: process/bazel-output-bases -->
 
 ## How a change lands
 
-<!-- rule: agents/cd-into-lane -->
-<!-- rule: process/stay-in-lane -->
 <!-- rule: process/one-review -->
 <!-- rule: process/merge-without-approval -->
 <!-- rule: process/coauthor-trailer -->

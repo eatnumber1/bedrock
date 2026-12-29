@@ -19,8 +19,8 @@ Before an agent reports a fix, the agent must observe the outcome of the fix.
 
 **A problem is reported solved when its outcome is observed, not when its
 mechanism merges** (russ, 2026-10-31: "I thought the namespaces were supposed
-to prevent foremen from dirtying main."). The lane launcher had merged and
-Main reported P2 (lane containment) solved, but no agent ran inside it, and
+to prevent foremen from dirtying main."). The launcher had merged and
+Main reported P2 (checkout isolation) solved, but no agent ran inside it, and
 a stray command dirtied main. The observation tests the intent (a
 sandboxed process running; a stray write failing with `EROFS`), and a
 mechanism that has merged but is not deployed is reported as not deployed.

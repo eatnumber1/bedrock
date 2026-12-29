@@ -28,6 +28,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/whole_file.h"
 #include "re2/re2.h"
+#include "tools/agents/agent_checkout.h"
 
 namespace bedrock {
 namespace {
@@ -55,19 +56,6 @@ bool IsAgent(std::string_view command_line) {
       R"(^\S*/claude/versions/[^ /]+(?: |$)|)"
       R"(claude-code/cli\.js)");
   return RE2::PartialMatch(command_line, *kAgent);
-}
-
-std::string LaneOf(std::string_view directory) {
-  static const absl::NoDestructor<RE2> kLane(
-      R"(/lanes/(lane-[0-9]+)(?:\.gate)?(?:/|$))");
-  std::string lane;
-  RE2::PartialMatch(directory, *kLane, &lane);
-  return lane;
-}
-
-bool IsUnder(std::string_view path, std::string_view directory) {
-  return absl::ConsumePrefix(&path, directory) &&
-         (path.empty() || path.starts_with('/'));
 }
 
 ProcessTable::ProcessTable(ProcessTableOptions options)
@@ -199,14 +187,14 @@ absl::StatusOr<bool> ProcessTable::IsCallers(pid_t pid) const {
 absl::StatusOr<std::string> ProcessTable::OwningDirectory(
     pid_t pid, std::string_view repository) const {
   ASSIGN_OR_RETURN(std::string own, Directory(pid));
-  if (!LaneOf(own).empty() ||
-      (!repository.empty() && IsUnder(own, repository))) {
+  if ((!repository.empty() && IsUnder(own, repository)) ||
+      !CheckoutRoot(own).empty()) {
     return own;
   }
   ASSIGN_OR_RETURN(std::vector<pid_t> ancestors, Ancestors(pid));
   for (pid_t ancestor : ancestors) {
     absl::StatusOr<std::string> above = Directory(ancestor);
-    if (above.ok() && !LaneOf(*above).empty()) return above;
+    if (above.ok() && !WorktreeOf(*above).empty()) return above;
   }
   return own;
 }
@@ -229,8 +217,9 @@ absl::StatusOr<std::vector<pid_t>> ProcessTable::All() const {
 }
 
 // An agent's own directory may be another: a worker of the main checkout's
-// agent stays there, and its shells enter the lane.
-absl::StatusOr<bool> ProcessTable::HasLiveAgent(std::string_view lane) const {
+// agent stays there, and its shells enter the worktree.
+absl::StatusOr<bool> ProcessTable::HasLiveAgent(
+    std::string_view worktree) const {
   ASSIGN_OR_RETURN(std::vector<pid_t> all, All());
   for (pid_t pid : all) {
     absl::StatusOr<bool> is_users = IsUsers(pid);
@@ -243,7 +232,7 @@ absl::StatusOr<bool> ProcessTable::HasLiveAgent(std::string_view lane) const {
       if (!entry.has_value()) continue;  // it has ended meanwhile
       return directory.status();
     }
-    if (LaneOf(*directory) != lane) continue;
+    if (WorktreeOf(*directory) != worktree) continue;
     ASSIGN_OR_RETURN(bool is_agent, RunsAgent(pid));
     ASSIGN_OR_RETURN(std::optional<pid_t> above, AgentAbove(pid));
     if (is_agent || above.has_value()) return true;
@@ -266,9 +255,9 @@ absl::StatusOr<std::optional<std::string>> ProcessTable::WhyLeft(
 
 absl::StatusOr<std::optional<std::string>> ProcessTable::WhyOrphan(
     pid_t pid, std::string_view directory) const {
-  std::string lane = LaneOf(directory);
+  std::string worktree = WorktreeOf(directory);
   ASSIGN_OR_RETURN(std::optional<Entry> entry, Read(pid));
-  if (!entry.has_value() || lane.empty()) return std::nullopt;
+  if (!entry.has_value() || worktree.empty()) return std::nullopt;
   ASSIGN_OR_RETURN(bool is_users, IsUsers(pid));
   if (!is_users) return std::nullopt;
   ASSIGN_OR_RETURN(std::optional<std::string> why, WhyLeft(pid, *entry));
@@ -287,8 +276,9 @@ absl::StatusOr<std::optional<std::string>> ProcessTable::WhyOrphan(
     if (is_agent) return std::nullopt;
   }
   // The shell of each command leads a session of its own, so a run in the
-  // background outlives it: it is not abandoned while its lane has an agent.
-  ASSIGN_OR_RETURN(bool has_agent, HasLiveAgent(lane));
+  // background outlives it: it is not abandoned while its worktree has an
+  // agent.
+  ASSIGN_OR_RETURN(bool has_agent, HasLiveAgent(worktree));
   if (has_agent) return std::nullopt;
   return why;
 }

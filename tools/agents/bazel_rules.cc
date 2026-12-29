@@ -11,7 +11,6 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/strings/match.h"
-#include "absl/strings/str_cat.h"
 #include "groundrules/refusal.h"
 #include "tools/agents/agent_checkout.h"
 #include "tools/agents/shell_command.h"
@@ -25,7 +24,7 @@ using ::groundrules::Rule;
 
 using Words = std::span<const std::string>;
 
-constexpr Rule kCdIntoLane("docs/rules/agents/cd-into-lane.md");
+constexpr Rule kCdIntoWorktree("docs/rules/process/worktrees.md");
 constexpr Rule kNoBazelRunFast("docs/rules/process/no-bazel-run-fast.md");
 constexpr Rule kNoPipeBazel("docs/rules/process/no-pipe-bazel.md");
 
@@ -112,19 +111,19 @@ std::optional<Refusal> CheckRunFast(std::span<const std::string> words) {
       kNoBazelRunFast);
 }
 
-std::optional<Refusal> CheckLane(const AgentCheckout &checkout,
-                                 std::string_view directory) {
+std::optional<Refusal> CheckWorktree(const AgentCheckout &checkout,
+                                     std::string_view directory) {
   if (!IsInMain(checkout, directory)) return std::nullopt;
-  std::string lane = checkout.lane.empty()
-                         ? absl::StrCat(checkout.main, "/lanes/lane-N")
-                         : checkout.lane;
+  std::string worktree =
+      checkout.worktree.empty() ? "YOUR_WORKTREE" : checkout.worktree;
   return Refusal(
       Phrase("a Bazel command in the main checkout (", directory,
              ") starts or uses russ's server there and builds the wrong tree"),
-      Phrase("start every command that runs Bazel with a `cd` into your lane: "
-             "`cd ",
-             lane, " && bazel ...`"),
-      kCdIntoLane);
+      Phrase(
+          "start every command that runs Bazel with a `cd` into your worktree: "
+          "`cd ",
+          worktree, " && bazel ...`"),
+      kCdIntoWorktree);
 }
 
 std::optional<Refusal> CheckPipedBazel(

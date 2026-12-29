@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The rule on kills (kill_rules.h), as the guard applies it.
+// No proof: none tried. Crux cannot read Git files and /proc symlinks.
 #include <sys/types.h>
 
 #include <cstddef>
@@ -27,11 +28,9 @@ using ::testing::IsEmpty;
 using ::testing::Not;
 
 constexpr std::string_view kRule = "docs/rules/process/kill-only-your-own.md";
-// A lane with no agent.
-constexpr std::string_view kQuietLane = "/home/test/project/lanes/lane-11";
 
-// Judges commands as the guard of the lane kLane, or of `project_`, that the
-// process `self_` runs.
+// Judges commands as the guard of the worktree TestWorktree(), or of
+// `project_`, that the process `self_` runs.
 class KillRulesTest : public testing::Test {
  protected:
   GuardVerdict Judge(std::string_view command) {
@@ -39,7 +38,7 @@ class KillRulesTest : public testing::Test {
     return JudgeHookInput(
         HookInput({.command = command}),
         {.project = project_,
-         .home = kHome,
+         .home = TestHome(),
          .processes = table,
          .is_dirty = [](const std::string &) { return false; }});
   }
@@ -61,7 +60,7 @@ class KillRulesTest : public testing::Test {
   }
 
   FakeProcesses processes_;
-  std::string_view project_ = kLane;
+  std::string_view project_ = TestWorktree();
   pid_t self_ = kHook;
   uid_t user_ = syscalls::getuid();
 };
@@ -69,12 +68,12 @@ class KillRulesTest : public testing::Test {
 // NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers): the numbers of made
 // processes, each beside the commands that name it.
 TEST_F(KillRulesTest, TheRefusalNamesTheProcessAndItsOwner) {
-  ExpectRefused("kill 4242", "4242 (sleep, owner lane-9)");
+  ExpectRefused("kill 4242", "4242 (sleep, owner other)");
   ExpectRefused("kill 4242", "; fix: leave it to its owner");
 }
 
 TEST_F(KillRulesTest, EverySignalAndEveryPidIsRead) {
-  processes_.Add({.pid = 300, .name = "sleep", .directory = kLane});
+  processes_.Add({.pid = 300, .name = "sleep", .directory = TestWorktree()});
   for (std::string_view command :
        {"kill -9 4242", "kill -KILL 4242", "kill -SIGTERM 4242",
         "kill -s TERM 4242", "kill -n 9 4242", "kill --signal TERM 4242",
@@ -105,7 +104,7 @@ TEST_F(KillRulesTest, AKillThatSignalsNothingIsAllowed) {
 }
 
 TEST_F(KillRulesTest, ATargetThatCannotBeReadIsRefused) {
-  processes_.Add({.pid = 300, .name = "sleep", .directory = kLane});
+  processes_.Add({.pid = 300, .name = "sleep", .directory = TestWorktree()});
   for (std::string_view command :
        {"kill $PID", "kill $(pgrep sleep)", "kill `pgrep x`", "kill ${P}",
         // Process groups.
@@ -140,7 +139,7 @@ TEST_F(KillRulesTest, AKillThatAnotherCommandRunsIsChecked) {
                                    "busybox sh -c 'kill 4242'",
                                    "env sh -c 'kill 4242'",
                                    "flock /tmp/x -c 'kill 4242'"}) {
-    ExpectRefused(command, "lane-9");
+    ExpectRefused(command, "other");
   }
 }
 
@@ -154,7 +153,7 @@ TEST_F(KillRulesTest, AKillInACompoundCommandIsChecked) {
         "if kill 4242; then :; fi", "! kill 4242",
         "while kill 4242; do :; done", "function f { kill 4242; }; f",
         "function f() { kill 4242; }; f"}) {
-    ExpectRefused(command, "lane-9");
+    ExpectRefused(command, "other");
   }
 }
 
@@ -179,7 +178,7 @@ TEST_F(KillRulesTest, AKillWhoseTargetsComeFromItsInputIsRefused) {
 }
 
 TEST_F(KillRulesTest, PkillMatchesAsItDoes) {
-  processes_.Add({.pid = 360, .name = "sleeper", .directory = kLane});
+  processes_.Add({.pid = 360, .name = "sleeper", .directory = TestWorktree()});
   // One that matched its own command line would break another rule.
   for (std::string_view command :
        {"pkill sleep", "pkill -x sleep", "pkill -9 slee", "pkill -i SLEEP",
@@ -211,30 +210,33 @@ TEST_F(KillRulesTest, APkillThatSelectsByMoreIsRefused) {
 }
 
 TEST_F(KillRulesTest, APkillIsJudgedByEachProcessItMatches) {
-  processes_.Add({.pid = 370, .name = "mytool", .directory = kLane});
+  processes_.Add({.pid = 370, .name = "mytool", .directory = TestWorktree()});
   // One that ends as the guard looks.
-  processes_.Add({.pid = 381, .name = "mytool", .directory = kOtherLane});
+  processes_.Add(
+      {.pid = 381, .name = "mytool", .directory = TestOtherWorktree()});
   RemoveAll(absl::StrCat(processes_.root(), "/381/comm"));
   ExpectAllowed("pkill mytool");
-  processes_.Add({.pid = 371, .name = "mytool", .directory = kOtherLane});
-  ExpectRefused("pkill mytool", "signals 371 (mytool, owner lane-9), which");
+  processes_.Add(
+      {.pid = 371, .name = "mytool", .directory = TestOtherWorktree()});
+  ExpectRefused("pkill mytool", "signals 371 (mytool, owner other), which");
   processes_.Add({.pid = 380, .name = "mytool", .directory = ""});
   ExpectUnread("pkill mytool");
 }
 
 TEST_F(KillRulesTest, KillallMatchesAsItDoes) {
-  processes_.Add({.pid = 390, .name = "mytool", .directory = kLane});
+  processes_.Add({.pid = 390, .name = "mytool", .directory = TestWorktree()});
   // As the kernel cuts a name.
-  processes_.Add(
-      {.pid = 391, .name = "abcdefghijklmno", .directory = kOtherLane});
-  processes_.Add({.pid = 392, .name = "x[y", .directory = kOtherLane});
-  processes_.Add({.pid = 393, .name = "c++", .directory = kOtherLane});
+  processes_.Add({.pid = 391,
+                  .name = "abcdefghijklmno",
+                  .directory = TestOtherWorktree()});
+  processes_.Add({.pid = 392, .name = "x[y", .directory = TestOtherWorktree()});
+  processes_.Add({.pid = 393, .name = "c++", .directory = TestOtherWorktree()});
   for (std::string_view command :
        {"killall sleep", "killall -9 sleep", "killall -s TERM sleep",
         "killall mytool sleep", "killall sleep mytool", "killall -I SLEEP",
         "killall -r slee", "killall --regexp slee",
         "killall abcdefghijklmnopqrs", "killall 'x[y'", "killall 'c++'"}) {
-    ExpectRefused(command, "lane-9");
+    ExpectRefused(command, "other");
   }
   for (std::string_view command :
        {"killall mytool", "killall nothing-by-this-name", "killall slee",
@@ -264,34 +266,39 @@ TEST_F(KillRulesTest, APatternThatTheGuardReadsOtherwiseIsRefused) {
                 "extended-regular-expression");
 }
 
-TEST_F(KillRulesTest, WhatRunsInTheCallersLaneIsItsOwn) {
-  std::string gate = absl::StrCat(kLane, ".gate");
-  std::string longer = absl::StrCat(kLane, "0/lib");
-  std::string deleted = absl::StrCat(kOtherLane, "/x (deleted)");
-  processes_.Add({.pid = 300, .name = "sleep", .directory = kLane});
-  processes_.Add({.pid = 301, .name = "sleep", .directory = gate});
+TEST_F(KillRulesTest, WhatRunsInTheCallersWorktreeIsItsOwn) {
+  std::string child = absl::StrCat(TestWorktree(), "/lib");
+  std::string longer = absl::StrCat(TestWorktree(), "0/lib");
+  std::string deleted = absl::StrCat(TestOtherWorktree(), "/x (deleted)");
+  processes_.Add({.pid = 300, .name = "sleep", .directory = TestWorktree()});
+  processes_.Add({.pid = 301, .name = "sleep", .directory = child});
   processes_.Add({.pid = 302, .name = "sleep", .directory = longer});
   processes_.Add({.pid = 303, .name = "sleep", .directory = deleted});
   ExpectAllowed("kill 300");
   ExpectAllowed("kill -9 301");
-  ExpectRefused("kill 302", "lane-80");
-  ExpectRefused("kill 303", "lane-9");
+  ExpectRefused("kill 302", "the main checkout");
+  ExpectRefused("kill 303", "other");
+  project_ = TestMain();
+  ExpectRefused("kill 301", "mine");
 }
 
-TEST_F(KillRulesTest, TheMainCheckoutDoesNotOwnItsLanes) {
-  std::string docs = absl::StrCat(kMain, "/docs");
+TEST_F(KillRulesTest, TheMainCheckoutDoesNotOwnItsWorktrees) {
+  std::string docs = absl::StrCat(TestMain(), "/docs");
   processes_.Add({.pid = 340, .name = "sleep", .directory = docs});
   ExpectRefused("kill 340", "the main checkout");
-  project_ = kMain;
+  processes_.Add({.pid = 345, .name = "sleep", .directory = TestMain()});
+  ExpectRefused("kill 345", "the main checkout");
+  project_ = TestMain();
   ExpectAllowed("kill 340");
-  ExpectRefused("kill 4242", "lane-9");
+  ExpectRefused("kill 4242", "other");
 }
 
 TEST_F(KillRulesTest, OutsideACheckoutNoDirectoryIsItsOwn) {
   processes_.Add(
       {.pid = 341, .name = "sleep", .directory = "/tmp", .parent = 1});
   project_ = "";
-  ExpectRefused("kill 341", "no lane");
+  EXPECT_THAT(RulesOf(Judge("kill 341")),
+              ElementsAre("docs/rules/process/worktrees.md"));
 }
 
 TEST_F(KillRulesTest, WhatTheCallerStartedIsItsOwn) {
@@ -310,8 +317,10 @@ TEST_F(KillRulesTest, WhatTheCallerStartedIsItsOwn) {
                   .session = 320});
   processes_.Add(
       {.pid = 330, .name = "sleep", .directory = "/tmp", .parent = 1});
-  processes_.Add(
-      {.pid = 83, .name = "sleep", .directory = kOtherLane, .parent = 320});
+  processes_.Add({.pid = 83,
+                  .name = "sleep",
+                  .directory = TestOtherWorktree(),
+                  .parent = 320});
   ExpectAllowed("kill 310");
   ExpectAllowed("kill 321");
   ExpectAllowed("kill 83");
@@ -322,39 +331,47 @@ TEST_F(KillRulesTest, AWorkerIsItsStartersAndWhatItRunsIsItsOwn) {
   // Started by the caller, and by a script of the caller.
   processes_.Add({.pid = 80,
                   .name = "claude",
-                  .directory = kOtherLane,
+                  .directory = TestOtherWorktree(),
                   .parent = kCaller});
-  processes_.Add(
-      {.pid = 81, .name = "bazel", .directory = kOtherLane, .parent = 80});
+  processes_.Add({.pid = 81,
+                  .name = "bazel",
+                  .directory = TestOtherWorktree(),
+                  .parent = 80});
   processes_.Add({.pid = 82,
                   .name = "sleep",
-                  .directory = kOtherLane,
+                  .directory = TestOtherWorktree(),
                   .parent = 81,
                   .session = 81});
   processes_.Add({.pid = 90,
                   .name = "python3",
-                  .directory = kOtherLane,
+                  .directory = TestOtherWorktree(),
                   .parent = kCaller});
-  processes_.Add(
-      {.pid = 91, .name = "claude", .directory = kOtherLane, .parent = 90});
-  processes_.Add(
-      {.pid = 92, .name = "bazel", .directory = kOtherLane, .parent = 91});
+  processes_.Add({.pid = 91,
+                  .name = "claude",
+                  .directory = TestOtherWorktree(),
+                  .parent = 90});
+  processes_.Add({.pid = 92,
+                  .name = "bazel",
+                  .directory = TestOtherWorktree(),
+                  .parent = 91});
   for (std::string_view command : {"kill 80", "kill 90", "kill 91"}) {
     ExpectAllowed(command);
   }
   for (std::string_view command : {"kill 81", "kill 82", "kill 92"}) {
-    ExpectRefused(command, "lane-9");
+    ExpectRefused(command, "other");
   }
 }
 
 TEST_F(KillRulesTest, AnAgentThatStartedTheCallerIsNotItsOwn) {
   processes_.Add(
-      {.pid = 85, .name = "claude", .directory = kMain, .parent = 1});
-  processes_.Add(
-      {.pid = 86, .name = "claude", .directory = kOtherLane, .parent = 85});
+      {.pid = 85, .name = "claude", .directory = TestMain(), .parent = 1});
+  processes_.Add({.pid = 86,
+                  .name = "claude",
+                  .directory = TestOtherWorktree(),
+                  .parent = 85});
   processes_.Add({.pid = 87,
                   .name = "bash_guard",
-                  .directory = kLane,
+                  .directory = TestWorktree(),
                   .parent = 86,
                   .session = 86});
   self_ = 87;
@@ -369,29 +386,31 @@ TEST_F(KillRulesTest, AnAgentOfTheSameTerminalIsAnother) {
     processes_.Add({.pid = 10, .name = "tmux", .directory = "/", .parent = 1});
     processes_.Add({.pid = 11,
                     .name = "claude",
-                    .directory = kLane,
+                    .directory = TestWorktree(),
                     .parent = 10,
                     .session = 10,
                     .command_line = line});
     processes_.Add({.pid = 12,
                     .name = "bash_guard",
-                    .directory = kLane,
+                    .directory = TestWorktree(),
                     .parent = 11,
                     .session = 10});
     processes_.Add(
         {.pid = 13, .name = "sleep", .directory = "/tmp", .parent = 11});
     processes_.Add({.pid = 21,
                     .name = "claude",
-                    .directory = kOtherLane,
+                    .directory = TestOtherWorktree(),
                     .parent = 10,
                     .session = 10,
                     .command_line = line});
-    processes_.Add(
-        {.pid = 22, .name = "bazel", .directory = kOtherLane, .parent = 21});
+    processes_.Add({.pid = 22,
+                    .name = "bazel",
+                    .directory = TestOtherWorktree(),
+                    .parent = 21});
     self_ = 12;
     ExpectAllowed("kill 13");
-    ExpectRefused("kill 21", "lane-9");
-    ExpectRefused("kill 22", "lane-9");
+    ExpectRefused("kill 21", "other");
+    ExpectRefused("kill 22", "other");
   }
 }
 
@@ -400,15 +419,17 @@ TEST_F(KillRulesTest, WithNoAgentAboveTheTerminalsProcessesAreNobodys) {
   processes_.Add({.pid = 70, .name = "bash", .directory = "/tmp", .parent = 1});
   processes_.Add({.pid = 71,
                   .name = "bash_guard",
-                  .directory = kLane,
+                  .directory = TestWorktree(),
                   .parent = 70,
                   .session = 70});
   processes_.Add(
       {.pid = 72, .name = "sleep", .directory = "/tmp", .parent = 70});
+  processes_.Add({.pid = 73,
+                  .name = "claude",
+                  .directory = TestOtherWorktree(),
+                  .parent = 70});
   processes_.Add(
-      {.pid = 73, .name = "claude", .directory = kOtherLane, .parent = 70});
-  processes_.Add(
-      {.pid = 75, .name = "sleep", .directory = kLane, .parent = 70});
+      {.pid = 75, .name = "sleep", .directory = TestWorktree(), .parent = 70});
   self_ = 71;
   ExpectAllowed("kill 75");
   for (std::string_view command :
@@ -423,7 +444,7 @@ TEST_F(KillRulesTest, WithNoAgentAboveTheTerminalsProcessesAreNobodys) {
                   .session = 70});
   processes_.Add({.pid = 71,
                   .name = "bash_guard",
-                  .directory = kLane,
+                  .directory = TestWorktree(),
                   .parent = 74,
                   .session = 70});
   processes_.Add({.pid = 76,
@@ -442,7 +463,7 @@ TEST_F(KillRulesTest, AHookWhoseParentIsGoneOwnsNoProcess) {
   for (pid_t parent : {0, 9999}) {
     processes_.Add({.pid = 77,
                     .name = "bash_guard",
-                    .directory = kLane,
+                    .directory = TestWorktree(),
                     .parent = parent});
     ExpectRefused("kill 78");
   }
@@ -450,30 +471,32 @@ TEST_F(KillRulesTest, AHookWhoseParentIsGoneOwnsNoProcess) {
   ExpectUnread("kill 78");
 }
 
-TEST_F(KillRulesTest, WhatASessionOfClaudeCodeStartedIsItsOwnInEveryLane) {
+TEST_F(KillRulesTest, WhatASessionOfClaudeCodeStartedIsItsOwnInEveryWorktree) {
   processes_.Add({.pid = 400,
                   .name = "land",
-                  .directory = kOtherLane,
+                  .directory = TestOtherWorktree(),
                   .launched_by = "one"});
   processes_.Add({.pid = 402,
                   .name = "bazel",
-                  .directory = kOtherLane,
+                  .directory = TestOtherWorktree(),
                   .parent = 1,
                   .launched_by = "one"});
   processes_.Add({.pid = 420,
                   .name = "land",
-                  .directory = kOtherLane,
+                  .directory = TestOtherWorktree(),
                   .launched_by = "two"});
-  processes_.Add(
-      {.pid = 430, .name = "land", .directory = kOtherLane, .launched_by = ""});
+  processes_.Add({.pid = 430,
+                  .name = "land",
+                  .directory = TestOtherWorktree(),
+                  .launched_by = ""});
   // Whose directory it is, is not asked.
   processes_.Add(
       {.pid = 450, .name = "land", .directory = "", .launched_by = "one"});
-  ExpectRefused("kill 400", "lane-9");
+  ExpectRefused("kill 400", "other");
   auto run_by = [&](std::string_view session) {
     processes_.Add({.pid = kHook,
                     .name = "bash_guard",
-                    .directory = kLane,
+                    .directory = TestWorktree(),
                     .parent = kCaller,
                     .session = kCaller,
                     .launched_by = session});
@@ -483,16 +506,16 @@ TEST_F(KillRulesTest, WhatASessionOfClaudeCodeStartedIsItsOwnInEveryLane) {
     ExpectAllowed(command);
   }
   for (std::string_view command : {"kill 420", "kill 430", "kill 4242"}) {
-    ExpectRefused(command, "lane-9");
+    ExpectRefused(command, "other");
   }
   run_by("");
-  ExpectRefused("kill 430", "lane-9");
+  ExpectRefused("kill 430", "other");
 }
 
 TEST_F(KillRulesTest, AProcessThatCannotBeReadIsTakenForAnothers) {
   processes_.Add({.pid = 350, .name = "sleep", .directory = ""});
   ExpectUnread("kill 350");
-  processes_.Add({.pid = 351, .name = "sleep", .directory = kLane});
+  processes_.Add({.pid = 351, .name = "sleep", .directory = TestWorktree()});
   processes_.Write(351, "stat", "garbled\n");
   ExpectRefused("kill 351", "is garbled");
   // Its name, for the message, and as what pkill compares.
@@ -505,23 +528,29 @@ TEST_F(KillRulesTest, AnOrphanMayBeStoppedAndTheAgentIsTold) {
   // Its session leader is gone; init has it; a subreaper has it.
   processes_.Add({.pid = 501,
                   .name = "bash",
-                  .directory = kQuietLane,
+                  .directory = TestQuietWorktree(),
                   .parent = 1,
                   .session = 499});
   processes_.Add({.pid = 500,
                   .name = "loop",
-                  .directory = kQuietLane,
+                  .directory = TestQuietWorktree(),
                   .parent = 501,
                   .session = 499});
-  processes_.Add(
-      {.pid = 510, .name = "loop", .directory = kQuietLane, .parent = 1});
+  processes_.Add({.pid = 510,
+                  .name = "loop",
+                  .directory = TestQuietWorktree(),
+                  .parent = 1});
   processes_.Add(
       {.pid = 520, .name = "systemd", .directory = "/", .parent = 1});
-  processes_.Add(
-      {.pid = 521, .name = "loop", .directory = kQuietLane, .parent = 520});
+  processes_.Add({.pid = 521,
+                  .name = "loop",
+                  .directory = TestQuietWorktree(),
+                  .parent = 520});
   processes_.Add({.pid = 522, .name = "init", .directory = "/", .parent = 1});
-  processes_.Add(
-      {.pid = 523, .name = "loop", .directory = kQuietLane, .parent = 522});
+  processes_.Add({.pid = 523,
+                  .name = "loop",
+                  .directory = TestQuietWorktree(),
+                  .parent = 522});
   for (const auto &[command, says] :
        std::vector<std::pair<std::string_view, std::string_view>>{
            {"kill 500", "session leader 499 is gone"},
@@ -532,24 +561,28 @@ TEST_F(KillRulesTest, AnOrphanMayBeStoppedAndTheAgentIsTold) {
     EXPECT_THAT(RulesOf(verdict), IsEmpty());
     EXPECT_THAT(verdict.context,
                 AllOf(HasSubstr(command.substr(command.find(' ') + 1)),
-                      HasSubstr("(loop, owner lane-11)"), HasSubstr(says)));
+                      HasSubstr("(loop, owner quiet)"), HasSubstr(says)));
   }
   user_ = syscalls::getuid() + 1;
-  ExpectRefused("kill 510", "lane-11");
+  ExpectRefused("kill 510", "quiet");
 }
 
 TEST_F(KillRulesTest, ALiveRunIsNoOrphan) {
   // Its parent is alive.
-  processes_.Add(
-      {.pid = 603, .name = "bash", .directory = kQuietLane, .parent = 1});
+  processes_.Add({.pid = 603,
+                  .name = "bash",
+                  .directory = TestQuietWorktree(),
+                  .parent = 1});
   processes_.Add({.pid = 602,
                   .name = "mytool",
-                  .directory = kQuietLane,
+                  .directory = TestQuietWorktree(),
                   .parent = 603,
                   .session = 603});
-  processes_.Add(
-      {.pid = 600, .name = "mytool", .directory = kQuietLane, .parent = 1});
-  processes_.Add({.pid = 590, .name = "mytool", .directory = kLane});
+  processes_.Add({.pid = 600,
+                  .name = "mytool",
+                  .directory = TestQuietWorktree(),
+                  .parent = 1});
+  processes_.Add({.pid = 590, .name = "mytool", .directory = TestWorktree()});
   // A daemon, which is no run of ours.
   processes_.Add({.pid = 560, .name = "cron", .directory = "/", .parent = 1});
   GuardVerdict verdict = Judge("pkill mytool");
@@ -557,15 +590,17 @@ TEST_F(KillRulesTest, ALiveRunIsNoOrphan) {
   EXPECT_THAT(verdict.refusals[0].text(),
               AllOf(HasSubstr("602 ("), Not(HasSubstr("600 ("))));
   EXPECT_THAT(verdict.context, IsEmpty());
-  ExpectRefused("kill 560", "no lane");
+  ExpectRefused("kill 560", "no worktree");
   // What cannot be read may be an agent.
   processes_.Add({.pid = 610,
                   .name = "loop",
-                  .directory = kQuietLane,
+                  .directory = TestQuietWorktree(),
                   .parent = 1,
                   .session = 611});
-  processes_.Add(
-      {.pid = 611, .name = "bash", .directory = kQuietLane, .parent = 1});
+  processes_.Add({.pid = 611,
+                  .name = "bash",
+                  .directory = TestQuietWorktree(),
+                  .parent = 1});
   ExpectAllowed("kill 610");
   processes_.Write(611, "stat", "garbled\n");
   ExpectUnread("kill 610");
@@ -582,18 +617,20 @@ TEST_F(KillRulesTest, WithAnAgentInItsSessionARunIsNoOrphan) {
                     .command_line = line});
     processes_.Add({.pid = 530,
                     .name = "loop",
-                    .directory = kQuietLane,
+                    .directory = TestQuietWorktree(),
                     .parent = 1,
                     .session = 531});
-    ExpectRefused("kill 530", "lane-11");
+    ExpectRefused("kill 530", "quiet");
   }
 }
 
 // The shell of each command leads its own session, so a run in the background
 // loses its parent while its agent goes on.
-TEST_F(KillRulesTest, WithAnAgentInItsLaneARunIsNoOrphan) {
-  processes_.Add(
-      {.pid = 721, .name = "java", .directory = kQuietLane, .parent = 1});
+TEST_F(KillRulesTest, WithAnAgentInItsWorktreeARunIsNoOrphan) {
+  processes_.Add({.pid = 721,
+                  .name = "java",
+                  .directory = TestQuietWorktree(),
+                  .parent = 1});
   // A test of Bazel, below its server.
   processes_.Add({.pid = 722,
                   .name = "bash",
@@ -603,22 +640,27 @@ TEST_F(KillRulesTest, WithAnAgentInItsLaneARunIsNoOrphan) {
   // An entry that is half gone.
   processes_.Write(730, "cmdline", "claude");
   ExpectAllowed("kill 721");
+  processes_.Add({.pid = 720,
+                  .name = "claude",
+                  .directory = TestQuietWorktree(),
+                  .parent = 1});
+  ExpectRefused("kill 720", "quiet");
+  ExpectRefused("kill 721", "quiet");
+  ExpectRefused("kill 722", "quiet");
+  // An agent of the main checkout with a shell in the worktree.
   processes_.Add(
-      {.pid = 720, .name = "claude", .directory = kQuietLane, .parent = 1});
-  ExpectRefused("kill 720", "lane-11");
-  ExpectRefused("kill 721", "lane-11");
-  ExpectRefused("kill 722", "lane-11");
-  // An agent of the main checkout with a shell in the lane.
-  processes_.Add(
-      {.pid = 720, .name = "claude", .directory = kMain, .parent = 1});
+      {.pid = 720, .name = "claude", .directory = TestMain(), .parent = 1});
   ExpectAllowed("kill 721");
-  processes_.Add(
-      {.pid = 723, .name = "bash", .directory = kQuietLane, .parent = 720});
-  ExpectRefused("kill 721", "lane-11");
+  processes_.Add({.pid = 723,
+                  .name = "bash",
+                  .directory = TestQuietWorktree(),
+                  .parent = 720});
+  ExpectRefused("kill 721", "quiet");
 }
 
 TEST_F(KillRulesTest, ATestBelowTheCallersBazelServerIsItsOwn) {
-  processes_.Add({.pid = 760, .name = "java", .directory = kLane, .parent = 1});
+  processes_.Add(
+      {.pid = 760, .name = "java", .directory = TestWorktree(), .parent = 1});
   processes_.Add({.pid = 761,
                   .name = "bash",
                   .directory = "/out/base/sandbox/9/execroot",

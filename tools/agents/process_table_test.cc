@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// No proof: none tried. Crux cannot read Git files and /proc symlinks.
 #include "tools/agents/process_table.h"
 
 #include <sys/types.h>
@@ -18,6 +19,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/agents/agent_checkout.h"
 #include "tools/agents/guard_cases_testonly.h"
 
 namespace bedrock {
@@ -55,11 +57,13 @@ TEST(IsAgentTest, KnowsTheCommandLinesOfTheAgents) {
   }
 }
 
-TEST(LaneOfTest, ReadsTheLaneOfADirectory) {
-  EXPECT_EQ(LaneOf("/a/lanes/lane-9"), "lane-9");
-  EXPECT_EQ(LaneOf("/a/lanes/lane-9/x"), "lane-9");
-  EXPECT_EQ(LaneOf("/a/lanes/lane-9.gate/x"), "lane-9");
-  EXPECT_EQ(LaneOf("/a/x"), "");
+// The proof model has no Git administrative files.
+TEST(WorktreeOfTest, ReadsTheWorktreeOfADirectory) {
+  FakeProcesses processes;
+  EXPECT_EQ(WorktreeOf(TestOtherWorktree()), TestOtherWorktree());
+  EXPECT_EQ(WorktreeOf(TestOtherWorktree() + "/x"), TestOtherWorktree());
+  EXPECT_EQ(WorktreeOf(TestMain()), "");
+  EXPECT_EQ(WorktreeOf("/a/x"), "");
 }
 
 // The other tests read a made table; this one is the kernel's.
@@ -86,26 +90,26 @@ TEST(ProcessTableTest, ReadsThisProcess) {
   if (caller.top.has_value()) EXPECT_EQ(*caller.top, above.front());
 }
 
-constexpr std::string_view kQuietLane = "/home/test/project/lanes/lane-11";
 constexpr pid_t kInit = 1;
 constexpr pid_t kOrphan = 510;
 constexpr pid_t kReaper = 520;
 constexpr pid_t kReaped = 521;
 constexpr pid_t kTest = 530;
 
-// Two orphans of a lane without an agent, and a test that a run in it started.
+// Two orphans of a worktree without an agent, and a test that a run in it
+// started.
 FakeProcesses WithOrphans() {
   FakeProcesses processes;
   processes.Add({.pid = kInit, .name = "init", .directory = "/", .parent = 0});
   processes.Add({.pid = kOrphan,
                  .name = "loop",
-                 .directory = kQuietLane,
+                 .directory = TestQuietWorktree(),
                  .parent = kInit});
   processes.Add(
       {.pid = kReaper, .name = "systemd", .directory = "/", .parent = kInit});
   processes.Add({.pid = kReaped,
                  .name = "loop",
-                 .directory = kQuietLane,
+                 .directory = TestQuietWorktree(),
                  .parent = kReaper});
   processes.Add(
       {.pid = kTest, .name = "x_test", .directory = "/tmp", .parent = kReaped});
@@ -116,7 +120,8 @@ FakeProcesses WithOrphans() {
 absl::StatusOr<bool> MayStop(const ProcessTable &table, pid_t pid) {
   ASSIGN_OR_RETURN(bool is_callers, table.IsCallers(pid));
   if (is_callers) return true;
-  ASSIGN_OR_RETURN(std::string directory, table.OwningDirectory(pid, kMain));
+  ASSIGN_OR_RETURN(std::string directory,
+                   table.OwningDirectory(pid, TestMain()));
   ASSIGN_OR_RETURN(std::optional<std::string> orphan,
                    table.WhyOrphan(pid, directory));
   return orphan.has_value();
@@ -149,12 +154,14 @@ TEST(ProcessTableTest, AFileThatCannotBeReadAllowsNoKill) {
 TEST(ProcessTableTest, AnEntryThatCannotBeReadIsAnError) {
   FakeProcesses processes = WithOrphans();
   processes.Break(kOrphan, "stat");
-  EXPECT_THAT(processes.Table().WhyOrphan(kOrphan, kQuietLane), Not(IsOk()));
+  EXPECT_THAT(processes.Table().WhyOrphan(kOrphan, TestQuietWorktree()),
+              Not(IsOk()));
   processes.Break(kReaped, "stat");
   EXPECT_THAT(processes.Table().OwningDirectory(kTest, ""), Not(IsOk()));
   processes = WithOrphans();
   processes.Break(kInit, "stat");
-  EXPECT_THAT(processes.Table().WhyOrphan(kOrphan, kQuietLane), Not(IsOk()));
+  EXPECT_THAT(processes.Table().WhyOrphan(kOrphan, TestQuietWorktree()),
+              Not(IsOk()));
 }
 
 TEST(ProcessTableTest, APatternIsMatchedWithWhatCanBeRead) {
@@ -195,11 +202,11 @@ TEST(ProcessTableTest, TheWalkToTheAncestorsEnds) {
               IsOkAndHolds(ElementsAre(kFirst + 1)));
 }
 
-TEST(ProcessTableTest, WhatIsNoProcessOfALaneIsNoOrphan) {
+TEST(ProcessTableTest, WhatIsNoProcessOfAWorktreeIsNoOrphan) {
   FakeProcesses processes = WithOrphans();
   ProcessTable table = processes.Table();
-  EXPECT_THAT(table.WhyOrphan(kOrphan, kMain), IsOkAndHolds(std::nullopt));
-  EXPECT_THAT(table.WhyOrphan(kReaped + 1, kQuietLane),
+  EXPECT_THAT(table.WhyOrphan(kOrphan, TestMain()), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(table.WhyOrphan(kReaped + 1, TestQuietWorktree()),
               IsOkAndHolds(std::nullopt));
   EXPECT_THAT(table.OwningDirectory(kReaper, ""), IsOkAndHolds("/"));
 }

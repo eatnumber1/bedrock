@@ -31,6 +31,10 @@ absl::StatusOr<std::string> Install(std::string_view program) {
   ASSIGN_OR_RETURN(std::string text, ReadFileToString(program));
   ASSIGN_OR_RETURN(std::string pin, PinOf(workspace));
   std::string main = CheckoutOf(workspace).main;
+  if (main.empty()) {
+    return FailedPreconditionErrorBuilder()
+           << "cannot identify the main checkout";
+  }
   RETURN_IF_ERROR(InstallGuard(main, text, pin));
   return main;
 }

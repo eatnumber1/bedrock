@@ -279,9 +279,10 @@ absl::StatusOr<std::vector<std::string>> ForeignOf(
     ASSIGN_OR_RETURN(std::optional<std::string> orphan,
                      processes.WhyOrphan(pid, directory));
     if (orphan.has_value()) {
-      notes.push_back(absl::StrCat(
-          "orphan: kill allowed for ", who, ": ", *orphan,
-          ", and no agent is alive above it, in its session or in its lane."));
+      notes.push_back(absl::StrCat("orphan: kill allowed for ", who, ": ",
+                                   *orphan,
+                                   ", and no agent is alive above it, in its "
+                                   "session or in its worktree."));
     } else {
       foreign.push_back(std::move(who));
     }
@@ -295,7 +296,8 @@ std::optional<Refusal> CheckOneKill(const RunCommand &command,
                                     std::vector<std::string> &notes) {
   constexpr std::string_view kStopYourOwn =
       "stop only a process that your agent started, or one whose working "
-      "directory (`ls -l /proc/PID/cwd`) is in your own lane; leave another "
+      "directory (`ls -l /proc/PID/cwd`) is in your own worktree; leave "
+      "another "
       "to its owner";
   Phrase name_the_pids("name the processes by plain PIDs, once you know whose ",
                        "they are: ", kStopYourOwn);
@@ -325,8 +327,9 @@ std::optional<Refusal> CheckOneKill(const RunCommand &command,
   }
   if (foreign->empty()) return std::nullopt;
   return Refusal(
-      Phrase("`", text, "` signals ", absl::StrJoin(*foreign, ", "),
-             ", which your agent did not start and which is not in your lane"),
+      Phrase(
+          "`", text, "` signals ", absl::StrJoin(*foreign, ", "),
+          ", which your agent did not start and which is not in your worktree"),
       Phrase("leave it to its owner: ", kStopYourOwn), kKillOnlyYourOwn);
 }
 

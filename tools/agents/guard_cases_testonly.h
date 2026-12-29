@@ -16,17 +16,17 @@
 
 namespace bedrock {
 
-inline constexpr std::string_view kHome = "/home/test";
-inline constexpr std::string_view kMain = "/home/test/project";
-inline constexpr std::string_view kLane = "/home/test/project/lanes/lane-8";
-inline constexpr std::string_view kOtherLane =
-    "/home/test/project/lanes/lane-9";
+const std::string &TestHome();
+const std::string &TestMain();
+const std::string &TestWorktree();
+const std::string &TestOtherWorktree();
+const std::string &TestQuietWorktree();
 
 // The agent that runs the hook, and the hook.
 inline constexpr pid_t kCaller = 50;  // chosen: any number of a process
 inline constexpr pid_t kHook = 60;    // chosen: any other number
-// Another lane's agent, and what it runs: a `sleep 600` with a session of its
-// own.
+// Another worktree's agent, and what it runs: a `sleep 600` with a session of
+// its own.
 inline constexpr pid_t kOtherAgent = 4200;  // chosen: any other number
 inline constexpr pid_t kForeign = 4242;     // chosen: any other number
 
@@ -72,7 +72,7 @@ class FakeProcesses {
 
 struct HookCall {
   std::string_view command;
-  std::string_view directory = kLane;
+  std::string_view directory = TestWorktree();
   std::string_view tool = "Bash";
   std::string_view agent = {};
 };

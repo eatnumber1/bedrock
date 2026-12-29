@@ -60,7 +60,6 @@ docs/rules/process/no-conflict-files.md | written in dircachefs, which has the f
 docs/rules/process/no-direct-test-run.md | a made-up name | cited_files | 1
 docs/rules/process/parallelism-and-budget.md | written in dircachefs, which has the file or had it | cited_files | 1
 docs/rules/process/test-weakening.md | a made-up name, and a file that dircachefs has or had | cited_files | 2
-docs/rules/process/warm-lanes-only.md | written in dircachefs, which has the file or had it | cited_files | 1
 docs/rules/style/abseil-logging.md | written in dircachefs, which has the file or had it | cited_files | 1
 docs/rules/style/backing-syscalls-only-in-backing.md | written in dircachefs, which has the file or had it | cited_files | 1
 docs/rules/style/branching-discouraged.md | written in dircachefs, which has the file or had it | cited_files | 2

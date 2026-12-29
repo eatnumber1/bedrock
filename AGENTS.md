@@ -17,8 +17,8 @@ The sections below are on the page of every project that uses these rules
 ([groundrules/README.md](/groundrules/README.md#use-it-in-a-project)).
 
 What bedrock is, how to test it and how a change is submitted are in
-[README.md](/README.md). bedrock has no Integration session, history gate or
-lane. Until it has, a rule that needs one does not hold, and this does:
+[README.md](/README.md). bedrock has no Integration session or history gate.
+Until it has, a rule that needs one does not hold, and this does:
 
 - Landing: an agent pushes only branches of its own, and never by force over
   another's work. After the one review of a code change, below, an agent puts
@@ -107,22 +107,21 @@ threads.
 - [No polling loops](docs/rules/agents/no-polling-loops.md): Checked-in code
   must not contain a polling loop. An agent may run a polling loop. The polling
   loop of an agent must check whether the awaited process exists.
-- [Numbered, trusted lanes](docs/rules/process/numbered-trusted-lanes.md): When
-  a machine has a lane, an agent must work in a trusted lane. When a machine has
-  a lane, an agent must not create a checkout. Only russ may trust a lane.
-- [Warm lanes only](docs/rules/process/warm-lanes-only.md): When an agent starts
-  a worker, the agent must name the lane of the worker.
-- [Output bases](docs/rules/process/bazel-output-bases.md): Only Integration may
-  delete the output base of a lane. Integration must not delete the output base
-  of a live lane. When a run uses an output base, Integration must not delete
-  the output base.
+- [Git worktrees](docs/rules/process/worktrees.md): An agent must work in a
+  linked worktree of the agent. An agent must not work in the main checkout. An
+  agent must run each command in the worktree of the agent. An agent must not
+  write a file outside the worktree of the agent. When an agent starts a worker,
+  the agent must name the worktree of the worker. An agent must use a worktree
+  for a single change. An agent must reuse the worktree of a change for each
+  review fix. After a change lands, the agent must remove the worktree of the
+  change. An agent must not move or delete a foreign branch.
+- [Output bases](docs/rules/process/bazel-output-bases.md): Before an agent
+  removes a worktree, the agent must stop the Bazel server of the worktree. An
+  agent must not delete the output base of a live worktree. When a run uses an
+  output base, an agent must not delete the output base.
 
 ## How a change lands
 
-- [Run in your lane](docs/rules/agents/cd-into-lane.md): An agent must run each
-  command in the lane of the agent.
-- [Write in your lane](docs/rules/process/stay-in-lane.md): An agent must not
-  write a file outside the lane of the agent.
 - [One review](docs/rules/process/one-review.md): A reviewer must read each code
   change once. A reviewer must report each defect of behaviour or a test. A
   reviewer must not report a defect of wording. A reviewer must check whether

@@ -34,8 +34,8 @@ libraries whose split lets the build graph prove that only `backing.cc`
 reaches the backing filesystem (russ, 2026-10-09: "Keep it. Mechanical
 invariant enforcement is more valuable."); it left two ways to call a
 syscall; virtual inheritance is what Google style discourages; and
-`--wrap` works (the 49-site fault sweep). The work is kept, unpushed, on
-the `attic/virtual-syscalls` branch of the lane-1 checkout. If a concrete
+`--wrap` works (the 49-site fault sweep). The experiment was on
+`attic/virtual-syscalls`. If a concrete
 limit of `--wrap` bites (a call inside one object file, link-time
 optimisation, target proliferation that hurts), redo it deliberately:
 four interfaces mirroring the four libraries, each its own Bazel
