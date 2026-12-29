@@ -29,6 +29,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::ElementsAre;
+using ::testing::FieldsAre;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -138,12 +139,16 @@ TEST(JudgeCoverageTest, FailsForASourceWithoutALine) {
   EXPECT_TRUE(judgement.passed) << judgement.report;
 }
 
-TEST(UnmeasuredNamesTest, AreThoseOfTheFloor) {
-  EXPECT_THAT(UnmeasuredNames("lib/ lines 1 branches 1\n"
-                              "unmeasured lib/plans/  # why\n"
-                              "unmeasured lib/a.cc\n"),
-              IsOkAndHolds(ElementsAre("lib/a.cc", "lib/plans/")));
-  EXPECT_THAT(UnmeasuredNames("lib/a.cc"),
+// No proof, and none tried: the floor is a text of any length, which is split
+// into strings of any length.
+TEST(NamesInFloorTest, AreThoseOfTheFloor) {
+  EXPECT_THAT(NamesInFloor("lib/ lines 1 branches 1\n"
+                           "unmeasured lib/plans/  # why\n"
+                           "racy lib/hot.cc\n"
+                           "unmeasured lib/a.cc\n"),
+              IsOkAndHolds(FieldsAre(ElementsAre("lib/a.cc", "lib/plans/"),
+                                     ElementsAre("lib/hot.cc"))));
+  EXPECT_THAT(NamesInFloor("lib/a.cc"),
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 

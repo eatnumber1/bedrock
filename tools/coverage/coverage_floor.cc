@@ -104,16 +104,6 @@ struct Record {
   std::vector<std::pair<std::string, int64_t>> large_branches;
 };
 
-// The sum of the counts of several tests, `count`, without the 2^32 that each
-// count below zero added.
-int64_t WithoutWraps(int64_t count) {
-  // Measured 2026-12-28 in refold's reports: each such count of one test was
-  // 2^32 less a few thousand to 540 million.
-  constexpr int64_t kWrap = int64_t{1} << 32;
-  int64_t rest = count % kWrap;
-  return rest < kWrap / 2 ? rest : rest - kWrap;
-}
-
 // A count that went below zero is near a multiple of 2^32. A branch may truly
 // run that often, but no more often than its line.
 void JudgeLargeBranches(std::string_view file, const Record &record,
@@ -311,11 +301,19 @@ std::string UnmeasuredFaults(std::string_view sources, const Floor &floor,
 
 }  // namespace
 
-absl::StatusOr<std::vector<std::string>> UnmeasuredNames(
-    std::string_view floor) {
+absl::StatusOr<FloorNames> NamesInFloor(std::string_view floor) {
   ASSIGN_OR_RETURN(Floor parsed, ParseFloor(floor));
-  return std::vector<std::string>(parsed.unmeasured.begin(),
-                                  parsed.unmeasured.end());
+  return FloorNames{
+      .unmeasured = {parsed.unmeasured.begin(), parsed.unmeasured.end()},
+      .racy = {parsed.racy.begin(), parsed.racy.end()}};
+}
+
+int64_t WithoutWraps(int64_t count) {
+  // Measured 2026-12-28 in refold's reports: each such count of one test was
+  // 2^32 less a few thousand to 540 million.
+  constexpr int64_t kWrap = int64_t{1} << 32;
+  int64_t rest = count % kWrap;
+  return rest < kWrap / 2 ? rest : rest - kWrap;
 }
 
 bool NameStandsFor(std::string_view name, std::string_view file) {

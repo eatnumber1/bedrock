@@ -301,6 +301,37 @@ TEST(JudgeDiffCoverageTest, WhatNoTestMeasuresNeedsNoRecord) {
       HasSubstr("seen.cc:5: line has no hit"));
 }
 
+// Two tests ran the branches of the line 5, 0 and -7 times, and one of them
+// each time counted below zero. No proof, and none tried: the report is a text
+// of any length, which is split into strings of any length.
+TEST(JudgeDiffCoverageTest, ACountBelowZeroOfARacyFileIsNoRun) {
+  ASSERT_OK_AND_ASSIGN(CoverageReport report,
+                       ParseCoverageReport("SF:lib/a.cc\nDA:7,9\n"
+                                           "BRDA:7,0,0,8589934597\n"
+                                           "BRDA:7,0,1,4294967296\n"
+                                           "BRDA:7,0,2,4294967289\n"
+                                           "DA:8,5000000000\n"
+                                           "BRDA:8,0,0,4294967289\n"
+                                           "end_of_record\n"));
+  constexpr int kWrapped = 7;
+  constexpr int kOften = 8;
+  ChangedLines changed = {
+      {"lib/a.cc",
+       {{.number = kWrapped, .text = "x"}, {.number = kOften, .text = "y"}}}};
+  for (std::string_view name : {"lib/a.cc", "lib/"}) {
+    EXPECT_THAT(
+        JudgeDiffCoverage(changed, report,
+                          {.prefixes = {"lib/"}, .racy = {std::string(name)}})
+            .report,
+        StartsWith("lib/a.cc:7: branch 0.1 was never taken: x\n"
+                   "lib/a.cc:7: branch 0.2 was never taken: x\n"
+                   "diff_coverage: FAIL: 2 uncovered"));
+  }
+  EXPECT_TRUE(JudgeDiffCoverage(changed, report,
+                                {.prefixes = {"lib/"}, .racy = {"lib/b.cc"}})
+                  .passed);
+}
+
 TEST(JudgeDiffCoverageTest, WithoutAListTheReportNamesNone) {
   EXPECT_EQ(JudgeDiffCoverage({{"dcfs/new.cc", {{.number = 1, .text = "x"}}}},
                               {}, {.prefixes = {"dcfs/"}})

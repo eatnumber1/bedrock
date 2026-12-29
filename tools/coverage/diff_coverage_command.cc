@@ -100,8 +100,10 @@ absl::StatusOr<DiffCoverageVerdict> Check(
   DiffCoverageRules &rules = options.rules;
   if (!options.floor.empty()) {
     ASSIGN_OR_RETURN(std::string floor, read(options.floor));
-    ASSIGN_OR_RETURN(std::vector<std::string> names, UnmeasuredNames(floor));
-    rules.unmeasured.insert(rules.unmeasured.end(), names.begin(), names.end());
+    ASSIGN_OR_RETURN(FloorNames names, NamesInFloor(floor));
+    rules.unmeasured.insert(rules.unmeasured.end(), names.unmeasured.begin(),
+                            names.unmeasured.end());
+    rules.racy = std::move(names.racy);
   }
   if (!rules.exemptions_file.empty()) {
     ASSIGN_OR_RETURN(std::string document, read(rules.exemptions_file));

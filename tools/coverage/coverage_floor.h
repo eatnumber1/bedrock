@@ -2,6 +2,7 @@
 #ifndef BEDROCK_TOOLS_COVERAGE_COVERAGE_FLOOR_H_
 #define BEDROCK_TOOLS_COVERAGE_COVERAGE_FLOOR_H_
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,11 +51,19 @@ absl::StatusOr<CoverageJudgement> JudgeCoverage(std::string_view lcov,
                                                 std::string_view old_floor,
                                                 std::string_view sources);
 
-// The files, and the directories with a `/`, that `floor` names as unmeasured.
-absl::StatusOr<std::vector<std::string>> UnmeasuredNames(
-    std::string_view floor);
+// The files, and the directories with a `/`, that a floor names.
+struct FloorNames {
+  std::vector<std::string> unmeasured;
+  std::vector<std::string> racy;
+};
+absl::StatusOr<FloorNames> NamesInFloor(std::string_view floor);
 
-// Whether `name`, one of them, stands for `file`.
+// How often a branch of a racy file ran, if its count is more than its line's:
+// `count`, the sum over several tests, without the 2^32 that each count below
+// zero added. It may be below zero, for a branch that never ran.
+int64_t WithoutWraps(int64_t count);
+
+// Whether `name`, one of those names, stands for `file`.
 bool NameStandsFor(std::string_view name, std::string_view file);
 
 }  // namespace bedrock
