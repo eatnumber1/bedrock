@@ -646,7 +646,7 @@ proof(
         planted(
             name = "half_the_time",
             src = "//bedrock:syscalls.cc",
-            check = "MayBePollMilliseconds(timeout, asked)",
+            check = "PollPromise::Allows(timeout, asked)",
             library = "//bedrock:syscalls",
             new = "::poll(polled.data(), polled.size(), *timeout_ms / 2)",
             old = "::poll(polled.data(), polled.size(), *timeout_ms)",
@@ -663,7 +663,7 @@ proof(
         planted(
             name = "none_ready_instead_of_an_error",
             src = "//bedrock:syscalls.cc",
-            check = "MayBePollMilliseconds(timeout, count)",
+            check = "PollPromise::Allows(timeout, count)",
             library = "//bedrock:syscalls",
             new = "if (!timeout_ms.ok()) return 0;",
             old = "if (!timeout_ms.ok()) return timeout_ms.status();",
@@ -682,8 +682,6 @@ proof(
     stand_ins = [stand_in(
         library = "//bedrock/poll_proof:poll_timeout_stand_in",
         proved_by = "//bedrock/poll_proof:poll_timeout_proof_test",
-        symbol = "_ZN7bedrock8syscalls16PollMillisecondsEN4absl12lts_20260817" +
-                 "8DurationE",
     )],
     stubs = [
         ":libc_stubs",
@@ -693,10 +691,10 @@ proof(
     deps = [
         ":expect",
         ":libc_calls",
+        "//bedrock:poll_timeout",
         "//bedrock:status",
         "//bedrock:syscalls",
-        "//bedrock/poll_proof:any_answer",
-        "//bedrock/poll_proof:poll_timeout_promise",
+        "//bedrock/proof:promised",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@googletest//:gtest",
@@ -712,10 +710,10 @@ cc_test(
         ":expect",
         ":libc_calls",
         ":poll_timeout_named",
+        "//bedrock:poll_timeout",
         "//bedrock:status",
         "//bedrock:syscalls",
-        "//bedrock/poll_proof:any_answer",
-        "//bedrock/poll_proof:poll_timeout_promise",
+        "//bedrock/proof:promised",
         "//bedrock/proof:proved_test",
         "//bedrock/proof:proved_test_native",
         "@absl//absl/status:statusor",

@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// No proof: crux cannot run RE2, which reads the module, as dcfs's proofs of
+// its parsers have shown. Not tried again for this. A stand-in for RE2 would
+// leave little to prove.
+#include "bedrock/proof/stand_ins.h"
+
+#include <string_view>
+
+#include "absl/status/status_matchers.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace bedrock {
+namespace {
+
+using ::absl_testing::IsOkAndHolds;
+
+TEST(UseStandInsTest, EachUseIsOfTheStandIn) {
+  constexpr std::string_view kModule = R"(%n = type { ptr, ptr }
+
+@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = weak_odr constant %n { ptr @_Z1fi, ptr @"other f" }, align 8
+@table = constant [2 x ptr] [ptr @_Z1fi, ptr @_Z1fii]
+
+define i32 @"other f"(i32 %0) {
+  ret i32 0
+}
+
+declare i32 @_Z1fi(i32)
+
+define i32 @g(i32 %0) personality ptr @_Z1fi {
+  %2 = call i32 @_Z1fi(i32 %0)
+  %3 = call i32 @_Z1fii(i32 %2, ptr @_Z1fi)
+  ret i32 %3
+}
+)";
+  EXPECT_THAT(UseStandIns(kModule), IsOkAndHolds(R"(%n = type { ptr, ptr }
+
+@table = constant [2 x ptr] [ptr @"other f", ptr @_Z1fii]
+
+define i32 @"other f"(i32 %0) {
+  ret i32 0
+}
+
+declare i32 @_Z1fi(i32)
+
+define i32 @g(i32 %0) personality ptr @"other f" {
+  %2 = call i32 @"other f"(i32 %0)
+  %3 = call i32 @_Z1fii(i32 %2, ptr @"other f")
+  ret i32 %3
+}
+)"));
+}
+
+}  // namespace
+}  // namespace bedrock

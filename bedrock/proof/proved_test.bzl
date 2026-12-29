@@ -283,7 +283,6 @@ def proof(
         stubs = _EVERY_PROOF_STUBS + stubs + last,
     )
     stubs = stubs + [one.library for one in stand_ins]
-    replaced = replaced + [one.symbol for one in stand_ins]
     entry = entry_of(test)
     options = struct(
         last = last,

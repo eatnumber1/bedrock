@@ -29,6 +29,7 @@ exports_files(
         "log_buffer.h",
         "mountinfo.cc",
         "poll_timeout.cc",
+        "poll_timeout.h",
         "proc_status.cc",
         "status.cc",
         "subprocess.cc",
@@ -299,6 +300,13 @@ cc_test(
     ],
 )
 
+# What a function promises, written once for its proof and its callers' proofs.
+cc_library(
+    name = "promise",
+    hdrs = ["promise.h"],
+    visibility = ["//visibility:public"],
+)
+
 # The timeout syscalls::poll gives poll(2).
 cc_library(
     name = "poll_timeout",
@@ -306,7 +314,9 @@ cc_library(
     hdrs = ["poll_timeout.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":promise",
         ":ret_check",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
     ],

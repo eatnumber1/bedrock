@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "bedrock/proof/stand_ins.h"
+
+#include <string>
+#include <string_view>
+
+#include "absl/base/no_destructor.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "bedrock/status.h"
+#include "re2/re2.h"
+
+namespace bedrock {
+
+absl::StatusOr<std::string> UseStandIns(std::string_view module) {
+  // The variable StandInFor<...>::kNames, by its mangled name.
+  static const absl::NoDestructor<RE2> kNames(
+      R"re((?m)^@"?_ZN7bedrock10StandInForI.*E6kNamesE"? = .*\{ ptr (@"[^"]+"|@[\w.$-]+), ptr (@"[^"]+"|@[\w.$-]+) \}.*\n)re");
+  static const absl::NoDestructor<RE2> kSymbol(R"re((@"[^"]+"|@[\w.$-]+))re");
+  absl::btree_map<std::string_view, std::string_view> stand_ins;
+  std::string_view real;
+  std::string_view stand_in;
+  for (std::string_view left = module;
+       RE2::FindAndConsume(&left, *kNames, &real, &stand_in);) {
+    stand_ins[real] = stand_in;
+  }
+  if (stand_ins.empty()) return std::string(module);
+
+  std::string changed;
+  absl::btree_set<std::string_view> unused;
+  for (const auto &[name, other] : stand_ins) unused.insert(name);
+  for (std::string_view line : absl::StrSplit(module, '\n')) {
+    std::string whole = absl::StrCat(line, "\n");
+    if (RE2::FullMatch(whole, *kNames)) continue;
+    // The function's own name, before its parameters.
+    bool names_itself =
+        absl::StartsWith(line, "define ") || absl::StartsWith(line, "declare ");
+    std::string_view rest = line;
+    std::string_view symbol;
+    while (RE2::FindAndConsume(&rest, *kSymbol, &symbol)) {
+      auto found = stand_ins.find(symbol);
+      absl::StrAppend(
+          &changed, line.substr(0, line.size() - rest.size() - symbol.size()));
+      if (found == stand_ins.end() || names_itself) {
+        absl::StrAppend(&changed, symbol);
+      } else {
+        absl::StrAppend(&changed, found->second);
+        unused.erase(symbol);
+      }
+      names_itself = false;
+      line = rest;
+    }
+    absl::StrAppend(&changed, line, "\n");
+  }
+  if (!unused.empty()) {
+    return InvalidArgumentErrorBuilder()
+           << "a stand-in for what the proof does not use: "
+           << absl::StrJoin(unused, " ");
+  }
+  changed.pop_back();  // The text ended in a line's end already.
+  return changed;
+}
+
+}  // namespace bedrock

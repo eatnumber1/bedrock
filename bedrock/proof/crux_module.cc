@@ -22,6 +22,7 @@
 #include "bedrock/proof/narrow_integers.h"
 #include "bedrock/proof/planted_proof.h"
 #include "bedrock/proof/stable_names.h"
+#include "bedrock/proof/stand_ins.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/files.h"
@@ -260,6 +261,7 @@ absl::Status MakeCruxModule(const CruxModule &module) {
   ASSIGN_OR_RETURN(std::string prepared, Prepare(module));
   ASSIGN_OR_RETURN(std::string text,
                    OutputOf({module.dis, prepared, "-o", "-"}));
+  ASSIGN_OR_RETURN(text, UseStandIns(text));
   if (!module.ready) text = RewriteForCrux(text, module.rewrites);
   text = RewriteFromLlvm23(ForgetAccessTypes(ForgetLines(text)));
   ASSIGN_OR_RETURN(text, CopyByValueArguments(text));

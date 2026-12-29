@@ -11,36 +11,11 @@ package(
 )
 
 cc_library(
-    name = "poll_timeout_promise",
-    hdrs = ["poll_timeout_promise.h"],
-    deps = [
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/time",
-    ],
-)
-
-cc_library(
-    name = "any_answer",
-    hdrs = ["any_answer.h"],
-    deps = [
-        "//bedrock/proof:proved_test",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/time",
-    ],
-)
-
-cc_library(
     name = "poll_timeout_stand_in",
     srcs = ["proof_only/poll_timeout_stand_in.cc"],
     deps = [
-        ":any_answer",
-        ":poll_timeout_promise",
         "//bedrock:poll_timeout",
-        "//bedrock/proof:crucible",
-        "@absl//absl/status:statusor",
-        "@absl//absl/time",
+        "//bedrock/proof:promised",
     ],
 )
 
@@ -57,12 +32,11 @@ cc_test(
     timeout = "short",
     srcs = ["poll_timeout_test.cc"],
     deps = [
-        ":any_answer",
         ":poll_timeout_named",
         ":poll_timeout_one_answer_named",
-        ":poll_timeout_promise",
         "//bedrock:poll_timeout",
         "//bedrock:status",
+        "//bedrock/proof:promised",
         "//bedrock/proof:proved_test",
         "//bedrock/proof:proved_test_native",
         "@absl//absl/status:statusor",
@@ -79,7 +53,7 @@ proof(
         planted(
             name = "for_ever_is_no_wait",
             src = "//bedrock:poll_timeout.cc",
-            check = "MayBePollMilliseconds(timeout, answer)",
+            check = "kept",
             library = "//bedrock:poll_timeout",
             new = "return 0;",
             old = "return -1;",
@@ -87,7 +61,7 @@ proof(
         planted(
             name = "rounded_up",
             src = "//bedrock:poll_timeout.cc",
-            check = "MayBePollMilliseconds(timeout, answer)",
+            check = "kept",
             library = "//bedrock:poll_timeout",
             new = "absl::ToInt64Milliseconds(timeout) + 1",
             old = "absl::ToInt64Milliseconds(timeout)",
@@ -95,7 +69,7 @@ proof(
         planted(
             name = "the_longest_is_refused",
             src = "//bedrock:poll_timeout.cc",
-            check = "MayBePollMilliseconds(timeout, answer)",
+            check = "kept",
             library = "//bedrock:poll_timeout",
             new = "RET_CHECK_LT",
             old = "RET_CHECK_LE",
@@ -113,10 +87,9 @@ proof(
     stubs = [":duration_text_stub"],
     test = "PollTimeoutTest.AnswersAsPromised",
     deps = [
-        ":any_answer",
-        ":poll_timeout_promise",
         "//bedrock:poll_timeout",
         "//bedrock:status",
+        "//bedrock/proof:promised",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@googletest//:gtest",
@@ -129,7 +102,7 @@ proof(
     errnos = True,
     plants = [planted(
         name = "nearly_a_millisecond_too_little",
-        src = "poll_timeout_promise.h",
+        src = "//bedrock:poll_timeout.h",
         check = "*other == *answer",
         new = "timeout - whole <= absl::Milliseconds(1)",
         old = "timeout - whole < absl::Milliseconds(1)",
@@ -145,10 +118,9 @@ proof(
     stubs = [":duration_text_stub"],
     test = "PollTimeoutTest.IsPromisedOneAnswer",
     deps = [
-        ":any_answer",
-        ":poll_timeout_promise",
         "//bedrock:poll_timeout",
         "//bedrock:status",
+        "//bedrock/proof:promised",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@googletest//:gtest",
