@@ -6,7 +6,7 @@
 
 #include "absl/log/log.h"
 #include "absl/status/status.h"
-#include "absl/strings/str_format.h"
+#include "absl/strings/str_cat.h"
 #include "bedrock/fd_raw.h"
 #include "bedrock/syscalls.h"
 
@@ -64,11 +64,11 @@ BorrowedFd::BorrowedFd(int fd) : fd_(FdAccess::Wrap(fd)) {}
 BorrowedFd::~BorrowedFd() { std::move(fd_).Leak(); }
 
 std::string ProcFdPath(const FileDescriptor &fd) {
-  return absl::StrFormat("/proc/self/fd/%d", FdAccess::Get(fd));
+  return absl::StrCat("/proc/self/fd/", FdAccess::Get(fd));
 }
 
 std::string ProcFdInfoPath(const FileDescriptor &fd) {
-  return absl::StrFormat("/proc/self/fdinfo/%d", FdAccess::Get(fd));
+  return absl::StrCat("/proc/self/fdinfo/", FdAccess::Get(fd));
 }
 
 }  // namespace bedrock
