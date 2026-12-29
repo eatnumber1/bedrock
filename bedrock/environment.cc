@@ -7,13 +7,13 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
-#include "bedrock/syscalls.h"
+#include "bedrock/environment_entries.h"
 
 namespace bedrock {
 
 absl::flat_hash_map<std::string, std::string> ReadEnvironment() {
   absl::flat_hash_map<std::string, std::string> environment;
-  std::vector<std::string> entries = syscalls::environ();
+  std::vector<std::string> entries = EnvironmentEntries();
   for (std::string_view entry : entries) {
     size_t equals = entry.find('=');
     if (equals == std::string_view::npos) continue;

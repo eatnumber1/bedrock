@@ -27,7 +27,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "test/qemu/spawn.h"
 
 namespace dcfs {
