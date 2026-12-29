@@ -17,6 +17,8 @@ PROVED_TEST(PollTimeoutTest, AnswersAsPromised) {
   absl::StatusOr<int> answer =
       Promised<&syscalls::PollMilliseconds>::Check(timeout);
   SOMETIMES(answer.ok() && *answer > 0);
+  // A Duration counts in quarters of a nanosecond.
+  SOMETIMES(absl::ZeroDuration() < timeout && timeout < absl::Nanoseconds(1));
   SOMETIMES(!answer.ok() && timeout > absl::ZeroDuration());
   SOMETIMES(!answer.ok() && timeout < absl::ZeroDuration());
 }
