@@ -8,6 +8,7 @@
 // file.
 #include <fcntl.h>
 #include <linux/dm-ioctl.h>
+#include <linux/fanotify.h>
 #include <linux/fuse.h>
 #include <linux/loop.h>
 #include <linux/mman.h>
@@ -190,6 +191,27 @@ absl::Status CheckCrossMemoryAttach() {
            << read.substr(0, n) << "\"";
   }
   return absl::OkStatus();
+}
+
+// dnotify: fcntl(2) F_NOTIFY attaches and clears a watch on "/" (without
+// CONFIG_DNOTIFY, fcntl_dirnotify in include/linux/dnotify.h returns EINVAL,
+// Linux v7.3-rc7).
+absl::Status CheckDnotify() {
+  ASSIGN_OR_RETURN(dcfs::FileDescriptor dir,
+                   dcfs::syscalls::open("/", O_RDONLY | O_DIRECTORY));
+  RETURN_IF_ERROR(dcfs::syscalls::fcntl<F_NOTIFY>(dir, DN_CREATE));
+  return dcfs::syscalls::fcntl<F_NOTIFY>(dir, 0);
+}
+
+// fanotify: fanotify_init(2) creates a FAN_CLASS_CONTENT group
+// (CONFIG_FANOTIFY; ENOSYS without it) and fanotify_mark(2) accepts
+// FAN_OPEN_PERM (CONFIG_FANOTIFY_ACCESS_PERMISSIONS; EINVAL without it,
+// fs/notify/fanotify/fanotify_user.c:do_fanotify_mark, Linux v7.3-rc7).
+absl::Status CheckFanotify() {
+  ASSIGN_OR_RETURN(dcfs::FileDescriptor group,
+                   dcfs::syscalls::fanotify_init(FAN_CLASS_CONTENT, O_RDONLY));
+  return dcfs::syscalls::fanotify_mark(group, FAN_MARK_ADD, FAN_OPEN_PERM,
+                                       dcfs::DirFd::kCwd, "/");
 }
 
 #ifdef __x86_64__
@@ -476,9 +498,11 @@ constexpr NeedCheck kNeedChecks[] = {
     {.name = "CACHESTAT", .check = CheckCachestat},
     {.name = "COMPACTION", .check = CheckCompaction},
     {.name = "CROSS_MEMORY_ATTACH", .check = CheckCrossMemoryAttach},
+    {.name = "DNOTIFY", .check = CheckDnotify},
     {.name = "FAIL_ALLOC",
      .check = CheckFailAlloc,
      .only_with = "/sys/kernel/debug/failslab"},
+    {.name = "FANOTIFY", .check = CheckFanotify},
     {.name = "FSCRYPT", .check = CheckFscrypt},
     {.name = "FS_VERITY", .check = CheckFsVerity},
     {.name = "FUSE_IO_URING",

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -57,6 +58,12 @@ absl::StatusOr<int>
 WrapInotifyAddWatch(const FileDescriptor &inotify, const BackingFd &target, uint32_t mask) asm(
     "__wrap__ZN7bedrock8syscalls17inotify_add_watchERKNS_14FileDescriptorERKNS"
     "_9BackingFdEj");
+
+absl::Status
+WrapFanotifyMark(const FileDescriptor &fd, unsigned int flags, uint64_t mask, BackingDirFd dirfd, std::optional<std::string_view> pathname) asm(
+    "__wrap__ZN7bedrock8syscalls13fanotify_markERKNS_14FileDescriptorEjmNS_"
+    "12BackingDirFdENSt3__18optionalINS5_17basic_string_viewIcNS5_11char_"
+    "traitsIcEEEEEE");
 
 absl::StatusOr<size_t>
 WrapGetxattr(const BackingFd &fd, std::string_view name, void *value, size_t size) asm(

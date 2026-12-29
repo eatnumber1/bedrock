@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -312,6 +313,14 @@ absl::StatusOr<BackingFd> open_tree(const BackingFd &dirfd,
 // Pinned: BackingCallsFactsTest.InotifyDontFollowWatchesTheLinkNotTheObject
 absl::StatusOr<int> inotify_add_watch(const FileDescriptor &inotify,
                                       const BackingFd &target, uint32_t mask);
+// fanotify_mark(2) of `mask` on `pathname` relative to `dirfd`, or on
+// `dirfd`'s own object when `pathname` is nullopt (unlike inotify_add_watch,
+// the syscall takes a directory descriptor and accepts a null path to mark it
+// directly, fs/notify/fanotify/fanotify_user.c:fanotify_find_path, Linux
+// v7.3-rc7).
+absl::Status fanotify_mark(const FileDescriptor &fd, unsigned int flags,
+                           uint64_t mask, BackingDirFd dirfd,
+                           std::optional<std::string_view> pathname);
 absl::StatusOr<size_t> getxattr(const BackingFd &fd, std::string_view name,
                                 void *value, size_t size);
 absl::StatusOr<size_t> listxattr(const BackingFd &fd, void *list, size_t size);

@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <linux/btrfs.h>
 #include <linux/falloc.h>
+#include <linux/fanotify.h>
 #include <linux/fs.h>
 #include <linux/fuse.h>
 #include <linux/mount.h>
@@ -24,6 +25,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -45,6 +47,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -694,6 +697,33 @@ TEST_F(BackingNewCallsTest, InotifyAddWatchWatchesTheObjectOfTheDescriptor) {
   EXPECT_EQ(event.mask, static_cast<uint32_t>(IN_CREATE));
   EXPECT_EQ(got, sizeof event + event.len);
   EXPECT_STREQ(std::span(buf).subspan(sizeof event).data(), "made");
+
+  // syscalls::fanotify_mark on BackingDirFd marks a path relative to `dir_`,
+  // marks `dir_` directly with nullopt, and reports ENOENT on
+  // BackingDirFd::kCwd with a missing path
+  // (fs/notify/fanotify/fanotify_user.c:fanotify_find_path, Linux v7.3-rc7).
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fanotify,
+      syscalls::fanotify_init(FAN_CLASS_NOTIF | FAN_NONBLOCK, O_RDONLY));
+  ASSERT_THAT(syscalls::fanotify_mark(fanotify, FAN_MARK_ADD, FAN_OPEN,
+                                      BackingDirFd(dir_), "made"),
+              IsOk());
+  ASSERT_THAT(syscalls::openat(BackingDirFd(dir_), "made", O_RDONLY), IsOk());
+  struct fanotify_event_metadata fan_event = {};
+  ASSERT_OK_AND_ASSIGN(size_t fan_got,
+                       BackingRead(fanotify, &fan_event, sizeof(fan_event)));
+  ASSERT_EQ(fan_got, sizeof(fan_event));
+  EXPECT_NE(fan_event.mask & FAN_OPEN, 0u);
+  ASSERT_GE(fan_event.fd, 0);
+  ASSERT_THAT(AdoptInheritedDescriptor(fan_event.fd), IsOk());
+  EXPECT_THAT(syscalls::fanotify_mark(fanotify, FAN_MARK_ADD, FAN_OPEN,
+                                      BackingDirFd(dir_), std::nullopt),
+              IsOk());
+  EXPECT_EQ(
+      StatusToErrno(syscalls::fanotify_mark(
+          fanotify, FAN_MARK_ADD, FAN_OPEN, BackingDirFd::kCwd,
+          "/no/such/path")),
+      ENOENT);
 }
 
 // The kernel's FUSE passthrough registration (fs/fuse/backing.c:

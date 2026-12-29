@@ -27,6 +27,7 @@
 #include <bits/types/sigset_t.h>
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <linux/fanotify.h>
 #include <linux/limits.h>
 #include <linux/mount.h>
 #include <linux/openat2.h>
@@ -152,6 +153,9 @@ PROOF(SyscallsProofTest, Descriptors) {
                    CallOf(Libc::kPidfdGetfd, fd.number, number, 0));
   ExpectDescriptor(syscalls::inotify_init1(flags),
                    CallOf(Libc::kInotifyInit1, flags | O_CLOEXEC));
+  ExpectDescriptor(
+      syscalls::fanotify_init(unsigned_flags, number),
+      CallOf(Libc::kFanotifyInit, flags | FAN_CLOEXEC, number | O_CLOEXEC));
   ExpectDescriptor(syscalls::eventfd(number),
                    CallOf(Libc::kEventfd, number, O_CLOEXEC | O_NONBLOCK));
 }
@@ -213,6 +217,8 @@ PROOF(SyscallsProofTest, ChangesByDescriptor) {
              CallOf(Libc::kFcntl, fd.number, F_SETLEASE, number));
   ExpectDone(syscalls::fcntl<F_SETSIG>(fd.get(), number),
              CallOf(Libc::kFcntl, fd.number, F_SETSIG, number));
+  ExpectDone(syscalls::fcntl<F_NOTIFY>(fd.get(), unsigned_flags),
+             CallOf(Libc::kFcntl, fd.number, F_NOTIFY, number));
 }
 
 PROOF(SyscallsProofTest, ChangesByName) {
@@ -288,6 +294,12 @@ PROOF(SyscallsProofTest, ChangesByName) {
              CallOf(Libc::kQuotactl, flags, path.text(), 1, &data));
   ExpectDone(syscalls::quotactl(flags, std::nullopt, 1, &data),
              CallOf(Libc::kQuotactl, flags, 0, 1, &data));
+  ExpectDone(syscalls::fanotify_mark(fd.get(), unsigned_flags, number,
+                                     other.get(), path.view()),
+             CallOf(Libc::kFanotifyMark, at, flags, number, to, path.text()));
+  ExpectDone(syscalls::fanotify_mark(fd.get(), unsigned_flags, number,
+                                     DirFd::kCwd, std::nullopt),
+             CallOf(Libc::kFanotifyMark, at, flags, number, AT_FDCWD, 0));
   struct mount_attr attributes = {};
   attributes.attr_set = number;
   attributes.attr_clr = ~number;
