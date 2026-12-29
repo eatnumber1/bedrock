@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -180,17 +181,43 @@ void CountRunProgram(std::string_view operation) {
       kPrograms);
 }
 
+std::vector<std::string> Blocks(size_t bytes) {
+  // chosen: as many as malloc's list of free blocks for a thread has.
+  constexpr size_t kBlocks = 7;
+  return {kBlocks, std::string(bytes, 'x')};
+}
+
+// Large blocks, which malloc maps, or small ones where others were freed.
+void CountBlocks(std::string_view operation) {
+  constexpr size_t kLarge = 200000;
+  constexpr size_t kSmall = 1000;
+  constexpr size_t kFreed = 500;
+  size_t bytes = operation == "hold_large" ? kLarge : kSmall;
+  Blocks(kSmall);
+  std::optional<std::vector<std::string>> held;
+  auto hold = [&](uint64_t /*i*/) {
+    held.emplace(Blocks(bytes));
+    // These are freed, so they are not held.
+    Blocks(kFreed);
+  };
+  CountHeld(operation, [&] { Counted(hold, 1); });
+}
+
 TEST(InstructionCountsTest, EachOperationHasItsNumber) {
-  constexpr std::array<std::string_view, 12> kOperations = {
+  constexpr std::array<std::string_view, 14> kOperations = {
       "errno",      "map_add",        "map_find",      "map_take",
       "dirent",     "proc_status",    "sqlite_row",    "read_file",
-      "write_file", "list_directory", "sqlite_commit", "run_program"};
+      "write_file", "list_directory", "sqlite_commit", "run_program",
+      "hold_large", "hold_small"};
+  constexpr std::array<std::string_view, 2> kHeld = {"hold_large",
+                                                     "hold_small"};
   ExpectPinnedInstructions(
       {.names = kOperations,
        .code = {.loop_entry = "void bedrock::(anonymous namespace)::Counted<",
                 .test_only = {},
                 .trampolines = {},
-                .hooks = {}}},
+                .hooks = {}},
+       .held = kHeld},
       [](std::string_view operation) {
         if (operation == "errno") {
           CountErrno(operation);
@@ -200,6 +227,8 @@ TEST(InstructionCountsTest, EachOperationHasItsNumber) {
           CountProcStatus(operation);
         } else if (operation == "sqlite_row") {
           CountSqlite(operation);
+        } else if (operation.starts_with("hold_")) {
+          CountBlocks(operation);
         } else if (operation == "run_program") {
           CountRunProgram(operation);
         } else if (operation.starts_with("map_")) {

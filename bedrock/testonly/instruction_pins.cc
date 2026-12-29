@@ -131,6 +131,7 @@ class DumpReader {
       callee_ = std::string(line.substr(kCalleePrefix.size()));
     } else if (absl::StartsWith(line, kCallsPrefix)) {
       after_call_ = true;
+      return ReadCalls(line);
     } else if (IsCostLine(line)) {
       return ReadCost(line);
     }
@@ -152,6 +153,29 @@ class DumpReader {
   }
 
  private:
+  // `calls=COUNT TARGET`. A block from the heap is a call of one of the
+  // allocator's functions that comes from none of them.
+  absl::Status ReadCalls(std::string_view line) {
+    std::string_view count = line.substr(kCallsPrefix.size());
+    uint64_t calls = 0;
+    if (!absl::SimpleAtoi(count.substr(0, count.find(' ')), &calls)) {
+      return InvalidArgumentErrorBuilder() << "bad calls: " << line;
+    }
+    if (IsAllocator(callee_) && !IsAllocator(function_)) {
+      profile_.allocations += calls;
+    }
+    return absl::OkStatus();
+  }
+
+  static bool IsAllocator(std::string_view function) {
+    constexpr std::array<std::string_view, 7> kFunctions = {
+        "_mid_memalign", "aligned_alloc",  "calloc", "malloc",
+        "memalign",      "posix_memalign", "realloc"};
+    // A copy that the compiler made of one has a suffix: `NAME.isra.0`.
+    return absl::c_linear_search(kFunctions,
+                                 function.substr(0, function.find('.')));
+  }
+
   absl::Status ReadCost(std::string_view line) {
     uint64_t cost = 0;
     if (!CostOf(line, cost)) {
@@ -297,26 +321,43 @@ std::string MovedFunctions(const Pin &pin, const OperationProfile &run) {
   return lines;
 }
 
-uint64_t CountOf(const SystemCalls &calls, const std::string &call) {
-  auto at = calls.find(call);
-  return at == calls.end() ? 0 : at->second;
+uint64_t CountOf(const ExactCounts &counts, const std::string &name) {
+  auto at = counts.find(name);
+  return at == counts.end() ? 0 : at->second;
 }
 
-// The report of each system call that `run` does not make as often as `pin`
-// says; empty if there is none.
-std::string MovedSystemCalls(const Pin &pin, const OperationProfile &run) {
-  SystemCalls all = pin.system_calls;
-  all.insert(run.system_calls.begin(), run.system_calls.end());
+bool AbovePolicy(uint64_t counted, uint64_t pinned) {
+  return counted * kPercentBase >
+         pinned * (kPercentBase + kInstructionPolicyPercent);
+}
+
+bool BelowPolicy(uint64_t counted, uint64_t pinned) {
+  return counted * kPercentBase <
+         pinned * (kPercentBase - kInstructionPolicyPercent);
+}
+
+// Whether `counted` holds to the pin of `name`. malloc rounds a block up when
+// it would leave too little of the free one that it takes, and which are free
+// is up to what ran before. So the bytes held get the margin of instructions.
+bool Holds(std::string_view name, uint64_t counted, uint64_t pinned) {
+  if (name != kHeldBytes) return counted == pinned;
+  return !AbovePolicy(counted, pinned) && !BelowPolicy(counted, pinned);
+}
+
+// The report of each count of `run` that is not as `pin` says; empty if there
+// is none.
+std::string MovedCounts(const Pin &pin, const OperationProfile &run) {
+  ExactCounts all = pin.exact;
+  all.insert(run.exact.begin(), run.exact.end());
   std::string moved;
-  for (const auto &[call, count] : all) {
-    uint64_t pinned = CountOf(pin.system_calls, call);
-    uint64_t counted = CountOf(run.system_calls, call);
-    if (counted == pinned) continue;
-    absl::StrAppend(&moved, "\n    ", call, ": ", counted,
-                    " calls against the pin of ", pinned,
-                    counted > pinned
-                        ? ", more: explain the added calls or remove them"
-                        : ", fewer: lower the pin to keep the gain");
+  for (const auto &[name, count] : all) {
+    uint64_t pinned = CountOf(pin.exact, name);
+    uint64_t counted = CountOf(run.exact, name);
+    if (Holds(name, counted, pinned)) continue;
+    absl::StrAppend(
+        &moved, "\n    ", name, ": ", counted, " against the pin of ", pinned,
+        counted > pinned ? ", more: explain the rise or remove it"
+                         : ", fewer: lower the pin to keep the gain");
   }
   return moved;
 }
@@ -328,10 +369,8 @@ std::optional<std::string> JudgeInstructions(const std::string &name,
                                              const OperationProfile &run) {
   uint64_t pinned = pin.served;
   uint64_t counted = run.served;
-  bool above = counted * kPercentBase >
-               pinned * (kPercentBase + kInstructionPolicyPercent);
-  bool below = counted * kPercentBase <
-               pinned * (kPercentBase - kInstructionPolicyPercent);
+  bool above = AbovePolicy(counted, pinned);
+  bool below = BelowPolicy(counted, pinned);
   if (!above && !below) return std::nullopt;
   return absl::StrCat(name, ": ", counted, " instructions against the pin of ",
                       pinned, " (", Percent(counted, pinned), "), more than ",
@@ -349,10 +388,10 @@ std::optional<std::string> JudgeInstructions(const std::string &name,
 std::optional<std::string> Judge(const std::string &name, const Pin &pin,
                                  const OperationProfile &run) {
   std::optional<std::string> report = JudgeInstructions(name, pin, run);
-  std::string calls = MovedSystemCalls(pin, run);
-  if (calls.empty()) return report;
+  std::string counts = MovedCounts(pin, run);
+  if (counts.empty()) return report;
   return absl::StrCat(report.has_value() ? *report + "\n" : "", name,
-                      ": other system calls", calls);
+                      ": other calls", counts);
 }
 
 // The name of the system call that starts in `record`, what the log has after a
@@ -370,14 +409,14 @@ std::string_view StartedCall(std::string_view record) {
 
 }  // namespace
 
-SystemCalls SystemCallsInLog(std::string_view log) {
+ExactCounts SystemCallsInLog(std::string_view log) {
   constexpr std::array<std::string_view, 6> kLeftOut = {
       // The heap's growth, page by page from an address that varies: in refold,
       // 3 of 20 runs of a test had one more.
       "brk",
       // Only under valgrind, which hides the vDSO.
       "clock_getres", "clock_gettime", "getcpu", "gettimeofday", "time"};
-  SystemCalls calls;
+  ExactCounts calls;
   log.remove_prefix(std::min(log.find(kTracedCall), log.size()));
   for (std::string_view record : absl::StrSplit(log, kTracedCall)) {
     std::string_view call = StartedCall(record);
@@ -414,7 +453,7 @@ absl::Status ReadOperationRow(std::string_view line,
   if (name.second.empty()) {
     pin.served = count;
   } else {
-    pin.system_calls[name.second] = count;
+    pin.exact[name.second] = count;
   }
   return absl::OkStatus();
 }
@@ -462,14 +501,14 @@ std::string RenderPins(
     auto run = measured.find(name);
     if (run == measured.end()) continue;
     Pin right = {.served = run->second.served,
-                 .system_calls = run->second.system_calls,
+                 .exact = run->second.exact,
                  .top = Top(run->second.self)};
     auto pin = pins.find(name);
     if (pin != pins.end() && !Judge(run->first, pin->second, run->second)) {
       right = pin->second;
     }
     absl::StrAppend(&operations, kOperationRow, name, " ", right.served, "\n");
-    for (const auto &[call, count] : right.system_calls) {
+    for (const auto &[call, count] : right.exact) {
       absl::StrAppend(&operations, kOperationRow, name,
                       std::string_view(&kCallSeparator, 1), call, " ", count,
                       "\n");

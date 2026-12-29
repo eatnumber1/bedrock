@@ -236,6 +236,11 @@ call, `op/read_file:read 2000` for one. Those numbers have no margin: one call
 more fails, and so does one fewer. Reading the clock does not count, since it is
 a system call only under valgrind, and neither does `brk`, which varies.
 
+`op/read_file:allocations` is how often it gets memory from the heap, just as
+exactly. `CountHeld` instead of `CountInstructions` also holds the bytes that an
+operation leaves in use, `held_bytes`: of 100 requests that wait, say. They have
+the margin of instructions, since malloc rounds some blocks up.
+
 ### Two C++ types of one name
 
 If two types that are linked together have one name, the linker keeps the code

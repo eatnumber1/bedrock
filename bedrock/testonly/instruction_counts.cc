@@ -1,21 +1,27 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "bedrock/testonly/instruction_counts.h"
 
+#include <malloc.h>
+
 // include-cleaner looks for WIFEXITED in <stdlib.h>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdlib.h>
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
+#include "absl/log/check.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/environment.h"
@@ -44,6 +50,10 @@ constexpr std::string_view kOperation = "COUNTED_OPERATION";
 constexpr std::string_view kPins = "INSTRUCTION_PINS";
 constexpr std::string_view kValgrind = "VALGRIND";
 constexpr std::string_view kCallgrind = "VALGRIND_TOOL";
+// What glibc reads as it starts, and a value of it: no lists of free blocks for
+// each thread.
+constexpr std::string_view kTunables = "GLIBC_TUNABLES";
+constexpr std::string_view kNoThreadCache = "glibc.malloc.tcache_count=0";
 
 // The CPU that valgrind shows the program: it answers cpuid itself, the same on
 // every host that has AVX2. glibc picks its string functions by it.
@@ -58,7 +68,8 @@ constexpr std::string_view kHeader =
     "# test fails when one is more than kInstructionPolicyPercent above or\n"
     "# below its number. The `fn/` rows are the functions with the most\n"
     "# instructions of their own, to say what moved. An operation makes\n"
-    "# exactly the system calls that have a row `op/NAME:CALL`.\n"
+    "# exactly the system calls that have a row `op/NAME:CALL`, and gets\n"
+    "# memory from the heap `op/NAME:allocations` times.\n"
     "# shrink-only: count prefix=op/\n"
     "# op/NAME COUNT, fn/NAME<TAB>COUNT<TAB>FUNCTION\n";
 
@@ -79,10 +90,16 @@ absl::StatusOr<std::string> ReadLogs(const std::string &directory) {
   return logs;
 }
 
+// What the heap's users have of it, large blocks too, which malloc maps.
+size_t HeapInUse() {
+  struct mallinfo2 heap = mallinfo2();
+  return heap.uordblks + heap.hblkhd;
+}
+
 // Has valgrind run this test for `operation`, and reads what it counted.
 absl::StatusOr<OperationProfile> Count(const Environment &environment,
                                        std::string_view operation,
-                                       const CountedCode &code) {
+                                       const CountedOperations &operations) {
   const std::string &valgrind = environment.at(kValgrind);
   const std::string &callgrind = environment.at(kCallgrind);
   std::string directory =
@@ -104,6 +121,8 @@ absl::StatusOr<OperationProfile> Count(const Environment &environment,
       {"VALGRIND_LIB", callgrind.substr(0, callgrind.rfind('/'))},
       {std::string(kOperation), std::string(operation)},
       {"TEST_TMPDIR", directory}};
+  bool held = absl::c_linear_search(operations.held, operation);
+  if (held) variables.emplace_back(kTunables, kNoThreadCache);
   ASSIGN_OR_RETURN(ProgramRun run, RunProgram(valgrind, argv, Capture::kOutput,
                                               {.environment = variables,
                                                .replace_environment = true}));
@@ -117,9 +136,18 @@ absl::StatusOr<OperationProfile> Count(const Environment &environment,
   // CountInstructions's dump. The one without a number is of the rest.
   ASSIGN_OR_RETURN(std::string dump,
                    ReadFileToString(absl::StrCat(directory, "/counted.1")));
-  ASSIGN_OR_RETURN(OperationProfile profile, ParseCallgrindDump(dump, code));
+  ASSIGN_OR_RETURN(OperationProfile profile,
+                   ParseCallgrindDump(dump, operations.code));
   RETURN_IF_ERROR(log.status());
-  profile.system_calls = SystemCallsInLog(*log);
+  profile.exact = SystemCallsInLog(*log);
+  if (operations.allocations && profile.allocations > 0) {
+    profile.exact[kAllocations] = profile.allocations;
+  }
+  if (held) {
+    ASSIGN_OR_RETURN(std::string bytes, ReadFileToString(absl::StrCat(
+                                            directory, "/", kHeldBytes)));
+    CHECK(absl::SimpleAtoi(bytes, &profile.exact[kHeldBytes])) << bytes;
+  }
   return profile;
 }
 
@@ -135,6 +163,19 @@ void CountInstructions(std::string_view operation,
   CALLGRIND_DUMP_STATS_AT(name.c_str());
   VALGRIND_CLO_CHANGE("--trace-syscalls=no");
   // NOLINTEND(cppcoreguidelines-pro-type-cstyle-cast)
+}
+
+void CountHeld(std::string_view operation, absl::FunctionRef<void()> counted) {
+  ASSERT_EQ(ReadEnvironment()[kTunables], kNoThreadCache)
+      << operation << " is not in CountedOperations::held";
+  size_t before = HeapInUse();
+  CountInstructions(operation, counted);
+  size_t after = HeapInUse();
+  ASSERT_GE(after, before);
+  ASSERT_THAT(
+      WriteStringToFile(absl::StrCat(::testing::TempDir(), "/", kHeldBytes),
+                        absl::StrCat(after - before)),
+      IsOk());
 }
 
 void ExpectPinnedInstructions(const CountedOperations &operations,
@@ -153,7 +194,7 @@ void ExpectPinnedInstructions(const CountedOperations &operations,
   absl::btree_map<std::string, OperationProfile> measured;
   for (std::string_view operation : operations.names) {
     absl::StatusOr<OperationProfile> profile =
-        Count(environment, operation, operations.code);
+        Count(environment, operation, operations);
     ASSERT_TRUE(profile.ok()) << operation << ": " << profile.status();
     ASSERT_EQ(profile->name, operation);
     EXPECT_THAT(profile->unexpected, IsEmpty())
