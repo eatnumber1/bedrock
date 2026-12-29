@@ -136,6 +136,13 @@ void ForgetLinesOfLine(std::string &line) {
   // template too: where two then have one name, llvm-as refuses the module.
   static const absl::NoDestructor<RE2> kLambda(
       R"re(\(lambda at [^:)]+:([0-9]+:[0-9]+)\))re");
+  // Where the assembler of a function stands, for an error of the assembler.
+  static const absl::NoDestructor<RE2> kAssembler(R"(, !srcloc ![0-9]+)");
+  // __FILE__ of a source that the build made, with a hash of the settings.
+  static const absl::NoDestructor<RE2> kSettings(
+      R"((bazel-out/[a-z0-9_-]+-ST-)[0-9a-f]{12}/)");
+  RE2::GlobalReplace(&line, *kAssembler, "");
+  RE2::GlobalReplace(&line, *kSettings, R"(\1111111111111/)");
   RE2::GlobalReplace(&line, *kSourceLocation, R"(\11111, i32 11 })");
   RE2::GlobalReplace(&line, *kLogMessage, R"(\11111\2)");
   std::string made = line;
