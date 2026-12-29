@@ -20,8 +20,7 @@ namespace bedrock {
 // - What F changes besides, a global or what an argument points to, the
 //   stand-in leaves as it is.
 // - A global that F reads has its first value in the proof.
-// - The proof is of the arguments that AnyOf gives (promised.h), and a caller
-//   may give another.
+// - The proof is of errors without a text, and a caller may give one with it.
 template <auto function>
 struct Promise;
 
