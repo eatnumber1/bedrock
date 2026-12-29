@@ -165,6 +165,7 @@ cc_test(
         "@z3_prebuilt//:all",
     ],
     local_defines = ['Z3_PATH=\\"$(rootpath %s)\\"' % Z3],
+    shard_count = 8,
     target_compatible_with = TARGETS,
     deps = [
         ":check",
@@ -547,6 +548,7 @@ cc_test(
         "@z3_prebuilt//:all",
     ],
     local_defines = ['Z3_PATH=\\"$(rootpath %s)\\"' % Z3],
+    shard_count = 14,
     target_compatible_with = TARGETS,
     deps = [
         ":check",
