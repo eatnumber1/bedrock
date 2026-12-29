@@ -23,6 +23,10 @@ and not, as a StatusOr is, through memory, unless it is in line in a header: of
 one that the linker may replace, LLVM learns nothing. The output groups `roots`
 and `all` are the two, for replaced_names below.
 
+The objects of the sources `left_out`, by their names without an ending, are not
+in the module: those of assembly, which has no bitcode. What they define is then
+only declared.
+
 Without `asserts` all is compiled as a release is, with NDEBUG. `flags` are more
 of the compiler's, for all of it.
 """
@@ -128,6 +132,15 @@ def _link_only_needed(ctx, objects, overrides, out):
 
 def _bitcode_impl(ctx):
     objects = _objects(ctx.attr.dep[0])
+    stems = {object: object.basename.split(".")[0] for object in objects}
+    for stem in ctx.attr.left_out:
+        if stem not in stems.values():
+            fail("no object of %s in %s" % (stem, ctx.attr.dep[0].label))
+    objects = [
+        object
+        for object in objects
+        if stems[object] not in ctx.attr.left_out
+    ]
     overrides = _own_objects(ctx.attr.overrides)
     out = ctx.actions.declare_file(ctx.label.name + ".bc")
     parts = {}
@@ -150,6 +163,7 @@ bitcode = rule(
             cfg = _bitcode_transition,
         ),
         "only_needed": attr.bool(),
+        "left_out": attr.string_list(),
         "not_inlined": attr.string_list(),
         "last": attr.label_list(
             providers = [CcInfo],

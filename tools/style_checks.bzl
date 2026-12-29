@@ -506,7 +506,7 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
         ccs = [f for f in r.get("srcs") or [] if f.endswith(".cc")]
         hs = [f for f in r.get("hdrs") or [] if f.endswith(".h")]
         label = "//%s:%s" % (native.package_name(), r["name"])
-        literal = (".cc", ".h", ".c")
+        literal = (".cc", ".h", ".c", ".S")
         if [f for f in r.get("srcs") or [] if not f.endswith(literal)]:
             # A generated source has no name here: any output of the target.
             expected.append(label + " *")

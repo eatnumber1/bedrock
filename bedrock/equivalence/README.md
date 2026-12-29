@@ -21,6 +21,11 @@ equivalence_test(
 
 `samples/` has a small example of most of what is below.
 
+A library may have parts in assembly, for which there is no such language.
+`program_text(..., assembly = ["fast_loop"])` leaves out `fast_loop.S`, and what
+it defines is then a function outside of the library: the proof has it that both
+versions call it alike. Compare the two files themselves for the rest.
+
 Only what the entries may come to is read. What the comparison does not know in
 other functions does no harm.
 
