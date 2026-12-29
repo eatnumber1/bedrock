@@ -26,9 +26,11 @@ bool IsPromise(std::string_view path, std::string_view label) {
 }
 
 // Whether the promises of the target that `call` makes are proved, or it can
-// have none for others.
+// have none for others: it is a test, or a library without a header.
 bool IsProved(const StarlarkNode &file, const StarlarkNode &call) {
   return CalledName(call) == "cc_test" ||
+         (CalledName(call) == "cc_library" &&
+          KeywordArgument(call, "hdrs") == nullptr) ||
          absl::c_any_of(CallsOf(file, "promises_here"),
                         [&](const StarlarkNode *absl_nonnull proofs) {
                           return proofs->line > call.line;
