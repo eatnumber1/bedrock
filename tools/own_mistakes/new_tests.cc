@@ -1070,6 +1070,9 @@ class Range {
                "--remote_download_regex=/test\\.log$",
                // A shard has its log elsewhere.
                "--test_sharding_strategy=disabled",
+               // With a limit of its own, a run must not write to the shared
+               // test cache; dircachefs's tools/bazel refuses it without this.
+               "--nocache_test_results",
                absl::StrCat("--runs_per_test=", LastRun(mistakes)),
                absl::StrCat("--test_timeout=", LimitOf(users, kind))});
     // What the switches read (switched_mistakes.cc).
