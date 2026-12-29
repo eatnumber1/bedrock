@@ -2257,8 +2257,20 @@ TermRef Runner::IsNotNull(TermRef address) {
     TermRef size = terms_.Constant(kAddress, variable->size);
     return terms_.Not(terms_.Less(Op::kUnsignedLess, size, variable->offset));
   }
-  if (address->name.starts_with('@') && !program_.MayBeNull(address->name)) {
-    return terms_.Bool(true);
+  std::span<const TermRef> parts = address->arguments;
+  if (address->op != Op::kLinear) parts = std::span(&address, 1);
+  for (TermRef part : parts) {
+    if (!part->name.starts_with('@') || program_.MayBeNull(part->name)) {
+      continue;
+    }
+    if (part == address) return terms_.Bool(true);
+    // The programs that have it have it as large.
+    const GlobalPlace *place = program_.FindAddress(kNow, part->name);
+    if (place == nullptr || place->global == nullptr) continue;
+    TermRef size =
+        terms_.Constant(kAddress, SizeOf(Known(place->global->type)));
+    return terms_.Not(
+        terms_.Less(Op::kUnsignedLess, size, terms_.Subtract(address, part)));
   }
   return terms_.Not(terms_.Equal(address, terms_.Constant(address->width, 0)));
 }

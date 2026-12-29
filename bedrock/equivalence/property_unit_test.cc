@@ -503,6 +503,23 @@ TEST(PropertyTest, OnlyAWeakGlobalMayBeNull) {
   EXPECT_THAT(FailuresOf(report), HasSubstr("something nonnull"));
 }
 
+// Nor may what is behind its last byte, but nothing further is known.
+TEST(PropertyTest, NoByteOfAGlobalIsAtNull) {
+  auto gives = [](int64_t offset) {
+    return ProveText(
+        Around(absl::StrCat("  %r = getelementptr i8, ptr @global, i64 ",
+                            offset, "\n  call void @given(ptr %r)\n"),
+               "", "  %c = icmp eq i64 %n, %n\n"),
+        "true f");
+  };
+  ASSERT_OK_AND_ASSIGN(Report report, gives(4));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  for (int64_t offset : {5, -1}) {
+    ASSERT_OK_AND_ASSIGN(report, gives(offset));
+    EXPECT_THAT(FailuresOf(report), HasSubstr("something nonnull")) << offset;
+  }
+}
+
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     All, SaidTest,
