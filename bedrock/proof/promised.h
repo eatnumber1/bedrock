@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The proof of a function's Promise, and the stand-in made of it.
+#ifndef BEDROCK_PROOF_PROMISED_H_
+#define BEDROCK_PROOF_PROMISED_H_
+
+#include <cstdint>
+#include <tuple>
+#include <type_traits>
+
+#include "absl/base/nullability.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/time/time.h"
+#include "bedrock/promise.h"
+#include "bedrock/proof/crucible.h"
+#include "bedrock/proof/proved_test.h"
+#include "gtest/gtest.h"
+
+namespace bedrock {
+
+// AnyOf<T>::Make(name) is any value of T. It must be able to give each one, or
+// say here which not: a proof is of those that it gives, and a stand-in answers
+// with no other. A type that is not here needs a specialization.
+template <typename T>
+struct AnyOf;
+
+template <>
+struct AnyOf<int> {
+  static int Make(const void *absl_nonnull name) {
+    return static_cast<int>(Any32(name));
+  }
+};
+
+// Any whole number of nanoseconds, and both infinite ones. Not the quarters of
+// a nanosecond that a Duration can also have.
+template <>
+struct AnyOf<absl::Duration> {
+  static absl::Duration Make(const void *absl_nonnull name) {
+    // By definition: 10^9.
+    constexpr uint32_t kNanosecondsInSecond = 1'000'000'000;
+    if (Either("infinite")) {
+      return Either("negative") ? -absl::InfiniteDuration()
+                                : absl::InfiniteDuration();
+    }
+    return absl::Seconds(static_cast<int64_t>(Any64(name))) +
+           absl::Nanoseconds(
+               Any32UpTo("nanoseconds", kNanosecondsInSecond - 1));
+  }
+};
+
+// An error of any code of Abseil's, never OK. Not one with a text, a payload or
+// an errno.
+struct AnyError {
+  static absl::Status Make() {
+    constexpr auto kLastCode =
+        static_cast<uint32_t>(absl::StatusCode::kUnauthenticated);
+    // The likely one by a choice of its own, for the few values of gtest's run.
+    auto code = Either("internal") ? absl::StatusCode::kInternal
+                                   : static_cast<absl::StatusCode>(
+                                         1 + Any32UpTo("code", kLastCode - 1));
+    return {code, ""};
+  }
+};
+
+template <typename T>
+struct AnyOf<absl::StatusOr<T>> {
+  static absl::StatusOr<T> Make(const void *absl_nonnull name) {
+    if (Either("an error")) return AnyError::Make();
+    return AnyOf<T>::Make(name);
+  }
+};
+
+template <typename Type, auto function>
+struct PromisedOfType;
+template <typename Answer, typename... Arguments, auto function>
+struct PromisedOfType<Answer(Arguments...), function> {
+  // The body of a PROVED_TEST: `function` keeps its promise, whatever it is
+  // given. Its check is "kept". The answer is what it gave, to look at further.
+  static Answer Check(const std::remove_cvref_t<Arguments> &...arguments) {
+    Answer answer = function(arguments...);
+    bool kept = Promise<function>::Allows(arguments..., answer);
+    EXPECT_TRUE(kept);
+    return answer;
+  }
+  static void Check()
+    requires(sizeof...(Arguments) > 0)
+  {
+    std::apply(
+        [](const auto &...arguments) { Check(arguments...); },
+        std::tuple{AnyOf<std::remove_cvref_t<Arguments>>::Make("argument")...});
+  }
+
+  // Any answer that the promise allows.
+  static Answer StandIn(Arguments... arguments) {
+    Answer answer = AnyOf<Answer>::Make("answer");
+    CrucibleAssume(
+        static_cast<uint8_t>(Promise<function>::Allows(arguments..., answer)),
+        __FILE__, 0);
+    return answer;
+  }
+};
+
+template <auto function>
+using Promised =
+    PromisedOfType<std::remove_pointer_t<decltype(function)>, function>;
+
+// A library of a proof's `stand_ins` has, for each function,
+//
+//   template struct bedrock::StandInFor<&F>;
+//
+// The program that makes crux's module finds the two names in it, and puts the
+// second in place of the first (stand_ins.h).
+template <auto function>
+struct StandInFor {
+  struct Names {
+    const void *absl_nonnull real;
+    const void *absl_nonnull stand_in;
+  };
+  static const Names kNames;
+};
+template <auto function>
+const StandInFor<function>::Names StandInFor<function>::kNames = {
+    .real = reinterpret_cast<const void *>(function),
+    .stand_in = reinterpret_cast<const void *>(&Promised<function>::StandIn)};
+
+}  // namespace bedrock
+
+#endif  // BEDROCK_PROOF_PROMISED_H_

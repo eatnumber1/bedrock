@@ -127,6 +127,19 @@ TEST(MakeCruxModuleTest, TwoTypesThatGetOneNameAreRefused) {
               StatusIs(absl::StatusCode::kInternal, HasSubstr("llvm-as")));
 }
 
+// No proof: crux cannot run RE2, which finds the stand-in. Not tried again here
+// (stand_ins_test.cc).
+TEST(MakeCruxModuleTest, AStandInThatNothingUsesIsRefused) {
+  constexpr std::string_view kModule =
+      "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant { ptr, ptr } "
+      "{ ptr @_Z1fi, ptr @other }\n"
+      "declare i32 @_Z1fi(i32)\n"
+      "define i32 @other(i32 %0) {\n  ret i32 %0\n}\n";
+  EXPECT_THAT(Made("unused", kModule),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("does not use: @_Z1fi")));
+}
+
 // No proof, none tried: it is about what LLVM's own programs write.
 TEST(TurnMistakeOnTest, TheModuleHasTheMistakeOn) {
   constexpr std::string_view kSwitch =

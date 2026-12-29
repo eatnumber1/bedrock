@@ -5,22 +5,20 @@ def _name(label):
     # Without the @@ of the main repository.
     return str(label).removeprefix("@@") if not label.repo_name else str(label)
 
-def stand_in(library, symbol, proved_by = None, trusted = None):
-    """A stub of `proof` for a function of ours, made from what it promises.
+def stand_in(library, proved_by = None, trusted = None):
+    """What `proof` has in place of functions of ours, made of their promises.
 
-    `library` defines the function again, as any answer that its promise allows:
-    a C++ predicate, which the test `proved_by` proves of the real function.
-    Nothing here compares the two: that both use one predicate is for a reviewer
-    to see. A promise is of the answer alone: that the real function changes
-    nothing else is assumed. `trusted` is the reason where there is no such
-    proof. `symbol` is the function's.
+    `library` has a StandInFor of each (promised.h), and `proved_by` is the test
+    that proves the same Promise of the real function. Nothing checks that it
+    does, with Promised<&F>::Check of each F of `library`. A promise is of the
+    answer alone: that the real function changes nothing else is assumed.
+    `trusted` is the reason where there is no such proof.
     """
     if bool(proved_by) == bool(trusted):
         fail("%s: a stand-in has either its proof or a reason to trust it" %
              library)
     return struct(
         library = library,
-        symbol = symbol,
         proved_by = proved_by,
         trusted = trusted,
     )

@@ -2,8 +2,12 @@
 #ifndef BEDROCK_POLL_TIMEOUT_H_
 #define BEDROCK_POLL_TIMEOUT_H_
 
+#include <limits>
+
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "bedrock/promise.h"
 
 namespace bedrock::syscalls {
 
@@ -14,6 +18,29 @@ namespace bedrock::syscalls {
 absl::StatusOr<int> PollMilliseconds(absl::Duration timeout);
 
 }  // namespace bedrock::syscalls
+
+namespace bedrock {
+
+// Proved, and one answer for each timeout: poll_proof/poll_timeout_test.cc.
+template <>
+struct Promise<&syscalls::PollMilliseconds> {
+  static bool Allows(absl::Duration timeout,
+                     const absl::StatusOr<int> &answer) {
+    if (timeout == absl::InfiniteDuration()) {
+      return answer.ok() && *answer == -1;
+    }
+    constexpr absl::Duration kLongest =
+        absl::Milliseconds(std::numeric_limits<int>::max());
+    if (timeout < absl::ZeroDuration() || timeout > kLongest) {
+      return absl::IsInternal(answer.status());
+    }
+    if (!answer.ok() || *answer < 0) return false;
+    absl::Duration whole = absl::Milliseconds(*answer);
+    return whole <= timeout && timeout - whole < absl::Milliseconds(1);
+  }
+};
+
+}  // namespace bedrock
 
 // Code in namespace dcfs writes these names unqualified.
 namespace dcfs {

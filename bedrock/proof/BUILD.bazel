@@ -418,6 +418,33 @@ cc_test(
 )
 
 cc_library(
+    name = "stand_ins",
+    srcs = ["stand_ins.cc"],
+    hdrs = ["stand_ins.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "stand_ins_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stand_ins_test.cc"],
+    deps = [
+        ":stand_ins",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "crux_module_lib",
     srcs = ["crux_module.cc"],
     hdrs = ["crux_module.h"],
@@ -427,6 +454,7 @@ cc_library(
         ":narrow_integers_lib",
         ":planted_proof",
         ":stable_names",
+        ":stand_ins",
         "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock/testonly:files",
@@ -815,17 +843,14 @@ rests_on(
         stand_in(
             library = ":log_stubs",
             proved_by = ":replaced_names_unit_test",
-            symbol = "a",
         ),
         # Two of one proof.
         stand_in(
             library = ":errno_stubs",
             proved_by = ":replaced_names_unit_test",
-            symbol = "b",
         ),
         stand_in(
             library = ":crucible",
-            symbol = "c",
             trusted = "it is the prover's own",
         ),
     ],
@@ -888,6 +913,23 @@ cc_library(
     deps = [
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
+        "@googletest//:gtest",
+    ],
+)
+
+# A function's promise (bedrock/promise.h), as its proof and its stand-in.
+cc_library(
+    name = "promised",
+    hdrs = ["promised.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":crucible",
+        ":proved_test",
+        "//bedrock:promise",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
         "@googletest//:gtest",
     ],
 )
