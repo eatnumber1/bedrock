@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The threads of a bedrock::BlockingPool as a state machine: when one starts,
 // sleeps, is woken and ends. formal/README.md says what is modelled and what is
-// not, and formal/blocking_pool.tla is the same machine in TLA+.
+// not.
 //
 // A step is what a thread does while it holds the pool's lock, or one call that
 // it makes without it. Each names its function in bedrock/blocking_pool.cc.
@@ -11,10 +11,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/container/inlined_vector.h"
+#include "absl/types/span.h"
 #include "bedrock/state_machine/state_machine.h"
 
 namespace bedrock {
@@ -40,6 +42,7 @@ class PoolMachine {
     kEndWithoutAHandle,
     kCountNoWokenThread,
     kEndWithWork,
+    kNoTimePasses,  // breaks Shrinks, a claim about the end
   };
 
   struct Options {
@@ -150,6 +153,14 @@ class PoolMachine {
 
   Options options_;
 };
+
+// The runs that hold of the pool, and how many states each has.
+struct PoolRun {
+  std::string_view name;
+  PoolMachine::Options options;
+  size_t states;
+};
+absl::Span<const PoolRun> PoolRuns();
 
 }  // namespace bedrock
 

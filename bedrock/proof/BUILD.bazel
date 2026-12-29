@@ -309,6 +309,7 @@ cc_library(
     testonly = False,
     srcs = ["named_arguments.cc"],
     hdrs = ["named_arguments.h"],
+    visibility = ["//bedrock:__subpackages__"],
     deps = [
         "//bedrock:status",
         "@absl//absl/algorithm:container",
