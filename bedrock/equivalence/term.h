@@ -223,6 +223,10 @@ class Terms {
   // `memory` without the last writes, as far as they are elsewhere.
   TermRef PastElsewhere(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND,
                         TermRef address);
+  // What a load gives of which the last write to `memory` has a part, as its
+  // two halves: in the end that part is known apart from the rest.
+  TermRef LoadHalves(TermRef memory, TermRef address,
+                     int width) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // Whether the number, or what is in the memory, was there before `variable`,
   // so has not its address.
   bool IsOlder(TermRef term, TermRef variable);
@@ -240,8 +244,19 @@ class Terms {
   // where that is 1.
   const Term *absl_nullable Masked(TermRef a,
                                    TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  // The one number whose low bits are one of them, and whose next ones are the
+  // other, which was shifted there, if they are so.
+  const Term *absl_nullable SideBySide(TermRef a,
+                                       TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  // One of these, if `op` is theirs.
+  const Term *absl_nullable Joined(Op op, TermRef a,
+                                   TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   TermRef LessByWords(Op op, TermRef a,
                       TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  // Extract, of a number that was widened or shifted, if it is of what that was
+  // made of.
+  const Term *absl_nullable ExtractOfInner(TermRef a, int first_bit, int width)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // Extract, of kConcat and of the low bits of kLinear.
   TermRef ExtractOfParts(TermRef a, int first_bit,
                          int width) ABSL_ATTRIBUTE_LIFETIME_BOUND;
