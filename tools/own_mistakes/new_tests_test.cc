@@ -341,6 +341,12 @@ TEST_F(FindUnprovenTest, NamesTheNewCaseThatAnotherSubsumes) {
   EXPECT_THAT(tools_.commands,
               Not(Contains(AllOf(HasSubstr(" --copt=-ferror-limit=0 "),
                                  Not(HasSubstr(" --norun_validations "))))));
+  // A short limit must not share the test cache; dircachefs's tools/bazel
+  // refuses it without --nocache_test_results.
+  EXPECT_THAT(
+      tools_.commands,
+      Not(Contains(AllOf(HasSubstr(" --test_timeout="),
+                         Not(HasSubstr(" --nocache_test_results "))))));
   // The other test has only what the new case catches.
   EXPECT_THAT(tools_.commands,
               Contains(AllOf(HasSubstr(" --runs_per_test=2 "),
