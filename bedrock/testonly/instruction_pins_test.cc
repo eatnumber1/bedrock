@@ -24,10 +24,12 @@ namespace bedrock {
 namespace {
 
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Pair;
 using ::testing::SizeIs;
 
 // A pin, and the counts around it that the policy (1%) separates.
@@ -473,6 +475,67 @@ TEST(InstructionPinsTest, AnOperationWithNoPinOrNoMeasurementFails) {
   EXPECT_THAT(failures[1],
               HasSubstr(absl::StrCat("old: pinned at ", kSmall,
                                      " instructions and not measured")));
+}
+
+// A log as valgrind writes it with --trace-syscalls=yes: a read by one thread
+// ends after another has started a write, a child of fork(2) closes a file, and
+// the first call of a new thread is on the line of the clone(2) that made it.
+constexpr std::string_view kLog =
+    R"(==7== Callgrind, a call-graph generating cache profiler
+SYSCALL[7,1](  0) sys_read ( 3, 0x1ffe, 1 ) --> [async] ... 
+SYSCALL[7,2](  1) sys_write ( 4, 0x1ffe, 1 )[sync] --> Success(0x1) 
+SYSCALL[7,1](  0) ... [async] --> Success(0x1) 
+SYSCALL[7,1](228) sys_clock_gettime( 1, 0x1ffe )[sync] --> Success(0x0) 
+SYSCALL[8,1](  3) sys_close ( 3 )[sync] --> Success(0x0) 
+SYSCALL[7,1](  0) sys_read ( 3, 0x1ffe, 1 )[sync] --> Failure(0x5) 
+SYSCALL[7,1](72) sys_fcntl[ARG3=='lock'] ( 3, 6, 0x1ffeffe8f0 )[sync] --> Success(0x0)
+SYSCALL[7,1](56) sys_clone ( 3d0f00 ) --> [pre-success] Success(0x9) SYSCALL[7,3](273) sys_set_robust_list ( 0x69 )[sync] --> Success(0x0)
+SYSCALL[7,1](12) sys_brk ( 0x4a2b000 ) --> [pre-success] Success(0x4a2b000)
+SYSCALL[7,1](229) sys_clock_getres( 1, 0x1ffe )[sync] --> Success(0x0)
+==7== I   refs:      146,836
+)";
+
+TEST(InstructionPinsTest, EachSystemCallOfTheLogCountsOnce) {
+  EXPECT_THAT(SystemCallsInLog(kLog),
+              ElementsAre(Pair("clone", 1), Pair("close", 1), Pair("fcntl", 1),
+                          Pair("read", 2), Pair("set_robust_list", 1),
+                          Pair("write", 1)));
+}
+
+TEST(InstructionPinsTest, ASystemCallMoreOrFewerFails) {
+  absl::btree_map<std::string, Pin> pins;
+  pins["read"] = Pin{.served = kPinned,
+                     .system_calls = {{"close", 1}, {"open", 1}, {"read", 1}}};
+  absl::btree_map<std::string, OperationProfile> measured;
+  measured["read"] = Profile("read", kPinned, {});
+  measured["read"].system_calls = {{"open", 1}, {"read", 2}, {"stat", 1}};
+  EXPECT_THAT(
+      ComparePins(pins, measured),
+      ElementsAre(
+          "read: other system calls"
+          "\n    close: 0 calls against the pin of 1, fewer: lower the pin to "
+          "keep the gain"
+          "\n    read: 2 calls against the pin of 1, more: explain the added "
+          "calls or remove them"
+          "\n    stat: 1 calls against the pin of 0, more: explain the added "
+          "calls or remove them"));
+  // The instructions moved too: both are said.
+  measured["read"].served = kPastTheLimitAbove;
+  std::vector<std::string> failures = ComparePins(pins, measured);
+  ASSERT_THAT(failures, SizeIs(1));
+  EXPECT_THAT(failures[0], AllOf(HasSubstr("above"), HasSubstr("stat: 1")));
+}
+
+TEST(InstructionPinsTest, SystemCallsHaveRowsOfTheirOperation) {
+  constexpr std::array<std::string_view, 1> kOrder = {"read"};
+  absl::btree_map<std::string, OperationProfile> measured;
+  measured["read"] = Profile("read", kPinned, {});
+  measured["read"].system_calls = {{"open", 1}, {"read", 2}};
+  std::string text = RenderPins("", kOrder, {}, measured);
+  EXPECT_EQ(text, absl::StrCat("op/read ", kPinned, "\n",
+                               "op/read:open 1\nop/read:read 2\n"));
+  ASSERT_OK_AND_ASSIGN(auto pins, ParsePins(text));
+  EXPECT_THAT(ComparePins(pins, measured), IsEmpty());
 }
 
 }  // namespace

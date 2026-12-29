@@ -29,6 +29,7 @@
 #include "callgrind.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "valgrind.h"
 
 namespace bedrock {
 namespace {
@@ -56,11 +57,27 @@ constexpr std::string_view kHeader =
     "# (bedrock/testonly/instruction_counts.h) in the `-c opt` build. The\n"
     "# test fails when one is more than kInstructionPolicyPercent above or\n"
     "# below its number. The `fn/` rows are the functions with the most\n"
-    "# instructions of their own, to say what moved.\n"
+    "# instructions of their own, to say what moved. An operation makes\n"
+    "# exactly the system calls that have a row `op/NAME:CALL`.\n"
     "# shrink-only: count prefix=op/\n"
     "# op/NAME COUNT, fn/NAME<TAB>COUNT<TAB>FUNCTION\n";
 
 using Environment = absl::flat_hash_map<std::string, std::string>;
+
+constexpr std::string_view kLog = "log.";
+
+// What valgrind wrote of the test's process and of its children.
+absl::StatusOr<std::string> ReadLogs(const std::string &directory) {
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(directory));
+  std::string logs;
+  for (const std::string &name : names) {
+    if (!name.starts_with(kLog)) continue;
+    ASSIGN_OR_RETURN(std::string log,
+                     ReadFileToString(absl::StrCat(directory, "/", name)));
+    logs += log;
+  }
+  return logs;
+}
 
 // Has valgrind run this test for `operation`, and reads what it counted.
 absl::StatusOr<OperationProfile> Count(const Environment &environment,
@@ -75,12 +92,12 @@ absl::StatusOr<OperationProfile> Count(const Environment &environment,
   const ::testing::TestInfo &test =
       *::testing::UnitTest::GetInstance()->current_test_info();
   std::vector<std::string> argv = {
-      valgrind,
-      "--tool=callgrind",
+      valgrind, "--tool=callgrind",
       absl::StrCat("--callgrind-out-file=", directory, "/counted"),
-      "--compress-strings=no",
-      "--compress-pos=no",
-      program,
+      "--compress-strings=no", "--compress-pos=no",
+      // One for each process. In one file, a forked child's lines and its
+      // parent's cut each other in two.
+      absl::StrCat("--log-file=", directory, "/", kLog, "%p"), program,
       absl::StrCat("--gtest_filter=", test.test_suite_name(), ".",
                    test.name())};
   std::vector<std::pair<std::string, std::string>> variables = {
@@ -90,13 +107,20 @@ absl::StatusOr<OperationProfile> Count(const Environment &environment,
   ASSIGN_OR_RETURN(ProgramRun run, RunProgram(valgrind, argv, Capture::kOutput,
                                               {.environment = variables,
                                                .replace_environment = true}));
+  absl::StatusOr<std::string> log = ReadLogs(directory);
   if (!WIFEXITED(run.wait_status) || WEXITSTATUS(run.wait_status) != 0) {
-    return InternalErrorBuilder() << operation << ": " << run.output;
+    // valgrind says in the log why it gave up.
+    return InternalErrorBuilder()
+           << operation << ": " << run.output << "\n"
+           << (log.ok() ? *log : log.status().ToString());
   }
   // CountInstructions's dump. The one without a number is of the rest.
   ASSIGN_OR_RETURN(std::string dump,
                    ReadFileToString(absl::StrCat(directory, "/counted.1")));
-  return ParseCallgrindDump(dump, code);
+  ASSIGN_OR_RETURN(OperationProfile profile, ParseCallgrindDump(dump, code));
+  RETURN_IF_ERROR(log.status());
+  profile.system_calls = SystemCallsInLog(*log);
+  return profile;
 }
 
 }  // namespace
@@ -104,10 +128,13 @@ absl::StatusOr<OperationProfile> Count(const Environment &environment,
 void CountInstructions(std::string_view operation,
                        absl::FunctionRef<void()> counted) {
   std::string name(operation);
+  // NOLINTBEGIN(cppcoreguidelines-pro-type-cstyle-cast): the macros' own.
+  VALGRIND_CLO_CHANGE("--trace-syscalls=yes");
   CALLGRIND_ZERO_STATS;
   counted();
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-cstyle-cast): the macro's own.
   CALLGRIND_DUMP_STATS_AT(name.c_str());
+  VALGRIND_CLO_CHANGE("--trace-syscalls=no");
+  // NOLINTEND(cppcoreguidelines-pro-type-cstyle-cast)
 }
 
 void ExpectPinnedInstructions(const CountedOperations &operations,

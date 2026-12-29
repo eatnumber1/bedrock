@@ -2,6 +2,7 @@
 #include "bedrock/testonly/instruction_pins.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -33,11 +34,18 @@ constexpr std::string_view kTotalsPrefix = "totals: ";
 constexpr std::string_view kFunctionPrefix = "fn=";
 constexpr std::string_view kCalleePrefix = "cfn=";
 constexpr std::string_view kCallsPrefix = "calls=";
-// The rows of the pins file: `op/NAME COUNT` (two fields, which
-// //grows:grows_tool reads as a count) and `fn/NAME`, count and function
-// (three, tab-separated).
+// The rows of the pins file: `op/NAME COUNT` and `op/NAME:CALL COUNT` (two
+// fields, which //grows:grows_tool reads as a count) and `fn/NAME`, count and
+// function (three, tab-separated).
 constexpr std::string_view kOperationRow = "op/";
 constexpr std::string_view kFunctionRow = "fn/";
+constexpr char kCallSeparator = ':';
+// The log has `SYSCALL[PID,THREAD](NUMBER) sys_NAME ( ARGUMENTS...` for a call
+// that starts, and `...` for the name when it ends later. Not always on a line
+// of its own: a new thread may write while its parent is within a line.
+constexpr std::string_view kTracedCall = "SYSCALL[";
+constexpr std::string_view kEndOfNumber = ") ";
+constexpr std::string_view kLaterEnd = "...";
 constexpr size_t kOperationFields = 2;
 constexpr size_t kFunctionFields = 3;
 // A percentage is a hundredth.
@@ -289,10 +297,35 @@ std::string MovedFunctions(const Pin &pin, const OperationProfile &run) {
   return lines;
 }
 
-// The report of an operation that is not within the policy of its pin; none
-// if it is.
-std::optional<std::string> Judge(const std::string &name, const Pin &pin,
-                                 const OperationProfile &run) {
+uint64_t CountOf(const SystemCalls &calls, const std::string &call) {
+  auto at = calls.find(call);
+  return at == calls.end() ? 0 : at->second;
+}
+
+// The report of each system call that `run` does not make as often as `pin`
+// says; empty if there is none.
+std::string MovedSystemCalls(const Pin &pin, const OperationProfile &run) {
+  SystemCalls all = pin.system_calls;
+  all.insert(run.system_calls.begin(), run.system_calls.end());
+  std::string moved;
+  for (const auto &[call, count] : all) {
+    uint64_t pinned = CountOf(pin.system_calls, call);
+    uint64_t counted = CountOf(run.system_calls, call);
+    if (counted == pinned) continue;
+    absl::StrAppend(&moved, "\n    ", call, ": ", counted,
+                    " calls against the pin of ", pinned,
+                    counted > pinned
+                        ? ", more: explain the added calls or remove them"
+                        : ", fewer: lower the pin to keep the gain");
+  }
+  return moved;
+}
+
+// The report of an operation whose instructions are not within the policy of
+// its pin; none if they are.
+std::optional<std::string> JudgeInstructions(const std::string &name,
+                                             const Pin &pin,
+                                             const OperationProfile &run) {
   uint64_t pinned = pin.served;
   uint64_t counted = run.served;
   bool above = counted * kPercentBase >
@@ -312,7 +345,47 @@ std::optional<std::string> Judge(const std::string &name, const Pin &pin,
                       MovedFunctions(pin, run));
 }
 
+// The report of an operation that does not hold; none if it does.
+std::optional<std::string> Judge(const std::string &name, const Pin &pin,
+                                 const OperationProfile &run) {
+  std::optional<std::string> report = JudgeInstructions(name, pin, run);
+  std::string calls = MovedSystemCalls(pin, run);
+  if (calls.empty()) return report;
+  return absl::StrCat(report.has_value() ? *report + "\n" : "", name,
+                      ": other system calls", calls);
+}
+
+// The name of the system call that starts in `record`, what the log has after a
+// kTracedCall, or nothing.
+std::string_view StartedCall(std::string_view record) {
+  size_t number = record.find(kEndOfNumber);
+  if (number == std::string_view::npos) return "";
+  record.remove_prefix(number + kEndOfNumber.size());
+  // Of some calls it names the command too: `sys_fcntl[ARG3=='lock'] (`.
+  std::string_view name = record.substr(0, record.find_first_of(" (["));
+  if (name == kLaterEnd) return "";
+  absl::ConsumePrefix(&name, "sys_");
+  return name;
+}
+
 }  // namespace
+
+SystemCalls SystemCallsInLog(std::string_view log) {
+  constexpr std::array<std::string_view, 6> kLeftOut = {
+      // The heap's growth, page by page from an address that varies: in refold,
+      // 3 of 20 runs of a test had one more.
+      "brk",
+      // Only under valgrind, which hides the vDSO.
+      "clock_getres", "clock_gettime", "getcpu", "gettimeofday", "time"};
+  SystemCalls calls;
+  log.remove_prefix(std::min(log.find(kTracedCall), log.size()));
+  for (std::string_view record : absl::StrSplit(log, kTracedCall)) {
+    std::string_view call = StartedCall(record);
+    if (call.empty() || absl::c_contains(kLeftOut, call)) continue;
+    ++calls[std::string(call)];
+  }
+  return calls;
+}
 
 absl::StatusOr<OperationProfile> ParseCallgrindDump(std::string_view dump,
                                                     const CountedCode &code) {
@@ -335,7 +408,14 @@ absl::Status ReadOperationRow(std::string_view line,
       !absl::SimpleAtoi(fields[1], &count)) {
     return InvalidArgumentErrorBuilder() << "bad pins line: op/" << line;
   }
-  pins[std::string(fields[0])].served = count;
+  std::pair<std::string, std::string> name =
+      absl::StrSplit(fields[0], absl::MaxSplits(kCallSeparator, 1));
+  Pin &pin = pins[name.first];
+  if (name.second.empty()) {
+    pin.served = count;
+  } else {
+    pin.system_calls[name.second] = count;
+  }
   return absl::OkStatus();
 }
 
@@ -381,12 +461,19 @@ std::string RenderPins(
   for (std::string_view name : order) {
     auto run = measured.find(name);
     if (run == measured.end()) continue;
-    Pin right = {.served = run->second.served, .top = Top(run->second.self)};
+    Pin right = {.served = run->second.served,
+                 .system_calls = run->second.system_calls,
+                 .top = Top(run->second.self)};
     auto pin = pins.find(name);
     if (pin != pins.end() && !Judge(run->first, pin->second, run->second)) {
       right = pin->second;
     }
     absl::StrAppend(&operations, kOperationRow, name, " ", right.served, "\n");
+    for (const auto &[call, count] : right.system_calls) {
+      absl::StrAppend(&operations, kOperationRow, name,
+                      std::string_view(&kCallSeparator, 1), call, " ", count,
+                      "\n");
+    }
     for (const auto &[function, count] : right.top) {
       absl::StrAppend(&functions, kFunctionRow, name, "\t", count, "\t",
                       function, "\n");

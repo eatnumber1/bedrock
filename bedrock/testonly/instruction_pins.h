@@ -4,7 +4,8 @@
 // the instructions of the library's entry with all that it calls (Abseil and
 // libc too), and none of the test's own code. One binary always has the same,
 // so the 1% is no tolerance for noise: it lets a change pass that hardly costs
-// anything.
+// anything. The system calls that it makes on the way are pinned too, each kind
+// exactly.
 #ifndef BEDROCK_TESTONLY_INSTRUCTION_PINS_H_
 #define BEDROCK_TESTONLY_INSTRUCTION_PINS_H_
 
@@ -34,6 +35,9 @@ inline constexpr size_t kPinnedFunctionCount = 20;
 // two lines of a wide terminal.
 inline constexpr size_t kPinnedNameBytes = 200;
 
+// How often a program made each system call, by the kernel's name of it.
+using SystemCalls = absl::btree_map<std::string, uint64_t>;
+
 // One dump of callgrind (`CALLGRIND_DUMP_STATS_AT(name)`): one operation.
 struct OperationProfile {
   std::string name;
@@ -53,6 +57,9 @@ struct OperationProfile {
   // Test-only functions the loop reached that are none of the known hooks or
   // trampolines: test code that is not accounted for, which fails the test.
   std::vector<std::string> unexpected;
+  // The calls of all that is counted, of the test's own code too. They are not
+  // in the dump: SystemCallsInLog has them.
+  SystemCalls system_calls = {};
 };
 
 // Which functions of a dump are the test's own, by the prefix of their
@@ -76,16 +83,28 @@ struct CountedCode {
 absl::StatusOr<OperationProfile> ParseCallgrindDump(std::string_view dump,
                                                     const CountedCode &code);
 
+// Counts the system calls that valgrind's log has (`--trace-syscalls=yes`),
+// those of every thread and of a forked child. Left out are the calls that a
+// program makes only under valgrind, which hides the vDSO from it: those that
+// read a clock (of a process too, which is a true call), and getcpu(2). So is
+// brk(2), whose number varies from run to run. A call
+// that a signal interrupts and the kernel restarts counts once more, so do not
+// count an operation that gets signals.
+SystemCalls SystemCallsInLog(std::string_view log);
+
 // What the pins file keeps of an operation.
 struct Pin {
   uint64_t served = 0;
+  // One that is not here is one that the operation does not make.
+  SystemCalls system_calls = {};
   // Function and its own instructions, the most first.
   std::vector<std::pair<std::string, uint64_t>> top = {};
 };
 
-// The pins file: `op/NAME COUNT` lines (the rows of the ratchet that
-// //grows:grows_tool holds, `# shrink-only: count prefix=op/`) and
-// `fn/NAME`, tab, count, tab, function lines; `#` lines are comments.
+// The pins file: `op/NAME COUNT` lines, for the instructions, and
+// `op/NAME:CALL COUNT`, for a system call that it makes (the rows of the
+// ratchet that //grows:grows_tool holds, `# shrink-only: count prefix=op/`),
+// and `fn/NAME`, tab, count, tab, function lines; `#` lines are comments.
 absl::StatusOr<absl::btree_map<std::string, Pin>> ParsePins(
     std::string_view text);
 
@@ -107,9 +126,10 @@ std::string_view NameOf(std::string_view path);
 std::string HowToCopy(std::string_view outputs, std::string_view path);
 
 // The failures of `measured` against `pins`, one report per operation that is
-// more than kInstructionPolicyPercent above or below its pin, or that has no
-// pin or no measurement; empty when every operation holds. A report of an
-// operation that moved has the functions that moved most.
+// more than kInstructionPolicyPercent above or below its pin, that makes a
+// system call more or less often than its pin says, or that has no pin or no
+// measurement; empty when every operation holds. A report of an operation that
+// moved has the functions that moved most.
 std::vector<std::string> ComparePins(
     const absl::btree_map<std::string, Pin> &pins,
     const absl::btree_map<std::string, OperationProfile> &measured);
