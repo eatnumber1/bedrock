@@ -85,6 +85,8 @@ holds largest so_far for.cond
 - After a `trusted` call, the memory may hold the addresses that `F` was given,
   so a pointer that is read there may be one of them. `keeps_none F` says that
   it leaves none, which is `assumed` too.
+- A failure that ends with `(the solver has no answer)` is no wrong case that was
+  found: so it doesn't show that a proof sees a planted mistake.
 - What is undefined is a failure: an overflow, a division by zero, a use past
   the end of a variable or after it has ended, a way, an address or a result
   that depends on what nothing set, and so on.

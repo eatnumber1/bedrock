@@ -358,7 +358,7 @@ class FunctionCheck : public Oracle {
                size_t block) override;
   void Owes(const Machine &machine, std::string_view what) override;
   void Fails(const Machine &machine, std::string_view what) override {
-    Fail(Runner::Place(machine), what);
+    Fail(Runner::Place(machine), WhyNot(what));
   }
   void TakesForGranted(const Machine &machine, std::string_view what) override {
     report_.granted.insert(absl::StrCat(Runner::Place(machine), ": ", what));
@@ -373,6 +373,9 @@ class FunctionCheck : public Oracle {
   };
 
   void Fail(std::string_view place, std::string_view why);
+  // `why`, and whether the solver had no answer when it was asked last: then
+  // nobody knows of a case in which it fails.
+  std::string WhyNot(std::string_view why) const;
   // Whether nobody asks for more than what has failed so far.
   bool IsEnough() const { return !all_failures_ && !report_.failures.empty(); }
   void AlignAll();
@@ -549,6 +552,8 @@ class FunctionCheck : public Oracle {
   std::vector<TermRef> past_stores_where_;
   Terms::Others past_stores_;
   bool looks_past_stores_ = false;
+  // Of the last question that decided what a proof asked.
+  Answer answer_ = Answer::kFails;
   absl::flat_hash_map<TermRef, std::vector<TermRef>> long_sums_;
   absl::flat_hash_map<TermRef, TermRef> without_sums_;
   // Where a property begins.
@@ -588,6 +593,7 @@ absl::StatusOr<bool> FunctionCheck::Proves(const Path &path, TermRef goal) {
            HoldsForEachValue(path.facts, goal);
   };
   if (is_easy()) return true;
+  answer_ = Answer::kUnknown;
   auto ask = [&](TermRef what, Effort effort) -> absl::StatusOr<Answer> {
     return solver_.Ask(Question(path.facts, what, program_.tables()), effort);
   };
@@ -630,7 +636,7 @@ absl::StatusOr<bool> FunctionCheck::Proves(const Path &path, TermRef goal) {
     // Of a store that is not surely elsewhere, the next question will have it.
     if (holds || looks_past_stores_) return holds;
   }
-  Answer answer = Answer::kUnknown;
+  Answer &answer = answer_;
   for (Effort effort : {Effort::kShort, Effort::kLong}) {
     // That the path is impossible is seen soon or, by all of zlib, never.
     if (effort == Effort::kLong && replaced == terms_.Bool(false)) break;
@@ -819,6 +825,12 @@ void FunctionCheck::Fail(std::string_view place, std::string_view why) {
       !absl::c_linear_search(report_.failures, failure)) {
     report_.failures.push_back(std::move(failure));
   }
+}
+
+std::string FunctionCheck::WhyNot(std::string_view why) const {
+  return absl::StrCat(why, answer_ == Answer::kUnknown
+                               ? " (the solver has no answer)"
+                               : "");
 }
 
 void FunctionCheck::Owes(const Machine &machine, std::string_view what) {
@@ -1500,8 +1512,8 @@ absl::StatusOr<Answer> FunctionCheck::AskIfNever(const Path &path) {
 }
 
 absl::StatusOr<bool> FunctionCheck::IsNever(const Path &path) {
-  ASSIGN_OR_RETURN(Answer answer, AskIfNever(path));
-  return answer == Answer::kHolds;
+  ASSIGN_OR_RETURN(answer_, AskIfNever(path));
+  return answer_ == Answer::kHolds;
 }
 
 absl::StatusOr<bool> FunctionCheck::MayBe(const Path &path,
@@ -1740,7 +1752,8 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
     ASSIGN_OR_RETURN(bool holds,
                      Holds(left, path, *function, std::move(given)));
     if (!holds) {
-      Fail(name, absl::StrCat(predicate.name, " does not hold, from ", at_));
+      Fail(name, WhyNot(absl::StrCat(predicate.name, " does not hold, from ",
+                                     at_)));
       return absl::OkStatus();
     }
   }
@@ -2400,8 +2413,9 @@ absl::Status FunctionCheck::ReturnBoth(const Machine &before,
                                           Known(event.value), chosen));
     if (!same) {
       Fail(place,
-           absl::StrCat("the results differ: ", Text(Known(old_event.value)),
-                        " and ", Text(Known(event.value))));
+           WhyNot(absl::StrCat("the results differ: ",
+                               Text(Known(old_event.value)), " and ",
+                               Text(Known(event.value)))));
     }
   }
   ASSIGN_OR_RETURN(bool same_memory, SameEffects(path, before, now));

@@ -1033,6 +1033,21 @@ class NoSolver : public Solver {
   }
 };
 
+// Else a planted mistake that no solver judges looks as if it were found.
+TEST(PropertyTest, ThatTheSolverHasNoAnswerIsSaid) {
+  constexpr std::string_view kProgram =
+      "define i1 @f(i64 %a) {\nentry:\n"
+      "  %small = icmp ult i64 %a, 3\n  ret i1 %small\n}\n";
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  NoSolver none;
+  Solver real(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(Report report, Prove(kProgram, spec, none, {}));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("(the solver has no answer)"));
+  ASSERT_OK_AND_ASSIGN(report, Prove(kProgram, spec, real, {}));
+  EXPECT_THAT(FailuresOf(report), AllOf(HasSubstr("the results differ"),
+                                        Not(HasSubstr("no answer"))));
+}
+
 // Else a contradiction that is found later on proves anything.
 TEST(PropertyTest, WhatIsAssumedHasToBeKnownToBePossible) {
   constexpr std::string_view kProgram =
