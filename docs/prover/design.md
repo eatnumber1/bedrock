@@ -34,8 +34,8 @@ one (part of R6). A remote NFS server will always stay an assumption.
 
 There are 24 requirements: 18 that russ stated on 2026-12-28 and 29, and 6
 (marked "added") that follow from them or from our own proofs. russ agreed to
-those at 02:47: "Yes I agree with the additional requirements". Quotes are
-russ's words, times are UTC on 2026-12-29.
+those at 02:47: "Yes I agree with the additional requirements". R25 to R28 came
+later that day. Quotes are russ's words, times are UTC on 2026-12-29.
 
 ### What it proves
 
@@ -63,6 +63,9 @@ russ's words, times are UTC on 2026-12-29.
 | R15 | It improves a stand-in from counterexamples: a wrong answer the real code can't give becomes a proved rule | "That's a useful technique, and I do want it" (01:20) |
 | R16 | It finds the state that a stand-in must keep from the original code | "can we not detect that from the original code, and substitute in our own version?" (01:33) |
 | R17 | It extracts facts from large C code such as the Linux kernel, as fusewire's extractor does | "can unify all the provers we currently have (e.g. fusewire...)" (01:33) |
+| R26 | It derives how long the kernel keeps what a daemon gave it (lookups, forgets, opens, releases) from the kernel's own source. The rules miss nothing that the kernel can do (sound) and allow nothing that it can't (complete) | "extract the lifetime constraints from the kernel itself? In a sound way?" (06:00), "one which is both sound and complete when run over the Linux kernel" (06:01), both by voice |
+| R27 | Where the kernel's code guarantees more than Linux documents, a proof may rely only on what is documented | "if it finds that the kernel provides a wider guarantee than they document that they provide, we should probably introduce the documented restriction into the tool" (06:02, by voice) |
+| R28 | One tool answers what Linux guarantees, for each interface that it is pointed at. fusewire's extractor becomes its first use | "Is there a generalization over these two tools that we could make? Some sort of like extract guaranteed API thingy from Linux?" (06:04, by voice; the answer below was agreed at 06:05) |
 
 ### What we have to trust
 
@@ -486,12 +489,103 @@ Behind it, today's engines keep working until ours can replace them.
    statement against any running file system, native ones included, which also
    checks the statement itself. The prover proves the same statement of dcfs's
    code. (russ agreed to this on 2026-12-29 at 05:33, as a design only.)
+6. **One tool for what Linux guarantees** (R26 to R28;
+   [below](#what-linux-guarantees-from-its-source)). It reads the kernel's
+   source and its documentation. Its first two uses are the FUSE messages, as
+   fusewire's extractor derives them now, and the kernel's side of the lifetime
+   model: today a person writes in `lifetime.tla` when the kernel sends a FORGET
+   or a RELEASE.
 
 Steps 1 to 3 need no new engine, and nothing in them is lost if the engine turns
 out differently. Step 4 is the uncertain one. xv6iris needed 1.6 million lines
 of proof for 6,657 lines of C, so we can't prove everything at that depth by the
 same method. Before step 4, three of our hardest proofs should run on a small
 version of the engine.
+
+### What Linux guarantees, from its source
+
+russ asked for this on 2026-12-29, from 06:00 on (R26 to R28). It is a design
+only.
+
+**One tool.** It is given an interface of a kernel release, and answers with the
+guarantees that a program may rely on, each marked as documented or as taken
+from the code. It is fusewire's extractor with FUSE taken out of its core (R17),
+and has three parts:
+
+- **The core** knows C and the kernel: paths, locks, counters, function
+  pointers, the list of unresolved cases.
+- **An interface** says where to look: which functions are the kernel's side,
+  and what counts as an event, such as a message sent or a call that returns.
+- **The documented restrictions** of that interface, each with its source.
+
+| Interface | State |
+| --- | --- |
+| FUSE's messages: layouts, conditions, answers | fusewire's extractor has them, from the code alone. The documented restrictions are to be added |
+| FUSE's lifetimes: lookups, forgets, opens, releases | The extractor has rows for each and for the locks around them. Missing: requests that overlap, and a model made from the rows in place of the one written by hand |
+| System calls | Nothing yet. What it answers would be the property that a call's stand-in is made from (R14, R18) |
+
+The proof that dcfs follows the lifetime model (R11) is separate work.
+
+**Still open from fusewire's extractor** (russ agreed at 06:06 to list them
+here). The first three were planned for today's extractor and need no new
+engine:
+
+- Prove that each request ends exactly once, and that each open file is released
+  exactly once. The allocator and `refcount_t` stay assumed.
+- Derive the last facts that a person reads: the kernel's copy helpers and what
+  is left of the rules for replies (fusewire's `user_memory_read.txt` and
+  `reply_rules_read.txt`).
+- Find the locks held around calls into `fs/fuse` from page faults, from
+  unmounting and from other kernel code such as nfsd.
+- Say which requests are harmless to repeat. This is an idea only: what only
+  reads could come from the VFS's own checks for write access, and the rest
+  needs a table by hand, tested by running each request twice on native file
+  systems.
+
+**Sound and complete.** Sound means that whatever the kernel can do, the rules
+allow. Complete means that whatever the rules allow, that kernel can really do.
+No tool can be both for every program, but that doesn't forbid it for one
+program and a few chosen properties. So the aim is an empty list of unresolved
+cases for each interface, the lifetimes of `fs/fuse` first, not for all of
+Linux:
+
+- Each rule that something **never** happens has a proof over the kernel's code.
+- Each rule that something **can** happen has a witness: a run of that kernel in
+  a guest that shows it, or a path that the solver found from a system call.
+- A case with neither counts as "could happen", which russ accepts as the
+  fallback. The tool lists it, and the list may only shrink. The rules stay
+  sound, and the length of the list says how far they are from complete.
+
+What makes it look possible for the lifetimes is that their rules rest on a few
+counters (the lookups of an inode, the users of an open file) that change in few
+functions, under few locks. Counters of any size need induction, so this waits
+for step 4. The hard parts are:
+
+- **Callers outside `fs/fuse`:** the VFS, nfsd, page faults, unmounting. Each
+  call into `fs/fuse` must be known, with the locks that it holds.
+- **Function pointers.** Each set of targets must be closed: every place that
+  stores such a pointer is found.
+- **Any number of threads.** A step under a lock counts as one step only once it
+  is proved that nothing else reads or writes there without the lock.
+- **Modules from outside Linux** can call anything. They are an assumption.
+
+**What Linux documents.** The rules from the code are one layer, and what Linux
+documents is a second one over it, so that a later kernel can't break our proofs
+within its documentation. The second layer allows more than the code does, on
+purpose, so "complete" is only claimed of the first.
+
+| The code against the documentation | What a proof may use |
+| --- | --- |
+| The code guarantees more | The documented guarantee (russ, R27) |
+| The code guarantees less | What the code does. The difference is reported (my suggestion) |
+| The documentation is silent | What the code does, listed as undocumented (russ agreed, 06:03) |
+
+Each documented restriction names its source: the page or header, and the
+kernel release. The third row will be the longest: [the kernel's page on
+FUSE](https://www.kernel.org/doc/html/latest/filesystems/fuse/fuse.html) doesn't
+mention FORGET or node ids at all (read on 2026-12-29). libfuse's headers say
+much more, but they are another project's. I would list them as a source of
+their own and never count them as Linux's word.
 
 ### Open questions
 
