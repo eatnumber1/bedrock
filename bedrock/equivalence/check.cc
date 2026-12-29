@@ -429,8 +429,10 @@ class FunctionCheck : public Oracle {
   // variable that isn't in `known`.
   void KnowsOnly(TermRef left, std::span<const TermRef> known);
   // Any memory, as `event` leaves it in both. Gives what it was given.
-  std::vector<TermRef> LeaveAnyMemory(const Event &event, Machine &before,
-                                      Machine &now);
+  absl::StatusOr<std::vector<TermRef>> LeaveAnyMemory(const Path &path,
+                                                      const Event &event,
+                                                      Machine &before,
+                                                      Machine &now);
   absl::Status CallBoth(Machine before, const Event &old_event, Machine now,
                         Path path, const Event &event);
   // What a call leaves of the fields.
@@ -2195,8 +2197,10 @@ absl::StatusOr<bool> FunctionCheck::Trust(const Machine &machine, Path &path,
   Path without = path;
   for (const std::string &name : trusted->second) {
     ASSIGN_OR_RETURN(const Function *predicate, FindPredicate(name));
+    const std::vector<Value> &parameters = predicate->parameters;
     bool fits =
-        absl::c_equal(given, predicate->parameters,
+        given.size() <= parameters.size() &&
+        absl::c_equal(given, std::span(parameters).first(given.size()),
                       [](TermRef value, const Value &parameter) {
                         return value->width == WidthOf(Known(parameter.type));
                       });
@@ -2205,7 +2209,11 @@ absl::StatusOr<bool> FunctionCheck::Trust(const Machine &machine, Path &path,
              << name << " takes other than what " << event.callee
              << " is given and returns";
     }
-    RETURN_IF_ERROR(AssumeHolds(machine, *predicate, given, path));
+    // The others are of those that the call was come to from.
+    ASSIGN_OR_RETURN(std::vector<TermRef> named,
+                     runner_.ArgumentsOf(machine, *predicate, given.size()));
+    named.insert(named.begin(), given.begin(), given.end());
+    RETURN_IF_ERROR(AssumeHolds(machine, *predicate, std::move(named), path));
   }
   if (trusted->second.empty()) return true;
   return MayBe(path, absl::StrCat("what is trusted of ", event.callee),
@@ -2226,15 +2234,42 @@ void FunctionCheck::KnowsOnly(TermRef left, std::span<const TermRef> known) {
   if (variables.has_value()) terms_.KnowsOnly(left, *variables);
 }
 
-std::vector<TermRef> FunctionCheck::LeaveAnyMemory(const Event &event,
-                                                   Machine &before,
-                                                   Machine &now) {
+absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
+    const Path &path, const Event &event, Machine &before, Machine &now) {
   std::vector<TermRef> given = {before.memory};
   size_t kept = 1;  // of what is given: what is in the memory
   given.insert(given.end(), event.arguments.begin(), event.arguments.end());
   if (!program_.spec().keeps_none.contains(event.callee)) kept = given.size();
-  before.memory = now.memory = terms_.FreshMemory("memory");
-  KnowsOnly(before.memory, std::span(given).first(kept));
+  TermRef any = terms_.FreshMemory("memory");
+  KnowsOnly(any, std::span(given).first(kept));
+  auto changes = program_.spec().changes_only.find(event.callee);
+  if (changes == program_.spec().changes_only.end()) {
+    before.memory = now.memory = any;
+    return given;
+  }
+  TermRef left = before.memory;
+  for (size_t parameter : changes->second) {
+    const Term *variable = nullptr;
+    if (parameter < event.arguments.size()) {
+      variable = VariableOf(event.arguments[parameter]);
+    }
+    TermRef size = terms_.Constant(kAddress, 0);
+    bool is_in = false;
+    if (variable != nullptr) {
+      size =
+          terms_.Constant(kAddress, ExtentOf(variable).value_or(Extent{}).size);
+      TermRef offset = terms_.Subtract(event.arguments[parameter], variable);
+      ASSIGN_OR_RETURN(
+          is_in, Proves(path, terms_.Less(Op::kUnsignedLess, offset, size)));
+    }
+    if (!is_in) {
+      // It may be the address of any that is there.
+      left = any;
+      break;
+    }
+    left = terms_.Copy(left, variable, any, variable, size);
+  }
+  before.memory = now.memory = left;
   return given;
 }
 
@@ -2311,7 +2346,8 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
   const Access *access = program_.FindAccess(kBefore, event.callee);
   if (access == nullptr || access->goes_outside) Runner::Forget(path);
   // The callee may do anything, but both versions of it do the same.
-  std::vector<TermRef> given = LeaveAnyMemory(event, before, now);
+  ASSIGN_OR_RETURN(std::vector<TermRef> given,
+                   LeaveAnyMemory(path, event, before, now));
   auto go_on = [&](Path next_path,
                    const Term *absl_nullable result) -> absl::Status {
     Machine next_before = before;
