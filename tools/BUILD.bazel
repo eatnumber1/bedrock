@@ -77,7 +77,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//bedrock:status",
-        "//bedrock:syscalls",
+        "//bedrock:syscalls_environment",
         "//test/qemu:spawn",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

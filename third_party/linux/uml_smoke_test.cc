@@ -42,7 +42,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/span_of.h"
-#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/syscalls_process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"

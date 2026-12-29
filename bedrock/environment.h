@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // This process's own environment as a map. For one variable, use
-// syscalls::getenv (bedrock/syscalls.h).
+// syscalls::getenv (bedrock/syscalls_environment.h).
 #ifndef DCFS_BEDROCK_ENVIRONMENT_H_
 #define DCFS_BEDROCK_ENVIRONMENT_H_
 

@@ -14,6 +14,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "gtest/gtest.h"
 
 namespace bedrock {

@@ -17,7 +17,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 
 namespace dcfs {
 namespace {
