@@ -402,6 +402,16 @@ class Finder {
   std::vector<SwitchedMistake> found_;
 };
 
+// What a program with a mistake may use. The limit of its memory does not count
+// what the kernel holds for it, such as the answers of an io_uring that a loop
+// asks for, 1 GB in a second. The kernel does not say whose that is. So after
+// each second that the program works, which few unit tests do for one, it ends
+// if all that the kernel holds has grown by too much since its start. That is
+// by a timer, as a program that it starts would keep a soft limit of a second
+// and not what handles the signal. No event says that the kernel holds more.
+constexpr std::string_view kMostSeconds = "kSecondsPlanted_ = 0;";
+constexpr std::string_view kMostKernel = "kKernelPlanted_ = 0;";
+constexpr std::string_view kWork = "rlimit work = {};";
 // The include guard's word keeps the function one in a program's file that
 // includes a header with switches too. The number is from the environment that
 // the kernel gave the process, or that of the process that started it, and so
@@ -411,7 +421,6 @@ class Finder {
 // own, so a mistake that leads to one ends the program as a failed test does.
 //
 // chosen: 256 MiB, as a unit test needs less than a tenth.
-constexpr std::string_view kWork = "rlimit work = {};";
 constexpr std::string_view kSwitch =
     R"code(#pragma clang diagnostic ignored "-Weverything"
 #ifndef PLANTED_MISTAKE_
@@ -422,9 +431,13 @@ extern "C" __attribute__((weak, noinline)) int PlantedInProof_(int number) {
 }
 inline bool IsPlanted_(int number) { return PlantedInProof_(number) != 0; }
 #else
+#include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/resource.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <fstream>
@@ -467,6 +480,25 @@ inline int ReadPlanted_() {
   }
   return 0;
 }
+constexpr int kSecondsPlanted_ = 0;
+constexpr long kKernelPlanted_ = 0;
+inline long KernelPlanted_() {
+  char text[4096] = {};
+  int file = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
+  if (read(file, text, sizeof(text) - 1) < 0) return 0;
+  close(file);
+  const char *line = strstr(text, "SUnreclaim:");
+  return line == nullptr ? 0 : atol(line + 11);
+}
+inline long at_start_planted_ = 0;
+inline void WorkedPlanted_(int) {
+  int error = errno;
+  timespec worked = {};
+  clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &worked);
+  if (worked.tv_sec >= kSecondsPlanted_) _exit(1);
+  if (KernelPlanted_() - at_start_planted_ > kKernelPlanted_) _exit(1);
+  errno = error;
+}
 inline int StartPlanted_() {
   int planted = ReadPlanted_();
   if (planted == 0) return 0;
@@ -478,8 +510,21 @@ inline int StartPlanted_() {
   struct sigaction ends = {};
   ends.sa_handler = [](int) { _exit(1); };
   ends.sa_flags = SA_ONSTACK;
-  for (int crash : {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP, SIGXCPU}) {
+  for (int crash : {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP}) {
     sigaction(crash, &ends, nullptr);
+  }
+  at_start_planted_ = KernelPlanted_();
+  struct sigaction worked = {};
+  worked.sa_handler = WorkedPlanted_;
+  worked.sa_flags = SA_ONSTACK | SA_RESTART;
+  sigaction(SIGXCPU, &worked, nullptr);
+  sigevent each_second = {};
+  each_second.sigev_notify = SIGEV_SIGNAL;
+  each_second.sigev_signo = SIGXCPU;
+  timer_t timer = {};
+  itimerspec second = {{1, 0}, {1, 0}};
+  if (timer_create(CLOCK_PROCESS_CPUTIME_ID, &each_second, &timer) == 0) {
+    timer_settime(timer, 0, &second, nullptr);
   }
   std::set_new_handler([] { _exit(1); });
   rlimit work = {};
@@ -612,7 +657,7 @@ std::vector<SwitchedMistake> FindMistakes(std::string_view text) {
 
 std::string WithSwitches(std::string_view text,
                          std::span<const SwitchedMistake> mistakes,
-                         int cpu_seconds) {
+                         const PlantedLimits &limits) {
   std::vector<SwitchedMistake> sorted(mistakes.begin(), mistakes.end());
   absl::c_stable_sort(
       sorted, [](const SwitchedMistake &a, const SwitchedMistake &b) {
@@ -620,9 +665,15 @@ std::string WithSwitches(std::string_view text,
       });
   // chosen: a second would do for the signal to end the program.
   constexpr int kMoreSeconds = 5;
-  std::string limit = absl::StrCat("rlimit work = {", cpu_seconds, ", ",
-                                   cpu_seconds + kMoreSeconds, "};");
-  return absl::StrCat(absl::StrReplaceAll(kSwitch, {{kWork, limit}}),
+  std::string seconds =
+      absl::StrCat("kSecondsPlanted_ = ", limits.cpu_seconds, ";");
+  std::string kernel =
+      absl::StrCat("kKernelPlanted_ = ", limits.kernel_kib, ";");
+  std::string work = absl::StrCat("rlimit work = {", limits.cpu_seconds, ", ",
+                                  limits.cpu_seconds + kMoreSeconds, "};");
+  return absl::StrCat(absl::StrReplaceAll(kSwitch, {{kMostSeconds, seconds},
+                                                    {kMostKernel, kernel},
+                                                    {kWork, work}}),
                       Rewrite(text, {.start = 0, .end = text.size()}, sorted));
 }
 
