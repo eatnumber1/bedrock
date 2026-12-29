@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "bedrock/proof/stand_ins.h"
 
+#include <iterator>
 #include <string>
 #include <string_view>
 
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -17,18 +19,46 @@
 
 namespace bedrock {
 
-absl::StatusOr<std::string> UseStandIns(std::string_view module) {
-  // The variable StandInFor<...>::kNames, by its mangled name.
+namespace {
+
+// The variable StandInFor<...>::kNames, by its mangled name.
+const RE2 &NamesLine() {
   static const absl::NoDestructor<RE2> kNames(
       R"re((?m)^@"?_ZN7bedrock10StandInForI.*E6kNamesE"? = .*\{ ptr (@"[^"]+"|@[\w.$-]+), ptr (@"[^"]+"|@[\w.$-]+) \}.*\n)re");
-  static const absl::NoDestructor<RE2> kSymbol(R"re((@"[^"]+"|@[\w.$-]+))re");
+  return *kNames;
+}
+
+// Each function that `module` has a stand-in for, and the stand-in.
+absl::StatusOr<absl::btree_map<std::string_view, std::string_view>> StandInsOf(
+    std::string_view module) {
+  static const absl::NoDestructor<RE2> kAnyNames(
+      R"re((?m)^@"?_ZN7bedrock10StandInForI.*E6kNamesE"? = )re");
   absl::btree_map<std::string_view, std::string_view> stand_ins;
   std::string_view real;
   std::string_view stand_in;
   for (std::string_view left = module;
-       RE2::FindAndConsume(&left, *kNames, &real, &stand_in);) {
+       RE2::FindAndConsume(&left, NamesLine(), &real, &stand_in);) {
     stand_ins[real] = stand_in;
   }
+  int named = 0;
+  for (std::string_view left = module;
+       RE2::FindAndConsume(&left, *kAnyNames);) {
+    ++named;
+  }
+  if (named != std::ssize(stand_ins)) {
+    return InvalidArgumentErrorBuilder()
+           << named << " StandInFor, of which " << stand_ins.size()
+           << " name another function each and its stand-in";
+  }
+  return stand_ins;
+}
+
+}  // namespace
+
+absl::StatusOr<std::string> UseStandIns(std::string_view module,
+                                        bool may_be_unused) {
+  static const absl::NoDestructor<RE2> kSymbol(R"re((@"[^"]+"|@[\w.$-]+))re");
+  ASSIGN_OR_RETURN(auto stand_ins, StandInsOf(module));
   if (stand_ins.empty()) return std::string(module);
 
   std::string changed;
@@ -36,7 +66,7 @@ absl::StatusOr<std::string> UseStandIns(std::string_view module) {
   for (const auto &[name, other] : stand_ins) unused.insert(name);
   for (std::string_view line : absl::StrSplit(module, '\n')) {
     std::string whole = absl::StrCat(line, "\n");
-    if (RE2::FullMatch(whole, *kNames)) continue;
+    if (RE2::FullMatch(whole, NamesLine())) continue;
     // The function's own name, before its parameters.
     bool names_itself =
         absl::StartsWith(line, "define ") || absl::StartsWith(line, "declare ");
@@ -57,7 +87,7 @@ absl::StatusOr<std::string> UseStandIns(std::string_view module) {
     }
     absl::StrAppend(&changed, line, "\n");
   }
-  if (!unused.empty()) {
+  if (!unused.empty() && !may_be_unused) {
     return InvalidArgumentErrorBuilder()
            << "a stand-in for what the proof does not use: "
            << absl::StrJoin(unused, " ");

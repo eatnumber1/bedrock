@@ -8,6 +8,7 @@
 # about the file system, or a check names each user of it.
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//bedrock/proof:promises.bzl", "promises_here")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
@@ -1350,6 +1351,15 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
+)
+
+promises_here(
+    replaced = {
+        # For the text of an error.
+        "poll_timeout": [
+            "_ZN4absl12lts_2026081714FormatDurationENS0_8DurationE",
+        ],
+    },
 )
 
 style_findings_here()

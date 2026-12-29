@@ -215,6 +215,7 @@ style_checks_test(
         "//bedrock/machine_code:style_findings",
         "//bedrock/machine_code/testonly:style_findings",
         "//bedrock/proof:style_findings",
+        "//bedrock/proof/promise_example:style_findings",
         "//bedrock/syscalls_proof:style_findings",
         "//bedrock/testonly:style_findings",
         "//checks:style_findings",

@@ -14,6 +14,7 @@
 #include "bedrock/promise.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/proof/proved_test.h"
+#include "bedrock/status.h"
 #include "gtest/gtest.h"
 
 namespace bedrock {
@@ -21,6 +22,9 @@ namespace bedrock {
 // AnyOf<T>::Make(name) is any value of T. It must be able to give each one, or
 // say here which not: a proof is of those that it gives, and a stand-in answers
 // with no other. A type that is not here needs a specialization.
+// AnyOf<T>::CanMake(value) is whether Make gives `value`: a function that
+// answers with another has no proof, or its callers' proofs would not know that
+// answer. A type that has none is for arguments alone.
 template <typename T>
 struct AnyOf;
 
@@ -29,6 +33,7 @@ struct AnyOf<int> {
   static int Make(const void *absl_nonnull name) {
     return static_cast<int>(Any32(name));
   }
+  static bool CanMake(int) { return true; }
 };
 
 // Any whole number of nanoseconds, and both infinite ones. Not the quarters of
@@ -68,6 +73,10 @@ struct AnyOf<absl::StatusOr<T>> {
     if (Either("an error")) return AnyError::Make();
     return AnyOf<T>::Make(name);
   }
+  static bool CanMake(const absl::StatusOr<T> &value) {
+    if (value.ok()) return AnyOf<T>::CanMake(*value);
+    return !GetErrnoFromStatus(value.status()).ok();
+  }
 };
 
 template <typename Type, auto function>
@@ -75,18 +84,23 @@ struct PromisedOfType;
 template <typename Answer, typename... Arguments, auto function>
 struct PromisedOfType<Answer(Arguments...), function> {
   // The body of a PROVED_TEST: `function` keeps its promise, whatever it is
-  // given. Its check is "kept". The answer is what it gave, to look at further.
+  // given, and its stand-in can give the same answer. The answer is what it
+  // gave, to look at further.
   static Answer Check(const std::remove_cvref_t<Arguments> &...arguments) {
     Answer answer = function(arguments...);
     bool kept = Promise<function>::Allows(arguments..., answer);
     EXPECT_TRUE(kept);
+    bool is_one_of_the_stand_in = AnyOf<Answer>::CanMake(answer);
+    EXPECT_TRUE(is_one_of_the_stand_in);
     return answer;
   }
-  static void Check()
-    requires(sizeof...(Arguments) > 0)
-  {
-    std::apply(
-        [](const auto &...arguments) { Check(arguments...); },
+  // Whether it kept its promise, given anything: if that is never so, it never
+  // answers, and what Check checks is true of nothing.
+  static bool Keeps() {
+    return std::apply(
+        [](const auto &...arguments) {
+          return Promise<function>::Allows(arguments..., Check(arguments...));
+        },
         std::tuple{AnyOf<std::remove_cvref_t<Arguments>>::Make("argument")...});
   }
 

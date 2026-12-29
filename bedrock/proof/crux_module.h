@@ -68,6 +68,8 @@ struct CruxModule {
   // by value (by_value.h), ForgetLines, ForgetAccessTypes and
   // NumberNamesInOrder (stable_names.h).
   bool ready = false;
+  // Whether a stand-in may be of a function that nothing uses (stand_ins.h).
+  bool unused_stand_ins = false;
   std::span<const Rewrite> rewrites = {};
   std::string input;
   // The module is written here. Files beside it, with this name and more, are

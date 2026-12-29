@@ -50,6 +50,7 @@ cc_library(
 # The calls crux-llvm gives a program of its own (crucible.h).
 cc_library(
     name = "crucible",
+    testonly = False,
     hdrs = ["crucible.h"],
     visibility = ["//visibility:public"],
     deps = ["@absl//absl/base:nullability"],
@@ -305,6 +306,7 @@ cc_test(
 # (bitcode.bzl).
 cc_library(
     name = "named_arguments",
+    testonly = False,
     srcs = ["named_arguments.cc"],
     hdrs = ["named_arguments.h"],
     deps = [
@@ -417,6 +419,71 @@ cc_test(
     ],
 )
 
+# What proves the promises of a library (promises.bzl). The aspect there is of
+# product libraries too, so what it needs is not `testonly`.
+cc_library(
+    name = "promise_code_lib",
+    testonly = False,
+    srcs = ["promise_code.cc"],
+    hdrs = ["promise_code.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_binary(
+    name = "promise_code",
+    testonly = False,
+    srcs = ["promise_code_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":named_arguments",
+        ":promise_code_lib",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "promise_code_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["promise_code_test.cc"],
+    data = [":promise_code"],
+    env = {"PROMISE_CODE": "$(rootpath :promise_code)"},
+    deps = [
+        ":promise_code_lib",
+        "//bedrock:environment",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# For a proof of what makes a text of a duration that it refuses.
+cc_library(
+    name = "duration_text_stub",
+    srcs = ["proof_only/duration_text_stub.cc"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/time"],
+)
+
 cc_library(
     name = "stand_ins",
     srcs = ["stand_ins.cc"],
@@ -425,6 +492,7 @@ cc_library(
         "//bedrock:status",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@re2",
@@ -438,6 +506,7 @@ cc_test(
     srcs = ["stand_ins_test.cc"],
     deps = [
         ":stand_ins",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -908,6 +977,7 @@ cc_library(
 # links the native library, and its proof the stubs.
 cc_library(
     name = "proved_test",
+    testonly = False,
     hdrs = ["proved_test.h"],
     visibility = ["//visibility:public"],
     deps = [
@@ -920,17 +990,36 @@ cc_library(
 # A function's promise (bedrock/promise.h), as its proof and its stand-in.
 cc_library(
     name = "promised",
+    testonly = False,
     hdrs = ["promised.h"],
     visibility = ["//visibility:public"],
     deps = [
         ":crucible",
         ":proved_test",
         "//bedrock:promise",
+        "//bedrock:status",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "promised_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["promised_test.cc"],
+    deps = [
+        ":promised",
+        ":proved_test",
+        ":proved_test_native",
+        "//bedrock:promise",
+        "//bedrock:status",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 

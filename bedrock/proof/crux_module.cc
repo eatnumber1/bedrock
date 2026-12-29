@@ -261,7 +261,7 @@ absl::Status MakeCruxModule(const CruxModule &module) {
   ASSIGN_OR_RETURN(std::string prepared, Prepare(module));
   ASSIGN_OR_RETURN(std::string text,
                    OutputOf({module.dis, prepared, "-o", "-"}));
-  ASSIGN_OR_RETURN(text, UseStandIns(text));
+  ASSIGN_OR_RETURN(text, UseStandIns(text, module.unused_stand_ins));
   if (!module.ready) text = RewriteForCrux(text, module.rewrites);
   text = RewriteFromLlvm23(ForgetAccessTypes(ForgetLines(text)));
   ASSIGN_OR_RETURN(text, CopyByValueArguments(text));

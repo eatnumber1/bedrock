@@ -6,6 +6,7 @@
 
 #include <string_view>
 
+#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -14,6 +15,8 @@ namespace bedrock {
 namespace {
 
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::HasSubstr;
 
 TEST(UseStandInsTest, EachUseIsOfTheStandIn) {
   constexpr std::string_view kModule = R"(%n = type { ptr, ptr }
@@ -33,7 +36,8 @@ define i32 @g(i32 %0) personality ptr @_Z1fi {
   ret i32 %3
 }
 )";
-  EXPECT_THAT(UseStandIns(kModule), IsOkAndHolds(R"(%n = type { ptr, ptr }
+  EXPECT_THAT(UseStandIns(kModule, /*may_be_unused=*/false),
+              IsOkAndHolds(R"(%n = type { ptr, ptr }
 
 @table = constant [2 x ptr] [ptr @"other f", ptr @_Z1fii]
 
@@ -49,6 +53,26 @@ define i32 @g(i32 %0) personality ptr @"other f" {
   ret i32 %3
 }
 )"));
+}
+
+TEST(UseStandInsTest, OneOfWhatNothingUsesIsForAProofThatDoesNotNameIt) {
+  constexpr std::string_view kModule =
+      "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n "
+      "{ ptr @_Z1fi, ptr @g }\n"
+      "declare i32 @_Z1fi(i32)\n";
+  EXPECT_THAT(UseStandIns(kModule, /*may_be_unused=*/true),
+              IsOkAndHolds("declare i32 @_Z1fi(i32)\n"));
+  EXPECT_THAT(UseStandIns(kModule, /*may_be_unused=*/false),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("does not use: @_Z1fi")));
+}
+
+TEST(UseStandInsTest, NamesThatItCannotReadAreAnError) {
+  constexpr std::string_view kModule =
+      "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n undef\n";
+  EXPECT_THAT(UseStandIns(kModule, /*may_be_unused=*/true),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("1 StandInFor, of which 0")));
 }
 
 }  // namespace

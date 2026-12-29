@@ -23,22 +23,24 @@ absl::Status Run(std::span<const std::string> args) {
   ASSIGN_OR_RETURN(bedrock::NamedArguments arguments,
                    bedrock::ParseNamedArguments(
                        args, {"as", "dis", "extract", "input", "library",
-                              "link", "output", "ready"}));
+                              "link", "output", "ready", "unused_stand_ins"}));
   std::vector<bedrock::Rewrite> rewrites;
   rewrites.reserve(arguments.rest.size());
   for (std::string_view argument : arguments.rest) {
     ASSIGN_OR_RETURN(bedrock::Rewrite rewrite, bedrock::ParseRewrite(argument));
     rewrites.push_back(rewrite);
   }
-  return bedrock::MakeCruxModule({.dis = arguments.Get("dis"),
-                                  .as = arguments.Get("as"),
-                                  .extract = arguments.Get("extract"),
-                                  .link = arguments.Get("link"),
-                                  .library = arguments.Get("library"),
-                                  .ready = arguments.Get("ready") == "true",
-                                  .rewrites = rewrites,
-                                  .input = arguments.Get("input"),
-                                  .output = arguments.Get("output")});
+  return bedrock::MakeCruxModule(
+      {.dis = arguments.Get("dis"),
+       .as = arguments.Get("as"),
+       .extract = arguments.Get("extract"),
+       .link = arguments.Get("link"),
+       .library = arguments.Get("library"),
+       .ready = arguments.Get("ready") == "true",
+       .unused_stand_ins = arguments.Get("unused_stand_ins") == "true",
+       .rewrites = rewrites,
+       .input = arguments.Get("input"),
+       .output = arguments.Get("output")});
 }
 
 }  // namespace
