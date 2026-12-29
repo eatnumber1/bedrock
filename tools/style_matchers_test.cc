@@ -230,13 +230,20 @@ TEST(PathFilterTest, ADescriptorsNumberMayStandInTheTestsOfTheWrappers) {
 TEST(PathFilterTest, ACharPointerMayLeaveInTheExitFiles) {
   ASSERT_OK_AND_ASSIGN(std::string filter,
                        PathFilter("char_pointer_string", "fusewire/fuse_"));
-  static constexpr std::array<std::string_view, 8> kTaken = {
-      "bedrock/sqlite.cc",           "bedrock/sqlite_files_at.cc",
-      "bedrock/syscalls.cc",         "dcfs/syscalls_flock.cc",
-      "bedrock/syscalls_process.cc", "fusewire/fuse_request.cc",
-      "./bedrock/syscalls.cc",       "/x/execroot/_main/bedrock/sqlite.cc"};
-  static constexpr std::array<std::string_view, 18> kLeft = {
+  static constexpr std::array<std::string_view, 9> kTaken = {
+      "bedrock/sqlite.cc",
+      "bedrock/sqlite_files_at.cc",
+      "ringwork/sqlite_vfs.cc",
+      "bedrock/syscalls.cc",
+      "dcfs/syscalls_flock.cc",
+      "bedrock/syscalls_process.cc",
+      "fusewire/fuse_request.cc",
+      "./bedrock/syscalls.cc",
+      "/x/execroot/_main/bedrock/sqlite.cc"};
+  static constexpr std::array<std::string_view, 20> kLeft = {
       "bedrock/sqlite.h",
+      "ringwork/sqlite_vfs.h",
+      "ringwork/sqlite_vfs_test.cc",
       "bedrock/sqlite_test.cc",
       "bedrock/syscalls.h",
       "dcfs/syscalls_flock.h",
