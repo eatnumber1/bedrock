@@ -93,7 +93,8 @@ class Program {
   uint64_t OldSize(Version version, uint64_t size) const;
   // Whether `type` is or holds a struct with a field.
   bool HoldsField(TypeRef type) const;
-  // Whether the old version promised all that the new one does.
+  // Whether the old version promised all that the new one does, and both have
+  // the same of what is no promise, such as that a function is given a copy.
   static bool IsPromised(std::span<const std::string> before,
                          std::span<const std::string> now);
   // Whether a struct had `size` bytes that has grown.

@@ -7,6 +7,7 @@
 // equivalence_test.cc shows.
 #include "bedrock/equivalence/mutant.h"
 
+#include <array>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -76,9 +77,10 @@ TEST(MutantsOfTest, EachNumberAndOperationAndWayIsChanged) {
 
 TEST(OnlyForTest, KeepsWhatAFunctionMayComeTo) {
   ASSERT_OK_AND_ASSIGN(Module module, ParseModule(kProgram));
-  EXPECT_THAT(OnlyFor(module, {"f", "none"}).functions,
-              ElementsAre(Key("f"), Key("outside"), Key("pointed_to")));
-  EXPECT_THAT(OnlyFor(module, {"unused"}).functions,
+  EXPECT_THAT(
+      OnlyFor(module, std::array<std::string, 2>{"f", "none"}).functions,
+      ElementsAre(Key("f"), Key("outside"), Key("pointed_to")));
+  EXPECT_THAT(OnlyFor(module, std::array<std::string, 1>{"unused"}).functions,
               ElementsAre(Key("unused")));
 }
 

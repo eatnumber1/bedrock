@@ -8,11 +8,13 @@
 // OUT has to say of each line why the change does nothing.
 #include <atomic>
 #include <cstddef>
+#include <iterator>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
@@ -71,25 +73,19 @@ absl::Status Run(std::span<const std::string> arguments) {
                    bedrock::ReadFileToString(arguments[2]));
   ASSIGN_OR_RETURN(std::string spec_text,
                    bedrock::ReadFileToString(arguments[3]));
-  ASSIGN_OR_RETURN(Module before, ParseModule(before_text));
-  ASSIGN_OR_RETURN(Module now, ParseModule(now_text));
   ASSIGN_OR_RETURN(Spec spec, bedrock::ParseSpec(spec_text));
+  std::vector<std::string> entries = bedrock::RootsOf(spec);
+  ASSIGN_OR_RETURN(Module before, ParseModule(before_text, entries));
+  ASSIGN_OR_RETURN(Module now, ParseModule(now_text, entries));
   auto function = now.functions.find(only);
   if (function == now.functions.end()) {
     return bedrock::NotFoundErrorBuilder() << "no function " << only;
   }
   // What a proof of this function reads of the old program.
   std::vector<std::string> roots = {only};
-  for (const auto &[of, predicates] : spec.required) {
-    roots.insert(roots.end(), predicates.begin(), predicates.end());
-  }
-  for (const auto *of_blocks : {&spec.held, &spec.following}) {
-    for (const auto &[at, predicates] : *of_blocks) {
-      roots.insert(roots.end(), predicates.begin(), predicates.end());
-    }
-  }
+  absl::c_move(bedrock::PredicatesOf(spec), std::back_inserter(roots));
   Module old_part = OnlyFor(before, roots);
-  Module new_part = OnlyFor(now, {only});
+  Module new_part = OnlyFor(now, std::span(&only, 1));
   Solver solver(arguments[0], kStepsOfLong);
   CompareOptions options = {.threads = 1, .only = only, .all_failures = false};
   ASSIGN_OR_RETURN(Report whole,

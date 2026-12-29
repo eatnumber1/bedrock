@@ -55,6 +55,8 @@ struct Machine {
   std::vector<Frame> frames = {};
   TermRef memory;
   std::vector<TermRef> fields = {};  // by Program::fields
+  // The volatile uses, one in the other, or nothing if there was none.
+  const Term *absl_nullable uses = nullptr;
   // How often each variable began to live, for the names of what it holds then.
   absl::btree_map<std::string, int> lives = {};
   int blocks = 0;  // since both versions were at one place
@@ -209,9 +211,26 @@ class Runner {
   // Makes a variable, and returns its address.
   TermRef Allocate(Machine &machine, const Instruction &instruction);
   // What a comparison, and what a cast, gives.
-  TermRef Compared(const Machine &machine, const Instruction &instruction);
+  TermRef Compared(std::string_view word, std::span<const TermRef> operands);
   absl::StatusOr<TermRef> Converted(Machine &machine, Path &path,
-                                    const Instruction &instruction);
+                                    const Instruction &instruction,
+                                    TermRef value, TypeRef type);
+  // `make` of the operands, or of each element of vectors.
+  using OfElement = absl::FunctionRef<absl::StatusOr<TermRef>(
+      TypeRef, std::span<const TermRef>)>;
+  absl::StatusOr<TermRef> OfEach(const Instruction &instruction,
+                                 std::span<const TermRef> operands,
+                                 OfElement make);
+  // Of two vectors of `count` elements, one behind the other, one of them, or
+  // any number if `index` is -1.
+  TermRef ElementOf(std::span<const TermRef> two, int index, int count);
+  // What takes a value of several numbers apart, or puts one together.
+  absl::StatusOr<TermRef> OfElements(const Machine &machine,
+                                     const Instruction &instruction);
+  // What a choice gives if it says how exact a number has to be.
+  TermRef Flagged(const Instruction &instruction, TermRef value);
+  // `whole` with `part` from bit `begin` on.
+  TermRef With(TermRef whole, int begin, TermRef part);
   // What a `ret` gives, if anything. What was on the stack is gone then.
   const Term *absl_nullable Leave(Machine &machine,
                                   const Instruction &instruction);
@@ -220,8 +239,34 @@ class Runner {
                     const Event &event, const Instruction &call);
   absl::Status Step(Machine &machine, Path &path,
                     const Instruction &instruction);
+  // Adds one of `operands` to those that are volatile.
+  void Watch(Machine &machine, std::string_view what,
+             std::vector<TermRef> operands);
+  // The same of a fill, if it is volatile.
+  absl::Status WatchFill(Machine &machine, const Instruction &instruction);
+  static uint64_t AlignmentAt(const Instruction &instruction);
+  // What a load, and what an operation on numbers, gives.
+  absl::StatusOr<TermRef> Loaded(Machine &machine, Path &path,
+                                 const Instruction &instruction);
+  absl::StatusOr<TermRef> Computed(Machine &machine, Path &path,
+                                   const Instruction &instruction);
+  // What an operation on two numbers gives: Arithmetic has the integers of up
+  // to 64 bits, and WideArithmetic the others.
+  absl::StatusOr<TermRef> Calculated(Machine &machine, Path &path,
+                                     const Instruction &instruction,
+                                     std::span<const TermRef> operands);
   absl::StatusOr<TermRef> Arithmetic(Machine &machine, Path &path,
-                                     const Instruction &instruction);
+                                     const Instruction &instruction,
+                                     std::span<const TermRef> operands);
+  // Of WideArithmetic. WideShift has a number
+  // for a constant that it knows, and otherwise what is only always the same.
+  TermRef WideProduct(TermRef a, TermRef b);
+  TermRef WideShift(std::string_view word, TermRef a, TermRef by);
+  absl::StatusOr<TermRef> WideArithmetic(Machine &machine, Path &path,
+                                         const Instruction &instruction,
+                                         TermRef a, TermRef b);
+  absl::Status Atomic(Machine &machine, Path &path,
+                      const Instruction &instruction);
   absl::StatusOr<TermRef> Address(Machine &machine, Path &path,
                                   const Instruction &instruction);
   absl::StatusOr<Target> Find(const Machine &machine, TermRef address) const;
@@ -248,13 +293,40 @@ class Runner {
                            TermRef size, std::string_view what);
   absl::StatusOr<TermRef> Load(Machine &machine, Path &path, TermRef address,
                                TypeRef type, uint64_t alignment);
+  // The same of what may be wider than an address, or a struct.
+  absl::StatusOr<TermRef> LoadAny(Machine &machine, Path &path, TermRef address,
+                                  TypeRef type, uint64_t alignment);
+  absl::Status StoreAny(Machine &machine, Path &path, TermRef address,
+                        TermRef value, TypeRef type, uint64_t alignment);
+  // What a value is loaded or stored by, each no wider than an address.
+  struct Piece {
+    uint64_t offset = 0;
+    Type type = {};
+  };
+  absl::StatusOr<std::vector<Piece>> PiecesOf(Machine &machine, Path &path,
+                                              TermRef address, TypeRef type,
+                                              uint64_t alignment);
   TermRef IsWithin(TermRef value, const std::pair<int64_t, int64_t> &range);
   // The old version uses `size` bytes at `address`, or gets there.
   void AssumeExtent(Path &path, TermRef address, TermRef size);
   absl::Status Store(Machine &machine, Path &path, TermRef address,
                      TermRef value, uint64_t alignment);
+  // With the bytes of each number of `width` bits, or of one of up to 64, the
+  // other way around.
+  TermRef Swapped(TermRef value, int width);
+  TermRef SwappedWord(TermRef value);
+  absl::Status Assume(Machine &machine, Path &path,
+                      const Instruction &instruction);
+  // That `address` is a multiple of `number`, or nothing if that is no power of
+  // two.
+  const Term *absl_nullable MultipleOf(TermRef address, uint64_t number);
+  bool IsOnlyOfItsNumbers(Version version,
+                          const Instruction &instruction) const;
   absl::Status Intrinsic(Machine &machine, Path &path,
                          const Instruction &instruction);
+  // That the function `name` may be given these.
+  absl::Status DefinedAt(Machine &machine, Path &path, std::string_view name,
+                         TermRef to, TermRef size, TermRef from);
   absl::Status FillOrCopy(Machine &machine, Path &path,
                           const Instruction &instruction);
   // Copies `size` bytes at `from`, which is `source`, to a variable that only

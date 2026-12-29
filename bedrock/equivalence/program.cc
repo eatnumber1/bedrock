@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "bedrock/equivalence/program.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -168,6 +169,9 @@ std::string Program::Contents(Version version, const Global &global) {
     absl::StrAppend(&contents, ",", offset, "=", Place(version, value.name),
                     "+", value.number);
   }
+  for (const auto &[offset, size] : global.undefined) {
+    absl::StrAppend(&contents, ",", offset, "=", size, "?");
+  }
   return contents;
 }
 // NOLINTEND(misc-no-recursion)
@@ -209,7 +213,8 @@ std::string Program::Place(Version version, const std::string &name) {
   }
   GlobalPlace place = {.address = std::move(address),
                        .global = &global->second};
-  if (global->second.is_constant && global->second.is_defined) {
+  if (global->second.is_constant && global->second.is_defined &&
+      global->second.undefined.empty()) {
     auto [table, is_new_table] =
         table_of_contents_.try_emplace(contents, tables_.size());
     if (is_new_table) {
@@ -327,9 +332,20 @@ bool Program::HoldsField(TypeRef type) const {
 
 bool Program::IsPromised(std::span<const std::string> before,
                          std::span<const std::string> now) {
-  return absl::c_all_of(now, [&](const std::string &promise) {
-    return absl::c_linear_search(before, promise);
-  });
+  // source: LLVM's language: these say how a call is made.
+  constexpr std::array<std::string_view, 4> kWays = {"byval", "sret", "inreg",
+                                                     "elementtype"};
+  auto is_way = [&](std::string_view promise) {
+    return absl::c_any_of(
+        kWays, [&](std::string_view way) { return promise.starts_with(way); });
+  };
+  return absl::c_all_of(now,
+                        [&](const std::string &promise) {
+                          return absl::c_linear_search(before, promise);
+                        }) &&
+         absl::c_all_of(before, [&](const std::string &promise) {
+           return !is_way(promise) || absl::c_linear_search(now, promise);
+         });
 }
 
 bool Program::WasSizeOf(uint64_t size) const {
@@ -472,7 +488,7 @@ Access Program::DirectAccess(Version version, const Function &function) const {
         } else if (callee.starts_with("llvm.mem") &&
                    instruction.operands[2].kind == Value::Kind::kNumber) {
           all(access.writes, instruction.operands[2].number);
-          if (callee.starts_with("llvm.memcpy")) {
+          if (!callee.starts_with("llvm.memset")) {
             all(access.reads, instruction.operands[2].number);
           }
         }

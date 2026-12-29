@@ -31,6 +31,7 @@ namespace bedrock {
 namespace {
 
 using ::testing::Contains;
+using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -116,6 +117,22 @@ constexpr std::string_view kOne =
     "define i32 @f(i32 %a) {\nentry:\n  ret i32 1\n}\n";
 constexpr std::string_view kNone =
     "define void @f(i32 %a) {\nentry:\n  ret void\n}\n";
+constexpr std::string_view kWatched = R"(
+define i32 @f(i32 %a, ptr %p) {
+entry:
+  %b = and i32 %a, 7
+  store volatile i32 %b, ptr %p
+  ret i32 1
+}
+)";
+constexpr std::string_view kAddsVectors = R"(
+define i32 @f(<2 x i32> %a) {
+entry:
+  %b = add <2 x i32> %a, splat (i32 1)
+  %c = extractelement <2 x i32> %b, i32 1
+  ret i32 %c
+}
+)";
 constexpr std::string_view kTwoCallees = R"(
 define i32 @f(i32 %a, ptr %p, ptr %q) {
 entry:
@@ -751,6 +768,9 @@ two:
 INSTANTIATE_TEST_SUITE_P(
     Check, VersionsTest,
     testing::Values(
+        // An element of a vector, where the solver may fail, too.
+        Versions{kAddsVectors, Changed(kAddsVectors, "add <", "add nsw <"),
+                 "add nsw"},
         // A number less than 0 does not fit.
         Versions{"define i32 @f(i32 %a) {\nentry:\n"
                  "  %w = sext i32 %a to i64\n"
@@ -778,7 +798,7 @@ INSTANTIATE_TEST_SUITE_P(
         Versions{kTwoCallees, kNoCall, "they do other things"},
         Versions{kUnset, kHalfUnset, "argument 1 of outside differs"},
         Versions{kUnset, kSetToTwo, "argument 1 of outside differs"},
-        Versions{kOne, kByteResult, "the results differ"},
+        Versions{kOne, kByteResult, "another type of the result"},
         Versions{kCallsG, kCallsAway, "only one version has it"},
         Versions{kCallsAway, kCallsG, "only one version has it"},
         Versions{kCallsG, kCallsAway, "they do other things",
@@ -841,6 +861,37 @@ INSTANTIATE_TEST_SUITE_P(
                          "store i32 5, ptr %p\n"
                          "  %c = call i32 @g(ptr %x, i32 0)\n  ret i32 %a"),
                  "may do what is not defined", "entry f\ninline g"},
+        // The volatile uses are the same, though not written so.
+        Versions{kWatched,
+                 Changed(Changed(kWatched, "and i32 %a, 7", "urem i32 %a, 8"),
+                         "ret i32 1", "ret i32 2"),
+                 "the results differ"},
+        Versions{"define void @f(float %a) {\nentry:\n  ret void\n}\n",
+                 "define void @f(double %a) {\nentry:\n  ret void\n}\n",
+                 "another type of a parameter"},
+        Versions{"define void @f({ i8, i16 } %a) {\nentry:\n  ret void\n}\n",
+                 "define void @f(<{ i8, i16 }> %a) {\nentry:\n  ret void\n}\n",
+                 "another type of a parameter"},
+        // Numbers of other kinds are given in other registers.
+        Versions{"define void @f(i64 %a) {\nentry:\n  ret void\n}\n",
+                 "define void @f(double %a) {\nentry:\n  ret void\n}\n",
+                 "another type of a parameter"},
+        Versions{"define void @f(i64 %a) {\nentry:\n  ret void\n}\n",
+                 "define void @f(ptr byval(i64) %a) {\nentry:\n  ret void\n}\n",
+                 "another type of a parameter"},
+        Versions{"define void @f(ptr byval(i64) %a) {\nentry:\n  ret void\n}\n",
+                 "define void @f(ptr %a) {\nentry:\n  ret void\n}\n",
+                 "another type of a parameter"},
+        Versions{"define void @f({ i32, i32 } %a) {\nentry:\n  ret void\n}\n",
+                 "define void @f({ i16, i48 } %a) {\nentry:\n  ret void\n}\n",
+                 "another type of a parameter"},
+        Versions{"define void @f(<2 x i32> %a) {\nentry:\n  ret void\n}\n",
+                 "define void @f(<4 x i16> %a) {\nentry:\n  ret void\n}\n",
+                 "another type of a parameter"},
+        Versions{"define float @f(i32 %a) {\nentry:\n"
+                 "  %b = bitcast i32 %a to float\n  ret float %b\n}\n",
+                 "define i32 @f(i32 %a) {\nentry:\n  ret i32 %a\n}\n",
+                 "another type of the result"},
         Versions{kSays, Changed(kSays, "@f(ptr %p)", "@f(ptr noalias %p)"),
                  "another type of a parameter", "entry f\ninline g"},
         Versions{kSays,
@@ -1321,6 +1372,71 @@ entry:
 }
 )";
 // What an allocator gives is written, and is as large as is said.
+// A struct that is given and returned as it is.
+constexpr std::string_view kStructs = R"(
+define { i64, i32 } @g({ i64, i32 } %x) {
+entry:
+  %a = extractvalue { i64, i32 } %x, 1
+  %b = add i32 %a, 1
+  %y = insertvalue { i64, i32 } %x, i32 %b, 1
+  ret { i64, i32 } %y
+}
+define i32 @f({ i64, i32 } %x) {
+entry:
+  %y = call { i64, i32 } @g({ i64, i32 } %x)
+  %a = extractvalue { i64, i32 } %y, 1
+  ret i32 %a
+}
+)";
+constexpr std::string_view kNoStructs = R"(
+define { i64, i32 } @g({ i64, i32 } %x) {
+entry:
+  %a = extractvalue { i64, i32 } %x, 0
+  %b = extractvalue { i64, i32 } %x, 1
+  %c = add i32 %b, 1
+  %y = insertvalue { i64, i32 } undef, i64 %a, 0
+  %z = insertvalue { i64, i32 } %y, i32 %c, 1
+  ret { i64, i32 } %z
+}
+define i32 @f({ i64, i32 } %x) {
+entry:
+  %a = extractvalue { i64, i32 } %x, 1
+  %b = add i32 %a, 1
+  ret i32 %b
+}
+)";
+// `retval` is `result` where it is first seen at `both`, and has no number yet
+// on the other way there: it is still the same in both versions.
+constexpr std::string_view kNotAlwaysSet = R"(
+define i32 @f(i32 %a) {
+entry:
+  %result = alloca i32
+  %retval = alloca i32
+  %way = alloca i32
+  %b = call i32 @outside(i32 %a, i32 1)
+  store i32 %b, ptr %result
+  %c = icmp ne i32 %b, 0
+  br i1 %c, label %leaves, label %goes_on
+leaves:
+  store i32 %b, ptr %retval
+  store i32 1, ptr %way
+  br label %both
+goes_on:
+  store i32 0, ptr %way
+  br label %both
+both:
+  %d = load i32, ptr %way
+  %e = icmp eq i32 %d, 0
+  br i1 %e, label %last, label %return
+last:
+  %g = load i32, ptr %result
+  store i32 %g, ptr %retval
+  br label %return
+return:
+  %h = load i32, ptr %retval
+  ret i32 %h
+}
+)";
 constexpr std::string_view kAllocates = R"(
 %struct.z = type { ptr, ptr }
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
@@ -1553,9 +1669,54 @@ INSTANTIATE_TEST_SUITE_P(
         Same{kKinds, kKinds, "entry f\ninline g in f"}, Same{kUnset, kSetTwice},
         Same{kPredicatesOfCalls, kPredicatesOfCalls,
              "entry f\nrequires g is_one\nrequires f is_small"},
+        Same{kStructs, kNoStructs, "entry g\nentry f\ninline g"},
+        Same{kNotAlwaysSet, kNotAlwaysSet},
+        // It may promise less.
+        Same{Changed(kSays, "@f(ptr %p)", "@f(ptr noalias %p)"), kSays,
+             "entry f\ninline g"},
         Same{kAllocates, kAllocates, "entry f\nallocator struct.z 0 1 2"},
         Same{kAllocates, kAllocates,
              "entry f\nallocator struct.z 0 1 2\nfield struct.z 1 extent 8"}));
+
+// Two that run before `f`, and the second one's number.
+std::string Constructed(std::string_view priority) {
+  return absl::StrCat(R"(
+@x = global i32 0
+define void @sets() {
+entry:
+  store i32 1, ptr @x
+  ret void
+}
+define void @unsets() {
+entry:
+  store i32 0, ptr @x
+  ret void
+}
+define i32 @f() {
+entry:
+  %a = load i32, ptr @x
+  ret i32 %a
+}
+@llvm.global_ctors = appending global [2 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 5, ptr @sets, ptr null }, { i32, ptr, ptr } { i32 )",
+                      priority, ", ptr @unsets, ptr null }]\n");
+}
+
+TEST(CheckTest, WhatRunsBeforeTheEntriesIsTheSame) {
+  std::string program = Constructed("6");
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       CompareTexts(program, program, "entry f"));
+  EXPECT_THAT(FailuresOf(report), IsEmpty());
+  // They are compared, too.
+  EXPECT_EQ(report.functions.size(), 3);
+  std::string_view other = Changed(program, "store i32 0", "store i32 2");
+  ASSERT_OK_AND_ASSIGN(report, CompareTexts(program, other, "entry f"));
+  EXPECT_THAT(FailuresOf(report), Contains(HasSubstr("the memory differs")));
+  // In another order.
+  ASSERT_OK_AND_ASSIGN(report,
+                       CompareTexts(program, Constructed("4"), "entry f"));
+  EXPECT_THAT(FailuresOf(report),
+              ElementsAre(HasSubstr("the versions have other constructors")));
+}
 
 // A program that is the same as itself, but not with such a specification.
 struct Unproven {
@@ -1638,8 +1799,8 @@ entry:
 }
 )";
 
-constexpr std::string_view kTakesStruct =
-    "define i32 @f(%struct.a %s) {\nentry:\n  ret i32 1\n}\n";
+constexpr std::string_view kTakesNothing =
+    "define i32 @f([0 x i32] %s) {\nentry:\n  ret i32 1\n}\n";
 constexpr std::string_view kEscapes = R"(
 declare void @take(ptr)
 define i32 @f(ptr %a) {
@@ -1753,7 +1914,7 @@ INSTANTIATE_TEST_SUITE_P(
                  "the proof never stops at one"},
         Unproven{kField, "entry f\nholds f of_other two",
                  "no predicate of_other"},
-        Unproven{kTakesStruct, "entry f", "another type of a parameter"},
+        Unproven{kTakesNothing, "entry f", "another type of a parameter"},
         Unproven{kEscapes,
                  "entry f\nfield struct.a 1\ndiffers f struct.a 1 same_in 0",
                  "the parameter a.addr changes"},

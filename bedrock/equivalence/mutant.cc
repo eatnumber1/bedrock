@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -93,30 +94,8 @@ std::vector<Mutant> MutantsOf(const Function &function) {
   return mutants;
 }
 
-Module OnlyFor(const Module &module, std::vector<std::string> open) {
-  absl::btree_set<std::string> kept;
-  auto look = [&](const Value &value) {
-    if (value.kind == Value::Kind::kGlobal) open.push_back(value.name);
-  };
-  while (!open.empty()) {
-    std::string name = std::move(open.back());
-    open.pop_back();
-    if (!kept.insert(name).second) continue;
-    if (auto global = module.globals.find(name);
-        global != module.globals.end()) {
-      for (const auto &[offset, address] : global->second.addresses) {
-        look(address);
-      }
-    }
-    auto found = module.functions.find(name);
-    if (found == module.functions.end()) continue;
-    for (const Block &block : found->second.blocks) {
-      for (const Instruction &instruction : block.instructions) {
-        look(instruction.callee);
-        absl::c_for_each(instruction.operands, look);
-      }
-    }
-  }
+Module OnlyFor(const Module &module, std::span<const std::string> names) {
+  absl::btree_set<std::string> kept = NeededBy(module, names);
   Module only = module;
   absl::erase_if(only.functions, [&](const auto &named) {
     return !kept.contains(named.first);
