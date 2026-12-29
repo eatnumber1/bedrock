@@ -31,6 +31,23 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "tmpfs_directory_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tmpfs_directory_test.cc"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":files",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The one ASSERT_OK_AND_ASSIGN for every test (the pinned Abseil has none).
 cc_library(
     name = "assert_ok_and_assign",

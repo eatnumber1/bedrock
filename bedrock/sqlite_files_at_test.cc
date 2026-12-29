@@ -33,6 +33,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -43,12 +44,23 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 
-// A path named `name` in a fresh directory of this test's.
+// A path named `name` in a fresh tmpfs directory of this test's, removed when
+// the test program ends so nothing is left in /dev/shm.
 std::string TestTmp(std::string_view name) {
   static const absl::NoDestructor<std::string> kBase([] {
-    absl::StatusOr<std::string> made =
-        syscalls::mkdtemp("/tmp/sqlite_files_at_XXXXXX");
+    absl::StatusOr<std::string> made = MakeTmpfsDirectory("sqlite_files_at_");
     CHECK_OK(made);
+    class Cleanup : public ::testing::EmptyTestEventListener {
+     public:
+      explicit Cleanup(std::string path) : path_(std::move(path)) {}
+      void OnTestProgramEnd(const ::testing::UnitTest &) override {
+        RemoveAll(path_);
+      }
+
+     private:
+      std::string path_;
+    };
+    ::testing::UnitTest::GetInstance()->listeners().Append(new Cleanup(*made));
     return *std::move(made);
   }());
   return absl::StrCat(*kBase, "/", name);

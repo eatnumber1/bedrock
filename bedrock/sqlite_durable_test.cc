@@ -27,6 +27,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "bedrock/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -88,11 +89,10 @@ using ::testing::IsEmpty;
 class MakeDurableTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    // gtest's TempDir is TEST_TMPDIR, with a slash.
-    path_ = absl::StrCat(
-        ::testing::TempDir(),
+    ASSERT_OK_AND_ASSIGN(tmp_, ScopedTmpfsDirectory::Create("sqlite_durable_"));
+    path_ = tmp_.Child(absl::StrCat(
         ::testing::UnitTest::GetInstance()->current_test_info()->name(),
-        ".sqlite");
+        ".sqlite"));
     ASSERT_OK_AND_ASSIGN(conn_, ConnectionFactory{.path = path_}.Open());
     // A NORMAL commit: written to the WAL, not fsynced.
     ASSERT_THAT(conn_->Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"), IsOk());
@@ -120,6 +120,7 @@ class MakeDurableTest : public ::testing::Test {
     return inodes;
   }
 
+  ScopedTmpfsDirectory tmp_;
   std::string path_;
   absl::StatusOr<Connection> conn_ = absl::UnknownError("not opened");
 };
