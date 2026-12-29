@@ -852,8 +852,7 @@ INSTANTIATE_TEST_SUITE_P(
              "  store i32 1, ptr %m, align 4\n  call void @takes(ptr @odd)\n"
              "  %a = load i32, ptr %m, align 4\n  %c = icmp eq i32 %a, 1\n"
              "  ret i1 %c\n}\n",
-             "which may call odd, which can't be read", "",
-             "field struct.s 1"},
+             "which may call odd, which can't be read", "", "field struct.s 1"},
         Said{"MayCallWhatCallsWhatIsNotRead",
              "%struct.s = type { i32, i32 }\n"
              "define void @odd() {\nentry:\n  what\n}\n"
@@ -998,6 +997,34 @@ TEST(PropertyTest, NothingIsProvenOfWhatCannotBe) {
       ProveText(program, "true f\nrequires f is_small\nrequires f is_large"));
   EXPECT_THAT(FailuresOf(report),
               HasSubstr("what is assumed can't all be true"));
+}
+
+// Has no answer to anything.
+class NoSolver : public Solver {
+ public:
+  NoSolver() : Solver(Z3_PATH) {}
+  absl::StatusOr<Answer> Ask(const std::string & /*question*/,
+                             Effort /*effort*/) override {
+    return Answer::kUnknown;
+  }
+};
+
+// Else a contradiction that is found later on proves anything.
+TEST(PropertyTest, WhatIsAssumedHasToBeKnownToBePossible) {
+  constexpr std::string_view kProgram =
+      "define i1 @is_small(i64 %a) {\nentry:\n"
+      "  %small = icmp ult i64 %a, 3\n  ret i1 %small\n}\n"
+      "define i1 @is_large(i64 %a) {\nentry:\n"
+      "  %large = icmp ugt i64 %a, 5\n  ret i1 %large\n}\n"
+      "define i1 @f(i64 %a) {\nentry:\n  ret i1 false\n}\n";
+  SlowSolver slow;
+  NoSolver none;
+  ASSERT_OK_AND_ASSIGN(
+      Spec spec, ParseSpec("true f\nrequires f is_small\nrequires f is_large"));
+  ASSERT_OK_AND_ASSIGN(Report report, Prove(kProgram, spec, slow, {}));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("can't all be true"));
+  ASSERT_OK_AND_ASSIGN(report, Prove(kProgram, spec, none, {}));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("is not known to be possible"));
 }
 
 TEST(PropertyTest, NoOtherIsTriedAfterAFailureWhereNoMoreAreWanted) {

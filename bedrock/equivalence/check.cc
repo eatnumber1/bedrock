@@ -502,6 +502,11 @@ class FunctionCheck : public Oracle {
   std::vector<Slot> Slots(const Machine &machine);
   TermRef Read(const Machine &machine, const Slot &slot);
   absl::StatusOr<bool> IsNever(const Path &path);
+  absl::StatusOr<Answer> AskIfNever(const Path &path);
+  // Whether the solver has numbers for the facts of `path`, which `what` is
+  // assumed in. Else that is a failure: anything would be proven of what can't
+  // be, and a contradiction that it is slow to see may be seen later on.
+  absl::StatusOr<bool> MayBe(const Path &path, std::string_view what);
   // Equal, or not defined in the old version, which may then have any value:
   // it is taken to have the new one's, always the same.
   absl::StatusOr<bool> SameValue(const Path &path, TermRef before, TermRef now,
@@ -1055,9 +1060,8 @@ absl::Status FunctionCheck::BothWhere(std::span<const Assumed> predicates,
   if (runner_.HasProperties() && !predicate.follows) {
     RETURN_IF_ERROR(AssumeHolds(before, *function, std::move(given), path));
     if (predicates.size() == 1) {
-      // Anything would be proven of what can't be.
-      ASSIGN_OR_RETURN(bool never, Proves(path, terms_.Bool(false)));
-      if (never) Fail(at_, "what is assumed can't all be true");
+      ASSIGN_OR_RETURN(bool may, MayBe(path, "what is assumed"));
+      if (!may) return absl::OkStatus();
     }
     return BothWhere(predicates.subspan(1), before, now, std::move(path));
   }
@@ -1473,12 +1477,25 @@ void Undefined(TermRef term, absl::flat_hash_set<TermRef> &seen,
 
 // Whether nothing goes this way. Proves gives up early on that, since it is
 // asked at many places. Where a property returns false it decides the proof.
+absl::StatusOr<Answer> FunctionCheck::AskIfNever(const Path &path) {
+  return solver_.Ask(
+      Question(path.facts, terms_.Bool(false), program_.tables()),
+      Effort::kLong);
+}
+
 absl::StatusOr<bool> FunctionCheck::IsNever(const Path &path) {
-  ASSIGN_OR_RETURN(
-      Answer answer,
-      solver_.Ask(Question(path.facts, terms_.Bool(false), program_.tables()),
-                  Effort::kLong));
+  ASSIGN_OR_RETURN(Answer answer, AskIfNever(path));
   return answer == Answer::kHolds;
+}
+
+absl::StatusOr<bool> FunctionCheck::MayBe(const Path &path,
+                                          std::string_view what) {
+  ASSIGN_OR_RETURN(Answer answer, AskIfNever(path));
+  if (answer == Answer::kFails) return true;
+  Fail(at_, absl::StrCat(what, answer == Answer::kHolds
+                                   ? " can't all be true"
+                                   : " is not known to be possible"));
+  return false;
 }
 
 absl::StatusOr<bool> FunctionCheck::SameValue(
