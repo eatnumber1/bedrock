@@ -99,7 +99,7 @@ bool IsTestFile(std::string_view path) {
   return absl::EndsWith(path, "_test.cc");
 }
 
-// Whether `path` is code that a test tests, and no helper of one.
+// Whether `path` looks like code that a test tests, by its name alone.
 bool IsProductFile(std::string_view path) {
   return (absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h")) &&
          !IsTestFile(path) && !absl::StrContains(path, "testonly") &&
@@ -420,7 +420,8 @@ class Range {
   // The files that the unit test tests: of those that it uses directly, the
   // ones that the range changes. If it changes none, those of the programs that
   // the guest has, such as a daemon. If it changes none of them, those that are
-  // used directly and have the name of the test, or all.
+  // used directly and have the name of the test, or the rest that are not held
+  // only by testonly targets.
   absl::StatusOr<Names> ProductFiles(const std::string &program,
                                      const std::string &target) {
     ASSIGN_OR_RETURN(Names files,
@@ -443,7 +444,24 @@ class Range {
         namesakes.insert(label);
       }
     }
-    return namesakes.empty() ? files : namesakes;
+    if (!namesakes.empty()) return namesakes;
+    if (files.empty()) return files;
+    return LeaveOutTestonly(std::move(files));
+  }
+
+  // Leaves out the files of `files` that only testonly targets hold.
+  absl::StatusOr<Names> LeaveOutTestonly(Names files) {
+    std::string set = SetOf(files);
+    ASSIGN_OR_RETURN(
+        Names only_testonly,
+        Query(absl::StrCat("let libs = kind('^cc_', same_pkg_direct_rdeps(",
+                           set, ")) in ", set,
+                           " intersect (deps(attr(testonly, 1, $libs), 1) - "
+                           "deps($libs - attr(testonly, 1, $libs), 1))")));
+    absl::erase_if(files, [&](const std::string &label) {
+      return only_testonly.contains(label);
+    });
+    return files;
   }
 
   // `target` and the next few unit tests that use one of `files` directly, and

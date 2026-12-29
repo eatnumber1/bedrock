@@ -109,6 +109,30 @@ TEST_F(OwnMistakesTest, ACaseThatCatchesWhatTheOtherMissesIsLetThrough) {
   ASSERT_OK_AND_ASSIGN(Ended ended, RunTool({"--", "bazel", "--batch"}));
   EXPECT_EQ(ended.code, 0) << ended.output;
   EXPECT_THAT(ended.output, HasSubstr("mistakes planted: 1\n"));
+
+  // A test whose only direct dependency is a testonly library is not judged.
+  Write("a/helper.cc", "bool F() { return true; }\n");
+  Write("files", "//a:helper.cc\n//a:b_test.cc\n");
+  Write("helper", "//a:helper.cc\n");
+  Write("answers",
+        "git status\t0\tnothing\n"
+        "git merge-base\t0\tf00d\n"
+        "git diff\t0\tchanged\n"
+        "git log\t0\tnothing\n"
+        "git show f00d:\t0\tbefore\n"
+        "query --noshow_progress --ui_event_filters=-info --output=label "
+        "kind('source\t0\tfiles\n"
+        "attr(testonly, 1, $libs)\t0\thelper\n"
+        " query \t0\ttest\n"
+        " build \t0\tnothing\n"
+        "--skip_incompatible_explicit_targets\t0\tpassed\n"
+        " test \t3\tnothing\n"
+        " info \t0\tlogs_at\n");
+  WriteLog(1, "FAILED", "FAILED");
+  ASSERT_OK_AND_ASSIGN(ended, RunTool());
+  EXPECT_EQ(ended.code, 0) << ended.output;
+  EXPECT_THAT(ended.output, HasSubstr("not judged, as it uses no code "
+                                      "directly: //a:b_test\n"));
 }
 
 TEST_F(OwnMistakesTest, ACaseThatTheOtherSubsumesIsRefused) {
