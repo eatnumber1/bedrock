@@ -9,4 +9,6 @@ int Nearer(int value) { return Halved(value); }
 
 int Unproved(int value) { return Nearer(value); }
 
+int calls_counted = 0;
+
 }  // namespace bedrock

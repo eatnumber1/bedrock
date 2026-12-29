@@ -15,11 +15,11 @@ namespace bedrock {
 
 // F is one that the library with the header defines: of another's, such as
 // Abseil's, the proof may be of a stub. The promise is of the answer to the
-// arguments alone, so F does nothing else. Nothing checks any of this, and a
-// caller's proof relies on it:
-// - What F changes besides, a global or what an argument points to, the
-//   stand-in leaves as it is.
-// - A global that F reads has its first value in the proof.
+// arguments alone, so F does nothing else. LIBRARY_promises_list_test refuses an
+// F that uses a variable (promises_here() in promises.bzl). Nothing checks the
+// rest, and a caller's proof relies on it:
+// - What F changes through an argument, the stand-in leaves.
+// - The variables of Abseil and of the C and C++ libraries do no harm.
 // - The proof is of errors without a text, and a caller may give one with it.
 template <auto function>
 struct Promise;

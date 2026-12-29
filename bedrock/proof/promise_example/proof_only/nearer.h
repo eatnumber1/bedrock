@@ -12,6 +12,18 @@ int Nearer(int value);
 // The same, with no promise.
 int Unproved(int value);
 
+// `value`, and counts its calls: a caller's proof does not see that.
+extern int calls_counted;
+inline int Counted(int value) {
+  ++calls_counted;
+  return value;
+}
+
+template <>
+struct Promise<&Counted> {
+  static bool Allows(int value, int answer) { return answer == value; }
+};
+
 template <>
 struct Promise<&Nearer> {
   static bool Allows(int value, int answer) {
