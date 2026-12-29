@@ -2,9 +2,11 @@
 #include "bedrock/proc_file.h"
 
 #include <fcntl.h>
+#include <sys/types.h>
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdio>
 #include <string>
 
 #include "absl/status/status_matchers.h"
@@ -22,6 +24,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOkAndHolds;
+using ::testing::HasSubstr;
 
 TEST(ProcFileTest, AFileThatCannotBeOpenedIsItsOpensError) {
   absl::StatusOr<std::string> read = ReadProcFile("/proc/self/no-such-file");
@@ -47,6 +50,18 @@ TEST(ProcFileTest, AFileLongerThanTheBufferIsReadWhole) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor open, syscalls::open(path, O_RDONLY));
   EXPECT_THAT(ReadProcFile(open), IsOkAndHolds(contents));
   EXPECT_THAT(ReadProcFile(open), IsOkAndHolds(contents));
+}
+
+// No proof tried: it is the kernel that says what the file has.
+TEST(ProcFileTest, ADescriptorsInfoIsItsOwn) {
+  // chosen: a place that no file is at when it is opened.
+  constexpr off_t kPlace = 4242;
+  std::string path = absl::StrCat(::testing::TempDir(), "placed");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       syscalls::open(path, O_RDWR | O_CREAT, 0600));
+  ASSERT_THAT(BackingLseek(fd, kPlace, SEEK_SET), IsOkAndHolds(kPlace));
+  EXPECT_THAT(ReadProcFile(ProcFdInfoPath(fd)),
+              IsOkAndHolds(HasSubstr(absl::StrCat("pos:\t", kPlace, "\n"))));
 }
 
 }  // namespace
