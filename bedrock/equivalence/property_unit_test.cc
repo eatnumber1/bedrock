@@ -240,6 +240,17 @@ TEST(PropertyTest, ALoopOfAnyLengthNeedsWhatHoldsInIt) {
   EXPECT_THAT(FailuresOf(report), HasSubstr("below does not hold"));
 }
 
+TEST(PropertyTest, WhatFollowsInALoopIsAskedToo) {
+  constexpr std::string_view kHeld =
+      "true counts_all\nholds count not_past loop\nfollows count ";
+  ASSERT_OK_AND_ASSIGN(
+      Report report, ProveText(kCounts, absl::StrCat(kHeld, "not_past loop")));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr("not")));
+  ASSERT_OK_AND_ASSIGN(report,
+                       ProveText(kCounts, absl::StrCat(kHeld, "below loop")));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("below does not follow"));
+}
+
 TEST(PropertyTest, WhatACallerGivesIsTakenForGranted) {
   ASSERT_OK_AND_ASSIGN(Report report, ProveText(R"(
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
@@ -910,6 +921,58 @@ TEST(PropertyTest, OneFailureIsEnoughWhereNoMoreAreWanted) {
     ASSERT_THAT(report.functions, SizeIs(1));
     EXPECT_THAT(report.functions[0].failures, SizeIs(all ? 2 : 1));
   }
+}
+
+TEST(PropertyTest, NoOtherIsTriedAfterAFailureWhereNoMoreAreWanted) {
+  std::string program =
+      "define i1 @a() {\nentry:\n  ret i1 false\n}\n"
+      "define i1 @b() {\nentry:\n  ret i1 true\n}\n";
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true a\ntrue b"));
+  for (bool all : {true, false}) {
+    Solver solver(Z3_PATH);
+    ASSERT_OK_AND_ASSIGN(Report report,
+                         Prove(program, spec, solver, {.all_failures = all}));
+    ASSERT_THAT(report.functions, SizeIs(2));
+    EXPECT_FALSE(report.functions[0].failures.empty());
+    // What was not tried is not told as proven.
+    EXPECT_EQ(report.functions[1].failures.empty(), all);
+  }
+}
+
+// Each way through what is required, and each part of a result, on its own.
+TEST(PropertyTest, WhatIsRequiredIsOneFactAndAResultIsManyClaims) {
+  std::string program =
+      "define i1 @is_near_end(i64 %a) {\nentry:\n"
+      "  %low = icmp ult i64 %a, 4\n"
+      "  br i1 %low, label %yes, label %more\n"
+      "more:\n"
+      "  %high = icmp ugt i64 %a, 9\n"
+      "  br i1 %high, label %yes, label %no\n"
+      "yes:\n  ret i1 true\n"
+      "no:\n  ret i1 false\n}\n"
+      "define i1 @is_odd(i64 %a) {\nentry:\n"
+      "  %odd = trunc i64 %a to i1\n  ret i1 %odd\n}\n"
+      "define i1 @is_small(i64 %a) {\nentry:\n"
+      "  %small = icmp ult i64 %a, 99\n  ret i1 %small\n}\n"
+      "define i1 @f(i64 %a) {\nentry:\n"
+      "  %odd = trunc i64 %a to i1\n"
+      "  %small = icmp ult i64 %a, 99\n"
+      "  %both = and i1 %odd, %small\n  ret i1 %both\n}\n";
+  // Both facts are known as they are, so no question is needed.
+  FailingSolver none(0);
+  ASSERT_OK_AND_ASSIGN(
+      Spec known, ParseSpec("true f\nrequires f is_odd\nrequires f is_small"));
+  ASSERT_OK_AND_ASSIGN(Report report, Prove(program, known, none, {}));
+  EXPECT_TRUE(report.same());
+
+  Solver solver(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(
+      Spec ways, ParseSpec("true f\nrequires f is_near_end\nrequires f is_odd\n"
+                           "requires f is_small"));
+  ASSERT_OK_AND_ASSIGN(report, Prove(program, ways, solver, {}));
+  EXPECT_TRUE(report.same());
+  ASSERT_THAT(report.functions, SizeIs(1));
+  EXPECT_EQ(report.functions[0].paths, 1);
 }
 
 TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
