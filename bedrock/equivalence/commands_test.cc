@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -251,7 +252,9 @@ TEST_F(CommandsTest, WhatIsMissingOrWrongIsAnError) {
 TEST_F(CommandsTest, APropertyIsOfOneProgram) {
   ASSERT_THAT(WriteStringToFile(In("is_true"), "true g"), IsOk());
   ASSERT_THAT(WriteStringToFile(In("before"),
-                                "define i1 @g() {\nentry:\n  ret i1 true\n}\n"),
+                                "define i1 @g(i8 %a) {\nentry:\n"
+                                "  %b = or i8 %a, 1\n"
+                                "  %c = icmp ne i8 %b, 0\n  ret i1 %c\n}\n"),
               IsOk());
   ASSERT_OK_AND_ASSIGN(
       Outcome done, Execute(COMPARE_PATH, Paths({"before", "is_true", "out"})));
@@ -268,6 +271,22 @@ TEST_F(CommandsTest, APropertyIsOfOneProgram) {
   mutants.insert(mutants.end(), {"g", "1", In("out")});
   ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, mutants));
   EXPECT_THAT(done, Fails("`true` is of one program"));
+  mutants.erase(mutants.begin() + 2);
+  ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, mutants));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(report, ReadFileToString(In("out")));
+  EXPECT_THAT(report, AllOf(StartsWith("found 3 of 4\n"),
+                            HasSubstr("not found: entry 0: 1 is one more\n")));
+  ASSERT_THAT(WriteStringToFile(In("is_false"), "true h"), IsOk());
+  for (const auto &[index, name, why] :
+       {std::tuple(1, "wrong", "an unknown line"),
+        std::tuple(2, "wrong", "a word alone"),
+        std::tuple(2, "is_false", "no function g")}) {
+    std::vector<std::string> bad = mutants;
+    bad[static_cast<size_t>(index)] = In(name);
+    ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, bad));
+    EXPECT_THAT(done, Fails(why));
+  }
 }
 
 TEST_F(CommandsTest, TooFewArgumentsAreAnError) {

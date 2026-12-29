@@ -64,6 +64,10 @@ class Program {
                                         const Spec &spec);
 
   const Module &ModuleOf(Version version) const { return *modules_[version]; }
+  // Whether there may be nothing at `address`, the name of its term.
+  bool MayBeNull(std::string_view address) const {
+    return may_be_null_.contains(address);
+  }
   const Spec &spec() const { return *spec_; }
   const std::vector<FieldMemory> &fields() const { return fields_; }
   // The bytes of each table. None of one with addresses.
@@ -152,6 +156,7 @@ class Program {
   std::optional<size_t> OldMember(std::string_view type, size_t member) const;
 
   std::array<const Module *absl_nonnull, 2> modules_;
+  absl::btree_set<std::string> may_be_null_;
   const Spec *absl_nonnull spec_;
   std::vector<FieldMemory> fields_;
   std::vector<std::vector<uint8_t>> tables_;

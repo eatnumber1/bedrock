@@ -10,6 +10,7 @@
 
 #include "absl/status/statusor.h"
 #include "bedrock/equivalence/check.h"
+#include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/spec.h"
 
@@ -20,6 +21,8 @@ namespace bedrock {
 // where it knows no more than what `spec` holds there.
 absl::StatusOr<Report> Prove(std::string_view program, Spec spec,
                              Solver &solver, const CompareOptions &options);
+absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
+                             const CompareOptions &options);
 
 }  // namespace bedrock
 

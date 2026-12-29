@@ -726,6 +726,106 @@ TEST_F(FormsTest, AMemoryIsReadThroughOnlyWhereItsSizeIsKnown) {
             memory_);
 }
 
+// Of what no byte of a variable can be: nothing says it to the solver but that
+// variables are apart.
+TEST_F(FormsTest, AVariableIsWhereNothingElseIs) {
+  constexpr uint64_t kSize = 16;
+  TermRef given = terms_.Symbol(kAddress, "given");
+  terms_.Give(given);
+  terms_.Give(memory_);
+  TermRef v = terms_.Variable("v", {.size = kSize, .alignment = kIntBytes});
+  TermRef w = terms_.Variable("w", {.size = kSize, .depth = 1});
+  TermRef some = terms_.Symbol(kAddress, "some");
+  TermRef in_v = terms_.Add(v, some);
+  EXPECT_EQ(VariableOf(in_v), v);
+  EXPECT_EQ(VariableOf(terms_.Subtract(v, w)), nullptr);
+  EXPECT_EQ(VariableOf(terms_.Subtract(some, v)), nullptr);
+  TermRef stored = terms_.Store(memory_, in_v, x_);
+  auto passes = [&](TermRef address) {
+    return terms_.Load(stored, address, kInt) ==
+           terms_.Load(memory_, address, kInt);
+  };
+  EXPECT_TRUE(passes(given));
+  EXPECT_TRUE(passes(w));
+  EXPECT_FALSE(passes(v));
+  EXPECT_FALSE(passes(some));
+  // What was there at the entry has not the address of a variable.
+  EXPECT_TRUE(passes(terms_.Load(memory_, given, kAddress)));
+  TermRef holds_v = terms_.Store(memory_, given, v);
+  EXPECT_FALSE(passes(terms_.Load(holds_v, some, kAddress)));
+  // It may be any sum, unless it was made from an address.
+  TermRef at_some = terms_.Add(given, some);
+  EXPECT_FALSE(passes(at_some));
+  terms_.Derive(at_some, given);
+  EXPECT_TRUE(passes(at_some));
+  terms_.Derive(at_some, some);
+  EXPECT_FALSE(passes(at_some));
+  // A variable of a deeper frame than all of what there was.
+  terms_.Begin(0);
+  TermRef later = terms_.Symbol(kAddress, "later");
+  EXPECT_TRUE(terms_.IsElsewhere(some, w));
+  EXPECT_FALSE(terms_.IsElsewhere(some, v));
+  EXPECT_FALSE(terms_.IsElsewhere(later, w));
+  EXPECT_FALSE(terms_.IsElsewhere(some, later));
+}
+
+// Each is made of a number and one that was there at the entry, or not.
+TEST_F(FormsTest, WhatIsMadeOfAnAddressMayBeOne) {
+  TermRef v = terms_.Variable("v", {.size = 1});
+  TermRef w = terms_.Variable("w", {.size = 1});
+  terms_.Give(memory_);
+  terms_.Give(at_);
+  TermRef few = terms_.Constant(kAddress, kFew);
+  TermRef byte = terms_.Constant(kByte, kFew);
+  TermRef other = terms_.AnyMemory("other");
+  auto load = [&](TermRef memory) { return terms_.Load(memory, x_, kAddress); };
+  auto is_elsewhere = [&](TermRef address) {
+    // The second time from what it found at the first.
+    bool first = terms_.IsElsewhere(address, v);
+    EXPECT_EQ(terms_.IsElsewhere(address, v), first);
+    return first;
+  };
+  TermRef twice = terms_.Add(at_, at_);
+  terms_.Derive(twice, at_);
+  EXPECT_TRUE(is_elsewhere(few));
+  EXPECT_TRUE(terms_.IsElsewhere(v, few));
+  EXPECT_FALSE(terms_.IsElsewhere(few, at_));
+  EXPECT_TRUE(is_elsewhere(load(terms_.Table(0))));
+  EXPECT_TRUE(is_elsewhere(load(terms_.Store(memory_, at_, w))));
+  EXPECT_FALSE(is_elsewhere(load(terms_.Store(memory_, at_, v))));
+  EXPECT_FALSE(is_elsewhere(load(other)));
+  EXPECT_TRUE(is_elsewhere(load(terms_.Fill(memory_, at_, at_, byte))));
+  EXPECT_TRUE(is_elsewhere(load(terms_.Copy(memory_, at_, memory_, at_, at_))));
+  EXPECT_FALSE(is_elsewhere(load(terms_.Copy(memory_, at_, other, at_, at_))));
+  EXPECT_FALSE(is_elsewhere(terms_.Apply(kAddress, "f", {at_})));
+}
+
+TEST_F(FormsTest, TheSolverPutsVariablesApart) {
+  constexpr uint64_t kSize = 16;
+  TermRef v = terms_.Variable("v", {.size = kSize});
+  TermRef w = terms_.Variable("w", {.size = kSize});
+  auto number = [&](uint64_t value) {
+    return terms_.Constant(kAddress, value);
+  };
+  Solver solver(Z3_PATH);
+  auto ask = [&](TermRef goal) {
+    return solver.Ask(Question({}, goal, {}), Effort::kShort);
+  };
+  auto differ = [&](TermRef a, TermRef b) {
+    return terms_.Not(terms_.Equal(a, b));
+  };
+  EXPECT_THAT(ask(differ(terms_.AddConstant(v, kSize - 1), w)),
+              IsOkAndHolds(Answer::kHolds));
+  EXPECT_THAT(ask(differ(v, terms_.AddConstant(w, kSize - 1))),
+              IsOkAndHolds(Answer::kHolds));
+  // The end of one may be the begin of the other.
+  EXPECT_THAT(ask(differ(terms_.AddConstant(v, kSize), w)),
+              IsOkAndHolds(Answer::kFails));
+  EXPECT_THAT(ask(differ(v, number(0))), IsOkAndHolds(Answer::kHolds));
+  EXPECT_THAT(ask(differ(terms_.AddConstant(v, kSize), number(0))),
+              IsOkAndHolds(Answer::kHolds));
+}
+
 TEST_F(FormsTest, TextNamesEachOperation) {
   TermRef bit = terms_.Symbol(1, "bit");
   TermRef byte = terms_.Symbol(kByte, "byte");

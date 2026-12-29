@@ -111,14 +111,19 @@ absl::Status FollowAll(const Module &program, Spec &spec) {
 
 absl::StatusOr<Report> Prove(std::string_view program, Spec spec,
                              Solver &solver, const CompareOptions &options) {
+  ASSIGN_OR_RETURN(Module known, ParseWhatIsKnown(program, RootsOf(spec)));
+  return Prove(known, std::move(spec), solver, options);
+}
+
+absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
+                             const CompareOptions &options) {
   if (spec.entries != spec.proved) {
     return InvalidArgumentErrorBuilder()
            << "a specification has either `entry` or `true`";
   }
-  std::vector<std::string> roots = RootsOf(spec);
-  ASSIGN_OR_RETURN(Module real, ParseModule(program, roots));
-  // Its types stay those of `real`.
-  Module proved = real;
+  // The types of both stay those of `program`.
+  Module real = program;
+  Module proved = program;
   // Memory has any contents where a proof begins, whatever ran before.
   real.constructors.clear();
   proved.constructors.clear();

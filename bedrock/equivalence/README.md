@@ -33,7 +33,10 @@ other functions does no harm.
 
 `property_test` proves that a function which returns a `bool` returns true
 whenever it returns, for every input, and that nothing on the way is undefined.
-That is the same comparison: of the program with one where it returns true.
+That is the same comparison: of the program with one where it returns true. The
+program may be in C or C++. `//bedrock/log_proof:any_lines_test` is one of a
+class that uses the standard library: a buffer keeps any number of lines, each
+of any length.
 
 ```starlark
 load("@bedrock//bedrock/equivalence:equivalence.bzl", "program_text", "property_test")
@@ -58,9 +61,15 @@ holds largest so_far for.cond
 - A loop of any length needs an invariant, which `holds` names. It is a C
   function that may ask for the variables of the function with the loop, and of
   those that it was called from.
+- What the arguments are, what is known of them and of the memory that a caller
+  gives, and what the first 256 bytes of a variable hold need no invariant as
+  long as the loop leaves them alone.
 - To prove a claim of each element, give the property a number `any`, and claim
   it of the element `any`.
 - What a caller has to promise is a `requires` line.
+- A function that this program can't read is a failure if the proof comes to a
+  call of it. With `field` lines it is one, too, if the program gives its
+  address away and then calls something that may use it.
 - What is undefined is a failure: an overflow, a division by zero, a use past
   the end of a variable or after it has ended, a way, an address or a result
   that depends on what nothing set, and so on.
@@ -81,6 +90,9 @@ Not covered:
 - that something which nothing set is given to a function, or calculated with,
   before a way or a result depends on it
 - that a member with a `field` line may be unset after a loop
+- that two variables which are never there at the same time may have the same
+  address, and that one which is there again may have another. So a property
+  must not compare addresses of what has ended
 - a use of a variable by an address of it from an earlier call or turn, once the
   same variable is there again
 - each point of [what a proof does not cover](#what-a-proof-does-not-cover) but
@@ -193,6 +205,8 @@ do the same: whether that matters is for people to say.
 
 The last point is what `mutants_test` is for. It makes small wrong changes of
 the new version, such as `<` for `<=` or a store less, and each has to be found.
+`property_mutants_test` does so for a property, in any function that its proof
+comes to.
 A change that does nothing is named in the test, and whoever adds it says why.
 `term_test` compares what this program simplifies with plain arithmetic and with
 Z3.

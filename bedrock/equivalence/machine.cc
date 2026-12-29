@@ -119,19 +119,11 @@ Unset UnsetOf(TermRef any) {
                                                   : Unset::kNo;
 }
 
-// The variable on the stack that an address is in, by its symbol.
-const Term *absl_nullable StackOf(TermRef address) {
-  std::span<const TermRef> parts = address->arguments;
-  if (address->op != Op::kLinear) parts = std::span(&address, 1);
-  auto found = absl::c_find_if(parts, [](TermRef part) {
-    return part->op == Op::kSymbol && part->name.starts_with('&');
-  });
-  return found == parts.end() ? nullptr : *found;
-}
-
 // Finds what of a term nothing has set.
 class UnsetFinder {
  public:
+  explicit UnsetFinder(Terms &terms) : terms_(terms) {}
+
   Unset Find(TermRef term) {
     Look(term);
     if (found_ == Unset::kNo && part_ != nullptr) found_ = part_->found_;
@@ -145,56 +137,54 @@ class UnsetFinder {
       Add(UnsetOf(term));
     }
     std::span<const TermRef> parts = term->arguments;
-    if (term->op == Op::kLoad && (parts[0]->op != Op::kAnyMemory ||
-                                  parts[0]->name.starts_with(kUnsetStack))) {
-      LookIn(parts[0], StackOf(parts[1]));
+    if (term->op == Op::kLoad && parts[0]->op != Op::kAnyMemory) {
+      LookIn(parts[0], parts[1]);
       parts = parts.subspan(1);
     }
     for (TermRef part : parts) Look(part);
   }
 
-  // Of a memory where some was written, of which `variable` is read, or what
-  // another address points to. What of it is read is not known, so what is not
-  // set there is so perhaps.
-  void LookIn(TermRef memory, const Term *absl_nullable variable) {
+  // Of a memory where some was written, and that is read at `address` or beside
+  // it. What of it is read is not known, so what is not set there is so
+  // perhaps.
+  void LookIn(TermRef memory, TermRef address) {
     if (!is_part_) {
-      if (part_ == nullptr) part_ = std::make_unique<UnsetFinder>(Part());
-      part_->LookIn(memory, variable);
+      if (part_ == nullptr) part_ = std::make_unique<UnsetFinder>(Part(terms_));
+      part_->LookIn(memory, address);
       return;
     }
-    while (looked_in_.emplace(memory, variable).second &&
+    const Term *variable = VariableOf(address);
+    TermRef place = variable == nullptr ? address : variable;
+    while (looked_in_.emplace(memory, place).second &&
            !memory->arguments.empty()) {
-      bool is_there = StackOf(memory->arguments[1]) == variable;
+      bool is_there = !terms_.IsElsewhere(address, memory->arguments[1]);
       if (is_there && memory->op == Op::kCopy) {
-        LookIn(memory->arguments[kReadMemory],
-               StackOf(memory->arguments[kReadAddress]));
+        LookIn(memory->arguments[kReadMemory], memory->arguments[kReadAddress]);
       } else if (is_there) {
         Look(memory->arguments.back());
       }
       memory = memory->arguments[0];
     }
-    bool is_of_stack = memory->name.starts_with(kUnsetStack);
-    if (memory->op == Op::kAnyMemory && (!is_of_stack || variable != nullptr)) {
-      Add(UnsetOf(memory));
-    }
+    if (memory->op == Op::kAnyMemory) Add(UnsetOf(memory));
   }
 
   void Add(Unset unset) {
     if (is_part_) unset = std::min(unset, Unset::kPerhaps);
     found_ = std::max(found_, unset);
   }
-  static UnsetFinder Part() {
-    UnsetFinder part;
+  static UnsetFinder Part(Terms &terms) {
+    UnsetFinder part(terms);
     part.is_part_ = true;
     return part;
   }
 
+  Terms &terms_;
   Unset found_ = Unset::kNo;
   bool is_part_ = false;
   // Finds what is so perhaps.
   absl_nullable std::unique_ptr<UnsetFinder> part_;
   absl::flat_hash_set<TermRef> seen_;
-  absl::flat_hash_set<std::pair<TermRef, const Term *absl_nullable>> looked_in_;
+  absl::flat_hash_set<std::pair<TermRef, TermRef>> looked_in_;
 };
 // NOLINTEND(misc-no-recursion)
 
@@ -202,37 +192,186 @@ class UnsetFinder {
 
 Oracle::~Oracle() = default;
 
-Unset FindUnset(TermRef term) { return UnsetFinder().Find(term); }
+Unset FindUnset(Terms &terms, TermRef term) {
+  return UnsetFinder(terms).Find(term);
+}
 
 namespace {
 
 // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as copies of copies.
-Unset UnsetOfWrite(TermRef write) {
-  return write->op == Op::kCopy ? UnsetOfMemory(write->arguments[kReadMemory])
-                                : FindUnset(write->arguments.back());
+Unset UnsetOfWrite(Terms &terms, TermRef write) {
+  return write->op == Op::kCopy
+             ? UnsetOfMemory(terms, write->arguments[kReadMemory])
+             : FindUnset(terms, write->arguments.back());
 }
 
 }  // namespace
 
 // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as copies of copies.
-Unset UnsetOfMemory(TermRef memory) {
+Unset UnsetOfMemory(Terms &terms, TermRef memory) {
   if (memory->op == Op::kAnyMemory) return UnsetOf(memory);
   for (; !memory->arguments.empty(); memory = memory->arguments[0]) {
-    if (UnsetOfWrite(memory) != Unset::kNo) return Unset::kPerhaps;
+    if (UnsetOfWrite(terms, memory) != Unset::kNo) return Unset::kPerhaps;
   }
   return UnsetOf(memory);
 }
 
-UnsetIn FindUnsetIn(TermRef memory) {
-  UnsetIn found = UnsetIn::kNone;
+bool MayGiveUnset(Terms &terms, TermRef memory) {
   for (; !memory->arguments.empty(); memory = memory->arguments[0]) {
-    if (UnsetOfWrite(memory) == Unset::kNo) continue;
-    if (StackOf(memory->arguments[1]) == nullptr) return UnsetIn::kAny;
-    found = UnsetIn::kStack;
+    if (VariableOf(memory->arguments[1]) == nullptr &&
+        UnsetOfWrite(terms, memory) != Unset::kNo) {
+      return true;
+    }
   }
-  if (UnsetOf(memory) == Unset::kNo) return found;
-  return memory->name.starts_with(kUnsetStack) ? UnsetIn::kStack
-                                               : UnsetIn::kAny;
+  return UnsetOf(memory) != Unset::kNo;
+}
+
+namespace {
+
+// The part of a variable that a write is to, or a copy is from: its begin, if
+// that is known.
+std::optional<uint64_t> OffsetIn(TermRef address) {
+  if (address->op != Op::kLinear) return 0;
+  if (address->arguments.size() > 1) return std::nullopt;
+  return address->value;
+}
+
+std::optional<uint64_t> SizeOfWrite(TermRef write) {
+  if (write->op == Op::kStore) {
+    return static_cast<uint64_t>(write->arguments.back()->width / kByte);
+  }
+  TermRef size = write->arguments[write->op == Op::kFill ? 2 : kReadSize];
+  if (!IsConstant(size)) return std::nullopt;
+  return size->value;
+}
+
+// Whether what is read of `memory` from `address` on may be unset.
+// NOLINTNEXTLINE(misc-no-recursion): it goes as deep as copies of copies.
+bool MayReadUnset(Terms &terms, TermRef memory, TermRef address) {
+  for (; !memory->arguments.empty(); memory = memory->arguments[0]) {
+    if (!terms.IsElsewhere(address, memory->arguments[1]) &&
+        UnsetOfWrite(terms, memory) != Unset::kNo) {
+      return true;
+    }
+  }
+  return UnsetOf(memory) != Unset::kNo;
+}
+
+// Of each byte that `write` writes, whether it may be unset. The last answer
+// goes for all that come after it.
+// NOLINTNEXTLINE(misc-no-recursion): it goes as deep as copies of copies.
+std::vector<bool> UnsetIn(Terms &terms, TermRef write) {
+  bool is_unset = UnsetOfWrite(terms, write) != Unset::kNo;
+  if (!is_unset || write->op != Op::kCopy) return {is_unset};
+  TermRef from = write->arguments[kReadAddress];
+  const Term *variable = VariableOf(from);
+  if (variable == nullptr) {
+    return {MayReadUnset(terms, write->arguments[kReadMemory], from)};
+  }
+  std::optional<uint64_t> offset = OffsetIn(from);
+  if (!offset.has_value()) return {true};
+  std::vector<bool> bytes =
+      UnsetBytes(terms, write->arguments[kReadMemory], variable);
+  bytes.erase(bytes.begin(),
+              bytes.begin() + static_cast<ptrdiff_t>(
+                                  std::min<uint64_t>(*offset, bytes.size())));
+  bytes.push_back(false);
+  return bytes;
+}
+
+// The bytes that one write may write, and whether it writes each of them.
+struct Written {
+  uint64_t begin = 0;
+  uint64_t end = 0;
+  bool is_certain = false;
+  std::vector<bool> is_unset = {};  // as UnsetIn gives it
+};
+
+// Of a variable of `size` bytes, to which `write` goes.
+// NOLINTNEXTLINE(misc-no-recursion): it goes as deep as copies of copies.
+Written WrittenBy(Terms &terms, TermRef write, uint64_t size) {
+  std::vector<bool> is_unset = UnsetIn(terms, write);
+  std::optional<uint64_t> begin = OffsetIn(write->arguments[1]);
+  std::optional<uint64_t> length = SizeOfWrite(write);
+  if (begin.has_value() && length.has_value()) {
+    return {.begin = *begin,
+            .end = std::min(*begin + *length, size),
+            .is_certain = true,
+            .is_unset = std::move(is_unset)};
+  }
+  return {.end = size, .is_unset = {absl::c_linear_search(is_unset, true)}};
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(misc-no-recursion): it goes as deep as copies of copies.
+std::vector<bool> UnsetBytes(Terms &terms, TermRef memory, TermRef variable) {
+  uint64_t size = ExtentOf(variable).value_or(Extent{}).size;
+  std::vector<bool> is_unset;
+  is_unset.resize(size);
+  // Whether a later write set it.
+  absl::FixedArray<bool> is_done(size, false);
+  for (; !memory->arguments.empty(); memory = memory->arguments[0]) {
+    // MayGiveUnset() tells what is written by another address.
+    if (VariableOf(memory->arguments[1]) != variable) continue;
+    Written written = WrittenBy(terms, memory, size);
+    size_t last = written.is_unset.size() - 1;
+    for (uint64_t i = written.begin; i < written.end; ++i) {
+      if (is_done[i]) continue;
+      if (written.is_unset[std::min(i - written.begin, last)]) {
+        is_unset[i] = true;
+      }
+      is_done[i] = written.is_certain;
+    }
+  }
+  return is_unset;
+}
+
+// The solver is slow with a load from memory that was written often, at places
+// that no number tells apart. With what the way knows, most writes are
+// elsewhere or give all of it, and each is a small question.
+absl::StatusOr<TermRef> Runner::LoadPast(const Path &path, TermRef memory,
+                                         TermRef address, int width) {
+  TermRef loaded = terms_.Load(memory, address, width);
+  if (!HasProperties()) return loaded;
+  auto less = [&](TermRef a, TermRef b) {
+    return terms_.Less(Op::kUnsignedLess, a, b);
+  };
+  uint64_t bytes = static_cast<uint64_t>(width) / kByte;
+  TermRef size = terms_.Constant(kAddress, bytes);
+  while (loaded->op == Op::kLoad) {
+    memory = loaded->arguments[0];
+    address = loaded->arguments[1];
+    if (memory->arguments.empty()) break;
+    TermRef to = memory->arguments[1];
+    TermRef length =
+        memory->op == Op::kStore
+            ? terms_.Constant(kAddress, SizeOfWrite(memory).value_or(0))
+            : memory->arguments[memory->op == Op::kFill ? 2 : kReadSize];
+    TermRef after = terms_.Subtract(address, to);
+    TermRef is_elsewhere = terms_.Either(
+        terms_.Equal(length, terms_.Constant(kAddress, 0)),
+        terms_.Both(terms_.Not(less(after, length)),
+                    terms_.Not(less(terms_.Subtract(to, address), size))));
+    ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, is_elsewhere));
+    if (holds) {
+      loaded = terms_.Load(memory->arguments[0], address, width);
+      continue;
+    }
+    if (memory->op != Op::kCopy) break;
+    ASSIGN_OR_RETURN(
+        holds,
+        oracle_.Proves(
+            path, terms_.Both(
+                      less(after, length),
+                      terms_.Not(less(terms_.Subtract(length, after), size)))));
+    if (!holds) break;
+    TermRef from = memory->arguments[kReadAddress];
+    TermRef read = terms_.Add(from, after);
+    terms_.Derive(read, from);
+    loaded = terms_.Load(memory->arguments[kReadMemory], read, width);
+  }
+  return loaded;
 }
 
 std::string Runner::LocalName(size_t frame, std::string_view name) {
@@ -415,7 +554,8 @@ std::optional<Runner::Local> Runner::FindLocal(TermRef address) const {
 bool Runner::IsClosed(TermRef term) const {
   if (IsConstant(term)) return true;
   if (term->op == Op::kSymbol) {
-    return term->name.starts_with('&') || term->name.starts_with('@');
+    return term->name.starts_with('&') || term->name.starts_with('@') ||
+           terms_.IsGiven(term);
   }
   return term->op == Op::kLinear &&
          absl::c_all_of(term->arguments,
@@ -441,8 +581,9 @@ TermRef Runner::Evaluate(const Machine &machine, const Value &value) {
   }
   if (value.kind == Value::Kind::kGlobal) {
     const GlobalPlace *place = program_.FindGlobal(machine.version, value.name);
-    return terms_.AddConstant(terms_.Symbol(kAddress, Known(place)->address),
-                              value.number);
+    TermRef address = terms_.Symbol(kAddress, Known(place)->address);
+    terms_.Give(address);
+    return terms_.AddConstant(address, value.number);
   }
   return terms_.FreshSymbol(WidthOf(Known(value.type)), kUndefined);
 }
@@ -489,16 +630,16 @@ absl::Status Runner::MustNotBe(const Machine &machine, Path &path,
   return absl::OkStatus();
 }
 
-std::optional<Runner::InVariable> Runner::VariableOf(TermRef address) const {
+std::optional<Runner::InVariable> Runner::VariableOf(TermRef address) {
   std::span<const TermRef> parts = address->arguments;
   if (address->op != Op::kLinear) parts = std::span(&address, 1);
   for (TermRef part : parts) {
-    if (auto found = variables_.find(part); found != variables_.end()) {
+    if (std::optional<Extent> extent = ExtentOf(part)) {
       return InVariable{.name = part->name,
                         .address = part,
                         .offset = terms_.Subtract(address, part),
-                        .size = found->second.first,
-                        .alignment = found->second.second};
+                        .size = extent->size,
+                        .alignment = extent->alignment};
     }
   }
   return std::nullopt;
@@ -525,12 +666,24 @@ absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
                 terms_.Not(passes));
 }
 
+absl::Status Runner::IsRead(const Machine &machine,
+                            const std::string &callee) const {
+  const auto &unread = program_.ModuleOf(machine.version).unread;
+  auto found = unread.find(callee);
+  if (found == unread.end()) return absl::OkStatus();
+  return UnimplementedErrorBuilder()
+         << Place(machine) << " calls " << callee
+         << ", which can't be read: " << found->second;
+}
+
 absl::Status Runner::AreSet(const Machine &machine, Path &path,
                             std::string_view what,
                             std::span<const TermRef> values) {
   if (!IsProved(machine)) return absl::OkStatus();
   Unset unset = Unset::kNo;
-  for (TermRef value : values) unset = std::max(unset, FindUnset(value));
+  for (TermRef value : values) {
+    unset = std::max(unset, FindUnset(terms_, value));
+  }
   if (unset == Unset::kNo) return absl::OkStatus();
   bool is_certain = unset == Unset::kYes;
   return MustBe(
@@ -761,8 +914,8 @@ absl::StatusOr<TermRef> Runner::LoadAny(Machine &machine, Path &path,
   for (const Piece &piece : pieces) {
     ASSIGN_OR_RETURN(
         TermRef part,
-        Load(machine, path, terms_.AddConstant(address, piece.offset),
-             &piece.type, std::min(alignment, SizeOf(&piece.type))));
+        Load(machine, path, terms_.Within(address, piece.offset), &piece.type,
+             std::min(alignment, SizeOf(&piece.type))));
     parts.push_back(part);
   }
   return terms_.Concat(parts);
@@ -777,8 +930,7 @@ absl::Status Runner::StoreAny(Machine &machine, Path &path, TermRef address,
                    PiecesOf(machine, path, address, type, alignment));
   int bit = 0;
   for (const Piece &piece : pieces) {
-    RETURN_IF_ERROR(Store(machine, path,
-                          terms_.AddConstant(address, piece.offset),
+    RETURN_IF_ERROR(Store(machine, path, terms_.Within(address, piece.offset),
                           terms_.Extract(value, bit, piece.type.bits),
                           std::min(alignment, SizeOf(&piece.type))));
     bit += piece.type.bits;
@@ -1029,6 +1181,7 @@ absl::StatusOr<TermRef> Runner::Address(Machine &machine, Path &path,
     address = terms_.Add(
         address, terms_.Multiply(wide, terms_.Constant(kAddress, size)));
   }
+  terms_.Derive(address, operands[0]);
   machine.frames.back().pointees.insert_or_assign(instruction.result, type);
   if (!instruction.in_bounds || address == operands[0]) return address;
   ASSIGN_OR_RETURN(Target target, Find(machine, address));
@@ -1261,9 +1414,11 @@ absl::StatusOr<TermRef> Runner::Load(Machine &machine, Path &path,
   RETURN_IF_ERROR(Use(machine, path, target, size, false, alignment));
   TermRef value = terms_.Constant(width, 0);
   switch (target.kind) {
-    case Target::Kind::kMemory:
-      value = terms_.Load(machine.memory, target.address, width);
+    case Target::Kind::kMemory: {
+      ASSIGN_OR_RETURN(value,
+                       LoadPast(path, machine.memory, target.address, width));
       break;
+    }
     case Target::Kind::kField:
       value = terms_.Load(machine.fields[target.field], target.address, width);
       if (const auto &range = program_.fields()[target.field].field.range;
@@ -1434,7 +1589,7 @@ absl::Status Runner::CopyMembers(Machine &machine, Path &path, TypeRef type,
         field_symbols_.emplace(symbol, *field);
         return terms_.Add(base, symbol);
       }
-      return terms_.AddConstant(
+      return terms_.Within(
           base, is_local ? OffsetOf(type, member)
                          : program_.Offset(machine.version, type, member));
     };
@@ -1626,10 +1781,10 @@ absl::Status Runner::FillOrCopy(Machine &machine, Path &path,
     for (const Program::Span &span : spans_of(i)) {
       RETURN_IF_ERROR(IsSeen(machine, i, true));
       RETURN_IF_ERROR(IsSeen(machine, i, false));
-      machine.fields[i] = terms_.Copy(
-          machine.fields[i], terms_.AddConstant(to, span.offset),
-          from_fields[i], terms_.AddConstant(operands[1], span.offset),
-          terms_.Constant(kAddress, span.size));
+      machine.fields[i] =
+          terms_.Copy(machine.fields[i], terms_.Within(to, span.offset),
+                      from_fields[i], terms_.Within(operands[1], span.offset),
+                      terms_.Constant(kAddress, span.size));
     }
   }
   return absl::OkStatus();
@@ -1864,7 +2019,12 @@ TermRef Runner::Allocate(Machine &machine, const Instruction &instruction) {
     }
     absl::StrAppend(&name, " shared");
   }
-  TermRef address = terms_.Symbol(kAddress, name);
+  TermRef address =
+      escapes && HasProperties()
+          ? terms_.Variable(name, {.size = SizeOf(Known(instruction.type)),
+                                   .alignment = AlignmentAt(instruction),
+                                   .depth = depth})
+          : terms_.Symbol(kAddress, name);
   frame.pointees.insert_or_assign(instruction.result, instruction.type);
   if (!escapes) {
     locals_.emplace(address, std::pair(depth, instruction.result));
@@ -1875,9 +2035,6 @@ TermRef Runner::Allocate(Machine &machine, const Instruction &instruction) {
     Begin(machine, instruction.result);
   } else {
     frame.registers.insert_or_assign(instruction.result, address);
-    variables_.insert_or_assign(
-        address,
-        std::pair(SizeOf(Known(instruction.type)), AlignmentAt(instruction)));
     // Unless a call before this one had one there, that is so.
     if (HasProperties() || machine.lives.contains(address->name)) {
       Renew(machine, instruction.result);
@@ -1991,10 +2148,14 @@ absl::StatusOr<TermRef> Runner::Loaded(Machine &machine, Path &path,
   }
   TermRef multiple = terms_.Constant(value->width, instruction.multiple);
   if (instruction.multiple > 1) {
-    RETURN_IF_ERROR(Defined(
-        machine, path, "a multiple", {value, multiple},
-        terms_.Equal(terms_.Binary(Op::kUnsignedRemainder, value, multiple),
-                     zero)));
+    const Term *is_multiple =
+        HasProperties() ? MultipleOf(value, instruction.multiple) : nullptr;
+    if (is_multiple == nullptr) {
+      is_multiple = terms_.Equal(
+          terms_.Binary(Op::kUnsignedRemainder, value, multiple), zero);
+    }
+    RETURN_IF_ERROR(
+        Defined(machine, path, "a multiple", {value, multiple}, is_multiple));
   }
   return value;
 }
@@ -2083,6 +2244,9 @@ TermRef Runner::IsNotNull(TermRef address) {
   if (std::optional<InVariable> variable = VariableOf(address)) {
     TermRef size = terms_.Constant(kAddress, variable->size);
     return terms_.Not(terms_.Less(Op::kUnsignedLess, size, variable->offset));
+  }
+  if (address->name.starts_with('@') && !program_.MayBeNull(address->name)) {
+    return terms_.Bool(true);
   }
   return terms_.Not(terms_.Equal(address, terms_.Constant(address->width, 0)));
 }
@@ -2394,12 +2558,16 @@ const Term *absl_nullable Runner::Leave(Machine &machine,
   }
   // What was on the stack is gone.
   for (const std::string &name : program_.Escaping(*frame.function)) {
+    if (HasProperties()) {
+      Renew(machine, name);
+      End(machine, name);
+      continue;
+    }
     TermRef address = frame.registers.at(name);
     TermRef size = terms_.Constant(kAddress, SizeOf(frame.pointees.at(name)));
     machine.memory =
         terms_.Fill(machine.memory, address, size, terms_.Constant(kByte, 0));
     ++machine.lives[address->name];
-    End(machine, name);
   }
   return value;
 }
@@ -2522,6 +2690,7 @@ absl::Status Runner::Run(Machine machine, Path path, Next next) {
           event.callee.empty()
               ? nullptr
               : program_.FindFunction(machine.version, event.callee);
+      RETURN_IF_ERROR(IsRead(machine, event.callee));
       if (callee != nullptr && !callee->blocks.empty() &&
           (IsPredicate(machine) ||
            program_.IsInlined(

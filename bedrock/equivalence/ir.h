@@ -195,6 +195,10 @@ struct Module {
   absl::btree_map<std::string, Global> globals = {};
   absl::btree_map<std::string, Function> functions = {};
   std::vector<Constructor> constructors = {};  // as they stand there
+  // Declared so that they may be nowhere: their address is then null.
+  absl::btree_set<std::string> weak = {};
+  // What is needed and not known, and why, if that is no error.
+  absl::btree_map<std::string, std::string> unread = {};
 };
 
 // With only what the functions `entries` may come to, and what runs before
@@ -202,6 +206,10 @@ struct Module {
 // error.
 absl::StatusOr<Module> ParseModule(std::string_view text,
                                    std::span<const std::string> entries = {});
+// The same, but what is not known is in Module::unread, and nothing runs
+// before.
+absl::StatusOr<Module> ParseWhatIsKnown(std::string_view text,
+                                        std::span<const std::string> entries);
 
 // `names` and what they name, by a call or an address, and so on.
 absl::btree_set<std::string> NeededBy(const Module &module,

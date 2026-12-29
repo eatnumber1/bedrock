@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The proof of //bedrock:log_buffer. A package apart, because all that a proof
 # builds is testonly.
-load("@rules_cc//cc:defs.bzl", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//bedrock/equivalence:equivalence.bzl", "program_text", "property_mutants_test", "property_test")
 load("//bedrock/proof:proved_test.bzl", "planted", "proof")
 load("//tools:style_checks.bzl", "style_findings_here")
 
@@ -72,6 +73,42 @@ proof(
         "//bedrock:log_buffer",
         "@googletest//:gtest",
     ],
+)
+
+cc_library(
+    name = "any_lines",
+    srcs = ["proof_only/any_lines.cc"],
+    deps = [
+        "//bedrock:log_buffer",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+program_text(
+    name = "any_lines_text",
+    dep = ":any_lines",
+)
+
+property_test(
+    name = "any_lines_test",
+    program = ":any_lines_text.ll",
+    spec = "proof_only/any_lines.txt",
+)
+
+property_mutants_test(
+    name = "any_lines_mutants_test",
+    function = "_ZN7bedrock9LogBufferILm4096EE3AddENSt3__117basic_string_viewIcNS2_11char_traitsIcEEEE",
+    # The first says that the rest of the array is empty, and the second forgets
+    # its size, of which only the begin is used. The others drop what the copy
+    # returns, which nothing reads.
+    not_found = [
+        "if.end 6: 18446744073709551615 is one more",
+        "if.end 12: the store is left out",
+        "if.end 21: the store is left out",
+        "if.end 24: the store is left out",
+    ],
+    program = ":any_lines_text.ll",
+    spec = "proof_only/any_lines.txt",
 )
 
 style_findings_here()
