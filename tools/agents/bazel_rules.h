@@ -24,8 +24,8 @@ std::optional<groundrules::Refusal> CheckRunFast(
 
 // The refusal of a Bazel command that an agent runs in `directory` if that is
 // in the main checkout, which is not the agent's.
-std::optional<groundrules::Refusal> CheckLane(const AgentCheckout &checkout,
-                                              std::string_view directory);
+std::optional<groundrules::Refusal> CheckWorktree(const AgentCheckout &checkout,
+                                                  std::string_view directory);
 
 // The refusal of a pipe from Bazel into tail, head or grep that an `&&`
 // follows, without pipefail: the `&&` then goes by the pager's exit status.

@@ -27,7 +27,7 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 constexpr std::string_view kPkillSelf = "docs/rules/agents/no-pkill-self.md";
-constexpr std::string_view kLaneRule = "docs/rules/agents/cd-into-lane.md";
+constexpr std::string_view kWorktreeRule = "docs/rules/process/worktrees.md";
 constexpr std::string_view kRunFast = "docs/rules/process/no-bazel-run-fast.md";
 constexpr std::string_view kResetHard =
     "docs/rules/process/no-reset-hard-dirty.md";
@@ -44,7 +44,7 @@ constexpr std::string_view kStash = "docs/rules/process/name-the-stash.md";
 constexpr size_t kShown = 80;
 
 struct Session {
-  std::string_view project = kLane;
+  std::string_view project = TestWorktree();
   bool is_dirty = false;
 };
 
@@ -54,7 +54,7 @@ class BashGuardTest : public testing::Test {
   GuardVerdict JudgeInput(std::string_view input, const Session &session = {}) {
     ProcessTable table = processes_.Table();
     return JudgeHookInput(input, {.project = session.project,
-                                  .home = kHome,
+                                  .home = TestHome(),
                                   .processes = table,
                                   .is_dirty = [&](const std::string &tree) {
                                     asked_.push_back(tree);
@@ -82,22 +82,22 @@ struct RefusedCase {
   std::string_view rule;
 };
 
-// Commands that break a rule, run in a lane whose tree has changes; those that
-// break kLane run in the main checkout.
+// Commands that break a rule, run in a worktree whose tree has changes; those
+// that break the worktree rule run in the main checkout.
 const std::vector<RefusedCase> &RefusedCases() {
   static const absl::NoDestructor<std::vector<RefusedCase>> kCases({
       {.command = "pkill -f bazel", .rule = kPkillSelf},
       {.command = "pgrep -fa 'bazel test'", .rule = kPkillSelf},
       {.command = "pkill -9 -f lib_test", .rule = kPkillSelf},
-      {.command = "cd lane && pkill --full foo", .rule = kPkillSelf},
+      {.command = "cd worktree && pkill --full foo", .rule = kPkillSelf},
       {.command = R"(pkill -f "bazel.*server")", .rule = kPkillSelf},
       {.command = "pgrep -f -u russ bazel", .rule = kPkillSelf},
-      {.command = "bazel test //lib:foo_test", .rule = kLaneRule},
-      {.command = "cd /home/test/project && bazel build //...",
-       .rule = kLaneRule},
-      {.command = "cd ~/project && bazel shutdown", .rule = kLaneRule},
+      {.command = "bazel test //lib:foo_test", .rule = kWorktreeRule},
+      {.command = "cd $HOME/project && bazel build //...",
+       .rule = kWorktreeRule},
+      {.command = "cd ~/project && bazel shutdown", .rule = kWorktreeRule},
       {.command = "bazel --output_base=/x test //lib:foo_test",
-       .rule = kLaneRule},
+       .rule = kWorktreeRule},
       {.command = "bazel run --config=fast //tools:format", .rule = kRunFast},
       {.command = "bazel run //tools:format --config fast", .rule = kRunFast},
       {.command = "bazel --output_base=/x run --config=fast //tools:x",
@@ -165,7 +165,7 @@ const std::vector<RefusedCase> &RefusedCases() {
       {.command = "nohup python3 tools/x_test.py &", .rule = kDirectTest},
       {.command = "true && env FOO=1 python3 tools/x_test.py",
        .rule = kDirectTest},
-      // A process that belongs to another lane.
+      // A process that belongs to another worktree.
       {.command = "kill 4242", .rule = kKill},
       {.command = "pkill sleep", .rule = kKill},
       // An edit in place, in each way GNU sed takes the option.
@@ -317,7 +317,8 @@ sed -i s/a/b/ x.cc)",
 TEST_F(BashGuardTest, ACommandThatBreaksARuleIsRefusedForIt) {
   for (const RefusedCase &refused : RefusedCases()) {
     SCOPED_TRACE(refused.command);
-    std::string_view directory = refused.rule == kLaneRule ? kMain : kLane;
+    std::string_view directory =
+        refused.rule == kWorktreeRule ? TestMain() : TestWorktree();
     GuardVerdict verdict =
         Judge({.command = refused.command, .directory = directory},
               {.is_dirty = true});
@@ -355,9 +356,9 @@ const std::vector<AllowedCase> &AllowedCases() {
       {.command = R"(pkill -f "bazel)"},
       {.command = "kill 1234"},
       {.command = "bazel test //lib:foo_test"},
-      {.command = "cd /home/test/project/lanes/lane-8 && bazel test "
+      {.command = "cd $HOME/project/trees/mine && bazel test "
                   "//lib:foo_test"},
-      {.command = "cd /home/test/project/lanes/lane-3 && bazel build //x"},
+      {.command = "cd $HOME/project/trees/other && bazel build //x"},
       {.command = "cd /tmp/wt && bazel build //x"},
       {.command = R"(cd "$SOMEWHERE" && bazel build //x)"},
       {.command = "bazel test --config=fast //tools/..."},
@@ -375,8 +376,7 @@ const std::vector<AllowedCase> &AllowedCases() {
        .is_dirty = true},
       {.command = "git status", .is_dirty = true},
       {.command = "bazel test //x | tail -1"},
-      {.command =
-           "cd /home/test/project/lanes/lane-8 && bazel test //x | tail -1"},
+      {.command = "cd $HOME/project/trees/mine && bazel test //x | tail -1"},
       {.command = "echo a && bazel info | tail -1"},
       {.command =
            "set -o pipefail && bazel test //x | tail -1 && git commit -m x"},
@@ -420,7 +420,7 @@ const std::vector<AllowedCase> &AllowedCases() {
       {.command = "python3 tools/gen_test_data.py"},
       {.command = "python3 -c 'print(1)'"},
       {.command = "python3 -m json.tool x.json"},
-      {.command = "python3 -I tools/agents/dashboard_lanes.py stop"},
+      {.command = "python3 -I tools/agents/dashboard.py stop"},
       {.command = "bazel test //tools/agents:api_credit_test"},
       {.command = "bazel run //tools:test_first_tool -- --first=a"},
       // sed that writes no file is the permission check's to judge, and a
@@ -504,10 +504,9 @@ TEST_F(BashGuardTest, ACommandThatBreaksNoRuleIsAllowed) {
 }
 
 TEST_F(BashGuardTest, ACommandThatBreaksTwoRulesIsRefusedForBoth) {
-  EXPECT_THAT(
-      Rules({.command = "cd /home/test/project && bazel run --config=fast "
-                        "//x"}),
-      ElementsAre(kRunFast, kLaneRule));
+  EXPECT_THAT(Rules({.command = "cd $HOME/project && bazel run --config=fast "
+                                "//x"}),
+              ElementsAre(kRunFast, kWorktreeRule));
   EXPECT_THAT(Rules({.command = "python3 a_test.py | python3 b_test.py"}),
               ElementsAre(kDirectTest, kDirectTest));
 }
@@ -637,54 +636,56 @@ TEST_F(BashGuardTest, OddFieldsAreJudged) {
   }
 }
 
-struct LaneCase {
+struct WorktreeCase {
   std::string_view command = "bazel test //x";
-  std::string_view directory;
-  std::string_view project = kLane;
+  std::string directory;
+  std::string_view project = TestWorktree();
   std::string_view agent = {};
   bool is_refused = false;
 };
 
 TEST_F(BashGuardTest, OnlyTheAgentOfTheMainCheckoutRunsBazelThere) {
-  std::string in_lane = absl::StrCat("cd ", kLane, " && bazel test //x");
-  for (const LaneCase &lane : std::vector<LaneCase>{
-           {.directory = "/home/test/project/lanes/lane-3"},
-           {.directory = "/home/test/project/lanes/lane-8/lib"},
-           {.directory = "/home/test/project/lib", .is_refused = true},
-           {.directory = "/home/test/project/lanes", .is_refused = true},
+  std::string in_worktree =
+      absl::StrCat("cd ", TestWorktree(), " && bazel test //x");
+  for (const WorktreeCase &worktree : std::vector<WorktreeCase>{
+           {.directory = TestOtherWorktree()},
+           {.directory = TestWorktree() + "/lib"},
+           {.directory = TestMain() + "-other"},
+           {.directory = TestMain() + "/lib", .is_refused = true},
+           {.directory = TestMain() + "/trees", .is_refused = true},
            {.command = "bazel query //...",
-            .directory = kMain,
-            .project = kMain,
+            .directory = TestMain(),
+            .project = TestMain(),
             .agent = "a1",
             .is_refused = true},
-           {.directory = kMain, .project = kMain},
-           {.command = in_lane,
-            .directory = kMain,
-            .project = kMain,
+           {.directory = TestMain(), .project = TestMain()},
+           {.command = in_worktree,
+            .directory = TestMain(),
+            .project = TestMain(),
             .agent = "a1"},
            {.command = "cd $HOME/project; bazel test //x",
             .directory = "/",
             .is_refused = true},
            {.command = "cd -- ../../lib; bazel test //x",
-            .directory = kLane,
+            .directory = TestWorktree(),
             .is_refused = true},
-           {.command = "cd $HOMES && bazel test //x", .directory = kMain},
-           {.command = "cd - && cd /home/test/project; bazel test //x",
-            .directory = kLane,
+           {.command = "cd $HOMES && bazel test //x", .directory = TestMain()},
+           {.command = "cd - && cd $HOME/project; bazel test //x",
+            .directory = TestWorktree(),
             .is_refused = true},
-           {.command = "cd /home/test/./x/../project; bazel test //x",
+           {.command = "cd $HOME/./x/../project; bazel test //x",
             .directory = "/",
             .is_refused = true},
-           {.command = "cd - && bazel test //x", .directory = kMain},
+           {.command = "cd - && bazel test //x", .directory = TestMain()},
            {.command = "cd x && bazel test //x", .directory = ""},
-           {.directory = kMain, .project = ""}}) {
-    EXPECT_EQ(!Rules({.command = lane.command,
-                      .directory = lane.directory,
-                      .agent = lane.agent},
-                     {.project = lane.project})
+           {.directory = TestMain(), .project = "", .is_refused = true}}) {
+    EXPECT_EQ(!Rules({.command = worktree.command,
+                      .directory = worktree.directory,
+                      .agent = worktree.agent},
+                     {.project = worktree.project})
                    .empty(),
-              lane.is_refused)
-        << lane.command << " in " << lane.directory;
+              worktree.is_refused)
+        << worktree.command << " in " << worktree.directory;
   }
 }
 
@@ -705,7 +706,7 @@ TEST_F(BashGuardTest, AResetAsksAboutTheTreeItChanges) {
   EXPECT_THAT(
       Rules({.command = "cd \"$X\" && git -C /abs reset --hard"}, dirty),
       ElementsAre(kResetHard));
-  EXPECT_THAT(asked_, ElementsAre(kLane, "/a/b", "/abs"));
+  EXPECT_THAT(asked_, ElementsAre(TestWorktree(), "/a/b", "/abs"));
   asked_.clear();
   EXPECT_THAT(Rules({.command = "cd \"$X\" && git -C sub reset --hard"}, dirty),
               IsEmpty());

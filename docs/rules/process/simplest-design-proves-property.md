@@ -22,7 +22,7 @@ larger design must state the reason for the larger design.
 property?** A design that adds an image, a guest or a second path to prove
 what a smaller one proves is over-built.
 
-Why: the Debian lane rootfs slice 2 added an ext4 image and a guest test where
+Why: the Debian rootfs slice 2 added an ext4 image and a guest test where
 a tiny synthetic root through the real extract path proves the same property.
 russ agreed with the rule adjustments on 2026-10-29.
 

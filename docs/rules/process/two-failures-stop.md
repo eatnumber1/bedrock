@@ -10,7 +10,7 @@ layout: bullet
 title: Two failures stop
 index: process
 index_order: 130
-index_text: Rules for every agent: stop after two failures, report only what you observed, stay in your lane.
+index_text: Rules for every agent: stop after two failures, report only what you observed, stay in your worktree.
 ---
 
 When an error defeats an agent twice, the agent must stop the work. When an

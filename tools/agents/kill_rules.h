@@ -17,9 +17,9 @@
 namespace bedrock {
 
 // The refusal of a command among `commands` that signals a process that is
-// neither the caller's nor in its checkout, or that may. An orphan of any lane
-// may be stopped. Adds to `notes` what the caller should know of one that is
-// allowed.
+// neither the caller's nor in its checkout, or that may. An orphan of any
+// worktree may be stopped. Adds to `notes` what the caller should know of one
+// that is allowed.
 std::optional<groundrules::Refusal> CheckKill(
     std::span<const RunCommand> commands, const AgentCheckout &checkout,
     const ProcessTable &processes, std::vector<std::string> &notes);

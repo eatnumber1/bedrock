@@ -17,13 +17,6 @@ namespace bedrock {
 // Whether `command_line` is that of an agent: Claude Code, opencode or agy.
 bool IsAgent(std::string_view command_line);
 
-// The name of the lane that `directory` is in or is, as `lane-9`, or empty. A
-// lane's `.gate` tree is the lane's.
-std::string LaneOf(std::string_view directory);
-
-// Whether `path` is `directory` or below it.
-bool IsUnder(std::string_view path, std::string_view directory);
-
 struct ProcessTableOptions {
   std::string root = "/proc";
   // The process of the hook.
@@ -85,19 +78,19 @@ class ProcessTable {
   absl::StatusOr<Caller> FindCaller() const;
 
   // Whether the caller started `pid`, or it is gone. A process that a session
-  // of Claude Code started is that session's in every lane: they all inherit
-  // its CLAUDE_CODE_SESSION_ID.
+  // of Claude Code started is that session's in every worktree: they all
+  // inherit its CLAUDE_CODE_SESSION_ID.
   absl::StatusOr<bool> IsCallers(pid_t pid) const;
 
-  // The directory that says whose `pid` is: its own if that is in a lane or in
-  // `repository`, else that of the nearest process above it in a lane. A Bazel
-  // test runs in the output base, below the server of its lane.
+  // The directory that says whose `pid` is: its own if that is in a worktree or
+  // in `repository`, else that of the nearest process above it in a worktree. A
+  // Bazel test runs in the output base, below the server of its worktree.
   absl::StatusOr<std::string> OwningDirectory(
       pid_t pid, std::string_view repository) const;
 
   // Why `pid`, whose owning directory is `directory`, is an orphan: a run of
-  // the user in a lane that outlived what started it, when no agent is alive
-  // above it, in its session or in its lane. nullopt if it is none.
+  // the user in a worktree that outlived what started it, when no agent is
+  // alive above it, in its session or in its worktree. nullopt if it is none.
   absl::StatusOr<std::optional<std::string>> WhyOrphan(
       pid_t pid, std::string_view directory) const;
 
@@ -119,7 +112,7 @@ class ProcessTable {
                                                      const Entry &entry) const;
   // The session of Claude Code that started `pid`, or empty if none is known.
   std::string LaunchingSession(pid_t pid) const;
-  absl::StatusOr<bool> HasLiveAgent(std::string_view lane) const;
+  absl::StatusOr<bool> HasLiveAgent(std::string_view worktree) const;
 
   ProcessTableOptions options_;
 };

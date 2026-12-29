@@ -10,7 +10,7 @@ layout: bullet
 title: No bazel run fast
 index: process
 index_order: 220
-index_text: Never `tools/bazel run --config=fast` (a test-only config) and never `git reset --hard` on a tree with uncommitted changes (plan step 25.67, russ approved 2026-10-20: "Yes I agree. Also adopt the other ideas ..."); a PreToolUse hook on Bash, `tools/agents/bash_guard.cc`, refuses these, `pkill -f` and `pgrep -f` of your own command line, Bazel in the main checkout from a lane agent, and the `&&` pipe above.
+index_text: Never `tools/bazel run --config=fast` (a test-only config) and never `git reset --hard` on a tree with uncommitted changes (plan step 25.67, russ approved 2026-10-20: "Yes I agree. Also adopt the other ideas ..."); a PreToolUse hook on Bash, `tools/agents/bash_guard.cc`, refuses these, `pkill -f` and `pgrep -f` of your own command line, Bazel in the main checkout from a worktree agent, and the `&&` pipe above.
 ---
 
 An agent must not run `tools/bazel run --config=fast`.
