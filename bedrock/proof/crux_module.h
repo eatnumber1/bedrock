@@ -38,7 +38,8 @@ std::string RewriteForCrux(std::string_view module,
 std::string RewriteFromLlvm23(std::string_view module);
 
 // The text of `module` with the same number for each line and column of the
-// source in it, so that code that only moved gives the same module and its
+// source in it, no place of an assembler, and one name for all settings of the
+// build in a path, so that code that only moved gives the same module and its
 // proofs do not run again. A proof is then of a program whose log and errors
 // name other lines; no code may decide anything by one.
 std::string ForgetLines(std::string_view module);

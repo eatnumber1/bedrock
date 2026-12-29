@@ -138,6 +138,29 @@ TEST(ForgetLinesTest, EachLambdaInANameHasOnlyOnesForDigits) {
             "(lambda at dcfs/b2.cc:11:11)]\\00\", align 1\n");
 }
 
+// Without a user llvm-as leaves the node out, which has the assembler's place.
+// No proof, and none tried: RE2 matches here, which crux-llvm can't run.
+TEST(ForgetLinesTest, NoAssemblerSaysWhereItWas) {
+  EXPECT_EQ(ForgetLines("  %2 = call i64 asm \"rdtsc\", \"=r\"() #3, "
+                        "!srcloc !4\n"
+                        "  call void asm \"\", \"\"(), !srcloc !12, "
+                        "!noalias !3\n"),
+            "  %2 = call i64 asm \"rdtsc\", \"=r\"() #3\n"
+            "  call void asm \"\", \"\"(), !noalias !3\n");
+}
+
+// The name of a source that the build made. The digits are of the build's
+// settings, and change with ones that the source does not see.
+// No proof, and none tried: RE2 matches here, which crux-llvm can't run.
+TEST(ForgetLinesTest, TheSettingsInAPathAreOnlyOnes) {
+  EXPECT_EQ(ForgetLines("@.str.1 = private unnamed_addr constant [44 x i8] "
+                        "c\"bazel-out/k8-fastbuild-ST-21ad077808d2/bin/a.cc\\00"
+                        "\", align 1\n"),
+            "@.str.1 = private unnamed_addr constant [44 x i8] "
+            "c\"bazel-out/k8-fastbuild-ST-111111111111/bin/a.cc\\00"
+            "\", align 1\n");
+}
+
 TEST(ForgetAccessTypesTest, OnlyTheTypesGo) {
   EXPECT_EQ(ForgetAccessTypes(
                 "  %2 = load i64, ptr %1, align 8, !tbaa !41, !noundef !5\n"
