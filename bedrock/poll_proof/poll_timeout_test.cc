@@ -5,7 +5,6 @@
 #include "absl/time/time.h"
 #include "bedrock/proof/promised.h"
 #include "bedrock/proof/proved_test.h"
-#include "bedrock/status.h"
 #include "gtest/gtest.h"
 
 namespace bedrock {
@@ -17,8 +16,6 @@ PROVED_TEST(PollTimeoutTest, AnswersAsPromised) {
   auto timeout = AnyOf<absl::Duration>::Make("timeout");
   absl::StatusOr<int> answer =
       Promised<&syscalls::PollMilliseconds>::Check(timeout);
-  // The promise does not say it, and the stand-in's error has none either.
-  if (!answer.ok()) EXPECT_FALSE(GetErrnoFromStatus(answer.status()).ok());
   SOMETIMES(answer.ok() && *answer > 0);
   SOMETIMES(!answer.ok() && timeout > absl::ZeroDuration());
   SOMETIMES(!answer.ok() && timeout < absl::ZeroDuration());

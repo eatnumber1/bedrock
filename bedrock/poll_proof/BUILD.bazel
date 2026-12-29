@@ -19,13 +19,6 @@ cc_library(
     ],
 )
 
-# For the proof of the real one, which makes a text of a timeout it refuses.
-cc_library(
-    name = "duration_text_stub",
-    srcs = ["proof_only/duration_text_stub.cc"],
-    deps = ["@absl//absl/time"],
-)
-
 cc_test(
     name = "poll_timeout_test",
     size = "small",
@@ -35,7 +28,6 @@ cc_test(
         ":poll_timeout_named",
         ":poll_timeout_one_answer_named",
         "//bedrock:poll_timeout",
-        "//bedrock:status",
         "//bedrock/proof:promised",
         "//bedrock/proof:proved_test",
         "//bedrock/proof:proved_test_native",
@@ -84,11 +76,10 @@ proof(
         "!answer.ok() && timeout < absl::ZeroDuration()",
     ],
     source = "poll_timeout_test.cc",
-    stubs = [":duration_text_stub"],
+    stubs = ["//bedrock/proof:duration_text_stub"],
     test = "PollTimeoutTest.AnswersAsPromised",
     deps = [
         "//bedrock:poll_timeout",
-        "//bedrock:status",
         "//bedrock/proof:promised",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
@@ -115,11 +106,10 @@ proof(
         "allowed && !other.ok()",
     ],
     source = "poll_timeout_test.cc",
-    stubs = [":duration_text_stub"],
+    stubs = ["//bedrock/proof:duration_text_stub"],
     test = "PollTimeoutTest.IsPromisedOneAnswer",
     deps = [
         "//bedrock:poll_timeout",
-        "//bedrock:status",
         "//bedrock/proof:promised",
         "@absl//absl/status:statusor",
         "@absl//absl/time",

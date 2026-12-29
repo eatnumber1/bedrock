@@ -69,13 +69,13 @@ def _transition_impl(settings, attr):
         copt = copt + ["-mllvm", "-force-attribute=%s:noinline" % function]
     return {"//command_line_option:copt": copt}
 
-_bitcode_transition = transition(
+bitcode_transition = transition(
     implementation = _transition_impl,
     inputs = ["//command_line_option:copt"],
     outputs = ["//command_line_option:copt"],
 )
 
-def _objects(info, only_owner = None):
+def objects_of(info, only_owner = None):
     objects = []
     for input in info[CcInfo].linking_context.linker_inputs.to_list():
         if only_owner != None and input.owner != only_owner:
@@ -86,7 +86,7 @@ def _objects(info, only_owner = None):
             )
     return objects
 
-def _link(ctx, out, arguments, inputs):
+def link(ctx, out, arguments, inputs):
     ctx.actions.run(
         executable = ctx.executable._llvm_link,
         arguments = [arguments],
@@ -96,42 +96,44 @@ def _link(ctx, out, arguments, inputs):
         mnemonic = "BitcodeLink",
     )
 
-def _own_objects(targets):
+def own_objects(targets):
     objects = []
     for target in targets:
-        objects.extend(_objects(target, target.label))
+        objects.extend(objects_of(target, target.label))
     return objects
 
-def _link_only_needed(ctx, objects, overrides, out):
-    roots = ctx.actions.declare_file(ctx.label.name + "_roots.bc")
-    of_roots = _objects(ctx.attr.dep[0], ctx.attr.dep[0].label) + overrides
-    last = _own_objects(ctx.attr.last)
+def link_only_needed(ctx, roots, last, rest, plants, out, after = []):
+    """Links `roots`, `last` over them, and of `rest` what they need, to `out`.
+
+    `plants` replace what `rest` defines. The two parts come back as well.
+    What makes `after`, a list of File, has to have ended well.
+    """
+    linked_roots = ctx.actions.declare_file(ctx.label.name + "_roots.bc")
     args = ctx.actions.args()
-    args.add("-o", roots)
-    args.add_all(of_roots)
+    args.add("-o", linked_roots)
+    args.add_all(roots)
     args.add_all(last, before_each = "--override")
-    _link(ctx, roots, args, of_roots + last)
+    link(ctx, linked_roots, args, roots + last)
 
     all = ctx.actions.declare_file(ctx.label.name + "_all.bc")
     args = ctx.actions.args()
     args.add("-o", all)
-    args.add_all(objects)
-    plants = _own_objects(ctx.attr.plants)
+    args.add_all(rest)
     args.add_all(plants, before_each = "--override")
-    _link(ctx, all, args, objects + plants)
+    link(ctx, all, args, rest + plants)
 
     # The flag is for the files after the first: what the roots define stays,
     # so an override needs no other.
     args = ctx.actions.args()
     args.add("--only-needed")
     args.add("-o", out)
-    args.add(roots)
+    args.add(linked_roots)
     args.add(all)
-    _link(ctx, out, args, [roots, all])
-    return {"all": depset([all]), "roots": depset([roots])}
+    link(ctx, out, args, [linked_roots, all] + after)
+    return {"all": depset([all]), "roots": depset([linked_roots])}
 
 def _bitcode_impl(ctx):
-    objects = _objects(ctx.attr.dep[0])
+    objects = objects_of(ctx.attr.dep[0])
     stems = {object: object.basename.split(".")[0] for object in objects}
     for stem in ctx.attr.left_out:
         if stem not in stems.values():
@@ -141,39 +143,47 @@ def _bitcode_impl(ctx):
         for object in objects
         if stems[object] not in ctx.attr.left_out
     ]
-    overrides = _own_objects(ctx.attr.overrides)
+    overrides = own_objects(ctx.attr.overrides)
     out = ctx.actions.declare_file(ctx.label.name + ".bc")
     parts = {}
     if ctx.attr.only_needed:
-        parts = _link_only_needed(ctx, objects, overrides, out)
+        parts = link_only_needed(
+            ctx,
+            roots = objects_of(ctx.attr.dep[0], ctx.attr.dep[0].label) +
+                    overrides,
+            last = own_objects(ctx.attr.last),
+            rest = objects,
+            plants = own_objects(ctx.attr.plants),
+            out = out,
+        )
     else:
         args = ctx.actions.args()
         args.add("-o", out)
         args.add_all(objects)
         args.add_all(overrides, before_each = "--override")
-        _link(ctx, out, args, objects + overrides)
+        link(ctx, out, args, objects + overrides)
     return [DefaultInfo(files = depset([out])), OutputGroupInfo(**parts)]
 
 bitcode = rule(
     implementation = _bitcode_impl,
     attrs = {
-        "dep": attr.label(providers = [CcInfo], cfg = _bitcode_transition),
+        "dep": attr.label(providers = [CcInfo], cfg = bitcode_transition),
         "overrides": attr.label_list(
             providers = [CcInfo],
-            cfg = _bitcode_transition,
+            cfg = bitcode_transition,
         ),
         "only_needed": attr.bool(),
         "left_out": attr.string_list(),
         "not_inlined": attr.string_list(),
         "last": attr.label_list(
             providers = [CcInfo],
-            cfg = _bitcode_transition,
+            cfg = bitcode_transition,
         ),
         "asserts": attr.bool(default = True),
         "flags": attr.string_list(),
         "plants": attr.label_list(
             providers = [CcInfo],
-            cfg = _bitcode_transition,
+            cfg = bitcode_transition,
         ),
         "_llvm_link": attr.label(
             default = str(Label("@llvm_release//:bin/llvm-link")),
@@ -202,6 +212,7 @@ def replaced_names(name, bc):
     for part in ["roots", "all"]:
         native.filegroup(
             name = name + "_" + part,
+            testonly = True,
             srcs = [bc],
             output_group = part,
         )

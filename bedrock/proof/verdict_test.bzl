@@ -99,7 +99,7 @@ def _planted(name, run, mode):
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
-def verdict_test(name, run, args, planted = True):
+def verdict_test(name, run, args, planted = True, visibility = None):
     """Judges the output of the crux_run of `run` (verdict_main's arguments).
 
     Unless `planted` is false, a proof also gets the test NAME_planted, with
@@ -115,6 +115,7 @@ def verdict_test(name, run, args, planted = True):
         # the slow ones, not ahead of them.
         tags = ["slow-build"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
+        visibility = visibility,
     )
     if planted and args[0] in ["valid", "merged"]:
         _planted(name + "_planted", run, args[0])

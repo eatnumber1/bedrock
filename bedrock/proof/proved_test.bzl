@@ -164,11 +164,34 @@ def body_checks(name, test, lib, sometimes, visibility = None):
     )
 
 # What each proof has in place of real code, whatever it asks for.
-_EVERY_PROOF_STUBS = [
+EVERY_PROOF_STUBS = [
     _label("stubs"),
     _label("heap_stubs"),
     _label("proved_test_stubs"),
 ]
+
+def replaced_names_test(name, beside, maybe):
+    """The stubs of the bitcode NAME_bc replace what is written down alone.
+
+    That is what the stubs of every proof may replace, `beside`, which they have
+    to, and `maybe`.
+    """
+    replaced_names(name + "_replaced", ":" + name + "_bc")
+    stubs_list = _label("stubs_replaced_names.txt")
+    cc_test(
+        name = name + "_replaced_names_test",
+        size = "small",
+        timeout = "short",
+        data = [":" + name + "_replaced.txt", stubs_list],
+        env = {
+            "BESIDE": " ".join(beside),
+            "MAYBE": " ".join(maybe),
+            "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
+            "STUBS": "$(rootpath %s)" % stubs_list,
+        },
+        deps = [_label("replaced_names_test_lib")],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
 
 def _run(
         name,
@@ -191,7 +214,7 @@ def _run(
     bitcode(
         name = name + "_bc",
         dep = ":" + name + "_lib",
-        overrides = _EVERY_PROOF_STUBS + stubs,
+        overrides = EVERY_PROOF_STUBS + stubs,
         only_needed = True,
         plants = plants,
         last = options.last,
@@ -280,7 +303,7 @@ def proof(
     rests_on(
         name = name + "_rests_on",
         stand_ins = stand_ins,
-        stubs = _EVERY_PROOF_STUBS + stubs + last,
+        stubs = EVERY_PROOF_STUBS + stubs + last,
     )
     stubs = stubs + [one.library for one in stand_ins]
     entry = entry_of(test)
@@ -295,22 +318,7 @@ def proof(
     _run(name, source, [], deps, stubs, [], None, entry, options)
     verdict_test(name + "_proof_test", name, ["merged" if strategy == "always-merge" else "valid"])
 
-    replaced_names(name + "_replaced", ":" + name + "_bc")
-    stubs_list = _label("stubs_replaced_names.txt")
-    cc_test(
-        name = name + "_replaced_names_test",
-        size = "small",
-        timeout = "short",
-        data = [":" + name + "_replaced.txt", stubs_list],
-        env = {
-            "BESIDE": " ".join(replaced),
-            "MAYBE": " ".join(ERRNOS_NOT_INLINED if errnos else []),
-            "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
-            "STUBS": "$(rootpath %s)" % stubs_list,
-        },
-        deps = [_label("replaced_names_test_lib")],
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
-    )
+    replaced_names_test(name, replaced, ERRNOS_NOT_INLINED if errnos else [])
 
     vacuity = name + "_sometimes"
     _run(vacuity, source, ["VACUITY"], deps, stubs, [], None, entry, options)

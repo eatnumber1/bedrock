@@ -63,7 +63,8 @@ def crux_module(
         extract = True,
         rewrite = [],
         ready = False,
-        library = None):
+        library = None,
+        unused_stand_ins = False):
     """The module crux-llvm reads, from the bitcode `bc`.
 
     Unless `extract` is false: for bitcode that has only what is needed already
@@ -79,6 +80,10 @@ def crux_module(
     numbers of names count from 1 (stable_names.h), and what LLVM 23 writes is
     made what crux-llvm 0.12 reads;
     last, the record that it refuses is hidden (guid_list.h).
+
+    Each stand-in in the module takes the place of its function (stand_ins.h).
+    One of a function that the module does not use is an error, unless
+    `unused_stand_ins`.
     """
     if library and extract:
         fail("%s: a module with a library is not cut" % name)
@@ -103,7 +108,9 @@ def crux_module(
         arguments = [
             "--%s=%s" % (flag, _path(label))
             for flag, label in (tools | files).items()
-        ] + (["--ready=true"] if ready else []) + [
+        ] + (["--ready=true"] if ready else []) + (
+            ["--unused_stand_ins=true"] if unused_stand_ins else []
+        ) + [
             "--output=" + _path(":" + name + ".bc"),
         ] + [
             "%s=>%s" % (old, new)

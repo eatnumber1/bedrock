@@ -462,7 +462,9 @@ Behind it, today's engines keep working until ours can replace them.
    one function, stated once in C++, used as the proof goal, as the stand-in for
    its callers and as a check in a test, with the list of what is proved and
    trusted. It runs on crux.
-2. **An aspect over `cc_library`.** It follows each library and what the library
+2. **An aspect over `cc_library`** (begun: `bedrock/proof/promises.bzl`, one
+   proof for each library with a stated property; not yet the kernel, the list
+   or an output for each function). It follows each library and what the library
    depends on, so nobody writes or forgets a second target. For each source file
    it finds the functions with a stated property, makes a stand-in of each from
    the property, and proves each function over the stand-ins of what it calls.

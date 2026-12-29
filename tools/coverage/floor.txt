@@ -13,6 +13,7 @@ weakens/ lines 99.47 branches 97.99
 # the proofs read these directories, and nothing runs them:
 unmeasured bedrock/machine_code/proof_only/
 unmeasured bedrock/poll_proof/proof_only/
+unmeasured bedrock/proof/promise_example/proof_only/
 unmeasured bedrock/proof/proof_only/
 unmeasured bedrock/syscalls_proof/
 unmeasured tools/style_matchers/
