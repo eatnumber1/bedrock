@@ -453,6 +453,8 @@ inline std::string PlantedVariable_(const std::string &all, const char *name) {
   size_t at = all.find(start);
   return at == std::string::npos ? "" : all.c_str() + at + start.size();
 }
+// 0 for no limits. A run without a mistake has the limits of the others, so its
+// number is one that no mistake has.
 inline int ReadPlanted_() {
   for (int pid = getpid(); pid > 0;) {
     std::string all = '\0' + PlantedText_(pid, "/environ");
@@ -471,7 +473,8 @@ inline int ReadPlanted_() {
         at = numbers.find(',', at);
         if (at != std::string::npos) ++at;
       }
-      return at == std::string::npos ? 0 : atoi(numbers.c_str() + at);
+      int listed = at == std::string::npos ? 0 : atoi(numbers.c_str() + at);
+      return listed == 0 ? -1 : listed;
     }
     std::string stat = PlantedText_(pid, "/stat");
     size_t name_end = stat.rfind(')');

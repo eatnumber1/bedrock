@@ -76,9 +76,10 @@ const Variables &NoMistake() {
 }
 
 // What it prints before it is ended.
-std::string OutputOfHungryProbe(std::string_view limit) {
+std::string OutputOfHungryProbe(std::string_view limit,
+                                const Variables &variables) {
   absl::StatusOr<ProgramRun> run =
-      RunProbe({absl::StrCat("hungry_probe_", limit)}, NoMistake());
+      RunProbe({absl::StrCat("hungry_probe_", limit)}, variables);
   EXPECT_THAT(run, ::absl_testing::IsOk());
   if (!run.ok()) return run.status().ToString();
   EXPECT_EQ(WEXITSTATUS(run->wait_status), 1);
@@ -86,9 +87,13 @@ std::string OutputOfHungryProbe(std::string_view limit) {
 }
 
 TEST(PlantedProbeTest, OneThatWorksForLongMayNotFillTheKernelsMemory) {
-  EXPECT_EQ(OutputOfHungryProbe("with_little"), "");
+  EXPECT_EQ(OutputOfHungryProbe("with_little", NoMistake()), "");
+  // What a run fails by with each mistake, it is to fail by without one too.
+  Variables last_of_list = {{"TEST_RUN_NUMBER", "2"},
+                            {"PLANTED_NUMBERS", ",1,"}};
+  EXPECT_EQ(OutputOfHungryProbe("with_little", last_of_list), "");
   // Until its time is up.
-  EXPECT_EQ(OutputOfHungryProbe("with_much"), "goes on\n");
+  EXPECT_EQ(OutputOfHungryProbe("with_much", NoMistake()), "goes on\n");
 }
 
 TEST(PlantedProbeTest, AProgramThatItStartsMayWorkForASecond) {
