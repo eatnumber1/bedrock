@@ -248,5 +248,7 @@ of these:
   there, and may read them where nothing asks for them.
 - A function that a program gives, to take memory back, say, may call what reads
   a member that differs: `releaser`.
+- It ends with `(the solver has no answer)`. Then no case is known in which it
+  fails, so a planted mistake that is told so has not been found.
 - It uses what the comparison does not know, such as a bit-field of three bytes,
   or the address of a member that is kept apart. The report names it.
