@@ -665,6 +665,16 @@ http_archive(
     urls = ["https://github.com/abseil/abseil.github.io/archive/e9e24835cb889fe25251cb9ec6d51b79233e358d.tar.gz"],
 )
 
+# callgrind counts the instructions of an instruction_counts_test
+# (bedrock/testonly/instruction_counts_test.bzl).
+valgrind = use_repo_rule("//third_party/valgrind:valgrind.bzl", "valgrind")
+
+valgrind(
+    name = "valgrind",
+    sha256 = "cf3a594ffd254a43934089bba36bdfc51026e0d7016a9bf1015d97cf91ce44c7",
+    url = "https://snapshot.debian.org/archive/debian/20260722T203807Z/pool/main/v/valgrind/valgrind_3.27.1-0.2_amd64.deb",
+)
+
 # The model checker of TLA+ and the JDK that it runs on
 # (third_party/tlaplus/README.md).
 http_file(

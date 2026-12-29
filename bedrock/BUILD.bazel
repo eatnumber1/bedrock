@@ -9,6 +9,7 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//bedrock/proof:promises.bzl", "promises_here")
+load("//bedrock/testonly:instruction_counts_test.bzl", "instruction_counts_test")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
@@ -1348,6 +1349,32 @@ cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What programs do for each request of theirs.
+instruction_counts_test(
+    name = "instruction_counts_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["instruction_counts_test.cc"],
+    pins = "instruction_counts.txt",
+    deps = [
+        ":dirents",
+        ":proc_status",
+        ":sqlite",
+        ":status",
+        ":steady_map",
+        ":syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/log:check",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

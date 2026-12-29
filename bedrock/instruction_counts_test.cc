@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// How many instructions bedrock takes for what programs do in each request of
+// theirs. No proof tried: it is callgrind that counts.
+#include "bedrock/testonly/instruction_counts.h"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "absl/base/attributes.h"
+#include "absl/log/check.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "bedrock/dirents.h"
+#include "bedrock/proc_status.h"
+#include "bedrock/sqlite.h"
+#include "bedrock/status.h"
+#include "bedrock/steady_map.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace bedrock {
+namespace {
+
+using ::absl_testing::IsOk;
+
+// chosen: so many that what a call of Counted takes besides is nothing.
+constexpr uint64_t kTimes = 1000;
+
+// All that is counted runs in here.
+template <typename Work>
+ABSL_ATTRIBUTE_NOINLINE void Counted(const Work &work) {
+  for (uint64_t i = 0; i < kTimes; ++i) work(i);
+}
+
+template <typename Work>
+void Count(std::string_view operation, const Work &work) {
+  CountInstructions(operation, [&] { Counted(work); });
+}
+
+void CountErrno(std::string_view operation) {
+  Count(operation, [](uint64_t /*i*/) {
+    CHECK_EQ(StatusToErrno(ErrnoToStatus(ENOENT, "openat")), ENOENT);
+  });
+}
+
+void CountMap(std::string_view operation) {
+  SteadyMap<uint64_t, uint64_t> map;
+  auto add = [&](uint64_t i) { map[i] = i; };
+  if (operation == "map_add") {
+    Count(operation, add);
+    return;
+  }
+  for (uint64_t i = 0; i < kTimes; ++i) add(i);
+  if (operation == "map_find") {
+    Count(operation, [&](uint64_t i) { CHECK_EQ(*map.Find(i), i); });
+    return;
+  }
+  Count(operation, [&](uint64_t i) { CHECK_EQ(map.Take(i), i); });
+}
+
+void CountDirents(std::string_view operation) {
+  // chosen: as names often are.
+  constexpr std::string_view kName = "a_file.cc";
+  constexpr size_t kNameAt = offsetof(syscalls::linux_dirent64, d_name);
+  constexpr size_t kAlignment = alignof(syscalls::linux_dirent64);
+  constexpr size_t kBytes =
+      (kNameAt + kName.size() + kAlignment) / kAlignment * kAlignment;
+  std::string record(kBytes, '\0');
+  auto bytes = std::bit_cast<std::array<char, sizeof(uint16_t)>>(
+      static_cast<uint16_t>(kBytes));
+  std::ranges::copy(
+      bytes, record.begin() + offsetof(syscalls::linux_dirent64, d_reclen));
+  record[offsetof(syscalls::linux_dirent64, d_type)] = DT_REG;
+  std::ranges::copy(kName, record.begin() + kNameAt);
+  Count(operation, [&](uint64_t /*i*/) {
+    CHECK_OK(ForEachDirentName(
+        record, [&](std::string_view name) { CHECK_EQ(name, kName); }));
+  });
+}
+
+void CountProcStatus(std::string_view operation) {
+  constexpr std::string_view kStatus =
+      "Name:\tcat\nUmask:\t0022\nState:\tR (running)\nTgid:\t7\nNgid:\t0\n"
+      "Pid:\t7\nPPid:\t1\nTracerPid:\t0\nUid:\t1000\t1000\t1000\t1000\n"
+      "Gid:\t1000\t1000\t1000\t1000\nFDSize:\t256\nGroups:\t4 24 27 1000 \n"
+      "NStgid:\t7\nNSpid:\t7\nVmPeak:\t    5812 kB\nThreads:\t1\n"
+      "CapInh:\t0000000000000000\nCapPrm:\t0000000000000000\n"
+      "CapEff:\t0000000000000000\nCapBnd:\t000001ffffffffff\n";
+  Count(operation, [&](uint64_t /*i*/) { CHECK_OK(ParseProcStatus(kStatus)); });
+}
+
+// A row by its key, with a statement that is ready.
+void CountSqlite(std::string_view operation) {
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db,
+                       sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+  ASSERT_THAT(db.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)"),
+              IsOk());
+  auto row = [&](int64_t id) -> std::string {
+    absl::StatusOr<sqlite3::Statement *> select =
+        db.Prepared("SELECT name FROM t WHERE id = ?");
+    CHECK_OK(select);
+    CHECK_OK((*select)->Bind(1, id));
+    absl::StatusOr<bool> found = (*select)->Step();
+    CHECK(found.ok() && *found);
+    std::string name = (*select)->Column<std::string>(0);
+    CHECK_OK((*select)->Reset());
+    return name;
+  };
+  for (uint64_t i = 0; i < kTimes; ++i) {
+    ASSERT_THAT(db.Exec(absl::StrCat("INSERT INTO t VALUES (", i, ", 'name')")),
+                IsOk());
+  }
+  EXPECT_EQ(row(0), "name");
+  Count(operation,
+        [&](uint64_t i) { CHECK_EQ(row(static_cast<int64_t>(i)), "name"); });
+}
+
+TEST(InstructionCountsTest, EachOperationHasItsNumber) {
+  constexpr std::array<std::string_view, 7> kOperations = {
+      "errno",  "map_add",     "map_find",  "map_take",
+      "dirent", "proc_status", "sqlite_row"};
+  ExpectPinnedInstructions(
+      {.names = kOperations,
+       .code = {.loop_entry = "void bedrock::(anonymous namespace)::Counted<",
+                .test_only = {},
+                .trampolines = {},
+                .hooks = {}}},
+      [](std::string_view operation) {
+        if (operation == "errno") {
+          CountErrno(operation);
+        } else if (operation == "dirent") {
+          CountDirents(operation);
+        } else if (operation == "proc_status") {
+          CountProcStatus(operation);
+        } else if (operation == "sqlite_row") {
+          CountSqlite(operation);
+        } else {
+          CountMap(operation);
+        }
+      });
+}
+
+}  // namespace
+}  // namespace bedrock
