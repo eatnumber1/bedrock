@@ -1,0 +1,125 @@
+# The instructions of each operation, counted by callgrind
+# (bedrock/testonly/instruction_counts.h) in the `-c opt` build. The
+# test fails when one is more than kInstructionPolicyPercent above or
+# below its number. The `fn/` rows are the functions with the most
+# instructions of their own, to say what moved.
+# shrink-only: count prefix=op/
+# op/NAME COUNT, fn/NAME<TAB>COUNT<TAB>FUNCTION
+op/errno 1905294
+op/map_add 467487
+op/map_find 91704
+op/map_take 264613
+op/dirent 94024
+op/proc_status 6258163
+op/sqlite_row 4111951
+fn/errno	337685	free
+fn/errno	202327	malloc
+fn/errno	93000	absl::lts_20260817::ErrnoToStatus(int, std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::source_location)
+fn/errno	87000	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, in...
+fn/errno	80000	absl::lts_20260817::status_internal::StatusRep::SetPayload(std::__1::basic_string_view<char, std::__1::char_traits<char> >, absl::lts_20260817::Cord)
+fn/errno	79000	absl::lts_20260817::StrCat(absl::lts_20260817::AlphaNum const&, absl::lts_20260817::AlphaNum const&, absl::lts_20260817::AlphaNum const&)
+fn/errno	78293	__memcpy_avx_unaligned_erms
+fn/errno	76000	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::append(unsigned long, char)
+fn/errno	58000	absl::lts_20260817::status_internal::StatusRep::GetPayload(std::__1::basic_string_view<char, std::__1::char_traits<char> >) const
+fn/errno	50620	operator new(unsigned long)
+fn/errno	45000	bedrock::ErrnoToStatus(int, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+fn/errno	44000	bedrock::GetErrnoFromStatus(absl::lts_20260817::Status const&)
+fn/errno	43000	bedrock::ErrnoToErrorName(int)
+fn/errno	42000	absl::lts_20260817::CopyCordToString(absl::lts_20260817::Cord const&, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >*)
+fn/errno	41000	_ZN4absl12lts_202608174CordC1INSt3__112basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEETnNS3_9enable_ifIXsr3stdE9is_same_vIT_S9_EEiE4typeELi0EEEOSB_
+fn/errno	40000	absl::lts_20260817::inlined_vector_internal::Storage<absl::lts_20260817::status_internal::Payload, 1ul, std::__1::allocator<absl::lts_20260817::status_internal::Payload> >::DestroyContents()
+fn/errno	36355	bedrock::ErrorNameToErrno(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+fn/errno	36000	__memcmp_avx2_movbe
+fn/errno	35009	absl::lts_20260817::base_internal::StrError(int)
+fn/errno	33000	absl::lts_20260817::status_internal::StatusRep::Unref() const
+fn/map_add	121244	std::__1::pair<absl::lts_20260817::container_internal::map_slot_type<unsigned long, unsigned long>*, bool> absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::...
+fn/map_add	92035	bedrock::SteadyMap<unsigned long, unsigned long>::MoveSome()
+fn/map_add	75327	absl::lts_20260817::container_internal::PrepareInsertLarge(absl::lts_20260817::container_internal::CommonFields&, absl::lts_20260817::container_internal::PolicyFunctions const&, unsigned long, absl::l...
+fn/map_add	68689	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<unsigned long, unsigned long>>::iterator absl::lts_20260817::container_internal::raw_hash...
+fn/map_add	54120	absl::lts_20260817::container_internal::EraseMetaOnlyLarge(absl::lts_20260817::container_internal::CommonFields&, unsigned long, unsigned long)
+fn/map_add	39644	bedrock::SteadyMap<unsigned long, unsigned long>::operator[](unsigned long const&)
+fn/map_add	8016	void bedrock::(anonymous namespace)::Counted<bedrock::(anonymous namespace)::CountMap(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_0>(bedrock::(anonymous namespace)::CountMap(st...
+fn/map_add	2285	__memset_avx2_unaligned_erms
+fn/map_add	1130	_int_malloc
+fn/map_add	1073	absl::lts_20260817::container_internal::(anonymous namespace)::ResizeEmptyNonAllocatedTableImpl(absl::lts_20260817::container_internal::CommonFields&, absl::lts_20260817::container_internal::PolicyFun...
+fn/map_add	1050	absl::lts_20260817::container_internal::(anonymous namespace)::PrepareInsertLargeSlow(absl::lts_20260817::container_internal::CommonFields&, absl::lts_20260817::container_internal::PolicyFunctions con...
+fn/map_add	497	absl::lts_20260817::container_internal::ReserveTableToFitNewSize(absl::lts_20260817::container_internal::CommonFields&, absl::lts_20260817::container_internal::PolicyFunctions const&, unsigned long)
+fn/map_add	351	free
+fn/map_add	303	malloc
+fn/map_add	300	absl::lts_20260817::container_internal::GrowthInfoAccessor::RebalanceGrowthLeftLowerBoundLargeCapacity()
+fn/map_add	269	bedrock::SteadyMap<unsigned long, unsigned long>::Renew()
+fn/map_add	222	absl::lts_20260817::container_internal::DestructNonSoo(absl::lts_20260817::container_internal::CommonFields&, unsigned long, unsigned long, void (*)(void*, void*), void (*)(void*, unsigned long, absl:...
+fn/map_add	186	void absl::lts_20260817::container_internal::DeallocateBackingArray<8ul, std::__1::allocator<char> >(void*, unsigned long, absl::lts_20260817::container_internal::ctrl_t*, unsigned long, unsigned long...
+fn/map_add	180	absl::lts_20260817::container_internal::(anonymous namespace)::find_first_non_full(absl::lts_20260817::container_internal::CommonFields const&, unsigned long)
+fn/map_add	159	_int_free_merge_chunk
+fn/map_find	75750	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<unsigned long, unsigned long>>::iterator absl::lts_20260817::container_internal::raw_hash...
+fn/map_find	15954	void bedrock::(anonymous namespace)::Counted<bedrock::(anonymous namespace)::CountMap(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_1>(bedrock::(anonymous namespace)::CountMap(st...
+fn/map_find	17	bedrock::CountInstructions(std::__1::basic_string_view<char, std::__1::char_traits<char> >, absl::lts_20260817::FunctionRef<void ()>)
+fn/map_find	5	void absl::lts_20260817::functional_internal::InvokeObject<bedrock::(anonymous namespace)::Count<bedrock::(anonymous namespace)::CountMap(std::__1::basic_string_view<char, std::__1::char_traits<char> ...
+fn/map_take	67284	absl::lts_20260817::container_internal::EraseMetaOnlyLarge(absl::lts_20260817::container_internal::CommonFields&, unsigned long, unsigned long)
+fn/map_take	53626	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<unsigned long, unsigned long>>::iterator absl::lts_20260817::container_internal::raw_hash...
+fn/map_take	47371	bedrock::SteadyMap<unsigned long, unsigned long>::MoveSome()
+fn/map_take	45396	bedrock::SteadyMap<unsigned long, unsigned long>::Take(unsigned long const&)
+fn/map_take	23617	std::__1::pair<absl::lts_20260817::container_internal::map_slot_type<unsigned long, unsigned long>*, bool> absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::...
+fn/map_take	14833	absl::lts_20260817::container_internal::PrepareInsertLarge(absl::lts_20260817::container_internal::CommonFields&, absl::lts_20260817::container_internal::PolicyFunctions const&, unsigned long, absl::l...
+fn/map_take	12016	void bedrock::(anonymous namespace)::Counted<bedrock::(anonymous namespace)::CountMap(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_2>(bedrock::(anonymous namespace)::CountMap(st...
+fn/map_take	140	absl::lts_20260817::container_internal::(anonymous namespace)::PrepareInsertLargeSlow(absl::lts_20260817::container_internal::CommonFields&, absl::lts_20260817::container_internal::PolicyFunctions con...
+fn/map_take	56	_int_free_merge_chunk
+fn/map_take	53	free
+fn/map_take	40	absl::lts_20260817::container_internal::GrowthInfoAccessor::RebalanceGrowthLeftLowerBoundLargeCapacity()
+fn/map_take	37	absl::lts_20260817::container_internal::DestructNonSoo(absl::lts_20260817::container_internal::CommonFields&, unsigned long, unsigned long, void (*)(void*, void*), void (*)(void*, unsigned long, absl:...
+fn/map_take	34	_int_free_create_chunk
+fn/map_take	32	unlink_chunk.isra.0
+fn/map_take	31	void absl::lts_20260817::container_internal::DeallocateBackingArray<8ul, std::__1::allocator<char> >(void*, unsigned long, absl::lts_20260817::container_internal::ctrl_t*, unsigned long, unsigned long...
+fn/map_take	25	_int_free_chunk
+fn/map_take	20	absl::lts_20260817::container_internal::(anonymous namespace)::find_first_non_full(absl::lts_20260817::container_internal::CommonFields const&, unsigned long)
+fn/map_take	17	bedrock::CountInstructions(std::__1::basic_string_view<char, std::__1::char_traits<char> >, absl::lts_20260817::FunctionRef<void ()>)
+fn/map_take	5	void absl::lts_20260817::functional_internal::InvokeObject<bedrock::(anonymous namespace)::Count<bedrock::(anonymous namespace)::CountMap(std::__1::basic_string_view<char, std::__1::char_traits<char> ...
+fn/map_take	1	operator delete(void*)
+fn/dirent	56024	void bedrock::(anonymous namespace)::Counted<bedrock::(anonymous namespace)::CountDirents(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_0>(bedrock::(anonymous namespace)::CountDi...
+fn/dirent	18000	__memchr_avx2
+fn/dirent	18000	__memcmp_avx2_movbe
+fn/dirent	1000	0x0000000000510270
+fn/dirent	1000	0x0000000000510280
+fn/dirent	17	bedrock::CountInstructions(std::__1::basic_string_view<char, std::__1::char_traits<char> >, absl::lts_20260817::FunctionRef<void ()>)
+fn/dirent	5	void absl::lts_20260817::functional_internal::InvokeObject<bedrock::(anonymous namespace)::Count<bedrock::(anonymous namespace)::CountDirents(std::__1::basic_string_view<char, std::__1::char_traits<ch...
+fn/proc_status	1268000	bedrock::ParseProcStatus(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+fn/proc_status	768000	absl::lts_20260817::ByAnyChar::Find(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long) const
+fn/proc_status	724000	absl::lts_20260817::numbers_internal::safe_strtou32_base(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned int*, int)
+fn/proc_status	609000	bedrock::(anonymous namespace)::Numbers(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+fn/proc_status	601000	absl::lts_20260817::ByChar::Find(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long) const
+fn/proc_status	448000	free
+fn/proc_status	426000	std::__1::vector<unsigned int, std::__1::allocator<unsigned int> >::emplace_back[abi:nqn230108]<unsigned int const&>(unsigned int const&)::{lambda()#2}::operator()[abi:nqn230108]() const
+fn/proc_status	364000	__memchr_avx2
+fn/proc_status	254002	malloc
+fn/proc_status	248000	absl::lts_20260817::numbers_internal::safe_strtou64_base(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long*, int)
+fn/proc_status	244000	absl::lts_20260817::strings_internal::SplitIterator<absl::lts_20260817::strings_internal::Splitter<absl::lts_20260817::ByAnyChar, absl::lts_20260817::SkipEmpty, std::__1::basic_string_view<char, std::...
+fn/proc_status	120000	__memcpy_avx_unaligned_erms
+fn/proc_status	70000	operator new(unsigned long)
+fn/proc_status	52000	absl::lts_20260817::ByAnyChar::ByAnyChar(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+fn/proc_status	21000	0x00000000005104b0
+fn/proc_status	18018	void bedrock::(anonymous namespace)::Counted<bedrock::(anonymous namespace)::CountProcStatus(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_0>(bedrock::(anonymous namespace)::Coun...
+fn/proc_status	7000	0x00000000005104f0
+fn/proc_status	7000	operator delete(void*)
+fn/proc_status	7000	operator delete(void*, unsigned long)
+fn/proc_status	2000	0x00000000005104c0
+fn/sqlite_row	541000	sqlite3VdbeExec
+fn/sqlite_row	353551	sqlite3BtreeTableMoveto
+fn/sqlite_row	204000	btreeBeginTrans
+fn/sqlite_row	141146	sqlite3GetVarint
+fn/sqlite_row	138000	getPageNormal
+fn/sqlite_row	128000	free
+fn/sqlite_row	128000	pthread_mutex_lock
+fn/sqlite_row	122000	vdbeCommit
+fn/sqlite_row	119000	sqlite3VdbeHalt
+fn/sqlite_row	104000	sqlite3Malloc
+fn/sqlite_row	103000	sqlite3_reset
+fn/sqlite_row	88000	__pthread_mutex_unlock_usercnt
+fn/sqlite_row	88000	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, st...
+fn/sqlite_row	83000	bedrock::(anonymous namespace)::CountSqlite(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_1::operator()(long) const
+fn/sqlite_row	83000	sqlite3_step
+fn/sqlite_row	76000	malloc
+fn/sqlite_row	72000	bedrock::sqlite3::Statement::StatusFromRc(int) const
+fn/sqlite_row	68000	allocateCursor
+fn/sqlite_row	66000	sqlite3DbNNFreeNN
+fn/sqlite_row	62000	getAndInitPage

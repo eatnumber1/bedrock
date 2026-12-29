@@ -57,6 +57,7 @@ table says otherwise. The header has the details.
 | `case_name` | `CaseName`, which names the instances of a `TEST_P` by their parameter's `name`, and `NamedInput`, a parameter of one value |
 | `files` | Reads, writes, lists and removes files. Also a device-mapper device (`dm_device.h`) |
 | `work_count` | How many blocks of code a thread has run, for a `work_count_test` |
+| `instruction_counts` | How many instructions operations take, held to numbers in a file, for an `instruction_counts_test` |
 | `process` | Runs commands, and makes user namespaces |
 | `syscalls_extra` | Wrappers of the system calls that only tests make |
 | `process_in_call` | A child held at the start of a system call, as its `/proc` file shows it |
@@ -217,6 +218,20 @@ each of its coroutines runs no more than a fixed number of instructions between
 two waits. It fails with the way to each loop, copy or recursion that has no
 maximum. `work_count_test` (`bedrock/testonly/work_count_test.bzl`) is a test
 that can ask how much one step really ran, in a number that hardly varies.
+
+### Instructions of each operation
+
+`instruction_counts_test` (`bedrock/testonly/instruction_counts_test.bzl`) holds
+how many instructions each operation of a library takes to numbers in a file.
+One that takes 1% more fails, and so does one that takes 1% less, so that the
+gain is kept. The failure names the functions that moved, and has the command
+that corrects the file. A number that rises needs a `Grows` line in its commit.
+callgrind counts, on any x86-64 machine with AVX2, and one program always gets
+the same numbers. [`instruction_counts_test.cc`](bedrock/instruction_counts_test.cc)
+is that of bedrock.
+
+They are the instructions of the program alone, and say nothing of the kernel's,
+or of time.
 
 ### Two C++ types of one name
 
