@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
-// Z3 with another random seed than its own (0), for the second try of a run of
-// crux-llvm (crux_run.h), which starts a program named z3 and has no option for
-// its seed. It is that program: it becomes the Z3 that $CRUX_RUN_Z3 names, with
-// the seed before the arguments it was given.
+// Z3 with an option that crux-llvm has none for, in a run of it (crux_run.h).
+// crux-llvm starts a program named z3. This is that program: it becomes the Z3
+// that $CRUX_RUN_Z3 names, with $CRUX_RUN_Z3_OPTION before the arguments it was
+// given.
 //
 // The proofs run this from @proof_runner, bedrock at a fixed commit: for a
 // change here to reach them, move that pin (MODULE.bazel).
@@ -27,12 +27,10 @@ namespace {
 absl::Status Become(std::span<const std::string> arguments) {
   using Variables = absl::flat_hash_map<std::string, std::string>;
   ASSIGN_OR_RETURN(Variables variables, bedrock::ReadEnvironment());
-  std::string &z3 = variables["CRUX_RUN_Z3"];
+  std::string z3 = variables["CRUX_RUN_Z3"];
   // The first names it by its path: that of @z3_prebuilt finds its files so
   // (third_party/llvm/launcher_main.cc).
-  // chosen: any other than 0, the default of smt.random_seed (Z3 4.15.2,
-  // `z3 -pm:smt`).
-  std::vector<std::string> argv = {z3, "smt.random_seed=1"};
+  std::vector<std::string> argv = {z3, variables["CRUX_RUN_Z3_OPTION"]};
   argv.insert(argv.end(), arguments.begin(), arguments.end());
   return bedrock::syscalls::execv(z3, argv);
 }

@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/statusor.h"
@@ -13,20 +14,22 @@
 
 namespace bedrock {
 
-// A second try of a run, with another random seed for Z3.
+// A second try of a run, which asks Z3 in another way.
 //
-// By chance, Z3 can search for hours for the answer to a question that it
-// answers in seconds with another seed. No event tells such a search from a
-// slow one, so a clock starts the second try. It decides only what the run
-// costs: the first try goes on beside the second, each is a whole run whose
-// verdict holds whatever the seed is, and the limit is that of both.
+// By chance, Z3 can search for hours for an answer that it finds in seconds in
+// another way. In the first try it turns to its solver for a single question if
+// one takes long (kFirstOption); in the second it has another random seed. No
+// event tells such a search from a slow one, so clocks do. They decide only
+// what the run costs: each try is a whole run whose verdict holds however Z3
+// was asked, the first goes on beside the second, and the limit is that of
+// both.
 struct SecondTry {
   // How long the first try has to itself.
   absl::Duration after = absl::ZeroDuration();
-  // The path of the program that crux-llvm starts as Z3 in this try
+  // The path of the program that crux-llvm starts as Z3 in both tries
   // (seeded_z3_main.cc), by a link named z3.
   std::string seeded_z3;
-  // The path of Z3 itself, which the seeded one starts.
+  // The path of Z3 itself, which that one starts.
   std::string z3;
 };
 
@@ -50,6 +53,20 @@ struct CruxRun {
   // output is the first try's.
   std::optional<SecondTry> second = std::nullopt;
 };
+
+// What Z3 is told in the two tries (SecondTry).
+//
+// The first is a time in milliseconds, after which Z3 asks its solver for a
+// single question (Z3 4.15.2, `z3 -pm:combined_solver`); it does so only if it
+// is not to say which facts it used (crux.bzl, --no-unsat-cores). chosen: three
+// times the longest that it took for any of the 7,232 questions of a proof of
+// dcfs but the one that it did not answer in six minutes, and then answered in
+// one second. Either solver's answer is the answer, so the time decides only
+// which gives it and how soon.
+inline constexpr std::string_view kFirstOption =
+    "combined_solver.solver2_timeout=5000";
+// chosen: any other than 0, the default (`z3 -pm:smt`).
+inline constexpr std::string_view kSecondOption = "smt.random_seed=1";
 
 struct CruxOutput {
   // What the program wrote, to both its outputs, then "exit N".
