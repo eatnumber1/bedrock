@@ -73,7 +73,7 @@ absl::Status Run(std::span<const std::string> arguments) {
                    bedrock::ReadFileToString(arguments[2]));
   ASSIGN_OR_RETURN(std::string spec_text,
                    bedrock::ReadFileToString(arguments[3]));
-  ASSIGN_OR_RETURN(Spec spec, bedrock::ParseSpec(spec_text));
+  ASSIGN_OR_RETURN(Spec spec, bedrock::ParseSpecOfTwo(spec_text));
   std::vector<std::string> entries = bedrock::RootsOf(spec);
   ASSIGN_OR_RETURN(Module before, ParseModule(before_text, entries));
   ASSIGN_OR_RETURN(Module now, ParseModule(now_text, entries));

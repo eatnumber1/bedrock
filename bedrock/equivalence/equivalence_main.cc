@@ -1,20 +1,26 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
-// Writes to OUT whether the two programs do the same (check.h):
+// Writes to OUT whether the two programs do the same (check.h), or whether one
+// has its properties (property.h):
 //   equivalence_main Z3 BEFORE.ll NOW.ll SPEC OUT
+//   equivalence_main Z3 PROGRAM.ll SPEC OUT
 // It fails only if it cannot tell: that they differ is an answer.
 #include <cstddef>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/equivalence/check.h"
 #include "bedrock/equivalence/ir.h"
+#include "bedrock/equivalence/property.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/span_of.h"
@@ -26,30 +32,36 @@ namespace {
 // chosen: the CPUs of a small machine. What waits is the solver.
 constexpr size_t kThreads = 4;
 
-absl::Status Run(std::span<const std::string> arguments) {
-  // source: the line below that says how to call it.
-  constexpr size_t kOut = 4;
-  // source: the same line.
-  constexpr size_t kCount = 5;
-  if (arguments.size() != kCount) {
-    return bedrock::InvalidArgumentErrorBuilder()
-           << "Z3 BEFORE.ll NOW.ll SPEC OUT";
+absl::StatusOr<bedrock::Report> ReportOn(std::span<const std::string> programs,
+                                         std::string_view spec_text,
+                                         bedrock::Solver &solver) {
+  bedrock::CompareOptions options = {.threads = kThreads};
+  ASSIGN_OR_RETURN(std::string first, bedrock::ReadFileToString(programs[0]));
+  if (programs.size() == 1) {
+    ASSIGN_OR_RETURN(bedrock::Spec spec, bedrock::ParseSpec(spec_text));
+    return bedrock::Prove(first, std::move(spec), solver, options);
   }
-  ASSIGN_OR_RETURN(std::string before_text,
-                   bedrock::ReadFileToString(arguments[1]));
-  ASSIGN_OR_RETURN(std::string now_text,
-                   bedrock::ReadFileToString(arguments[2]));
-  ASSIGN_OR_RETURN(std::string spec_text,
-                   bedrock::ReadFileToString(arguments[3]));
-  ASSIGN_OR_RETURN(bedrock::Spec spec, bedrock::ParseSpec(spec_text));
+  ASSIGN_OR_RETURN(std::string second, bedrock::ReadFileToString(programs[1]));
+  ASSIGN_OR_RETURN(bedrock::Spec spec, bedrock::ParseSpecOfTwo(spec_text));
   std::vector<std::string> roots = bedrock::RootsOf(spec);
-  ASSIGN_OR_RETURN(bedrock::Module before,
-                   bedrock::ParseModule(before_text, roots));
-  ASSIGN_OR_RETURN(bedrock::Module now, bedrock::ParseModule(now_text, roots));
+  ASSIGN_OR_RETURN(bedrock::Module before, bedrock::ParseModule(first, roots));
+  ASSIGN_OR_RETURN(bedrock::Module now, bedrock::ParseModule(second, roots));
+  return bedrock::Compare(before, now, spec, solver, options);
+}
+
+absl::Status Run(std::span<const std::string> arguments) {
+  // source: the lines above that say how to call it.
+  constexpr size_t kCount = 5;
+  if (arguments.size() != kCount && arguments.size() + 1 != kCount) {
+    return bedrock::InvalidArgumentErrorBuilder()
+           << "Z3 BEFORE.ll NOW.ll SPEC OUT, or Z3 PROGRAM.ll SPEC OUT";
+  }
+  std::span<const std::string> files = arguments.last(2);
+  ASSIGN_OR_RETURN(std::string spec_text, bedrock::ReadFileToString(files[0]));
   bedrock::Solver solver(arguments[0]);
   ASSIGN_OR_RETURN(
       bedrock::Report report,
-      bedrock::Compare(before, now, spec, solver, {.threads = kThreads}));
+      ReportOn(arguments.subspan(1, arguments.size() - 3), spec_text, solver));
   std::string out = report.same() ? "same\n" : "not proven\n";
   for (const auto &function : report.functions) {
     absl::StrAppend(&out, function.failures.empty() ? "same " : "not proven ",
@@ -66,7 +78,7 @@ absl::Status Run(std::span<const std::string> arguments) {
     absl::StrAppend(&out, "assumed: ", assumption, "\n");
   }
   absl::StrAppend(&out, solver.questions(), " questions\n");
-  return bedrock::WriteStringToFile(arguments[kOut], out);
+  return bedrock::WriteStringToFile(files[1], out);
 }
 
 }  // namespace

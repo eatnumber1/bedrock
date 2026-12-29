@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "bedrock/equivalence/property.h"
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/container/btree_set.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "bedrock/equivalence/check.h"
+#include "bedrock/equivalence/ir.h"
+#include "bedrock/equivalence/solver.h"
+#include "bedrock/equivalence/spec.h"
+#include "bedrock/status.h"
+
+namespace bedrock {
+namespace {
+
+// The blocks that a way comes back to.
+absl::btree_set<size_t> LoopsOf(const Function &function) {
+  absl::btree_set<size_t> loops;
+  absl::btree_set<size_t> done;
+  // The way to where this is, with which of its next blocks is to come.
+  std::vector<std::pair<size_t, size_t>> way = {{0, 0}};
+  absl::btree_set<size_t> on_way = {0};
+  while (!way.empty()) {
+    auto &[block, next] = way.back();
+    const std::vector<std::string> &labels =
+        function.blocks[block].instructions.back().labels;
+    if (next == labels.size()) {
+      done.insert(block);
+      on_way.erase(block);
+      way.pop_back();
+      continue;
+    }
+    size_t to = function.block_index.at(labels[next++]);
+    if (on_way.contains(to)) {
+      loops.insert(to);
+    } else if (!done.contains(to)) {
+      way.emplace_back(to, 0);
+      on_way.insert(to);
+    }
+  }
+  return loops;
+}
+
+absl::Status ReturnTrue(Function &function) {
+  for (Block &block : function.blocks) {
+    Instruction &last = block.instructions.back();
+    if (last.code != Code::kReturn) continue;
+    if (last.operands.size() != 1 || last.operands[0].type->bits != 1) {
+      return InvalidArgumentErrorBuilder()
+             << function.name << " is no property: it returns no bool";
+    }
+    last.operands[0] = {.kind = Value::Kind::kNumber,
+                        .type = last.operands[0].type,
+                        .number = 1};
+  }
+  return absl::OkStatus();
+}
+
+// The functions that `function` calls by name.
+std::vector<std::string> CalledBy(const Function &function) {
+  std::vector<std::string> called;
+  for (const Block &block : function.blocks) {
+    for (const Instruction &instruction : block.instructions) {
+      if (instruction.code == Code::kCall &&
+          instruction.callee.kind == Value::Kind::kGlobal) {
+        called.push_back(instruction.callee.name);
+      }
+    }
+  }
+  return called;
+}
+
+absl::Status Follow(const std::string &name, Spec &spec) {
+  if (absl::c_linear_search(spec.proved, name)) return absl::OkStatus();
+  if (spec.required.contains(name) || spec.cases.contains(name)) {
+    return InvalidArgumentErrorBuilder()
+           << name << " is followed into, so nothing asks what it requires";
+  }
+  spec.inlined[name] = {};
+  return absl::OkStatus();
+}
+
+// Has `spec` say that a proof follows into all but what is proved, and stops at
+// loops.
+absl::Status FollowAll(const Module &program, Spec &spec) {
+  for (const auto &[name, function] : program.functions) {
+    if (function.blocks.empty()) continue;
+    if (NeededBy(program, CalledBy(function)).contains(name)) {
+      return UnimplementedErrorBuilder() << name << " may call itself";
+    }
+    RETURN_IF_ERROR(Follow(name, spec));
+    absl::btree_set<size_t> loops = LoopsOf(function);
+    for (size_t i = 0; i < function.blocks.size(); ++i) {
+      std::pair at(name, function.blocks[i].name);
+      if (!loops.contains(i) && !spec.held.contains(at)) spec.apart.insert(at);
+    }
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::StatusOr<Report> Prove(std::string_view program, Spec spec,
+                             Solver &solver, const CompareOptions &options) {
+  if (spec.entries != spec.proved) {
+    return InvalidArgumentErrorBuilder()
+           << "a specification has either `entry` or `true`";
+  }
+  std::vector<std::string> roots = RootsOf(spec);
+  ASSIGN_OR_RETURN(Module real, ParseModule(program, roots));
+  // Its types stay those of `real`.
+  Module proved = real;
+  // Memory has any contents where a proof begins, whatever ran before.
+  real.constructors.clear();
+  proved.constructors.clear();
+  for (const std::string &name : spec.proved) {
+    auto found = proved.functions.find(name);
+    if (found == proved.functions.end() || found->second.blocks.empty()) {
+      return InvalidArgumentErrorBuilder() << "no function " << name;
+    }
+    RETURN_IF_ERROR(ReturnTrue(found->second));
+  }
+  RETURN_IF_ERROR(FollowAll(real, spec));
+  ASSIGN_OR_RETURN(Report report, Compare(real, proved, spec, solver, options));
+  for (const Field &field : spec.fields) {
+    if (!field.range.has_value() && !field.extent.has_value()) continue;
+    report.assumptions.push_back(
+        absl::StrCat("Member ", field.member, " of ", field.type,
+                     " keeps to its limits in the memory that is given"));
+  }
+  return report;
+}
+
+}  // namespace bedrock

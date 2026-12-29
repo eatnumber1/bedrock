@@ -113,13 +113,18 @@ absl::StatusOr<Case> ParseCase(Words words) {
   return of_case;
 }
 
+bool ParseEntry(std::string_view kind, const std::string &name, Words rest,
+                Spec &spec) {
+  if ((kind != "entry" && kind != "true") || !rest.empty()) return false;
+  spec.entries.push_back(name);
+  if (kind == "true") spec.proved.push_back(name);
+  return true;
+}
+
 // `rest` is what follows the first two words, `kind` and `name`.
 absl::Status ParseLine(std::string_view kind, const std::string &name,
                        Words rest, Spec &spec) {
-  if (kind == "entry" && rest.empty()) {
-    spec.entries.push_back(name);
-    return absl::OkStatus();
-  }
+  if (ParseEntry(kind, name, rest, spec)) return absl::OkStatus();
   if (kind == "renamed" && rest.size() == 1) {
     spec.old_names[rest[0]] = name;
     return absl::OkStatus();
@@ -201,6 +206,13 @@ absl::StatusOr<Spec> ParseSpec(std::string_view text) {
         ParseLine(words[0], words[1], Words(words).subspan(2), spec));
   }
   return spec;
+}
+
+absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text) {
+  ASSIGN_OR_RETURN(Spec spec, ParseSpec(text));
+  if (spec.proved.empty()) return spec;
+  return InvalidArgumentErrorBuilder()
+         << "`true` is of one program, and here are two";
 }
 
 std::vector<std::string> PredicatesOf(const Spec &spec) {

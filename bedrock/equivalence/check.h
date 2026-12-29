@@ -25,6 +25,9 @@ struct FunctionReport {
   int paths = 0;   // between two such places
   // The functions and blocks of these places, in the old version.
   absl::btree_set<std::pair<std::string, std::string>> stops = {};
+  // Of a property (property.h): what may be undefined for all that is known,
+  // and where.
+  absl::btree_set<std::string> granted = {};
 };
 
 struct Report {

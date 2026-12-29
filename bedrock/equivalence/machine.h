@@ -30,12 +30,26 @@ namespace bedrock {
 // What the names of numbers and memories begin with that nobody has set. No
 // name of a program begins so (ir.cc).
 inline constexpr std::string_view kUndefined = "?undefined";
+// The same, if it is only so on some ways, or of a part.
+inline constexpr std::string_view kPerhapsUndefined = "?perhaps undefined";
+// Such a memory, where that is of variables on the stack alone.
+inline constexpr std::string_view kUnsetStack = "?perhaps undefined stack";
+
+// Whether a value depends on what nothing has set.
+enum class Unset : uint8_t { kNo, kPerhaps, kYes };
+Unset FindUnset(TermRef term);
+// The same of all that is in `memory`: perhaps, if some of it was set.
+Unset UnsetOfMemory(TermRef memory);
+// Where a memory may have something unset, each with more than the last.
+enum class UnsetIn : uint8_t { kNone, kStack, kAny };
+UnsetIn FindUnsetIn(TermRef memory);
 
 // A variable on the stack that only its function reads and writes. Offsets
 // into it are the addresses of `content`.
 struct Variable {
   TermRef content;
   const Type *absl_nonnull type;
+  uint64_t alignment = 1;
 };
 
 struct Frame {
@@ -59,6 +73,8 @@ struct Machine {
   const Term *absl_nullable uses = nullptr;
   // How often each variable began to live, for the names of what it holds then.
   absl::btree_map<std::string, int> lives = {};
+  // The addresses of variables that have ended, where a property is proven.
+  absl::btree_set<TermRef> gone = {};
   int blocks = 0;  // since both versions were at one place
 };
 
@@ -121,6 +137,10 @@ class Oracle {
   virtual void Owes(const Machine &machine, std::string_view what) = 0;
   // Something that the specification says is not so.
   virtual void Fails(const Machine &machine, std::string_view what) = 0;
+  // Something that a program does, and that may be undefined for all that is
+  // known here.
+  virtual void TakesForGranted(const Machine &machine,
+                               std::string_view what) = 0;
   // The new version read `value` of a field that may differ. Adds what is known
   // of it to `path`, and returns the same number, maybe in other words.
   virtual absl::StatusOr<TermRef> Learn(Path &path, size_t field,
@@ -172,6 +192,10 @@ class Runner {
   // Only of addresses of the program and its stack, and constants.
   bool IsClosed(TermRef term) const;
 
+  // Drops the registers of a frame that waits for a call which it does not read
+  // after it. So the same ones are there on each way to a place.
+  void KeepLive(Frame &frame);
+
   // Calls `next` with the result of `predicate` where `machine` is, on each way
   // through it. The predicate has a meaning, always the same, also where a
   // program would be undefined.
@@ -186,7 +210,8 @@ class Runner {
   void Keeps(TermRef memory) { kept_.insert(memory); }
   // After a call that may free memory.
   static void Forget(Path &path);
-  // What the parameters of `predicate` name in the last frame of `machine`.
+  // What the parameters of `predicate` name in the last frame of `machine` that
+  // has such a name.
   absl::StatusOr<std::vector<TermRef>> ArgumentsOf(const Machine &machine,
                                                    const Function &predicate);
   // The same of `arguments`, by the names of the parameters of `function`.
@@ -208,6 +233,68 @@ class Runner {
   TermRef Evaluate(const Machine &machine, const Value &value);
   std::vector<TermRef> EvaluateAll(const Machine &machine,
                                    std::span<const Value> values);
+  // A place in a variable whose address goes further.
+  struct InVariable {
+    std::string_view name;
+    TermRef address;  // where it begins
+    TermRef offset;
+    uint64_t size = 0;
+    uint64_t alignment = 0;
+  };
+  std::optional<InVariable> VariableOf(TermRef address) const;
+  // Whether it is the program of a property (property.h), and not a predicate
+  // or the program that it is compared with. There, all that `Defined` is told
+  // has to be proven.
+  bool IsProved(const Machine &machine) const;
+  bool HasProperties() const;
+  // Whether nothing is left to ask of `condition`.
+  static bool IsSettled(const Machine &machine,
+                        const Term *absl_nullable condition);
+  // That `condition` holds, or that what has none is only listed.
+  absl::Status MustBe(const Machine &machine, Path &path, std::string_view what,
+                      const Term *absl_nullable condition);
+  // That no input comes here. Of two programs, the old one is taken not to.
+  absl::Status MustNotBe(const Machine &machine, Path &path,
+                         std::string_view what);
+  // That the place is one of `alignment`, where a property is proven.
+  absl::Status IsAtMultiple(const Machine &machine, Path &path,
+                            const Target &target, std::string_view what,
+                            uint64_t alignment);
+  // That `size` bytes at `address` are of one variable, if they are of any.
+  absl::Status StaysInVariable(const Machine &machine, Path &path,
+                               std::string_view what, TermRef address,
+                               TermRef size);
+  // Whether what is done at `target` is not to be what another version did.
+  bool IsNotCompared(const Machine &machine, const Target &target) const;
+  // That such a use is defined.
+  absl::Status UseAlone(const Machine &machine, Path &path, TermRef address,
+                        uint64_t size, bool writes, uint64_t alignment);
+  // The same of a fill, a copy or a move.
+  absl::Status CopyAlone(const Machine &machine, Path &path,
+                         std::string_view name, TermRef to, TermRef size,
+                         TermRef from);
+  // That `address`, made from `base`, is of the same object.
+  absl::Status PointsInto(Machine &machine, Path &path, TermRef base,
+                          TermRef address);
+  // That `values` were set, where `what` needs them.
+  absl::Status AreSet(const Machine &machine, Path &path, std::string_view what,
+                      std::span<const TermRef> values);
+  // That the address is one that may be called, if it is of an address.
+  absl::Status CallsPointer(const Machine &machine, Path &path,
+                            const Event &event);
+  // That what the outermost function returns was set.
+  absl::Status IsResult(const Machine &machine, Path &path,
+                        const Term *absl_nullable value);
+  // To the caller of the last frame.
+  absl::Status GoBack(Machine &machine, Path &path,
+                      const Term *absl_nullable value);
+  // The same as Ways, of what was set.
+  absl::StatusOr<std::vector<std::pair<std::string, Path>>> SetWays(
+      const Machine &machine, Path path, const Instruction &instruction);
+  // Where the code says that it never comes to.
+  absl::Status ComesToNone(Machine machine, Path path, Next next);
+  static std::pair<const Frame *absl_nonnull, std::string> NearestOf(
+      const Machine &machine, const std::string &name);
   // Makes a variable, and returns its address.
   TermRef Allocate(Machine &machine, const Instruction &instruction);
   // What a comparison, and what a cast, gives.
@@ -320,6 +407,10 @@ class Runner {
   // That `address` is a multiple of `number`, or nothing if that is no power of
   // two.
   const Term *absl_nullable MultipleOf(TermRef address, uint64_t number);
+  // The same of an address at `offset` in what is at a multiple of `alignment`.
+  const Term *absl_nullable MultipleIn(TermRef offset, uint64_t alignment,
+                                       uint64_t number);
+  TermRef IsNotNull(TermRef address);
   bool IsOnlyOfItsNumbers(Version version,
                           const Instruction &instruction) const;
   absl::Status Intrinsic(Machine &machine, Path &path,
@@ -348,6 +439,8 @@ class Runner {
   absl::Status Go(Machine &machine, const std::string &label);
   Event Call(Machine &machine, const Instruction &instruction);
   void Begin(Machine &machine, const std::string &name);
+  // Where the variable ends, by its block or its function.
+  void End(Machine &machine, const std::string &name);
   // Sets what a variable in the memory holds when it begins to live: nothing
   // that is known.
   void Renew(Machine &machine, const std::string &name);
@@ -362,6 +455,8 @@ class Runner {
       live_;
   // The variables that have an address symbol, by it.
   absl::flat_hash_map<TermRef, std::pair<size_t, std::string>> locals_;
+  // The sizes and alignments of those whose address goes further.
+  absl::flat_hash_map<TermRef, std::pair<uint64_t, uint64_t>> variables_;
   absl::flat_hash_map<TermRef, size_t> field_symbols_;
   // To how many bytes at most a value of a field with an extent points.
   absl::flat_hash_map<TermRef, uint64_t> extents_;

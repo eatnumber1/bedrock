@@ -29,6 +29,63 @@ versions call it alike. Compare the two files themselves for the rest.
 Only what the entries may come to is read. What the comparison does not know in
 other functions does no harm.
 
+## A property of one program
+
+`property_test` proves that a function which returns a `bool` returns true
+whenever it returns, for every input, and that nothing on the way is undefined.
+That is the same comparison: of the program with one where it returns true.
+
+```starlark
+load("@bedrock//bedrock/equivalence:equivalence.bzl", "program_text", "property_test")
+
+program_text(name = "text", dep = ":largest")
+
+property_test(
+    name = "largest_test",
+    program = ":text.ll",
+    spec = "largest.txt",
+)
+```
+
+`samples/property.c` has the program, and `samples/property.txt` says of it:
+
+```text
+true largest_is_kept
+requires largest_is_kept fits
+holds largest so_far for.cond
+```
+
+- A loop of any length needs an invariant, which `holds` names. It is a C
+  function that may ask for the variables of the function with the loop, and of
+  those that it was called from.
+- To prove a claim of each element, give the property a number `any`, and claim
+  it of the element `any`.
+- What a caller has to promise is a `requires` line.
+- What is undefined is a failure: an overflow, a division by zero, a use past
+  the end of a variable or after it has ended, a way, an address or a result
+  that depends on what nothing set, and so on.
+- What can't be known here is no failure, but the report has it as `assumed`,
+  with where it is: a use of memory that a caller or an allocator gives, whose
+  size is not known, a call through a pointer, and what may be unset on some
+  way, in a part or after a loop. So are a signed product of 64 bits, which is
+  not calculated, and a use of a global variable.
+
+Everything that the function calls in the program is followed into, so no
+function may call itself. What `requires` or `case` says of one of them would be
+asked by nobody, so it is refused. A loop with a fixed number of turns may be
+followed turn by turn: name its block with `apart`.
+
+Not covered:
+
+- what is undefined in a predicate, and that a loop ends
+- that something which nothing set is given to a function, or calculated with,
+  before a way or a result depends on it
+- that a member with a `field` line may be unset after a loop
+- a use of a variable by an address of it from an earlier call or turn, once the
+  same variable is there again
+- each point of [what a proof does not cover](#what-a-proof-does-not-cover) but
+  the second.
+
 ## What it does
 
 Clang turns both versions into LLVM's intermediate language, and does not
@@ -77,6 +134,7 @@ may have become one, with one of the names.
 | Line | What it says |
 | --- | --- |
 | `entry F` | Other programs call `F`. It is compared, and all that it may call |
+| `true F` | Only for a `property_test`, which has no `entry`: `F` always returns true |
 | `renamed OLD NEW` | A function or a constant has a new name |
 | `inline F [in G ...]` | `F` is followed into, not compared on its own. With `in`, only in the proofs of these |
 | `field S M [OLD:NEW ...]` | Member `M` of `S` is kept apart from the rest of the memory. Where the old version has the number `OLD`, the new one may have `NEW` |
@@ -95,7 +153,8 @@ may have become one, with one of the names.
 
 A predicate is a C function, linked with the old version, that returns whether
 something holds. Each parameter has the name of a parameter or a variable of the
-function that it speaks of; for `requires`, of a parameter.
+function that it speaks of, or of one that this was followed into from; for
+`requires`, of a parameter.
 
 A wrong line makes no wrong proof: all of them are checked, but for what the
 report lists as `assumed`. What it lists as `may differ` is what the two do not

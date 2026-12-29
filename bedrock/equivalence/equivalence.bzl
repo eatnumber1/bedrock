@@ -61,17 +61,17 @@ def program_text(name, dep, flags = [], assembly = []):
         tools = [_label("@llvm_release//:llvm-dis")],
     )
 
-def _run(name, program, before, now, spec, arguments):
+def _run(name, program, programs, spec, arguments):
     run_program(
         name = name,
         testonly = True,
-        srcs = [before, now, spec],
+        srcs = programs + [spec],
         outs = [name + ".txt"],
         arguments = [
             "$(execpath %s)" % Z3,
         ] + [
             "$(execpath %s)" % file
-            for file in [before, now, spec]
+            for file in programs + [spec]
         ] + arguments + ["$(execpath :%s.txt)" % name],
         exec_properties = remote_cpus(_THREADS, _MEMORY_MB),
         program = program,
@@ -106,16 +106,11 @@ _report_test = rule(
     },
 )
 
-def equivalence_test(name, before, now, spec):
-    """Passes if the two program_texts are proven to do the same by `spec`.
-
-    The report is NAME_report.txt. It also has what the proof takes for granted.
-    """
+def _proof(name, programs, spec):
     _run(
         name + "_report",
         _label("//bedrock/equivalence:equivalence_main"),
-        before,
-        now,
+        programs,
         spec,
         [],
     )
@@ -129,6 +124,20 @@ def equivalence_test(name, before, now, spec):
         target_compatible_with = TARGETS,
     )
 
+def equivalence_test(name, before, now, spec):
+    """Passes if the two program_texts are proven to do the same by `spec`.
+
+    The report is NAME_report.txt. It also has what the proof takes for granted.
+    """
+    _proof(name, [before, now], spec)
+
+def property_test(name, program, spec):
+    """Passes if what `spec` says is always true of a program_text is proven so.
+
+    The report is NAME_report.txt. It also has what the proof takes for granted.
+    """
+    _proof(name, [program], spec)
+
 def mutants_test(name, before, now, spec, function, each = 1, not_found = []):
     """Passes if small wrong changes of the new `function` are not proven.
 
@@ -139,8 +148,7 @@ def mutants_test(name, before, now, spec, function, each = 1, not_found = []):
     _run(
         name + "_report",
         _label("//bedrock/equivalence:mutants_main"),
-        before,
-        now,
+        [before, now],
         spec,
         [function, str(each)],
     )

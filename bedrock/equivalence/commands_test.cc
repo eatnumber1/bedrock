@@ -248,6 +248,28 @@ TEST_F(CommandsTest, WhatIsMissingOrWrongIsAnError) {
   EXPECT_THAT(done, Fails("Z3 says: "));
 }
 
+TEST_F(CommandsTest, APropertyIsOfOneProgram) {
+  ASSERT_THAT(WriteStringToFile(In("is_true"), "true g"), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("before"),
+                                "define i1 @g() {\nentry:\n  ret i1 true\n}\n"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      Outcome done, Execute(COMPARE_PATH, Paths({"before", "is_true", "out"})));
+  EXPECT_THAT(done.code, 0);
+  ASSERT_OK_AND_ASSIGN(std::string report, ReadFileToString(In("out")));
+  EXPECT_THAT(report, HasSubstr("same g"));
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(COMPARE_PATH, Paths({"before", "now", "is_true", "out"})));
+  EXPECT_THAT(done, Fails("`true` is of one program"));
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(COMPARE_PATH, Paths({"before", "wrong", "out"})));
+  EXPECT_THAT(done, Fails("a word alone"));
+  std::vector<std::string> mutants = Paths({"before", "now", "is_true"});
+  mutants.insert(mutants.end(), {"g", "1", In("out")});
+  ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, mutants));
+  EXPECT_THAT(done, Fails("`true` is of one program"));
+}
+
 TEST_F(CommandsTest, TooFewArgumentsAreAnError) {
   ASSERT_OK_AND_ASSIGN(Outcome done, Execute(COMPARE_PATH, {"a"}));
   EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC OUT"));
