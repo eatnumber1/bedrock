@@ -36,8 +36,7 @@ struct AnyOf<int> {
   static bool CanMake(int) { return true; }
 };
 
-// Any whole number of nanoseconds, and both infinite ones. Not the quarters of
-// a nanosecond that a Duration can also have.
+// Any, with the quarters of a nanosecond that a Duration counts in.
 template <>
 struct AnyOf<absl::Duration> {
   static absl::Duration Make(const void *absl_nonnull name) {
@@ -47,9 +46,14 @@ struct AnyOf<absl::Duration> {
       return Either("negative") ? -absl::InfiniteDuration()
                                 : absl::InfiniteDuration();
     }
-    return absl::Seconds(static_cast<int64_t>(Any64(name))) +
-           absl::Nanoseconds(
-               Any32UpTo("nanoseconds", kNanosecondsInSecond - 1));
+    absl::Duration whole =
+        absl::Seconds(static_cast<int64_t>(Any64(name))) +
+        absl::Nanoseconds(Any32UpTo("nanoseconds", kNanosecondsInSecond - 1));
+    // source: absl/time/time.h: a tick is a quarter of a nanosecond.
+    constexpr int kTicks = 4;
+    absl::Duration quarter = absl::Nanoseconds(1) / kTicks;
+    return whole + (Either("half") ? 2 * quarter : absl::ZeroDuration()) +
+           (Either("quarter") ? quarter : absl::ZeroDuration());
   }
 };
 

@@ -72,6 +72,7 @@ proof(
     ],
     sometimes = [
         "answer.ok() && *answer > 0",
+        "absl::ZeroDuration() < timeout && timeout < absl::Nanoseconds(1)",
         "!answer.ok() && timeout > absl::ZeroDuration()",
         "!answer.ok() && timeout < absl::ZeroDuration()",
     ],
