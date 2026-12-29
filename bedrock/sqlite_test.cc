@@ -56,10 +56,6 @@ using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::SizeIs;
 
-std::string TestTmpFile(std::string_view name) {
-  return absl::StrCat(::testing::TempDir(), name);
-}
-
 absl::StatusOr<Connection> OpenMemory() {
   return ConnectionFactory{.path = ":memory:"}.Open();
 }
@@ -79,12 +75,16 @@ TEST(ConnectionTest, OpensInMemoryDatabase) {
 }
 
 TEST(ConnectionTest, OpensFileBackedDatabase) {
-  std::string path = TestTmpFile("file_backed.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("file_backed.sqlite");
   ASSERT_THAT(ConnectionFactory{.path = path}.Open(), IsOk());
 }
 
 TEST(ConnectionTest, FileBackedReportsWalAndForeignKeys) {
-  std::string path = TestTmpFile("wal_check.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("wal_check.sqlite");
   ASSERT_OK_AND_ASSIGN(Connection conn, ConnectionFactory{.path = path}.Open());
 
   ASSERT_OK_AND_ASSIGN(Statement * mode_stmt,
@@ -103,7 +103,9 @@ TEST(ConnectionTest, FileBackedReportsWalAndForeignKeys) {
 // A database that another connection writes in a rollback journal's mode cannot
 // be put in WAL mode.
 TEST(ConnectionTest, ADatabaseInUseInAnotherModeFailsToOpen) {
-  std::string path = TestTmpFile("in_use.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("in_use.sqlite");
   ConnectionFactory factory{.path = path};
   ASSERT_OK_AND_ASSIGN(Connection user, factory.Open());
   ASSERT_THAT(user.ExecScript("PRAGMA journal_mode=DELETE;"
@@ -117,7 +119,9 @@ TEST(ConnectionTest, ADatabaseInUseInAnotherModeFailsToOpen) {
 // A connection has no busy timeout, and no busy handler, so a lock another
 // connection holds is an error at once, not a retry that waits for a timer.
 TEST(ConnectionTest, ThereIsNoBusyTimeout) {
-  std::string path = TestTmpFile("no_busy_timeout.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("no_busy_timeout.sqlite");
   ASSERT_OK_AND_ASSIGN(Connection conn, ConnectionFactory{.path = path}.Open());
   ASSERT_OK_AND_ASSIGN(Statement * stmt, conn.Prepared("PRAGMA busy_timeout"));
   ASSERT_THAT(stmt->Step(), IsOkAndHolds(true));
@@ -125,7 +129,9 @@ TEST(ConnectionTest, ThereIsNoBusyTimeout) {
 }
 
 TEST(ConnectionTest, AWriterWhileAnotherHoldsTheLockFailsAtOnce) {
-  std::string path = TestTmpFile("writer_busy.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("writer_busy.sqlite");
   ASSERT_OK_AND_ASSIGN(Connection a, ConnectionFactory{.path = path}.Open());
   ASSERT_THAT(a.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"), IsOk());
   ASSERT_THAT(a.Exec("BEGIN IMMEDIATE"), IsOk());
@@ -142,7 +148,9 @@ TEST(ConnectionTest, AWriterWhileAnotherHoldsTheLockFailsAtOnce) {
 // methods without xShmMap) -- and in rollback-journal mode
 // synchronous=NORMAL is not durable at commit.
 TEST(ConnectionTest, FileBackedWithoutWalFailsToOpen) {
-  std::string path = TestTmpFile("no_wal.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("no_wal.sqlite");
   absl::StatusOr<Connection> conn =
       ConnectionFactory{.path = path, .vfs_name = "unix-none"}.Open();
   ASSERT_FALSE(conn.ok()) << "opened in a journal mode other than WAL";
@@ -162,7 +170,9 @@ TEST(ConnectionTest, InMemoryDatabaseOpensWithoutWal) {
 
 // Checkpoint() leaves nothing in the WAL for the next open to replay.
 TEST(ConnectionTest, CheckpointTruncatesWal) {
-  std::string path = TestTmpFile("checkpoint.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("checkpoint.sqlite");
   ASSERT_OK_AND_ASSIGN(Connection conn, ConnectionFactory{.path = path}.Open());
   ASSERT_THAT(conn.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"), IsOk());
   ASSERT_THAT(conn.Exec("INSERT INTO t (id) VALUES (1)"), IsOk());
@@ -188,7 +198,9 @@ TEST(ConnectionTest, CheckpointTruncatesWal) {
 // What a program asks before it makes its commits durable. Reads do not
 // count; every commit does until a durable point, a kSync one included.
 TEST(ConnectionTest, CommittedSinceDurableCountsCommitsOnly) {
-  std::string path = TestTmpFile("committed_since_durable.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("committed_since_durable.sqlite");
   ASSERT_OK_AND_ASSIGN(Connection conn, ConnectionFactory{.path = path}.Open());
   EXPECT_THAT(conn.CommittedSinceDurable(), IsOkAndHolds(false))
       << "just opened";
@@ -218,7 +230,9 @@ TEST(ConnectionTest, MakeDurableRefusesAnInMemoryDatabase) {
 
 // A moved connection keeps its last durable point.
 TEST(ConnectionTest, CommittedSinceDurableFollowsAMove) {
-  std::string path = TestTmpFile("durable_move.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("durable_move.sqlite");
   ASSERT_OK_AND_ASSIGN(Connection conn, ConnectionFactory{.path = path}.Open());
   ASSERT_THAT(conn.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"), IsOk());
   ASSERT_THAT(conn.MakeDurable(), IsOk());
@@ -283,7 +297,9 @@ TEST(ConnectionTest, TheObserverHearsTheOutermostTransactions) {
 // the connection's own Checkpoint: what it writes then is copied and the log
 // goes at the close, as for any connection.
 TEST(ConnectionTest, TheLogFoundStaysUntilTheFirstCheckpoint) {
-  std::string path = TestTmpFile("found_log.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("found_log.sqlite");
   std::string wal_path = absl::StrCat(path, "-wal");
   ConnectionFactory factory{.path = path};
   {
@@ -306,7 +322,9 @@ TEST(ConnectionTest, TheLogFoundStaysUntilTheFirstCheckpoint) {
 
 // An empty log is the connection's own, and an in-memory database has none.
 TEST(ConnectionTest, ALogFoundEmptyDoesNotStay) {
-  std::string path = TestTmpFile("empty_log.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("empty_log.sqlite");
   ConnectionFactory factory{.path = path};
   {
     ASSERT_OK_AND_ASSIGN(Connection made, factory.Open());
@@ -328,7 +346,9 @@ TEST(ConnectionTest, ALogFoundEmptyDoesNotStay) {
 // without one, finds what a crash left in the log, and shuts others out until
 // its close.
 TEST(ConnectionTest, TheOnlyUserMakesNoShmFile) {
-  std::string path = TestTmpFile("only_user.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("only_user.sqlite");
   std::string shm_path = absl::StrCat(path, "-shm");
   ConnectionFactory factory = {.path = path, .only_user = true};
   ConnectionFactory another = {.path = path};
@@ -355,7 +375,9 @@ TEST(ConnectionTest, TheOnlyUserMakesNoShmFile) {
 // misleads neither the only user, which leaves it, nor a later connection that
 // uses it.
 TEST(ConnectionTest, AnOldShmFileMisleadsNobody) {
-  std::string path = TestTmpFile("old_shm.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("old_shm.sqlite");
   std::string shm_path = absl::StrCat(path, "-shm");
   ConnectionFactory only = {.path = path, .only_user = true};
   ConnectionFactory normal = {.path = path};
@@ -387,7 +409,9 @@ TEST(ConnectionTest, AnOldShmFileMisleadsNobody) {
 
 // A look reads what a crash left in the log, and changes neither file.
 TEST(ConnectionTest, ALookChangesNothing) {
-  std::string path = TestTmpFile("only_look.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("only_look.sqlite");
   std::vector<std::string> files = {path, absl::StrCat(path, "-wal")};
   ConnectionFactory look = {
       .path = path, .flags = SQLITE_OPEN_READWRITE, .only_look = true};
@@ -417,7 +441,9 @@ TEST(ConnectionTest, ALookChangesNothing) {
 
 // Nor does it put a database of another journal mode in WAL mode.
 TEST(ConnectionTest, ALookRefusesAnotherJournalMode) {
-  std::string path = TestTmpFile("only_look_delete.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("only_look_delete.sqlite");
   {
     ASSERT_OK_AND_ASSIGN(Connection conn,
                          ConnectionFactory{.path = path}.Open());
@@ -433,7 +459,9 @@ TEST(ConnectionTest, ALookRefusesAnotherJournalMode) {
 }
 
 TEST(ConnectionTest, CheckpointWithReaderIsUnavailable) {
-  std::string path = TestTmpFile("checkpoint_reader.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("checkpoint_reader.sqlite");
   ASSERT_OK_AND_ASSIGN(Connection conn, ConnectionFactory{.path = path}.Open());
   ASSERT_THAT(conn.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"), IsOk());
   ASSERT_THAT(conn.Exec("INSERT INTO t (id) VALUES (1)"), IsOk());
@@ -1108,7 +1136,9 @@ absl::StatusOr<int> Synchronous(Connection &conn) {
 // database, so journal_mode really is WAL (the combination kSync exists
 // for).
 TEST(DurabilityTest, SyncTransactionRunsWithSynchronousFull) {
-  std::string path = TestTmpFile("durability.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("durability.sqlite");
   ASSERT_OK_AND_ASSIGN(Connection conn, ConnectionFactory{.path = path}.Open());
   ASSERT_THAT(conn.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"), IsOk());
   EXPECT_THAT(Synchronous(conn), IsOkAndHolds(1));
@@ -1171,7 +1201,9 @@ TEST(DurabilityTest, SyncInsideNormalTransactionIsRejected) {
 // COMMIT fails with SQLITE_BUSY immediately. WAL mode's readers don't block a
 // writer's commit, so this needs the older rollback-journal mode instead.
 TEST(TransactionUnwindTest, FailedCommitUnwindsAndConnectionStaysUsable) {
-  std::string path = TestTmpFile("commit_busy.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("commit_busy.sqlite");
 
   ASSERT_OK_AND_ASSIGN(Connection a, ConnectionFactory{.path = path}.Open());
   ASSERT_THAT(a.Exec("PRAGMA journal_mode=DELETE"), IsOk());
@@ -1254,7 +1286,8 @@ class FailingPread {
 class ReadTransactionTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    path_ = TestTmpFile(absl::StrCat(
+    ASSERT_OK_AND_ASSIGN(tmp_, ScopedTmpfsDirectory::Create("sqlite_test_"));
+    path_ = tmp_.Child(absl::StrCat(
         ::testing::UnitTest::GetInstance()->current_test_info()->name(),
         ".sqlite"));
     ASSERT_OK_AND_ASSIGN(writer_, ConnectionFactory{.path = path_}.Open());
@@ -1273,6 +1306,7 @@ class ReadTransactionTest : public ::testing::Test {
     return ConnectionFactory{.path = path_}.Open();
   }
 
+  ScopedTmpfsDirectory tmp_;
   std::string path_;
   Connection writer_;
 };
@@ -1409,7 +1443,9 @@ TEST(OutOfMemoryTest, AnOpenSaysSo) {
   };
   // SQLite's own start is not what is tried.
   ASSERT_THAT(OpenMemory(), IsOk());
-  std::string path = TestTmpFile("open_without_memory.sqlite");
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("open_without_memory.sqlite");
   int failed_opens = 0;
   bool done = false;
   for (int64_t left = kLimitStep; left <= kEnough && !done;

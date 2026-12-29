@@ -3,9 +3,11 @@
 #define BEDROCK_TESTONLY_FILES_H_
 
 #include <fcntl.h>
+#include <linux/magic.h>
 #include <linux/mount.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/types.h>
 
 #include <cstddef>
@@ -16,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -23,6 +26,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/fd_raw.h"
+#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/whole_file.h"  // IWYU pragma: export
 
@@ -129,6 +133,59 @@ inline absl::StatusOr<std::string> MakeTempDirectory(std::string_view parent,
                                                      std::string_view prefix) {
   return syscalls::mkdtemp(absl::StrCat(parent, "/", prefix, "XXXXXX"));
 }
+
+// A new, empty directory on a tmpfs (default /dev/shm, where fsync(2) is
+// noop_fsync in mm/shmem.c:shmem_file_operations and
+// fs/libfs.c:simple_dir_operations, Linux v7.3-rc7, and never waits on a
+// shared disk). Fails plainly if `parent` is missing or is not a tmpfs (never
+// falls back to disk).
+inline absl::StatusOr<std::string> MakeTmpfsDirectory(
+    std::string_view prefix, std::string_view parent = "/dev/shm") {
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   BackingOpenat(DirFd::kCwd, parent, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(struct statfs fs, BackingFstatfs(dir));
+  if (static_cast<uint64_t>(fs.f_type) != TMPFS_MAGIC) {
+    return FailedPreconditionErrorBuilder()
+           << parent << " is not a tmpfs (f_type=0x" << absl::Hex(fs.f_type)
+           << ")";
+  }
+  return MakeTempDirectory(parent, prefix);
+}
+
+// A directory made by MakeTmpfsDirectory that RemoveAll removes on
+// destruction, so tests do not leave files behind in /dev/shm.
+class ScopedTmpfsDirectory {
+ public:
+  static absl::StatusOr<ScopedTmpfsDirectory> Create(
+      std::string_view prefix, std::string_view parent = "/dev/shm") {
+    ASSIGN_OR_RETURN(std::string path, MakeTmpfsDirectory(prefix, parent));
+    return ScopedTmpfsDirectory(std::move(path));
+  }
+
+  ScopedTmpfsDirectory() = default;
+  ScopedTmpfsDirectory(const ScopedTmpfsDirectory &) = delete;
+  ScopedTmpfsDirectory &operator=(const ScopedTmpfsDirectory &) = delete;
+  ScopedTmpfsDirectory(ScopedTmpfsDirectory &&other) noexcept
+      : path_(std::exchange(other.path_, {})) {}
+  ScopedTmpfsDirectory &operator=(ScopedTmpfsDirectory &&other) noexcept {
+    using std::swap;
+    swap(path_, other.path_);
+    return *this;
+  }
+  ~ScopedTmpfsDirectory() {
+    if (!path_.empty()) RemoveAll(path_);
+  }
+
+  std::string_view path() const ABSL_ATTRIBUTE_LIFETIME_BOUND { return path_; }
+  std::string Child(std::string_view name) const {
+    return absl::StrCat(path_, "/", name);
+  }
+
+ private:
+  explicit ScopedTmpfsDirectory(std::string path) : path_(std::move(path)) {}
+
+  std::string path_;
+};
 
 }  // namespace bedrock
 
