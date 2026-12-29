@@ -473,12 +473,18 @@ Behind it, today's engines keep working until ours can replace them.
    for a claim that spans files, and for the kernel, which no `cc_library`
    builds; its proofs are run once and reused. Later, the aspect makes stand-ins
    from what callers need, improved from counterexamples.
-3. **State machines in C++,** with liveness, from which TLA+ is generated. Start
-   with `lifetime.tla`, and compare the reachable states with TLC's.
+3. **State machines in C++,** with liveness, from which TLA+ is generated
+   (begun: `bedrock/state_machine`; its first machine is the pool of threads).
+   Next `lifetime.tla`, and compare the reachable states with TLC's.
 4. **Our own engine on LLVM IR,** with invariants for any size and proofs that
    Lean checks. Threads are part of its design from the start.
 5. **The big claims:** the lifter, liveness of the real code, dcfs against the
-   native file system, and the bridge to the seed.
+   native file system, and the bridge to the seed. How a file system must
+   behave is stated once, in C++, in fsgauntlet: for example, after a rename the
+   old name is gone and the new one has the same inode. fsgauntlet tests the
+   statement against any running file system, native ones included, which also
+   checks the statement itself. The prover proves the same statement of dcfs's
+   code. (russ agreed to this on 2026-12-29 at 05:33, as a design only.)
 
 Steps 1 to 3 need no new engine, and nothing in them is lost if the engine turns
 out differently. Step 4 is the uncertain one. xv6iris needed 1.6 million lines
