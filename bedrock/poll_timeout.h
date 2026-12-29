@@ -21,7 +21,7 @@ absl::StatusOr<int> PollMilliseconds(absl::Duration timeout);
 
 namespace bedrock {
 
-// Proved, and one answer for each timeout: poll_proof/poll_timeout_test.cc.
+// Proved, and one answer for each timeout: poll_proof/proof_only/any_timeout.cc.
 template <>
 struct Promise<&syscalls::PollMilliseconds> {
   static bool Allows(absl::Duration timeout,
