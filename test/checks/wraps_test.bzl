@@ -52,3 +52,23 @@ wraps_checked = rule(
         ),
     },
 )
+
+looks_at = rule(
+    doc = "Reads how `target_under_test` is made and builds nothing of it, " +
+          "as an analysis test of bazel_skylib does.",
+    implementation = lambda ctx: [],
+    attrs = {"target_under_test": attr.label(mandatory = True)},
+)
+
+def _nothing_checked_impl(ctx):
+    stamps = ctx.attr.target[SourceChecksInfo].stamps.to_list()
+    if stamps:
+        fail("%s: has the steps %s, expected none" %
+             (ctx.attr.target.label, [stamp.basename for stamp in stamps][:3]))
+    return []
+
+nothing_checked = rule(
+    doc = "Builds only if `target` brings no step of a check.",
+    implementation = _nothing_checked_impl,
+    attrs = {"target": attr.label(mandatory = True, aspects = [source_checks])},
+)
