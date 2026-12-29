@@ -959,15 +959,44 @@ std::string_view NameOf(Op op) {
   return kNames[static_cast<size_t>(op)];
 }
 
-std::string MemorySort(int cell) {
-  return absl::StrCat("(Array (_ BitVec 64) (_ BitVec ",
-                      cell == 0 ? kByte : cell, "))");
+// source: log2 of the 8 bytes of a word.
+constexpr int kInWord = 3;
+
+// How many bits of a memory of bytes `term` loads or stores.
+std::optional<int> WidthOf(TermRef term) {
+  if (term->op != Op::kLoad && term->op != Op::kStore) return std::nullopt;
+  if (CellOf(term->arguments[0]) != 0) return std::nullopt;
+  return term->op == Op::kLoad ? term->width : term->arguments[2]->width;
+}
+
+// Whether a memory of bytes may be told as one of words: each load and store is
+// of a word or of a byte, and some are of a word.
+bool HasOnlyWords(std::span<const TermRef> roots) {
+  std::vector<TermRef> open(roots.begin(), roots.end());
+  absl::flat_hash_set<TermRef> seen;
+  bool has_word = false;
+  while (!open.empty()) {
+    TermRef term = open.back();
+    open.pop_back();
+    if (!seen.insert(term).second) continue;
+    int width = WidthOf(term).value_or(kByte);
+    bool is_of_many = term->op == Op::kFill || term->op == Op::kCopy ||
+                      term->op == Op::kTable;
+    if (is_of_many || (width != kAddress && width != kByte)) return false;
+    has_word = has_word || width == kAddress;
+    open.insert(open.end(), term->arguments.begin(), term->arguments.end());
+  }
+  return has_word;
 }
 
 class SmtWriter {
  public:
-  SmtWriter(std::string &out, std::span<const std::vector<uint8_t>> tables)
-      : out_(out), tables_(tables) {}
+  // With `has_words`, a memory of bytes is told by its words, each at an eighth
+  // of its address. A solver that has to find where two pointers of a list may
+  // meet takes a hundredth of the time for these.
+  SmtWriter(std::string &out, std::span<const std::vector<uint8_t>> tables,
+            bool has_words)
+      : out_(out), tables_(tables), has_words_(has_words) {}
 
   // Declares `term` as any number.
   void Declare(TermRef term) {
@@ -1030,6 +1059,68 @@ class SmtWriter {
  private:
   static std::string Number(int width, uint64_t value) {
     return absl::StrCat("(_ bv", value, " ", width, ")");
+  }
+
+  std::string MemorySort(int cell) const {
+    bool is_word = cell == 0 && has_words_;
+    return absl::StrFormat("(Array (_ BitVec %d) (_ BitVec %d))",
+                           is_word ? kAddress - kInWord : kAddress,
+                           is_word ? kAddress : std::max(cell, kByte));
+  }
+
+  // The words of a memory from the one that `address` is in on, and how many
+  // bits before it they begin. Only a byte is always in one.
+  struct Words {
+    std::string first;
+    std::string second;
+    std::string both;
+    std::string before;
+    int width = 0;
+  };
+  static Words WordsAt(TermRef memory, TermRef address, int width) {
+    Words words;
+    words.first =
+        absl::StrFormat("((_ extract 63 %d) %s)", kInWord, Name(address));
+    words.both = absl::StrFormat("(select %s %s)", Name(memory), words.first);
+    words.width = kAddress;
+    if (width > kByte) {
+      words.second = absl::StrFormat("(bvadd %s %s)", words.first,
+                                     Number(kAddress - kInWord, 1));
+      words.both = absl::StrFormat("(concat (select %s %s) %s)", Name(memory),
+                                   words.second, words.both);
+      words.width += kAddress;
+    }
+    words.before =
+        absl::StrFormat("(concat %s ((_ extract %d 0) %s) %s)",
+                        Number(words.width - (2 * kInWord), 0), kInWord - 1,
+                        Name(address), Number(kInWord, 0));
+    return words;
+  }
+
+  static std::string LoadOfWords(const Term &term) {
+    Words words = WordsAt(term.arguments[0], term.arguments[1], term.width);
+    return absl::StrFormat("((_ extract %d 0) (bvlshr %s %s))", term.width - 1,
+                           words.both, words.before);
+  }
+
+  static std::string StoreOfWords(const Term &term) {
+    TermRef value = term.arguments[2];
+    Words words = WordsAt(term.arguments[0], term.arguments[1], value->width);
+    int rest = words.width - value->width;
+    std::string kept = absl::StrFormat(
+        "(bvand %s (bvnot (bvshl (concat %s %s) %s)))", words.both,
+        Number(rest, 0), Number(value->width, MostOf(value->width)),
+        words.before);
+    std::string added =
+        absl::StrFormat("(bvshl (concat %s %s) %s)", Number(rest, 0),
+                        Name(value), words.before);
+    std::string stored = absl::StrFormat("(store %s %s ((_ extract 63 0) n))",
+                                         Name(term.arguments[0]), words.first);
+    if (!words.second.empty()) {
+      stored = absl::StrFormat("(store %s %s ((_ extract 127 64) n))", stored,
+                               words.second);
+    }
+    return absl::StrFormat("(let ((n (bvor %s %s))) %s)", kept, added, stored);
   }
 
   void Write(TermRef term) {
@@ -1134,11 +1225,12 @@ class SmtWriter {
     return sum;
   }
 
-  static std::string LoadBody(const Term &term) {
+  std::string LoadBody(const Term &term) const {
     if (CellOf(term.arguments[0]) != 0) {
       return absl::StrFormat("(select %s %s)", Name(term.arguments[0]),
                              Name(term.arguments[1]));
     }
+    if (has_words_) return LoadOfWords(term);
     std::string bytes;
     for (int i = (term.width / kByte) - 1; i >= 0; --i) {
       absl::StrAppendFormat(&bytes, " (select %s (bvadd %s %s))",
@@ -1149,11 +1241,12 @@ class SmtWriter {
                                : absl::StrCat("(concat", bytes, ")");
   }
 
-  static std::string StoreBody(const Term &term) {
+  std::string StoreBody(const Term &term) const {
     if (CellOf(&term) != 0) {
       return absl::StrFormat("(store %s %s %s)", Name(term.arguments[0]),
                              Name(term.arguments[1]), Name(term.arguments[2]));
     }
+    if (has_words_) return StoreOfWords(term);
     std::string memory = Name(term.arguments[0]);
     TermRef value = term.arguments[2];
     for (int i = 0; i < value->width / kByte; ++i) {
@@ -1174,7 +1267,7 @@ class SmtWriter {
     return absl::StrCat("(concat", parts, ")");
   }
 
-  static std::string Body(TermRef term) {
+  std::string Body(TermRef term) const {
     auto argument = [term](size_t i) { return Name(term->arguments[i]); };
     if (term->op == Op::kLinear) {
       return SumOf(*term);
@@ -1221,6 +1314,7 @@ class SmtWriter {
 
   std::string &out_;
   std::span<const std::vector<uint8_t>> tables_;
+  bool has_words_;
   absl::flat_hash_set<TermRef> done_;
   std::vector<TermRef> variables_;  // of the stack
   absl::flat_hash_map<std::string, size_t> functions_;
@@ -1475,7 +1569,9 @@ std::string Question(std::span<const TermRef> facts, TermRef goal,
                      std::span<const std::vector<uint8_t>> tables,
                      std::span<const TermRef> unknown) {
   std::string out;
-  SmtWriter writer(out, tables);
+  std::vector<TermRef> all(facts.begin(), facts.end());
+  all.push_back(goal);
+  SmtWriter writer(out, tables, HasOnlyWords(all));
   for (TermRef term : unknown) writer.Declare(term);
   for (TermRef fact : facts) {
     writer.Define(fact);
