@@ -655,6 +655,10 @@ std::optional<Runner::InVariable> Runner::VariableOf(TermRef address) {
 absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
                                      std::string_view what, TermRef address,
                                      TermRef size) {
+  if (IsConstant(address)) {
+    return MustBe(machine, path, absl::StrCat(what, " at a constant address"),
+                  terms_.Equal(size, terms_.Constant(kAddress, 0)));
+  }
   std::optional<InVariable> variable = VariableOf(address);
   if (!variable.has_value()) return MustBe(machine, path, what, nullptr);
   if (machine.gone.contains(variable->address)) {
@@ -1117,6 +1121,11 @@ absl::StatusOr<TermRef> Runner::Arithmetic(Machine &machine, Path &path,
 absl::Status Runner::PointsInto(Machine &machine, Path &path, TermRef base,
                                 TermRef address) {
   if (HasProperties()) {
+    if (IsConstant(base)) {
+      // Nothing is there, so nothing is beside it either.
+      return MustBe(machine, path, "an address in what a constant one is of",
+                    terms_.Equal(address, base));
+    }
     return StaysInVariable(machine, path, "an address", address,
                            terms_.Constant(kAddress, 0));
   }
