@@ -23,12 +23,16 @@ TARGETS = select({
 # (crux_run says which), --lax-pointers (allow an order comparison of two
 # pointers), --skip-report (no HTML report: nobody reads it, what failed is in
 # the text, and with many goals under many assumptions it takes gigabytes and
-# most of the time), and its own clocks set so far off that they never decide: a
-# run ends by its verdict or by the limit of crux_run, which makes the run red.
+# most of the time), --no-unsat-cores (no list of the facts that proved a goal:
+# nobody reads it, and asked for it, Z3 cannot end a search that takes long and
+# start afresh, crux_run.cc), and its own clocks set so far off that they never
+# decide: a run ends by its verdict or by the limit of crux_run, which makes the
+# run red.
 _FLAGS = [
     "-x",
     "--path-sat",
     "--skip-report",
+    "--no-unsat-cores",
     "--timeout=1000000",
     "--goal-timeout=1000000",
 ]
