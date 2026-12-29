@@ -286,10 +286,11 @@ class Range {
   }
 
  private:
-  // What a program prints, which must end well.
-  absl::StatusOr<std::string> Ask(const std::vector<std::string> &command) {
+  // What a program prints, which must end well, or with `also_well`.
+  absl::StatusOr<std::string> Ask(const std::vector<std::string> &command,
+                                  int also_well = 0) {
     ASSIGN_OR_RETURN(groundrules::CommandResult result, runner_->Run(command));
-    if (result.exit_code != 0) {
+    if (result.exit_code != 0 && result.exit_code != also_well) {
       return InternalErrorBuilder()
              << absl::StrJoin(command, " ") << " ended with "
              << result.exit_code << ": " << result.output;
@@ -304,15 +305,40 @@ class Range {
     return command;
   }
 
-  // `options` are more words of the command, before the query.
-  absl::StatusOr<Names> Query(const std::string &query,
-                              const std::vector<std::string> &options = {}) {
+  absl::StatusOr<Names> Query(const std::string &query) {
+    ASSIGN_OR_RETURN(
+        std::string output,
+        Ask(Bazel({"query", "--noshow_progress", "--ui_event_filters=-info",
+                   "--output=label", query})));
+    return Labels(output);
+  }
+
+  // Of a query that follows what the targets depend on. That loads also what no
+  // build needs, such as a benchmark's library, which may be out of reach. Then
+  // Bazel answers with the rest. What is left out can be only a target that
+  // cannot be built, as "tests(//...)" has loaded all that is the project's
+  // own. `options` are more words of the command, before the query.
+  absl::StatusOr<Names> QueryFar(const std::string &query,
+                                 const std::vector<std::string> &options = {}) {
     std::vector<std::string> words = {"query", "--noshow_progress",
                                       "--ui_event_filters=-info",
-                                      "--output=label"};
+                                      "--keep_going", "--output=label"};
     words.insert(words.end(), options.begin(), options.end());
     words.push_back(query);
-    ASSIGN_OR_RETURN(std::string output, Ask(Bazel(std::move(words))));
+    // What Bazel ends with when it has answered in part.
+    constexpr int kInPart = 3;
+    ASSIGN_OR_RETURN(std::string output, Ask(Bazel(std::move(words)), kInPart));
+    static const absl::NoDestructor<RE2> kError(R"((?m)^(ERROR: .*))");
+    std::string error;
+    if (!is_part_said_ && RE2::PartialMatch(output, *kError, &error)) {
+      is_part_said_ = true;
+      say_(absl::StrCat("not all that the project names can be loaded: ",
+                        error));
+    }
+    return Labels(output);
+  }
+
+  static Names Labels(std::string_view output) {
     Names labels = Lines(output);
     // What Bazel says besides, such as a warning.
     absl::erase_if(labels, [](std::string_view line) {
@@ -426,9 +452,9 @@ class Range {
   absl::StatusOr<Names> TestsOf(const Names &files, const std::string &target) {
     ASSIGN_OR_RETURN(
         Names programs,
-        Query(ProgramsIn(absl::StrCat("rdeps(//..., kind('cc_library', "
-                                      "same_pkg_direct_rdeps(",
-                                      SetOf(files), ")), 1)"))));
+        QueryFar(ProgramsIn(absl::StrCat("rdeps(//..., kind('cc_library', "
+                                         "same_pkg_direct_rdeps(",
+                                         SetOf(files), ")), 1)"))));
     absl::erase_if(programs, [&](std::string_view program) {
       std::string test = TestOf(program);
       return test == target || !tests_.contains(test);
@@ -471,8 +497,8 @@ class Range {
     if (tests.empty()) return absl::OkStatus();
     std::string has_code =
         absl::StrCat("rdeps(deps(", SetOf(tests), "), ", SetOf(files), ")");
-    ASSIGN_OR_RETURN(Names all, Query(has_code));
-    ASSIGN_OR_RETURN(Names linked, Query(has_code, {"--notool_deps"}));
+    ASSIGN_OR_RETURN(Names all, QueryFar(has_code));
+    ASSIGN_OR_RETURN(Names linked, QueryFar(has_code, {"--notool_deps"}));
     std::vector<std::string> made;
     absl::c_set_difference(all, linked, std::back_inserter(made));
     Names rebuilt;
@@ -480,7 +506,7 @@ class Range {
       size_t end = std::min(made.size(), at + kMostLabels);
       Names part(made.begin() + static_cast<ptrdiff_t>(at),
                  made.begin() + static_cast<ptrdiff_t>(end));
-      ASSIGN_OR_RETURN(Names some, Query(absl::StrCat(
+      ASSIGN_OR_RETURN(Names some, QueryFar(absl::StrCat(
                                        SetOf(tests), " intersect rdeps(deps(",
                                        SetOf(tests), "), ", SetOf(part), ")")));
       rebuilt.merge(some);
@@ -507,12 +533,13 @@ class Range {
           absl::StrCat("rdeps(//..., ", SetOf(files), ", ", depth, ")");
       ASSIGN_OR_RETURN(
           Names proofs,
-          Query(absl::StrCat("let proofs = kind(planted_proof_test, ", near,
-                             ") in kind(planted_proof_test, rdeps($proofs, "
-                             "filter('_module[.]bc$', labels(data, $proofs)) "
-                             "intersect ",
-                             near, ", 1))"),
-                {"--notool_deps"}));
+          QueryFar(
+              absl::StrCat("let proofs = kind(planted_proof_test, ", near,
+                           ") in kind(planted_proof_test, rdeps($proofs, "
+                           "filter('_module[.]bc$', labels(data, $proofs)) "
+                           "intersect ",
+                           near, ", 1))"),
+              {"--notool_deps"}));
       if (!nearest.empty() && proofs.size() > kMostProofs) break;
       nearest = std::move(proofs);
       if (nearest.size() > kMostProofs) break;
@@ -905,8 +932,8 @@ class Range {
           mistake.number = ++planted_;
         }
         RETURN_IF_ERROR(WriteStringToFile(
-            InTree(path),
-            WithSwitches(file.text, file.mistakes, cpu_seconds_)));
+            InTree(path), WithSwitches(file.text, file.mistakes,
+                                       cpu_seconds_)));
       }
       std::vector<std::string> command =
           Bazel({"build", "--noshow_progress", "--keep_going", "--color=no",
@@ -1247,6 +1274,7 @@ class Range {
   Names changed_;
   ChangedLines added_;
   Names tests_;  // all of the project
+  bool is_part_said_ = false;
   std::vector<NamedMistake> named_;
   int cpu_seconds_ = 0;  // that a program may work for
   absl::btree_map<std::string, double> seconds_of_;  // that a test took
