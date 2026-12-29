@@ -16,7 +16,7 @@ that read LLVM IR accept our code, but none of them combines threads, any size
 and proofs that can be checked.
 
 - **Build** the front: properties written once in C++, stand-ins made from them,
-  one list of what is proved, one Bazel rule. Nobody has this for our kind of
+  one list of what is proved, one Bazel aspect. Nobody has this for our kind of
   code, and it works with the engines we have now.
 - **Reuse** almost everything under it. Most of the parts exist: loop
   invariants, a tested description of x86-64, a logic for threads, a way to
@@ -78,7 +78,7 @@ russ's words, times are UTC on 2026-12-29.
 | # | Requirement | Where it comes from |
 | --- | --- | --- |
 | R22 | It is a general tool, for refold and everything else as well as dcfs, and replaces every prover we use now | "nothing dcfs specific" (02:09), "make sure our tool can replace all of them" (02:14) |
-| R23 | It runs as Bazel rules beside `cc_library`, and its results, stand-ins included, are cached and reused | "run it over the kernel once and then reuse that for dcfs tests" (02:02), "a bazel rule that lives alongside the cc\_library" (02:03) |
+| R23 | It runs as Bazel rules beside `cc_library`, and its results, stand-ins included, are cached and reused | "run it over the kernel once and then reuse that for dcfs tests" (02:02), "a bazel rule that lives alongside the cc\_library" (02:03); an aspect over `cc_library` does that with no target to write or forget |
 | R24 | It is hermetic, gives the same answer each time, finishes in presubmit time, refuses vacuous proofs and finds planted mistakes | Added. All of our proofs meet this today |
 
 One exception to R18 can't be removed: a remote NFS server is another machine,
@@ -395,7 +395,7 @@ read our code.
 | R18 | xv6iris as the example | Our kernel stand-ins, extended call by call |
 | R19 | Milawa or Candle | A bridge from our proofs to its logic |
 | R20 | Lean, with lean-smt | LLVM IR's memory in Lean; engines that write proofs |
-| R21, R23, R24 | Our Bazel proof rules and checks | One list, and one rule beside `cc_library` |
+| R21, R23, R24 | Our Bazel proof rules and checks | One list, and one aspect over `cc_library` |
 
 ### Who could take over each use we have today
 
@@ -427,7 +427,7 @@ Properties, written once in C++                                    (to build)
   each is a proof goal, a stand-in for callers, a check in tests
   and a rule of a model
       |
-The front: a Bazel rule beside cc_library                          (to build)
+The front: a Bazel aspect over cc_library                          (to build)
   makes and caches stand-ins, picks the engine, keeps the list of
   what is proved and trusted
       |
@@ -458,11 +458,19 @@ Behind it, today's engines keep working until ours can replace them.
 
 ### Build, in this order
 
-1. **One thin slice, end to end.** One property of one function, stated once in
-   C++, used as the proof goal, as the stand-in for its callers and as a check
-   in a test, with the list of what is proved and trusted. It runs on crux.
-2. **The rule beside `cc_library`,** with stand-ins made from the callers,
-   improved from counterexamples and cached. The kernel is run once and reused.
+1. **One thin slice, end to end** (built: `bedrock/poll_proof`). One property of
+   one function, stated once in C++, used as the proof goal, as the stand-in for
+   its callers and as a check in a test, with the list of what is proved and
+   trusted. It runs on crux.
+2. **An aspect over `cc_library`.** It follows each library and what the library
+   depends on, so nobody writes or forgets a second target. For each source file
+   it finds the functions with a stated property, makes a stand-in of each from
+   the property, and proves each function over the stand-ins of what it calls.
+   There is one output for each function, so that a change repeats only the
+   proofs that it reaches. A function with no property is listed. A rule stays
+   for a claim that spans files, and for the kernel, which no `cc_library`
+   builds; its proofs are run once and reused. Later, the aspect makes stand-ins
+   from what callers need, improved from counterexamples.
 3. **State machines in C++,** with liveness, from which TLA+ is generated. Start
    with `lifetime.tla`, and compare the reachable states with TLC's.
 4. **Our own engine on LLVM IR,** with invariants for any size and proofs that
