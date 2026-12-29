@@ -15,6 +15,8 @@ bedrock/poll_timeout.cc | written in dircachefs, which has the file or had it | 
 bedrock/proc_status.cc | lines from before the rule | kernel_citation_form | 1
 bedrock/proc_status.h | lines from before the rule | kernel_citation_form | 1
 bedrock/proc_status.h | older than the check | step_numbers_in_comments | 1
+bedrock/proof/BUILD.bazel | what makes the proofs of promises, and has none | promises_proved | 1
+bedrock/proof/promises.bzl | what makes the proofs of promises, and has none | promises_proved | 2
 bedrock/proof/proved_test.bzl | older than the check | long_lines | 8
 bedrock/proof/proved_test.h | older than the check | no_test_only_comments | 1
 bedrock/span_of.h | the one place that may silence the warning | unsafe_buffer_pragma | 2

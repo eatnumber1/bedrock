@@ -79,6 +79,7 @@ cc_library(
         ":exceptions_lib",
         ":language_checks",
         ":list_checks",
+        ":promise_checks",
         ":repository_rule_checks",
         ":source_tree",
         ":test_case_checks",
@@ -661,6 +662,38 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "promise_checks",
+    srcs = ["promise_checks.cc"],
+    hdrs = ["promise_checks.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":starlark",
+        "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "promise_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["promise_checks_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":promise_checks",
+        "//groundrules:refusal_testonly",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

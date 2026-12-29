@@ -37,6 +37,7 @@ inline constexpr std::string_view kNoTestonlyFriends = "no_testonly_friends";
 inline constexpr std::string_view kNodeHashWithoutReason =
     "node_hash_without_reason";
 inline constexpr std::string_view kNodiscardOnStatus = "nodiscard_on_status";
+inline constexpr std::string_view kPromisesProved = "promises_proved";
 inline constexpr std::string_view kPythonFrozen = "python_frozen";
 inline constexpr std::string_view kRefusalClause = "refusal_clause";
 inline constexpr std::string_view kRepoLineCitations = "repo_line_citations";
@@ -95,6 +96,7 @@ inline std::vector<std::string_view> CheckNames() {
           kNoTestonlyFriends,
           kNodeHashWithoutReason,
           kNodiscardOnStatus,
+          kPromisesProved,
           kPythonFrozen,
           kRefusalClause,
           kRepoLineCitations,

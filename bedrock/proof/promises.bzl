@@ -263,7 +263,7 @@ def promises_here(replaced = {}):
     promise = Label("//bedrock:promise")
     left = dict(replaced)
     for library in native.existing_rules().values():
-        if library["kind"] != "cc_library":
+        if library["kind"] in ["cc_binary", "cc_test"]:
             continue
         deps = library.get("deps") or []
         if type(deps) == "select":
@@ -275,6 +275,10 @@ def promises_here(replaced = {}):
         deps = [native.package_relative_label(dep) for dep in deps]
         if promise not in deps:
             continue
+        if library["kind"] != "cc_library":
+            fail("%s: a %s with :promise in its deps, whose promises are not " %
+                 (library["name"], library["kind"]) +
+                 "proved; fix: put them in a cc_library")
         name = library["name"] + "_promises"
         promises_run(name, library["name"], "proof")
         verdict_test(
