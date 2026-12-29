@@ -21,6 +21,7 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
+#include "bedrock/fd.h"
 #include "gtest/gtest.h"
 
 namespace bedrock {
@@ -62,11 +63,24 @@ RuntimeDescriptorContext ReadRuntimeDescriptorContext();
 bool IsKnownRuntimeDescriptor(const FdEntry &entry,
                               const RuntimeDescriptorContext &context);
 
+// Whether the task whose /proc/.../stat file is open on `stat_fd` is still
+// live (not already released and lacking PF_EXITING). Returns false if
+// reading returns ESRCH (fs/proc/base.c:proc_single_show, Linux v7.3-rc7:
+// the task was released after the file was opened).
+absl::StatusOr<bool> IsTaskStatLive(const FileDescriptor &stat_fd);
+
 // Whether this process currently has any other live thread (a task in
 // <proc_root>/self/task other than the calling thread whose kernel flags lack
 // PF_EXITING). Returns std::nullopt when procfs is unavailable.
 absl::StatusOr<std::optional<bool>> HasLiveOtherThread(
     std::string_view proc_root = "/proc");
+
+// Reads open descriptors from an already-open /proc/<pid>/fd directory
+// descriptor, optionally omitting `excluded_fd`. Returns std::nullopt if the
+// target process is released before or during getdents64
+// (fs/proc/fd.c:proc_readfd_common, Linux v7.3-rc7: ENOENT).
+absl::StatusOr<std::optional<FdSnapshot>> TakeFdSnapshotFromDir(
+    const FileDescriptor &dir, std::optional<int> excluded_fd = std::nullopt);
 
 // Reads <proc_root>/self/fd, omitting the directory descriptor opened for the
 // scan itself by its exact number. Returns std::nullopt when procfs is
@@ -74,8 +88,14 @@ absl::StatusOr<std::optional<bool>> HasLiveOtherThread(
 absl::StatusOr<std::optional<FdSnapshot>> TakeSelfFdSnapshot(
     std::string_view proc_root = "/proc");
 
+// Reads the /proc/<pid>/fd directory at `path` relative to `base`. Returns
+// std::nullopt when procfs is unavailable or the target process is released
+// before or during the scan.
+absl::StatusOr<std::optional<FdSnapshot>> TakeProcessFdSnapshotAt(
+    DirFd base, std::string_view path);
+
 // Reads <proc_root>/<pid>/fd for process `pid`. Returns std::nullopt when
-// procfs is unavailable.
+// procfs is unavailable or process `pid` is released before or during the scan.
 absl::StatusOr<std::optional<FdSnapshot>> TakeProcessFdSnapshot(
     pid_t pid, std::string_view proc_root = "/proc");
 

@@ -137,12 +137,20 @@ absl::StatusOr<std::optional<FdEntry>> ReadSingleFdEntry(
   return entry;
 }
 
-absl::StatusOr<std::vector<std::string>> ReadDirentNames(
+absl::StatusOr<std::optional<std::vector<std::string>>> ReadDirentNamesOrGone(
     const FileDescriptor &dir) {
   std::vector<std::string> names;
   std::vector<char> buf(kDirentBufferBytes);
   while (true) {
-    ASSIGN_OR_RETURN(ssize_t n, BackingGetdents64(dir, buf.data(), buf.size()));
+    absl::StatusOr<ssize_t> got =
+        BackingGetdents64(dir, buf.data(), buf.size());
+    if (!got.ok()) {
+      // proc_readfd_common (fs/proc/fd.c, Linux v7.3-rc7) returns ENOENT if the
+      // process is released after /proc/<pid>/fd was opened.
+      if (StatusToErrno(got.status()) == ENOENT) return std::nullopt;
+      return got.status();
+    }
+    ssize_t n = *got;
     if (n == 0) return names;
     RETURN_IF_ERROR(ForEachDirentName(
         std::span<const char>(buf).first(static_cast<size_t>(n)),
@@ -151,28 +159,23 @@ absl::StatusOr<std::vector<std::string>> ReadDirentNames(
 }
 
 absl::StatusOr<std::optional<FdSnapshot>> TakeSnapshotOfDir(
-    std::string_view fd_dir_path, bool exclude_self_dir_fd) {
+    DirFd base, std::string_view fd_dir_path, bool exclude_self_dir_fd) {
   absl::StatusOr<FileDescriptor> dir =
-      syscalls::open(fd_dir_path, O_RDONLY | O_DIRECTORY);
+      BackingOpenat(base, fd_dir_path, O_RDONLY | O_DIRECTORY);
   if (!dir.ok()) {
-    if (IsProcUnavailable(dir.status())) return std::nullopt;
+    // proc_pid_permission (fs/proc/base.c, Linux v7.3-rc7) returns ESRCH if the
+    // process is released between /proc/<pid> lookup and permission check.
+    if (IsProcUnavailable(dir.status()) ||
+        StatusToErrno(dir.status()) == ESRCH) {
+      return std::nullopt;
+    }
     return dir.status();
   }
   std::optional<int> excluded_fd;
   if (exclude_self_dir_fd) {
     ASSIGN_OR_RETURN(excluded_fd, DescriptorNumberViaProc(*dir));
   }
-  ASSIGN_OR_RETURN(std::vector<std::string> names, ReadDirentNames(*dir));
-  FdSnapshot snapshot;
-  for (const std::string &name : names) {
-    int fd = -1;
-    if (!absl::SimpleAtoi(name, &fd) || fd < 0) continue;
-    if (excluded_fd.has_value() && fd == *excluded_fd) continue;
-    ASSIGN_OR_RETURN(std::optional<FdEntry> entry,
-                     ReadSingleFdEntry(*dir, fd, name));
-    if (entry.has_value()) snapshot.emplace(fd, std::move(*entry));
-  }
-  return snapshot;
+  return TakeFdSnapshotFromDir(*dir, excluded_fd);
 }
 
 absl::StatusOr<uint64_t> ParseStatField(std::string_view stat, size_t index) {
@@ -193,14 +196,15 @@ absl::StatusOr<bool> IsSiblingTaskLive(std::string_view task_dir,
                                        pid_t self_tid) {
   pid_t tid = 0;
   if (!absl::SimpleAtoi(tid_str, &tid) || tid == self_tid) return false;
-  absl::StatusOr<std::string> stat =
-      ReadProcFile(absl::StrCat(task_dir, "/", tid_str, "/stat"));
-  if (!stat.ok()) {
-    if (StatusToErrno(stat.status()) == ENOENT) return false;
-    return stat.status();
+  absl::StatusOr<FileDescriptor> stat_fd =
+      syscalls::open(absl::StrCat(task_dir, "/", tid_str, "/stat"), O_RDONLY);
+  if (!stat_fd.ok()) {
+    // proc_task_lookup / proc_pident_lookup (fs/proc/base.c, Linux v7.3-rc7)
+    // return ENOENT if the thread is released between listing and open.
+    if (StatusToErrno(stat_fd.status()) == ENOENT) return false;
+    return stat_fd.status();
   }
-  ASSIGN_OR_RETURN(uint64_t flags, ParseStatField(*stat, kStatFlagsIndex));
-  return (flags & kPfExiting) == 0;
+  return IsTaskStatLive(*stat_fd);
 }
 
 void ExtractSanitizerLogPaths(std::string_view options,
@@ -257,6 +261,18 @@ bool IsKnownRuntimeDescriptor(const FdEntry &entry,
       });
 }
 
+absl::StatusOr<bool> IsTaskStatLive(const FileDescriptor &stat_fd) {
+  absl::StatusOr<std::string> stat = ReadProcFile(stat_fd);
+  if (!stat.ok()) {
+    // proc_single_show (fs/proc/base.c, Linux v7.3-rc7) returns ESRCH if the
+    // task is released after its stat file was opened.
+    if (StatusToErrno(stat.status()) == ESRCH) return false;
+    return stat.status();
+  }
+  ASSIGN_OR_RETURN(uint64_t flags, ParseStatField(*stat, kStatFlagsIndex));
+  return (flags & kPfExiting) == 0;
+}
+
 absl::StatusOr<std::optional<bool>> HasLiveOtherThread(
     std::string_view proc_root) {
   absl::StatusOr<std::string> self_stat =
@@ -282,16 +298,38 @@ absl::StatusOr<std::optional<bool>> HasLiveOtherThread(
   return false;
 }
 
+absl::StatusOr<std::optional<FdSnapshot>> TakeFdSnapshotFromDir(
+    const FileDescriptor &dir, std::optional<int> excluded_fd) {
+  ASSIGN_OR_RETURN(std::optional<std::vector<std::string>> names,
+                   ReadDirentNamesOrGone(dir));
+  if (!names.has_value()) return std::nullopt;
+  FdSnapshot snapshot;
+  for (const std::string &name : *names) {
+    int fd = -1;
+    if (!absl::SimpleAtoi(name, &fd) || fd < 0) continue;
+    if (excluded_fd.has_value() && fd == *excluded_fd) continue;
+    ASSIGN_OR_RETURN(std::optional<FdEntry> entry,
+                     ReadSingleFdEntry(dir, fd, name));
+    if (entry.has_value()) snapshot.emplace(fd, std::move(*entry));
+  }
+  return snapshot;
+}
+
 absl::StatusOr<std::optional<FdSnapshot>> TakeSelfFdSnapshot(
     std::string_view proc_root) {
-  return TakeSnapshotOfDir(absl::StrCat(proc_root, "/self/fd"),
+  return TakeSnapshotOfDir(DirFd::kCwd, absl::StrCat(proc_root, "/self/fd"),
                            /*exclude_self_dir_fd=*/true);
+}
+
+absl::StatusOr<std::optional<FdSnapshot>> TakeProcessFdSnapshotAt(
+    DirFd base, std::string_view path) {
+  return TakeSnapshotOfDir(base, path, /*exclude_self_dir_fd=*/false);
 }
 
 absl::StatusOr<std::optional<FdSnapshot>> TakeProcessFdSnapshot(
     pid_t pid, std::string_view proc_root) {
-  return TakeSnapshotOfDir(absl::StrCat(proc_root, "/", pid, "/fd"),
-                           /*exclude_self_dir_fd=*/false);
+  return TakeProcessFdSnapshotAt(DirFd::kCwd,
+                                 absl::StrCat(proc_root, "/", pid, "/fd"));
 }
 
 std::vector<FdEntry> FindLeakedDescriptors(
