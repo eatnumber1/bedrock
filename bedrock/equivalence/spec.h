@@ -86,6 +86,12 @@ struct Spec {
   // function of the old program, whose parameters are named as what they are
   // given: parameters or variables of the function that it speaks of.
   absl::btree_map<std::string, std::vector<std::string>> required = {};
+  // Of a property: the functions that a proof does not follow into, with the
+  // predicates that hold after each call. A predicate is given what the
+  // function was, and then what it returned.
+  absl::btree_map<std::string, std::vector<std::string>> trusted = {};
+  // Those of them that leave no address that they are given in the memory.
+  absl::btree_set<std::string> keeps_none = {};
   // Those that hold whenever the old version comes to a block, by function and
   // block.
   absl::btree_map<std::pair<std::string, std::string>, std::vector<std::string>>
@@ -108,6 +114,8 @@ std::vector<std::string> PredicatesOf(const Spec &spec);
 // What a proof begins with, by the names in both programs: the entries and the
 // predicates. None if `spec` names no entry, as each function is one then.
 std::vector<std::string> RootsOf(const Spec &spec);
+// The functions whose bodies nothing asks for.
+std::vector<std::string> TrustedOf(const Spec &spec);
 
 }  // namespace bedrock
 

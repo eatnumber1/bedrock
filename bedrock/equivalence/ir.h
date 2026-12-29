@@ -208,9 +208,10 @@ struct Module {
 absl::StatusOr<Module> ParseModule(std::string_view text,
                                    std::span<const std::string> entries = {});
 // The same, but what is not known is in Module::unread, and nothing runs
-// before.
-absl::StatusOr<Module> ParseWhatIsKnown(std::string_view text,
-                                        std::span<const std::string> entries);
+// before. The functions `without_body` are only declared.
+absl::StatusOr<Module> ParseWhatIsKnown(
+    std::string_view text, std::span<const std::string> entries,
+    std::span<const std::string> without_body = {});
 
 // `names` and what they name, by a call or an address, and so on.
 absl::btree_set<std::string> NeededBy(const Module &module,

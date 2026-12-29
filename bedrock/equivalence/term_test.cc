@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <random>
 #include <span>
 #include <string>
@@ -23,6 +24,7 @@
 
 #include "absl/base/attributes.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/numeric/int128.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/match.h"
@@ -38,6 +40,7 @@ namespace {
 using ::absl_testing::IsOkAndHolds;
 using ::testing::HasSubstr;
 using ::testing::Not;
+using ::testing::Optional;
 
 // source: the widths of C's char, short, int and long on x86-64.
 constexpr int kByte = 8;
@@ -889,6 +892,40 @@ TEST_F(FormsTest, WhatIsMadeOfAnAddressMayBeOne) {
   EXPECT_TRUE(is_elsewhere(load(terms_.Copy(memory_, at_, memory_, at_, at_))));
   EXPECT_FALSE(is_elsewhere(load(terms_.Copy(memory_, at_, other, at_, at_))));
   EXPECT_FALSE(is_elsewhere(terms_.Apply(kAddress, "f", {at_})));
+}
+
+TEST_F(FormsTest, WhatACallLeavesHasOnlyTheAddressesItKnew) {
+  TermRef v = terms_.Variable("v", {.size = 1});
+  TermRef w = terms_.Variable("w", {.size = 1});
+  terms_.Give(memory_);
+  terms_.Give(at_);
+  auto variables = [&](TermRef term) {
+    std::array terms = {term};
+    return terms_.VariablesIn(terms);
+  };
+  using Variables = absl::btree_set<TermRef>;
+  TermRef few = terms_.Constant(kAddress, kFew);
+  EXPECT_THAT(variables(memory_), Optional(Variables()));
+  EXPECT_THAT(variables(terms_.Add(v, few)), Optional(Variables({v})));
+  TermRef holds_w = terms_.Store(memory_, at_, w);
+  EXPECT_THAT(variables(holds_w), Optional(Variables({w})));
+  // Where it is written says nothing of what is.
+  EXPECT_THAT(variables(terms_.Store(memory_, v, few)), Optional(Variables()));
+  EXPECT_THAT(variables(terms_.Load(holds_w, x_wide_, kAddress)),
+              Optional(Variables({w})));
+  EXPECT_THAT(variables(terms_.Copy(memory_, at_, holds_w, at_, at_)),
+              Optional(Variables({w})));
+  // Another number may be any address.
+  EXPECT_EQ(variables(x_wide_), std::nullopt);
+  EXPECT_EQ(variables(terms_.Apply(kAddress, "f", {at_})), std::nullopt);
+  TermRef left = terms_.AnyMemory("left");
+  EXPECT_EQ(variables(left), std::nullopt);
+  EXPECT_FALSE(terms_.IsElsewhere(terms_.Load(left, at_, kAddress), v));
+  TermRef told = terms_.AnyMemory("told");
+  terms_.KnowsOnly(told, {w});
+  EXPECT_THAT(variables(told), Optional(Variables({w})));
+  EXPECT_TRUE(terms_.IsElsewhere(terms_.Load(told, at_, kAddress), v));
+  EXPECT_FALSE(terms_.IsElsewhere(terms_.Load(told, at_, kAddress), w));
 }
 
 // No proof: tried none, as this makes terms of any memory, on the heap, which
