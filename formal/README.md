@@ -9,6 +9,11 @@ state. A test that runs the code sees some of those orders.
 | [blocking_pool.tla](blocking_pool.tla) | When a thread of a [BlockingPool](/bedrock/blocking_pool.md) starts, sleeps, is woken and ends. [MCblocking_pool.tla](MCblocking_pool.tla) has the values for its constants |
 | [compute_queue.tla](compute_queue.tla) | When a task of a [ComputeQueue](/bedrock/compute_queue.h) starts, runs, is withdrawn and gives its room back. [MCcompute_queue.tla](MCcompute_queue.tla) has the values for its constants |
 
+[pool_machine.h](/bedrock/state_machine/pool_machine.h) is the pool's model in
+C++, for [CheckMachine](/bedrock/state_machine/README.md). Its test asks for the
+same claims, the same mistakes and as many states as TLC finds. A change of the
+one is a change of the other, until TLA+ is made from the C++.
+
 Each step names the function that it stands for. Who changes such a function
 changes the model in the same commit: nothing compares the two.
 [dircachefs](https://github.com/eatnumber1/dircachefs/blob/main/formal/README.md#tla-in-five-minutes)
