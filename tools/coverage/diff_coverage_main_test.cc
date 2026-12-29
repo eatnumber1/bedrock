@@ -140,6 +140,10 @@ TEST_F(CommandTest, TheListsOfTheProjectAreRead) {
   Put("repo/floor.txt", "lib/ lines 1 branches 1\nunmeasured lib/\n");
   EXPECT_THAT(Judge(work_ + "/empty", {"--floor=floor.txt"}),
               FieldsAre(0, StartsWith("lib/a.cc: no test measures it")));
+  Put("wrapped", "SF:lib/a.cc\nDA:2,1\nBRDA:2,0,0,4294967295\nend_of_record\n");
+  Put("repo/floor.txt", "lib/ lines 1 branches 1\nracy lib/a.cc\n");
+  EXPECT_THAT(Judge(work_ + "/wrapped", {"--floor=floor.txt"}),
+              FieldsAre(1, StartsWith("lib/a.cc:2: branch 0.0 was never")));
 }
 
 TEST_F(CommandTest, WithoutItsInputsThereIsNoVerdict) {

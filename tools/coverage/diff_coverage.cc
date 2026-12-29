@@ -116,7 +116,7 @@ class Judgement {
   // The files of `changed` that the report has no record of.
   void JudgeUnknownFile(const std::string &file,
                         std::span<const ChangedLine> lines) {
-    if (IsUnmeasured(file)) {
+    if (IsAmong(rules_.unmeasured, file)) {
       absl::StrAppend(&listed_, file, ": no test measures it\n");
       return;
     }
@@ -141,8 +141,13 @@ class Judgement {
       ++lines;
       absl::StrAppend(&found, where, ": line has no hit: ", line.text, "\n");
     }
+    bool is_racy = IsAmong(rules_.racy, file);
     for (const auto &[branch, taken] : coverage.branches) {
-      if (taken != 0) continue;
+      auto runs = static_cast<int64_t>(taken);
+      if (is_racy && taken > coverage.hits.value_or(0)) {
+        runs = WithoutWraps(runs);
+      }
+      if (runs > 0) continue;
       ++branches;
       absl::StrAppend(&found, where, ": branch ", branch.first, ".",
                       branch.second, " was never taken: ", line.text, "\n");
@@ -186,8 +191,9 @@ class Judgement {
                     ": ", reason, "\n");
   }
 
-  bool IsUnmeasured(std::string_view file) const {
-    return absl::c_any_of(rules_.unmeasured, [&](std::string_view name) {
+  static bool IsAmong(std::span<const std::string> names,
+                      std::string_view file) {
+    return absl::c_any_of(names, [&](std::string_view name) {
       return NameStandsFor(name, file);
     });
   }

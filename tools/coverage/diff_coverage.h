@@ -60,6 +60,9 @@ struct DiffCoverageRules {
   // The files, and the directories with a `/`, that no test measures: one of
   // them needs no record. With a record it is judged by that.
   std::vector<std::string> unmeasured = {};
+  // Those that the floor names as racy: a count of a branch of theirs that went
+  // below zero is no run.
+  std::vector<std::string> racy = {};
   std::vector<Exemption> exemptions = {};
   // The file the exemptions are from, for the report. Empty for none.
   std::string exemptions_file = {};
