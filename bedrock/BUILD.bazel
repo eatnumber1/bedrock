@@ -600,24 +600,6 @@ cc_library(
     ],
 )
 
-cc_test(
-    name = "unforked_memory_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["unforked_memory_test.cc"],
-    deps = [
-        ":status",
-        ":syscalls",
-        ":syscalls_process",
-        ":unforked_memory",
-        "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:process",
-        "@absl//absl/status:status_matchers",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # The wrappers of getenv(3), setenv(3) and unsetenv(3).
 cc_library(
     name = "syscalls_environment",

@@ -57,6 +57,7 @@ GUEST_LIMITS = {
     "//test/bedrock:syscalls_extra_test": ("short", 48, 3.95, 8.8, "2026-12-19", "plain"),
     "//test/bedrock:syscalls_process_test": ("short", 97, 3.6, 9.2, "2026-12-19", "plain"),
     "//test/bedrock:syscalls_test": ("short", 91, 5.0, 17.2, "2026-12-19", "plain"),
+    "//test/bedrock:unforked_memory_test": ("short", 8, 1.6, 10.8, "2026-12-29", "msan"),
     "//test/bedrock:wrapper_calls_test": ("short", 33, 4.5, 9.1, "2026-12-19", "coverage"),
     "//test/qemu:cost_line_test": ("short", 90, 4.0, 11.2, "2026-12-19", "plain"),
     "//test/qemu:cpus_test": ("short", 99, 4.0, 10.7, "2026-12-19", "plain"),
