@@ -307,7 +307,8 @@ a header.
   it calls is there any answer which that one promises. The check
   `promises_proved` refuses a `:promise` that no `promises_here()` is below.
   `LIBRARY_promises_list_test` refuses a function of the library with no
-  promise that is not named in the `no_promise` of `promises_here()`.
+  promise that the `no_promise` of `promises_here()` does not name, with a
+  reason.
 - In a `proof`, a `StandInFor<&F>` puts any answer that `F` promises in its
   place (`stand_ins`). `NAME_rests_on.txt` lists which of them are proved.
 - `errnos = True` gives a status of `//bedrock:status` its codes and its errno.

@@ -328,14 +328,21 @@ def promises_here(replaced = {}, no_promise = {}):
     what such a one gives is proved of the stub's answer.
 
     LIBRARY_promises_list_test compares the functions of LIBRARY that have no
-    promise, and so no proof, with the list of symbols that `no_promise` has for
-    it. A function in line in a header, or a template, is not among them.
+    promise, and so no proof, with those that `no_promise` has for it, each with
+    the reason: {LIBRARY: {SYMBOL: REASON}}. A function in line in a header, a
+    template, a weak one, and one that only its own file sees (static, or in an
+    unnamed namespace) are not among them.
 
     Put it after the libraries in a BUILD file: it reads the targets so far.
     """
     promise = Label("//bedrock:promise")
     left = dict(replaced)
     unproved = dict(no_promise)
+    for library, reasons in no_promise.items():
+        for symbol, reason in reasons.items():
+            if not reason:
+                fail("%s: no reason why %s promises nothing; fix: write it" %
+                     (library, symbol))
     for library in native.existing_rules().values():
         if library["kind"] in ["cc_binary", "cc_test"]:
             continue
@@ -386,7 +393,7 @@ def promises_here(replaced = {}, no_promise = {}):
             data = [":" + name + "_list"],
             env = {
                 "LIST": "$(rootpath :%s_list)" % name,
-                "NO_PROMISE": " ".join(unproved.pop(library["name"], [])),
+                "NO_PROMISE": " ".join(unproved.pop(library["name"], {}).keys()),
             },
             deps = [_package_label("promise_list_test_lib")],
             target_compatible_with = HOST_ONLY_COMPATIBLE,
