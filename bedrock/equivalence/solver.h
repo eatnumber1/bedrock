@@ -18,6 +18,12 @@ namespace bedrock {
 const absl::Mutex &operator!(const absl::Mutex &mutex);
 
 enum class Answer { kHolds, kFails, kUnknown };
+// Of something that fails if both do, where `a` is known not to hold: there is
+// a case if both have one.
+constexpr Answer IfBothFail(Answer a, Answer b) {
+  if (b == Answer::kHolds) return b;
+  return a == Answer::kUnknown ? a : b;
+}
 enum class Effort { kShort, kLong };
 
 // Z3. Any number of threads may ask.

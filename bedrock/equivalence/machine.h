@@ -24,6 +24,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/program.h"
+#include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/term.h"
 
 namespace bedrock {
@@ -130,13 +131,18 @@ class Oracle {
   Oracle &operator=(Oracle &&) = delete;
   virtual ~Oracle();
   // Whether `goal` holds wherever the facts of `path` do.
-  virtual absl::StatusOr<bool> Proves(const Path &path, TermRef goal) = 0;
+  virtual absl::StatusOr<Answer> AnswerTo(const Path &path, TermRef goal) = 0;
+  // The same, for who does without what is not proven.
+  absl::StatusOr<bool> Proves(const Path &path, TermRef goal);
   virtual bool IsPlace(Version version, const Function &function,
                        size_t block) = 0;
   // The new version does what the old one did not, and that may be undefined.
-  virtual void Owes(const Machine &machine, std::string_view what) = 0;
+  // `answer` is what the solver said of it.
+  virtual void Owes(const Machine &machine, std::string_view what,
+                    Answer answer) = 0;
   // Something that the specification says is not so.
-  virtual void Fails(const Machine &machine, std::string_view what) = 0;
+  virtual void Fails(const Machine &machine, std::string_view what,
+                     Answer answer) = 0;
   // Something that a program does, and that may be undefined for all that is
   // known here.
   virtual void TakesForGranted(const Machine &machine,

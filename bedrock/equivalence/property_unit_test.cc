@@ -22,6 +22,7 @@
 namespace bedrock {
 namespace {
 
+using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::HasSubstr;
 using ::testing::Not;
@@ -1153,6 +1154,73 @@ class NoSolver : public Solver {
     return Answer::kUnknown;
   }
 };
+
+// Finds what holds, and has no answer to what does not.
+class ProofsOnlySolver : public Solver {
+ public:
+  ProofsOnlySolver() : Solver(Z3_PATH) {}
+  absl::StatusOr<Answer> Ask(const std::string &question,
+                             Effort effort) override {
+    ASSIGN_OR_RETURN(Answer answer, Solver::Ask(question, effort));
+    return answer == Answer::kHolds ? answer : Answer::kUnknown;
+  }
+};
+
+// A property of `@f` that is false, and what the report says of it.
+struct Judged {
+  std::string_view spec;
+  std::string_view body;  // of @f
+  std::string_view failure;
+};
+
+class JudgedTest : public testing::TestWithParam<Judged> {};
+
+// Else a planted mistake that no solver judges looks as if it were found.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(JudgedTest, AFailureSaysWhetherTheSolverHadAnAnswer) {
+  std::string program = absl::StrCat(
+      "define void @takes(i64 %a) {\nentry:\n  ret void\n}\n"
+      "define i1 @is_small(i64 %a) {\nentry:\n"
+      "  %small = icmp ult i64 %a, 3\n  ret i1 %small\n}\n"
+      "define i1 @never(i64 %a) {\nentry:\n  ret i1 false\n}\n"
+      "define i1 @f(i64 %a) {\nentry:\n",
+      GetParam().body, "}\n");
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec(GetParam().spec));
+  constexpr std::string_view kNoAnswer = "(the solver has no answer)";
+  ProofsOnlySolver none;
+  ASSERT_OK_AND_ASSIGN(Report report, Prove(program, spec, none, {}));
+  EXPECT_THAT(FailuresOf(report),
+              AllOf(HasSubstr(GetParam().failure), HasSubstr(kNoAnswer)));
+  Solver real(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(report, Prove(program, spec, real, {}));
+  EXPECT_THAT(FailuresOf(report),
+              AllOf(HasSubstr(GetParam().failure), Not(HasSubstr(kNoAnswer))));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, JudgedTest,
+    testing::Values(Judged{"true f", "  %c = icmp ult i64 %a, 3\n  ret i1 %c\n",
+                           "the results differ"},
+                    Judged{"true f", "  %b = udiv i64 1, %a\n  ret i1 true\n",
+                           "may be undefined"},
+                    Judged{"true f\ntrusted takes\nrequires takes is_small",
+                           "  call void @takes(i64 %a)\n  ret i1 true\n",
+                           "takes is not called as the specification says"},
+                    Judged{"true f\nholds f is_small again",
+                           "  br label %again\nagain:\n"
+                           "  %n = phi i64 [ 0, %entry ], [ %m, %again ]\n"
+                           "  %m = add i64 %n, 1\n  %end = icmp eq i64 %n, %a\n"
+                           "  br i1 %end, label %done, label %again\n"
+                           "done:\n  ret i1 true\n",
+                           "is_small does not hold"},
+                    // Whether anything comes to the call is asked, too.
+                    Judged{"true f\ntrusted takes never",
+                           "  %c = icmp ult i64 %a, 3\n"
+                           "  br i1 %c, label %calls, label %end\ncalls:\n"
+                           "  call void @takes(i64 %a)\n  br label %end\n"
+                           "end:\n  ret i1 true\n",
+                           "what is trusted of takes can't all be true"}));
 
 // Else a contradiction that is found later on proves anything.
 TEST(PropertyTest, WhatIsAssumedHasToBeKnownToBePossible) {

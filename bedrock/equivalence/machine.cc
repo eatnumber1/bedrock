@@ -35,6 +35,7 @@
 #include "absl/strings/strip.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/program.h"
+#include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/term.h"
 #include "bedrock/status.h"
 
@@ -193,6 +194,11 @@ class UnsetFinder {
 }  // namespace
 
 Oracle::~Oracle() = default;
+
+absl::StatusOr<bool> Oracle::Proves(const Path &path, TermRef goal) {
+  ASSIGN_OR_RETURN(Answer answer, AnswerTo(path, goal));
+  return answer == Answer::kHolds;
+}
 
 Unset FindUnset(Terms &terms, TermRef term) {
   return UnsetFinder(terms).Find(term);
@@ -619,9 +625,9 @@ absl::Status Runner::MustBe(const Machine &machine, Path &path,
     oracle_.TakesForGranted(machine, what);
     return absl::OkStatus();
   }
-  ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, Known(condition)));
-  if (!holds) {
-    oracle_.Fails(machine, absl::StrCat("may be undefined: ", what));
+  ASSIGN_OR_RETURN(Answer answer, oracle_.AnswerTo(path, Known(condition)));
+  if (answer != Answer::kHolds) {
+    oracle_.Fails(machine, absl::StrCat("may be undefined: ", what), answer);
     // Said once, and not of all that comes after it.
     Assume(path, Known(condition), true);
   }
@@ -729,9 +735,10 @@ absl::Status Runner::Defined(Machine &machine, Path &path, std::string what,
   std::span<const std::vector<TermRef>> done;
   if (found != path.done.end()) done = found->second;
   if (absl::c_linear_search(done, operands)) return absl::OkStatus();
+  Answer answer = Answer::kFails;
   if (condition != nullptr) {
-    ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, Known(condition)));
-    if (holds) return absl::OkStatus();
+    ASSIGN_OR_RETURN(answer, oracle_.AnswerTo(path, Known(condition)));
+    if (answer == Answer::kHolds) return absl::OkStatus();
   }
   // The same as something that the old version did, if not written the same.
   for (const std::vector<TermRef> &others : done) {
@@ -744,16 +751,18 @@ absl::Status Runner::Defined(Machine &machine, Path &path, std::string what,
       same = terms_.Both(same, terms_.Equal(others[i], operands[i]));
     }
     if (IsFalse(same)) continue;
-    ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, same));
-    if (holds) return absl::OkStatus();
+    ASSIGN_OR_RETURN(Answer is_same, oracle_.AnswerTo(path, same));
+    answer = IfBothFail(answer, is_same);
+    if (answer == Answer::kHolds) return absl::OkStatus();
   }
   // Or on a way that no input takes.
-  ASSIGN_OR_RETURN(bool never, oracle_.Proves(path, terms_.Bool(false)));
-  if (never) return absl::OkStatus();
+  ASSIGN_OR_RETURN(Answer never, oracle_.AnswerTo(path, terms_.Bool(false)));
+  answer = IfBothFail(answer, never);
+  if (answer == Answer::kHolds) return absl::OkStatus();
   for (TermRef operand : operands) {
     absl::StrAppend(&what, " ", Text(operand));
   }
-  oracle_.Owes(machine, what);
+  oracle_.Owes(machine, what, answer);
   return absl::OkStatus();
 }
 
@@ -1530,29 +1539,32 @@ absl::Status Runner::KeepsLimits(const Machine &machine, Path &path) {
     const FieldMemory &memory = program_.fields()[field];
     if (memory.field.range.has_value()) {
       ASSIGN_OR_RETURN(
-          bool holds,
-          oracle_.Proves(path, IsWithin(value, *memory.field.range)));
-      if (!holds) {
+          Answer answer,
+          oracle_.AnswerTo(path, IsWithin(value, *memory.field.range)));
+      if (answer != Answer::kHolds) {
         oracle_.Fails(
             machine,
-            absl::StrCat(memory.name, " may leave its range: ", Text(value)));
+            absl::StrCat(memory.name, " may leave its range: ", Text(value)),
+            answer);
       }
     }
     if (!memory.field.extent.has_value() ||
         (IsConstant(value) && value->value == 0)) {
       continue;
     }
-    bool holds = false;
+    Answer answer = Answer::kFails;
     for (const auto &[address, size] : path.allocated) {
       if (address != value) continue;
       TermRef most = terms_.Constant(kAddress, *memory.field.extent);
       ASSIGN_OR_RETURN(
-          holds, oracle_.Proves(path, terms_.Not(terms_.Less(Op::kUnsignedLess,
-                                                             most, size))));
+          answer, oracle_.AnswerTo(path, terms_.Not(terms_.Less(
+                                             Op::kUnsignedLess, most, size))));
     }
-    if (!holds) {
-      oracle_.Fails(machine, absl::StrCat(memory.name,
-                                          " may point to more: ", Text(value)));
+    if (answer != Answer::kHolds) {
+      oracle_.Fails(
+          machine,
+          absl::StrCat(memory.name, " may point to more: ", Text(value)),
+          answer);
     }
   }
   return absl::OkStatus();
