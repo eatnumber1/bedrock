@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -846,6 +847,33 @@ TermRef Terms::PastElsewhere(TermRef memory, TermRef address) {
   return memory;
 }
 
+namespace {
+
+// Whether numbers of `size` bytes are the same or have no byte in common, where
+// one is `distance` bytes after the other. Addresses wrap at a power of 2.
+bool AreWholeElements(TermRef distance, uint64_t size) {
+  return distance->op == Op::kLinear && std::has_single_bit(size) &&
+         distance->value % size == 0 &&
+         absl::c_all_of(distance->coefficients, [&](uint64_t coefficient) {
+           return coefficient % size == 0;
+         });
+}
+
+// How many cells `memory` writes over the memory that it is made of, if that is
+// known.
+std::optional<uint64_t> LengthOf(TermRef memory) {
+  TermRef last = memory->arguments.back();
+  if (memory->op == Op::kStore) {
+    return CellOf(memory) == 0 ? static_cast<uint64_t>(last->width / kByte) : 1;
+  }
+  TermRef counted = memory->op == Op::kFill ? memory->arguments[2] : last;
+  if (!IsConstant(counted)) return std::nullopt;
+  return counted->value;
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(misc-no-recursion): it goes back by a store each time.
 TermRef Terms::Load(TermRef memory, TermRef address, int width) {
   bool is_bytes = CellOf(memory) == 0;
   uint64_t size = is_bytes ? static_cast<uint64_t>(width / kByte) : 1;
@@ -854,13 +882,15 @@ TermRef Terms::Load(TermRef memory, TermRef address, int width) {
        memory = PastElsewhere(memory, address)) {
     TermRef distance = Subtract(address, memory->arguments[1]);
     TermRef last = memory->arguments.back();
-    uint64_t length = 1;
-    if (memory->op == Op::kStore) {
-      if (is_bytes) length = static_cast<uint64_t>(last->width / kByte);
-    } else {
-      TermRef counted = memory->op == Op::kFill ? memory->arguments[2] : last;
-      if (!IsConstant(counted)) break;
-      length = counted->value;
+    std::optional<uint64_t> written = LengthOf(memory);
+    if (!written.has_value()) break;
+    uint64_t length = *written;
+    // Of an array on the stack: elsewhere, a condition for each store that may
+    // be the one is more than the solver needs.
+    if (is_bytes && memory->op == Op::kStore && length == size &&
+        VariableOf(address) != nullptr && AreWholeElements(distance, size)) {
+      return Choose(Equal(distance, Constant(kAddress, 0)), last,
+                    Load(memory->arguments[0], address, width));
     }
     if (!IsConstant(distance)) break;
     if (distance->value >= length) {
