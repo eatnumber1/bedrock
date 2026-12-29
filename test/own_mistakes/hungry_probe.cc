@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Has the kernel hold about 100 MiB for it, in sockets that nobody reads. Then
 // it works for ever, and says so after its first second.
+#include <sys/resource.h>
 #include <sys/socket.h>
 
 #include <array>
@@ -33,6 +34,11 @@ time_t SecondsWorked() {
 
 int main() {
   FillSockets();
+  rlimit work = {};
+  if (getrlimit(RLIMIT_CPU, &work) != 0 || work.rlim_max == RLIM_INFINITY) {
+    std::cout << "has no limit" << std::endl;
+    return 1;
+  }
   while (SecondsWorked() < 1) {
   }
   // The signal of that second comes before the next.
