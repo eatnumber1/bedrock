@@ -1053,6 +1053,11 @@ absl::Status FunctionCheck::BothWhere(std::span<const Assumed> predicates,
                    runner_.ArgumentsOf(before, *function));
   if (runner_.HasProperties() && !predicate.follows) {
     RETURN_IF_ERROR(AssumeHolds(before, *function, std::move(given), path));
+    if (predicates.size() == 1) {
+      // Anything would be proven of what can't be.
+      ASSIGN_OR_RETURN(bool never, Proves(path, terms_.Bool(false)));
+      if (never) Fail(at_, "what is assumed can't all be true");
+    }
     return BothWhere(predicates.subspan(1), before, now, std::move(path));
   }
   return runner_.Ask(
