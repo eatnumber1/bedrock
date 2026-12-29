@@ -142,6 +142,8 @@ class Program {
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return pointed_to_;
   }
+  // Those, what they call by name, what that calls, and so on.
+  absl::btree_set<std::string> CalledThroughPointers(Version version) const;
   // The allocator or releaser that `instruction` of `block` calls, through the
   // member that it has just read.
   const Allocator *absl_nullable FindAllocator(

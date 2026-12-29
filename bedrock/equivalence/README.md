@@ -69,7 +69,8 @@ holds largest so_far for.cond
 - What a caller has to promise is a `requires` line.
 - A function that this program can't read is a failure if the proof comes to a
   call of it. With `field` lines it is one, too, if the program gives its
-  address away and then calls something that may use it.
+  address away, or that of a function that comes to it, and then calls something
+  that may use it.
 - What is undefined is a failure: an overflow, a division by zero, a use past
   the end of a variable or after it has ended, a way, an address or a result
   that depends on what nothing set, and so on.
