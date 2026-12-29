@@ -52,6 +52,7 @@ class Finder {
     FindStatements();
     FindNumbers();
     FindLiterals();
+    FindFlags();
     absl::c_stable_sort(found_,
                         [](const SwitchedMistake &a, const SwitchedMistake &b) {
                           return a.start < b.start;
@@ -394,6 +395,40 @@ class Finder {
     }
   }
 
+  // Each of the macros that `|` joins, where nothing beside them binds more
+  // closely than `|`.
+  void FindFlags() {
+    static const absl::NoDestructor<RE2> kFlags(
+        R"((?:[(,|]|[^=!<>]=|\breturn\b)\s*)"
+        R"(([A-Z][A-Z0-9_]+(?:\s*\|\s*[A-Z][A-Z0-9_]+)+))"
+        R"(\s*(?:[),;}?:]|\|\|))");
+    static const absl::NoDestructor<RE2> kFlag(R"((\w+)\s*(?:\|\s*)?)");
+    std::string_view rest = code_;
+    std::string_view flags;
+    while (RE2::FindAndConsume(&rest, *kFlags, &flags)) {
+      Extent extent = ExtentOf(flags);
+      // The sign behind them may be the one before the next.
+      rest = std::string_view(code_).substr(extent.end);
+      // Not where a comment ends a line of it, as the switch repeats it on one
+      // line.
+      if (InConstant(extent.start) ||
+          text_.substr(extent.start, flags.size()) != flags) {
+        continue;
+      }
+      std::string_view last = flags;
+      std::string_view flag;
+      for (std::string_view left = flags; RE2::Consume(&left, *kFlag, &flag);
+           last = flag) {
+        Add(MistakeKind::kNoFlag, extent);
+        // With the sign behind it, or before the last one.
+        found_.back().gone_start =
+            left.empty() ? ExtentOf(last).end : ExtentOf(flag).start;
+        found_.back().gone_end =
+            left.empty() ? extent.end : ExtentOf(left).start;
+      }
+    }
+  }
+
   std::string_view text_;
   // The file with its comments and its literals blank.
   std::string code_;
@@ -555,7 +590,7 @@ std::string OtherBoundary(std::string_view comparison) {
   return other;
 }
 
-// The literal of `mistake` without its alternative.
+// The code of `mistake` without the alternative or the flag that is gone.
 std::string OneFewer(std::string_view file, const SwitchedMistake &mistake) {
   std::string fewer = absl::StrCat(
       file.substr(mistake.start, mistake.gone_start - mistake.start),
@@ -609,6 +644,7 @@ std::string Switched(std::string_view file, const SwitchedMistake &mistake,
     case MistakeKind::kOther:
       return absl::StrCat("(", on, " ? '\\1' : ", text, ")");
     case MistakeKind::kFewer:
+    case MistakeKind::kNoFlag:
       return absl::StrCat("(", on, " ? ", OneFewer(file, mistake), " : ", text,
                           ")");
     case MistakeKind::kOnce:
@@ -703,6 +739,8 @@ std::string Describe(std::string_view text, const SwitchedMistake &mistake) {
         return "is another character";
       case MistakeKind::kFewer:
         return "has one alternative less";
+      case MistakeKind::kNoFlag:
+        return "has one flag less";
       case MistakeKind::kOnce:
         return "stops after its first turn";
       case MistakeKind::kNotFirst:
