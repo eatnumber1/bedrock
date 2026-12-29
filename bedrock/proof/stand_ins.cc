@@ -14,6 +14,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "bedrock/status.h"
 #include "re2/re2.h"
 
@@ -54,6 +55,16 @@ absl::StatusOr<absl::btree_map<std::string_view, std::string_view>> StandInsOf(
 }
 
 }  // namespace
+
+absl::StatusOr<absl::btree_set<std::string>> FunctionsWithStandIn(
+    std::string_view module) {
+  ASSIGN_OR_RETURN(auto stand_ins, StandInsOf(module));
+  absl::btree_set<std::string> functions;
+  for (const auto &[name, other] : stand_ins) {
+    functions.emplace(absl::StripPrefix(name, "@"));
+  }
+  return functions;
+}
 
 absl::StatusOr<std::string> UseStandIns(std::string_view module,
                                         bool may_be_unused) {

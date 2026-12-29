@@ -11,6 +11,7 @@ promise.
 What such a proof does not say is in bedrock/promise.h.
 """
 
+load("@rules_cc//cc:defs.bzl", "cc_test")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cpp_toolchain", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -38,6 +39,7 @@ _PromisesInfo = provider(
     doc = "What the functions of a library promise.",
     fields = {
         "below": "depset of File, the stand-ins of the libraries it needs",
+        "own": "list of File, the stand-ins of its own functions",
         "proof": "list of File, the bitcode of the checks; empty without any",
         "vacuity": "the same, which is to find that all can be kept",
         "stand_ins": "depset of File, `below` and those of its own functions",
@@ -78,7 +80,7 @@ def _promises_impl(target, ctx):
         if _PromisesInfo in dep
     ])
     if ctx.attr._promise.label not in [dep.label for dep in deps]:
-        return [_PromisesInfo(proof = [], vacuity = [], below = below, stand_ins = below)]
+        return [_PromisesInfo(proof = [], vacuity = [], own = [], below = below, stand_ins = below)]
     headers = [
         header
         for header in ctx.rule.files.hdrs
@@ -103,6 +105,13 @@ def _promises_impl(target, ctx):
         outputs = [source],
         mnemonic = "PromiseCode",
     )
+    own = _compile(
+        target,
+        ctx,
+        source,
+        "stand_ins",
+        ["BEDROCK_PROOF", "BEDROCK_STAND_INS"],
+    )
     return [_PromisesInfo(
         proof = _compile(target, ctx, source, "promises", ["BEDROCK_PROOF"]),
         vacuity = _compile(
@@ -112,17 +121,9 @@ def _promises_impl(target, ctx):
             "vacuity",
             ["BEDROCK_PROOF", "VACUITY"],
         ),
+        own = own,
         below = below,
-        stand_ins = depset(
-            _compile(
-                target,
-                ctx,
-                source,
-                "stand_ins",
-                ["BEDROCK_PROOF", "BEDROCK_STAND_INS"],
-            ),
-            transitive = [below],
-        ),
+        stand_ins = depset(own, transitive = [below]),
     )]
 
 _promises = aspect(
@@ -216,6 +217,74 @@ _promises_bitcode = rule(
     },
 )
 
+def _as_text(ctx, bitcode):
+    text = ctx.actions.declare_file("%s_%s.ll" % (ctx.label.name, bitcode.basename))
+    ctx.actions.run(
+        executable = ctx.executable._dis,
+        arguments = [bitcode.path, "-o", text.path],
+        inputs = [bitcode],
+        tools = [ctx.attr._dis_files[DefaultInfo].files],
+        outputs = [text],
+        mnemonic = "BitcodeText",
+    )
+    return text
+
+def _list_impl(ctx):
+    library = ctx.attr.library[0]
+    [stand_ins] = library[_PromisesInfo].own
+    stand_ins = _as_text(ctx, stand_ins)
+    own = [_as_text(ctx, file) for file in own_objects([library])]
+    out = ctx.actions.declare_file(ctx.label.name + ".txt")
+    ctx.actions.run(
+        executable = ctx.executable._list,
+        arguments = [
+            "--stand_ins=" + stand_ins.path,
+            "--output=" + out.path,
+        ] + [file.path for file in own],
+        inputs = own + [stand_ins],
+        outputs = [out],
+        mnemonic = "PromiseList",
+    )
+    return [DefaultInfo(
+        files = depset([out]),
+        runfiles = ctx.runfiles([out]),
+    )]
+
+_promise_list = rule(
+    implementation = _list_impl,
+    attrs = {
+        # For bitcode_transition.
+        "asserts": attr.bool(default = True),
+        "flags": attr.string_list(),
+        "library": attr.label(
+            providers = [CcInfo],
+            aspects = [_promises],
+            cfg = bitcode_transition,
+        ),
+        "not_inlined": attr.string_list(default = ERRNOS_NOT_INLINED),
+        "_allowlist_function_transition": attr.label(
+            default = (
+                "@bazel_tools//tools/allowlists/function_transition_allowlist"
+            ),
+        ),
+        "_dis": attr.label(
+            default = str(Label("@llvm_release//:bin/llvm-dis")),
+            executable = True,
+            cfg = "exec",
+            allow_single_file = True,
+        ),
+        "_dis_files": attr.label(
+            default = str(Label("@llvm_release//:llvm-dis")),
+            cfg = "exec",
+        ),
+        "_list": attr.label(
+            default = "//bedrock/proof:promise_list",
+            executable = True,
+            cfg = "exec",
+        ),
+    },
+)
+
 def _package_label(name):
     return str(Label("//bedrock/proof:" + name))
 
@@ -247,7 +316,7 @@ def promises_run(name, library, check):
         entry = "proof_promises",
     )
 
-def promises_here(replaced = {}):
+def promises_here(replaced = {}, no_promise = {}):
     """The proof LIBRARY_promises_test of each cc_library above with a promise.
 
     LIBRARY_promises_sometimes_test is green only if all of its functions can
@@ -258,10 +327,15 @@ def promises_here(replaced = {}):
     that `replaced` has for LIBRARY. Look at each: a function that decides by
     what such a one gives is proved of the stub's answer.
 
+    LIBRARY_promises_list_test compares the functions of LIBRARY that have no
+    promise, and so no proof, with the list of symbols that `no_promise` has for
+    it. A function in line in a header, or a template, is not among them.
+
     Put it after the libraries in a BUILD file: it reads the targets so far.
     """
     promise = Label("//bedrock:promise")
     left = dict(replaced)
+    unproved = dict(no_promise)
     for library in native.existing_rules().values():
         if library["kind"] in ["cc_binary", "cc_test"]:
             continue
@@ -299,6 +373,25 @@ def promises_here(replaced = {}):
             left.pop(library["name"], []),
             _MAY_BE_REPLACED,
         )
-    if left:
-        fail("no library with a promise above: %s; fix: take it out" %
-             ", ".join(left.keys()))
+        _promise_list(
+            name = name + "_list",
+            testonly = True,
+            library = ":" + library["name"],
+            target_compatible_with = HOST_ONLY_COMPATIBLE,
+        )
+        cc_test(
+            name = name + "_list_test",
+            size = "small",
+            timeout = "short",
+            data = [":" + name + "_list"],
+            env = {
+                "LIST": "$(rootpath :%s_list)" % name,
+                "NO_PROMISE": " ".join(unproved.pop(library["name"], [])),
+            },
+            deps = [_package_label("promise_list_test_lib")],
+            target_compatible_with = HOST_ONLY_COMPATIBLE,
+        )
+    for names in [left, unproved]:
+        if names:
+            fail("no library with a promise above: %s; fix: take it out" %
+                 ", ".join(names.keys()))

@@ -463,7 +463,8 @@ Behind it, today's engines keep working until ours can replace them.
    its callers and as a check in a test, with the list of what is proved and
    trusted. It runs on crux.
 2. **An aspect over `cc_library`** (begun: `bedrock/proof/promises.bzl`, one
-   proof for each library with a stated property; not yet the kernel, the list
+   proof for each library with a stated property, and a test that refuses a
+   function of it with none, unless the BUILD file names it; not yet the kernel
    or an output for each function). It follows each library and what the library
    depends on, so nobody writes or forgets a second target. For each source file
    it finds the functions with a stated property, makes a stand-in of each from

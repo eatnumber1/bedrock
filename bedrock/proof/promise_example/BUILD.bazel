@@ -25,7 +25,12 @@ cc_library(
 )
 
 # The rest cannot all be proved.
-promises_here()
+promises_here(
+    no_promise = {
+        # To show that one is found.
+        "nearer": ["_ZN7bedrock8UnprovedEi"],
+    },
+)
 
 cc_library(
     name = "impossible",

@@ -16,6 +16,7 @@ namespace {
 
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 
 TEST(UseStandInsTest, EachUseIsOfTheStandIn) {
@@ -73,6 +74,16 @@ TEST(UseStandInsTest, NamesThatItCannotReadAreAnError) {
   EXPECT_THAT(UseStandIns(kModule, /*may_be_unused=*/true),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("1 StandInFor, of which 0")));
+  EXPECT_THAT(FunctionsWithStandIn(kModule),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(FunctionsWithStandInTest, AreNamedAsTheirSymbols) {
+  EXPECT_THAT(
+      FunctionsWithStandIn(
+          "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n "
+          "{ ptr @_Z1fi, ptr @g }, align 8\n"),
+      IsOkAndHolds(ElementsAre("_Z1fi")));
 }
 
 }  // namespace
