@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A pool that the system refuses threads, or the CPUs of its callers.
 //
-// No proof, and none tried: crux runs one thread. formal/blocking_pool.tla has
+// No proof, and none tried: crux runs one thread. bedrock/state_machine/pool_machine.h has
 // the refusals of threads in every order.
 #include <sched.h>
 #include <sys/types.h>

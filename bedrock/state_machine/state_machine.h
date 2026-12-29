@@ -23,6 +23,7 @@
 #include "absl/status/statusor.h"
 #include "absl/types/span.h"
 #include "bedrock/state_machine/state_graph.h"
+#include "bedrock/state_machine/tla.h"
 #include "bedrock/status.h"
 
 namespace bedrock {
@@ -100,6 +101,33 @@ class ReachedStates {
   }
 
   size_t size() const { return states_.size(); }
+
+  // All of it, and `claims`, in TLA+.
+  TlaModule Tla(std::string_view name,
+                const MachineClaims<State> &claims) const {
+    std::vector<TlaClaim> tla;
+    tla.reserve(claims.always.size() + claims.leads_to.size() +
+                claims.settles.size());
+    for (const auto &claim : claims.always) {
+      tla.push_back({.kind = TlaClaim::Kind::kAlways,
+                     .name = claim.name,
+                     .first = {},
+                     .then = Where(claim.holds, true)});
+    }
+    for (const auto &claim : claims.leads_to) {
+      tla.push_back({.kind = TlaClaim::Kind::kLeadsTo,
+                     .name = claim.name,
+                     .first = Where(claim.from, true),
+                     .then = Where(claim.to, true)});
+    }
+    for (const auto &claim : claims.settles) {
+      tla.push_back({.kind = TlaClaim::Kind::kSettles,
+                     .name = claim.name,
+                     .first = Where(claim.given, true),
+                     .then = Where(claim.holds, true)});
+    }
+    return TlaOf(name, graph_, tla);
+  }
 
   // Whether `claim` holds, and is about some state.
   absl::Status Check(const MachineClaims<State>::LeadsTo &claim) const {
@@ -185,6 +213,19 @@ absl::StatusOr<size_t> CheckMachine(const Machine &machine,
     RETURN_IF_ERROR(reached.Check(claim));
   }
   return reached.size();
+}
+
+// The states and `claims` of `machine` as the TLA+ module `name`, for TLC to
+// judge. The arguments are CheckMachine's.
+template <typename Machine, typename State = Machine::State>
+absl::StatusOr<TlaModule> MachineTla(std::string_view name,
+                                     const Machine &machine,
+                                     std::type_identity_t<State> start,
+                                     const MachineClaims<State> &claims,
+                                     size_t most) {
+  ReachedStates<State> reached;
+  RETURN_IF_ERROR(reached.Reach(machine, std::move(start), {}, most));
+  return reached.Tla(name, claims);
 }
 
 }  // namespace bedrock

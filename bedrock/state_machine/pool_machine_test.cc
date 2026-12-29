@@ -39,14 +39,7 @@ constexpr PoolMachine::Options kRefused = {
     .may_refuse = true, .may_withdraw = true, .may_end = true};
 constexpr PoolMachine::Options kShrinks = {.time_passes = true};
 
-struct Run {
-  std::string_view name;
-  PoolMachine::Options options;
-  // As many as TLC finds for formal/blocking_pool.tla.
-  size_t states;
-};
-
-class PoolMachineRuns : public ::testing::TestWithParam<Run> {};
+class PoolMachineRuns : public ::testing::TestWithParam<PoolRun> {};
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(PoolMachineRuns, HoldsInAsManyStatesAsTheModelHas) {
@@ -56,12 +49,11 @@ TEST_P(PoolMachineRuns, HoldsInAsManyStatesAsTheModelHas) {
               IsOkAndHolds(GetParam().states));
 }
 
+// The last run has a mistake.
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
-INSTANTIATE_TEST_SUITE_P(All, PoolMachineRuns,
-                         ::testing::Values(Run{"Dependent", kDependent, 20517},
-                                           Run{"Refused", kRefused, 39211},
-                                           Run{"Shrinks", kShrinks, 9755}),
-                         CaseName());
+INSTANTIATE_TEST_SUITE_P(
+    All, PoolMachineRuns,
+    ::testing::ValuesIn(PoolRuns().first(PoolRuns().size() - 1)), CaseName());
 
 struct Broken {
   std::string_view name;
@@ -88,22 +80,23 @@ using Mistake = PoolMachine::Mistake;
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     All, PoolMachineMistakes,
-    ::testing::Values(Broken{"AllMayTimeOut", "ThreadOnItsWay",
-                             Mistake::kAllMayTimeOut, kDependent},
-                      Broken{"CountNoWokenThread", "FewThreads",
-                             Mistake::kCountNoWokenThread, kDependent},
-                      Broken{"EndWithWork", "ThreadOnItsWay",
-                             Mistake::kEndWithWork, kDependent},
-                      Broken{"EndWithoutAHandle", "JoinsKnown",
-                             Mistake::kEndWithoutAHandle, kDependent},
-                      Broken{"ForgetARefusal", "ComingRight",
-                             Mistake::kForgetARefusal, kRefused},
-                      Broken{"StartAfterTheCall", "ThreadOnItsWay",
-                             Mistake::kStartAfterTheCall, kDependent},
-                      Broken{"StartNone", "ThreadOnItsWay", Mistake::kStartNone,
-                             kDependent},
-                      Broken{"WakeNobody", "ThreadOnItsWay",
-                             Mistake::kWakeNobody, kDependent}),
+    ::testing::Values(
+        Broken{"AllMayTimeOut", "ThreadOnItsWay", Mistake::kAllMayTimeOut,
+               kDependent},
+        Broken{"CountNoWokenThread", "FewThreads", Mistake::kCountNoWokenThread,
+               kDependent},
+        Broken{"EndWithWork", "ThreadOnItsWay", Mistake::kEndWithWork,
+               kDependent},
+        Broken{"EndWithoutAHandle", "JoinsKnown", Mistake::kEndWithoutAHandle,
+               kDependent},
+        Broken{"ForgetARefusal", "ComingRight", Mistake::kForgetARefusal,
+               kRefused},
+        Broken{"NoTimePasses", "Shrinks", Mistake::kNoTimePasses, kShrinks},
+        Broken{"StartAfterTheCall", "ThreadOnItsWay",
+               Mistake::kStartAfterTheCall, kDependent},
+        Broken{"StartNone", "ThreadOnItsWay", Mistake::kStartNone, kDependent},
+        Broken{"WakeNobody", "ThreadOnItsWay", Mistake::kWakeNobody,
+               kDependent}),
     CaseName());
 
 using At = PoolMachine::At;
@@ -152,8 +145,7 @@ INSTANTIATE_TEST_SUITE_P(
     All, PoolMachineClaimsAboutTheEnd,
     ::testing::Values(
         WhatIsNotDone{"AWork", "EveryWorkRuns", "Awake", kShrinks},
-        WhatIsNotDone{"TheLastJoin", "EndEnds", "JoinLast", kDependent},
-        WhatIsNotDone{"TheTimeOuts", "Shrinks", "TimeOut", kShrinks}),
+        WhatIsNotDone{"TheLastJoin", "EndEnds", "JoinLast", kDependent}),
     CaseName());
 
 // Which claims about each state do not hold in `state`.

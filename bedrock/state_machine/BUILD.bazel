@@ -1,15 +1,21 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # State machines in C++, and what holds of them whatever the order of their
 # steps: README.md.
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//third_party/tlaplus:tlc.bzl", "tlc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
 cc_library(
     name = "state_machine",
-    srcs = ["state_graph.cc"],
+    srcs = [
+        "state_graph.cc",
+        "tla.cc",
+    ],
     hdrs = [
         "state_graph.h",
         "state_machine.h",
+        "tla.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -53,7 +59,7 @@ cc_test(
     ],
 )
 
-# The threads of a BlockingPool: //formal has the same model in TLA+.
+# The threads of a BlockingPool. formal/README.md says what is modelled.
 cc_library(
     name = "pool_machine",
     testonly = True,
@@ -63,6 +69,7 @@ cc_library(
         ":state_machine",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:inlined_vector",
+        "@absl//absl/types:span",
     ],
 )
 
@@ -78,6 +85,84 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "pool_machine_tla",
+    testonly = True,
+    srcs = ["pool_machine_tla_main.cc"],
+    deps = [
+        ":pool_machine",
+        ":state_machine",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "//bedrock/proof:named_arguments",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# What TLC says of the same states and claims: PoolRuns' names, and the
+# violation that it has to find.
+POOL_RUNS = {
+    "pool_dependent": "",
+    # That it can find a claim about the end that does not hold.
+    "pool_no_time": "Temporal properties were violated.",
+    "pool_refused": "",
+    "pool_shrinks": "",
+}
+
+[
+    run_binary(
+        name = run + "_tla",
+        testonly = True,
+        outs = [
+            run + ".tla",
+            run + ".cfg",
+        ],
+        args = [
+            "--run=" + run,
+            "--module=$(execpath %s.tla)" % run,
+            "--config=$(execpath %s.cfg)" % run,
+        ],
+        tool = ":pool_machine_tla",
+    )
+    for run in POOL_RUNS
+]
+
+[
+    tlc_test(
+        name = run + "_test",
+        size = "medium",
+        timeout = "moderate",
+        config = run + ".cfg",
+        expect_violation = violation,
+        resources = "default",
+        spec = run + ".tla",
+    )
+    for run, violation in POOL_RUNS.items()
+]
+
+cc_test(
+    name = "tla_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tla_test.cc"],
+    data = [":pool_machine_tla"],
+    env = {"POOL_MACHINE_TLA": "$(rootpath :pool_machine_tla)"},
+    deps = [
+        ":state_machine",
+        "//bedrock:environment",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

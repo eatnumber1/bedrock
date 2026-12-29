@@ -2,6 +2,7 @@
 #include "bedrock/state_machine/pool_machine.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/types/span.h"
 #include "bedrock/state_machine/state_machine.h"
 
 namespace bedrock {
@@ -352,9 +354,10 @@ void PoolMachine::AddTimeOut(const State &state, uint8_t thread,
   if (state.idle.size() == 1 && options_.mistake != Mistake::kAllMayTimeOut) {
     return;
   }
-  State &next =
-      Add(steps, state, "TimeOut", thread,
-          options_.time_passes ? std::optional<size_t>(kTimeOutDuties + thread)
+  bool in_the_end =
+      options_.time_passes && options_.mistake != Mistake::kNoTimePasses;
+  State &next = Add(steps, state, "TimeOut", thread,
+                    in_the_end ? std::optional<size_t>(kTimeOutDuties + thread)
                                : std::nullopt);
   Remove(next.idle, thread);
   next.at[thread] = At::kLeaves;
@@ -441,6 +444,36 @@ MachineClaims<State> PoolMachine::Claims() const {
         {.name = "Shrinks", .given = NoWorkIsLeft, .holds = OneIsLeft});
   }
   return claims;
+}
+
+absl::Span<const PoolRun> PoolRuns() {
+  // The numbers are those that TLC found for the TLA+ model of the pool that
+  // was written by hand, before this one took its place. They say so only of
+  // the machine as it was then: TLC judges the graph that this machine makes,
+  // not its steps, so a number that changes has nothing independent behind it.
+  static constexpr auto kRuns = std::to_array<PoolRun>({
+      // Calls that wait for one another, as those for a lock wait for the
+      // unlock.
+      {.name = "pool_dependent",
+       .options = {.wait_for_last = true,
+                   .may_withdraw = true,
+                   .may_end = true},
+       .states = 20517},
+      // A system that may refuse each thread after the first, or its umask.
+      {.name = "pool_refused",
+       .options = {.may_refuse = true, .may_withdraw = true, .may_end = true},
+       .states = 39211},
+      // Time that passes.
+      {.name = "pool_shrinks",
+       .options = {.time_passes = true},
+       .states = 9755},
+      // That TLC can find a claim about the end that does not hold.
+      {.name = "pool_no_time",
+       .options = {.time_passes = true,
+                   .mistake = PoolMachine::Mistake::kNoTimePasses},
+       .states = 9755},
+  });
+  return kRuns;
 }
 
 }  // namespace bedrock

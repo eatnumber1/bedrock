@@ -148,7 +148,7 @@ SeeNoneRuns ==
 (* What a thread of the pool does, in Run.                                  *)
 
 \* The pool takes all that it is given in the end (EveryWorkRuns in
-\* blocking_pool.tla).  Where the system refuses it threads, that is so because
+\* pool_machine.h).  Where the system refuses it threads, that is so because
 \* a thread gives the next task to the pool and returns (HandOn).
 Begin(t) ==
   /\ task[t] = "given"

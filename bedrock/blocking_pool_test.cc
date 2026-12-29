@@ -2,7 +2,7 @@
 // Runs the pool with real threads.
 //
 // No proof, and none tried: crux runs one thread, and has no kernel that
-// chooses a CPU. The model in formal/blocking_pool.tla has every order of the
+// chooses a CPU. The model in bedrock/state_machine/pool_machine.h has every order of the
 // steps, but not the code, and bedrock/list_proof/intrusive_list_test.cc proves
 // the list alone.
 #include "bedrock/blocking_pool.h"

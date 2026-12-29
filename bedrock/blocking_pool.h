@@ -6,9 +6,9 @@
 //   BlockingPool::Work work([&] { ... a call that may block ... });
 //   pool->Submit(work);
 //
-// blocking_pool.md has the design and its reasons, and formal/blocking_pool.tla
-// a model of the threads: who changes when one starts, sleeps, is woken or ends
-// changes the model too.
+// blocking_pool.md has the design and its reasons, and
+// state_machine/pool_machine.h a model of the threads: who changes when one
+// starts, sleeps, is woken or ends changes the model too.
 #ifndef BEDROCK_BLOCKING_POOL_H_
 #define BEDROCK_BLOCKING_POOL_H_
 

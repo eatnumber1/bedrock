@@ -28,7 +28,10 @@ reached that it is about.
 - The machine is finite: a few threads, a few works. It says nothing of more.
 - That the machine does what the code does. A step may call the code itself
   where that is a function of the state.
-- That `operator==` of the state compares every member. Two states that differ in
-  another one would be taken for one, and what comes after it is not looked at.
-- `CheckMachine`. For a machine that [formal](/formal/README.md) has too, the
-  number of states is compared with TLC's.
+- That `operator==` of the state compares every member. Two states that differ
+  in another one would be taken for one, and what comes after it is not looked
+  at.
+- TLC, or `CheckMachine`. `MachineTla` writes the states, the steps and where
+  each claim's parts hold as TLA+ ([tla.h](tla.h)), and TLC judges the claims
+  again. `CheckMachine` is there for speed, and for the tests that a claim can
+  fail. What both use is the search for the states that can be reached.

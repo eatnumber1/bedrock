@@ -6,13 +6,12 @@ state. A test that runs the code sees some of those orders.
 
 | Model | What it covers |
 | --- | --- |
-| [blocking_pool.tla](blocking_pool.tla) | When a thread of a [BlockingPool](/bedrock/blocking_pool.md) starts, sleeps, is woken and ends. [MCblocking_pool.tla](MCblocking_pool.tla) has the values for its constants |
+| [pool_machine.h](/bedrock/state_machine/pool_machine.h) | When a thread of a [BlockingPool](/bedrock/blocking_pool.md) starts, sleeps, is woken and ends |
 | [compute_queue.tla](compute_queue.tla) | When a task of a [ComputeQueue](/bedrock/compute_queue.h) starts, runs, is withdrawn and gives its room back. [MCcompute_queue.tla](MCcompute_queue.tla) has the values for its constants |
 
-[pool_machine.h](/bedrock/state_machine/pool_machine.h) is the pool's model in
-C++, for [CheckMachine](/bedrock/state_machine/README.md). Its test asks for the
-same claims, the same mistakes and as many states as TLC finds. A change of the
-one is a change of the other, until TLA+ is made from the C++.
+The pool's model is [a state machine in C++](/bedrock/state_machine/README.md).
+`CheckMachine` goes through it, and TLC judges the same states and claims, which
+the C++ writes as TLA+. The compute queue's is TLA+ written by hand.
 
 Each step names the function that it stands for. Who changes such a function
 changes the model in the same commit: nothing compares the two.
@@ -30,13 +29,14 @@ explains TLA+ in five minutes.
 | `Shrinks` | Once no more work comes, one thread is left. Only this depends on the time |
 | `EndEnds` | The destructor returns, once the calls do |
 | `AllJoined`, `JoinsKnown` | Then each thread has been joined, by one that knew it |
-| `ComingRight`, `TypeOK`, `NamesEnough` | The pool's count of the threads on their way is right, and so is the model itself |
+| `ComingRight`, `CountRight`, `IdleRight`, `NamesEnough` | The pool's counts of its threads and of those on their way are right, and so is the model itself |
 
-| Configuration | What it is for |
+| Run | What it is for |
 | --- | --- |
 | `pool_dependent` | Calls that wait for one another, as those for a lock wait for the unlock |
 | `pool_refused` | A system that may refuse each thread after the first, or its umask |
 | `pool_shrinks` | Time that passes |
+| `pool_no_time` | Shows that TLC finds a claim about the end that does not hold |
 
 ## What has to hold of the compute queue
 
@@ -56,7 +56,9 @@ explains TLA+ in five minutes.
 
 A model that finds nothing may be one that cannot. So it has mistakes that it is
 given one at a time, by the constant `Mistake`, and a test that TLC finds each.
-[BUILD.bazel](BUILD.bazel) lists them.
+[BUILD.bazel](BUILD.bazel) lists the compute queue's, and
+[pool_machine_test.cc](/bedrock/state_machine/pool_machine_test.cc) the pool's,
+where `CheckMachine` finds each.
 
 ## What is not modelled
 
@@ -74,11 +76,11 @@ given one at a time, by the constant `Mistake`, and a test that TLC finds each.
 
 ## Running them
 
-`bazel test //formal/...` runs all. The log of a test has TLC's output, with the
+`bazel test //formal/... //bedrock/state_machine/...` runs all. The log of a test has TLC's output, with the
 steps that lead to a violation. To try something by hand, with a Java and
 [tla2tools.jar](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4), in a
 copy of this directory:
 
 ```sh
-java -jar tla2tools.jar -config pool_refused.cfg MCblocking_pool
+java -jar tla2tools.jar -config compute_mixed.cfg MCcompute_queue
 ```
