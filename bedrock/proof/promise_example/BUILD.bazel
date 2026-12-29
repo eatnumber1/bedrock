@@ -26,6 +26,9 @@ cc_library(
 
 # The rest cannot all be proved.
 promises_here(
+    globals = {
+        "nearer": {"_ZN7bedrock13calls_countedE": "to show that one is found"},
+    },
     no_promise = {
         "nearer": {"_ZN7bedrock8UnprovedEi": "to show that one is found"},
     },

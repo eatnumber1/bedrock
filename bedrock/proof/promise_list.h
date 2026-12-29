@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "absl/container/btree_set.h"
+#include "absl/status/statusor.h"
 
 namespace bedrock {
 
@@ -14,10 +15,26 @@ namespace bedrock {
 // them.
 absl::btree_set<std::string> FunctionsDefinedIn(std::string_view module);
 
-// One line for each function of either: "proved SYMBOL" if it is `promised`,
-// and "no promise SYMBOL" if it is `defined` alone.
-std::string PromiseList(const absl::btree_set<std::string> &defined,
-                        const absl::btree_set<std::string> &promised);
+// The symbols of the variables, not constant ones, that the function `entry`
+// may read or change: those that its text in `module` (llvm-dis) names, or the
+// text of what it names, and so on. An error if `module` does not define it.
+// Not those of Abseil, of libc++, of the C library and of the stubs
+// (`proof_...`), which are taken to do no harm.
+absl::StatusOr<absl::btree_set<std::string>> GlobalsReachedFrom(
+    std::string_view entry, std::string_view module);
+
+struct Promises {
+  // The library's functions, and those of its functions that have a promise.
+  absl::btree_set<std::string> defined;
+  absl::btree_set<std::string> promised;
+  // What GlobalsReachedFrom gives for the proof of `promised`: clang may have
+  // put one of them in line there, and left it out.
+  absl::btree_set<std::string> globals;
+};
+
+// One line for each: "proved SYMBOL" for a function that is `promised`, "no
+// promise SYMBOL" for one that is `defined` alone, and "global SYMBOL".
+std::string PromiseList(const Promises &promises);
 
 }  // namespace bedrock
 

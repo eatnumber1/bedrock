@@ -22,6 +22,9 @@ load(":log_stubs.bzl", "LOG_STUBS")
 load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "EVERY_PROOF_STUBS", "replaced_names_test")
 load(":verdict_test.bzl", "verdict_test")
 
+# The function of promised.h's checks at which crux begins.
+_ENTRY = "proof_promises"
+
 # What the stubs of these proofs may replace, beside stubs_replaced_names.txt:
 # the log, and the code, the errno and the text of a status, for which
 # errno_stubs.cc has others that keep the first two.
@@ -233,15 +236,18 @@ def _list_impl(ctx):
     library = ctx.attr.library[0]
     [stand_ins] = library[_PromisesInfo].own
     stand_ins = _as_text(ctx, stand_ins)
+    module = _as_text(ctx, ctx.file.module)
     own = [_as_text(ctx, file) for file in own_objects([library])]
     out = ctx.actions.declare_file(ctx.label.name + ".txt")
     ctx.actions.run(
         executable = ctx.executable._list,
         arguments = [
             "--stand_ins=" + stand_ins.path,
+            "--module=" + module.path,
+            "--entry=" + _ENTRY,
             "--output=" + out.path,
         ] + [file.path for file in own],
-        inputs = own + [stand_ins],
+        inputs = own + [stand_ins, module],
         outputs = [out],
         mnemonic = "PromiseList",
     )
@@ -261,6 +267,7 @@ _promise_list = rule(
             aspects = [_promises],
             cfg = bitcode_transition,
         ),
+        "module": attr.label(allow_single_file = True),
         "not_inlined": attr.string_list(default = ERRNOS_NOT_INLINED),
         "_allowlist_function_transition": attr.label(
             default = (
@@ -313,10 +320,10 @@ def promises_run(name, library, check):
         name + "_crux",
         ":" + name + "_module",
         strategy = "always-merge",
-        entry = "proof_promises",
+        entry = _ENTRY,
     )
 
-def promises_here(replaced = {}, no_promise = {}):
+def promises_here(replaced = {}, no_promise = {}, globals = {}):
     """The proof LIBRARY_promises_test of each cc_library above with a promise.
 
     LIBRARY_promises_sometimes_test is green only if all of its functions can
@@ -331,18 +338,21 @@ def promises_here(replaced = {}, no_promise = {}):
     promise, and so no proof, with those that `no_promise` has for it, each with
     the reason: {LIBRARY: {SYMBOL: REASON}}. A function in line in a header, a
     template, a weak one, and one that only its own file sees (static, or in an
-    unnamed namespace) are not among them.
+    unnamed namespace) are not among them. The same test compares the variables
+    that a proved function may read or change with those of `globals`, of the
+    same form: a variable has its first value in the proof, and no caller's
+    proof sees a change of it. Not those of a function that a stub replaces.
 
     Put it after the libraries in a BUILD file: it reads the targets so far.
     """
     promise = Label("//bedrock:promise")
     left = dict(replaced)
     unproved = dict(no_promise)
-    for library, reasons in no_promise.items():
+    may_use = dict(globals)
+    for library, reasons in no_promise.items() + globals.items():
         for symbol, reason in reasons.items():
             if not reason:
-                fail("%s: no reason why %s promises nothing; fix: write it" %
-                     (library, symbol))
+                fail("%s: no reason for %s; fix: write it" % (library, symbol))
     for library in native.existing_rules().values():
         if library["kind"] in ["cc_binary", "cc_test"]:
             continue
@@ -384,6 +394,7 @@ def promises_here(replaced = {}, no_promise = {}):
             name = name + "_list",
             testonly = True,
             library = ":" + library["name"],
+            module = ":" + name + "_module",
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
         cc_test(
@@ -392,13 +403,14 @@ def promises_here(replaced = {}, no_promise = {}):
             timeout = "short",
             data = [":" + name + "_list"],
             env = {
+                "GLOBALS": " ".join(may_use.pop(library["name"], {}).keys()),
                 "LIST": "$(rootpath :%s_list)" % name,
                 "NO_PROMISE": " ".join(unproved.pop(library["name"], {}).keys()),
             },
             deps = [_package_label("promise_list_test_lib")],
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
-    for names in [left, unproved]:
+    for names in [left, unproved, may_use]:
         if names:
             fail("no library with a promise above: %s; fix: take it out" %
                  ", ".join(names.keys()))

@@ -482,8 +482,10 @@ cc_library(
     srcs = ["promise_list.cc"],
     hdrs = ["promise_list.h"],
     deps = [
+        "//bedrock:status",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@re2",
     ],
@@ -522,6 +524,7 @@ cc_test(
         "//bedrock:subprocess",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest",

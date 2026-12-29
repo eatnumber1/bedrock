@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Writes the list of a library's functions (promise_list.h) to --output. The
-// arguments are the bitcode of its files as text (llvm-dis), and --stand_ins is
-// that of the stand-ins of its promises.
+// arguments are the bitcode of its files as text (llvm-dis), --stand_ins is
+// that of the stand-ins of its promises, and --module that of the whole proof,
+// which begins at the function --entry.
 #include <cstddef>
 #include <span>
 #include <string>
 #include <vector>
 
 #include "absl/base/nullability.h"
-#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_format.h"
@@ -22,19 +22,25 @@
 namespace {
 
 absl::Status Run(std::span<const std::string> args) {
-  ASSIGN_OR_RETURN(bedrock::NamedArguments arguments,
-                   bedrock::ParseNamedArguments(args, {"output", "stand_ins"}));
-  absl::btree_set<std::string> defined;
+  ASSIGN_OR_RETURN(
+      bedrock::NamedArguments arguments,
+      bedrock::ParseNamedArguments(args,
+                                   {"output", "stand_ins", "module", "entry"}));
+  bedrock::Promises promises;
   for (const std::string &file : arguments.rest) {
-    ASSIGN_OR_RETURN(std::string module, bedrock::ReadFileToString(file));
-    defined.merge(bedrock::FunctionsDefinedIn(module));
+    ASSIGN_OR_RETURN(std::string own, bedrock::ReadFileToString(file));
+    promises.defined.merge(bedrock::FunctionsDefinedIn(own));
   }
   ASSIGN_OR_RETURN(std::string stand_ins,
                    bedrock::ReadFileToString(arguments.Get("stand_ins")));
-  ASSIGN_OR_RETURN(absl::btree_set<std::string> promised,
-                   bedrock::FunctionsWithStandIn(stand_ins));
+  ASSIGN_OR_RETURN(promises.promised, bedrock::FunctionsWithStandIn(stand_ins));
+  ASSIGN_OR_RETURN(std::string module,
+                   bedrock::ReadFileToString(arguments.Get("module")));
+  ASSIGN_OR_RETURN(
+      promises.globals,
+      bedrock::GlobalsReachedFrom(arguments.Get("entry"), module));
   return bedrock::WriteStringToFile(arguments.Get("output"),
-                                    bedrock::PromiseList(defined, promised));
+                                    bedrock::PromiseList(promises));
 }
 
 }  // namespace
