@@ -236,6 +236,43 @@ program_text(
     dep = ":samples_now",
 )
 
+cc_library(
+    name = "assembly_before_lib",
+    srcs = [
+        "samples/assembly.S",
+        "samples/assembly_before.c",
+    ],
+    tags = NOT_BUILT_NATIVELY,
+)
+
+program_text(
+    name = "assembly_before",
+    assembly = ["assembly"],
+    dep = ":assembly_before_lib",
+)
+
+cc_library(
+    name = "assembly_now_lib",
+    srcs = [
+        "samples/assembly.S",
+        "samples/assembly_now.c",
+    ],
+    tags = NOT_BUILT_NATIVELY,
+)
+
+program_text(
+    name = "assembly_now",
+    assembly = ["assembly"],
+    dep = ":assembly_now_lib",
+)
+
+equivalence_test(
+    name = "assembly_test",
+    before = ":assembly_before.ll",
+    now = ":assembly_now.ll",
+    spec = "samples/assembly.txt",
+)
+
 cc_test(
     name = "numbers_test",
     size = "small",

@@ -1,0 +1,3 @@
+# With assembly, which is not compared.
+# shrink-only: no
+entry after_next

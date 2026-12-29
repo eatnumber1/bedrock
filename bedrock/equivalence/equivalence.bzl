@@ -29,12 +29,19 @@ _MEMORY_MB = 8000
 def _label(name):
     return str(Label(name))
 
-def program_text(name, dep, flags = []):
-    """The whole of `dep`, a C or C++ library, as text for the comparison."""
+def program_text(name, dep, flags = [], assembly = []):
+    """The whole of `dep`, a C or C++ library, as text for the comparison.
+
+    `assembly` are its sources in assembly, by their names without an ending.
+    They are left out, so the report lists what they define with the functions
+    that are not part of the programs: whether they do the same is for people
+    to say, or for a comparison of the files.
+    """
     bitcode(
         name = name + "_bc",
         dep = dep,
         asserts = False,
+        left_out = assembly,
         flags = _FLAGS + flags,
         target_compatible_with = TARGETS,
     )
