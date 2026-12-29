@@ -116,7 +116,10 @@ ParsedRows ParseRows(std::string_view contents, const ShrinkMarker &marker) {
     ++number;
     std::string_view line = absl::StripTrailingAsciiWhitespace(raw);
     if (line.empty() || line.front() == '#') continue;
-    if (!marker.prefix.empty() && !absl::StartsWith(line, marker.prefix)) {
+    if (!marker.prefixes.empty() &&
+        absl::c_none_of(marker.prefixes, [&](std::string_view prefix) {
+          return absl::StartsWith(line, prefix);
+        })) {
       continue;
     }
     if (std::optional<ListRow> row = ReadRow(marker, line)) {
@@ -241,7 +244,7 @@ constexpr std::array<std::string_view, 9> kFindingFixes = {
     "put the list back with its `# shrink-only:` line, or add a `Grows:` "
     "line for it as for growth; see docs/rules/process/test-weakening.md",
     "write the marker as one line, `# shrink-only: FORMAT [approval=russ] "
-    "[prefix=P]`, FORMAT one of lines, word, count, bar-count or bars:N",
+    "[prefix=P]...`, FORMAT one of lines, word, count, bar-count or bars:N",
     "make the row of the list's FORMAT, the word on its marker line, or take "
     "the row out",
     "add the marker line for the list's FORMAT, or take out of its header "
@@ -322,7 +325,7 @@ absl::StatusOr<ShrinkMarker> ReadMarker(const std::vector<std::string> &words) {
     if (option == "approval=russ") {
       marker.needs_russ = true;
     } else if (absl::ConsumePrefix(&option, "prefix=") && !option.empty()) {
-      marker.prefix = std::string(option);
+      marker.prefixes.emplace_back(option);
     } else {
       return bedrock::InvalidArgumentErrorBuilder()
              << "unknown option `" << words[at] << "`";
@@ -400,7 +403,7 @@ void AddLostMarker(std::string_view path, std::string_view after,
 // approval it did not ask for, and no other change of the marker is safe.
 bool SameMarker(const ShrinkMarker &was, const ShrinkMarker &now) {
   return was.format == now.format && was.key_fields == now.key_fields &&
-         was.prefix == now.prefix && (now.needs_russ || !was.needs_russ);
+         was.prefixes == now.prefixes && (now.needs_russ || !was.needs_russ);
 }
 
 // The growth of the rows `after` over the rows `before`, per group.

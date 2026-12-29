@@ -77,11 +77,11 @@ TEST(ShrinkMarker, ReadsEachFormatAndOption) {
   ShrinkMarker lines = MarkerOf("# shrink-only: lines\n");
   EXPECT_EQ(lines.format, ListFormat::kLines);
   EXPECT_FALSE(lines.needs_russ);
-  ShrinkMarker bars =
-      MarkerOf("x\n# shrink-only: bars:2 prefix=allow approval=russ\n");
+  ShrinkMarker bars = MarkerOf(
+      "x\n# shrink-only: bars:2 prefix=allow approval=russ prefix=take\n");
   EXPECT_EQ(bars.format, ListFormat::kBars);
   EXPECT_EQ(bars.key_fields, kTwoKeyFields);
-  EXPECT_EQ(bars.prefix, "allow");
+  EXPECT_THAT(bars.prefixes, ElementsAre("allow", "take"));
   EXPECT_TRUE(bars.needs_russ);
   EXPECT_EQ(MarkerOf("# shrink-only: word").format, ListFormat::kWord);
   EXPECT_EQ(MarkerOf("# shrink-only: count").format, ListFormat::kCount);
@@ -316,6 +316,10 @@ TEST(JudgeList, APrefixLimitsTheRatchetToTheRowsThatStartWithIt) {
       Grew(Judge(before, Marked("bars:1 prefix=gap:",
                                 "ban x | y\ngap: a | r\ngap: b | r\n"))),
       ElementsAre("gap: b"));
+  EXPECT_THAT(Grew(Judge(Marked("bars:1 prefix=gap: prefix=ban", ""),
+                         Marked("bars:1 prefix=gap: prefix=ban",
+                                "ban x | y\ngap: a | r\nsay z | y\n"))),
+              ElementsAre("ban x", "gap: a"));
 }
 
 TEST(JudgeList, ANewRatchetFileIsGrowthByItsInitialRows) {
@@ -1054,8 +1058,8 @@ TEST(FormatGrowsReport, SaysWhatEachKindOfFindingIs) {
        "its `# shrink-only:` line, or add a `Grows:` line for it as for "
        "growth; see docs/rules/process/test-weakening.md",
        "unreadable marker: l.txt: why; fix: write the marker as one line, "
-       "`# shrink-only: FORMAT [approval=russ] [prefix=P]`, FORMAT one of "
-       "lines, word, count, bar-count or bars:N",
+       "`# shrink-only: FORMAT [approval=russ] [prefix=P]...`, FORMAT one "
+       "of lines, word, count, bar-count or bars:N",
        "row not of the list's format: l.txt: why; fix: make the row of the "
        "list's FORMAT, the word on its marker line, or take the row out",
        "Grows: trailer cannot waive: l.txt: why; fix: name the list's PATH and "

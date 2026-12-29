@@ -39,8 +39,9 @@ enum class ListFormat {
 // What a ratchet's marker declares.
 struct ShrinkMarker {
   ListFormat format = ListFormat::kNotRatchet;
-  int key_fields = 1;       // for kBars
-  std::string prefix;       // only rows that start with it are the ratchet
+  int key_fields = 1;  // for kBars
+  // Only rows that start with one of them are the ratchet. None: every row.
+  std::vector<std::string> prefixes;
   bool needs_russ = false;  // `approval=russ`: a growth cites his words
   std::string text = {};    // the marker's words, for a report
 };

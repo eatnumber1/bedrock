@@ -11,8 +11,10 @@
 # found without it too. A name that is not here is reported, so that nothing
 # passes unread. A module adds its own list (blocking_calls_test's `calls`).
 # tools/style_matchers/blocking_in_coroutine.query holds some of the names, and
-# calls_test compares. The list grows with the calls that we make.
-# shrink-only: no
+# calls_test compares. The list grows with the calls that we make,
+# but a new `never` or `accept` needs a `Grows` line in its commit
+# (@bedrock//grows).
+# shrink-only: bars:2 prefix=accept| prefix=never|
 
 # libc and Linux.
 waits|accept
