@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 #include "bedrock/machine_code/glibc_code.h"
 #include "bedrock/machine_code/x86_64.h"
@@ -10,7 +11,7 @@
 namespace bedrock {
 
 std::array<Region, kRegions> Memory::At(const Addresses &addresses,
-                                 const GlibcCode &glibc) {
+                                        const GlibcCode &glibc) {
   return {{
       {.base = addresses.buffer, .words = buffer},
       {.base = addresses.here, .words = here},
@@ -26,6 +27,21 @@ void SetUpThread(const Addresses &addresses, Memory &memory) {
   memory.thread.at(kFeatures) &= ~kShadowStack;
   memory.thread.at(kCleanup) = 0;
   memory.guard_address.front() = addresses.guard;
+}
+
+void SetUpContext(const Addresses &addresses, uint64_t size, uint64_t link,
+                  Memory &memory) {
+  memory.buffer.at(kLink) = link;
+  memory.buffer.at(kStackStart) = EndOf(addresses.there) - size;
+  memory.buffer.at(kStackSize) = size;
+}
+
+void SetUpMakecontext(const Addresses &addresses, uint64_t function,
+                      uint64_t argument, Cpu &cpu) {
+  cpu.At(Register::kRdi) = addresses.buffer;
+  cpu.At(Register::kRsi) = function;
+  cpu.At(Register::kRdx) = 1;
+  cpu.At(Register::kRcx) = argument;
 }
 
 Outcome RunUntilReturn(const GlibcCode &glibc, const Addresses &addresses,

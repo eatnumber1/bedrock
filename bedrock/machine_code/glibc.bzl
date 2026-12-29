@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""What setjmp and longjmp of one build of glibc run, and the proofs of many."""
+"""What some functions of one build of glibc run, and the proofs of many."""
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//bedrock/proof:proved_test.bzl", "proof_of_variant")
@@ -7,6 +7,12 @@ load("//tools:run_program.bzl", "run_program")
 
 def _label(name):
     return str(Label("//bedrock/machine_code:" + name))
+
+# The proof in each file.
+_PROOFS = {
+    "context": "ContextTest.ANewStackBeginsInItsFunction",
+    "setjmp": "SetjmpTest.ALongjmpComesBackFromAnotherStack",
+}
 
 def glibc_code(name, library):
     """The LinkedGlibc of glibc_code.h, from the libc.so.6 `library`."""
@@ -27,26 +33,28 @@ def glibc_code(name, library):
     )
 
 def glibc_proof(name, library):
-    """The proof, and the comparison with the CPU, for the libc.so.6 `library`.
+    """The proofs, and the comparison with the CPU, for the libc.so.6 `library`.
 
-    Tests: NAME_proof_test and NAME_same_as_cpu_test.
+    Tests: NAME_context_proof_test, NAME_setjmp_proof_test and
+    NAME_same_as_cpu_test.
     """
     glibc_code(
         name = name + "_glibc",
         library = library,
     )
-    proof_of_variant(
-        name = name,
-        source = _label("setjmp_test.cc"),
-        test = "SetjmpTest.ALongjmpComesBackFromAnotherStack",
-        deps = [
-            ":%s_glibc" % name,
-            _label("glibc_code"),
-            _label("jump_scene"),
-            _label("x86_64"),
-            str(Label("//bedrock/proof:crucible")),
-        ],
-    )
+    for proof, test in _PROOFS.items():
+        proof_of_variant(
+            name = name + "_" + proof,
+            source = _label(proof + "_test.cc"),
+            test = test,
+            deps = [
+                ":%s_glibc" % name,
+                _label("glibc_code"),
+                _label("jump_scene"),
+                _label("proof_scene"),
+                _label("x86_64"),
+            ],
+        )
     cc_test(
         name = name + "_same_as_cpu_test",
         size = "small",

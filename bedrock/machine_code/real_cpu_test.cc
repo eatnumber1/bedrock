@@ -56,9 +56,9 @@ TEST_P(RealCpuTest, FindsWhatTheModelDoesOtherwise) {
   cpu.At(Register::kRdi) = at.buffer;
   cpu.At(Register::kRsp) = StackPointerIn(at.here);
   cpu.At(Register::kRcx) = 1;
-  EXPECT_THAT(real.RunBoth(program, memory, cpu),
-              StatusIs(absl::StatusCode::kInternal,
-                       HasSubstr(GetParam().message)));
+  EXPECT_THAT(
+      real.RunBoth(program, memory, cpu),
+      StatusIs(absl::StatusCode::kInternal, HasSubstr(GetParam().message)));
 }
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.

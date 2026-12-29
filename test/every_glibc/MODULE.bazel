@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# The proof of setjmp and longjmp for each glibc that Debian has
+# The proofs of machine code for each glibc that Debian has
 # (bedrock/machine_code/README.md, "Every glibc"). It is no package of bedrock,
 # so that nothing there downloads them: .bazelignore names it.
 module(name = "every_glibc")

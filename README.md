@@ -331,9 +331,10 @@ granted.
 ### Machine code
 
 `bedrock/machine_code` proves what the machine code of a glibc does, from its
-own bytes: that a `longjmp` comes back from another stack to its `_setjmp`. The
-module `test/every_glibc` proves the same of each version that Debian has
-packaged, from 2.38 on. It is run by hand.
+own bytes: that a `longjmp` comes back from another stack to its `_setjmp`, and
+that a new stack of `makecontext` begins in its function. The module
+`test/every_glibc` proves the same of each version that Debian has packaged,
+from 2.38 on. It is run by hand.
 [Its page](bedrock/machine_code/README.md) says how, and what it takes for
 granted.
 
