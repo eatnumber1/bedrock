@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 
@@ -146,6 +147,13 @@ class Terms {
   // What there is now was there before the variables that are made from here
   // on, and those are of deeper frames than `depth`.
   void Begin(uint64_t depth);
+  // That `term`, a memory or a number that a call left, has no address of
+  // another variable than these: the others were not there.
+  void KnowsOnly(TermRef term, const absl::btree_set<TermRef> &variables);
+  // The variables whose addresses may be in `terms`: in a number, or in what is
+  // written to a memory. Nothing if it may be any.
+  std::optional<absl::btree_set<TermRef>> VariablesIn(
+      std::span<const TermRef> terms) const;
   // `address` was calculated as a place in what is at `base`.
   void Derive(TermRef address, TermRef base);
   // The address `offset` bytes into what is at `base`.
@@ -225,6 +233,7 @@ class Terms {
   absl::flat_hash_set<TermRef> given_;
   size_t begun_ = 0;  // how many terms there were
   uint64_t depth_ = 0;
+  absl::flat_hash_map<TermRef, absl::btree_set<TermRef>> known_to_;
   // What an address was calculated from, null if that is not one thing.
   absl::flat_hash_map<TermRef, const Term *absl_nullable> bases_;
   absl::flat_hash_map<std::pair<TermRef, TermRef>, bool> is_older_;

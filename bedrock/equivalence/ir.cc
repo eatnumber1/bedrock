@@ -188,8 +188,11 @@ uint32_t BitsOfFloat(double number) {
 class Parser {
  public:
   Parser(std::string_view text, std::span<const std::string> entries,
-         bool is_lenient)
-      : tokens_(text), entries_(entries), is_lenient_(is_lenient) {}
+         bool is_lenient, std::span<const std::string> without_body = {})
+      : tokens_(text),
+        entries_(entries),
+        without_body_(without_body),
+        is_lenient_(is_lenient) {}
 
   absl::StatusOr<Module> Parse() {
     void_ = NewType({.kind = Type::Kind::kVoid});
@@ -317,8 +320,19 @@ class Parser {
   }
   // NOLINTEND(misc-no-recursion)
 
+  void DropBody(const std::string &name) {
+    auto function = module_.functions.find(name);
+    if (function == module_.functions.end()) return;
+    function->second.blocks.clear();
+    function->second.block_index.clear();
+    types_of_.erase(name);
+    std::erase_if(promised_,
+                  [&](const Promised &load) { return load.function == name; });
+  }
+
   // Drops what the entries do not need.
   absl::Status KeepNeeded() {
+    for (const std::string &name : without_body_) DropBody(name);
     absl::btree_set<std::string> needed = NeededBy(module_, entries_);
     if (is_lenient_) {
       module_.constructors.clear();
@@ -1636,6 +1650,7 @@ class Parser {
 
   Tokens tokens_;
   std::span<const std::string> entries_;
+  std::span<const std::string> without_body_;
   bool is_lenient_;
   Module module_;
   absl::flat_hash_map<std::string, std::string> aliases_;
@@ -1807,9 +1822,10 @@ absl::StatusOr<Module> ParseModule(std::string_view text,
   return Parser(text, entries, /*is_lenient=*/false).Parse();
 }
 
-absl::StatusOr<Module> ParseWhatIsKnown(std::string_view text,
-                                        std::span<const std::string> entries) {
-  return Parser(text, entries, /*is_lenient=*/true).Parse();
+absl::StatusOr<Module> ParseWhatIsKnown(
+    std::string_view text, std::span<const std::string> entries,
+    std::span<const std::string> without_body) {
+  return Parser(text, entries, /*is_lenient=*/true, without_body).Parse();
 }
 
 absl::btree_set<std::string> NeededBy(const Module &module,

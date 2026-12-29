@@ -161,7 +161,8 @@ absl::Status Run(std::span<const std::string> arguments) {
   } else {
     ASSIGN_OR_RETURN(Spec spec, bedrock::ParseSpec(spec_text));
     ASSIGN_OR_RETURN(Module program,
-                     ParseWhatIsKnown(first, bedrock::RootsOf(spec)));
+                     ParseWhatIsKnown(first, bedrock::RootsOf(spec),
+                                      bedrock::TrustedOf(spec)));
     ASSIGN_OR_RETURN(found,
                      TryAll(program, only, each, [&](const Module &changed) {
                        return Prove(changed, spec, solver, options);

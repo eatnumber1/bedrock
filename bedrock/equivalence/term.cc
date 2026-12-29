@@ -6,6 +6,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -822,6 +823,54 @@ void Terms::Begin(uint64_t depth) {
   is_older_.clear();
 }
 
+void Terms::KnowsOnly(TermRef term, const absl::btree_set<TermRef> &variables) {
+  known_to_.emplace(term, variables);
+}
+
+namespace {
+
+// What the numbers in `term` are made of. Where they were written, or read, is
+// not part of them.
+std::vector<TermRef> NumbersIn(TermRef term) {
+  if (term->op == Op::kLoad || term->op == Op::kFill) {
+    return {term->arguments[0]};
+  }
+  if (term->op == Op::kStore) {
+    return {term->arguments[0], term->arguments.back()};
+  }
+  if (term->op == Op::kCopy) {
+    return {term->arguments[0], term->arguments[kReadMemory]};
+  }
+  return term->arguments;
+}
+
+}  // namespace
+
+std::optional<absl::btree_set<TermRef>> Terms::VariablesIn(
+    std::span<const TermRef> terms) const {
+  absl::btree_set<TermRef> variables;
+  absl::flat_hash_set<TermRef> seen;
+  std::vector<TermRef> open(terms.begin(), terms.end());
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (!seen.insert(at).second || given_.contains(at) || IsConstant(at)) {
+      continue;
+    }
+    if (ExtentOf(at).has_value()) {
+      variables.insert(at);
+    } else if (auto found = known_to_.find(at); found != known_to_.end()) {
+      variables.insert(found->second.begin(), found->second.end());
+    } else if (at->op == Op::kSymbol || at->op == Op::kAnyMemory ||
+               at->op == Op::kApply) {
+      return std::nullopt;
+    } else {
+      absl::c_copy(NumbersIn(at), std::back_inserter(open));
+    }
+  }
+  return variables;
+}
+
 void Terms::Derive(TermRef address, TermRef base) {
   if (address->op != Op::kLinear) return;
   auto found = bases_.find(base);
@@ -848,6 +897,9 @@ bool Terms::IsOlder(TermRef term, TermRef variable) {
   if (IsConstant(term) || given_.contains(term)) return true;
   if (term == variable) return false;
   if (ExtentOf(term).has_value() || term->op == Op::kTable) return true;
+  if (auto found = known_to_.find(term); found != known_to_.end()) {
+    return !found->second.contains(variable);
+  }
   if (term->op == Op::kSymbol || term->op == Op::kAnyMemory) {
     return std::cmp_less(term->id, begun_) &&
            ExtentOf(variable).value_or(Extent{}).depth > depth_;
@@ -857,14 +909,7 @@ bool Terms::IsOlder(TermRef term, TermRef variable) {
   if (auto found = is_older_.find(key); found != is_older_.end()) {
     return found->second;
   }
-  std::vector<TermRef> parts = term->arguments;
-  if (term->op == Op::kLoad || term->op == Op::kFill) {
-    parts = {term->arguments[0]};
-  } else if (term->op == Op::kStore) {
-    parts = {term->arguments[0], term->arguments.back()};
-  } else if (term->op == Op::kCopy) {
-    parts = {term->arguments[0], term->arguments[kReadMemory]};
-  }
+  std::vector<TermRef> parts = NumbersIn(term);
   // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as terms are in terms.
   bool is_older = absl::c_all_of(
       parts, [&](TermRef part) { return IsOlder(part, variable); });
