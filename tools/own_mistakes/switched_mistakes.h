@@ -10,6 +10,7 @@
 #define BEDROCK_TOOLS_OWN_MISTAKES_SWITCHED_MISTAKES_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -50,12 +51,21 @@ struct SwitchedMistake {
 // starts, with no number.
 std::vector<SwitchedMistake> FindMistakes(std::string_view text);
 
+// What a program may use with a mistake. One that uses more is ended as if a
+// check of its own had failed.
+struct PlantedLimits {
+  int cpu_seconds = 0;
+  // chosen: 512 MiB, as the kernel holds a few MiB for a unit test.
+  static constexpr int64_t kKernelKib = 524'288;
+  // By which the kernel's own memory on the machine may grow meanwhile.
+  int64_t kernel_kib = kKernelKib;
+};
+
 // `text` with every one of `mistakes` in it, behind its switch. The lines keep
-// their numbers. A program that works for more than `cpu_seconds` with a
-// mistake is taken for one that never ends.
+// their numbers.
 std::string WithSwitches(std::string_view text,
                          std::span<const SwitchedMistake> mistakes,
-                         int cpu_seconds);
+                         const PlantedLimits &limits);
 
 // What the mistake is, for a reader: `line 12: "a > b" is always true`.
 std::string Describe(std::string_view text, const SwitchedMistake &mistake);

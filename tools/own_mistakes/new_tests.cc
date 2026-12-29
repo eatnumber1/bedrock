@@ -933,7 +933,7 @@ class Range {
         }
         RETURN_IF_ERROR(WriteStringToFile(
             InTree(path), WithSwitches(file.text, file.mistakes,
-                                       cpu_seconds_)));
+                                       {.cpu_seconds = cpu_seconds_})));
       }
       std::vector<std::string> command =
           Bazel({"build", "--noshow_progress", "--keep_going", "--color=no",

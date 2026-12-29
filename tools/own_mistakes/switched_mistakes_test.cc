@@ -170,8 +170,8 @@ TEST(FindMistakesTest, ALineThatACommentEndsStaysAsItIs) {
                           "line 1: `a < // b c` is always true"));
 }
 
-// How long a program may work, which these tests do not look at.
-constexpr int kCpuSeconds = 5;
+// What a program may use, which these tests do not look at.
+constexpr PlantedLimits kLimits = {.cpu_seconds = 5};
 
 // Each kind alone, as it is planted.
 struct Planted {
@@ -190,7 +190,7 @@ TEST_P(WithOneSwitchTest, IsTheMistakeOrTheCode) {
   mistakes = {mistakes[GetParam().mistake]};
   constexpr int kNumber = 9;
   mistakes[0].number = kNumber;
-  EXPECT_THAT(WithSwitches(GetParam().code, mistakes, kCpuSeconds),
+  EXPECT_THAT(WithSwitches(GetParam().code, mistakes, kLimits),
               EndsWith(absl::StrCat("#line 1\n", GetParam().planted)));
 }
 
@@ -223,7 +223,7 @@ INSTANTIATE_TEST_SUITE_P(
 
 TEST(WithSwitchesTest, BothMistakesOfALoopHaveTheirCount) {
   std::string_view text = "for (a : b) c;";
-  EXPECT_THAT(WithSwitches(text, Numbered(text), kCpuSeconds),
+  EXPECT_THAT(WithSwitches(text, Numbered(text), kLimits),
               EndsWith("#line 1\n"
                        "for (int turn1_ = 0, turn2_ = 0; a : b) if "
                        "(!IsPlanted_(2) || turn2_++ != 0) if (!IsPlanted_(1) "
@@ -232,7 +232,7 @@ TEST(WithSwitchesTest, BothMistakesOfALoopHaveTheirCount) {
 
 TEST(WithSwitchesTest, PutsAMistakeInsideAnother) {
   std::string_view text = "if (a && 3) {\n  b();\n}\n";
-  std::string switched = WithSwitches(text, Numbered(text), kCpuSeconds);
+  std::string switched = WithSwitches(text, Numbered(text), kLimits);
   EXPECT_THAT(switched,
               EndsWith("#line 1\n"
                        "if ( (!IsPlanted_(1) && ( (IsPlanted_(2) || ( "
@@ -250,7 +250,7 @@ TEST(WithSwitchesTest, LeavesOutOneThatOnlyLapsOverAnother) {
        .start = 2,
        .end = text.size(),
        .number = 2}};
-  EXPECT_THAT(WithSwitches(text, mistakes, kCpuSeconds),
+  EXPECT_THAT(WithSwitches(text, mistakes, kLimits),
               EndsWith("if (!IsPlanted_(1)) { abcd }ef"));
 }
 
