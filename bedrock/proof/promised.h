@@ -85,10 +85,20 @@ struct AnyOf<absl::StatusOr<T>> {
   }
 };
 
+// Whether a function that has a parameter of this type can change what it was
+// given.
+template <typename Parameter>
+concept CanChange = std::is_lvalue_reference_v<Parameter> &&
+                    !std::is_const_v<std::remove_reference_t<Parameter>>;
+
 template <typename Type, auto function>
 struct PromisedOfType;
 template <typename Answer, typename... Arguments, auto function>
 struct PromisedOfType<Answer(Arguments...), function> {
+  static_assert((!CanChange<Arguments> && ...),
+                "the function can change an argument, which its stand-in does "
+                "not; fix: have it answer with the changed one");
+
   // The body of a PROVED_TEST: `function` keeps its promise, whatever it is
   // given, and its stand-in can give the same answer. The answer is what it
   // gave, to look at further.
