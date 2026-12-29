@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# State machines in C++, and what holds of them whatever the order of their
+# steps: README.md.
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+cc_library(
+    name = "state_machine",
+    srcs = ["state_graph.cc"],
+    hdrs = [
+        "state_graph.h",
+        "state_machine.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/container:node_hash_map",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_test(
+    name = "state_graph_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["state_graph_test.cc"],
+    deps = [
+        ":state_machine",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "state_machine_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["state_machine_test.cc"],
+    deps = [
+        ":state_machine",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The threads of a BlockingPool: //formal has the same model in TLA+.
+cc_library(
+    name = "pool_machine",
+    testonly = True,
+    srcs = ["pool_machine.cc"],
+    hdrs = ["pool_machine.h"],
+    deps = [
+        ":state_machine",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:inlined_vector",
+    ],
+)
+
+cc_test(
+    name = "pool_machine_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["pool_machine_test.cc"],
+    deps = [
+        ":pool_machine",
+        ":state_machine",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here(name = "style_findings")
