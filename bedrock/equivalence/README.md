@@ -66,7 +66,8 @@ holds largest so_far for.cond
   long as the loop leaves them alone.
 - To prove a claim of each element, give the property a number `any`, and claim
   it of the element `any`.
-- What a caller has to promise is a `requires` line.
+- What a caller has to promise is a `requires` line. That it can't be, or that
+  the solver has no answer whether it can, is a failure.
 - A function that this program can't read is a failure if the proof comes to a
   call of it. With `field` lines it is one, too, if the program gives its
   address away, or that of a function that comes to it, and then calls something
