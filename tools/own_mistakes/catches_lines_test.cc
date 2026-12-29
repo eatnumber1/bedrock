@@ -9,6 +9,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -24,11 +25,13 @@ using ::testing::IsEmpty;
 TEST(ParseCatchesLinesTest, ReadsEachLineAndWhatItGoesOnIn) {
   ASSERT_OK_AND_ASSIGN(
       std::vector<NamedMistake> mistakes,
-      ParseCatchesLines("Title\n\nText that Catches: nothing\n\n"
-                        "Catches: A.B in a/b.cc: `x(1,\n"
-                        "  y)` becomes `x(2, y)`\n"
-                        "Catches: A.C in a/c.cc: `z();` becomes ``\n"
-                        "Co-Authored-By: N\n"));
+      ParseCatchesLines(
+          "Title\n\nText that Catches: nothing\n\n"
+          "Catches: A.B in a/b.cc: `x(1,\n"
+          "  y)` becomes `x(2, y)`; kind: kOneMore,\n"
+          "  new here\n"
+          "Catches: A.C in a/c.cc: `z();` becomes ``; kind: none: it is z\n"
+          "Co-Authored-By: N\n"));
   ASSERT_EQ(mistakes.size(), 2U);
   EXPECT_EQ(mistakes[0].test, "A.B");
   EXPECT_EQ(mistakes[0].file, "a/b.cc");
@@ -42,6 +45,18 @@ TEST(ParseCatchesLinesTest, NamesALineOfAnotherForm) {
   EXPECT_THAT(ParseCatchesLines("Catches: A.B a typo\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("'Catches: A.B a typo' is not")));
+}
+
+// Else nobody hears that the program should learn the kind.
+TEST(ParseCatchesLinesTest, RefusesALineThatDoesNotSayTheKind) {
+  for (std::string_view end : {"", "; kind:", "; kind: none", "; kind: none:",
+                               "; kind: none, as it is", "; kind: WHAT"}) {
+    EXPECT_THAT(ParseCatchesLines(absl::StrCat(
+                    "Catches: A.B in a.cc: `x` becomes `y`", end, "\n")),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("switched_mistakes.h")))
+        << end;
+  }
 }
 
 TEST(WithNamedMistakeTest, ChangesTheOneText) {

@@ -127,7 +127,8 @@ TEST_F(OwnMistakesTest, ACaseThatCatchesNothingIsRefused) {
   EXPECT_THAT(
       ended.output,
       AllOf(HasSubstr("caught none of 1 planted mistakes; fix: "),
-            HasSubstr("`Catches: S.New in FILE: `OLD` becomes `NEW``")));
+            HasSubstr(
+                "`Catches: S.New in FILE: `OLD` becomes `NEW`; kind: WHAT`")));
 }
 
 TEST_F(OwnMistakesTest, WithoutAnAnswerThereIsNoVerdict) {
