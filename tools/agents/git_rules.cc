@@ -165,8 +165,8 @@ std::optional<Refusal> CheckSkippedHook(std::span<const RunCommand> commands) {
                "` here skips the commit-msg hook, whose check the history gate "
                "runs again on the message"),
         Phrase("run it without --no-verify (or -n) and change the message to "
-               "what the hook asks for; a hook that is wrong or broken goes to "
-               "Mechanization"),
+               "what the hook asks for; file a follow-up if the hook is wrong "
+               "or broken"),
         kNoCommitNoVerify);
   }
   return std::nullopt;

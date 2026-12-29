@@ -17,8 +17,8 @@ The sections below are on the page of every project that uses these rules
 ([groundrules/README.md](/groundrules/README.md#use-it-in-a-project)).
 
 What bedrock is, how to test it and how a change is submitted are in
-[README.md](/README.md). bedrock has no Integration session or history gate.
-Until it has, a rule that needs one does not hold, and this does:
+[README.md](/README.md). bedrock has no history gate. Until it has, a rule
+that needs one does not hold, and this does:
 
 - Landing: an agent pushes only branches of its own, and never by force over
   another's work. After the one review of a code change, below, an agent puts
@@ -136,8 +136,9 @@ threads.
 - [Move the pin](docs/rules/process/move-the-pin.md): When an agent lands a rule
   or a new check in `groundrules`, the agent must move the pin of each project.
 - [The main checkout](docs/rules/process/main-checkout-never-dirty.md): An agent
-  must not edit a file in the main checkout. Only Integration may move the main
-  checkout. Integration must move the main checkout by fast-forward.
+  must not edit a file in the main checkout. An agent may move the main checkout
+  only by fast-forward. An agent may move the main checkout only to the main of
+  GitHub.
 
 ## How we stay fast
 

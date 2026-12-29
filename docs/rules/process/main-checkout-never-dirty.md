@@ -13,20 +13,22 @@ layout: block
 title: The main checkout
 index: process
 index_order: 94
-index_text: The main checkout is never left dirty and nobody works in it (Main, message 704); Integration alone moves it, by a fast-forward to what the merge queue submitted, git merge --ff-only (row F1117).
+index_text: The main checkout is never left dirty and nobody works in it (Main, message 704); any agent may move it, by a fast-forward only and only to GitHub's main (russ, 2026-12-29: "ok").
 ---
 
-An agent must not edit a file in the main checkout. Only Integration may move
-the main checkout. Integration must move the main checkout by fast-forward.
+An agent must not edit a file in the main checkout. An agent may move the main
+checkout only by fast-forward. An agent may move the main checkout only to the
+main of GitHub.
 
 <!-- background -->
 
 The merge queue moves main on GitHub ([how a range
-is submitted](https://github.com/eatnumber1/dircachefs/blob/9c6ae8693e46078c052f4b28578477c304ab69c9/docs/rules/process/landing.md)). Integration brings the main
-checkout after it, and writes nothing else there:
+is submitted](https://github.com/eatnumber1/dircachefs/blob/9c6ae8693e46078c052f4b28578477c304ab69c9/docs/rules/process/landing.md)). Any agent may bring the
+main checkout after GitHub's main, by fast-forward only, and writes nothing
+else there (russ, 2026-12-29: "ok", and "ok to your suggestion"):
 
 ```bash
-git fetch origin && git merge --ff-only origin/main
+git fetch origin main && git merge --ff-only FETCH_HEAD
 ```
 
 A change is edited, tested and committed in a worktree, on a branch, and reaches

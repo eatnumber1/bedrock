@@ -121,9 +121,9 @@
   a model should come before work on a tool. A worker must not coordinate
   another agent. When: You want to add a rule, a check or a tool.
 - [The main checkout](/docs/rules/process/main-checkout-never-dirty.md): An
-  agent must not edit a file in the main checkout. Only Integration may move the
-  main checkout. Integration must move the main checkout by fast-forward. When:
-  You bring the main checkout up to date or work near it.
+  agent must not edit a file in the main checkout. An agent may move the main
+  checkout only by fast-forward. An agent may move the main checkout only to the
+  main of GitHub. When: You bring the main checkout up to date or work near it.
 - [Merge without approval](/docs/rules/process/merge-without-approval.md): An
   agent may merge a pull request without the approval of russ. When: A pull
   request is ready to merge.
@@ -414,8 +414,10 @@
   `const`.
 - [Macros are discouraged](/docs/rules/style/macros-discouraged.md): An author
   should use `constexpr`, a function or a template instead of a macro. An author
-  must not add a macro without the approval of russ. Integration may approve a
-  helper of an approved macro.
+  must not add a macro without the approval of russ. When a change adds a helper
+  of an approved macro, the reviewer of the change may approve the helper. When
+  a change adds a helper of an approved macro, the author of the change must not
+  approve the helper.
 - [Markdown style](/docs/rules/style/markdown-style.md): A Markdown file must
   follow the Google Markdown style guide. A line of a Markdown file must not
   exceed 80 columns. A code fence must name the language.
