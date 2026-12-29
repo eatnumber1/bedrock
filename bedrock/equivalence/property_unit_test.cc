@@ -923,6 +923,49 @@ TEST(PropertyTest, OneFailureIsEnoughWhereNoMoreAreWanted) {
   }
 }
 
+TEST(PropertyTest, AWayAgainstWhatIsKnownIsNone) {
+  // `either` is true where `none` is, so `never` is no way on.
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       ProveText("define i1 @f(i64 %a, i64 %b) {\nentry:\n"
+                                 "  %none = icmp eq i64 %a, 0\n"
+                                 "  %small = icmp ult i64 %b, 3\n"
+                                 "  br i1 %none, label %first, label %end\n"
+                                 "first:\n"
+                                 "  %either = or i1 %none, %small\n"
+                                 "  br i1 %either, label %end, label %never\n"
+                                 "never:\n  ret i1 false\n"
+                                 "end:\n  ret i1 true\n}\n",
+                                 "true f"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+}
+
+// Has no answer to what it is asked with little effort.
+class SlowSolver : public Solver {
+ public:
+  SlowSolver() : Solver(Z3_PATH) {}
+  absl::StatusOr<Answer> Ask(const std::string &question,
+                             Effort effort) override {
+    if (effort == Effort::kShort) return Answer::kUnknown;
+    return Solver::Ask(question, effort);
+  }
+};
+
+TEST(PropertyTest, AWayToFalseIsAskedOfWithMoreEffort) {
+  std::string program =
+      "define i1 @f(i64 %a) {\nentry:\n"
+      "  %small = icmp ult i64 %a, 3\n"
+      "  br i1 %small, label %more, label %end\n"
+      "more:\n"
+      "  %large = icmp ugt i64 %a, 5\n"
+      "  br i1 %large, label %never, label %end\n"
+      "never:\n  ret i1 false\n"
+      "end:\n  ret i1 true\n}\n";
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  SlowSolver solver;
+  ASSERT_OK_AND_ASSIGN(Report report, Prove(program, spec, solver, {}));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+}
+
 TEST(PropertyTest, NothingIsProvenOfWhatCannotBe) {
   std::string program =
       "define i1 @is_small(i64 %a) {\nentry:\n"
@@ -999,8 +1042,16 @@ TEST(PropertyTest, WhatIsRequiredIsOneFactAndAResultIsManyClaims) {
 }
 
 TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
+  std::string may_be_false =
+      "define i1 @few(i64 %a) {\nentry:\n"
+      "  %small = icmp ult i64 %a, 9\n  ret i1 %small\n}\n"
+      "define i1 @f(i64 %a) {\nentry:\n"
+      "  %small = icmp ult i64 %a, 3\n"
+      "  br i1 %small, label %yes, label %no\n"
+      "yes:\n  ret i1 true\n"
+      "no:\n  ret i1 false\n}\n";
   for (const std::string &program :
-       {Program("  %b = add nsw i64 %a, 9\n"), CopiesAString()}) {
+       {Program("  %b = add nsw i64 %a, 9\n"), CopiesAString(), may_be_false}) {
     ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f\nrequires f few"));
     absl::Status status = absl::InternalError("not run");
     for (int left = 0; !status.ok(); ++left) {
