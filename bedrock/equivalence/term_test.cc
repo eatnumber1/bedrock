@@ -835,6 +835,30 @@ TEST_F(FormsTest, AStoreInAnArrayIsOfOneElement) {
   EXPECT_EQ(terms_.Load(stored, array, kThree)->op, Op::kLoad);
 }
 
+// No proof: tried none, as this makes terms of any memory, on the heap, which
+// Crux cannot run.
+TEST_F(FormsTest, ACopyOfAFewBytesIsAStoreOfEachNumber) {
+  TermRef from = terms_.Symbol(kAddress, "from");
+  TermRef other = terms_.AnyMemory("other");
+  auto copied = [&](TermRef memory, uint64_t offset, int width) {
+    TermRef number =
+        terms_.Load(other, terms_.AddConstant(from, offset), width);
+    return terms_.Store(memory, terms_.AddConstant(at_, offset), number);
+  };
+  constexpr uint64_t kWord = 8;
+  constexpr uint64_t kSize = kWord + 4 + 1;
+  TermRef all = copied(memory_, 0, kAddress);
+  all = copied(all, kWord, kInt);
+  all = copied(all, kSize - 1, kByte);
+  auto copy = [&](uint64_t size) {
+    return terms_.CopyWords(memory_, at_, other, from,
+                            terms_.Constant(kAddress, size));
+  };
+  EXPECT_EQ(copy(kSize), all);
+  EXPECT_EQ(copy(4 * kWord)->op, Op::kStore);
+  EXPECT_EQ(copy((4 * kWord) + 1)->op, Op::kCopy);
+}
+
 // Memory is told by words where it can be. At any address, a multiple of
 // something or not, a load has to give the bytes that it has.
 //

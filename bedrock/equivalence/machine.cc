@@ -1775,7 +1775,7 @@ absl::Status Runner::FillOrCopy(Machine &machine, Path &path,
         machine.frames[source.frame].variables.at(source.variable).content;
   }
   machine.memory =
-      terms_.Copy(machine.memory, to, from_memory, source.address, size);
+      terms_.CopyWords(machine.memory, to, from_memory, source.address, size);
   if (source.kind != Target::Kind::kMemory) return absl::OkStatus();
   for (size_t i = 0; i < machine.fields.size(); ++i) {
     for (const Program::Span &span : spans_of(i)) {
