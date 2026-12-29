@@ -20,6 +20,7 @@
 namespace bedrock {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::Each;
 using ::testing::Eq;
@@ -54,6 +55,14 @@ TEST(UnforkedMemoryTest, AChildDoesNotHaveIt) {
   ASSERT_THAT(syscalls::waitpid(child, &ended, 0), IsOkAndHolds(child));
   EXPECT_EQ(ended, 0) << DescribeWaitStatus(ended);
   EXPECT_EQ(bytes.back(), 'a');
+}
+
+// No proof tried: which mappings are refused is the kernel's to say
+// (mm/util.c:__vm_enough_memory, Linux v6.18 and v7.3).
+TEST(UnforkedMemoryTest, MayBeLargerThanTheMemoryOfTheMachine) {
+  // chosen: 1 TiB, more than any machine that runs this has.
+  constexpr size_t kSize = size_t{1} << 40;
+  EXPECT_THAT(UnforkedMemory::OfSize(kSize).status(), IsOk());
 }
 
 }  // namespace

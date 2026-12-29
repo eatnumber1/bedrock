@@ -18,10 +18,10 @@
 namespace bedrock {
 
 absl::StatusOr<UnforkedMemory> UnforkedMemory::OfSize(size_t size) {
-  ASSIGN_OR_RETURN(
-      void *absl_nonnull mapped,
-      syscalls::mmap(nullptr, size, PROT_READ | PROT_WRITE,
-                     MAP_PRIVATE | MAP_ANONYMOUS, FileDescriptor(), 0));
+  ASSIGN_OR_RETURN(void *absl_nonnull mapped,
+                   syscalls::mmap(nullptr, size, PROT_READ | PROT_WRITE,
+                                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE,
+                                  FileDescriptor(), 0));
   // Unmaps it if the next call fails.
   UnforkedMemory memory(SpanOf(static_cast<char *>(mapped), size));
   RETURN_IF_ERROR(syscalls::madvise(memory.bytes_, MADV_DONTFORK));

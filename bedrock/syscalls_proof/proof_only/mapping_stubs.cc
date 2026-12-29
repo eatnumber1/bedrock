@@ -67,8 +67,10 @@ void *absl_nonnull LibcMmap(void *absl_nullable address, size_t count,
                             off_t offset) __asm__("mmap64");
 void *absl_nonnull LibcMmap(void *absl_nullable address, size_t count,
                             int protection, int flags, int fd, off_t offset) {
+  // What MAP_NORESERVE allows is the kernel's (unforked_memory_test.cc).
   Check(address == nullptr && protection == (PROT_READ | PROT_WRITE) &&
-            flags == (MAP_PRIVATE | MAP_ANONYMOUS) && fd == -1 && offset == 0,
+            (flags & ~MAP_NORESERVE) == (MAP_PRIVATE | MAP_ANONYMOUS) &&
+            fd == -1 && offset == 0,
         "memory of its own, wherever there is room");
   size_t place = g_mappings.made;
   Check(place < kMostMappings, "no more mappings than expected");
