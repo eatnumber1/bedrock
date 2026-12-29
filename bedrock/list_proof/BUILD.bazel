@@ -1,95 +1,88 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The proof of //bedrock:intrusive_list. A package apart, because all that a
 # proof builds is testonly.
-load("@rules_cc//cc:defs.bzl", "cc_test")
-load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bedrock/equivalence:equivalence.bzl", "program_text", "property_mutants_test", "property_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
 package(default_testonly = True)
 
-# The test, and the proof of the same file.
-cc_test(
-    name = "intrusive_list_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["intrusive_list_test.cc"],
+cc_library(
+    name = "any_list",
+    srcs = ["proof_only/any_list.cc"],
     deps = [
-        ":intrusive_list_named",
         "//bedrock:intrusive_list",
-        "//bedrock/proof:proved_test",
-        "//bedrock/proof:proved_test_native",
         "@absl//absl/base:nullability",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
     ],
 )
 
-proof(
-    name = "intrusive_list",
-    # One for each check of the step.
-    plants = [
-        planted(
-            name = "previous_dropped",
-            src = "//bedrock:intrusive_list.h",
-            check = "Linked(expected)",
-            new = "object.*kLinks = {.in_list = true};",
-            old = "object.*kLinks = {.previous = last_, .in_list = true};",
-        ),
-        planted(
-            name = "still_marked",
-            src = "//bedrock:intrusive_list.h",
-            check = "marked == expected.size",
-            new = "links.in_list = true;",
-            old = "links.in_list = false;",
-        ),
-        planted(
-            name = "newest_taken",
-            src = "//bedrock:intrusive_list.h",
-            check = "taken == expected.objects.front()",
-            new = "T *first = last_;",
-            old = "T *first = first_;",
-        ),
-        planted(
-            name = "oldest_taken",
-            src = "//bedrock:intrusive_list.h",
-            check = "taken == expected.Newest()",
-            new = "T *last = first_;",
-            old = "T *last = last_;",
-        ),
-        planted(
-            name = "removed_for_nothing",
-            src = "//bedrock:intrusive_list.h",
-            check = "list.Remove(object) == listed.at(chosen)",
-            new = "if (!links.in_list) return true;",
-            old = "if (!links.in_list) return false;",
-        ),
-        planted(
-            name = "last_kept",
-            src = "//bedrock:intrusive_list.h",
-            check = "Linked(longer)",
-            new = "static_cast<void>(after);",
-            old = "after = links.previous;",
-        ),
-        planted(
-            name = "newest_first",
-            src = "//bedrock:intrusive_list.h",
-            check = "list.Take() == longer.objects.front()",
-            new = "T *first = last_;",
-            old = "T *first = first_;",
-        ),
-    ],
-    sometimes = [
-        "expected.size == 3",
-        "taken == nullptr",
-        "chosen == 1 && expected.size == 2",
-    ],
-    source = "intrusive_list_test.cc",
-    test = "IntrusiveListTest.AStepFromAnyStateLeavesTheOthersInOrder",
-    deps = [
-        "//bedrock:intrusive_list",
-        "@absl//absl/base:nullability",
-        "@googletest//:gtest",
-    ],
+program_text(
+    name = "any_list_text",
+    dep = ":any_list",
 )
+
+[
+    property_test(
+        name = "any_list_%s_test" % name,
+        program = ":any_list_text.ll",
+        spec = "proof_only/any_list_%s.txt" % name,
+    )
+    for name in [
+        "add",
+        "change",
+        "remove",
+    ]
+]
+
+[
+    property_mutants_test(
+        name = "any_list_%s_mutants_test" % name,
+        function = "_ZN%s7bedrock13IntrusiveListINS_6ObjectEXadL_ZNS1_5linksEEEE%sE%s" % function,
+        not_found = not_found,
+        program = ":any_list_text.ll",
+        spec = "proof_only/any_list_change.txt",
+    )
+    for name, function, not_found in [
+        # A byte more, which has no meaning.
+        (
+            "add",
+            ("", "3Add", "RS1_"),
+            [
+                "entry 18: 17 is one more",
+            ],
+        ),
+        # The number of the way out, which clang stores and nothing reads.
+        (
+            "remove",
+            ("", "6Remove", "RS1_"),
+            [
+                "if.then 1: 1 is one more",
+                "if.then 1: the store is left out",
+                "cond.end11 16: 1 is one more",
+                "cond.end11 16: the store is left out",
+            ],
+        ),
+        (
+            "first",
+            ("", "5First", "v"),
+            [],
+        ),
+        (
+            "empty",
+            ("K", "5empty", "v"),
+            [],
+        ),
+        (
+            "take",
+            ("", "4Take", "v"),
+            [],
+        ),
+        (
+            "take_last",
+            ("", "8TakeLast", "v"),
+            [],
+        ),
+    ]
+]
 
 style_findings_here()

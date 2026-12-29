@@ -24,6 +24,7 @@
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -469,6 +470,10 @@ class FunctionCheck : public Oracle {
   // `term` with each load from what the memory was before stores that are
   // proven to be elsewhere, or to all of what is loaded.
   absl::StatusOr<TermRef> PastStores(const Path &path, TermRef term);
+  // Assumes `predicate` as one fact. A path for each way through it would be
+  // asked all that comes after.
+  absl::Status AssumeHolds(const Machine &before, const Function &predicate,
+                           std::vector<TermRef> arguments, Path &path);
   // As Proves, of each part of what an `and` joins.
   absl::StatusOr<bool> ProvesAll(const Path &path, TermRef goal);
   absl::StatusOr<bool> Holds(const Machine &before, const Path &path,
@@ -1014,6 +1019,29 @@ absl::StatusOr<bool> FunctionCheck::Holds(const Machine &before,
   return true;
 }
 
+absl::Status FunctionCheck::AssumeHolds(const Machine &before,
+                                        const Function &predicate,
+                                        std::vector<TermRef> arguments,
+                                        Path &path) {
+  size_t known = path.facts.size();
+  std::vector<TermRef> ways;
+  RETURN_IF_ERROR(runner_.Ask(before, path, predicate, std::move(arguments),
+                              [&](const Path &after, TermRef value) {
+                                TermRef all = value;
+                                for (TermRef fact :
+                                     std::span(after.facts).subspan(known)) {
+                                  all = terms_.Both(all, fact);
+                                }
+                                ways.push_back(all);
+                                return absl::OkStatus();
+                              }));
+  TermRef any = terms_.Bool(false);
+  for (TermRef way : ways) any = terms_.Either(any, way);
+  runner_.Assume(path, any, true);
+  return absl::OkStatus();
+}
+
+// NOLINTNEXTLINE(misc-no-recursion): a level for each of `predicates`.
 absl::Status FunctionCheck::BothWhere(std::span<const Assumed> predicates,
                                       Machine before, Machine now, Path path) {
   if (predicates.empty()) {
@@ -1023,6 +1051,15 @@ absl::Status FunctionCheck::BothWhere(std::span<const Assumed> predicates,
   ASSIGN_OR_RETURN(const Function *function, FindPredicate(predicate.name));
   ASSIGN_OR_RETURN(std::vector<TermRef> given,
                    runner_.ArgumentsOf(before, *function));
+  if (runner_.HasProperties() && !predicate.follows) {
+    RETURN_IF_ERROR(AssumeHolds(before, *function, std::move(given), path));
+    if (predicates.size() == 1) {
+      // Anything would be proven of what can't be.
+      ASSIGN_OR_RETURN(bool never, Proves(path, terms_.Bool(false)));
+      if (never) Fail(at_, "what is assumed can't all be true");
+    }
+    return BothWhere(predicates.subspan(1), before, now, std::move(path));
+  }
   return runner_.Ask(
       before, std::move(path), *function, std::move(given),
       [&](Path after, TermRef value) -> absl::Status {
@@ -1446,7 +1483,7 @@ absl::StatusOr<bool> FunctionCheck::SameValue(
   }
   bool same = before == now;
   if (!same) {
-    ASSIGN_OR_RETURN(same, Proves(path, terms_.Equal(before, now)));
+    ASSIGN_OR_RETURN(same, ProvesAll(path, terms_.Equal(before, now)));
   }
   if (!same) return false;
   std::vector<TermRef> undefined;
@@ -2578,6 +2615,35 @@ absl::Status AreDefined(const Program &program,
   return absl::OkStatus();
 }
 
+// Does all of `jobs`, by several threads. Once one is not proven the others are
+// not tried, where the options ask for no more failures.
+absl::Status DoAll(
+    std::span<const Job> jobs, const CompareOptions &options,
+    absl::FunctionRef<absl::StatusOr<FunctionReport>(const Job &)> do_one,
+    std::span<absl::StatusOr<FunctionReport>> results) {
+  std::atomic<size_t> next = 0;
+  std::atomic<bool> is_enough = false;
+  auto work = [&] {
+    for (size_t job = next++; job < jobs.size(); job = next++) {
+      if (is_enough) {
+        results[job] =
+            FunctionReport{.name = jobs[job].name,
+                           .failures = {"not tried, as another is not proven"}};
+        continue;
+      }
+      results[job] = do_one(jobs[job]);
+      bool is_proven = !results[job].ok() || results[job]->failures.empty();
+      if (!options.all_failures && !is_proven) is_enough.store(true);
+    }
+  };
+  std::vector<Thread> workers;
+  for (size_t i = 0; i < options.threads; ++i) {
+    ASSIGN_OR_RETURN(Thread worker, Thread::Start({.name = "compare"}, work));
+    workers.push_back(std::move(worker));
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 absl::StatusOr<Report> Compare(const Module &before, const Module &now,
@@ -2604,20 +2670,10 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
     }
   }
   absl::FixedArray<absl::StatusOr<FunctionReport>> results(jobs.size());
-  {
-    std::atomic<size_t> next = 0;
-    std::vector<Thread> workers;
-    auto work = [&] {
-      for (size_t job = next++; job < jobs.size(); job = next++) {
-        results[job] =
-            Do(program, solver, reached, jobs[job], options.all_failures);
-      }
-    };
-    for (size_t i = 0; i < options.threads; ++i) {
-      ASSIGN_OR_RETURN(Thread worker, Thread::Start({.name = "compare"}, work));
-      workers.push_back(std::move(worker));
-    }
-  }
+  auto do_one = [&](const Job &job) {
+    return Do(program, solver, reached, job, options.all_failures);
+  };
+  RETURN_IF_ERROR(DoAll(jobs, options, do_one, std::span(results)));
   Report report;
   for (absl::StatusOr<FunctionReport> &result : results) {
     ASSIGN_OR_RETURN(FunctionReport function, std::move(result));

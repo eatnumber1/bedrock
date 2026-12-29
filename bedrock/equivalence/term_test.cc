@@ -24,6 +24,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/numeric/int128.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -35,6 +36,7 @@ namespace {
 
 using ::absl_testing::IsOkAndHolds;
 using ::testing::HasSubstr;
+using ::testing::Not;
 
 // source: the widths of C's char, short, int and long on x86-64.
 constexpr int kByte = 8;
@@ -831,6 +833,102 @@ TEST_F(FormsTest, AStoreInAnArrayIsOfOneElement) {
   TermRef stored =
       terms_.Store(memory_, terms_.Add(array, of_index(kThree / kByte)), small);
   EXPECT_EQ(terms_.Load(stored, array, kThree)->op, Op::kLoad);
+}
+
+// No proof: tried none, as this makes terms of any memory, on the heap, which
+// Crux cannot run.
+TEST_F(FormsTest, ACopyOfAFewBytesIsAStoreOfEachNumber) {
+  TermRef from = terms_.Symbol(kAddress, "from");
+  TermRef other = terms_.AnyMemory("other");
+  auto copied = [&](TermRef memory, uint64_t offset, int width) {
+    TermRef number =
+        terms_.Load(other, terms_.AddConstant(from, offset), width);
+    return terms_.Store(memory, terms_.AddConstant(at_, offset), number);
+  };
+  constexpr uint64_t kWord = 8;
+  constexpr uint64_t kSize = kWord + 4 + 1;
+  TermRef all = copied(memory_, 0, kAddress);
+  all = copied(all, kWord, kInt);
+  all = copied(all, kSize - 1, kByte);
+  auto copy = [&](uint64_t size) {
+    return terms_.CopyWords(memory_, at_, other, from,
+                            terms_.Constant(kAddress, size));
+  };
+  EXPECT_EQ(copy(kSize), all);
+  EXPECT_EQ(copy(4 * kWord)->op, Op::kStore);
+  EXPECT_EQ(copy((4 * kWord) + 1)->op, Op::kCopy);
+}
+
+// Memory is told by words where it can be. At any address, a multiple of
+// something or not, a load has to give the bytes that it has.
+//
+// No proof: tried none, as this is what the solver makes of a text.
+TEST_F(FormsTest, AMemoryOfWordsHasTheSameBytes) {
+  TermRef from = terms_.Symbol(kAddress, "from");
+  Solver solver(Z3_PATH);
+  auto ask = [&](TermRef goal) {
+    std::string question = Question({}, goal, {});
+    EXPECT_THAT(question, HasSubstr("(Array (_ BitVec 61) (_ BitVec 64))"));
+    return solver.Ask(question, Effort::kLong);
+  };
+  TermRef word = terms_.Symbol(kAddress, "word");
+  // `memory` once `number` is stored at `at`: a byte of the number, or what it
+  // was.
+  auto after = [&](TermRef memory, TermRef at, TermRef number) {
+    TermRef byte = terms_.Load(memory, from, kByte);
+    for (int i = 0; i < number->width / kByte; ++i) {
+      TermRef is_here =
+          terms_.Equal(from, terms_.AddConstant(at, static_cast<uint64_t>(i)));
+      byte = terms_.Choose(is_here, terms_.Extract(number, i * kByte, kByte),
+                           byte);
+    }
+    return byte;
+  };
+  TermRef stored = terms_.Store(memory_, at_, word);
+  TermRef now = terms_.Load(stored, from, kByte);
+  EXPECT_THAT(ask(terms_.Equal(now, after(memory_, at_, word))),
+              IsOkAndHolds(Answer::kHolds));
+  EXPECT_THAT(ask(terms_.Equal(now, terms_.Load(memory_, from, kByte))),
+              IsOkAndHolds(Answer::kFails));
+
+  TermRef byte = terms_.Symbol(kByte, "byte");
+  TermRef other = terms_.Symbol(kAddress, "other");
+  now = terms_.Load(terms_.Store(stored, other, byte), from, kByte);
+  EXPECT_THAT(ask(terms_.Equal(now, after(stored, other, byte))),
+              IsOkAndHolds(Answer::kHolds));
+
+  TermRef loaded = terms_.Load(memory_, from, kAddress);
+  for (int i = 0; i < kAddress / kByte; ++i) {
+    TermRef at = terms_.AddConstant(from, static_cast<uint64_t>(i));
+    EXPECT_THAT(ask(terms_.Equal(terms_.Extract(loaded, i * kByte, kByte),
+                                 terms_.Load(memory_, at, kByte))),
+                IsOkAndHolds(Answer::kHolds));
+  }
+}
+
+// No proof: tried none, as this makes a text, on the heap, which Crux cannot
+// run.
+TEST_F(FormsTest, OnlyLoadsAndStoresOfWordsAndBytesAreOfWords) {
+  TermRef word = terms_.Load(memory_, at_, kAddress);
+  TermRef from = terms_.Symbol(kAddress, "from");
+  TermRef size = terms_.Symbol(kAddress, "size");
+  TermRef byte = terms_.Symbol(kByte, "byte");
+  auto is_of_words = [&](TermRef term) {
+    std::array facts = {terms_.Equal(word, from)};
+    std::string question = Question(
+        facts, terms_.Equal(term, terms_.Constant(term->width, 0)), {});
+    return absl::StrContains(question, "(_ BitVec 61)");
+  };
+  auto after = [&](TermRef memory) { return terms_.Load(memory, from, kByte); };
+  EXPECT_TRUE(is_of_words(after(memory_)));
+  EXPECT_FALSE(is_of_words(terms_.Load(memory_, from, kInt)));
+  EXPECT_FALSE(is_of_words(after(terms_.Store(memory_, at_, x_))));
+  EXPECT_FALSE(is_of_words(after(terms_.Fill(memory_, at_, size, byte))));
+  EXPECT_FALSE(is_of_words(
+      after(terms_.Copy(memory_, at_, terms_.AnyMemory("other"), at_, size))));
+  // Bytes alone are faster as they are.
+  EXPECT_THAT(Question({}, terms_.Equal(after(memory_), byte), {}),
+              Not(HasSubstr("(_ BitVec 61)")));
 }
 
 TEST_F(FormsTest, TheSolverPutsVariablesApart) {

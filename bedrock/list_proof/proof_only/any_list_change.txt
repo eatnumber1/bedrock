@@ -1,0 +1,24 @@
+# Of any_list.cc: what each function changes of a list of any objects.
+# shrink-only: no
+true AddPutsOneIn
+requires AddPutsOneIn AreThere
+requires AddPutsOneIn ObjectHasBool
+requires AddPutsOneIn XHasBool
+requires AddPutsOneIn LastHasBool
+requires AddPutsOneIn IsNew
+true RemoveTakesOne
+requires RemoveTakesOne AreThere
+requires RemoveTakesOne ObjectHasBool
+requires RemoveTakesOne XHasBool
+true TakeTakesTheFirst
+requires TakeTakesTheFirst IsXThere
+requires TakeTakesTheFirst XHasBool
+requires TakeTakesTheFirst FirstHasBool
+requires TakeTakesTheFirst ListHasEnds
+requires TakeTakesTheFirst AreEndsLinked
+true TakeLastTakesTheLast
+requires TakeLastTakesTheLast IsXThere
+requires TakeLastTakesTheLast XHasBool
+requires TakeLastTakesTheLast LastHasBool
+requires TakeLastTakesTheLast ListHasEnds
+requires TakeLastTakesTheLast AreEndsLinked

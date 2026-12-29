@@ -70,7 +70,7 @@ bedrock/backing_syscalls.h|<file scope>|pointer_without_nullability|31
 # The tool that proves two versions of code the same (bedrock/equivalence) was
 # written before this check read it. Breaking these up is open work.
 bedrock/equivalence/check.cc|Align|readability-function-cognitive-complexity|17
-bedrock/equivalence/check.cc|Compare|readability-function-cognitive-complexity|22
+bedrock/equivalence/check.cc|Compare|readability-function-cognitive-complexity|19
 bedrock/equivalence/check.cc|DifferencesOf|readability-function-cognitive-complexity|26
 bedrock/equivalence/check.cc|FunctionCheck::Arrive|readability-function-cognitive-complexity|114
 bedrock/equivalence/check.cc|FunctionCheck::Begin|readability-function-cognitive-complexity|20

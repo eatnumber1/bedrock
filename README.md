@@ -595,7 +595,7 @@ catches makes the case needless ([proofs instead of
 tests](docs/rules/style/proofs-instead-of-tests.md)). For that each proof
 `NAME_proof_test` has a target `NAME_proof_test_planted`, which only this
 program runs: a proof as a test, with one of the planted mistakes on. A copy of
-the list's test, whose proof is in `bedrock/list_proof`, was refused after 75
+the list's test, whose proof was then crux's, was refused after 75
 seconds. The new test runs first, and the others get only the mistakes that it
 catches. It takes the twelve proofs that are nearest to the code, and says how
 many it left out. A proof that needs more than 30 seconds is not compared, and
