@@ -5,7 +5,8 @@
 #   waits|NAME          neither, though a NAME that ends in * covers it
 # A name that is not here and has no body to read is reported, so that nothing
 # passes unread. A module adds its own list (bounded_work_test's `calls`).
-# shrink-only: no
+# A new `never` or `accept` needs a `Grows` line in its commit (@bedrock//grows).
+# shrink-only: bars:2 prefix=accept| prefix=never|
 
 # The allocator.
 never|free

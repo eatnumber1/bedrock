@@ -404,7 +404,8 @@ once for each list it grows, 72 columns at most. A line for a list the
 commit does not grow is refused, as is one with no reason.
 
 A list declares itself with a header line `# shrink-only: FORMAT`, with
-`prefix=TEXT` when only the rows that start with it shrink and
+`prefix=TEXT` when only the rows that start with it shrink (one for each such
+TEXT) and
 `approval=russ` when a growth needs his word. A list whose header says it
 shrinks, only shrinks, does not grow or never grows and has no such line is
 refused when a commit touches it (`# shrink-only: no` says the words mean

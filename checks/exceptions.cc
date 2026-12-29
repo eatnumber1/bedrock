@@ -95,7 +95,7 @@ absl::StatusOr<std::vector<Exception>> ParseExceptions(
   if (rows.empty()) return rows;
   ASSIGN_OR_RETURN(std::optional<ShrinkMarker> marker, ParseShrinkMarker(text));
   if (!marker.has_value() || marker->format != ListFormat::kBarCount ||
-      !marker->prefix.empty()) {
+      !marker->prefixes.empty()) {
     return bedrock::InvalidArgumentErrorBuilder()
            << "the list has no line `" << kShrinkOnlyMarker << " bar-count`";
   }
