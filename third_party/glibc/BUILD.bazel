@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The C libraries that Linux distributions ship (builds.bzl).
+load("//tools:style_checks.bzl", "style_findings_here")
+
+style_findings_here()

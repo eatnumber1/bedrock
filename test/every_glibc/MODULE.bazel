@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The proof of setjmp and longjmp for each glibc that Debian has
+# (bedrock/machine_code/README.md, "Every glibc"). It is no package of bedrock,
+# so that nothing there downloads them: .bazelignore names it.
+module(name = "every_glibc")
+
+bazel_dep(name = "bedrock")
+local_path_override(
+    module_name = "bedrock",
+    path = "../..",
+)
+
+# Without these lines Bazel takes the machine's compiler, without a word.
+llvm = use_extension("@bedrock//third_party/llvm:toolchain.bzl", "toolchain")
+use_repo(llvm, "llvm_toolchain")
+
+register_toolchains("@llvm_toolchain//:all")
+
+glibc_builds = use_extension("@bedrock//third_party/glibc:builds.bzl", "glibc_builds")
+use_repo(glibc_builds, "glibc_builds")
