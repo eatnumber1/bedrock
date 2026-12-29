@@ -64,6 +64,19 @@ bool IsLess(Op op, const Term &a, const Term &b) {
   return SignedBits(a.value, a.width) < SignedBits(b.value, b.width);
 }
 
+// What a division with signs, or its rest, makes of two numbers.
+bool ComputeSigned(Op op, int width, uint64_t a, uint64_t b, uint64_t &result) {
+  bool is_division = op == Op::kSignedDivide;
+  int64_t by = SignedBits(b, width);
+  bool overflows = by == -1 && a == uint64_t{1} << (width - 1);
+  if ((!is_division && op != Op::kSignedRemainder) || by == 0 || overflows) {
+    return false;
+  }
+  int64_t of = SignedBits(a, width);
+  result = static_cast<uint64_t>(is_division ? of / by : of % by);
+  return true;
+}
+
 // What `op` makes of two numbers, if that is defined.
 bool Compute(Op op, int width, uint64_t a, uint64_t b, uint64_t &result) {
   if (op == Op::kMultiply) {
@@ -92,7 +105,8 @@ bool Compute(Op op, int width, uint64_t a, uint64_t b, uint64_t &result) {
     result = a ^ b;
     return true;
   }
-  return ComputeShift(op, width, a, b, result);
+  return ComputeShift(op, width, a, b, result) ||
+         ComputeSigned(op, width, a, b, result);
 }
 
 // The number and the values of it where `term`, a wider bit, is one, if it is
@@ -395,6 +409,27 @@ const Term *absl_nullable Terms::Masked(TermRef a, TermRef b) {
   return nullptr;
 }
 
+const Term *absl_nullable Terms::SideBySide(TermRef a, TermRef b) {
+  for (auto [low, sum] : {std::pair(a, b), std::pair(b, a)}) {
+    if (low->op != Op::kZeroExtend || sum->op != Op::kLinear ||
+        sum->value != 0 || sum->arguments.size() != 1 ||
+        sum->arguments[0]->op != Op::kZeroExtend) {
+      continue;
+    }
+    std::array parts = {low->arguments[0], sum->arguments[0]->arguments[0]};
+    if (parts[0]->width + parts[1]->width <= low->width &&
+        sum->coefficients[0] == uint64_t{1} << parts[0]->width) {
+      return ZeroExtend(Concat(parts), low->width);
+    }
+  }
+  return nullptr;
+}
+
+const Term *absl_nullable Terms::Joined(Op op, TermRef a, TermRef b) {
+  if (op == Op::kAnd) return Masked(a, b);
+  return op == Op::kOr ? SideBySide(a, b) : nullptr;
+}
+
 TermRef Terms::Binary(Op op, TermRef a, TermRef b) {
   int width = a->width;
   if (width > kAddress) {
@@ -439,9 +474,7 @@ TermRef Terms::Binary(Op op, TermRef a, TermRef b) {
     if (op == Op::kAnd || op == Op::kOr) return a;
     if (op == Op::kXor) return Constant(width, 0);
   }
-  if (op == Op::kAnd) {
-    if (const Term *masked = Masked(a, b)) return masked;
-  }
+  if (const Term *joined = Joined(op, a, b)) return joined;
   // Of two narrow numbers it is narrow, too.
   bool is_bitwise = op == Op::kAnd || op == Op::kOr || op == Op::kXor;
   if (is_bitwise && a->op == Op::kZeroExtend) {
@@ -735,6 +768,28 @@ TermRef Terms::LowBitsOfSum(TermRef sum, int width) {
   return Linear(width, constant, std::move(parts));
 }
 
+const Term *absl_nullable Terms::ExtractOfInner(TermRef a, int first_bit,
+                                                int width) {
+  if (a->op == Op::kShiftRight && IsConstant(a->arguments[1])) {
+    uint64_t by = a->arguments[1]->value;
+    if (std::cmp_greater(by, a->width - width - first_bit)) return nullptr;
+    return Extract(a->arguments[0], static_cast<int>(by) + first_bit, width);
+  }
+  if (a->op != Op::kZeroExtend && a->op != Op::kSignExtend) return nullptr;
+  TermRef inner = a->arguments[0];
+  if (first_bit + width <= inner->width) {
+    return Extract(inner, first_bit, width);
+  }
+  if (first_bit == 0) {
+    return a->op == Op::kZeroExtend ? ZeroExtend(inner, width)
+                                    : SignExtend(inner, width);
+  }
+  if (a->op == Op::kZeroExtend && first_bit >= inner->width) {
+    return Constant(width, 0);
+  }
+  return nullptr;
+}
+
 TermRef Terms::Extract(TermRef a, int first_bit, int width) {
   if (first_bit == 0 && a->width == width) return a;
   if (IsConstant(a)) return Constant(width, a->value >> first_bit);
@@ -743,18 +798,8 @@ TermRef Terms::Extract(TermRef a, int first_bit, int width) {
                    width);
   }
   if (a->op == Op::kConcat) return ExtractOfParts(a, first_bit, width);
-  if (a->op == Op::kZeroExtend || a->op == Op::kSignExtend) {
-    TermRef inner = a->arguments[0];
-    if (first_bit + width <= inner->width) {
-      return Extract(inner, first_bit, width);
-    }
-    if (first_bit == 0) {
-      return a->op == Op::kZeroExtend ? ZeroExtend(inner, width)
-                                      : SignExtend(inner, width);
-    }
-    if (a->op == Op::kZeroExtend && first_bit >= inner->width) {
-      return Constant(width, 0);
-    }
+  if (const Term *of_inner = ExtractOfInner(a, first_bit, width)) {
+    return of_inner;
   }
   // The low bits of a sum are those of the low bits.
   if (first_bit == 0 && a->op == Op::kLinear) return LowBitsOfSum(a, width);
@@ -873,6 +918,17 @@ std::optional<uint64_t> LengthOf(TermRef memory) {
 
 }  // namespace
 
+// NOLINTNEXTLINE(misc-no-recursion): each half is smaller.
+TermRef Terms::LoadHalves(TermRef memory, TermRef address, int width) {
+  if (!std::has_single_bit(static_cast<unsigned>(width))) {
+    return Make(Op::kLoad, width, {memory, address});
+  }
+  int half = width / 2;
+  TermRef second = Within(address, static_cast<uint64_t>(half / kByte));
+  std::array halves = {Load(memory, address, half), Load(memory, second, half)};
+  return Concat(halves);
+}
+
 // NOLINTNEXTLINE(misc-no-recursion): it goes back by a store each time.
 TermRef Terms::Load(TermRef memory, TermRef address, int width) {
   bool is_bytes = CellOf(memory) == 0;
@@ -895,11 +951,13 @@ TermRef Terms::Load(TermRef memory, TermRef address, int width) {
     if (!IsConstant(distance)) break;
     if (distance->value >= length) {
       // It ends before, or goes on into what was written.
-      if (0 - distance->value < size) break;
+      if (0 - distance->value < size) return LoadHalves(memory, address, width);
       memory = memory->arguments[0];
       continue;
     }
-    if (distance->value + size > length) break;
+    if (distance->value + size > length) {
+      return LoadHalves(memory, address, width);
+    }
     if (memory->op == Op::kCopy) {
       TermRef from = memory->arguments[kReadAddress];
       address = Add(from, distance);
