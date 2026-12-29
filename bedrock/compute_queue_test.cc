@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Runs the queue with real threads. No proof: none of the whole queue was
-// tried, as crux-llvm runs one thread. bedrock/line_proof/compute_line_test.cc
-// proves which task starts, and the model in formal/compute_queue.tla has every
-// order of the steps, but not the code.
+// tried, as crux-llvm runs one thread. bedrock/line_proof proves which task
+// starts, and the model in formal/compute_queue.tla has every order of the
+// steps, but not the code.
 #include "bedrock/compute_queue.h"
 
 #include <atomic>

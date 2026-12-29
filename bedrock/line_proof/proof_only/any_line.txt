@@ -1,0 +1,71 @@
+# Of any_line.cc: what each function of a line of any tasks changes.
+# shrink-only: no
+true ANewLineIsEmpty
+requires ANewLineIsEmpty LimitsAreThere
+true StartTakesAwaited
+requires StartTakesAwaited IsThere
+requires StartTakesAwaited AwaitedHasFirst
+requires StartTakesAwaited XIsThere
+true StartTakesAhead
+requires StartTakesAhead IsThere
+requires StartTakesAhead AheadHasFirst
+requires StartTakesAhead XIsThere
+true StartTakesBackground
+requires StartTakesBackground IsThere
+requires StartTakesBackground BackgroundHasFirst
+requires StartTakesBackground XIsThere
+true StartOfNoneTakesNone
+requires StartOfNoneTakesNone IsThere
+true AddPutsItLast
+requires AddPutsItLast IsThere
+requires AddPutsItLast AwaitedHasFirst
+requires AddPutsItLast AheadHasFirst
+requires AddPutsItLast BackgroundHasFirst
+requires AddPutsItLast EntryIsThere
+requires AddPutsItLast EntryIsNew
+true AddLeavesTheOthers
+requires AddLeavesTheOthers IsThere
+requires AddLeavesTheOthers AwaitedHasFirst
+requires AddLeavesTheOthers AheadHasFirst
+requires AddLeavesTheOthers BackgroundHasFirst
+requires AddLeavesTheOthers EntryIsThere
+requires AddLeavesTheOthers EntryIsNew
+true RemoveTakesItBack
+requires RemoveTakesItBack IsThere
+requires RemoveTakesItBack EntryIsThere
+true FinishGivesItsMemoryBack
+requires FinishGivesItsMemoryBack IsThere
+true NoLessUrgentPassesAwaited
+requires NoLessUrgentPassesAwaited IsThere
+requires NoLessUrgentPassesAwaited AwaitedHasFirst
+requires NoLessUrgentPassesAwaited AheadHasFirst
+requires NoLessUrgentPassesAwaited BackgroundHasFirst
+true NoLessUrgentPassesAhead
+requires NoLessUrgentPassesAhead IsThere
+requires NoLessUrgentPassesAhead AwaitedHasFirst
+requires NoLessUrgentPassesAhead AheadHasFirst
+requires NoLessUrgentPassesAhead BackgroundHasFirst
+true StartOfAwaitedKeepsTheRest
+requires StartOfAwaitedKeepsTheRest IsThere
+requires StartOfAwaitedKeepsTheRest AwaitedHasFirst
+true StartOfAheadKeepsTheRest
+requires StartOfAheadKeepsTheRest IsThere
+requires StartOfAheadKeepsTheRest AheadHasFirst
+true StartOfBackgroundKeepsTheRest
+requires StartOfBackgroundKeepsTheRest IsThere
+requires StartOfBackgroundKeepsTheRest BackgroundHasFirst
+true AddKeepsLimitsAndEntry
+requires AddKeepsLimitsAndEntry IsThere
+requires AddKeepsLimitsAndEntry AwaitedHasFirst
+requires AddKeepsLimitsAndEntry AheadHasFirst
+requires AddKeepsLimitsAndEntry BackgroundHasFirst
+requires AddKeepsLimitsAndEntry EntryIsThere
+requires AddKeepsLimitsAndEntry EntryIsNew
+true RemoveKeepsLimitsAndOthers
+requires RemoveKeepsLimitsAndOthers IsThere
+requires RemoveKeepsLimitsAndOthers EntryIsThere
+true FinishKeepsLimitsAndLists
+requires FinishKeepsLimitsAndLists IsThere
+# Loops of three turns, which are followed one by one.
+apart _ZN7bedrock11ComputeLine5StartEv for.cond
+apart _ZNSt3__15arrayIN7bedrock13IntrusiveListINS1_11ComputeLine5EntryEXadL_ZNS4_5linksEEEEELm3EEC2Ev arrayctor.loop
