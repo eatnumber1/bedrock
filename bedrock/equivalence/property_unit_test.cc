@@ -167,6 +167,16 @@ INSTANTIATE_TEST_SUITE_P(
                   "  br i1 %four, label %null, label %end\n"
                   "null:\n  %b = load i8, ptr null\n  br label %end\nend:\n",
                   "a use of memory at a constant address"},
+        Undefined{"AddressFromNull",
+                  "  %four = udiv i64 %a, 4\n"
+                  "  %p = getelementptr inbounds i8, ptr null, i64 %four\n",
+                  "an address in what a constant one is of"},
+        Undefined{"CopyFromNull",
+                  "  %v = alloca [8 x i8]\n  %some = and i64 %a, 7\n"
+                  "  %four = udiv i64 %some, 4\n"
+                  "  call void @llvm.memcpy.p0.p0.i64(ptr %v, ptr null, "
+                  "i64 %four, i1 false)\n",
+                  "a read at a constant address"},
         Undefined{"SaidToBeNone",
                   "  %four = icmp uge i64 %a, 4\n"
                   "  br i1 %four, label %none, label %end\n"
@@ -507,6 +517,16 @@ TEST(PropertyTest, OnlyAWeakGlobalMayBeNull) {
 INSTANTIATE_TEST_SUITE_P(
     All, SaidTest,
     testing::Values(
+        // It may be null, so this is no proof that it is in `%v`.
+        Said{"CopyFromEither",
+             "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+             "define i1 @f(i1 %null) {\nentry:\n"
+             "  %v = alloca i64, align 8\n  %w = alloca i64, align 8\n"
+             "  store i64 1, ptr %v, align 8\n"
+             "  %p = select i1 %null, ptr null, ptr %v\n"
+             "  call void @llvm.memcpy.p0.p0.i64(ptr %w, ptr %p, i64 8, "
+             "i1 false)\n  ret i1 true\n}\n",
+             "", "a read is"},
         // %rem of the loop hides that of its caller, but only until it is dead.
         Said{"NameOfAnother",
              "define void @walk(i32 %n, ptr %out) {\nentry:\n"
@@ -999,6 +1019,90 @@ TEST(PropertyTest, AWayToFalseIsAskedOfWithMoreEffort) {
   SlowSolver solver;
   ASSERT_OK_AND_ASSIGN(Report report, Prove(program, spec, solver, {}));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+}
+
+// What `@second` does with a struct that it is given a copy of, and what may be
+// said of it after the call.
+struct Copied {
+  std::string_view set;    // how the caller sets the second number, or nothing
+  std::string_view claim;  // of what is returned, and of what the caller has
+  std::string_view failure;  // none if it is proven
+  std::string_view type = "{ i64, i64 }";
+};
+
+class CopiedTest : public testing::TestWithParam<Copied> {};
+
+// The function changes its own, and the caller still has the old one.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CopiedTest, ACopyIsOfTheFunctionThatIsGivenIt) {
+  auto [set, claim, failure, type] = GetParam();
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(
+          absl::StrCat(
+              "%struct.pair = type ", type,
+              "\n"
+              "define i64 @second(ptr byval(%struct.pair) align 8 %p, ptr %q) "
+              "{\nentry:\n  %at = getelementptr inbounds i8, ptr %p, i64 8\n"
+              "  %n = load i64, ptr %at, align 8\n"
+              "  store i64 5, ptr %p, align 8\n  ret i64 %n\n}\n"
+              "define i1 @f() {\nentry:\n  %a = alloca { i64, i64 }, align 8\n"
+              "  store i64 1, ptr %a, align 8\n"
+              "  %at = getelementptr inbounds i8, ptr %a, i64 8\n",
+              set,
+              "  %n = call i64 @second(ptr byval(%struct.pair) align 8 %a, "
+              "ptr %a)\n  %m = load i64, ptr %a, align 8\n  %is = icmp eq i64 ",
+              claim, "\n  ret i1 %is\n}\n"),
+          "true f"));
+  if (failure.empty()) {
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(FailuresOf(report), HasSubstr(failure));
+  }
+}
+
+constexpr std::string_view kSetsTwo = "  store i64 2, ptr %at, align 8\n";
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, CopiedTest,
+    testing::Values(Copied{kSetsTwo, "%n, 2", ""},
+                    Copied{kSetsTwo, "%m, 1", ""},
+                    // How large it is, and so what a copy is of, is not said.
+                    Copied{kSetsTwo, "%n, 2", "which is given a copy",
+                           "opaque"},
+                    Copied{kSetsTwo, "%n, 1", "the results differ"},
+                    Copied{kSetsTwo, "%m, 5", "the results differ"},
+                    Copied{"", "%n, 2", "depends on what nothing set"}));
+
+// Of what has no name in the function each is read, too.
+TEST(PropertyTest, EachStructIsCopiedWhole) {
+  auto gives = [](std::string_view first, std::string_view second) {
+    return ProveText(
+        absl::StrCat("%struct.pair = type { i64, i64 }\n"
+                     "define void @takes(ptr byval(%struct.pair), "
+                     "ptr byval(%struct.pair)) {\nentry:\n  ret void\n}\n"
+                     "define i1 @f() {\nentry:\n"
+                     "  %pair = alloca %struct.pair, align 8\n"
+                     "  %small = alloca i64, align 8\n"
+                     "  call void @takes(ptr byval(%struct.pair) ",
+                     first, ", ptr byval(%struct.pair) ", second,
+                     ")\n  ret i1 true\n}\n"),
+        "true f");
+  };
+  ASSERT_OK_AND_ASSIGN(Report report, gives("%pair", "%pair"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  struct Given {
+    std::string_view first;
+    std::string_view second;
+  };
+  for (auto [first, second] : {Given{.first = "%small", .second = "%pair"},
+                               Given{.first = "%pair", .second = "%small"}}) {
+    ASSERT_OK_AND_ASSIGN(report, gives(first, second));
+    EXPECT_THAT(FailuresOf(report), HasSubstr("in &0:small")) << first;
+  }
+  ASSERT_OK_AND_ASSIGN(report, gives("null", "%pair"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("at a constant address"));
 }
 
 TEST(PropertyTest, NothingIsProvenOfWhatCannotBe) {
