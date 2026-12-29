@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/no_destructor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -204,7 +205,8 @@ std::vector<PythonStatement> PythonStatements(std::string_view code) {
 }
 
 // `statement` up to the colon that ends its header, which no bracket holds.
-std::string_view PythonHeader(std::string_view statement) {
+std::string_view PythonHeader(
+    std::string_view statement ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   int depth = 0;
   for (size_t at = 0; at < statement.size(); ++at) {
     char c = statement[at];

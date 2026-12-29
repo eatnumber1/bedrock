@@ -19,6 +19,8 @@
 #include <cstdint>
 #include <span>
 
+#include "absl/base/attributes.h"
+
 namespace bedrock {
 
 // The general registers, by their numbers in an instruction.
@@ -95,7 +97,7 @@ struct Cpu {
   // The address of what the last instruction read of the program itself, or 0.
   uint64_t constant = 0;
 
-  uint64_t &At(Register number) {
+  uint64_t &At(Register number) ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return registers.at(static_cast<size_t>(number));
   }
 };

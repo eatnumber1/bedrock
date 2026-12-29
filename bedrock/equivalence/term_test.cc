@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/container/btree_map.h"
 #include "absl/numeric/int128.h"
 #include "absl/status/status_matchers.h"
@@ -332,9 +333,12 @@ class RandomTerms {
     }
   }
 
-  const std::vector<std::pair<TermRef, uint64_t>> &all() const { return all_; }
+  const std::vector<std::pair<TermRef, uint64_t>> &all() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return all_;
+  }
   Evaluator evaluator() const { return Evaluator(symbols_); }
-  Terms &terms() { return terms_; }
+  Terms &terms() ABSL_ATTRIBUTE_LIFETIME_BOUND { return terms_; }
 
   // That each symbol is its number.
   std::vector<TermRef> Facts() {
@@ -567,7 +571,9 @@ class FormsTest : public testing::Test {
   TermRef memory_ = terms_.AnyMemory("memory");
   TermRef at_ = terms_.Symbol(kAddress, "at");
 
-  TermRef Number(uint64_t value) { return terms_.Constant(kInt, value); }
+  TermRef Number(uint64_t value) ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return terms_.Constant(kInt, value);
+  }
 };
 
 TEST_F(FormsTest, WhatIsMadeOfTheSameIsTheSame) {
@@ -874,7 +880,8 @@ TEST_F(FormsTest, AMemoryOfWordsHasTheSameBytes) {
   TermRef word = terms_.Symbol(kAddress, "word");
   // `memory` once `number` is stored at `at`: a byte of the number, or what it
   // was.
-  auto after = [&](TermRef memory, TermRef at, TermRef number) {
+  auto after = [&](TermRef memory, TermRef at,
+                   TermRef number ABSL_ATTRIBUTE_LIFETIME_BOUND) {
     TermRef byte = terms_.Load(memory, from, kByte);
     for (int i = 0; i < number->width / kByte; ++i) {
       TermRef is_here =
@@ -942,7 +949,7 @@ TEST_F(FormsTest, TheSolverPutsVariablesApart) {
   auto ask = [&](TermRef goal) {
     return solver.Ask(Question({}, goal, {}), Effort::kShort);
   };
-  auto differ = [&](TermRef a, TermRef b) {
+  auto differ = [&](TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND, TermRef b) {
     return terms_.Not(terms_.Equal(a, b));
   };
   EXPECT_THAT(ask(differ(terms_.AddConstant(v, kSize - 1), w)),
@@ -988,7 +995,8 @@ class SizesTest : public testing::Test {
         terms_.Less(Op::kUnsignedLess, terms_.Constant(kAddress, most), x_))};
   }
   // That what `more` adds to `x` makes it no less.
-  TermRef IsNoLess(TermRef more) {
+  TermRef IsNoLess(TermRef more ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return terms_.Not(terms_.Less(Op::kUnsignedLess, more, x_));
   }
 
@@ -1070,7 +1078,8 @@ TEST_F(SizesTest, ASumOfFewBitsIsLessThanANumber) {
 // Two arrays of 20 bytes, `y` how far one is from the other.
 TEST_F(SizesTest, WhatIsInOneArrayIsNotInTheOther) {
   TermRef y = terms_.Symbol(kAddress, "y");
-  auto is_at_least = [&](TermRef number, uint64_t least) {
+  auto is_at_least = [&](TermRef number ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                         uint64_t least) {
     return terms_.Not(terms_.Less(Op::kUnsignedLess, number,
                                   terms_.Constant(kAddress, least)));
   };
@@ -1161,7 +1170,8 @@ TEST_F(SizesTest, WhatHasAWiderFormIsComparedAsItIs) {
 
 TEST_F(SizesTest, HowFarNumbersAreIsOnlyKnownOfSmallParts) {
   TermRef y = terms_.Symbol(kAddress, "y");
-  auto is_at_least = [&](TermRef number, uint64_t least) {
+  auto is_at_least = [&](TermRef number ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                         uint64_t least) {
     return terms_.Not(terms_.Less(Op::kUnsignedLess, number,
                                   terms_.Constant(kAddress, least)));
   };
@@ -1195,7 +1205,7 @@ TEST_F(SizesTest, HowFarNumbersAreIsOnlyKnownOfSmallParts) {
 class ValuesTest : public testing::Test {
  protected:
   // 1 if x has the value.
-  TermRef Is(uint64_t value) {
+  TermRef Is(uint64_t value) ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return terms_.ZeroExtend(terms_.Equal(x_, terms_.Constant(kShort, value)),
                              kInt);
   }
@@ -1267,7 +1277,7 @@ TEST(SolverTest, WhatIsTooHardIsUnknown) {
   Terms terms;
   TermRef a = terms.Symbol(kAddress, "a");
   TermRef b = terms.Symbol(kAddress, "b");
-  auto is_small = [&](TermRef factor) {
+  auto is_small = [&](TermRef factor ABSL_ATTRIBUTE_LIFETIME_BOUND) {
     return terms.Both(
         terms.Less(Op::kUnsignedLess, terms.Constant(kAddress, 1), factor),
         terms.Less(Op::kUnsignedLess, factor,

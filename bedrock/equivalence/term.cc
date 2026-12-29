@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -1021,7 +1022,9 @@ class SmtWriter {
   // With `has_words`, a memory of bytes is told by its words, each at an eighth
   // of its address. A solver that has to find where two pointers of a list may
   // meet takes a hundredth of the time for these.
-  SmtWriter(std::string &out, std::span<const std::vector<uint8_t>> tables,
+  SmtWriter(std::string &out ABSL_ATTRIBUTE_LIFETIME_BOUND,
+            std::span<const std::vector<uint8_t>> tables
+                ABSL_ATTRIBUTE_LIFETIME_BOUND,
             bool has_words)
       : out_(out), tables_(tables), has_words_(has_words) {}
 
@@ -1209,7 +1212,7 @@ class SmtWriter {
   }
 
   // What `term` is a function of, if that is one term.
-  static TermRef Subject(TermRef term) {
+  static TermRef Subject(TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND) {
     for (;;) {
       if (term->op == Op::kLoad) return term;
       TermRef only = term;

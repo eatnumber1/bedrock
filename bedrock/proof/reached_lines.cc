@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -51,7 +52,9 @@ std::optional<int> Reference(std::string_view fields, const RE2 &pattern) {
 // The debug information of a module, and the lines that it names.
 class Places {
  public:
-  Places(std::string_view module, std::string_view files) : files_(files) {
+  Places(std::string_view module,
+         std::string_view files ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      : files_(files) {
     static const absl::NoDestructor<RE2> kNode(
         R"(^!([0-9]+) = (?:distinct )?!DI([A-Za-z]+)\((.*)\)$)");
     for (std::string_view line : absl::StrSplit(module, '\n')) {
@@ -131,7 +134,8 @@ std::optional<int> LocationOf(std::string_view line) {
 // Writes a module's text anew, one line after another.
 class Prober {
  public:
-  Prober(const Places &places, std::span<const std::string> ends)
+  Prober(const Places &places ABSL_ATTRIBUTE_LIFETIME_BOUND,
+         std::span<const std::string> ends)
       : places_(places) {
     for (std::string_view end : ends) {
       not_returned_.insert(absl::StrCat(" @", end, "("));

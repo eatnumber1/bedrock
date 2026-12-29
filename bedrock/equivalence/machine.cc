@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
@@ -122,7 +123,8 @@ Unset UnsetOf(TermRef any) {
 // Finds what of a term nothing has set.
 class UnsetFinder {
  public:
-  explicit UnsetFinder(Terms &terms) : terms_(terms) {}
+  explicit UnsetFinder(Terms &terms ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      : terms_(terms) {}
 
   Unset Find(TermRef term) {
     Look(term);
@@ -172,7 +174,7 @@ class UnsetFinder {
     if (is_part_) unset = std::min(unset, Unset::kPerhaps);
     found_ = std::max(found_, unset);
   }
-  static UnsetFinder Part(Terms &terms) {
+  static UnsetFinder Part(Terms &terms ABSL_ATTRIBUTE_LIFETIME_BOUND) {
     UnsetFinder part(terms);
     part.is_part_ = true;
     return part;
@@ -334,7 +336,8 @@ absl::StatusOr<TermRef> Runner::LoadPast(const Path &path, TermRef memory,
                                          TermRef address, int width) {
   TermRef loaded = terms_.Load(memory, address, width);
   if (!HasProperties()) return loaded;
-  auto less = [&](TermRef a, TermRef b) {
+  auto less = [&](TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                  TermRef b ABSL_ATTRIBUTE_LIFETIME_BOUND) {
     return terms_.Less(Op::kUnsignedLess, a, b);
   };
   uint64_t bytes = static_cast<uint64_t>(width) / kByte;
@@ -797,15 +800,17 @@ absl::StatusOr<TermRef> Runner::WideArithmetic(Machine &machine, Path &path,
   if (word == "and") return terms_.Binary(Op::kAnd, a, b);
   if (word == "or") return terms_.Binary(Op::kOr, a, b);
   if (word == "xor") return terms_.Binary(Op::kXor, a, b);
-  auto low = [&](TermRef term) { return terms_.Extract(term, 0, kAddress); };
-  auto high = [&](TermRef term) {
+  auto low = [&](TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND) {
+    return terms_.Extract(term, 0, kAddress);
+  };
+  auto high = [&](TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND) {
     return terms_.Extract(term, kAddress, kAddress);
   };
   auto join = [&](TermRef lower, TermRef upper) {
     std::array halves = {lower, upper};
     return terms_.Concat(halves);
   };
-  auto carry = [&](TermRef condition) {
+  auto carry = [&](TermRef condition ABSL_ATTRIBUTE_LIFETIME_BOUND) {
     return terms_.ZeroExtend(condition, kAddress);
   };
   if (word == "mul") return WideProduct(a, b);
@@ -1022,7 +1027,7 @@ absl::StatusOr<TermRef> Runner::Arithmetic(Machine &machine, Path &path,
   TermRef b = operands[1];
   int width = a->width;
   TermRef zero = terms_.Constant(width, 0);
-  auto negative = [&](TermRef term) {
+  auto negative = [&](TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND) {
     return terms_.Less(Op::kSignedLess, term, zero);
   };
   const std::string &word = instruction.word;

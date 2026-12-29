@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
@@ -63,7 +64,10 @@ bool IsNameCharacter(char c) {
 // character. `...` is one word.
 class Tokens {
  public:
-  explicit Tokens(std::string_view text) : text_(text) { Advance(); }
+  explicit Tokens(std::string_view text ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      : text_(text) {
+    Advance();
+  }
 
   std::string_view token() const { return token_; }
   // Whether a line begins with it.
@@ -187,7 +191,8 @@ uint32_t BitsOfFloat(double number) {
 
 class Parser {
  public:
-  Parser(std::string_view text, std::span<const std::string> entries,
+  Parser(std::string_view text ABSL_ATTRIBUTE_LIFETIME_BOUND,
+         std::span<const std::string> entries ABSL_ATTRIBUTE_LIFETIME_BOUND,
          bool is_lenient)
       : tokens_(text), entries_(entries), is_lenient_(is_lenient) {}
 
@@ -308,7 +313,8 @@ class Parser {
 
   // Whether something in `type` is not known.
   // NOLINTBEGIN(misc-no-recursion): it goes as deep as types are in types.
-  static const Type *absl_nullable FindUnknown(TypeRef type) {
+  static const Type *absl_nullable FindUnknown(
+      TypeRef type ABSL_ATTRIBUTE_LIFETIME_BOUND) {
     if (type->kind == Type::Kind::kStruct && !type->is_defined) return type;
     for (TypeRef member : type->members) {
       if (const Type *unknown = FindUnknown(member)) return unknown;
@@ -428,12 +434,12 @@ class Parser {
     return absl::OkStatus();
   }
 
-  TypeRef NewType(Type type) {
+  TypeRef NewType(Type type) ABSL_ATTRIBUTE_LIFETIME_BOUND {
     module_.types.push_back(std::move(type));
     return &module_.types.back();
   }
 
-  TypeRef Integer(int bits) {
+  TypeRef Integer(int bits) ABSL_ATTRIBUTE_LIFETIME_BOUND {
     const Type *&type = integers_[bits];
     if (type == nullptr) {
       type = NewType({.kind = Type::Kind::kInteger, .bits = bits});
@@ -497,7 +503,7 @@ class Parser {
   }
 
   // A struct may be used before its line.
-  Type &Named(const std::string &name) {
+  Type &Named(const std::string &name) ABSL_ATTRIBUTE_LIFETIME_BOUND {
     if (auto found = named_.find(name); found != named_.end()) {
       return *found->second;
     }
@@ -1533,7 +1539,7 @@ class Parser {
   }
 
   // What a comparison of two values of `type` gives.
-  TypeRef Compared(TypeRef type) {
+  TypeRef Compared(TypeRef type) ABSL_ATTRIBUTE_LIFETIME_BOUND {
     if (type->kind != Type::Kind::kVector) return Integer(1);
     return NewType({.kind = Type::Kind::kVector,
                     .count = type->count,

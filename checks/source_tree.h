@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
@@ -27,9 +28,15 @@ class SourceTree {
   explicit SourceTree(Files files, absl::btree_set<std::string> binaries = {},
                       absl::btree_set<std::string> nested = {});
 
-  const Files &files() const { return files_; }
-  const absl::btree_set<std::string> &binaries() const { return binaries_; }
-  const absl::btree_set<std::string> &nested() const { return nested_; }
+  const Files &files() const ABSL_ATTRIBUTE_LIFETIME_BOUND { return files_; }
+  const absl::btree_set<std::string> &binaries() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return binaries_;
+  }
+  const absl::btree_set<std::string> &nested() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return nested_;
+  }
 
   bool IsFile(std::string_view path) const;
 

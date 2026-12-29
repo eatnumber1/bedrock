@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -41,7 +42,9 @@ class FixedGit : public CommandRunner {
     return result_;
   }
 
-  const std::string &command() const { return command_; }
+  const std::string &command() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return command_;
+  }
 
  private:
   CommandResult result_;

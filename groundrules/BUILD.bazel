@@ -9,7 +9,10 @@ cc_library(
     srcs = ["refusal.cc"],
     hdrs = ["refusal.h"],
     visibility = ["//visibility:public"],
-    deps = ["@absl//absl/strings"],
+    deps = [
+        "@absl//absl/base:core_headers",
+        "@absl//absl/strings",
+    ],
 )
 
 cc_library(
@@ -75,6 +78,7 @@ cc_library(
     deps = [
         "//bedrock:status",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/status",

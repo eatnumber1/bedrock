@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
@@ -224,7 +225,8 @@ std::vector<const StarlarkNode *absl_nonnull> Bindings(
 // The fail() calls of one .bzl file.
 class FailCalls {
  public:
-  FailCalls(std::string_view path, const StarlarkNode &file)
+  FailCalls(std::string_view path ABSL_ATTRIBUTE_LIFETIME_BOUND,
+            const StarlarkNode &file ABSL_ATTRIBUTE_LIFETIME_BOUND)
       : path_(path), file_(file) {}
 
   std::vector<Refusal> Judge() && {

@@ -21,6 +21,7 @@ cc_library(
     deps = [
         "//bedrock:status",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
         "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
         "@absl//absl/container:node_hash_map",
@@ -68,6 +69,7 @@ cc_library(
     deps = [
         ":state_machine",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
         "@absl//absl/container:inlined_vector",
         "@absl//absl/types:span",
     ],

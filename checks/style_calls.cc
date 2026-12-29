@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -81,7 +82,8 @@ bool IsStyleCall(const StarlarkNode &statement) {
 
 class StyleCalls {
  public:
-  explicit StyleCalls(const SourceTree &tree) : tree_(tree) {}
+  explicit StyleCalls(const SourceTree &tree ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      : tree_(tree) {}
 
   std::vector<TreeRefusal> Judge() && {
     for (const auto &[path, unused] : tree_.files()) {

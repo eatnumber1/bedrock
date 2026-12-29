@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -47,7 +48,9 @@ class AnyName {
 struct AnyDescriptor {
   explicit AnyDescriptor(const void *absl_nonnull name)
       : number(AnyInt(name)), borrowed(number) {}
-  const FileDescriptor &get() const { return borrowed.get(); }
+  const FileDescriptor &get() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return borrowed.get();
+  }
   int number;
   BorrowedFd borrowed;
 };

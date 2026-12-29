@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "bedrock/compute_line.h"
 #include "bedrock/intrusive_list.h"
@@ -55,9 +56,9 @@ struct OfLine {
     return line.line.*kRunning;
   }
 };
-const ComputeLimits &LimitsOf(const Line &line);
-const Lists &WaitingOf(const Line &line);
-const ComputeLimit &RunningOf(const Line &line);
+const ComputeLimits &LimitsOf(const Line &line ABSL_ATTRIBUTE_LIFETIME_BOUND);
+const Lists &WaitingOf(const Line &line ABSL_ATTRIBUTE_LIFETIME_BOUND);
+const ComputeLimit &RunningOf(const Line &line ABSL_ATTRIBUTE_LIFETIME_BOUND);
 template struct OfLine<&ComputeLine::limits_, &ComputeLine::waiting_,
                        &ComputeLine::running_>;
 
@@ -107,7 +108,7 @@ bool HasBool(const Entry &entry) {
 }
 
 template <Urgency kUrgency>
-const List &WaitingLike(const Line &line) {
+const List &WaitingLike(const Line &line ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   return std::get<static_cast<size_t>(kUrgency)>(WaitingOf(line));
 }
 
@@ -218,7 +219,8 @@ struct Kept {
   }
 
   template <Urgency kUrgency>
-  static const ComputeLimit &LimitOf(const Line &line) {
+  static const ComputeLimit &LimitOf(
+      const Line &line ABSL_ATTRIBUTE_LIFETIME_BOUND) {
     return std::get<static_cast<size_t>(kUrgency)>(LimitsOf(line));
   }
   static bool IsSame(const ComputeLimit &a, const ComputeLimit &b) {

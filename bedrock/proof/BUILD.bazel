@@ -148,6 +148,7 @@ cc_library(
     hdrs = ["by_value.h"],
     deps = [
         "//bedrock:status",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
@@ -680,6 +681,7 @@ cc_library(
     deps = [
         "//bedrock:status",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
@@ -1039,7 +1041,10 @@ cc_library(
     srcs = ["proof_only/log_stubs.cc"],
     tags = NOT_BUILT_NATIVELY,
     visibility = ["//visibility:public"],
-    deps = ["@absl//absl/base:nullability"],
+    deps = [
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+    ],
 )
 
 # A test that is a proof as well (proved_test.h, proved_test.bzl). Its cc_test
@@ -1101,6 +1106,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":proved_test",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
@@ -1243,6 +1249,7 @@ cc_library(
     deps = [
         ":proved_test",
         ":proved_test_native",
+        "@absl//absl/base:core_headers",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings:str_format",
         "@googletest//:gtest",

@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 
@@ -25,19 +26,21 @@ std::string FormatNothing(std::string_view, std::span<const void *>) {
 
 // A number streamed into the text of an error, beside those of
 // //bedrock/proof:stubs.
-void *absl_nonnull StreamLong(void *absl_nonnull stream, int64_t) __asm__(
-    "_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEl");
+void *absl_nonnull StreamLong(
+    void *absl_nonnull stream ABSL_ATTRIBUTE_LIFETIME_BOUND,
+    int64_t) __asm__("_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEl");
 void *absl_nonnull StreamLong(void *absl_nonnull stream, int64_t) {
   return stream;
 }
-void *absl_nonnull StreamUnsigned(void *absl_nonnull stream, uint64_t) __asm__(
-    "_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEm");
+void *absl_nonnull StreamUnsigned(
+    void *absl_nonnull stream ABSL_ATTRIBUTE_LIFETIME_BOUND,
+    uint64_t) __asm__("_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEm");
 void *absl_nonnull StreamUnsigned(void *absl_nonnull stream, uint64_t) {
   return stream;
 }
 // An error in the text of another.
 void *absl_nonnull
-StreamStatus(void *absl_nonnull stream, const absl::Status &) __asm__(
+StreamStatus(void *absl_nonnull stream ABSL_ATTRIBUTE_LIFETIME_BOUND, const absl::Status &) __asm__(
     "_ZN4absl12lts_20260817lsERNSt3__113basic_ostreamIcNS1_11char_traitsIcEEEER"
     "KNS0_6StatusE");
 void *absl_nonnull StreamStatus(void *absl_nonnull stream,
@@ -54,13 +57,14 @@ void LogLiteral(void *absl_nonnull, std::string_view) __asm__(
     "_10StringTypeE0EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEE");
 void LogLiteral(void *absl_nonnull, std::string_view) {}
 void *absl_nonnull
-LogStatus(void *absl_nonnull message, const absl::Status &) __asm__(
+LogStatus(void *absl_nonnull message ABSL_ATTRIBUTE_LIFETIME_BOUND, const absl::Status &) __asm__(
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsINS0_6StatusEEERS2_RKT"
     "_");
 void *absl_nonnull LogStatus(void *absl_nonnull message, const absl::Status &) {
   return message;
 }
-void *absl_nonnull LogInt(void *absl_nonnull message, const int &) __asm__(
+void *absl_nonnull
+LogInt(void *absl_nonnull message ABSL_ATTRIBUTE_LIFETIME_BOUND, const int &) __asm__(
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsIiEERS2_RKT_");
 void *absl_nonnull LogInt(void *absl_nonnull message, const int &) {
   return message;

@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/base/attributes.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
@@ -44,7 +45,8 @@ Values &TheValues() {
   return *values;
 }
 
-std::string_view Text(const void *absl_nonnull literal) {
+std::string_view Text(
+    const void *absl_nonnull literal ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   return static_cast<const char *>(literal);
 }
 

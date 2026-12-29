@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/strings/str_cat.h"
 
 namespace groundrules {
@@ -77,7 +78,9 @@ class Phrase {
     return phrase;
   }
 
-  [[nodiscard]] const std::string &text() const { return text_; }
+  [[nodiscard]] const std::string &text() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return text_;
+  }
 
  private:
   std::string text_;
@@ -111,7 +114,9 @@ class Refusal {
                            rule.path())),
         rule_(rule.path()) {}
 
-  [[nodiscard]] const std::string &text() const { return text_; }
+  [[nodiscard]] const std::string &text() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return text_;
+  }
   [[nodiscard]] std::string_view rule() const { return rule_; }
 
  private:

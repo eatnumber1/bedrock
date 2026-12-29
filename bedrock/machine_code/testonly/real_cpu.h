@@ -8,6 +8,7 @@
 #include <span>
 #include <utility>
 
+#include "absl/base/attributes.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/machine_code/glibc_code.h"
@@ -40,7 +41,8 @@ class RealCpu {
                                   Cpu &cpu);
 
  private:
-  RealCpu(std::span<uint64_t> words, pid_t pid) : words_(words), pid_(pid) {}
+  RealCpu(std::span<uint64_t> words ABSL_ATTRIBUTE_LIFETIME_BOUND, pid_t pid)
+      : words_(words), pid_(pid) {}
 
   std::span<uint64_t> WordsOf(const Region &region) const;
   absl::Status SetRegisters(const Cpu &cpu) const;
