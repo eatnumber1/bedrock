@@ -2480,9 +2480,10 @@ std::pair<const Frame *absl_nonnull, std::string> Runner::NearestOf(
 }
 
 absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
-    const Machine &machine, const Function &predicate) {
+    const Machine &machine, const Function &predicate, size_t first) {
   std::vector<TermRef> arguments;
-  for (const Value &parameter : predicate.parameters) {
+  for (const Value &parameter :
+       std::span(predicate.parameters).subspan(first)) {
     const auto &[frame, name] = NearestOf(machine, parameter.name);
     auto found = frame->registers.find(name);
     if (found == frame->registers.end()) {

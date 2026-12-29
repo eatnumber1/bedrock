@@ -133,8 +133,13 @@ bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
     predicates.insert(predicates.end(), rest.begin(), rest.end());
     return true;
   }
-  if (kind != "keeps_none" || !rest.empty()) return false;
-  spec.keeps_none.insert(name);
+  absl::btree_map<std::string_view, absl::btree_set<std::string> *> all = {
+      {"keeps_none", &spec.keeps_none},
+      {"changes_given", &spec.changes_given},
+      {"changes_none", &spec.changes_none}};
+  auto found = all.find(kind);
+  if (found == all.end() || !rest.empty()) return false;
+  found->second->insert(name);
   return true;
 }
 
@@ -234,7 +239,9 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text) {
   std::vector<std::pair<std::string_view, bool>> kinds = {
       {"true", !spec.proved.empty()},
       {"trusted", !spec.trusted.empty()},
-      {"keeps_none", !spec.keeps_none.empty()}};
+      {"keeps_none", !spec.keeps_none.empty()},
+      {"changes_given", !spec.changes_given.empty()},
+      {"changes_none", !spec.changes_none.empty()}};
   for (auto [kind, is_there] : kinds) {
     if (is_there) {
       return InvalidArgumentErrorBuilder()

@@ -1346,6 +1346,48 @@ TEST(PropertyTest, WhatACallKeepsNoAddressOfIsNotFoundInTheMemory) {
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
 }
 
+// `@change` gets the address of a number, and not that of the other.
+TEST(PropertyTest, WhatACallChangesMayBeOnlyWhatItIsGiven) {
+  auto program = [](std::string_view read) {
+    return absl::StrCat(
+        "declare void @change(ptr, i64)\ndeclare void @keep(ptr)\n"
+        "define i1 @f() {\nentry:\n"
+        "  %a = alloca i64, align 8\n  %b = alloca i64, align 8\n"
+        "  call void @keep(ptr %a)\n  store i64 1, ptr %a, align 8\n"
+        "  store i64 1, ptr %b, align 8\n"
+        "  call void @change(ptr %b, i64 7)\n  %n = load i64, ptr ",
+        read, ", align 8\n  %one = icmp eq i64 %n, 1\n  ret i1 %one\n}\n");
+  };
+  constexpr std::string_view kTrusted = "true f\ntrusted change\ntrusted keep";
+  std::string given = absl::StrCat(kTrusted, "\nchanges_given change");
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(program("%a"), kTrusted));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+  ASSERT_OK_AND_ASSIGN(report, ProveText(program("%a"), given));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  EXPECT_THAT(report.assumptions,
+              Contains("change changes only the variables that it is given the "
+                       "address of"));
+  ASSERT_OK_AND_ASSIGN(report, ProveText(program("%b"), given));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+  std::string none = absl::StrCat(kTrusted, "\nchanges_none change");
+  ASSERT_OK_AND_ASSIGN(report, ProveText(program("%b"), none));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  EXPECT_THAT(report.assumptions, Contains("change changes no memory"));
+}
+
+// `@is_other` takes what `@find` returns, and then the caller's `%any`.
+TEST(PropertyTest, APredicateOfACallTakesMoreOfTheCallerByName) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText("declare i64 @find()\n"
+                "define i1 @is_other(i64 %found, i64 %any) {\nentry:\n"
+                "  %is = icmp ne i64 %found, %any\n  ret i1 %is\n}\n"
+                "define i1 @f(i64 %any) {\nentry:\n  %n = call i64 @find()\n"
+                "  %is = icmp ne i64 %n, %any\n  ret i1 %is\n}\n",
+                "true f\ntrusted find is_other"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+}
+
 // What has an address is not proven for that: only what is asked is.
 TEST(PropertyTest, WhatIsNotAskedIsNotProven) {
   constexpr std::string_view kHasAnAddress =
@@ -1415,6 +1457,8 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"true f", "the instruction what",
               "define i1 @f() {\nentry:\n  what\n}\n"},
         Wrong{"true f\nkeeps_none odd", "odd is not trusted", kTrusts},
+        Wrong{"true f\nchanges_given odd", "odd is not trusted", kTrusts},
+        Wrong{"true f\nchanges_none odd", "odd is not trusted", kTrusts},
         Wrong{"true f\ntrusted changes", "no proof comes to changes", kTrusts},
         Wrong{"true f\ntrusted odd is_one", "is_one takes other than what odd",
               kTrusts},

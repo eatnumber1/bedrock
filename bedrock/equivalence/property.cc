@@ -154,8 +154,10 @@ absl::Status AreCalled(const Spec &spec, const Module &program) {
              << "no proof comes to " << name << ", which is trusted";
     }
   }
-  for (const std::string &name : spec.keeps_none) {
-    if (!spec.trusted.contains(name)) {
+  for (const auto *names :
+       {&spec.keeps_none, &spec.changes_given, &spec.changes_none}) {
+    for (const std::string &name : *names) {
+      if (spec.trusted.contains(name)) continue;
       return InvalidArgumentErrorBuilder() << name << " is not trusted";
     }
   }
@@ -174,6 +176,13 @@ void AddAssumptions(const Spec &spec, Report &report) {
   for (const std::string &name : spec.keeps_none) {
     report.assumptions.push_back(absl::StrCat(
         name, " leaves no address that it is given in the memory"));
+  }
+  for (const std::string &name : spec.changes_given) {
+    report.assumptions.push_back(absl::StrCat(
+        name, " changes only the variables that it is given the address of"));
+  }
+  for (const std::string &name : spec.changes_none) {
+    report.assumptions.push_back(absl::StrCat(name, " changes no memory"));
   }
   for (const Field &field : spec.fields) {
     if (!field.range.has_value() && !field.extent.has_value()) continue;

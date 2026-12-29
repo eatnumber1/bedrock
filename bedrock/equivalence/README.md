@@ -74,17 +74,21 @@ holds largest so_far for.cond
 - `trusted F PREDICATE ...` stops the proof at `F`, which may be one that can't
   be read, such as what writes a log line. After a call of `F`, all that is
   known of its result and of the memory is what the predicates say. A predicate
-  takes what `F` takes, and then what it returns. Nothing proves that they hold,
-  so the report has them as `assumed`. A line that no proof comes to is a
-  failure. So a predicate that is always false says that `F` is never called,
-  which is proven then.
+  takes what `F` takes, and then what it returns. More parameters are of what
+  the call was come to from, by name, so that it can speak of an element `any`.
+  Nothing proves that they hold, so the report has them as `assumed`. A line
+  that no proof comes to is a failure. So a predicate that is always false says
+  that `F` is never called, which is proven then.
 - What `requires` and `trusted` say has to be possible where it is assumed. That
   it can't be, or that the solver has no answer, is a failure. But where it is
   possible for some arguments alone, nothing is proven of the others: `r < n` of
   what a function returns says that `n` is not 0 after its call.
 - After a `trusted` call, the memory may hold the addresses that `F` was given,
   so a pointer that is read there may be one of them. `keeps_none F` says that
-  it leaves none, which is `assumed` too.
+  it leaves none, which is `assumed` too. So are `changes_none F`, that `F`
+  changes no memory, and `changes_given F`, that it changes no more than the
+  variables whose addresses are its arguments.
+- What a `trusted` function has to be given is a `requires` line, and is proven.
 - A failure that ends with `(the solver has no answer)` is no wrong case that was
   found: so it doesn't show that a proof sees a planted mistake.
 - What is undefined is a failure: an overflow, a division by zero, a use past
@@ -181,6 +185,8 @@ may have become one, with one of the names.
 | `follows F PREDICATE BLOCK ...` | The same, but it is proven from the `holds` lines of the block. The solver is quicker when it is told once what it would find again and again |
 | `trusted F [PREDICATE ...]` | Only for a `property_test`: `F` is not followed into, and the predicates hold after each call of it. No `field` may be beside it, since it may write one |
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
+| `changes_none F` | Only of a `trusted F`: it changes no memory |
+| `changes_given F` | Only of a `trusted F`: it changes only the variables that its arguments are the addresses of |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
 
 A predicate is a C function, linked with the old version, that returns whether

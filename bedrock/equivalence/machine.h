@@ -211,10 +211,11 @@ class Runner {
   void Keeps(TermRef memory) { kept_.insert(memory); }
   // After a call that may free memory.
   static void Forget(Path &path);
-  // What the parameters of `predicate` name in the last frame of `machine` that
-  // has such a name.
+  // What the parameters of `predicate` from `first` on name in the last frame
+  // of `machine` that has such a name.
   absl::StatusOr<std::vector<TermRef>> ArgumentsOf(const Machine &machine,
-                                                   const Function &predicate);
+                                                   const Function &predicate,
+                                                   size_t first = 0);
   // The same of `arguments`, by the names of the parameters of `function`.
   static absl::StatusOr<std::vector<TermRef>> ArgumentsOf(
       const Function &function, const std::vector<TermRef> &arguments,

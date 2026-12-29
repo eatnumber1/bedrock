@@ -92,6 +92,10 @@ struct Spec {
   absl::btree_map<std::string, std::vector<std::string>> trusted = {};
   // Those of them that leave no address that they are given in the memory.
   absl::btree_set<std::string> keeps_none = {};
+  // Those that change no variable but those whose addresses are arguments.
+  absl::btree_set<std::string> changes_given = {};
+  // Those that change nothing.
+  absl::btree_set<std::string> changes_none = {};
   // Those that hold whenever the old version comes to a block, by function and
   // block.
   absl::btree_map<std::pair<std::string, std::string>, std::vector<std::string>>
