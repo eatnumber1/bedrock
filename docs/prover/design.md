@@ -651,8 +651,105 @@ mention FORGET or node ids at all (read on 2026-12-29). libfuse's headers say
 much more, but they are another project's. I would list them as a source of
 their own and never count them as Linux's word.
 
+### SQL that the build checks, and SQLite's bytecode
+
+russ asked on 2026-12-29 at 08:38 for the first part ("Yeah, I like that idea")
+and wants to explore the second. Both are a design only. Nothing is built.
+
+**A query builder in C++ that makes plain SQL.** Today dcfs's 179 statements are
+strings, joined at compile time. A misspelt column or a value of the wrong type
+shows only when a test prepares or runs the statement. Instead:
+
+1. A build step gives the project's schema to the SQLite that the project pins,
+   and writes each table and column as a C++ type: its kind of value and whether
+   it may be NULL. So the schema file stays the one place where a table is
+   stated.
+2. A statement is a `constexpr` C++ expression over those types. It is compiled
+   into plain SQL text and the types of its parameters and results. An unknown
+   column, a comparison of two kinds, a parameter left out or a result read as
+   another type doesn't compile.
+3. A test prepares every statement with the pinned SQLite on that schema, as the
+   builder may be wrong about SQL. dcfs's tests do this already for its strings.
+
+SQLite sees the same SQL as before, so the planner, the triggers and SQLite's
+own tests keep their worth. The stand-in for a statement can then be stated over
+the typed rows (R13). [sqlpp23](https://github.com/rbock/sqlpp23) is the closest
+existing library. It finds the same kinds of mistakes and has a connector for
+SQLite, but it needs C++23, and we build C++20. Not looked at yet: whether it
+can say our upserts, partial indexes and `RETURNING`, and whether it makes the
+text at compile time.
+
+**Open: may we rely on SQLite's bytecode?** SQLite compiles each statement into
+a program for its own virtual machine. Its
+[documentation](https://sqlite.org/opcode.html) says "Applications that use
+SQLite should not depend on any of the details found in this document", since
+they change from release to release. russ: "we lock the version, so no one
+externally will upgrade it". That is right, and it takes away the danger of a
+surprise. What is left is the work at an upgrade that we choose to make.
+
+We rely on it a little already. Two of dcfs's tests read `EXPLAIN`: one finds
+which tables a statement touches, the other which statements are so simple that
+they need no exhaustive test. The second refuses a new version of SQLite until a
+person has looked at its list of opcodes.
+
+What changed for dcfs's 179 statements, measured on 2026-12-29 with the same
+schema and three versions of SQLite:
+
+| From | To | Programs that stayed the same | Opcodes, by name |
+| --- | --- | --- | --- |
+| 3.51.2 | 3.53.4 (pinned) | 147 of 179 | one no longer used, none new |
+| 3.53.4 | 3.55.0 | 115 of 179 | the same 101 |
+
+All programs together have about 8,800 instructions. The longest has 560, and 83
+of the 179 have a loop. So the vocabulary is small and hardly changes, but a
+third of the programs may change in one upgrade. This doesn't show whether an
+opcode of the same name still does the same.
+
+There are two ways to rely on it, and their costs are far apart:
+
+- **We make the bytecode ourselves.** SQLite has no public way to load a
+  program, so we would have to patch it and keep the patch. We would lose the
+  planner, the code that keeps indexes, triggers and foreign keys right, and the
+  use of SQLite's own tests for that part. A wrong program can damage the
+  database. At each upgrade we would have to write the patch again and check
+  every program. I advise against it.
+- **SQLite makes it, and we prove things of it.** The build runs `EXPLAIN` with
+  the pinned library and schema, and keeps the programs. Our prover then follows
+  a program as it follows LLVM IR: which rows it reads and writes, that it ends,
+  that it visits no more rows than its index allows (R7), and that it does what
+  the C++ statement of it says. The program that runs is the one that SQLite
+  tests, so a mistake of ours can make a proof wrong, but not the database.
+
+The second way needs a meaning for each of the 101 opcodes. Written by hand it
+would be one more thing to trust, and one that every upgrade could make wrong.
+So state it once in C++ and prove it of the pinned `vdbe.c`, whose
+`sqlite3VdbeExec` is C that our engine reads. `tools/sqlite_proof` runs that
+function now, though only on one small memory image at a time. The B-tree below
+would be a stand-in, proved by itself.
+
+An upgrade then costs machine time, and work only where a proof fails: the
+proofs of the opcodes whose code changed, and of the programs that changed (32
+and 64 in the table). A proof about what a program does should not name its
+registers or addresses, so most should pass again unchanged. That is a hope, and
+the trial below has to show it.
+
+What the build must hold fast, as each can change a program: the version and the
+compile options of SQLite, the schema with its indexes and triggers, and the
+planner's statistics (dcfs never runs `ANALYZE`, so it has none).
+
+**What to try first,** after step 4 can run C++ with loops: one lookup, one
+statement with a loop and one that fires a trigger. Prove what each does on
+3.53.4, then run the same proofs on 3.55.0, and count what a person had to
+change. That number answers the question. Others have only begun here: a
+[formalisation of the virtual machine in
+Lean](https://github.com/sivukhin/sqlite3-lean-proofs) had proved in January
+2026 that one simple query ends.
+
 ### Open questions
 
+- **May we rely on SQLite's bytecode?** Only to prove things of the programs
+  that SQLite makes, I think. A trial has to show what an upgrade costs
+  ([above](#sql-that-the-build-checks-and-sqlites-bytecode)).
 - **Lean or Rocq underneath?** I would choose Lean: refold already uses it, Iris
   is now there, and Strata and CrossCheck II build on it. Rocq has the more
   mature base, since Vellvm and Trillium are written in it. We would have to
