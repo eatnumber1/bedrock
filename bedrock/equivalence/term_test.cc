@@ -15,11 +15,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <random>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/container/btree_map.h"
+#include "absl/numeric/int128.h"
+#include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -29,6 +33,7 @@
 namespace bedrock {
 namespace {
 
+using ::absl_testing::IsOkAndHolds;
 using ::testing::HasSubstr;
 
 // source: the widths of C's char, short, int and long on x86-64.
@@ -36,6 +41,7 @@ constexpr int kByte = 8;
 constexpr int kShort = 16;
 constexpr int kInt = 32;
 constexpr int kAddress = 64;
+constexpr int kWide = 128;
 constexpr std::array kWidths = {1, kByte, kShort, kInt, kAddress};
 constexpr uint64_t kIntBytes = kInt / kByte;
 // chosen: numbers that differ, and whose order matters in some tests.
@@ -99,6 +105,8 @@ uint64_t Reference(Op op, int width, uint64_t a, uint64_t b) {
     case Op::kStore:
     case Op::kFill:
     case Op::kCopy:
+    case Op::kConcat:
+    case Op::kApply:
       ADD_FAILURE() << "no operation of two numbers";
       return 0;
   }
@@ -144,6 +152,13 @@ class Evaluator {
         }
         return number;
       }
+      case Op::kConcat: {
+        uint64_t number = 0;
+        for (size_t i = term->arguments.size(); i-- > 0;) {
+          number = number << term->arguments[i]->width | of(i);
+        }
+        return number;
+      }
       case Op::kMultiply:
       case Op::kUnsignedDivide:
       case Op::kUnsignedRemainder:
@@ -163,6 +178,7 @@ class Evaluator {
       case Op::kStore:
       case Op::kFill:
       case Op::kCopy:
+      case Op::kApply:
         return Reference(term->op, term->arguments[0]->width, of(0), of(1));
     }
   }
@@ -211,6 +227,8 @@ class Evaluator {
       case Op::kLoad:
       case Op::kAnyMemory:
       case Op::kTable:
+      case Op::kConcat:
+      case Op::kApply:
         ADD_FAILURE() << "no memory";
         return 0;
     }
@@ -303,6 +321,12 @@ class RandomTerms {
         Add(terms_.Binary(op, a, b), Reference(op, width, x, y));
         return;
       }
+      case Kind::kJoin:
+        Join({a, x}, {b, y});
+        return;
+      case Kind::kWide:
+        Wide();
+        return;
     }
   }
 
@@ -333,9 +357,11 @@ class RandomTerms {
     kRemember,
     kRecall,
     kBinary,
+    kJoin,
+    kWide,
   };
   static constexpr uint64_t kKinds =
-      uint64_t{1} + static_cast<uint8_t>(Kind::kBinary);
+      uint64_t{1} + static_cast<uint8_t>(Kind::kWide);
   // chosen: so that the steps have terms of each kind, and some twice.
   static constexpr int kSymbols = 3;
   static constexpr uint64_t kSeldom = 4;
@@ -361,6 +387,73 @@ class RandomTerms {
           Pick(2) == 0 ? Pick(all_.size()) : all_.size() - 1 - Pick(recent);
       if (all_[i].first->width == width) return all_[i];
     }
+  }
+
+  void Join(std::pair<TermRef, uint64_t> low,
+            std::pair<TermRef, uint64_t> high) {
+    int width = low.first->width;
+    if (width == 1 || width == kAddress) return;
+    std::array parts = {low.first, high.first};
+    Add(terms_.Concat(parts), high.second << width | low.second);
+  }
+
+  // A number of 128 bits, made in one of the ways there are.
+  std::pair<TermRef, absl::uint128> AnyWide() {
+    auto [a, x] = Any(kWidths[Pick(kWidths.size())]);
+    if (Pick(2) == 0) return AnyOfParts();
+    if (Pick(2) == 0) return {terms_.ZeroExtend(a, kWide), x};
+    if (Pick(2) == 0) return {terms_.Constant(kWide, x), x};
+    absl::int128 number = SignedBits(x, a->width);
+    return {terms_.SignExtend(a, kWide), static_cast<absl::uint128>(number)};
+  }
+
+  // Not only of halves.
+  std::pair<TermRef, absl::uint128> AnyOfParts() {
+    std::vector<TermRef> parts;
+    absl::uint128 number = 0;
+    int at = 0;
+    for (int width : {kInt, kAddress, kShort, kShort}) {
+      auto [part, value] = Any(width);
+      number |= absl::uint128(value) << at;
+      at += width;
+      parts.push_back(part);
+    }
+    return {terms_.Concat(parts), number};
+  }
+
+  // Of what is made of two of them, some bits.
+  void Wide() {
+    auto [a, x] = AnyWide();
+    auto [b, y] = Pick(kSeldom) == 0 ? std::pair(a, x) : AnyWide();
+    auto [condition, holds] = Any(1);
+    TermRef made = terms_.Choose(condition, a, b);
+    absl::uint128 number = holds != 0 ? x : y;
+    switch (Pick(kSeldom)) {
+      case 0:
+        made = terms_.Binary(Op::kAnd, made, a);
+        number &= x;
+        break;
+      case 1:
+        made = terms_.Binary(Op::kOr, made, b);
+        number |= y;
+        break;
+      case 2:
+        made = terms_.Binary(Op::kXor, made, b);
+        number ^= y;
+        break;
+      default:
+        break;
+    }
+    Add(terms_.Equal(made, a), number == x ? 1 : 0);
+    Add(terms_.Less(Op::kUnsignedLess, made, a), number < x ? 1 : 0);
+    Add(terms_.Less(Op::kSignedLess, made, b),
+        static_cast<absl::int128>(number) < static_cast<absl::int128>(y) ? 1
+                                                                         : 0);
+    int width = kWidths[Pick(kWidths.size())];
+    int first =
+        static_cast<int>(Pick(static_cast<uint64_t>(kWide - width) + 1));
+    Add(terms_.Extract(made, first, width),
+        Bits(absl::Uint128Low64(number >> first), width));
   }
 
   // An address in the area for `size` bytes: a constant from the begin, or a
@@ -475,6 +568,36 @@ class FormsTest : public testing::Test {
   TermRef Number(uint64_t value) { return terms_.Constant(kInt, value); }
 };
 
+TEST_F(FormsTest, WhatIsMadeOfTheSameIsTheSame) {
+  auto of = [&](std::string_view name, TermRef a, int width = kInt) {
+    return terms_.Apply(width, name, {a});
+  };
+  EXPECT_EQ(of("sqrt", x_), of("sqrt", x_));
+  TermRef same = terms_.Equal(of("sqrt", x_), of("sqrt", y_));
+  std::array equal = {terms_.Equal(x_, y_)};
+  Solver solver(Z3_PATH);
+  auto ask = [&](std::span<const TermRef> facts, TermRef goal) {
+    return solver.Ask(Question(facts, goal, {}), Effort::kShort);
+  };
+  EXPECT_THAT(ask(equal, same), IsOkAndHolds(Answer::kHolds));
+  // Nothing says that it is of others, nor that another is.
+  EXPECT_THAT(ask({}, same), IsOkAndHolds(Answer::kFails));
+  EXPECT_THAT(ask(equal, terms_.Not(terms_.Equal(of("sqrt", x_), x_))),
+              IsOkAndHolds(Answer::kFails));
+  EXPECT_THAT(ask(equal, terms_.Equal(of("sqrt", x_), of("sin", y_))),
+              IsOkAndHolds(Answer::kFails));
+  EXPECT_THAT(
+      ask(equal, terms_.Equal(of("sqrt", x_, kShort),
+                              terms_.Extract(of("sqrt", y_), 0, kShort))),
+      IsOkAndHolds(Answer::kFails));
+  // A number that is known is put into it, too.
+  TermRef loaded = terms_.Load(memory_, at_, kInt);
+  std::array known = {terms_.Equal(loaded, Number(kFew))};
+  EXPECT_EQ(terms_.Replace(known, of("sqrt", loaded)),
+            of("sqrt", Number(kFew)));
+  EXPECT_THAT(Text(of("sqrt", x_), 2), HasSubstr("sqrt32(x"));
+}
+
 TEST_F(FormsTest, ADivisionByZeroIsLeft) {
   for (Op op : {Op::kUnsignedDivide, Op::kUnsignedRemainder, Op::kSignedDivide,
                 Op::kSignedRemainder}) {
@@ -557,6 +680,11 @@ TEST_F(FormsTest, AnotherNumberIsPutInEachPart) {
             Number(0xffffffff));
   EXPECT_EQ(terms_.Replace(facts, terms_.Extract(word, 8, 8)),
             terms_.Constant(kByte, 0x12));
+  std::array parts = {
+      byte, terms_.Load(memory_, terms_.AddConstant(at_, kAddress), kByte)};
+  std::array parts_after = {terms_.Constant(kByte, MostOf(kByte)), parts[1]};
+  EXPECT_EQ(terms_.Replace(facts, terms_.Concat(parts)),
+            terms_.Concat(parts_after));
 }
 
 TEST_F(FormsTest, WhereTheRestFailsNothingIsSaidOfOtherForms) {

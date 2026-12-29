@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A program in LLVM's intermediate language, read from the text that llvm-dis
-// writes. What this does not know is an error, never left out.
+// writes. What this does not know is an error if it is needed, never left out.
 #ifndef BEDROCK_EQUIVALENCE_IR_H_
 #define BEDROCK_EQUIVALENCE_IR_H_
 
@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <deque>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,17 +16,26 @@
 
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
 
 namespace bedrock {
 
 struct Type {
-  enum class Kind : uint8_t { kVoid, kInteger, kPointer, kArray, kStruct };
+  enum class Kind : uint8_t {
+    kVoid,
+    kInteger,
+    kPointer,
+    kFloat,
+    kArray,
+    kStruct,
+    kVector,
+  };
   Kind kind = Kind::kVoid;
-  int bits = 0;        // of an integer or a pointer
-  uint64_t count = 0;  // of an array
-  // Of an array one, of a struct all.
+  int bits = 0;        // of an integer, a pointer or a float
+  uint64_t count = 0;  // of an array or a vector
+  // Of an array or a vector one, of a struct all.
   std::vector<const Type *absl_nonnull> members = {};
   std::string name = {};  // of a struct that has one, such as "struct.code"
   bool is_packed = false;
@@ -44,8 +54,17 @@ enum class Extension : uint8_t { kNone, kSigned, kUnsigned };
 
 inline bool IsScalar(TypeRef type) {
   return type->kind == Type::Kind::kInteger ||
-         type->kind == Type::Kind::kPointer;
+         type->kind == Type::Kind::kPointer || type->kind == Type::Kind::kFloat;
 }
+
+// How many bits a value of `type` has. A struct has those of its members, side
+// by side, and nothing between them.
+int WidthOf(TypeRef type);
+// Whether a number of either type is given to a function in the same place, as
+// a pointer and an integer of 64 bits are. Of integers it asks only the width.
+bool ArePassedAlike(TypeRef a, TypeRef b);
+// Where the bits of a member begin.
+int BitOf(TypeRef type, size_t member);
 
 // In bytes, on x86-64.
 uint64_t SizeOf(TypeRef type);
@@ -54,17 +73,22 @@ uint64_t OffsetOf(TypeRef type, size_t member);
 // Whether it is a small struct of numbers with nothing between them.
 bool IsOfNumbers(TypeRef type);
 
+// NOLINTNEXTLINE(misc-no-recursion): it goes as deep as values are in values.
 struct Value {
   enum class Kind : uint8_t {
     kRegister,   // `name`
     kNumber,     // `number`; null is the pointer 0
     kGlobal,     // the address of `name`, and `number` more
     kUndefined,  // undef, poison, or no value
+    kElements,   // `elements`, of a vector or a struct
+    kAssembly,   // as a callee: the text in `name`
   };
   Kind kind = Kind::kUndefined;
   const Type *absl_nullable type = nullptr;
   std::string name = {};
   uint64_t number = 0;
+  uint64_t high = 0;  // the upper half, if it has 128 bits
+  std::vector<Value> elements = {};
   Extension extension = Extension::kNone;  // of a parameter or an argument
   std::vector<std::string> promises = {};  // the same, such as `nonnull`
 };
@@ -85,6 +109,14 @@ enum class Code : uint8_t {
   kReturn,  // the value, or none
   kUnreachable,
   kFreeze,
+  kExtractValue,    // struct; `indices`
+  kInsertValue,     // struct, value; `indices`
+  kExtractElement,  // vector, index
+  kInsertElement,   // vector, value, index
+  kShuffle,         // two vectors; `indices`, or -1 for any number
+  kAtomic,          // atomicrmw: address, value; `word` is the operation
+  kExchange,        // cmpxchg: address, the old value, the new one
+  kFence,
 };
 
 struct Instruction {
@@ -96,11 +128,13 @@ struct Instruction {
   std::vector<Value> operands = {};
   std::vector<std::string> labels = {};
   Value callee = {};
+  std::vector<int64_t> indices = {};
   // What makes a result undefined.
   bool no_signed_wrap = false;
   bool no_unsigned_wrap = false;
   bool is_exact = false;  // or `disjoint`, `nneg`
   bool in_bounds = false;
+  bool is_volatile = false;
   // Of a load or a store: what the address is a multiple of, or 0 for the size.
   uint64_t alignment = 0;
   // Of a load: the least number, and the first one that is too large.
@@ -110,6 +144,9 @@ struct Instruction {
   uint64_t multiple = 1;
   Extension extension = Extension::kNone;  // of the result of a call
   std::vector<std::string> promises = {};  // the same
+  // Of llvm.assume: what is said of the operands behind the first one, and of
+  // how many.
+  std::vector<std::pair<std::string, size_t>> bundles = {};
   // Of a call: what it promises of the callee, as in Function.
   std::vector<std::string> attributes = {};
 };
@@ -140,8 +177,16 @@ struct Global {
   // Whether nothing depends on where it is.
   bool is_unnamed = false;
   std::vector<uint8_t> bytes = {};
+  // What nothing is said of, which is 0 above: where it begins, and its size.
+  std::vector<std::pair<uint64_t, uint64_t>> undefined = {};
   // The addresses in it, by offset. Their bytes are 0 above.
   absl::btree_map<uint64_t, Value> addresses = {};
+};
+
+// A function that runs before all others, the ones with small numbers first.
+struct Constructor {
+  std::string function = {};
+  uint64_t priority = 0;
 };
 
 struct Module {
@@ -149,9 +194,18 @@ struct Module {
   absl::btree_map<std::string, const Type *absl_nonnull> structs = {};
   absl::btree_map<std::string, Global> globals = {};
   absl::btree_map<std::string, Function> functions = {};
+  std::vector<Constructor> constructors = {};  // as they stand there
 };
 
-absl::StatusOr<Module> ParseModule(std::string_view text);
+// With only what the functions `entries` may come to, and what runs before
+// them, or everything if there are none. What is not known in the rest is no
+// error.
+absl::StatusOr<Module> ParseModule(std::string_view text,
+                                   std::span<const std::string> entries = {});
+
+// `names` and what they name, by a call or an address, and so on.
+absl::btree_set<std::string> NeededBy(const Module &module,
+                                      std::span<const std::string> names);
 
 }  // namespace bedrock
 

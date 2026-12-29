@@ -21,6 +21,9 @@ equivalence_test(
 
 `samples/` has a small example of most of what is below.
 
+Only what the entries may come to is read. What the comparison does not know in
+other functions does no harm.
+
 ## What it does
 
 Clang turns both versions into LLVM's intermediate language, and does not
@@ -43,6 +46,17 @@ So a loop of any length is proven by one turn.
 [Z3](https://github.com/Z3Prover/z3) answers whether two numbers are always
 equal. It is stopped after a number of steps, not after a time, so the answer is
 always the same one. No answer is "not proven".
+
+Functions that C++ runs before all others are compared as entries are, and have
+to run in the same order, if they touch a variable that is needed.
+
+Some of what the language has is only known to give always the same for the
+same: arithmetic of floating-point numbers, with what each may assume of them,
+and functions of the processor that use no memory. A new version that does a sum
+in another order, or with other such functions, is not proven.
+
+A volatile variable may have another number each time that it is read. Each use
+of one, and their order, have to be the same.
 
 The new version may do nothing that C does not define, such as an overflow of a
 signed number, unless the old one does the same.
@@ -104,7 +118,11 @@ do the same: whether that matters is for people to say.
 - **What an address given to `memcpy` or `memset` is a multiple of.**
 - **Whether a program ends.** It is shown that the new version makes the same
   turns as the old one, not that there is a last one.
-- **More than one thread.**
+- **More than one thread.** An atomic operation is taken for a plain one, and
+  its order for nothing.
+- **What assembly does**, in the text of a function or in a file of its own. In
+  a function it is taken for a call: the same text has to be given the same.
+- **How numbers of floating point are rounded**, if a program changes that.
 - **How clang optimizes**, and the machine. Both versions go through the same
   compiler, and neither goes through a proven one.
 - **Clang's front end, Z3 and this program**, which may have mistakes.

@@ -98,6 +98,12 @@ struct Spec {
 // One line for each thing, as in README.md, "The specification".
 absl::StatusOr<Spec> ParseSpec(std::string_view text);
 
+// The predicates that `spec` has a line for.
+std::vector<std::string> PredicatesOf(const Spec &spec);
+// What a proof begins with, by the names in both programs: the entries and the
+// predicates. None if `spec` names no entry, as each function is one then.
+std::vector<std::string> RootsOf(const Spec &spec);
+
 }  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_SPEC_H_

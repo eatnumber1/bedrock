@@ -263,6 +263,13 @@ bool IsMissingIn(const Machine &other, const Slot &slot) {
          !other.frames[slot.frame].variables.contains(slot.name);
 }
 
+// Whether both are the same variable, or registers in the same place.
+bool IsNamed(const Slot &before, const Slot &now) {
+  return (now.is_variable ? before.name == now.name
+                          : before.alias == now.alias) &&
+         before.is_variable == now.is_variable && before.offset == now.offset;
+}
+
 // `before` and `now` are equal, or one of them and `closed`.
 struct Fact {
   std::optional<Slot> before = {};
@@ -372,6 +379,9 @@ class FunctionCheck : public Oracle {
   std::vector<size_t> FieldOrder() const;
   void LearnAt(Path &path, TermRef memory, TermRef address,
                int most = kMostWrites);
+  // The memory, and the volatile uses.
+  absl::StatusOr<bool> SameEffects(const Path &path, const Machine &before,
+                                   const Machine &now);
   absl::StatusOr<bool> SameMemory(const Path &path, TermRef before,
                                   TermRef now);
   absl::StatusOr<bool> SameField(const Path &path, size_t field,
@@ -833,6 +843,18 @@ FunctionCheck::Pair FunctionCheck::AnyField(
   return {.before = before, .now = now};
 }
 
+absl::StatusOr<bool> FunctionCheck::SameEffects(const Path &path,
+                                                const Machine &before,
+                                                const Machine &now) {
+  if (before.uses != now.uses) {
+    if (before.uses == nullptr || now.uses == nullptr) return false;
+    ASSIGN_OR_RETURN(bool same, Proves(path, terms_.Equal(Known(before.uses),
+                                                          Known(now.uses))));
+    if (!same) return false;
+  }
+  return SameMemory(path, before.memory, now.memory);
+}
+
 absl::StatusOr<bool> FunctionCheck::SameMemory(const Path &path, TermRef before,
                                                TermRef now) {
   // The same writes to the same memory, one after the other.
@@ -1072,6 +1094,12 @@ absl::Status FunctionCheck::RunOnce() {
   return begun;
 }
 
+// Whether two results are given in the same place, if both are there.
+bool AreGivenAlike(TypeRef before, TypeRef now) {
+  return WidthOf(before) == 0 || WidthOf(now) == 0 ||
+         ArePassedAlike(before, now);
+}
+
 absl::Status FunctionCheck::Begin() {
   at_ = absl::StrCat(functions_[kBefore]->name, " begins");
   const Function &before = *functions_[kBefore];
@@ -1080,6 +1108,7 @@ absl::Status FunctionCheck::Begin() {
     return UnimplementedErrorBuilder() << "another number of parameters";
   }
   if (before.extension != now.extension ||
+      !AreGivenAlike(Known(before.result), Known(now.result)) ||
       !Program::IsPromised(before.promises, now.promises)) {
     return UnimplementedErrorBuilder() << "another type of the result";
   }
@@ -1088,8 +1117,10 @@ absl::Status FunctionCheck::Begin() {
   }
   std::vector<TermRef> arguments;
   for (size_t i = 0; i < before.parameters.size(); ++i) {
-    int width = before.parameters[i].type->bits;
-    if (width != now.parameters[i].type->bits || width == 0 ||
+    int width = WidthOf(Known(before.parameters[i].type));
+    if (width == 0 ||
+        !ArePassedAlike(Known(before.parameters[i].type),
+                        Known(now.parameters[i].type)) ||
         before.parameters[i].extension != now.parameters[i].extension ||
         !Program::IsPromised(before.parameters[i].promises,
                              now.parameters[i].promises)) {
@@ -1368,8 +1399,7 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
       }
     }
   }
-  ASSIGN_OR_RETURN(bool same_memory,
-                   SameMemory(path, before.memory, now.memory));
+  ASSIGN_OR_RETURN(bool same_memory, SameEffects(path, before, now));
   if (!same_memory) {
     Fail(name, "the memory differs");
     return absl::OkStatus();
@@ -1414,10 +1444,7 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
       for (const Slot &old_slot : old_slots) {
         if (old_slot.width != slot.width) continue;
         TermRef old_value = Read(machines[kBefore], old_slot);
-        bool is_named = (slot.is_variable ? old_slot.name == slot.name
-                                          : old_slot.alias == slot.alias) &&
-                        old_slot.is_variable == slot.is_variable &&
-                        old_slot.offset == slot.offset;
+        bool is_named = IsNamed(old_slot, slot);
         if (slot.field.has_value() || old_slot.field.has_value()) {
           if (!is_named) continue;
           ASSIGN_OR_RETURN(
@@ -1436,6 +1463,11 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
         if (same) place.facts.push_back({.before = old_slot, .now = slot});
       }
     }
+    // What nobody has set in the old version may be any one number: that of the
+    // same name, first of all.
+    std::ranges::stable_partition(place.facts, [](const Fact &fact) {
+      return fact.closed == nullptr && IsNamed(*fact.before, *fact.now);
+    });
     place.field_facts = FindFieldFacts(machines[kBefore], path);
     place.structs = StructsOf(machines[kBefore], path);
   } else {
@@ -1805,7 +1837,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
               old_event.extension == event.extension &&
               Program::IsPromised(Known(old_event.call)->promises,
                                   Known(event.call)->promises) &&
-              old_event.type->bits == event.type->bits;
+              ArePassedAlike(Known(old_event.type), Known(event.type));
   auto promises_of = [&](Version version) -> std::span<const std::string> {
     const Function *called = program_.FindFunction(version, callee);
     if (called == nullptr) return {};
@@ -1834,7 +1866,10 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
   for (size_t i = 0; i < event.arguments.size(); ++i) {
     ASSIGN_OR_RETURN(bool same_argument, SameValue(path, old_event.arguments[i],
                                                    event.arguments[i], chosen));
-    if (!same_argument || old_event.extensions[i] != event.extensions[i] ||
+    if (!same_argument ||
+        !ArePassedAlike(Known(old_event.call->operands[i].type),
+                        Known(event.call->operands[i].type)) ||
+        old_event.extensions[i] != event.extensions[i] ||
         !Program::IsPromised(old_event.call->operands[i].promises,
                              event.call->operands[i].promises)) {
       Fail(place, absl::StrCat("argument ", i, " of ", callee,
@@ -1843,8 +1878,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
       return absl::OkStatus();
     }
   }
-  ASSIGN_OR_RETURN(bool same_memory,
-                   SameMemory(path, before.memory, now.memory));
+  ASSIGN_OR_RETURN(bool same_memory, SameEffects(path, before, now));
   if (!same_memory) {
     Fail(place, absl::StrCat("the memory differs at a call of ", callee));
     return absl::OkStatus();
@@ -1909,7 +1943,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
     }
     return go_on(std::move(path), nullptr);
   }
-  TermRef result = terms_.FreshSymbol(event.type->bits, callee);
+  TermRef result = terms_.FreshSymbol(WidthOf(Known(event.type)), callee);
   if (event.allocator == nullptr) return go_on(std::move(path), result);
   TermRef zero = terms_.Constant(kAddress, 0);
   TermRef failed = terms_.Equal(result, zero);
@@ -1965,8 +1999,7 @@ absl::Status FunctionCheck::ReturnBoth(const Machine &before,
                         " and ", Text(Known(event.value))));
     }
   }
-  ASSIGN_OR_RETURN(bool same_memory,
-                   SameMemory(path, before.memory, now.memory));
+  ASSIGN_OR_RETURN(bool same_memory, SameEffects(path, before, now));
   if (!same_memory) Fail(place, "the memory differs at the end");
   for (size_t i = 0; i < before.fields.size(); ++i) {
     if (MayDiffer(i)) continue;
@@ -2025,6 +2058,16 @@ const Function *absl_nullable FindDefined(const Program &program,
 
 // The entries and the functions that they may come to, by a call or by the
 // address of the function.
+// Nobody follows into one that is called through a pointer.
+void AddPointedTo(const Program &program, Reached &reached) {
+  for (const std::string &name : reached.pointed_to) {
+    if (reached.outside.contains(name)) continue;
+    reached.functions.try_emplace(
+        name, std::array{FindDefined(program, kBefore, name),
+                         FindDefined(program, kNow, name)});
+  }
+}
+
 Reached Reach(const Program &program, const std::vector<std::string> &entries) {
   Reached reached;
   std::vector<std::string> open;
@@ -2075,19 +2118,15 @@ Reached Reach(const Program &program, const std::vector<std::string> &entries) {
         for (const Instruction &instruction : block.instructions) {
           if (instruction.callee.kind == Value::Kind::kGlobal) {
             add(program.OldName(version, instruction.callee.name));
+          } else if (instruction.callee.kind == Value::Kind::kAssembly) {
+            reached.outside.insert(instruction.callee.name);
           }
           for (const Value &value : instruction.operands) look(version, value);
         }
       }
     }
   }
-  // Nobody follows into one that is called through a pointer.
-  for (const std::string &name : reached.pointed_to) {
-    if (reached.outside.contains(name)) continue;
-    reached.functions.try_emplace(
-        name, std::array{FindDefined(program, kBefore, name),
-                         FindDefined(program, kNow, name)});
-  }
+  AddPointedTo(program, reached);
   return reached;
 }
 
@@ -2247,6 +2286,30 @@ void AddUnused(const Spec &spec, Report &report) {
   }
 }
 
+// What runs before the entries: when, and the old name.
+using Constructors = std::vector<std::pair<uint64_t, std::string>>;
+
+Constructors ConstructorsOf(const Program &program, Version version) {
+  Constructors constructors;
+  for (const Constructor &constructor :
+       program.ModuleOf(version).constructors) {
+    constructors.emplace_back(constructor.priority,
+                              program.OldName(version, constructor.function));
+  }
+  return constructors;
+}
+
+absl::Status AreDefined(const Program &program,
+                        const std::vector<std::string> &entries) {
+  for (const std::string &entry : entries) {
+    if (FindDefined(program, kBefore, entry) == nullptr &&
+        FindDefined(program, kNow, entry) == nullptr) {
+      return InvalidArgumentErrorBuilder() << "no function " << entry;
+    }
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 absl::StatusOr<Report> Compare(const Module &before, const Module &now,
@@ -2254,13 +2317,10 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
                                const CompareOptions &options) {
   ASSIGN_OR_RETURN(Program program, Program::Create(before, now, spec));
   std::vector<std::string> entries = spec.entries;
+  Constructors constructors = ConstructorsOf(program, kBefore);
+  for (const auto &[priority, name] : constructors) entries.push_back(name);
   if (options.only.has_value()) entries = {*options.only};
-  for (const std::string &entry : entries) {
-    if (FindDefined(program, kBefore, entry) == nullptr &&
-        FindDefined(program, kNow, entry) == nullptr) {
-      return InvalidArgumentErrorBuilder() << "no function " << entry;
-    }
-  }
+  RETURN_IF_ERROR(AreDefined(program, entries));
   Reached reached = Reach(program, entries);
   std::vector<Job> jobs;
   for (const auto &[name, functions] : reached.functions) {
@@ -2304,6 +2364,11 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
            .failures = {"may be called through a pointer, where what it "
                         "requires is not checked"}});
     }
+  }
+  if (constructors != ConstructorsOf(program, kNow)) {
+    report.functions.push_back(
+        {.name = "what runs before the entries",
+         .failures = {"the versions have other constructors"}});
   }
   // Of one function alone, the others' lines are not to be judged.
   if (!options.only.has_value()) AddUnused(spec, report);
