@@ -11,6 +11,10 @@
 
 namespace bedrock {
 
+// Of each buffer of BackgroundLog.
+// chosen: a burst of some thousand lines.
+inline constexpr size_t kLogRoom = size_t{256} << 10;
+
 // The lines that BackgroundLog has yet to write, one behind the other. It has
 // room for `kRoom` bytes and never more.
 template <size_t kRoom>

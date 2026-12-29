@@ -5,7 +5,6 @@
 #include <sys/types.h>
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -53,9 +52,7 @@ class BackgroundLog final : public absl::LogSink {
   void Flush() override ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_);
 
  private:
-  // chosen: a burst of some thousand lines.
-  static constexpr size_t kRoom = size_t{256} << 10;
-  using Buffer = LogBuffer<kRoom>;
+  using Buffer = LogBuffer<kLogRoom>;
 
   explicit BackgroundLog(const FileDescriptor &to);
   // Puts it in the place of stderr. Between the two steps a line may come
