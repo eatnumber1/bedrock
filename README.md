@@ -19,6 +19,8 @@ table says otherwise. The header has the details.
 | --- | --- |
 | `syscalls` | One wrapper for each system call, in the namespace `syscalls`: a status that carries the errno, and `FileDescriptor` (`fd.h`), which owns a descriptor and gives no `int`. Also typed `ioctl` requests (`ioctl_requests.h`) and the clock of file times (`file_clock.h`) |
 | `syscalls_process` | The same for processes and sockets: `fork`, `execve`, `posix_spawn`, `waitpid`, `kill`, `socket`, `ustat` |
+| `syscalls_environment` | The same for `getenv`, `setenv` and `unsetenv`, which hold one mutex |
+| `environment_entries` | That mutex, and a copy of `environ` made under it |
 | `thread` | A thread with a name and CPUs of its own, whose failure to start is a status |
 | `blocking_pool` | Threads for calls that block, as many as there are such calls ([design](/bedrock/blocking_pool.md)) |
 | `compute_queue` | Tasks that use a core, on the threads of a `blocking_pool`: the most urgent first, and no more together than there are cores and memory for |

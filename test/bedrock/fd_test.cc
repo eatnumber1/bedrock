@@ -22,6 +22,7 @@
 #include "bedrock/fd_raw.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

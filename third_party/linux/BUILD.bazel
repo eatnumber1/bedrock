@@ -628,6 +628,7 @@ cc_test(
         "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
+        "//bedrock:syscalls_environment",
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -847,7 +848,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//bedrock:span_of",
-        "//bedrock:syscalls",
+        "//bedrock:syscalls_environment",
         "//bedrock:syscalls_process",
         "//tools:script_test",
         "@absl//absl/container:btree",

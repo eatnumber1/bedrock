@@ -402,21 +402,6 @@ absl::StatusOr<pid_t> setsid();
 absl::Status chdir(std::string_view path);
 absl::StatusOr<std::string> getcwd();
 
-// getenv(3), setenv(3), unsetenv(3) and environ(7). glibc lets no thread read
-// the environment while another changes it, so these four share one mutex and
-// give copies. It holds off only its own callers: code that calls setenv(3)
-// or getenv(3) itself is not held off. A child of a fork(2) of a process with
-// more threads may not call them before its exec (another thread may have held
-// the mutex).
-// getenv: the value of `name`, or nullopt if it is not set.
-std::optional<std::string> getenv(std::string_view name);
-// setenv: a variable that is set already keeps its value unless `overwrite`.
-absl::Status setenv(std::string_view name, std::string_view value,
-                    bool overwrite);
-absl::Status unsetenv(std::string_view name);
-// environ: every entry as it stands, `NAME=value`; none after clearenv(3).
-std::vector<std::string> environ();
-
 // socketpair(2) with SOCK_CLOEXEC added to `type`.
 absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> socketpair(
     int domain, int type, int protocol);

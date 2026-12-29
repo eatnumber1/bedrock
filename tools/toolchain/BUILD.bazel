@@ -83,7 +83,7 @@ cc_library(
     srcs = ["toolchain_hermetic.cc"],
     hdrs = ["toolchain_hermetic.h"],
     deps = [
-        "//bedrock:syscalls",
+        "//bedrock:syscalls_environment",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
