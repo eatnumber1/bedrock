@@ -12,7 +12,10 @@ package(
     default_visibility = ["//visibility:public"],
 )
 
-exports_files(["setjmp_test.cc"])
+exports_files([
+    "context_test.cc",
+    "setjmp_test.cc",
+])
 
 cc_library(
     name = "x86_64",
@@ -38,6 +41,18 @@ cc_library(
 )
 
 cc_library(
+    name = "proof_scene",
+    srcs = ["proof_only/proof_scene.cc"],
+    hdrs = ["proof_only/proof_scene.h"],
+    deps = [
+        ":jump_scene",
+        ":x86_64",
+        "//bedrock/proof:crucible",
+        "//bedrock/proof:proved_test",
+    ],
+)
+
+cc_library(
     name = "glibc_code_source",
     srcs = ["glibc_code_source.cc"],
     hdrs = ["glibc_code_source.h"],
@@ -47,6 +62,7 @@ cc_library(
         ":x86_64",
         "//bedrock:span_of",
         "//bedrock:status",
+        "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -70,6 +86,7 @@ cc_test(
         "//bedrock:subprocess",
         "//bedrock:whole_file",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
         "//bedrock/testonly:files",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
@@ -228,8 +245,83 @@ proof(
         ":glibc_code",
         ":jump_scene",
         ":linked_glibc",
+        ":proof_scene",
         ":x86_64",
-        "//bedrock/proof:crucible",
+    ],
+)
+
+proof(
+    name = "context",
+    plants = [
+        planted(
+            name = "other_function",
+            src = "jump_scene.cc",
+            check = "cpu.rip == function",
+            library = ":jump_scene",
+            new = "= function + 1;",
+            old = "= function;",
+        ),
+        planted(
+            name = "other_argument",
+            src = "jump_scene.cc",
+            check = "cpu.At(Register::kRdi) == argument",
+            library = ":jump_scene",
+            new = "= argument + 1;",
+            old = "= argument;",
+        ),
+        planted(
+            name = "stack_not_full",
+            src = "jump_scene.cc",
+            check = "cpu.At(Register::kRsp) == EndOf(at.there) - kTaken",
+            library = ":jump_scene",
+            new = "EndOf(addresses.there) - 16 - size",
+            old = "EndOf(addresses.there) - size",
+        ),
+        planted(
+            name = "x87_lost",
+            src = "x86_64.cc",
+            check = "X87Control(cpu) == X87Control(called)",
+            library = ":x86_64",
+            new = "half = half | loaded | kX87Ones;",
+            old = "half = loaded | kX87Ones;",
+        ),
+        planted(
+            name = "mxcsr_lost",
+            src = "x86_64.cc",
+            check = "cpu.mxcsr == called.mxcsr",
+            library = ":x86_64",
+            new = "Set(cpu_.mxcsr ^ 1, ",
+            old = "Set(cpu_.mxcsr, ",
+        ),
+        planted(
+            name = "stack_written",
+            src = "x86_64.cc",
+            check = "Same(memory.there, before.there, kFirstTaken)",
+            library = ":x86_64",
+            new = "value, Width::kWord); Store(cpu_.At(Register::kRsp) + kWordBytes, value, Width::kWord);",
+            old = "value, Width::kWord);",
+        ),
+        planted(
+            name = "signals_lost",
+            src = "x86_64.cc",
+            check = "cpu.signal_mask == called.signal_mask",
+            library = ":x86_64",
+            new = "Width::kWord) & kNeverBlocked;",
+            old = "Width::kWord) & ~kNeverBlocked;",
+        ),
+    ],
+    sometimes = [
+        "size == sizeof(Stack)",
+        "argument == 0",
+    ],
+    source = "context_test.cc",
+    test = "ContextTest.ANewStackBeginsInItsFunction",
+    deps = [
+        ":glibc_code",
+        ":jump_scene",
+        ":linked_glibc",
+        ":proof_scene",
+        ":x86_64",
     ],
 )
 

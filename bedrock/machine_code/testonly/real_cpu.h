@@ -34,6 +34,8 @@ class RealCpu {
 
   // Runs `glibc` from `cpu` and `memory` on, here and as Step does, until the
   // code is left. An error if the two are not the same after an instruction.
+  // What `cpu` has of x87, MXCSR and the signal mask is that of a new child, or
+  // what the last run left.
   absl::StatusOr<Outcome> RunBoth(const GlibcCode &glibc, Memory &memory,
                                   Cpu &cpu);
 

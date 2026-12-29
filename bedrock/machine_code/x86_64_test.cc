@@ -41,8 +41,8 @@ constexpr int kTimes = 16;
 constexpr uint64_t kPlace = 0x1003;
 
 // The state that every snippet begins with: any but for %rdi, the buffer, %rbp
-// and %rsp, a stack, %r11, a place to go to, and %rcx and %rdx, small numbers of
-// which each may be the greater.
+// and %rsp, a stack, %r11, a place to go to, and %rcx and %rdx, small numbers
+// of which each may be the greater.
 Cpu StateFor(const Addresses &at, std::mt19937_64 &random) {
   Cpu cpu;
   std::ranges::generate(cpu.registers, std::ref(random));
@@ -126,6 +126,25 @@ INSTANTIATE_TEST_SUITE_P(
         {"test_in_the_thread",
          {0x64, 0xf7, 0x04, 0x25, 0x48, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00,
           0x00}},
+        {"an_index", {0x48, 0x8b, 0x04, 0xcf, 0x8b, 0x04, 0x8f}},
+        // mov %rcx, %r9; mov (%rdi,%r9,8), %rax
+        {"an_index_of_a_new_register",
+         {0x49, 0x89, 0xc9, 0x4a, 0x8b, 0x04, 0xcf}},
+        {"an_index_without_a_base",
+         {0x48, 0x8d, 0x04, 0xd5, 0x08, 0x00, 0x00, 0x00}},
+        {"add_to_rax",
+         {0x05, 0x01, 0x00, 0x00, 0x80, 0x48, 0x05, 0xff, 0xff, 0xff, 0xff}},
+        {"cmp_with_rax", {0x48, 0x3d, 0x01, 0xf0, 0xff, 0xff}},
+        {"shl", {0x48, 0xc1, 0xe6, 0x03, 0xc1, 0xe3, 0x03}},
+        {"movslq", {0x48, 0x63, 0xc6, 0x48, 0x63, 0x5f, 0x04}},
+        {"cltq", {0x48, 0x98}},
+        {"testb", {0xf6, 0x47, 0x01, 0x82, 0xf6, 0x47, 0x06, 0x01}},
+        {"long_nops",
+         {0x0f, 0x1f, 0x00, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00,
+          0x00, 0x00}},
+        {"jmp_without_tracking", {0x3e, 0x41, 0xff, 0xe3}},
+        // Its own bytes.
+        {"movslq_from_the_program", {0x48, 0x63, 0x05, 0xf9, 0xff, 0xff, 0xff}},
         {"rotates", {0x48, 0xc1, 0xc0, 0x11, 0x49, 0xc1, 0xc8, 0x11}},
         // cmp %rdx, %rcx, and then each condition, to jump over a NOP.
         {"jo", {0x48, 0x39, 0xd1, 0x70, 0x01, 0x90}},
@@ -171,8 +190,7 @@ TEST_P(RefusedTest, StopsThere) {
   std::mt19937_64 random(kSeed);
   Memory memory;
   Cpu cpu = StateFor(at, random);
-  EXPECT_THAT(RunUntilReturn(program, at, memory, cpu),
-              Eq(GetParam().outcome));
+  EXPECT_THAT(RunUntilReturn(program, at, memory, cpu), Eq(GetParam().outcome));
 }
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
@@ -198,14 +216,40 @@ INSTANTIATE_TEST_SUITE_P(
          {0x67, 0x8b, 0x07},
          Outcome::kUnknownInstruction},
         {"pause", {0xf3, 0x90}, Outcome::kUnknownInstruction},
-        {"an_index", {0x8b, 0x04, 0x0f}, Outcome::kUnknownInstruction},
-        {"an_index_of_a_new_register",
-         {0x4a, 0x8b, 0x04, 0x24},
+        {"repeated_long_nop",
+         {0xf3, 0x0f, 0x1f, 0x00},
+         Outcome::kUnknownInstruction},
+        {"ud2", {0x0f, 0x0b}, Outcome::kUnknownInstruction},
+        {"movsxd_of_a_half", {0x63, 0xc6}, Outcome::kUnknownInstruction},
+        {"cwtl", {0x98}, Outcome::kUnknownInstruction},
+        {"shr", {0x48, 0xc1, 0xe8, 0x03}, Outcome::kUnknownInstruction},
+        {"testb_of_a_register",
+         {0xf6, 0xc4, 0x02},
+         Outcome::kUnknownInstruction},
+        {"negb", {0xf6, 0x1f, 0x00}, Outcome::kUnknownInstruction},
+        {"fld_of_a_register", {0xd9, 0xe1}, Outcome::kUnknownInstruction},
+        {"fld", {0xd9, 0x07}, Outcome::kUnknownInstruction},
+        {"mfence", {0x0f, 0xae, 0xf0}, Outcome::kUnknownInstruction},
+        {"fxsave", {0x0f, 0xae, 0x07}, Outcome::kUnknownInstruction},
+        // mov %rax, (%rdi); ldmxcsr (%rdi): of bits that MXCSR does not have.
+        {"ldmxcsr_with_a_fault",
+         {0x48, 0x89, 0x07, 0x0f, 0xae, 0x17},
+         Outcome::kUnknownInstruction},
+        // rt_sigprocmask, but no size of the mask.
+        {"sigprocmask_of_another_size",
+         {0xb8, 0x0e, 0x00, 0x00, 0x00, 0x0f, 0x05},
+         Outcome::kUnknownInstruction},
+        // The same with its size, to SIG_BLOCK what %rsi points to.
+        {"sigprocmask_that_blocks_more",
+         {0xb8, 0x0e, 0x00, 0x00, 0x00, 0x41, 0xba, 0x08, 0x00, 0x00, 0x00,
+          0x31, 0xff, 0x0f, 0x05},
+         Outcome::kUnknownInstruction},
+        // To SIG_SETMASK, and store the old one.
+        {"sigprocmask_that_does_both",
+         {0xb8, 0x0e, 0x00, 0x00, 0x00, 0x41, 0xba, 0x08, 0x00, 0x00,
+          0x00, 0x89, 0xfa, 0xbf, 0x02, 0x00, 0x00, 0x00, 0x0f, 0x05},
          Outcome::kUnknownInstruction},
         {"xchg_with_r8", {0x41, 0x90}, Outcome::kUnknownInstruction},
-        {"add_to_rax",
-         {0x05, 0x01, 0x00, 0x00, 0x00},
-         Outcome::kUnknownInstruction},
         {"rotate_by_none",
          {0x48, 0xc1, 0xc0, 0x00},
          Outcome::kUnknownInstruction},
@@ -230,6 +274,12 @@ INSTANTIATE_TEST_SUITE_P(
          Outcome::kUnknownFlags},
         {"memory_that_is_not_there",
          {0x48, 0x8b, 0x87, 0x00, 0x10, 0x00, 0x00},
+         Outcome::kNoSuchMemory},
+        {"a_word_of_the_program",
+         {0x48, 0x8b, 0x05, 0xf9, 0xff, 0xff, 0xff},
+         Outcome::kNoSuchMemory},
+        {"what_ends_after_the_program",
+         {0x8b, 0x05, 0xfe, 0xff, 0xff, 0xff},
          Outcome::kNoSuchMemory},
         {"a_store_where_none_is",
          {0x48, 0x89, 0x87, 0x00, 0x10, 0x00, 0x00},

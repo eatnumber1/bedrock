@@ -10,7 +10,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -51,6 +53,9 @@ constexpr std::array<Code, %d> kCode = {{
 constexpr GlibcCode kGlibc = {.code = kCode,
                               .setjmp = %#x,
                               .longjmp = %#x,
+                              .getcontext = %#x,
+                              .makecontext = %#x,
+                              .setcontext = %#x,
                               .guard_address = %#x};
 
 }  // namespace
@@ -81,13 +86,15 @@ std::string_view TextAt(std::string_view elf, uint64_t offset) {
   return rest.substr(0, rest.find('\0'));
 }
 
-struct Found {
-  uint64_t setjmp = 0;
-  uint64_t longjmp = 0;
-  uint64_t guard_address = 0;
-  // The segment with the code: its place in memory, and its bytes.
-  uint64_t text = 0;
+// What nothing writes to: its place in memory, and its bytes.
+struct Segment {
+  uint64_t place = 0;
   std::string_view bytes;
+};
+
+struct Found {
+  GlibcCode glibc = {};
+  std::vector<Segment> segments;
 };
 
 absl::StatusOr<Elf64_Shdr> SectionAt(std::string_view elf,
@@ -108,22 +115,35 @@ struct Symbol {
 
 absl::StatusOr<Symbol> SymbolAt(std::string_view elf, const Symbols &symbols,
                                 uint64_t index) {
-  ASSIGN_OR_RETURN(
-      Elf64_Sym symbol,
-      At<Elf64_Sym>(elf,
-                    symbols.table.sh_offset + (index * sizeof(Elf64_Sym))));
-  return Symbol{
-      .name = TextAt(elf, symbols.names.sh_offset + symbol.st_name),
-      .place = symbol.st_value};
+  ASSIGN_OR_RETURN(Elf64_Sym symbol,
+                   At<Elf64_Sym>(elf, symbols.table.sh_offset +
+                                          (index * sizeof(Elf64_Sym))));
+  return Symbol{.name = TextAt(elf, symbols.names.sh_offset + symbol.st_name),
+                .place = symbol.st_value};
 }
+
+struct Function {
+  std::string_view name;
+  uint64_t GlibcCode::*absl_nonnull place;
+};
+constexpr std::array<Function, 5> kFunctions = {{
+    {.name = "_setjmp", .place = &GlibcCode::setjmp},
+    {.name = "longjmp", .place = &GlibcCode::longjmp},
+    {.name = "getcontext", .place = &GlibcCode::getcontext},
+    {.name = "makecontext", .place = &GlibcCode::makecontext},
+    {.name = "setcontext", .place = &GlibcCode::setcontext},
+}};
 
 absl::Status ReadFunctions(std::string_view elf, const Symbols &symbols,
                            Found &found) {
   uint64_t count = symbols.table.sh_size / sizeof(Elf64_Sym);
   for (uint64_t i = 0; i < count; ++i) {
     ASSIGN_OR_RETURN(Symbol symbol, SymbolAt(elf, symbols, i));
-    if (symbol.name == "_setjmp") found.setjmp = symbol.place;
-    if (symbol.name == "longjmp") found.longjmp = symbol.place;
+    for (const Function &function : kFunctions) {
+      if (symbol.name == function.name) {
+        found.glibc.*function.place = symbol.place;
+      }
+    }
   }
   return absl::OkStatus();
 }
@@ -138,11 +158,10 @@ absl::Status ReadGuardAddress(std::string_view elf,
         Elf64_Rela relocation,
         At<Elf64_Rela>(elf, relocations.sh_offset + (i * sizeof(Elf64_Rela))));
     if (ELF64_R_TYPE(relocation.r_info) != R_X86_64_GLOB_DAT) continue;
-    ASSIGN_OR_RETURN(
-        Symbol symbol,
-        SymbolAt(elf, symbols, ELF64_R_SYM(relocation.r_info)));
+    ASSIGN_OR_RETURN(Symbol symbol,
+                     SymbolAt(elf, symbols, ELF64_R_SYM(relocation.r_info)));
     if (symbol.name == "__pointer_chk_guard") {
-      found.guard_address = relocation.r_offset;
+      found.glibc.guard_address = relocation.r_offset;
     }
   }
   return absl::OkStatus();
@@ -174,22 +193,25 @@ absl::StatusOr<Found> Find(std::string_view elf) {
     ASSIGN_OR_RETURN(Elf64_Shdr section, SectionAt(elf, header, i));
     RETURN_IF_ERROR(ReadSection(elf, header, section, found));
   }
-  if (found.setjmp == 0 || found.longjmp == 0) {
-    return NotFoundErrorBuilder() << "no _setjmp or no longjmp";
+  for (const Function &function : kFunctions) {
+    if (found.glibc.*function.place == 0) {
+      return NotFoundErrorBuilder() << "no " << function.name;
+    }
   }
   for (uint64_t i = 0; i < header.e_phnum; ++i) {
     ASSIGN_OR_RETURN(
         Elf64_Phdr segment,
         At<Elf64_Phdr>(elf, header.e_phoff + (i * sizeof(Elf64_Phdr))));
-    if (segment.p_type != PT_LOAD || (segment.p_flags & PF_X) == 0) continue;
-    found.text = segment.p_vaddr;
-    found.bytes = From(elf, segment.p_offset).substr(0, segment.p_filesz);
+    if (segment.p_type != PT_LOAD || (segment.p_flags & PF_W) != 0) continue;
+    found.segments.push_back(
+        {.place = segment.p_vaddr,
+         .bytes = From(elf, segment.p_offset).substr(0, segment.p_filesz)});
   }
   return found;
 }
 
-// Runs `cpu` until the code is left, and adds the places of the instructions
-// to `places`.
+// Runs `cpu` until the code is left, and adds the places of the instructions,
+// and of what they read of the program, to `places`.
 absl::Status AddPlaces(const Program &program, std::span<const Region> regions,
                        Cpu &cpu, absl::btree_set<uint64_t> &places) {
   Outcome outcome = Outcome::kDone;
@@ -199,41 +221,58 @@ absl::Status AddPlaces(const Program &program, std::span<const Region> regions,
     // If it never was there, the file lacks what it says that it has.
     if (outcome == Outcome::kLeft && i > 0) return absl::OkStatus();
     places.insert(place);
+    if (cpu.constant != 0) places.insert(cpu.constant - program.base);
   }
   return UnimplementedErrorBuilder()
          << "the model stops with outcome " << static_cast<int>(outcome)
          << ", at " << cpu.rip - program.base;
 }
 
-// The places of the instructions that a setjmp and a longjmp run.
+// The places of what the functions run and read.
 absl::StatusOr<absl::btree_set<uint64_t>> PlacesRun(const Found &found) {
-  Code code = {.offset = found.text, .bytes = BlobOf(found.bytes)};
-  GlibcCode glibc = {.code = SpanOf(&code, 1),
-                     .setjmp = found.setjmp,
-                     .longjmp = found.longjmp,
-                     .guard_address = found.guard_address};
+  std::vector<Code> code;
+  code.reserve(found.segments.size());
+  for (const Segment &segment : found.segments) {
+    code.push_back({.offset = segment.place, .bytes = BlobOf(segment.bytes)});
+  }
+  const GlibcCode &glibc = found.glibc;
   Addresses at = kSomeAddresses;
   Memory memory;
   SetUpThread(at, memory);
   std::array<Region, kRegions> regions = memory.At(at, glibc);
-  Program program = {.base = at.program, .code = glibc.code};
+  Program program = {.base = at.program, .code = code};
   absl::btree_set<uint64_t> places;
   Cpu cpu;
   cpu.fs_base = at.thread;
-  cpu.rip = at.program + found.setjmp;
-  cpu.At(Register::kRdi) = at.buffer;
-  cpu.At(Register::kRsp) = StackPointerIn(at.here);
-  RETURN_IF_ERROR(AddPlaces(program, regions, cpu, places)) << "in setjmp";
-  cpu.rip = at.program + found.longjmp;
-  cpu.At(Register::kRdi) = at.buffer;
-  cpu.At(Register::kRsp) = StackPointerIn(at.there);
-  RETURN_IF_ERROR(AddPlaces(program, regions, cpu, places)) << "in longjmp";
+  auto call = [&](uint64_t function, uint64_t stack) {
+    cpu.rip = at.program + function;
+    cpu.At(Register::kRdi) = at.buffer;
+    cpu.At(Register::kRsp) = StackPointerIn(stack);
+    return AddPlaces(program, regions, cpu, places);
+  };
+  RETURN_IF_ERROR(call(glibc.setjmp, at.here)) << "in setjmp";
+  RETURN_IF_ERROR(call(glibc.longjmp, at.there)) << "in longjmp";
+  RETURN_IF_ERROR(call(glibc.getcontext, at.here)) << "in getcontext";
+  SetUpContext(at, sizeof(Stack), /*link=*/0, memory);
+  SetUpMakecontext(at, /*function=*/0, /*argument=*/0, cpu);
+  RETURN_IF_ERROR(call(glibc.makecontext, at.here)) << "in makecontext";
+  RETURN_IF_ERROR(call(glibc.setcontext, at.here)) << "in setcontext";
   return places;
 }
 
-// The code from each place to where the longest instruction there would end, as
-// one Code for each run of it.
-std::string Written(const Found &found, const absl::btree_set<uint64_t> &places) {
+// What `segments` have from `place` on.
+std::string_view BytesAt(std::span<const Segment> segments, uint64_t place) {
+  for (const Segment &segment : segments) {
+    uint64_t at = place - segment.place;
+    if (at < segment.bytes.size()) return segment.bytes.substr(at);
+  }
+  return {};
+}
+
+// The bytes from each place to where the longest instruction there would end,
+// as one Code for each run of it.
+std::string Written(const Found &found,
+                    const absl::btree_set<uint64_t> &places) {
   std::string pieces;
   std::string list;
   uint64_t end = 0;
@@ -248,16 +287,19 @@ std::string Written(const Found &found, const absl::btree_set<uint64_t> &places)
       ++count;
       end = place;
     }
-    for (; end < place + kLongest && end - found.text < found.bytes.size();
-         ++end) {
-      absl::StrAppendFormat(
-          &pieces, "%s0x%02x,", end % kColumns == 0 ? "\n    " : " ",
-          static_cast<uint8_t>(found.bytes[end - found.text]));
+    std::string_view bytes = BytesAt(found.segments, end);
+    for (; end < place + kLongest && !bytes.empty(); ++end) {
+      absl::StrAppendFormat(&pieces, "%s0x%02x,",
+                            end % kColumns == 0 ? "\n    " : " ",
+                            static_cast<uint8_t>(bytes.front()));
+      bytes.remove_prefix(1);
     }
   }
   absl::StrAppend(&pieces, "\n});\n");
-  return absl::StrFormat(kSource, pieces, count, list, found.setjmp,
-                         found.longjmp, found.guard_address);
+  const GlibcCode &glibc = found.glibc;
+  return absl::StrFormat(kSource, pieces, count, list, glibc.setjmp,
+                         glibc.longjmp, glibc.getcontext, glibc.makecontext,
+                         glibc.setcontext, glibc.guard_address);
 }
 
 }  // namespace
