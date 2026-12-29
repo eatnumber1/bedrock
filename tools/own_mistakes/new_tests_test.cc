@@ -241,6 +241,7 @@ class FindUnprovenTest : public ::testing::Test {
         {"rdeps(//..., kind('cc_library', "
          "same_pkg_direct_rdeps(set(//a:b.cc))), 1)",
          {.output = "//a:b_test\n//a:c_test\n//a:tool_bin\n"}},
+        {"attr(testonly, 1, $libs)", {}},
         {" rdeps(deps(set(", {}},
         {" --notool_deps let proofs = kind(planted_proof_test, rdeps(//..., "
          "set(//a:b.cc), ",
@@ -1092,6 +1093,71 @@ TEST_F(FindUnprovenTest, WithoutAChangeOfCodeItTakesTheFilesOfTheName) {
   Answer("kind('source file'", {.output = "//a:c.cc\n//a:d.cc\n"});
   Answer("set(//a:c.cc //a:d.cc)", {.output = "//a:b_test\n"});
   EXPECT_THAT(Find(), IsOk());
+}
+
+TEST_F(FindUnprovenTest, FallbackLeavesOutFilesOnlyInTestonlyLibraries) {
+  Write("a/helper.cc", kCode);
+  Write("a/shared.cc", kCode);
+  Answer("git diff --name-only", {.output = "a/b_test.cc\na/gone_test.cc\n"});
+  Answer("rdeps(//..., kind('cc_library', "
+         "same_pkg_direct_rdeps(set(//a:helper.cc))), 1)",
+         {.output = "//a:b_test\n"});
+  Answer("rdeps(//..., kind('cc_library', "
+         "same_pkg_direct_rdeps(set(//a:shared.cc))), 1)",
+         {.output = "//a:b_test\n"});
+  Answer("rdeps(//..., kind('cc_library', "
+         "same_pkg_direct_rdeps(set(//a:helper.cc //a:shared.cc))), 1)",
+         {.output = "//a:b_test\n"});
+  Answer(" --notool_deps let proofs = kind(planted_proof_test, rdeps(//..., ",
+         {});
+
+  // Helper of a testonly library alone: not judged, and nothing is built.
+  Answer("kind('source file', deps(//a:b_test, 2))",
+         {.output = "//a:helper.cc\n"});
+  Answer("attr(testonly, 1, $libs)", {.output = "//a:helper.cc\n"});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, ElementsAre("not judged, as it uses no code directly: "
+                                 "//a:b_test"));
+  EXPECT_THAT(tools_.commands, Not(Contains(HasSubstr("bazel build"))));
+  EXPECT_THAT(tools_.commands,
+              Contains(testing::AllOf(
+                  HasSubstr("attr(testonly, 1, $libs)"),
+                  HasSubstr("$libs - attr(testonly, 1, $libs)"))));
+
+  // A file in both a testonly and a non-testonly library stays; the helper
+  // beside it does not.
+  said_.clear();
+  Answer("kind('source file', deps(//a:b_test, 2))",
+         {.output = "//a:helper.cc\n//a:shared.cc\n"});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(said_, Contains(HasSubstr("other tests of //a:shared.cc")));
+  EXPECT_THAT(said_, Not(Contains(HasSubstr("//a:helper.cc"))));
+  ExpectEachFailureIsTheResult();
+  tools_.fails_at = 0;
+
+  // A testonly file that the range changes is still judged.
+  said_.clear();
+  tools_.commands.clear();
+  Answer("git diff --name-only",
+         {.output = "a/helper.cc\na/b_test.cc\na/gone_test.cc\n"});
+  Answer("kind('source file', deps(//a:b_test, 2))",
+         {.output = "//a:helper.cc\n"});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(said_, Contains(HasSubstr("other tests of //a:helper.cc")));
+  EXPECT_THAT(tools_.commands,
+              Not(Contains(HasSubstr("attr(testonly, 1, $libs)"))));
+
+  // A testonly file with the test's name is still judged.
+  said_.clear();
+  tools_.commands.clear();
+  Answer("git diff --name-only", {.output = "a/b_test.cc\na/gone_test.cc\n"});
+  Answer("kind('source file', deps(//a:b_test, 2))",
+         {.output = "//a:b.cc\n//a:helper.cc\n"});
+  Answer("attr(testonly, 1, $libs)", {.output = "//a:b.cc\n//a:helper.cc\n"});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(said_, Contains(HasSubstr("other tests of //a:b.cc")));
+  EXPECT_THAT(tools_.commands,
+              Not(Contains(HasSubstr("attr(testonly, 1, $libs)"))));
 }
 
 TEST_F(FindUnprovenTest, WhatNothingNeedsMayBeOutOfReach) {
