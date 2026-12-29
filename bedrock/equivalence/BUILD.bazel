@@ -143,6 +143,8 @@ cc_library(
         ":spec",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

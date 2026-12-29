@@ -2,18 +2,22 @@
 #include "bedrock/equivalence/property.h"
 
 #include <cstddef>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/strip.h"
 #include "bedrock/equivalence/check.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/solver.h"
@@ -91,6 +95,57 @@ absl::Status FollowAll(const Module &program, Spec &spec) {
   return absl::OkStatus();
 }
 
+// What `parameter` is a copy of, or nothing if the function is given what the
+// caller has.
+const Type *absl_nullable CopiedType(const Module &program,
+                                     const Value &parameter) {
+  for (std::string_view promise : parameter.promises) {
+    if (!absl::ConsumePrefix(&promise, "byval(%")) continue;
+    absl::ConsumeSuffix(&promise, ")");
+    auto found = program.structs.find(promise);
+    return found == program.structs.end() ? nullptr : found->second;
+  }
+  return nullptr;
+}
+
+// Has `function` make a variable of its own of each struct that it is given a
+// copy of: LLVM says that the caller makes it, and nobody sees who did.
+void MakeCopies(const Module &program, Function &function) {
+  static const absl::NoDestructor<Type> kSize(
+      Type{.kind = Type::Kind::kInteger, .bits = 64});
+  static const absl::NoDestructor<Type> kBit(
+      Type{.kind = Type::Kind::kInteger, .bits = 1});
+  std::vector<Instruction> copies;
+  for (Value &parameter : function.parameters) {
+    const Type *absl_nullable type = CopiedType(program, parameter);
+    if (type == nullptr) continue;
+    // LLVM's memcpy: to, from, the size, and whether it is volatile.
+    Value to = {.kind = Value::Kind::kRegister,
+                .type = parameter.type,
+                .name = parameter.name};
+    parameter.name += " given";
+    std::erase_if(parameter.promises, [](std::string_view promise) {
+      return promise.starts_with("byval");
+    });
+    Value from = to;
+    from.name = parameter.name;
+    copies.push_back({.code = Code::kAlloca, .result = to.name, .type = type});
+    copies.push_back(
+        {.code = Code::kCall,
+         .operands = {to,
+                      from,
+                      {.kind = Value::Kind::kNumber,
+                       .type = kSize.get(),
+                       .number = SizeOf(Known(type))},
+                      {.kind = Value::Kind::kNumber, .type = kBit.get()}},
+         .callee = {.kind = Value::Kind::kGlobal,
+                    .name = "llvm.memcpy.p0.p0.i64"}});
+  }
+  std::vector<Instruction> &first = function.blocks[0].instructions;
+  first.insert(first.begin(), std::make_move_iterator(copies.begin()),
+               std::make_move_iterator(copies.end()));
+}
+
 // Whether what is trusted is what a proof comes to.
 absl::Status AreCalled(const Spec &spec, const Module &program) {
   for (const auto &[name, predicates] : spec.trusted) {
@@ -145,7 +200,10 @@ absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
   }
   // The types of both stay those of `program`.
   Module real = program;
-  Module proved = program;
+  for (auto &[name, function] : real.functions) {
+    if (!function.blocks.empty()) MakeCopies(program, function);
+  }
+  Module proved = real;
   // Memory has any contents where a proof begins, whatever ran before.
   real.constructors.clear();
   proved.constructors.clear();

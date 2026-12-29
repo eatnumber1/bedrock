@@ -1018,6 +1018,29 @@ TEST(PropertyTest, AWayToFalseIsAskedOfWithMoreEffort) {
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
 }
 
+// The function changes its own, and the caller still has the old one.
+TEST(PropertyTest, ACopyIsOfTheFunctionThatIsGivenIt) {
+  auto program = [](std::string_view read) {
+    return absl::StrCat(
+        "%struct.pair = type { i64, i64 }\n"
+        "define i64 @second(ptr byval(%struct.pair) align 8 %p, ptr %q) {\n"
+        "entry:\n  %at = getelementptr inbounds i8, ptr %p, i64 8\n"
+        "  %n = load i64, ptr %at, align 8\n"
+        "  store i64 5, ptr %p, align 8\n  ret i64 %n\n}\n"
+        "define i1 @f() {\nentry:\n  %a = alloca %struct.pair, align 8\n"
+        "  store i64 1, ptr %a, align 8\n"
+        "  %at = getelementptr inbounds i8, ptr %a, i64 8\n"
+        "  store i64 1, ptr %at, align 8\n"
+        "  %n = call i64 @second(ptr byval(%struct.pair) align 8 %a, ptr %a)\n"
+        "  %m = load i64, ptr %a, align 8\n  %one = icmp eq i64 ",
+        read, ", 1\n  ret i1 %one\n}\n");
+  };
+  for (std::string_view read : {"%n", "%m"}) {
+    ASSERT_OK_AND_ASSIGN(Report report, ProveText(program(read), "true f"));
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":"))) << read;
+  }
+}
+
 TEST(PropertyTest, NothingIsProvenOfWhatCannotBe) {
   std::string program =
       "define i1 @is_small(i64 %a) {\nentry:\n"
