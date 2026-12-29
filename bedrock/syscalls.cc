@@ -63,7 +63,6 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_format.h"
 #include "absl/time/time.h"
 #include "bedrock/capability_set.h"
 #include "bedrock/clock_reading.h"
@@ -1025,9 +1024,8 @@ absl::StatusOr<FileDescriptor> openat(DirFd dirfd, std::string_view pathname,
   int new_fd =
       ::openat(FdAccess::Get(dirfd), path_str.c_str(), flags | O_CLOEXEC, mode);
   if (new_fd == -1) {
-    return ErrnoToStatus(errno,
-                         absl::StrFormat("openat(%d, %s)", FdAccess::Get(dirfd),
-                                         EscapeBytes(path_str)));
+    return ErrnoToStatus(errno, absl::StrCat("openat(", FdAccess::Get(dirfd),
+                                             ", ", EscapeBytes(path_str), ")"));
   }
   return FdAccess::Wrap(new_fd);
 }
@@ -1041,9 +1039,8 @@ absl::StatusOr<FileDescriptor> openat2(DirFd dirfd, std::string_view pathname,
   int64_t new_fd = ::syscall(SYS_openat2, FdAccess::Get(dirfd),
                              path_str.c_str(), &how, sizeof(how));
   if (new_fd == -1) {
-    return ErrnoToStatus(
-        errno, absl::StrFormat("openat2(%d, %s)", FdAccess::Get(dirfd),
-                               EscapeBytes(path_str)));
+    return ErrnoToStatus(errno, absl::StrCat("openat2(", FdAccess::Get(dirfd),
+                                             ", ", EscapeBytes(path_str), ")"));
   }
   return FdAccess::Wrap(static_cast<int>(new_fd));
 }
@@ -1087,8 +1084,8 @@ absl::Status name_to_handle_at(DirFd dirfd, std::string_view pathname,
                           &handle, &mount_id, flags);
   if (rc != 0) {
     return ErrnoToStatus(
-        errno, absl::StrFormat("name_to_handle_at(%d, %s)",
-                               FdAccess::Get(dirfd), EscapeBytes(pathname)));
+        errno, absl::StrCat("name_to_handle_at(", FdAccess::Get(dirfd), ", ",
+                            EscapeBytes(pathname), ")"));
   }
   return absl::OkStatus();
 }
@@ -1226,9 +1223,8 @@ absl::Status fchmodat(DirFd dirfd, std::string_view path, mode_t mode,
                       int flags) {
   const std::string path_str(path);
   if (::fchmodat(FdAccess::Get(dirfd), path_str.c_str(), mode, flags) == -1) {
-    return ErrnoToStatus(
-        errno, absl::StrFormat("fchmodat(%d, %s)", FdAccess::Get(dirfd),
-                               EscapeBytes(path)));
+    return ErrnoToStatus(errno, absl::StrCat("fchmodat(", FdAccess::Get(dirfd),
+                                             ", ", EscapeBytes(path), ")"));
   }
   return absl::OkStatus();
 }
@@ -1238,9 +1234,8 @@ absl::Status fchmodat2(DirFd dirfd, std::string_view path, mode_t mode,
   std::string path_str(path);
   if (::syscall(SYS_fchmodat2, FdAccess::Get(dirfd), path_str.c_str(), mode,
                 flags) == -1) {
-    return ErrnoToStatus(
-        errno, absl::StrFormat("fchmodat2(%d, %s)", FdAccess::Get(dirfd),
-                               EscapeBytes(path)));
+    return ErrnoToStatus(errno, absl::StrCat("fchmodat2(", FdAccess::Get(dirfd),
+                                             ", ", EscapeBytes(path), ")"));
   }
   return absl::OkStatus();
 }
@@ -1249,9 +1244,8 @@ absl::Status utimensat(DirFd dirfd, std::string_view path,
                        const struct timespec times[2], int flags) {
   const std::string path_str(path);
   if (::utimensat(FdAccess::Get(dirfd), path_str.c_str(), times, flags) == -1) {
-    return ErrnoToStatus(
-        errno, absl::StrFormat("utimensat(%d, %s)", FdAccess::Get(dirfd),
-                               EscapeBytes(path)));
+    return ErrnoToStatus(errno, absl::StrCat("utimensat(", FdAccess::Get(dirfd),
+                                             ", ", EscapeBytes(path), ")"));
   }
   return absl::OkStatus();
 }
@@ -1350,7 +1344,7 @@ absl::Status truncate(std::string_view path, off_t length) {
   std::string path_str(path);
   if (::truncate(path_str.c_str(), length) == -1) {
     return ErrnoToStatus(errno,
-                         absl::StrFormat("truncate(%s)", EscapeBytes(path)));
+                         absl::StrCat("truncate(", EscapeBytes(path), ")"));
   }
   return absl::OkStatus();
 }
