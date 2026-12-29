@@ -923,6 +923,28 @@ TEST(PropertyTest, OneFailureIsEnoughWhereNoMoreAreWanted) {
   }
 }
 
+TEST(PropertyTest, NothingIsProvenOfWhatCannotBe) {
+  std::string program =
+      "define i1 @is_small(i64 %a) {\nentry:\n"
+      "  %small = icmp ult i64 %a, 3\n  ret i1 %small\n}\n"
+      "define i1 @is_large(i64 %a) {\nentry:\n"
+      "  %large = icmp ugt i64 %a, 5\n  ret i1 %large\n}\n"
+      "define i1 @is_not_three(i64 %a) {\nentry:\n"
+      "  %other = icmp ne i64 %a, 3\n  ret i1 %other\n}\n"
+      "define i1 @f(i64 %a) {\nentry:\n"
+      "  %same = icmp ne i64 %a, 3\n  ret i1 %same\n}\n";
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(program,
+                "true f\nrequires f is_small\nrequires f is_not_three"));
+  EXPECT_TRUE(report.same());
+  ASSERT_OK_AND_ASSIGN(
+      report,
+      ProveText(program, "true f\nrequires f is_small\nrequires f is_large"));
+  EXPECT_THAT(FailuresOf(report),
+              HasSubstr("what is assumed can't all be true"));
+}
+
 TEST(PropertyTest, NoOtherIsTriedAfterAFailureWhereNoMoreAreWanted) {
   std::string program =
       "define i1 @a() {\nentry:\n  ret i1 false\n}\n"
@@ -958,11 +980,12 @@ TEST(PropertyTest, WhatIsRequiredIsOneFactAndAResultIsManyClaims) {
       "  %odd = trunc i64 %a to i1\n"
       "  %small = icmp ult i64 %a, 99\n"
       "  %both = and i1 %odd, %small\n  ret i1 %both\n}\n";
-  // Both facts are known as they are, so no question is needed.
-  FailingSolver none(0);
+  // Both facts are known as they are, so the only question is whether they can
+  // be true together.
+  FailingSolver once(1);
   ASSERT_OK_AND_ASSIGN(
       Spec known, ParseSpec("true f\nrequires f is_odd\nrequires f is_small"));
-  ASSERT_OK_AND_ASSIGN(Report report, Prove(program, known, none, {}));
+  ASSERT_OK_AND_ASSIGN(Report report, Prove(program, known, once, {}));
   EXPECT_TRUE(report.same());
 
   Solver solver(Z3_PATH);
