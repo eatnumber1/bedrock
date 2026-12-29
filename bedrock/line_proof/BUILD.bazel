@@ -1,116 +1,84 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The proof of //bedrock:compute_line. A package apart, because all that a proof
 # builds is testonly.
-load("@rules_cc//cc:defs.bzl", "cc_test")
-load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bedrock/equivalence:equivalence.bzl", "program_text", "property_mutants_test", "property_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
 package(default_testonly = True)
 
-# The test, and the proof of the same file.
-cc_test(
-    name = "compute_line_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["compute_line_test.cc"],
+cc_library(
+    name = "any_line",
+    srcs = ["proof_only/any_line.cc"],
     deps = [
-        ":compute_line_named",
-        ":compute_line_sum_named",
         "//bedrock:compute_line",
-        "//bedrock/proof:proved_test",
-        "//bedrock/proof:proved_test_native",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
+        "//bedrock:intrusive_list",
+        "@absl//absl/base:nullability",
     ],
 )
 
-proof(
-    name = "compute_line",
-    plants = [
-        planted(
-            name = "one_too_many",
-            src = "//bedrock:compute_line.cc",
-            check = "started == expected",
-            library = "//bedrock:compute_line",
-            new = "running_.tasks <= limit.tasks",
-            old = "running_.tasks < limit.tasks",
-        ),
-        planted(
-            name = "memory_forgotten",
-            src = "//bedrock:compute_line.cc",
-            check = "started == expected",
-            library = "//bedrock:compute_line",
-            new = "static_cast<void>(bytes);",
-            old = "running_.bytes -= bytes;",
-        ),
-        planted(
-            name = "others_pass_by",
-            src = "//bedrock:compute_line.cc",
-            check = "started == expected",
-            library = "//bedrock:compute_line",
-            new = "if (!HasRoomFor(*next)) continue;",
-            old = "if (!HasRoomFor(*next)) return nullptr;",
-        ),
-        planted(
-            name = "alone_waits",
-            src = "//bedrock:compute_line.cc",
-            check = "alone_starts",
-            library = "//bedrock:compute_line",
-            new = "if (running_.tasks == 0) return false;",
-            old = "if (running_.tasks == 0) return true;",
-        ),
-        planted(
-            name = "sum_too_large",
-            src = "//bedrock:compute_line.cc",
-            check = "started == expected",
-            library = "//bedrock:compute_line",
-            new = "limit.bytes >= running_.bytes + entry.bytes;",
-            old = "HasMemoryFor(entry.bytes, limit.bytes);",
-        ),
-    ],
-    sometimes = [
-        "started != nullptr && running.tasks == 0",
-        "started != nullptr && running.tasks > 0",
-        "started == nullptr && first != nullptr",
-    ],
-    source = "compute_line_test.cc",
-    test = "ComputeLineTest.TheMostUrgentStartsIfThereIsRoom",
-    deps = [
-        "//bedrock:compute_line",
-        "@googletest//:gtest",
-    ],
+program_text(
+    name = "any_line_text",
+    dep = ":any_line",
 )
 
-proof(
-    name = "compute_line_sum",
-    plants = [
-        planted(
-            name = "only_the_last_counts",
-            src = "//bedrock:compute_line.cc",
-            check = "starts == should_start",
-            library = "//bedrock:compute_line",
-            new = "running_.bytes = next->bytes;",
-            old = "running_.bytes += next->bytes;",
-        ),
-        planted(
-            name = "others_forgotten",
-            src = "//bedrock:compute_line.cc",
-            check = "starts == should_start",
-            library = "//bedrock:compute_line",
-            new = "running_.bytes = bytes - bytes;",
-            old = "running_.bytes -= bytes;",
-        ),
-    ],
-    sometimes = [
-        "running.tasks == 2",
-        "running.tasks == 3",
-    ],
-    source = "compute_line_test.cc",
-    test = "ComputeLineTest.TheMemoryOfAllThatRunIsAddedUp",
-    deps = [
-        "//bedrock:compute_line",
-        "@googletest//:gtest",
-    ],
+property_test(
+    name = "any_line_test",
+    program = ":any_line_text.ll",
+    spec = "proof_only/any_line.txt",
 )
+
+[
+    property_mutants_test(
+        name = "any_line_%s_mutants_test" % name,
+        function = "_ZN%s7bedrock11ComputeLine%s" % function,
+        not_found = not_found,
+        program = ":any_line_text.ll",
+        spec = "proof_only/any_line.txt",
+    )
+    for name, function, not_found in [
+        # Out of the loop, where null is returned too.
+        (
+            "start",
+            ("", "5StartEv"),
+            ["if.then6 1: 1 is one more"],
+        ),
+        (
+            "has_room_for",
+            ("K", "10HasRoomForERKNS0_5EntryE"),
+            [],
+        ),
+        (
+            "has_memory_for",
+            ("K", "12HasMemoryForEmm"),
+            [],
+        ),
+        (
+            "finish",
+            ("", "6FinishEm"),
+            [],
+        ),
+        (
+            "running",
+            ("K", "7runningEv"),
+            [],
+        ),
+        (
+            "waiting_like",
+            ("", "11WaitingLikeERKNS0_5EntryE"),
+            [],
+        ),
+        (
+            "add",
+            ("", "3AddERNS0_5EntryE"),
+            [],
+        ),
+        (
+            "remove",
+            ("", "6RemoveERNS0_5EntryE"),
+            [],
+        ),
+    ]
+]
 
 style_findings_here()
