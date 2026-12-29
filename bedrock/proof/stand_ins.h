@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 
 namespace bedrock {
@@ -16,6 +17,10 @@ namespace bedrock {
 // body, and stays so without a word.
 absl::StatusOr<std::string> UseStandIns(std::string_view module,
                                         bool may_be_unused);
+
+// The symbols of the functions that `module` (llvm-dis) has a StandInFor of.
+absl::StatusOr<absl::btree_set<std::string>> FunctionsWithStandIn(
+    std::string_view module);
 
 }  // namespace bedrock
 

@@ -7,4 +7,6 @@ namespace bedrock {
 
 int Nearer(int value) { return Halved(value); }
 
+int Unproved(int value) { return Nearer(value); }
+
 }  // namespace bedrock

@@ -477,6 +477,74 @@ cc_test(
     ],
 )
 
+cc_library(
+    name = "promise_list_lib",
+    srcs = ["promise_list.cc"],
+    hdrs = ["promise_list.h"],
+    deps = [
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_binary(
+    name = "promise_list",
+    srcs = ["promise_list_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":named_arguments",
+        ":promise_list_lib",
+        ":stand_ins",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "promise_list_unit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["promise_list_unit_test.cc"],
+    data = [":promise_list"],
+    env = {"PROMISE_LIST": "$(rootpath :promise_list)"},
+    deps = [
+        ":promise_list_lib",
+        "//bedrock:environment",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Which functions of a library promise nothing (promises.bzl).
+cc_library(
+    name = "promise_list_test_lib",
+    srcs = ["promise_list_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+    alwayslink = True,
+)
+
 # For a proof of what makes a text of a duration that it refuses.
 cc_library(
     name = "duration_text_stub",

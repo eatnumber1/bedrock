@@ -9,6 +9,9 @@ namespace bedrock {
 // `value`, or a value nearer to 0. Halved promises enough for that.
 int Nearer(int value);
 
+// The same, with no promise.
+int Unproved(int value);
+
 template <>
 struct Promise<&Nearer> {
   static bool Allows(int value, int answer) {
