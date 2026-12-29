@@ -452,6 +452,9 @@
   `std::terminate`.
 - [No echoing docstrings](/docs/rules/style/no-echo-docstrings.md): A docstring
   must not repeat the name of the function.
+- [No environment variables](/docs/rules/style/no-environment-variables.md): An
+  author must not create an environment variable. When third-party code needs an
+  environment variable, code may use the environment variable.
 - [No exceptions](/docs/rules/style/no-exceptions.md): Code must not throw or
   catch an exception. Bazel must build C++ with `-fno-exceptions`.
 - [No first person in reference docs](/docs/rules/style/no-first-person-in-reference-docs.md):

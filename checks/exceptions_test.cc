@@ -28,7 +28,8 @@ using ::testing::StartsWith;
 
 absl::StatusOr<std::vector<Exception>> Parse(std::string_view text) {
   return ParseExceptions(text, {"confession_comments", "another_check",
-                                "absl_prefixed_status_macros", "binary_files"});
+                                "absl_prefixed_status_macros", "binary_files",
+                                "environment_variables"});
 }
 
 // A list with these rows.
@@ -71,6 +72,10 @@ TEST(Exceptions, AWrongRowIsAnErrorThatNamesItsLine) {
             .problem = "line 3 names a check that has no exceptions"},
            {.rows = "a.bin | russ likes it | binary_files | 1",
             .problem = "line 3 lets a binary file in without `russ, "},
+           {.rows = "a.cc | russ likes it | environment_variables | 1",
+            .problem = "line 3 needs a reason `third party: CODE`"},
+           {.rows = "* | third party: | environment_variables | 1",
+            .problem = "line 3 needs a reason `third party: CODE`"},
            {.rows = "a.cc | why | confession_comments | 1\n"
                     "a.cc | why not | confession_comments | 2",
             .problem = "line 4 is there twice"}}) {
@@ -87,6 +92,15 @@ TEST(Exceptions, ABinaryFileNeedsTheDayOfItsApproval) {
   EXPECT_THAT(
       Parse(List("a.bin | \"Yes\" (russ, 2026-12-28) | binary_files | 1")),
       IsOkAndHolds(SizeIs(1)));
+}
+
+// No proof, and none tried: what is read is found by regular expressions, and
+// crux-llvm has no stand-in for RE2.
+TEST(Exceptions, AnEnvironmentVariableNeedsWhoseItIs) {
+  EXPECT_THAT(
+      Parse(List("a.cc | third party: Bazel | environment_variables | 1\n"
+                 "b.cc | to be removed: TABLE | environment_variables | 1")),
+      IsOkAndHolds(SizeIs(2)));
 }
 
 // grows_tool reads the marker, and without it lets any row in.

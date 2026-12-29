@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -132,6 +133,17 @@ bool BeginsAComment(std::string_view line) {
          line.starts_with("/*") || line.starts_with('*');
 }
 
+// The index of the line of `code` on which a main() begins that takes the
+// environment as its third parameter, or the number of lines if none does.
+size_t LineOfMainWithEnvironment(std::string_view code) {
+  static const absl::NoDestructor<RE2> kMain(
+      R"((\bmain\s*\((?:[^(),]*,){2}[^(),]+\)))");
+  std::string_view main;
+  if (!RE2::PartialMatch(code, *kMain, &main)) return TextLines(code).size();
+  std::string_view before = code.substr(0, code.find(main));
+  return static_cast<size_t>(absl::c_count(before, '\n'));
+}
+
 // The lines of `text`, in any language, that read a source whose bytes nobody
 // can say beforehand.
 std::vector<Refusal> RandomSourcesRead(std::string_view path,
@@ -156,6 +168,71 @@ std::vector<Refusal> RandomSourcesRead(std::string_view path,
         kUnseededRule);
   }
   return refusals;
+}
+
+// Whether programs that are not ours set or read the variable `name`.
+bool IsThirdPartyVariable(std::string_view name) {
+  static const absl::NoDestructor<RE2> kName(
+      // POSIX, glibc and its loader.
+      "PATH|HOME|USER|TMPDIR|TZ|LD_[A-Z_]+|GLIBC_TUNABLES"
+      // systemd and D-Bus.
+      "|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS"
+      // What Bazel gives a test and a program that it runs.
+      "|TEST_(?:TMPDIR|SRCDIR|WORKSPACE|TARGET|TIMEOUT|RUN_NUMBER|SIZE"
+      "|TOTAL_SHARDS|SHARD_INDEX|SHARD_STATUS_FILE|UNDECLARED_OUTPUTS_DIR"
+      "|UNDECLARED_OUTPUTS_ANNOTATIONS_DIR|LOGSPLITTER_OUTPUT_FILE"
+      "|PREMATURE_EXIT_FILE|WARNINGS_OUTPUT_FILE"
+      "|INFRASTRUCTURE_FAILURE_FILE)"
+      "|TESTBRIDGE_TEST_ONLY|XML_OUTPUT_FILE|COVERAGE_DIR"
+      "|BUILD_WORK(?:SPACE|ING)_DIRECTORY|RUNFILES_(?:DIR|MANIFEST_FILE)"
+      // gtest, LLVM, SQLite, Java, e2fsprogs, GitHub and Claude Code.
+      "|GTEST_[A-Z_]+|LLVM_PROFILE_FILE|[A-Z]+SAN_OPTIONS|SQLITE_TMPDIR"
+      "|JAVA_HOME|MKE2FS_CONFIG|GITHUB_[A-Z_]+|CLAUDE_PROJECT_DIR");
+  return RE2::FullMatch(name, *kName);
+}
+
+// The first variable that `line` names and third-party code does not have, as
+// in env.Get("A"), environment["A"], RequiredVariable("A") and getenv("A").
+// Empty if it names only others, and nullopt if it names none.
+std::optional<std::string> OwnVariableIn(std::string_view line) {
+  static const absl::NoDestructor<RE2> kByName(
+      R"re((?:\w*(?:[Ee]nv|[Vv]ariable)\w*(?:\(\))?)re"
+      R"re((?:(?:->|\.)(?:Get|get|find|at|contains|count))?\s*[(\[])re"
+      R"re(|(?:Get|Value|Lookup|Find|Setting|Or)\w*\(\*?\w*[Ee]nv\w*,))re"
+      R"re(\s*["']([A-Z][A-Z0-9_]*)["'](\]\s*=(?:[^=]|$))?)re");
+  std::optional<std::string> named;
+  std::string name;
+  std::string assigned;
+  while (RE2::FindAndConsume(&line, *kByName, &name, &assigned)) {
+    if (IsThirdPartyVariable(name)) {
+      named = "";
+    } else if (assigned.empty()) {  // A map that is filled is a child's.
+      return name;
+    }
+  }
+  return named;
+}
+
+// How a line uses the environment, or empty if it does not. `line` is without
+// its literals if `compiled`, and `with_literals` has them.
+std::string UseOfEnvironment(std::string_view line,
+                             std::string_view with_literals, bool compiled) {
+  // ReadEnvironment and the three after it are bedrock's own.
+  static const absl::NoDestructor<RE2> kInCode(
+      R"(\b((?:__)?(?:secure_)?getenv|setenv|unsetenv|putenv|clearenv)"
+      R"(|_{0,2}environ|ReadEnvironment|EnvironmentEntries)"
+      R"(|EnvironmentOfThisProcess|CallersEnvironment)\b)");
+  static const absl::NoDestructor<RE2> kInScripts(
+      R"(\b(os\.(?:environb?|getenvb?|putenv|unsetenv)|\w+\.getenv)"
+      R"(|from os import .*(?:environ|getenv|putenv|unsetenv))\b)");
+  static const absl::NoDestructor<RE2> kFile(
+      R"((/proc/(?:self|thread-self|\d+)/environ)\b)");
+  std::string found;
+  if (RE2::PartialMatch(with_literals, *kFile, &found)) return found;
+  bool uses =
+      RE2::PartialMatch(line, compiled ? *kInCode : *kInScripts, &found);
+  if (!compiled && !uses) return "";
+  return OwnVariableIn(with_literals).value_or(found);
 }
 
 }  // namespace
@@ -185,6 +262,32 @@ std::vector<Refusal> AbslPrefixedStatusMacros(std::string_view path,
        .what = "uses the long name of a status macro",
        .fix = "use the short RETURN_IF_ERROR / ASSIGN_OR_RETURN",
        .rule = Rule("docs/rules/style/propagate-with-macros.md")});
+}
+
+std::vector<Refusal> EnvironmentVariables(std::string_view path,
+                                          std::string_view text) {
+  bool compiled = IsCxxFile(path) || path.ends_with(".c");
+  std::string code = compiled ? dcfs::CodeText(text) : std::string(text);
+  std::string with_literals =
+      compiled ? dcfs::WithoutComments(text) : std::string(text);
+  std::vector<std::string_view> lines = TextLines(code);
+  std::vector<std::string_view> literal_lines = TextLines(with_literals);
+  size_t main_line = compiled ? LineOfMainWithEnvironment(code) : lines.size();
+  std::vector<Refusal> refusals;
+  for (size_t i = 0; i < lines.size(); ++i) {
+    if (!compiled && BeginsAComment(lines[i])) continue;
+    std::string use =
+        i == main_line ? "main's third parameter"
+                       : UseOfEnvironment(lines[i], literal_lines[i], compiled);
+    if (use.empty()) continue;
+    refusals.emplace_back(
+        Phrase::About(At(path, i), "uses the environment (", use, ")"),
+        Phrase("take the value as an argument or a flag of the program; if "
+               "third-party code needs the variable, a row in the list of "
+               "exceptions names that code"),
+        Rule("docs/rules/style/no-environment-variables.md"));
+  }
+  return refusals;
 }
 
 std::vector<Refusal> ErrnoOutsideWrappers(std::string_view path,

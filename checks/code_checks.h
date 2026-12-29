@@ -25,6 +25,16 @@ std::vector<Refusal> AbslPrefixedStatusMacros(std::string_view path,
 // No DLOG, DVLOG, DPLOG or DCHECK (docs/rules/style/abseil-logging.md).
 std::vector<Refusal> DebugLogging(std::string_view path, std::string_view text);
 
+// No code reads or changes the environment of its process
+// (docs/rules/style/no-environment-variables.md). `path` may be Python or
+// Starlark too. What a program gives a child as its environment is not refused.
+// Of C and C++ a variable's name is refused too, where it is on one line with
+// the call of a helper or the map that gives the value, if the name of either
+// has "env" or "variable" in it. A name that third-party programs set or read,
+// such as PATH, passes.
+std::vector<Refusal> EnvironmentVariables(std::string_view path,
+                                          std::string_view text);
+
 // C++ outside the wrappers of the system calls uses no errno: a status is the
 // only error channel (docs/rules/style/status-only-error-channel.md).
 std::vector<Refusal> ErrnoOutsideWrappers(std::string_view path,

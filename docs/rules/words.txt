@@ -229,6 +229,7 @@ term entry point
 term enum
 term enumerator
 term environment
+term environment variable
 term errno
 term error
 term error branch
@@ -776,6 +777,7 @@ term tested kernels
 term tested property
 term text
 term text file
+term third-party code
 term third-party dependency
 term third-party test-only code : test-only code
 term thread

@@ -113,6 +113,12 @@ bool IsOurProgram(std::string_view path) {
                           path.ends_with(".awk") || IsOurScript(path));
 }
 
+// Code in any language but shell, whose every variable looks the same. That in
+// third_party/ is ours where it is not in testdata/.
+bool IsAnyProgram(std::string_view path) {
+  return IsReadByChecks(path) || IsPython(path) || IsBuildOrBzl(path);
+}
+
 // Whether the long lines and the split spans of `path` are ours to mend. A rule
 // file is read in the page that is made from it.
 bool IsRead(std::string_view path) {
@@ -161,6 +167,9 @@ std::vector<SourceCheck> Checks() {
           .name = kDebugLogging, .run = DebugLogging, .reads = IsReadByChecks},
       SourceCheck{
           .name = kDuplicateTests, .run = DuplicateTests, .reads = IsTest},
+      SourceCheck{.name = kEnvironmentVariables,
+                  .run = EnvironmentVariables,
+                  .reads = IsAnyProgram},
       SourceCheck{.name = kErrnoOutsideWrappers,
                   .run = ErrnoOutsideWrappers,
                   .reads = IsOurCxx},
