@@ -475,6 +475,7 @@ term mutation
 term mutex
 term name
 term named helper
+term named mistake
 term namespace
 term narrowest scope
 term needs

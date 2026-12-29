@@ -9,31 +9,53 @@
 #include "absl/base/no_destructor.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "bedrock/status.h"
 #include "re2/re2.h"
 
 namespace bedrock {
+namespace {
+
+// Whether `end`, what a line has after the mistake, says which kind it is, or
+// why it is none. WHAT is what own_mistakes_main.cc has in that place.
+bool SaysTheKind(std::string_view end) {
+  if (!absl::ConsumePrefix(&end, "; kind: ") || end == "WHAT") return false;
+  return !absl::ConsumePrefix(&end, "none") || absl::StartsWith(end, ": ");
+}
+
+}  // namespace
 
 absl::StatusOr<std::vector<NamedMistake>> ParseCatchesLines(
     std::string_view messages) {
   static const absl::NoDestructor<RE2> kLine(
       R"((?m)^Catches:[^\n]*(?:\n[ \t]+[^\n]*)*)");
   static const absl::NoDestructor<RE2> kForm(
-      R"(Catches: (\w+\.\w+) in ([^\s:]+): `([^`]+)` becomes `([^`]*)`)");
+      R"(Catches: (\w+\.\w+) in ([^\s:]+): `([^`]+)` becomes `([^`]*)`(.*))");
   std::vector<NamedMistake> mistakes;
   std::string line;
   while (RE2::FindAndConsume(&messages,
                              absl::StrCat("(", kLine->pattern(), ")"), &line)) {
     absl::RemoveExtraAsciiWhitespace(&line);
     NamedMistake mistake;
+    std::string end;
     if (!RE2::FullMatch(line, *kForm, &mistake.test, &mistake.file,
-                        &mistake.before, &mistake.after)) {
+                        &mistake.before, &mistake.after, &end)) {
       return InvalidArgumentErrorBuilder()
              << "'" << line
              << "' is not `Catches: SUITE.CASE in FILE: `OLD` becomes `NEW``";
+    }
+    if (!SaysTheKind(end)) {
+      return InvalidArgumentErrorBuilder()
+             << "the Catches line of " << mistake.test
+             << " does not say whether own_mistakes makes such mistakes itself "
+                "now; fix: add the kind to tools/own_mistakes/"
+                "switched_mistakes.h of bedrock, with this mistake as its "
+                "test, and end the line with `; kind: ` and its name, or with "
+                "`; kind: none: ` and why the mistake is of no kind";
     }
     mistakes.push_back(mistake);
   }

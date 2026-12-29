@@ -269,8 +269,9 @@ class FindUnprovenTest : public ::testing::Test {
   // Has a commit name a mistake for `test`: that F's argument has no name.
   void Name(std::string_view test, std::string_view file = "a/b.cc") {
     Answer("git log",
-           {.output = absl::StrCat("a: b\n\nCatches: ", test, " in ", file,
-                                   ": `F(bool a)` becomes `F(bool)`\n")});
+           {.output = absl::StrCat(
+                "a: b\n\nCatches: ", test, " in ", file,
+                ": `F(bool a)` becomes `F(bool)`; kind: none: x\n")});
   }
 
   // How the cases of a/b_test.cc end with the mistake that is named.
