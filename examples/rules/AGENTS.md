@@ -118,6 +118,12 @@ In a rule, "dcfs" is this project.
   Before an author adds a procedure, the author must delete an old procedure.
   Work on dcfs, a test or a model should come before work on a tool. A worker
   must not coordinate another agent.
+- [The cheapest capable model](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/choose-the-model.md):
+  When an agent starts a worker, the agent must choose the cheapest capable
+  model. Before an agent chooses a model, the agent must read the published
+  price of the model. An agent must check each claim of a small model. A small
+  model must not accept a code change. A rule file must not contain a published
+  price.
 - [Mechanize every rule you can](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/mechanize-rules.md):
   An author must propose a rule with a check. When a check covers a rule, the
   rule must name the check.
