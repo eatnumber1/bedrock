@@ -37,7 +37,9 @@ Three checks look for such calls, and each sees what the others cannot:
   gives the path. A pointer that was stored elsewhere hides a call from it.
 - `misc-coroutine-hostile-raii` of clang-tidy refuses a lock that is held where
   a coroutine waits. A module adds its own types to the check's `RAIITypesList`:
-  whatever the thread holds that the next coroutine must not find.
+  whatever the thread holds that the next coroutine must not find. The check
+  does not look at the waits of ringwork's own types, such as `co::Co`, over
+  which a coroutine may hold a `co::MutexLock`; there the matcher refuses the locks of std and Abseil.
 
 `bedrock::BlockOnPurpose("why", call)` (`bedrock/blocking.h`) is the one
 exemption, for a call that is known to be short. All three know it, and it turns

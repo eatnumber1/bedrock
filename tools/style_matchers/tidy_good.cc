@@ -10,6 +10,7 @@
 #include <system_error>
 #include <type_traits>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/synchronization/mutex.h"
 #include "tools/style_matchers/testonly/coroutines.h"
 
@@ -167,6 +168,46 @@ struct NamedWidth {
     return value;
   });
   co_return value;
+}
+
+// A lock that coroutines wait for with co_await, as co::MutexLock is, may be
+// held where one awaits what ringwork has.
+class ABSL_LOCKABLE CoroutineMutex {
+ public:
+  bool held = false;
+};
+
+class ABSL_SCOPED_LOCKABLE CoroutineLock {
+ public:
+  explicit CoroutineLock(CoroutineMutex &mutex)
+      ABSL_EXCLUSIVE_LOCK_FUNCTION(mutex)
+      : mutex_(mutex) {
+    mutex_.held = true;
+  }
+  CoroutineLock(const CoroutineLock &) = delete;
+  CoroutineLock &operator=(const CoroutineLock &) = delete;
+  CoroutineLock(CoroutineLock &&) = delete;
+  CoroutineLock &operator=(CoroutineLock &&) = delete;
+  // Not trivial: clang's analysis sees no call of a trivial one.
+  ~CoroutineLock() ABSL_UNLOCK_FUNCTION() { mutex_.held = false; }
+
+ private:
+  CoroutineMutex &mutex_;
+};
+
+[[maybe_unused]] co::Task HoldsACoroutineLock() {
+  CoroutineMutex mutex;
+  CoroutineLock lock(mutex);
+  int total = co_await co::Co<int>();
+  total += co_await co::ShieldedCo<int>();
+  total += co_await co::CancellableCo<int>();
+  total += co_await co::CoGroup<int>();
+  total += co_await co::NextValue<int>();
+  total += co_await co::IsCancelled();
+  total += co_await co::Blocking([] { return 0; });
+  total += co_await co::OnRing(
+      "read", [](int &entry) { entry = 1; }, [] { return 0; });
+  co_return total;
 }
 
 }  // namespace good_namespace
