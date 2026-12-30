@@ -171,6 +171,13 @@ struct Runs {
   absl::btree_set<std::pair<std::string, int>> lost;
 };
 
+// One command that runs tests.
+struct Batch {
+  Names users;
+  // Of each run but the last. 0 is of a mistake that is left out.
+  std::vector<int> mistakes;
+};
+
 // What `bazel test` ends with: all pass, one does not build, one fails, there
 // is none (src/main/protobuf/failure_details.proto of Bazel).
 constexpr int kTestsFailed = 3;
@@ -1097,13 +1104,18 @@ class Range {
     command.push_back(absl::StrCat("--test_env=PLANTED_GUESTS=,",
                                    absl::StrJoin(guests_, ","), ","));
     // Without it, the number of the run is that of the mistake.
-    if (mistakes.size() < static_cast<size_t>(planted_)) {
+    if (mistakes.size() < static_cast<size_t>(planted_) ||
+        absl::c_linear_search(mistakes, 0)) {
       command.push_back(absl::StrCat("--test_env=PLANTED_NUMBERS=,",
                                      absl::StrJoin(mistakes, ","), ","));
     }
     command.emplace_back("--");
     command.insert(command.end(), users.begin(), users.end());
     return command;
+  }
+
+  static bool EndedWell(const groundrules::CommandResult &result) {
+    return result.exit_code == 0 || result.exit_code == kTestsFailed;
   }
 
   // The runs that left no log, by the output of Bazel.
@@ -1129,8 +1141,7 @@ class Range {
         did_run = false;
       }
     }
-    bool ended_well = result.exit_code == 0 || result.exit_code == kTestsFailed;
-    if (!did_run || (!ended_well && all.lost.empty())) {
+    if (!did_run || (!EndedWell(result) && all.lost.empty())) {
       return InternalErrorBuilder()
              << "the tests did not run: " << result.output;
     }
@@ -1146,15 +1157,52 @@ class Range {
     for (const std::string &user : users) {
       parts[guests_.contains(user) ? 1 : 0].insert(user);
     }
-    Runs all;
-    for (const Names &part : parts) {
+    std::vector<Batch> open;
+    for (Names &part : parts) {
       if (part.empty()) continue;
-      ASSIGN_OR_RETURN(groundrules::CommandResult result,
-                       runner_->Run(CommandOf(part, mistakes, kind)));
-      ASSIGN_OR_RETURN(Runs of_part, LostRuns(result));
-      all.lost.merge(of_part.lost);
+      open.push_back({.users = std::move(part), .mistakes = mistakes});
+    }
+    Runs all;
+    while (!open.empty()) {
+      Batch batch = std::move(open.back());
+      open.pop_back();
+      ASSIGN_OR_RETURN(
+          groundrules::CommandResult result,
+          runner_->Run(CommandOf(batch.users, batch.mistakes, kind)));
+      ASSIGN_OR_RETURN(Runs of_batch, LostRuns(result));
+      all.lost.insert(of_batch.lost.begin(), of_batch.lost.end());
+      if (!EndedWell(result)) RunTheRest(of_batch, std::move(batch), all, open);
     }
     return all;
+  }
+
+  // Bazel stops at a run that BuildBuddy takes for a failure of a machine, and
+  // does not say which others it left out: they have no log or an old one. So
+  // all have to run again, without the mistake for the test that it crashed.
+  static void RunTheRest(const Runs &stopped, Batch batch, Runs &all,
+                         std::vector<Batch> &open) {
+    // With no mistakes to choose from, both runs are of the same.
+    if (batch.mistakes.empty()) return;
+    int last = LastRun(batch.mistakes);
+    absl::btree_map<std::string, std::vector<int>> alone;
+    for (const auto &[user, run] : stopped.lost) {
+      batch.users.erase(user);
+      std::vector<int> &left =
+          alone.try_emplace(user, batch.mistakes).first->second;
+      auto at = static_cast<size_t>(run) - 1;
+      if (at < left.size() && left[at] != 0) {
+        left[at] = 0;
+      } else {
+        // It was no mistake that crashed it.
+        all.lost.emplace(user, last);
+      }
+    }
+    for (auto &[user, left] : alone) {
+      if (!all.lost.contains({user, last})) {
+        open.push_back({.users = {user}, .mistakes = std::move(left)});
+      }
+    }
+    if (!batch.users.empty()) open.push_back(std::move(batch));
   }
 
   absl::StatusOr<Runs> Run(const Names &users, const std::vector<int> &mistakes,

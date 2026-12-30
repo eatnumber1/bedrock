@@ -55,6 +55,12 @@ constexpr int kOtherError = 38;
 // What git ends with when it cannot do what is asked.
 constexpr int kGitFailed = 128;
 
+// What Bazel says of a run whose log BuildBuddy did not send.
+std::string Lost(std::string_view target, int run) {
+  return absl::StrCat("ERROR: a/BUILD:1:1: Testing ", target, " (run ", run,
+                      " of 6) failed: (Exit 34): Remote Execution Failure:\n");
+}
+
 // Stands in for git and Bazel.
 class FakeTools : public groundrules::CommandRunner {
  public:
@@ -89,7 +95,11 @@ class FakeTools : public groundrules::CommandRunner {
   absl::AnyInvocable<Cases(std::string_view target, int run,
                            std::string_view code) const>
       ends;
+  // How a run of the tests ends, the first time.
   groundrules::CommandResult tested = {.exit_code = kTestsFailed};
+  // Whether a run crashes, which stops all that come after it.
+  absl::AnyInvocable<bool(std::string_view target, int run, int mistake) const>
+      crashes = [](std::string_view, int, int) { return false; };
   // What the proofs say of the mistakes that they have.
   std::string listed;
   // What Bazel says of a target before the mistakes, if it is not that it
@@ -156,11 +166,18 @@ class FakeTools : public groundrules::CommandRunner {
         if (mistake > 0 && !asked.numbers.empty()) {
           mistake = asked.numbers[static_cast<size_t>(run) - 1];
         }
+        if (crashes(target, run, mistake)) {
+          return groundrules::CommandResult{.exit_code = kRemoteError,
+                                            .output = Lost(target, run)};
+        }
         RETURN_IF_ERROR(WriteLog(target, absl::StrCat(run, "_of_", asked.runs),
                                  ends(target, mistake, code)));
       }
     }
-    return tested;
+    // A 0 is of a mistake that is left out now.
+    bool is_again = absl::c_linear_search(asked.numbers, 0);
+    return is_again ? groundrules::CommandResult{.exit_code = kTestsFailed}
+                    : tested;
   }
 
   // Without a case, the run has no log. One that ends with RUN has no end.
@@ -313,12 +330,6 @@ class FindUnprovenTest : public ::testing::Test {
   std::vector<std::string> said_;
 };
 
-// What Bazel says of a run whose log BuildBuddy did not send.
-std::string Lost(std::string_view target, int run) {
-  return absl::StrCat("ERROR: a/BUILD:1:1: Testing ", target, " (run ", run,
-                      " of 6) failed: (Exit 34): Remote Execution Failure:\n");
-}
-
 TEST_F(FindUnprovenTest, NamesTheNewCaseThatAnotherSubsumes) {
   // Bazel says that none failed.
   tools_.tested = {};
@@ -344,10 +355,9 @@ TEST_F(FindUnprovenTest, NamesTheNewCaseThatAnotherSubsumes) {
                                  Not(HasSubstr(" --norun_validations "))))));
   // A short limit must not share the test cache; dircachefs's tools/bazel
   // refuses it without --nocache_test_results.
-  EXPECT_THAT(
-      tools_.commands,
-      Not(Contains(AllOf(HasSubstr(" --test_timeout="),
-                         Not(HasSubstr(" --nocache_test_results "))))));
+  EXPECT_THAT(tools_.commands,
+              Not(Contains(AllOf(HasSubstr(" --test_timeout="),
+                                 Not(HasSubstr(" --nocache_test_results "))))));
   // The other test has only what the new case catches.
   EXPECT_THAT(tools_.commands,
               Contains(AllOf(HasSubstr(" --runs_per_test=2 "),
@@ -820,6 +830,40 @@ TEST_F(FindUnprovenTest, WithoutALogOfNoMistakeThereIsAnError) {
                                HasSubstr("left no log of //a:b_test")));
 }
 
+TEST_F(FindUnprovenTest, ACrashThatStopsTheOtherRunsIsLeftOut) {
+  tools_.crashes = [](std::string_view, int, int mistake) {
+    return mistake == 2;
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].others, ElementsAre("S.Old"));
+  EXPECT_THAT(tools_.commands,
+              Contains(HasSubstr(" --test_env=PLANTED_NUMBERS=,1,0,3,4,5, ")));
+  // It is no mistake that crashes the first run each time.
+  tools_.crashes = [](std::string_view, int run, int) { return run == 1; };
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
+                               HasSubstr("left no log of //a:b_test")));
+}
+
+TEST_F(FindUnprovenTest, ACrashOfOneTestLeavesTheMistakeToTheOthers) {
+  Answer("same_pkg_direct_rdeps(set(//a:b.cc))), 1)",
+         {.output = "//a:b_test\n//a:c_test\n//a:d_test\n"});
+  Answer("tests(//...)", {.output = "//a:b_test\n//a:c_test\n//a:d_test\n"});
+  tools_.ends = [](std::string_view target, int run, std::string_view) {
+    if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+    if (target == "//a:d_test") return Cases{{"D.Other", "OK"}};
+    return Cases{{"S.New", run == 1 ? "FAILED" : "OK"},
+                 {"S.Old", run == 1 ? "FAILED" : "OK"}};
+  };
+  tools_.crashes = [](std::string_view target, int, int mistake) {
+    return target == "//a:c_test" && mistake == 1;
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  // Nobody knows whether C.Other would miss it, and D.Other does.
+  EXPECT_THAT(unproven[0].others, ElementsAre("C.Other", "S.Old"));
+}
+
 TEST_F(FindUnprovenTest, TheLogsOfATestThatDidNotBuildAreOld) {
   tools_.tested = {.exit_code = kRemoteError,
                    .output = absl::StrCat(
@@ -1099,15 +1143,18 @@ TEST_F(FindUnprovenTest, FallbackLeavesOutFilesOnlyInTestonlyLibraries) {
   Write("a/helper.cc", kCode);
   Write("a/shared.cc", kCode);
   Answer("git diff --name-only", {.output = "a/b_test.cc\na/gone_test.cc\n"});
-  Answer("rdeps(//..., kind('cc_library', "
-         "same_pkg_direct_rdeps(set(//a:helper.cc))), 1)",
-         {.output = "//a:b_test\n"});
-  Answer("rdeps(//..., kind('cc_library', "
-         "same_pkg_direct_rdeps(set(//a:shared.cc))), 1)",
-         {.output = "//a:b_test\n"});
-  Answer("rdeps(//..., kind('cc_library', "
-         "same_pkg_direct_rdeps(set(//a:helper.cc //a:shared.cc))), 1)",
-         {.output = "//a:b_test\n"});
+  Answer(
+      "rdeps(//..., kind('cc_library', "
+      "same_pkg_direct_rdeps(set(//a:helper.cc))), 1)",
+      {.output = "//a:b_test\n"});
+  Answer(
+      "rdeps(//..., kind('cc_library', "
+      "same_pkg_direct_rdeps(set(//a:shared.cc))), 1)",
+      {.output = "//a:b_test\n"});
+  Answer(
+      "rdeps(//..., kind('cc_library', "
+      "same_pkg_direct_rdeps(set(//a:helper.cc //a:shared.cc))), 1)",
+      {.output = "//a:b_test\n"});
   Answer(" --notool_deps let proofs = kind(planted_proof_test, rdeps(//..., ",
          {});
 
@@ -1119,10 +1166,10 @@ TEST_F(FindUnprovenTest, FallbackLeavesOutFilesOnlyInTestonlyLibraries) {
   EXPECT_THAT(said_, ElementsAre("not judged, as it uses no code directly: "
                                  "//a:b_test"));
   EXPECT_THAT(tools_.commands, Not(Contains(HasSubstr("bazel build"))));
-  EXPECT_THAT(tools_.commands,
-              Contains(testing::AllOf(
-                  HasSubstr("attr(testonly, 1, $libs)"),
-                  HasSubstr("$libs - attr(testonly, 1, $libs)"))));
+  EXPECT_THAT(
+      tools_.commands,
+      Contains(testing::AllOf(HasSubstr("attr(testonly, 1, $libs)"),
+                              HasSubstr("$libs - attr(testonly, 1, $libs)"))));
 
   // A file in both a testonly and a non-testonly library stays; the helper
   // beside it does not.
