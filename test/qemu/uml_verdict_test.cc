@@ -916,7 +916,7 @@ std::optional<std::string> Env(
 
 TEST(UmlKnobTest, ASetKnobIsRefusedAndNamed) {
   for (std::string knob :
-       {"DCFS_SEED", "DCFS_FORCE_CPUS", "DCFS_MEM", "DCFS_WALFRAMES"}) {
+       {"DCFS_FORCE_CPUS", "DCFS_MEM", "DCFS_WALFRAMES"}) {
     EXPECT_THAT(UnsupportedKnob([&](std::string_view name) {
                   return Env({{knob, "1"}}, name);
                 }),

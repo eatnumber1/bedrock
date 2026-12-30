@@ -1040,7 +1040,7 @@ std::string UnsupportedKnob(
     absl::FunctionRef<std::optional<std::string>(std::string_view)> get) {
   // DCFS_WALFRAMES is off at 0 (run_qemu); the others are off when unset.
   for (std::string_view knob :
-       {"DCFS_SEED", "DCFS_FORCE_CPUS", "DCFS_MEM", "DCFS_WALFRAMES"}) {
+       {"DCFS_FORCE_CPUS", "DCFS_MEM", "DCFS_WALFRAMES"}) {
     std::optional<std::string> value = get(knob);
     if (!value.has_value() || value->empty()) continue;
     if (*value == "0" && knob == "DCFS_WALFRAMES") {

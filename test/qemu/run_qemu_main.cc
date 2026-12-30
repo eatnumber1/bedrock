@@ -15,12 +15,10 @@
 #include <utility>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -46,6 +44,7 @@
 #include "test/qemu/run_qemu_snapshot.h"
 #include "test/qemu/snapshot_choice/snapshot_choice.h"
 #include "test/qemu/tsc_meter.h"
+#include "test/qemu/workload_seed.h"
 
 namespace dcfs {
 namespace {
@@ -292,11 +291,11 @@ absl::StatusOr<std::string> Boot::KnobWords() {
       host_.Ask(host_.Probe(
           {"--shard", absl::StrCat("unit=", options_.unit ? 1 : 0)})));
   std::string seed = host_.Get("DCFS_SEED");
-  if (!absl::c_all_of(seed, absl::ascii_isdigit)) {
-    return InvalidArgumentErrorBuilder()
-           << "DCFS_SEED='" << seed << "' is not a number";
+  ASSIGN_OR_RETURN(std::string workload_word, WorkloadSeedWord(seed));
+  if (!workload_word.empty()) {
+    // Keep the legacy word until dircachefs reads workload_seed=.
+    absl::StrAppend(&words, " ", workload_word, " dcfs_seed=", seed);
   }
-  if (!seed.empty()) absl::StrAppend(&words, " dcfs_seed=", seed);
   if (host_.Get("DCFS_NOISY") == "1") absl::StrAppend(&words, " dcfs_noisy=1");
   if (host_.Get("DCFS_WALFRAMES") == "1") {
     absl::StrAppend(&words, " dcfs_walframes=1");
