@@ -30,7 +30,6 @@ bedrock/syscalls_process.h | written in dircachefs, which has the file or had it
 bedrock/syscalls_proof/BUILD.bazel | older than the check | long_lines | 1
 bedrock/syscalls_proof/BUILD.bazel | tests from before the rule | explicit_test_tier | 5
 bedrock/syscalls_proof/backing_syscalls_proof_test.cc | older than the check | long_comment_blocks | 1
-bedrock/syscalls_proof/dirents_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/libc_rewrite.bzl | older than the check | long_lines | 1
 bedrock/syscalls_proof/subprocess_child_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/subprocess_proof_test.cc | older than the check | long_comment_blocks | 1
