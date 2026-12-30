@@ -1528,6 +1528,7 @@ test_suite(
 
 PROOF_ROOTS = [
     "//bedrock/proof:every_test",
+    "//bedrock/sqlite_proof:every_test",
     "//bedrock/syscalls_proof:every_test",
     "//test/qemu/snapshot_choice:every_test",
     "//tools/coverage/only_closes:every_test",
@@ -1559,6 +1560,7 @@ PROOF_ROOTS = [
 
 STYLE_ROOTS = [
     "//bedrock/proof:style_findings",
+    "//bedrock/sqlite_proof:style_findings",
     "//bedrock/syscalls_proof:style_findings",
     "//test/qemu/snapshot_choice:style_findings",
     "//tools/coverage/only_closes:style_findings",

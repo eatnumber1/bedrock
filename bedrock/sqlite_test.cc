@@ -754,6 +754,7 @@ TEST_F(StatementTest, AnEmptyStatementHasNoTextAndFails) {
   Statement none;
   EXPECT_EQ(none.Sql(), "");
   EXPECT_THAT(none.Null(1), StatusIs(absl::StatusCode::kInternal));
+  EXPECT_THAT(none.Step(), StatusIs(absl::StatusCode::kInternal));
 }
 
 TEST_F(StatementTest, UniqueViolationMapsToAlreadyExists) {
@@ -1515,6 +1516,71 @@ TEST(TransactionUnwindTest, OneThatRunsOutOfMemoryIsRolledBack) {
   EXPECT_GT(refused_in_the_body, 0);
 }
 
+// No proof for SQLite's own C library behavior: tried crux-llvm
+// (bedrock/sqlite_proof/sqlite_proof_test.cc), whose stand-ins assume that
+// real SQLite leaves a transaction open on a refused ROLLBACK, rolls back any
+// write that joined it, and fails sqlite3_wal_checkpoint_v2 with SQLITE_LOCKED
+// while a transaction is open. This tests those assumptions on real SQLite.
+TEST(TransactionUnwindTest, EveryEntryPointRecoversFromARefusedRollback) {
+  enum class Entry { kExecScript, kKept, kDirect, kCheckpoint, kPrepare };
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  int db_index = 0;
+  for (Entry entry : {Entry::kExecScript, Entry::kKept, Entry::kDirect,
+                      Entry::kCheckpoint, Entry::kPrepare}) {
+    SCOPED_TRACE(db_index);
+    auto path = tmp.Child(absl::StrCat(db_index++, ".sqlite"));
+    ASSERT_OK_AND_ASSIGN(Connection conn, ConnectionFactory{.path = path}.Open());
+    ASSERT_THAT(conn.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"), IsOk());
+    ASSERT_OK_AND_ASSIGN(Statement *kept,
+                         conn.Prepared("INSERT INTO t VALUES (2)"));
+    ASSERT_OK_AND_ASSIGN(Statement direct,
+                         Statement::Prepare(conn, "INSERT INTO t VALUES (3)"));
+    constexpr int kStatements = 200;
+    for (int i = 0; i < kStatements; ++i) {
+      ASSERT_THAT(conn.Prepared(absl::StrCat("SELECT ", i)), IsOk());
+    }
+    absl::Status failed = conn.Transaction([&]() -> absl::Status {
+      RETURN_IF_ERROR(conn.Exec("INSERT INTO t VALUES (1)"));
+      if (entry == Entry::kCheckpoint) {
+        // Real SQLite refuses sqlite3_wal_checkpoint_v2 inside an active
+        // transaction with SQLITE_LOCKED.
+        absl::Status ckpt = conn.Checkpoint();
+        EXPECT_THAT(GetSqliteCodeFromStatus(ckpt), IsOkAndHolds(SQLITE_LOCKED));
+      }
+      sqlite3_hard_heap_limit64(sqlite3_memory_used());
+      return AbortedErrorBuilder() << "abandon the write";
+    });
+    sqlite3_hard_heap_limit64(0);
+    ASSERT_THAT(failed, StatusIs(absl::StatusCode::kAborted));
+    ASSERT_TRUE(conn.InTransaction()) << failed;
+    switch (entry) {
+      case Entry::kExecScript:
+        EXPECT_THAT(conn.ExecScript("INSERT INTO t VALUES (4)"), IsOk());
+        break;
+      case Entry::kKept:
+        EXPECT_THAT(kept->ExecuteOnce(), IsOk());
+        break;
+      case Entry::kDirect:
+        EXPECT_THAT(direct.ExecuteOnce(), IsOk());
+        break;
+      case Entry::kCheckpoint:
+        EXPECT_THAT(conn.Checkpoint(), IsOk());
+        EXPECT_FALSE(conn.InTransaction());
+        break;
+      case Entry::kPrepare: {
+        ASSERT_OK_AND_ASSIGN(
+            Statement fresh,
+            Statement::Prepare(conn, "INSERT INTO t VALUES (5)"));
+        EXPECT_THAT(fresh.ExecuteOnce(), IsOk());
+        break;
+      }
+    }
+    EXPECT_THAT(CountRows(conn),
+                IsOkAndHolds(entry == Entry::kCheckpoint ? 0 : 1));
+  }
+}
+
 // The same of one inside another, whose failure the outer one passes over: with
 // the inner one's half not undone, the outer's COMMIT would keep it, and with
 // both undone before the outer's next statement, that one alone would be kept.
@@ -1567,6 +1633,10 @@ TEST(TransactionUnwindTest, OneThatSqliteUndidKeepsNoLaterStatement) {
       conn.Exec("CREATE TRIGGER undo BEFORE INSERT ON t WHEN NEW.id = 2 "
                 "BEGIN SELECT RAISE(ROLLBACK, 'undone'); END"),
       IsOk());
+  ASSERT_OK_AND_ASSIGN(Statement *kept,
+                       conn.Prepared("INSERT INTO t (id) VALUES (4)"));
+  ASSERT_OK_AND_ASSIGN(Statement direct,
+                       Statement::Prepare(conn, "INSERT INTO t (id) VALUES (6)"));
   auto insert_2 = [&] { return conn.Exec("INSERT INTO t (id) VALUES (2)"); };
   for (bool inside : {false, true}) {
     SCOPED_TRACE(inside);
@@ -1578,6 +1648,12 @@ TEST(TransactionUnwindTest, OneThatSqliteUndidKeepsNoLaterStatement) {
         return conn.Exec("INSERT INTO t (id) VALUES (3)");
       }),
                   Not(IsOk()));
+      EXPECT_THAT(kept->ExecuteOnce(), Not(IsOk()));
+      EXPECT_THAT(direct.ExecuteOnce(), Not(IsOk()));
+      EXPECT_THAT(Statement::Prepare(conn, "INSERT INTO t (id) VALUES (7)"),
+                  Not(IsOk()));
+      EXPECT_THAT(conn.ExecScript("INSERT INTO t (id) VALUES (5)"), Not(IsOk()));
+      EXPECT_THAT(conn.Checkpoint(), Not(IsOk()));
       return absl::OkStatus();
     });
     EXPECT_THAT(outer, Not(IsOk()));
