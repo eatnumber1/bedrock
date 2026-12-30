@@ -36,6 +36,7 @@ namespace bedrock::sqlite3 {
 class Connection;
 class Statement;
 struct ConnectionFactory;
+struct ConnectionState;
 struct WalState;
 
 // Hears what a connection does, to count what a request costs. The methods must
@@ -95,7 +96,7 @@ struct IsOptional<std::optional<T>> : std::true_type {
 // See https://www.sqlite.org/c3ref/stmt.html
 class Statement {
  public:
-  Statement() = default;
+  Statement();
   ~Statement();
 
   // Prepares `sql` against `db`. Only a single SQL statement may appear in
@@ -222,14 +223,20 @@ class Statement {
   Statement &operator=(const Statement &) = delete;
 
  private:
-  // `observer`: Connection::observer()'s.
-  Statement(
-      sqlite3_stmt &stmt ABSL_ATTRIBUTE_LIFETIME_BOUND,
-      ConnectionObserver *absl_nullable const &observer
-          ABSL_ATTRIBUTE_LIFETIME_BOUND);
+  friend class Connection;
 
-  // Of a Statement() with no statement.
-  static constexpr ConnectionObserver *absl_nullable kNoObserver = nullptr;
+  // `state`: Connection::state_'s.
+  Statement(sqlite3_stmt &stmt ABSL_ATTRIBUTE_LIFETIME_BOUND,
+            ConnectionState &state ABSL_ATTRIBUTE_LIFETIME_BOUND);
+
+  // Prepare() and Step() without Connection::EnsureReady(), for
+  // Connection::Cached() and Connection::Run() so Undo()/RollBack() never
+  // recurse.
+  static absl::StatusOr<Statement> PrepareUnchecked(Connection &db,
+                                                    std::string_view sql,
+                                                    unsigned int flags = 0);
+  int StepRaw();
+  absl::Status RunUnchecked();
 
   // Builds the absl::Status for a failing sqlite3_* return code `rc`
   // produced against this statement, pulling the detailed message from the
@@ -247,8 +254,7 @@ class Statement {
   absl::Status OutOfRange(int index, int64_t value) const;
 
   sqlite3_stmt *absl_nullable stmt_ = nullptr;
-  ConnectionObserver *absl_nullable const *absl_nonnull observer_ =
-      &kNoObserver;
+  ConnectionState *absl_nonnull state_;
   bool has_secret_ = false;  // BindSecret
 };
 
@@ -284,9 +290,11 @@ class Connection {
   // Runs `body` inside a transaction: BEGIN IMMEDIATE, then COMMIT if it
   // returns OK, else ROLLBACK, and its status is returned. A Transaction()
   // inside another's body is a SAVEPOINT of it. `body` must not suspend, as a
-  // coroutine does. No statement of `body` runs after a failure that SQLite
-  // answered by undoing the whole transaction, and none at all while a ROLLBACK
-  // has failed: the next Prepared() tries it again (undo_failed_).
+  // coroutine does. No caller statement or Checkpoint() runs after a failure
+  // that SQLite answered by undoing the whole transaction, or while a ROLLBACK
+  // has failed: the next operation on the connection (Prepared(), Exec(),
+  // ExecScript(), Statement::Prepare(), Statement::Step(), or Checkpoint())
+  // tries the rollback again (undo_failed_).
 
   // `durability` is the outermost COMMIT's: a kSync one inside a kNormal one is
   // FailedPrecondition. A connection that holds a StorageFailure() refuses an
@@ -304,7 +312,7 @@ class Connection {
   // make it again at once, if `body` may run twice: such a failure has the code
   // SQLITE_IOERR (GetSqliteCodeFromStatus), is not logged, and is no
   // StorageFailure(). Should SQLite lack the memory to end the transaction, the
-  // next Prepared() ends it.
+  // next operation on the connection ends it.
 
   // Not OK, and what `body` changed is undone, if it wrote. Not OK either if it
   // passed over a failure that ended the transaction: what it read after that
@@ -326,12 +334,6 @@ class Connection {
   // Transaction() begun is reported to `observer` (null: none), also a
   // statement prepared before this call or outside the statement cache.
   void set_observer(ConnectionObserver *absl_nullable observer);
-  // Where the observer is kept: it stays there when the Connection moves, for
-  // the statements, none of which outlives the Connection.
-  ConnectionObserver *absl_nullable const &observer() const
-      ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    return *observer_;
-  }
 
   // A clean shutdown's WAL checkpoint (sqlite3_wal_checkpoint_v2,
   // SQLITE_CHECKPOINT_TRUNCATE): copies every frame into the database file
@@ -405,7 +407,14 @@ class Connection {
   // connection's handle (sqlite3_extended_errcode + sqlite3_errmsg).
   absl::Status LastErrorStatus() const;
 
-  // Prepared() and Exec() without the look at undo_failed_.
+  // Refuses caller work while a Transaction()/ReadTransaction() body's
+  // transaction was undone by SQLite, or while a failed rollback is pending
+  // (retrying Undo(0) outside a transaction). Every public way into SQLite
+  // calls this before touching db_.
+  absl::Status EnsureReady();
+  absl::Status EnsureReadySlow();
+
+  // Prepared() and Exec() without EnsureReady(), for RollBack() and Undo().
   absl::StatusOr<Statement *absl_nonnull> Cached(std::string_view sql);
   absl::Status Run(std::string_view sql);
 
@@ -429,23 +438,22 @@ class Connection {
   absl::StatusOr<uint32_t> DataVersion() const;
 
   ::sqlite3 *absl_nullable db_ = nullptr;
-  std::unique_ptr<ConnectionObserver *absl_nullable> absl_nonnull observer_ =
-      std::make_unique<ConnectionObserver *>(nullptr);
+  std::unique_ptr<ConnectionState> absl_nonnull state_;
   // Owns every Statement handed out by Prepared(). unique_ptr so that
   // pointers returned by Prepared() stay valid across map rehashes.
   absl::flat_hash_map<std::string, std::unique_ptr<Statement>> statement_cache_;
   // Number of Transaction() calls currently nested (0 = no transaction
-  // open). Only Transaction() touches this.
+  // open). Only Transaction() and ReadTransaction() touch this.
   int savepoint_depth_ = 0;
   // Whether the outermost open Transaction() was started with
   // Durability::kSync.
   bool sync_transaction_ = false;
   // Why a failed transaction's changes could not be undone, or a kSync one's
-  // safety level, if so: SQLite
-  // needs memory to prepare ROLLBACK, and to prepare it again once the schema
-  // has changed. They are then in the open transaction yet, where a read would
-  // see them and a COMMIT keep them. So Prepared gives out no statement before
-  // it has rolled them back, and an enclosing Transaction() fails.
+  // safety level, if so: SQLite needs memory to prepare ROLLBACK, and to
+  // prepare it again once the schema has changed. They are then in the open
+  // transaction yet, where a read would see them and a COMMIT keep them. So
+  // EnsureReady() lets no caller statement or Checkpoint() run before Undo(0)
+  // has rolled them back, and an enclosing Transaction() fails.
   absl::Status undo_failed_;
   // DataVersion() at the last MakeDurable(), or at the open.
   uint32_t durable_version_ = 0;

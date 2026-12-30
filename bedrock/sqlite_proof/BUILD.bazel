@@ -1,0 +1,439 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+SQLITE_REWRITE = [(
+    "call (noundef )?i32 \\(ptr, i32, \\.\\.\\.\\) @sqlite3_db_config\\(",
+    "call i32 @proof_sqlite3_db_config(",
+)]
+
+SQLITE_NOT_INLINED = [
+    "_ZN4absl12lts_202608176Status10SetPayloadENSt3__117basic_string_viewIcNS2_11char_traitsIcEEEENS0_4CordE",
+    "_ZN7bedrock7sqlite316IsStorageFailureERKN4absl12lts_202608176StatusE",
+]
+
+SQLITE_REPLACED = [
+    # Logging stubs used by sqlite.cc (LOG(WARNING) / VLOG(3)).
+    "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferILNS2_10StringTypeE0EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferILNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage5FlushEv",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_10WarningTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_8ErrorTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageD1Ev",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__117basic_string_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsINS0_6StatusEEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    "_ZN4absl12lts_20260817lsERNSt3__113basic_ostreamIcNS1_11char_traitsIcEEEERKNS0_6StatusE",
+    # Abseil Status inline-rep stubs (avoiding heap StatusRep* in Crux).
+    "_ZN4absl12lts_202608176Status10SetPayloadENSt3__117basic_string_viewIcNS2_11char_traitsIcEEEENS0_4CordE",
+    "_ZN4absl12lts_202608176Status21AddSourceLocationImplEmNSt3__115source_locationE",
+    "_ZN4absl12lts_2026081715status_internal37StatusPrivateAccessorForStatusBuilder19JoinMessageToStatusENS0_6StatusENSt3__117basic_string_viewIcNS4_11char_traitsIcEEEENS0_16MessageJoinStyleE",
+    "_ZN7bedrock7sqlite316IsStorageFailureERKN4absl12lts_202608176StatusE",
+    # Statement cache SwissTable lookup/emplace stand-in.
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHashMapPolicyINSt3__112basic_stringIcNS4_11char_traitsIcEENS4_9allocatorIcEEEENS4_10unique_ptrIN7bedrock7sqlite39StatementENS4_14default_deleteISE_EEEEEEJEE4findINS4_17basic_string_viewIcS7_EEEENSJ_8iteratorERKT_",
+    "_ZNK4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHashMapPolicyINSt3__112basic_stringIcNS4_11char_traitsIcEENS4_9allocatorIcEEEENS4_10unique_ptrIN7bedrock7sqlite39StatementENS4_14default_deleteISE_EEEEEEJEE19EmplaceDecomposableclISA_JRKNS4_21piecewise_construct_tENS4_5tupleIJOSA_EEENSP_IJOSH_EEEEEENS4_4pairINSJ_8iteratorEbEERKT_DpOT0_",
+    # SQLite C API stand-ins.
+    "sqlite3_clear_bindings",
+    "sqlite3_close",
+    "sqlite3_column_bytes",
+    "sqlite3_column_int",
+    "sqlite3_column_text",
+    "sqlite3_db_filename",
+    "sqlite3_db_handle",
+    "sqlite3_errmsg",
+    "sqlite3_errstr",
+    "sqlite3_exec",
+    "sqlite3_expanded_sql",
+    "sqlite3_extended_errcode",
+    "sqlite3_file_control",
+    "sqlite3_finalize",
+    "sqlite3_free",
+    "sqlite3_get_autocommit",
+    "sqlite3_next_stmt",
+    "sqlite3_open_v2",
+    "sqlite3_prepare_v3",
+    "sqlite3_reset",
+    "sqlite3_sql",
+    "sqlite3_step",
+    "sqlite3_txn_state",
+    "sqlite3_wal_checkpoint_v2",
+    "sqlite3_wal_hook",
+]
+
+cc_library(
+    name = "fake_sqlite",
+    hdrs = ["fake_sqlite.h"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+cc_library(
+    name = "sqlite_stubs",
+    srcs = ["proof_only/sqlite_stubs.cc"],
+    deps = [
+        ":fake_sqlite",
+        "//bedrock:span_of",
+        "//bedrock:sqlite",
+        "//bedrock/proof:proved_test",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+        "@absl//absl/strings:cord",
+        "@sqlite//:sqlite3",
+    ],
+)
+
+_PLANT_EXEC_SCRIPT = planted(
+    name = "drop_exec_script_guard",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.caller_sql_in_failed_tx",
+    library = "//bedrock:sqlite",
+    new = "absl::Status Connection::ExecScript(std::string_view sql) {",
+    old = "absl::Status Connection::ExecScript(std::string_view sql) {\n" +
+          "  RETURN_IF_ERROR(EnsureReady());",
+)
+
+_PLANT_EXEC_SCRIPT_AUTO = planted(
+    name = "drop_exec_script_guard_auto",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.caller_sql_after_auto_rollback",
+    library = "//bedrock:sqlite",
+    new = "absl::Status Connection::ExecScript(std::string_view sql) {",
+    old = "absl::Status Connection::ExecScript(std::string_view sql) {\n" +
+          "  RETURN_IF_ERROR(EnsureReady());",
+)
+
+_PLANT_PREPARE = planted(
+    name = "drop_statement_prepare_guard",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.caller_sql_in_failed_tx",
+    library = "//bedrock:sqlite",
+    new = "absl::StatusOr<Statement> Statement::Prepare(Connection &db,\n" +
+          "                                             " +
+          "std::string_view sql,\n" +
+          "                                             unsigned int flags) {",
+    old = "absl::StatusOr<Statement> Statement::Prepare(Connection &db,\n" +
+          "                                             " +
+          "std::string_view sql,\n" +
+          "                                             " +
+          "unsigned int flags) {\n" +
+          "  RETURN_IF_ERROR(db.EnsureReady());",
+)
+
+_PLANT_STEP = planted(
+    name = "drop_statement_step_guard",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.caller_sql_in_failed_tx",
+    library = "//bedrock:sqlite",
+    new = "absl::StatusOr<bool> Statement::Step() {",
+    old = "absl::StatusOr<bool> Statement::Step() {\n" +
+          "  if (Connection *conn = state_->connection) {\n" +
+          "    RETURN_IF_ERROR(conn->EnsureReady());\n" +
+          "  }",
+)
+
+_PLANT_STEP_AUTO = planted(
+    name = "drop_statement_step_guard_auto",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.caller_sql_after_auto_rollback",
+    library = "//bedrock:sqlite",
+    new = "absl::StatusOr<bool> Statement::Step() {",
+    old = "absl::StatusOr<bool> Statement::Step() {\n" +
+          "  if (Connection *conn = state_->connection) {\n" +
+          "    RETURN_IF_ERROR(conn->EnsureReady());\n" +
+          "  }",
+)
+
+_PLANT_CHECKPOINT = planted(
+    name = "drop_checkpoint_guard",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.checkpoint_in_failed_tx",
+    library = "//bedrock:sqlite",
+    new = "absl::Status Connection::Checkpoint() {",
+    old = "absl::Status Connection::Checkpoint() {\n" +
+          "  RETURN_IF_ERROR(EnsureReady());",
+)
+
+_PLANT_CHECKPOINT_AUTO = planted(
+    name = "drop_checkpoint_guard_auto",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.checkpoint_after_auto_rollback",
+    library = "//bedrock:sqlite",
+    new = "absl::Status Connection::Checkpoint() {",
+    old = "absl::Status Connection::Checkpoint() {\n" +
+          "  RETURN_IF_ERROR(EnsureReady());",
+)
+
+_PLANT_PREPARED = planted(
+    name = "drop_prepared_guard",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.caller_sql_in_failed_tx",
+    library = "//bedrock:sqlite",
+    new = "absl::StatusOr<Statement *> Connection::Prepared(" +
+          "std::string_view sql) {",
+    old = "absl::StatusOr<Statement *> Connection::Prepared(" +
+          "std::string_view sql) {\n" +
+          "  RETURN_IF_ERROR(EnsureReady());",
+)
+
+_PLANT_AUTO_ROLLBACK_CHECK = planted(
+    name = "drop_auto_rollback_check",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.caller_sql_after_auto_rollback",
+    library = "//bedrock:sqlite",
+    new = "",
+    old = "  if (savepoint_depth_ > 0 && !InTransaction()) {\n" +
+          "    return InternalErrorBuilder()\n" +
+          "           << \"a failure has undone the whole transaction\";\n" +
+          "  }",
+)
+
+_PLANT_UNDO_FAILED_CHECK = planted(
+    name = "drop_undo_failed_check",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.caller_sql_in_failed_tx",
+    library = "//bedrock:sqlite",
+    new = "",
+    old = "  if (!undo_failed_.ok()) {\n" +
+          "    if (savepoint_depth_ > 0) return undo_failed_;\n" +
+          "    RETURN_IF_ERROR(Undo(/*depth=*/0));\n" +
+          "  }",
+)
+
+PROOFS = [
+    (
+        "fault_a_exec_script",
+        "AfterFailedRollbackExecScript",
+        [
+            "s.ok()",
+            "!s.ok()",
+        ],
+        [
+            _PLANT_EXEC_SCRIPT,
+            _PLANT_UNDO_FAILED_CHECK,
+        ],
+    ),
+    (
+        "fault_b_statements",
+        "AfterFailedRollbackStatements",
+        [
+            "s.ok()",
+            "!s.ok()",
+        ],
+        [
+            _PLANT_PREPARE,
+            _PLANT_STEP,
+        ],
+    ),
+    (
+        "fault_c_checkpoint",
+        "AfterFailedRollbackCheckpoint",
+        [
+            "s.ok()",
+            "!s.ok()",
+        ],
+        [_PLANT_CHECKPOINT],
+    ),
+    (
+        "prepare_may_fail",
+        "AfterFailedRollbackPreparedAndPrepareFail",
+        [
+            "s.ok()",
+            "!s.ok()",
+        ],
+        [
+            _PLANT_PREPARED,
+            _PLANT_PREPARE,
+            _PLANT_CHECKPOINT,
+        ],
+    ),
+    (
+        "after_failed_rollback_tx_read_tx",
+        "AfterFailedRollbackTxAndReadTx",
+        [
+            "s.ok()",
+            "!s.ok()",
+        ],
+        [_PLANT_PREPARED],
+    ),
+    (
+        "top_level_after_tx_exec_script",
+        "TopLevelAfterTxExecAndScript",
+        [
+            "saw_failed_tx",
+            "saw_committed_write",
+        ],
+        [_PLANT_EXEC_SCRIPT],
+    ),
+    (
+        "top_level_after_tx_prepared_kept",
+        "TopLevelAfterTxPreparedAndKept",
+        [
+            "saw_failed_tx",
+            "saw_committed_write",
+        ],
+        [_PLANT_STEP],
+    ),
+    (
+        "top_level_after_tx_direct_fresh",
+        "TopLevelAfterTxDirectAndFreshStmt",
+        [
+            "saw_failed_tx",
+            "saw_committed_write",
+        ],
+        [_PLANT_PREPARE],
+    ),
+    (
+        "top_level_after_tx_checkpoint_step",
+        "TopLevelAfterTxCheckpointAndStep",
+        [
+            "saw_failed_tx",
+            "saw_committed_write",
+        ],
+        [_PLANT_CHECKPOINT],
+    ),
+    (
+        "top_level_after_read_tx_exec_script",
+        "TopLevelAfterReadTxExecScript",
+        [
+            "saw_failed_tx",
+            "saw_committed_write",
+        ],
+        [_PLANT_EXEC_SCRIPT],
+    ),
+    (
+        "top_level_after_read_tx_statements",
+        "TopLevelAfterReadTxStatements",
+        [
+            "saw_failed_tx",
+            "saw_committed_write",
+        ],
+        [_PLANT_STEP],
+    ),
+    (
+        "top_level_after_read_tx_prep_checkpoint",
+        "TopLevelAfterReadTxPrepCheckpoint",
+        [
+            "saw_failed_tx",
+            "saw_committed_write",
+        ],
+        [_PLANT_CHECKPOINT],
+    ),
+    (
+        "top_level_committed_survives_a",
+        "TopLevelCommittedWriteSurvivesA",
+        [
+            "saw_failed_tx",
+            "saw_committed_write",
+        ],
+        [_PLANT_EXEC_SCRIPT],
+    ),
+    (
+        "top_level_committed_survives_b",
+        "TopLevelCommittedWriteSurvivesB",
+        [
+            "saw_failed_tx",
+            "saw_committed_write",
+        ],
+        [_PLANT_STEP],
+    ),
+    (
+        "nested_body_exec_script",
+        "NestedBodyExecAndScript",
+        [
+            "saw_auto_rollback",
+            "saw_nested_ok",
+        ],
+        [
+            _PLANT_EXEC_SCRIPT_AUTO,
+            _PLANT_AUTO_ROLLBACK_CHECK,
+        ],
+    ),
+    (
+        "nested_body_statements",
+        "NestedBodyStatements",
+        [
+            "saw_auto_rollback",
+            "saw_nested_ok",
+        ],
+        [_PLANT_STEP_AUTO],
+    ),
+    (
+        "nested_body_checkpoint_step",
+        "NestedBodyCheckpointAndStep",
+        [
+            "saw_auto_rollback",
+            "saw_nested_ok",
+        ],
+        [_PLANT_CHECKPOINT_AUTO],
+    ),
+    (
+        "nested_body_nested_tx",
+        "NestedBodyNestedTx",
+        [
+            "saw_auto_rollback",
+            "saw_nested_ok",
+        ],
+        [_PLANT_AUTO_ROLLBACK_CHECK],
+    ),
+]
+
+[
+    proof(
+        name = name,
+        errnos = True,
+        last = [
+            "//bedrock/proof:log_stubs",
+            "//bedrock/proof:search_stubs",
+            ":sqlite_stubs",
+        ],
+        not_inlined = SQLITE_NOT_INLINED,
+        plants = plants,
+        replaced = SQLITE_REPLACED,
+        rewrite = SQLITE_REWRITE,
+        sometimes = sometimes,
+        source = "sqlite_proof_test.cc",
+        test = "SqliteProofTest." + test,
+        deps = [
+            ":fake_sqlite",
+            "//bedrock:sqlite",
+            "@absl//absl/base:nullability",
+            "@absl//absl/status",
+            "@absl//absl/status:statusor",
+        ],
+    )
+    for name, test, sometimes, plants in PROOFS
+]
+
+cc_test(
+    name = "sqlite_proof_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["sqlite_proof_test.cc"],
+    deps = [
+        ":fake_sqlite",
+        "//bedrock:sqlite",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ] + [":" + name + "_named" for name, _, _, _ in PROOFS],
+)
+
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//bedrock/proof:__pkg__"],
+)
+
+style_findings_here()

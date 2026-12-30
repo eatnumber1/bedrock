@@ -11,7 +11,9 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
+#include "absl/base/optimization.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
@@ -193,11 +195,27 @@ OutOfMemoryWatch::~OutOfMemoryWatch() {
   sqlite3_config(SQLITE_CONFIG_LOG, nullptr, nullptr);
 }
 
+// Heap-allocated state shared between a Connection and every Statement
+// prepared against it. Its address stays put when the Connection moves, while
+// `connection` tracks the owning Connection.
+struct ConnectionState {
+  ConnectionObserver *absl_nullable observer = nullptr;
+  Connection *absl_nullable connection = nullptr;
+};
+
+namespace {
+
+// Of a default-constructed Statement() with no owning Connection.
+ConnectionState g_no_state = {};
+
+}  // namespace
+
 // --- Statement --------------------------------------------------------
 
-Statement::Statement(sqlite3_stmt &stmt,
-                     ConnectionObserver *absl_nullable const &observer)
-    : stmt_(&stmt), observer_(&observer) {}
+Statement::Statement() : state_(&g_no_state) {}
+
+Statement::Statement(sqlite3_stmt &stmt, ConnectionState &state)
+    : stmt_(&stmt), state_(&state) {}
 
 Statement::Statement(Statement &&o) noexcept : Statement() {
   *this = std::move(o);
@@ -207,7 +225,7 @@ Statement &Statement::operator=(Statement &&o) noexcept {
   using std::swap;
   swap(stmt_, o.stmt_);
   swap(has_secret_, o.has_secret_);
-  swap(observer_, o.observer_);
+  swap(state_, o.state_);
   return *this;
 }
 
@@ -223,6 +241,13 @@ Statement::~Statement() {
 absl::StatusOr<Statement> Statement::Prepare(Connection &db,
                                              std::string_view sql,
                                              unsigned int flags) {
+  RETURN_IF_ERROR(db.EnsureReady());
+  return PrepareUnchecked(db, sql, flags);
+}
+
+absl::StatusOr<Statement> Statement::PrepareUnchecked(Connection &db,
+                                                      std::string_view sql,
+                                                      unsigned int flags) {
   sqlite3_stmt *stmt = nullptr;
   const char *tail = nullptr;
   int rc = sqlite3_prepare_v3(
@@ -238,7 +263,7 @@ absl::StatusOr<Statement> Statement::Prepare(Connection &db,
     return InvalidArgumentErrorBuilder()
            << "Extra SQL text after first statement: " << tail;
   }
-  return Statement(*stmt, db.observer());
+  return Statement(*stmt, *db.state_);
 }
 
 absl::Status Statement::StatusFromRc(int rc) const {
@@ -317,16 +342,30 @@ bool Statement::ColumnIsNull(int index) {
   return sqlite3_column_type(stmt_, index) == SQLITE_NULL;
 }
 
-absl::StatusOr<bool> Statement::Step() {
-  VLOG(3) << "sqlite3_step: "
-          << (has_secret_ ? std::string(Sql()) : ExpandedSql());
-  if (ConnectionObserver *observer = *observer_) {
+int Statement::StepRaw() {
+  if (ConnectionObserver *observer = state_->observer) {
     observer->SqliteStep(Sql());
   }
-  int rc = sqlite3_step(stmt_);
+  return sqlite3_step(stmt_);
+}
+
+absl::StatusOr<bool> Statement::Step() {
+  if (Connection *conn = state_->connection) {
+    RETURN_IF_ERROR(conn->EnsureReady());
+  }
+  VLOG(3) << "sqlite3_step: "
+          << (has_secret_ ? std::string(Sql()) : ExpandedSql());
+  int rc = StepRaw();
   VLOG(3) << "sqlite3_step: -> " << StepResultName(rc);
   if (rc == SQLITE_ROW) return true;
   if (rc == SQLITE_DONE) return false;
+  return StatusFromRc(rc);
+}
+
+absl::Status Statement::RunUnchecked() {
+  absl::Cleanup reset_when_done = [this] { sqlite3_reset(stmt_); };
+  int rc = StepRaw();
+  if (rc == SQLITE_DONE) return absl::OkStatus();
   return StatusFromRc(rc);
 }
 
@@ -377,10 +416,15 @@ struct WalState {
   absl::Status failure = absl::OkStatus();
 };
 
-// Out of line: WalState is complete only here.
-Connection::Connection() = default;
+// Out of line: ConnectionState and WalState are complete only here.
+Connection::Connection()
+    : state_(std::make_unique<ConnectionState>(
+          ConnectionState{.connection = this})) {}
 
-Connection::Connection(::sqlite3 &db) : db_(&db) {}
+Connection::Connection(::sqlite3 &db)
+    : db_(&db),
+      state_(std::make_unique<ConnectionState>(
+          ConnectionState{.connection = this})) {}
 
 Connection::Connection(Connection &&o) noexcept : Connection() {
   *this = std::move(o);
@@ -389,7 +433,9 @@ Connection::Connection(Connection &&o) noexcept : Connection() {
 Connection &Connection::operator=(Connection &&o) noexcept {
   using std::swap;
   swap(db_, o.db_);
-  swap(observer_, o.observer_);
+  swap(state_, o.state_);
+  state_->connection = this;
+  o.state_->connection = &o;
   swap(statement_cache_, o.statement_cache_);
   swap(savepoint_depth_, o.savepoint_depth_);
   swap(sync_transaction_, o.sync_transaction_);
@@ -432,11 +478,12 @@ absl::Status Connection::Close() {
     return LastErrorStatus();
   }
   db_ = nullptr;
-  *observer_ = nullptr;
+  state_->observer = nullptr;
   return absl::OkStatus();
 }
 
 absl::Status Connection::Checkpoint() {
+  RETURN_IF_ERROR(EnsureReady());
   if (sqlite3_wal_checkpoint_v2(db_, /*zDb=*/nullptr,
                                 SQLITE_CHECKPOINT_TRUNCATE,
                                 /*pnLog=*/nullptr,
@@ -527,9 +574,33 @@ absl::StatusOr<uint32_t> Connection::DataVersion() const {
   return version;
 }
 
+absl::Status Connection::EnsureReady() {
+  if (ABSL_PREDICT_TRUE(savepoint_depth_ == 0 && undo_failed_.ok())) {
+    return absl::OkStatus();
+  }
+  return EnsureReadySlow();
+}
+
+ABSL_ATTRIBUTE_NOINLINE absl::Status Connection::EnsureReadySlow() {
+  // SQLite answers some failures by rolling the whole transaction back
+  // (SQLITE_FULL, SQLITE_NOMEM, an I/O error, a trigger's RAISE(ROLLBACK):
+  // https://sqlite.org/lang_transaction.html, "Response To Errors Within A
+  // Transaction"). In a body that passes over one, each later statement would
+  // be a transaction of its own, and stay.
+  if (savepoint_depth_ > 0 && !InTransaction()) {
+    return InternalErrorBuilder()
+           << "a failure has undone the whole transaction";
+  }
+  if (!undo_failed_.ok()) {
+    if (savepoint_depth_ > 0) return undo_failed_;
+    RETURN_IF_ERROR(Undo(/*depth=*/0));
+  }
+  return absl::OkStatus();
+}
+
 absl::Status Connection::Run(std::string_view sql) {
   ASSIGN_OR_RETURN(Statement * stmt, Cached(sql));
-  return stmt->ForEachRow([](Statement &) { return absl::OkStatus(); });
+  return stmt->RunUnchecked();
 }
 
 absl::Status Connection::Exec(std::string_view sql) {
@@ -538,6 +609,7 @@ absl::Status Connection::Exec(std::string_view sql) {
 }
 
 absl::Status Connection::ExecScript(std::string_view sql) {
+  RETURN_IF_ERROR(EnsureReady());
   char *errmsg = nullptr;
   int rc = sqlite3_exec(db_, std::string(sql).c_str(), /*callback=*/nullptr,
                         /*arg=*/nullptr, &errmsg);
@@ -554,21 +626,7 @@ absl::Status Connection::ExecScript(std::string_view sql) {
 }
 
 absl::StatusOr<Statement *> Connection::Prepared(std::string_view sql) {
-  // SQLite answers some failures by rolling the whole transaction back
-  // (SQLITE_FULL, SQLITE_NOMEM, an I/O error, a trigger's RAISE(ROLLBACK):
-  // https://sqlite.org/lang_transaction.html, "Response To Errors Within A
-  // Transaction"). In a body that passes over one, each later statement would
-  // be a transaction of its own, and stay.
-  if (savepoint_depth_ > 0 && !InTransaction()) {
-    return InternalErrorBuilder()
-           << "a failure has undone the whole transaction that this "
-              "statement is of: "
-           << sql;
-  }
-  if (!undo_failed_.ok()) {
-    if (savepoint_depth_ > 0) return undo_failed_;
-    RETURN_IF_ERROR(Undo(/*depth=*/0));
-  }
+  RETURN_IF_ERROR(EnsureReady());
   return Cached(sql);
 }
 
@@ -580,7 +638,7 @@ absl::StatusOr<Statement *> Connection::Cached(std::string_view sql) {
     return &stmt;
   }
 
-  ASSIGN_OR_RETURN(Statement new_stmt, Statement::Prepare(*this, sql));
+  ASSIGN_OR_RETURN(Statement new_stmt, Statement::PrepareUnchecked(*this, sql));
   auto owned = std::make_unique<Statement>(std::move(new_stmt));
   Statement *raw = owned.get();
   statement_cache_.emplace(std::string(sql), std::move(owned));
@@ -616,7 +674,7 @@ absl::Status Connection::RunTransaction(
     absl::FunctionRef<absl::Status()> body) {
   int depth = savepoint_depth_;
   if (depth == 0) {
-    if (ConnectionObserver *observer = *observer_) {
+    if (ConnectionObserver *observer = state_->observer) {
       observer->SqliteTransaction(sync_transaction_);
     }
     RETURN_IF_ERROR(Exec("BEGIN IMMEDIATE"));
@@ -731,7 +789,7 @@ int64_t Connection::TotalChanges() const {
 }
 
 void Connection::set_observer(ConnectionObserver *absl_nullable observer) {
-  *observer_ = observer;
+  state_->observer = observer;
 }
 
 bool Connection::InTransaction() const {
