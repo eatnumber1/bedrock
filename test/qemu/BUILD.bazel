@@ -561,7 +561,10 @@ qemu_cc_test(
 # The completion order of two requests in flight together, as a schedule says
 # (guest/time_travel_schedule_test.cc, row F1540, step 9): one target per
 # order. vda is raw, so that guest/init mounts nothing on it and the request
-# numbers are the probe's and the test's alone.
+# numbers are the probe's and the test's alone. The read probe is read 0.
+# Select the two test requests by kind: Linux 7.3 can submit the test's
+# read to virtio before its write even when the guest calls io_submit for
+# the write first.
 [
     qemu_cc_test(
         name = "time_travel_schedule_%s_first_test" % first,
@@ -570,7 +573,7 @@ qemu_cc_test(
         args = ["--submit=%s-first" % first],
         disks = [("vda", "raw", "16M")],
         time_travel = "ext",
-        time_travel_schedule = rule,
+        time_travel_schedule = "order disk 0 write 0 before disk 0 read 1",
         uml = True,
         deps = [
             ":time_travel_disk",
@@ -589,10 +592,10 @@ qemu_cc_test(
             "@googletest//:gtest",
         ],
     )
-    for first, rule in (
-        ("write", "order 1 before 2"),
-        ("read", "order 2 before 1"),
-    )
+    for first in [
+        "write",
+        "read",
+    ]
 ]
 
 # A power cut and the boot after it (guest/time_travel_cut_test.cc, row
@@ -4224,6 +4227,7 @@ qemu_cc_test(
     name = "uml_expect_fixture_test",
     size = "small",
     srcs = [],
+    kernel_series = "an analysis fixture with an invalid expectations file",
     tags = ["manual"],
     time_travel = "ext",
     time_travel_request_log = True,

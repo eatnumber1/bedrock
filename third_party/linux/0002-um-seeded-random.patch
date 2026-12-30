@@ -23,14 +23,16 @@
  	return ret / sizeof(*v);
 --- a/arch/um/kernel/um_arch.c
 +++ b/arch/um/kernel/um_arch.c
-@@ -19,6 +19,7 @@
+@@ -19,3 +19,4 @@
  #include <linux/kmsg_dump.h>
  #include <linux/suspend.h>
- #include <linux/random.h>
 +#include <linux/atomic.h>
-
+ #include <linux/random.h>
+@@ -24,3 +25,4 @@
  #include <asm/processor.h>
++#include <asm/archrandom.h>
  #include <asm/cpufeature.h>
+ #include <asm/sections.h>
 @@ -408,6 +409,61 @@
  	return 0;
  }
@@ -93,9 +95,7 @@
  void __init setup_arch(char **cmdline_p)
  {
  	u8 rng_seed[32];
-@@ -422,7 +478,7 @@
- 	*cmdline_p = command_line;
- 	setup_hostinfo(host_info, sizeof host_info);
+@@ -424,5 +480,5 @@
 
 -	if (os_getrandom(rng_seed, sizeof(rng_seed), 0) == sizeof(rng_seed)) {
 +	if (um_getrandom(rng_seed, sizeof(rng_seed), 0) == sizeof(rng_seed)) {

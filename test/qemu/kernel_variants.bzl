@@ -35,9 +35,11 @@ since it holds what differs between the kernels (a btrfs that can be stopped).
 
 Only the tests declared by qemu_test and qemu_cc_test have variants. The
 trace tests of formal/trace.bzl (tla_trace_test) have none: they run the
-default kernel alone (row F3050 asks for it on the others). Nor have the
-UML and time-travel tests: they run the User-Mode Linux build, not a
-series kernel.
+default kernel alone (row F3050 asks for it on the others). A UML target
+has its own `NAME_uml_latest` twin when the
+test has no `kernel_series` opt-out or explicit UML kernel. That twin is
+plain-only and manual, and bedrock's `other_kernels` suite runs it in
+presubmit.
 The rows of test/qemu/test_needs.txt are the base test's: a variant has none
 of its own (tools:test_needs_test reads them from the base), so a need that a
 series lacks (6.18's fuse_io_uring) puts the test in NOT_ON for that kernel,

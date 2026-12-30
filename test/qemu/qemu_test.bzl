@@ -22,11 +22,12 @@ load(
     "//test/qemu:host_only.bzl",
     "HOST_ONLY_COMPATIBLE",
     "NOT_COVERAGE_COMPATIBLE",
+    "PLAIN_ONLY_COMPATIBLE",
     "UML_COVERAGE_COMPATIBLE",
     "UML_SANITIZED_COVERAGE_COMPATIBLE",
 )
 load("//test/qemu:host_sh.bzl", "host_sh_test")
-load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
+load("//test/qemu:kernel_variants.bzl", "KERNEL_TAGS", plan_kernel_series = "kernel_series")
 load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load(
@@ -295,7 +296,8 @@ def uml_runner_args(
         expect_dump = "",
         expect_bound = "",
         limit = None,
-        needs = None):
+        needs = None,
+        kernel = "//third_party/linux:uml_6_18"):
     """The uml_runner arguments of a guest: what a `_uml` cc_test's `args` and
     a tla_trace_test's `uml` guest (formal/trace.bzl) both pass it.
 
@@ -402,7 +404,7 @@ def uml_runner_args(
         mem,
         asan_mem,
     ) + [
-        own_rootpath("//third_party/linux:uml_6_18"),
+        own_rootpath(kernel),
         "$(rootpath " + initramfs + ")",
     ] + disk_args
 
@@ -414,11 +416,12 @@ def uml_runner_data(
         scripts = None,
         modules = None,
         cov_objects = [],
-        needs = None):
+        needs = None,
+        kernel = "//third_party/linux:uml_6_18"):
     """The files uml_runner_args names: a `_uml` cc_test's `data`, a
     tla_trace_test's `uml_data`."""
     return _UML_MKFS_DATA + [
-        own("//third_party/linux:uml_6_18"),
+        own(kernel),
         initramfs,
         own("//test/qemu:stripped/init"),
         own("//test/qemu:uml_guest"),
@@ -435,6 +438,44 @@ def uml_runner_data(
     ) + coverage_data(cov_objects)
 
 def uml_test_target(
+        label_name,
+        initramfs,
+        size,
+        mem,
+        asan_mem,
+        disks,
+        tags,
+        kernel_series = "the caller chooses one UML kernel",
+        uml_kernel = None,
+        **kwargs):
+    """Declares a UML guest and its latest twin when kernel_series permits."""
+    kernel = uml_kernel or "//third_party/linux:uml_6_18"
+    _uml_test_target(
+        label_name,
+        initramfs,
+        size,
+        mem,
+        asan_mem,
+        disks,
+        tags,
+        kernel = kernel,
+        **kwargs
+    )
+    if not kernel_series and not uml_kernel and not kwargs.get("trial"):
+        _uml_test_target(
+            label_name,
+            initramfs,
+            size,
+            mem,
+            asan_mem,
+            disks,
+            tags + ["manual", KERNEL_TAGS["latest"]],
+            kernel = "//third_party/linux:uml_latest",
+            latest = True,
+            **kwargs
+        )
+
+def _uml_test_target(
         label_name,
         initramfs,
         size,
@@ -465,7 +506,9 @@ def uml_test_target(
         expect_dump = "",
         expect_bound = "",
         limit = None,
-        trial = None):
+        trial = None,
+        kernel = "//third_party/linux:uml_6_18",
+        latest = False):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
     `env` is the environment of the runner on the host: uml_runner reads
@@ -559,12 +602,15 @@ def uml_test_target(
     )
     if refusal:
         fail(refusal)
+    base = label_name + "_uml"
+    name = base + "_latest" if latest else base
     cc_test(
-        name = trial.name if trial else label_name + "_uml",
+        name = trial.name if trial else name,
         exec_properties = GUEST_TEST_EXEC_PROPERTIES,
         size = size,
         timeout = "eternal" if trial else guest_timeout(
-            label_name + "_uml",
+            name,
+            base = base if latest else None,
             tables = tables,
         ),
         env = env,
@@ -578,6 +624,7 @@ def uml_test_target(
             modules = modules,
             cov_objects = cov_objects,
             needs = tables.needs if tables else None,
+            kernel = kernel,
         ),
         args = uml_runner_args(
             trial.needs_label if trial else "//%s:%s%s" % (
@@ -609,6 +656,7 @@ def uml_test_target(
             expect_bound = expect_bound,
             limit = limit,
             needs = tables.needs if tables else None,
+            kernel = kernel,
         ),
         # Sanitizer and coverage builds change the test binary and its guest,
         # not the UML kernel. A target runs in the sanitizer builds only when
@@ -621,7 +669,7 @@ def uml_test_target(
         target_compatible_with = _uml_compatibility(
             time_travel,
             sanitizers,
-        ) + target_compatible_with,
+        ) + target_compatible_with + (PLAIN_ONLY_COMPATIBLE if latest else []),
         tags = [
             "cpu:1",
             "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
@@ -671,6 +719,7 @@ def qemu_test(
         sanitized = False,
         kernel = "//test/env:kernel",
         kernel_series = None,
+        uml_kernel = None,
         kernel_release = False,
         keep_qemu_reason = ""):
     """Declares a QEMU end-to-end test.
@@ -682,6 +731,8 @@ def qemu_test(
             on the others (kernel_variants.bzl). Otherwise the reason it has
             none (a native oracle, a harness self-test that starts no dcfs, a
             test about one kernel, an expensive family the CI owner sizes).
+        uml_kernel: optional UML kernel label for a test that requires a
+            specific build. The UML target has no series twin in this case.
         kernel_release: whether the guest is told the release of the kernel
             its target boots, as the command line word dcfs_kernel_release=
             (test/env/kernel.bzl's KERNEL_RELEASES: the base test's on the
@@ -1069,6 +1120,8 @@ def qemu_test(
             asan_mem,
             disks,
             tags + uml_tags,
+            kernel_series = kernel_series,
+            uml_kernel = uml_kernel,
             tables = tables,
             scripts = scripts_archive,
             e2e_script = test_word,

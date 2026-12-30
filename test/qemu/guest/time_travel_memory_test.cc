@@ -53,8 +53,13 @@ TEST(TimeTravelMemoryTest, ATaskIsTheSameSizeOnEveryHost) {
   ASSERT_OK_AND_ASSIGN(
       std::string size,
       ReadProcFile("/sys/kernel/slab/task_struct/object_size"));
+  ASSERT_OK_AND_ASSIGN(std::string release,
+                       ReadProcFile("/proc/sys/kernel/osrelease"));
   absl::PrintF("TT-LOG task_struct object_size %s", size);
-  EXPECT_EQ(absl::StripAsciiWhitespace(size), "6656");
+  // The latest kernel's task_struct is 64 bytes larger. The FPU reserve
+  // is still 4096 bytes in both builds, independent of the host.
+  EXPECT_EQ(absl::StripAsciiWhitespace(size),
+            absl::StartsWith(release, "6.18.") ? "6656" : "6720");
 }
 
 }  // namespace

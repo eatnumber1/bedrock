@@ -70,9 +70,13 @@ def kernel_environments():
     )
 
 # The kernels CI builds once and keeps in its kernel cache: all of KERNELS and
-# the UML one. The workflow builds them as one target, :cached_kernels, so a
+# the UML kernels. The workflow builds them as one target, :cached_kernels, so a
 # kernel added above is cached with no list to change there.
-CACHED_KERNELS = ["//third_party/linux:uml_6_18"] + [
+CACHED_KERNELS = [
+    "//third_party/linux:uml_6_18",
+    "//third_party/linux:uml_latest",
+    "//third_party/linux:uml_latest_nfs_names_fix",
+] + [
     "//third_party/linux:" + target
     for target in KERNELS.values()
 ]
