@@ -543,6 +543,26 @@ TEST_F(MemSamplerTest, TheActivityLineSaysWhatWasDoneSinceTheLastOne) {
             "ACTIVITY up=180.50 switches=+0 forks=+0 disk_requests=+0\n");
 }
 
+// No proof: tried none with Crux, which cannot check the proc file reads
+// and StrFormat output together. An arithmetic proof would miss both.
+TEST_F(MemSamplerTest, GuestTimesReportsTheDeltaBetweenProcSamples) {
+  Write("uptime", "10.00 8.00\n");
+  Write("stat",
+        "cpu 100 0 50 400 30 0 0 0 0 0\nctxt 5000\nprocesses 40\n");
+  Write("vmstat", "pgfault 7000\npgmajfault 6\n");
+  GuestTimes before = ReadGuestTimes(proc_);
+
+  Write("uptime", "25.50 19.00\n");
+  Write("stat",
+        "cpu 350 1 150 1500 80 2 3 4 0 0\n"
+        "cpu0 0 0 0 0 0 0 0 0 0 0\nctxt 9000\nprocesses 41\n");
+  Write("vmstat", "pgpgin 9\npgfault 9000\npgmajfault 7\n");
+  EXPECT_EQ(GuestTimesLine(before, ReadGuestTimes(proc_), true),
+            "GUEST-TIMES wall=15.50 user=2.50 nice=0.01 system=1.00 "
+            "idle=11.00 iowait=0.50 irq=0.02 softirq=0.03 steal=0.04 "
+            "ctxt=4000 forks=1 pgfault=2000 pgmajfault=1 clock=virtual");
+}
+
 // A loop device detached between two lines takes its count away, and one
 // attached brings a new count: neither makes the sum negative or hides what
 // the other devices did.

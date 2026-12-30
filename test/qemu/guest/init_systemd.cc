@@ -23,6 +23,7 @@
 #include "test/qemu/guest/init_programs.h"
 #include "test/qemu/guest/init_report.h"
 #include "test/qemu/guest/init_tools.h"
+#include "test/qemu/guest/mem_sampler.h"
 
 namespace dcfs {
 namespace {
@@ -113,9 +114,12 @@ absl::StatusOr<int> RunReported(InitTools &tools,
       MemorySampler sampler,
       MemorySampler::Start(tools, memory_line, /*slow=*/false, names));
 
+  GuestTimes before = ReadGuestTimes("/proc");
   int status = absl::StartsWith(test, "/")
                    ? tools.Run({test})
                    : tools.Run({"/bin/sh", absl::StrCat("/tests/", test)});
+
+  Say(GuestTimesLine(before, ReadGuestTimes("/proc"), /*time_travel=*/false));
 
   for (const std::string &line :
        MemoryLines(tools, sampler.LastLine(), reclaim_base)) {

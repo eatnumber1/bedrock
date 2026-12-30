@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -45,6 +46,7 @@
 #include "test/qemu/guest/init_snapshot.h"
 #include "test/qemu/guest/init_systemd.h"
 #include "test/qemu/guest/init_tools.h"
+#include "test/qemu/guest/mem_sampler.h"
 #include "test/qemu/null_terminated_span.h"
 #include "test/qemu/snapshot_run.h"
 
@@ -131,11 +133,14 @@ class GuestInit {
   absl::Status ResumeIfSnapshot();
   void SetUpKernel();
   void ExportSettings();
+  bool TimeTravel() const;
   absl::Status StartSampler();
 
   absl::Status Prepare();
   // The test's exit status, or why it could not start.
   absl::StatusOr<int> RunTest(bool unit);
+  int RunMeasured(const std::vector<std::string> &argv,
+                  const ToolSetting &setting = {}) const;
   absl::StatusOr<int> RunUnitTest();
   absl::StatusOr<int> RunEndToEndTest();
   absl::StatusOr<int> RunInRoot(const std::string &test);
@@ -259,19 +264,21 @@ void GuestInit::ExportSettings() {
   }
 }
 
+bool GuestInit::TimeTravel() const {
+  return absl::c_any_of(absl::StrSplit(cmdline_, ' '), [](std::string_view word) {
+    return absl::StartsWith(word, "time-travel");
+  });
+}
+
 absl::Status GuestInit::StartSampler() {
   reclaim_base_ = ReclaimBase(tools_);
   tools_.Export("RECLAIM_BASE", reclaim_base_);
   // The clock of a time-travel guest jumps when the guest is idle, which a
   // sampler that wakes it ten times a second would prevent.
-  bool slow = false;
-  for (std::string_view word : absl::StrSplit(cmdline_, ' ')) {
-    slow = slow || absl::StartsWith(word, "time-travel");
-  }
   std::vector<std::string> args = programs_.Names();
   args.insert(args.begin(), Word("dcfs_ramdisks").empty() ? "0" : "1");
-  ASSIGN_OR_RETURN(sampler_,
-                   MemorySampler::Start(tools_, kMemoryLine, slow, args));
+  ASSIGN_OR_RETURN(
+      sampler_, MemorySampler::Start(tools_, kMemoryLine, TimeTravel(), args));
   return absl::OkStatus();
 }
 
@@ -300,6 +307,15 @@ void GuestInit::ReportGuest() {
     }
   }
   SayKernelFailures(tools_);
+}
+
+int GuestInit::RunMeasured(const std::vector<std::string> &argv,
+                           const ToolSetting &setting) const {
+  bool time_travel = TimeTravel();
+  GuestTimes before = ReadGuestTimes("/proc");
+  int status = tools_.Run(argv, setting);
+  Say(GuestTimesLine(before, ReadGuestTimes("/proc"), time_travel));
+  return status;
 }
 
 absl::StatusOr<int> GuestInit::RunUnitTest() {
@@ -332,7 +348,7 @@ absl::StatusOr<int> GuestInit::RunUnitTest() {
     }
   }
   CountDisks();
-  return tools_.Run(argv, setting);
+  return RunMeasured(argv, setting);
 }
 
 absl::Status GuestInit::BecomeSystemd(const std::string &test) {
@@ -400,7 +416,7 @@ absl::StatusOr<int> GuestInit::RunInRoot(const std::string &test) {
     argv.emplace_back("/bin/sh");
     argv.push_back(absl::StrCat("/tests/", test));
   }
-  return tools_.Run(argv);
+  return RunMeasured(argv);
 }
 
 // What the script left in /out, as a tar on the disk of run_qemu --out-disk:
@@ -435,8 +451,8 @@ absl::StatusOr<int> GuestInit::RunEndToEndTest() {
   // test's.
   CountDisks();
   if (!Word("dcfs_systemd").empty()) return BecomeSystemd(test);
-  ASSIGN_OR_RETURN(int status, root_disk_.empty() ? tools_.Run({"sh", script})
-                                                  : RunInRoot(test));
+  ASSIGN_OR_RETURN(int status, root_disk_.empty() ? RunMeasured({"sh", script})
+                                                 : RunInRoot(test));
   if (status == 0 && !WriteOutputs()) return 1;
   return status;
 }
