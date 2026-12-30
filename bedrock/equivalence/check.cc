@@ -81,6 +81,9 @@ bool IsLongSum(TermRef term) {
   return term->op == Op::kLinear && term->arguments.size() > kFewParts;
 }
 
+// Which of two terms was made first.
+bool ComesFirst(TermRef a, TermRef b) { return a->id < b->id; }
+
 // The long sums in `term` in the order of making, if it is made of many terms.
 std::vector<TermRef> LongSums(TermRef term) {
   // chosen: a fact on a number or two is less, and one on a sum is more.
@@ -97,8 +100,26 @@ std::vector<TermRef> LongSums(TermRef term) {
   }
   if (seen.size() <= kFewTerms) return {};
   // The same each time, as the steps of the solver depend on the order.
-  absl::c_sort(sums, [](TermRef a, TermRef b) { return a->id < b->id; });
+  absl::c_sort(sums, ComesFirst);
   return sums;
+}
+
+// The numbers and memories in `term` that may be any, in the order of making.
+std::vector<TermRef> UnknownsIn(TermRef term) {
+  std::vector<TermRef> unknowns;
+  absl::flat_hash_set<TermRef> seen;
+  std::vector<TermRef> open = {term};
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (!seen.insert(at).second) continue;
+    if (at->arguments.empty() && at->op != Op::kConstant) {
+      unknowns.push_back(at);
+    }
+    open.insert(open.end(), at->arguments.begin(), at->arguments.end());
+  }
+  absl::c_sort(unknowns, ComesFirst);
+  return unknowns;
 }
 
 // The condition of a choice in `goal` that is not part of an address.
@@ -478,6 +499,11 @@ class FunctionCheck : public Oracle {
   TermRef WithoutSums(TermRef term);
   // LongSums, which it finds once.
   const std::vector<TermRef> &LongSumsOf(TermRef term);
+  // The same of UnknownsIn().
+  const std::vector<TermRef> &MadeOf(TermRef term);
+  // Whether `goal` holds by the facts alone that are of nothing that it is not
+  // made of.
+  absl::StatusOr<bool> FollowsFromItsOwn(const Path &path, TermRef goal);
   // Whether `goal` holds whichever way each choice in it goes, by what the
   // facts say of the numbers that are read, whatever those are.
   absl::StatusOr<bool> HoldsInEachCase(std::span<const TermRef> given,
@@ -555,6 +581,7 @@ class FunctionCheck : public Oracle {
   // Of the last question that decided what a proof asked.
   Answer answer_ = Answer::kFails;
   absl::flat_hash_map<TermRef, std::vector<TermRef>> long_sums_;
+  absl::flat_hash_map<TermRef, std::vector<TermRef>> made_of_;
   absl::flat_hash_map<TermRef, TermRef> without_sums_;
   // Where a property begins.
   const Term *absl_nullable memory_at_entry_ = nullptr;
@@ -640,6 +667,11 @@ absl::StatusOr<bool> FunctionCheck::Proves(const Path &path, TermRef goal) {
   for (Effort effort : {Effort::kShort, Effort::kLong}) {
     // That the path is impossible is seen soon or, by all of zlib, never.
     if (effort == Effort::kLong && replaced == terms_.Bool(false)) break;
+    // Many facts on other things can keep the solver from an answer.
+    if (effort == Effort::kLong) {
+      ASSIGN_OR_RETURN(bool holds, FollowsFromItsOwn(path, replaced));
+      if (holds) return true;
+    }
     // The solver knows its answer if both are the same.
     for (TermRef what : {replaced, goal}) {
       if (answer != Answer::kUnknown) break;
@@ -649,6 +681,20 @@ absl::StatusOr<bool> FunctionCheck::Proves(const Path &path, TermRef goal) {
   return answer == Answer::kHolds;
 }
 // NOLINTEND(misc-no-recursion)
+
+absl::StatusOr<bool> FunctionCheck::FollowsFromItsOwn(const Path &path,
+                                                      TermRef goal) {
+  std::vector<TermRef> has = MadeOf(goal);
+  std::vector<TermRef> facts;
+  absl::c_copy_if(path.facts, std::back_inserter(facts), [&](TermRef fact) {
+    return absl::c_includes(has, MadeOf(fact), ComesFirst);
+  });
+  if (facts.size() == path.facts.size()) return false;
+  ASSIGN_OR_RETURN(
+      Answer answer,
+      solver_.Ask(Question(facts, goal, program_.tables()), Effort::kShort));
+  return answer == Answer::kHolds;
+}
 
 TermRef FunctionCheck::WithoutSums(TermRef term) {
   if (auto found = without_sums_.find(term); found != without_sums_.end()) {
@@ -715,6 +761,13 @@ absl::StatusOr<bool> FunctionCheck::HoldsInEachCase(
   return answer == Answer::kHolds;
 }
 // NOLINTEND(misc-no-recursion)
+
+const std::vector<TermRef> &FunctionCheck::MadeOf(TermRef term) {
+  if (auto found = made_of_.find(term); found != made_of_.end()) {
+    return found->second;
+  }
+  return made_of_.emplace(term, UnknownsIn(term)).first->second;
+}
 
 const std::vector<TermRef> &FunctionCheck::LongSumsOf(TermRef term) {
   if (auto found = long_sums_.find(term); found != long_sums_.end()) {
@@ -828,9 +881,8 @@ void FunctionCheck::Fail(std::string_view place, std::string_view why) {
 }
 
 std::string FunctionCheck::WhyNot(std::string_view why) const {
-  return absl::StrCat(why, answer_ == Answer::kUnknown
-                               ? " (the solver has no answer)"
-                               : "");
+  return absl::StrCat(
+      why, answer_ == Answer::kUnknown ? " (the solver has no answer)" : "");
 }
 
 void FunctionCheck::Owes(const Machine &machine, std::string_view what) {
@@ -1752,8 +1804,8 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
     ASSIGN_OR_RETURN(bool holds,
                      Holds(left, path, *function, std::move(given)));
     if (!holds) {
-      Fail(name, WhyNot(absl::StrCat(predicate.name, " does not hold, from ",
-                                     at_)));
+      Fail(name,
+           WhyNot(absl::StrCat(predicate.name, " does not hold, from ", at_)));
       return absl::OkStatus();
     }
   }
@@ -2431,10 +2483,9 @@ absl::Status FunctionCheck::ReturnBoth(const Machine &before,
     ASSIGN_OR_RETURN(bool same, SameValue(path, Known(old_event.value),
                                           Known(event.value), chosen));
     if (!same) {
-      Fail(place,
-           WhyNot(absl::StrCat("the results differ: ",
-                               Text(Known(old_event.value)), " and ",
-                               Text(Known(event.value)))));
+      Fail(place, WhyNot(absl::StrCat(
+                      "the results differ: ", Text(Known(old_event.value)),
+                      " and ", Text(Known(event.value)))));
     }
   }
   ASSIGN_OR_RETURN(bool same_memory, SameEffects(path, before, now));
