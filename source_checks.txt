@@ -232,7 +232,6 @@ test/qemu/guest_limits.bzl | written in dircachefs, which has the file or had it
 test/qemu/guest_run.bzl | from before the check | fail_takes_refusals | 1
 test/qemu/guest_run.bzl | older than the check | long_lines | 2
 test/qemu/guest_run_test.cc | to be removed: SORTED, USER_FILE, ROOTFS_OUTPUT and 2 more | environment_variables | 7
-test/qemu/guest_tables.bzl | older than the check | long_lines | 1
 test/qemu/guest_trial_main.cc | third party: Bazel is found by PATH and gives the workspace in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
 test/qemu/host_only.bzl | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/host_sh_launcher.cc | to be removed: DCFS_HOST_TOOLS | environment_variables | 2

@@ -16,6 +16,7 @@ load(
     "expect_hang_refusal",
     "expected_skips_args",
     "expected_skips_refusal",
+    "guest_idle_refusal",
     "guest_limit_refusal",
     "guest_margin_kind_refusal",
     "guest_margin_label_refusal",
@@ -40,6 +41,7 @@ load(
     "time_travel_request_log_refusal",
     "time_travel_schedule_refusal",
     "uml_boots_refusal",
+    "uml_ext_disk_refusal",
     "uml_only_refusal",
     "uml_qemu_test_refusal",
     "uml_refusal",
@@ -1320,6 +1322,82 @@ _guest_margin_test = unittest.make(_guest_margin_impl)
 _direct_fails_test = unittest.make(_direct_fails_impl)
 _wrappers_test = unittest.make(_wrappers_impl)
 
+def _guest_idle_impl(ctx):
+    env = unittest.begin(ctx)
+    legacy = ("short", 5, 13.0, 13.0, "2026-12-30", "plain")
+    cases = [
+        (None, False),
+        (legacy, False),
+        (legacy + ((13.0, 9.99),), False),
+        (legacy + ((13.34, 10.0),), False),
+        (legacy + ((13.0, 10.0),), True),
+        (legacy + ((16.0, 12.0),), True),
+        (legacy + ((16.0, 13.0),), True),
+        (legacy + ((0.0, 10.0),), False),
+        (legacy + ((12.0, 13.0),), False),
+    ]
+
+    # Exhaust the booleans independently of the timing boundaries, including
+    # an actual UML refusal from the same function the macros call.
+    for row, waits in cases:
+        for enabled in [False, True]:
+            for one_guest in [False, True]:
+                for time_travel in [False, True]:
+                    for cpus in [1, 2]:
+                        for reason in ["", " ", "Tests real virtio disks"]:
+                            uml_problem = uml_refusal(
+                                "t",
+                                cpus,
+                                None,
+                                None,
+                                {},
+                                None,
+                            )
+                            actual = guest_idle_refusal(
+                                "//p:t",
+                                row,
+                                enabled,
+                                one_guest,
+                                time_travel,
+                                uml_problem,
+                                reason,
+                            )
+                            expected = (
+                                waits and enabled and one_guest and
+                                not time_travel and cpus == 1 and
+                                not reason.strip()
+                            )
+                            asserts.equals(
+                                env,
+                                expected,
+                                actual != None,
+                                str((row, enabled, one_guest, time_travel)) +
+                                str((cpus, reason)),
+                            )
+    for names, rootfs, accepted in [
+        ([], None, True),
+        (["vdb"], "image", True),
+        (["sda", "sdb"], "image", True),
+        (["vda", "vdb", "vdc", "vdd"], None, False),
+        (["vdb", "vda"], "image", True),
+        (["vda", "vdb", "vdc"], "image", False),
+        (["vda", "vdb", "vdc"], None, True),
+    ]:
+        disks = [(name, "raw", "8M") for name in names]
+        problem = guest_idle_refusal(
+            "//p:t",
+            legacy + ((16.0, 12.0),),
+            True,
+            True,
+            False,
+            uml_ext_disk_refusal("t", disks, rootfs),
+            "",
+        )
+        asserts.equals(env, accepted, problem != None, str((names, rootfs)))
+    return unittest.end(env)
+
+_guest_idle_test = unittest.make(_guest_idle_impl)
+
 _TESTS = {
     "accepts_plain_call": _accepts_plain_call_test,
     "scripts_cpio_names": _scripts_cpio_names_test,
@@ -1328,6 +1406,7 @@ _TESTS = {
     "size_required": _size_required_test,
     "timeout_refused": _timeout_refused_test,
     "guest_limit": _guest_limit_test,
+    "guest_idle": _guest_idle_test,
     "guest_limit_lookup": _guest_limit_lookup_test,
     "kernel_failure": _kernel_failure_test,
     "systemd_and_rootfs": _systemd_and_rootfs_test,

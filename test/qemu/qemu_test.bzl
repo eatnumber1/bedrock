@@ -16,8 +16,8 @@ load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "coverage_args", "coverage_data", "e2e_coverage_objects")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
-load("//test/qemu:guest_limits.bzl", "guest_timeout")
-load("//test/qemu:guest_trial.bzl", "guest_trial")
+load("//test/qemu:guest_limits.bzl", "enforce_guest_idle", "guest_timeout")
+load("//test/qemu:guest_trial.bzl", "guest_trial", "guest_trial_original")
 load(
     "//test/qemu:host_only.bzl",
     "HOST_ONLY_COMPATIBLE",
@@ -38,6 +38,7 @@ load(
     "expected_skips_args",
     "expected_skips_refusal",
     "guest_trial_refusal",
+    "kernel_refusal",
     "mem_refusal",
     "needs_refusal",
     "qemu_test_refusal",
@@ -49,6 +50,7 @@ load(
     "time_travel_request_log_refusal",
     "time_travel_schedule_refusal",
     "uml_boots_refusal",
+    "uml_ext_disk_refusal",
     "uml_only_refusal",
     "uml_qemu_test_refusal",
     "uml_sanitizers_refusal",
@@ -669,7 +671,8 @@ def qemu_test(
         sanitized = False,
         kernel = "//test/env:kernel",
         kernel_series = None,
-        kernel_release = False):
+        kernel_release = False,
+        keep_qemu_reason = ""):
     """Declares a QEMU end-to-end test.
 
     Args:
@@ -860,6 +863,8 @@ def qemu_test(
             whatever --config the invocation has (its other binaries are not):
             the guest gets the ASan build's memory and dcfs_sanitizer=asan.
             Not with `uml` (sanitized_refusal).
+        keep_qemu_reason: reason to keep QEMU under an opted-in guest idle
+            policy, for example a check of a real kernel device.
     """
     series = plan_kernel_series(
         name,
@@ -1102,7 +1107,46 @@ def qemu_test(
             name = trial.name,
             tags = tags + ["manual"],
         )]
+    idle_policy = not uml_only and tables and getattr(
+        tables,
+        "refuse_idle_qemu",
+        False,
+    )
     for target in kernel_targets:
+        if idle_policy and not guest_trial_original(target["name"]):
+            uml_problem = (
+                uml_qemu_test_refusal(
+                    name,
+                    cpus,
+                    needs,
+                    kernel_failure,
+                    power_cut,
+                    boots,
+                    ram_disks,
+                    systemd_image,
+                    cmdline,
+                    [],  # Migration can rename the disks.
+                ) or
+                kernel_refusal(name, target["kernel"], True) or
+                block_size_refusal(
+                    "qemu_test",
+                    name,
+                    block_size,
+                    disks,
+                    True,
+                    ram_disks,
+                ) or
+                sanitized_refusal(name, sanitized, True) or
+                uml_ext_disk_refusal(name, disks, rootfs)
+            )
+            enforce_guest_idle(
+                target["name"],
+                tables,
+                boots == 1,
+                time_travel,
+                uml_problem or env,
+                keep_qemu_reason,
+            )
         release_args = []
         if kernel_release:
             release_args = ["--cmdline", "dcfs_kernel_release=" + target["release"]]

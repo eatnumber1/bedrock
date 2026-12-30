@@ -74,6 +74,48 @@ def mem_refusal(mem, asan_mem):
         )
     return None
 
+def guest_idle_refusal(
+        label,
+        row,
+        enabled,
+        one_guest,
+        time_travel,
+        uml_problem,
+        reason):
+    """Why an opted-in table requires this single QEMU guest to try UML ext."""
+    eligible = enabled and one_guest and not time_travel and not uml_problem
+    if not eligible or reason.strip():
+        return None
+    if not row or len(row) < 7:
+        return None
+
+    wall, idle = row[6]
+    if wall <= 0 or idle > wall:
+        return None
+
+    # GUEST-TIMES has hundredths of seconds. Compare in that unit so the
+    # inclusive 75 percent boundary is exact for the recorded observations.
+    wall_ticks = int(wall * 100 + 0.5)
+    idle_ticks = int(idle * 100 + 0.5)
+    if idle_ticks < 1000 or 4 * idle_ticks < 3 * wall_ticks:
+        return None
+    return refusal(
+        "%s spent %s of %s guest seconds idle" % (label, idle, wall),
+        "try time_travel = \"ext\" with uml = True, or set keep_qemu_reason " +
+        "to the reason this test needs QEMU",
+        "test/qemu/README.md#idle-qemu-guests",
+    )
+
+def uml_ext_disk_refusal(name, disks, rootfs):
+    """Why the alternate cannot fit the declared disks and root image."""
+    if len(disks) + (1 if rootfs else 0) > 3:
+        return refusal(
+            "%s: UML ext serves at most three disks including rootfs" % name,
+            "reduce the number of disks or keep the test on QEMU",
+            "test/qemu/README.md#idle-qemu-guests",
+        )
+    return None
+
 # russ, 2026-12-19, shown seven days of measurements: "Limit class, sizes
 # kept": each test's `size` (its tier) stays, and its `timeout` class comes
 # from its measurement, twice its worst passing run

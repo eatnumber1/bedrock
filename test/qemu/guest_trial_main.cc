@@ -88,18 +88,27 @@ absl::StatusOr<int> Main(std::span<const std::string_view> words) {
 
   groundrules::ProcessRunner runner(env["PATH"],
                                     env["BUILD_WORKSPACE_DIRECTORY"]);
-  bool original = RunTrial(runner, command, "original", label);
-  ASSIGN_OR_RETURN(auto request, ScopedTmpfsDirectory::Create("guest-trial-"));
-  for (std::string_view file : {"/REPO.bazel", "/BUILD.bazel"}) {
-    RETURN_IF_ERROR(WriteStringToFile(absl::StrCat(request.path(), file), ""));
-  }
-  RETURN_IF_ERROR(WriteStringToFile(
-      absl::StrCat(request.path(), "/request.bzl"),
-      absl::StrCat("TRIAL_LABEL = \"", absl::CEscape(label), "\"\n")));
-  command.push_back(
-      absl::StrCat("--override_repository=", words[1], "=", request.path()));
-  bool alternate =
-      RunTrial(runner, command, "alternate", label + "_guest_trial");
+  auto run = [&](bool alternate) -> absl::StatusOr<bool> {
+    ASSIGN_OR_RETURN(auto request, ScopedTmpfsDirectory::Create("guest-trial-"));
+    for (std::string_view file : {"/REPO.bazel", "/BUILD.bazel"}) {
+      RETURN_IF_ERROR(WriteStringToFile(absl::StrCat(request.path(), file), ""));
+    }
+    std::string quoted = absl::StrCat("\"", absl::CEscape(label), "\"\n");
+    RETURN_IF_ERROR(WriteStringToFile(
+        absl::StrCat(request.path(), "/original.bzl"),
+        absl::StrCat("ORIGINAL_LABEL = ", quoted)));
+    RETURN_IF_ERROR(WriteStringToFile(
+        absl::StrCat(request.path(), "/request.bzl"),
+        alternate ? absl::StrCat("TRIAL_LABEL = ", quoted)
+                  : "TRIAL_LABEL = \"\"\n"));
+    std::vector<std::string> trial_command = command;
+    trial_command.push_back(
+        absl::StrCat("--override_repository=", words[1], "=", request.path()));
+    return RunTrial(runner, trial_command, alternate ? "alternate" : "original",
+                    alternate ? label + "_guest_trial" : label);
+  };
+  ASSIGN_OR_RETURN(bool original, run(false));
+  ASSIGN_OR_RETURN(bool alternate, run(true));
   return original && alternate ? 0 : 1;
 }
 
