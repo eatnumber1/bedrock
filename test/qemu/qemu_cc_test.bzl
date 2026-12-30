@@ -38,9 +38,9 @@ load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load("//test/qemu:guest_daemon.bzl", "guest_daemon")
-load("//test/qemu:guest_limits.bzl", "guest_timeout")
+load("//test/qemu:guest_limits.bzl", "enforce_guest_idle", "guest_timeout")
 load("//test/qemu:guest_snapshot.bzl", "UNIT_MEM", "unit_images")
-load("//test/qemu:guest_trial.bzl", "guest_trial")
+load("//test/qemu:guest_trial.bzl", "guest_trial", "guest_trial_original")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
 load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
@@ -75,6 +75,7 @@ load(
     "time_travel_request_log_refusal",
     "time_travel_schedule_refusal",
     "uml_boots_refusal",
+    "uml_ext_disk_refusal",
     "uml_refusal",
     "uml_sanitizers_refusal",
     "uml_seed_refusal",
@@ -137,6 +138,7 @@ def qemu_cc_test(
         shard_count = None,
         kernel = "//test/env:kernel",
         kernel_series = None,
+        keep_qemu_reason = "",
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
 
@@ -332,6 +334,8 @@ def qemu_cc_test(
             or //test/env:kernel_no_nfs for a test that needs a guest with
             no NFS client). With uml = True only the default: the UML target
             runs the UML kernel (kernel_refusal).
+        keep_qemu_reason: reason to keep QEMU under an opted-in guest idle
+            policy, for example a check of a real kernel device.
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
@@ -587,7 +591,48 @@ def qemu_cc_test(
             name = trial.name,
             tags = tags + ["manual"],
         )]
+
+    # The one variable of a hung guest's `env` the runner honours, as its
+    # --limit.
+    uml_env = {
+        k: v
+        for k, v in env.items()
+        if not (expect_hang and k == "TIMEOUT")
+    }
+    idle_policy = tables and getattr(tables, "refuse_idle_qemu", False)
     for target in targets:
+        if idle_policy and not guest_trial_original(target["name"]):
+            uml_problem = (
+                uml_refusal(
+                    name,
+                    cpus,
+                    flight_check,
+                    kill_on,
+                    uml_env,
+                    flight_recorder,
+                ) or
+                kernel_refusal(name, target["kernel"], True) or
+                shard_refusal(name, shard_count, True) or
+                power_cut_refusal(name, power_cut, kill_on, True) or
+                block_size_refusal(
+                    "qemu_cc_test",
+                    name,
+                    block_size,
+                    disks,
+                    True,
+                    False,
+                ) or
+                cc_kernel_failure_refusal(name, kernel_failure, True) or
+                uml_ext_disk_refusal(name, disks, rootfs)
+            )
+            enforce_guest_idle(
+                target["name"],
+                tables,
+                shard_count == None,
+                time_travel,
+                uml_problem,
+                keep_qemu_reason,
+            )
         images = unit_images(
             ":" + initramfs_out,
             ":" + test_archive,
@@ -630,13 +675,6 @@ def qemu_cc_test(
         )
 
     if uml:
-        # The one variable of a hung guest's `env` the runner honours, as its
-        # --limit.
-        uml_env = {
-            k: v
-            for k, v in env.items()
-            if not (expect_hang and k == "TIMEOUT")
-        }
         refusal = uml_refusal(
             name,
             cpus,
