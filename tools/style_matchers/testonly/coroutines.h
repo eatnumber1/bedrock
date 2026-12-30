@@ -27,6 +27,18 @@ class Task {
   int await_resume() const { return 0; }
 };
 
+template <typename T>
+class Co : public Task {};
+template <typename T>
+class ShieldedCo : public Task {};
+template <typename T>
+class CancellableCo : public Task {};
+template <typename... T>
+class CoGroup : public Task {};
+template <typename T>
+class NextValue : public Task {};
+class IsCancelled : public Task {};
+
 // A coroutine that is awaited before what it refers to goes, as co::Co is.
 template <typename T>
 class [[clang::coro_return_type, clang::coro_lifetimebound]] Bound {
