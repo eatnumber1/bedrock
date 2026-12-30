@@ -464,7 +464,9 @@ TEST_F(RunQemuKnobsTest, ANoisyGuestHasTheWordAndTwoCpus) {
 }
 
 TEST_F(RunQemuKnobsTest, TheSeedIsAWord) {
-  EXPECT_THAT(GuestWith({{"DCFS_SEED", "42"}}), HasSubstr(" dcfs_seed=42"));
+  std::string guest = GuestWith({{"DCFS_SEED", "42"}});
+  EXPECT_THAT(guest, HasSubstr(" workload_seed=42"));
+  EXPECT_THAT(guest, HasSubstr(" dcfs_seed=42"));
   EXPECT_THAT(GuestWith({{"DCFS_SEED", "42"}, {"DCFS_NOISY", "1"}}),
               HasSubstr(" dcfs_seed=42 dcfs_noisy=1"));
 }
