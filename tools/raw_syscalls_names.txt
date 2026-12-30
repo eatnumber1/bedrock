@@ -206,6 +206,8 @@ reboot
 eventfd
 eventfd_read
 eventfd_write
+fanotify_init
+fanotify_mark
 pthread_create
 pthread_join
 getenv

@@ -7,6 +7,7 @@
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/fanotify.h>
 #include <linux/fuse.h>
 #include <linux/limits.h>
 #include <linux/mount.h>
@@ -21,6 +22,7 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header
 #include <signal.h>
 #include <sys/eventfd.h>
+#include <sys/fanotify.h>
 #include <sys/fsuid.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
@@ -420,6 +422,14 @@ absl::Status fcntl<F_SETLEASE>(const FileDescriptor &fd, int argument) {
 template <>
 absl::Status fcntl<F_SETSIG>(const FileDescriptor &fd, int argument) {
   return FcntlStatus(fd, F_SETSIG, argument).status();
+}
+
+template <>
+absl::Status fcntl<F_NOTIFY>(const FileDescriptor &fd, unsigned int events) {
+  if (::fcntl(FdAccess::Get(fd), F_NOTIFY, events) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("fcntl(", FdAccess::Get(fd), ")"));
+  }
+  return absl::OkStatus();
 }
 
 namespace {
@@ -987,6 +997,30 @@ absl::StatusOr<int> inotify_add_watch(const FileDescriptor &fd,
 absl::Status inotify_rm_watch(const FileDescriptor &fd, int wd) {
   if (::inotify_rm_watch(FdAccess::Get(fd), wd) == -1) {
     return ErrnoToStatus(errno, absl::StrCat("inotify_rm_watch(", wd, ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<FileDescriptor> fanotify_init(unsigned int flags,
+                                             unsigned int event_f_flags) {
+  int fd = ::fanotify_init(flags | FAN_CLOEXEC, event_f_flags | O_CLOEXEC);
+  if (fd == -1) return ErrnoToStatus(errno, "fanotify_init");
+  return FdAccess::Wrap(fd);
+}
+
+absl::Status fanotify_mark(const FileDescriptor &fd, unsigned int flags,
+                           uint64_t mask, DirFd dirfd,
+                           std::optional<std::string_view> pathname) {
+  std::string path_str(pathname.value_or(""));
+  const char *path = pathname.has_value() ? path_str.c_str() : nullptr;
+  if (::fanotify_mark(FdAccess::Get(fd), flags, mask, FdAccess::Get(dirfd),
+                      path) == -1) {
+    return ErrnoToStatus(
+        errno,
+        pathname.has_value()
+            ? absl::StrCat("fanotify_mark(", FdAccess::Get(dirfd), ", ",
+                           EscapeBytes(*pathname), ")")
+            : absl::StrCat("fanotify_mark(", FdAccess::Get(dirfd), ")"));
   }
   return absl::OkStatus();
 }

@@ -6,6 +6,7 @@
 // of overload: a descriptor, a directory and a path that open a descriptor,
 // two directories, and two descriptors.
 #include <fcntl.h>
+#include <linux/fanotify.h>
 #include <linux/fuse.h>
 
 #include <atomic>
@@ -13,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -234,6 +236,27 @@ absl::StatusOr<int> WrapInotifyAddWatch(const FileDescriptor &inotify,
     return Injected();
   }
   return RealInotifyAddWatch(inotify, target, mask);
+}
+
+absl::Status
+RealFanotifyMark(const FileDescriptor &fd, unsigned int flags, uint64_t mask, BackingDirFd dirfd, std::optional<std::string_view> pathname) asm(
+    "__real__ZN7bedrock8syscalls13fanotify_markERKNS_14FileDescriptorEjmNS_"
+    "12BackingDirFdENSt3__18optionalINS5_17basic_string_viewIcNS5_11char_"
+    "traitsIcEEEEEE");
+absl::Status WrapFanotifyMark(const FileDescriptor &fd, unsigned int flags,
+                              uint64_t mask, BackingDirFd dirfd,
+                              std::optional<std::string_view> pathname) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls13fanotify_markERKNS_"
+            "14FileDescriptorEjmNS_12BackingDirFdENSt3__18optionalINS5_17basic_"
+            "string_viewIcNS5_11char_traitsIcEEEEEE"){WrapperScope::kScenario,
+                                                      ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealFanotifyMark(fd, flags, mask, dirfd, pathname);
 }
 
 absl::StatusOr<size_t>
@@ -525,6 +548,9 @@ TEST_F(HooksNewCallsTest, OpenTreeIsHooked) {
 TEST_F(HooksNewCallsTest, InotifyAddWatchIsHooked) {
   EXPECT_THAT(syscalls::inotify_add_watch(thin_, backing_, 0).status(),
               StatusIs(absl::StatusCode::kAborted));
+  EXPECT_THAT(syscalls::fanotify_mark(thin_, 0, 0, BackingDirFd(backing_),
+                                      std::nullopt),
+              StatusIs(absl::StatusCode::kAborted));
 }
 
 TEST_F(HooksNewCallsTest, GetxattrIsHooked) {
@@ -589,6 +615,10 @@ TEST(HooksNewCallsUnarmedTest, TheKernelAnswers) {
             EBADF);
   EXPECT_EQ(StatusToErrno(syscalls::truncate(backing, 0)), ENOENT);
   EXPECT_EQ(StatusToErrno(syscalls::readlink(thin, backing).status()), EBADF);
+  EXPECT_EQ(StatusToErrno(syscalls::fanotify_mark(
+                thin, FAN_MARK_ADD, FAN_OPEN, BackingDirFd(backing),
+                std::nullopt)),
+            EBADF);
   EXPECT_EQ(
       StatusToErrno(
           syscalls::ioctl<FUSE_DEV_IOC_BACKING_OPEN>(thin, backing).status()),

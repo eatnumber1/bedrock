@@ -225,9 +225,11 @@ pid_t gettid();
 // dcfs uses: F_GETFD (the descriptor's flags, FD_CLOEXEC) and F_GETFL (the
 // file status flags) return the flags, and F_SETFL sets the file status
 // flags to `argument`; F_SETLEASE takes or gives up a lease (F_RDLCK, F_WRLCK,
-// F_UNLCK), and F_SETSIG says which signal tells of its break. A command that
-// returns a new descriptor (F_DUPFD) is not one of them: `dup` below is the
-// way to one.
+// F_UNLCK), F_SETSIG says which signal tells of its break (or of a dnotify
+// event), and F_NOTIFY sets a directory's dnotify event mask (DN_*, where
+// DN_MULTISHOT is 0x80000000; fs/notify/dnotify/dnotify.c:fcntl_dirnotify,
+// Linux v7.3-rc7). A command that returns a new descriptor (F_DUPFD) is not
+// one of them: `dup` below is the way to one.
 template <int kCommand>
   requires(kCommand == F_GETFD || kCommand == F_GETFL)
 absl::StatusOr<int> fcntl(const FileDescriptor &fd);
@@ -235,6 +237,9 @@ template <int kCommand>
   requires(kCommand == F_SETFL || kCommand == F_SETLEASE ||
            kCommand == F_SETSIG)
 absl::Status fcntl(const FileDescriptor &fd, int argument);
+template <int kCommand>
+  requires(kCommand == F_NOTIFY)
+absl::Status fcntl(const FileDescriptor &fd, unsigned int events);
 template <>
 absl::StatusOr<int> fcntl<F_GETFD>(const FileDescriptor &fd);
 template <>
@@ -245,6 +250,8 @@ template <>
 absl::Status fcntl<F_SETLEASE>(const FileDescriptor &fd, int argument);
 template <>
 absl::Status fcntl<F_SETSIG>(const FileDescriptor &fd, int argument);
+template <>
+absl::Status fcntl<F_NOTIFY>(const FileDescriptor &fd, unsigned int events);
 
 // fcntl(2)'s locks of a range of a file. F_GETLK returns a lock that stands in
 // the way of `lock`, or `lock` with an l_type of F_UNLCK if none does. F_SETLK
@@ -477,6 +484,23 @@ absl::StatusOr<int> inotify_add_watch(const FileDescriptor &fd,
 // inotify_rm_watch(2): watch descriptor `wd` of `fd` goes (an IN_IGNORED
 // event is queued for it).
 absl::Status inotify_rm_watch(const FileDescriptor &fd, int wd);
+
+// fanotify_init(2): a new fanotify group descriptor. FAN_CLOEXEC is added to
+// `flags` (fs/notify/fanotify/fanotify_user.c:SYSCALL_DEFINE2(fanotify_init),
+// Linux v7.3-rc7) and O_CLOEXEC to `event_f_flags` (passed to
+// get_unused_fd_flags by create_fd for each event descriptor). Without
+// CAP_SYS_ADMIN, flags outside FANOTIFY_FID_BITS or FAN_REPORT_MNT, or admin
+// flags (FAN_CLASS_CONTENT, FAN_UNLIMITED_QUEUE, ...), fail with EPERM.
+absl::StatusOr<FileDescriptor> fanotify_init(unsigned int flags,
+                                             unsigned int event_f_flags);
+// fanotify_mark(2): adds, removes or flushes a mark of `mask` on `pathname`
+// relative to `dirfd`, or on `dirfd`'s own object when `pathname` is nullopt
+// (fs/notify/fanotify/fanotify_user.c:fanotify_find_path, Linux v7.3-rc7).
+// Mount, filesystem and mount-namespace marks require CAP_SYS_ADMIN in the
+// group's and target's user namespaces.
+absl::Status fanotify_mark(const FileDescriptor &fd, unsigned int flags,
+                           uint64_t mask, DirFd dirfd,
+                           std::optional<std::string_view> pathname);
 
 // eventfd(2) with EFD_CLOEXEC and EFD_NONBLOCK: a counter that polls
 // readable while it is not 0. eventfd_read(3) takes the counter and sets it
