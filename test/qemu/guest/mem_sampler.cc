@@ -400,6 +400,59 @@ std::string ActivityLine(std::string_view up, const Activity &before,
       now.switches - before.switches, now.forks - before.forks, requests);
 }
 
+GuestTimes ReadGuestTimes(std::string_view proc) {
+  GuestTimes times;
+  std::string uptime = ReadFile(absl::StrCat(proc, "/uptime"));
+  std::vector<std::string_view> up = absl::StrSplit(
+      uptime, absl::ByAnyChar(" \t\r\n\v\f"), absl::SkipEmpty());
+  if (!up.empty()) times.up = std::string(up[0]);
+  std::string stat = ReadFile(absl::StrCat(proc, "/stat"));
+  for (std::string_view line : absl::StrSplit(stat, '\n')) {
+    std::vector<std::string_view> words = Words(line);
+    if (words.empty() || words[0] != "cpu") continue;
+    size_t index = 1;
+    for (int64_t *field : {&times.user, &times.nice, &times.system, &times.idle,
+                           &times.iowait, &times.irq, &times.softirq,
+                           &times.steal}) {
+      if (index == words.size()) break;
+      static_cast<void>(absl::SimpleAtoi(words[index++], field));
+    }
+    break;
+  }
+  times.switches = StatCount(stat, "ctxt");
+  times.forks = StatCount(stat, "processes");
+  std::string vmstat = ReadFile(absl::StrCat(proc, "/vmstat"));
+  times.page_faults = StatCount(vmstat, "pgfault");
+  times.major_faults = StatCount(vmstat, "pgmajfault");
+  return times;
+}
+
+std::string GuestTimesLine(const GuestTimes &before, const GuestTimes &now,
+                           bool time_travel) {
+  // USER_HZ is 100 on every Linux the guests run (x86 and UML).
+  constexpr double kTicksPerSecond = 100;
+  auto seconds = [&](int64_t GuestTimes::*field) {
+    return static_cast<double>(now.*field - before.*field) / kTicksPerSecond;
+  };
+  double was = 0;
+  double is = 0;
+  double wall = 0;
+  if (absl::SimpleAtod(before.up, &was) && absl::SimpleAtod(now.up, &is)) {
+    wall = is - was;
+  }
+  return absl::StrFormat(
+      "GUEST-TIMES wall=%.2f user=%.2f nice=%.2f system=%.2f idle=%.2f "
+      "iowait=%.2f irq=%.2f softirq=%.2f steal=%.2f ctxt=%d forks=%d "
+      "pgfault=%d pgmajfault=%d clock=%s",
+      wall, seconds(&GuestTimes::user), seconds(&GuestTimes::nice),
+      seconds(&GuestTimes::system), seconds(&GuestTimes::idle),
+      seconds(&GuestTimes::iowait), seconds(&GuestTimes::irq),
+      seconds(&GuestTimes::softirq), seconds(&GuestTimes::steal),
+      now.switches - before.switches, now.forks - before.forks,
+      now.page_faults - before.page_faults,
+      now.major_faults - before.major_faults, time_travel ? "virtual" : "real");
+}
+
 uint64_t CalibrationWork(int64_t iterations) {
   uint64_t state = kXorshiftSeed;
   uint64_t sum = 0;

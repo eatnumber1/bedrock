@@ -97,6 +97,13 @@ fourth field is for ext4 alone.
 - The `COST` and `COST-DAEMON` lines: what the guest used. These and the line above
   decide nothing.
 
+- `GUEST-TIMES`: the difference between two guest-wide samples, just before
+  and after the test process. Wall and CPU times are seconds. CPU times are
+  summed across CPUs, so idle seconds can exceed wall seconds on an SMP guest.
+  `clock=virtual` marks UML time travel. All other fields are counts, and the
+  line is informational. A guest that dies before the second sample has no
+  line.
+
 ### Expected numbers
 
 A guest under virtual time counts the same in every boot. `uml_expect` of
