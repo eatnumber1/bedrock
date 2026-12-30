@@ -5720,15 +5720,20 @@ cc_binary(
     ],
 )
 
-qemu_cc_test(
-    name = "pressure_probe_test",
+# The watchdogs wait for their limits (274 s and 170 s respectively).
+# Run every case in one boot under the external clock. Keep the sharded
+# QEMU guests for the other kernels and for MSan and TSan (buildbuddy.yaml).
+[qemu_cc_test(
+    name = "pressure_probe_test" + ("_tt" if travel else ""),
     size = "small",
     srcs = ["pressure_probe_test.cc"],
     data = [":pressure_probe"],
-    # The cases of --sysrq-at wait for limits of 21 s and more, 274 s in all.
-    # (Under time travel they take 4 s, but a UML guest runs neither under the
-    # sanitizers nor on the other kernels.)
-    shard_count = 5,
+    kernel_series = "QEMU covers the other kernels" if travel else None,
+    shard_count = None if travel else 5,
+    tags = [] if travel else ["manual"],
+    time_travel = "ext" if travel else False,
+    uml = travel,
+    uml_sanitizers = travel,
     deps = [
         ":environment",
         ":environment_of_this_process",
@@ -5744,14 +5749,17 @@ qemu_cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-)
+) for travel in [
+    False,
+    True,
+]]
 
 # F317: the verdict of a power cut's first boot names the watchdog that killed
 # it and carries the host's CPU and IO pressure (fake qemu printing a canned
 # serial log; no guest). The rest of run_qemu's verdicts are in
 # run_qemu_verdict_test.
-qemu_cc_test(
-    name = "run_qemu_verdict_cc_test",
+[qemu_cc_test(
+    name = "run_qemu_verdict_cc_test" + ("_tt" if travel else ""),
     # medium: 89 s on an executor under TCG (3 runs, 2026-12-19); it was
     # small when it ran here under KVM.
     size = "medium",
@@ -5762,12 +5770,15 @@ qemu_cc_test(
         ":pressure_probe",
         ":run_qemu",
     ],
-    # The outer guest runs under TCG everywhere, as on an executor: the test
-    # drives a fake qemu and sets the accelerator switches of its own runner.
-    env = {"DCFS_FORCE_TCG": "1"},
-    # 170 s of its 195 are the hangs' limits, waited out: the longest case
-    # takes 42 s, so more shards than four would gain little.
-    shard_count = 4,
+    # Only the outer QEMU needs TCG. The test sets the accelerator
+    # switches of its own fake QEMU in either guest.
+    env = {} if travel else {"DCFS_FORCE_TCG": "1"},
+    kernel_series = "QEMU covers the other kernels" if travel else None,
+    shard_count = None if travel else 4,
+    tags = [] if travel else ["manual"],
+    time_travel = "ext" if travel else False,
+    uml = travel,
+    uml_sanitizers = travel,
     deps = [
         ":environment",
         ":environment_of_this_process",
@@ -5782,7 +5793,10 @@ qemu_cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-)
+) for travel in [
+    False,
+    True,
+]]
 
 # How near each e2e guest is to the memory its initramfs needs (row F1519): the
 # gzip members' unpacked size, which guest_margin_test reads for each archive.
