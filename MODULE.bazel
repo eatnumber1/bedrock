@@ -21,6 +21,14 @@ bazel_dep(name = "sqlite3", version = "3.53.4", repo_name = "sqlite")
 bazel_dep(name = "toolchains_llvm", version = "1.11.1")
 bazel_dep(name = "zlib", version = "1.3.2")
 
+# The trial command sets one alternate guest label in its second invocation.
+guest_trial_repo = use_repo_rule(
+    "//test/qemu:guest_trial_repo.bzl",
+    "guest_trial_repo",
+)
+
+guest_trial_repo(name = "bedrock_guest_trial")
+
 # A Python of its own, for third_party/llvm/extract.py: the machine needs none.
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
 python.toolchain(

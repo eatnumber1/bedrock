@@ -1261,3 +1261,11 @@ def wrappers_refusal(name, wrappers):
         "set wrappers to \"suite\", \"scenario\" or \"off\"",
         "test/qemu/wrapper_calls.bzl, \"wrapped_qemu_cc_test: wrappers\"",
     )
+
+def guest_trial_refusal(name, reason):
+    """Why the alternate runner cannot carry the requested test checks."""
+    return refusal(
+        "%s: %s" % (name, reason),
+        "choose a test whose checks and configuration both runners support",
+        "test/qemu/README.md#guest-trial",
+    )

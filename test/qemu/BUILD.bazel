@@ -16,6 +16,7 @@ load(
 load(":guest_initramfs.bzl", "guest_initramfs")
 load(":guest_run.bzl", "guest_run")
 load(":guest_snapshot.bzl", "guest_snapshot")
+load(":guest_trial.bzl", "GUEST_TRIAL_REPOSITORY")
 load(":host_sh.bzl", "host_sh_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
 load(":kernel_facts.bzl", "kernel_facts_test")
@@ -6291,6 +6292,52 @@ test_suite(
         name
         for name in existing_rules()
         if name.endswith("_6_12") or name.endswith("_latest")
+    ],
+)
+
+cc_library(
+    name = "guest_trial_stats",
+    testonly = 1,
+    srcs = ["guest_trial.cc"],
+    hdrs = ["guest_trial.h"],
+    deps = [
+        ":skip_check",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "guest_trial_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest_trial_test.cc"],
+    deps = [
+        ":guest_trial_stats",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "guest_trial",
+    testonly = 1,
+    srcs = ["guest_trial_main.cc"],
+    args = [GUEST_TRIAL_REPOSITORY],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":guest_trial_stats",
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "//weakens:command_runner",
+        "//weakens:process_runner",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 

@@ -40,6 +40,7 @@ load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load("//test/qemu:guest_daemon.bzl", "guest_daemon")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:guest_snapshot.bzl", "UNIT_MEM", "unit_images")
+load("//test/qemu:guest_trial.bzl", "guest_trial")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
 load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
@@ -64,6 +65,7 @@ load(
     "device_refusal",
     "expect_hang_refusal",
     "expected_skips_refusal",
+    "guest_trial_refusal",
     "kernel_refusal",
     "needs_refusal",
     "power_cut_refusal",
@@ -333,6 +335,28 @@ def qemu_cc_test(
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
+    series = plan_kernel_series(
+        name,
+        kernel,
+        tags,
+        kernel_series,
+        native.package_name(),
+        tables,
+    )
+    variants = series["variants"]
+    trial = guest_trial(name, uml, time_travel, True, kernel, variants)
+    if trial:
+        uml = trial.uml
+        time_travel = "ext" if uml else False
+        if not uml:
+            if uml_expect or expect_bound or expect_dump:
+                refusal = guest_trial_refusal(
+                    name,
+                    "QEMU cannot check the UML expectations",
+                )
+                fail(refusal)
+            uml_sanitizers = False
+
     refusal = qemu_cc_test_refusal(name, size, timeout)
     if refusal:
         fail(refusal)
@@ -463,15 +487,6 @@ def qemu_cc_test(
     # in: the archive of the modules this test declares holds no file
     # (modules.bzl), and names them for the needs check.
     modules_archive = modules_cpio(test_modules(disks, modules, rootfs != None))
-    series = plan_kernel_series(
-        name,
-        kernel,
-        tags,
-        kernel_series,
-        native.package_name(),
-        tables,
-    )
-    variants = series["variants"]
 
     # Step 4.4: the Debian QEMU and qboot ROM, passed explicitly --
     # run_qemu does no host lookup of its own.
@@ -566,6 +581,12 @@ def qemu_cc_test(
         "target_compatible_with": [],
         "base": None,
     }] + [dict(variant, base = name) for variant in variants]
+    if trial and targets:
+        targets = [dict(
+            targets[0],
+            name = trial.name,
+            tags = tags + ["manual"],
+        )]
     for target in targets:
         images = unit_images(
             ":" + initramfs_out,
@@ -599,7 +620,11 @@ def qemu_cc_test(
                 **dict(block_env, **dict(hang_env, **deadlock_env))
             ),
             size = size,
-            timeout = guest_timeout(target["name"], target["base"], tables),
+            timeout = "eternal" if trial else guest_timeout(
+                target["name"],
+                target["base"],
+                tables,
+            ),
             shard_count = shard_count,
             target_compatible_with = target["target_compatible_with"],
         )
@@ -649,4 +674,5 @@ def qemu_cc_test(
             expect_bound = expect_bound,
             limit = env.get("TIMEOUT") if expect_hang else None,
             env = deadlock_env,
+            trial = trial,
         )

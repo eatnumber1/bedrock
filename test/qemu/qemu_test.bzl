@@ -17,6 +17,7 @@ load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "coverage_args", "coverage_data", "e2e_coverage_objects")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
+load("//test/qemu:guest_trial.bzl", "guest_trial")
 load(
     "//test/qemu:host_only.bzl",
     "HOST_ONLY_COMPATIBLE",
@@ -36,6 +37,7 @@ load(
     "device_refusal",
     "expected_skips_args",
     "expected_skips_refusal",
+    "guest_trial_refusal",
     "mem_refusal",
     "needs_refusal",
     "qemu_test_refusal",
@@ -460,7 +462,8 @@ def uml_test_target(
         expect_hang = False,
         expect_dump = "",
         expect_bound = "",
-        limit = None):
+        limit = None,
+        trial = None):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
     `env` is the environment of the runner on the host: uml_runner reads
@@ -544,6 +547,7 @@ def uml_test_target(
             fails the run. No `$` and no single quote.
         limit: the guest's limit in seconds (uml_runner --limit), or None for
             Bazel's.
+        trial: the alternate runner request, or None for a regular test.
     """
     refusal = expected_skips_refusal(
         "uml_test_target",
@@ -554,10 +558,13 @@ def uml_test_target(
     if refusal:
         fail(refusal)
     cc_test(
-        name = label_name + "_uml",
+        name = trial.name if trial else label_name + "_uml",
         exec_properties = GUEST_TEST_EXEC_PROPERTIES,
         size = size,
-        timeout = guest_timeout(label_name + "_uml", tables = tables),
+        timeout = "eternal" if trial else guest_timeout(
+            label_name + "_uml",
+            tables = tables,
+        ),
         env = env,
         deps = [own("//test/qemu:uml_runner_lib")],
         data = uml_runner_data(
@@ -571,7 +578,7 @@ def uml_test_target(
             needs = tables.needs if tables else None,
         ),
         args = uml_runner_args(
-            "//%s:%s%s" % (
+            trial.needs_label if trial else "//%s:%s%s" % (
                 native.package_name(),
                 label_name,
                 "_uml" if time_travel else "",
@@ -616,7 +623,7 @@ def uml_test_target(
         tags = [
             "cpu:1",
             "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
-        ] + tags,
+        ] + tags + (["manual"] if trial else []),
     )
 
 def qemu_test(
@@ -854,6 +861,35 @@ def qemu_test(
             the guest gets the ASan build's memory and dcfs_sanitizer=asan.
             Not with `uml` (sanitized_refusal).
     """
+    series = plan_kernel_series(
+        name,
+        kernel,
+        tags,
+        kernel_series,
+        native.package_name(),
+        tables,
+    )
+    variants = series["variants"]
+    trial = guest_trial(name, uml, time_travel, not uml_only, kernel, variants)
+    if trial:
+        uml = trial.uml
+        time_travel = "ext" if uml else False
+        if uml and env:
+            refusal = guest_trial_refusal(
+                name,
+                "uml = True does not support env yet",
+            )
+            fail(refusal)
+        if not uml:
+            if uml_expect:
+                refusal = guest_trial_refusal(
+                    name,
+                    "QEMU cannot check the UML expectations",
+                )
+                fail(refusal)
+            uml_only = False
+            uml_sanitizers = False
+
     refusal = sanitized_refusal(name, sanitized, uml)
     if refusal:
         fail(refusal)
@@ -965,15 +1001,6 @@ def qemu_test(
         helpers,
         rare_helpers,
     )
-    series = plan_kernel_series(
-        name,
-        kernel,
-        tags,
-        kernel_series,
-        native.package_name(),
-        tables,
-    )
-    variants = series["variants"]
 
     # Step 4.4: the Debian QEMU and qboot ROM, passed explicitly --
     # run_qemu does no host lookup of its own. See run_qemu's usage
@@ -1054,6 +1081,7 @@ def qemu_test(
             expected_skips = expected_skips,
             expected_skips_asan = expected_skips_asan,
             expected_skips_msan = expected_skips_msan,
+            trial = trial,
         )
     if not targets["qemu"]:
         return
@@ -1068,6 +1096,12 @@ def qemu_test(
         "base": None,
         "release": KERNEL_RELEASE,
     }] + [dict(variant, base = name) for variant in variants]
+    if trial:
+        kernel_targets = [dict(
+            kernel_targets[0],
+            name = trial.name,
+            tags = tags + ["manual"],
+        )]
     for target in kernel_targets:
         release_args = []
         if kernel_release:
@@ -1099,7 +1133,11 @@ def qemu_test(
                 "DCFS_PRESSURE_PROBE": own_rootpath("//test/qemu:pressure_probe_of_a_test"),
             }, **dict(block_size_env, **env)),
             size = size,
-            timeout = guest_timeout(target["name"], target["base"], tables),
+            timeout = "eternal" if trial else guest_timeout(
+                target["name"],
+                target["base"],
+                tables,
+            ),
             # uml_only: no platform runs the QEMU target, so a by-name run
             # fails at once ("incompatible") and a wildcard skips it; the UML
             # guest below keeps the caller's constraints.
