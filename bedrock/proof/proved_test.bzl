@@ -87,7 +87,7 @@ def planted(name, check, src, old, new, library = None):
     `old` is replaced by `new` in the file `src`, and then the check of that
     text has to fail: `check` is as crux names it, "a == b" for EXPECT_EQ(a, b),
     "a" for EXPECT_TRUE(a) and "!a" for EXPECT_FALSE(a). An `old` that is not in
-    the file plants nothing, and the test is red.
+    the file or no longer matches fails the planted source build.
 
     `library` is the cc_library of a .cc. A header has none: the test must
     include it, by the path that is `src` in its package, and before any other
