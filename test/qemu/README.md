@@ -89,6 +89,17 @@ fourth field is for ext4 alone.
   `/dev/dcfs-scsi/sd<letter>`. All of them share one controller, and so one of the
   machine's few virtio-mmio slots.
 
+### Idle QEMU guests
+
+A project may add `(wall_seconds, idle_seconds)` to the end of a guest
+limit row, using the real-clock `GUEST-TIMES` observation from one guest.
+The idle field is idle plus I/O wait. Set `refuse_idle_qemu = True` on the
+project's `guest_tables` to refuse an eligible QEMU target if that guest
+waited at least 10 seconds and at least 75 percent of its test wall time.
+The target's own row supplies the observation. Existing rows still set
+timeouts, and new test logs have no effect on the load-time decision.
+Set `keep_qemu_reason` to a reason when the test requires QEMU.
+
 ### What it reports
 
 - `HANG-SUSPECTED` instead of `FAIL`: the time limit ended a guest that had printed

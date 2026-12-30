@@ -30,11 +30,15 @@ headroom even at an hour. It is a list that only shrinks
 (test/qemu/guest_limits_unmeasured.txt, which //tools:repo_shape_test keeps
 equal to it): a test leaves it by getting an entry of GUEST_LIMITS.
 
+A row may add (guest wall s, guest idle s) from one real-clock guest
+sample as its seventh field. The observation is separate from the host
+durations used to choose the timeout.
+
 A healthy test that times out is raised here with its new observation, never
 retried. A test in neither is refused at load (guest_limit_refusal).
 """
 
-load("//test/qemu:refusals.bzl", "guest_limit_refusal")
+load("//test/qemu:refusals.bzl", "guest_idle_refusal", "guest_limit_refusal")
 
 GUEST_LIMITS = {
     "//examples/no_daemon:filesystem_test_btrfs": ("short", 5, 4.08, 6.1, "2026-12-27", "plain"),
@@ -193,3 +197,26 @@ def guest_timeout(name, base = None, tables = None):
     if refusal:
         fail(refusal)
     return guest_class(label, measured)
+
+def enforce_guest_idle(
+        name,
+        tables,
+        one_guest,
+        time_travel,
+        uml_problem,
+        reason):
+    """Applies the opt-in check to the QEMU target's exact measured row."""
+    label = "//%s:%s" % (native.package_name(), name)
+    enabled = tables != None and getattr(tables, "refuse_idle_qemu", False)
+    row = tables.limits.get(label) if enabled else None
+    refusal = guest_idle_refusal(
+        label,
+        row,
+        enabled,
+        one_guest,
+        time_travel,
+        uml_problem,
+        reason,
+    )
+    if refusal:
+        fail(refusal)

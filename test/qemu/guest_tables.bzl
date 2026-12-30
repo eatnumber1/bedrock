@@ -6,7 +6,13 @@ This one's own tests need not: they have their rows in guest_limits.bzl and
 kernel_variants.bzl. A label is written "//package:name", in any repository.
 """
 
-def guest_tables(limits = {}, unmeasured = [], push = {}, not_on = {}, needs = None):
+def guest_tables(
+        limits = {},
+        unmeasured = [],
+        push = {},
+        not_on = {},
+        needs = None,
+        refuse_idle_qemu = False):
     """The tables of the guest tests of a repository.
 
     Args:
@@ -21,6 +27,8 @@ def guest_tables(limits = {}, unmeasured = [], push = {}, not_on = {}, needs = N
         needs: the label of the file that says what each test needs of its
             environment, rows as those of test_needs.txt, which the runner of
             a `_uml` target reads; None for this repository's.
+        refuse_idle_qemu: whether to enforce the measured idle threshold
+            for QEMU tests in this table (test/qemu/README.md).
 
     Returns:
         The struct, for `tables`.
@@ -31,4 +39,5 @@ def guest_tables(limits = {}, unmeasured = [], push = {}, not_on = {}, needs = N
         push = push,
         not_on = not_on,
         needs = needs,
+        refuse_idle_qemu = refuse_idle_qemu,
     )
