@@ -21,8 +21,8 @@ What bedrock is, how to test it and how a change is submitted are in
 that needs one does not hold, and this does:
 
 - Landing: an agent pushes only branches of its own, and never by force over
-  another's work. After the one review of a code change, below, an agent puts
-  the label `submit` on the pull request, and Mergify's merge queue submits it
+  another's work. After the one review of a code change, below, an agent asks
+  Mergify's API to queue the pull request, and Mergify's merge queue submits it
   ([README.md](/README.md#submitting-a-change)).
 - Tests before landing: the queue submits a pull request only if its check
   `//:presubmit` passes on top of `main`.
