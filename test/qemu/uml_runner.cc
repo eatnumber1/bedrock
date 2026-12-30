@@ -80,6 +80,7 @@
 #include "test/qemu/uml_mconsole.h"
 #include "test/qemu/uml_start.h"
 #include "test/qemu/uml_verdict.h"
+#include "test/qemu/workload_seed.h"
 
 namespace {
 
@@ -144,6 +145,7 @@ struct Options {
   std::string kernel, initramfs, e2e_script, rootfs, append;
   // GuestFilterWord of TESTBRIDGE_TEST_ONLY (`bazel test --test_filter`).
   std::string filter_word;
+  std::string workload_seed_word;
   // --limit: the guest's limit in seconds, "" for Bazel's (SetLimit).
   std::string limit_text;
   // The limit, and when it passes (a reading of CLOCK_MONOTONIC as a
@@ -909,6 +911,9 @@ std::vector<std::string> KernelCommand(const Options &options,
       options.e2e_script, rootfs_letter, options.append, options.filter_word);
   command.insert(command.end(), kernel_words.begin(), kernel_words.end());
   command.insert(command.end(), guest_words.begin(), guest_words.end());
+  if (!options.workload_seed_word.empty()) {
+    command.push_back(options.workload_seed_word);
+  }
   if (!options.mkfs_xfs_options.empty()) {
     command.push_back(absl::StrCat("dcfs_xfs_mkfs=", options.mkfs_xfs_options));
   }
@@ -1343,6 +1348,15 @@ int main(int argc, char **argv, char **envp) {
     return 2;
   }
   options.filter_word = *filter_word;
+  if (std::optional<std::string> seed = get("DCFS_SEED"); seed.has_value()) {
+    absl::StatusOr<std::string> workload_seed_word =
+        dcfs::WorkloadSeedWord(*seed);
+    if (!workload_seed_word.ok()) {
+      Fail(workload_seed_word.status().ToString());
+      return 2;
+    }
+    options.workload_seed_word = *std::move(workload_seed_word);
+  }
   if (!SetLimit(&options, get("TEST_TIMEOUT").value_or(""))) return 2;
   options.expect_deadlock = get("DCFS_EXPECT_DEADLOCK").has_value();
   options.coverage_dir = get("COVERAGE_DIR").value_or("");

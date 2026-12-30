@@ -144,6 +144,30 @@ TEST_F(UmlRunnerFilterTest, ATestFilterTheKernelLineCannotCarryIsRefused) {
   EXPECT_EQ(KernelArguments(), "") << "the kernel was started";
 }
 
+// No proof: tried modeling the command line in Crux, which cannot run
+// uml_runner and inspect the arguments passed to the kernel process.
+TEST_F(UmlRunnerFilterTest, AWorkloadSeedReachesTheGuest) {
+  Outcome plain = Run("");
+  EXPECT_TRUE(absl::StrContains(KernelArguments(), "dcfs_accel=uml"))
+      << plain.output;
+  EXPECT_FALSE(absl::StrContains(KernelArguments(), "workload_seed="));
+
+  extra_environment_.emplace_back("DCFS_SEED", "42");
+  ASSERT_TRUE(WriteStringToFile(Path("qemu_args"), "").ok());
+  Outcome seeded = Run("");
+  EXPECT_TRUE(absl::StrContains(KernelArguments(), "\nworkload_seed=42\n"))
+      << seeded.output;
+  EXPECT_FALSE(absl::StrContains(KernelArguments(), "dcfs_seed="));
+
+  extra_environment_.back().second = "4x2";
+  ASSERT_TRUE(WriteStringToFile(Path("qemu_args"), "").ok());
+  Outcome invalid = Run("");
+  EXPECT_EQ(invalid.exit_code, 2) << invalid.output;
+  EXPECT_TRUE(absl::StrContains(invalid.output, "DCFS_SEED='4x2'"))
+      << invalid.output;
+  EXPECT_EQ(KernelArguments(), "") << "the kernel was started";
+}
+
 // A guest that found its own deadlock (guest/deadlock.h) ends before its MEM
 // and exit lines: the verdict says what the deadlock is, and the test that
 // meant to deadlock (DCFS_EXPECT_DEADLOCK) passes on it, and on nothing else.

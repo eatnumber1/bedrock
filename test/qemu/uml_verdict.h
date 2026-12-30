@@ -357,7 +357,7 @@ bool UmlNoisyRequested(
     absl::FunctionRef<std::optional<std::string>(std::string_view)> get);
 
 // "" when none of the environment knobs that run_qemu turns into guest
-// behaviour (DCFS_SEED, DCFS_FORCE_CPUS, DCFS_MEM, DCFS_WALFRAMES) is set,
+// behaviour (DCFS_FORCE_CPUS, DCFS_MEM, DCFS_WALFRAMES) is set,
 // else the one that is: this runner does not honour them. DCFS_NOISY is
 // honoured (UmlNoisyRequested). `get` is getenv.
 std::string UnsupportedKnob(
