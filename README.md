@@ -614,6 +614,10 @@ many it left out. A proof that needs more than 30 seconds is not compared, and
 one that needs them only with a mistake is taken as not finding it. One test
 file of dircachefs took about three minutes.
 
+A mistake that crashes a test can look to BuildBuddy like a failure of its
+machine, and Bazel then stops all other runs. The program runs them again, and
+leaves that mistake out for that test.
+
 A mistake is a small change of the text: a condition that is always true, a
 statement or a turn of a loop that is left out, a number that is one more, an
 empty string (`switched_mistakes.h` has the kinds). It does not think of every
