@@ -5,20 +5,34 @@ load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 def _plant_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".cc")
-    ctx.actions.expand_template(
-        template = ctx.file.src,
-        output = out,
-        substitutions = ctx.attr.substitutions,
+    args = ctx.actions.args()
+    args.add(ctx.label)
+    args.add(ctx.file.src)
+    args.add(out)
+    for old, new in ctx.attr.substitutions.items():
+        args.add(old)
+        args.add(new)
+    ctx.actions.run(
+        executable = ctx.executable._planter,
+        arguments = [args],
+        inputs = [ctx.file.src],
+        outputs = [out],
+        mnemonic = "PlantSource",
     )
     return [DefaultInfo(files = depset([out]))]
 
-# `src` with each key of `substitutions` replaced by its value. A key that is
-# not in `src` plants nothing, and the canary of it is red.
+# Replace every occurrence of each key, as expand_template did. Every key
+# must occur in the original source and still match when applied.
 plant_source = rule(
     implementation = _plant_impl,
     attrs = {
         "src": attr.label(allow_single_file = True),
         "substitutions": attr.string_dict(),
+        "_planter": attr.label(
+            default = "//bedrock/proof:plant_source_tool",
+            executable = True,
+            cfg = "exec",
+        ),
     },
 )
 

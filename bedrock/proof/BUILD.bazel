@@ -26,6 +26,39 @@ load(":verdict_test.bzl", "verdict_test")
 
 package(default_testonly = True)
 
+cc_binary(
+    name = "plant_source_tool",
+    srcs = ["plant_source_tool_main.cc"],
+    features = STATIC_PROGRAM,
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "plant_source_tool_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["plant_source_tool_test.cc"],
+    data = [":plant_source_tool"],
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The symbols that proof_only/stubs.cc replaces.
 exports_files(
     ["stubs_replaced_names.txt"],
