@@ -677,7 +677,9 @@ absl::Status Runner::IsRead(const Machine &machine,
                             const std::string &callee) const {
   const auto &unread = program_.ModuleOf(machine.version).unread;
   auto found = unread.find(callee);
-  if (found == unread.end()) return absl::OkStatus();
+  if (found == unread.end() || program_.spec().trusted.contains(callee)) {
+    return absl::OkStatus();
+  }
   return UnimplementedErrorBuilder()
          << Place(machine) << " calls " << callee
          << ", which can't be read: " << found->second;
@@ -1854,8 +1856,15 @@ void Runner::Begin(Machine &machine, const std::string &name) {
     return;
   }
   int life = ++machine.lives[LocalName(depth, name)];
-  found->second.content = terms_.AnyMemory(
-      absl::StrCat(kUndefined, " ", LocalName(depth, name), "#", life));
+  found->second.content = UnsetMemory(LocalName(depth, name), life);
+}
+
+TermRef Runner::UnsetMemory(std::string_view variable, int life) {
+  TermRef memory =
+      terms_.AnyMemory(absl::StrCat(kUndefined, " ", variable, "#", life));
+  // An address of something is not what nothing has set.
+  if (HasProperties()) terms_.KnowsOnly(memory, {});
+  return memory;
 }
 
 void Runner::Renew(Machine &machine, const std::string &name) {
@@ -1863,11 +1872,10 @@ void Runner::Renew(Machine &machine, const std::string &name) {
   TermRef address = frame.registers.at(name);
   int life = ++machine.lives[address->name];
   machine.gone.erase(address);
-  machine.memory = terms_.Copy(
-      machine.memory, address,
-      terms_.AnyMemory(absl::StrCat(kUndefined, " ", address->name, "#", life)),
-      terms_.Constant(kAddress, 0),
-      terms_.Constant(kAddress, SizeOf(frame.pointees.at(name))));
+  machine.memory =
+      terms_.Copy(machine.memory, address, UnsetMemory(address->name, life),
+                  terms_.Constant(kAddress, 0),
+                  terms_.Constant(kAddress, SizeOf(frame.pointees.at(name))));
 }
 
 void Runner::End(Machine &machine, const std::string &name) {
@@ -2607,16 +2615,25 @@ absl::Status Runner::GoBack(Machine &machine, Path &path,
 absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
                           const Event &event, const Instruction &call) {
   Frame inner = {.function = &callee};
+  bool is_there = absl::c_any_of(machine.frames, [&](const Frame &frame) {
+    return frame.function == &callee;
+  });
+  if (is_there) {
+    return UnimplementedErrorBuilder() << Place(machine) << ": " << callee.name
+                                       << " followed into, which calls itself";
+  }
   if (event.arguments.size() != callee.parameters.size()) {
     return UnimplementedErrorBuilder()
-           << callee.name << " followed into, which names not all it is given";
+           << Place(machine) << ": " << callee.name
+           << " followed into, which names not all it is given";
   }
   for (const Value &parameter : callee.parameters) {
     if (absl::c_any_of(parameter.promises, [](const std::string &promise) {
           return promise.starts_with("byval");
         })) {
       return UnimplementedErrorBuilder()
-             << callee.name << " followed into, which is given a copy";
+             << Place(machine) << ": " << callee.name
+             << " followed into, which is given a copy";
     }
   }
   RETURN_IF_ERROR(PromisedOfCall(machine, path, event, callee.attributes));

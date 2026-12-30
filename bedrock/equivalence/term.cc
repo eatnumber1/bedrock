@@ -6,10 +6,12 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -65,6 +67,19 @@ bool IsLess(Op op, const Term &a, const Term &b) {
   return SignedBits(a.value, a.width) < SignedBits(b.value, b.width);
 }
 
+// What a division with signs, or its rest, makes of two numbers.
+bool ComputeSigned(Op op, int width, uint64_t a, uint64_t b, uint64_t &result) {
+  bool is_division = op == Op::kSignedDivide;
+  int64_t by = SignedBits(b, width);
+  bool overflows = by == -1 && a == uint64_t{1} << (width - 1);
+  if ((!is_division && op != Op::kSignedRemainder) || by == 0 || overflows) {
+    return false;
+  }
+  int64_t of = SignedBits(a, width);
+  result = static_cast<uint64_t>(is_division ? of / by : of % by);
+  return true;
+}
+
 // What `op` makes of two numbers, if that is defined.
 bool Compute(Op op, int width, uint64_t a, uint64_t b, uint64_t &result) {
   if (op == Op::kMultiply) {
@@ -93,7 +108,8 @@ bool Compute(Op op, int width, uint64_t a, uint64_t b, uint64_t &result) {
     result = a ^ b;
     return true;
   }
-  return ComputeShift(op, width, a, b, result);
+  return ComputeShift(op, width, a, b, result) ||
+         ComputeSigned(op, width, a, b, result);
 }
 
 // The number and the values of it where `term`, a wider bit, is one, if it is
@@ -396,6 +412,27 @@ const Term *absl_nullable Terms::Masked(TermRef a, TermRef b) {
   return nullptr;
 }
 
+const Term *absl_nullable Terms::SideBySide(TermRef a, TermRef b) {
+  for (auto [low, sum] : {std::pair(a, b), std::pair(b, a)}) {
+    if (low->op != Op::kZeroExtend || sum->op != Op::kLinear ||
+        sum->value != 0 || sum->arguments.size() != 1 ||
+        sum->arguments[0]->op != Op::kZeroExtend) {
+      continue;
+    }
+    std::array parts = {low->arguments[0], sum->arguments[0]->arguments[0]};
+    if (parts[0]->width + parts[1]->width <= low->width &&
+        sum->coefficients[0] == uint64_t{1} << parts[0]->width) {
+      return ZeroExtend(Concat(parts), low->width);
+    }
+  }
+  return nullptr;
+}
+
+const Term *absl_nullable Terms::Joined(Op op, TermRef a, TermRef b) {
+  if (op == Op::kAnd) return Masked(a, b);
+  return op == Op::kOr ? SideBySide(a, b) : nullptr;
+}
+
 TermRef Terms::Binary(Op op, TermRef a, TermRef b) {
   int width = a->width;
   if (width > kAddress) {
@@ -440,9 +477,7 @@ TermRef Terms::Binary(Op op, TermRef a, TermRef b) {
     if (op == Op::kAnd || op == Op::kOr) return a;
     if (op == Op::kXor) return Constant(width, 0);
   }
-  if (op == Op::kAnd) {
-    if (const Term *masked = Masked(a, b)) return masked;
-  }
+  if (const Term *joined = Joined(op, a, b)) return joined;
   // Of two narrow numbers it is narrow, too.
   bool is_bitwise = op == Op::kAnd || op == Op::kOr || op == Op::kXor;
   if (is_bitwise && a->op == Op::kZeroExtend) {
@@ -736,6 +771,28 @@ TermRef Terms::LowBitsOfSum(TermRef sum, int width) {
   return Linear(width, constant, std::move(parts));
 }
 
+const Term *absl_nullable Terms::ExtractOfInner(TermRef a, int first_bit,
+                                                int width) {
+  if (a->op == Op::kShiftRight && IsConstant(a->arguments[1])) {
+    uint64_t by = a->arguments[1]->value;
+    if (std::cmp_greater(by, a->width - width - first_bit)) return nullptr;
+    return Extract(a->arguments[0], static_cast<int>(by) + first_bit, width);
+  }
+  if (a->op != Op::kZeroExtend && a->op != Op::kSignExtend) return nullptr;
+  TermRef inner = a->arguments[0];
+  if (first_bit + width <= inner->width) {
+    return Extract(inner, first_bit, width);
+  }
+  if (first_bit == 0) {
+    return a->op == Op::kZeroExtend ? ZeroExtend(inner, width)
+                                    : SignExtend(inner, width);
+  }
+  if (a->op == Op::kZeroExtend && first_bit >= inner->width) {
+    return Constant(width, 0);
+  }
+  return nullptr;
+}
+
 TermRef Terms::Extract(TermRef a, int first_bit, int width) {
   if (first_bit == 0 && a->width == width) return a;
   if (IsConstant(a)) return Constant(width, a->value >> first_bit);
@@ -744,18 +801,8 @@ TermRef Terms::Extract(TermRef a, int first_bit, int width) {
                    width);
   }
   if (a->op == Op::kConcat) return ExtractOfParts(a, first_bit, width);
-  if (a->op == Op::kZeroExtend || a->op == Op::kSignExtend) {
-    TermRef inner = a->arguments[0];
-    if (first_bit + width <= inner->width) {
-      return Extract(inner, first_bit, width);
-    }
-    if (first_bit == 0) {
-      return a->op == Op::kZeroExtend ? ZeroExtend(inner, width)
-                                      : SignExtend(inner, width);
-    }
-    if (a->op == Op::kZeroExtend && first_bit >= inner->width) {
-      return Constant(width, 0);
-    }
+  if (const Term *of_inner = ExtractOfInner(a, first_bit, width)) {
+    return of_inner;
   }
   // The low bits of a sum are those of the low bits.
   if (first_bit == 0 && a->op == Op::kLinear) return LowBitsOfSum(a, width);
@@ -775,6 +822,54 @@ void Terms::Begin(uint64_t depth) {
   begun_ = terms_.size();
   depth_ = depth;
   is_older_.clear();
+}
+
+void Terms::KnowsOnly(TermRef term, const absl::btree_set<TermRef> &variables) {
+  known_to_.emplace(term, variables);
+}
+
+namespace {
+
+// What the numbers in `term` are made of. Where they were written, or read, is
+// not part of them.
+std::vector<TermRef> NumbersIn(TermRef term) {
+  if (term->op == Op::kLoad || term->op == Op::kFill) {
+    return {term->arguments[0]};
+  }
+  if (term->op == Op::kStore) {
+    return {term->arguments[0], term->arguments.back()};
+  }
+  if (term->op == Op::kCopy) {
+    return {term->arguments[0], term->arguments[kReadMemory]};
+  }
+  return term->arguments;
+}
+
+}  // namespace
+
+std::optional<absl::btree_set<TermRef>> Terms::VariablesIn(
+    std::span<const TermRef> terms) const {
+  absl::btree_set<TermRef> variables;
+  absl::flat_hash_set<TermRef> seen;
+  std::vector<TermRef> open(terms.begin(), terms.end());
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (!seen.insert(at).second || given_.contains(at) || IsConstant(at)) {
+      continue;
+    }
+    if (ExtentOf(at).has_value()) {
+      variables.insert(at);
+    } else if (auto found = known_to_.find(at); found != known_to_.end()) {
+      variables.insert(found->second.begin(), found->second.end());
+    } else if (at->op == Op::kSymbol || at->op == Op::kAnyMemory ||
+               at->op == Op::kApply) {
+      return std::nullopt;
+    } else {
+      absl::c_copy(NumbersIn(at), std::back_inserter(open));
+    }
+  }
+  return variables;
 }
 
 void Terms::Derive(TermRef address, TermRef base) {
@@ -803,6 +898,9 @@ bool Terms::IsOlder(TermRef term, TermRef variable) {
   if (IsConstant(term) || given_.contains(term)) return true;
   if (term == variable) return false;
   if (ExtentOf(term).has_value() || term->op == Op::kTable) return true;
+  if (auto found = known_to_.find(term); found != known_to_.end()) {
+    return !found->second.contains(variable);
+  }
   if (term->op == Op::kSymbol || term->op == Op::kAnyMemory) {
     return std::cmp_less(term->id, begun_) &&
            ExtentOf(variable).value_or(Extent{}).depth > depth_;
@@ -812,14 +910,7 @@ bool Terms::IsOlder(TermRef term, TermRef variable) {
   if (auto found = is_older_.find(key); found != is_older_.end()) {
     return found->second;
   }
-  std::vector<TermRef> parts = term->arguments;
-  if (term->op == Op::kLoad || term->op == Op::kFill) {
-    parts = {term->arguments[0]};
-  } else if (term->op == Op::kStore) {
-    parts = {term->arguments[0], term->arguments.back()};
-  } else if (term->op == Op::kCopy) {
-    parts = {term->arguments[0], term->arguments[kReadMemory]};
-  }
+  std::vector<TermRef> parts = NumbersIn(term);
   // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as terms are in terms.
   bool is_older = absl::c_all_of(
       parts, [&](TermRef part) { return IsOlder(part, variable); });
@@ -874,6 +965,17 @@ std::optional<uint64_t> LengthOf(TermRef memory) {
 
 }  // namespace
 
+// NOLINTNEXTLINE(misc-no-recursion): each half is smaller.
+TermRef Terms::LoadHalves(TermRef memory, TermRef address, int width) {
+  if (!std::has_single_bit(static_cast<unsigned>(width))) {
+    return Make(Op::kLoad, width, {memory, address});
+  }
+  int half = width / 2;
+  TermRef second = Within(address, static_cast<uint64_t>(half / kByte));
+  std::array halves = {Load(memory, address, half), Load(memory, second, half)};
+  return Concat(halves);
+}
+
 // NOLINTNEXTLINE(misc-no-recursion): it goes back by a store each time.
 TermRef Terms::Load(TermRef memory, TermRef address, int width) {
   bool is_bytes = CellOf(memory) == 0;
@@ -896,11 +998,13 @@ TermRef Terms::Load(TermRef memory, TermRef address, int width) {
     if (!IsConstant(distance)) break;
     if (distance->value >= length) {
       // It ends before, or goes on into what was written.
-      if (0 - distance->value < size) break;
+      if (0 - distance->value < size) return LoadHalves(memory, address, width);
       memory = memory->arguments[0];
       continue;
     }
-    if (distance->value + size > length) break;
+    if (distance->value + size > length) {
+      return LoadHalves(memory, address, width);
+    }
     if (memory->op == Op::kCopy) {
       TermRef from = memory->arguments[kReadAddress];
       address = Add(from, distance);
@@ -1174,11 +1278,73 @@ class SmtWriter {
       WriteApply(term);
       return;
     }
+    if (WriteDivision(term)) return;
     std::string sort = term->width == 0
                            ? MemorySort(CellOf(term))
                            : absl::StrCat("(_ BitVec ", term->width, ")");
     absl::StrAppendFormat(&out_, "(define-fun t%d () %s %s)\n", term->id, sort,
                           Body(term));
+  }
+
+  // Writes a division by a number as what it means, and says whether it did:
+  // `a` is `quotient` * `b` + `rest`, in so many bits that nothing wraps, and
+  // the rest is less than `b`, with the sign of `a`. No other two are so. The
+  // solver looks at a division of its own bit by bit, and rarely finds that.
+  // By a power of 2 it only drops bits, so that is left to it, as is 0.
+  bool WriteDivision(TermRef term) {
+    bool is_signed =
+        term->op == Op::kSignedDivide || term->op == Op::kSignedRemainder;
+    bool is_quotient =
+        term->op == Op::kSignedDivide || term->op == Op::kUnsignedDivide;
+    if (!is_signed && !is_quotient && term->op != Op::kUnsignedRemainder) {
+      return false;
+    }
+    TermRef by = term->arguments[1];
+    int width = term->width;
+    // A signed one is not less than 0 then.
+    uint64_t most = MostOf(is_signed ? width - 1 : width);
+    if (!IsConstant(by) || by->value > most) return false;
+    bool is_0_or_power = (by->value & (by->value - 1)) == 0;
+    if (is_0_or_power) return false;
+    TermRef divided = term->arguments[0];
+    auto [found, is_new] = divisions_.try_emplace(
+        std::tuple(divided, by->value, is_signed), term->id);
+    std::string quotient = absl::StrCat("q", found->second);
+    std::string rest = absl::StrCat("r", found->second);
+    if (is_new) {
+      SayDivision(Name(divided), by, is_signed, quotient, rest);
+    }
+    absl::StrAppendFormat(&out_, "(define-fun t%d () (_ BitVec %d) %s)\n",
+                          term->id, width, is_quotient ? quotient : rest);
+    return true;
+  }
+
+  void SayDivision(std::string_view a, TermRef by, bool is_signed,
+                   std::string_view quotient, std::string_view rest) {
+    int width = by->width;
+    int more = std::bit_width(by->value) + 1;
+    auto wide = [&](std::string_view number) {
+      return absl::StrFormat("((_ %s_extend %d) %s)",
+                             is_signed ? "sign" : "zero", more, number);
+    };
+    absl::StrAppendFormat(&out_,
+                          "(declare-const %s (_ BitVec %d))\n"
+                          "(declare-const %s (_ BitVec %d))\n"
+                          "(assert (= %s (bvadd (bvmul %s %s) %s)))\n",
+                          quotient, width, rest, width, wide(a), wide(quotient),
+                          Number(width + more, by->value), wide(rest));
+    std::string b = Name(by);
+    if (!is_signed) {
+      absl::StrAppendFormat(&out_, "(assert (bvult %s %s))\n", rest, b);
+      return;
+    }
+    std::string zero = Number(width, 0);
+    // Negated, the least number stays as it is, and is large without a sign.
+    absl::StrAppendFormat(&out_,
+                          "(assert (ite (bvslt %s %s) "
+                          "(and (bvsle %s %s) (bvult (bvneg %s) %s)) "
+                          "(and (bvsge %s %s) (bvslt %s %s))))\n",
+                          a, zero, rest, zero, rest, b, rest, zero, rest, b);
   }
 
   // A function of the solver has the name and the widths, and is any one.
@@ -1348,6 +1514,8 @@ class SmtWriter {
   absl::flat_hash_set<TermRef> done_;
   std::vector<TermRef> variables_;  // of the stack
   absl::flat_hash_map<std::string, size_t> functions_;
+  // By what is divided, by what, and whether both are signed: the first term.
+  absl::flat_hash_map<std::tuple<TermRef, uint64_t, bool>, int> divisions_;
 };
 
 }  // namespace

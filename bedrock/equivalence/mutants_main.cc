@@ -56,8 +56,8 @@ using bedrock::Spec;
 constexpr size_t kThreads = 4;
 // chosen: a change is found when the proof of the function as it is does not
 // hold for it. That proof has no more steps than this, so more would only take
-// longer to find the change.
-constexpr int kStepsOfLong = 10'000'000;
+// longer to find the change. PollMilliseconds takes 48 million at most.
+constexpr int kStepsOfLong = 60'000'000;
 
 // Asks it of a program with a change, by several threads at once.
 using Proof = absl::AnyInvocable<absl::StatusOr<Report>(const Module &) const>;
@@ -161,7 +161,8 @@ absl::Status Run(std::span<const std::string> arguments) {
   } else {
     ASSIGN_OR_RETURN(Spec spec, bedrock::ParseSpec(spec_text));
     ASSIGN_OR_RETURN(Module program,
-                     ParseWhatIsKnown(first, bedrock::RootsOf(spec)));
+                     ParseWhatIsKnown(first, bedrock::RootsOf(spec),
+                                      bedrock::TrustedOf(spec)));
     ASSIGN_OR_RETURN(found,
                      TryAll(program, only, each, [&](const Module &changed) {
                        return Prove(changed, spec, solver, options);

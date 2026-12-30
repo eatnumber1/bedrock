@@ -21,7 +21,8 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 constexpr std::string_view kLibrary =
-    "cc_library(\n    name = \"f\",\n    deps = [\"//bedrock:promise\"],\n)\n";
+    "cc_library(\n    name = \"f\",\n    hdrs = [\"f.h\"],\n"
+    "    deps = [\"//bedrock:promise\"],\n)\n";
 
 std::vector<std::string> Unproved(std::string_view text,
                                   std::string_view path = "x/BUILD.bazel") {
@@ -56,10 +57,14 @@ TEST(PromisesProvedTest, RefusesAnotherNameForIt) {
               ElementsAre(HasSubstr("x/p.bzl:1: names")));
 }
 
-TEST(PromisesProvedTest, PassesOverATestAndAnotherPromise) {
-  EXPECT_THAT(Unproved("cc_test(deps = [\"//bedrock:promise\"])\n"), IsEmpty());
+TEST(PromisesProvedTest, PassesOverWhatHasNoHeaderAndAnotherPromise) {
+  for (std::string_view rule : {"cc_test", "cc_library"}) {
+    EXPECT_THAT(
+        Unproved(absl::StrCat(rule, "(deps = [\"//bedrock:promise\"])\n")),
+        IsEmpty());
+  }
   constexpr std::string_view kShort =
-      "cc_library(name = \"a\", deps = [\":promise\"])\n";
+      "cc_library(name = \"a\", hdrs = [], deps = [\":promise\"])\n";
   EXPECT_THAT(Unproved(kShort), IsEmpty());
   EXPECT_THAT(Unproved(kShort, "bedrock/BUILD.bazel"),
               ElementsAre(HasSubstr("bedrock/BUILD.bazel:1: names")));

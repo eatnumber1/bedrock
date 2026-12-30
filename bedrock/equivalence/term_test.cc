@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <random>
 #include <span>
 #include <string>
@@ -23,6 +24,7 @@
 
 #include "absl/base/attributes.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/numeric/int128.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/match.h"
@@ -38,6 +40,7 @@ namespace {
 using ::absl_testing::IsOkAndHolds;
 using ::testing::HasSubstr;
 using ::testing::Not;
+using ::testing::Optional;
 
 // source: the widths of C's char, short, int and long on x86-64.
 constexpr int kByte = 8;
@@ -73,6 +76,10 @@ uint64_t Reference(Op op, int width, uint64_t a, uint64_t b) {
       return a / b;
     case Op::kUnsignedRemainder:
       return a % b;
+    case Op::kSignedDivide:
+      return Bits(static_cast<uint64_t>(signed_a / signed_b), width);
+    case Op::kSignedRemainder:
+      return Bits(static_cast<uint64_t>(signed_a % signed_b), width);
     case Op::kAnd:
       return a & b;
     case Op::kOr:
@@ -96,8 +103,6 @@ uint64_t Reference(Op op, int width, uint64_t a, uint64_t b) {
     case Op::kConstant:
     case Op::kSymbol:
     case Op::kLinear:
-    case Op::kSignedDivide:
-    case Op::kSignedRemainder:
     case Op::kChoose:
     case Op::kZeroExtend:
     case Op::kSignExtend:
@@ -307,23 +312,9 @@ class RandomTerms {
       case Kind::kRecall:
         Recall(width);
         return;
-      case Kind::kBinary: {
-        constexpr std::array kOperations = {Op::kMultiply,
-                                            Op::kAnd,
-                                            Op::kOr,
-                                            Op::kXor,
-                                            Op::kShiftLeft,
-                                            Op::kShiftRight,
-                                            Op::kArithmeticShiftRight,
-                                            Op::kUnsignedDivide,
-                                            Op::kUnsignedRemainder};
-        Op op = kOperations[Pick(kOperations.size())];
-        bool divides =
-            op == Op::kUnsignedDivide || op == Op::kUnsignedRemainder;
-        if (divides && y == 0) return;
-        Add(terms_.Binary(op, a, b), Reference(op, width, x, y));
+      case Kind::kBinary:
+        Operate({a, x}, {b, y});
         return;
-      }
       case Kind::kJoin:
         Join({a, x}, {b, y});
         return;
@@ -393,6 +384,32 @@ class RandomTerms {
           Pick(2) == 0 ? Pick(all_.size()) : all_.size() - 1 - Pick(recent);
       if (all_[i].first->width == width) return all_[i];
     }
+  }
+
+  void Operate(std::pair<TermRef, uint64_t> left,
+               std::pair<TermRef, uint64_t> right) {
+    auto [a, x] = left;
+    auto [b, y] = right;
+    int width = a->width;
+    constexpr std::array kOperations = {Op::kMultiply,
+                                        Op::kAnd,
+                                        Op::kOr,
+                                        Op::kXor,
+                                        Op::kShiftLeft,
+                                        Op::kShiftRight,
+                                        Op::kArithmeticShiftRight,
+                                        Op::kUnsignedDivide,
+                                        Op::kUnsignedRemainder,
+                                        Op::kSignedDivide,
+                                        Op::kSignedRemainder};
+    Op op = kOperations[Pick(kOperations.size())];
+    bool has_sign = op == Op::kSignedDivide || op == Op::kSignedRemainder;
+    bool divides =
+        has_sign || op == Op::kUnsignedDivide || op == Op::kUnsignedRemainder;
+    if (divides && y == 0) return;
+    // The least number by minus one is undefined.
+    if (has_sign && SignedBits(y, width) == -1) return;
+    Add(terms_.Binary(op, a, b), Reference(op, width, x, y));
   }
 
   void Join(std::pair<TermRef, uint64_t> low,
@@ -570,6 +587,7 @@ class FormsTest : public testing::Test {
   TermRef y_ = terms_.Symbol(kInt, "y");
   TermRef memory_ = terms_.AnyMemory("memory");
   TermRef at_ = terms_.Symbol(kAddress, "at");
+  TermRef x_wide_ = terms_.Symbol(kAddress, "wide");
 
   TermRef Number(uint64_t value) ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return terms_.Constant(kInt, value);
@@ -611,6 +629,74 @@ TEST_F(FormsTest, ADivisionByZeroIsLeft) {
                 Op::kSignedRemainder}) {
     EXPECT_EQ(terms_.Binary(op, Number(5), Number(0))->op, op);
   }
+}
+
+TEST_F(FormsTest, ADivisionWithSignsOfNumbersIsANumber) {
+  uint64_t least = uint64_t{1} << (kInt - 1);
+  for (Op op : {Op::kSignedDivide, Op::kSignedRemainder}) {
+    EXPECT_EQ(terms_.Binary(op, Number(least), Number(~uint64_t{0}))->op, op);
+  }
+  EXPECT_EQ(terms_.Binary(Op::kSignedDivide, Number(0 - kFar), Number(kLess)),
+            Number(0 - (kFar / kLess)));
+  EXPECT_EQ(
+      terms_.Binary(Op::kSignedRemainder, Number(0 - kFar), Number(kLess)),
+      Number(0 - (kFar % kLess)));
+  EXPECT_EQ(
+      terms_.Binary(Op::kSignedDivide, Number(kFar), Number(~uint64_t{0})),
+      Number(0 - kFar));
+}
+
+TEST_F(FormsTest, TwoHalvesAreOneNumber) {
+  TermRef low = terms_.ZeroExtend(x_, kAddress);
+  TermRef high = terms_.Binary(Op::kShiftLeft, terms_.ZeroExtend(y_, kAddress),
+                               terms_.Constant(kAddress, kInt));
+  std::array parts = {x_, y_};
+  TermRef both = terms_.Concat(parts);
+  EXPECT_EQ(terms_.Binary(Op::kOr, low, high), both);
+  EXPECT_EQ(terms_.Binary(Op::kOr, high, low), both);
+  EXPECT_EQ(terms_.Extract(terms_.Binary(Op::kShiftRight, both,
+                                         terms_.Constant(kAddress, kInt)),
+                           0, kInt),
+            y_);
+  // They would share a bit, or leave one between them.
+  for (int by : {kInt - 1, kInt + 1}) {
+    TermRef shifted =
+        terms_.Binary(Op::kShiftLeft, terms_.ZeroExtend(y_, kAddress),
+                      terms_.Constant(kAddress, static_cast<uint64_t>(by)));
+    EXPECT_EQ(terms_.Binary(Op::kOr, low, shifted)->op, Op::kOr);
+  }
+}
+
+TEST_F(FormsTest, OnlyNarrowNumbersAreOneSideBySide) {
+  constexpr int kMoreThanHalf = 40;
+  TermRef low = terms_.ZeroExtend(x_, kAddress);
+  // Bits of it are lost where it is shifted.
+  for (TermRef high :
+       {x_wide_, terms_.ZeroExtend(terms_.Extract(x_wide_, 0, kMoreThanHalf),
+                                   kAddress)}) {
+    TermRef shifted =
+        terms_.Binary(Op::kShiftLeft, high, terms_.Constant(kAddress, kInt));
+    EXPECT_EQ(terms_.Binary(Op::kOr, low, shifted)->op, Op::kOr);
+  }
+}
+
+TEST_F(FormsTest, WhatIsWrittenInHalvesIsReadWhole) {
+  TermRef after = terms_.AddConstant(at_, kIntBytes);
+  terms_.Derive(after, at_);
+  TermRef low = terms_.Store(memory_, at_, x_);
+  std::array parts = {x_, y_};
+  EXPECT_EQ(terms_.Load(terms_.Store(low, after, y_), at_, kAddress),
+            terms_.Concat(parts));
+  EXPECT_EQ(terms_.Load(terms_.Store(terms_.Store(memory_, after, y_), at_, x_),
+                        at_, kAddress),
+            terms_.Concat(parts));
+  // A width that has no halves of whole bytes is left.
+  constexpr int kThreeBytes = 24;
+  EXPECT_EQ(terms_
+                .Load(terms_.Store(memory_, at_, terms_.Extract(x_, 0, kByte)),
+                      at_, kThreeBytes)
+                ->op,
+            Op::kLoad);
 }
 
 TEST_F(FormsTest, WhatIsAsWideIsNotWidened) {
@@ -806,6 +892,40 @@ TEST_F(FormsTest, WhatIsMadeOfAnAddressMayBeOne) {
   EXPECT_TRUE(is_elsewhere(load(terms_.Copy(memory_, at_, memory_, at_, at_))));
   EXPECT_FALSE(is_elsewhere(load(terms_.Copy(memory_, at_, other, at_, at_))));
   EXPECT_FALSE(is_elsewhere(terms_.Apply(kAddress, "f", {at_})));
+}
+
+TEST_F(FormsTest, WhatACallLeavesHasOnlyTheAddressesItKnew) {
+  TermRef v = terms_.Variable("v", {.size = 1});
+  TermRef w = terms_.Variable("w", {.size = 1});
+  terms_.Give(memory_);
+  terms_.Give(at_);
+  auto variables = [&](TermRef term) {
+    std::array terms = {term};
+    return terms_.VariablesIn(terms);
+  };
+  using Variables = absl::btree_set<TermRef>;
+  TermRef few = terms_.Constant(kAddress, kFew);
+  EXPECT_THAT(variables(memory_), Optional(Variables()));
+  EXPECT_THAT(variables(terms_.Add(v, few)), Optional(Variables({v})));
+  TermRef holds_w = terms_.Store(memory_, at_, w);
+  EXPECT_THAT(variables(holds_w), Optional(Variables({w})));
+  // Where it is written says nothing of what is.
+  EXPECT_THAT(variables(terms_.Store(memory_, v, few)), Optional(Variables()));
+  EXPECT_THAT(variables(terms_.Load(holds_w, x_wide_, kAddress)),
+              Optional(Variables({w})));
+  EXPECT_THAT(variables(terms_.Copy(memory_, at_, holds_w, at_, at_)),
+              Optional(Variables({w})));
+  // Another number may be any address.
+  EXPECT_EQ(variables(x_wide_), std::nullopt);
+  EXPECT_EQ(variables(terms_.Apply(kAddress, "f", {at_})), std::nullopt);
+  TermRef left = terms_.AnyMemory("left");
+  EXPECT_EQ(variables(left), std::nullopt);
+  EXPECT_FALSE(terms_.IsElsewhere(terms_.Load(left, at_, kAddress), v));
+  TermRef told = terms_.AnyMemory("told");
+  terms_.KnowsOnly(told, {w});
+  EXPECT_THAT(variables(told), Optional(Variables({w})));
+  EXPECT_TRUE(terms_.IsElsewhere(terms_.Load(told, at_, kAddress), v));
+  EXPECT_FALSE(terms_.IsElsewhere(terms_.Load(told, at_, kAddress), w));
 }
 
 // No proof: tried none, as this makes terms of any memory, on the heap, which
@@ -1290,6 +1410,69 @@ TEST(SolverTest, WhatIsTooHardIsUnknown) {
   ASSERT_OK_AND_ASSIGN(Answer answer,
                        solver.Ask(Question(facts, goal, {}), Effort::kShort));
   EXPECT_EQ(answer, Answer::kUnknown);
+}
+
+constexpr auto kDivisions = std::to_array<std::pair<Op, Op>>(
+    {{Op::kUnsignedDivide, Op::kUnsignedRemainder},
+     {Op::kSignedDivide, Op::kSignedRemainder}});
+
+// Bit by bit it is unknown, as above.
+TEST(SolverTest, WhatADivisionMeansIsKnown) {
+  constexpr uint64_t kPart = 1000;
+  Solver solver(Z3_PATH);
+  for (auto [divide, remainder] : kDivisions) {
+    Terms terms;
+    TermRef all = terms.Symbol(kAddress, "all");
+    TermRef part = terms.Constant(kAddress, kPart);
+    TermRef sum =
+        terms.Add(terms.Multiply(terms.Binary(divide, all, part), part),
+                  terms.Binary(remainder, all, part));
+    EXPECT_THAT(
+        solver.Ask(Question({}, terms.Equal(sum, all), {}), Effort::kShort),
+        IsOkAndHolds(Answer::kHolds));
+    EXPECT_THAT(
+        solver.Ask(
+            Question({}, terms.Equal(terms.AddConstant(sum, 1), all), {}),
+            Effort::kShort),
+        IsOkAndHolds(Answer::kFails));
+  }
+}
+
+// The solver is told what a division means, not that it is one.
+TEST(SolverTest, ADivisionGivesWhatItGivesInCpp) {
+  constexpr int kWidth = 8;
+  constexpr auto kNumbers = std::to_array<uint8_t>({0, 1, 7, 127, 128, 255});
+  Terms terms;
+  Solver solver(Z3_PATH);
+  TermRef all = terms.Symbol(kWidth, "all");
+  for (uint8_t by : kNumbers) {
+    if (by == 0) continue;
+    for (uint8_t a : kNumbers) {
+      auto is = [&](Op op, int result) {
+        return terms.Equal(
+            terms.Binary(op, all, terms.Constant(kWidth, by)),
+            terms.Constant(kWidth, static_cast<uint8_t>(result)));
+      };
+      auto signed_a = static_cast<int8_t>(a);
+      auto signed_by = static_cast<int8_t>(by);
+      TermRef each = terms.Both(
+          terms.Both(is(Op::kUnsignedDivide, a / by),
+                     is(Op::kUnsignedRemainder, a % by)),
+          terms.Both(is(Op::kSignedDivide, signed_a / signed_by),
+                     is(Op::kSignedRemainder, signed_a % signed_by)));
+      std::vector<TermRef> facts = {
+          terms.Equal(all, terms.Constant(kWidth, a))};
+      auto answer_to = [&](TermRef goal) {
+        return solver.Ask(Question(facts, goal, {}), Effort::kShort);
+      };
+      EXPECT_THAT(answer_to(each), IsOkAndHolds(Answer::kHolds))
+          << static_cast<int>(a) << " by " << static_cast<int>(by);
+      // Else anything would be proven.
+      facts.push_back(each);
+      EXPECT_THAT(answer_to(terms.Bool(false)), IsOkAndHolds(Answer::kFails))
+          << static_cast<int>(a) << " by " << static_cast<int>(by);
+    }
+  }
 }
 
 TEST(SolverTest, WhatIsNoQuestionIsAnError) {

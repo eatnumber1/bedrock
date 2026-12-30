@@ -534,6 +534,25 @@ void Program::FindPointedTo() {
   }
 }
 
+absl::btree_set<std::string> Program::CalledThroughPointers(
+    Version version) const {
+  absl::btree_set<std::string> called = pointed_to_;
+  std::vector<std::string> open(called.begin(), called.end());
+  auto add_called_by = [&](const Block &block) {
+    for (const Instruction &instruction : block.instructions) {
+      if (instruction.callee.kind != Value::Kind::kGlobal) continue;
+      std::string name = OldName(version, instruction.callee.name);
+      if (called.insert(name).second) open.push_back(name);
+    }
+  };
+  while (!open.empty()) {
+    const Function *function = Known(FindFunction(version, open.back()));
+    open.pop_back();
+    for (const Block &block : function->blocks) add_called_by(block);
+  }
+  return called;
+}
+
 void Program::FindAccesses() {
   // Adds `added` to `access`, and says whether that is anything new.
   auto add = [](Access &access, const Access &added) {

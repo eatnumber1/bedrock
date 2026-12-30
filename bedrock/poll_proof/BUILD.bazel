@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # What //bedrock:poll_timeout promises, its proof, and the stand-in that the
 # promise makes for its callers' proofs.
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
-load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load(
+    "//bedrock/equivalence:equivalence.bzl",
+    "program_text",
+    "property_mutants_test",
+    "property_test",
+)
 load("//tools:style_checks.bzl", "style_findings_here")
 
 package(
@@ -19,103 +24,46 @@ cc_library(
     ],
 )
 
-cc_test(
-    name = "poll_timeout_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["poll_timeout_test.cc"],
+cc_library(
+    name = "any_timeout",
+    srcs = ["proof_only/any_timeout.cc"],
     deps = [
-        ":poll_timeout_named",
-        ":poll_timeout_one_answer_named",
         "//bedrock:poll_timeout",
-        "//bedrock/proof:promised",
-        "//bedrock/proof:proved_test",
-        "//bedrock/proof:proved_test_native",
+        "//bedrock:promise",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
     ],
 )
 
-proof(
-    name = "poll_timeout",
-    errnos = True,
-    plants = [
-        planted(
-            name = "for_ever_is_no_wait",
-            src = "//bedrock:poll_timeout.cc",
-            check = "kept",
-            library = "//bedrock:poll_timeout",
-            new = "return 0;",
-            old = "return -1;",
-        ),
-        planted(
-            name = "rounded_up",
-            src = "//bedrock:poll_timeout.cc",
-            check = "kept",
-            library = "//bedrock:poll_timeout",
-            new = "absl::ToInt64Milliseconds(timeout) + 1",
-            old = "absl::ToInt64Milliseconds(timeout)",
-        ),
-        planted(
-            name = "the_longest_is_refused",
-            src = "//bedrock:poll_timeout.cc",
-            check = "kept",
-            library = "//bedrock:poll_timeout",
-            new = "RET_CHECK_LT",
-            old = "RET_CHECK_LE",
-        ),
-    ],
-    replaced = [
-        "_ZN4absl12lts_2026081714FormatDurationENS0_8DurationE",
-    ],
-    sometimes = [
-        "answer.ok() && *answer > 0",
-        "absl::ZeroDuration() < timeout && timeout < absl::Nanoseconds(1)",
-        "!answer.ok() && timeout > absl::ZeroDuration()",
-        "!answer.ok() && timeout < absl::ZeroDuration()",
-    ],
-    source = "poll_timeout_test.cc",
-    stubs = ["//bedrock/proof:duration_text_stub"],
-    test = "PollTimeoutTest.AnswersAsPromised",
-    deps = [
-        "//bedrock:poll_timeout",
-        "//bedrock/proof:promised",
-        "@absl//absl/status:statusor",
-        "@absl//absl/time",
-        "@googletest//:gtest",
-    ],
+program_text(
+    name = "any_timeout_text",
+    dep = ":any_timeout",
 )
 
-# The promise leaves no choice.
-proof(
-    name = "poll_timeout_one_answer",
-    errnos = True,
-    plants = [planted(
-        name = "nearly_a_millisecond_too_little",
-        src = "//bedrock:poll_timeout.h",
-        check = "*other == *answer",
-        new = "timeout - whole <= absl::Milliseconds(1)",
-        old = "timeout - whole < absl::Milliseconds(1)",
-    )],
-    replaced = [
-        "_ZN4absl12lts_2026081714FormatDurationENS0_8DurationE",
+property_test(
+    name = "any_timeout_test",
+    program = ":any_timeout_text.ll",
+    spec = "proof_only/any_timeout.txt",
+)
+
+property_mutants_test(
+    name = "any_timeout_mutants_test",
+    function = "_ZN7bedrock8syscalls16PollMillisecondsEN4absl12lts_202608178DurationE",
+    not_found = [
+        # The text of the error, of which only that it is internal is known.
+        "if.else 7: the store is left out",
+        "if.else32 7: the store is left out",
+        # What clang writes for a debugger, and as hints of which way is likely.
+        "entry 35: the store is left out",
+        "if.end 23: 1 is one more",
+        "cleanup.cont 23: 1 is one more",
+        # The same is there from the check before.
+        "if.end42 0: the store is left out",
     ],
-    sometimes = [
-        "allowed && *other > 0",
-        "allowed && !other.ok()",
-    ],
-    source = "poll_timeout_test.cc",
-    stubs = ["//bedrock/proof:duration_text_stub"],
-    test = "PollTimeoutTest.IsPromisedOneAnswer",
-    deps = [
-        "//bedrock:poll_timeout",
-        "//bedrock/proof:promised",
-        "@absl//absl/status:statusor",
-        "@absl//absl/time",
-        "@googletest//:gtest",
-    ],
+    program = ":any_timeout_text.ll",
+    spec = "proof_only/any_timeout.txt",
 )
 
 style_findings_here()

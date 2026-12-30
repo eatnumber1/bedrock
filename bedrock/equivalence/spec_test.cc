@@ -115,6 +115,15 @@ TEST(ParseSpecTest, NumbersMayBeNegative) {
               ElementsAre(static_cast<uint64_t>(int64_t{-2})));
 }
 
+TEST(ParseSpecTest, OnlyAPropertyTrusts) {
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("trusted f p q\ntrusted g\n"));
+  EXPECT_THAT(spec.trusted, ElementsAre(Pair("f", ElementsAre("p", "q")),
+                                        Pair("g", ElementsAre())));
+  EXPECT_THAT(TrustedOf(spec), ElementsAre("f", "g"));
+  EXPECT_THAT(PredicatesOf(spec), ElementsAre("p", "q"));
+  EXPECT_FALSE(ParseSpecOfTwo("entry f\ntrusted g\n").ok());
+}
+
 TEST(RootsOfTest, AProofBeginsWithTheEntriesAndThePredicates) {
   constexpr std::string_view kLines =
       "requires f p\nholds g q entry\nfollows g r entry\n";
@@ -157,8 +166,9 @@ INSTANTIATE_TEST_SUITE_P(
         "differs f struct.a 1 same_in 0 unless x", "allocator struct.a",
         "allocator struct.a x 1", "releaser struct.a", "releaser struct.a x",
         "allocator struct.a 1", "allocator struct.a 1 x", "case f 0",
-        "case f x 1", "case f 0 x", "case f 0 1 2", "requires f", "follows f p",
-        "apart f"));
+        "case f x 1", "case f 0 x", "case f 0 1 2", "requires f",
+        "keeps_none f p", "follows f p", "apart f",
+        "trusted f\nfield struct.a 1"));
 
 }  // namespace
 }  // namespace bedrock

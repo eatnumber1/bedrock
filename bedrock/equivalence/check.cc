@@ -417,6 +417,20 @@ class FunctionCheck : public Oracle {
   bool AddUnsetBytes(Place &place, const Machine &machine);
   absl::Status Arrive(const Machine &before, const Machine &now,
                       const Path &path, const std::string &name);
+  // That what is trusted of the function that `event` calls holds from here on,
+  // where it has returned `result`. Whether anything goes on then.
+  absl::StatusOr<bool> Trust(const Machine &machine, Path &path,
+                             const Event &event,
+                             const Term *absl_nullable result);
+  // Goes on after the call, with that.
+  absl::Status GoOnAfter(const Event &event, const Term *absl_nullable result,
+                         Machine before, Machine now, Path path);
+  // Has a property know that `left`, which a call left, has no address of a
+  // variable that isn't in `known`.
+  void KnowsOnly(TermRef left, std::span<const TermRef> known);
+  // Any memory, as `event` leaves it in both. Gives what it was given.
+  std::vector<TermRef> LeaveAnyMemory(const Event &event, Machine &before,
+                                      Machine &now);
   absl::Status CallBoth(Machine before, const Event &old_event, Machine now,
                         Path path, const Event &event);
   // What a call leaves of the fields.
@@ -512,6 +526,13 @@ class FunctionCheck : public Oracle {
   TermRef Read(const Machine &machine,
                const Slot &slot) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   absl::StatusOr<bool> IsNever(const Path &path);
+  absl::StatusOr<Answer> AskIfNever(const Path &path);
+  // Whether the solver has numbers for the facts of `path`, which `what` is
+  // assumed in. Else that is a failure: anything would be proven of what can't
+  // be, and a contradiction that it is slow to see may be seen later on. It is
+  // none if nothing comes there, as the path `without` it tells.
+  absl::StatusOr<bool> MayBe(const Path &path, std::string_view what,
+                             const Path *absl_nullable without = nullptr);
   // Equal, or not defined in the old version, which may then have any value:
   // it is taken to have the new one's, always the same.
   absl::StatusOr<bool> SameValue(const Path &path, TermRef before, TermRef now,
@@ -1065,9 +1086,8 @@ absl::Status FunctionCheck::BothWhere(std::span<const Assumed> predicates,
   if (runner_.HasProperties() && !predicate.follows) {
     RETURN_IF_ERROR(AssumeHolds(before, *function, std::move(given), path));
     if (predicates.size() == 1) {
-      // Anything would be proven of what can't be.
-      ASSIGN_OR_RETURN(bool never, Proves(path, terms_.Bool(false)));
-      if (never) Fail(at_, "what is assumed can't all be true");
+      ASSIGN_OR_RETURN(bool may, MayBe(path, "what is assumed"));
+      if (!may) return absl::OkStatus();
     }
     return BothWhere(predicates.subspan(1), before, now, std::move(path));
   }
@@ -1483,12 +1503,30 @@ void Undefined(TermRef term, absl::flat_hash_set<TermRef> &seen,
 
 // Whether nothing goes this way. Proves gives up early on that, since it is
 // asked at many places. Where a property returns false it decides the proof.
+absl::StatusOr<Answer> FunctionCheck::AskIfNever(const Path &path) {
+  return solver_.Ask(
+      Question(path.facts, terms_.Bool(false), program_.tables()),
+      Effort::kLong);
+}
+
 absl::StatusOr<bool> FunctionCheck::IsNever(const Path &path) {
-  ASSIGN_OR_RETURN(
-      Answer answer,
-      solver_.Ask(Question(path.facts, terms_.Bool(false), program_.tables()),
-                  Effort::kLong));
+  ASSIGN_OR_RETURN(Answer answer, AskIfNever(path));
   return answer == Answer::kHolds;
+}
+
+absl::StatusOr<bool> FunctionCheck::MayBe(const Path &path,
+                                          std::string_view what,
+                                          const Path *absl_nullable without) {
+  ASSIGN_OR_RETURN(Answer answer, AskIfNever(path));
+  if (answer == Answer::kFails) return true;
+  if (without != nullptr) {
+    ASSIGN_OR_RETURN(bool never_comes, IsNever(*without));
+    if (never_comes) return false;
+  }
+  Fail(at_, absl::StrCat(what, answer == Answer::kHolds
+                                   ? " can't all be true"
+                                   : " is not known to be possible"));
+  return false;
 }
 
 absl::StatusOr<bool> FunctionCheck::SameValue(
@@ -2063,9 +2101,10 @@ absl::Status FunctionCheck::Meet(const Machine &before, const Event &old_event,
 
 absl::Status FunctionCheck::KnowsWhatIsCalled(const std::string &callee,
                                               std::string_view place) const {
-  if (program_.fields().empty()) return absl::OkStatus();
-  for (const std::string &name : program_.pointed_to()) {
-    const auto &unread = program_.ModuleOf(kBefore).unread;
+  // Of a program that is compared all is read.
+  const auto &unread = program_.ModuleOf(kBefore).unread;
+  if (program_.fields().empty() || unread.empty()) return absl::OkStatus();
+  for (const std::string &name : program_.CalledThroughPointers(kBefore)) {
     auto found = unread.find(name);
     if (found == unread.end()) continue;
     return UnimplementedErrorBuilder()
@@ -2146,6 +2185,59 @@ absl::StatusOr<TermRef> FunctionCheck::GivenBy(
   return size;
 }
 
+absl::StatusOr<bool> FunctionCheck::Trust(const Machine &machine, Path &path,
+                                          const Event &event,
+                                          const Term *absl_nullable result) {
+  auto trusted = program_.spec().trusted.find(event.callee);
+  if (trusted == program_.spec().trusted.end()) return true;
+  std::vector<TermRef> given = event.arguments;
+  if (result != nullptr) given.push_back(result);
+  Path without = path;
+  for (const std::string &name : trusted->second) {
+    ASSIGN_OR_RETURN(const Function *predicate, FindPredicate(name));
+    bool fits =
+        absl::c_equal(given, predicate->parameters,
+                      [](TermRef value, const Value &parameter) {
+                        return value->width == WidthOf(Known(parameter.type));
+                      });
+    if (!fits) {
+      return InvalidArgumentErrorBuilder()
+             << name << " takes other than what " << event.callee
+             << " is given and returns";
+    }
+    RETURN_IF_ERROR(AssumeHolds(machine, *predicate, given, path));
+  }
+  if (trusted->second.empty()) return true;
+  return MayBe(path, absl::StrCat("what is trusted of ", event.callee),
+               &without);
+}
+
+absl::Status FunctionCheck::GoOnAfter(const Event &event,
+                                      const Term *absl_nullable result,
+                                      Machine before, Machine now, Path path) {
+  ASSIGN_OR_RETURN(bool goes_on, Trust(before, path, event, result));
+  if (!goes_on) return absl::OkStatus();
+  return Both(std::move(before), std::move(now), std::move(path));
+}
+
+void FunctionCheck::KnowsOnly(TermRef left, std::span<const TermRef> known) {
+  if (!runner_.HasProperties()) return;
+  std::optional<absl::btree_set<TermRef>> variables = terms_.VariablesIn(known);
+  if (variables.has_value()) terms_.KnowsOnly(left, *variables);
+}
+
+std::vector<TermRef> FunctionCheck::LeaveAnyMemory(const Event &event,
+                                                   Machine &before,
+                                                   Machine &now) {
+  std::vector<TermRef> given = {before.memory};
+  size_t kept = 1;  // of what is given: what is in the memory
+  given.insert(given.end(), event.arguments.begin(), event.arguments.end());
+  if (!program_.spec().keeps_none.contains(event.callee)) kept = given.size();
+  before.memory = now.memory = terms_.FreshMemory("memory");
+  KnowsOnly(before.memory, std::span(given).first(kept));
+  return given;
+}
+
 absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
                                      Machine now, Path path,
                                      const Event &event) {
@@ -2219,7 +2311,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
   const Access *access = program_.FindAccess(kBefore, event.callee);
   if (access == nullptr || access->goes_outside) Runner::Forget(path);
   // The callee may do anything, but both versions of it do the same.
-  before.memory = now.memory = terms_.FreshMemory("memory");
+  std::vector<TermRef> given = LeaveAnyMemory(event, before, now);
   auto go_on = [&](Path next_path,
                    const Term *absl_nullable result) -> absl::Status {
     Machine next_before = before;
@@ -2256,8 +2348,8 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
       }
       next_path.allocated.emplace_back(result, size);
     }
-    return Both(std::move(next_before), std::move(next_now),
-                std::move(next_path));
+    return GoOnAfter(event, result, std::move(next_before), std::move(next_now),
+                     std::move(next_path));
   };
   if (event.type->kind == Type::Kind::kVoid) {
     if (event.allocator != nullptr) {
@@ -2266,6 +2358,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
     return go_on(std::move(path), nullptr);
   }
   TermRef result = terms_.FreshSymbol(WidthOf(Known(event.type)), callee);
+  KnowsOnly(result, given);
   if (event.allocator == nullptr) return go_on(std::move(path), result);
   TermRef zero = terms_.Constant(kAddress, 0);
   TermRef failed = terms_.Equal(result, zero);
@@ -2671,6 +2764,18 @@ absl::Status DoAll(
 
 }  // namespace
 
+namespace {
+
+bool IsAsked(const Spec &spec, const CompareOptions &options,
+             const std::string &name) {
+  if (options.only.has_value()) return name == *options.only;
+  // A property follows into what it calls by name. The report has a call
+  // through a pointer as assumed, whatever has an address.
+  return spec.proved.empty() || absl::c_linear_search(spec.proved, name);
+}
+
+}  // namespace
+
 absl::StatusOr<Report> Compare(const Module &before, const Module &now,
                                const Spec &spec, Solver &solver,
                                const CompareOptions &options) {
@@ -2683,7 +2788,7 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
   Reached reached = Reach(program, entries);
   std::vector<Job> jobs;
   for (const auto &[name, functions] : reached.functions) {
-    if (options.only.has_value() && name != *options.only) continue;
+    if (!IsAsked(spec, options, name)) continue;
     if (auto found = spec.cases.find(name); found != spec.cases.end()) {
       for (const Case &of_case : found->second) {
         jobs.push_back(

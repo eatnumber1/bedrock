@@ -13,6 +13,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "bedrock/equivalence/check.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/solver.h"
@@ -65,20 +66,6 @@ absl::Status ReturnTrue(Function &function) {
   return absl::OkStatus();
 }
 
-// The functions that `function` calls by name.
-std::vector<std::string> CalledBy(const Function &function) {
-  std::vector<std::string> called;
-  for (const Block &block : function.blocks) {
-    for (const Instruction &instruction : block.instructions) {
-      if (instruction.code == Code::kCall &&
-          instruction.callee.kind == Value::Kind::kGlobal) {
-        called.push_back(instruction.callee.name);
-      }
-    }
-  }
-  return called;
-}
-
 absl::Status Follow(const std::string &name, Spec &spec) {
   if (absl::c_linear_search(spec.proved, name)) return absl::OkStatus();
   if (spec.required.contains(name) || spec.cases.contains(name)) {
@@ -94,9 +81,6 @@ absl::Status Follow(const std::string &name, Spec &spec) {
 absl::Status FollowAll(const Module &program, Spec &spec) {
   for (const auto &[name, function] : program.functions) {
     if (function.blocks.empty()) continue;
-    if (NeededBy(program, CalledBy(function)).contains(name)) {
-      return UnimplementedErrorBuilder() << name << " may call itself";
-    }
     RETURN_IF_ERROR(Follow(name, spec));
     absl::btree_set<size_t> loops = LoopsOf(function);
     for (size_t i = 0; i < function.blocks.size(); ++i) {
@@ -107,11 +91,49 @@ absl::Status FollowAll(const Module &program, Spec &spec) {
   return absl::OkStatus();
 }
 
+// Whether what is trusted is what a proof comes to.
+absl::Status AreCalled(const Spec &spec, const Module &program) {
+  for (const auto &[name, predicates] : spec.trusted) {
+    if (!program.functions.contains(name)) {
+      return InvalidArgumentErrorBuilder()
+             << "no proof comes to " << name << ", which is trusted";
+    }
+  }
+  for (const std::string &name : spec.keeps_none) {
+    if (!spec.trusted.contains(name)) {
+      return InvalidArgumentErrorBuilder() << name << " is not trusted";
+    }
+  }
+  return absl::OkStatus();
+}
+
+void AddAssumptions(const Spec &spec, Report &report) {
+  for (const auto &[name, predicates] : spec.trusted) {
+    report.assumptions.push_back(absl::StrCat(
+        name, " returns",
+        predicates.empty()
+            ? ", and anything may be so then"
+            : absl::StrCat(" where ", absl::StrJoin(predicates, " and "),
+                           " holds")));
+  }
+  for (const std::string &name : spec.keeps_none) {
+    report.assumptions.push_back(absl::StrCat(
+        name, " leaves no address that it is given in the memory"));
+  }
+  for (const Field &field : spec.fields) {
+    if (!field.range.has_value() && !field.extent.has_value()) continue;
+    report.assumptions.push_back(
+        absl::StrCat("Member ", field.member, " of ", field.type,
+                     " keeps to its limits in the memory that is given"));
+  }
+}
+
 }  // namespace
 
 absl::StatusOr<Report> Prove(std::string_view program, Spec spec,
                              Solver &solver, const CompareOptions &options) {
-  ASSIGN_OR_RETURN(Module known, ParseWhatIsKnown(program, RootsOf(spec)));
+  ASSIGN_OR_RETURN(Module known,
+                   ParseWhatIsKnown(program, RootsOf(spec), TrustedOf(spec)));
   return Prove(known, std::move(spec), solver, options);
 }
 
@@ -134,14 +156,10 @@ absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
     }
     RETURN_IF_ERROR(ReturnTrue(found->second));
   }
+  RETURN_IF_ERROR(AreCalled(spec, real));
   RETURN_IF_ERROR(FollowAll(real, spec));
   ASSIGN_OR_RETURN(Report report, Compare(real, proved, spec, solver, options));
-  for (const Field &field : spec.fields) {
-    if (!field.range.has_value() && !field.extent.has_value()) continue;
-    report.assumptions.push_back(
-        absl::StrCat("Member ", field.member, " of ", field.type,
-                     " keeps to its limits in the memory that is given"));
-  }
+  AddAssumptions(spec, report);
   return report;
 }
 

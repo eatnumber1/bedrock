@@ -452,6 +452,8 @@ class Runner {
   absl::Status Go(Machine &machine, const std::string &label);
   Event Call(Machine &machine, const Instruction &instruction);
   void Begin(Machine &machine, const std::string &name);
+  // What `variable` holds when it begins to live for the `life`-th time.
+  TermRef UnsetMemory(std::string_view variable, int life);
   // Where the variable ends, by its block or its function.
   void End(Machine &machine, const std::string &name);
   // Sets what a variable in the memory holds when it begins to live: nothing

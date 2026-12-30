@@ -18,6 +18,7 @@
 
 #include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 
@@ -180,6 +181,13 @@ class Terms {
   // What there is now was there before the variables that are made from here
   // on, and those are of deeper frames than `depth`.
   void Begin(uint64_t depth);
+  // That `term`, a memory or a number that a call left, has no address of
+  // another variable than these: the others were not there.
+  void KnowsOnly(TermRef term, const absl::btree_set<TermRef> &variables);
+  // The variables whose addresses may be in `terms`: in a number, or in what is
+  // written to a memory. Nothing if it may be any.
+  std::optional<absl::btree_set<TermRef>> VariablesIn(
+      std::span<const TermRef> terms) const;
   // `address` was calculated as a place in what is at `base`.
   void Derive(TermRef address, TermRef base);
   // The address `offset` bytes into what is at `base`.
@@ -223,6 +231,10 @@ class Terms {
   // `memory` without the last writes, as far as they are elsewhere.
   TermRef PastElsewhere(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND,
                         TermRef address);
+  // What a load gives of which the last write to `memory` has a part, as its
+  // two halves: in the end that part is known apart from the rest.
+  TermRef LoadHalves(TermRef memory, TermRef address,
+                     int width) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // Whether the number, or what is in the memory, was there before `variable`,
   // so has not its address.
   bool IsOlder(TermRef term, TermRef variable);
@@ -240,8 +252,19 @@ class Terms {
   // where that is 1.
   const Term *absl_nullable Masked(TermRef a,
                                    TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  // The one number whose low bits are one of them, and whose next ones are the
+  // other, which was shifted there, if they are so.
+  const Term *absl_nullable SideBySide(TermRef a,
+                                       TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  // One of these, if `op` is theirs.
+  const Term *absl_nullable Joined(Op op, TermRef a,
+                                   TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   TermRef LessByWords(Op op, TermRef a,
                       TermRef b) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  // Extract, of a number that was widened or shifted, if it is of what that was
+  // made of.
+  const Term *absl_nullable ExtractOfInner(TermRef a, int first_bit, int width)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // Extract, of kConcat and of the low bits of kLinear.
   TermRef ExtractOfParts(TermRef a, int first_bit,
                          int width) ABSL_ATTRIBUTE_LIFETIME_BOUND;
@@ -260,6 +283,7 @@ class Terms {
   absl::flat_hash_set<TermRef> given_;
   size_t begun_ = 0;  // how many terms there were
   uint64_t depth_ = 0;
+  absl::flat_hash_map<TermRef, absl::btree_set<TermRef>> known_to_;
   // What an address was calculated from, null if that is not one thing.
   absl::flat_hash_map<TermRef, const Term *absl_nullable> bases_;
   absl::flat_hash_map<std::pair<TermRef, TermRef>, bool> is_older_;
