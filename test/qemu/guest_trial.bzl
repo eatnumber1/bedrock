@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Select the alternate runner for one concrete label during a trial."""
 
+load("@bedrock_guest_trial//:original.bzl", "ORIGINAL_LABEL")
 load("@bedrock_guest_trial//:request.bzl", "TRIAL_LABEL")
 load("//test/qemu:refusals.bzl", "kernel_refusal")
 
@@ -41,3 +42,9 @@ def guest_trial(name, uml, time_travel, qemu, kernel, variants):
             if problem:
                 fail(problem)
     return None
+
+def guest_trial_original(name):
+    """Whether this target is the original side of an explicit trial."""
+    label = native.package_relative_label(":" + name)
+    target = "//%s:%s" % (native.package_name(), name)
+    return ORIGINAL_LABEL == target and not label.repo_name
