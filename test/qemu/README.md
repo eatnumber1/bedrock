@@ -104,6 +104,21 @@ fourth field is for ext4 alone.
   line is informational. A guest that dies before the second sample has no
   line.
 
+### Guest trial
+
+Run `bazel run //test/qemu:guest_trial -- //test/bedrock:fd_test`
+to compare a concrete QEMU target with UML ext. Give a UML target to try
+it on QEMU. This uses the same macro inputs in a second Bazel invocation,
+which supplies a private alternate target and keeps its test result out of
+the cache. The rules report unsupported configurations with their usual
+refusals. Results count distinct named cases and skips, and add the
+runner's real guest seconds across boots and shards. In a workspace that
+depends on bedrock, use `@bedrock//test/qemu:guest_trial` with a test label
+from that workspace.
+
+To choose the Bazel wrapper and its options, pass the executable and
+startup options after the label, then `--` and any test options.
+
 ### Expected numbers
 
 A guest under virtual time counts the same in every boot. `uml_expect` of
