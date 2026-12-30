@@ -118,6 +118,7 @@ term cast
 term change
 term changed model step
 term changed record
+term cheapest capable model
 term cheapest environment
 term check
 term checked-in code : code
@@ -591,6 +592,7 @@ term protocol event
 term protocol minor
 term protocol step
 term protocol-event scope
+term published price
 term pull request
 term punctuation mark
 term pure virtual interface
@@ -703,6 +705,7 @@ term singleton
 term situation
 term size
 term slow operation
+term small model
 term small type
 term snake case
 term source

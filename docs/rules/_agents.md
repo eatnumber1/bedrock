@@ -65,5 +65,6 @@ threads.
 ## How we stay fast
 
 <!-- rule: process/little-process -->
+<!-- rule: agents/choose-the-model -->
 <!-- rule: style/mechanize-rules -->
 <!-- rule: process/repository-tools -->

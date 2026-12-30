@@ -4,6 +4,12 @@
 
 ## agents
 
+- [The cheapest capable model](/docs/rules/agents/choose-the-model.md): When an
+  agent starts a worker, the agent must choose the cheapest capable model.
+  Before an agent chooses a model, the agent must read the published price of
+  the model. An agent must check each claim of a small model. A small model must
+  not accept a code change. A rule file must not contain a published price.
+  When: You are about to start another agent, or choose its model.
 - [No pkill of yourself](/docs/rules/agents/no-pkill-self.md): An agent must not
   select a process by a self-matching pattern. When: You are about to use pkill
   or pgrep.
