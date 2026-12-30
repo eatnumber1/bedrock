@@ -120,6 +120,37 @@ std::string StartTime(std::string_view proc, std::string_view pid);
 std::string ActivityLine(std::string_view up, const Activity &before,
                          const Activity &now);
 
+// What the guest's CPU did and how much it waited, from /proc/stat (the `cpu`
+// line's first eight fields, in USER_HZ ticks; proc_stat(5)), /proc/vmstat
+// and /proc/uptime. A field that cannot be read counts 0.
+struct GuestTimes {
+  std::string up;  // /proc/uptime's first word, "12.34"
+  int64_t user = 0;
+  int64_t nice = 0;
+  int64_t system = 0;
+  int64_t idle = 0;
+  int64_t iowait = 0;
+  int64_t irq = 0;
+  int64_t softirq = 0;
+  int64_t steal = 0;
+  int64_t switches = 0;
+  int64_t forks = 0;
+  int64_t page_faults = 0;
+  int64_t major_faults = 0;
+};
+
+// The times and counts under `proc` now.
+GuestTimes ReadGuestTimes(std::string_view proc);
+
+// The GUEST-TIMES line, without its newline: what the guest did between
+// `before` and `now`, seconds as %.2f (a tick is 10 ms). guest/init prints it
+// at the end of every test, on QEMU and on UML, for the question whether a
+// test spends its time waiting (idle and iowait, which a time-travel clock
+// skips) or computing (user and system). Under time travel the seconds are
+// the guest's virtual ones. It is a report; no verdict reads it.
+std::string GuestTimesLine(const GuestTimes &before, const GuestTimes &now,
+                           bool time_travel);
+
 // The work of the speed yardstick: `iterations` rounds of a 64-bit xorshift
 // (Marsaglia's 13, 7, 17 from seed 88172645463325252), their values summed.
 // It is fixed so that the CALIBRATION lines of two runs compare: the test
