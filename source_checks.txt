@@ -119,14 +119,14 @@ docs/rules/style/python-release-on-error.md | written in dircachefs, which has t
 docs/rules/style/python-style.md | written in dircachefs, which has the file or had it | cited_files | 1
 docs/rules/style/python-tests.md | written in dircachefs, which has the file or had it | cited_files | 1
 docs/rules/style/reach-for-abseil.md | written in dircachefs, which has the file or had it | cited_files | 1
-docs/rules/style/reachable-cause.md | written in dircachefs, which has the file or had it | cited_files | 4
+docs/rules/style/reachable-cause.md | written in dircachefs, which has the file or had it | cited_files | 3
 docs/rules/style/status-messages.md | written in dircachefs, which has the file or had it | cited_files | 1
 docs/rules/style/syscall-wrappers.md | written in dircachefs, which has the file or had it | cited_files | 1
 docs/rules/style/unqualified-dcfs-names.md | written in dircachefs, which has the file or had it | cited_files | 1
 docs/style.md | a page that dircachefs generates | first_person_in_docs | 2
 docs/style.md | a page that dircachefs generates | long_lines | 1
 docs/style.md | a page that dircachefs generates | split_code_spans | 1
-docs/style.md | written in dircachefs, which has the file or had it | cited_files | 53
+docs/style.md | written in dircachefs, which has the file or had it | cited_files | 52
 examples/no_daemon/BUILD.bazel | older than the check | long_lines | 1
 format/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
 format/bazel_files_test.cc | to be removed: BUILDIFIER | environment_variables | 1
@@ -147,7 +147,7 @@ test/bedrock/syscalls_test.cc | lines from before the rule | kernel_citation_for
 test/bedrock/syscalls_test.cc | tests the wrapper of getrandom(2), and only that its numbers differ | unseeded_random | 2
 test/bedrock/syscalls_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
 test/checks/BUILD.bazel | fixtures of what the checks refuse | style_findings_last | 1
-test/env/BUILD.bazel | written in dircachefs, which has the file or had it | cited_files | 2
+test/env/BUILD.bazel | written in dircachefs, which has the file or had it | cited_files | 1
 test/env/kernel.bzl | written in dircachefs, which has the file or had it | cited_files | 1
 test/own_mistakes/planted_proof_run_test.cc | to be removed: PROOF_PROGRAM, PROOF | environment_variables | 3
 test/qemu/BUILD.bazel | older than the check | long_lines | 1
@@ -213,7 +213,6 @@ test/qemu/guest/init_ram_disks.h | older than the check | step_numbers_in_commen
 test/qemu/guest/init_snapshot.cc | gives the generator of a resumed guest a new key, and reads no number | unseeded_random | 1
 test/qemu/guest/mem_sampler_main.cc | older than the check | long_comment_blocks | 1
 test/qemu/guest/mem_sampler_main.cc | to be removed: a variable by a name that is not in the call | environment_variables | 1
-test/qemu/guest/noisy_kernel_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/guest/programs.sh | a guest script that is older than the check | shell_in_the_tree | 1
 test/qemu/guest/quiet_disks_test.cc | written in dircachefs, which has the file or had it | cited_files | 1
 test/qemu/guest/ram_disks.sh | a guest script that is older than the check | shell_in_the_tree | 1
