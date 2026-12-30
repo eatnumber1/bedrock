@@ -138,6 +138,7 @@ def qemu_cc_test(
         shard_count = None,
         kernel = "//test/env:kernel",
         kernel_series = None,
+        uml_kernel = None,
         keep_qemu_reason = "",
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
@@ -332,8 +333,10 @@ def qemu_cc_test(
             dcfs, a test about one kernel, a test that declares its own).
         kernel: label of the guest kernel (//test/env:kernel, the default,
             or //test/env:kernel_no_nfs for a test that needs a guest with
-            no NFS client). With uml = True only the default: the UML target
-            runs the UML kernel (kernel_refusal).
+            no NFS client). With uml = True a custom QEMU kernel requires
+            an explicit UML kernel (kernel_refusal).
+        uml_kernel: optional UML kernel label for a test that requires a
+            specific build. The UML target has no series twin in this case.
         keep_qemu_reason: reason to keep QEMU under an opted-in guest idle
             policy, for example a check of a real kernel device.
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
@@ -373,7 +376,7 @@ def qemu_cc_test(
     refusal = shard_refusal(name, shard_count, uml)
     if refusal:
         fail(refusal)
-    refusal = kernel_refusal(name, kernel, uml)
+    refusal = kernel_refusal(name, kernel, uml and not uml_kernel)
     if refusal:
         fail(refusal)
     refusal = uml_sanitizers_refusal(name, uml, uml_sanitizers)
@@ -693,6 +696,8 @@ def qemu_cc_test(
             asan_mem,
             disks,
             tags,
+            kernel_series = kernel_series,
+            uml_kernel = uml_kernel,
             rootfs = rootfs,
             sanitizers = uml_sanitizers,
             tables = tables,

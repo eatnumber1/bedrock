@@ -46,7 +46,7 @@ changes before the default kernel moves to it. To bump it:
    directory on cdn.kernel.org, download the tarball and check that it
    matches.
 2. Change the `http_file` in `MODULE.bazel` (file name, URL, sha256) and
-   `release` of `qemu_latest` in `BUILD.bazel`; a `release` that is not
+   `KERNEL_RELEASES["latest"]` in `test/env/kernel.bzl`; a `release` that is not
    three numbers (`7.4-rc7`) fails the build (`qemu_kernel.bzl`).
 3. Build `:qemu_latest_config_test` and `:qemu_boot_test_latest`. Kconfig
    moves between series: an option of the need table that the release no
@@ -59,6 +59,15 @@ changes before the default kernel moves to it. To bump it:
    differs is a finding: a version-specific need, or a test that says what
    each kernel does (`kernel_facts_btrfs_dio_test.cc`), never a loosened
    test.
+5. The two latest UML kernels take the same tarball and release pin. Carry
+   patches 0001 through 0010 in order. Keep a patch shared with 6.18 when
+   both trees can use the same hunks. Use a latest-specific copy when the
+   source differs, as with 0003. Keep SMP off for time travel. Run
+   `//third_party/linux:uml_smoke_test_latest` and the
+   `//test/qemu:other_kernels` suite, which includes the latest UML twins
+   and their existing two-boot checks. Build
+   `//third_party/linux:uml_latest_nfs_names_fix` with the NFS patch on
+   top. A guest test that needs it can pass that label as `uml_kernel`.
 
 Measured 2026-12-16: 7.3.9 (kernel.org `latest_stable`) builds and boots.
 Linux 7.0 is no longer maintained: kernel.org's releases.json lists no 7.0.y

@@ -17,6 +17,7 @@ load(":releases.bzl", "ARCHES", "RELEASES", "linux_release", "linux_release_conf
 exports_files([
     "0001-um-stub-static-stack.patch",
     "0002-um-seeded-random.patch",
+    "0003-um-no-exec-shield-gap-latest.patch",
     "0003-um-no-exec-shield-gap.patch",
     "0004-um-ext-time-by-events.patch",
     "0005-um-ext-exact-clock.patch",
@@ -47,41 +48,58 @@ exports_files([
     ]
 ]
 
-# The User-Mode Linux kernel of the general tests (README.md, "User-Mode
-# Linux"): 6.18, the current long-term series. Another release or another
-# fragment list is one more call.
-uml_kernel(
-    name = "uml_6_18",
-    config_fragments = [
-        "uml/baseline.config",
-        "uml/base.config",
-        "uml/filesystems.config",
-        "uml/needs.config",
-    ],
-    # 0004: virtual time moves by events, not by reads of the clock, once
-    # init runs (F1638; test/qemu/README.md, "Disk request counts"). 0005:
-    # the clock source counts nanoseconds, so the coarse clock is the fine one
-    # rounded down to a tick. 0006: the scheduler's clock does not move by a
-    # count of kernel/user switches. 0007: the hang dump says, per task, how
-    # many system calls it made since virtual time last moved. 0008: a task
-    # that makes four million with none is given a tick and says so. 0009: a
-    # task has the same room for the host's FPU state on every host. 0010: perf_event_open,
-    # for software events.
-    patches = [
-        "0001-um-stub-static-stack.patch",
-        "0002-um-seeded-random.patch",
-        "0003-um-no-exec-shield-gap.patch",
-        "0004-um-ext-time-by-events.patch",
-        "0005-um-ext-exact-clock.patch",
-        "0006-um-ext-no-switch-count-jiffies.patch",
-        "0007-um-ext-syscall-counts-in-the-dump.patch",
-        "0008-um-ext-bound-on-calls-without-a-step.patch",
-        "0009-um-fixed-fpu-room.patch",
-        "0010-um-software-perf-events.patch",
-    ],
-    tarball = "@linux_6_18_tarball//file",
-    visibility = ["//visibility:public"],
-)
+# Shared configuration of the long-term and latest UML series.
+_UML_CONFIGS = [
+    "uml/baseline.config",
+    "uml/base.config",
+    "uml/filesystems.config",
+    "uml/needs.config",
+]
+
+# 0004: virtual time moves by events once init runs (F1638;
+# test/qemu/README.md, "Disk request counts"). 0005: the clock source counts
+# nanoseconds, so the coarse clock is the fine one rounded down to a tick.
+# 0006: kernel/user switches do not move the scheduler's clock. 0007: the
+# hang dump shows each task's syscall count since virtual time last moved.
+# 0008: a task that makes four million without a step is given a tick.
+# 0009: a task has the same room for the host's FPU state on every host.
+# 0010: perf_event_open for software events.
+_UML_PATCHES = [
+    "0001-um-stub-static-stack.patch",
+    "0002-um-seeded-random.patch",
+    "0003-um-no-exec-shield-gap.patch",
+    "0004-um-ext-time-by-events.patch",
+    "0005-um-ext-exact-clock.patch",
+    "0006-um-ext-no-switch-count-jiffies.patch",
+    "0007-um-ext-syscall-counts-in-the-dump.patch",
+    "0008-um-ext-bound-on-calls-without-a-step.patch",
+    "0009-um-fixed-fpu-room.patch",
+    "0010-um-software-perf-events.patch",
+]
+
+[
+    uml_kernel(
+        name = "uml_" + series + suffix,
+        config_fragments = _UML_CONFIGS + ["uml/" + series + ".config"],
+        patches = [
+            "0003-um-no-exec-shield-gap-latest.patch" if series == "latest" and patch == "0003-um-no-exec-shield-gap.patch" else patch
+            for patch in _UML_PATCHES
+        ] + extra_patches,
+        tarball = "@linux_%s_tarball//file" % series,
+        visibility = ["//visibility:public"],
+    )
+    for series, suffix, extra_patches in [
+        ("6_18", "", []),
+        ("latest", "", []),
+        (
+            "latest",
+            "_nfs_names_fix",
+            [
+                "nfs-0001-apply-attributes-before-installing-a-directory-delegation.patch",
+            ],
+        ),
+    ]
+]
 
 # The QEMU guest kernels (README.md, "QEMU guest kernels"): tinyconfig with the
 # needs of qemu/provides.txt and the runner's options built in, from the
@@ -563,6 +581,13 @@ kernel_fragment(
     provides_file = "//test/qemu:uml_provides.txt",
 )
 
+kernel_fragment(
+    name = "uml_latest_needs",
+    check = ":uml_latest.config",
+    gone = "qemu/gone_latest.txt",
+    provides_file = "//test/qemu:uml_provides.txt",
+)
+
 # A QEMU kernel's fragment, as the test reads it: the runner's options, the
 # baseline, and the options of two needs.
 kernel_fragment(
@@ -602,23 +627,17 @@ cc_test(
     srcs = ["need_fragment_test.cc"],
     data = [
         "qemu/runner.config",
-        "uml/base.config",
-        "uml/baseline.config",
-        "uml/filesystems.config",
-        "uml/needs.config",
+        "uml/6_18.config",
         ":qemu_need_fragment_sample",
         ":uml_need_fragment",
         "//test/qemu:need_kernel_config.txt",
         "//test/qemu:uml_provides.txt",
-    ],
+    ] + _UML_CONFIGS,
     env = {
         "NEED_TABLE": "$(rootpath //test/qemu:need_kernel_config.txt)",
         "QEMU_SAMPLE": "$(rootpath :qemu_need_fragment_sample)",
         "RUNNER_CONFIG": "$(rootpath qemu/runner.config)",
-        "UML_CONFIGS": "$(rootpaths uml/base.config) " +
-                       "$(rootpaths uml/baseline.config) " +
-                       "$(rootpaths uml/filesystems.config) " +
-                       "$(rootpaths uml/needs.config)",
+        "UML_CONFIGS": " ".join(["$(rootpath %s)" % fragment for fragment in _UML_CONFIGS + ["uml/6_18.config"]]),
         "UML_FRAGMENT": "$(rootpath :uml_need_fragment)",
         "UML_PROVIDES": "$(rootpath //test/qemu:uml_provides.txt)",
     },
@@ -825,38 +844,44 @@ cc_binary(
 # runs on an executor: UML needs neither root nor /dev/kvm, only a host that
 # lets it install a seccomp filter, which BuildBuddy's does. The guest powers
 # itself off, so the only time limit is Bazel's.
-cc_test(
-    name = "uml_smoke_test",
-    size = "medium",
-    timeout = "moderate",
-    srcs = ["uml_smoke_test.cc"],
-    data = [
-        ":uml_6_18",
-        ":uml_smoke_init",
-    ],
-    env = {
-        # The pinned compiler's own version string (third_party/llvm/
-        # README.md, "Pin": the release tag's upstream commit).
-        "UML_COMPILER": "clang version 23.1.8 " +
-                        "(https://github.com/llvm/llvm-project " +
-                        "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3)",
-        "UML_INIT": "$(rootpath :uml_smoke_init)",
-        "UML_KERNEL": "$(rootpath :uml_6_18)",
-        "UML_RELEASE": "6.18.68",
-    },
-    # Sanitizer and coverage builds change the host test, not the kernel.
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        "//bedrock:span_of",
-        "//bedrock:syscalls_environment",
-        "//bedrock:syscalls_process",
-        "//tools:script_test",
-        "@absl//absl/container:btree",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
+[
+    cc_test(
+        name = "uml_smoke_test" + suffix,
+        size = "medium",
+        timeout = "moderate",
+        srcs = ["uml_smoke_test.cc"],
+        data = [
+            ":uml_" + series,
+            ":uml_smoke_init",
+        ] + ([":uml_latest_needs"] if series == "latest" else []),
+        env = {
+            # The pinned compiler's own version string (third_party/llvm/
+            # README.md, "Pin": the release tag's upstream commit).
+            "UML_COMPILER": "clang version 23.1.8 " +
+                            "(https://github.com/llvm/llvm-project " +
+                            "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3)",
+            "UML_INIT": "$(rootpath :uml_smoke_init)",
+            "UML_KERNEL": "$(rootpath :uml_" + series + ")",
+            "UML_RELEASE": KERNEL_RELEASES[series],
+        },
+        # Sanitizer and coverage builds change the host test, not the kernel.
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        deps = [
+            "//bedrock:span_of",
+            "//bedrock:syscalls_environment",
+            "//bedrock:syscalls_process",
+            "//tools:script_test",
+            "@absl//absl/container:btree",
+            "@absl//absl/strings",
+            "@googletest//:gtest",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for series, suffix in [
+        ("6_18", ""),
+        ("latest", "_latest"),
+    ]
+]
 
 # Every refusal of qemu_kernel (F1618).
 linux_refusals_test_suite(name = "refusals_test")

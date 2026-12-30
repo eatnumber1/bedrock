@@ -18,7 +18,8 @@ def kernel_fragment(
         provides_file = None,
         runner = None,
         gone = None,
-        visibility = None):
+        visibility = None,
+        check = None):
     """Defines the fragment `name.config` of a kernel.
 
     Args:
@@ -30,6 +31,7 @@ def kernel_fragment(
       gone: label of a file of `CONFIG_X | why` rows: options the kernel's
         Kconfig no longer has, which the fragment leaves out, or None.
       visibility: of the target.
+      check: check this built .config instead of writing a fragment.
     """
     srcs = [NEED_TABLE]
     flags = [
@@ -45,12 +47,16 @@ def kernel_fragment(
     if gone:
         srcs.append(gone)
         flags.append("--gone=$(execpath %s)" % gone)
+    if check:
+        srcs.append(check)
+        flags.append("--check=$(execpath %s)" % check)
+    output = name + (".checked" if check else ".config")
     run_program(
         name = name,
         srcs = srcs,
-        outs = [name + ".config"],
+        outs = [output],
         arguments = [
-            "$(execpath %s.config)" % name,
+            "$(execpath %s)" % output,
             "0",
             "$(execpath //third_party/linux:need_fragment)",
         ] + flags,
