@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The proof of //bedrock:dirents. A package apart, because all that a proof
+# builds is testonly.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bedrock/equivalence:equivalence.bzl", "program_text", "property_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+cc_library(
+    name = "any_listing",
+    srcs = ["proof_only/any_listing.cc"],
+    deps = [
+        "//bedrock:dirents",
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+program_text(
+    name = "any_listing_text",
+    dep = ":any_listing",
+)
+
+property_test(
+    name = "any_listing_test",
+    program = ":any_listing_text.ll",
+    spec = "proof_only/any_listing.txt",
+)
+
+style_findings_here()
