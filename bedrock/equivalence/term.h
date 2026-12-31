@@ -339,8 +339,9 @@ std::string Question(std::span<const TermRef> facts, TermRef goal,
 
 // The same of whole numbers instead of bits, which a solver finds in no time
 // where a few numbers are added and compared. What is not made of sums,
-// comparisons and choices may be any number, so what follows even so follows,
-// and that `goal` does not says nothing.
+// comparisons and choices may be any number, but for what is read twice in one
+// place. So what follows even so follows, and that `goal` does not says
+// nothing.
 std::string QuestionOfSums(std::span<const TermRef> facts, TermRef goal);
 // Whether `goal` has a sum that QuestionOfSums tells.
 bool HasSum(TermRef goal);

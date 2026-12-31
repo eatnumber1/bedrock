@@ -1499,6 +1499,23 @@ TEST(SolverTest, ASumIsAWholeNumberThatWraps) {
        .holds = terms.Either(condition, less(x, terms.AddConstant(x, 1))),
        .fails = terms.Either(terms.Not(condition),
                              less(x, terms.AddConstant(x, 1)))});
+  // What is read in one place is the same, but not of another memory, nor
+  // somewhere else.
+  TermRef next = terms.AddConstant(x, 1);
+  auto read = [&](TermRef from, TermRef at) {
+    return terms.AddConstant(terms.Load(from, at, kAddress), 1);
+  };
+  pairs.push_back({.facts = {terms.Equal(next, y)},
+                   .holds = terms.Equal(read(memory, next), read(memory, y)),
+                   .fails = terms.Equal(read(memory, x), read(memory, y))});
+  pairs.push_back({.facts = {terms.Equal(next, y)},
+                   .holds = terms.Equal(read(memory, next), read(memory, y)),
+                   .fails = terms.Equal(read(memory, y), read(another, y))});
+  // A sum may be where something is read, and nowhere else.
+  auto load = [&](TermRef at) { return terms.Load(memory, at, kAddress); };
+  pairs.push_back({.facts = {terms.Equal(next, y)},
+                   .holds = terms.Equal(load(next), load(y)),
+                   .fails = terms.Equal(load(next), load(x))});
   Solver solver(Z3_PATH);
   for (const auto &[facts, holds, fails] : pairs) {
     EXPECT_TRUE(HasSum(holds)) << Text(holds);
