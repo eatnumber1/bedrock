@@ -1103,6 +1103,23 @@ INSTANTIATE_TEST_SUITE_P(
                     Copied{kSetsTwo, "%m, 5", "the results differ"},
                     Copied{"", "%n, 2", "depends on what nothing set"}));
 
+// As clang has it of one in a namespace.
+TEST(PropertyTest, AStructWithANameInQuotesIsCopied) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText("%\"struct.a::pair\" = type { i64, i64 }\n"
+                "define i64 @first(ptr byval(%\"struct.a::pair\") align 8 %p) "
+                "{\nentry:\n  %n = load i64, ptr %p, align 8\n"
+                "  ret i64 %n\n}\n"
+                "define i1 @f(ptr nonnull align 8 dereferenceable(16) %a) {\n"
+                "entry:\n  store i64 1, ptr %a, align 8\n"
+                "  %n = call i64 @first(ptr byval(%\"struct.a::pair\") "
+                "align 8 %a)\n"
+                "  %is = icmp eq i64 %n, 1\n  ret i1 %is\n}\n",
+                "true f"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+}
+
 // Of what has no name in the function each is read, too.
 TEST(PropertyTest, EachStructIsCopiedWhole) {
   auto gives = [](std::string_view first, std::string_view second) {

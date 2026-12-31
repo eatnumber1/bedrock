@@ -103,6 +103,10 @@ const Type *absl_nullable CopiedType(const Module &program,
   for (std::string_view promise : parameter.promises) {
     if (!absl::ConsumePrefix(&promise, "byval(%")) continue;
     absl::ConsumeSuffix(&promise, ")");
+    // A name with a colon is in quotes.
+    if (absl::ConsumePrefix(&promise, "\"")) {
+      absl::ConsumeSuffix(&promise, "\"");
+    }
     auto found = program.structs.find(promise);
     return found == program.structs.end() ? nullptr : found->second;
   }
