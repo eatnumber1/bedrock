@@ -462,6 +462,19 @@ void Runner::Assume(Path &path, TermRef condition, bool value) {
 // NOLINTEND(misc-no-recursion)
 
 // NOLINTBEGIN(misc-no-recursion): it goes as deep as terms are in terms.
+std::optional<bool> Runner::DecideByParts(const Path &path,
+                                          TermRef condition) const {
+  // The part that decides alone.
+  bool decides = condition->op == Op::kOr;
+  bool is_known = true;
+  for (TermRef part : condition->arguments) {
+    std::optional<bool> value = Decide(path, part);
+    if (value == decides) return decides;
+    is_known = is_known && value.has_value();
+  }
+  return is_known ? std::optional(!decides) : std::nullopt;
+}
+
 std::optional<bool> Runner::Decide(const Path &path, TermRef condition) const {
   if (IsConstant(condition)) return condition->value != 0;
   if (auto found = path.known.find(condition); found != path.known.end()) {
@@ -471,6 +484,9 @@ std::optional<bool> Runner::Decide(const Path &path, TermRef condition) const {
     std::optional<bool> inner = Decide(path, condition->arguments[0]);
     if (inner.has_value()) return !*inner;
     return std::nullopt;
+  }
+  if (condition->op == Op::kAnd || condition->op == Op::kOr) {
+    return DecideByParts(path, condition);
   }
   if (condition->op == Op::kEqual && IsConstant(condition->arguments[1])) {
     auto found = path.numbers.find(condition->arguments[0]);

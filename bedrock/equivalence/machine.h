@@ -174,6 +174,9 @@ class Runner {
   void Assume(Path &path, TermRef condition, bool value);
   // Whether the path says so without a proof.
   std::optional<bool> Decide(const Path &path, TermRef condition) const;
+  // The same of an `and` or an `or`: Assume() keeps the parts of what is so,
+  // not the whole.
+  std::optional<bool> DecideByParts(const Path &path, TermRef condition) const;
 
   // The registers that block `block` or a later one reads, besides those that
   // it sets.
