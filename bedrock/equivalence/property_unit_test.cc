@@ -29,6 +29,7 @@
 namespace bedrock {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::AllOf;
 using ::testing::Contains;
@@ -1425,6 +1426,45 @@ TEST(PropertyTest, FactsOnOtherThingsKeepNothingFromAProof) {
     status = ProveBesideOther("ult i64 %y, 8", left).status();
     if (!status.ok()) EXPECT_THAT(absl::StrCat(status), HasSubstr("no solver"));
   }
+}
+
+// The two ways differ in what is known of `%c`.
+std::string OnTwoWays(std::string_view first, std::string_view second) {
+  return absl::StrCat(
+      "define i1 @f(i64 %a, i64 %b, i64 %c) {\nentry:\n"
+      "  %in = icmp ult i64 %a, %b\n  %next = add i64 %a, 1\n"
+      "  br i1 %in, label %fork, label %none\nnone:\n  ret i1 true\nfork:\n"
+      "  %less = icmp ult i64 %b, %c\n"
+      "  br i1 %less, label %one, label %two\none:\n  ",
+      first, "\n  ret i1 %first\ntwo:\n  ", second, "\n  ret i1 %second\n}\n");
+}
+
+TEST(PropertyTest, WhatFollowsFromItsOwnFactsIsAskedOnceForAllWays) {
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  auto questions = [&](std::string_view first,
+                       std::string_view second) -> absl::StatusOr<int> {
+    Solver solver(Z3_PATH);
+    ASSIGN_OR_RETURN(Report report,
+                     Prove(OnTwoWays(first, second), spec, solver, {}));
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+    return solver.questions();
+  };
+  constexpr std::string_view kFirst = "%first = icmp ule i64 %next, %b";
+  ASSERT_OK_AND_ASSIGN(int one, questions(kFirst, "%second = icmp eq i1 1, 1"));
+  EXPECT_THAT(questions(kFirst, "%second = icmp ule i64 %next, %b"),
+              IsOkAndHolds(one));
+  // It takes another number to see this, so all facts are asked for, too.
+  EXPECT_THAT(
+      questions("%first = icmp ult i64 %next, %c", "%second = icmp eq i1 1, 1"),
+      IsOk());
+  // Here no fact is known that makes it so.
+  Solver solver(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Prove(OnTwoWays(kFirst, "%second = icmp ult i64 %next, %c"), spec, solver,
+            {}));
+  EXPECT_THAT(FailuresOf(report), AllOf(HasSubstr("the results differ"),
+                                        Not(HasSubstr("no answer"))));
 }
 
 // Records of a buffer, each of which begins where the one before ends. The

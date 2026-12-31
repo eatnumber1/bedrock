@@ -345,6 +345,9 @@ std::string Question(std::span<const TermRef> facts, TermRef goal,
 std::string QuestionOfSums(std::span<const TermRef> facts, TermRef goal);
 // Whether `goal` has a sum that QuestionOfSums tells.
 bool HasSum(TermRef goal);
+// The numbers and bits that the question has `term` made of, and that may be
+// any there, in the order of making.
+std::vector<TermRef> NumbersOfSums(TermRef term);
 
 }  // namespace bedrock
 
