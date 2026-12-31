@@ -7,9 +7,9 @@
 # memory from the heap `op/NAME:allocations` times.
 # shrink-only: count prefix=op/
 # op/NAME COUNT, fn/NAME<TAB>COUNT<TAB>FUNCTION
-op/errno 1908501
-op/errno:allocations 5332
-op/errno:gettid 2
+op/errno 1557346
+op/errno:allocations 4001
+op/errno:gettid 1
 op/map_add 466230
 op/map_add:allocations 8
 op/map_find 91704
@@ -61,26 +61,26 @@ op/hold_large:munmap 1
 op/hold_small 7709
 op/hold_small:allocations 18
 op/hold_small:held_bytes 7344
-fn/errno	337685	free
-fn/errno	202327	malloc
-fn/errno	93000	absl::lts_20260817::ErrnoToStatus(int, std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::source_location)
+fn/errno	256000	free
+fn/errno	152037	malloc
+fn/errno	89000	bedrock::ErrnoToStatus(int, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
 fn/errno	87000	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, in...
 fn/errno	80000	absl::lts_20260817::status_internal::StatusRep::SetPayload(std::__1::basic_string_view<char, std::__1::char_traits<char> >, absl::lts_20260817::Cord)
 fn/errno	79000	absl::lts_20260817::StrCat(absl::lts_20260817::AlphaNum const&, absl::lts_20260817::AlphaNum const&, absl::lts_20260817::AlphaNum const&)
-fn/errno	78293	__memcpy_avx_unaligned_erms
 fn/errno	76000	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::append(unsigned long, char)
+fn/errno	66778	__memcpy_avx_unaligned_erms
 fn/errno	58000	absl::lts_20260817::status_internal::StatusRep::GetPayload(std::__1::basic_string_view<char, std::__1::char_traits<char> >) const
-fn/errno	50620	operator new(unsigned long)
-fn/errno	45000	bedrock::ErrnoToStatus(int, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
-fn/errno	44000	bedrock::GetErrnoFromStatus(absl::lts_20260817::Status const&)
+fn/errno	48000	absl::lts_20260817::Status::MakeRepFromStringRvalue(unsigned long, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >&&, std::__1::source_location)
+fn/errno	44000	__memcmp_avx2_movbe
 fn/errno	43000	bedrock::ErrnoToErrorName(int)
-fn/errno	42000	absl::lts_20260817::CopyCordToString(absl::lts_20260817::Cord const&, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >*)
+fn/errno	43000	bedrock::GetErrnoFromStatus(absl::lts_20260817::Status const&)
 fn/errno	41000	_ZN4absl12lts_202608174CordC1INSt3__112basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEETnNS3_9enable_ifIXsr3stdE9is_same_vIT_S9_EEiE4typeELi0EEEOSB_
+fn/errno	40010	operator new(unsigned long)
 fn/errno	40000	absl::lts_20260817::inlined_vector_internal::Storage<absl::lts_20260817::status_internal::Payload, 1ul, std::__1::allocator<absl::lts_20260817::status_internal::Payload> >::DestroyContents()
 fn/errno	36355	bedrock::ErrorNameToErrno(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
-fn/errno	36000	__memcmp_avx2_movbe
-fn/errno	35009	absl::lts_20260817::base_internal::StrError(int)
 fn/errno	33000	absl::lts_20260817::status_internal::StatusRep::Unref() const
+fn/errno	30000	absl::lts_20260817::status_internal::StatusRep::Clone(absl::lts_20260817::optional_ref<std::__1::basic_string_view<char, std::__1::char_traits<char> > >, bool, bool) const
+fn/errno	27729	__strlen_avx2
 fn/map_add	121203	std::__1::pair<absl::lts_20260817::container_internal::map_slot_type<unsigned long, unsigned long>*, bool> absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::...
 fn/map_add	91987	bedrock::SteadyMap<unsigned long, unsigned long>::MoveSome()
 fn/map_add	75327	absl::lts_20260817::container_internal::PrepareInsertLarge(absl::lts_20260817::container_internal::CommonFields&, absl::lts_20260817::container_internal::PolicyFunctions const&, unsigned long, absl::l...
