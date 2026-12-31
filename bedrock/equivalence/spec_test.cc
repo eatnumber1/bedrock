@@ -125,6 +125,15 @@ TEST(ParseSpecTest, OnlyAPropertyTrusts) {
   EXPECT_FALSE(ParseSpecOfTwo("entry f\nnever g\n").ok());
 }
 
+TEST(ParseSpecTest, OnlyALoopOfAPropertyIsSaidToEnd) {
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("ends f n one two\n"));
+  EXPECT_THAT(spec.ending,
+              ElementsAre(Pair(Pair("f", "one"), ElementsAre("n")),
+                          Pair(Pair("f", "two"), ElementsAre("n"))));
+  EXPECT_THAT(PredicatesOf(spec), ElementsAre("n", "n"));
+  EXPECT_FALSE(ParseSpecOfTwo("entry f\nends f n one\n").ok());
+}
+
 TEST(RootsOfTest, AProofBeginsWithTheEntriesAndThePredicates) {
   constexpr std::string_view kLines =
       "requires f p\nholds g q entry\nfollows g r entry\n";
@@ -168,7 +177,7 @@ INSTANTIATE_TEST_SUITE_P(
         "allocator struct.a x 1", "releaser struct.a", "releaser struct.a x",
         "allocator struct.a 1", "allocator struct.a 1 x", "case f 0",
         "case f x 1", "case f 0 x", "case f 0 1 2", "requires f",
-        "keeps_none f p", "never f p", "follows f p", "apart f",
+        "keeps_none f p", "never f p", "follows f p", "ends f p", "apart f",
         "changes_only f 0\nchanges_only f 1", "changes_only f p",
         "trusted f\nfield struct.a 1"));
 

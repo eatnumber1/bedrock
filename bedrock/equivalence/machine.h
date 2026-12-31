@@ -215,6 +215,10 @@ class Runner {
   using Answered = absl::FunctionRef<absl::Status(Path, TermRef)>;
   absl::Status Ask(const Machine &machine, Path path, const Function &predicate,
                    std::vector<TermRef> arguments, Answered next);
+  // The same, with what `function` returns, which may be any number.
+  absl::Status AskNumber(const Machine &machine, Path path,
+                         const Function &function,
+                         std::vector<TermRef> arguments, Answered next);
   // That the fields keep to their ranges and extents, wherever `machine` wrote.
   // This is asked at an event only: by then the old version may have done what
   // is only defined with a value in its range.

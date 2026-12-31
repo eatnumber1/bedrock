@@ -2598,12 +2598,22 @@ absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
 absl::Status Runner::Ask(const Machine &machine, Path path,
                          const Function &predicate,
                          std::vector<TermRef> arguments, Answered next) {
+  return AskNumber(machine, std::move(path), predicate, std::move(arguments),
+                   [&](Path after, TermRef value) {
+                     return next(std::move(after),
+                                 terms_.Not(terms_.Equal(
+                                     value, terms_.Constant(value->width, 0))));
+                   });
+}
+
+absl::Status Runner::AskNumber(const Machine &machine, Path path,
+                               const Function &function,
+                               std::vector<TermRef> arguments, Answered next) {
   Machine asked = machine;
   asked.blocks = 0;
-  Frame frame = {.function = &predicate, .is_predicate = true};
+  Frame frame = {.function = &function, .is_predicate = true};
   for (size_t i = 0; i < arguments.size(); ++i) {
-    frame.registers.insert_or_assign(predicate.parameters[i].name,
-                                     arguments[i]);
+    frame.registers.insert_or_assign(function.parameters[i].name, arguments[i]);
   }
   asked.frames.push_back(std::move(frame));
   return Run(
@@ -2611,12 +2621,9 @@ absl::Status Runner::Ask(const Machine &machine, Path path,
       [&](const Machine &, Path after, const Event &event) -> absl::Status {
         if (event.kind != Event::Kind::kReturn || event.value == nullptr) {
           return InvalidArgumentErrorBuilder()
-                 << predicate.name << " is no predicate";
+                 << function.name << " is no predicate";
         }
-        return next(
-            std::move(after),
-            terms_.Not(terms_.Equal(Known(event.value),
-                                    terms_.Constant(event.value->width, 0))));
+        return next(std::move(after), Known(event.value));
       });
 }
 

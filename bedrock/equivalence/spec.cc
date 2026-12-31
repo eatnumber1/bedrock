@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "bedrock/equivalence/spec.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -159,6 +160,22 @@ bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
   return true;
 }
 
+// What is so at each turn of a loop.
+bool ParseTurns(std::string_view kind, const std::string &name, Words rest,
+                Spec &spec) {
+  static constexpr std::array kKinds = {
+      std::pair(std::string_view("holds"), &Spec::held),
+      std::pair(std::string_view("follows"), &Spec::following),
+      std::pair(std::string_view("ends"), &Spec::ending)};
+  const auto *found = absl::c_find_if(
+      kKinds, [&](const auto &entry) { return entry.first == kind; });
+  if (found == kKinds.end() || rest.size() < 2) return false;
+  for (const std::string &block : rest.subspan(1)) {
+    (spec.*found->second)[{name, block}].push_back(rest[0]);
+  }
+  return true;
+}
+
 absl::Status ParseChanges(const std::string &name, Words rest, Spec &spec) {
   // Two lines would each say that it changes no more than its own.
   auto [found, is_new] = spec.changes_only.try_emplace(name);
@@ -177,7 +194,8 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
                        Words rest, Spec &spec) {
   if (ParseEntry(kind, name, rest, spec) ||
       ParseInline(kind, name, rest, spec) ||
-      ParsePromise(kind, name, rest, spec)) {
+      ParsePromise(kind, name, rest, spec) ||
+      ParseTurns(kind, name, rest, spec)) {
     return absl::OkStatus();
   }
   if (kind == "changes_only") return ParseChanges(name, rest, spec);
@@ -218,13 +236,6 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
     spec.cases[name].push_back(std::move(of_case));
     return absl::OkStatus();
   }
-  if ((kind == "holds" || kind == "follows") && rest.size() > 1) {
-    auto &of_kind = kind == "holds" ? spec.held : spec.following;
-    for (const std::string &block : rest.subspan(1)) {
-      of_kind[{name, block}].push_back(rest[0]);
-    }
-    return absl::OkStatus();
-  }
   if (kind == "apart" && !rest.empty()) {
     for (const std::string &block : rest) spec.apart.emplace(name, block);
     return absl::OkStatus();
@@ -261,6 +272,7 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text) {
   std::vector<std::pair<std::string_view, bool>> kinds = {
       {"true", !spec.proved.empty()},
       {"never", !spec.never.empty()},
+      {"ends", !spec.ending.empty()},
       {"trusted", !spec.trusted.empty()},
       {"keeps_none", !spec.keeps_none.empty()},
       {"changes_only", !spec.changes_only.empty()}};
@@ -280,7 +292,7 @@ std::vector<std::string> PredicatesOf(const Spec &spec) {
       all.insert(all.end(), predicates.begin(), predicates.end());
     }
   }
-  for (const auto *of_blocks : {&spec.held, &spec.following}) {
+  for (const auto *of_blocks : {&spec.held, &spec.following, &spec.ending}) {
     for (const auto &[at, predicates] : *of_blocks) {
       all.insert(all.end(), predicates.begin(), predicates.end());
     }

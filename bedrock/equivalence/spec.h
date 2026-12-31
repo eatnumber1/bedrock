@@ -105,6 +105,10 @@ struct Spec {
   // Those that follow from what `held` has for the block.
   absl::btree_map<std::pair<std::string, std::string>, std::vector<std::string>>
       following;
+  // Of a property: numbers that are less at each turn of the loop that begins
+  // at a block, so that it ends. Each is a function, as a predicate is.
+  absl::btree_map<std::pair<std::string, std::string>, std::vector<std::string>>
+      ending = {};
   // Blocks of the old functions where ways meet and the proof does not: it
   // goes on from there for each way.
   absl::btree_set<std::pair<std::string, std::string>> apart = {};
@@ -115,7 +119,7 @@ absl::StatusOr<Spec> ParseSpec(std::string_view text);
 // The same, of what compares two programs and so has no properties.
 absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text);
 
-// The predicates that `spec` has a line for.
+// The predicates that `spec` has a line for, and the numbers of `ends`.
 std::vector<std::string> PredicatesOf(const Spec &spec);
 // What a proof begins with, by the names in both programs: the entries and the
 // predicates. None if `spec` names no entry, as each function is one then.

@@ -61,6 +61,9 @@ holds largest so_far for.cond
 - A loop of any length needs an invariant, which `holds` names. It is a C
   function that may ask for the variables of the function with the loop, and of
   those that it was called from.
+- That a loop ends is not asked, unless `ends` names a number for it. This is a
+  function that returns one, such as how much is left to do, and it has to be
+  less after each turn. A turn with another loop in it is not proven so.
 - What the arguments are, what is known of them and of the memory that a caller
   gives, and what the first 256 bytes of a variable hold need no invariant as
   long as the loop leaves them alone.
@@ -80,7 +83,8 @@ holds largest so_far for.cond
   Nothing proves that they hold, so the report has them as `assumed`. A line
   that no proof comes to is a failure. So a predicate that is always false says
   that `F` is never called, which is proven then. `never F` says that, too, for a
-  function that no proof may come near.
+  function that no proof may come near. A call of it may be there, if it is
+  proven that nothing comes to it.
 - What `requires` and `trusted` say has to be possible where it is assumed. That
   it can't be, or that the solver has no answer, is a failure. But where it is
   possible for some arguments alone, nothing is proven of the others: `r < n` of
@@ -110,7 +114,8 @@ followed turn by turn: name its block with `apart`.
 
 Not covered:
 
-- what is undefined in a predicate, and that a loop ends
+- what is undefined in a predicate, and that a loop ends for which there is no
+  `ends` line
 - that something which nothing set is given to a function, or calculated with,
   before a way or a result depends on it
 - that a `trusted` function may leave something unset, or may not return
@@ -195,9 +200,10 @@ may have become one, with one of the names.
 | `case F P VALUE ... [each VARIABLE ...]` | `F` is only called with such parameters, which is checked, and is compared for each case. A loop that counts with a variable after `each` is followed turn by turn |
 | `requires F PREDICATE` | The predicate holds at each call of `F`, which is checked |
 | `holds F PREDICATE BLOCK ...` | It holds whenever the old `F` comes to a block, which is checked. The block is one where a proof stops, such as the start of a loop. If none does, the report says so, and nothing is proven |
+| `ends F NUMBER BLOCK ...` | Only for a `property_test`: a loop of `F` begins at the block, and what the function `NUMBER` returns there is less after each turn, as a number without a sign. So the loop ends. It is checked |
 | `follows F PREDICATE BLOCK ...` | The same, but it is proven from the `holds` lines of the block. The solver is quicker when it is told once what it would find again and again |
 | `trusted F [PREDICATE ...]` | Only for a `property_test`: `F` is not followed into, and the predicates hold after each call of it. No `field` may be beside it, since it may write one |
-| `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it |
+| `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it. A call that is proven to be on no way is none |
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
 | `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
@@ -231,8 +237,9 @@ do the same: whether that matters is for people to say.
   such as an allocator that calls an entry. One whose address the library gives
   away may be called by all that is outside.
 - **What an address given to `memcpy` or `memset` is a multiple of.**
-- **Whether a program ends.** It is shown that the new version makes the same
-  turns as the old one, not that there is a last one.
+- **Whether a program ends**, but for a loop with an `ends` line. It is shown
+  that the new version makes the same turns as the old one, not that there is a
+  last one.
 - **More than one thread.** An atomic operation is taken for a plain one, and
   its order for nothing.
 - **What assembly does**, in the text of a function or in a file of its own. In
