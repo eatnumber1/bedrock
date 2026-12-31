@@ -72,5 +72,12 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/background_log.cc` | `    WriteNow(entry);` | `BackgroundLogTest.AFatalLineComesBehindThoseBeforeIt` runs it in a child that ends by abort(3), which writes no counts |
 | `bedrock/background_log.cc` | `entry.stacktrace().empty()` | a fatal line alone has a stack: `BackgroundLogTest.AFatalLineComesBehindThoseBeforeIt` runs it in a child that ends by abort(3), which writes no counts |
 | `bedrock/proof/crux_module.cc` | `ASSIGN_OR_RETURN(ProgramRun run,` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
+| `bedrock/proof/seeded_z3_main.cc` | `if (path == variables.end()) {` | `SeededZ3Test.WithoutAZ3ItSaysSo` runs it in a child without PATH, whose environment is replaced and so has none of Bazel's variables for coverage: it writes no counts |
+| `bedrock/proof/seeded_z3_main.cc` | `"PATH is not set"` | `SeededZ3Test.WithoutAZ3ItSaysSo` runs it in a child without PATH, whose environment is replaced and so has none of Bazel's variables for coverage: it writes no counts |
+| `bedrock/proof/seeded_z3_main.cc` | `  }` | closes the `if` of the row above, which only a child that writes no counts runs |
+| `bedrock/proof/planted_proof_main.cc` | `run != environment.end()) {` | `PlantedProofMainTest.SaysHowTheProofEndsWithTheMistake` runs it in a child without TEST_RUN_NUMBER, whose environment is replaced and so has none of Bazel's variables for coverage: it writes no counts |
+| `bedrock/proof/planted_proof_main.cc` | `if (tmp == environment.end()) {` | `PlantedProofMainTest.AnErrorIsNoEndOfTheProof` runs it in a child without TEST_TMPDIR, whose environment is replaced and so has none of Bazel's variables for coverage: it writes no counts |
+| `bedrock/proof/planted_proof_main.cc` | `"TEST_TMPDIR is not set"` | `PlantedProofMainTest.AnErrorIsNoEndOfTheProof` runs it in a child without TEST_TMPDIR, whose environment is replaced and so has none of Bazel's variables for coverage: it writes no counts |
+| `bedrock/proof/planted_proof_main.cc` | `  }` | closes the `if` of the row above, which only a child that writes no counts runs |
 | `tools/coverage/only_closes/only_closes.h` | `case ` | proved, and so tested by nothing else (docs/rules/style/proofs-instead-of-tests.md): `OnlyClosesTest.AskedOfEveryLine` has every line of 6 bytes |
 | `tools/coverage/only_closes/only_closes.h` | `return closes && at + 1 < line.size()` | the same proof |

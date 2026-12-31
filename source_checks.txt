@@ -21,14 +21,12 @@ bedrock/proc_status.cc | lines from before the rule | kernel_citation_form | 1
 bedrock/proc_status.h | lines from before the rule | kernel_citation_form | 1
 bedrock/proc_status.h | older than the check | step_numbers_in_comments | 1
 bedrock/proof/BUILD.bazel | what makes the proofs of promises, and has none | promises_proved | 1
-bedrock/proof/crux_run.cc | to be removed: CRUX_RUN_Z3, CRUX_RUN_Z3_OPTION | environment_variables | 1
-bedrock/proof/planted_proof.cc | to be removed: PLANTED_NUMBERS | environment_variables | 1
-bedrock/proof/planted_proof_main.cc | to be removed: PLANTED_LIST | environment_variables | 2
-bedrock/proof/planted_proof_main_test.cc | to be removed: a variable by a name that is not in the call | environment_variables | 1
+bedrock/proof/crux_run.cc | third party: crux-llvm finds z3 by PATH | environment_variables | 1
+bedrock/proof/planted_proof_main.cc | third party: Bazel gives the run in TEST_RUN_NUMBER and the files in TEST_TMPDIR | environment_variables | 1
 bedrock/proof/promises.bzl | what makes the proofs of promises, and has none | promises_proved | 2
 bedrock/proof/proved_test.bzl | older than the check | long_lines | 8
 bedrock/proof/proved_test.h | older than the check | no_test_only_comments | 1
-bedrock/proof/seeded_z3_main.cc | to be removed: CRUX_RUN_Z3, CRUX_RUN_Z3_OPTION | environment_variables | 3
+bedrock/proof/seeded_z3_main.cc | third party: crux-llvm starts it as z3, found by PATH | environment_variables | 1
 bedrock/span_of.h | the one place that may silence the warning | unsafe_buffer_pragma | 2
 bedrock/sqlite_durable_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
 bedrock/sqlite_files_at.cc | SQLite reads the errno of the calls that this makes for it | errno_outside_wrappers | 2
@@ -133,7 +131,6 @@ test/bedrock/syscalls_test.cc | written in dircachefs, which has the file or had
 test/checks/BUILD.bazel | fixtures of what the checks refuse | style_findings_last | 1
 test/env/BUILD.bazel | written in dircachefs, which has the file or had it | cited_files | 1
 test/env/kernel.bzl | written in dircachefs, which has the file or had it | cited_files | 1
-test/own_mistakes/planted_proof_run_test.cc | to be removed: a variable by a name that is not in the call | environment_variables | 1
 test/qemu/BUILD.bazel | older than the check | long_lines | 1
 test/qemu/BUILD.bazel | older than the check | step_numbers_in_comments | 2
 test/qemu/BUILD.bazel | tests from before the rule | explicit_test_tier | 3
@@ -270,7 +267,6 @@ third_party/debian/debian_exec.cc | third party: execvp(3) finds a program by PA
 third_party/debian/debian_packages_test.bzl | tests from before the rule | explicit_test_tier | 2
 third_party/debian/debian_root.cc | older than the check | long_comment_blocks | 1
 third_party/debian/tar_entries.cc | older than the check | fixed_arrays | 1
-third_party/debian/trixie.bzl | to be removed: DEBIAN_TREE, DEBIAN_PYTHON | environment_variables | 2
 third_party/linux/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
 third_party/linux/kernel_releases.bzl | from before the check | fail_takes_refusals | 1
 third_party/linux/kernel_tree.cc | third party: TMPDIR, where POSIX has programs put their files | environment_variables | 1
@@ -325,9 +321,7 @@ tools/style_matchers/status_without_builder_bad.cc | a fixture of what the lint 
 tools/style_matchers/unordered_walk_bad.cc | a fixture of what the lint refuses | node_hash_without_reason | 1
 tools/test_similarity/sample_cases_test.cc | a sample that the tool must read, with a disabled test | duplicate_tests | 1
 tools/test_similarity/test_similarity_main.cc | third party: git and Bazel are found by PATH | environment_variables | 1
-tools/testonly/fake_java_main.cc | to be removed: FAKE_JAVA_OUTPUT, FAKE_JAVA_ERROR, FAKE_JAVA_WAITS and 2 more | environment_variables | 5
 tools/tidy_plugin/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
-tools/tlc_test_main.cc | to be removed: TLC_TEST_OPTIONS | environment_variables | 1
 tools/warnings/BUILD.bazel | fixtures of what the compiler refuses | style_findings_last | 1
 weakens/BUILD.bazel | tests from before the rule | explicit_test_tier | 6
 weakens/weakens_main.cc | third party: git finds its files by PATH, and Bazel gives the tree in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1

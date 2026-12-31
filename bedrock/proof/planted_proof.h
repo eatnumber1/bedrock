@@ -6,11 +6,11 @@
 #ifndef BEDROCK_PROOF_PLANTED_PROOF_H_
 #define BEDROCK_PROOF_PLANTED_PROOF_H_
 
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "absl/container/btree_set.h"
-#include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
 
 namespace bedrock {
@@ -22,11 +22,12 @@ absl::btree_set<int> MistakesIn(std::string_view module);
 // The text of `module` with that one mistake on.
 std::string WithMistakeOn(std::string_view module, int number);
 
-// The mistake that is on in the run of a test whose environment this is, or 0:
-// TEST_RUN_NUMBER, or if there is a list PLANTED_NUMBERS, such as `,12,57,`,
-// the one at that place of it.
+// The mistake that is on in the run of a test, or 0: TEST_RUN_NUMBER, or if
+// there is a list --planted_numbers, such as `,12,57,`, the one at that place
+// of it. `run_number` is missing when Bazel has not set TEST_RUN_NUMBER.
 absl::StatusOr<int> MistakeOfRun(
-    const absl::flat_hash_map<std::string, std::string> &environment);
+    std::optional<std::string_view> run_number,
+    std::optional<std::string_view> planted_numbers);
 
 }  // namespace bedrock
 

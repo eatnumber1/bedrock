@@ -10,6 +10,7 @@
 // is what Debian's programs do.
 #include <sys/types.h>
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -405,6 +406,113 @@ TEST_F(HostToolsTest, PerlFindsItsOwnModules) {
   EXPECT_THAT(Ok("perl", {"-MConfig", "-MFile::Find", "-MData::Dumper", "-e",
                           R"(print "$Config{version}\n")"}),
               ContainsRegex("^5\\.40\\.[0-9]+\n$"));
+}
+
+// Bazel runfiles and a local sandbox put each input as a symlink into the
+// execroot. DebianConfine takes the wrapper's directory from the path the
+// module was loaded as: resolving that file would name the directory of the
+// target, which has no tree.
+// No proof: none tried. The claim is where prebuilt perl and python3 look
+// for their files when the wrapper and what is beside it are symlinks:
+// crux-llvm runs neither program and has no file system.
+TEST_F(HostToolsTest, WrappersFollowTheirDirectoryWhenFilesAreSymlinks) {
+  struct Case {
+    std::string_view name;
+    std::string_view tree_argument;
+    std::string_view confine;
+    Args load;
+  };
+  for (const Case &tool : std::vector<Case>{
+           {.name = "perl",
+            .tree_argument = "tree",
+            .confine = "perl.d/DebianConfine.pm",
+            .load = {"-MFile::Find", "-e", "print $^X"}},
+           {.name = "python3",
+            .tree_argument = "python_tree",
+            .confine = "python3.d/sitecustomize.py",
+            .load = {"-c",
+                     "import sys, json; print(sys.executable); "
+                     "print(*sys.path, sep='\\n')"}},
+       }) {
+    std::string wrapper = tools_.at(std::string(tool.name));
+    std::string bin = wrapper.substr(0, wrapper.rfind('/'));
+    std::string elsewhere = Path(absl::StrCat(tool.name, "_elsewhere"));
+    std::string linked = Path(absl::StrCat(tool.name, "_linked"));
+    std::string confine_dir(tool.confine.substr(0, tool.confine.find('/')));
+    ASSERT_THAT(syscalls::mkdir(elsewhere, 0755), IsOk());
+    ASSERT_THAT(syscalls::mkdir(absl::StrCat(elsewhere, "/", confine_dir), 0755),
+                IsOk());
+    ASSERT_THAT(syscalls::mkdir(linked, 0755), IsOk());
+    ASSERT_THAT(syscalls::mkdir(absl::StrCat(linked, "/", confine_dir), 0755),
+                IsOk());
+
+    ASSERT_OK_AND_ASSIGN(std::string program, ScriptReadFile(wrapper));
+    std::string elsewhere_program = absl::StrCat(elsewhere, "/", tool.name);
+    ASSERT_THAT(ScriptWriteFile(elsewhere_program, program), IsOk());
+    ASSERT_THAT(syscalls::chmod(elsewhere_program, 0755), IsOk());
+
+    ASSERT_OK_AND_ASSIGN(std::string cfg,
+                         ScriptReadFile(absl::StrCat(wrapper, ".cfg")));
+    std::string rewritten;
+    for (std::string_view line : absl::StrSplit(cfg, '\n', absl::SkipEmpty())) {
+      if (absl::StartsWith(line, "tree=")) {
+        absl::StrAppend(&rewritten, "tree=tree\n");
+      } else {
+        absl::StrAppend(&rewritten, line, "\n");
+      }
+    }
+    ASSERT_THAT(
+        ScriptWriteFile(absl::StrCat(elsewhere_program, ".cfg"), rewritten),
+        IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        std::string confine,
+        ScriptReadFile(absl::StrCat(bin, "/", tool.confine)));
+    ASSERT_THAT(
+        ScriptWriteFile(absl::StrCat(elsewhere, "/", tool.confine), confine),
+        IsOk());
+
+    ASSERT_OK_AND_ASSIGN(
+        std::string tree,
+        syscalls::realpath(TestArgumentPath(tool.tree_argument)));
+    ASSERT_THAT(syscalls::symlink(tree, absl::StrCat(linked, "/tree")), IsOk());
+    ASSERT_THAT(syscalls::symlink(elsewhere_program,
+                                  absl::StrCat(linked, "/", tool.name)),
+                IsOk());
+    ASSERT_THAT(
+        syscalls::symlink(absl::StrCat(elsewhere_program, ".cfg"),
+                          absl::StrCat(linked, "/", tool.name, ".cfg")),
+        IsOk());
+    ASSERT_THAT(syscalls::symlink(absl::StrCat(elsewhere, "/", tool.confine),
+                                  absl::StrCat(linked, "/", tool.confine)),
+                IsOk());
+
+    Environment environment = {
+        {"PATH", "/nonexistent"}, {"HOME", tmp_}, {"TMPDIR", tmp_}};
+    ScriptOptions options;
+    options.directory = tmp_;
+    options.environment = environment;
+    options.replace_environment = true;
+    absl::StatusOr<ScriptOutcome> outcome = RunScript(
+        absl::StrCat(linked, "/", tool.name), tool.load, options);
+    ASSERT_THAT(outcome, IsOk());
+    EXPECT_EQ(outcome->exit_code, 0) << tool.name << "\n" << outcome->output;
+
+    std::string self = absl::StrCat(linked, "/", tool.name);
+    if (tool.name == "perl") {
+      EXPECT_EQ(outcome->output, self);
+    } else {
+      std::vector<std::string_view> lines =
+          absl::StrSplit(outcome->output, '\n', absl::SkipEmpty());
+      ASSERT_FALSE(lines.empty());
+      EXPECT_EQ(lines[0], self);
+      int entries = 0;
+      for (size_t i = 1; i < lines.size(); ++i) {
+        EXPECT_THAT(std::string(lines[i]), StartsWith(tree + "/"));
+        ++entries;
+      }
+      EXPECT_GT(entries, 0);
+    }
+  }
 }
 
 // python3 is the kernel build's alone (its own tree, trixie_python_tree). A

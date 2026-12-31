@@ -100,9 +100,26 @@ _ARGV0 = {"mkfs.ext4": "mkfs.ext4"}
 
 _PERL_CONFINE = """package DebianConfine;
 BEGIN {
-    my $root = $ENV{DEBIAN_TREE};
+    require Cwd;
+    # The path the module was loaded as: a runfiles tree makes that a
+    # symlink, and resolving the file would name a directory with no tree.
+    my $here = $INC{'DebianConfine.pm'};
+    die "DebianConfine: not loaded from a file\\n" unless defined $here;
+    $here =~ s{/[^/]+$}{};
+    $here =~ s{/[^/]+$}{};
+    my $cfg = "$here/perl.cfg";
+    open my $fh, '<', $cfg or die "DebianConfine: cannot read $cfg\\n";
+    my $tree;
+    while (my $line = <$fh>) {
+        chomp $line;
+        $tree = $1 if $line =~ /^tree=(.*)$/;
+    }
+    close $fh;
+    die "DebianConfine: no tree in $cfg\\n" unless defined $tree && $tree ne '';
+    my $root = Cwd::abs_path($tree =~ m{^/} ? $tree : "$here/$tree");
+    die "DebianConfine: cannot find the tree\\n" unless defined $root;
     @INC = grep { index($_, "$root/") == 0 } @INC;
-    $^X = $ENV{DEBIAN_PERL};
+    $^X = "$here/perl";
 }
 1;
 """
@@ -140,8 +157,6 @@ _SETTINGS = {
     # makes $^X the wrapper, so system($^X, ...) runs perl again.
     "perl": {
         "env": {
-            "DEBIAN_PERL": "{bin}/perl",
-            "DEBIAN_TREE": "{root}",
             "PERL5LIB": ":".join([
                 "{root}/usr/share/perl/5.40",
                 "{root}/usr/lib/x86_64-linux-gnu/perl/5.40",
@@ -206,9 +221,20 @@ PYTHON_PATH = "usr/bin/python3.13"
 _PYTHON_CONFINE = """import os
 import sys
 
-_root = os.environ["DEBIAN_TREE"] + "/"
+_here = os.path.dirname(os.path.abspath(__file__))
+_bin = os.path.dirname(_here)
+_cfg = os.path.join(_bin, "python3.cfg")
+_tree = None
+with open(_cfg) as _fh:
+    for _line in _fh:
+        if _line.startswith("tree="):
+            _tree = _line[5:].strip()
+            break
+if not _tree:
+    raise SystemExit("sitecustomize: no tree in " + _cfg)
+_root = os.path.realpath(os.path.join(_bin, _tree)) + "/"
 sys.path[:] = [p for p in sys.path if p.startswith(_root)]
-sys.executable = os.environ["DEBIAN_PYTHON"]
+sys.executable = os.path.join(_bin, "python3")
 """
 
 def trixie_python_tool(tree):
@@ -218,8 +244,6 @@ def trixie_python_tool(tree):
         tree = tree,
         path = PYTHON_PATH,
         env = {
-            "DEBIAN_PYTHON": "{bin}/python3",
-            "DEBIAN_TREE": "{root}",
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONHOME": "{root}/usr",
             "PYTHONNOUSERSITE": "1",

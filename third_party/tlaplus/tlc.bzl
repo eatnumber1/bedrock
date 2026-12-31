@@ -275,9 +275,6 @@ def _tlc_test_impl(ctx):
     ).merge(ctx.attr._runner[DefaultInfo].default_runfiles)
     return [
         DefaultInfo(executable = executable, runfiles = runfiles),
-        RunEnvironmentInfo(environment = {
-            "TLC_TEST_OPTIONS": options_file.short_path,
-        }),
     ]
 
 _tlc_test = rule(
@@ -403,6 +400,11 @@ def tlc_test(name, resources, workers = None, tags = [], **kwargs):
             kwargs["timeout"],
             kwargs.get("expect_violation", ""),
         )
+    extra = kwargs.pop("args", [])
+    options = name + ".options"
+    package = native.package_name()
+    if package:
+        options = package + "/" + options
     _tlc_test(
         name = name,
         exec_properties = tlc_exec_properties(resources, workers),
@@ -410,6 +412,7 @@ def tlc_test(name, resources, workers = None, tags = [], **kwargs):
         resources = resources,
         workers = workers or 0,
         tags = tags,
+        args = ["--tlc_test_options=" + options] + extra,
         **kwargs
     )
 

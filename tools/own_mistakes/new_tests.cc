@@ -854,7 +854,7 @@ class Range {
     std::vector<std::string> command =
         Bazel({"test", "--noshow_progress", "--keep_going", "--color=no",
                "--test_output=all", "--test_summary=none",
-               "--test_env=PLANTED_LIST=1", std::string(kNoChecks), "--"});
+               "--test_arg=--planted_list=1", std::string(kNoChecks), "--"});
     command.insert(command.end(), proofs.begin(), proofs.end());
     ASSIGN_OR_RETURN(groundrules::CommandResult result, runner_->Run(command));
     static const absl::NoDestructor<RE2> kMistakes(
@@ -1100,14 +1100,21 @@ class Range {
                "--nocache_test_results",
                absl::StrCat("--runs_per_test=", LastRun(mistakes)),
                absl::StrCat("--test_timeout=", LimitOf(users, kind))});
-    // What the switches read (switched_mistakes.cc).
+    // What the switches read (switched_mistakes.cc). Proofs take the list as
+    // an argument (planted_proof_main.cc).
     command.push_back(absl::StrCat("--test_env=PLANTED_GUESTS=,",
                                    absl::StrJoin(guests_, ","), ","));
     // Without it, the number of the run is that of the mistake.
     if (mistakes.size() < static_cast<size_t>(planted_) ||
         absl::c_linear_search(mistakes, 0)) {
-      command.push_back(absl::StrCat("--test_env=PLANTED_NUMBERS=,",
-                                     absl::StrJoin(mistakes, ","), ","));
+      std::string numbers =
+          absl::StrCat(",", absl::StrJoin(mistakes, ","), ",");
+      if (kind == Kind::kProofs) {
+        command.push_back(
+            absl::StrCat("--test_arg=--planted_numbers=", numbers));
+      } else {
+        command.push_back(absl::StrCat("--test_env=PLANTED_NUMBERS=", numbers));
+      }
     }
     command.emplace_back("--");
     command.insert(command.end(), users.begin(), users.end());
