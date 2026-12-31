@@ -4,6 +4,8 @@
 // has its properties (property.h):
 //   equivalence_main Z3 BEFORE.ll NOW.ll SPEC OUT
 //   equivalence_main Z3 PROGRAM.ll SPEC OUT
+// With `--only=NAME` before Z3, of the function NAME (its old name) alone, and
+// until something of it is not proven.
 // It fails only if it cannot tell: that they differ is an answer.
 #include <cstddef>
 #include <span>
@@ -18,6 +20,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/strip.h"
 #include "bedrock/equivalence/check.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/property.h"
@@ -34,8 +37,8 @@ constexpr size_t kThreads = 4;
 
 absl::StatusOr<bedrock::Report> ReportOn(std::span<const std::string> programs,
                                          std::string_view spec_text,
+                                         const bedrock::CompareOptions &options,
                                          bedrock::Solver &solver) {
-  bedrock::CompareOptions options = {.threads = kThreads};
   ASSIGN_OR_RETURN(std::string first, bedrock::ReadFileToString(programs[0]));
   if (programs.size() == 1) {
     ASSIGN_OR_RETURN(bedrock::Spec spec, bedrock::ParseSpec(spec_text));
@@ -52,16 +55,25 @@ absl::StatusOr<bedrock::Report> ReportOn(std::span<const std::string> programs,
 absl::Status Run(std::span<const std::string> arguments) {
   // source: the lines above that say how to call it.
   constexpr size_t kCount = 5;
+  bedrock::CompareOptions options = {.threads = kThreads};
+  std::string_view first;
+  if (!arguments.empty()) first = arguments[0];
+  if (absl::ConsumePrefix(&first, "--only=")) {
+    options.only = std::string(first);
+    options.all_failures = false;
+    arguments = arguments.subspan(1);
+  }
   if (arguments.size() != kCount && arguments.size() + 1 != kCount) {
     return bedrock::InvalidArgumentErrorBuilder()
-           << "Z3 BEFORE.ll NOW.ll SPEC OUT, or Z3 PROGRAM.ll SPEC OUT";
+           << "Z3 BEFORE.ll NOW.ll SPEC OUT, or Z3 PROGRAM.ll SPEC OUT, both "
+              "with --only=NAME before them or without";
   }
   std::span<const std::string> files = arguments.last(2);
   ASSIGN_OR_RETURN(std::string spec_text, bedrock::ReadFileToString(files[0]));
   bedrock::Solver solver(arguments[0]);
-  ASSIGN_OR_RETURN(
-      bedrock::Report report,
-      ReportOn(arguments.subspan(1, arguments.size() - 3), spec_text, solver));
+  ASSIGN_OR_RETURN(bedrock::Report report,
+                   ReportOn(arguments.subspan(1, arguments.size() - 3),
+                            spec_text, options, solver));
   std::string out = report.same() ? "same\n" : "not proven\n";
   for (const auto &function : report.functions) {
     absl::StrAppend(&out, function.failures.empty() ? "same " : "not proven ",

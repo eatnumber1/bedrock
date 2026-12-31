@@ -206,6 +206,71 @@ TEST_F(CommandsTest, AChangeIsNotFoundOnlyIfItIsNamed) {
   EXPECT_THAT(judge("", {}), IsOkAndHolds(1));
 }
 
+// Two claims, of which one is false.
+constexpr std::string_view kClaims = R"(
+define i1 @is_small(i8 %a) {
+entry:
+  %b = icmp ult i8 %a, 9
+  ret i1 %b
+}
+define i1 @is_itself(i8 %a) {
+entry:
+  %b = icmp eq i8 %a, %a
+  ret i1 %b
+}
+)";
+
+TEST_F(CommandsTest, AClaimIsDisprovedOnlyByACaseOfItsOwn) {
+  auto judge = [](std::string_view claim,
+                  std::string_view check) -> absl::StatusOr<int> {
+    ASSIGN_OR_RETURN(Outcome done, Execute(REPORT_PATH, {"disproved", In("out"),
+                                                         std::string(claim),
+                                                         std::string(check)}));
+    return done.code;
+  };
+  ASSERT_THAT(WriteStringToFile(In("claims"), kClaims), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("both"), "true is_small\ntrue is_itself\n"),
+              IsOk());
+  std::vector<std::string> arguments = Paths({"claims", "both", "out"});
+  arguments.insert(arguments.begin(), "--only=is_small");
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(COMPARE_PATH, arguments));
+  ASSERT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(judge("is_small", "the results differ"), IsOkAndHolds(0));
+  EXPECT_THAT(judge("is_small", "may be undefined"), IsOkAndHolds(1));
+  EXPECT_THAT(judge("is_itself", "the results differ"), IsOkAndHolds(1));
+  // A name that only begins as the claim's.
+  EXPECT_THAT(judge("is", "the results differ"), IsOkAndHolds(1));
+  arguments[0] = "--only=is_itself";
+  ASSERT_OK_AND_ASSIGN(done, Execute(COMPARE_PATH, arguments));
+  ASSERT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(judge("is_itself", "the results differ"), IsOkAndHolds(1));
+
+  constexpr std::string_view kHead =
+      "not proven\nnot proven f: 1 places, 1 paths\n";
+  constexpr std::string_view kCase = "  f/b: g does not hold\n";
+  constexpr std::string_view kNoAnswer =
+      "  f/a: g does not hold (the solver has no answer)\n";
+  constexpr std::string_view kNotFollowed =
+      "  f/a: UNIMPLEMENTED: a call of a pointer\n";
+  constexpr std::string_view kAnother =
+      "not proven h: 1 places, 1 paths\n  h/a: g does not hold\n";
+  for (const auto &[report, code] : {
+           std::pair(absl::StrCat(kHead, kNoAnswer, kCase), 0),
+           std::pair(absl::StrCat(kHead, kNoAnswer), 1),
+           std::pair(absl::StrCat(kHead, kNotFollowed), 1),
+           std::pair(absl::StrCat(kHead, kCase, kAnother), 1),
+           std::pair(absl::StrCat("same\n", kCase), 1),
+           std::pair(std::string(), 1),
+       }) {
+    ASSERT_THAT(WriteStringToFile(In("out"), report), IsOk());
+    EXPECT_THAT(judge("f", "g does not hold"), IsOkAndHolds(code)) << report;
+  }
+  // It names one claim and one failure.
+  ASSERT_OK_AND_ASSIGN(done,
+                       Execute(REPORT_PATH, {"disproved", In("out"), "f"}));
+  EXPECT_THAT(done, Fails("usage: "));
+}
+
 TEST_F(CommandsTest, WhatIsMissingOrWrongIsAnError) {
   // Each file in turn, once missing and once with what is none.
   std::vector<std::string> good = {"before", "now", "spec"};
@@ -292,12 +357,16 @@ TEST_F(CommandsTest, APropertyIsOfOneProgram) {
 TEST_F(CommandsTest, TooFewArgumentsAreAnError) {
   ASSERT_OK_AND_ASSIGN(Outcome done, Execute(COMPARE_PATH, {"a"}));
   EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC OUT"));
+  ASSERT_OK_AND_ASSIGN(done, Execute(COMPARE_PATH, {}));
+  EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC OUT"));
   ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, {"a"}));
   EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC"));
   ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same"}));
   EXPECT_THAT(done, Fails("usage: "));
   ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same", In("missing")}));
   EXPECT_THAT(done, Fails("missing"));
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"other", In("before")}));
+  EXPECT_THAT(done, Fails("usage: "));
 }
 
 }  // namespace

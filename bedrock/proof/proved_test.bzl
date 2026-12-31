@@ -241,6 +241,49 @@ def _include(src):
     label = native.package_relative_label(src)
     return '#include "%s"' % "/".join([p for p in [label.package, label.name] if p])
 
+def planted_copy(name, plant, source):
+    """The code of the test `source` with a mistake (`planted`) in it.
+
+    Its targets have names that begin with `name`. Returns the test to build in
+    place of `source`, what it needs besides the deps of `source`, and what is
+    linked last, in place of what the library has.
+    """
+    plant_source(
+        name = name + "_plant",
+        src = plant.src,
+        substitutions = {plant.old: plant.new},
+    )
+    if plant.src == source:
+        return struct(source = ":" + name + "_plant", deps = [], last = [])
+    if not plant.library and not plant.src.endswith(".h"):
+        fail("%s: a .cc that is not the test needs its library" % plant.name)
+    if plant.library:
+        _own_defines(name = name + "_defines", library = plant.library)
+    cc_library(
+        name = name + "_plant_lib",
+        srcs = [":" + name + "_plant"] if plant.library else [],
+        textual_hdrs = [] if plant.library else [":" + name + "_plant"],
+        deps = [plant.library, ":" + name + "_defines"] if plant.library else [],
+        # The file that it is a copy of is checked in its own library, whose
+        # deps are not known here.
+        features = ["-layering_check"],
+        tags = NOT_BUILT_NATIVELY,
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    lib = [":" + name + "_plant_lib"]
+    if plant.library:
+        return struct(source = source, deps = [], last = lib)
+
+    # The test, including the planted header for the real one.
+    plant_source(
+        name = name + "_test",
+        src = source,
+        substitutions = {
+            _include(plant.src): _include(":" + name + "_plant.cc"),
+        },
+    )
+    return struct(source = ":" + name + "_test", deps = lib, last = [])
+
 def proof(
         name,
         source,
@@ -333,49 +376,14 @@ def proof(
 
     for plant in plants:
         run = "%s_plant_%s" % (name, plant.name)
-        plant_source(
-            name = run + "_plant",
-            src = plant.src,
-            substitutions = {plant.old: plant.new},
-        )
-        if plant.src == source:
-            _run(run, ":" + run + "_plant", [], deps, stubs, [], None, entry, options)
-            verdict_test(run + "_canary_test", run, ["found", "'%s'" % plant.check])
-            continue
-        if not plant.library and not plant.src.endswith(".h"):
-            fail("%s: a .cc that is not the test needs its library" % plant.name)
-        if plant.library:
-            _own_defines(name = run + "_defines", library = plant.library)
-        cc_library(
-            name = run + "_plant_lib",
-            srcs = [":" + run + "_plant"] if plant.library else [],
-            textual_hdrs = [] if plant.library else [":" + run + "_plant"],
-            deps = [plant.library, ":" + run + "_defines"] if plant.library else [],
-            # The file that it is a copy of is checked in its own library, whose
-            # deps are not known here.
-            features = ["-layering_check"],
-            tags = NOT_BUILT_NATIVELY,
-            target_compatible_with = HOST_ONLY_COMPATIBLE,
-        )
-        planted_source = source
-        if not plant.library:
-            # The test, including the planted header for the real one.
-            plant_source(
-                name = run + "_test",
-                src = source,
-                substitutions = {
-                    _include(plant.src): _include(":" + run + "_plant.cc"),
-                },
-            )
-            planted_source = ":" + run + "_test"
-        lib = [":" + run + "_plant_lib"]
+        copy = planted_copy(run, plant, source)
         _run(
             run,
-            planted_source,
+            copy.source,
             [],
-            deps + ([] if plant.library else lib),
+            deps + copy.deps,
             stubs,
-            lib if plant.library else [],
+            copy.last,
             None,
             entry,
             options,
