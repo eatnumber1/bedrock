@@ -44,7 +44,9 @@ struct Unproven {
 
 // `runner` starts its programs in the tree. `say` gets a line of text for each
 // step, and for what is not judged. `unjudged` gets each new case that a
-// `Catches` line names and that is not judged, as it does not pass.
+// `Catches` line names and that is not judged, as it does not pass. An error
+// if it cannot say, such as when a test gave no result or takes too long: what
+// a machine or a time stands in the way of is never taken as passed.
 absl::StatusOr<std::vector<Unproven>> FindUnproven(
     groundrules::CommandRunner &runner, const NewTestsOptions &options,
     absl::FunctionRef<void(std::string_view)> say,

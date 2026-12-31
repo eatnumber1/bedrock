@@ -81,6 +81,7 @@ class OwnMistakesTest : public ::testing::Test {
                       end == "OK" ? "[       OK ]" : "[  FAILED  ]", " S.",
                       name, " (0 ms)\n");
     }
+    absl::StrAppend(&log, "[==========] 2 tests ran.\n");
     Write(absl::StrCat("logs/a/b_test/run_", run, "_of_2/test.log"), log);
   }
 
@@ -176,8 +177,14 @@ TEST_F(OwnMistakesTest, ACaseThatCatchesNothingIsRefused) {
 }
 
 TEST_F(OwnMistakesTest, WithoutAnAnswerThereIsNoVerdict) {
-  Write("answers", "");
+  // Of a test that a guard stopped there is none.
+  Write("passed", "//a:b_test   TIMEOUT in 900.1s\n");
   ASSERT_OK_AND_ASSIGN(Ended ended, RunTool());
+  EXPECT_EQ(ended.code, 2) << ended.output;
+  EXPECT_THAT(ended.output, HasSubstr("could not say"));
+  EXPECT_THAT(ended.output, HasSubstr("//a:b_test (TIMEOUT)"));
+  Write("answers", "");
+  ASSERT_OK_AND_ASSIGN(ended, RunTool());
   EXPECT_EQ(ended.code, 2);
   EXPECT_THAT(ended.output, HasSubstr("own_mistakes: INTERNAL: git status"));
   // The fake git cannot read its answers.

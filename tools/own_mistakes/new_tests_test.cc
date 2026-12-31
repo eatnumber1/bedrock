@@ -74,7 +74,8 @@ class FakeTools : public groundrules::CommandRunner {
     if (argv[0] != "git" && argv[1] == "build") return Build();
     if (argv[0] != "git" && argv[1] == "test") {
       if (absl::StrContains(command, "planted_list=1")) {
-        return groundrules::CommandResult{.output = listed};
+        return groundrules::CommandResult{.exit_code = listed_exit_code,
+                                          .output = listed};
       }
       bool is_first = !absl::StrContains(command, " --runs_per_test=");
       return is_first ? FirstTest(argv) : Test(argv);
@@ -100,11 +101,15 @@ class FakeTools : public groundrules::CommandRunner {
   // Whether a run crashes, which stops all that come after it.
   absl::AnyInvocable<bool(std::string_view target, int run, int mistake) const>
       crashes = [](std::string_view, int, int) { return false; };
-  // What the proofs say of the mistakes that they have.
+  // What the proofs say of the mistakes that they have, and how Bazel ends
+  // then.
   std::string listed;
+  int listed_exit_code = 0;
   // What Bazel says of a target before the mistakes, if it is not that it
   // passed at once.
   absl::btree_map<std::string, std::string> passes;
+  // What it prints of the tests that fail then.
+  std::string first_output;
   // How Bazel ends then, and a target that it says nothing of.
   int first_exit_code = 0;
   std::string left_out;
@@ -149,7 +154,8 @@ class FakeTools : public groundrules::CommandRunner {
   }
 
   groundrules::CommandResult FirstTest(std::span<const std::string> argv) {
-    groundrules::CommandResult result = {.exit_code = first_exit_code};
+    groundrules::CommandResult result = {.exit_code = first_exit_code,
+                                         .output = first_output};
     for (std::string_view target : Parse(argv).targets) {
       if (target == left_out) continue;
       auto [found, _] = passes.try_emplace(target, "PASSED in 0.1s");
@@ -183,17 +189,28 @@ class FakeTools : public groundrules::CommandRunner {
                     : tested;
   }
 
-  // Without a case, the run has no log. One that ends with RUN has no end.
+  // Without a case, the run has no log. A case that ends with RUN has no end,
+  // and neither has the run then. One that ends with nothing is a line of the
+  // log and no case.
   absl::Status WriteLog(std::string_view target, std::string_view run,
                         const Cases &cases) const {
     if (cases.empty()) return absl::OkStatus();
     std::string log;
+    bool is_whole = true;
     for (const auto &[name, end] : cases) {
+      if (end.empty()) {
+        absl::StrAppend(&log, name, "\n");
+        continue;
+      }
       absl::StrAppend(&log, "[ RUN      ] ", name, "\n");
-      if (end == "RUN") continue;
+      if (end == "RUN") {
+        is_whole = false;
+        continue;
+      }
       absl::StrAppend(&log, end == "OK" ? "[       OK ] " : "[  FAILED  ] ",
                       name, " (0 ms)\n");
     }
+    if (is_whole) absl::StrAppend(&log, "[==========] the tests ran.\n");
     std::string directory = absl::StrCat(
         tree_, "/logs/", absl::StrReplaceAll(target, {{"//", ""}, {":", "/"}}));
     RETURN_IF_ERROR(MakeIfMissing(directory));
@@ -798,6 +815,22 @@ TEST_F(FindProofTest, AProofThatCannotBeMadeOrDoesNotEndIsNotCompared) {
                               "//a:p_test_planted"));
 }
 
+TEST_F(FindProofTest, AListOfProofsWithoutAResultIsNoVerdict) {
+  tools_.listed = "//a:p_test_planted    TIMEOUT in 60.0s\n";
+  EXPECT_THAT(
+      Find(),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               HasSubstr("gave no result: //a:p_test_planted (TIMEOUT)")));
+  // One that does not build, or fails, cannot be made with the mistakes.
+  for (std::string_view status : {"FAILED TO BUILD", "FAILED in 1.0s"}) {
+    tools_.listed = absl::StrCat("//a:p_test_planted    ", status, "\n");
+    EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty())) << status;
+  }
+  tools_.listed_exit_code = kRemoteError;
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
+                               HasSubstr("cannot list the mistakes")));
+}
+
 TEST_F(FindProofTest, AMistakeThatTheAuthorNamesDecidesForAProofToo) {
   Name("S.New");
   std::string with_it = "OK";
@@ -982,6 +1015,41 @@ TEST_F(FindUnprovenInGuestTest, WithoutAChangeOfItsCodeTheProgramsInItCount) {
   EXPECT_THAT(said_, Contains(HasSubstr("other tests of //a:c.cc")));
 }
 
+TEST_F(FindUnprovenInGuestTest, AGuestThatItsOwnGuardStoppedIsNoVerdict) {
+  constexpr std::string_view kStopped =
+      "== RESULT: HANG-SUSPECTED (guest limit 840 s; see x) ==";
+  auto output_of = [](std::string_view target, std::string_view line) {
+    constexpr size_t kRule = 80;  // the line that Bazel ends it with
+    return absl::StrCat("==================== Test output for ", target, ":\n",
+                        line, "\n", std::string(kRule, '='), "\n");
+  };
+  tools_.passes["//a:guest_test"] = "FAILED in 840.0s";
+  tools_.first_output = output_of("//a:guest_test", kStopped);
+  EXPECT_THAT(Find(),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("//a:guest_test (HANG-SUSPECTED)")));
+  // One that only fails has a verdict, and so has a test outside a guest that
+  // says the same.
+  tools_.passes["//a:c_test"] = "FAILED in 0.1s";
+  tools_.first_output =
+      absl::StrCat(output_of("//a:guest_test", "== RESULT: FAIL (x) =="),
+                   output_of("//a:c_test", kStopped));
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_,
+              Contains("not judged, as it does not pass here: //a:guest_test"));
+  // Nor has a run of the planted mistakes without one, if the guard stopped it.
+  tools_.passes.clear();
+  tools_.first_output = "";
+  tools_.ends = [by_default = std::move(tools_.ends), kStopped](
+                    std::string_view target, int run, std::string_view code) {
+    Cases cases = by_default(target, run, code);
+    if (run == 0) cases[std::string(kStopped)] = "";
+    return cases;
+  };
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("did not come to its end")));
+}
+
 TEST_F(FindUnprovenInGuestTest, IsComparedWithTheNearestFew) {
   std::string programs = "//a:b_test\n//z:gone_test_bin\n";
   std::string tests = "//a:guest_test\n//a:b_test\n";
@@ -1063,8 +1131,59 @@ TEST_F(FindUnprovenTest, LeavesOutWhatTakesTooLong) {
   EXPECT_THAT(said_,
               Contains("not compared, as it takes too long: //a:c_test"));
   tools_.passes["//a:b_test"] = "PASSED in 300.0s";
-  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(said_, Contains("not judged, as it takes too long: //a:b_test"));
+  EXPECT_THAT(
+      Find(),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               HasSubstr("could not say: //a:b_test took 300 s in one piece")));
+}
+
+// A time or a machine stands in the way, so that another run may say.
+TEST_F(FindUnprovenTest, ATestThatGaveNoResultIsNoVerdict) {
+  for (std::string_view status :
+       {"TIMEOUT in 900.0s", "NO STATUS", "FAILED TO BUILD",
+        "FLAKY, failed in 1 out of 2 in 0.1s"}) {
+    for (std::string_view test : {"//a:b_test", "//a:c_test"}) {
+      tools_.passes = {{std::string(test), std::string(status)}};
+      EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                   HasSubstr(absl::StrCat(
+                                       "gave no result: ", test, " ("))))
+          << status;
+    }
+  }
+  // The guard only ends a hang, also of what has shards, which run here in one
+  // piece.
+  EXPECT_THAT(tools_.commands,
+              Contains(AllOf(HasSubstr(" --test_sharding_strategy=disabled "),
+                             HasSubstr(" --test_timeout=900 "),
+                             HasSubstr(" --nocache_test_results "),
+                             HasSubstr(" --test_output=errors "))));
+}
+
+// Both cases of a/b_test.cc catch the first mistake, and the run of `test`
+// without one has `cases`.
+auto EndsWithoutAMistake(std::string_view test, const Cases &cases) {
+  return [=](std::string_view target, int run, std::string_view) {
+    if (target == test && run == 0) return cases;
+    if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+    std::string end = run == 1 ? "FAILED" : "OK";
+    return Cases{{"S.New", end}, {"S.Old", end}};
+  };
+}
+
+// Such as by the limit of the time that a program may work.
+TEST_F(FindUnprovenTest, ARunWithoutAMistakeThatWasStoppedIsNoVerdict) {
+  for (const Cases &stopped :
+       {Cases{{"S.New", "RUN"}},
+        Cases{{"-- Test timed out at noon --", ""}}}) {
+    for (std::string_view test : {"//a:b_test", "//a:c_test"}) {
+      tools_.ends = EndsWithoutAMistake(test, stopped);
+      EXPECT_THAT(Find(),
+                  StatusIs(absl::StatusCode::kFailedPrecondition,
+                           HasSubstr(absl::StrCat(
+                               "the run without a mistake of ", test,
+                               " did not come to its end"))));
+    }
+  }
 }
 
 TEST_F(FindUnprovenTest, ASlowTestGetsFewerMistakes) {
