@@ -132,6 +132,20 @@ struct WaitIdResult {
 // again.
 absl::StatusOr<WaitIdResult> waitid(pid_t pid, int options);
 
+// inotify_add_watch(2) by a process of its own, for a FUSE server that watches
+// a file of its own mount: `caller` is that process while it calls, and
+// otherwise 0. EINTR if it was killed.
+//
+// It must not be a thread of the server. The kernel does not interrupt a call
+// whose request a server has, and once the server was killed only the release
+// of /dev/fuse ends it. A thread would hold that up: with the descriptors that
+// it shares, and in a crash also because a core dump waits for all threads. The
+// process has no descriptor but `fd`. It does share the memory, so it costs
+// little, but keeps what is mapped of a file, such as an io_uring.
+absl::StatusOr<int> inotify_add_watch_in_own_process(
+    const FileDescriptor &fd, std::string_view path, uint32_t mask,
+    std::atomic<pid_t> &caller);
+
 // ustat(2), of the mounted filesystem whose files have the st_dev `dev`. It
 // needs no path to it and does not keep it mounted. EINVAL if there is none.
 // glibc has neither the call nor its struct since 2.28; the layout is the
@@ -146,15 +160,8 @@ struct ustat {
   std::array<char, kUstatName> f_fname;  // always zeros
   std::array<char, kUstatName> f_fpack;  // always zeros
 };
-// By a process of its own, for a FUSE server that asks its own mount: `caller`
-// is that process while it calls, and otherwise 0. EINTR if it was killed.
-//
-// It must not be a thread of the server. The kernel does not interrupt a call
-// whose request a server has, and once the server was killed only the release
-// of /dev/fuse ends it. A thread would hold that up: with the descriptors that
-// it shares, and in a crash also because a core dump waits for all threads. The
-// process has no descriptors. It does share the memory, so it costs little, but
-// keeps what is mapped of a file, such as an io_uring.
+// By a process of its own, as inotify_add_watch_in_own_process, and one with no
+// descriptors.
 absl::StatusOr<struct ustat> ustat_in_own_process(dev_t dev,
                                                   std::atomic<pid_t> &caller);
 #endif
