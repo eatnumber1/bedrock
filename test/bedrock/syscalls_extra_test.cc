@@ -3,10 +3,13 @@
 
 #include <fcntl.h>
 #include <linux/mman.h>
+#include <linux/prctl.h>
+#include <linux/seccomp.h>
 #include <sys/mman.h>
 #include <sys/personality.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -15,14 +18,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <functional>
+#include <future>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
@@ -494,6 +502,38 @@ TEST(SyscallsExtraTest, ListenUnixAndConnectUnixReportTheirErrors) {
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   EXPECT_EQ(StatusToErrno(Accept4(pair.first, 0).status()), EINVAL);
+}
+
+// Makes a call that waits, and hands over the descriptor that answers it.
+void CallUnderNotification(std::promise<FileDescriptor> &handed) {
+  absl::StatusOr<FileDescriptor> listener = NotifyAtSyscall(SYS_sched_getaffinity);
+  ASSERT_THAT(listener, IsOk());
+  EXPECT_EQ(StatusToErrno(NotifyAtSyscall(SYS_sched_getaffinity).status()),
+            EBUSY);
+  handed.set_value(*std::move(listener));
+  // chosen: an error that sched_getaffinity(2) itself never has.
+  EXPECT_EQ(StatusToErrno(syscalls::sched_getaffinity(0).status()), ENOTTY);
+}
+
+void ExpectNoFilterWithoutPrivileges() {
+  ASSERT_THAT(RefuseSyscall(SYS_prctl, PR_SET_NO_NEW_PRIVS, EPERM, 0), IsOk());
+  EXPECT_EQ(StatusToErrno(NotifyAtSyscall(SYS_sched_getaffinity).status()),
+            EPERM);
+}
+
+// No proof, and none tried: the kernel's filter answers.
+TEST(SyscallsExtraTest, ANotifiedCallWaitsForItsAnswer) {
+  std::thread(ExpectNoFilterWithoutPrivileges).join();
+  std::promise<FileDescriptor> handed;
+  std::thread caller(CallUnderNotification, std::ref(handed));
+  FileDescriptor listener = handed.get_future().get();
+  ASSERT_OK_AND_ASSIGN(seccomp_notif call, ReceiveNotification(listener));
+  EXPECT_EQ(call.data.nr, SYS_sched_getaffinity);
+  EXPECT_THAT(AnswerNotification(listener, call.id, ENOTTY), IsOk());
+  caller.join();
+  EXPECT_EQ(StatusToErrno(AnswerNotification(listener, call.id, 0)), ENOENT);
+  EXPECT_EQ(StatusToErrno(ReceiveNotification(FileDescriptor()).status()),
+            EBADF);
 }
 
 }  // namespace

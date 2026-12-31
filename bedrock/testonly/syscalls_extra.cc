@@ -8,12 +8,15 @@
 #include <linux/io_uring.h>
 #include <linux/mman.h>
 #include <linux/mount.h>
+#include <linux/prctl.h>
 #include <linux/seccomp.h>
 #include <sys/epoll.h>
+#include <sys/ioctl.h>
 #include <sys/klog.h>
 #include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (fsconfig)
 #include <sys/personality.h>
+#include <sys/prctl.h>
 #include <sys/ptrace.h>
 #include <sys/reboot.h>
 #include <sys/sendfile.h>
@@ -397,6 +400,59 @@ absl::Status RefuseSyscall(uint32_t number, std::optional<uint32_t> argument,
 
 absl::Status KillAtSyscall(uint32_t number) {
   return FilterSyscall(number, std::nullopt, SECCOMP_RET_KILL_PROCESS, 0);
+}
+
+absl::StatusOr<FileDescriptor> NotifyAtSyscall(uint32_t number,
+                                               std::optional<uint32_t> other) {
+  // Without it a filter needs CAP_SYS_ADMIN (seccomp(2)).
+  if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
+    return ErrnoToStatus(errno, "prctl(PR_SET_NO_NEW_PRIVS)");
+  }
+  constexpr uint16_t kLoad = BPF_LD | BPF_W | BPF_ABS;
+  constexpr uint16_t kIsEqual = BPF_JMP | BPF_JEQ | BPF_K;
+  constexpr uint16_t kReturn = BPF_RET | BPF_K;
+  // One filter for both numbers, as a thread has one listener.
+  auto filter = std::to_array<struct sock_filter>({
+      {.code = kLoad,
+       .jt = 0,
+       .jf = 0,
+       .k = offsetof(struct seccomp_data, nr)},
+      {.code = kIsEqual, .jt = 1, .jf = 0, .k = number},
+      {.code = kIsEqual, .jt = 0, .jf = 1, .k = other.value_or(number)},
+      {.code = kReturn, .jt = 0, .jf = 0, .k = SECCOMP_RET_USER_NOTIF},
+      {.code = kReturn, .jt = 0, .jf = 0, .k = SECCOMP_RET_ALLOW},
+  });
+  struct sock_fprog program = {.len = filter.size(), .filter = filter.data()};
+  auto fd = static_cast<int>(::syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER,
+                                       SECCOMP_FILTER_FLAG_NEW_LISTENER,
+                                       &program));
+  if (fd == -1) return ErrnoToStatus(errno, "seccomp");
+  return FdAccess::Wrap(fd);
+}
+
+absl::StatusOr<seccomp_notif> ReceiveNotification(
+    const FileDescriptor &listener) {
+  seccomp_notif call = {};  // the kernel takes only a zeroed one
+  if (::ioctl(FdAccess::Get(listener), SECCOMP_IOCTL_NOTIF_RECV, &call) == -1) {
+    return ErrnoToStatus(errno, "ioctl(SECCOMP_IOCTL_NOTIF_RECV)");
+  }
+  return call;
+}
+
+absl::Status AnswerNotification(const FileDescriptor &listener, uint64_t id,
+                                int error) {
+  seccomp_notif_resp answer = {
+      .id = id,
+      .val = 0,
+      .error = -error,
+      .flags = error == 0
+                   ? static_cast<uint32_t>(SECCOMP_USER_NOTIF_FLAG_CONTINUE)
+                   : 0U};
+  if (::ioctl(FdAccess::Get(listener), SECCOMP_IOCTL_NOTIF_SEND, &answer) ==
+      -1) {
+    return ErrnoToStatus(errno, "ioctl(SECCOMP_IOCTL_NOTIF_SEND)");
+  }
+  return absl::OkStatus();
 }
 
 absl::Status Reboot(int command) {
