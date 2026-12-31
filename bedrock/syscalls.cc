@@ -1089,9 +1089,11 @@ absl::StatusOr<struct statvfs> fstatvfs(const FileDescriptor &fd) {
 }
 
 absl::StatusOr<struct stat> fstat(const FileDescriptor &fd) {
-  struct stat buf{};
-  int ret = ::fstat(FdAccess::Get(fd), &buf);
-  if (ret == -1) return ErrnoToStatus(errno, "fstat");
+  // The kernel writes into the result: a copy of the result is saved.
+  // in_place value-initialises it, as `struct stat buf{}` did.
+  absl::StatusOr<struct stat> buf(std::in_place);
+  int ret = ::fstat(FdAccess::Get(fd), &*buf);
+  if (ret == -1) buf = ErrnoToStatus(errno, "fstat");
   return buf;
 }
 
@@ -1154,9 +1156,11 @@ absl::StatusOr<off_t> lseek(const FileDescriptor &fd, off_t offset,
 absl::StatusOr<struct statx> statx(DirFd dirfd, std::string_view path,
                                    int flags, unsigned int mask) {
   std::string path_str = PathForKernel(path);
-  struct statx buf{};
-  int ret = ::statx(FdAccess::Get(dirfd), path_str.c_str(), flags, mask, &buf);
-  if (ret == -1) return ErrnoToStatus(errno, "statx");
+  // The kernel writes into the result: a copy of the result is saved.
+  // in_place value-initialises it, as `struct statx buf{}` did.
+  absl::StatusOr<struct statx> buf(std::in_place);
+  int ret = ::statx(FdAccess::Get(dirfd), path_str.c_str(), flags, mask, &*buf);
+  if (ret == -1) buf = ErrnoToStatus(errno, "statx");
   return buf;
 }
 
