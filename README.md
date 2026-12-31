@@ -604,13 +604,15 @@ not committed, and nobody else may use it meanwhile. If it is killed,
 
 A new case is compared with those of up to ten tests of the same code, and of up
 to four that run in a virtual machine (`qemu_cc_test`), the nearest first. A
+test is never left out for the time that it took. A
 test in a virtual machine is judged too: if the range changes nothing that it
 uses directly, the mistakes are in what it changes of the programs in the
 machine, such as a daemon. That takes a minute or more: a copy of a case of
 `//test/bedrock:fd_test` was refused after 81 seconds. The tests run once
-without a mistake first, and that says how many mistakes there is time for, in
-about two minutes for each test file that the range changes. Each test then runs
-in one piece, without its shards, and with 900 seconds to end a hang. Nor does
+without a mistake first, each in one piece, without its shards, and with 900
+seconds to end a hang. It plants up to 400 mistakes, and 64 if a test that it
+compares runs in a virtual machine, has shards or is not `size = "small"`: what
+is declared says so, not a time that a machine took. Nor does
 it compare
 with a test that needs something, such as a kernel, which a program with the
 changed code builds: that would be built again. Before the program
@@ -622,9 +624,8 @@ number, and does not refuse them.
 
 The program ends with 0 if it refuses no case, with 3 if it refuses one, and
 with 2 if it could not say: when a test gave no result, as a guard or a limit
-stopped it, or did not build; when the run without a mistake did not come to its
-end; and when a test is too slow for 64 mistakes. It never takes what a busy
-machine stands in the way of for a pass.
+stopped it, or did not build; and when the run without a mistake did not come to
+its end. It never takes what a busy machine stands in the way of for a pass.
 
 A new case is also compared with the proofs of the same code (`proof` in
 `bedrock/proof/proved_test.bzl`): one that finds every mistake that the case

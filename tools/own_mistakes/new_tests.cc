@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <iterator>
@@ -56,14 +55,10 @@ constexpr size_t kTriedAtOnce = 24;
 constexpr size_t kTriedAtOnceByProofs = 8;
 // The numbers of all have to fit on the command line of a guest's kernel.
 constexpr size_t kMostNumbers = 200;
-// chosen: of all runs for a test file together, 2 minutes with 64 at once, and
-// if a range changes more than five such files, 10 minutes for them all.
-constexpr double kMostSeconds = 7680;
-// chosen: as above.
-constexpr size_t kFilesWithAll = 5;
 // chosen: a small unit test takes less on a busy machine too.
 constexpr double kQuickSeconds = 5;
-// chosen: with fewer, a new case may well catch none.
+// chosen: with fewer, a new case may well catch none. No more are planted if a
+// test takes long each time.
 constexpr size_t kFewMistakes = 64;
 // chosen: only to end a hang, with much room, as Bazel's class for a long test
 // has. The first run has each test in one piece, so that one with shards takes
@@ -328,9 +323,6 @@ class Range {
                                             "--no-renames", base_, "HEAD"}));
     ASSIGN_OR_RETURN(added_, ParseChangedLines(diff));
     ASSIGN_OR_RETURN(tests_, Query("tests(//...)"));
-    most_seconds_ =
-        kMostSeconds * kFilesWithAll /
-        static_cast<double>(std::max(by_file.size(), kFilesWithAll));
     for (const auto &[file, tests] : by_file) {
       RETURN_IF_ERROR(JudgeFile(file, tests, unproven));
     }
@@ -636,10 +628,8 @@ class Range {
   }
 
   // Takes out of `users` those that do not pass as they are, or not in this
-  // build, and the slowest until the rest can try kFewMistakes in the time that
-  // there is. Says how many they can try. An error if one gave no result.
-  absl::StatusOr<size_t> KeepWhatThereIsTimeFor(const std::string &target,
-                                                Names &users) {
+  // build. An error if one gave no result.
+  absl::Status KeepWhatPasses(Names &users) {
     std::vector<std::string> command =
         Bazel({"test", "--noshow_progress", "--keep_going", "--color=no",
                // With the log of one that fails, which says of a guest whether
@@ -663,37 +653,34 @@ class Range {
     std::string_view output = result.output;
     std::string test;
     double seconds = 0;
-    std::vector<std::pair<double, std::string>> costs;
     seconds_of_.clear();
-    double sum = 0;
-    while (RE2::FindAndConsume(&output, *kPassed, &test, &seconds)) {
-      // Steps, as a time that differs a little must not change the number of
-      // mistakes. chosen: a second is about what a machine needs besides.
-      double cost = seconds < kQuickSeconds
-                        ? 1
-                        : std::bit_ceil(static_cast<unsigned>(seconds) + 1);
-      costs.emplace_back(test == target ? 0 : cost, test);
-      sum += cost;
-      seconds_of_[test] = seconds;
-    }
-    absl::c_sort(costs);
-    while (costs.size() > 1 && sum * kFewMistakes > most_seconds_) {
-      say_(absl::StrCat("not compared, as it takes too long: ",
-                        costs.back().second));
-      sum -= costs.back().first;
-      costs.pop_back();
-    }
     users.clear();
     double longest = 0;
-    for (const auto &[cost, user] : costs) {
-      users.insert(user);
-      longest = std::max(longest, seconds_of_[user]);
+    while (RE2::FindAndConsume(&output, *kPassed, &test, &seconds)) {
+      users.insert(test);
+      seconds_of_[test] = seconds;
+      longest = std::max(longest, seconds);
     }
     // chosen: twice, as other machines are slower, and more for a quick test.
     cpu_seconds_ = static_cast<int>(kQuickSeconds + std::ceil(2 * longest));
-    // Mostly the same number, also when the machines are slower.
-    return std::bit_floor(
-        static_cast<size_t>(most_seconds_ / std::max<double>(sum, 1)));
+    return absl::OkStatus();
+  }
+
+  // How many mistakes to plant for `users`, by what is declared of them and not
+  // by a time that a machine took: fewer if one runs in a guest, has shards or
+  // is not small.
+  absl::StatusOr<size_t> MostMistakes(const Names &users) {
+    if (absl::c_any_of(users, [&](const std::string &user) {
+          return guests_.contains(user);
+        })) {
+      return kFewMistakes;
+    }
+    ASSIGN_OR_RETURN(
+        Names big,
+        Query(absl::StrCat("let all = ", SetOf(users),
+                           " in attr(shard_count, '^([2-9]|[1-9][0-9]+)$', "
+                           "$all) + ($all - attr(size, '^small$', $all))")));
+    return big.empty() ? kMostMistakes : kFewMistakes;
   }
 
   // An error unless Bazel says of each of `users` how it is, and no guard of a
@@ -757,19 +744,12 @@ class Range {
     guests_.clear();
     if (RunsInAGuest(*program)) guests_.insert(target);
     ASSIGN_OR_RETURN(Names users, TestsOf(files, target));
-    ASSIGN_OR_RETURN(size_t most, KeepWhatThereIsTimeFor(target, users));
+    RETURN_IF_ERROR(KeepWhatPasses(users));
     if (!users.contains(target)) {
       say_(absl::StrCat("not judged, as it does not pass here: ", target));
       return std::nullopt;
     }
-    if (most < kFewMistakes) {
-      return FailedPreconditionErrorBuilder()
-             << "could not say: " << target << " took " << seconds_of_[target]
-             << " s in one piece, which leaves no time for " << kFewMistakes
-             << " mistakes; move the new cases to a quicker test, or split this "
-                "one. A range that changes more than "
-             << kFilesWithAll << " test files has less time for each";
-    }
+    ASSIGN_OR_RETURN(size_t most, MostMistakes(users));
     say_(absl::StrCat(target, ": ", cases, " new cases, beside ",
                       users.size() - 1, " other tests of ",
                       absl::StrJoin(files, " ")));
@@ -780,7 +760,7 @@ class Range {
                  .others = std::move(users),
                  .proofs = std::move(proofs),
                  .planted = std::move(planted),
-                 .most = std::min(most, kMostMistakes)};
+                 .most = most};
   }
 
   absl::Status JudgeFile(const std::string &file,
@@ -1486,7 +1466,6 @@ class Range {
   std::vector<NamedMistake> named_;
   int cpu_seconds_ = 0;  // that a program may work for
   absl::btree_map<std::string, double> seconds_of_;  // that a test took
-  double most_seconds_ = 0;  // for the runs of a test file
   int planted_ = 0;          // in the last build
   Names guests_;  // of the tests that are compared, those that run in one
 };
