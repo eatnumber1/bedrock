@@ -1157,6 +1157,64 @@ class NoSolver : public Solver {
   }
 };
 
+// Where `%a` and `%b` are known, or one of them is, `claim` of them is what the
+// way goes on by.
+struct Joined {
+  std::string_view a;  // "true", "false" or nothing
+  std::string_view b;
+  std::string_view claim;
+  bool is_so = false;
+};
+
+class JoinedTest : public testing::TestWithParam<Joined> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(JoinedTest, IsKnownByItsPartsWithoutTheSolver) {
+  auto [a, b, claim, is_so] = GetParam();
+  auto goes = [](std::string_view name, std::string_view value) {
+    if (value.empty()) return absl::StrCat("  br label %with_", name, "\n");
+    return absl::StrCat("  %is_", name, " = icmp eq i1 %", name, ", ", value,
+                        "\n  br i1 %is_", name, ", label %with_", name,
+                        ", label %end\n");
+  };
+  std::string program = absl::StrCat(
+      "define i1 @f(i1 %a, i1 %b) {\nentry:\n", goes("a", a), "with_a:\n",
+      goes("b", b), "with_b:\n", claim,
+      "  br i1 %is, label %end, label %never\nnever:\n  ret i1 false\n"
+      "end:\n  ret i1 true\n}\n");
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  NoSolver none;
+  Solver solver(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(Report report, is_so ? Prove(program, spec, none, {})
+                                            : Prove(program, spec, solver, {}));
+  if (is_so) {
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+  }
+}
+
+constexpr std::string_view kBoth = "  %is = and i1 %a, %b\n";
+constexpr std::string_view kEither = "  %is = or i1 %a, %b\n";
+constexpr std::string_view kNotBoth =
+    "  %both = and i1 %a, %b\n  %is = xor i1 %both, true\n";
+constexpr std::string_view kNeither =
+    "  %either = or i1 %a, %b\n  %is = xor i1 %either, true\n";
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, JoinedTest,
+    testing::Values(Joined{"true", "true", kBoth, true},
+                    Joined{"false", "", kNotBoth, true},
+                    Joined{"", "false", kNotBoth, true},
+                    Joined{"true", "", kEither, true},
+                    Joined{"", "true", kEither, true},
+                    Joined{"false", "false", kNeither, true},
+                    Joined{"true", "", kBoth}, Joined{"", "true", kBoth},
+                    Joined{"true", "", kNotBoth}, Joined{"false", "", kEither},
+                    Joined{"", "false", kEither},
+                    Joined{"false", "", kNeither}));
+
 // Finds what holds, and has no answer to what does not.
 class ProofsOnlySolver : public Solver {
  public:
