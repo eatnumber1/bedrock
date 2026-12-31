@@ -313,8 +313,8 @@ OUTCOMES = {
                 (
                     "a_failed_stat_is_a_file",
                     "StatusToErrno(status) == g_libc.error",
-                    "if (ret == -1) return ErrnoToStatus(errno, \"fstat\");",
-                    "if (ret == -2) return ErrnoToStatus(errno, \"fstat\");",
+                    "if (ret == -1) buf = ErrnoToStatus(errno, \"fstat\");",
+                    "if (ret == -2) buf = ErrnoToStatus(errno, \"fstat\");",
                 ),
                 (
                     "nothing_of_the_filesystem",
