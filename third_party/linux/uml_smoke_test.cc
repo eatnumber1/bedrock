@@ -261,7 +261,7 @@ TEST(UmlSmoke, BootsTheKernelAndItsGuestSeesFuse) {
   // uml/filesystems.config) are built in, not modules.
   EXPECT_THAT(WordsOf(run.output, "/proc/filesystems"),
               IsSupersetOf({"fuse", "ext4", "tmpfs", "xfs", "btrfs", "overlay",
-                            "nfs", "nfs4", "nfsd"}));
+                            "nfs", "nfs4", "nfsd", "tracefs"}));
   // The guest tests unshare a user and a PID namespace. A kernel message may
   // share the section, so it is the line "ok" that counts.
   EXPECT_THAT(LinesOf(run.output, "unshare"), Contains("ok"));
