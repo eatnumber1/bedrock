@@ -7,6 +7,7 @@
 // option is a claim on Z3.
 #include "bedrock/proof/crux_run.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,6 +15,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "bedrock/subprocess.h"
@@ -171,9 +173,9 @@ TEST(CruxRunOfTest, RefusesWhatItCannotRun) {
 // after `after`.
 CruxRun TwoTries(std::string_view first, std::string_view second,
                  absl::Duration after) {
-  CruxRun run = RunOf(absl::StrCat("if [ \"$CRUX_RUN_Z3_OPTION\" != ",
-                                   "smt.random_seed=1 ]; then ", first,
-                                   "; else ", second, "; fi"));
+  CruxRun run = RunOf(absl::StrCat(
+      "if [ \"$(cat \"${PATH%%:*}/crux_run_z3_option\")\" != ",
+      "smt.random_seed=1 ]; then ", first, "; else ", second, "; fi"));
   run.second =
       SecondTry{.after = after, .seeded_z3 = "/seeded/z3", .z3 = "/second/z3"};
   return run;
@@ -195,7 +197,8 @@ std::string FreshFile(std::string_view name) {
 
 // Says which Z3 a try has, by which program, and with which option.
 constexpr std::string_view kSayZ3 =
-    "echo $CRUX_RUN_Z3 $(readlink ${PATH%%:*}/z3) $CRUX_RUN_Z3_OPTION";
+    "dir=${PATH%%:*}; echo $(cat \"$dir/crux_run_z3\") $(readlink \"$dir/z3\") "
+    "$(cat \"$dir/crux_run_z3_option\")";
 
 TEST(RunCruxTest, ARunThatEndsInTimeHasOneTry) {
   ASSERT_OK_AND_ASSIGN(
@@ -310,30 +313,133 @@ constexpr std::string_view kSeededZ3 = "bedrock/proof/seeded_z3";
 // As crux-llvm starts it.
 std::vector<std::string> Z3Arguments() { return {"z3", "-smt2", "-in"}; }
 
+// A directory in which seeded_z3 is started as z3, with the files crux_run
+// writes of the real Z3 and of its option; nullopt leaves a file out.
+std::string Z3Directory(std::optional<std::string_view> z3,
+                        std::optional<std::string_view> option) {
+  std::string directory = FreshFile("seeded");
+  EXPECT_THAT(MakeDirectory(directory), IsOk());
+  if (z3.has_value()) {
+    EXPECT_THAT(
+        WriteStringToFile(absl::StrCat(directory, "/crux_run_z3"), *z3),
+        IsOk());
+  }
+  if (option.has_value()) {
+    EXPECT_THAT(
+        WriteStringToFile(absl::StrCat(directory, "/crux_run_z3_option"),
+                          *option),
+        IsOk());
+  }
+  absl::StatusOr<std::string> seeded = syscalls::realpath(kSeededZ3);
+  EXPECT_THAT(seeded, ::absl_testing::IsOk());
+  if (seeded.ok()) {
+    EXPECT_THAT(syscalls::symlink(*seeded, absl::StrCat(directory, "/z3")),
+                IsOk());
+  }
+  return directory;
+}
+
 TEST(SeededZ3Test, ItGivesZ3TheOptionAndItsOwnArguments) {
+  std::string directory = Z3Directory("/bin/echo", "an.option=1");
+  std::string program = absl::StrCat(directory, "/z3");
   std::vector<std::pair<std::string, std::string>> environment = {
-      {"CRUX_RUN_Z3", "/bin/echo"}, {"CRUX_RUN_Z3_OPTION", "an.option=1"}};
-  ASSERT_OK_AND_ASSIGN(ProgramRun run,
-                       RunProgram(kSeededZ3, Z3Arguments(), Capture::kStdout,
-                                  {.environment = environment}));
+      {"PATH", directory}};
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram(program, Z3Arguments(), Capture::kStdout,
+                 {.environment = environment}));
   EXPECT_EQ(run.output, "an.option=1 -smt2 -in\n");
 }
 
+// A start of seeded_z3 that cannot become a Z3, and what it then says.
+struct BrokenStart {
+  std::string_view why;
+  std::optional<std::string_view> z3 = "/no/such/z3";
+  std::optional<std::string_view> option = "an.option=1";
+  std::string argv0 = "z3";
+  // What it has of an environment beyond the test's; if nothing, it has
+  // none at all, and so no PATH.
+  std::vector<std::pair<std::string, std::string>> environment = {};
+  // Where it starts; empty for where the test is.
+  std::string directory = {};
+};
+
 TEST(SeededZ3Test, WithoutAZ3ItSaysSo) {
-  ASSERT_OK_AND_ASSIGN(
-      ProgramRun run, RunProgram(kSeededZ3, Z3Arguments(), Capture::kOutput));
-  EXPECT_THAT(run.output, HasSubstr("$CRUX_RUN_Z3: "));
-  EXPECT_NE(run.wait_status, 0);
+  std::string seeded = absl::StrCat(testing::TempDir(), "/seeded");
+  std::vector<std::pair<std::string, std::string>> on_path = {{"PATH", seeded}};
+  ASSERT_OK_AND_ASSIGN(std::string before, syscalls::getcwd());
+  std::string gone = FreshFile("gone");
+  for (const BrokenStart &broken : std::vector<BrokenStart>{
+           {.why = "PATH is not set"},
+           {.why = "z3 is not on PATH",
+            .environment = {{"PATH", "/nonexistent"}}},
+           {.why = "seeded/crux_run_z3",
+            .z3 = std::nullopt,
+            .environment = on_path},
+           {.why = "crux_run_z3 is empty", .z3 = "", .environment = on_path},
+           {.why = "seeded/crux_run_z3_option",
+            .option = std::nullopt,
+            .environment = on_path},
+           {.why = "crux_run_z3_option is empty",
+            .option = "",
+            .environment = on_path},
+           // Each way to the directory finds the files, and so the Z3 that
+           // they name, which is not there.
+           {.why = "/no/such/z3", .environment = on_path},
+           {.why = "/no/such/z3",
+            .argv0 = absl::StrCat(seeded, "/z3"),
+            .environment = on_path},
+           {.why = "/no/such/z3",
+            .argv0 = "./z3",
+            .environment = on_path,
+            .directory = seeded},
+           {.why = "/no/such/z3",
+            .environment = {{"PATH", ""}},
+            .directory = seeded},
+           {.why = "/no/such/z3",
+            .environment = {{"PATH", "seeded"}},
+            .directory = testing::TempDir()},
+           // In a directory that is gone a relative one has no full name.
+           {.why = "getcwd",
+            .argv0 = "./z3",
+            .environment = on_path,
+            .directory = gone},
+           {.why = "getcwd",
+            .environment = {{"PATH", "../seeded"}},
+            .directory = gone},
+       }) {
+    SCOPED_TRACE(broken.why);
+    std::string program =
+        absl::StrCat(Z3Directory(broken.z3, broken.option), "/z3");
+    std::vector<std::string> arguments = {broken.argv0, "-smt2", "-in"};
+    if (!broken.directory.empty()) {
+      if (broken.directory == gone) {
+        ASSERT_THAT(MakeDirectory(gone), IsOk());
+      }
+      ASSERT_THAT(syscalls::chdir(broken.directory), IsOk());
+      if (broken.directory == gone) RemoveAll(gone);
+    }
+    ASSERT_OK_AND_ASSIGN(
+        ProgramRun run,
+        RunProgram(program, arguments, Capture::kOutput,
+                   {.environment = broken.environment,
+                    .replace_environment = broken.environment.empty()}));
+    ASSERT_THAT(syscalls::chdir(before), IsOk());
+    EXPECT_THAT(run.output, HasSubstr(broken.why));
+    EXPECT_NE(run.wait_status, 0);
+  }
 }
 
 TEST(SeededZ3Test, Z3TakesTheOptions) {
   for (std::string_view option : {kFirstOption, kSecondOption}) {
     SCOPED_TRACE(option);
+    std::string directory = Z3Directory(Z3_PATH, option);
+    std::string program = absl::StrCat(directory, "/z3");
     std::vector<std::pair<std::string, std::string>> environment = {
-        {"CRUX_RUN_Z3", Z3_PATH}, {"CRUX_RUN_Z3_OPTION", std::string(option)}};
+        {"PATH", directory}};
     ASSERT_OK_AND_ASSIGN(
         ProgramRun run,
-        RunProgram(kSeededZ3, Z3Arguments(), Capture::kOutput,
+        RunProgram(program, Z3Arguments(), Capture::kOutput,
                    {.environment = environment, .input = "(check-sat)\n"}));
     EXPECT_EQ(run.output, "sat\n");
     EXPECT_EQ(run.wait_status, 0);

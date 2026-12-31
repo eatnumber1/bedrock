@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Runs a proof as a test, with one planted mistake (planted_proof.h) on: the
-// one that TEST_RUN_NUMBER and PLANTED_NUMBERS say. Of a mistake that the
+// one that TEST_RUN_NUMBER and --planted_numbers say. Of a mistake that the
 // proof has nothing of, it says that the proof holds, without a run. With
-// PLANTED_LIST it only says which mistakes the proof has.
+// --planted_list it only says which mistakes the proof has.
 // It writes what a googletest program writes of a case, which
 // //tools/own_mistakes reads.
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/strip.h"
 #include "bedrock/environment.h"
 #include "bedrock/proof/crux_module.h"
 #include "bedrock/proof/crux_run.h"
@@ -32,35 +34,77 @@ namespace {
 // The name, the mode, two programs and the module (Holds).
 constexpr size_t kOwnArguments = 5;
 
+// Takes `--planted_numbers=` and `--planted_list=` out of `args`.
+struct Planted {
+  std::optional<std::string> numbers;
+  bool list = false;
+  std::vector<std::string> rest;
+};
+
+absl::StatusOr<Planted> PlantedOf(std::span<const std::string> args) {
+  Planted planted;
+  for (const std::string &argument : args) {
+    std::string_view word = argument;
+    if (absl::ConsumePrefix(&word, "--planted_numbers=")) {
+      if (planted.numbers.has_value()) {
+        return bedrock::InvalidArgumentErrorBuilder()
+               << "two --planted_numbers=";
+      }
+      planted.numbers = std::string(word);
+      continue;
+    }
+    if (absl::ConsumePrefix(&word, "--planted_list=")) {
+      planted.list = true;
+      continue;
+    }
+    planted.rest.push_back(argument);
+  }
+  return planted;
+}
+
 // `args` are the name of the proof, the mode of its verdict (verdict.h), the
 // paths of llvm-dis, of llvm-as and of the module that crux-llvm reads; then
 // those of crux_run_main.cc, whose last is that module.
 absl::StatusOr<bool> Holds(std::span<const std::string> args) {
-  if (args.size() < kOwnArguments) {
+  ASSIGN_OR_RETURN(Planted planted, PlantedOf(args));
+  if (planted.rest.size() < kOwnArguments) {
     return bedrock::InvalidArgumentErrorBuilder() << "too few arguments";
   }
   auto environment = bedrock::ReadEnvironment();
-  ASSIGN_OR_RETURN(int number, bedrock::MistakeOfRun(environment));
-  std::string module = absl::StrCat(environment["TEST_TMPDIR"], "/planted.bc");
-  ASSIGN_OR_RETURN(
-      std::string text,
-      bedrock::TurnMistakeOn(
-          {.dis = args[2], .as = args[3], .input = args[4], .output = module},
-          number));
+  std::optional<std::string_view> run_number;
+  if (auto run = environment.find("TEST_RUN_NUMBER");
+      run != environment.end()) {
+    run_number = run->second;
+  }
+  std::optional<std::string_view> numbers;
+  if (planted.numbers.has_value()) numbers = *planted.numbers;
+  ASSIGN_OR_RETURN(int number, bedrock::MistakeOfRun(run_number, numbers));
+  auto tmp = environment.find("TEST_TMPDIR");
+  if (tmp == environment.end()) {
+    return bedrock::InvalidArgumentErrorBuilder() << "TEST_TMPDIR is not set";
+  }
+  std::string module = absl::StrCat(tmp->second, "/planted.bc");
+  ASSIGN_OR_RETURN(std::string text,
+                   bedrock::TurnMistakeOn({.dis = planted.rest[2],
+                                           .as = planted.rest[3],
+                                           .input = planted.rest[4],
+                                           .output = module},
+                                          number));
   absl::btree_set<int> mistakes = bedrock::MistakesIn(text);
-  if (environment.contains("PLANTED_LIST")) {
-    absl::PrintF("Proof.%s has the mistakes: %s\n", args[0],
+  if (planted.list) {
+    absl::PrintF("Proof.%s has the mistakes: %s\n", planted.rest[0],
                  absl::StrJoin(mistakes, " "));
     return true;
   }
   if (number != 0 && !mistakes.contains(number)) return true;
 
-  std::vector<std::string> crux(args.begin() + kOwnArguments, args.end());
+  std::vector<std::string> crux(planted.rest.begin() + kOwnArguments,
+                                planted.rest.end());
   crux.back() = module;
   ASSIGN_OR_RETURN(bedrock::CruxRun run, bedrock::CruxRunOf(crux));
   run.scratch = absl::StrCat(module, ".build");
   ASSIGN_OR_RETURN(bedrock::CruxOutput made, bedrock::RunCrux(run));
-  bedrock::Verdict verdict = bedrock::Judge(args[1], made.text, "");
+  bedrock::Verdict verdict = bedrock::Judge(planted.rest[1], made.text, "");
   absl::PrintF("%s\n", verdict.report);
   return verdict.green;
 }

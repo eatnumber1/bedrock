@@ -124,8 +124,13 @@ absl::StatusOr<Try> TryWith(const CruxRun &run, const SecondTry &second,
   programs.insert(programs.end(), run.programs.begin(), run.programs.end());
   ASSIGN_OR_RETURN(Environment environment, EnvironmentOf(programs, scratch));
   ASSIGN_OR_RETURN(std::string z3, Absolute(second.z3));
-  environment.emplace_back("CRUX_RUN_Z3", z3);
-  environment.emplace_back("CRUX_RUN_Z3_OPTION", option);
+  // seeded_z3 is started as z3, with Z3's arguments: it reads these files
+  // beside that name, not an environment of ours.
+  RETURN_IF_ERROR(
+      WriteStringToFile(absl::StrCat(scratch, "/crux_run_z3"), z3 + "\n"));
+  RETURN_IF_ERROR(
+      WriteStringToFile(absl::StrCat(scratch, "/crux_run_z3_option"),
+                        absl::StrCat(option, "\n")));
   return Try{.environment = std::move(environment),
              .scratch = std::move(scratch),
              .limit = run.limit};

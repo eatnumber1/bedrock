@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Stands in for TLC's `java` in tools/tlc_test_runner_test.cc: prints how it
-// was started, then $FAKE_JAVA_OUTPUT, and exits with $FAKE_JAVA_STATUS. With
-// $FAKE_JAVA_WAITS, the path of a FIFO, it first reads that to its end; with
-// $FAKE_JAVA_SIGNAL, a signal's number, it dies of that.
+// was started, then --output, and exits with --status. With --waits, the path
+// of a FIFO, it first reads that to its end; with --signal, a signal's number,
+// it dies of that.
 #include <csignal>
 #include <cstddef>
 #include <cstdio>
@@ -18,6 +18,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/strip.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/files.h"
@@ -25,29 +26,66 @@
 
 namespace {
 
+struct FakeJava {
+  std::string output;
+  std::string error;
+  std::string waits;
+  std::string signal;
+  std::string status;
+  std::vector<std::string> rest;
+};
+
+absl::StatusOr<FakeJava> Parse(std::span<const std::string> args) {
+  FakeJava fake;
+  for (const std::string &argument : args) {
+    std::string_view word = argument;
+    if (absl::ConsumePrefix(&word, "--output=")) {
+      fake.output = std::string(word);
+      continue;
+    }
+    if (absl::ConsumePrefix(&word, "--error=")) {
+      fake.error = std::string(word);
+      continue;
+    }
+    if (absl::ConsumePrefix(&word, "--waits=")) {
+      fake.waits = std::string(word);
+      continue;
+    }
+    if (absl::ConsumePrefix(&word, "--signal=")) {
+      fake.signal = std::string(word);
+      continue;
+    }
+    if (absl::ConsumePrefix(&word, "--status=")) {
+      fake.status = std::string(word);
+      continue;
+    }
+    fake.rest.push_back(argument);
+  }
+  return fake;
+}
+
 // The status to exit with, for the arguments `args`.
 absl::StatusOr<int> Run(std::span<const std::string> args) {
+  ASSIGN_OR_RETURN(FakeJava fake, Parse(args));
   ASSIGN_OR_RETURN(std::vector<std::string> names, dcfs::ListDirectory("."));
-  absl::PrintF("ARGS: %s\n", absl::StrJoin(args, " "));
+  absl::PrintF("ARGS: %s\n", absl::StrJoin(fake.rest, " "));
   absl::PrintF("TMPDIR: %s\n", dcfs::ScriptEnv("TMPDIR"));
   absl::PrintF("FILES: %s\n", absl::StrJoin(names, " "));
-  absl::PrintF("%s\n", dcfs::ScriptEnv("FAKE_JAVA_OUTPUT"));
+  absl::PrintF("%s\n", fake.output);
   if (std::fflush(stdout) != 0) {
     return dcfs::InternalErrorBuilder() << "cannot print";
   }
-  absl::FPrintF(stderr, "%s", dcfs::ScriptEnv("FAKE_JAVA_ERROR"));
-  if (std::string fifo = dcfs::ScriptEnv("FAKE_JAVA_WAITS"); !fifo.empty()) {
-    RETURN_IF_ERROR(dcfs::ReadFileToString(fifo).status());
+  absl::FPrintF(stderr, "%s", fake.error);
+  if (!fake.waits.empty()) {
+    RETURN_IF_ERROR(dcfs::ReadFileToString(fake.waits).status());
   }
   int signal = 0;
-  if (absl::SimpleAtoi(dcfs::ScriptEnv("FAKE_JAVA_SIGNAL"), &signal) &&
-      std::raise(signal) != 0) {
+  if (absl::SimpleAtoi(fake.signal, &signal) && std::raise(signal) != 0) {
     return dcfs::InternalErrorBuilder() << "cannot raise " << signal;
   }
   int status = 0;
-  if (std::string wanted = dcfs::ScriptEnv("FAKE_JAVA_STATUS");
-      !wanted.empty() && !absl::SimpleAtoi(wanted, &status)) {
-    return dcfs::InvalidArgumentErrorBuilder() << "no status: " << wanted;
+  if (!fake.status.empty() && !absl::SimpleAtoi(fake.status, &status)) {
+    return dcfs::InvalidArgumentErrorBuilder() << "no status: " << fake.status;
   }
   return status;
 }
