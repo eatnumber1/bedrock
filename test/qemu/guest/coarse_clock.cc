@@ -5,6 +5,7 @@
 
 #include <ctime>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 #include "absl/algorithm/container.h"
@@ -22,6 +23,11 @@ namespace {
 
 // The first release with multigrain timestamps (v6.13-rc1).
 constexpr std::pair<int, int> kMultigrainTimestampsFrom = {6, 13};
+
+// Each loop below reads the coarse clock until it moves, and gives up the CPU
+// between two reads: a time-travel guest's clock does not move on a read, but
+// sched_yield is charged 1 us there (third_party/linux/0004).
+void Yield() { std::this_thread::yield(); }
 
 bool IsDigits(std::string_view text) {
   return !text.empty() && absl::c_all_of(text, absl::ascii_isdigit);
@@ -58,6 +64,7 @@ absl::Status WaitOutACoarseStamp(const struct timespec &time,
         std::pair(time.tv_sec, time.tv_nsec)) {
       return absl::OkStatus();
     }
+    Yield();
   }
 }
 
@@ -75,6 +82,7 @@ absl::StatusOr<absl::Time> NextTick() {
   ASSIGN_OR_RETURN(absl::Time before, CoarseNow());
   absl::Time now = before;
   while (now == before) {
+    Yield();
     ASSIGN_OR_RETURN(now, CoarseNow());
   }
   return now;
@@ -84,6 +92,7 @@ absl::Status WaitOutEveryStamp() {
   ASSIGN_OR_RETURN(auto fine, syscalls::clock_gettime(CLOCK_REALTIME));
   absl::Time now = absl::InfinitePast();
   while (now <= absl::TimeFromTimespec(fine)) {
+    Yield();
     ASSIGN_OR_RETURN(now, CoarseNow());
   }
   return absl::OkStatus();

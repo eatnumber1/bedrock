@@ -142,6 +142,14 @@ absl::Status CheckKprobes() {
   return absl::OkStatus();
 }
 
+// tracefs: it mounts and has the events' switch (kernel/trace/trace_events.c
+// makes events/enable).
+absl::Status CheckTracefs() {
+  RETURN_IF_ERROR(MountPseudo("sysfs", "/sys"));
+  RETURN_IF_ERROR(MountPseudo("tracefs", "/sys/kernel/tracing"));
+  return dcfs::Access("/sys/kernel/tracing/events/enable", R_OK);
+}
+
 // fail_alloc: failslab's controls are in debugfs
 // (lib/Kconfig.debug:FAILSLAB, FAULT_INJECTION_DEBUG_FS), and the one that
 // takes the failure rate can be read.
@@ -527,6 +535,7 @@ constexpr NeedCheck kNeedChecks[] = {
     {.name = "PROC_CHILDREN", .check = CheckProcChildren},
     {.name = "RSEQ", .check = CheckRseq},
     {.name = "THP", .check = CheckThp},
+    {.name = "TRACEFS", .check = CheckTracefs},
     {.name = "UNICODE", .check = CheckUnicode},
 };
 

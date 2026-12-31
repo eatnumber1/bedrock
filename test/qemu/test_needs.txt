@@ -18,12 +18,14 @@
 #     need;
 #   - a need that the sources or the arguments of the test show and no row
 #     declares: kvm (an own source reads the accelerator, as the accelerator
-#     check defines it), kprobes (an own source opens a kprobe, names /sys/kernel/tracing or calls bpf(2), or the BPF cost
-#     attribution is in the test's initramfs), module_<name> for each module of the modules
+#     check defines it), kprobes (an own source opens a kprobe or calls
+#     bpf(2), or the BPF cost attribution is in the test's initramfs), tracefs
+#     (an own source or a tracefs library names /sys/kernel/tracing),
+#     module_<name> for each module of the modules
 #     bundle beyond the baseline, scsi (virtio_scsi in the bundle), nfs_server
 #     (nfsd in the bundle), virtio_devices (--flight-check), killable_machine
 #     (--power-cut), systemd_image (--systemd-image);
-#   - a row of kprobes, module_*, scsi, nfs_server,
+#   - a row of kprobes, tracefs, module_*, scsi, nfs_server,
 #     virtio_devices, killable_machine or systemd_image that nothing in the
 #     test shows (they are derived both ways);
 #   - a guest test with no modules bundle (a guest test is an sh_test that
@@ -50,9 +52,9 @@
 # The needs:
 #   smp               two or more CPUs with real parallelism (hand-listed).
 #   kvm               reads the accelerator.
-#   kprobes           BPF kprobes (the flight probe, the cost attribution), and
-#                     tracefs (/sys/kernel/tracing), which the options of this
-#                     need register.
+#   kprobes           BPF kprobes (the flight probe, the cost attribution).
+#   tracefs           /sys/kernel/tracing and its events; a kprobe is not
+#                     needed to read one.
 #   virtio_devices    a QEMU-specific device beyond the virtio-blk disks every
 #                     guest test has (the virtio-serial flight channel).
 #   scsi              a virtio-scsi controller and its disks.
@@ -193,14 +195,14 @@
 //test/qemu:drop_caches_reads_device_test | io_counters | guest/drop_caches_reads_device_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:flight_channel_kill_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:flight_channel_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
-//test/qemu:flight_pages_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:flight_pages_test | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:flight_pages_test | second_cpu | pins a writer to each CPU (sched_setaffinity) and reads per_cpu/cpuN/trace_pipe_raw
 //test/qemu:flight_probe_test | kprobes | opens a kprobe: test/qemu/guest/flight_probe_test.cc reads a kprobe
-//test/qemu:flight_reader_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:flight_reader_test | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:flight_reader_test | second_cpu | pins a writer to each CPU (sched_setaffinity) and checks per-CPU frame counts
 //test/qemu:flight_recorder_failed_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:flight_recorder_kill_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
-//test/qemu:flight_recorder_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:flight_recorder_test | tracefs | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing
 //test/qemu:flight_recorder_test | second_cpu | pins a writer to each CPU (sched_setaffinity) and reads each CPU's buffer
 //test/qemu:flight_recorder_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:kernel_facts_failslab_test | fail_alloc | guest/kernel_facts_failslab_test.cc makes failslab fail the kernel's atomic allocations through /sys/kernel/debug/failslab

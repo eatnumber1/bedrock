@@ -1319,13 +1319,19 @@ TEST(UmlExtTest, TheDisksAreTheFirstFewVirtioDevices) {
   UmlDisk second = {.letter = 'b', .fstype = "ext4", .bytes = kBytes};
   UmlDisk third = {.letter = 'c', .fstype = "ext4", .bytes = kBytes};
   UmlDisk fourth = {.letter = 'd', .fstype = "ext4", .bytes = kBytes};
+  UmlDisk fifth = {.letter = 'e', .fstype = "ext4", .bytes = kBytes};
+  UmlDisk sixth = {.letter = 'f', .fstype = "ext4", .bytes = kBytes};
   EXPECT_THAT(UmlExtDiskRefusal({first}, false), IsEmpty());
   EXPECT_THAT(UmlExtDiskRefusal({}, false), IsEmpty());
   EXPECT_THAT(UmlExtDiskRefusal({first, second}, false), IsEmpty());
   EXPECT_THAT(UmlExtDiskRefusal({second, first}, false), IsEmpty());
   EXPECT_THAT(UmlExtDiskRefusal({first, second, third}, false), IsEmpty());
-  EXPECT_THAT(UmlExtDiskRefusal({first, second, third, fourth}, false),
-              HasSubstr("at most 3 disks"));
+  EXPECT_THAT(
+      UmlExtDiskRefusal({first, second, third, fourth, fifth}, false),
+      IsEmpty());
+  EXPECT_THAT(
+      UmlExtDiskRefusal({first, second, third, fourth, fifth, sixth}, false),
+      HasSubstr("at most 5 disks"));
   EXPECT_THAT(UmlExtDiskRefusal({second}, false), HasSubstr("vda"));
   EXPECT_THAT(UmlExtDiskRefusal({first, third}, false), HasSubstr("vdb"));
   EXPECT_THAT(UmlExtDiskRefusal({first, first}, false), HasSubstr("twice"));
@@ -1335,10 +1341,14 @@ TEST(UmlExtTest, TheDisksAreTheFirstFewVirtioDevices) {
   EXPECT_THAT(UmlExtDiskRefusal({first}, true), IsEmpty());
   EXPECT_THAT(UmlExtDiskRefusal({first, second}, true), IsEmpty());
   EXPECT_THAT(UmlExtDiskRefusal({second, first}, true), IsEmpty());
-  EXPECT_THAT(UmlExtDiskRefusal({first, second, third}, true),
-              HasSubstr("at most 3 disks"));
-  EXPECT_THAT(UmlExtDiskRefusal({first, second, third}, true),
-              HasSubstr("rootfs"));
+  EXPECT_THAT(UmlExtDiskRefusal({first, second, third, fourth}, true),
+              IsEmpty());
+  EXPECT_THAT(
+      UmlExtDiskRefusal({first, second, third, fourth, fifth}, true),
+      HasSubstr("at most 5 disks"));
+  EXPECT_THAT(
+      UmlExtDiskRefusal({first, second, third, fourth, fifth}, true),
+      HasSubstr("rootfs"));
   EXPECT_THAT(UmlExtDiskRefusal({second}, true), HasSubstr("vda"));
 }
 

@@ -509,6 +509,7 @@ qemu_cc_test(
     time_travel = "ext",
     uml = True,
     deps = [
+        ":coarse_clock",
         ":time_travel_disk",
         ":uml_start",
         "//bedrock:span_of",
@@ -519,6 +520,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
         "@googletest//:gtest",
     ],
 )
@@ -541,9 +543,9 @@ qemu_cc_test(
     ],
 )
 
-# Several disks under time-travel=ext (guest/time_travel_disks_test.cc): vda,
-# vdb and vdc, three vhost-user devices on the one controller, told apart by
-# size. vda is raw, so that guest/init mounts nothing on it (see
+# Several disks under time-travel=ext (guest/time_travel_disks_test.cc): vda
+# to vde, five vhost-user devices (kUmlExtMaxDisks), told apart by size. vda is
+# raw, so that guest/init mounts nothing on it (see
 # time_travel_determinism_test).
 qemu_cc_test(
     name = "time_travel_disks_test",
@@ -553,6 +555,8 @@ qemu_cc_test(
         ("vda", "raw", "16M"),
         ("vdb", "raw", "8M"),
         ("vdc", "raw", "4M"),
+        ("vdd", "raw", "2M"),
+        ("vde", "raw", "1M"),
     ],
     time_travel = "ext",
     uml = True,

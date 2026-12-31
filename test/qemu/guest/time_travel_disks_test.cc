@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Several disks under `time-travel=ext` (row F1540): a guest with vda, vdb
-// and vdc, each its own vhost-user device on the one controller. The disks
-// are told apart by size (16, 8 and 4 MiB), so that the order the kernel
+// Several disks under `time-travel=ext` (row F1540): a guest with vda to vde,
+// as many as the runner serves, each its own vhost-user device. The disks are
+// told apart by size (16, 8, 4, 2 and 1 MiB), so that the order the kernel
 // probes them in is checked, not assumed. vda is the test's directory, which
 // guest/init mounts, so the requests here go to vdb and vdc. A write to vdb
 // and a read of vdc are in flight together: each completes at its own
@@ -31,6 +31,8 @@ constexpr std::uint64_t kMiB = std::uint64_t{1} << 20;
 constexpr std::uint64_t kFirstDiskBytes = 16 * kMiB;
 constexpr std::uint64_t kSecondDiskBytes = 8 * kMiB;
 constexpr std::uint64_t kThirdDiskBytes = 4 * kMiB;
+constexpr std::uint64_t kFourthDiskBytes = 2 * kMiB;
+constexpr std::uint64_t kFifthDiskBytes = kMiB;
 // The guest time the code around a request costs (as in
 // time_travel_disk_clock_test): a request takes its latency plus less.
 constexpr std::int64_t kMaxFixedCostNs = 10'000;
@@ -71,6 +73,24 @@ TEST_F(TimeTravelDisksTest, TheDisksAreNamedInTheOrderOfTheCommandLine) {
   EXPECT_EQ(first, kFirstDiskBytes);
   EXPECT_EQ(second, kSecondDiskBytes);
   EXPECT_EQ(third, kThirdDiskBytes);
+  ASSERT_OK_AND_ASSIGN(std::uint64_t fourth, DiskBytes("vdd"));
+  ASSERT_OK_AND_ASSIGN(std::uint64_t fifth, DiskBytes("vde"));
+  EXPECT_EQ(fourth, kFourthDiskBytes);
+  EXPECT_EQ(fifth, kFifthDiskBytes);
+}
+
+// No proof: none was tried, as whether a booted kernel drives five vhost-user
+// devices of the host program is behaviour of both, which no type or
+// static_assert sees. The size of a disk does not show that it answers.
+TEST_F(TimeTravelDisksTest, EveryDiskIsWrittenAndRead) {
+  for (std::string_view path :
+       {"/dev/vda", "/dev/vdb", "/dev/vdc", "/dev/vdd", "/dev/vde"}) {
+    SCOPED_TRACE(path);
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DirectDisk> disk,
+                         DirectDisk::Open(path));
+    EXPECT_THAT(disk->Write(0).status(), IsOk());
+    EXPECT_THAT(disk->Read(0).status(), IsOk());
+  }
 }
 
 TEST_F(TimeTravelDisksTest, EachDiskTakesItsRequestsLatency) {
