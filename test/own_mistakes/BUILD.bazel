@@ -4,6 +4,7 @@
 load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":planted_proof.bzl", "test_of_planted_proof")
@@ -84,6 +85,41 @@ cc_binary(
     srcs = ["planted_starting_probe.cc"],
 )
 
+# A test with more thread stacks than a host's limit lets a planted program
+# have, on the host and in a guest.
+run_binary(
+    name = "planted_threads_probe_source",
+    srcs = ["threads_probe.cc"],
+    outs = ["planted_threads_probe.cc"],
+    args = [
+        "$(execpath planted_threads_probe.cc)",
+        "$(execpath threads_probe.cc)",
+    ],
+    tool = ":plant_probe",
+)
+
+cc_binary(
+    name = "planted_threads_probe",
+    srcs = ["planted_threads_probe.cc"],
+    deps = [
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The number of a run, so that the program has its limits also where Bazel
+# runs the test once and gives it none.
+qemu_cc_test(
+    name = "planted_threads_test",
+    size = "small",
+    srcs = ["planted_threads_probe.cc"],
+    env = {"TEST_RUN_NUMBER": "99"},
+    deps = [
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_binary(
     name = "busy_probe",
     srcs = ["busy_probe.cc"],
@@ -98,6 +134,7 @@ cc_test(
         ":busy_probe",
         ":planted_probe",
         ":planted_starting_probe",
+        ":planted_threads_probe",
     ] + HUNGRY_PROBES.keys(),
     deps = [
         "//bedrock:subprocess",

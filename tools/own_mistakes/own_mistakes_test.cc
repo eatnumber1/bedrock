@@ -11,6 +11,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -23,6 +24,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::testing::AllOf;
+using ::testing::EndsWith;
 using ::testing::HasSubstr;
 
 struct Ended {
@@ -133,6 +135,24 @@ TEST_F(OwnMistakesTest, ACaseThatCatchesWhatTheOtherMissesIsLetThrough) {
   EXPECT_EQ(ended.code, 0) << ended.output;
   EXPECT_THAT(ended.output, HasSubstr("not judged, as it uses no code "
                                       "directly: //a:b_test\n"));
+}
+
+TEST_F(OwnMistakesTest, ANamedCaseThatDoesNotPassIsSaidLast) {
+  // S.New fails without a mistake too.
+  WriteLog(1, "FAILED", "FAILED");
+  WriteLog(2, "OK", "FAILED");
+  Write("catches",
+        "a: b\n\nCatches: S.New in a/b.cc: `true` becomes `false`; "
+        "kind: none: x\n");
+  ASSERT_OK_AND_ASSIGN(std::string answers,
+                       ReadFileToString(absl::StrCat(tree_, "/answers")));
+  Write("answers", absl::StrReplaceAll(
+                       answers, {{"git log\t0\tnothing", "git log\t0\tcatches"}}));
+  ASSERT_OK_AND_ASSIGN(Ended ended, RunTool());
+  EXPECT_EQ(ended.code, 0) << ended.output;
+  EXPECT_THAT(ended.output,
+              EndsWith("not judged, as they do not pass, cases that a Catches "
+                       "line names: 1\n  S.New\n"));
 }
 
 TEST_F(OwnMistakesTest, ACaseThatTheOtherSubsumesIsRefused) {

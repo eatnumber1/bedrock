@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "weakens/command_runner.h"
@@ -42,10 +43,12 @@ struct Unproven {
 };
 
 // `runner` starts its programs in the tree. `say` gets a line of text for each
-// step, and for what is not judged.
+// step, and for what is not judged. `unjudged` gets each new case that a
+// `Catches` line names and that is not judged, as it does not pass.
 absl::StatusOr<std::vector<Unproven>> FindUnproven(
     groundrules::CommandRunner &runner, const NewTestsOptions &options,
-    absl::FunctionRef<void(std::string_view)> say);
+    absl::FunctionRef<void(std::string_view)> say,
+    std::vector<std::string> *absl_nonnull unjudged);
 
 }  // namespace bedrock
 
