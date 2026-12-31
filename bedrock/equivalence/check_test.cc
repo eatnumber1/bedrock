@@ -17,7 +17,9 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/solver.h"
@@ -30,8 +32,10 @@
 namespace bedrock {
 namespace {
 
+using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -900,6 +904,16 @@ INSTANTIATE_TEST_SUITE_P(
         Versions{"define void @f({ i32, i32 } %a) {\nentry:\n  ret void\n}\n",
                  "define void @f({ i16, i48 } %a) {\nentry:\n  ret void\n}\n",
                  "another type of a parameter"},
+        // Of what a function takes any number of, its type says nothing.
+        Versions{"declare void @many(i32, ...)\n"
+                 "define void @f(i32 %a) {\nentry:\n"
+                 "  call void (i32, ...) @many(i32 %a, i32 2)\n"
+                 "  ret void\n}\n",
+                 "declare void @many(i32, ...)\n"
+                 "define void @f(i32 %a) {\nentry:\n"
+                 "  call void (i32, ...) @many(i32 %a, i64 2)\n"
+                 "  ret void\n}\n",
+                 "argument 1 of many differs"},
         Versions{"define void @f(<2 x i32> %a) {\nentry:\n  ret void\n}\n",
                  "define void @f(<4 x i16> %a) {\nentry:\n  ret void\n}\n",
                  "another type of a parameter"},
@@ -1582,6 +1596,62 @@ class UnsureSolver : public Solver {
   }
   int long_questions = 0;
 };
+
+// Has no answer to what is of `%b`.
+class PuzzledSolver : public Solver {
+ public:
+  PuzzledSolver() : Solver(Z3_PATH) {}
+  absl::StatusOr<Answer> Ask(const std::string &question,
+                             Effort effort) override {
+    if (absl::StrContains(question, "; b!")) return Answer::kUnknown;
+    return Solver::Ask(question, effort);
+  }
+};
+
+// What is asked, or found without the solver, after the question that had no
+// answer does not change what is said of that one.
+TEST(CheckTest, EachFailureIsToldWithItsOwnAnswer) {
+  constexpr std::string_view kNoAnswer = "(the solver has no answer)";
+  auto failures = [](std::string_view more,
+                     std::string_view result) -> absl::StatusOr<std::string> {
+    auto program = [](std::string_view adds, std::string_view returns) {
+      return absl::StrCat("define i32 @f(i32 %a, i32 %b) {\nentry:\n", adds,
+                          "  ret i32 ", returns, "\n}\n");
+    };
+    ASSIGN_OR_RETURN(Module before, ParseModule(program("", "%a")));
+    ASSIGN_OR_RETURN(Module now, ParseModule(program(more, result)));
+    ASSIGN_OR_RETURN(Spec spec, ParseSpec("entry f"));
+    PuzzledSolver solver;
+    ASSIGN_OR_RETURN(Report report, Compare(before, now, spec, solver,
+                                            {.all_failures = true}));
+    return absl::StrJoin(FailuresOf(report), "\n");
+  };
+  // That something comes here has an answer, but not whether `%b` is 0.
+  ASSERT_OK_AND_ASSIGN(std::string found,
+                       failures("  %c = udiv i32 1, %b\n", "%a"));
+  EXPECT_THAT(found, HasSubstr("may do what is not defined"));
+  EXPECT_THAT(found, HasSubstr(kNoAnswer));
+  // Nor whether what is called is the same.
+  constexpr std::string_view kCalls =
+      "define void @f(ptr %a, ptr %b) {\nentry:\n"
+      "  call void %a()\n  ret void\n}\n";
+  ASSERT_OK_AND_ASSIGN(Module before, ParseModule(kCalls));
+  ASSERT_OK_AND_ASSIGN(Module now, ParseModule(absl::StrReplaceAll(
+                                       kCalls, {{"void %a()", "void %b()"}})));
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("entry f"));
+  PuzzledSolver solver;
+  ASSERT_OK_AND_ASSIGN(Report report, Compare(before, now, spec, solver, {}));
+  EXPECT_THAT(FailuresOf(report),
+              ElementsAre(AllOf(HasSubstr("the old one calls a pointer"),
+                                HasSubstr(kNoAnswer))));
+  // That only one has a volatile use is seen without a question.
+  ASSERT_OK_AND_ASSIGN(
+      found,
+      failures("  %p = alloca i32\n  store volatile i32 1, ptr %p\n", "%b"));
+  EXPECT_THAT(found, HasSubstr(absl::StrCat("the results differ: a!1 and b!2 ",
+                                            kNoAnswer)));
+  EXPECT_THAT(found, EndsWith("the memory differs at the end"));
+}
 
 TEST(CheckTest, WhetherAPathIsPossibleIsAShortQuestion) {
   ASSERT_OK_AND_ASSIGN(
