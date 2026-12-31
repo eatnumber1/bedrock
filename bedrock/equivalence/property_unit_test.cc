@@ -2,16 +2,21 @@
 // What a property of one program has to show, and what is undefined in one.
 //
 // No proof was tried, for the reasons in equivalence_test.cc.
+#include <algorithm>
+#include <cstddef>
 #include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "bedrock/equivalence/check.h"
 #include "bedrock/equivalence/property.h"
 #include "bedrock/equivalence/solver.h"
@@ -24,8 +29,11 @@
 namespace bedrock {
 namespace {
 
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::testing::AllOf;
 using ::testing::Contains;
+using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::SizeIs;
@@ -1157,6 +1165,153 @@ class NoSolver : public Solver {
   }
 };
 
+// A property has many of them, and each would be gone to its end: there is
+// nothing to ask of what comes on `other`.
+TEST(PropertyTest, AWayThatNothingGoesIsLeftWhereItBegins) {
+  constexpr std::string_view kNothing = "br label %end";
+  constexpr std::string_view kMore =
+      "%small = icmp ult i64 %b, 7\n  br i1 %small, label %one, label %end\n"
+      "one:\n  %less_still = icmp ult i64 %b, 5\n"
+      "  br i1 %less_still, label %two, label %end\ntwo:\n  br label %end";
+  auto program = [](std::string_view goes_on, std::string_view other) {
+    return absl::StrCat(
+        "define i1 @f(i64 %a, i64 %b) {\nentry:\n"
+        "  %next = add i64 %a, 1\n  %less = icmp ult i64 %a, %b\n"
+        "  br i1 %less, label %more, label %end\nmore:\n  %is = icmp ",
+        goes_on, "\n  br i1 %is, label %end, label %other\nother:\n  ", other,
+        "\nend:\n  ret i1 true\n}\n");
+  };
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  auto questions = [&](std::string_view goes_on,
+                       std::string_view other) -> absl::StatusOr<int> {
+    Solver solver(Z3_PATH);
+    ASSIGN_OR_RETURN(Report report,
+                     Prove(program(goes_on, other), spec, solver, {}));
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+    return solver.questions();
+  };
+  ASSERT_OK_AND_ASSIGN(int none, questions("ule i64 %next, %b", kNothing));
+  EXPECT_THAT(questions("ule i64 %next, %b", kMore), IsOkAndHolds(none));
+  // Some go here, and some do not.
+  ASSERT_OK_AND_ASSIGN(none, questions("ult i64 %next, %b", kNothing));
+  EXPECT_THAT(questions("ult i64 %next, %b", kMore), IsOkAndHolds(Gt(none)));
+  // That nobody knows whether something goes here is no reason to leave it.
+  NoSolver solver;
+  for (bool is_wrong : {false, true}) {
+    ASSERT_OK_AND_ASSIGN(Report report,
+                         Prove(program("ule i64 %next, %b",
+                                       is_wrong ? "ret i1 false" : kNothing),
+                               spec, solver, {}));
+    EXPECT_THAT(FailuresOf(report),
+                is_wrong ? testing::Matcher<std::string>(
+                               HasSubstr("the results differ"))
+                         : testing::Matcher<std::string>(Not(HasSubstr(":"))));
+  }
+}
+
+// Counts the facts of the question that has the most.
+class CountingSolver : public Solver {
+ public:
+  CountingSolver() : Solver(Z3_PATH) {}
+  absl::StatusOr<Answer> Ask(const std::string &question,
+                             Effort effort) override {
+    std::vector<std::string_view> parts = absl::StrSplit(question, "(assert ");
+    most_ = std::max(most_, parts.size());
+    return Solver::Ask(question, effort);
+  }
+  size_t most() const { return most_; }
+
+ private:
+  size_t most_ = 0;
+};
+
+// What took the solver a question at a branch may be what a later one, which
+// is too hard by the other facts, needs.
+TEST(PropertyTest, WhatIsProvenAtABranchIsAFactAfterIt) {
+  // Of the questions after a branch on `third`, where two facts are known.
+  auto facts = [](std::string_view third) -> absl::StatusOr<size_t> {
+    ASSIGN_OR_RETURN(Spec spec, ParseSpec("true f"));
+    CountingSolver solver;
+    ASSIGN_OR_RETURN(
+        Report report,
+        Prove(absl::StrCat(
+                  "define i1 @f(i64 %a, i64 %b, i64 %c, i64 %d) {\nentry:\n"
+                  "  %first = icmp ult i64 %a, %b\n"
+                  "  br i1 %first, label %more, label %end\nmore:\n"
+                  "  %second = icmp ult i64 %b, %c\n"
+                  "  br i1 %second, label %asks, label %end\nasks:\n"
+                  "  %third = icmp ult i64 ",
+                  third,
+                  "\n  br i1 %third, label %last, label %end\nlast:\n"
+                  "  %claim = icmp ult i64 %a, %d\n  ret i1 %claim\n"
+                  "end:\n  ret i1 true\n}\n"),
+              spec, solver, {}));
+    EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+    return solver.most();
+  };
+  // One that nobody knows is a fact on the way where it holds.
+  ASSERT_OK_AND_ASSIGN(size_t all, facts("%c, 9"));
+  EXPECT_THAT(facts("%a, %c"), IsOkAndHolds(all));
+}
+
+// Where `%a` and `%b` are known, or one of them is, `claim` of them is what the
+// way goes on by.
+struct Joined {
+  std::string_view a;  // "true", "false" or nothing
+  std::string_view b;
+  std::string_view claim;
+  bool is_so = false;
+};
+
+class JoinedTest : public testing::TestWithParam<Joined> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(JoinedTest, IsKnownByItsPartsWithoutTheSolver) {
+  auto [a, b, claim, is_so] = GetParam();
+  auto goes = [](std::string_view name, std::string_view value) {
+    if (value.empty()) return absl::StrCat("  br label %with_", name, "\n");
+    return absl::StrCat("  %is_", name, " = icmp eq i1 %", name, ", ", value,
+                        "\n  br i1 %is_", name, ", label %with_", name,
+                        ", label %end\n");
+  };
+  std::string program = absl::StrCat(
+      "define i1 @f(i1 %a, i1 %b) {\nentry:\n", goes("a", a), "with_a:\n",
+      goes("b", b), "with_b:\n", claim,
+      "  br i1 %is, label %end, label %never\nnever:\n  ret i1 false\n"
+      "end:\n  ret i1 true\n}\n");
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  NoSolver none;
+  Solver solver(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(Report report, is_so ? Prove(program, spec, none, {})
+                                            : Prove(program, spec, solver, {}));
+  if (is_so) {
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+  }
+}
+
+constexpr std::string_view kBoth = "  %is = and i1 %a, %b\n";
+constexpr std::string_view kEither = "  %is = or i1 %a, %b\n";
+constexpr std::string_view kNotBoth =
+    "  %both = and i1 %a, %b\n  %is = xor i1 %both, true\n";
+constexpr std::string_view kNeither =
+    "  %either = or i1 %a, %b\n  %is = xor i1 %either, true\n";
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, JoinedTest,
+    testing::Values(Joined{"true", "true", kBoth, true},
+                    Joined{"false", "", kNotBoth, true},
+                    Joined{"", "false", kNotBoth, true},
+                    Joined{"true", "", kEither, true},
+                    Joined{"", "true", kEither, true},
+                    Joined{"false", "false", kNeither, true},
+                    Joined{"true", "", kBoth}, Joined{"", "true", kBoth},
+                    Joined{"true", "", kNotBoth}, Joined{"false", "", kEither},
+                    Joined{"", "false", kEither},
+                    Joined{"false", "", kNeither}));
+
 // Finds what holds, and has no answer to what does not.
 class ProofsOnlySolver : public Solver {
  public:
@@ -1273,10 +1428,50 @@ TEST(PropertyTest, FactsOnOtherThingsKeepNothingFromAProof) {
   }
 }
 
+// The two ways differ in what is known of `%c`.
+std::string OnTwoWays(std::string_view first, std::string_view second) {
+  return absl::StrCat(
+      "define i1 @f(i64 %a, i64 %b, i64 %c) {\nentry:\n"
+      "  %in = icmp ult i64 %a, %b\n  %next = add i64 %a, 1\n"
+      "  br i1 %in, label %fork, label %none\nnone:\n  ret i1 true\nfork:\n"
+      "  %less = icmp ult i64 %b, %c\n"
+      "  br i1 %less, label %one, label %two\none:\n  ",
+      first, "\n  ret i1 %first\ntwo:\n  ", second, "\n  ret i1 %second\n}\n");
+}
+
+TEST(PropertyTest, WhatFollowsFromItsOwnFactsIsAskedOnceForAllWays) {
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  auto questions = [&](std::string_view first,
+                       std::string_view second) -> absl::StatusOr<int> {
+    Solver solver(Z3_PATH);
+    ASSIGN_OR_RETURN(Report report,
+                     Prove(OnTwoWays(first, second), spec, solver, {}));
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+    return solver.questions();
+  };
+  constexpr std::string_view kFirst = "%first = icmp ule i64 %next, %b";
+  ASSERT_OK_AND_ASSIGN(int one, questions(kFirst, "%second = icmp eq i1 1, 1"));
+  EXPECT_THAT(questions(kFirst, "%second = icmp ule i64 %next, %b"),
+              IsOkAndHolds(one));
+  // It takes another number to see this, so all facts are asked for, too.
+  EXPECT_THAT(
+      questions("%first = icmp ult i64 %next, %c", "%second = icmp eq i1 1, 1"),
+      IsOk());
+  // Here no fact is known that makes it so.
+  Solver solver(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Prove(OnTwoWays(kFirst, "%second = icmp ult i64 %next, %c"), spec, solver,
+            {}));
+  EXPECT_THAT(FailuresOf(report), AllOf(HasSubstr("the results differ"),
+                                        Not(HasSubstr("no answer"))));
+}
+
 // Records of a buffer, each of which begins where the one before ends. The
 // solver looks for long, bit by bit, whether the last one ends in it.
 TEST(PropertyTest, WhereSeveralLengthsEndIsFoundByTheirSum) {
-  auto claims = [](std::string_view most) {
+  auto claims = [](std::string_view most,
+                   std::string_view end = "  ret i1 %is\n") {
     std::string lengths;
     std::string body =
         "  %in = icmp ule i64 %at0, 1048576\n"
@@ -1293,7 +1488,7 @@ TEST(PropertyTest, WhereSeveralLengthsEndIsFoundByTheirSum) {
     }
     return absl::StrCat("define i1 @f(i64 %at0", lengths, ") {\nentry:\n", body,
                         "next", kRecords, ":\n  %is = icmp ule i64 %at",
-                        kRecords, ", ", most, "\n  ret i1 %is\n}\n");
+                        kRecords, ", ", most, "\n", end, "}\n");
   };
   ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
   Solver solver(Z3_PATH, /*steps_of_long=*/1);
@@ -1301,6 +1496,18 @@ TEST(PropertyTest, WhereSeveralLengthsEndIsFoundByTheirSum) {
                        Prove(claims("1048576"), spec, solver, {}));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   ASSERT_OK_AND_ASSIGN(report, Prove(claims("1048575"), spec, solver, {}));
+  EXPECT_THAT(FailuresOf(report), AllOf(HasSubstr("the results differ"),
+                                        Not(HasSubstr("no answer"))));
+  // Here it has to see that nothing goes the way to false.
+  constexpr std::string_view kNever =
+      "  br i1 %is, label %none, label %never\nnever:\n  ret i1 false\n";
+  ASSERT_OK_AND_ASSIGN(report,
+                       Prove(claims("1048576", kNever), spec, solver, {}));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  // Whether something does is asked for long.
+  Solver patient(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(report,
+                       Prove(claims("1048575", kNever), spec, patient, {}));
   EXPECT_THAT(FailuresOf(report), AllOf(HasSubstr("the results differ"),
                                         Not(HasSubstr("no answer"))));
 }

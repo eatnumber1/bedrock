@@ -1781,6 +1781,15 @@ bool IsOfSums(TermRef term) {
   return absl::c_linear_search(kOthers, term->op);
 }
 
+// What SumWriter writes before `term`. What is read may be any number, but
+// where it is read is told.
+std::span<const TermRef> PartsToldOf(
+    TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND) {
+  if (term->op == Op::kLoad) return std::span(term->arguments).subspan(1);
+  if (IsOfSums(term)) return term->arguments;
+  return {};
+}
+
 // Writes terms as whole numbers from 0 on, and one bit as true or false.
 class SumWriter {
  public:
@@ -1797,11 +1806,9 @@ class SumWriter {
         continue;
       }
       size_t before = open.size();
-      if (IsOfSums(term)) {
-        absl::c_copy_if(
-            term->arguments, std::back_inserter(open),
-            [&](TermRef argument) { return !done_.contains(argument); });
-      }
+      absl::c_copy_if(
+          PartsToldOf(term), std::back_inserter(open),
+          [&](TermRef argument) { return !done_.contains(argument); });
       if (open.size() != before) continue;
       open.pop_back();
       done_.insert(term);
@@ -1909,6 +1916,7 @@ class SumWriter {
     if (!IsOfSums(term)) {
       Declare(term);
       if (ExtentOf(term).has_value()) variables_.push_back(term);
+      if (term->op == Op::kLoad) SayWhereItIsSame(term);
       return;
     }
     if (term->op == Op::kLinear) {
@@ -1917,6 +1925,18 @@ class SumWriter {
     }
     absl::StrAppendFormat(&out_, "(define-fun t%d () %s %s)\n", term->id,
                           term->width == 1 ? "Bool" : "Int", Body(term));
+  }
+
+  // What is read twice of one memory, in one place, is the same.
+  void SayWhereItIsSame(TermRef load) {
+    std::vector<TermRef> &others =
+        loads_[std::pair(load->arguments[0], load->width)];
+    for (TermRef other : others) {
+      absl::StrAppendFormat(&out_, "(assert (=> (= %s %s) (= %s %s)))\n",
+                            Name(load->arguments[1]), Name(other->arguments[1]),
+                            Name(load), Name(other));
+    }
+    others.push_back(load);
   }
 
   static std::string Body(TermRef term) {
@@ -1948,6 +1968,8 @@ class SumWriter {
   std::string &out_;
   absl::flat_hash_set<TermRef> done_;
   std::vector<TermRef> variables_;
+  // By the memory, and by how many bits are read.
+  absl::flat_hash_map<std::pair<TermRef, int>, std::vector<TermRef>> loads_;
 };
 
 }  // namespace
@@ -1972,11 +1994,29 @@ bool HasSum(TermRef goal) {
   while (!open.empty()) {
     TermRef term = open.back();
     open.pop_back();
-    if (!seen.insert(term).second || !IsOfSums(term)) continue;
-    if (term->op == Op::kLinear) return true;
-    absl::c_copy(term->arguments, std::back_inserter(open));
+    if (!seen.insert(term).second) continue;
+    if (term->op == Op::kLinear && IsOfSums(term)) return true;
+    absl::c_copy(PartsToldOf(term), std::back_inserter(open));
   }
   return false;
+}
+
+std::vector<TermRef> NumbersOfSums(TermRef term) {
+  std::vector<TermRef> numbers;
+  std::vector<TermRef> open = {term};
+  absl::flat_hash_set<TermRef> seen;
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (!seen.insert(at).second || IsConstant(at)) continue;
+    if (IsOfSums(at)) {
+      absl::c_copy(at->arguments, std::back_inserter(open));
+    } else {
+      numbers.push_back(at);
+    }
+  }
+  absl::c_sort(numbers, [](TermRef a, TermRef b) { return a->id < b->id; });
+  return numbers;
 }
 
 std::string Question(std::span<const TermRef> facts, TermRef goal,

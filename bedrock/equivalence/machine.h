@@ -174,6 +174,9 @@ class Runner {
   void Assume(Path &path, TermRef condition, bool value);
   // Whether the path says so without a proof.
   std::optional<bool> Decide(const Path &path, TermRef condition) const;
+  // The same of an `and` or an `or`: Assume() keeps the parts of what is so,
+  // not the whole.
+  std::optional<bool> DecideByParts(const Path &path, TermRef condition) const;
 
   // The registers that block `block` or a later one reads, besides those that
   // it sets.
@@ -452,6 +455,11 @@ class Runner {
   absl::Status Defined(Machine &machine, Path &path, std::string what,
                        std::vector<TermRef> operands,
                        const Term *absl_nullable condition);
+  // Whether `condition` holds on `path` or fails there, if one of them is
+  // known or proven. What is proven of a property is a fact of `path` then.
+  absl::StatusOr<std::optional<bool>> DecideOrAsk(const Machine &machine,
+                                                  Path &path,
+                                                  TermRef condition);
   // Where a branch may go, each with what is known there.
   absl::StatusOr<std::vector<std::pair<std::string, Path>>> Ways(
       const Machine &machine, Path path, const Instruction &instruction);

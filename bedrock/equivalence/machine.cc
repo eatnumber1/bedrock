@@ -462,6 +462,19 @@ void Runner::Assume(Path &path, TermRef condition, bool value) {
 // NOLINTEND(misc-no-recursion)
 
 // NOLINTBEGIN(misc-no-recursion): it goes as deep as terms are in terms.
+std::optional<bool> Runner::DecideByParts(const Path &path,
+                                          TermRef condition) const {
+  // The part that decides alone.
+  bool decides = condition->op == Op::kOr;
+  bool is_known = true;
+  for (TermRef part : condition->arguments) {
+    std::optional<bool> value = Decide(path, part);
+    if (value == decides) return decides;
+    is_known = is_known && value.has_value();
+  }
+  return is_known ? std::optional(!decides) : std::nullopt;
+}
+
 std::optional<bool> Runner::Decide(const Path &path, TermRef condition) const {
   if (IsConstant(condition)) return condition->value != 0;
   if (auto found = path.known.find(condition); found != path.known.end()) {
@@ -471,6 +484,9 @@ std::optional<bool> Runner::Decide(const Path &path, TermRef condition) const {
     std::optional<bool> inner = Decide(path, condition->arguments[0]);
     if (inner.has_value()) return !*inner;
     return std::nullopt;
+  }
+  if (condition->op == Op::kAnd || condition->op == Op::kOr) {
+    return DecideByParts(path, condition);
   }
   if (condition->op == Op::kEqual && IsConstant(condition->arguments[1])) {
     auto found = path.numbers.find(condition->arguments[0]);
@@ -2452,6 +2468,25 @@ absl::StatusOr<std::vector<std::pair<std::string, Path>>> Runner::SetWays(
   return Ways(machine, std::move(path), instruction);
 }
 
+absl::StatusOr<std::optional<bool>> Runner::DecideOrAsk(const Machine &machine,
+                                                        Path &path,
+                                                        TermRef condition) {
+  std::optional<bool> known = Decide(path, condition);
+  if (known.has_value()) return known;
+  // The old version of a property has much to go through, too.
+  if (machine.version != kNow && !HasProperties()) return known;
+  ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, condition));
+  if (holds) {
+    known = true;
+  } else {
+    ASSIGN_OR_RETURN(bool fails, oracle_.Proves(path, terms_.Not(condition)));
+    if (fails) known = false;
+  }
+  // It took the solver a question, and what comes after may need it, too.
+  if (known.has_value() && HasProperties()) Assume(path, condition, *known);
+  return known;
+}
+
 absl::StatusOr<std::vector<std::pair<std::string, Path>>> Runner::Ways(
     const Machine &machine, Path path, const Instruction &instruction) {
   std::vector<std::pair<std::string, Path>> taken;
@@ -2476,17 +2511,8 @@ absl::StatusOr<std::vector<std::pair<std::string, Path>>> Runner::Ways(
   }
   for (size_t i = 0;; ++i) {
     const auto &[condition, label] = ways[i];
-    std::optional<bool> known = Decide(path, condition);
-    if (!known.has_value() && machine.version == kNow) {
-      ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, condition));
-      if (holds) {
-        known = true;
-      } else {
-        ASSIGN_OR_RETURN(bool fails,
-                         oracle_.Proves(path, terms_.Not(condition)));
-        if (fails) known = false;
-      }
-    }
+    ASSIGN_OR_RETURN(std::optional<bool> known,
+                     DecideOrAsk(machine, path, condition));
     if (known == false) continue;
     if (known == true) {
       taken.emplace_back(label, std::move(path));

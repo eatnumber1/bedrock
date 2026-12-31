@@ -1140,6 +1140,58 @@ TEST_F(FormsTest, TextNamesEachOperation) {
             "copy0(memory, at, memory, size, size)");
 }
 
+// The same question of others, for example of what a memory has when a place is
+// gone through once more. What is not the same is asked of its own.
+TEST_F(FormsTest, AQuestionIsAskedOnceWhateverItsTermsAreCalled) {
+  Solver solver(Z3_PATH);
+  struct Asked {
+    TermRef goal;
+    Answer answer;
+    int questions;
+  };
+  TermRef u = terms_.Symbol(kInt, "u");
+  TermRef v = terms_.Symbol(kInt, "v");
+  TermRef number = terms_.Constant(kInt, 1);
+  TermRef other = terms_.Constant(kInt, 2);
+  auto less = [&](TermRef a, TermRef b) {
+    return terms_.Less(Op::kUnsignedLess, a, b);
+  };
+  for (auto [goal, answer, questions] :
+       {Asked{.goal = terms_.Not(terms_.Both(less(x_, y_), less(y_, x_))),
+              .answer = Answer::kHolds,
+              .questions = 1},
+        Asked{.goal = terms_.Not(terms_.Both(less(u, v), less(v, u))),
+              .answer = Answer::kHolds,
+              .questions = 1},
+        Asked{.goal = terms_.Not(terms_.Both(less(u, v), less(v, x_))),
+              .answer = Answer::kFails,
+              .questions = 2},
+        Asked{.goal = terms_.Not(terms_.Both(less(u, v), less(u, v))),
+              .answer = Answer::kFails,
+              .questions = 3},
+        Asked{
+            .goal = less(x_, number), .answer = Answer::kFails, .questions = 4},
+        Asked{
+            .goal = less(u, number), .answer = Answer::kFails, .questions = 4},
+        Asked{.goal = less(u, other),
+              .answer = Answer::kFails,
+              .questions = 5}}) {
+    EXPECT_THAT(solver.Ask(Question({}, goal, {}), Effort::kShort),
+                IsOkAndHolds(answer))
+        << Text(goal);
+    EXPECT_EQ(solver.questions(), questions) << Text(goal);
+  }
+  // A number that is written like a name is none.
+  int before = solver.questions();
+  for (std::string_view numbers : {"#x10 #x11", "#x10 #x12"}) {
+    std::string question =
+        absl::StrCat("(assert (= ", numbers, "))\n(check-sat)\n");
+    EXPECT_THAT(solver.Ask(question, Effort::kShort),
+                IsOkAndHolds(Answer::kHolds));
+    EXPECT_EQ(solver.questions(), ++before) << numbers;
+  }
+}
+
 TEST_F(FormsTest, ASymbolIsDeclaredOnce) {
   std::array once = {x_};
   std::array twice = {x_, x_};
@@ -1499,6 +1551,23 @@ TEST(SolverTest, ASumIsAWholeNumberThatWraps) {
        .holds = terms.Either(condition, less(x, terms.AddConstant(x, 1))),
        .fails = terms.Either(terms.Not(condition),
                              less(x, terms.AddConstant(x, 1)))});
+  // What is read in one place is the same, but not of another memory, nor
+  // somewhere else.
+  TermRef next = terms.AddConstant(x, 1);
+  auto read = [&](TermRef from, TermRef at) {
+    return terms.AddConstant(terms.Load(from, at, kAddress), 1);
+  };
+  pairs.push_back({.facts = {terms.Equal(next, y)},
+                   .holds = terms.Equal(read(memory, next), read(memory, y)),
+                   .fails = terms.Equal(read(memory, x), read(memory, y))});
+  pairs.push_back({.facts = {terms.Equal(next, y)},
+                   .holds = terms.Equal(read(memory, next), read(memory, y)),
+                   .fails = terms.Equal(read(memory, y), read(another, y))});
+  // A sum may be where something is read, and nowhere else.
+  auto load = [&](TermRef at) { return terms.Load(memory, at, kAddress); };
+  pairs.push_back({.facts = {terms.Equal(next, y)},
+                   .holds = terms.Equal(load(next), load(y)),
+                   .fails = terms.Equal(load(next), load(x))});
   Solver solver(Z3_PATH);
   for (const auto &[facts, holds, fails] : pairs) {
     EXPECT_TRUE(HasSum(holds)) << Text(holds);
