@@ -247,6 +247,8 @@ style_checks_test(
         "//tools/base:style_findings",
         "//tools/blocking:style_findings",
         "//tools/capture:style_findings",
+        "//tools/claude_credit:style_findings",
+        "//tools/claude_credit/proof:style_findings",
         "//tools/copy_file:style_findings",
         "//tools/coverage:style_findings",
         "//tools/coverage/only_closes:style_findings",

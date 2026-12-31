@@ -53,6 +53,7 @@ bedrock/termination_signals.h | written in dircachefs, which has the file or had
 bedrock/termination_signals_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
 bedrock/testonly/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
 bedrock/testonly/dm_device.h | written in dircachefs, which has the file or had it | cited_files | 1
+bedrock/testonly/fake_curl.cc | third party: curl reads its environment, which this records for a test | environment_variables | 1
 bedrock/testonly/fd_census.cc | third party: the sanitizers and LLVM name the files that they write in theirs | environment_variables | 1
 bedrock/testonly/fd_census_test.cc | third party: a gtest child gets the variables that Bazel sets, but some | environment_variables | 1
 bedrock/testonly/instruction_counts.cc | third party: Bazel, glibc and valgrind take their settings from it | environment_variables | 2
