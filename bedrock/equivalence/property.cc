@@ -15,6 +15,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
@@ -154,7 +155,7 @@ void MakeCopies(const Module &program, Function &function) {
 // Whether what is trusted is what a proof comes to.
 absl::Status AreCalled(const Spec &spec, const Module &program) {
   for (const auto &[name, predicates] : spec.trusted) {
-    if (!program.functions.contains(name)) {
+    if (!program.functions.contains(name) && !spec.never.contains(name)) {
       return InvalidArgumentErrorBuilder()
              << "no proof comes to " << name << ", which is trusted";
     }
@@ -179,6 +180,7 @@ absl::Status AreCalled(const Spec &spec, const Module &program) {
 
 void AddAssumptions(const Spec &spec, Report &report) {
   for (const auto &[name, predicates] : spec.trusted) {
+    if (spec.never.contains(name)) continue;
     report.assumptions.push_back(absl::StrCat(
         name, " returns",
         predicates.empty()
@@ -209,6 +211,10 @@ void AddAssumptions(const Spec &spec, Report &report) {
 
 absl::StatusOr<Report> Prove(std::string_view program, Spec spec,
                              Solver &solver, const CompareOptions &options) {
+  for (const std::string &name : spec.never) {
+    if (absl::StrContains(program, absl::StrCat("@", name, "("))) continue;
+    return InvalidArgumentErrorBuilder() << "no function " << name;
+  }
   ASSIGN_OR_RETURN(Module known,
                    ParseWhatIsKnown(program, RootsOf(spec), TrustedOf(spec)));
   return Prove(known, std::move(spec), solver, options);

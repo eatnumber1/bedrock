@@ -79,7 +79,8 @@ holds largest so_far for.cond
   speak of an element `any`.
   Nothing proves that they hold, so the report has them as `assumed`. A line
   that no proof comes to is a failure. So a predicate that is always false says
-  that `F` is never called, which is proven then.
+  that `F` is never called, which is proven then. `never F` says that, too, for a
+  function that no proof may come near.
 - What `requires` and `trusted` say has to be possible where it is assumed. That
   it can't be, or that the solver has no answer, is a failure. But where it is
   possible for some arguments alone, nothing is proven of the others: `r < n` of
@@ -196,6 +197,7 @@ may have become one, with one of the names.
 | `holds F PREDICATE BLOCK ...` | It holds whenever the old `F` comes to a block, which is checked. The block is one where a proof stops, such as the start of a loop. If none does, the report says so, and nothing is proven |
 | `follows F PREDICATE BLOCK ...` | The same, but it is proven from the `holds` lines of the block. The solver is quicker when it is told once what it would find again and again |
 | `trusted F [PREDICATE ...]` | Only for a `property_test`: `F` is not followed into, and the predicates hold after each call of it. No `field` may be beside it, since it may write one |
+| `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it |
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
 | `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |

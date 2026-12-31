@@ -122,6 +122,7 @@ TEST(ParseSpecTest, OnlyAPropertyTrusts) {
   EXPECT_THAT(TrustedOf(spec), ElementsAre("f", "g"));
   EXPECT_THAT(PredicatesOf(spec), ElementsAre("p", "q"));
   EXPECT_FALSE(ParseSpecOfTwo("entry f\ntrusted g\n").ok());
+  EXPECT_FALSE(ParseSpecOfTwo("entry f\nnever g\n").ok());
 }
 
 TEST(RootsOfTest, AProofBeginsWithTheEntriesAndThePredicates) {
@@ -167,7 +168,7 @@ INSTANTIATE_TEST_SUITE_P(
         "allocator struct.a x 1", "releaser struct.a", "releaser struct.a x",
         "allocator struct.a 1", "allocator struct.a 1 x", "case f 0",
         "case f x 1", "case f 0 x", "case f 0 1 2", "requires f",
-        "keeps_none f p", "follows f p", "apart f",
+        "keeps_none f p", "never f p", "follows f p", "apart f",
         "changes_only f 0\nchanges_only f 1", "changes_only f p",
         "trusted f\nfield struct.a 1"));
 

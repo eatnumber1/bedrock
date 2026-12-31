@@ -91,6 +91,8 @@ struct Spec {
   // function was, then what it returned, and then what the parameters that it
   // has beyond these name where the call is.
   absl::btree_map<std::string, std::vector<std::string>> trusted = {};
+  // Those of them that no way comes to: they are in `cases`, too, with none.
+  absl::btree_set<std::string> never = {};
   // Those of them that leave no address that they are given in the memory.
   absl::btree_set<std::string> keeps_none = {};
   // Those that change only the variables whose addresses they are given as
