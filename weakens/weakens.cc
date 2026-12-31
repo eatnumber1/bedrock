@@ -41,6 +41,7 @@
 #include "weakens/weakens_config.h"
 #include "weakens/weakens_expectations.h"
 #include "weakens/weakens_lines.h"
+#include "weakens/weakens_plants.h"
 #include "weakens/weakens_rosters.h"
 #include "weakens/weakens_strict.h"
 #include "weakens/weakens_text.h"
@@ -2364,13 +2365,27 @@ void LeaveOutDocstrings(const FileDiff &file, std::vector<HunkSides> &hunks) {
   }
 }
 
+// Drops the changed values whose removed lines all are of `plant_lines`.
+void DropPlantLines(const absl::flat_hash_set<int> &plant_lines,
+                    std::vector<WeakensFinding> &changed) {
+  std::erase_if(changed, [&](const WeakensFinding &finding) {
+    int last = finding.line +
+               static_cast<int>(absl::c_count(finding.old_text, '\n'));
+    for (int line = finding.line; line <= last; ++line) {
+      if (!plant_lines.contains(line)) return false;
+    }
+    return true;
+  });
+}
+
 // The findings of one file's diff: the test cases it deletes (not re-added
 // with the same identity in the commit) and the expected values it changes.
+// `plant_lines` are the old lines that moved plants explain (MovedPlantLines).
 std::vector<WeakensFinding> FileFindings(
     const FileDiff &file, const Reading &reading, const Destinations &moves,
     const absl::flat_hash_set<std::string> &added,
     const absl::flat_hash_set<std::string> &macros,
-    const WeakensConfig &config) {
+    const absl::flat_hash_set<int> &plant_lines, const WeakensConfig &config) {
   std::vector<WeakensFinding> findings;
   std::vector<HunkSides> hunks = {};
   for (const DiffHunk &hunk : file.hunks) {
@@ -2407,6 +2422,8 @@ std::vector<WeakensFinding> FileFindings(
   findings.insert(findings.end(), statements.findings.begin(),
                   statements.findings.end());
   std::vector<WeakensFinding> changed = ChangedValues(file, std::move(hunks));
+  // Before BuildFindings' are added, which leave out what is found here.
+  DropPlantLines(plant_lines, changed);
   findings.insert(findings.end(), changed.begin(), changed.end());
   if (IsBuildFile(file.path)) {
     AppendNew(BuildFindings(file, macros, config), findings);
@@ -2421,6 +2438,7 @@ std::vector<WeakensFinding> Findings(
     const std::vector<FileDiff> &files, const std::vector<Reading> &readings,
     const absl::flat_hash_set<std::string> &built,
     const absl::flat_hash_set<std::string> &macros,
+    const std::vector<absl::flat_hash_set<int>> &plant_lines,
     const WeakensConfig &config) {
   std::vector<WeakensFinding> findings;
   absl::flat_hash_set<std::string> added = AddedIdentities(files, config);
@@ -2431,8 +2449,8 @@ std::vector<WeakensFinding> Findings(
   }
   Destinations moves = MovesOf(files, readings, new_by_function, built);
   for (size_t k = 0; k < files.size(); ++k) {
-    std::vector<WeakensFinding> file_findings =
-        FileFindings(files[k], readings[k], moves, added, macros, config);
+    std::vector<WeakensFinding> file_findings = FileFindings(
+        files[k], readings[k], moves, added, macros, plant_lines[k], config);
     findings.insert(findings.end(), file_findings.begin(), file_findings.end());
   }
   return findings;
@@ -2955,6 +2973,44 @@ absl::Status ElideSameTarget(CommandRunner &runner, const Change &change,
   return absl::OkStatus();
 }
 
+// The old lines of the BUILD file `file` whose findings are of plants that
+// moved with the code they plant (weakens_plants.h): for each, one file of the
+// tree that the BUILD file names has the text, and it moved there.
+absl::StatusOr<absl::flat_hash_set<int>> MovedPlantLines(CommandRunner &runner,
+                                                         const Change &change,
+                                                         const FileDiff &file) {
+  if (!IsBuildFile(file.path)) return absl::flat_hash_set<int>();
+  Plants plants = PlantsOf(file.old_contents, file.new_contents);
+  if (plants.moves.empty()) return absl::flat_hash_set<int>();
+  ASSIGN_OR_RETURN(
+      std::string tree,
+      Capture(runner,
+              {"git", "ls-tree", "-r", "--name-only", change.after}));
+  std::vector<std::pair<std::string, std::string>> sources;
+  for (std::string_view path : absl::StrSplit(tree, '\n')) {
+    std::string_view base = path.substr(path.rfind('/') + 1);
+    if (!plants.sources.contains(base)) continue;
+    ASSIGN_OR_RETURN(std::string before, FileAt(runner, change.before, path));
+    ASSIGN_OR_RETURN(std::string after, FileAt(runner, change.after, path));
+    sources.emplace_back(std::move(before), std::move(after));
+  }
+  absl::flat_hash_set<size_t> proved;
+  for (const PlantMove &move : plants.moves) {
+    int with_the_text = 0;
+    bool follows = false;
+    for (const auto &[before, after] : sources) {
+      if (!absl::StrContains(before, move.old_find) &&
+          !absl::StrContains(after, move.new_find)) {
+        continue;
+      }
+      ++with_the_text;
+      follows = Follows(move, before, after);
+    }
+    if (with_the_text == 1 && follows) proved.insert(move.plant);
+  }
+  return PlantLines(file.old_contents, file.new_contents, proved);
+}
+
 // The judges that read the file `path`.
 std::vector<const FileJudge *absl_nonnull> JudgesOf(
     std::string_view path, absl::Span<const FileJudge *const> judges) {
@@ -3044,7 +3100,11 @@ absl::StatusOr<std::vector<WeakensFinding>> ChangeFindings(
                    SortFiles(runner, change, std::move(files), config, judges));
   std::vector<WeakensFinding> loosened = LoosenedFindings(sorted);
   auto &[tests, starlark, deleted, judged, expectations] = sorted;
+  std::vector<absl::flat_hash_set<int>> plant_lines;
+  plant_lines.reserve(tests.size());
   for (FileDiff &file : tests) {
+    ASSIGN_OR_RETURN(plant_lines.emplace_back(),
+                     MovedPlantLines(runner, change, file));
     RETURN_IF_ERROR(ElideSameTarget(runner, change, config.input_keys, file));
   }
   std::vector<std::string> texts;
@@ -3058,7 +3118,7 @@ absl::StatusOr<std::vector<WeakensFinding>> ChangeFindings(
       absl::flat_hash_set<std::string> built,
       BuiltSources(runner, tip, MoveTargets(tests, readings), config));
   std::vector<WeakensFinding> findings =
-      Findings(tests, readings, built, macros, config);
+      Findings(tests, readings, built, macros, plant_lines, config);
   NameCases(tests, findings);
   ASSIGN_OR_RETURN(
       std::vector<WeakensFinding> lost,
