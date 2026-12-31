@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// No proof: tried crux-llvm, which cannot take mountinfo of any length or a
+// callback that looks a device node up.
 #include "test/qemu/guest/flush_devices.h"
 
+#include <string>
 #include <string_view>
 
 #include "bedrock/testonly/case_name.h"
@@ -26,13 +29,41 @@ constexpr std::string_view kMountinfo =
     "24 1 0:30 / /proc rw - proc proc rw\n"
     "25 1 0:40 / /mnt/dcfs rw - fuse.dcfs dcfs rw,user_id=0\n";
 
-bool DmIsMajor254(std::string_view major_minor) {
-  return major_minor.starts_with("254:");
+// The source nodes of kMountinfo and of the btrfs lines below. A source that
+// is not one of those cannot be stat'ed, so the decision is mountinfo's, as
+// it was before the drop looked the node up.
+FlushMountDevice NodeOfMount(std::string_view source,
+                             std::string_view mountinfo_device) {
+  if (source == "/dev/mapper/flakey" || source == "/dev/mapper/fbacking") {
+    return FlushMountDevice{.major_minor = "254:0", .is_device_mapper = true};
+  }
+  if (source == "/dev/vdb") {
+    return FlushMountDevice{.major_minor = "253:16", .is_device_mapper = false};
+  }
+  if (source == "/dev/loop0") {
+    return FlushMountDevice{.major_minor = "7:0", .is_device_mapper = false};
+  }
+  return FlushMountDevice{
+      .major_minor = std::string(mountinfo_device),
+      .is_device_mapper = mountinfo_device.starts_with("254:")};
 }
 
 TEST(DevicesToFlushTest, ABlockDeviceThatHoldsAMountedFilesystemIsFlushedOnce) {
-  EXPECT_THAT(DevicesToFlush(kMountinfo, DmIsMajor254),
+  EXPECT_THAT(DevicesToFlush(kMountinfo, NodeOfMount),
               ElementsAre("/dev/vdb", "/dev/loop0"));
+}
+
+// btrfs reports an anonymous 0:N in mountinfo, not the disk's major:minor.
+// Two subvolume mounts of one filesystem can have different 0:N on one disk.
+constexpr std::string_view kBtrfsMountinfo =
+    "20 1 0:30 / /mnt/fault rw - btrfs /dev/mapper/fbacking rw\n"
+    "21 1 0:31 /sub /mnt/again rw - btrfs /dev/mapper/fbacking rw\n"
+    "22 1 0:40 / /mnt/plain rw - btrfs /dev/vdb rw\n"
+    "23 1 0:41 /sub /mnt/plain2 rw - btrfs /dev/vdb rw\n";
+
+TEST(DevicesToFlushTest, ABtrfsOnADeviceMapperDeviceIsLeftAlone) {
+  EXPECT_THAT(DevicesToFlush(kBtrfsMountinfo, NodeOfMount),
+              ElementsAre("/dev/vdb"));
 }
 
 class NoDeviceToFlushTest
@@ -40,7 +71,7 @@ class NoDeviceToFlushTest
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(NoDeviceToFlushTest, IsFlushed) {
-  EXPECT_THAT(DevicesToFlush(GetParam().input, DmIsMajor254), IsEmpty());
+  EXPECT_THAT(DevicesToFlush(GetParam().input, NodeOfMount), IsEmpty());
 }
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.

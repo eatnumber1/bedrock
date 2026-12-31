@@ -24,16 +24,28 @@ namespace dcfs {
 // version with no SMP word, an empty one included, counts as a kernel without.
 bool KernelIsSmp(std::string_view version);
 
+// The block device of a mount, as DevicesToFlush decides it. `major_minor` is
+// that of the source node's st_rdev. When the source node cannot be stat'ed,
+// it is mountinfo's major:minor, as the drop decided before. `is_device_mapper`
+// is whether that device has a dm directory in sysfs.
+struct FlushMountDevice {
+  std::string major_minor;
+  bool is_device_mapper = false;
+};
+
 // The device nodes (the mount sources) of the filesystems in `mountinfo`
 // (/proc/self/mountinfo) that sit on a block device, each once, in the order
-// of the file, without the devices `is_device_mapper` accepts for their
-// major:minor. A device-mapper device is left alone: BLKFLSBUF writes its
-// dirty buffers out, which on a table that fails I/O makes the drop fail
-// where the test did not mean the failure to appear, and on a suspended
-// device it waits.
+// of the file, without the devices `device_of` reports as device-mapper.
+// `device_of(source, mountinfo_device)` is that mount's device: the source
+// node's st_rdev, because btrfs puts an anonymous 0:N in mountinfo. Each
+// device once is by that same major:minor. A device-mapper device is left
+// alone: BLKFLSBUF writes its dirty buffers out, which on a table that fails
+// I/O makes the drop fail where the test did not mean the failure to appear,
+// and on a suspended device it waits.
 std::vector<std::string> DevicesToFlush(
     std::string_view mountinfo,
-    absl::FunctionRef<bool(std::string_view)> is_device_mapper);
+    absl::FunctionRef<FlushMountDevice(std::string_view, std::string_view)>
+        device_of);
 
 }  // namespace dcfs
 
