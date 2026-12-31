@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <sched.h>
 #include <signal.h>
+#include <sys/inotify.h>
 #include <sys/socket.h>
 #include <sys/statfs.h>
 #include <sys/syscall.h>
@@ -386,6 +387,34 @@ TEST(SyscallsProcessTest, WaitpidOfNoChildIsEchild) {
   auto rc = syscalls::waitpid(-1, &status, WNOHANG);
   ASSERT_FALSE(rc.ok());
   EXPECT_EQ(StatusToErrno(rc.status()), ECHILD);
+}
+
+// No proof: none was tried, as the proof of the wrappers has neither a second
+// process nor the kernel's watches.
+TEST(SyscallsProcessTest, AWatchByAnOwnProcessIsTheCallers) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor inotify, syscalls::inotify_init1(0));
+  std::string dir = dcfs::TestTmp();
+  std::atomic<pid_t> caller = 0;
+  ASSERT_OK_AND_ASSIGN(int watch,
+                       syscalls::inotify_add_watch_in_own_process(
+                           inotify, dir, IN_CREATE, caller));
+  EXPECT_EQ(caller, 0);
+  // One instance has one watch of a file.
+  EXPECT_THAT(syscalls::inotify_add_watch(inotify, dir, IN_CREATE),
+              IsOkAndHolds(watch));
+  EXPECT_EQ(StatusToErrno(syscalls::inotify_add_watch_in_own_process(
+                              inotify, dir + "/none", IN_CREATE, caller)
+                              .status()),
+            ENOENT);
+  // The descriptors below `inotify` are closed too.
+  auto refused = [&] {
+    ASSERT_THAT(RefuseSyscall(SYS_close_range, 0, EPERM, 0), IsOk());
+    EXPECT_EQ(StatusToErrno(syscalls::inotify_add_watch_in_own_process(
+                                inotify, dir, IN_CREATE, caller)
+                                .status()),
+              EPERM);
+  };
+  EXPECT_THAT(Thread::Start({.name = "watch"}, refused), IsOk());
 }
 
 #ifdef SYS_ustat
