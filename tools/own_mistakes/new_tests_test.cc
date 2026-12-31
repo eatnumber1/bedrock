@@ -241,9 +241,11 @@ std::string Lines(std::string_view line, int count) {
 constexpr std::string_view kCode =
     "int F(bool a) {\n  if (a) return 0;\n  return G(\n      2);\n}\n";
 
-auto EndsInMistake400() {
-  return testing::AllOf(HasSubstr("IsPlanted_(400)"),
-                        Not(HasSubstr("IsPlanted_(401)")));
+// How many mistakes there are.
+auto PlantedMost(int most) {
+  return ::testing::AllOf(
+      HasSubstr(absl::StrCat("IsPlanted_(", most, ")")),
+      Not(HasSubstr(absl::StrCat("IsPlanted_(", most + 1, ")"))));
 }
 
 // a/b_test.cc has S.New since the range, and S.Old and S.Moved since before.
@@ -279,6 +281,8 @@ class FindUnprovenTest : public ::testing::Test {
          "same_pkg_direct_rdeps(set(//a:b.cc))), 1)",
          {.output = "//a:b_test\n//a:c_test\n//a:tool_bin\n"}},
         {"attr(testonly, 1, $libs)", {}},
+        // All that are compared are small and have no shards.
+        {"attr(size, ", {}},
         {" rdeps(deps(set(", {}},
         {" --notool_deps let proofs = kind(planted_proof_test, rdeps(//..., "
          "set(//a:b.cc), ",
@@ -477,9 +481,8 @@ TEST_F(FindUnprovenTest, PlantsNoMoreThanItCanRun) {
   ASSERT_THAT(unproven, SizeIs(1));
   // Of 3,000, all that three more builds can take.
   EXPECT_EQ(unproven[0].planted, 1600);
-  EXPECT_THAT(tools_.built,
-              ElementsAre(EndsInMistake400(), EndsInMistake400(),
-                          EndsInMistake400(), EndsInMistake400()));
+  EXPECT_THAT(tools_.built, ElementsAre(PlantedMost(400), PlantedMost(400),
+                                        PlantedMost(400), PlantedMost(400)));
 }
 
 TEST_F(FindUnprovenTest, TriesTheOtherMistakesBeforeItRefuses) {
@@ -997,6 +1000,13 @@ TEST_F(FindUnprovenInGuestTest, ItIsComparedWithTheTestsOutside) {
         "--test_env=PLANTED_NUMBERS=,1, -- //a:b_test //a:c_test"}) {
     EXPECT_THAT(tools_.commands, Contains(testing::EndsWith(end)));
   }
+  // A guest takes long to start, so there are fewer mistakes with one.
+  constexpr int kLines = 250;
+  Write("a/b.cc", Lines("f(1);\n", kLines));
+  tools_.built.clear();
+  EXPECT_THAT(Find(), IsOk());
+  ASSERT_THAT(tools_.built, Not(IsEmpty()));
+  EXPECT_THAT(tools_.built[0], PlantedMost(64));
 }
 
 TEST_F(FindUnprovenInGuestTest, WithoutAChangeOfItsCodeTheProgramsInItCount) {
@@ -1121,20 +1131,12 @@ TEST_F(FindUnprovenTest, AFirstRunThatSaysNothingIsAnError) {
               HasSubstr(" --test_summary=short "));
 }
 
-TEST_F(FindUnprovenTest, LeavesOutWhatTakesTooLong) {
-  // At 123 s about 60 mistakes fit, which is less than 64.
-  for (std::string_view passed :
-       {"PASSED in 123.0s", "(cached) PASSED in 150.0s"}) {
-    tools_.passes["//a:c_test"] = passed;
-    EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1))) << passed;
-  }
-  EXPECT_THAT(said_,
-              Contains("not compared, as it takes too long: //a:c_test"));
+// What a machine takes for a test decides nothing of what is compared.
+TEST_F(FindUnprovenTest, NoTestIsLeftOutForItsTime) {
   tools_.passes["//a:b_test"] = "PASSED in 300.0s";
-  EXPECT_THAT(
-      Find(),
-      StatusIs(absl::StatusCode::kFailedPrecondition,
-               HasSubstr("could not say: //a:b_test took 300 s in one piece")));
+  tools_.passes["//a:c_test"] = "(cached) PASSED in 500.0s";
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(said_, Contains(HasSubstr("beside 1 other tests")));
 }
 
 // A time or a machine stands in the way, so that another run may say.
@@ -1186,25 +1188,27 @@ TEST_F(FindUnprovenTest, ARunWithoutAMistakeThatWasStoppedIsNoVerdict) {
   }
 }
 
-TEST_F(FindUnprovenTest, ASlowTestGetsFewerMistakes) {
+TEST_F(FindUnprovenTest, WhatTheTestsDeclareSaysHowManyMistakesThereAre) {
   constexpr int kLines = 250;
   std::string code = Lines("f(1);\n", kLines);
   Write("a/b.cc", code);
-  // As a machine is slower, a time may be more, and the number is the same.
-  using Expected = std::pair<std::string_view, int>;
-  for (const auto &[passed, most] :
-       {Expected("0.1", 400), Expected("4.0", 400), Expected("18.0", 128),
-        Expected("25.0", 128)}) {
-    tools_.passes["//a:c_test"] = absl::StrCat("PASSED in ", passed, "s");
-    tools_.built.clear();
-    EXPECT_THAT(Find(), IsOk());
-    ASSERT_THAT(tools_.built, Not(IsEmpty()));
-    EXPECT_THAT(tools_.built[0],
-                testing::AllOf(
-                    HasSubstr(absl::StrCat("IsPlanted_(", most, ")")),
-                    Not(HasSubstr(absl::StrCat("IsPlanted_(", most + 1, ")")))))
-        << passed;
-  }
+  // Small and without shards, however long they take.
+  tools_.passes["//a:c_test"] = "PASSED in 25.0s";
+  EXPECT_THAT(Find(), IsOk());
+  ASSERT_THAT(tools_.built, Not(IsEmpty()));
+  EXPECT_THAT(tools_.built[0], PlantedMost(400));
+  EXPECT_THAT(
+      tools_.commands,
+      Contains(HasSubstr(
+          "let all = set(//a:b_test //a:c_test) in attr(shard_count, "
+          "'^([2-9]|[1-9][0-9]+)$', $all) + ($all - attr(size, '^small$', "
+          "$all))")));
+  // One of them has shards, or is not small.
+  Answer("attr(size, ", {.output = "//a:c_test\n"});
+  tools_.built.clear();
+  EXPECT_THAT(Find(), IsOk());
+  ASSERT_THAT(tools_.built, Not(IsEmpty()));
+  EXPECT_THAT(tools_.built[0], PlantedMost(64));
 }
 
 TEST_F(FindUnprovenTest, ASlowTestMayWorkForLonger) {
