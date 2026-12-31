@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# What is left of the Claude credit of a session of the Console
+# (claude_credit_main.cc): `bazel run //tools/claude_credit -- FILE...`.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
+
+# Copied with a break planted for each canary of //tools/claude_credit/proof.
+exports_files(
+    ["credit.cc"],
+    visibility = ["//tools/claude_credit/proof:__pkg__"],
+)
+
+cc_library(
+    name = "credit",
+    srcs = ["credit.cc"],
+    hdrs = ["credit.h"],
+    visibility = ["//tools/claude_credit/proof:__pkg__"],
+)
+
+cc_library(
+    name = "reply",
+    srcs = ["reply.cc"],
+    hdrs = ["reply.h"],
+    deps = [
+        ":credit",
+        "@simdjson",
+    ],
+)
+
+cc_binary(
+    name = "claude_credit",
+    srcs = ["claude_credit_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":credit",
+        ":reply",
+        "//bedrock:backing_syscalls",
+        "//bedrock:curl",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_environment",
+        "//weakens:process_runner",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_test(
+    name = "claude_credit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["claude_credit_test.cc"],
+    args = [
+        "--claude_credit=$(rootpath :claude_credit)",
+        "--fake_curl=$(rootpath //bedrock/testonly:fake_curl)",
+    ],
+    data = [
+        ":claude_credit",
+        "//bedrock/testonly:fake_curl",
+    ],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:case_name",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()

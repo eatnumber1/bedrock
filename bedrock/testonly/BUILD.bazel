@@ -515,6 +515,28 @@ cc_library(
     alwayslink = True,
 )
 
+# A curl that records what it was started with and answers from files.
+cc_binary(
+    name = "fake_curl",
+    testonly = 1,
+    srcs = ["fake_curl.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_environment",
+        "//bedrock:syscalls_process",
+        "//bedrock:whole_file",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 cc_binary(
     name = "fd_census_probe",
     testonly = 1,
