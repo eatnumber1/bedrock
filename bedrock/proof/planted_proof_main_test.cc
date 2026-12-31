@@ -15,8 +15,6 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/substitute.h"
-#include "bedrock/environment.h"
-#include "bedrock/proof/planted_proof.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -63,11 +61,8 @@ constexpr std::string_view kProved =
 class PlantedProofMainTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    auto environment = ReadEnvironment();
     dis_ = TestArgument("llvm_dis");
     as_ = TestArgument("llvm_as");
-    ASSERT_OK_AND_ASSIGN(mistake_, MistakeOfRun(environment));
-    if (mistake_ == 0) mistake_ = kMistake;
     MakeModule(mistake_);
   }
 
@@ -89,26 +84,41 @@ class PlantedProofMainTest : public ::testing::Test {
             module_};
   }
 
-  // Runs the program with the mistake `mistake_`, unless `variables` say
-  // otherwise.
-  absl::StatusOr<Ended> RunMain(const std::vector<std::string> &words,
-                                const Variables &variables = {}) const {
+  // Runs the program with the mistake `mistake_`, unless `arguments` or
+  // `variables` say otherwise. With `without` it has no variable of that
+  // name, and then none but TEST_TMPDIR and TEST_RUN_NUMBER.
+  absl::StatusOr<Ended> RunMain(
+      const std::vector<std::string> &words,
+      const std::vector<std::string> &arguments = {},
+      const Variables &variables = {}, std::string_view without = {}) const {
     std::string program = "bedrock/proof/planted_proof_main";
-    std::vector<std::string> arguments = {program};
-    arguments.insert(arguments.end(), words.begin(), words.end());
+    std::vector<std::string> all_arguments = {program};
+    all_arguments.insert(all_arguments.end(), words.begin(), words.end());
+    if (arguments.empty()) {
+      all_arguments.push_back(absl::StrCat("--planted_numbers=,", mistake_));
+    } else {
+      all_arguments.insert(all_arguments.end(), arguments.begin(),
+                           arguments.end());
+    }
     Variables all = {{"TEST_TMPDIR", testing::TempDir()},
-                     {"TEST_RUN_NUMBER", "1"},
-                     {"PLANTED_NUMBERS", absl::StrCat(",", mistake_)}};
+                     {"TEST_RUN_NUMBER", "1"}};
     all.insert(all.end(), variables.begin(), variables.end());
+    std::erase_if(all, [without](const auto &variable) {
+      return variable.first == without;
+    });
     ASSIGN_OR_RETURN(ProgramRun run,
-                     RunProgram(program, arguments, Capture::kOutput,
-                                {.environment = std::move(all)}));
+                     RunProgram(program, all_arguments, Capture::kOutput,
+                                {.environment = all,
+                                 .replace_environment = !without.empty()}));
     return Ended{.code = WEXITSTATUS(run.wait_status), .output = run.output};
   }
 
   void ExpectError(const std::vector<std::string> &words,
-                   const Variables &variables = {}) const {
-    ASSERT_OK_AND_ASSIGN(Ended ended, RunMain(words, variables));
+                   const std::vector<std::string> &arguments = {},
+                   const Variables &variables = {},
+                   std::string_view without = {}) const {
+    ASSERT_OK_AND_ASSIGN(Ended ended,
+                         RunMain(words, arguments, variables, without));
     EXPECT_EQ(ended.code, 2) << ended.output;
     // It is no end of the proof.
     EXPECT_THAT(ended.output, Not(HasSubstr("] Proof.p_test (")));
@@ -133,6 +143,11 @@ TEST_F(PlantedProofMainTest, SaysHowTheProofEndsWithTheMistake) {
   EXPECT_EQ(fails.code, 1);
   EXPECT_THAT(fails.output,
               testing::EndsWith("[  FAILED  ] Proof.p_test (0 ms)\n"));
+  // Without a run number it is the first run.
+  ASSERT_OK_AND_ASSIGN(
+      Ended first, RunMain(WordsOf(kProved), {}, {}, "TEST_RUN_NUMBER"));
+  EXPECT_EQ(first.code, 0) << first.output;
+  EXPECT_THAT(first.output, HasSubstr("proved 3"));
 }
 
 TEST_F(PlantedProofMainTest, WithoutTheMistakeOrForTheListTheProofDoesNotRun) {
@@ -140,10 +155,12 @@ TEST_F(PlantedProofMainTest, WithoutTheMistakeOrForTheListTheProofDoesNotRun) {
   MakeModule(other);
   std::string listed =
       absl::Substitute("Proof.p_test has the mistakes: $0\n", other);
-  for (const auto &[variables, said] :
-       {std::pair(Variables(), std::string("[ RUN      ] Proof.p_test\n")),
-        std::pair(Variables({{"PLANTED_LIST", "1"}}), listed)}) {
-    ASSERT_OK_AND_ASSIGN(Ended ended, RunMain(WordsOf("echo ran"), variables));
+  for (const auto &[arguments, said] :
+       {std::pair(std::vector<std::string>{},
+                  std::string("[ RUN      ] Proof.p_test\n")),
+        std::pair(std::vector<std::string>{"--planted_list=1"}, listed)}) {
+    ASSERT_OK_AND_ASSIGN(Ended ended,
+                         RunMain(WordsOf("echo ran"), arguments));
     EXPECT_EQ(ended.code, 0);
     EXPECT_THAT(ended.output, AllOf(HasSubstr(said), Not(HasSubstr("ran"))));
   }
@@ -152,7 +169,7 @@ TEST_F(PlantedProofMainTest, WithoutTheMistakeOrForTheListTheProofDoesNotRun) {
 TEST_F(PlantedProofMainTest, AnErrorIsNoEndOfTheProof) {
   ExpectError({});
   std::vector<std::string> words = WordsOf("exit 0");
-  ExpectError(words, {{"TEST_RUN_NUMBER", "x"}});
+  ExpectError(words, {}, {{"TEST_RUN_NUMBER", "x"}});
   std::vector<std::string> no_module = words;
   absl::c_replace(no_module, module_, std::string("/gone"));
   ExpectError(no_module);
@@ -165,7 +182,9 @@ TEST_F(PlantedProofMainTest, AnErrorIsNoEndOfTheProof) {
   RemoveAll(scratch);
   ASSERT_THAT(WriteStringToFile(scratch, ""), ::absl_testing::IsOk());
   // Without a number the proof runs too.
-  ExpectError(words, {{"PLANTED_NUMBERS", ""}});
+  ExpectError(words, {"--planted_numbers="});
+  ExpectError(words, {"--planted_numbers=,1,", "--planted_numbers=,2,"});
+  ExpectError(words, {}, {}, "TEST_TMPDIR");
   RemoveAll(scratch);
 }
 

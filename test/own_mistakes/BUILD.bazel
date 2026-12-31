@@ -173,7 +173,6 @@ test_of_planted_proof(
     planted = "at_most_nine_proof_test_planted",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        "//bedrock:environment",
         "//bedrock:subprocess",
         "//bedrock/testonly:test_argument",
         "@absl//absl/status:statusor",

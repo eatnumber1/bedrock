@@ -73,7 +73,7 @@ class FakeTools : public groundrules::CommandRunner {
     if (commands.size() == fails_at) return AbortedErrorBuilder() << command;
     if (argv[0] != "git" && argv[1] == "build") return Build();
     if (argv[0] != "git" && argv[1] == "test") {
-      if (absl::StrContains(command, "PLANTED_LIST=1")) {
+      if (absl::StrContains(command, "planted_list=1")) {
         return groundrules::CommandResult{.output = listed};
       }
       bool is_first = !absl::StrContains(command, " --runs_per_test=");
@@ -129,7 +129,10 @@ class FakeTools : public groundrules::CommandRunner {
       if (absl::ConsumePrefix(&word, "--runs_per_test=")) {
         EXPECT_TRUE(absl::SimpleAtoi(word, &asked.runs));
       }
-      if (!absl::ConsumePrefix(&word, "--test_env=PLANTED_NUMBERS=")) continue;
+      if (!absl::ConsumePrefix(&word, "--test_env=PLANTED_NUMBERS=") &&
+          !absl::ConsumePrefix(&word, "--test_arg=--planted_numbers=")) {
+        continue;
+      }
       for (std::string_view each :
            absl::StrSplit(word, ',', absl::SkipEmpty())) {
         EXPECT_TRUE(absl::SimpleAtoi(each, &asked.numbers.emplace_back()));
@@ -667,7 +670,7 @@ TEST_F(FindProofTest, NamesTheProofThatFindsAllThatTheNewCaseCatches) {
   EXPECT_EQ(unproven[0].caught, 2);
   EXPECT_THAT(tools_.commands,
               Contains(AllOf(HasSubstr(" --runs_per_test=3 "),
-                             HasSubstr(" --test_env=PLANTED_NUMBERS=,1,2, "),
+                             HasSubstr(" --test_arg=--planted_numbers=,1,2, "),
                              testing::EndsWith(" -- //a:p_test_planted"))));
 }
 
@@ -756,7 +759,7 @@ TEST_F(FindProofTest, OnlyTheNearestProofsAreCompared) {
   Answer("set(//a:b.cc), 6))", {.output = Proofs("far", kTooMany)});
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
   EXPECT_THAT(tools_.commands,
-              Contains(AllOf(HasSubstr("PLANTED_LIST=1"),
+              Contains(AllOf(HasSubstr("planted_list=1"),
                              HasSubstr(" --norun_validations "),
                              testing::EndsWith(" -- //a:p_test_planted"))));
 }
@@ -770,7 +773,7 @@ TEST_F(FindProofTest, OfTooManyThoseWithTheNameOfTheFileComeFirst) {
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(said_, Contains("not compared, as they are too many: 12 proofs"));
   auto list = absl::c_find_if(tools_.commands, [](std::string_view command) {
-    return absl::StrContains(command, "PLANTED_LIST=1");
+    return absl::StrContains(command, "planted_list=1");
   });
   ASSERT_NE(list, tools_.commands.end());
   auto count = [&](std::string_view name) {

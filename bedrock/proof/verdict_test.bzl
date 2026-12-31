@@ -84,6 +84,14 @@ planted_proof_test = rule(
 _DIS = str(Label("@llvm_release//:bin/llvm-dis"))
 _AS = str(Label("@llvm_release//:bin/llvm-as"))
 
+# planted_proof_main runs this tree's crux_run, not @proof_runner's.
+_SEEDED_Z3 = str(Label(":seeded_z3"))
+
+def _planted_argument(argument):
+    if argument.startswith("--seeded_z3="):
+        return "--seeded_z3=$(rootpath %s)" % _SEEDED_Z3
+    return argument.replace("$(execpath ", "$(rootpath ")
+
 def _planted(name, run, mode):
     crux = native.existing_rule(run + "_crux")
     if not crux:
@@ -100,12 +108,12 @@ def _planted(name, run, mode):
             "$(rootpath %s)" % _AS,
             "$(rootpath :%s_module.bc)" % run,
         ] + [
-            argument.replace("$(execpath ", "$(rootpath ")
+            _planted_argument(argument)
             for argument in crux["arguments"]
             if not argument.startswith("--output=") and
                not argument.startswith("--measure=")
         ],
-        data = [_DIS, _AS, ":%s_module.bc" % run] +
+        data = [_DIS, _AS, _SEEDED_Z3, ":%s_module.bc" % run] +
                [label.replace(":bin/", ":") for label in [_DIS, _AS]] +
                list(crux["srcs"]) + list(crux["tools"]),
         # Only //tools/own_mistakes runs it.

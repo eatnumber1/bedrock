@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // No proof, none tried: it is text that llvm-dis writes, and the pattern is
 // re2's, which crux-llvm cannot run.
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -42,11 +43,10 @@ TEST(PlantedProofTest, TurnsOneOn) {
 }
 
 TEST(PlantedProofTest, TheMistakeIsThatOfTheRunOrOfTheListAtItsPlace) {
-  EXPECT_THAT(MistakeOfRun({}), IsOkAndHolds(0));
-  EXPECT_THAT(MistakeOfRun({{"TEST_RUN_NUMBER", "4"}}), IsOkAndHolds(4));
+  EXPECT_THAT(MistakeOfRun(std::nullopt, std::nullopt), IsOkAndHolds(0));
+  EXPECT_THAT(MistakeOfRun("4", std::nullopt), IsOkAndHolds(4));
   auto of_list = [](std::string_view run, std::string_view list) {
-    return MistakeOfRun({{"TEST_RUN_NUMBER", std::string(run)},
-                         {"PLANTED_NUMBERS", std::string(list)}});
+    return MistakeOfRun(run, list);
   };
   EXPECT_THAT(of_list("1", ",7,9,"), IsOkAndHolds(7));
   EXPECT_THAT(of_list("2", ",7,9,"), IsOkAndHolds(9));
@@ -56,12 +56,11 @@ TEST(PlantedProofTest, TheMistakeIsThatOfTheRunOrOfTheListAtItsPlace) {
 
 TEST(PlantedProofTest, RefusesWhatIsNoNumber) {
   for (std::string_view run : {"", "0", "x"}) {
-    EXPECT_THAT(MistakeOfRun({{"TEST_RUN_NUMBER", std::string(run)}}),
+    EXPECT_THAT(MistakeOfRun(run, std::nullopt),
                 StatusIs(absl::StatusCode::kInvalidArgument));
   }
-  EXPECT_THAT(
-      MistakeOfRun({{"TEST_RUN_NUMBER", "1"}, {"PLANTED_NUMBERS", ",x,"}}),
-      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("',x,'")));
+  EXPECT_THAT(MistakeOfRun("1", ",x,"),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("',x,'")));
 }
 
 }  // namespace

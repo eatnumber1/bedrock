@@ -360,8 +360,6 @@ TEST(JudgeTlcTest, CoverageReportThatCannotBeReadIsAnError) {
 
 // ---- The program that judges ------------------------------------------------
 
-using Environment = std::vector<std::pair<std::string, std::string>>;
-
 // Runs the program in a directory laid out as a tlc_test's runfiles are.
 class TlcTestProgramTest : public testing::Test {
  protected:
@@ -377,12 +375,13 @@ class TlcTestProgramTest : public testing::Test {
     return absl::StrCat(root_, "/", name);
   }
 
-  absl::StatusOr<ScriptOutcome> Run(std::string_view options,
-                                    const Environment &environment = {
-                                        {"TLC_TEST_OPTIONS", "t.options"}}) {
+  absl::StatusOr<ScriptOutcome> Run(
+      std::string_view options,
+      const std::vector<std::string> &arguments = {
+          "--tlc_test_options=t.options"}) {
     RETURN_IF_ERROR(ScriptWriteFile(Path("t.options"), options));
-    return RunScript(TestArgumentPath("tlc_test_tool"), {},
-                     {.directory = root_, .environment = environment});
+    return RunScript(TestArgumentPath("tlc_test_tool"), arguments,
+                     {.directory = root_});
   }
 
   std::string root_;
@@ -419,7 +418,7 @@ TEST_F(TlcTestProgramTest, SaysWhyItHasNoRunToJudge) {
   ASSERT_THAT(ScriptWriteFile(Path("cut.tlc_output"), kClean), IsOk());
   struct Case {
     std::string options;
-    Environment environment = {{"TLC_TEST_OPTIONS", "t.options"}};
+    std::vector<std::string> arguments = {"--tlc_test_options=t.options"};
     std::string_view why;
   };
   for (const Case &broken : std::vector<Case>{
@@ -430,14 +429,20 @@ TEST_F(TlcTestProgramTest, SaysWhyItHasNoRunToJudge) {
            {.options = "tlc_output=cut.tlc_output\n", .why = "is cut short"},
            {.options = OptionsText("coverage=gone.txt\n"), .why = "gone.txt"},
            {.options = OptionsText(),
-            .environment = {{"TLC_TEST_OPTIONS", ""}},
-            .why = "TLC_TEST_OPTIONS is not set"},
+            .arguments = {},
+            .why = "--tlc_test_options is not set"},
            {.options = OptionsText(),
-            .environment = {{"TLC_TEST_OPTIONS", "gone.options"}},
+            .arguments = {"--tlc_test_options="},
+            .why = "--tlc_test_options is not set"},
+           {.options = OptionsText(),
+            .arguments = {"--other=1"},
+            .why = "--tlc_test_options is not set"},
+           {.options = OptionsText(),
+            .arguments = {"--tlc_test_options=gone.options"},
             .why = "gone.options"},
        }) {
     ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
-                         Run(broken.options, broken.environment));
+                         Run(broken.options, broken.arguments));
     EXPECT_EQ(run.exit_code, kNoVerdict);
     EXPECT_THAT(run.output, HasSubstr(broken.why));
   }
@@ -446,11 +451,11 @@ TEST_F(TlcTestProgramTest, SaysWhyItHasNoRunToJudge) {
 // Becomes the program, with a standard output that takes nothing. Returns only
 // on failure.
 absl::Status ExecWithAFullOutput(const std::string &root) {
-  std::vector<std::string> argv = {TestArgumentPath("tlc_test_tool")};
+  std::vector<std::string> argv = {TestArgumentPath("tlc_test_tool"),
+                                   "--tlc_test_options=t.options"};
   // The coverage build's name for the file of the program's record.
   std::vector<std::string> variables = {
-      absl::StrCat("LLVM_PROFILE_FILE=", ScriptEnv("LLVM_PROFILE_FILE")),
-      "TLC_TEST_OPTIONS=t.options"};
+      absl::StrCat("LLVM_PROFILE_FILE=", ScriptEnv("LLVM_PROFILE_FILE"))};
   ASSIGN_OR_RETURN(FileDescriptor full, syscalls::open("/dev/full", O_WRONLY));
   RETURN_IF_ERROR(syscalls::dup2(full, STDOUT_FILENO));
   RETURN_IF_ERROR(syscalls::chdir(root));
@@ -494,15 +499,27 @@ class TlcRunTest : public testing::Test {
   }
 
   // No test's TLC takes `seconds`, but the one that must be stopped.
-  absl::StatusOr<ScriptOutcome> Run(const Environment &environment = {},
-                                    std::string_view seconds = "3600") {
-    return RunScript(
-        Java(),
-        {"-cp", TestArgumentPath("tlc_run"), "TlcRun", "--output=out",
-         "--workers=16", absl::StrCat("--seconds=", seconds), "--input=m.tla",
-         "--input=lib/x.tla", "--", TestArgumentPath("fake_java"), "-workers",
-         "{workers}", "-n{workers}", "{root}/tla.jar", "{tmp}"},
-        {.directory = root_, .environment = environment});
+  absl::StatusOr<ScriptOutcome> Run(
+      const std::vector<std::string> &fake_java = {},
+      std::string_view seconds = "3600",
+      const std::vector<std::pair<std::string, std::string>> &environment =
+          {}) {
+    std::vector<std::string> arguments = {
+        "-cp",
+        TestArgumentPath("tlc_run"),
+        "TlcRun",
+        "--output=out",
+        "--workers=16",
+        absl::StrCat("--seconds=", seconds),
+        "--input=m.tla",
+        "--input=lib/x.tla",
+        "--",
+        TestArgumentPath("fake_java")};
+    arguments.insert(arguments.end(), fake_java.begin(), fake_java.end());
+    arguments.insert(arguments.end(), {"-workers", "{workers}", "-n{workers}",
+                                       "{root}/tla.jar", "{tmp}"});
+    return RunScript(Java(), arguments,
+                     {.directory = root_, .environment = environment});
   }
 
   std::string root_;
@@ -513,10 +530,9 @@ TEST_F(TlcRunTest, RunsTlcOnCopiesAndRecordsItsOutputAndStatus) {
   ASSERT_THAT(ScriptWriteFile(Path("out.scratch/tlc/old/left.tla"), ""),
               IsOk());
   ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
-                       Run({{"FAKE_JAVA_OUTPUT", "printed"},
-                            {"FAKE_JAVA_ERROR", "said on stderr\n"},
-                            {"FAKE_JAVA_STATUS", "12"},
-                            {"TMPDIR", root_}}));
+                       Run({"--output=printed",
+                            "--error=said on stderr\n", "--status=12"},
+                           "3600", {{"TMPDIR", root_}}));
   EXPECT_EQ(run.exit_code, 0) << run.output;
   // Bazel shows what a successful action prints.
   EXPECT_EQ(run.output, "");
@@ -538,18 +554,18 @@ TEST_F(TlcRunTest, RunsTlcOnCopiesAndRecordsItsOutputAndStatus) {
 // next run.
 TEST_F(TlcRunTest, FailsWhenTlcDidNotEndByItself) {
   struct Case {
-    Environment environment;
+    std::vector<std::string> arguments;
     std::string_view status;
   };
   for (const Case &ended : std::vector<Case>{
-           {.environment = {{"FAKE_JAVA_SIGNAL", "9"}}, .status = "137"},
-           {.environment = {{"FAKE_JAVA_STATUS", "153"}}, .status = "153"},
-           {.environment = {{"FAKE_JAVA_STATUS", "255"}}, .status = "255"},
-           {.environment = {{"FAKE_JAVA_STATUS", "1"}}, .status = "1"},
+           {.arguments = {"--signal=9"}, .status = "137"},
+           {.arguments = {"--status=153"}, .status = "153"},
+           {.arguments = {"--status=255"}, .status = "255"},
+           {.arguments = {"--status=1"}, .status = "1"},
        }) {
-    Environment environment = ended.environment;
-    environment.emplace_back("FAKE_JAVA_OUTPUT", "Progress(7)");
-    ASSERT_OK_AND_ASSIGN(ScriptOutcome run, Run(environment));
+    std::vector<std::string> arguments = ended.arguments;
+    arguments.emplace_back("--output=Progress(7)");
+    ASSERT_OK_AND_ASSIGN(ScriptOutcome run, Run(arguments));
     EXPECT_EQ(run.exit_code, 1);
     EXPECT_THAT(run.output,
                 AllOf(HasSubstr("Progress(7)"),
@@ -572,7 +588,7 @@ TEST_F(TlcRunTest, StopsATlcThatTakesTooLong) {
   // NOLINTNEXTLINE(misc-include-cleaner)
   ASSERT_THAT(BackingMknodat(DirFd::kCwd, fifo, S_IFIFO | kMode, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
-                       Run({{"FAKE_JAVA_WAITS", fifo}}, "1"));
+                       Run({"--waits=" + fifo}, "1"));
   EXPECT_EQ(run.exit_code, 1);
   EXPECT_THAT(run.output, EndsWith("tlc_run: TLC did not end by itself within "
                                    "1 s: exit status 137\n"));
