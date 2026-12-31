@@ -374,7 +374,7 @@ def uml_runner_args(
         "--guest-init",
         own_rootpath("//test/qemu:stripped/init"),
         "--guest-wrapper",
-        own_rootpath("//test/qemu:uml_guest"),
+        own_rootpath("//test/qemu:copied_uml_guest"),
         "--label",
         label,
         "--needs",
@@ -424,7 +424,7 @@ def uml_runner_data(
         own(kernel),
         initramfs,
         own("//test/qemu:stripped/init"),
-        own("//test/qemu:uml_guest"),
+        own("//test/qemu:copied_uml_guest"),
         needs or own("//test/qemu:test_needs.txt"),
         own("//test/qemu:uml_provides.txt"),
     ] + (
@@ -906,10 +906,10 @@ def qemu_test(
             rows fails the target. Needs
             time_travel_request_log and uml_boots of 2 or more (the runner
             refuses otherwise); see test/qemu/README.md, "Expected numbers".
-        uml_sanitizers: the UML target runs in the --config=asan and
-            --config=ubsan builds too (its guest gets dcfs_sanitizer=, as a
-            QEMU guest does), which the other UML targets do not yet. Needs
-            `uml = True` (uml_sanitizers_refusal).
+        uml_sanitizers: the UML target runs in the sanitizer builds too
+            (--config=asan, ubsan, msan and tsan; its guest gets
+            dcfs_sanitizer=, as a QEMU guest does), which the other UML
+            targets do not yet. Needs `uml = True` (uml_sanitizers_refusal).
         sanitized: the programs of `initramfs` are built under ASan and UBSan
             whatever --config the invocation has (its other binaries are not):
             the guest gets the ASan build's memory and dcfs_sanitizer=asan.

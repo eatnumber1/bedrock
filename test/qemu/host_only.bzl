@@ -69,24 +69,16 @@ UML_COVERAGE_COMPATIBLE = select({
 
 # The same for a time-travel target that also runs in the sanitizer builds
 # (`sanitizers = True`): in `bazel coverage`, but not in coverage with a
-# sanitizer. Not in the msan build: MemorySanitizer's runtime stops at its own
-# start in a UML guest (msan_thread.cpp CHECK AddrIsInStack), which the QEMU
-# guests do not do. F4005 finds why and whether UML's stack can satisfy it. Nor
-# in the tsan build, where nobody has tried one.
+# sanitizer.
 UML_SANITIZED_COVERAGE_COMPATIBLE = select({
-    own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:coverage_asan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:coverage_ubsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
 # The sanitizer UML targets (`sanitizers = True`) with a QEMU target: not in
-# the coverage builds, nor the msan and tsan builds
-# (UML_SANITIZED_COVERAGE_COMPATIBLE).
+# the coverage builds.
 NOT_COVERAGE_COMPATIBLE = select({
-    own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:coverage_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:coverage_asan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:coverage_ubsan_build"): [own("@platforms//:incompatible")],

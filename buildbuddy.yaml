@@ -68,10 +68,8 @@ actions:
       # The harness and the library with each sanitizer.
       - run: bazel test --keep_going --build_tests_only --config=asan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests asan" | tee -a /tmp/failed
       - run: bazel test --keep_going --build_tests_only --config=ubsan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests ubsan" | tee -a /tmp/failed
-      # The two watchdogs use UML in the plain, ASan and UBSan runs. MSan
-      # and TSan need the manual QEMU guests.
-      - run: bazel test --keep_going --build_tests_only --config=msan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... //test/qemu:pressure_probe_test //test/qemu:run_qemu_verdict_cc_test || echo "FAILED tests msan" | tee -a /tmp/failed
-      - run: bazel test --keep_going --build_tests_only --config=tsan -- //test/qemu/... //tools/base/... //test/qemu:pressure_probe_test //test/qemu:run_qemu_verdict_cc_test || echo "FAILED tests tsan" | tee -a /tmp/failed
+      - run: bazel test --keep_going --build_tests_only --config=msan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests msan" | tee -a /tmp/failed
+      - run: bazel test --keep_going --build_tests_only --config=tsan -- //test/qemu/... //tools/base/... || echo "FAILED tests tsan" | tee -a /tmp/failed
       # Its tests run on this machine (.bazelrc), without root.
       - run: bazel test --keep_going --config=tsan --test_tag_filters=-requires-root //bedrock/... || echo "FAILED tests tsan bedrock" | tee -a /tmp/failed
       # How much of the code the tests run, which must not fall below
