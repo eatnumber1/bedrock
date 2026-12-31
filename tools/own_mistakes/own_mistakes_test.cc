@@ -178,7 +178,7 @@ TEST_F(OwnMistakesTest, ACaseThatCatchesNothingIsRefused) {
 
 TEST_F(OwnMistakesTest, WithoutAnAnswerThereIsNoVerdict) {
   // Of a test that a guard stopped there is none.
-  Write("passed", "//a:b_test   TIMEOUT in 900.1s\n");
+  Write("passed", "//a:b_test   TIMEOUT in 3600.1s\n");
   ASSERT_OK_AND_ASSIGN(Ended ended, RunTool());
   EXPECT_EQ(ended.code, 2) << ended.output;
   EXPECT_THAT(ended.output, HasSubstr("could not say"));

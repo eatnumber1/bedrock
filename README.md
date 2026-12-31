@@ -609,8 +609,8 @@ test in a virtual machine is judged too: if the range changes nothing that it
 uses directly, the mistakes are in what it changes of the programs in the
 machine, such as a daemon. That takes a minute or more: a copy of a case of
 `//test/bedrock:fd_test` was refused after 81 seconds. The tests run once
-without a mistake first, each in one piece, without its shards, and with 900
-seconds to end a hang. It plants up to 400 mistakes, and 64 if a test that it
+without a mistake first, each in one piece, without its shards, and with an hour
+to end a hang. It plants up to 400 mistakes, and 64 if a test that it
 compares runs in a virtual machine, has shards or is not `size = "small"`: what
 is declared says so, not a time that a machine took. Nor does
 it compare
@@ -636,9 +636,14 @@ program runs: a proof as a test, with one of the planted mistakes on. A copy of
 the list's test, whose proof was then crux's, was refused after 75
 seconds. The new test runs first, and the others get only the mistakes that it
 catches. It takes the twelve proofs that are nearest to the code, and says how
-many it left out. A proof that needs more than 30 seconds is not compared, and
+many it left out. A proof that needs more than 600 seconds is not compared, and
 one that needs them only with a mistake is taken as not finding it. One test
 file of dircachefs took about three minutes.
+
+A run with a mistake that does not end is stopped, and that counts as a catch.
+So the limits only end a hang: ten times what the slowest of its tests took
+without a mistake, and no less than 60 seconds of work and 120 of the clock. A
+busy machine does not come near them.
 
 A mistake that crashes a test can look to BuildBuddy like a failure of its
 machine, and Bazel then stops all other runs. The program runs them again, and

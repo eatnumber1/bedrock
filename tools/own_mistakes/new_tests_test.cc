@@ -692,6 +692,7 @@ TEST_F(FindProofTest, NamesTheProofThatFindsAllThatTheNewCaseCatches) {
   EXPECT_EQ(unproven[0].caught, 2);
   EXPECT_THAT(tools_.commands,
               Contains(AllOf(HasSubstr(" --runs_per_test=3 "),
+                             HasSubstr(" --test_timeout=600 "),
                              HasSubstr(" --test_arg=--planted_numbers=,1,2, "),
                              testing::EndsWith(" -- //a:p_test_planted"))));
 }
@@ -986,17 +987,17 @@ class FindUnprovenInGuestTest : public FindUnprovenTest {
 };
 
 TEST_F(FindUnprovenInGuestTest, ItIsComparedWithTheTestsOutside) {
-  tools_.passes["//a:guest_test"] = "PASSED in 10.0s";
+  tools_.passes["//a:guest_test"] = "PASSED in 50.0s";
   ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
   ASSERT_THAT(unproven, SizeIs(1));
   EXPECT_EQ(unproven[0].target, "//a:guest_test");
   EXPECT_THAT(unproven[0].others, ElementsAre("C.Other", "S.Old"));
-  // Only the guest is named as one. It takes longer to start, and a test
-  // outside is stopped as early as without one.
+  // Only the guest is named as one. It takes longer to start, and the limit of
+  // a test outside does not grow with it.
   for (std::string_view end :
-       {"--test_timeout=55 --test_env=PLANTED_GUESTS=,//a:guest_test, -- "
+       {"--test_timeout=500 --test_env=PLANTED_GUESTS=,//a:guest_test, -- "
         "//a:guest_test",
-        "--test_timeout=15 --test_env=PLANTED_GUESTS=,//a:guest_test, "
+        "--test_timeout=120 --test_env=PLANTED_GUESTS=,//a:guest_test, "
         "--test_env=PLANTED_NUMBERS=,1, -- //a:b_test //a:c_test"}) {
     EXPECT_THAT(tools_.commands, Contains(testing::EndsWith(end)));
   }
@@ -1156,7 +1157,7 @@ TEST_F(FindUnprovenTest, ATestThatGaveNoResultIsNoVerdict) {
   // piece.
   EXPECT_THAT(tools_.commands,
               Contains(AllOf(HasSubstr(" --test_sharding_strategy=disabled "),
-                             HasSubstr(" --test_timeout=900 "),
+                             HasSubstr(" --test_timeout=3600 "),
                              HasSubstr(" --nocache_test_results "),
                              HasSubstr(" --test_output=errors "))));
 }
@@ -1211,12 +1212,22 @@ TEST_F(FindUnprovenTest, WhatTheTestsDeclareSaysHowManyMistakesThereAre) {
   EXPECT_THAT(tools_.built[0], PlantedMost(64));
 }
 
-TEST_F(FindUnprovenTest, ASlowTestMayWorkForLonger) {
+// A stopped run counts as a catch, so a busy machine must not come near the
+// limits: ten times what the slowest test took, and no less than a floor.
+TEST_F(FindUnprovenTest, TheLimitsOfAPlantedRunOnlyEndAHang) {
   EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(tools_.commands,
+              Contains(AllOf(HasSubstr(" --runs_per_test=6 "),
+                             HasSubstr(" --test_timeout=120 "))));
   tools_.passes["//a:c_test"] = "PASSED in 19.5s";
+  tools_.commands.clear();
   EXPECT_THAT(Find(), IsOk());
-  EXPECT_THAT(tools_.built, ElementsAre(HasSubstr("rlimit work = {6, 11};"),
-                                        HasSubstr("rlimit work = {44, 49};")));
+  EXPECT_THAT(tools_.built, ElementsAre(HasSubstr("rlimit work = {60, 65};"),
+                                        HasSubstr("rlimit work = {195, 200};")));
+  EXPECT_THAT(tools_.commands,
+              Contains(AllOf(HasSubstr(" --runs_per_test="),
+                             HasSubstr(" --test_timeout=195 "),
+                             testing::EndsWith(" -- //a:c_test"))));
 }
 
 TEST_F(FindUnprovenTest, CasesInPlaceOfOthersAreNotNew) {
