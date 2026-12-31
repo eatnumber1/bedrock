@@ -65,7 +65,7 @@ table says otherwise. The header has the details.
 | `process_in_call` | A child held at the start of a system call, as its `/proc` file shows it |
 | `thread_at_fsuid` | A thread with a given filesystem uid |
 | `wrapper_calls` | Fails a test whose `-Wl,--wrap` fake never ran, when the test runs with `--dcfs_wrappers=suite` or `=scenario` |
-| `own_filter` | Refuses a `--test_filter` that a target's own filter would override |
+| `own_filter` | Holds the intersection of `--test_filter` and a target's own `--gtest_filter`; `own_filter_main` is the main qemu_cc_test uses in `gtest_main`'s place |
 | `fd_census` | Fails a test that leaks a file descriptor, or a child with one beyond 0, 1 and 2; records open stacks under the address sanitizer |
 
 `backing_fd`, `backing_syscalls`, `credentials`, `fd_raw` and `fusectl` are

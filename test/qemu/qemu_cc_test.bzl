@@ -428,9 +428,16 @@ def qemu_cc_test(
         name = bin_name,
         testonly = 1,
         srcs = srcs,
-        deps = deps + [
+        deps = [
+            dep
+            for dep in deps
+            if not str(dep).endswith("gtest_main")
+        ] + [
             label
-            for label in [own("//bedrock/testonly:own_filter")]
+            for label in [
+                own("//bedrock/testonly:own_filter"),
+                own("//bedrock/testonly:own_filter_main"),
+            ]
             if Label(label) not in dep_labels
         ],
         linkstatic = True,
