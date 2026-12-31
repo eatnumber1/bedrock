@@ -14,6 +14,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -57,7 +58,7 @@ std::string Fixture(std::string_view name) {
 
 TEST(ToolchainTest, TheToolchainIsThePinnedClang) {
   ASSERT_OK_AND_ASSIGN(std::string info,
-                       ScriptReadFile(ScriptPathFromEnv("INFO")));
+                       ScriptReadFile(TestArgumentPath("info")));
   EXPECT_THAT(ToolchainProblem(info), IsEmpty());
 }
 

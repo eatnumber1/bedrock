@@ -20,6 +20,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -63,8 +64,8 @@ class PlantedProofMainTest : public ::testing::Test {
  protected:
   void SetUp() override {
     auto environment = ReadEnvironment();
-    dis_ = environment["LLVM_DIS"];
-    as_ = environment["LLVM_AS"];
+    dis_ = TestArgument("llvm_dis");
+    as_ = TestArgument("llvm_as");
     ASSERT_OK_AND_ASSIGN(mistake_, MistakeOfRun(environment));
     if (mistake_ == 0) mistake_ = kMistake;
     MakeModule(mistake_);

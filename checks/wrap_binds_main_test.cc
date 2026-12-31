@@ -12,14 +12,15 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/script_test.h"
 
 namespace groundrules {
 namespace {
 
 using ::absl_testing::IsOkAndHolds;
+using ::bedrock::TestArgumentPath;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -40,7 +41,7 @@ Result RunTool(std::vector<std::string> arguments) {
   return {.exit_code = WEXITSTATUS(run->wait_status), .output = run->output};
 }
 
-std::string Nm() { return dcfs::ScriptPathFromEnv("NM"); }
+std::string Nm() { return TestArgumentPath("nm"); }
 
 TEST(WrapBindsMainTest, AnAcceptedProgramExitsZeroAndMakesTheFile) {
   std::string out = absl::StrCat(::testing::TempDir(), "out");

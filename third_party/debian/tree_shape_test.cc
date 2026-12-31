@@ -17,9 +17,9 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/script_test.h"
 
 namespace dcfs {
 namespace {
@@ -29,7 +29,7 @@ using ::testing::Not;
 
 TEST(TreeShapeTest, TheTreesAreShapedForTheirUsers) {
   std::vector<std::string> trees =
-      absl::StrSplit(ScriptEnv("TREES"), ' ', absl::SkipEmpty());
+      absl::StrSplit(TestArgument("trees"), ' ', absl::SkipEmpty());
   ASSERT_FALSE(trees.empty());
   for (const std::string &name : trees) {
     SCOPED_TRACE(name);
@@ -55,7 +55,7 @@ TEST(TreeShapeTest, TheTreeOfTheTestsIsSmall) {
   // libraries fits, a language's modules do not.
   constexpr size_t kMostEntries = 1000;
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> entries,
-                       ListTree(ScriptPathFromEnv("TEST_TREE")));
+                       ListTree(TestArgumentPath("test_tree")));
   EXPECT_FALSE(entries.empty());
   EXPECT_LE(entries.size(), kMostEntries);
 }

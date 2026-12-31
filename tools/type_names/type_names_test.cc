@@ -18,10 +18,10 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/script_test.h"
 
 namespace bedrock {
 namespace {
@@ -34,10 +34,9 @@ using ::testing::HasSubstr;
 using ::testing::SizeIs;
 using ::testing::StartsWith;
 
-// The names of files that the file at $`variable` lists.
-absl::StatusOr<std::vector<std::string>> NamesIn(const std::string &variable) {
-  ASSIGN_OR_RETURN(std::string names,
-                   ReadFileToString(::dcfs::ScriptEnv(variable)));
+// The names of files that the file of the argument `name` lists.
+absl::StatusOr<std::vector<std::string>> NamesIn(std::string_view name) {
+  ASSIGN_OR_RETURN(std::string names, ReadFileToString(TestArgument(name)));
   return absl::StrSplit(names, '\n', absl::SkipWhitespace());
 }
 
@@ -54,11 +53,11 @@ auto AreTheClashesOfTheFixture() {
 
 // No proof, and none tried: the debug information is clang's.
 TEST(TypeNamesTest, FindsOnlyTheTypesThatTheLinkerMixesUp) {
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> objects, NamesIn("OBJECTS"));
-  std::string program = ::dcfs::ScriptPathFromEnv("TYPE_NAMES");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> objects, NamesIn("objects"));
+  std::string program = TestArgumentPath("type_names");
   std::string out = absl::StrCat(testing::TempDir(), "/types");
-  std::vector<std::string> command = {
-      program, ::dcfs::ScriptPathFromEnv("DWARFDUMP"), out};
+  std::vector<std::string> command = {program, TestArgumentPath("dwarfdump"),
+                                      out};
   absl::c_copy(objects, std::back_inserter(command));
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        RunProgram(program, command, Capture::kOutput));
@@ -70,7 +69,7 @@ TEST(TypeNamesTest, FindsOnlyTheTypesThatTheLinkerMixesUp) {
 
 // No proof, and none tried: it reads what steps of the build have written.
 TEST(TypeNamesTest, TheRuleListsWhatATargetLinks) {
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> lists, NamesIn("TYPE_LISTS"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> lists, NamesIn("type_lists"));
   // One is among the `deps` of the target, and one its implementation_deps.
   EXPECT_THAT(lists, SizeIs(2));
   absl::btree_set<DefinedType> types;
@@ -84,11 +83,11 @@ TEST(TypeNamesTest, TheRuleListsWhatATargetLinks) {
 
 // No proof, and none tried: it starts the program.
 TEST(TypeNamesTest, AnObjectThatCannotBeReadIsAnError) {
-  std::string program = ::dcfs::ScriptPathFromEnv("TYPE_NAMES");
+  std::string program = TestArgumentPath("type_names");
   for (const std::vector<std::string> &arguments :
        std::vector<std::vector<std::string>>{
            {},
-           {::dcfs::ScriptPathFromEnv("DWARFDUMP"), "out", "no/such/object"},
+           {TestArgumentPath("dwarfdump"), "out", "no/such/object"},
            {"no/such/program", "out", "no/such/object"}}) {
     std::vector<std::string> command = {program};
     command.insert(command.end(), arguments.begin(), arguments.end());

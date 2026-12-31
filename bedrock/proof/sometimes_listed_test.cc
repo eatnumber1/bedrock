@@ -14,9 +14,9 @@
 #include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "bedrock/environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "re2/re2.h"
@@ -113,11 +113,11 @@ define void @other() {
 }
 
 TEST(SometimesListedTest, EachIsListed) {
-  auto environment = ReadEnvironment();
   ASSERT_OK_AND_ASSIGN(std::string module,
-                       ReadFileToString(environment["MODULE"]));
-  std::vector<std::string> listed = absl::StrSplit(environment["LISTED"], '\n');
-  EXPECT_THAT(SometimesOf(module, environment["BODY"]),
+                       ReadFileToString(TestArgument("module")));
+  std::vector<std::string> listed =
+      absl::StrSplit(TestArgument("listed"), '\n');
+  EXPECT_THAT(SometimesOf(module, TestArgument("body")),
               UnorderedElementsAreArray(listed))
       << "fix: `sometimes` of the `proof` has the text of each SOMETIMES";
 }

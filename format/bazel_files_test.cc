@@ -11,6 +11,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "checks/source_tree.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -23,6 +24,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::bedrock::TestArgumentPath;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -60,7 +62,7 @@ class BuildifierTest : public ::testing::Test {
   }
 
   std::string root_;
-  std::string buildifier_ = dcfs::ScriptPathFromEnv("BUILDIFIER");
+  std::string buildifier_ = TestArgumentPath("buildifier");
   ProcessRunner runner_ = ProcessRunner("");
 };
 

@@ -6,6 +6,7 @@ A *_test.cc has the body, with its ordinary tests. A cc_test over
 file a second time, as bitcode, and has crux-llvm run the body for every value.
 """
 
+load("@bazel_skylib//lib:shell.bzl", "shell")
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -154,13 +155,13 @@ def body_checks(name, test, lib, sometimes, visibility = None):
         size = "small",
         timeout = "short",
         data = [":" + run + ".ll"],
-        env = {
-            "BODY": entry_of(test),
-            "LISTED": "\n".join(sometimes),
-            "MODULE": "$(rootpath :%s.ll)" % run,
-        },
         deps = [_label("sometimes_listed_test_lib")],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
+        args = [
+            "--body=" + entry_of(test),
+            shell.quote("--listed=" + "\n".join(sometimes)),
+            "--module=$(rootpath :%s.ll)" % run,
+        ],
     )
 
 # What each proof has in place of real code, whatever it asks for.
@@ -183,14 +184,14 @@ def replaced_names_test(name, beside, maybe):
         size = "small",
         timeout = "short",
         data = [":" + name + "_replaced.txt", stubs_list],
-        env = {
-            "BESIDE": " ".join(beside),
-            "MAYBE": " ".join(maybe),
-            "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
-            "STUBS": "$(rootpath %s)" % stubs_list,
-        },
         deps = [_label("replaced_names_test_lib")],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
+        args = [
+            "'--beside=" + " ".join(beside) + "'",
+            "'--maybe=" + " ".join(maybe) + "'",
+            "--replaced=$(rootpath :%s_replaced.txt)" % name,
+            "--stubs=$(rootpath %s)" % stubs_list,
+        ],
     )
 
 def _run(

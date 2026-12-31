@@ -148,7 +148,7 @@ def shared_names_test(name, targets = None, **kwargs):
         size = "small",
         timeout = "short",
         data = [":%s_types" % name],
-        env = {"TYPE_LISTS": "$(rootpath :%s_types)" % name},
+        args = ["--type_lists=$(rootpath :%s_types)" % name],
         deps = [Label("//tools/type_names:shared_names_test_lib")],
         **kwargs
     )

@@ -161,6 +161,15 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["tlc_test_runner_test.cc"],
+    args = [
+        "--fake_java=$(rootpath :fake_java)",
+        "'--jdk_files=$(rootpaths @remotejdk21_linux//:jdk)'",
+        "--patches=$(rootpath //third_party/tlaplus:tlc_patches)",
+        "--stray_wake=$(rootpath //third_party/tlaplus:stray_wake)",
+        "--tlc=$(rootpath @tla2tools//file)",
+        "--tlc_run=$(rootpath //third_party/tlaplus:tlc_run)",
+        "--tlc_test_tool=$(rootpath :tlc_test_tool)",
+    ],
     data = [
         ":fake_java",
         ":tlc_test_tool",
@@ -170,15 +179,6 @@ cc_test(
         "@remotejdk21_linux//:jdk",
         "@tla2tools//file",
     ],
-    env = {
-        "FAKE_JAVA": "$(rootpath :fake_java)",
-        "JDK_FILES": "$(rootpaths @remotejdk21_linux//:jdk)",
-        "PATCHES": "$(rootpath //third_party/tlaplus:tlc_patches)",
-        "STRAY_WAKE": "$(rootpath //third_party/tlaplus:stray_wake)",
-        "TLC": "$(rootpath @tla2tools//file)",
-        "TLC_RUN": "$(rootpath //third_party/tlaplus:tlc_run)",
-        "TLC_TEST_TOOL": "$(rootpath :tlc_test_tool)",
-    },
     deps = [
         ":script_test",
         ":tlc_test_runner",
@@ -187,6 +187,7 @@ cc_test(
         "//bedrock:syscalls_process",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -291,16 +292,18 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["static_programs_test.cc"],
+    args = [
+        "'--programs=" + " ".join([
+            "$(rootpath %s)" % program
+            for program in BUILD_PROGRAMS
+        ]) + "'",
+    ],
     data = BUILD_PROGRAMS,
-    env = {"PROGRAMS": " ".join([
-        "$(rootpath %s)" % program
-        for program in BUILD_PROGRAMS
-    ])},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        "//bedrock:environment",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/strings",
         "@googletest//:gtest",
@@ -371,22 +374,23 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["clang_tidy_inventory_test.cc"],
+    args = [
+        "--clang_tidy=$(rootpath @llvm_release//:bin/clang-tidy)",
+        "--config=$(rootpath //:.clang-tidy)",
+        "--inventory=$(rootpath //:docs/clang-tidy.md)",
+    ],
     data = [
         "//:.clang-tidy",
         "//:docs/clang-tidy.md",
         "@llvm_release//:bin/clang-tidy",
         "@llvm_release//:clang-tidy",
     ] + glob(["testdata/clang_tidy_inventory/*"]),
-    env = {
-        "CLANG_TIDY": "$(rootpath @llvm_release//:bin/clang-tidy)",
-        "CONFIG": "$(rootpath //:.clang-tidy)",
-        "INVENTORY": "$(rootpath //:docs/clang-tidy.md)",
-    },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":script_test",
         "//bedrock:status",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/status",

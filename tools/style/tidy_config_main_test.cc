@@ -7,14 +7,13 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/environment.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/style/tidy_output.h"
@@ -49,9 +48,7 @@ class TidyConfigMakerTest : public testing::Test {
   }
 
   static absl::StatusOr<ProgramRun> Run(const std::vector<std::string> &args) {
-    absl::flat_hash_map<std::string, std::string> environment =
-        ReadEnvironment();
-    std::vector<std::string> argv = {environment["TIDY_CONFIG_MAKER"]};
+    std::vector<std::string> argv = {TestArgument("tidy_config_maker")};
     argv.insert(argv.end(), args.begin(), args.end());
     return RunProgram(argv.front(), argv, Capture::kOutput);
   }

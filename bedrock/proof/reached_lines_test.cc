@@ -10,9 +10,9 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "bedrock/environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -28,9 +28,8 @@ using ::testing::Not;
 class LinesOfAProofTest : public testing::Test {
  protected:
   void SetUp() override {
-    auto environment = ReadEnvironment();
-    ASSERT_OK_AND_ASSIGN(report_, ReadFileToString(environment["REPORT"]));
-    ASSERT_OK_AND_ASSIGN(source_, ReadFileToString(environment["SOURCE"]));
+    ASSERT_OK_AND_ASSIGN(report_, ReadFileToString(TestArgument("report")));
+    ASSERT_OK_AND_ASSIGN(source_, ReadFileToString(TestArgument("source")));
   }
 
   // What is said of the line that begins with `text`.
@@ -65,8 +64,7 @@ TEST_F(LinesOfAProofTest, ALineIsReachedIfAnAllowedInputGetsThere) {
   EXPECT_EQ(Said("case kSmall:"), "nothing");
   // The reports of several proofs, joined: what one proof alone reaches is all
   // that is reached.
-  auto environment = ReadEnvironment();
-  EXPECT_THAT(ReadFileToString(environment["REACHED"]),
+  EXPECT_THAT(ReadFileToString(TestArgument("reached")),
               IsOkAndHolds(AllOf(HasSubstr("reached bedrock/proof/proof_only/"),
                                  Not(HasSubstr("missed")))));
 }

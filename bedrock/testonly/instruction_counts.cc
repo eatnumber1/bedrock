@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,6 +32,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/instruction_pins.h"
 #include "bedrock/testonly/synthetic_cpu.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "callgrind.h"
 #include "gmock/gmock.h"
@@ -43,13 +45,13 @@ namespace {
 using ::absl_testing::IsOk;
 using ::testing::IsEmpty;
 
-// The variable that tells the program which operation is counted in it. Not set
+// The argument that tells the program which operation is counted in it. Not set
 // in the test that valgrind did not start.
-constexpr std::string_view kOperation = "COUNTED_OPERATION";
+constexpr std::string_view kOperation = "counted_operation";
 // Those that instruction_counts_test.bzl sets: the files' paths.
-constexpr std::string_view kPins = "INSTRUCTION_PINS";
-constexpr std::string_view kValgrind = "VALGRIND";
-constexpr std::string_view kCallgrind = "VALGRIND_TOOL";
+constexpr std::string_view kPins = "instruction_pins";
+constexpr std::string_view kValgrind = "valgrind";
+constexpr std::string_view kCallgrind = "callgrind";
 // What glibc reads as it starts, and a value of it: no lists of free blocks for
 // each thread.
 constexpr std::string_view kTunables = "GLIBC_TUNABLES";
@@ -100,8 +102,8 @@ size_t HeapInUse() {
 absl::StatusOr<OperationProfile> Count(const Environment &environment,
                                        std::string_view operation,
                                        const CountedOperations &operations) {
-  const std::string &valgrind = environment.at(kValgrind);
-  const std::string &callgrind = environment.at(kCallgrind);
+  std::string valgrind = TestArgument(kValgrind);
+  std::string callgrind = TestArgument(kCallgrind);
   std::string directory =
       absl::StrCat(environment.at("TEST_TMPDIR"), "/", operation);
   RETURN_IF_ERROR(MakeDirectory(directory));
@@ -115,11 +117,10 @@ absl::StatusOr<OperationProfile> Count(const Environment &environment,
       // One for each process. In one file, a forked child's lines and its
       // parent's cut each other in two.
       absl::StrCat("--log-file=", directory, "/", kLog, "%p"), program,
-      absl::StrCat("--gtest_filter=", test.test_suite_name(), ".",
-                   test.name())};
+      absl::StrCat("--gtest_filter=", test.test_suite_name(), ".", test.name()),
+      absl::StrCat("--", kOperation, "=", operation)};
   std::vector<std::pair<std::string, std::string>> variables = {
       {"VALGRIND_LIB", callgrind.substr(0, callgrind.rfind('/'))},
-      {std::string(kOperation), std::string(operation)},
       {"TEST_TMPDIR", directory}};
   bool held = absl::c_linear_search(operations.held, operation);
   if (held) variables.emplace_back(kTunables, kNoThreadCache);
@@ -180,15 +181,15 @@ void CountHeld(std::string_view operation, absl::FunctionRef<void()> counted) {
 
 void ExpectPinnedInstructions(const CountedOperations &operations,
                               absl::FunctionRef<void(std::string_view)> run) {
-  Environment environment = ReadEnvironment();
-  if (auto counted = environment.find(kOperation);
-      counted != environment.end()) {
+  if (std::optional<std::string> counted = FindTestArgument(kOperation);
+      counted.has_value()) {
     ASSERT_EQ(SyntheticCpu(), kSyntheticCpu)
         << "the numbers are those of another CPU: has this host no AVX2?";
-    run(counted->second);
+    run(*counted);
     return;
   }
-  const std::string &path = environment.at(kPins);
+  Environment environment = ReadEnvironment();
+  std::string path = TestArgument(kPins);
   ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(path));
   ASSERT_OK_AND_ASSIGN(auto pins, ParsePins(text));
   absl::btree_map<std::string, OperationProfile> measured;

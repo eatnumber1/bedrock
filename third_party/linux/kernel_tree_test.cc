@@ -18,6 +18,7 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -31,7 +32,6 @@ using ::absl_testing::StatusIs;
 using ::dcfs::RunScript;
 using ::dcfs::ScriptNewDirectory;
 using ::dcfs::ScriptOutcome;
-using ::dcfs::ScriptPathFromEnv;
 using ::dcfs::ScriptReadFile;
 using ::dcfs::ScriptWriteFile;
 using ::testing::_;
@@ -78,7 +78,7 @@ class KernelTreeTest : public ::testing::Test {
     Write("linux-1.2/b.py", "#!/usr/bin/env python3\n");
     Write("linux-1.2/scripts/kconfig/README", "");
     ASSERT_THAT(
-        syscalls::symlink(ScriptPathFromEnv("FAKE_MERGE_CONFIG"),
+        syscalls::symlink(TestArgumentPath("fake_merge_config"),
                           Path("linux-1.2/scripts/kconfig/merge_config.sh")),
         IsOk());
     for (std::string_view script : {"a.pl", "b.py"}) {
@@ -130,14 +130,14 @@ class KernelTreeTest : public ::testing::Test {
     arguments.insert(arguments.end(), more.begin(), more.end());
     std::vector<std::pair<std::string, std::string>> environment = {
         {"TMPDIR", Path("external")}};
-    return RunScript(ScriptPathFromEnv("DEBIAN_ROOT"), arguments,
+    return RunScript(TestArgumentPath("debian_root"), arguments,
                      {.directory = directory_, .environment = environment});
   }
 
   std::string directory_;
-  std::string program_ = ScriptPathFromEnv("KERNEL_ACTION");
-  std::string tools_ = ScriptPathFromEnv("TOOLS");
-  std::string tree_ = ScriptPathFromEnv("TREE");
+  std::string program_ = TestArgumentPath("kernel_action");
+  std::string tools_ = TestArgumentPath("tools");
+  std::string tree_ = TestArgumentPath("tree");
 };
 
 // An action that ended well and printed what `output` matches.

@@ -12,6 +12,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "checks/totw_citations.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -21,7 +22,6 @@
 namespace bedrock {
 namespace {
 
-using ::dcfs::ScriptPathFromEnv;
 using ::dcfs::ScriptReadFile;
 using ::testing::Contains;
 using ::testing::ElementsAreArray;
@@ -33,9 +33,9 @@ using ::testing::SizeIs;
 // No proof, and none tried: it reads the files of the archive.
 TEST(TipsIndexTest, HoldsKnownTipsAndTheTextOfEach) {
   ASSERT_OK_AND_ASSIGN(std::string index,
-                       ScriptReadFile(ScriptPathFromEnv("INDEX")));
+                       ScriptReadFile(TestArgumentPath("index")));
   ASSERT_OK_AND_ASSIGN(std::string tips,
-                       ScriptReadFile(ScriptPathFromEnv("TIPS")));
+                       ScriptReadFile(TestArgumentPath("tips")));
   absl::btree_map<std::string, std::string> titles;
   absl::btree_set<std::string> numbers;
   std::vector<int> published;

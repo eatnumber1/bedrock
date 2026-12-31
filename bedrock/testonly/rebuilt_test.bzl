@@ -39,6 +39,10 @@ def rebuilt_test_rule(cfg):
                 executable = True,
                 cfg = "target",
             ),
+            "data": attr.label_list(
+                allow_files = True,
+                doc = "The binary's too: what a $(rootpath) in args names.",
+            ),
             "_copy_file": attr.label(
                 default = Label("//tools/copy_file"),
                 executable = True,
@@ -94,6 +98,7 @@ def rebuilt_test(
         size = size,
         timeout = timeout,
         binary = ":" + name + "_binary",
+        data = kwargs.get("data", []),
         target_compatible_with = compatible_with,
         **of_the_test
     )

@@ -34,11 +34,14 @@ cc_test(
     name = "bazel_files_test",
     size = "small",
     srcs = ["bazel_files_test.cc"],
+    args = [
+        "--buildifier=$(rootpath :buildifier)",
+    ],
     data = [":buildifier"],
-    env = {"BUILDIFIER": "$(rootpath :buildifier)"},
     deps = [
         ":bazel_files",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//checks:source_tree",
         "//tools:script_test",
         "//weakens:process_runner",
@@ -80,16 +83,19 @@ cc_test(
     name = "format_main_test",
     size = "small",
     srcs = ["format_main_test.cc"],
+    args = [
+        "--buildifier=$(rootpath :buildifier)",
+    ],
     data = [
         ":buildifier",
         ":format",
     ],
-    env = {"BUILDIFIER": "$(rootpath :buildifier)"},
     linkstatic = True,
     deps = [
         "//bedrock:span_of",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/base:nullability",
         "@absl//absl/status:status_matchers",

@@ -10,6 +10,7 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/environment.h"
 #include "bedrock/subprocess.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -23,9 +24,9 @@ using ::testing::Not;
 // What the proof of at_most_nine.cc writes with these variables.
 std::string Written(std::vector<std::pair<std::string, std::string>> with) {
   auto environment = ReadEnvironment();
-  std::string program = environment["PROOF_PROGRAM"];
+  std::string program = TestArgument("proof_program");
   std::vector<std::string> arguments = {program};
-  for (std::string_view each : absl::StrSplit(environment["PROOF"], ' ')) {
+  for (std::string_view each : absl::StrSplit(TestArgument("proof"), ' ')) {
     arguments.emplace_back(each);
   }
   with.emplace_back("TEST_TMPDIR", testing::TempDir());

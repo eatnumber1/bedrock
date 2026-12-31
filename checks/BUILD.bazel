@@ -206,16 +206,18 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["wrap_binds_main_test.cc"],
+    args = [
+        "--nm=$(rootpath @llvm_release//:bin/llvm-nm)",
+    ],
     data = [
         ":wrap_binds",
         "@llvm_release//:bin/llvm-nm",
         "@llvm_release//:llvm-nm",
     ],
-    env = {"NM": "$(rootpath @llvm_release//:bin/llvm-nm)"},
     deps = [
         "//bedrock:subprocess",
         "//bedrock/testonly:files",
-        "//tools:script_test",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1566,20 +1568,21 @@ cc_test(
     name = "tree_checks_main_test",
     size = "small",
     srcs = ["tree_checks_main_test.cc"],
+    args = [
+        "--buildifier=$(rootpath //format:buildifier)",
+        "'--linked_rules=$(rootpaths //:linked_rules)'",
+    ],
     data = [
         ":tree_checks",
         "//:linked_rules",
         "//format:buildifier",
     ],
-    env = {
-        "BUILDIFIER": "$(rootpath //format:buildifier)",
-        "LINKED_RULES": "$(rootpaths //:linked_rules)",
-    },
     linkstatic = True,
     deps = [
         "//bedrock:span_of",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/base:nullability",
         "@absl//absl/status:status_matchers",

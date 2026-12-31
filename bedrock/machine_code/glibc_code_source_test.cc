@@ -15,17 +15,16 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/environment.h"
 #include "bedrock/span_of.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -278,8 +277,7 @@ INSTANTIATE_TEST_SUITE_P(All, StuckTest,
                          CaseName());
 
 absl::StatusOr<ProgramRun> RunMain(const std::vector<std::string> &args) {
-  absl::flat_hash_map<std::string, std::string> environment = ReadEnvironment();
-  std::vector<std::string> argv = {environment["GLIBC_CODE_MAIN"]};
+  std::vector<std::string> argv = {TestArgument("glibc_code_main")};
   argv.insert(argv.end(), args.begin(), args.end());
   return RunProgram(argv.front(), argv, Capture::kOutput);
 }

@@ -8,19 +8,18 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
-#include "bedrock/environment.h"
 #include "bedrock/fd.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -34,7 +33,6 @@ using ::testing::HasSubstr;
 class DebianRootTest : public testing::Test {
  protected:
   void SetUp() override {
-    environment_ = ReadEnvironment();
     directory_ = absl::StrCat(
         testing::TempDir(), "/",
         testing::UnitTest::GetInstance()->current_test_info()->name());
@@ -52,7 +50,7 @@ class DebianRootTest : public testing::Test {
       RETURN_IF_ERROR(WriteStringToFile(absl::StrCat(path, "/which"), name));
     }
     ASSIGN_OR_RETURN(std::string program,
-                     ReadFileToString(environment_["COPY_FILE"]));
+                     ReadFileToString(TestArgument("copy_file")));
     std::string copy = absl::StrCat(Tree(), "/usr/bin/sh");
     RETURN_IF_ERROR(WriteStringToFile(copy, program));
     return BackingFchmodat(DirFd::kCwd, copy, kProgram, /*flags=*/0);
@@ -64,14 +62,13 @@ class DebianRootTest : public testing::Test {
   // The tree's /bin/sh, which is copy_file, copies `from` to Out().
   absl::StatusOr<ProgramRun> Copy(std::string_view tree,
                                   std::string_view from) {
-    std::string program = environment_["DEBIAN_ROOT"];
+    std::string program = TestArgument("debian_root");
     std::vector<std::string> argv = {program, std::string(tree), "/bin/sh",
                                      std::string(from), Out()};
     return RunProgram(program, argv, Capture::kOutput);
   }
 
  private:
-  absl::flat_hash_map<std::string, std::string> environment_;
   std::string directory_;
 };
 
@@ -110,8 +107,8 @@ TEST_F(DebianRootTest, TheRestOfTheMachineIsWhereItWas) {
 // Bazel's sandbox gives the tree by a path from the directory of the action.
 TEST_F(DebianRootTest, TakesARelativeTree) {
   std::string program;
-  absl::flat_hash_map<std::string, std::string> environment = ReadEnvironment();
-  ASSERT_OK_AND_ASSIGN(program, syscalls::realpath(environment["DEBIAN_ROOT"]));
+  ASSERT_OK_AND_ASSIGN(program,
+                       syscalls::realpath(TestArgument("debian_root")));
   std::vector<std::string> argv = {program, "tree", "/bin/sh", "/usr/bin/which",
                                    "out"};
   std::string directory = absl::StrCat(Tree(), "/..");

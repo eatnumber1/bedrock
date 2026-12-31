@@ -156,17 +156,18 @@ def qemu_kernel(
         timeout = "short",
         srcs = ["uml_toolenv_test.cc"],
         data = [":" + name + "_toolenv"],
-        env = {
-            "TOOLENV": "$(rootpath :%s_toolenv)" % name,
-            "TOOLENV_SH": "1",
-        },
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [
+            "//bedrock/testonly:test_argument",
             "//tools:script_test",
             "@absl//absl/algorithm:container",
             "@absl//absl/strings",
             "@googletest//:gtest",
             "@googletest//:gtest_main",
+        ],
+        args = [
+            "--toolenv=$(rootpath :%s_toolenv)" % name,
+            "--toolenv_sh=1",
         ],
     )
     cc_test(
@@ -182,18 +183,9 @@ def qemu_kernel(
             "qemu/runner.config",
             NEED_TABLE,
         ] + exceptions + ([gone] if gone else []),
-        env = {
-            "EXCEPTIONS": " ".join(["$(rootpath %s)" % e for e in exceptions]),
-            "GONE": "$(rootpath %s)" % gone if gone else "",
-            "KERNEL_CONFIG": "$(rootpath :%s_config)" % name,
-            "NEED_FRAGMENT": "$(rootpath :need_fragment)",
-            "NEED_TABLE": "$(rootpath %s)" % NEED_TABLE,
-            "PROVIDES_FILE": "$(rootpath :%s)" % all_provides,
-            "REQUIRED_OPTIONS": "$(rootpath required_options.txt)",
-            "RUNNER_CONFIG": "$(rootpath qemu/runner.config)",
-        },
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [
+            "//bedrock/testonly:test_argument",
             "//tools:script_test",
             "@absl//absl/container:flat_hash_set",
             "@absl//absl/status:status_matchers",
@@ -201,6 +193,18 @@ def qemu_kernel(
             "@absl//absl/strings",
             "@googletest//:gtest",
             "@googletest//:gtest_main",
+        ],
+        args = [
+            "'--exceptions=" + " ".join(
+                ["$(rootpath %s)" % e for e in exceptions],
+            ) + "'",
+            "--gone=" + ("$(rootpath %s)" % gone if gone else ""),
+            "--kernel_config=$(rootpath :%s_config)" % name,
+            "--need_fragment=$(rootpath :need_fragment)",
+            "--need_table=$(rootpath %s)" % NEED_TABLE,
+            "--provides_file=$(rootpath :%s)" % all_provides,
+            "--required_options=$(rootpath required_options.txt)",
+            "--runner_config=$(rootpath qemu/runner.config)",
         ],
     )
 
@@ -217,16 +221,9 @@ def qemu_kernel(
             "//test/env:qemu_system",
             "//test/env:qboot",
         ],
-        env = {
-            "QEMU_BOOT_INIT": "$(rootpath :qemu_boot_init)",
-            "QEMU_BOOT_KERNEL": "$(rootpath :%s)" % name,
-            "QEMU_BOOT_PROVIDES": "$(rootpath :%s)" % all_provides,
-            "QEMU_BOOT_QBOOT": "$(rootpath //test/env:qboot)",
-            "QEMU_BOOT_QEMU": "$(rootpath //test/env:qemu_system)",
-            "QEMU_BOOT_RELEASE": release,
-        },
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [
+            "//bedrock/testonly:test_argument",
             ":qemu_boot_needs",
             "//test/qemu:cpio_newc",
             "//tools:script_test",
@@ -237,5 +234,13 @@ def qemu_kernel(
             "@absl//absl/time",
             "@googletest//:gtest",
             "@googletest//:gtest_main",
+        ],
+        args = [
+            "--qemu_boot_init=$(rootpath :qemu_boot_init)",
+            "--qemu_boot_kernel=$(rootpath :%s)" % name,
+            "--qemu_boot_provides=$(rootpath :%s)" % all_provides,
+            "--qemu_boot_qboot=$(rootpath //test/env:qboot)",
+            "--qemu_boot_qemu=$(rootpath //test/env:qemu_system)",
+            "--qemu_boot_release=" + release,
         ],
     )

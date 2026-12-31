@@ -18,6 +18,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -26,6 +27,8 @@ namespace groundrules {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::bedrock::TestArgument;
+using ::bedrock::TestArgumentPath;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::StartsWith;
@@ -69,10 +72,9 @@ class TreeChecksMainTest : public ::testing::Test {
 
   // The command over the checkout, as `bazel run` starts it.
   dcfs::ScriptOutcome Run(std::vector<std::string> args = {}) {
-    args.insert(
-        args.begin(),
-        {absl::StrCat("--buildifier=", dcfs::ScriptPathFromEnv("BUILDIFIER")),
-         shared_});
+    args.insert(args.begin(),
+                {absl::StrCat("--buildifier=", TestArgumentPath("buildifier")),
+                 shared_});
     return RunWithRoot(root_, args);
   }
 
@@ -112,7 +114,7 @@ TEST_F(TreeChecksMainTest, AProjectMayLinkTheIndexOfTheSharedRules) {
       "[index](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/"
       "index.md)\n");
   std::vector<std::string> args =
-      absl::StrSplit(dcfs::ScriptEnv("LINKED_RULES"), ' ');
+      absl::StrSplit(TestArgument("linked_rules"), ' ');
   EXPECT_EQ(Run(std::move(args)).output, "");
 }
 

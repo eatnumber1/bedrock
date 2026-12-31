@@ -8,11 +8,11 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/environment.h"
 #include "bedrock/proof/promise_list.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -96,8 +96,7 @@ TEST(PromiseListTest, SaysOfEachWhatIsNotProved) {
 }
 
 TEST(PromiseListTest, TheProgramListsAllFilesOfALibraryOrSaysWhyNot) {
-  auto environment = ReadEnvironment();
-  std::string program = environment["PROMISE_LIST"];
+  std::string program = TestArgument("promise_list");
   std::string first = absl::StrCat(testing::TempDir(), "/first.ll");
   std::string second = absl::StrCat(testing::TempDir(), "/second.ll");
   std::string stand_ins = absl::StrCat(testing::TempDir(), "/stand_ins.ll");

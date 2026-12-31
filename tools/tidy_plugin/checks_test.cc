@@ -5,15 +5,14 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/environment.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/case_name.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -31,7 +30,6 @@ using ::testing::UnorderedElementsAre;
 // beside it is <system.h>, of another project.
 absl::StatusOr<std::vector<std::string>> Reported(
     std::string_view text, std::string_view file = "source.cc") {
-  absl::flat_hash_map<std::string, std::string> environment = ReadEnvironment();
   std::string directory = testing::TempDir();
   std::string path = absl::StrCat(directory, "/", file);
   RETURN_IF_ERROR(WriteStringToFile(path, text));
@@ -41,14 +39,14 @@ absl::StatusOr<std::vector<std::string>> Reported(
                                     "#if 0\n"
                                     "#define THEIRS_ELSEWHERE 1\n"
                                     "#endif\n"));
-  std::string program = environment["CLANG_TIDY"];
+  std::string program = TestArgument("clang_tidy");
   std::vector<std::string> argv = {
       program,
       "--quiet",
       "--config={}",
       "--checks=-*,bedrock-*",
       "--header-filter=.*",
-      absl::StrCat("--load=", environment["PLUGIN"]),
+      absl::StrCat("--load=", TestArgument("plugin")),
       path,
       "--",
       "-xc++",

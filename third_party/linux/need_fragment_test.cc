@@ -6,7 +6,6 @@
 
 #include <fcntl.h>
 
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,8 +19,8 @@
 #include "bedrock/fd.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
-#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -352,25 +351,15 @@ std::string ReadPath(std::string_view path) {
   return text.ok() ? *text : "";
 }
 
-// The environment variable `variable` that the BUILD rule sets.
-std::string Variable(const std::string &variable) {
-  std::optional<std::string> value = syscalls::getenv(variable);
-  if (!value.has_value()) {
-    ADD_FAILURE() << variable << " is not set";
-    return "";
-  }
-  return *std::move(value);
-}
-
-// The file whose path the environment variable `variable` holds.
-std::string ReadEnvFile(const std::string &variable) {
-  return ReadPath(Variable(variable));
+// The file whose path is the argument `name` of the test.
+std::string ReadArgumentFile(std::string_view name) {
+  return ReadPath(TestArgument(name));
 }
 
 TEST(RealTableTest, EveryNeedUmlProvidesHasARow) {
-  NeedFragmentTable table = ParseOrDie(ReadEnvFile("NEED_TABLE"));
+  NeedFragmentTable table = ParseOrDie(ReadArgumentFile("need_table"));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> needs,
-                       ParseNeedList(ReadEnvFile("UML_PROVIDES")));
+                       ParseNeedList(ReadArgumentFile("uml_provides")));
   EXPECT_GT(needs.size(), 10u);
   EXPECT_THAT(NeedFragmentExpected(table, needs, {}), ::absl_testing::IsOk());
 }
@@ -379,12 +368,12 @@ TEST(RealTableTest, EveryNeedUmlProvidesHasARow) {
 // (third_party/linux/uml/*.config) do not set: none. What the check found
 // when this test was written is in the commit that adds it.
 TEST(UmlFragmentTest, EveryGeneratedOptionIsInUmlsOwnFragments) {
-  std::string generated = ReadEnvFile("UML_FRAGMENT");
+  std::string generated = ReadArgumentFile("uml_fragment");
   ASSERT_OK_AND_ASSIGN(std::vector<NeedFragmentSetting> settings,
                        ParseNeedRunner(generated));
   EXPECT_GT(settings.size(), 40u);
   std::string merged;
-  std::string configs = Variable("UML_CONFIGS");
+  std::string configs = TestArgument("uml_configs");
   for (std::string_view path :
        absl::StrSplit(configs, ' ', absl::SkipEmpty())) {
     absl::StrAppend(&merged, ReadPath(path), "\n");
@@ -394,19 +383,19 @@ TEST(UmlFragmentTest, EveryGeneratedOptionIsInUmlsOwnFragments) {
 }
 
 TEST(UmlFragmentTest, MatchesWhatExpectedComputes) {
-  NeedFragmentTable table = ParseOrDie(ReadEnvFile("NEED_TABLE"));
+  NeedFragmentTable table = ParseOrDie(ReadArgumentFile("need_table"));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> needs,
-                       ParseNeedList(ReadEnvFile("UML_PROVIDES")));
+                       ParseNeedList(ReadArgumentFile("uml_provides")));
   ASSERT_OK_AND_ASSIGN(std::vector<NeedFragmentSetting> settings,
                        NeedFragmentExpected(table, needs, {}));
-  EXPECT_EQ(ReadEnvFile("UML_FRAGMENT"), NeedFragment(settings));
+  EXPECT_EQ(ReadArgumentFile("uml_fragment"), NeedFragment(settings));
 }
 
 TEST(QemuSampleTest, HasTheRunnersOptionsTheBaselineAndTheNeeds) {
   ASSERT_OK_AND_ASSIGN(std::vector<NeedFragmentSetting> runner,
-                       ParseNeedRunner(ReadEnvFile("RUNNER_CONFIG")));
+                       ParseNeedRunner(ReadArgumentFile("runner_config")));
   EXPECT_GT(runner.size(), 15u);
-  std::string sample = ReadEnvFile("QEMU_SAMPLE");
+  std::string sample = ReadArgumentFile("qemu_sample");
   EXPECT_THAT(CheckNeedFragment(runner, sample), IsEmpty());
   EXPECT_THAT(CheckNeedFragment({Y("CONFIG_EXT4_FS"), Y("CONFIG_BLK_DEV_LOOP"),
                                  Y("CONFIG_XFS_FS")},
