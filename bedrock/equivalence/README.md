@@ -90,9 +90,11 @@ holds largest so_far for.cond
   that depends on what nothing set, and so on.
 - What can't be known here is no failure, but the report has it as `assumed`,
   with where it is: a use of memory that a caller or an allocator gives, whose
-  size is not known, a call through a pointer, and what may be unset on some
-  way, in a part or after a loop. So are a signed product of 64 bits, which is
-  not calculated, and a use of a global variable.
+  size is not known, or at an address that is one of several, such as null or
+  that of a variable. That it is inside of anything is not proven then. So are a
+  call through a pointer, and what may be unset on some way, in a part or after
+  a loop. The same is true of a signed product of 64 bits, which is not
+  calculated, and of a use of a global variable.
 
 Everything that the function calls in the program is followed into, so no
 function may call itself. What `requires` or `case` says of one of them would be
