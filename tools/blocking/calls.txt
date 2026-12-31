@@ -391,6 +391,7 @@ never|strcpy
 never|strcspn
 never|strdup
 never|strerror_r
+never|strerrordesc_np
 never|strerrorname_np
 never|strftime
 never|strlen

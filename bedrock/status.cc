@@ -2,6 +2,7 @@
 #include "bedrock/status.h"
 
 #include <cerrno>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -10,6 +11,8 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
 
 namespace bedrock {
 
@@ -22,7 +25,17 @@ absl::Status OkIfErrno(const absl::Status &status, int expected) {
 }
 
 absl::Status ErrnoToStatus(int error_number, std::string_view message) {
-  absl::Status status = absl::ErrnoToStatus(error_number, message);
+  // As absl::ErrnoToStatus, which makes a string of the description first.
+  // Its description is strerror_r's: these words, in a process that has set no
+  // locale of messages. It has a number for an errno that glibc does not know.
+  std::string_view description = absl::NullSafeStringView(
+      // NOLINTNEXTLINE(misc-include-cleaner): <cstring> declares it, for glibc
+      strerrordesc_np(error_number));
+  absl::Status status =
+      description.empty()
+          ? absl::ErrnoToStatus(error_number, message)
+          : absl::Status(absl::ErrnoToStatusCode(error_number),
+                         absl::StrCat(message, ": ", description));
   status.SetPayload(kErrnoTypeUrl, absl::Cord(ErrnoToErrorName(error_number)));
   return status;
 }
@@ -68,7 +81,9 @@ absl::StatusOr<int> GetErrnoFromStatus(const absl::Status &status) {
            << "Cannot get errno from Status: no payload in Status: " << status;
   }
 
-  return ErrorNameToErrno(std::string(*payload));
+  // A name is one piece, so there is nothing to copy.
+  std::optional<std::string_view> name = payload->TryFlat();
+  return ErrorNameToErrno(name.has_value() ? *name : std::string(*payload));
 }
 
 int CarriedErrno(const absl::Status &status) {
