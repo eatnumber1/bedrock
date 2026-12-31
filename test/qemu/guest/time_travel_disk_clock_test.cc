@@ -25,12 +25,14 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
+#include "absl/time/time.h"
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/time_travel_disk.h"
 #include "test/qemu/uml_start.h"
 
@@ -240,6 +242,22 @@ TEST(TimeTravelClockTest, AYieldingSpinnerLetsASleeperWake) {
   while (!woke) std::this_thread::yield();
   sleeper.join();
   EXPECT_TRUE(woke);
+}
+
+// No proof, and none tried: the kernel's clock under time travel is what the
+// waits run on. A read of the coarse clock does not move it, so a wait for
+// its next tick that only reads it gets one from the kernel's bound, after four
+// million calls (third_party/linux/0008), and the guest is then failed.
+TEST(TimeTravelClockTest, TheCoarseClockIsWaitedForWithNothingElseToDo) {
+  if (!built_for_time_travel) GTEST_SKIP() << "not a time-travel target";
+  ASSERT_OK_AND_ASSIGN(absl::Time before, CoarseNow());
+  ASSERT_OK_AND_ASSIGN(absl::Time next, NextTick());
+  EXPECT_GT(next, before);
+  ASSERT_OK_AND_ASSIGN(struct timespec stamp,
+                       syscalls::clock_gettime(CLOCK_REALTIME));
+  ASSERT_THAT(WaitOutEveryStamp(), IsOk());
+  ASSERT_OK_AND_ASSIGN(absl::Time after, CoarseNow());
+  EXPECT_GT(after, absl::TimeFromTimespec(stamp));
 }
 
 }  // namespace
