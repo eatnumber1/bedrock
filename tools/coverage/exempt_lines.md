@@ -118,7 +118,6 @@ program links. Write a `|` in a cell as `\|`.
 | `tools/claude_credit/credit.cc` | `has = has && IsDigit(time[i]);` | proved, and so tested by nothing else: `ClaudeCreditProof.ATimeHasAKeyExactlyInItsForm` |
 | `tools/claude_credit/credit.cc` | `has = has && time[i] == kForm[i];` | proved, and so tested by nothing else: `ClaudeCreditProof.ATimeHasAKeyExactlyInItsForm` |
 | `tools/claude_credit/credit.cc` | `if (!has) return std::nullopt;` | proved, and so tested by nothing else: `ClaudeCreditProof.ATimeHasAKeyExactlyInItsForm` |
-| `tools/claude_credit/credit.cc` | `if (tranches.empty() \|\| purchased < 0) {` | proved, and so tested by nothing else: `ClaudeCreditProof.AReadingSumsExactlyWhatExpiresFirst` |
 | `tools/claude_credit/credit.cc` | `if (tranche.remaining < 0 \|\| tranche.granted < 0) {` | proved, and so tested by nothing else: `ClaudeCreditProof.AReadingSumsExactlyWhatExpiresFirst` |
 | `tools/claude_credit/credit.cc` | `if (__builtin_add_overflow(reading.left` | proved, and so tested by nothing else: `ClaudeCreditProof.AReadingSumsExactlyWhatExpiresFirst` |
 | `tools/claude_credit/credit.cc` | `if (reading.granted == 0 \|\| reading.left > reading.granted) {` | proved, and so tested by nothing else: `ClaudeCreditProof.AReadingSumsExactlyWhatExpiresFirst` |

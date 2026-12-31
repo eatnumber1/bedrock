@@ -101,11 +101,17 @@ struct Reading {
   int64_t left = 0;
   int64_t granted = 0;
   int64_t purchased = 0;
-  size_t first = 0;  // the index of a tranche that expires first
+  // How far below zero the purchased balance is, or 0. Unsigned: no int64_t
+  // holds that of the least balance.
+  uint64_t overdrawn = 0;
+  // The index of a tranche that expires first; none of no tranche, when
+  // nothing is left or granted.
+  std::optional<size_t> first = std::nullopt;
 };
 
 // The promotional credit of the tranches that expire first, beside the
-// purchased balance.
+// purchased balance. Both no tranche and a negative balance are readings: the
+// credit is used up, and a last request may cost more than was left.
 Reading MakeReading(std::span<const Tranche> tranches, int64_t purchased);
 
 }  // namespace bedrock

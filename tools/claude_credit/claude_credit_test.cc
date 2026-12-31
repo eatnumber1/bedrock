@@ -313,11 +313,6 @@ INSTANTIATE_TEST_SUITE_P(
                 .cookies = CookiesTxt(),
                 .reply = Answer(R"({"amount_without_scoped_credits":1})"),
                 .says = kShape},
-        Refused{.name = "NoTranche",
-                .cookies = CookiesTxt(),
-                .reply = Answer(R"({"amount_without_scoped_credits":1,)"
-                                R"("promo_tranches":[]})"),
-                .says = kShape},
         Refused{.name = "ATrancheWithoutAnAmount",
                 .cookies = CookiesTxt(),
                 .reply = OneTranche(R"("expires_at":"x")"),
@@ -360,6 +355,55 @@ INSTANTIATE_TEST_SUITE_P(
                     R"("granted_amount_minor_units":1,)"
                     R"("expires_at":"2026-12-10T00:00:00Z"}]})"),
                 .says = "the reply's amounts are too large"}),
+    CaseName());
+
+struct Printed {
+  std::string_view name;
+  std::string_view reply;
+  // The line, after the file's name.
+  std::string_view says;
+};
+
+class PrintedTest : public ClaudeCreditTest,
+                    public testing::WithParamInterface<Printed> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PrintedTest, ExitsZeroAndPrintsTheLine) {
+  std::string cookies = File("cookies", CookiesTxt());
+  Replies(1, Answer(GetParam().reply));
+
+  Ran run = Tool({cookies});
+
+  EXPECT_EQ(run.status, 0);
+  EXPECT_EQ(run.output,
+            absl::StrCat(cookies, ": ", GetParam().says, "\n"));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, PrintedTest,
+    testing::Values(
+        // The members that matter of the reply for an account that has used
+        // up its credit.
+        Printed{.name = "UsedUpAndOverdrawn",
+                .reply = R"({"amount":-46,"amount_without_scoped_credits":-46,)"
+                         R"("tranches":[],"promo_tranches":[],)"
+                         R"("next_expires_at":null})",
+                .says = "no promotional credit left; overdrawn by $0.46"},
+        Printed{.name = "UsedUp",
+                .reply = R"({"amount_without_scoped_credits":0,)"
+                         R"("promo_tranches":[]})",
+                .says = "no promotional credit left; purchased $0.00"},
+        // The least balance there is, whose amount no int64_t holds.
+        Printed{.name = "OverdrawnBesideATranche",
+                .reply = R"({"amount_without_scoped_credits":)"
+                         R"(-9223372036854775808,"promo_tranches":[)"
+                         R"({"remaining_amount_minor_units":1,)"
+                         R"("granted_amount_minor_units":2,)"
+                         R"("expires_at":"2026-12-10T00:00:00Z"}]})",
+                .says = "$0.01 left of $0.02 promotional, expires "
+                        "2026-12-10T00:00:00Z; overdrawn by "
+                        "$92233720368547758.08"}),
     CaseName());
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
