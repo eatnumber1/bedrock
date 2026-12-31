@@ -1852,10 +1852,11 @@ TEST(UmlExpectationTest, ABadLineOrADuplicateRowIsRefusedByItsLine) {
 }
 
 // Counts and bounds are judged in the plain build only (russ, 2026-12-20):
-// asan, ubsan and coverage pass with any rows, the daemon's, the disks' and
+// the sanitizers' and coverage pass with any rows, the daemon's, the disks' and
 // the bounds' too, and with the file holding none.
 TEST(UmlExpectationTest, AnotherBuildPassesWhateverItMeasured) {
-  for (std::string_view build : {"asan", "ubsan", "coverage"}) {
+  for (std::string_view build :
+       {"asan", "ubsan", "msan", "tsan", "coverage"}) {
     EXPECT_EQ(
         UmlExpectationProblem("f", kExpected, build,
                               {"create | ms | 999", "disk1-read | runs | 3",
@@ -1952,7 +1953,7 @@ TEST(UmlExpectationTest, ABoundOrAMeasurementThatIsNoNumberFails) {
   EXPECT_THAT(bad_measure, HasSubstr("the measurement is not a number: many"));
 }
 
-// A configuration that is none of the four (the host's `unlisted`) has no
+// A configuration that is none of these (the host's `unlisted`) has no
 // rows to hold and is refused, with the rows to add.
 TEST(UmlExpectationTest, AMaxRowThatBoundsNoDiskRequestCountIsRefused) {
   for (std::string_view row :

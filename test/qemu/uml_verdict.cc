@@ -863,12 +863,12 @@ std::string RowsProblem(std::string_view file_name, ExpectedByBuild &file,
                         const std::vector<std::string> &measurements,
                         bool noisy) {
   if (build != "plain" && build != "asan" && build != "ubsan" &&
-      build != "coverage") {
-    // A configuration that is none of the four has no rows to hold.
+      build != "msan" && build != "tsan" && build != "coverage") {
+    // A configuration that is none of these has no rows to hold.
     return NoRowsProblem(file_name, build, {}, measurements);
   }
   // Counts and bounds are judged in the plain build only (russ, 2026-12-20);
-  // asan, ubsan and coverage check each test's own assertions.
+  // the sanitizers' and coverage check each test's own assertions.
   // A noisy kernel's rows are not the quiet kernel's (UmlRowsNotJudgedNote).
   if (build != "plain" || noisy) return "";
   std::vector<std::string> daemon;
