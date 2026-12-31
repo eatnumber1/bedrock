@@ -60,6 +60,13 @@ struct ExpectationFiles {
   ExpectationKind kind;
 };
 
+// A library that leaves a test program nothing to check in the builds of a
+// setting (weakens_vacuous.h). Nothing checks that it does: the line says so.
+struct VacuousLibrary {
+  std::string label;    // as a `deps` list writes it
+  std::string setting;  // a `select` key, as the file writes it
+};
+
 struct WeakensConfig {
   // The files that are tests besides those of IsTestFile (weakens.h), as path
   // patterns from the root of the repository. `*` is any text without a `/`;
@@ -79,6 +86,8 @@ struct WeakensConfig {
   // body of a function that is gone or changed is a finding.
   std::vector<AssertionName> assertions = {};
   InputKeys input_keys = {};
+  // The libraries with which a test checks nothing in a build.
+  std::vector<VacuousLibrary> vacuous = {};
   // The files of expected outcomes. A file is what the first that it fits says.
   std::vector<ExpectationFiles> expectations = {};
   // Whether something later compares the tests that ran before and after the
@@ -99,6 +108,7 @@ struct WeakensConfig {
 //   list | MACRO.ATTRIBUTE | WHY
 //   assertion | PATTERN | NAME | WHY
 //   input | KEY | grows or gains | WHY
+//   vacuous | LABEL | SETTING | WHY
 //   expected | PATTERN | names, rows, lines, golden, least or most
 //       | WHY (on one line)
 //   labels | WHY

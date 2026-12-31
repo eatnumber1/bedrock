@@ -21,16 +21,6 @@
 #include "weakens/weakens_text.h"
 
 namespace groundrules {
-namespace {
-
-// A token of a Starlark file: a string, a name, a number or one character.
-// Comments and whitespace are none.
-struct Token {
-  std::string_view text;
-  int line = 0;
-  size_t column = 0;   // from the left margin, 0
-  size_t partner = 0;  // for an opening bracket: its closer's index
-};
 
 bool IsString(const Token &token) {
   return token.text.front() == '"' || token.text.front() == '\'';
@@ -59,6 +49,8 @@ std::string_view WordsOf(const Token &token) {
   return text.substr(quote, text.size() - quotes);
 }
 
+namespace {
+
 size_t TokenLength(std::string_view text, size_t at) {
   char c = text[at];
   if (c == '"' || c == '\'') return LiteralEnd(text, at) - at;
@@ -70,6 +62,8 @@ size_t TokenLength(std::string_view text, size_t at) {
   }
   return 1;
 }
+
+}  // namespace
 
 std::vector<Token> TokensOf(std::string_view text) {
   std::vector<Token> tokens;
@@ -105,6 +99,8 @@ std::vector<Token> TokensOf(std::string_view text) {
   for (size_t opener : open) tokens[opener].partner = tokens.size();
   return tokens;
 }
+
+namespace {
 
 // The tokens from `begin` up to `end`.
 struct Range {

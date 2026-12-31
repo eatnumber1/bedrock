@@ -158,5 +158,28 @@ TEST(WeakensConfig, AStarIsAnyTextWithoutASlash) {
   EXPECT_FALSE(IsConfiguredTest("axxc", config));
 }
 
+// No proof, and none tried: the reader makes strings and vectors of no
+// bounded size.
+TEST(WeakensConfig, ReadsALabelThatLeavesNothingToCheckInABuild) {
+  ASSERT_OK_AND_ASSIGN(
+      WeakensConfig config,
+      ParseWeakensConfig("c", "vacuous | //l:n | @r//s:t | it is\n"));
+
+  ASSERT_EQ(config.vacuous.size(), 1u);
+  EXPECT_EQ(config.vacuous[0].label, "//l:n");
+  EXPECT_EQ(config.vacuous[0].setting, "@r//s:t");
+}
+
+// No proof, and none tried: the reader makes strings and vectors of no
+// bounded size.
+TEST(WeakensConfig, RefusesALabelOrABuildThatIsNone) {
+  EXPECT_THAT(ParseWeakensConfig("c", "vacuous | :n | //s:t | why"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("`:n` is not a label")));
+  EXPECT_THAT(ParseWeakensConfig("c", "vacuous | //l:n | tsan | why"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("`tsan` is not a label")));
+}
+
 }  // namespace
 }  // namespace groundrules

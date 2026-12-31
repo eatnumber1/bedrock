@@ -137,6 +137,7 @@ cc_library(
         "weakens_rosters.cc",
         "weakens_strict.cc",
         "weakens_text.cc",
+        "weakens_vacuous.cc",
         "weakens_waiver.cc",
     ],
     hdrs = [
@@ -147,6 +148,7 @@ cc_library(
         "weakens_rosters.h",
         "weakens_strict.h",
         "weakens_text.h",
+        "weakens_vacuous.h",
         "weakens_waiver.h",
     ],
     visibility = ["//visibility:public"],
