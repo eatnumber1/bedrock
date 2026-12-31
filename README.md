@@ -609,8 +609,9 @@ uses directly, the mistakes are in what it changes of the programs in the
 machine, such as a daemon. That takes a minute or more: a copy of a case of
 `//test/bedrock:fd_test` was refused after 81 seconds. The tests run once
 without a mistake first, and that says how many mistakes there is time for, in
-about two minutes for each test file that the range changes. A test that is too
-slow for 64 mistakes is not judged, and the program says so. Nor does it compare
+about two minutes for each test file that the range changes. Each test then runs
+in one piece, without its shards, and with 900 seconds to end a hang. Nor does
+it compare
 with a test that needs something, such as a kernel, which a program with the
 changed code builds: that would be built again. Before the program
 refuses a case, it tries what did not fit in one build too, in up to three more.
@@ -618,6 +619,12 @@ It does not judge the new cases of a file that has lost as many: they are likely
 the old ones renamed or merged. A new case that a `Catches` line names and that
 does not pass is not judged either: the program names these last, with their
 number, and does not refuse them.
+
+The program ends with 0 if it refuses no case, with 3 if it refuses one, and
+with 2 if it could not say: when a test gave no result, as a guard or a limit
+stopped it, or did not build; when the run without a mistake did not come to its
+end; and when a test is too slow for 64 mistakes. It never takes what a busy
+machine stands in the way of for a pass.
 
 A new case is also compared with the proofs of the same code (`proof` in
 `bedrock/proof/proved_test.bzl`): one that finds every mistake that the case

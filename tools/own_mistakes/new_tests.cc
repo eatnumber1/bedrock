@@ -65,6 +65,10 @@ constexpr size_t kFilesWithAll = 5;
 constexpr double kQuickSeconds = 5;
 // chosen: with fewer, a new case may well catch none.
 constexpr size_t kFewMistakes = 64;
+// chosen: only to end a hang, with much room, as Bazel's class for a long test
+// has. The first run has each test in one piece, so that one with shards takes
+// as long as all of them, and a busy machine takes more.
+constexpr int kHangSeconds = 900;
 // chosen: a mistake can make a test wait for ever, and a unit test takes less
 // than a second.
 constexpr int kTestSeconds = 15;
@@ -169,6 +173,8 @@ struct Runs {
   // The tests that a run has no log of, or the proofs that did not end in it,
   // with its number.
   absl::btree_set<std::pair<std::string, int>> lost;
+  // The runs of tests that did not come to their end, with their numbers.
+  absl::btree_set<std::pair<std::string, int>> stopped;
 };
 
 // One command that runs tests.
@@ -183,6 +189,41 @@ struct Batch {
 constexpr int kTestsFailed = 3;
 // src/main/protobuf/failure_details.proto of Bazel, as above.
 constexpr std::array kEndsOfTests = {0, 1, kTestsFailed, 4};
+
+// What Bazel says of each test in its short summary, such as PASSED or
+// NO STATUS, by its label.
+absl::btree_map<std::string, std::string> StatusesIn(std::string_view output) {
+  static const absl::NoDestructor<RE2> kStatus(
+      R"((?m)^(//\S+) +(?:\([^)\n]*\) )?([A-Z]+(?: [A-Z]+)*))");
+  absl::btree_map<std::string, std::string> statuses;
+  std::string test;
+  std::string status;
+  while (RE2::FindAndConsume(&output, *kStatus, &test, &status)) {
+    statuses[test] = status;
+  }
+  return statuses;
+}
+
+// Whether a status says how the test is, and not what stood in its way.
+bool IsResult(std::string_view status) {
+  return status == "PASSED" || status == "FAILED" || status == "SKIPPED";
+}
+
+// Whether a guest's own guard stopped it (test/qemu/run_qemu_main.cc and
+// uml_runner.cc). Bazel says FAILED of that.
+bool SaysHang(std::string_view log) {
+  static const absl::NoDestructor<RE2> kHang(
+      R"((?m)^== RESULT: .*HANG-SUSPECTED)");
+  return RE2::PartialMatch(log, *kHang);
+}
+
+// Nobody can say what a test would have, so there is no verdict.
+absl::Status NoResult(const std::vector<std::string> &tests) {
+  return FailedPreconditionErrorBuilder()
+         << "could not say, as these tests gave no result: "
+         << absl::StrJoin(tests, ", ")
+         << "; run it again, and if one is stopped again, find what stops it";
+}
 
 // A new case that still may repeat another check.
 struct Pending {
@@ -596,27 +637,27 @@ class Range {
 
   // Takes out of `users` those that do not pass as they are, or not in this
   // build, and the slowest until the rest can try kFewMistakes in the time that
-  // there is. Says how many they can try.
+  // there is. Says how many they can try. An error if one gave no result.
   absl::StatusOr<size_t> KeepWhatThereIsTimeFor(const std::string &target,
                                                 Names &users) {
     std::vector<std::string> command =
         Bazel({"test", "--noshow_progress", "--keep_going", "--color=no",
-               "--test_output=summary", "--test_summary=short",
+               // With the log of one that fails, which says of a guest whether
+               // its guard stopped it.
+               "--test_output=errors", "--test_summary=short",
                "--skip_incompatible_explicit_targets",
-               "--test_sharding_strategy=disabled", "--"});
+               "--test_sharding_strategy=disabled",
+               // Not the limit of the target, which is for one of its shards.
+               absl::StrCat("--test_timeout=", kHangSeconds),
+               // As in CommandOf.
+               "--nocache_test_results", "--"});
     command.insert(command.end(), users.begin(), users.end());
     ASSIGN_OR_RETURN(groundrules::CommandResult result, runner_->Run(command));
     if (!absl::c_linear_search(kEndsOfTests, result.exit_code)) {
       return InternalErrorBuilder()
              << "cannot run the tests: " << result.output;
     }
-    for (const std::string &user : users) {
-      if (!absl::StrContains(absl::StrCat("\n", result.output),
-                             absl::StrCat("\n", user, " "))) {
-        return InternalErrorBuilder()
-               << "Bazel says nothing of " << user << ": " << result.output;
-      }
-    }
+    RETURN_IF_ERROR(ExpectResults(users, result.output));
     static const absl::NoDestructor<RE2> kPassed(
         R"((?m)^(//\S+) +(?:\(cached\) )?PASSED in ([\d.]+)s)");
     std::string_view output = result.output;
@@ -655,6 +696,35 @@ class Range {
         static_cast<size_t>(most_seconds_ / std::max<double>(sum, 1)));
   }
 
+  // An error unless Bazel says of each of `users` how it is, and no guard of a
+  // guest says that it stopped one.
+  absl::Status ExpectResults(const Names &users, std::string_view output) const {
+    static const absl::NoDestructor<RE2> kLog(
+        R"((?ms)^=+ Test output for (//[^\n]*):$(.*?)^={80}$)");
+    Names hung;
+    std::string_view rest = output;
+    std::string test;
+    std::string_view log;
+    while (RE2::FindAndConsume(&rest, *kLog, &test, &log)) {
+      if (guests_.contains(test) && SaysHang(log)) hung.insert(test);
+    }
+    absl::btree_map<std::string, std::string> statuses = StatusesIn(output);
+    std::vector<std::string> without;
+    for (const std::string &user : users) {
+      auto found = statuses.find(user);
+      if (found == statuses.end()) {
+        return InternalErrorBuilder()
+               << "Bazel says nothing of " << user << ": " << output;
+      }
+      if (hung.contains(user)) {
+        without.push_back(absl::StrCat(user, " (HANG-SUSPECTED)"));
+      } else if (!IsResult(found->second)) {
+        without.push_back(absl::StrCat(user, " (", found->second, ")"));
+      }
+    }
+    return without.empty() ? absl::OkStatus() : NoResult(without);
+  }
+
   // What the new cases of a file are judged by.
   struct Trial {
     std::string target;  // the unit test that has the file
@@ -664,7 +734,8 @@ class Range {
     size_t most = 0;  // mistakes in one build
   };
 
-  // No value, once it has said why, for a file that is not judged.
+  // No value, once it has said why, for a file that is not judged. An error if
+  // it could be, but not now.
   absl::StatusOr<std::optional<Trial>> TrialOf(const std::string &file,
                                                size_t cases) {
     ASSIGN_OR_RETURN(
@@ -692,8 +763,12 @@ class Range {
       return std::nullopt;
     }
     if (most < kFewMistakes) {
-      say_(absl::StrCat("not judged, as it takes too long: ", target));
-      return std::nullopt;
+      return FailedPreconditionErrorBuilder()
+             << "could not say: " << target << " took " << seconds_of_[target]
+             << " s in one piece, which leaves no time for " << kFewMistakes
+             << " mistakes; move the new cases to a quicker test, or split this "
+                "one. A range that changes more than "
+             << kFilesWithAll << " test files has less time for each";
     }
     say_(absl::StrCat(target, ": ", cases, " new cases, beside ",
                       users.size() - 1, " other tests of ",
@@ -862,10 +937,14 @@ class Range {
   MistakesOfProofs(const Names &proofs) {
     std::vector<std::string> command =
         Bazel({"test", "--noshow_progress", "--keep_going", "--color=no",
-               "--test_output=all", "--test_summary=none",
+               "--test_output=all", "--test_summary=short",
                "--test_arg=--planted_list=1", std::string(kNoChecks), "--"});
     command.insert(command.end(), proofs.begin(), proofs.end());
     ASSIGN_OR_RETURN(groundrules::CommandResult result, runner_->Run(command));
+    if (!absl::c_linear_search(kEndsOfTests, result.exit_code)) {
+      return InternalErrorBuilder()
+             << "cannot list the mistakes of the proofs: " << result.output;
+    }
     static const absl::NoDestructor<RE2> kMistakes(
         R"((?m)^Proof\.(\w+) has the mistakes:([ \d]*)$)");
     absl::btree_map<std::string, absl::btree_set<int>> of_case;
@@ -880,15 +959,25 @@ class Range {
         mistakes.insert(number);
       }
     }
+    absl::btree_map<std::string, std::string> statuses =
+        StatusesIn(result.output);
     absl::btree_map<std::string, absl::btree_set<int>> mistakes_of;
+    std::vector<std::string> without;
     for (const std::string &proof : proofs) {
       auto found = of_case.find(CaseOfProof(proof));
       if (found == of_case.end()) {
+        // Not to build is how one cannot be made.
+        auto status = statuses.find(proof);
+        if (status != statuses.end() && status->second != "FAILED TO BUILD" &&
+            !IsResult(status->second)) {
+          without.push_back(absl::StrCat(proof, " (", status->second, ")"));
+        }
         say_(absl::StrCat("not compared, as it cannot be made: ", proof));
         continue;
       }
       mistakes_of[proof] = found->second;
     }
+    if (!without.empty()) return NoResult(without);
     return mistakes_of;
   }
 
@@ -1045,9 +1134,16 @@ class Range {
                                      const std::vector<int> &mistakes,
                                      Kind kind) {
     ASSIGN_OR_RETURN(auto said, Run(users, mistakes, kind));
-    auto &[results, lost] = said;
+    auto &[results, lost, stopped] = said;
     int last = LastRun(mistakes);
     for (const std::string &user : users) {
+      // Without it, a case that did not run would look like one that fails.
+      if (stopped.contains({user, last})) {
+        return FailedPreconditionErrorBuilder()
+               << "could not say: the run without a mistake of " << user
+               << " did not come to its end, as a limit of time or memory "
+                  "stopped it, or it crashed; run it again";
+      }
       if (!lost.contains({user, last})) continue;
       if (kind == Kind::kTests) {
         return InternalErrorBuilder()
@@ -1235,23 +1331,49 @@ class Range {
     for (const std::string &user : users) {
       for (int run = 1; run <= runs; ++run) {
         if (all.lost.contains({user, run})) continue;
-        absl::StatusOr<std::string> log = ReadFileToString(
+        RETURN_IF_ERROR(TakeLog(
             absl::StrCat(said.back(), "/", PathOf(user), "/run_", run, "_of_",
-                         runs, "/test.log"));
-        bool is_lost = absl::IsNotFound(log.status());
-        if (!is_lost) {
-          RETURN_IF_ERROR(log.status());
-          is_lost = kind == Kind::kProofs && !HasEnd(*log);
-        }
-        if (is_lost) {
-          all.lost.emplace(user, run);
-          continue;
-        }
-        AddCaseResults(*log, all.results[run]);
+                         runs, "/test.log"),
+            user, run, kind, all));
       }
     }
     if (kind == Kind::kProofs) TakeLostAsMissed(users, runs, all);
     return all;
+  }
+
+  // Takes into `all` what the log in `file` says of the run of `user`.
+  absl::Status TakeLog(const std::string &file, const std::string &user, int run,
+                       Kind kind, Runs &all) const {
+    absl::StatusOr<std::string> log = ReadFileToString(file);
+    bool is_lost = absl::IsNotFound(log.status());
+    if (!is_lost) {
+      RETURN_IF_ERROR(log.status());
+      is_lost = kind == Kind::kProofs && !HasEnd(*log);
+    }
+    if (is_lost) {
+      all.lost.emplace(user, run);
+      return absl::OkStatus();
+    }
+    if (kind == Kind::kTests && !CameToItsEnd(user, *log)) {
+      all.stopped.emplace(user, run);
+    }
+    AddCaseResults(*log, all.results[run]);
+    return absl::OkStatus();
+  }
+
+  // Whether no guard says that it stopped the run of `test`, and the last that
+  // gtest said of its whole run or of a case is not that one began.
+  bool CameToItsEnd(const std::string &test, std::string_view log) const {
+    // What Bazel's test-setup.sh writes.
+    if (absl::StrContains(log, "-- Test timed out at ")) return false;
+    if (guests_.contains(test) && SaysHang(log)) return false;
+    static const absl::NoDestructor<RE2> kLine(
+        R"((?m)^(?:\x1b\[[\d;]*m)?\[(?: RUN +|==========)\](.*)$)");
+    // A program without gtest says neither.
+    std::string_view last = " ran.";
+    std::string_view rest;
+    while (RE2::FindAndConsume(&log, *kLine, &rest)) last = rest;
+    return absl::StrContains(last, " ran.");
   }
 
   // Of a proof that was stopped, or that broke off, the case only begins.
