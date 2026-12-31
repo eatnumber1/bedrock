@@ -211,6 +211,7 @@ style_checks_test(
         ":style_findings",
         "//bedrock:style_findings",
         "//bedrock/cpu_set_proof:style_findings",
+        "//bedrock/dirents_proof:style_findings",
         "//bedrock/equivalence:style_findings",
         "//bedrock/line_proof:style_findings",
         "//bedrock/list_proof:style_findings",

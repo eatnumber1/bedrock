@@ -63,7 +63,14 @@ def program_text(name, dep, flags = [], assembly = []):
         tools = [_label("@llvm_release//:llvm-dis")],
     )
 
-def _run(name, program, programs, spec, arguments, options = [], threads = _THREADS):
+def _run(
+        name,
+        program,
+        programs,
+        spec,
+        arguments,
+        options = [],
+        threads = _THREADS):
     run_program(
         name = name,
         testonly = True,
@@ -144,8 +151,8 @@ def property_test(name, program, spec, claim = None):
     """Passes if what `spec` says is always true of a program_text is proven so.
 
     The report is NAME_report.txt. It also has what the proof takes for granted.
-    With `claim`, a function of a `true` line, only that one is proven: a test for
-    each has their proofs run on several machines.
+    With `claim`, a function of a `true` line, only that one is proven: a test
+    for each has their proofs run on several machines.
     """
     _proof(name, [program], spec, only = claim)
 

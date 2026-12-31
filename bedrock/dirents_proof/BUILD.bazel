@@ -1,0 +1,214 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The proof of //bedrock:dirents. A package apart, because all that a proof
+# builds is testonly.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bedrock/equivalence:equivalence.bzl", "program_text", "property_plants", "property_test")
+load("//bedrock/proof:proved_test.bzl", "planted")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+_DEPS = [
+    "//bedrock:dirents",
+    "//bedrock:span_of",
+    "@absl//absl/base:nullability",
+    "@absl//absl/status",
+]
+
+cc_library(
+    name = "any_listing",
+    srcs = ["proof_only/any_listing.cc"],
+    deps = _DEPS,
+)
+
+program_text(
+    name = "any_listing_text",
+    dep = ":any_listing",
+)
+
+# Each on a machine of its own: the longest takes minutes.
+[
+    property_test(
+        name = claim + "_test",
+        claim = claim,
+        program = ":any_listing_text.ll",
+        spec = "proof_only/any_listing.txt",
+    )
+    for claim in [
+        "DotsAreAsRead",
+        "EachIsVisited",
+        "NoDotsAreNamed",
+        "NoDotsAreVisited",
+        "OnlyDotsAreLeftOut",
+        "OnlyDotsAreNotNamed",
+    ]
+]
+
+# What a walk's `holds` line says of what is visited fails first, where a wrong
+# record is.
+_WRONG_RECORD = "IsRightSoFar does not hold"
+
+_WRONG_NAME = "IsBehind does not hold"
+
+_NO_END = "BytesLeft is not less after a turn"
+
+_HEADER = "//bedrock:dirents.h"
+
+_PROGRAM = "proof_only/any_listing.cc"
+
+# The mistakes that each claim has to find. The last one of each is in the claim
+# itself: that nothing is ever visited. It would be proven if what the proof
+# takes for granted let no walk come to its end.
+[
+    property_plants(
+        name = claim,
+        claim = claim,
+        plants = [
+            planted(
+                name = plant,
+                src = _HEADER,
+                check = check,
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in plants
+        ] + [
+            planted(
+                name = "nothing_is_visited",
+                src = _PROGRAM,
+                check = "the results differ",
+                new = "if (at != 0) return false;\n  if (walked.ok()) return",
+                old = "if (walked.ok()) return",
+            ),
+        ],
+        source = _PROGRAM,
+        spec = "proof_only/any_listing.txt",
+        deps = _DEPS,
+    )
+    for claim, plants in [
+        (
+            "EachIsVisited",
+            [
+                (
+                    "a_byte_past_the_end",
+                    "may be undefined: an address in ",
+                    "reclen > records.size()",
+                    "reclen > records.size() + 1",
+                ),
+                (
+                    "a_byte_of_the_offset_in_the_number",
+                    _WRONG_RECORD,
+                    "records.subspan(kInoAt)",
+                    "records.subspan(kInoAt + 1)",
+                ),
+                (
+                    "a_byte_of_the_length_in_the_offset",
+                    _WRONG_RECORD,
+                    "records.subspan(kOffAt)",
+                    "records.subspan(kOffAt + 1)",
+                ),
+                (
+                    "the_name_for_the_type",
+                    _WRONG_RECORD,
+                    "records.subspan(kTypeAt)",
+                    "records.subspan(kTypeAt + 1)",
+                ),
+                (
+                    "what_follows_the_name",
+                    _WRONG_RECORD,
+                    "field.substr(0, length)",
+                    "field.substr(length)",
+                ),
+                (
+                    "the_name_with_its_padding",
+                    _WRONG_RECORD,
+                    "field.substr(0, length)",
+                    "field",
+                ),
+                (
+                    "the_first_record_alone",
+                    _WRONG_RECORD,
+                    "records = records.subspan(reclen);",
+                    "records = {};",
+                ),
+                (
+                    "a_rest_left_unread",
+                    "the results differ",
+                    "while (!records.empty()) {",
+                    "while (records.size() > kNameAt) {",
+                ),
+                (
+                    "a_length_of_0_passed_over",
+                    _NO_END,
+                    "    if (reclen <= kNameAt ||",
+                    "    if (records.size() > kNameAt && reclen == 0) " +
+                    "continue;\n" +
+                    "    if (reclen <= kNameAt ||",
+                ),
+                (
+                    "another_error",
+                    "ProducedErrnoToStatusEiNSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE is not called as the specification says",
+                    "EIO, absl::StrCat(",
+                    "ENOENT, absl::StrCat(",
+                ),
+                (
+                    "an_error_of_the_kernels",
+                    "7bedrock13ErrnoToStatusEiNSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE is not called as the specification says",
+                    "ProducedErrnoToStatus(EIO, \"getdents64: a name",
+                    "ErrnoToStatus(EIO, \"getdents64: a name",
+                ),
+            ],
+        ),
+        (
+            "NoDotsAreVisited",
+            [
+                (
+                    "the_parent_visited",
+                    _WRONG_NAME,
+                    " && dirent.name != \"..\"",
+                    "",
+                ),
+                (
+                    "the_offset_for_the_number",
+                    _WRONG_NAME,
+                    "visit(dirent.ino, dirent.name);",
+                    "visit(static_cast<uint64_t>(dirent.next), dirent.name);",
+                ),
+            ],
+        ),
+        (
+            "OnlyDotsAreLeftOut",
+            [
+                (
+                    "a_name_that_begins_with_dots",
+                    "IsRightButForDots does not hold",
+                    "dirent.name != \"..\"",
+                    "!dirent.name.starts_with(\"..\")",
+                ),
+            ],
+        ),
+        (
+            "NoDotsAreNamed",
+            [
+                (
+                    "the_directory_visited",
+                    _WRONG_NAME,
+                    "dirent.name != \".\" && ",
+                    "",
+                ),
+                (
+                    "the_first_byte_of_a_name",
+                    _WRONG_NAME,
+                    "{ visit(name); }",
+                    "{ visit(name.substr(0, 1)); }",
+                ),
+            ],
+        ),
+        (
+            "OnlyDotsAreNotNamed",
+            [],
+        ),
+    ]
+]
+
+style_findings_here()

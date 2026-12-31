@@ -24,7 +24,7 @@ bedrock/proof/BUILD.bazel | what makes the proofs of promises, and has none | pr
 bedrock/proof/crux_run.cc | third party: crux-llvm finds z3 by PATH | environment_variables | 1
 bedrock/proof/planted_proof_main.cc | third party: Bazel gives the run in TEST_RUN_NUMBER and the files in TEST_TMPDIR | environment_variables | 1
 bedrock/proof/promises.bzl | what makes the proofs of promises, and has none | promises_proved | 2
-bedrock/proof/proved_test.bzl | older than the check | long_lines | 8
+bedrock/proof/proved_test.bzl | older than the check | long_lines | 5
 bedrock/proof/proved_test.h | older than the check | no_test_only_comments | 1
 bedrock/proof/seeded_z3_main.cc | third party: crux-llvm starts it as z3, found by PATH | environment_variables | 1
 bedrock/span_of.h | the one place that may silence the warning | unsafe_buffer_pragma | 2
@@ -41,9 +41,8 @@ bedrock/syscalls_environment.cc | third party: the wrapper of getenv(3), which S
 bedrock/syscalls_environment.h | third party: the wrapper of getenv(3), which SQLite and glibc callers need | environment_variables | 3
 bedrock/syscalls_process.h | written in dircachefs, which has the file or had it | cited_files | 1
 bedrock/syscalls_proof/BUILD.bazel | older than the check | long_lines | 1
-bedrock/syscalls_proof/BUILD.bazel | tests from before the rule | explicit_test_tier | 5
+bedrock/syscalls_proof/BUILD.bazel | tests from before the rule | explicit_test_tier | 4
 bedrock/syscalls_proof/backing_syscalls_proof_test.cc | older than the check | long_comment_blocks | 1
-bedrock/syscalls_proof/dirents_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/libc_rewrite.bzl | older than the check | long_lines | 1
 bedrock/syscalls_proof/subprocess_child_proof_test.cc | older than the check | long_comment_blocks | 1
 bedrock/syscalls_proof/subprocess_proof_test.cc | older than the check | long_comment_blocks | 1

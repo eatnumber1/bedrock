@@ -82,8 +82,8 @@ holds largest so_far for.cond
   speak of an element `any`.
   Nothing proves that they hold, so the report has them as `assumed`. A line
   that no proof comes to is a failure. So a predicate that is always false says
-  that `F` is never called, which is proven then. `never F` says that, too, for a
-  function that no proof may come near. A call of it may be there, if it is
+  that `F` is never called, which is proven then. `never F` says that, too, for
+  a function that no proof may come near. A call of it may be there, if it is
   proven that nothing comes to it.
 - What `requires` and `trusted` say has to be possible where it is assumed. That
   it can't be, or that the solver has no answer, is a failure. But where it is

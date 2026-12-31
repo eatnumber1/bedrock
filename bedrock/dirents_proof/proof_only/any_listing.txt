@@ -1,0 +1,54 @@
+# Of any_listing.cc, for any number of records: ForEveryDirent visits each, in
+# order, with what is in it, until the end or the first malformed one, and ends.
+# ForEachDirent and ForEachDirentName leave out "." and "..", and no other.
+# A new `trusted` or `keeps_none` needs a `Grows` line (@bedrock//grows).
+# shrink-only: lines prefix=trusted prefix=keeps_none prefix=changes_
+true DotsAreAsRead
+true EachIsVisited
+true NoDotsAreVisited
+true OnlyDotsAreLeftOut
+true NoDotsAreNamed
+true OnlyDotsAreNotNamed
+requires DotsAreAsRead IsThere
+requires EachIsVisited IsThere
+requires NoDotsAreVisited IsThere
+requires OnlyDotsAreLeftOut IsThere
+requires NoDotsAreNamed IsThere
+requires OnlyDotsAreNotNamed IsThere
+holds _ZN7bedrock14ForEveryDirentINS_6ToEachEEEN4absl12lts_202608176StatusENSt3__14spanIKcLm18446744073709551615EEET_ IsRightSoFar while.cond
+holds _ZN7bedrock14ForEveryDirentIZNS_13ForEachDirentINS_8ToNoDotsEEEN4absl12lts_202608176StatusENSt3__14spanIKcLm18446744073709551615EEET_EUlRKNS_6DirentEE_EES5_S9_SA_ IsBehind while.cond
+holds _ZN7bedrock14ForEveryDirentIZNS_13ForEachDirentINS_12ToAllButDotsEEEN4absl12lts_202608176StatusENSt3__14spanIKcLm18446744073709551615EEET_EUlRKNS_6DirentEE_EES5_S9_SA_ IsRightButForDots while.cond
+holds _ZN7bedrock14ForEveryDirentIZNS_13ForEachDirentIZNS_17ForEachDirentNameINS_8ToNoDotsEEEN4absl12lts_202608176StatusENSt3__14spanIKcLm18446744073709551615EEET_EUlmNS7_17basic_string_viewIcNS7_11char_traitsIcEEEEE_EES6_SA_SB_EUlRKNS_6DirentEE_EES6_SA_SB_ IsBehind while.cond
+holds _ZN7bedrock14ForEveryDirentIZNS_13ForEachDirentIZNS_17ForEachDirentNameINS_12ToAllButDotsEEEN4absl12lts_202608176StatusENSt3__14spanIKcLm18446744073709551615EEET_EUlmNS7_17basic_string_viewIcNS7_11char_traitsIcEEEEE_EES6_SA_SB_EUlRKNS_6DirentEE_EES6_SA_SB_ IsRightButForDots while.cond
+# A turn that visits nothing would be as right as none, but the walk would not
+# end. What is visited has no part in it, so one of the five walks says it.
+ends _ZN7bedrock14ForEveryDirentINS_6ToEachEEEN4absl12lts_202608176StatusENSt3__14spanIKcLm18446744073709551615EEET_ BytesLeft while.cond
+# The text of an error is not followed: how it is made is trusted to change only
+# what it is given, and what it returns to be an error. That every error is of
+# EIO, and dcfs's own, is proven.
+trusted _ZN4absl12lts_202608178AlphaNumC2EPKc
+changes_only _ZN4absl12lts_202608178AlphaNumC2EPKc 0
+trusted _ZN4absl12lts_202608178AlphaNumC2Em
+changes_only _ZN4absl12lts_202608178AlphaNumC2Em 0
+trusted _ZN4absl12lts_202608176StrCatIJEEENSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEERKNS0_8AlphaNumESB_SB_SB_SB_DpRKT_
+changes_only _ZN4absl12lts_202608176StrCatIJEEENSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEERKNS0_8AlphaNumESB_SB_SB_SB_DpRKT_ 0
+keeps_none _ZN4absl12lts_202608176StrCatIJEEENSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEERKNS0_8AlphaNumESB_SB_SB_SB_DpRKT_
+trusted _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED2Ev
+changes_only _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED2Ev 0
+keeps_none _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED2Ev
+trusted _ZN7bedrock21ProducedErrnoToStatusEiNSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE IsAnError
+changes_only _ZN7bedrock21ProducedErrnoToStatusEiNSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE 0
+keeps_none _ZN7bedrock21ProducedErrnoToStatusEiNSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE
+requires _ZN7bedrock21ProducedErrnoToStatusEiNSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE IsOfInputOrOutput
+# That is for what a system call failed with. An error of the walk is dcfs's own.
+never _ZN7bedrock13ErrnoToStatusEiNSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE
+trusted _ZN4absl12lts_202608176Status5UnrefEm
+changes_only _ZN4absl12lts_202608176Status5UnrefEm
+keeps_none _ZN4absl12lts_202608176Status5UnrefEm
+# libc++ finds the NUL by libc's memchr.
+trusted WhereFirst IsFirst
+changes_only WhereFirst
+keeps_none WhereFirst
+# Of the texts that dirents.h has: turn by turn.
+apart strlen while.cond
+apart memcmp for.cond
