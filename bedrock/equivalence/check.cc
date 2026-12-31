@@ -82,6 +82,9 @@ bool IsLongSum(TermRef term) {
   return term->op == Op::kLinear && term->arguments.size() > kFewParts;
 }
 
+// Which of two terms was made first.
+bool ComesFirst(TermRef a, TermRef b) { return a->id < b->id; }
+
 // The long sums in `term` in the order of making, if it is made of many terms.
 std::vector<TermRef> LongSums(TermRef term) {
   // chosen: a fact on a number or two is less, and one on a sum is more.
@@ -98,8 +101,26 @@ std::vector<TermRef> LongSums(TermRef term) {
   }
   if (seen.size() <= kFewTerms) return {};
   // The same each time, as the steps of the solver depend on the order.
-  absl::c_sort(sums, [](TermRef a, TermRef b) { return a->id < b->id; });
+  absl::c_sort(sums, ComesFirst);
   return sums;
+}
+
+// The numbers and memories in `term` that may be any, in the order of making.
+std::vector<TermRef> UnknownsIn(TermRef term) {
+  std::vector<TermRef> unknowns;
+  absl::flat_hash_set<TermRef> seen;
+  std::vector<TermRef> open = {term};
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (!seen.insert(at).second) continue;
+    if (at->arguments.empty() && at->op != Op::kConstant) {
+      unknowns.push_back(at);
+    }
+    open.insert(open.end(), at->arguments.begin(), at->arguments.end());
+  }
+  absl::c_sort(unknowns, ComesFirst);
+  return unknowns;
 }
 
 // The condition of a choice in `goal` that is not part of an address.
@@ -501,6 +522,11 @@ class FunctionCheck : public Oracle {
   absl::StatusOr<bool> HoldsWithoutSums(const Path &path, TermRef goal);
   // LongSums, which it finds once.
   const std::vector<TermRef> &LongSumsOf(TermRef term);
+  // The same of UnknownsIn().
+  const std::vector<TermRef> &MadeOf(TermRef term);
+  // Whether `goal` holds by those facts alone that have no unknown but those
+  // that it has. That it does not says nothing, as the others may rule it out.
+  absl::StatusOr<bool> FollowsFromItsOwn(const Path &path, TermRef goal);
   // Whether `goal` holds whichever way each choice in it goes, by what the
   // facts say of the numbers that are read, whatever those are.
   absl::StatusOr<bool> HoldsInEachCase(std::span<const TermRef> given,
@@ -583,6 +609,7 @@ class FunctionCheck : public Oracle {
   Terms::Others past_stores_;
   bool looks_past_stores_ = false;
   absl::flat_hash_map<TermRef, std::vector<TermRef>> long_sums_;
+  absl::flat_hash_map<TermRef, std::vector<TermRef>> made_of_;
   absl::flat_hash_map<TermRef, TermRef> without_sums_;
   // Where a property begins.
   const Term *absl_nullable memory_at_entry_ = nullptr;
@@ -657,6 +684,9 @@ absl::StatusOr<Answer> FunctionCheck::AskByAllFacts(const Path &path,
   if (answer != Answer::kUnknown) return answer;
   // That the path is impossible is seen soon or, by all of zlib, never.
   if (replaced == terms_.Bool(false)) return answer;
+  // Many facts on other things can keep the solver from an answer.
+  ASSIGN_OR_RETURN(bool holds, FollowsFromItsOwn(path, replaced));
+  if (holds) return Answer::kHolds;
   return ask(Effort::kLong);
 }
 
@@ -689,6 +719,21 @@ absl::StatusOr<bool> FunctionCheck::HoldsWithoutSums(const Path &path,
     if (holds) return true;
   }
   return HoldsByItsSums(path, goal);
+}
+
+absl::StatusOr<bool> FunctionCheck::FollowsFromItsOwn(const Path &path,
+                                                      TermRef goal) {
+  // A copy, as the next one may move what is in the map.
+  std::vector<TermRef> has = MadeOf(goal);
+  std::vector<TermRef> facts;
+  absl::c_copy_if(path.facts, std::back_inserter(facts), [&](TermRef fact) {
+    return absl::c_includes(has, MadeOf(fact), ComesFirst);
+  });
+  if (facts.size() == path.facts.size()) return false;
+  ASSIGN_OR_RETURN(
+      Answer answer,
+      solver_.Ask(Question(facts, goal, program_.tables()), Effort::kShort));
+  return answer == Answer::kHolds;
 }
 
 TermRef FunctionCheck::WithoutSums(TermRef term) {
@@ -756,6 +801,13 @@ absl::StatusOr<bool> FunctionCheck::HoldsInEachCase(
   return answer == Answer::kHolds;
 }
 // NOLINTEND(misc-no-recursion)
+
+const std::vector<TermRef> &FunctionCheck::MadeOf(TermRef term) {
+  if (auto found = made_of_.find(term); found != made_of_.end()) {
+    return found->second;
+  }
+  return made_of_.emplace(term, UnknownsIn(term)).first->second;
+}
 
 const std::vector<TermRef> &FunctionCheck::LongSumsOf(TermRef term) {
   if (auto found = long_sums_.find(term); found != long_sums_.end()) {
