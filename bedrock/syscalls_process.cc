@@ -237,6 +237,46 @@ int MakeOwnCall(void *absl_nonnull argument) {
   return 0;
 }
 
+// Runs MakeOwnCall(&call) in a process on `stack`, waits until that is gone and
+// returns its PID, or -1. `error`: 0, or errno of clone or wait4 (ECHILD).
+//
+// Not as vfork(2), whose wait lets no stop in. The process has this thread's
+// thread-local storage, so nothing here is instrumented, and nothing between
+// clone and wait4 touches that or is intercepted. It shares errno: if a call of
+// each fails at once, either can read the other's error. So errno alone does
+// not say that the process is gone.
+// UBSan's checks need the second attribute.
+[[clang::disable_sanitizer_instrumentation, clang::no_sanitize("undefined"),
+  gnu::noinline]]
+pid_t RunAndWait(std::byte *absl_nonnull stack, OwnCall &call, int &status,
+                 int &error) {
+  // No std::atomic: under a sanitizer its functions are calls of code that has
+  // the instrumentation.
+  pid_t lives = 1;
+  // Without an exit signal only a wait with __WCLONE finds it. The two null
+  // arguments are parent_tid and tls, which these flags do not use.
+  pid_t pid = clone_of_glibc(MakeOwnCall, stack,
+                             CLONE_VM | CLONE_FILES | CLONE_CHILD_CLEARTID,
+                             &call, nullptr, nullptr, &lives);
+  if (pid == -1) {
+    error = errno;
+    return pid;
+  }
+  // The process is on the caller's stack, so only its end ends this. The kernel
+  // zeroes `lives` once it has left the memory, killed or not (kernel/fork.c:
+  // mm_release, Linux v7.3-rc7). That is read first: then nobody else writes
+  // errno. ECHILD then says that it was reaped, as by another thread's wait
+  // with __WALL; if it is the error of its own call, this leaves a zombie.
+  int64_t waited = 0;
+  do {
+    waited = ::syscall(SYS_wait4, pid, &status, static_cast<int>(__WCLONE),
+                       nullptr);
+  } while (waited == -1 &&
+           (__atomic_load_n(&lives, __ATOMIC_SEQ_CST) != 0 || errno != ECHILD));
+  error = waited == -1 ? ECHILD : 0;
+  return pid;
+}
+
 // Has a process of its own make `call`, and returns what that returns. `what`
 // names it in an error.
 absl::StatusOr<int64_t> InOwnProcess(std::string_view what, int kept,
@@ -251,15 +291,15 @@ absl::StatusOr<int64_t> InOwnProcess(std::string_view what, int kept,
   sigset_t all = {};
   sigfillset(&all);
   ASSIGN_OR_RETURN(sigset_t mask, pthread_sigmask_old(SIG_BLOCK, all));
-  // As vfork(2): this thread waits, so that the process has its errno. Without
-  // an exit signal only a wait with __WCLONE finds the process.
-  pid_t pid = clone_of_glibc(MakeOwnCall, std::to_address(stack.end()),
-                             CLONE_VM | CLONE_VFORK | CLONE_FILES, &call);
-  if (pid == -1) call.error = errno;
   int status = 0;
-  absl::Status waited =
-      pid == -1 ? absl::OkStatus()
-                : waitpid(pid, &status, static_cast<int>(__WCLONE)).status();
+  int error = 0;
+  pid_t pid = RunAndWait(std::to_address(stack.end()), call, status, error);
+  absl::Status waited = absl::OkStatus();
+  if (pid == -1) {
+    call.error = error;
+  } else if (error != 0) {
+    waited = ErrnoToStatus(error, absl::StrCat("waitpid(", pid, ")"));
+  }
   caller = 0;
   RETURN_IF_ERROR(pthread_sigmask(SIG_SETMASK, mask));
   RETURN_IF_ERROR(waited);

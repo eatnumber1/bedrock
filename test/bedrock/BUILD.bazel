@@ -319,6 +319,7 @@ qemu_cc_test(
         "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

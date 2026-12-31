@@ -954,6 +954,27 @@ cc_library(
     alwayslink = True,
 )
 
+# The wait of syscalls_process's calls by a process of their own. A host test,
+# so that every sanitizer runs it.
+cc_test(
+    name = "syscalls_process_own_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["syscalls_process_own_test.cc"],
+    deps = [
+        ":status",
+        ":syscalls",
+        ":syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "syscalls_signals_test",
     size = "small",

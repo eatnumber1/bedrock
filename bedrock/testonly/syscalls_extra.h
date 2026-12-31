@@ -9,6 +9,7 @@
 #ifndef BEDROCK_TESTONLY_SYSCALLS_EXTRA_H_
 #define BEDROCK_TESTONLY_SYSCALLS_EXTRA_H_
 
+#include <linux/seccomp.h>
 #include <sys/types.h>
 #include <sys/user.h>
 
@@ -167,6 +168,18 @@ absl::Status RefuseSyscall(uint32_t number, std::optional<uint32_t> argument,
                            int error, unsigned flags);
 // The same, but the kernel kills the process that makes the call (SIGSYS).
 absl::Status KillAtSyscall(uint32_t number);
+// seccomp_unotify(2): as RefuseSyscall, but each such call waits for an answer
+// through the returned descriptor, those of `other` too. EBUSY if the thread
+// has one already.
+absl::StatusOr<FileDescriptor> NotifyAtSyscall(
+    uint32_t number, std::optional<uint32_t> other = std::nullopt);
+// The next call that waits, once there is one.
+absl::StatusOr<seccomp_notif> ReceiveNotification(
+    const FileDescriptor &listener);
+// Lets the call `id` go on into the kernel, or for an `error` but 0 fails it
+// with that. ENOENT if no such call waits.
+absl::Status AnswerNotification(const FileDescriptor &listener, uint64_t id,
+                                int error);
 
 // reboot(2) of `command` (LINUX_REBOOT_CMD_*, <linux/reboot.h>; glibc's
 // RB_AUTOBOOT is the restart), which ends the machine the way the command
