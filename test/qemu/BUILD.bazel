@@ -509,6 +509,7 @@ qemu_cc_test(
     time_travel = "ext",
     uml = True,
     deps = [
+        ":coarse_clock",
         ":time_travel_disk",
         ":uml_start",
         "//bedrock:span_of",
@@ -519,6 +520,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
         "@googletest//:gtest",
     ],
 )
