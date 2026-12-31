@@ -147,6 +147,11 @@ always the same one. If it has none, it is asked again with only those facts
 that are of nothing but what the question is of: what follows from fewer facts
 follows from all. No answer is "not proven".
 
+A question about sums, such as whether a record ends within its buffer, is first
+asked of whole numbers instead of bits, with how often each sum wraps as one
+more number. What else is in it, such as what is read from memory, may be any
+number then. If it follows all the same, it follows.
+
 Functions that C++ runs before all others are compared as entries are, and have
 to run in the same order, if they touch a variable that is needed.
 

@@ -516,6 +516,8 @@ class FunctionCheck : public Oracle {
   TermRef WithoutSums(TermRef term);
   // What is seen of `goal` without a question.
   bool IsSeenToHold(const Path &path, TermRef goal);
+  // Whether `goal` holds by what its sums are as whole numbers.
+  absl::StatusOr<bool> HoldsAsSums(const Path &path, TermRef goal);
   absl::StatusOr<Answer> AskByAllFacts(const Path &path, TermRef goal);
   // Without the facts on long sums that `goal` does not have, and without what
   // those are that it has. What holds then holds, and is easier to find.
@@ -641,13 +643,15 @@ absl::StatusOr<Answer> FunctionCheck::AnswerTo(const Path &path, TermRef goal) {
   // Where the facts hold, all of these are equal, and one may be much easier.
   goal = terms_.WhereTheRestFails(goal);
   if (IsSeenToHold(path, goal)) return Answer::kHolds;
+  ASSIGN_OR_RETURN(bool holds, HoldsAsSums(path, goal));
+  if (holds) return Answer::kHolds;
   if (absl::c_all_of(path.facts,
                      [&](TermRef fact) { return LongSumsOf(fact).empty(); })) {
     return AskByAllFacts(path, goal);
   }
   // Those questions leave out facts, so that they have no answer says nothing.
   if (looks_past_stores_) {
-    ASSIGN_OR_RETURN(bool holds, HoldsWithoutSums(path, goal));
+    ASSIGN_OR_RETURN(holds, HoldsWithoutSums(path, goal));
     return holds ? Answer::kHolds : Answer::kUnknown;
   }
   ASSIGN_OR_RETURN(TermRef past, PastStores(path, goal));
@@ -656,7 +660,7 @@ absl::StatusOr<Answer> FunctionCheck::AnswerTo(const Path &path, TermRef goal) {
     if (IsSeenToHold(path, goal)) return Answer::kHolds;
   }
   // Of a store that is not surely elsewhere, the next question will have it.
-  ASSIGN_OR_RETURN(bool holds, HoldsWithoutSums(path, goal));
+  ASSIGN_OR_RETURN(holds, HoldsWithoutSums(path, goal));
   if (holds) return Answer::kHolds;
   return AskByAllFacts(path, goal);
 }
@@ -669,6 +673,14 @@ bool FunctionCheck::IsSeenToHold(const Path &path, TermRef goal) {
                                  FollowsFromSizes(terms_, path.facts, what);
                         }) ||
          HoldsForEachValue(path.facts, goal);
+}
+
+absl::StatusOr<bool> FunctionCheck::HoldsAsSums(const Path &path,
+                                                TermRef goal) {
+  if (!HasSum(goal)) return false;
+  ASSIGN_OR_RETURN(Answer answer, solver_.Ask(QuestionOfSums(path.facts, goal),
+                                              Effort::kShort));
+  return answer == Answer::kHolds;
 }
 
 absl::StatusOr<Answer> FunctionCheck::AskByAllFacts(const Path &path,

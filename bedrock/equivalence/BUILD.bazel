@@ -442,6 +442,8 @@ cc_test(
         "@z3_prebuilt//:all",
     ],
     local_defines = ['Z3_PATH=\\"$(rootpath %s)\\"' % Z3],
+    # TSan makes the first three tests slow, 30 s one of them: each has a shard.
+    shard_count = 4,
     target_compatible_with = TARGETS,
     deps = [
         ":solver",

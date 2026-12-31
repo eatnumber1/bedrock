@@ -1763,6 +1763,222 @@ bool FollowsFromSizes(Terms &terms, std::span<const TermRef> facts,
                 : IsLess(terms, facts, a, b, false);
 }
 
+namespace {
+
+// Whether SumWriter says what `term` is made of. No number that is compared or
+// made wider is of more than kAddress bits: Terms does that by words.
+bool IsOfSums(TermRef term) {
+  if (term->op == Op::kLinear) {
+    return term->width > 1 && term->width <= kAddress;
+  }
+  if (term->op == Op::kAnd || term->op == Op::kOr || term->op == Op::kXor) {
+    return term->width == 1;
+  }
+  // A memory is any number, too, so that equal ones are the same.
+  constexpr std::array kOthers = {Op::kEqual,      Op::kUnsignedLess,
+                                  Op::kSignedLess, Op::kZeroExtend,
+                                  Op::kSignExtend, Op::kChoose};
+  return absl::c_linear_search(kOthers, term->op);
+}
+
+// Writes terms as whole numbers from 0 on, and one bit as true or false.
+class SumWriter {
+ public:
+  explicit SumWriter(std::string &out ABSL_ATTRIBUTE_LIFETIME_BOUND)
+      : out_(out) {}
+
+  // Defines `term` and all that it is made of, as far as that is told.
+  void Define(TermRef root) {
+    std::vector<TermRef> open = {root};
+    while (!open.empty()) {
+      TermRef term = open.back();
+      if (done_.contains(term)) {
+        open.pop_back();
+        continue;
+      }
+      size_t before = open.size();
+      if (IsOfSums(term)) {
+        absl::c_copy_if(
+            term->arguments, std::back_inserter(open),
+            [&](TermRef argument) { return !done_.contains(argument); });
+      }
+      if (open.size() != before) continue;
+      open.pop_back();
+      done_.insert(term);
+      Write(term);
+    }
+  }
+
+  // As SmtWriter does: each is somewhere, and no two in one place.
+  void PlaceVariables() {
+    absl::c_sort(variables_,
+                 [](TermRef a, TermRef b) { return a->id < b->id; });
+    auto end_of = [](TermRef variable) {
+      return absl::StrFormat("(+ %s %d)", Name(variable),
+                             ExtentOf(variable).value_or(Extent{}).size);
+    };
+    for (size_t i = 0; i < variables_.size(); ++i) {
+      TermRef variable = variables_[i];
+      absl::StrAppendFormat(&out_, "(assert (and (< 0 %s) (< %s %s)))\n",
+                            Name(variable), end_of(variable), Power(kAddress));
+      for (TermRef other : std::span(variables_).first(i)) {
+        absl::StrAppendFormat(&out_, "(assert (or (<= %s %s) (<= %s %s)))\n",
+                              end_of(variable), Name(other), end_of(other),
+                              Name(variable));
+      }
+    }
+  }
+
+  static std::string Name(TermRef term) {
+    if (!IsConstant(term)) return absl::StrCat("t", term->id);
+    if (term->width == 1) return term->value == 1 ? "true" : "false";
+    return absl::StrCat(term->value);
+  }
+
+ private:
+  // 2 to the `width`, however wide: a bound that is too low proves anything.
+  // Z3 has `^`, but takes longer with it, and knows no number above 2^64 of it.
+  static std::string Power(int width) {
+    // source: Z3 reads numbers in decimal.
+    constexpr int kBase = 10;
+    std::string digits = "1";  // the last one first
+    for (int i = 0; i < width; ++i) {
+      int carry = 0;
+      for (char &digit : digits) {
+        int twice = (2 * (digit - '0')) + carry;
+        digit = static_cast<char>('0' + (twice % kBase));
+        carry = twice / kBase;
+      }
+      if (carry != 0) digits.push_back('1');
+    }
+    return {digits.rbegin(), digits.rend()};
+  }
+
+  static std::string NumberOf(TermRef term) {
+    return term->width == 1 ? absl::StrFormat("(ite %s 1 0)", Name(term))
+                            : Name(term);
+  }
+
+  // `term` as `width` bits have it in two's complement, or in no bits at all.
+  static std::string WithSign(TermRef term, std::string_view power) {
+    return absl::StrFormat("(ite (< %s %s) %s (+ %s (- %s %s)))",
+                           NumberOf(term), Power(term->width - 1),
+                           NumberOf(term), NumberOf(term), power,
+                           Power(term->width));
+  }
+
+  // Any number of its width, or any at all for a memory, which has none.
+  void Declare(TermRef term) {
+    if (term->width == 1) {
+      absl::StrAppendFormat(&out_, "(declare-const t%d Bool)", term->id);
+    } else {
+      absl::StrAppendFormat(&out_, "(declare-const t%d Int)(assert (<= 0 t%d))",
+                            term->id, term->id);
+    }
+    if (term->width > 1) {
+      absl::StrAppendFormat(&out_, "(assert (< t%d %s))", term->id,
+                            Power(term->width));
+    }
+    absl::StrAppend(&out_, term->name.empty() ? "" : " ; ", term->name, "\n");
+  }
+
+  // The sum is as many times 2 to the width too large as it wraps.
+  void WriteSum(TermRef term) {
+    Declare(term);
+    std::string sum = absl::StrCat(term->value);
+    for (size_t i = 0; i < term->arguments.size(); ++i) {
+      absl::StrAppendFormat(
+          &sum, " (* %s %s)",
+          Signed(SignedBits(term->coefficients[i], term->width)),
+          Name(term->arguments[i]));
+    }
+    absl::StrAppendFormat(&out_,
+                          "(declare-const w%d Int)\n"
+                          "(assert (= (+ t%d (* %s w%d)) (+ %s)))\n",
+                          term->id, term->id, Power(term->width), term->id,
+                          sum);
+  }
+
+  static std::string Signed(int64_t number) {
+    if (number >= 0) return absl::StrCat(number);
+    return absl::StrFormat("(- %d)", -absl::int128{number});
+  }
+
+  void Write(TermRef term) {
+    if (IsConstant(term)) return;
+    if (!IsOfSums(term)) {
+      Declare(term);
+      if (ExtentOf(term).has_value()) variables_.push_back(term);
+      return;
+    }
+    if (term->op == Op::kLinear) {
+      WriteSum(term);
+      return;
+    }
+    absl::StrAppendFormat(&out_, "(define-fun t%d () %s %s)\n", term->id,
+                          term->width == 1 ? "Bool" : "Int", Body(term));
+  }
+
+  static std::string Body(TermRef term) {
+    TermRef first = term->arguments[0];
+    if (term->op == Op::kZeroExtend) return NumberOf(first);
+    if (term->op == Op::kSignExtend) return WithSign(first, Power(term->width));
+    if (term->op == Op::kSignedLess) {
+      return absl::StrFormat("(< %s %s)", WithSign(first, "0"),
+                             WithSign(term->arguments[1], "0"));
+    }
+    if (term->op == Op::kUnsignedLess) {
+      return absl::StrFormat("(< %s %s)", NumberOf(first),
+                             NumberOf(term->arguments[1]));
+    }
+    std::string body = absl::StrCat("(", NameIn(term->op));
+    for (TermRef argument : term->arguments) {
+      absl::StrAppend(&body, " ", Name(argument));
+    }
+    return absl::StrCat(body, ")");
+  }
+
+  static std::string_view NameIn(Op op) {
+    if (op == Op::kAnd) return "and";
+    if (op == Op::kOr) return "or";
+    if (op == Op::kXor) return "xor";
+    return op == Op::kEqual ? "=" : "ite";
+  }
+
+  std::string &out_;
+  absl::flat_hash_set<TermRef> done_;
+  std::vector<TermRef> variables_;
+};
+
+}  // namespace
+
+std::string QuestionOfSums(std::span<const TermRef> facts, TermRef goal) {
+  std::string out;
+  SumWriter writer(out);
+  for (TermRef fact : facts) {
+    writer.Define(fact);
+    absl::StrAppendFormat(&out, "(assert %s)\n", SumWriter::Name(fact));
+  }
+  writer.Define(goal);
+  writer.PlaceVariables();
+  absl::StrAppendFormat(&out, "(assert (not %s))\n(check-sat)\n",
+                        SumWriter::Name(goal));
+  return out;
+}
+
+bool HasSum(TermRef goal) {
+  std::vector<TermRef> open = {goal};
+  absl::flat_hash_set<TermRef> seen;
+  while (!open.empty()) {
+    TermRef term = open.back();
+    open.pop_back();
+    if (!seen.insert(term).second || !IsOfSums(term)) continue;
+    if (term->op == Op::kLinear) return true;
+    absl::c_copy(term->arguments, std::back_inserter(open));
+  }
+  return false;
+}
+
 std::string Question(std::span<const TermRef> facts, TermRef goal,
                      std::span<const std::vector<uint8_t>> tables,
                      std::span<const TermRef> unknown) {

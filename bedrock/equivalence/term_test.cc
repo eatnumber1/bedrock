@@ -579,6 +579,27 @@ TEST(TermTest, Z3FindsTheSameNumbers) {
   }
 }
 
+// Else what is asked of whole numbers could prove anything.
+TEST(TermTest, WhatIsSoOfBitsIsNoContradictionOfSums) {
+  // chosen: as above.
+  constexpr uint64_t kSeeds = 200;
+  Solver solver(Z3_PATH);
+  for (uint64_t seed = 0; seed < kSeeds; ++seed) {
+    RandomTerms random(seed);
+    for (int i = 0; i < kSteps; ++i) random.Step();
+    std::vector<TermRef> facts = random.Facts();
+    for (const auto &[term, value] : random.all()) {
+      facts.push_back(random.terms().Equal(
+          term, random.terms().Constant(term->width, value)));
+    }
+    ASSERT_OK_AND_ASSIGN(
+        Answer never,
+        solver.Ask(QuestionOfSums(facts, random.terms().Bool(false)),
+                   Effort::kLong));
+    EXPECT_EQ(never, Answer::kFails) << "seed " << seed;
+  }
+}
+
 // What the random terms above seldom have.
 class FormsTest : public testing::Test {
  protected:
@@ -1082,6 +1103,25 @@ TEST_F(FormsTest, TheSolverPutsVariablesApart) {
   EXPECT_THAT(ask(differ(v, number(0))), IsOkAndHolds(Answer::kHolds));
   EXPECT_THAT(ask(differ(terms_.AddConstant(v, kSize), number(0))),
               IsOkAndHolds(Answer::kHolds));
+  // As whole numbers, too.
+  struct Sums {
+    TermRef goal;
+    Answer answer;
+  };
+  for (auto [goal, answer] :
+       {Sums{.goal = differ(terms_.AddConstant(v, kSize - 1), w),
+             .answer = Answer::kHolds},
+        Sums{.goal = differ(v, terms_.AddConstant(w, kSize - 1)),
+             .answer = Answer::kHolds},
+        Sums{.goal = differ(terms_.AddConstant(v, kSize), w),
+             .answer = Answer::kFails},
+        Sums{.goal = differ(v, number(0)), .answer = Answer::kHolds},
+        Sums{.goal = differ(terms_.AddConstant(v, kSize), number(0)),
+             .answer = Answer::kHolds}}) {
+    EXPECT_THAT(solver.Ask(QuestionOfSums({}, goal), Effort::kShort),
+                IsOkAndHolds(answer))
+        << Text(goal);
+  }
 }
 
 TEST_F(FormsTest, TextNamesEachOperation) {
@@ -1389,6 +1429,96 @@ TEST(SolverTest, WhatIsUnknownMayBeAnything) {
       Answer lost,
       solver.Ask(Question(facts, about_x, {}, unknown), Effort::kShort));
   EXPECT_EQ(lost, Answer::kFails);
+}
+
+// Each beside one that is a little stronger, and false.
+TEST(SolverTest, ASumIsAWholeNumberThatWraps) {
+  Terms terms;
+  TermRef x = terms.Symbol(kAddress, "x");
+  TermRef y = terms.Symbol(kAddress, "y");
+  TermRef half = terms.Symbol(kInt, "half");
+  TermRef other = terms.Symbol(kInt, "other");
+  auto less = [&](TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND, TermRef b) {
+    return terms.Less(Op::kUnsignedLess, a, b);
+  };
+  auto number = [&](uint64_t value) { return terms.Constant(kAddress, value); };
+  auto wide = [&](TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND) {
+    return terms.ZeroExtend(a, kAddress);
+  };
+  auto with_sign = [&](TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND) {
+    return terms.SignExtend(a, kAddress);
+  };
+  TermRef is_in = terms.Not(less(x, y));
+  TermRef condition = terms.Symbol(1, "condition");
+  TermRef memory = terms.AnyMemory("memory");
+  TermRef another = terms.AnyMemory("another");
+  TermRef half_of_all =
+      terms.Multiply(x, number(uint64_t{1} << (kAddress - 1)));
+  // chosen: the most of two numbers of 32 bits.
+  constexpr uint64_t kMostOfTwo = 2 * uint64_t{0xffffffff};
+  struct Pair {
+    std::vector<TermRef> facts;
+    TermRef holds;
+    TermRef fails;
+  };
+  std::vector<Pair> pairs = {
+      // `x` + 1 may be 0.
+      {.facts = {terms.Both(condition, less(x, y))},
+       .holds = terms.Not(less(y, terms.AddConstant(x, 1))),
+       .fails = less(y, terms.AddConstant(x, 2))},
+      {.facts = {},
+       .holds = less(wide(half),
+                     terms.AddConstant(terms.Add(wide(half), wide(other)), 1)),
+       .fails = less(x, terms.AddConstant(x, 1))},
+      {.facts = {is_in},
+       .holds = terms.Not(less(x, terms.Subtract(x, y))),
+       .fails = less(terms.Subtract(x, y), x)},
+      {.facts = {less(x, y)},
+       .holds = less(number(0), terms.Subtract(x, y)),
+       .fails = terms.Not(less(x, terms.Subtract(x, y)))},
+      {.facts = {},
+       .holds = terms.Not(
+           less(number(kMostOfTwo), terms.Add(wide(half), wide(other)))),
+       .fails = less(terms.Add(wide(half), wide(other)), number(kMostOfTwo))},
+      {.facts = {},
+       .holds = terms.Equal(
+           terms.Less(Op::kSignedLess, half, other),
+           terms.Less(Op::kSignedLess, terms.AddConstant(with_sign(half), 1),
+                      terms.AddConstant(with_sign(other), 1))),
+       .fails = terms.Equal(less(wide(half), wide(other)),
+                            less(terms.AddConstant(with_sign(half), 1),
+                                 terms.AddConstant(with_sign(other), 1)))}};
+  // No factor is less than this one, with a sign.
+  pairs.push_back({.facts = {terms.Equal(x, number(2))},
+                   .holds = less(half_of_all, number(1)),
+                   .fails = less(number(0), half_of_all)});
+  // Of memories only which are the same is told.
+  pairs.push_back(
+      {.facts = {terms.Equal(terms.Choose(condition, memory, another), memory),
+                 terms.Not(terms.Equal(memory, another))},
+       .holds = terms.Either(condition, less(x, terms.AddConstant(x, 1))),
+       .fails = terms.Either(terms.Not(condition),
+                             less(x, terms.AddConstant(x, 1)))});
+  Solver solver(Z3_PATH);
+  for (const auto &[facts, holds, fails] : pairs) {
+    EXPECT_TRUE(HasSum(holds)) << Text(holds);
+    EXPECT_THAT(solver.Ask(QuestionOfSums(facts, holds), Effort::kShort),
+                IsOkAndHolds(Answer::kHolds))
+        << Text(holds);
+    EXPECT_THAT(solver.Ask(QuestionOfSums(facts, fails), Effort::kShort),
+                IsOkAndHolds(Answer::kFails))
+        << Text(fails);
+  }
+  // What is wider than an address is compared word by word, so none is part of
+  // a question. The bound of one is right all the same: 2^128.
+  std::array wide_one = {terms.Symbol(2 * kAddress, "all")};
+  EXPECT_THAT(QuestionOfSums(wide_one, terms.Bool(false)),
+              HasSubstr(" 340282366920938463463374607431768211456)"));
+  // One bit is no number, and more than those of an address are not told.
+  for (int width : {1, 2 * kAddress}) {
+    EXPECT_FALSE(HasSum(
+        terms.Add(terms.Symbol(width, "one"), terms.Symbol(width, "two"))));
+  }
 }
 
 TEST(SolverTest, WhatIsTooHardIsUnknown) {

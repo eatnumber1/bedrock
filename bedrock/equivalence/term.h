@@ -337,6 +337,14 @@ std::string Question(std::span<const TermRef> facts, TermRef goal,
                      std::span<const std::vector<uint8_t>> tables,
                      std::span<const TermRef> unknown = {});
 
+// The same of whole numbers instead of bits, which a solver finds in no time
+// where a few numbers are added and compared. What is not made of sums,
+// comparisons and choices may be any number, so what follows even so follows,
+// and that `goal` does not says nothing.
+std::string QuestionOfSums(std::span<const TermRef> facts, TermRef goal);
+// Whether `goal` has a sum that QuestionOfSums tells.
+bool HasSum(TermRef goal);
+
 }  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_TERM_H_
