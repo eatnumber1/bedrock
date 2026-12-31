@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <cstring>
 #include <string>
+#include <system_error>
 #include <utility>
 
 #include "absl/base/log_severity.h"
@@ -14,6 +15,8 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
+#include "absl/strings/cord_test_helpers.h"
+#include "absl/strings/str_cat.h"
 #include "absl/types/source_location.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -71,6 +74,37 @@ TEST(ErrnoNameRoundTripTest, UnknownNameFails) {
 TEST(ErrnoPayloadTest, ErrnoToStatusSetsPayload) {
   absl::Status st = ErrnoToStatus(ENOENT, "open");
   EXPECT_THAT(GetErrnoFromStatus(st), IsOkAndHolds(ENOENT));
+}
+
+// The code and the text of a status are those of absl::ErrnoToStatus, whose
+// words are strerror_r's, for each number: glibc's errnos, those it has no
+// words for, and 0, whose status is OK.
+// No proof: tried none, as the words are glibc's, which crux-llvm does not run.
+TEST(ErrnoPayloadTest, IsAbseilsStatusWithTheName) {
+  // chosen: the last number a system call of Linux gives, and the last that
+  // libc++'s generic_category has strerror_r's words for.
+  constexpr int kLast = 4095;
+  for (std::string_view message : {"openat", ""}) {
+    for (int err = -1; err <= kLast; ++err) {
+      // strerror_r's text too, as a string.
+      std::string text = std::generic_category().message(err);
+      absl::Status want(absl::ErrnoToStatusCode(err),
+                        absl::StrCat(message, ": ", text));
+      want.SetPayload(kErrnoTypeUrl, absl::Cord(ErrnoToErrorName(err)));
+      EXPECT_EQ(ErrnoToStatus(err, message), want)
+          << "errno " << err << ", message \"" << message << "\"";
+    }
+  }
+}
+
+// A payload that is not in one piece is read whole.
+// No proof: tried none, as the pieces are in a tree of absl::Cord's own.
+TEST(ErrnoPayloadTest, ANameInPiecesIsRead) {
+  absl::Cord name = absl::MakeFragmentedCord({"ENO", "ENT"});
+  ASSERT_FALSE(name.TryFlat().has_value());
+  absl::Status status = absl::NotFoundError("x");
+  status.SetPayload(kErrnoTypeUrl, name);
+  EXPECT_THAT(GetErrnoFromStatus(status), IsOkAndHolds(ENOENT));
 }
 
 TEST(ErrnoPayloadTest, OkStatusHasNoPayload) {
