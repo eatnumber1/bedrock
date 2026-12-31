@@ -602,4 +602,72 @@ cc_test(
     ],
 )
 
+# A program that depends on checks_nothing_under_tsan runs no suite and no case
+# in the ThreadSanitizer build: gtest runs none once an environment's SetUp
+# skips. A target may then be left out of that build, and the Weakens check
+# reads the dependency as the proof that it loses nothing there
+# (weakens/weakens_vacuous.h). Elsewhere the library holds nothing.
+cc_library(
+    name = "checks_nothing_under_tsan",
+    testonly = 1,
+    visibility = ["//visibility:public"],
+    deps = select({
+        "//tools/build_settings:tsan_build": [":checks_nothing_environment"],
+        "//conditions:default": [],
+    }),
+)
+
+# The environment itself, in every build: for checks_nothing_under_tsan and for
+# its test.
+cc_library(
+    name = "checks_nothing_environment",
+    testonly = 1,
+    srcs = ["checks_nothing_environment.cc"],
+    deps = ["@googletest//:gtest"],
+    alwayslink = True,
+)
+
+cc_binary(
+    name = "checks_nothing_probe",
+    testonly = 1,
+    srcs = ["checks_nothing_probe_main.cc"],
+    deps = [
+        ":checks_nothing_environment",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "checks_nothing_control",
+    testonly = 1,
+    srcs = ["checks_nothing_probe_main.cc"],
+    deps = [
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "checks_nothing_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["checks_nothing_test.cc"],
+    args = [
+        "--skipped=$(rootpath :checks_nothing_probe)",
+        "--control=$(rootpath :checks_nothing_control)",
+    ],
+    data = [
+        ":checks_nothing_control",
+        ":checks_nothing_probe",
+    ],
+    deps = [
+        ":test_argument",
+        "//bedrock:subprocess",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 style_findings_here()
