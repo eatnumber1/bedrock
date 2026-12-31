@@ -36,12 +36,25 @@ Look here for today's:
 | Codex | [Rates in credits](https://learn.chatgpt.com/docs/pricing) | [Models](https://learn.chatgpt.com/docs/models) |
 | Antigravity | [Gemini's API prices](https://ai.google.dev/gemini-api/docs/pricing), [plans and quota](https://antigravity.google/docs/plans) | [Models](https://antigravity.google/docs/models) |
 | Claude | [API prices](https://platform.claude.com/docs/en/about-claude/pricing) | [Models](https://platform.claude.com/docs/en/about-claude/models/overview) |
+| Grok Build | [Prices, and what the plan includes](https://docs.grok.com/build/agents-window/models-and-pricing) | [Models](https://docs.grok.com/build/agents-window/help/models-and-usage/available-models) |
 | OpenCode | [Prices, with a list of the free models](https://opencode.ai/docs/zen) | The same page |
 
 A subscription is not billed by these prices, but they show how the models of
 one provider compare. Credits and dollars don't compare. Where a provider does
 not publish what a model takes of the quota, as Antigravity did not on
 2026-12-29, read the meter before and after a small task.
+
+Some providers also sell the models of others. Grok Build does (its page,
+2026-12-30): the plan's weekly pool pays only for its own models, and any other
+model takes prepaid credit from the first request. So take only a provider's own
+models from it. Its own models start in a fast mode and with the largest
+context, which cost more for the same answers: turn both down when you start the
+worker. T3 Code calls this provider `cursor`.
+
+To compare models of different providers, look at
+[CursorBench](https://cursor.com/cursorbench), which gives a score and the cost
+of a task for each model and effort. It is Grok Build's own test, so compare it
+with [Artificial Analysis](https://artificialanalysis.ai/agents/coding-agents).
 
 What is capable depends on the task. Go down the list only as far as needed:
 
