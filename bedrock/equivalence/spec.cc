@@ -147,6 +147,13 @@ bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
     predicates.insert(predicates.end(), rest.begin(), rest.end());
     return true;
   }
+  if (kind == "never" && rest.empty()) {
+    // No call of it is as its cases say, and none is followed.
+    spec.never.insert(name);
+    spec.cases.try_emplace(name);
+    spec.trusted.try_emplace(name);
+    return true;
+  }
   if (kind != "keeps_none" || !rest.empty()) return false;
   spec.keeps_none.insert(name);
   return true;
@@ -253,6 +260,7 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text) {
   ASSIGN_OR_RETURN(Spec spec, ParseSpec(text));
   std::vector<std::pair<std::string_view, bool>> kinds = {
       {"true", !spec.proved.empty()},
+      {"never", !spec.never.empty()},
       {"trusted", !spec.trusted.empty()},
       {"keeps_none", !spec.keeps_none.empty()},
       {"changes_only", !spec.changes_only.empty()}};

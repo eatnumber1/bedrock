@@ -1693,6 +1693,11 @@ INSTANTIATE_TEST_SUITE_P(
                 "what is trusted of odd can't all be true"},
         Trusted{"true f\ntrusted odd circular", "which calls itself"},
         Trusted{"true comes_to_none\ntrusted odd never", ""},
+        Trusted{"true f\nnever odd",
+                "odd is not called as the specification says"},
+        Trusted{"true comes_to_none\nnever odd", ""},
+        // Nor does it have to be anywhere that the proof comes to.
+        Trusted{"true keeps\ntrusted changes is_one\nnever odd", ""},
         Trusted{"true g\ntrusted again more", ""},
         Trusted{"true keeps\ntrusted changes", "the results differ"},
         Trusted{"true keeps\ntrusted changes is_one", ""}));
@@ -1964,6 +1969,7 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"true keeps\ntrusted changes\nchanges_only changes 1",
               "changes has no parameter 1", kTrusts},
         Wrong{"true f\ntrusted changes", "no proof comes to changes", kTrusts},
+        Wrong{"true f\nnever nothing", "no function nothing", kTrusts},
         Wrong{"true f\ntrusted odd is_few", "is_few takes other than what odd",
               "define i64 @odd() {\nentry:\n  what\n}\n"
               "define i1 @is_few(i32 %n) {\nentry:\n  ret i1 true\n}\n"
