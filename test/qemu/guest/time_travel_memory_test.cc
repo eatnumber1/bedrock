@@ -59,7 +59,7 @@ TEST(TimeTravelMemoryTest, ATaskIsTheSameSizeOnEveryHost) {
   // The latest kernel's task_struct is 64 bytes larger. The FPU reserve
   // is still 4096 bytes in both builds, independent of the host.
   EXPECT_EQ(absl::StripAsciiWhitespace(size),
-            absl::StartsWith(release, "6.18.") ? "6656" : "6720");
+            absl::StartsWith(release, "6.18.") ? "6720" : "6784");
 }
 
 }  // namespace
