@@ -224,8 +224,8 @@ std::vector<std::string> UmlMeasurements(
 // <value>" (blank and "#" lines are comments), the set one of: plain (exact),
 // cost (exactly the "daemon" rows) and max (upper bounds on the measurement of
 // that step and metric, 0 if none). All three are checked for build "plain"
-// only: asan, ubsan and coverage pass with any rows (russ, 2026-12-20), and
-// any other build is refused. The refusal prints each differing row with "-"
+// only: asan, ubsan, msan, tsan and coverage pass with any rows (russ,
+// 2026-12-20), and any other build is refused. The refusal prints each differing row with "-"
 // the file's and "+" the measurement, so that the fix is to paste the "+" lines
 // over the "-" lines; a failure also offers lower bounds. A file lacking the
 // rows `build` checks, or with another set, is refused.
