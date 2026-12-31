@@ -2468,6 +2468,25 @@ absl::StatusOr<std::vector<std::pair<std::string, Path>>> Runner::SetWays(
   return Ways(machine, std::move(path), instruction);
 }
 
+absl::StatusOr<std::optional<bool>> Runner::DecideOrAsk(const Machine &machine,
+                                                        Path &path,
+                                                        TermRef condition) {
+  std::optional<bool> known = Decide(path, condition);
+  if (known.has_value()) return known;
+  // The old version of a property has much to go through, too.
+  if (machine.version != kNow && !HasProperties()) return known;
+  ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, condition));
+  if (holds) {
+    known = true;
+  } else {
+    ASSIGN_OR_RETURN(bool fails, oracle_.Proves(path, terms_.Not(condition)));
+    if (fails) known = false;
+  }
+  // It took the solver a question, and what comes after may need it, too.
+  if (known.has_value() && HasProperties()) Assume(path, condition, *known);
+  return known;
+}
+
 absl::StatusOr<std::vector<std::pair<std::string, Path>>> Runner::Ways(
     const Machine &machine, Path path, const Instruction &instruction) {
   std::vector<std::pair<std::string, Path>> taken;
@@ -2492,17 +2511,8 @@ absl::StatusOr<std::vector<std::pair<std::string, Path>>> Runner::Ways(
   }
   for (size_t i = 0;; ++i) {
     const auto &[condition, label] = ways[i];
-    std::optional<bool> known = Decide(path, condition);
-    if (!known.has_value() && machine.version == kNow) {
-      ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, condition));
-      if (holds) {
-        known = true;
-      } else {
-        ASSIGN_OR_RETURN(bool fails,
-                         oracle_.Proves(path, terms_.Not(condition)));
-        if (fails) known = false;
-      }
-    }
+    ASSIGN_OR_RETURN(std::optional<bool> known,
+                     DecideOrAsk(machine, path, condition));
     if (known == false) continue;
     if (known == true) {
       taken.emplace_back(label, std::move(path));
