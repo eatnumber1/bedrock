@@ -1273,6 +1273,38 @@ TEST(PropertyTest, FactsOnOtherThingsKeepNothingFromAProof) {
   }
 }
 
+// Records of a buffer, each of which begins where the one before ends. The
+// solver looks for long, bit by bit, whether the last one ends in it.
+TEST(PropertyTest, WhereSeveralLengthsEndIsFoundByTheirSum) {
+  auto claims = [](std::string_view most) {
+    std::string lengths;
+    std::string body =
+        "  %in = icmp ule i64 %at0, 1048576\n"
+        "  br i1 %in, label %next0, label %none\nnone:\n  ret i1 true\n";
+    constexpr int kRecords = 6;
+    for (int i = 0; i < kRecords; ++i) {
+      absl::StrAppend(&lengths, ", i16 %short", i);
+      absl::StrAppend(
+          &body, "next", i, ":\n  %left", i, " = sub i64 1048576, %at", i,
+          "\n  %length", i, " = zext i16 %short", i, " to i64\n  %fits", i,
+          " = icmp ule i64 %length", i, ", %left", i, "\n  %at", i + 1,
+          " = add i64 %at", i, ", %length", i, "\n  br i1 %fits", i,
+          ", label %next", i + 1, ", label %none\n");
+    }
+    return absl::StrCat("define i1 @f(i64 %at0", lengths, ") {\nentry:\n", body,
+                        "next", kRecords, ":\n  %is = icmp ule i64 %at",
+                        kRecords, ", ", most, "\n  ret i1 %is\n}\n");
+  };
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  Solver solver(Z3_PATH, /*steps_of_long=*/1);
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       Prove(claims("1048576"), spec, solver, {}));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  ASSERT_OK_AND_ASSIGN(report, Prove(claims("1048575"), spec, solver, {}));
+  EXPECT_THAT(FailuresOf(report), AllOf(HasSubstr("the results differ"),
+                                        Not(HasSubstr("no answer"))));
+}
+
 // Else a contradiction that is found later on proves anything.
 TEST(PropertyTest, WhatIsAssumedHasToBeKnownToBePossible) {
   constexpr std::string_view kProgram =
