@@ -55,24 +55,29 @@ constexpr size_t kTriedAtOnce = 24;
 constexpr size_t kTriedAtOnceByProofs = 8;
 // The numbers of all have to fit on the command line of a guest's kernel.
 constexpr size_t kMostNumbers = 200;
-// chosen: a small unit test takes less on a busy machine too.
-constexpr double kQuickSeconds = 5;
 // chosen: with fewer, a new case may well catch none. No more are planted if a
 // test takes long each time.
 constexpr size_t kFewMistakes = 64;
-// chosen: only to end a hang, with much room, as Bazel's class for a long test
-// has. The first run has each test in one piece, so that one with shards takes
-// as long as all of them, and a busy machine takes more.
-constexpr int kHangSeconds = 900;
-// chosen: a mistake can make a test wait for ever, and a unit test takes less
-// than a second.
-constexpr int kTestSeconds = 15;
-// chosen: one that takes longer without a mistake, such as a guest that starts,
-// has that many times it besides.
-constexpr int kTimesAsLong = 4;
-// chosen: most proofs take seconds, and one that takes longer than this would
-// hold up the presubmit.
-constexpr int kProofSeconds = 30;
+// The limits are guards against a hang, and no verdict depends on the load. A
+// planted run that is stopped counts as a catch, so that none may be stopped
+// which only a busy machine made slow. It may take kRoom times what the slowest
+// of its tests took without a mistake, on the same machines minutes before, and
+// no less than a floor that a quick test is far from. A time that was measured
+// only sizes a guard.
+//
+// chosen: of the first run, which measures, the limit of Bazel's longest class.
+// It has each test in one piece, so that one with shards takes as long as all
+// of them.
+constexpr int kHangSeconds = 3600;
+// chosen: as above. Load makes a test a few times slower, not ten.
+constexpr int kRoom = 10;
+// chosen: of the time that a program works, which grows with its threads.
+constexpr int kLeastCpuSeconds = 60;
+// chosen: of the time of a run, which also has a guest to start.
+constexpr int kLeastRunSeconds = 120;
+// chosen: nothing says what a proof takes without a mistake. Most take seconds,
+// and one that is stopped with a mistake counts as not finding it.
+constexpr int kProofSeconds = 600;
 // chosen: the labels of one query, as Linux takes 128 KiB in one argument.
 constexpr size_t kMostLabels = 500;
 // chosen: the tests that a new one is compared with, and those in guests, which
@@ -661,8 +666,7 @@ class Range {
       seconds_of_[test] = seconds;
       longest = std::max(longest, seconds);
     }
-    // chosen: twice, as other machines are slower, and more for a quick test.
-    cpu_seconds_ = static_cast<int>(kQuickSeconds + std::ceil(2 * longest));
+    cpu_seconds_ = GuardOf(longest, kLeastCpuSeconds);
     return absl::OkStatus();
   }
 
@@ -1159,6 +1163,12 @@ class Range {
     return std::max(static_cast<int>(mistakes.size()) + 1, 2);
   }
 
+  // A limit for what took `longest` seconds without a mistake, at least
+  // `at_least`.
+  static int GuardOf(double longest, int at_least) {
+    return std::max(at_least, static_cast<int>(std::ceil(kRoom * longest)));
+  }
+
   // Seconds after which a run is stopped.
   int LimitOf(const Names &users, Kind kind) const {
     if (kind == Kind::kProofs) return kProofSeconds;
@@ -1166,7 +1176,7 @@ class Range {
     for (const std::string &user : users) {
       longest = std::max(longest, seconds_of_.at(user));
     }
-    return kTestSeconds + static_cast<int>(kTimesAsLong * longest);
+    return GuardOf(longest, kLeastRunSeconds);
   }
 
   std::vector<std::string> CommandOf(const Names &users,
