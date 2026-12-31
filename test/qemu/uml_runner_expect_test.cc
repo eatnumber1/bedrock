@@ -185,7 +185,8 @@ TEST_F(UmlRunnerExpectTest, ANonPlainBuildPassesWhateverTheRows) {
                                              "max | disk0-read | runs | 1\n",
                                              kCostRows))
                   .ok());
-  for (std::string_view build : {"asan", "ubsan", "coverage"}) {
+  for (std::string_view build :
+       {"asan", "ubsan", "msan", "tsan", "coverage"}) {
     Outcome outcome = Run(Path("e"), std::string(build));
     EXPECT_EQ(outcome.exit_code, 0) << build << outcome.output;
     EXPECT_TRUE(absl::StrContains(outcome.output, "== RESULT: PASS =="))
