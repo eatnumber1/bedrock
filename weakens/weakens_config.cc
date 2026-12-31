@@ -125,6 +125,18 @@ absl::Status ReadInput(absl::Span<const std::string_view> fields,
   return absl::OkStatus();
 }
 
+absl::Status ReadVacuous(absl::Span<const std::string_view> fields,
+                         WeakensConfig &config) {
+  for (std::string_view label : fields.first(2)) {
+    if (label.starts_with("//") || label.starts_with('@')) continue;
+    return Refusal(absl::StrCat("`", label, "` is not a label"),
+                   "write it as the BUILD file does, `//PACKAGE:NAME`");
+  }
+  config.vacuous.push_back(
+      {.label = std::string(fields[0]), .setting = std::string(fields[1])});
+  return absl::OkStatus();
+}
+
 absl::Status ReadExpected(absl::Span<const std::string_view> fields,
                           WeakensConfig &config) {
   static constexpr std::pair<std::string_view, ExpectationKind> kKinds[] = {
@@ -163,6 +175,7 @@ std::vector<Kind> Kinds() {
       {.form = "assertion | PATTERN | NAME | WHY", .read = ReadAssertion},
       {.form = "input | KEY | DIRECTION | WHY", .read = ReadInput},
       {.form = "expected | PATTERN | KIND | WHY", .read = ReadExpected},
+      {.form = "vacuous | LABEL | SETTING | WHY", .read = ReadVacuous},
       {.form = "labels | WHY", .read = ReadLabels},
       {.form = "judge | WORDS", .read = ReadJudge},
   };
@@ -186,9 +199,11 @@ absl::Status ReadLine(std::string_view line, WeakensConfig &config) {
     }
     return kind.read(absl::MakeConstSpan(fields).subspan(1), config);
   }
-  return Refusal(absl::StrCat("starts with `", first, "`"),
-                 "start it with `test`, `macro`, `exclusion`, `list`, "
-                 "`assertion`, `input`, `expected`, `labels`, `judge` or `#`");
+  return Refusal(
+      absl::StrCat("starts with `", first, "`"),
+      "start it with `test`, `macro`, `exclusion`, `list`, "
+      "`assertion`, `input`, `expected`, `vacuous`, `labels`, `judge` "
+      "or `#`");
 }
 
 // Whether the whole of `text` fits `pattern`, whose `*` is any text without a

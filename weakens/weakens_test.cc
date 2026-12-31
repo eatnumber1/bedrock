@@ -3579,6 +3579,10 @@ TEST(WeakensBuild, AnArgsElementOrEnvEntryOrAnyCoptAddedIsAFinding) {
                           "@@ -8 +8 @@\n-    copts = ['-O2'],\n"
                           "+    copts = ['-O2', '-Wall'],\n"),
               SizeIs(1));
+  EXPECT_THAT(
+      BuildChange(TargetWith("    args", "    defines = ['A'],\n    args"),
+                  "@@ -8,0 +9 @@\n+    defines = ['A'],\n"),
+      SizeIs(1));
 }
 
 // A new test target is no weakening, whatever its tags, args or env: there
@@ -8113,7 +8117,8 @@ INSTANTIATE_TEST_SUITE_P(
         NamedPlantChange{"ARenamedConstant", [] {
                            PlantChange c = SharedConstant();
                            c.after = {
-                               .top = "START = (\n    \"Begin(ctx, b);\\n\"\n)\n",
+                               .top = "START = (\n    "
+                                      "\"Begin(ctx, b);\\n\"\n)\n",
                                .find = "START",
                                .put = R"(START + "End();\n")"};
                            return c;
@@ -8226,6 +8231,12 @@ TEST(WeakensAsOne, ARangeThatLosesNothingAsAWholeNeedsNoReason) {
 
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.commits, IsEmpty());
+
+  // One that cannot be read may lose something.
+  runner.answers[absl::StrCat("git diff-tree -p -U0 --no-renames ", kForkPoint,
+                              " ", kLast)] = Exit(kFatal, "fatal: no disk");
+  EXPECT_THAT(CheckWeakens(runner, AsOne("Say why\n")).status(),
+              StatusIs(testing::_, HasSubstr("no disk")));
 }
 
 TEST(WeakensAsOne, AWaiverOfTheMessageIsReadWithItsDate) {
@@ -8343,6 +8354,300 @@ TEST(WeakensWaiverForms, ALabelIsNamedAsAWholeWord) {
   EXPECT_FALSE(NamesLabel("x//a:t", "//a:t"));
   EXPECT_FALSE(NamesLabel("t", "//a:t"));
 }
+
+// ---- A test left out of a build ---------------------------------------------
+
+constexpr char kNothingInTsan[] =
+    "vacuous | //l:nothing | //s:tsan_build | it skips every case there\n";
+
+// The constants of p/c.bzl.
+constexpr char kConstants[] = R"(TSAN = select({
+    "//s:tsan_build": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+TSAN_OF_LABELS = select({
+    str(Label("//s:tsan_build")): [own("@platforms//:incompatible")],
+    "//conditions:default": [],
+})
+TWO = select({
+    "//s:tsan_build": ["@platforms//:incompatible"],
+    "//s:msan_build": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+ONLY_PLAIN = select({
+    "//s:plain_build": [],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+NONE = []
+ITSELF = ITSELF + NONE
+)";
+
+// The `deps` of a target that checks nothing in the TSan build.
+constexpr char kDeps[] = R"(["//l:nothing", ":x"])";
+
+// A commit that changes the attribute `attribute` of the target `t` of
+// p/BUILD.bazel from `before` to `after` (empty: it has none).
+struct LeftOut {
+  std::string after = "TSAN";
+  std::string before = {};
+  // The `deps` before the range and in both of the commit's files.
+  std::string deps = kDeps;
+  std::string config = kNothingInTsan;
+  std::string attribute = "target_compatible_with";
+  // The `deps` at the parent and at the commit, when not those of before the
+  // range.
+  std::string deps_since = {};
+  // More arguments of the call, and text after it.
+  std::string in_call = {};
+  std::string more = {};
+  // The BUILD file before the range, when not the one made of `before` and
+  // `deps`; `absent` when it was not there.
+  std::string base = {};
+  bool absent = false;
+  // A command of git that fails.
+  std::string broken = {};
+};
+
+std::string LeftOutBuild(const LeftOut &out, std::string_view value,
+                         std::string_view deps) {
+  return absl::StrCat(
+      "load(\":c.bzl\", \"ITSELF\", \"NONE\", \"ONLY_PLAIN\", \"TSAN\", "
+      "\"TSAN_OF_LABELS\", \"TWO\", OTHER = \"TSAN\")\n"
+      "load(\"@x//:y.bzl\", \"FAR\")\n"
+      "load(\"//p:c.bzl\", ABSOLUTE = \"TSAN\", MISSING = \"NO_SUCH\")\n"
+      "load(\":gone.bzl\", \"GONE\")\n\n"
+      "cc_test(\n    name = \"t\",\n",
+      out.in_call, deps.empty() ? "" : absl::StrCat("    deps = ", deps, ",\n"),
+      value.empty() ? ""
+                    : absl::StrCat("    ", out.attribute, " = ", value, ",\n"),
+      ")\n", out.more);
+}
+
+// The number of findings of `out`.
+absl::StatusOr<size_t> LeftOutFindings(const LeftOut &out) {
+  std::string_view since = out.deps_since.empty() ? out.deps : out.deps_since;
+  std::vector<FileEdit> edits = {Edit("p/BUILD.bazel",
+                                      LeftOutBuild(out, out.before, since),
+                                      LeftOutBuild(out, out.after, since))};
+  ScriptedRunner runner = EditCommit(edits);
+  runner
+      .answers[absl::StrCat("git diff-tree -p -U0 --no-commit-id "
+                            "--no-renames --root ",
+                            kLast)] = Exit(0, WholeDiff(edits));
+  runner.answers[ShowBase(kConfigPath)] = Exit(0, out.config);
+  runner.answers[ShowBase("p/BUILD.bazel")] = Exit(
+      0, out.base.empty() ? LeftOutBuild(out, out.before, out.deps) : out.base);
+  if (out.absent) {
+    runner.answers[ShowBase("p/BUILD.bazel")] = Exit(
+        kFatal, absl::StrCat("fatal: path 'p/BUILD.bazel' does not exist in '",
+                             kFirst, "^'\n"));
+  }
+  for (bool old : {true, false}) {
+    runner.answers[ShowFile(old, "p/c.bzl")] = Exit(0, kConstants);
+    runner.answers[ShowFile(old, "p/gone.bzl")] = NoSuchPath(old, "p/gone.bzl");
+  }
+  if (!out.broken.empty()) runner.answers[out.broken] = Exit(1, "broken");
+  ASSIGN_OR_RETURN(WeakensReport report, CheckWeakens(runner, MakeOptions()));
+  size_t findings = 0;
+  for (const WeakensCommit &commit : report.commits) {
+    findings += commit.findings.size();
+  }
+  return findings;
+}
+
+using NamedLeftOut = bedrock::NamedInput<LeftOut>;
+
+class WeakensLeftOut : public testing::TestWithParam<NamedLeftOut> {};
+
+// No proof, and none tried: CheckWeakens reads what git prints into
+// strings and maps of no bounded size.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensLeftOut, IsAFinding) {
+  EXPECT_THAT(LeftOutFindings(GetParam().input), IsOkAndHolds(1u));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensLeftOut,
+    testing::Values(
+        // What the value is.
+        NamedLeftOut{"AConstant", {.deps = "[]"}},
+        NamedLeftOut{"AnotherNameOfAConstant",
+                     {.after = "OTHER", .deps = "[]"}},
+        NamedLeftOut{"ASum", {.after = "NONE + TSAN", .deps = "[]"}},
+        NamedLeftOut{"ANameThatCannotBeRead", {.after = "FAR"}},
+        NamedLeftOut{"ANameThatNothingDefines", {.after = "WHAT"}},
+        NamedLeftOut{"AConstantThatHoldsItself", {.after = "ITSELF"}},
+        NamedLeftOut{"ACall", {.after = "f(NONE)"}},
+        NamedLeftOut{"ALoadedFileThatIsNotThere", {.after = "GONE"}},
+        NamedLeftOut{"ANameThatTheLoadedFileLacks", {.after = "MISSING"}},
+        NamedLeftOut{"ASelectOfAName", {.after = "select(NONE)"}},
+        NamedLeftOut{"ASelectOfNoLabel", {.after = R"(select({K: []}))"}},
+        NamedLeftOut{"ASelectAlone", {.after = "select"}},
+        NamedLeftOut{"ASelectOfNothing", {.after = "select()"}},
+        NamedLeftOut{"ASelectThatSpreads", {.after = "select({**K})"}},
+        NamedLeftOut{"ASelectOfAnotherConstraint",
+                     {.after = R"(select({"//a:b": ["//c:d"]}))"}},
+        NamedLeftOut{"AnElementOfAList", {.after = R"(["//c:d"][0])"}},
+        NamedLeftOut{
+            "CallsInAList",
+            {.after = R"([f("x"), Label, str("a")[0]])", .deps = "[]"}},
+        NamedLeftOut{"ExecCompatibleWith",
+                     {.deps = "[]", .attribute = "exec_compatible_with"}},
+        NamedLeftOut{"AllButOneBuild", {.after = "ONLY_PLAIN"}},
+        NamedLeftOut{"EveryBuild",
+                     {.after = R"(["@platforms//:incompatible"])"}},
+        NamedLeftOut{"EveryBuildByDefault", {.after = R"(select({
+        "//conditions:default": ["@platforms//:incompatible"],
+    }))"}},
+        // What the dependency does not show.
+        NamedLeftOut{"AnotherBuildToo", {.after = "TWO"}},
+        NamedLeftOut{"ABuildBesideTheOneItHad",
+                     {.after = "TWO", .before = "NONE"}},
+        NamedLeftOut{"NoLineOfTheConfig", {.config = "# none\n"}},
+        NamedLeftOut{"NoSuchDependency", {.deps = R"([":x"])"}},
+        NamedLeftOut{"ADependencyThatTheCommitAdds",
+                     {.deps = R"([":x"])", .deps_since = kDeps}},
+        NamedLeftOut{"ADependencyInAConstant", {.deps = "LIBS"}},
+        NamedLeftOut{"ADependencyInASelect",
+                     {.deps = R"(select({"//a:b": ["//l:nothing"]}))"}},
+        NamedLeftOut{"DependenciesThatAreNotStrings",
+                     {.deps = R"([LIBS, Label("//l:nothing")])"}},
+        NamedLeftOut{"NoDependencies", {.deps = " "}},
+        NamedLeftOut{"ATargetNewWithinTheRange", {.base = "# none yet\n"}},
+        NamedLeftOut{"ABuildFileNewWithinTheRange", {.absent = true}}),
+    bedrock::CaseName());
+
+class WeakensLeftOutOfNothing : public testing::TestWithParam<NamedLeftOut> {};
+
+// No proof, and none tried: as above.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensLeftOutOfNothing, IsNoFinding) {
+  EXPECT_THAT(LeftOutFindings(GetParam().input), IsOkAndHolds(0u));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensLeftOutOfNothing,
+    testing::Values(
+        // Values that exclude nothing, or nothing new.
+        NamedLeftOut{"AnEmptyConstant", {.after = "NONE", .deps = "[]"}},
+        NamedLeftOut{"ASumOfEmptyOnes", {.after = "NONE + []", .deps = "[]"}},
+        NamedLeftOut{"TheSameBuildsSpelledAnew",
+                     {.after = "OTHER", .before = "TSAN", .deps = "[]"}},
+        NamedLeftOut{"FewerBuilds",
+                     {.after = "TSAN", .before = "TWO", .deps = "[]"}},
+        // Tests that check nothing where they are left out.
+        NamedLeftOut{"ATestThatDependsOnIt", {}},
+        NamedLeftOut{"ADependencyInASum",
+                     {.deps = R"(LIBS + ["//l:nothing"])"}},
+        NamedLeftOut{"ASelectWrittenThere", {.after = R"(select({
+        "//s:tsan_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }))"}},
+        NamedLeftOut{"LabelsInCalls", {.after = "TSAN_OF_LABELS"}},
+        NamedLeftOut{
+            "PositionalArgumentsAndOddLines",
+            {.in_call = "    \"x\",\n    **kw,\n", .more = "load\nX\n"}},
+        NamedLeftOut{
+            "TwoCallsOfOneName",
+            {.after = "TSAN",
+             .before = "TWO",
+             .deps = R"(["//l:nothing"])",
+             .more = "cc_test(name = \"t\", deps = [\"//l:nothing\"])\n"}},
+        NamedLeftOut{"AConstantLoadedByItsPath", {.after = "ABSOLUTE"}},
+        NamedLeftOut{"ADependencyForEachBuild",
+                     {.after = "TWO",
+                      .deps = R"(["//l:nothing", "//l:nothing_of_msan"])",
+                      .config = absl::StrCat(kNothingInTsan,
+                                             "vacuous | //l:nothing_of_msan | "
+                                             "//s:msan_build | likewise\n")}}),
+    bedrock::CaseName());
+
+// A file that the check cannot read is an error, not a pass.
+class WeakensLeftOutUnread : public testing::TestWithParam<NamedLeftOut> {};
+
+// No proof, and none tried: as above.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensLeftOutUnread, IsAnError) {
+  EXPECT_THAT(LeftOutFindings(GetParam().input),
+              StatusIs(absl::StatusCode::kInternal));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensLeftOutUnread,
+    testing::Values(NamedLeftOut{"ALoadedFileOfTheCommit",
+                                 {.broken = ShowFile(false, "p/c.bzl")}},
+                    NamedLeftOut{"ALoadedFileOfASum",
+                                 {.after = "NONE + TSAN",
+                                  .broken = ShowFile(false, "p/c.bzl")}},
+                    NamedLeftOut{"ALoadedFileOfASelect",
+                                 {.after = R"(select({"//a:b": NONE}))",
+                                  .broken = ShowFile(false, "p/c.bzl")}},
+                    NamedLeftOut{"ALoadedFileOfTheParent",
+                                 {.before = "NONE",
+                                  .broken = ShowFile(true, "p/c.bzl")}},
+                    NamedLeftOut{"TheBuildFileBeforeTheRange",
+                                 {.broken = ShowBase("p/BUILD.bazel")}}),
+    bedrock::CaseName());
+
+constexpr char kChecks[] = "TEST(S, B) {\n  EXPECT_EQ(b, 1);\n}\n";
+
+// A deleted case that skips before anything it does has checked nothing.
+struct DeletedCase {
+  std::string before;
+  size_t findings = 0;
+};
+
+class WeakensDeletedCase
+    : public testing::TestWithParam<bedrock::NamedInput<DeletedCase>> {};
+
+// No proof, and none tried: as above.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensDeletedCase, IsAFindingUnlessItSkipsFirst) {
+  std::vector<FileEdit> edits = {Edit(
+      "p/a_test.cc", absl::StrCat(kChecks, GetParam().input.before), kChecks)};
+
+  ASSERT_OK_AND_ASSIGN(WeakensReport report, CheckWith("# none\n", edits));
+
+  size_t findings = 0;
+  for (const WeakensCommit &commit : report.commits) {
+    findings += commit.findings.size();
+  }
+  EXPECT_EQ(findings, GetParam().input.findings);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensDeletedCase,
+    testing::Values(
+        bedrock::NamedInput<DeletedCase>{
+            "SkipsFirst",
+            {"TEST(S, A) {\n  GTEST_SKIP() << \"later\";\n"
+             "  EXPECT_EQ(a, 1);\n}\n"}},
+        bedrock::NamedInput<DeletedCase>{
+            "SkipsUnderACondition",
+            {"TEST(S, A) {\n  if (x) GTEST_SKIP();\n}\n", 1}},
+        bedrock::NamedInput<DeletedCase>{
+            "SkipsAfterAnAssertion",
+            {"TEST(S, A) {\n  EXPECT_EQ(a, 1);\n  GTEST_SKIP();\n}\n", 1}},
+        bedrock::NamedInput<DeletedCase>{
+            "OnlyItsSetUpSkips",
+            {"class F : public testing::Test {\n"
+             "  void SetUp() override { GTEST_SKIP(); }\n};\n"
+             "TEST_F(F, A) {\n  Check();\n}\n",
+             1}},
+        bedrock::NamedInput<DeletedCase>{
+            "SkipsFirstBelowAComment",
+            {"TEST(S, A) {\n  // Later.\n  GTEST_SKIP();\n}\n"}},
+        bedrock::NamedInput<DeletedCase>{
+            "SkipsFirstBelowABlockComment",
+            {"TEST(S, A) {\n  /* Later. */\n  GTEST_SKIP();\n}\n"}},
+        bedrock::NamedInput<DeletedCase>{
+            "SkipsUnderADirective",
+            {"TEST(S, A) {\n#ifdef X\n  GTEST_SKIP();\n#endif\n}\n", 1}}),
+    bedrock::CaseName());
 
 }  // namespace
 }  // namespace groundrules

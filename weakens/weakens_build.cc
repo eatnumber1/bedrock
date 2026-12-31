@@ -31,9 +31,10 @@ namespace groundrules {
 namespace {
 
 // The rule: in a test rule, a removed element of `srcs` or `data` (a case or
-// the data a test checks) not added back, an added tag, compatibility
-// constraint, arg, env entry, copt or define, and a shard_count line (the
-// test may leave the gate or check less) are findings; a change of the wiring
+// the data a test checks) not added back, an added tag, arg, env entry, copt
+// or define, and a shard_count line (the test may leave the gate or check
+// less) are findings, and so is a build a compatibility constraint newly
+// leaves it out of (weakens_vacuous.h); a change of the wiring
 // (`deps`, `hdrs`, `visibility`, `linkopts`, or an element added to `srcs` or
 // `data`) is not.
 constexpr std::string_view kWiring[] = {"deps", "hdrs", "visibility",
@@ -437,9 +438,10 @@ bool IsJudgedAddition(const Place &place, bool paired,
   std::string_view attribute = place.attribute;
   if (paired) return false;
   if (IsExclusionList(place, config)) return true;
-  return attribute == "tags" || attribute == "target_compatible_with" ||
-         attribute == "exec_compatible_with" || attribute == "args" ||
-         attribute == "env" || attribute == "copts" || attribute == "defines";
+  // `target_compatible_with` and `exec_compatible_with` are judged by what
+  // they leave out (weakens_vacuous.h).
+  return attribute == "tags" || attribute == "args" || attribute == "env" ||
+         attribute == "copts" || attribute == "defines";
 }
 
 // Whether `literal`, removed from `attribute` of a test rule and not added

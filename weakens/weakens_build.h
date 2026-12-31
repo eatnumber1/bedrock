@@ -37,8 +37,9 @@ absl::flat_hash_set<std::string> JudgedMacros(
 // The kChangedValue findings of a BUILD file's diff for the attributes that
 // are not wiring: a string removed from `srcs` or `data` of a test rule, or
 // from `tests` of a `test_suite`, and not added back; a string added to its
-// `tags`, `target_compatible_with`, `exec_compatible_with`, `args`, `env`,
-// `copts` or `defines` and not removed; and any line of its `shard_count`.
+// `tags`, `args`, `env`, `copts` or `defines` and not removed; and any line of
+// its `shard_count`. What `target_compatible_with` and `exec_compatible_with`
+// leave a test out of is judged by LeftOutFindings (weakens_vacuous.h).
 // An addition to a target new in the diff (no call of the old file has its
 // name) is none: there was no test to weaken.
 std::vector<WeakensFinding> BuildFindings(

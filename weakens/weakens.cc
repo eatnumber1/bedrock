@@ -45,6 +45,7 @@
 #include "weakens/weakens_rosters.h"
 #include "weakens/weakens_strict.h"
 #include "weakens/weakens_text.h"
+#include "weakens/weakens_vacuous.h"
 #include "weakens/weakens_waiver.h"
 
 namespace groundrules {
@@ -2378,6 +2379,41 @@ void DropPlantLines(const absl::flat_hash_set<int> &plant_lines,
   });
 }
 
+// Whether the first statement of the case that line `line` of the C++ text
+// `contents` declares is `GTEST_SKIP()`, under no condition and in itself.
+bool SkipsAtOnce(std::string_view contents, int line) {
+  size_t at = 0;
+  for (int before = 1; before < line; ++before) {
+    at = contents.find('\n', at) + 1;
+  }
+  bool inside = false;
+  constexpr std::string_view kSkip = "GTEST_SKIP()";
+  std::string first;  // the body's first tokens, up to the length of a skip
+  while (first.size() < kSkip.size() && at < contents.size()) {
+    size_t end = TokenEnd(contents, at, Lang::kCpp);
+    std::string_view token = contents.substr(at, end - at);
+    at = end;
+    if (absl::ascii_isspace(static_cast<unsigned char>(token.front())) ||
+        token.starts_with("//") || token.starts_with("/*")) {
+      continue;
+    }
+    if (inside) absl::StrAppend(&first, token);
+    inside = inside || token == "{";
+  }
+  return first == kSkip;
+}
+
+// Drops the deletions of the cases of the C++ file `file` that skipped before
+// they did anything: they checked nothing in any build.
+void DropCasesThatOnlySkipped(const FileDiff &file,
+                              std::vector<WeakensFinding> &findings) {
+  if (file.path.ends_with(".py") || LangOf(file.path) != Lang::kCpp) return;
+  std::erase_if(findings, [&](const WeakensFinding &finding) {
+    // Before the statements are added, each finding here is a deleted case.
+    return SkipsAtOnce(file.old_contents, finding.line);
+  });
+}
+
 // The findings of one file's diff: the test cases it deletes (not re-added
 // with the same identity in the commit) and the expected values it changes.
 // `plant_lines` are the old lines that moved plants explain (MovedPlantLines).
@@ -2417,6 +2453,8 @@ std::vector<WeakensFinding> FileFindings(
   }
   StatementVerdict statements =
       StatementsOf(file, reading, DeletedIdentities(findings), moves);
+  // Only now: the statements of a case dropped here are its own, and gone.
+  DropCasesThatOnlySkipped(file, findings);
   LeaveToStatements(statements, LangOf(file.path), hunks);
   LeaveOutDocstrings(file, hunks);
   findings.insert(findings.end(), statements.findings.begin(),
@@ -3011,6 +3049,29 @@ absl::StatusOr<absl::flat_hash_set<int>> MovedPlantLines(CommandRunner &runner,
   return PlantLines(file.old_contents, file.new_contents, proved);
 }
 
+// Appends the findings for the targets that a BUILD file of `files` leaves
+// out of a build (weakens_vacuous.h). `base` is the range's parent.
+absl::Status AddLeftOut(CommandRunner &runner, const Change &change,
+                        const std::string &base,
+                        const std::vector<FileDiff> &files,
+                        const absl::flat_hash_set<std::string> &macros,
+                        const WeakensConfig &config,
+                        std::vector<WeakensFinding> &findings) {
+  auto read = [&](ReadAt at, std::string_view path) {
+    std::string_view revision = change.after;
+    if (at == ReadAt::kRangeParent) revision = base;
+    if (at == ReadAt::kParent) revision = change.before;
+    return FileIfAt(runner, revision, path);
+  };
+  for (const FileDiff &file : files) {
+    if (!IsBuildFile(file.path) || file.old_contents.empty()) continue;
+    ASSIGN_OR_RETURN(std::vector<WeakensFinding> left_out,
+                     LeftOutFindings(file, macros, config, read));
+    absl::c_move(left_out, std::back_inserter(findings));
+  }
+  return absl::OkStatus();
+}
+
 // The judges that read the file `path`.
 std::vector<const FileJudge *absl_nonnull> JudgesOf(
     std::string_view path, absl::Span<const FileJudge *const> judges) {
@@ -3090,10 +3151,11 @@ std::vector<WeakensFinding> LoosenedFindings(const SortedFiles &files) {
 // test-source checks look at the test files only (IsTestFile): a reworded
 // string in production code is no changed expectation. `tip` is the slice's
 // last commit: the BUILD files that say which files a test builds are read
-// there.
+// there. `base` is the range's parent: a range lands as one commit.
 absl::StatusOr<std::vector<WeakensFinding>> ChangeFindings(
-    CommandRunner &runner, const Change &change, const std::string &tip,
-    const WeakensConfig &config, absl::Span<const FileJudge *const> judges) {
+    CommandRunner &runner, const Change &change, const std::string &base,
+    const std::string &tip, const WeakensConfig &config,
+    absl::Span<const FileJudge *const> judges) {
   ASSIGN_OR_RETURN(std::string diff, Capture(runner, change.diff));
   ASSIGN_OR_RETURN(std::vector<FileDiff> files, ParseWeakensDiff(diff));
   ASSIGN_OR_RETURN(SortedFiles sorted,
@@ -3119,6 +3181,8 @@ absl::StatusOr<std::vector<WeakensFinding>> ChangeFindings(
       BuiltSources(runner, tip, MoveTargets(tests, readings), config));
   std::vector<WeakensFinding> findings =
       Findings(tests, readings, built, macros, plant_lines, config);
+  RETURN_IF_ERROR(
+      AddLeftOut(runner, change, base, tests, macros, config, findings));
   NameCases(tests, findings);
   ASSIGN_OR_RETURN(
       std::vector<WeakensFinding> lost,
@@ -3690,9 +3754,9 @@ absl::Status JudgeAsOne(CommandRunner &runner, const Slice &slice,
                    .after = slice.last,
                    .diff = {"git", "diff-tree", "-p", "-U0", "--no-renames",
                             slice.before, slice.last}};
-  ASSIGN_OR_RETURN(
-      std::vector<WeakensFinding> findings,
-      ChangeFindings(runner, change, slice.last, config, options.judges));
+  ASSIGN_OR_RETURN(std::vector<WeakensFinding> findings,
+                   ChangeFindings(runner, change, slice.before, slice.last,
+                                  config, options.judges));
   if (!findings.empty()) {
     report.commits.push_back(
         JudgedCommit(slice.last, std::move(findings), message.text));
@@ -3718,8 +3782,8 @@ absl::Status JudgeEach(CommandRunner &runner, const Slice &slice,
                        const WeakensConfig &config, WeakensReport &report) {
   for (const std::string &id : slice.ids) {
     ASSIGN_OR_RETURN(std::vector<WeakensFinding> findings,
-                     ChangeFindings(runner, ChangeOf(id), slice.last, config,
-                                    options.judges));
+                     ChangeFindings(runner, ChangeOf(id), slice.before,
+                                    slice.last, config, options.judges));
     if (id != slice.ids.front()) {
       ASSIGN_OR_RETURN(findings,
                        DropAdded(runner, slice.before, std::move(findings)));
