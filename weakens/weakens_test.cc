@@ -16,6 +16,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -7804,6 +7805,357 @@ TEST(WeakensProject, AConfiguredListMayOnlyGrow) {
               HasSubstr("lost from a list that tests are made from: end"));
   EXPECT_THAT(lost(kProofConfig, one, two), Not(HasSubstr("lost from")));
   EXPECT_THAT(lost("# none\n", two, one), Not(HasSubstr("lost from")));
+}
+
+// ---- A plant whose texts follow moved code ---------------------------------
+
+// A BUILD file with one plant, after the statements `top`: `name`, `check`,
+// and the Starlark expressions of the text to find and of the one put there.
+struct PlantFile {
+  std::string top = {};
+  std::string name = R"("a_failed_stat")";
+  std::string check = R"("status == error")";
+  std::string find = R"("if (r == -1) return Fail(\"stat\");")";
+  std::string put = R"("if (r == -2) return Fail(\"stat\");")";
+  std::string more = {};  // more arguments of the proof
+  std::string list = "plants";
+};
+
+std::string PlantBuild(const PlantFile &plant) {
+  return absl::StrCat(plant.top, "proof(\n    name = \"t\",\n", plant.more,
+                      "    ", plant.list,
+                      " = [\n        (\n            ", plant.name,
+                      ",\n            ", plant.check, ",\n            ",
+                      plant.find, ",\n            ", plant.put,
+                      ",\n        ),\n    ],\n    src = \"x.cc\",\n)\n");
+}
+
+constexpr char kSource[] = "  if (r == -1) return Fail(\"stat\");\n";
+constexpr char kMoved[] = "  if (r == -1) v = Fail(\"stat\");\n";
+
+// A commit that changes the BUILD file and the file it plants.
+struct PlantChange {
+  PlantFile before;
+  PlantFile after = {
+      .find = R"("if (r == -1) v = Fail(\"stat\");")",
+      .put = R"("if (r == -2) v = Fail(\"stat\");")",
+  };
+  std::string source_before = kSource;
+  std::string source_after = kMoved;
+  // Another source the BUILD files name, the same at both commits.
+  std::string other = {};
+};
+
+// The scripted runner of `change`.
+ScriptedRunner PlantRunner(PlantChange change) {
+  if (!change.other.empty()) {
+    change.before.more += "    hdrs = [\"y.h\"],\n";
+    change.after.more += "    hdrs = [\"y.h\"],\n";
+  }
+  std::vector<FileEdit> edits = {Edit(
+      "p/BUILD.bazel", PlantBuild(change.before), PlantBuild(change.after))};
+  if (change.source_before != change.source_after) {
+    edits.push_back(Edit("p/x.cc", change.source_before, change.source_after));
+  }
+  ScriptedRunner runner = EditCommit(edits);
+  runner
+      .answers[absl::StrCat("git diff-tree -p -U0 --no-commit-id "
+                            "--no-renames --root ",
+                            kLast)] = Exit(0, WholeDiff(edits));
+  runner.answers[absl::StrCat("git ls-tree -r --name-only ", kLast)] =
+      Exit(0, "p/BUILD.bazel\np/x.cc\np/y.h\n");
+  runner.answers[ShowFile(true, "p/x.cc")] = Exit(0, change.source_before);
+  runner.answers[ShowFile(false, "p/x.cc")] = Exit(0, change.source_after);
+  runner.answers[ShowFile(true, "p/y.h")] = Exit(0, change.other);
+  runner.answers[ShowFile(false, "p/y.h")] = Exit(0, change.other);
+  return runner;
+}
+
+// The number of findings of `change`.
+absl::StatusOr<size_t> PlantFindings(PlantChange change) {
+  ScriptedRunner runner = PlantRunner(std::move(change));
+  ASSIGN_OR_RETURN(WeakensReport report, CheckWeakens(runner, MakeOptions()));
+  size_t findings = 0;
+  for (const WeakensCommit &commit : report.commits) {
+    findings += commit.findings.size();
+  }
+  return findings;
+}
+
+using NamedPlantChange = bedrock::NamedInput<PlantChange>;
+
+class WeakensPlantThatFollows
+    : public testing::TestWithParam<NamedPlantChange> {};
+
+// No proof, and none tried: CheckWeakens reads what git prints into
+// strings and maps of no bounded size.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensPlantThatFollows, IsNoFinding) {
+  EXPECT_THAT(PlantFindings(GetParam().input), IsOkAndHolds(0u));
+}
+
+// A text of two lines, joined by `+`.
+constexpr char kTwoLines[] =
+    R"("if (r != 0) {\n" +
+            "  return Fail(r);")";
+constexpr char kTwoLinesErrno[] =
+    R"("if (r != 0) {\n" +
+            "  return Fail(errno);")";
+constexpr char kTwoLinesMoved[] =
+    R"("if (r != 0) {\n" +
+            "  v = Fail(r);")";
+constexpr char kTwoLinesMovedErrno[] =
+    R"("if (r != 0) {\n" +
+            "  v = Fail(errno);")";
+
+// A constant that both texts share, and its value after the code moved.
+// The moved line's plant, changed by `change`.
+PlantChange MovedBut(absl::FunctionRef<void(PlantChange &)> change) {
+  PlantChange moved;
+  change(moved);
+  return moved;
+}
+
+constexpr char kBegin[] = "BEGIN = (\n    \"Begin(ctx, a);\\n\"\n)\n";
+constexpr char kBeginMoved[] = "BEGIN = (\n    \"Begin(ctx, b);\\n\"\n)\n";
+
+PlantChange SharedConstant() {
+  return {
+      .before = {.top = kBegin,
+                 .find = "BEGIN",
+                 .put = R"(BEGIN + "End();\n")"},
+      .after = {.top = kBeginMoved,
+                .find = "BEGIN",
+                .put = R"(BEGIN + "End();\n")"},
+      .source_before = "Begin(ctx, a);\n",
+      .source_after = "Begin(ctx, b);\n",
+  };
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensPlantThatFollows,
+    testing::Values(
+        NamedPlantChange{"TheLineItBreaks", {}},
+        NamedPlantChange{
+            "ATextOfTwoLines",
+            {.before = {.find = kTwoLines, .put = kTwoLinesErrno},
+             .after = {.find = kTwoLinesMoved, .put = kTwoLinesMovedErrno},
+             .source_before = "if (r != 0) {\n  return Fail(r);\n",
+             .source_after = "if (r != 0) {\n  v = Fail(r);\n"}},
+        // A rename beside the deleted call wraps it: the same tokens go.
+        NamedPlantChange{
+            "ADeletionThatIsWrapped",
+            {.before = {.find = R"("Tell(a, b);\n")", .put = R"("")"},
+             .after = {.find = R"("Tell(a,\n" +
+            "     b);\n")",
+                       .put = R"("")"},
+             .source_before = "Tell(a, b);\n",
+             .source_after = "Tell(a,\n     b);\n"}},
+        NamedPlantChange{"AConstantThatTwoTextsShare", SharedConstant()},
+        // A second proof of the file, whose plant stays as it is, and a
+        // comment of the BUILD file.
+        NamedPlantChange{"BesideAPlantThatStays", MovedBut([](PlantChange &c) {
+                           c.before.top = c.after.top = absl::StrCat(
+                               "# Two proofs.\n",
+                               PlantBuild({.find = R"("a")", .put = R"("b")"}));
+                         })},
+        NamedPlantChange{"BesideAPlantThatIsNotRead",
+                         MovedBut([](PlantChange &c) {
+                           c.before.top = c.after.top = PlantBuild(
+                               {.find = "NONE", .put = "NONE"});
+                         })},
+        NamedPlantChange{"BesideASourceWithoutTheText",
+                         MovedBut([](PlantChange &c) { c.other = "y\n"; })},
+        NamedPlantChange{"AConstantBesideAnotherProof", [] {
+                           PlantChange c = SharedConstant();
+                           std::string other =
+                               PlantBuild({.find = R"("a")", .put = R"("b")"});
+                           c.before.top += other;
+                           c.after.top += other;
+                           return c;
+                         }()},
+        // Brackets, escapes and a comment of the source.
+        NamedPlantChange{
+            "ATextInBracketsWithAComment",
+            {.before = {.find = R"(("// it's\n" + "\t_f(1);"))",
+                        .put = R"("// it's\n\t_f(2);")"},
+             .after = {.find = R"(("// it's\n" + "\t_g(1);"))",
+                       .put = R"("// it's\n\t_g(2);")"},
+             .source_before = "// it's\n\t_f(1);\n",
+             .source_after = "// it's\n\t_g(1);\n"}}),
+    bedrock::CaseName());
+
+class WeakensPlantThatChanges
+    : public testing::TestWithParam<NamedPlantChange> {};
+
+// No proof, and none tried: as WeakensPlantThatFollows.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WeakensPlantThatChanges, KeepsItsFinding) {
+  EXPECT_THAT(PlantFindings(GetParam().input), IsOkAndHolds(testing::Gt(0u)));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WeakensPlantThatChanges,
+    testing::Values(
+        NamedPlantChange{"AnotherBreak", MovedBut([](PlantChange &c) {
+                           c.after.put =
+                               R"("if (r == 0) v = Fail(\"stat\");")";
+                         })},
+        NamedPlantChange{"ABreakOfMoreTokens", MovedBut([](PlantChange &c) {
+                           c.after.put =
+                               R"("if (r == -2) v = Keep(\"stat\");")";
+                         })},
+        NamedPlantChange{"NoBreak", MovedBut([](PlantChange &c) {
+                           c.after.put = c.after.find;
+                         })},
+        NamedPlantChange{
+            "TheSameChangeAtAnotherPlace",
+            {.before = {.find = R"("a == 1 && b == 1")",
+                        .put = R"("a == 2 && b == 1")"},
+             .after = {.find = R"("x == 1 && y == 1")",
+                       .put = R"("x == 1 && y == 2")"},
+             .source_before = "a == 1 && b == 1\n",
+             .source_after = "x == 1 && y == 1\n"}},
+        NamedPlantChange{"AnotherCheck", MovedBut([](PlantChange &c) {
+                           c.after.check = R"("status == other")";
+                         })},
+        NamedPlantChange{"ARenamedPlant", MovedBut([](PlantChange &c) {
+                           c.after.name = R"("another")";
+                         })},
+        NamedPlantChange{"ANameThatIsNotResolved",
+                         MovedBut([](PlantChange &c) {
+                           c.after.find = R"(PREFIX + "v = Fail(\"stat\");")";
+                         })},
+        NamedPlantChange{"ATupleThatIsNoPlant", MovedBut([](PlantChange &c) {
+                           c.before.list = c.after.list = "cases";
+                         })},
+        NamedPlantChange{"ASourceThatIsAsItWas", MovedBut([](PlantChange &c) {
+                           c.source_after = c.source_before =
+                               absl::StrCat(kSource, kMoved);
+                         })},
+        NamedPlantChange{"AnOldTextThatStillStands",
+                         MovedBut([](PlantChange &c) {
+                           c.source_after = absl::StrCat(kSource, kMoved);
+                         })},
+        NamedPlantChange{"ANewTextThatStoodBefore",
+                         MovedBut([](PlantChange &c) {
+                           c.source_before = absl::StrCat(kSource, kMoved);
+                         })},
+        NamedPlantChange{"ASecondSourceThatHasTheText",
+                         MovedBut([](PlantChange &c) { c.other = kSource; })},
+        NamedPlantChange{"AnotherTextPutAtTheSamePlace",
+                         MovedBut([](PlantChange &c) {
+                           c.after.find = c.before.find;
+                           c.after.put =
+                               R"("if (r == 0) return Fail(\"stat\");")";
+                           c.source_after = kSource;
+                         })},
+        NamedPlantChange{"ACheckThatIsNotResolved",
+                         MovedBut([](PlantChange &c) {
+                           c.before.check = c.after.check = "CHECK";
+                         })},
+        NamedPlantChange{"AnEmptyTextToFind", MovedBut([](PlantChange &c) {
+                           c.after.find = R"("")";
+                         })},
+        NamedPlantChange{"TwoLiteralsWithNoPlus", MovedBut([](PlantChange &c) {
+                           c.after.find = R"("if (r == -1) " "v")";
+                         })},
+        NamedPlantChange{"APlusWithNothingAfter", MovedBut([](PlantChange &c) {
+                           c.before.top = c.after.top = "P = \"v\" +\n";
+                           c.before.find = c.after.find = "P";
+                           c.after.put = R"("v")";
+                         })},
+        NamedPlantChange{"ABracketThatNeverCloses",
+                         MovedBut([](PlantChange &c) {
+                           c.after.put = R"(((("v")";
+                         })},
+        NamedPlantChange{"AConstantOfItself", MovedBut([](PlantChange &c) {
+                           c.before.top = c.after.top = "PREFIX = PREFIX\n";
+                           c.before.find = c.after.find = "PREFIX";
+                           c.after.put = R"("v")";
+                         })},
+        NamedPlantChange{"AStatementThatWasTwice",
+                         MovedBut([](PlantChange &c) {
+                           c.before.top = PlantBuild({});
+                         })},
+        NamedPlantChange{"AnOldTextThatNeverStood",
+                         MovedBut([](PlantChange &c) {
+                           c.source_before = "other\n";
+                         })},
+        NamedPlantChange{"ANewTextThatStandsTwice",
+                         MovedBut([](PlantChange &c) {
+                           c.source_after = absl::StrCat(kMoved, kMoved);
+                         })},
+        NamedPlantChange{"ANameThatIsNowAnother", MovedBut([](PlantChange &c) {
+                           c.before.top = "N = \"one\"\n";
+                           c.after.top = "N = \"two\"\n";
+                           c.before.name = c.after.name = "N";
+                         })},
+        NamedPlantChange{"ACheckThatIsNowAnother",
+                         MovedBut([](PlantChange &c) {
+                           c.before.top = "C = \"one\"\n";
+                           c.after.top = "C = \"two\"\n";
+                           c.before.check = c.after.check = "C";
+                         })},
+        NamedPlantChange{"AnUnresolvedName", MovedBut([](PlantChange &c) {
+                           c.before.name = c.after.name = "NAME";
+                         })},
+        NamedPlantChange{"NoBreakOnEitherSide", MovedBut([](PlantChange &c) {
+                           c.before.put = c.before.find;
+                           c.after.put = c.after.find;
+                         })},
+        NamedPlantChange{"AnEscapeThatIsNotRead",
+                         MovedBut([](PlantChange &c) {
+                           c.after.put = R"("\x")";
+                         })},
+        NamedPlantChange{"ARenamedConstant", [] {
+                           PlantChange c = SharedConstant();
+                           c.after = {
+                               .top = "START = (\n    \"Begin(ctx, b);\\n\"\n)\n",
+                               .find = "START",
+                               .put = R"(START + "End();\n")"};
+                           return c;
+                         }()},
+        NamedPlantChange{"AConstantThatIsNowAlsoExpected", [] {
+                           PlantChange c = SharedConstant();
+                           absl::StrAppend(&c.after.top, "X = [BEGIN]\n");
+                           return c;
+                         }()},
+        NamedPlantChange{"AConstantThatIsAlsoExpected", [] {
+                           PlantChange c = SharedConstant();
+                           c.before.more = c.after.more =
+                               "    sometimes = [BEGIN],\n";
+                           return c;
+                         }()}),
+    bedrock::CaseName());
+
+// No proof, and none tried: as WeakensPlantThatFollows.
+TEST(WeakensPlant, AnExpectedValueBesideItKeepsItsFinding) {
+  EXPECT_THAT(PlantFindings(MovedBut([](PlantChange &c) {
+                c.before.top = "EXPECTED = [\n    \"r == 1\",\n]\n";
+                c.after.top = "EXPECTED = [\n    \"r == 2\",\n]\n";
+              })),
+              IsOkAndHolds(1u));
+}
+
+// No proof, and none tried: as WeakensPlantThatFollows.
+TEST(WeakensPlant, ASourceThatGitCannotGiveIsAnError) {
+  // A source that the commit does not change, so that only the plants read it.
+  PlantChange change;
+  change.source_after = change.source_before;
+  for (const std::string &command :
+       {ShowFile(true, "p/x.cc"), ShowFile(false, "p/x.cc")}) {
+    ScriptedRunner runner = PlantRunner(change);
+    runner.answers[command] = Exit(1, "boom");
+    EXPECT_THAT(CheckWeakens(runner, MakeOptions()), Not(IsOk())) << command;
+  }
+  // The tree, listed for the plants before it is for the macros.
+  ScriptedRunner runner = PlantRunner(change);
+  runner.answers[absl::StrCat("git ls-tree -r --name-only ", kLast)] =
+      Exit(1, "boom");
+  EXPECT_THAT(CheckWeakens(runner, MakeOptions()), Not(IsOk()));
 }
 
 // ---- A range that lands as one commit --------------------------------------
