@@ -121,6 +121,20 @@ bool ParseEntry(std::string_view kind, const std::string &name, Words rest,
   return true;
 }
 
+// What is followed into, by all or only by some.
+bool ParseInline(std::string_view kind, const std::string &name, Words rest,
+                 Spec &spec) {
+  if (kind != "inline") return false;
+  if (rest.empty()) {
+    spec.inlined[name] = {};
+    return true;
+  }
+  if (rest.size() == 1 || rest[0] != "in") return false;
+  Words callers = rest.subspan(1);
+  spec.inlined[name].insert(callers.begin(), callers.end());
+  return true;
+}
+
 // What a call takes for granted, or what is taken for granted after it.
 bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
                   Spec &spec) {
@@ -138,24 +152,30 @@ bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
   return true;
 }
 
+absl::Status ParseChanges(const std::string &name, Words rest, Spec &spec) {
+  // Two lines would each say that it changes no more than its own.
+  auto [found, is_new] = spec.changes_only.try_emplace(name);
+  if (!is_new) {
+    return InvalidArgumentErrorBuilder() << "two lines `changes_only " << name;
+  }
+  for (const std::string &word : rest) {
+    ASSIGN_OR_RETURN(size_t parameter, Number(word));
+    found->second.insert(parameter);
+  }
+  return absl::OkStatus();
+}
+
 // `rest` is what follows the first two words, `kind` and `name`.
 absl::Status ParseLine(std::string_view kind, const std::string &name,
                        Words rest, Spec &spec) {
   if (ParseEntry(kind, name, rest, spec) ||
+      ParseInline(kind, name, rest, spec) ||
       ParsePromise(kind, name, rest, spec)) {
     return absl::OkStatus();
   }
+  if (kind == "changes_only") return ParseChanges(name, rest, spec);
   if (kind == "renamed" && rest.size() == 1) {
     spec.old_names[rest[0]] = name;
-    return absl::OkStatus();
-  }
-  if (kind == "inline" && rest.empty()) {
-    spec.inlined[name] = {};
-    return absl::OkStatus();
-  }
-  if (kind == "inline" && rest.size() > 1 && rest[0] == "in") {
-    Words callers = rest.subspan(1);
-    spec.inlined[name].insert(callers.begin(), callers.end());
     return absl::OkStatus();
   }
   if (kind == "field" && !rest.empty()) {
@@ -234,7 +254,8 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text) {
   std::vector<std::pair<std::string_view, bool>> kinds = {
       {"true", !spec.proved.empty()},
       {"trusted", !spec.trusted.empty()},
-      {"keeps_none", !spec.keeps_none.empty()}};
+      {"keeps_none", !spec.keeps_none.empty()},
+      {"changes_only", !spec.changes_only.empty()}};
   for (auto [kind, is_there] : kinds) {
     if (is_there) {
       return InvalidArgumentErrorBuilder()
