@@ -4,15 +4,23 @@
 //   report_main same REPORT          of equivalence_main
 //   report_main mutants REPORT NAME...   of mutants_main, where the changes
 //                                    NAME, and no others, are not found
+//   report_main disproved REPORT CLAIM CHECK   of equivalence_main, where CLAIM
+//                                    fails, and nothing else, and the solver
+//                                    has a case in which it fails by CHECK, a
+//                                    part of what the report says of it
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/span_of.h"
@@ -27,6 +35,9 @@ constexpr size_t kReport = 2;
 // source: the same line.
 constexpr size_t kNames = 3;
 constexpr std::string_view kNotFound = "not found: ";
+constexpr std::string_view kNotProven = "not proven ";
+// What check.cc writes behind a failure that it knows no case of.
+constexpr std::string_view kNoAnswer = "(the solver has no answer)";
 
 // Whether the lines name just what `expected` has, and one change was found.
 bool IsExpected(std::string_view report,
@@ -43,13 +54,42 @@ bool IsExpected(std::string_view report,
          !report.starts_with("found 0 ");
 }
 
+// Whether `claim` alone is not proven, and because of `check`, with an answer
+// of the solver: that it came to a limit is no disproof. What the prover does
+// not follow has another text than `check`.
+bool IsDisproved(std::string_view report, std::string_view claim,
+                 std::string_view check) {
+  std::string head = absl::StrCat(kNotProven, claim, ":");
+  std::string place = absl::StrCat("  ", claim, "/");
+  bool has_case = false;
+  for (std::string_view line : absl::StrSplit(report, '\n')) {
+    if (line.starts_with(kNotProven) && !line.starts_with(head)) return false;
+    has_case |= line.starts_with(place) && !line.ends_with(kNoAnswer) &&
+                absl::StrContains(line, check);
+  }
+  return has_case && report.starts_with("not proven\n");
+}
+
+// Whether the report is as `kind` and `names` say, or none if they say nothing.
+std::optional<bool> IsRight(std::string_view kind, std::string_view report,
+                            std::vector<std::string_view> names) {
+  if (kind == "same") return names.empty() && report.starts_with("same\n");
+  if (kind == "mutants") return IsExpected(report, std::move(names));
+  if (kind == "disproved" && names.size() == 2) {
+    return IsDisproved(report, names[0], names[1]);
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   std::span<char *absl_nonnull> arguments =
       bedrock::SpanOf(argv, static_cast<size_t>(argc));
+  constexpr std::string_view kUsage =
+      "usage: report_main same|mutants|disproved REPORT [NAME...]\n";
   if (arguments.size() < kNames) {
-    absl::PrintF("usage: report_main same|mutants REPORT [NAME...]\n");
+    absl::PrintF("%s", kUsage);
     return 1;
   }
   absl::StatusOr<std::string> report =
@@ -60,9 +100,12 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   }
   absl::PrintF("%s", *report);
   std::span<char *absl_nonnull> names = arguments.subspan(kNames);
-  bool is_right = std::string_view(arguments[kKind]) == "same"
-                      ? names.empty() && report->starts_with("same\n")
-                      : IsExpected(*report, {names.begin(), names.end()});
-  if (!is_right) absl::PrintF("This is not as the test says.\n");
-  return is_right ? 0 : 1;
+  std::optional<bool> is_right =
+      IsRight(arguments[kKind], *report, {names.begin(), names.end()});
+  if (!is_right.has_value()) {
+    absl::PrintF("%s", kUsage);
+    return 1;
+  }
+  if (!*is_right) absl::PrintF("This is not as the test says.\n");
+  return *is_right ? 0 : 1;
 }

@@ -246,6 +246,11 @@ The last point is what `mutants_test` is for. It makes small wrong changes of
 the new version, such as `<` for `<=` or a store less, and each has to be found.
 `property_mutants_test` does so for a property, in any function that its proof
 comes to.
+`property_plants` takes mistakes that someone wrote, each for one claim, and
+asks for more than that it is not proven: the solver must have a case in which
+that claim fails, by what the mistake is said to break.
+`//bedrock/dirents_proof` has an example. One of the mistakes should be in the
+claim itself, such that only a way that comes to its end shows it.
 A change that does nothing is named in the test, and whoever adds it says why.
 `term_test` compares what this program simplifies with plain arithmetic and with
 Z3.

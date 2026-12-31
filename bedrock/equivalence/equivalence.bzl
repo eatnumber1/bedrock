@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Whether two versions of a library do the same (README.md)."""
 
-load("//bedrock/proof:bitcode.bzl", "bitcode")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load("//bedrock/proof:crux.bzl", "TARGETS", "Z3")
+load("//bedrock/proof:proved_test.bzl", "planted_copy")
 load("//tools:remote_cpus.bzl", "remote_cpus")
 load("//tools:run_program.bzl", "run_program")
 
@@ -22,7 +24,7 @@ _FLAGS = [
 ]
 
 # chosen: what mutants_main and equivalence_main start, and what they need for
-# zlib, twice.
+# zlib, twice. The proof of one function has one thread.
 _THREADS = 4
 _MEMORY_MB = 8000
 
@@ -61,19 +63,19 @@ def program_text(name, dep, flags = [], assembly = []):
         tools = [_label("@llvm_release//:llvm-dis")],
     )
 
-def _run(name, program, programs, spec, arguments):
+def _run(name, program, programs, spec, arguments, options = [], threads = _THREADS):
     run_program(
         name = name,
         testonly = True,
         srcs = programs + [spec],
         outs = [name + ".txt"],
-        arguments = [
+        arguments = options + [
             "$(execpath %s)" % Z3,
         ] + [
             "$(execpath %s)" % file
             for file in programs + [spec]
         ] + arguments + ["$(execpath :%s.txt)" % name],
-        exec_properties = remote_cpus(_THREADS, _MEMORY_MB),
+        exec_properties = remote_cpus(threads, _MEMORY_MB),
         program = program,
         target_compatible_with = TARGETS,
         tools = [Z3, _label("@z3_prebuilt//:all")],
@@ -106,23 +108,30 @@ _report_test = rule(
     },
 )
 
-def _proof(name, programs, spec):
+def _judge(name, kind, names):
+    _report_test(
+        name = name,
+        size = "small",
+        timeout = "short",
+        # Bazel splits what has no quotes at its spaces.
+        args = [kind, "$(rootpath :%s_report.txt)" % name] +
+               ["'%s'" % named for named in names],
+        data = [":%s_report.txt" % name],
+        tags = ["slow-build"],
+        target_compatible_with = TARGETS,
+    )
+
+def _proof(name, programs, spec, only = None, judge = "same", names = []):
     _run(
         name + "_report",
         _label("//bedrock/equivalence:equivalence_main"),
         programs,
         spec,
         [],
+        ["--only=" + only] if only else [],
+        1 if only else _THREADS,
     )
-    _report_test(
-        name = name,
-        size = "small",
-        timeout = "short",
-        args = ["same", "$(rootpath :%s_report.txt)" % name],
-        data = [":%s_report.txt" % name],
-        tags = ["slow-build"],
-        target_compatible_with = TARGETS,
-    )
+    _judge(name, judge, names)
 
 def equivalence_test(name, before, now, spec):
     """Passes if the two program_texts are proven to do the same by `spec`.
@@ -131,12 +140,53 @@ def equivalence_test(name, before, now, spec):
     """
     _proof(name, [before, now], spec)
 
-def property_test(name, program, spec):
+def property_test(name, program, spec, claim = None):
     """Passes if what `spec` says is always true of a program_text is proven so.
 
     The report is NAME_report.txt. It also has what the proof takes for granted.
+    With `claim`, a function of a `true` line, only that one is proven: a test for
+    each has their proofs run on several machines.
     """
-    _proof(name, [program], spec)
+    _proof(name, [program], spec, only = claim)
+
+def property_plants(name, source, spec, claim, plants, deps):
+    """Tests that `claim`, a function that a property_test proves, can fail.
+
+    For each of `plants` (`planted` of //bedrock/proof:proved_test.bzl), a
+    mistake in a header that `source` includes, or in `source` itself, there is
+    NAME_plant_X_canary_test. It passes if `claim` is then disproved: the solver
+    has a case in which it fails by `check`, a part of the line that the report
+    has of that. That the solver came to a limit does not pass, nor that the
+    prover does not follow something, or that something else fails.
+
+    `source` is the only file of the program, and `deps` are its deps.
+    """
+    if not plants:
+        fail("%s: no `plants`: nothing says that a claim can fail" % name)
+    for plant in plants:
+        run = "%s_plant_%s" % (name, plant.name)
+        copy = planted_copy(run, plant, source)
+        if copy.last:
+            fail("%s: only a header, or the program itself" % run)
+        cc_library(
+            name = run + "_planted",
+            srcs = [copy.source],
+            tags = NOT_BUILT_NATIVELY,
+            target_compatible_with = TARGETS,
+            deps = deps + copy.deps,
+        )
+        program_text(
+            name = run + "_text",
+            dep = ":" + run + "_planted",
+        )
+        _proof(
+            run + "_canary_test",
+            [":" + run + "_text.ll"],
+            spec,
+            only = claim,
+            judge = "disproved",
+            names = [claim, plant.check],
+        )
 
 def mutants_test(name, before, now, spec, function, each = 1, not_found = []):
     """Passes if small wrong changes of the new `function` are not proven.
@@ -162,16 +212,4 @@ def _mutants(name, programs, spec, function, each, not_found):
         spec,
         [function, str(each)],
     )
-    _report_test(
-        name = name,
-        size = "small",
-        timeout = "short",
-        args = ["mutants", "$(rootpath :%s_report.txt)" % name] + [
-            # Bazel splits what has no quotes at its spaces.
-            "'%s'" % change
-            for change in not_found
-        ],
-        data = [":%s_report.txt" % name],
-        tags = ["slow-build"],
-        target_compatible_with = TARGETS,
-    )
+    _judge(name, "mutants", not_found)
