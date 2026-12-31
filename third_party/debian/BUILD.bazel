@@ -3,6 +3,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:exec_properties_test.bzl", "exec_properties_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:unsanitized.bzl", "unsanitized")
 load("//tools:no_host_shell_test.bzl", "no_host_shell_test")
 load("//tools:run_program.bzl", "run_program")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -375,6 +376,14 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
+)
+
+# What every wrapper of a tree runs as: the wrappers run beside a guest on the
+# host, so without ThreadSanitizer in their build (test/qemu/unsanitized.bzl).
+unsanitized(
+    name = "debian_exec_of_a_wrapper",
+    files = ":debian_exec",
+    visibility = ["//visibility:public"],
 )
 
 # A debian_shell that asks for something itself.

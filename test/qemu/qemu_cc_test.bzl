@@ -82,6 +82,7 @@ load(
     "virtio_devices",
 )
 load("//test/qemu:unit_initramfs.bzl", "unit_initramfs")
+load("//test/qemu:unsanitized.bzl", "unsanitized")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 
 # Keep the full ASan quarantine and budget its resident shadow, not the huge
@@ -536,10 +537,17 @@ def qemu_cc_test(
 
     # The flight recorder's channel check (S1.1): a host binary run_qemu
     # calls twice, for the QEMU arguments and for the check after QEMU exits.
-    flight_data = [flight_check] if flight_check else []
+    flight_data = []
     flight_args = []
     if flight_check:
-        flight_location = "$(location " + flight_check + ")"
+        # It runs beside the guest (unsanitized.bzl).
+        unsanitized(
+            name = name + "_flight_check",
+            testonly = 1,
+            files = flight_check,
+        )
+        flight_data = [":" + name + "_flight_check"]
+        flight_location = "$(location " + flight_data[0] + ")"
         flight_args = ["--flight-check", flight_location]
     if flight_recorder:
         flight_args = flight_args + [
