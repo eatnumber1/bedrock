@@ -8,6 +8,7 @@
 #ifndef GROUNDRULES_WEAKENS_WEAKENS_ROSTERS_H_
 #define GROUNDRULES_WEAKENS_WEAKENS_ROSTERS_H_
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +18,26 @@
 #include "weakens/weakens.h"
 
 namespace groundrules {
+
+// A token of a BUILD or .bzl file: a string, a name, a number or one
+// character. Comments and whitespace are none.
+struct Token {
+  std::string_view text;
+  int line = 0;
+  size_t column = 0;   // from the left margin, 0
+  size_t partner = 0;  // for an opening bracket: its closer's index
+};
+
+bool IsString(const Token &token);
+bool IsName(const Token &token);
+bool Opens(const Token &token);
+bool Closes(const Token &token);
+
+// The words of the string `token`, without its quotes.
+std::string_view WordsOf(const Token &token);
+
+// The tokens of `text`, which they point into.
+std::vector<Token> TokensOf(std::string_view text);
 
 // What a file is read with.
 struct RosterRules {

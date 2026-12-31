@@ -74,6 +74,41 @@ called function or macro wraps is not read. A macro whose body calls
 nothing and holds no assertion (`#define kLimit 5`) is not judged;
 nothing in this check judges a constant redefined.
 
+**A test left out of a build** (russ, 2026-12-31: "It's not a
+weakening if the test is vacuous. Please make the weakening check
+understand that."). An added or changed `target_compatible_with` or
+`exec_compatible_with` of a test target of a BUILD.bazel file is judged
+by what it newly leaves the target out of. Read are lists, `select`s,
+`+`, and the names of constants, of the same file or loaded from one of
+the repository. A `select` key whose value is
+`@platforms//:incompatible` names a build, when every other value, the
+default among them, leaves nothing out. Everything else stands for
+itself, so that a name that cannot be read is a finding where it is
+added.
+
+The test is vacuous in a build when it checks nothing there, and only
+the BUILD file shows it: the target's `deps`, as a plain string of a
+list, named at the range's parent a library that the project's
+weakens.conf ties to the build (`vacuous | LABEL | SETTING | WHY`).
+Then leaving it out of that build is no finding. A range lands as one
+commit, so a dependency that the range itself adds does not count.
+`//bedrock/testonly:checks_nothing_under_tsan` is such a library: in the
+ThreadSanitizer build gtest runs no suite of a program that links it.
+
+A deleted test case of a C++ file whose first statement is
+`GTEST_SKIP()`, under no condition and in the case itself, checked
+nothing in any build: its deletion is no finding.
+
+Adding the `vacuous` dependency is itself no finding, as an added
+`GTEST_SKIP()` is none: the reviewer reads it, and asks whether the test
+checked anything in that build before. The check does not ask that: the
+library stops gtest's suites only (not a program without gtest, a check
+in `main`, a script that runs the program), and the config line's word
+is taken for it. Not seen are a constant of a .bzl file that comes to
+leave out more while no attribute of a test changes, a compatibility
+that a macro of a .bzl file gives, and a renamed target, which is a new
+one.
+
 Known limits, said plainly: a row moved from one loop's table to
 another's in the same function is free (rows are keyed by function
 only); a macro redefined weaker for the tests after it (`#undef` and a

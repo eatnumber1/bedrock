@@ -50,6 +50,9 @@ bedrock/syscalls_process.cc | #pragma clang diagnostic pop | one definition | th
 bedrock/syscalls_process.h | #pragma clang diagnostic push | one declaration | the wrapper has the name of libc's _Exit
 bedrock/syscalls_process.h | #pragma clang diagnostic ignored "-Wreserved-identifier" | one declaration | the wrapper has the name of libc's _Exit
 bedrock/syscalls_process.h | #pragma clang diagnostic pop | one declaration | the wrapper has the name of libc's _Exit
+bedrock/testonly/checks_nothing_environment.cc | #pragma clang diagnostic push | one declaration | the Environment is installed before main, as wrapper_calls is
+bedrock/testonly/checks_nothing_environment.cc | #pragma clang diagnostic ignored "-Wglobal-constructors" | one declaration | the Environment is installed before main, as wrapper_calls is
+bedrock/testonly/checks_nothing_environment.cc | #pragma clang diagnostic pop | one declaration | the Environment is installed before main, as wrapper_calls is
 bedrock/testonly/own_filter.cc | #pragma clang diagnostic push | one declaration | the Environment is installed before main, as wrapper_calls is
 bedrock/testonly/own_filter.cc | #pragma clang diagnostic ignored "-Wglobal-constructors" | one declaration | the Environment is installed before main, as wrapper_calls is
 bedrock/testonly/own_filter.cc | #pragma clang diagnostic pop | one declaration | the Environment is installed before main, as wrapper_calls is
