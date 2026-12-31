@@ -172,7 +172,7 @@ debian_tool = rule(
             doc = "The debian_tree.",
         ),
         "_exec": attr.label(
-            default = "//third_party/debian:debian_exec",
+            default = "//third_party/debian:debian_exec_of_a_wrapper",
             executable = True,
             cfg = "target",
         ),
