@@ -614,7 +614,9 @@ with a test that needs something, such as a kernel, which a program with the
 changed code builds: that would be built again. Before the program
 refuses a case, it tries what did not fit in one build too, in up to three more.
 It does not judge the new cases of a file that has lost as many: they are likely
-the old ones renamed or merged.
+the old ones renamed or merged. A new case that a `Catches` line names and that
+does not pass is not judged either: the program names these last, with their
+number, and does not refuse them.
 
 A new case is also compared with the proofs of the same code (`proof` in
 `bedrock/proof/proved_test.bzl`): one that finds every mistake that the case

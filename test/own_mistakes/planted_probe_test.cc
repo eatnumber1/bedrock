@@ -94,6 +94,13 @@ TEST(PlantedProbeTest, OneThatWorksForLongMayNotFillTheKernelsMemory) {
   EXPECT_EQ(OutputOfHungryProbe("with_little", last_of_list), "");
   // Until its time is up.
   EXPECT_EQ(OutputOfHungryProbe("with_much", NoMistake()), "goes on\n");
+  // Nor may it fill the host's: the limit of a guest's test is not the
+  // limit here (planted_threads_test).
+  absl::StatusOr<ProgramRun> threads =
+      RunProbe({"planted_threads_probe"}, NoMistake());
+  ASSERT_THAT(threads, ::absl_testing::IsOk());
+  EXPECT_EQ(WEXITSTATUS(threads->wait_status), 1);
+  EXPECT_THAT(threads->output, ::testing::HasSubstr("pthread_create("));
 }
 
 TEST(PlantedProbeTest, AProgramThatItStartsMayWorkForASecond) {
