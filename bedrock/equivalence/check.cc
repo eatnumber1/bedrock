@@ -677,7 +677,10 @@ bool FunctionCheck::IsSeenToHold(const Path &path, TermRef goal) {
 
 absl::StatusOr<bool> FunctionCheck::HoldsAsSums(const Path &path,
                                                 TermRef goal) {
-  if (!HasSum(goal)) return false;
+  // That nothing comes here is seen by the sums of the facts alone.
+  if (!(IsFalse(goal) ? absl::c_any_of(path.facts, HasSum) : HasSum(goal))) {
+    return false;
+  }
   ASSIGN_OR_RETURN(Answer answer, solver_.Ask(QuestionOfSums(path.facts, goal),
                                               Effort::kShort));
   return answer == Answer::kHolds;

@@ -1334,7 +1334,8 @@ TEST(PropertyTest, FactsOnOtherThingsKeepNothingFromAProof) {
 // Records of a buffer, each of which begins where the one before ends. The
 // solver looks for long, bit by bit, whether the last one ends in it.
 TEST(PropertyTest, WhereSeveralLengthsEndIsFoundByTheirSum) {
-  auto claims = [](std::string_view most) {
+  auto claims = [](std::string_view most,
+                   std::string_view end = "  ret i1 %is\n") {
     std::string lengths;
     std::string body =
         "  %in = icmp ule i64 %at0, 1048576\n"
@@ -1351,7 +1352,7 @@ TEST(PropertyTest, WhereSeveralLengthsEndIsFoundByTheirSum) {
     }
     return absl::StrCat("define i1 @f(i64 %at0", lengths, ") {\nentry:\n", body,
                         "next", kRecords, ":\n  %is = icmp ule i64 %at",
-                        kRecords, ", ", most, "\n  ret i1 %is\n}\n");
+                        kRecords, ", ", most, "\n", end, "}\n");
   };
   ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
   Solver solver(Z3_PATH, /*steps_of_long=*/1);
@@ -1359,6 +1360,18 @@ TEST(PropertyTest, WhereSeveralLengthsEndIsFoundByTheirSum) {
                        Prove(claims("1048576"), spec, solver, {}));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   ASSERT_OK_AND_ASSIGN(report, Prove(claims("1048575"), spec, solver, {}));
+  EXPECT_THAT(FailuresOf(report), AllOf(HasSubstr("the results differ"),
+                                        Not(HasSubstr("no answer"))));
+  // Here it has to see that nothing goes the way to false.
+  constexpr std::string_view kNever =
+      "  br i1 %is, label %none, label %never\nnever:\n  ret i1 false\n";
+  ASSERT_OK_AND_ASSIGN(report,
+                       Prove(claims("1048576", kNever), spec, solver, {}));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  // Whether something does is asked for long.
+  Solver patient(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(report,
+                       Prove(claims("1048575", kNever), spec, patient, {}));
   EXPECT_THAT(FailuresOf(report), AllOf(HasSubstr("the results differ"),
                                         Not(HasSubstr("no answer"))));
 }
