@@ -93,6 +93,14 @@ unsanitized(
     files = ":init",
 )
 
+# The same for the first process of a UML guest, which mounts /proc itself.
+unsanitized(
+    name = "copied_uml_guest",
+    testonly = 1,
+    files = ":uml_guest",
+    visibility = ["//visibility:public"],
+)
+
 # The programs of ours that run beside a guest on the host, as its test uses
 # them: without ThreadSanitizer in its build (unsanitized.bzl). About one
 # executor of BuildBuddy in 40 randomizes addresses more than it can bear, and a
@@ -5705,7 +5713,7 @@ cc_test(
 
 # The guest side: /init and /bin/reboot of the UML guest, over the QEMU
 # initramfs (uml_guest.cc). Static, as the guest's other programs, except in
-# the ASan and UBSan builds (a `_uml` target with uml_sanitizers runs there):
+# the sanitizer builds (a `_uml` target with uml_sanitizers runs there):
 # glibc cannot be fully statically linked with ASan or UBSan, so it is linked
 # dynamically and the sanitizer initramfs carries its loader and libraries.
 # In a coverage build too, for the time-travel `_uml` targets.
@@ -5741,7 +5749,7 @@ cc_binary(
 
 # The watchdogs wait for their limits (274 s and 170 s respectively).
 # Run every case in one boot under the external clock. Keep the sharded
-# QEMU guests for the other kernels and for MSan and TSan (buildbuddy.yaml).
+# QEMU guests for the other kernels.
 [qemu_cc_test(
     name = "pressure_probe_test" + ("_tt" if travel else ""),
     size = "small",
