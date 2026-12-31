@@ -3,7 +3,8 @@
 //
 // Prints a line for each cookie file of a session of the Claude Console: the
 // promotional credit that is left of what was granted, when it expires (UTC)
-// and the purchased balance. A file has either the value of a request's Cookie
+// and the purchased balance, or that no promotional credit is left, and by how
+// much a balance below zero is overdrawn. A file has either the value of a request's Cookie
 // header or a Netscape cookies.txt, and no bits for others (mode 600). Several
 // files are read one after another, and one that fails does not stop the
 // others. Exit status 0: all were read. 2: a session among them has expired.
@@ -177,9 +178,9 @@ std::optional<Failure> Read(const std::string &path, std::string_view curl,
   return std::nullopt;
 }
 
-std::string Dollars(int64_t cents) {
+std::string Dollars(uint64_t cents) {
   // Cents in a dollar, by its name.
-  constexpr int64_t kCentsInADollar = 100;
+  constexpr uint64_t kCentsInADollar = 100;
   return absl::StrFormat("$%d.%02d", cents / kCentsInADollar,
                          cents % kCentsInADollar);
 }
@@ -202,10 +203,20 @@ int Report(std::string_view name, const std::string &path,
     return failure->problem == CreditProblem::kSessionExpired ? kExpired
                                                               : kFailed;
   }
-  absl::PrintF("%s: %s left of %s promotional, expires %s; purchased %s\n",
-               name, Dollars(result.reading.left),
-               Dollars(result.reading.granted), result.expires_at,
-               Dollars(result.reading.purchased));
+  const bedrock::Reading &reading = result.reading;
+  // MakeReading gives no amount below zero but the balance, whose size is
+  // `overdrawn`.
+  std::string promotional = "no promotional credit left";
+  if (reading.first.has_value()) {
+    promotional = absl::StrFormat(
+        "%s left of %s promotional, expires %s", Dollars(static_cast<uint64_t>(reading.left)),
+        Dollars(static_cast<uint64_t>(reading.granted)), result.expires_at);
+  }
+  std::string balance =
+      reading.overdrawn == 0
+          ? absl::StrCat("purchased ", Dollars(static_cast<uint64_t>(reading.purchased)))
+          : absl::StrCat("overdrawn by ", Dollars(reading.overdrawn));
+  absl::PrintF("%s: %s; %s\n", name, promotional, balance);
   return kAllRead;
 }
 

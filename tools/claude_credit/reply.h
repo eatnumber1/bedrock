@@ -14,11 +14,13 @@ namespace bedrock {
 
 struct ReplyReading {
   Reading reading;
-  std::string expires_at;  // of what is left, without a problem
+  // Of what is left, without a problem; empty if there is no tranche.
+  std::string expires_at;
 };
 
 // The reading of the reply `body`: of its `promo_tranches`, the credit that
 // expires, and its `amount_without_scoped_credits`, the purchased balance.
+// The list may be empty and the balance negative (MakeReading).
 ReplyReading ReadReply(std::string_view body);
 
 }  // namespace bedrock

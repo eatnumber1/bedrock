@@ -298,13 +298,13 @@ std::optional<uint64_t> TimeKey(std::string_view time) {
 }
 
 Reading MakeReading(std::span<const Tranche> tranches, int64_t purchased) {
-  if (tranches.empty() || purchased < 0) {
-    return {.problem = CreditProblem::kReplyShape};
-  }
   Reading reading{.purchased = purchased};
-  reading.first = FirstToExpire(tranches);
+  if (purchased < 0) reading.overdrawn = 0 - static_cast<uint64_t>(purchased);
+  if (tranches.empty()) return reading;
+  size_t first = FirstToExpire(tranches);
+  reading.first = first;
   for (const Tranche &tranche : tranches) {
-    if (tranche.expires != tranches[reading.first].expires) continue;
+    if (tranche.expires != tranches[first].expires) continue;
     if (tranche.remaining < 0 || tranche.granted < 0) {
       return {.problem = CreditProblem::kAmounts};
     }

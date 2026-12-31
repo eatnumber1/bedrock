@@ -301,10 +301,9 @@ void CheckReading(std::span<const Tranche> all, size_t count,
   SOMETIMES(!reading.problem.has_value() && count == kMostTranches &&
             reading.granted > all[0].granted);
   SOMETIMES(reading.problem == CreditProblem::kOverflow);
-  if (count == 0 || purchased < 0) {
-    EXPECT_TRUE(reading.problem.has_value());
-    return;
-  }
+  bool none = count == 0;
+  SOMETIMES(!reading.problem.has_value() && none && reading.overdrawn > 0);
+  SOMETIMES(!reading.problem.has_value() && !none && reading.overdrawn > 0);
   uint64_t first = all[0].expires;
   for (size_t i = 1; i < count; ++i) {
     first = std::min(first, all[i].expires);
@@ -319,15 +318,22 @@ void CheckReading(std::span<const Tranche> all, size_t count,
     left += all[i].remaining;
     granted += all[i].granted;
   }
-  bool adds_up = !negative && left <= INT64_MAX && granted <= INT64_MAX &&
-                 granted > 0 && left <= granted;
+  // No tranche has nothing to add up.
+  bool adds_up = none || (!negative && left <= INT64_MAX &&
+                          granted <= INT64_MAX && granted > 0 &&
+                          left <= granted);
   EXPECT_EQ(!reading.problem.has_value(), adds_up);
   if (reading.problem.has_value()) return;
   EXPECT_TRUE(reading.left == left);
   EXPECT_TRUE(reading.granted == granted);
   EXPECT_TRUE(0 <= reading.left && reading.left <= reading.granted);
   EXPECT_EQ(reading.purchased, purchased);
-  EXPECT_TRUE(reading.first < count && all[reading.first].expires == first);
+  // Wider than the balance, so that its least has a size.
+  __int128 balance = purchased;
+  EXPECT_TRUE(reading.overdrawn == (balance < 0 ? -balance : 0));
+  EXPECT_EQ(reading.first.has_value(), !none);
+  if (!reading.first.has_value()) return;
+  EXPECT_TRUE(*reading.first < count && all[*reading.first].expires == first);
 }
 
 PROOF(ClaudeCreditProof, AReadingSumsExactlyWhatExpiresFirst) {

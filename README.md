@@ -110,9 +110,10 @@ bazel run @bedrock//tools/claude_credit -- FILE...
 
 prints one line for each cookie file of a session of the Claude Console: the
 promotional credit that is left of what was granted, when it expires (UTC) and
-the purchased balance. A file is a cookies.txt or the value of a Cookie header,
-with mode 600. Exit status 2 says that a session has expired, 1 any other
-failure. It needs curl in `PATH`
+the purchased balance. Without promotional credit the line says that none is
+left, and a balance below zero is printed as what it is overdrawn by. A file
+is a cookies.txt or the value of a Cookie header, with mode 600. Exit status 2
+says that a session has expired, 1 any other failure. It needs curl in `PATH`
 ([claude_credit_main.cc](/tools/claude_credit/claude_credit_main.cc)).
 
 ### The toolchain

@@ -183,18 +183,21 @@ _STAND_INS = {
                 "!reading.problem.has_value() && count == kMostTranches && " +
                 "reading.granted > all[0].granted",
                 "reading.problem == CreditProblem::kOverflow",
+                "!reading.problem.has_value() && none && reading.overdrawn > 0",
+                "!reading.problem.has_value() && !none && " +
+                "reading.overdrawn > 0",
             ],
             [
                 (
                     "every_tranche",
                     "reading.granted == granted",
-                    "if (tranche.expires != tranches[reading.first].expires) continue;",
+                    "if (tranche.expires != tranches[first].expires) continue;",
                     "",
                 ),
                 (
                     "the_last_to_expire",
-                    "reading.first < count && all[reading.first].expires == " +
-                    "first",
+                    "*reading.first < count && " +
+                    "all[*reading.first].expires == first",
                     "tranches[i].expires < tranches[first].expires",
                     "tranches[i].expires > tranches[first].expires",
                 ),
@@ -210,6 +213,19 @@ _STAND_INS = {
                     "Reading reading{.purchased = purchased};",
                     "Reading reading{.left = purchased, " +
                     ".purchased = purchased};",
+                ),
+                (
+                    "no_tranche_is_refused",
+                    "!reading.problem.has_value() == adds_up",
+                    "if (tranches.empty()) return reading;",
+                    "if (tranches.empty()) return {.problem = " +
+                    "CreditProblem::kReplyShape};",
+                ),
+                (
+                    "overdrawn_is_off_by_a_cent",
+                    "reading.overdrawn == (balance < 0 ? -balance : 0)",
+                    "0 - static_cast<uint64_t>(purchased)",
+                    "~static_cast<uint64_t>(purchased)",
                 ),
                 (
                     "an_overflow_passes",

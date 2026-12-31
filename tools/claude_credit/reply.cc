@@ -78,7 +78,9 @@ ReplyReading ReadReply(std::string_view body) {
   }
   Reading reading = MakeReading(tranches, *purchased);
   if (reading.problem.has_value()) return Without(*reading.problem);
-  return {.reading = reading, .expires_at = std::string(times[reading.first])};
+  std::string expires_at;
+  if (reading.first.has_value()) expires_at = times[*reading.first];
+  return {.reading = reading, .expires_at = expires_at};
 }
 
 }  // namespace bedrock
