@@ -1378,10 +1378,11 @@ def _guest_idle_impl(ctx):
         ([], None, True),
         (["vdb"], "image", True),
         (["sda", "sdb"], "image", True),
-        (["vda", "vdb", "vdc", "vdd"], None, False),
+        (["vda", "vdb", "vdc", "vdd", "vde", "vdf"], None, False),
         (["vdb", "vda"], "image", True),
-        (["vda", "vdb", "vdc"], "image", False),
-        (["vda", "vdb", "vdc"], None, True),
+        (["vda", "vdb", "vdc", "vdd", "vde"], "image", False),
+        (["vda", "vdb", "vdc", "vdd", "vde"], None, True),
+        (["vda", "vdb", "vdc", "vdd"], "image", True),
     ]:
         disks = [(name, "raw", "8M") for name in names]
         problem = guest_idle_refusal(

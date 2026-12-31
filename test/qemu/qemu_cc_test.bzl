@@ -282,8 +282,8 @@ def qemu_cc_test(
             it fails, and does not skip, when the guest lacks the word.
             Needs `uml = True` (time_travel_refusal). "ext" instead of True
             runs the guest with `time-travel=ext:` and its disks (up to
-            three, named vda, vdb, vdc in order; one unformatted vda when
-            there are none) served in virtual time by
+            five with the rootfs image, named vda, vdb, ... in order; one
+            unformatted vda when there are none) served in virtual time by
             uml_time_travel_host.
         optimized: the guest runs the test binary built with `-c opt` (the
             release's code), whatever the invocation (optimized.bzl).
@@ -410,13 +410,17 @@ def qemu_cc_test(
     refusal = needs_refusal("qemu_cc_test", name, needs, cpus)
     if refusal:
         fail(refusal)
-    refusal = device_refusal(
-        "//%s:%s" % (native.package_name(), name),
-        virtio_devices(disks, False, rootfs, None, flight_check),
-        KNOWN_OVER_LIMIT,
-    )
-    if refusal:
-        fail(refusal)
+
+    # The virtio-mmio slots are the QEMU guest's, and a time-travel test has
+    # none: its disks are bounded by kUmlExtMaxDisks (uml_verdict.h).
+    if not time_travel:
+        refusal = device_refusal(
+            "//%s:%s" % (native.package_name(), name),
+            virtio_devices(disks, False, rootfs, None, flight_check),
+            KNOWN_OVER_LIMIT,
+        )
+        if refusal:
+            fail(refusal)
     bin_name = name + "_bin"
     dep_labels = [native.package_relative_label(dep) for dep in deps]
 
