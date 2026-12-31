@@ -143,7 +143,9 @@ function:
 So a loop of any length is proven by one turn.
 [Z3](https://github.com/Z3Prover/z3) answers whether two numbers are always
 equal. It is stopped after a number of steps, not after a time, so the answer is
-always the same one. No answer is "not proven".
+always the same one. If it has none, it is asked again with only those facts
+that are of nothing but what the question is of: what follows from fewer facts
+follows from all. No answer is "not proven".
 
 Functions that C++ runs before all others are compared as entries are, and have
 to run in the same order, if they touch a variable that is needed.

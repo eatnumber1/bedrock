@@ -2,12 +2,14 @@
 // What a property of one program has to show, and what is undefined in one.
 //
 // No proof was tried, for the reasons in equivalence_test.cc.
+#include <limits>
 #include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/equivalence/check.h"
@@ -1221,6 +1223,55 @@ INSTANTIATE_TEST_SUITE_P(
                            "  call void @takes(i64 %a)\n  br label %end\n"
                            "end:\n  ret i1 true\n",
                            "what is trusted of takes can't all be true"}));
+
+// Has no answer to what is of `%b`, too, and breaks after `left` questions.
+class DistractedSolver : public Solver {
+ public:
+  explicit DistractedSolver(int left) : Solver(Z3_PATH), left_(left) {}
+  absl::StatusOr<Answer> Ask(const std::string &question,
+                             Effort effort) override {
+    if (left_-- <= 0) return InternalErrorBuilder() << "no solver";
+    if (absl::StrContains(question, "; b!")) return Answer::kUnknown;
+    return Solver::Ask(question, effort);
+  }
+
+ private:
+  int left_;
+};
+
+// Where `%a ^ 5` is less than 8 and less than `%b`, whose square is 9.
+absl::StatusOr<Report> ProveBesideOther(
+    std::string_view claim, int left = std::numeric_limits<int>::max()) {
+  std::string program = absl::StrCat(
+      "define i1 @f(i64 %a, i64 %b) {\nentry:\n  %x = xor i64 %a, 5\n"
+      "  %small = icmp ult i64 %x, 8\n  %square = mul i64 %b, %b\n"
+      "  %nine = icmp eq i64 %square, 9\n  %less = icmp ult i64 %x, %b\n"
+      "  br i1 %small, label %first, label %end\nfirst:\n"
+      "  br i1 %nine, label %second, label %end\nsecond:\n"
+      "  br i1 %less, label %third, label %end\nthird:\n"
+      "  %y = xor i64 %a, 1\n  %claim = icmp ",
+      claim, "\n  ret i1 %claim\nend:\n  ret i1 true\n}\n");
+  ASSIGN_OR_RETURN(Spec spec, ParseSpec("true f"));
+  DistractedSolver solver(left);
+  return Prove(program, spec, solver, {});
+}
+
+TEST(PropertyTest, FactsOnOtherThingsKeepNothingFromAProof) {
+  ASSERT_OK_AND_ASSIGN(Report report, ProveBesideOther("ult i64 %y, 8"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  // One that is false, and one that the facts on `%b` might rule out: that is
+  // no case which was found.
+  for (std::string_view claim : {"ult i64 %y, 5", "ne i64 %a, 1"}) {
+    ASSERT_OK_AND_ASSIGN(report, ProveBesideOther(claim));
+    EXPECT_THAT(FailuresOf(report), HasSubstr("(the solver has no answer)"))
+        << claim;
+  }
+  absl::Status status = absl::InternalError("not run");
+  for (int left = 0; !status.ok(); ++left) {
+    status = ProveBesideOther("ult i64 %y, 8", left).status();
+    if (!status.ok()) EXPECT_THAT(absl::StrCat(status), HasSubstr("no solver"));
+  }
+}
 
 // Else a contradiction that is found later on proves anything.
 TEST(PropertyTest, WhatIsAssumedHasToBeKnownToBePossible) {
