@@ -29,6 +29,7 @@ table says otherwise. The header has the details.
 | `blocking` | `BlockOnPurpose`: a call that blocks a coroutine on purpose, with its reason |
 | `ret_check` | `RET_CHECK` and its kind: an internal error where an invariant does not hold |
 | `subprocess` | `RunProgram`: runs a program and reads its output |
+| `curl` | One request by curl, with its configuration on standard input so that a secret is in no argument or environment. `curl_quote` quotes a value of it |
 | `fork_split` | `ForkSplit`: a fork whose two processes run separate functions |
 | `termination_signals` | A flag that SIGHUP, SIGINT and SIGTERM set, for a daemon's loop, and a SIGPIPE that does not kill it |
 | `environment` | The process's environment as a map (one variable: `syscalls::getenv`) |
@@ -61,6 +62,7 @@ table says otherwise. The header has the details.
 | `work_count` | How many blocks of code a thread has run, for a `work_count_test` |
 | `instruction_counts` | How many instructions operations take, held to numbers in a file, for an `instruction_counts_test` |
 | `process` | Runs commands, and makes user namespaces |
+| `fake_curl` | A curl that records what it was given and answers from files |
 | `syscalls_extra` | Wrappers of the system calls that only tests make |
 | `process_in_call` | A child held at the start of a system call, as its `/proc` file shows it |
 | `thread_at_fsuid` | A thread with a given filesystem uid |
@@ -99,6 +101,19 @@ names unqualified. It goes once that code is converted.
 `//bedrock:status` also defines `ABSL_DEFINE_UNQUALIFIED_STATUS_MACROS` for
 whatever depends on it, which gives Abseil's `RETURN_IF_ERROR` and
 `ASSIGN_OR_RETURN` without their prefix.
+
+### The Claude credit meter
+
+```bash
+bazel run @bedrock//tools/claude_credit -- FILE...
+```
+
+prints one line for each cookie file of a session of the Claude Console: the
+promotional credit that is left of what was granted, when it expires (UTC) and
+the purchased balance. A file is a cookies.txt or the value of a Cookie header,
+with mode 600. Exit status 2 says that a session has expired, 1 any other
+failure. It needs curl in `PATH`
+([claude_credit_main.cc](/tools/claude_credit/claude_credit_main.cc)).
 
 ### The toolchain
 

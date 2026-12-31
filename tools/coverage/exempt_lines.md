@@ -81,3 +81,45 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/proof/planted_proof_main.cc` | `  }` | closes the `if` of the row above, which only a child that writes no counts runs |
 | `tools/coverage/only_closes/only_closes.h` | `case ` | proved, and so tested by nothing else (docs/rules/style/proofs-instead-of-tests.md): `OnlyClosesTest.AskedOfEveryLine` has every line of 6 bytes |
 | `tools/coverage/only_closes/only_closes.h` | `return closes && at + 1 < line.size()` | the same proof |
+| `bedrock/curl_quote.cc` | `if (size == out.size()) {` | no caller gives QuoteForCurl less than CurlQuotedSize, and `ClaudeCreditProof.AQuotedValueReadsBackAsTheText` shows that it is room enough |
+| `bedrock/curl_quote.cc` | `full = true;` | no caller gives QuoteForCurl less than CurlQuotedSize, and `ClaudeCreditProof.AQuotedValueReadsBackAsTheText` shows that it is room enough |
+| `bedrock/curl_quote.cc` | `return;` | no caller gives QuoteForCurl less than CurlQuotedSize, and `ClaudeCreditProof.AQuotedValueReadsBackAsTheText` shows that it is room enough |
+| `bedrock/curl_quote.cc` | `}` | no caller gives QuoteForCurl less than CurlQuotedSize, and `ClaudeCreditProof.AQuotedValueReadsBackAsTheText` shows that it is room enough |
+| `bedrock/curl_quote.cc` | `if (quoted.full) return std::nullopt;` | no caller gives QuoteForCurl less than CurlQuotedSize, and `ClaudeCreditProof.AQuotedValueReadsBackAsTheText` shows that it is room enough |
+| `bedrock/curl_quote.cc` | `case '` | proved, and so tested by nothing else: `ClaudeCreditProof.AQuotedValueReadsBackAsTheText` (//tools/claude_credit/proof) |
+| `bedrock/curl_quote.cc` | `letter = '` | proved, and so tested by nothing else: `ClaudeCreditProof.AQuotedValueReadsBackAsTheText` (//tools/claude_credit/proof) |
+| `bedrock/curl_quote.cc` | `break;` | proved, and so tested by nothing else: `ClaudeCreditProof.AQuotedValueReadsBackAsTheText` (//tools/claude_credit/proof) |
+| `bedrock/curl_quote.cc` | `default:` | proved, and so tested by nothing else: `ClaudeCreditProof.AQuotedValueReadsBackAsTheText` (//tools/claude_credit/proof) |
+| `bedrock/curl_quote.cc` | `if (letter != c` | proved, and so tested by nothing else: `ClaudeCreditProof.AQuotedValueReadsBackAsTheText` (//tools/claude_credit/proof) |
+| `tools/claude_credit/claude_credit_main.cc` | `if (!info.ok() \|\| !S_ISREG` | fstat(2) of a descriptor that is open does not fail |
+| `tools/claude_credit/claude_credit_main.cc` | `ASSIGN_OR_RETURN(std::string url,` | the URL is of constants and a UUID, and MakeCookieHeader refuses a NUL with every control byte (`ACookieWithAControlByte`) |
+| `tools/claude_credit/claude_credit_main.cc` | `ASSIGN_OR_RETURN(std::string cookie,` | the URL is of constants and a UUID, and MakeCookieHeader refuses a NUL with every control byte (`ACookieWithAControlByte`) |
+| `tools/claude_credit/claude_credit_main.cc` | `if (!config.ok()) {` | the URL is of constants and a UUID, and MakeCookieHeader refuses a NUL with every control byte (`ACookieWithAControlByte`) |
+| `tools/claude_credit/claude_credit_main.cc` | `return Failure{.problem = CreditProblem::kRequestFailed,` | the URL is of constants and a UUID, and MakeCookieHeader refuses a NUL with every control byte (`ACookieWithAControlByte`) |
+| `tools/claude_credit/claude_credit_main.cc` | `.cause = config.status().code()};` | the URL is of constants and a UUID, and MakeCookieHeader refuses a NUL with every control byte (`ACookieWithAControlByte`) |
+| `tools/claude_credit/claude_credit_main.cc` | `}` | the URL is of constants and a UUID, and MakeCookieHeader refuses a NUL with every control byte (`ACookieWithAControlByte`) |
+| `tools/claude_credit/claude_credit_main.cc` | `if (!reply.ok() \|\| reply->exit_status != 0) {` | a curl that is no program ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
+| `tools/claude_credit/credit.cc` | `if (i + 1 == line.size() && line[i] == '\r') size = i;` | proved, and so tested by nothing else: `ClaudeCreditProof.AFileWithoutATabGivesOneOfItsLines` |
+| `tools/claude_credit/credit.cc` | `clean && byte >= kFirstPrintable` | proved, and so tested by nothing else: `ClaudeCreditProof.AFileWithoutATabGivesOneOfItsLines` |
+| `tools/claude_credit/credit.cc` | `bool blank = text[i] == ' '` | proved, and so tested by nothing else: `ClaudeCreditProof.AFileWithoutATabGivesOneOfItsLines` |
+| `tools/claude_credit/credit.cc` | `if (begin >= end)` | proved, and so tested by nothing else: `ClaudeCreditProof.AFileWithoutATabGivesOneOfItsLines` |
+| `tools/claude_credit/credit.cc` | `if (size == out.size()) {` | the room is as long as the file, and the header of a file is no longer than it |
+| `tools/claude_credit/credit.cc` | `full = true;` | the room is as long as the file, and the header of a file is no longer than it |
+| `tools/claude_credit/credit.cc` | `return;` | the room is as long as the file, and the header of a file is no longer than it |
+| `tools/claude_credit/credit.cc` | `}` | the room is as long as the file, and the header of a file is no longer than it |
+| `tools/claude_credit/credit.cc` | `if (full) return` | the room is as long as the file, and the header of a file is no longer than it |
+| `tools/claude_credit/credit.cc` | `if (text.empty() \|\| text.front() == '#'` | proved, and so tested by nothing else: `ClaudeCreditProof.AFileWithoutATabGivesOneOfItsLines` |
+| `tools/claude_credit/credit.cc` | `switch (problem) {` | the switch names every CreditProblem, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
+| `tools/claude_credit/credit.cc` | `case CreditProblem::kHeaderTooLong:` | the text of a problem that no file gives: the room is as long as the file, and the header of a file is no longer than it |
+| `tools/claude_credit/credit.cc` | `return "has more cookies than fit";` | as the row above |
+| `tools/claude_credit/credit.cc` | `return "failed";` | only a value outside of the enum reaches it |
+| `tools/claude_credit/credit.cc` | `bool hex = IsDigit(text[i])` | proved, and so tested by nothing else: `ClaudeCreditProof.AnIdIsAUuidExactlyInItsForm` |
+| `tools/claude_credit/credit.cc` | `has = has && (kForm[i] == '-'` | proved, and so tested by nothing else: `ClaudeCreditProof.AnIdIsAUuidExactlyInItsForm` |
+| `tools/claude_credit/credit.cc` | `has = has && IsDigit(time[i]);` | proved, and so tested by nothing else: `ClaudeCreditProof.ATimeHasAKeyExactlyInItsForm` |
+| `tools/claude_credit/credit.cc` | `has = has && time[i] == kForm[i];` | proved, and so tested by nothing else: `ClaudeCreditProof.ATimeHasAKeyExactlyInItsForm` |
+| `tools/claude_credit/credit.cc` | `if (!has) return std::nullopt;` | proved, and so tested by nothing else: `ClaudeCreditProof.ATimeHasAKeyExactlyInItsForm` |
+| `tools/claude_credit/credit.cc` | `if (tranches.empty() \|\| purchased < 0) {` | proved, and so tested by nothing else: `ClaudeCreditProof.AReadingSumsExactlyWhatExpiresFirst` |
+| `tools/claude_credit/credit.cc` | `if (tranche.remaining < 0 \|\| tranche.granted < 0) {` | proved, and so tested by nothing else: `ClaudeCreditProof.AReadingSumsExactlyWhatExpiresFirst` |
+| `tools/claude_credit/credit.cc` | `if (__builtin_add_overflow(reading.left` | proved, and so tested by nothing else: `ClaudeCreditProof.AReadingSumsExactlyWhatExpiresFirst` |
+| `tools/claude_credit/credit.cc` | `if (reading.granted == 0 \|\| reading.left > reading.granted) {` | proved, and so tested by nothing else: `ClaudeCreditProof.AReadingSumsExactlyWhatExpiresFirst` |
+| `bedrock/curl.cc` | `ASSIGN_OR_RETURN(ProgramRun run,` | a curl that is no program ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |

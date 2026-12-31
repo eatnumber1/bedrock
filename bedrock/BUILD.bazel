@@ -25,6 +25,7 @@ exports_files(
         "backing_syscalls.cc",
         "cpu_set.h",
         "compute_line.cc",
+        "curl_quote.cc",
         "dirents.h",
         "escape.cc",
         "intrusive_list.h",
@@ -102,6 +103,54 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A text as a quoted value of curl's configuration (curl_quote.h).
+cc_library(
+    name = "curl_quote",
+    srcs = ["curl_quote.cc"],
+    hdrs = ["curl_quote.h"],
+    visibility = ["//visibility:public"],
+)
+
+# One request by curl, its configuration on standard input (curl.h).
+cc_library(
+    name = "curl",
+    srcs = ["curl.cc"],
+    hdrs = ["curl.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":curl_quote",
+        ":status",
+        ":subprocess",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_test(
+    name = "curl_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["curl_test.cc"],
+    args = ["--fake_curl=$(rootpath //bedrock/testonly:fake_curl)"],
+    data = ["//bedrock/testonly:fake_curl"],
+    deps = [
+        ":curl",
+        ":syscalls",
+        ":whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

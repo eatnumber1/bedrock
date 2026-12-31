@@ -1,0 +1,254 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The proofs of claude_credit (credit_test.cc). A package apart, because all
+# that a proof builds is testonly.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+_CREDIT = "//tools/claude_credit:credit"
+
+_QUOTE = "//bedrock:curl_quote"
+
+# The stand-ins of the proofs that have one, and the symbol that each replaces.
+cc_library(
+    name = "stand_ins",
+    hdrs = ["stand_ins.h"],
+    deps = [_CREDIT],
+)
+
+_STAND_INS = {
+    "line": (
+        "domain_stand_in",
+        "_ZN7bedrock15IsConsoleDomainENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE",
+    ),
+}
+
+[
+    cc_library(
+        name = library,
+        srcs = ["proof_only/%s.cc" % library],
+        deps = [
+            ":stand_ins",
+            _CREDIT,
+            "//bedrock/proof:proved_test",
+        ],
+    )
+    for library, _ in _STAND_INS.values()
+]
+
+# Each PROOF of credit_test.cc, and the breaks planted for it: a name, the
+# check that has to find it, and the old and new text of the source.
+[
+    proof(
+        name = name,
+        not_inlined = [_STAND_INS[name][1]] if name in _STAND_INS else [],
+        plants = [
+            planted(
+                name = plant,
+                src = library + ".cc",
+                check = check,
+                library = library,
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in plants
+        ],
+        replaced = [_STAND_INS[name][1]] if name in _STAND_INS else [],
+        sometimes = sometimes,
+        source = "credit_test.cc",
+        stubs = [":" + _STAND_INS[name][0]] if name in _STAND_INS else [],
+        test = "ClaudeCreditProof." + test,
+        deps = [
+            ":stand_ins",
+            _CREDIT,
+            _QUOTE,
+            "@absl//absl/base:nullability",
+            "@googletest//:gtest",
+        ],
+    )
+    for name, test, library, sometimes, plants in [
+        (
+            "domain",
+            "ADomainIsAHostOrAParentOfOne",
+            _CREDIT,
+            [
+                "ours",
+                "!ours",
+            ],
+            [(
+                "a_suffix_that_is_no_parent",
+                "ours == IsListed(domain.view())",
+                "if (start > 0 && host[start - 1] != '.') continue;",
+                "",
+            )],
+        ),
+        (
+            "line",
+            "ALineGivesACookieOnlyForOurDomains",
+            _CREDIT,
+            [
+                "cookie.has_value()",
+                "tabs == kSixTabs && !cookie.has_value()",
+            ],
+            [
+                (
+                    "any_domain",
+                    "cookie.has_value() == tabs == kSixTabs && g_domain_asked.answer",
+                    "return std::nullopt;\n  }\n  return Cookie",
+                    "}\n  return Cookie",
+                ),
+                (
+                    "the_path_for_a_name",
+                    "name_at + cookie->name.size() + 1 == value_at",
+                    ".name = line.substr(name_start,",
+                    ".name = line.substr(domain_end,",
+                ),
+            ],
+        ),
+        (
+            "header_line",
+            "AFileWithoutATabGivesOneOfItsLines",
+            _CREDIT,
+            [
+                "result.problem == CreditProblem::kBadCookieByte",
+                "result.size < file.size()",
+            ],
+            [(
+                "a_comment_is_sent",
+                "result.size > 0 && out[0] != kComment",
+                "text.front() == '#' ||",
+                "",
+            )],
+        ),
+        (
+            "uuid",
+            "AnIdIsAUuidExactlyInItsForm",
+            _CREDIT,
+            [
+                "form",
+                "!form && id.size() == kUuidForm.size()",
+            ],
+            [
+                (
+                    "a_slash_for_a_hyphen",
+                    "IsUuid(id) == form",
+                    "text[i] == '-' : hex",
+                    "(text[i] == '-' || text[i] == '/') : hex",
+                ),
+                (
+                    "capitals",
+                    "IsUuid(id) == form",
+                    "text[i] <= 'f'",
+                    "text[i] <= 'z'",
+                ),
+            ],
+        ),
+        (
+            "time_form",
+            "ATimeHasAKeyExactlyInItsForm",
+            _CREDIT,
+            [
+                "keyed",
+                "!keyed && text.size == kTimeSize",
+            ],
+            [(
+                "any_byte_between",
+                "keyed == HasForm(text.view())",
+                "has = has && time[i] == kForm[i];",
+                "",
+            )],
+        ),
+        (
+            "time_order",
+            "KeysOrderAsTheirTimesDo",
+            _CREDIT,
+            [
+                "before",
+                "!decided",
+            ],
+            [(
+                "digits_overlap",
+                "*first < *second == before",
+                "kBitsOfADigit = 4;",
+                "kBitsOfADigit = 3;",
+            )],
+        ),
+        (
+            "reading",
+            "AReadingSumsExactlyWhatExpiresFirst",
+            _CREDIT,
+            [
+                "!reading.problem.has_value() && count == kMostTranches && " +
+                "reading.granted > all[0].granted",
+                "reading.problem == CreditProblem::kOverflow",
+            ],
+            [
+                (
+                    "every_tranche",
+                    "reading.granted == granted",
+                    "if (tranche.expires != tranches[reading.first].expires) continue;",
+                    "",
+                ),
+                (
+                    "the_last_to_expire",
+                    "reading.first < count && all[reading.first].expires == " +
+                    "first",
+                    "tranches[i].expires < tranches[first].expires",
+                    "tranches[i].expires > tranches[first].expires",
+                ),
+                (
+                    "more_left_than_granted",
+                    "!reading.problem.has_value() == adds_up",
+                    "|| reading.left > reading.granted",
+                    "",
+                ),
+                (
+                    "purchased_counts_as_left",
+                    "reading.left == left",
+                    "Reading reading{.purchased = purchased};",
+                    "Reading reading{.left = purchased, " +
+                    ".purchased = purchased};",
+                ),
+                (
+                    "an_overflow_passes",
+                    "!reading.problem.has_value() == adds_up",
+                    "return {.problem = CreditProblem::kOverflow};",
+                    "",
+                ),
+            ],
+        ),
+        (
+            "quoting",
+            "AQuotedValueReadsBackAsTheText",
+            _QUOTE,
+            [
+                "has_nul",
+                "*size == kQuotedBound",
+            ],
+            [
+                (
+                    "a_quote_ends_it",
+                    "read.end == *size",
+                    "c == '\\\\' || c == '\"'",
+                    "c == '\\\\'",
+                ),
+                (
+                    "a_backslash_escapes",
+                    "read.size == text.size()",
+                    "c == '\\\\' || c == '\"'",
+                    "c == '\"'",
+                ),
+                (
+                    "a_line_feed_as_it_is",
+                    "read.end == *size",
+                    "letter = 'n';",
+                    "",
+                ),
+            ],
+        ),
+    ]
+]
+
+style_findings_here()
