@@ -603,24 +603,24 @@ not committed, and nobody else may use it meanwhile. If it is killed,
 `git checkout .` takes them out.
 
 A new case is compared with those of up to ten tests of the same code, and of up
-to four that run in a virtual machine (`qemu_cc_test`), the nearest first. A
-test is never left out for the time that it took. A
-test in a virtual machine is judged too: if the range changes nothing that it
-uses directly, the mistakes are in what it changes of the programs in the
-machine, such as a daemon. That takes a minute or more: a copy of a case of
-`//test/bedrock:fd_test` was refused after 81 seconds. The tests run once
-without a mistake first, each in one piece, without its shards, and with an hour
-to end a hang. It plants up to 400 mistakes, and 64 if a test that it
-compares runs in a virtual machine, has shards or is not `size = "small"`: what
-is declared says so, not a time that a machine took. Nor does
-it compare
-with a test that needs something, such as a kernel, which a program with the
-changed code builds: that would be built again. Before the program
-refuses a case, it tries what did not fit in one build too, in up to three more.
-It does not judge the new cases of a file that has lost as many: they are likely
-the old ones renamed or merged. A new case that a `Catches` line names and that
-does not pass is not judged either: the program names these last, with their
-number, and does not refuse them.
+to four that run in a virtual machine (`qemu_cc_test`), the nearest first. One
+that has shards, and is not `size = "small"` or runs in a virtual machine, is
+not compared, as it would run in one piece for each mistake. No test is left out
+for the time that it took. A test in a virtual machine is judged too: if the
+range changes nothing that it uses directly, the mistakes are in what it changes
+of the programs in the machine, such as a daemon. That takes a minute or more: a
+copy of a case of `//test/bedrock:fd_test` was refused after 81 seconds. The
+tests run once without a mistake first, each in one piece, without its shards,
+and with an hour to end a hang. It plants up to 400 mistakes, and 64 if a test
+that it compares runs in a virtual machine, has shards or is not
+`size = "small"`: what is declared says so, not a time that a machine took. Nor
+does it compare with a test that needs something, such as a kernel, which a
+program with the changed code builds: that would be built again. Before the
+program refuses a case, it tries what did not fit in one build too, in up to
+three more. It does not judge the new cases of a file that has lost as many:
+they are likely the old ones renamed or merged. A new case that a `Catches` line
+names and that does not pass is not judged either: the program names these last,
+with their number, and does not refuse them.
 
 The program ends with 0 if it refuses no case, with 3 if it refuses one, and
 with 2 if it could not say: when a test gave no result, as a guard or a limit
@@ -641,8 +641,8 @@ one that needs them only with a mistake is taken as not finding it. One test
 file of dircachefs took about three minutes.
 
 A run with a mistake that does not end is stopped, and that counts as a catch.
-So the limits only end a hang: ten times what the slowest of its tests took
-without a mistake, and no less than 60 seconds of work and 120 of the clock. A
+So the limits only end a hang: four times what the slowest of its tests took
+without a mistake and 120 seconds, or of work ten times that and 60 seconds. A
 busy machine does not come near them.
 
 A mistake that crashes a test can look to BuildBuddy like a failure of its

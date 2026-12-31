@@ -62,22 +62,32 @@ constexpr size_t kFewMistakes = 64;
 // planted run that is stopped counts as a catch, so that none may be stopped
 // which only a busy machine made slow. It may take kRoom times what the slowest
 // of its tests took without a mistake, on the same machines minutes before, and
-// no less than a floor that a quick test is far from. A time that was measured
-// only sizes a guard.
+// some minutes besides, which a quick test is far from. A time that was
+// measured only sizes a guard.
 //
 // chosen: of the first run, which measures, the limit of Bazel's longest class.
 // It has each test in one piece, so that one with shards takes as long as all
 // of them.
 constexpr int kHangSeconds = 3600;
-// chosen: as above. Load makes a test a few times slower, not ten.
-constexpr int kRoom = 10;
-// chosen: of the time that a program works, which grows with its threads.
-constexpr int kLeastCpuSeconds = 60;
+// chosen: as above. A mistake that hangs a test costs the whole guard, which
+// with ten times would be an hour for one that takes 6 minutes. Load makes a
+// quick test slower by more than that, and has the seconds below for it.
+constexpr int kRoom = 4;
+// chosen: of the time that a program works, which ten busy threads have in one
+// second of the clock. The limit of the clock ends the others.
+constexpr int kCpuRoom = 10;
+// chosen: as above.
+constexpr int kMoreCpuSeconds = 60;
 // chosen: of the time of a run, which also has a guest to start.
-constexpr int kLeastRunSeconds = 120;
+constexpr int kMoreRunSeconds = 120;
 // chosen: nothing says what a proof takes without a mistake. Most take seconds,
 // and one that is stopped with a mistake counts as not finding it.
 constexpr int kProofSeconds = 600;
+// Of the tests `$all` of a query, those with more than one shard, and those
+// that are declared small.
+constexpr std::string_view kHaveShards =
+    "attr(shard_count, '^([2-9]|[1-9][0-9]+)$', $all)";
+constexpr std::string_view kAreSmall = "attr(size, '^small$', $all)";
 // chosen: the labels of one query, as Linux takes 128 KiB in one argument.
 constexpr size_t kMostLabels = 500;
 // chosen: the tests that a new one is compared with, and those in guests, which
@@ -288,10 +298,7 @@ class Range {
   Range(groundrules::CommandRunner &runner, const NewTestsOptions &options,
         absl::FunctionRef<void(std::string_view)> say,
         std::vector<std::string> *absl_nonnull unjudged)
-      : runner_(&runner),
-        options_(&options),
-        say_(say),
-        unjudged_(unjudged) {}
+      : runner_(&runner), options_(&options), say_(say), unjudged_(unjudged) {}
 
   absl::StatusOr<std::vector<Unproven>> Judge() {
     ASSIGN_OR_RETURN(std::string status, Ask({"git", "status", "--porcelain"}));
@@ -527,6 +534,7 @@ class Range {
       return test == target || !tests_.contains(test);
     });
     RETURN_IF_ERROR(LeaveOutRebuilt(files, programs));
+    RETURN_IF_ERROR(LeaveOutSlow(programs));
     std::vector<std::string> sorted(programs.begin(), programs.end());
     // Those of the package first.
     std::string package = target.substr(0, target.find(':') + 1);
@@ -553,6 +561,36 @@ class Range {
                         " other tests of the same code"));
     }
     return users;
+  }
+
+  // Takes out of `programs` those that have shards and are not small, or run in
+  // a guest, which can be small and have shards that each take a minute. A test
+  // runs here in one piece, once for each mistake, and one that is declared so
+  // takes minutes in one: equivalence_test takes 6.
+  absl::Status LeaveOutSlow(Names &programs) {
+    if (programs.empty()) return absl::OkStatus();
+    Names tests;
+    Names guests;
+    for (const std::string &program : programs) {
+      std::string test = TestOf(program);
+      if (RunsInAGuest(program)) guests.insert(test);
+      tests.insert(std::move(test));
+    }
+    std::string small(kAreSmall);
+    if (!guests.empty()) {
+      small = absl::StrCat("(", small, " - ", SetOf(guests), ")");
+    }
+    ASSIGN_OR_RETURN(Names slow,
+                     Query(absl::StrCat("let all = ", SetOf(tests), " in ",
+                                        kHaveShards, " - ", small)));
+    absl::erase_if(programs, [&](std::string_view program) {
+      return slow.contains(TestOf(program));
+    });
+    if (!slow.empty()) {
+      say_(absl::StrCat("not compared, as they are slow in one piece: ",
+                        absl::StrJoin(slow, " ")));
+    }
+    return absl::OkStatus();
   }
 
   // Takes out of `programs` those that the build makes of what a program with
@@ -666,7 +704,7 @@ class Range {
       seconds_of_[test] = seconds;
       longest = std::max(longest, seconds);
     }
-    cpu_seconds_ = GuardOf(longest, kLeastCpuSeconds);
+    cpu_seconds_ = GuardOf(kCpuRoom * longest, kMoreCpuSeconds);
     return absl::OkStatus();
   }
 
@@ -681,15 +719,15 @@ class Range {
     }
     ASSIGN_OR_RETURN(
         Names big,
-        Query(absl::StrCat("let all = ", SetOf(users),
-                           " in attr(shard_count, '^([2-9]|[1-9][0-9]+)$', "
-                           "$all) + ($all - attr(size, '^small$', $all))")));
+        Query(absl::StrCat("let all = ", SetOf(users), " in ", kHaveShards,
+                           " + ($all - ", kAreSmall, ")")));
     return big.empty() ? kMostMistakes : kFewMistakes;
   }
 
   // An error unless Bazel says of each of `users` how it is, and no guard of a
   // guest says that it stopped one.
-  absl::Status ExpectResults(const Names &users, std::string_view output) const {
+  absl::Status ExpectResults(const Names &users,
+                             std::string_view output) const {
     static const absl::NoDestructor<RE2> kLog(
         R"((?ms)^=+ Test output for (//[^\n]*):$(.*?)^={80}$)");
     Names hung;
@@ -1163,10 +1201,9 @@ class Range {
     return std::max(static_cast<int>(mistakes.size()) + 1, 2);
   }
 
-  // A limit for what took `longest` seconds without a mistake, at least
-  // `at_least`.
-  static int GuardOf(double longest, int at_least) {
-    return std::max(at_least, static_cast<int>(std::ceil(kRoom * longest)));
+  // A limit of `seconds` and `more`, in whole seconds.
+  static int GuardOf(double seconds, int more) {
+    return more + static_cast<int>(std::ceil(seconds));
   }
 
   // Seconds after which a run is stopped.
@@ -1176,7 +1213,7 @@ class Range {
     for (const std::string &user : users) {
       longest = std::max(longest, seconds_of_.at(user));
     }
-    return GuardOf(longest, kLeastRunSeconds);
+    return GuardOf(kRoom * longest, kMoreRunSeconds);
   }
 
   std::vector<std::string> CommandOf(const Names &users,
@@ -1321,10 +1358,10 @@ class Range {
     for (const std::string &user : users) {
       for (int run = 1; run <= runs; ++run) {
         if (all.lost.contains({user, run})) continue;
-        RETURN_IF_ERROR(TakeLog(
-            absl::StrCat(said.back(), "/", PathOf(user), "/run_", run, "_of_",
-                         runs, "/test.log"),
-            user, run, kind, all));
+        RETURN_IF_ERROR(
+            TakeLog(absl::StrCat(said.back(), "/", PathOf(user), "/run_", run,
+                                 "_of_", runs, "/test.log"),
+                    user, run, kind, all));
       }
     }
     if (kind == Kind::kProofs) TakeLostAsMissed(users, runs, all);
@@ -1332,8 +1369,8 @@ class Range {
   }
 
   // Takes into `all` what the log in `file` says of the run of `user`.
-  absl::Status TakeLog(const std::string &file, const std::string &user, int run,
-                       Kind kind, Runs &all) const {
+  absl::Status TakeLog(const std::string &file, const std::string &user,
+                       int run, Kind kind, Runs &all) const {
     absl::StatusOr<std::string> log = ReadFileToString(file);
     bool is_lost = absl::IsNotFound(log.status());
     if (!is_lost) {
@@ -1476,7 +1513,7 @@ class Range {
   std::vector<NamedMistake> named_;
   int cpu_seconds_ = 0;  // that a program may work for
   absl::btree_map<std::string, double> seconds_of_;  // that a test took
-  int planted_ = 0;          // in the last build
+  int planted_ = 0;                                  // in the last build
   Names guests_;  // of the tests that are compared, those that run in one
 };
 
