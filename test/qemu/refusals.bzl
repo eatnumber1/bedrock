@@ -108,9 +108,9 @@ def guest_idle_refusal(
 
 def uml_ext_disk_refusal(name, disks, rootfs):
     """Why the alternate cannot fit the declared disks and root image."""
-    if len(disks) + (1 if rootfs else 0) > 3:
+    if len(disks) + (1 if rootfs else 0) > 5:
         return refusal(
-            "%s: UML ext serves at most three disks including rootfs" % name,
+            "%s: UML ext serves at most five disks including rootfs" % name,
             "reduce the number of disks or keep the test on QEMU",
             "test/qemu/README.md#idle-qemu-guests",
         )

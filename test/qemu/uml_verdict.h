@@ -123,11 +123,11 @@ inline constexpr UmlDiskLatencies kUmlExtDiskLatencies = {
 // disk of its own.
 inline constexpr std::uint64_t kUmlExtRawDiskBytes = std::uint64_t{16} << 20;
 
-// The most disks of a `time-travel=ext` test: the test's, a scratch one and a
-// spare (xfstests has a test and a scratch device). Each is a vhost-user
-// device the host program serves; the kernel and the controller have no
-// limit of their own.
-inline constexpr std::size_t kUmlExtMaxDisks = 3;
+// The most disks of a `time-travel=ext` test, the rootfs image included: a
+// test of a kernel fact has four of its own beside the image. Each is a
+// vhost-user device the host program serves; the kernel and the controller
+// have no limit of their own.
+inline constexpr std::size_t kUmlExtMaxDisks = 5;
 
 // The words of a `time-travel=ext` guest instead of plain `time-travel`:
 // `time-travel=ext:<time-travel socket>`, each disk at its vhost-user socket
