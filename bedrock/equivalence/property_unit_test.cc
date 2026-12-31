@@ -61,6 +61,16 @@ absl::StatusOr<Report> ProveText(std::string_view program,
   return Prove(program, spec, solver, {});
 }
 
+// Has no answer to anything.
+class NoSolver : public Solver {
+ public:
+  NoSolver() : Solver(Z3_PATH) {}
+  absl::StatusOr<Answer> Ask(const std::string & /*question*/,
+                             Effort /*effort*/) override {
+    return Answer::kUnknown;
+  }
+};
+
 std::string FailuresOf(const Report &report) {
   std::string failures;
   for (const FunctionReport &function : report.functions) {
@@ -271,6 +281,83 @@ TEST(PropertyTest, WhatFollowsInALoopIsAskedToo) {
                        ProveText(kCounts, absl::StrCat(kHeld, "below loop")));
   EXPECT_THAT(FailuresOf(report), HasSubstr("below does not follow"));
 }
+
+// Counts to `%n` in a loop whose turn is `turn`, and has a number that is less
+// after each by one.
+std::string CountsBy(std::string_view turn) {
+  return absl::StrCat(
+      "define i1 @f(i64 %n) {\nentry:\n  %i.addr = alloca i64\n"
+      "  %j.addr = alloca i64\n  store i64 0, ptr %j.addr\n"
+      "  store i64 0, ptr %i.addr\n  br label %loop\nloop:\n"
+      "  %a = load i64, ptr %i.addr\n  %more = icmp ult i64 %a, %n\n"
+      "  br i1 %more, label %turn, label %end\nturn:\n",
+      turn,
+      "  store i64 %b, ptr %i.addr\n  br label %loop\nend:\n  ret i1 true\n}\n"
+      "define i64 @left(i64 %i, i64 %n) {\nentry:\n"
+      "  %left = sub i64 %n, %i\n  ret i64 %left\n}\n"
+      "define i64 @done(i64 %i) {\nentry:\n  ret i64 %i\n}\n"
+      "define i64 @left_of_odd(i64 %i, i64 %n) {\nentry:\n"
+      "  %low = trunc i64 %n to i1\n"
+      "  br i1 %low, label %odd, label %even\nodd:\n"
+      "  %left = sub i64 %n, %i\n  ret i64 %left\neven:\n  ret i64 7\n}\n");
+}
+
+constexpr std::string_view kByOne = "  %b = add i64 %a, 1\n";
+// None once `%i` is 5.
+constexpr std::string_view kByOneOrNone =
+    "  %five = icmp ne i64 %a, 5\n  %one = zext i1 %five to i64\n"
+    "  %b = add i64 %a, %one\n";
+constexpr std::string_view kByOneAfterALoop =
+    "  br label %inner\ninner:\n  %c = load i64, ptr %j.addr\n"
+    "  %d = add i64 %c, 1\n  store i64 %d, ptr %j.addr\n"
+    "  %again = icmp ult i64 %d, %n\n"
+    "  br i1 %again, label %inner, label %last\nlast:\n"
+    "  %b = add i64 %a, 1\n";
+
+struct Ended {
+  std::string_view turn;
+  std::string_view number;   // and the block
+  std::string_view failure;  // none if it is proven
+  bool is_answered = true;   // or the solver has no answer to anything
+};
+
+class EndedTest : public testing::TestWithParam<Ended> {};
+
+// No proof: tried property_test on Prove, but Z3 is another program, which only
+// its answers are known of.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(EndedTest, ALoopEndsByANumberThatIsLessAtEachTurn) {
+  auto [turn, number, failure, is_answered] = GetParam();
+  ASSERT_OK_AND_ASSIGN(Spec spec,
+                       ParseSpec(absl::StrCat("true f\nends f ", number)));
+  Solver z3(Z3_PATH);
+  NoSolver none;
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Prove(CountsBy(turn), spec, is_answered ? z3 : none, {}));
+  if (failure.empty()) {
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(FailuresOf(report), HasSubstr(failure));
+  }
+  EXPECT_NE(absl::StrContains(FailuresOf(report), "no answer"), is_answered);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, EndedTest,
+    testing::Values(
+        Ended{kByOne, "left loop", ""},
+        Ended{kByOne, "done loop", "done is not less after a turn"},
+        Ended{kByOne, "done loop", "done is not less after a turn", false},
+        Ended{kByOneOrNone, "left loop", "left is not less after a turn"},
+        // It is less on one of the ways through the number alone.
+        Ended{kByOne, "left_of_odd loop",
+              "left_of_odd is not less after a turn"},
+        // Nothing says what it was before the loop in the turn.
+        Ended{kByOneAfterALoop, "left loop",
+              "not known to end, as a turn stops at "},
+        Ended{kByOne, "left turn",
+              "the proof never stops at turn, so nothing checks left there"}));
 
 TEST(PropertyTest, WhatACallerGivesIsTakenForGranted) {
   ASSERT_OK_AND_ASSIGN(Report report, ProveText(R"(
@@ -1172,16 +1259,6 @@ TEST(PropertyTest, NothingIsProvenOfWhatCannotBe) {
               HasSubstr("what is assumed can't all be true"));
 }
 
-// Has no answer to anything.
-class NoSolver : public Solver {
- public:
-  NoSolver() : Solver(Z3_PATH) {}
-  absl::StatusOr<Answer> Ask(const std::string & /*question*/,
-                             Effort /*effort*/) override {
-    return Answer::kUnknown;
-  }
-};
-
 // A property has many of them, and each would be gone to its end: there is
 // nothing to ask of what comes on `other`.
 TEST(PropertyTest, AWayThatNothingGoesIsLeftWhereItBegins) {
@@ -1930,9 +2007,10 @@ TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
       "  br i1 %small, label %yes, label %no\n"
       "yes:\n  ret i1 true\n"
       "no:\n  ret i1 false\n}\n";
+  std::string counts = CountsBy(kByOne);
   for (const std::string &program :
        {Program("  %b = add nsw i64 %a, 9\n"), CopiesAString(), may_be_false,
-        std::string(kTrusts), leaves_most}) {
+        std::string(kTrusts), leaves_most, counts}) {
     std::string_view lines = "true f\nrequires f few";
     if (program == kTrusts) {
       lines = "true f\ntrue comes_to_none\ntrusted odd more never";
@@ -1940,6 +2018,7 @@ TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
     if (program == leaves_most) {
       lines = "true f\ntrusted change\nchanges_only change 0";
     }
+    if (program == counts) lines = "true f\nends f left loop";
     ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec(lines));
     absl::Status status = absl::InternalError("not run");
     for (int left = 0; !status.ok(); ++left) {
@@ -2001,6 +2080,13 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"true f\ntrusted odd is_one", "is_one takes other than what odd",
               kTrusts},
         Wrong{"true f\ntrusted odd missing", "no predicate missing", kTrusts},
+        Wrong{"true f\nends f is_other loop", "no other for is_other at f/loop",
+              "define i64 @is_other(i64 %other) {\nentry:\n"
+              "  ret i64 %other\n}\n"
+              "define i1 @f(i1 %b) {\nentry:\n  br label %loop\nloop:\n"
+              "  br i1 %b, label %loop, label %end\nend:\n  ret i1 true\n}\n"},
+        Wrong{"true counts_all\nends count missing loop",
+              "no predicate missing"},
         Wrong{"true counts_all\ncase count 0 1", "count is followed into"},
         Wrong{"true counts_all\nrequires count below",
               "count is followed into"}));

@@ -275,6 +275,7 @@ struct Slot {
 
 // What `value` holds, where it is known to hold something.
 const Slot &Known(absl::optional_ref<const Slot> value) { return *value; }
+const Machine &Known(absl::optional_ref<const Machine> value) { return *value; }
 size_t Known(std::optional<size_t> value) {
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the caller knows.
   return *value;
@@ -551,6 +552,22 @@ class FunctionCheck : public Oracle {
   absl::StatusOr<Answer> Holds(const Machine &before, const Path &path,
                                const Function &predicate,
                                std::vector<TermRef> arguments);
+  // Whether what the function `number` returns is less where `machine` is, at
+  // the end of `path`, than it was where this way began.
+  absl::StatusOr<Answer> IsLess(const Machine &machine, const Path &path,
+                                const Function &number);
+  // The numbers that are less at each turn of the loop that begins where
+  // `machine` is, by its last frame.
+  std::vector<std::string> EndingAt(const Frame &frame) const;
+  // Fails unless they are less where a turn is done: `path` is one if it began
+  // where it comes to, at the place `name`.
+  absl::Status CheckTurn(const Machine &machine, const Path &path,
+                         const std::string &name);
+  // Fails for each loop with such numbers that has another place on the way of
+  // a turn: nothing says then what they were where the turn began.
+  void CheckTurnsAreWhole();
+  // The places from which a way comes to `name`, by way of others.
+  absl::btree_set<std::string> PlacesBefore(const std::string &name) const;
   absl::StatusOr<const Function *absl_nonnull> FindPredicate(
       const std::string &name) const;
   absl::StatusOr<Answer> MayCall(const Machine &before, const Path &path,
@@ -606,6 +623,10 @@ class FunctionCheck : public Oracle {
       stops_;
   absl::btree_map<std::string, Place> places_;
   std::deque<std::string> open_;
+  // From which places a way came to each so far.
+  absl::btree_map<std::string, absl::btree_set<std::string>> came_from_;
+  // The old version where this way began, if that is a place.
+  std::optional<Machine> begun_;
   absl::flat_hash_map<TermRef, Root> field_roots_;  // by the new memory
   absl::btree_set<std::string> called_;
   absl::flat_hash_map<const Function *absl_nonnull, std::vector<size_t>> order_;
@@ -1192,6 +1213,81 @@ absl::StatusOr<Answer> FunctionCheck::Holds(const Machine &before,
   return Answer::kHolds;
 }
 
+absl::StatusOr<Answer> FunctionCheck::IsLess(const Machine &machine,
+                                             const Path &path,
+                                             const Function &number) {
+  // On each way through it both times: what it was, and then what it is.
+  std::vector<std::pair<Path, std::vector<TermRef>>> ways = {{path, {}}};
+  for (const Machine *absl_nonnull at : {&Known(begun_), &machine}) {
+    ASSIGN_OR_RETURN(std::vector<TermRef> given,
+                     runner_.ArgumentsOf(*at, number));
+    std::vector<std::pair<Path, std::vector<TermRef>>> further;
+    for (auto &[before, numbers] : ways) {
+      RETURN_IF_ERROR(
+          runner_.AskNumber(*at, std::move(before), number, given,
+                            [&](Path after, TermRef value) {
+                              further.emplace_back(std::move(after), numbers);
+                              further.back().second.push_back(value);
+                              return absl::OkStatus();
+                            }));
+    }
+    ways = std::move(further);
+  }
+  for (const auto &[after, numbers] : ways) {
+    ASSIGN_OR_RETURN(Answer holds,
+                     AnswerTo(after, terms_.Less(Op::kUnsignedLess, numbers[1],
+                                                 numbers[0])));
+    if (holds != Answer::kHolds) return holds;
+  }
+  return Answer::kHolds;
+}
+
+absl::btree_set<std::string> FunctionCheck::PlacesBefore(
+    const std::string &name) const {
+  absl::btree_set<std::string> before;
+  std::vector<std::string> open = {name};
+  while (!open.empty()) {
+    auto found = came_from_.find(open.back());
+    open.pop_back();
+    if (found == came_from_.end()) continue;
+    for (const std::string &place : found->second) {
+      if (place != name && before.insert(place).second) open.push_back(place);
+    }
+  }
+  return before;
+}
+
+std::vector<std::string> FunctionCheck::EndingAt(const Frame &frame) const {
+  auto found = program_.spec().ending.find(std::pair(
+      frame.function->name, frame.function->blocks[frame.block].name));
+  if (found == program_.spec().ending.end()) return {};
+  return found->second;
+}
+
+// Only once all ways are known: the last one of a turn may come to any place.
+void FunctionCheck::CheckTurnsAreWhole() {
+  for (const auto &[name, place] : places_) {
+    if (EndingAt(place.frames[kBefore].back()).empty()) continue;
+    for (const std::string &other : PlacesBefore(name)) {
+      if (!PlacesBefore(other).contains(name)) continue;
+      Fail(name, absl::StrCat("not known to end, as a turn stops at ", other));
+    }
+  }
+}
+
+absl::Status FunctionCheck::CheckTurn(const Machine &machine, const Path &path,
+                                      const std::string &name) {
+  if (at_ != name) return absl::OkStatus();
+  for (const std::string &number : EndingAt(machine.frames.back())) {
+    ASSIGN_OR_RETURN(const Function *function, FindPredicate(number));
+    ASSIGN_OR_RETURN(Answer is_less, IsLess(machine, path, *function));
+    if (is_less == Answer::kHolds) continue;
+    FailUnproven(name, absl::StrCat(number, " is not less after a turn"),
+                 is_less);
+  }
+  return absl::OkStatus();
+}
+
 absl::Status FunctionCheck::AssumeHolds(const Machine &before,
                                         const Function &predicate,
                                         std::vector<TermRef> arguments,
@@ -1344,9 +1440,12 @@ absl::Status FunctionCheck::Run() {
     }
     places_.clear();
     open_.clear();
+    came_from_.clear();
+    begun_.reset();
     called_.clear();
     RETURN_IF_ERROR(RunOnce());
   } while (restart_);
+  CheckTurnsAreWhole();
   report_.places = static_cast<int>(places_.size()) + 1;
   return absl::OkStatus();
 }
@@ -1903,6 +2002,8 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
       return absl::OkStatus();
     }
   }
+  came_from_[name].insert(at_);
+  RETURN_IF_ERROR(CheckTurn(left, path, name));
   auto [found, is_new] = places_.try_emplace(name);
   Place &place = found->second;
   absl::flat_hash_map<TermRef, TermRef> chosen;
@@ -2167,6 +2268,7 @@ absl::Status FunctionCheck::From(const std::string &name) {
     machines[kNow].fields[i] = pair.now;
   }
   std::vector<Assumed> assumed = AssumedAt(machines[kBefore]);
+  begun_ = machines[kBefore];
   return BothWhere(assumed, std::move(machines[kBefore]),
                    std::move(machines[kNow]), std::move(path));
 }
@@ -2910,7 +3012,7 @@ void AddUnused(const Spec &spec, Report &report) {
   for (const FunctionReport &function : report.functions) {
     stops.insert(function.stops.begin(), function.stops.end());
   }
-  for (const auto *said : {&spec.held, &spec.following}) {
+  for (const auto *said : {&spec.held, &spec.following, &spec.ending}) {
     for (const auto &[at, predicates] : *said) {
       if (stops.contains(at)) continue;
       report.functions.push_back(
