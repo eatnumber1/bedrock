@@ -8,13 +8,22 @@
 
 namespace bedrock {
 
-// F1560: `bazel test --test_filter` reaches a guest's gtest as GTEST_FILTER in
-// its environment (`env_filter`), and gtest lets the target's own
-// --gtest_filter argument (in `cmdline`, /proc/self/cmdline's NUL-separated
-// arguments) win over it, so the run would be of other cases than the ones
-// asked for. The message that says so, or "" when the run has no such pair.
-std::string OwnFilterConflict(std::optional<std::string_view> env_filter,
-                              std::string_view cmdline);
+// Whether `name` (`suite.case`, with `/` in a parameterized or typed name)
+// matches gtest's `--gtest_filter` `filter`:
+// `positive:positive-negative:negative`, an empty positive side before `-`
+// meaning `*`, `*` and `?` as gtest has them.
+bool GtestFilterMatches(std::string_view filter, std::string_view name);
+
+// The last `--gtest_filter=` of `cmdline` (/proc/self/cmdline's NUL-separated
+// arguments), or nullopt when the target gave none.
+std::optional<std::string> TargetGtestFilter(std::string_view cmdline);
+
+// After InitGoogleMock: if GTEST_FILTER and the target's --gtest_filter are
+// both there, sets gtest's filter to the cases that match both. 0, or 1
+// after printing that no case matches both. own_filter_main calls this.
+// A binary with a main of its own does not: its Environment then fails
+// the run when both filters are there, as the old refusal did.
+int ApplyBothFilters();
 
 }  // namespace bedrock
 

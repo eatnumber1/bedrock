@@ -125,9 +125,11 @@ cc_library(
     ],
 )
 
-# F1560: linked into every qemu_cc_test binary (qemu_cc_test.bzl): a
-# `bazel test --test_filter` that the target's own --gtest_filter would
-# override fails the run instead of running other cases.
+# F1560: linked into every qemu_cc_test binary (qemu_cc_test.bzl).
+# own_filter_main, in gtest_main's place, runs the cases that match both
+# `bazel test --test_filter` (GTEST_FILTER) and the target's own
+# --gtest_filter. A test with a main of its own keeps that main; this
+# library's Environment then fails the run if both filters are there.
 cc_library(
     name = "own_filter",
     testonly = 1,
@@ -135,16 +137,34 @@ cc_library(
     hdrs = ["own_filter.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":glob_match",
         "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock:syscalls_environment",
+        "@absl//absl/algorithm:container",
         "@absl//absl/log:check",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest",
     ],
     alwayslink = True,
+)
+
+# Not alwayslink: the linker takes this main only when the binary has none
+# of its own, as it did with gtest_main.
+cc_library(
+    name = "own_filter_main",
+    testonly = 1,
+    srcs = ["own_filter_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":own_filter",
+        "@absl//absl/base:nullability",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
 )
 
 # Running a command from a test, over the syscalls:: wrappers (no shell).
@@ -274,6 +294,7 @@ cc_library(
         ":own_filter",
         "//bedrock:subprocess",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest",
     ],
     alwayslink = True,
@@ -284,8 +305,27 @@ cc_test(
     size = "small",
     timeout = "short",
     deps = [
+        ":own_filter_main",
         ":own_filter_test_lib",
-        "@googletest//:gtest_main",
+    ],
+)
+
+# A binary with a main of its own, linked with own_filter as qemu_cc_test
+# links a guest test that has one: it must link, and the pair of filters
+# must still fail the run.
+cc_test(
+    name = "own_filter_own_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["own_filter_own_main_test.cc"],
+    deps = [
+        ":own_filter",
+        ":own_filter_main",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
     ],
 )
 
