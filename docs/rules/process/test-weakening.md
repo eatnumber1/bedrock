@@ -247,7 +247,10 @@ removed. All lines pair this way
 in a file whose language has no reader, a BUILD file and a file whose
 contents are absent; the expectation files are judged by their own rules
 (`weakens/weakens_build.cc`, and what a project adds in C++ as a `FileJudge`,
-`weakens/weakens.h`).
+`weakens/weakens.h`). The texts of a plant in a BUILD file are no finding
+when they follow moved code to the same break (russ, 2026-12-31: "yes,
+although if you can strengthen the check to not break in this case that's
+even better"; `weakens/weakens_plants.cc` has the conditions).
 
 **Who judges.** The reviewer of the change judges its `Weakens:` and `Grows:`
 reasons, never the author (russ, 2026-12-26, chose "Reviewer, plus your quoted
