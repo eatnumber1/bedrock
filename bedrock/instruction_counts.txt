@@ -40,8 +40,8 @@ op/sqlite_commit:ftruncate 1
 op/sqlite_commit:newfstat 1
 op/sqlite_commit:pread64 4
 op/sqlite_commit:pwrite64 2011
-op/run_program 316550
-op/run_program:allocations 500
+op/run_program 303624
+op/run_program:allocations 440
 op/run_program:clone 20
 op/run_program:close 40
 op/run_program:dup2 20
@@ -58,7 +58,7 @@ op/hold_large:allocations 18
 op/hold_large:held_bytes 1405104
 op/hold_large:mmap 8
 op/hold_large:munmap 1
-op/hold_small 7940
+op/hold_small 7709
 op/hold_small:allocations 18
 op/hold_small:held_bytes 7344
 fn/errno	337685	free
@@ -253,24 +253,24 @@ fn/sqlite_commit	110462	getPageNormal
 fn/sqlite_commit	104048	__memcmp_avx2_movbe
 fn/sqlite_commit	101000	sqlite3_reset
 fn/run_program	164560	__memset_avx2_unaligned_erms
-fn/run_program	31560	free
-fn/run_program	18858	malloc
-fn/run_program	10440	bedrock::RunProgram(std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::span<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> > const, 1844674...
-fn/run_program	9960	std::__1::vector<char*, std::__1::allocator<char*> >::emplace_back[abi:nqn230108]<char*>(char*&&)::{lambda()#2}::operator()[abi:nqn230108]() const
-fn/run_program	6840	bedrock::syscalls::ExecPlan::Image::Image(std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::span<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<...
-fn/run_program	6260	__memcpy_avx_unaligned_erms
-fn/run_program	6192	_int_malloc
+fn/run_program	27720	free
+fn/run_program	16560	malloc
+fn/run_program	10240	bedrock::RunProgram(std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::span<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> > const, 1844674...
+fn/run_program	8520	std::__1::vector<char*, std::__1::allocator<char*> >::emplace_back[abi:nqn230108]<char*>(char*&&)::{lambda()#2}::operator()[abi:nqn230108]() const
+fn/run_program	6240	bedrock::syscalls::ExecPlan::Image::Image(std::__1::basic_string_view<char, std::__1::char_traits<char> >, std::__1::span<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<...
 fn/run_program	5760	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >* std::__1::vector<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, std::__1:...
+fn/run_program	5640	__memcpy_avx_unaligned_erms
 fn/run_program	5640	bedrock::syscalls::poll(std::__1::span<bedrock::syscalls::PollEntry, 18446744073709551615ul>, absl::lts_20260817::Duration)
-fn/run_program	5000	operator new(unsigned long)
+fn/run_program	4920	_int_malloc
+fn/run_program	4400	operator new(unsigned long)
 fn/run_program	3320	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::append(unsigned long, char)
-fn/run_program	3200	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::__init_copy_ctor_external(char const*, unsigned long)
 fn/run_program	2800	bedrock::(anonymous namespace)::ReadSome(bedrock::(anonymous namespace)::Streams&)
-fn/run_program	2540	bedrock::syscalls::environ()
-fn/run_program	2260	bedrock::syscalls::ExecPlan::Image::~Image()
+fn/run_program	2560	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::__init_copy_ctor_external(char const*, unsigned long)
 fn/run_program	2080	_int_free_merge_chunk
-fn/run_program	1840	__strlen_avx2
+fn/run_program	2060	bedrock::syscalls::ExecPlan::Image::~Image()
+fn/run_program	1820	bedrock::EnvironmentEntries()
 fn/run_program	1600	bedrock::FileDescriptor::FileDescriptor(bedrock::FileDescriptor&&)
+fn/run_program	1580	__strlen_avx2
 fn/run_program	1500	bedrock::FileDescriptor::~FileDescriptor()
 fn/hold_large	1400420	__memcpy_avx_unaligned_erms
 fn/hold_large	200060	__memset_avx2_unaligned_erms
@@ -292,23 +292,23 @@ fn/hold_large	104	bedrock::(anonymous namespace)::Blocks(unsigned long)
 fn/hold_large	64	alloc_perturb
 fn/hold_large	28	munmap_chunk
 fn/hold_large	22	__tunable_get_val
-fn/hold_small	2869	_int_malloc
-fn/hold_small	1398	__memcpy_avx_unaligned_erms
+fn/hold_small	2638	_int_malloc
+fn/hold_small	1396	__memcpy_avx_unaligned_erms
 fn/hold_small	720	malloc
 fn/hold_small	600	free
-fn/hold_small	476	_int_free_merge_chunk
+fn/hold_small	486	_int_free_merge_chunk
 fn/hold_small	448	std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >::__init_copy_ctor_external(char const*, unsigned long)
-fn/hold_small	284	_int_free_create_chunk
+fn/hold_small	256	_int_free_create_chunk
 fn/hold_small	250	_int_free_chunk
-fn/hold_small	192	_int_free_maybe_consolidate.part.0
+fn/hold_small	224	_int_free_maybe_consolidate.part.0
 fn/hold_small	180	operator new(unsigned long)
 fn/hold_small	119	void bedrock::(anonymous namespace)::Counted<bedrock::(anonymous namespace)::CountBlocks(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_1>(bedrock::(anonymous namespace)::CountBlo...
 fn/hold_small	112	__memset_avx2_unaligned_erms
 fn/hold_small	104	bedrock::(anonymous namespace)::Blocks(unsigned long)
-fn/hold_small	92	unlink_chunk.isra.0
-fn/hold_small	60	alloc_perturb
+fn/hold_small	72	unlink_chunk.isra.0
+fn/hold_small	68	alloc_perturb
 fn/hold_small	18	bedrock::CountInstructions(std::__1::basic_string_view<char, std::__1::char_traits<char> >, absl::lts_20260817::FunctionRef<void ()>)
-fn/hold_small	14	0x00000000005205b0
+fn/hold_small	14	0x000000000051d1f0
 fn/hold_small	10	operator delete(void*)
 fn/hold_small	10	operator delete(void*, unsigned long)
 fn/hold_small	5	void absl::lts_20260817::functional_internal::InvokeObject<bedrock::(anonymous namespace)::CountBlocks(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_0&, void>(absl::lts_20260817:...

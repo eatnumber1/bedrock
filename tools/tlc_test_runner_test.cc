@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests of a tlc_test (third_party/tlaplus/tlc.bzl): the program of its action
 // (third_party/tlaplus/run/TlcRun.java) with a program that stands in for TLC
-// (tools/testonly/fake_java_main.cc), so that the test controls what "TLC"
+// (tools/testonly/fake_java_main.cc), so that the test controls what "tlc"
 // does; the verdict on what TLC printed and exited with
 // (tools/tlc_test_runner.h); the program that gives it
 // (tools/tlc_test_main.cc); and the class that takes the place of one of TLC's.
@@ -35,6 +35,7 @@
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -380,7 +381,7 @@ class TlcTestProgramTest : public testing::Test {
                                     const Environment &environment = {
                                         {"TLC_TEST_OPTIONS", "t.options"}}) {
     RETURN_IF_ERROR(ScriptWriteFile(Path("t.options"), options));
-    return RunScript(ScriptPathFromEnv("TLC_TEST_TOOL"), {},
+    return RunScript(TestArgumentPath("tlc_test_tool"), {},
                      {.directory = root_, .environment = environment});
   }
 
@@ -445,7 +446,7 @@ TEST_F(TlcTestProgramTest, SaysWhyItHasNoRunToJudge) {
 // Becomes the program, with a standard output that takes nothing. Returns only
 // on failure.
 absl::Status ExecWithAFullOutput(const std::string &root) {
-  std::vector<std::string> argv = {ScriptPathFromEnv("TLC_TEST_TOOL")};
+  std::vector<std::string> argv = {TestArgumentPath("tlc_test_tool")};
   // The coverage build's name for the file of the program's record.
   std::vector<std::string> variables = {
       absl::StrCat("LLVM_PROFILE_FILE=", ScriptEnv("LLVM_PROFILE_FILE")),
@@ -469,7 +470,7 @@ TEST_F(TlcTestProgramTest, HasNoVerdictWhenItCannotPrint) {
 
 // The java of the pinned JDK, of whose files JDK_FILES has the rootpaths.
 std::string Java() {
-  std::string files = ScriptEnv("JDK_FILES");
+  std::string files = TestArgument("jdk_files");
   for (std::string_view file : absl::StrSplit(files, ' ')) {
     if (absl::EndsWith(file, "/bin/java")) {
       return absl::StrCat(ScriptEnv("TEST_SRCDIR"), "/",
@@ -497,9 +498,9 @@ class TlcRunTest : public testing::Test {
                                     std::string_view seconds = "3600") {
     return RunScript(
         Java(),
-        {"-cp", ScriptPathFromEnv("TLC_RUN"), "TlcRun", "--output=out",
+        {"-cp", TestArgumentPath("tlc_run"), "TlcRun", "--output=out",
          "--workers=16", absl::StrCat("--seconds=", seconds), "--input=m.tla",
-         "--input=lib/x.tla", "--", ScriptPathFromEnv("FAKE_JAVA"), "-workers",
+         "--input=lib/x.tla", "--", TestArgumentPath("fake_java"), "-workers",
          "{workers}", "-n{workers}", "{root}/tla.jar", "{tmp}"},
         {.directory = root_, .environment = environment});
   }
@@ -613,8 +614,8 @@ TEST_F(TlcRunTest, HasNoMoreWorkersThanCpus) {
 // queue's file waits for it for ever.
 TEST(TlcPatchesTest, AStrayWakeDoesNotEndTheWriterOfTheQueue) {
   std::string class_path =
-      absl::StrCat(ScriptPathFromEnv("PATCHES"), ":", ScriptPathFromEnv("TLC"),
-                   ":", ScriptPathFromEnv("STRAY_WAKE"));
+      absl::StrCat(TestArgumentPath("patches"), ":", TestArgumentPath("tlc"),
+                   ":", TestArgumentPath("stray_wake"));
   ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
                        RunScript(Java(), {"-cp", class_path, "StrayWake"}));
   EXPECT_EQ(run.exit_code, 0);

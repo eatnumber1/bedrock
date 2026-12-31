@@ -10,11 +10,11 @@
 #include <vector>
 
 #include "absl/status/status_matchers.h"
-#include "bedrock/environment.h"
 #include "bedrock/state_machine/state_graph.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -74,8 +74,7 @@ PROPERTIES
 }
 
 TEST(TlaTest, TheProgramWritesARunOfThePoolOrSaysWhyNot) {
-  auto environment = ReadEnvironment();
-  std::string program = environment["POOL_MACHINE_TLA"];
+  std::string program = TestArgument("pool_machine_tla");
   std::string module = testing::TempDir() + "/pool_shrinks.tla";
   std::string config = testing::TempDir() + "/pool_shrinks.cfg";
   std::vector<std::string> argv = {program, "--run=pool_shrinks",

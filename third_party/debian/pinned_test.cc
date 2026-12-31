@@ -6,6 +6,7 @@
 #include <string>
 
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gtest/gtest.h"
 #include "third_party/debian/debs_lock.h"
 #include "tools/script_test.h"
@@ -15,10 +16,10 @@ namespace {
 
 TEST(PinnedTest, ThePinnedPackagesAreTheResolvedOnes) {
   ASSERT_OK_AND_ASSIGN(std::string module_lock,
-                       ScriptReadFile(ScriptPathFromEnv("MODULE_LOCK")));
+                       ScriptReadFile(TestArgumentPath("module_lock")));
   ASSERT_OK_AND_ASSIGN(std::string resolved, PinnedPackages(module_lock));
   ASSERT_OK_AND_ASSIGN(std::string pinned,
-                       ScriptReadFile(ScriptPathFromEnv("PINNED")));
+                       ScriptReadFile(TestArgumentPath("pinned")));
   // Not EXPECT_EQ, whose message would hold both texts.
   EXPECT_TRUE(resolved == pinned)
       << "pinned.json is not what MODULE.bazel.lock has; fix: bazel run "

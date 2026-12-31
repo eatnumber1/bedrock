@@ -17,7 +17,6 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "bedrock/syscalls_environment.h"
 
 namespace dcfs {
 namespace {
@@ -298,10 +297,6 @@ std::string AddRealPaths(
     absl::StrAppend(&out, kRealPrefix, resolve(program), "\n");
   }
   return out;
-}
-
-std::string ToolchainEnvOrEmpty(std::string_view name) {
-  return bedrock::syscalls::getenv(name).value_or("");
 }
 
 }  // namespace dcfs

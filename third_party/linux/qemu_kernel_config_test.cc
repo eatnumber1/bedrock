@@ -15,14 +15,15 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
 
 namespace {
 
-using ::dcfs::ScriptEnv;
-using ::dcfs::ScriptPathFromEnv;
+using ::bedrock::TestArgument;
+using ::bedrock::TestArgumentPath;
 using ::testing::IsEmpty;
 
 // The text of the file at `path`.
@@ -63,7 +64,7 @@ struct Exceptions {
 Exceptions ReadExceptions() {
   Exceptions exceptions;
   for (std::string_view file :
-       absl::StrSplit(ScriptEnv("EXCEPTIONS"), ' ', absl::SkipEmpty())) {
+       absl::StrSplit(TestArgument("exceptions"), ' ', absl::SkipEmpty())) {
     std::string text = ReadOrFail(std::string(file));
     for (std::string_view row : Rows(text)) {
       std::vector<std::string_view> fields = absl::StrSplit(row, '|');
@@ -79,15 +80,15 @@ Exceptions ReadExceptions() {
 
 TEST(QemuKernelConfigTest, TheBuiltConfigHasEveryProvidedOption) {
   std::vector<std::string> args = {
-      absl::StrCat("--table=", ScriptPathFromEnv("NEED_TABLE")),
-      absl::StrCat("--runner=", ScriptPathFromEnv("RUNNER_CONFIG")),
-      absl::StrCat("--provides_file=", ScriptPathFromEnv("PROVIDES_FILE")),
-      absl::StrCat("--check=", ScriptPathFromEnv("KERNEL_CONFIG"))};
-  if (!ScriptEnv("GONE").empty()) {
-    args.push_back(absl::StrCat("--gone=", ScriptPathFromEnv("GONE")));
+      absl::StrCat("--table=", TestArgumentPath("need_table")),
+      absl::StrCat("--runner=", TestArgumentPath("runner_config")),
+      absl::StrCat("--provides_file=", TestArgumentPath("provides_file")),
+      absl::StrCat("--check=", TestArgumentPath("kernel_config"))};
+  if (!TestArgument("gone").empty()) {
+    args.push_back(absl::StrCat("--gone=", TestArgumentPath("gone")));
   }
   absl::StatusOr<dcfs::ScriptOutcome> outcome =
-      dcfs::RunScript(ScriptPathFromEnv("NEED_FRAGMENT"), args);
+      dcfs::RunScript(TestArgumentPath("need_fragment"), args);
   ASSERT_THAT(outcome, ::absl_testing::IsOk());
   // The output is one line for each option the config lacks.
   EXPECT_EQ(outcome->output, "");
@@ -98,10 +99,12 @@ TEST(QemuKernelConfigTest, TheBuiltConfigHasEveryProvidedOption) {
 // longer has: the built .config names none of them, so the list cannot go
 // stale when a release brings one back.
 TEST(QemuKernelConfigTest, NoGoneOptionIsInTheBuiltConfig) {
-  if (ScriptEnv("GONE").empty()) GTEST_SKIP() << "the kernel has no gone file";
-  std::string config = ReadOrFail(ScriptPathFromEnv("KERNEL_CONFIG"));
+  if (TestArgument("gone").empty()) {
+    GTEST_SKIP() << "the kernel has no gone file";
+  }
+  std::string config = ReadOrFail(TestArgumentPath("kernel_config"));
   std::vector<std::string> present;
-  for (std::string_view row : Rows(ReadOrFail(ScriptPathFromEnv("GONE")))) {
+  for (std::string_view row : Rows(ReadOrFail(TestArgumentPath("gone")))) {
     std::string name(absl::StripAsciiWhitespace(row.substr(0, row.find('|'))));
     if (absl::StrContains(config, absl::StrCat(name, "=")) ||
         absl::StrContains(config, absl::StrCat("# ", name, " is not set"))) {
@@ -118,10 +121,10 @@ TEST(QemuKernelConfigTest, EveryExceptionHasAReason) {
 
 TEST(QemuKernelConfigTest, TheBuiltConfigHasEveryRequiredOptionButTheExcepted) {
   absl::flat_hash_set<std::string> built =
-      BuiltIn(ReadOrFail(ScriptPathFromEnv("KERNEL_CONFIG")));
+      BuiltIn(ReadOrFail(TestArgumentPath("kernel_config")));
   Exceptions exceptions = ReadExceptions();
   std::vector<std::string> missing;
-  std::string required_text = ReadOrFail(ScriptPathFromEnv("REQUIRED_OPTIONS"));
+  std::string required_text = ReadOrFail(TestArgumentPath("required_options"));
   for (std::string_view row : Rows(required_text)) {
     std::string name(row.substr(0, row.find('=')));
     if (!built.contains(name) && !exceptions.names.contains(name)) {
@@ -136,7 +139,7 @@ TEST(QemuKernelConfigTest, TheBuiltConfigHasEveryRequiredOptionButTheExcepted) {
 
 TEST(QemuKernelConfigTest, NoExceptionIsAnOptionTheKernelHas) {
   absl::flat_hash_set<std::string> built =
-      BuiltIn(ReadOrFail(ScriptPathFromEnv("KERNEL_CONFIG")));
+      BuiltIn(ReadOrFail(TestArgumentPath("kernel_config")));
   std::vector<std::string> stale;
   for (const std::string &name : ReadExceptions().names) {
     if (built.contains(name)) stale.push_back(name);

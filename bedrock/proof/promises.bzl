@@ -402,13 +402,15 @@ def promises_here(replaced = {}, no_promise = {}, globals = {}):
             size = "small",
             timeout = "short",
             data = [":" + name + "_list"],
-            env = {
-                "GLOBALS": " ".join(may_use.pop(library["name"], {}).keys()),
-                "LIST": "$(rootpath :%s_list)" % name,
-                "NO_PROMISE": " ".join(unproved.pop(library["name"], {}).keys()),
-            },
             deps = [_package_label("promise_list_test_lib")],
             target_compatible_with = HOST_ONLY_COMPATIBLE,
+            args = [
+                "'--globals=" +
+                " ".join(may_use.pop(library["name"], {}).keys()) + "'",
+                "--list=$(rootpath :%s_list)" % name,
+                "'--no_promise=" +
+                " ".join(unproved.pop(library["name"], {}).keys()) + "'",
+            ],
         )
     for names in [left, unproved, may_use]:
         if names:

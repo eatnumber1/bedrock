@@ -18,6 +18,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "third_party/debian/image_inodes.h"
@@ -35,7 +36,7 @@ using ::testing::SizeIs;
 
 TEST(RootfsInvariantTest, TheImageIsAsTheTarSays) {
   ASSERT_OK_AND_ASSIGN(std::string tar,
-                       ScriptReadFile(ScriptPathFromEnv("TAR")));
+                       ScriptReadFile(TestArgumentPath("tar")));
   ASSERT_OK_AND_ASSIGN(std::vector<TarEntry> entries, ReadTar(tar));
   ASSERT_OK_AND_ASSIGN(RootfsExpectation expected, ExpectedOf(entries));
   std::vector<std::string> paths;
@@ -46,8 +47,8 @@ TEST(RootfsInvariantTest, TheImageIsAsTheTarSays) {
   ASSERT_THAT(paths, SizeIs(Gt(kFewestPaths)));
   using Inodes = absl::btree_map<std::string, ImageInode>;
   ASSERT_OK_AND_ASSIGN(Inodes inodes,
-                       ImageInodes(ScriptPathFromEnv("DEBUGFS"),
-                                   ScriptPathFromEnv("IMAGE"), paths));
+                       ImageInodes(TestArgumentPath("debugfs"),
+                                   TestArgumentPath("image"), paths));
   EXPECT_THAT(Differences(expected, inodes), IsEmpty());
 
   absl::btree_map<uint32_t, std::vector<std::string>> names;
@@ -71,8 +72,8 @@ TEST(RootfsInvariantTest, TheImageIsAsTheTarSays) {
 TEST(RootfsInvariantTest, TheImageHasTheFeaturesOfTheCheckedInProfile) {
   ASSERT_OK_AND_ASSIGN(
       ScriptOutcome superblock,
-      RunScript(ScriptPathFromEnv("DEBUGFS"),
-                {"-R", "show_super_stats -h", ScriptPathFromEnv("IMAGE")}));
+      RunScript(TestArgumentPath("debugfs"),
+                {"-R", "show_super_stats -h", TestArgumentPath("image")}));
   ASSERT_EQ(superblock.exit_code, 0) << superblock.output;
   std::vector<std::string> features;
   for (std::string_view line : absl::StrSplit(superblock.output, '\n')) {

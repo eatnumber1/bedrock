@@ -23,6 +23,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -156,9 +157,9 @@ absl::btree_map<std::string, absl::btree_set<std::string>> Dependencies(
 class TrixieListsTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(module_, ScriptReadFile(ScriptPathFromEnv("MODULE")));
-    ASSERT_OK_AND_ASSIGN(lock_, ScriptReadFile(ScriptPathFromEnv("LOCK")));
-    ASSERT_OK_AND_ASSIGN(bzl_, ScriptReadFile(ScriptPathFromEnv("PACKAGES")));
+    ASSERT_OK_AND_ASSIGN(module_, ScriptReadFile(TestArgumentPath("module")));
+    ASSERT_OK_AND_ASSIGN(lock_, ScriptReadFile(TestArgumentPath("lock")));
+    ASSERT_OK_AND_ASSIGN(bzl_, ScriptReadFile(TestArgumentPath("packages")));
   }
 
   std::string module_;
@@ -229,12 +230,12 @@ TEST_F(TrixieListsTest, EveryDependencyIsListedOrNotNeeded) {
 // wrappers of the trixie host tree, now that `kbuild` is //third_party/debian.
 TEST_F(TrixieListsTest, EveryToolOfTheKernelBuildHasAWrapper) {
   ASSERT_OK_AND_ASSIGN(std::string linux_bzl,
-                       ScriptReadFile(ScriptPathFromEnv("LINUX_BZL")));
+                       ScriptReadFile(TestArgumentPath("linux_bzl")));
   size_t used = linux_bzl.find("\n_USED = [");
   ASSERT_NE(used, std::string::npos);
   absl::btree_set<std::string> wrappers;
   for (std::string_view name :
-       absl::StrSplit(ScriptEnv("WRAPPERS"), ' ', absl::SkipEmpty())) {
+       absl::StrSplit(TestArgument("wrappers"), ' ', absl::SkipEmpty())) {
     wrappers.emplace(name);
   }
   absl::btree_set<std::string> needed = {

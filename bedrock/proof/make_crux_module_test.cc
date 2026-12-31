@@ -12,11 +12,11 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/environment.h"
 #include "bedrock/proof/crux_module.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -33,8 +33,7 @@ using ::testing::Not;
 // at `name` in the test's directory.
 absl::StatusOr<std::string> Made(std::string_view name, std::string_view text) {
   std::string path = absl::StrCat(testing::TempDir(), "/", name);
-  auto environment = ReadEnvironment();
-  std::string as = environment["LLVM_AS"];
+  std::string as = TestArgument("llvm_as");
   std::string input = absl::StrCat(path, ".bc");
   RETURN_IF_ERROR(WriteStringToFile(absl::StrCat(path, ".ll"), text));
   std::vector<std::string> argv = {as, absl::StrCat(path, ".ll"), "-o", input};
@@ -43,7 +42,7 @@ absl::StatusOr<std::string> Made(std::string_view name, std::string_view text) {
     return InvalidArgumentErrorBuilder() << "not a module: " << text;
   }
   std::string output = absl::StrCat(path, ".made.bc");
-  RETURN_IF_ERROR(MakeCruxModule({.dis = environment["LLVM_DIS"],
+  RETURN_IF_ERROR(MakeCruxModule({.dis = TestArgument("llvm_dis"),
                                   .as = as,
                                   .input = input,
                                   .output = output}));
@@ -148,10 +147,9 @@ TEST(TurnMistakeOnTest, TheModuleHasTheMistakeOn) {
       "  ret i32 %3\n"
       "}\n";
   ASSERT_THAT(Made("planted", kSwitch), IsOk());
-  auto environment = ReadEnvironment();
   std::string path = absl::StrCat(testing::TempDir(), "/planted");
-  CruxModule module = {.dis = environment["LLVM_DIS"],
-                       .as = environment["LLVM_AS"],
+  CruxModule module = {.dis = TestArgument("llvm_dis"),
+                       .as = TestArgument("llvm_as"),
                        .input = absl::StrCat(path, ".made.bc"),
                        .output = absl::StrCat(path, ".on.bc")};
   constexpr int kMistake = 12;

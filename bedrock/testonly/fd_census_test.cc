@@ -43,6 +43,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
@@ -63,11 +64,7 @@ struct ProbeRun {
   std::string output;
 };
 
-std::string ProbePath() {
-  std::optional<std::string> path = syscalls::getenv("FD_CENSUS_PROBE");
-  CHECK(path.has_value()) << "FD_CENSUS_PROBE env var must be set";
-  return *path;
-}
+std::string ProbePath() { return TestArgument("fd_census_probe"); }
 
 std::string TempDir() {
   std::optional<std::string> dir = syscalls::getenv("TEST_TMPDIR");
@@ -254,9 +251,9 @@ TEST(FdCensusTest, ChildWithExtraDescriptorFails) {
   };
   std::vector<std::string> argv = {"fd_census_probe",
                                    "--gtest_filter=Probe.Clean"};
-  ASSERT_OK_AND_ASSIGN(
-      pid_t pid, syscalls::posix_spawn(ProbePath(), actions, argv,
-                                       ChildEnvWithoutGtestRunnerVars()));
+  ASSERT_OK_AND_ASSIGN(pid_t pid,
+                       syscalls::posix_spawn(ProbePath(), actions, argv,
+                                             ChildEnvWithoutGtestRunnerVars()));
   int wait_status = 0;
   ASSERT_THAT(syscalls::waitpid(pid, &wait_status, 0).status(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string output, ReadFileToString(out_path));
@@ -467,10 +464,9 @@ TEST(FdCensusTest, TakeSelfFdSnapshotExcludesOwnScanDescriptor) {
   absl::Cleanup clean = [&] { RemoveAll(dir); };
   std::string path = absl::StrCat(dir, "/marker_file");
   constexpr mode_t kMarkerMode = 0600;
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor fd,
-      BackingOpenat(DirFd::kCwd, path, O_CREAT | O_RDWR | O_TRUNC,
-                    kMarkerMode));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       BackingOpenat(DirFd::kCwd, path,
+                                     O_CREAT | O_RDWR | O_TRUNC, kMarkerMode));
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(fd));
   ASSERT_OK_AND_ASSIGN(std::optional<FdSnapshot> snap, TakeSelfFdSnapshot());
   if (!snap.has_value()) {
@@ -609,10 +605,9 @@ TEST(FdCensusTest, ReapedProcessFdDirReturnsNulloptAndRealErrorsFail) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor pid_dir,
                        syscalls::open(absl::StrCat("/proc/", child.pid),
                                       O_RDONLY | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor fd_dir,
-      syscalls::open(absl::StrCat("/proc/", child.pid, "/fd"),
-                     O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd_dir,
+                       syscalls::open(absl::StrCat("/proc/", child.pid, "/fd"),
+                                      O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(TakeProcessFdSnapshotAt(pid_dir, "fd"),
               IsOkAndHolds(Optional(Not(IsEmpty()))));
   ASSERT_THAT(child.Reap(), IsOk());

@@ -18,6 +18,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -31,9 +32,9 @@ using ::testing::IsEmpty;
 
 TEST(ToolchainHermeticTest, TheProbeOfTheToolchainIsHermetic) {
   std::vector<std::string> tools =
-      absl::StrSplit(ToolchainEnvOrEmpty("PROBE_TOOLS"), ' ');
+      absl::StrSplit(TestArgument("probe_tools"), ' ');
   ASSERT_OK_AND_ASSIGN(std::string probe,
-                       ReadFileToString(ToolchainEnvOrEmpty("PROBE")));
+                       ReadFileToString(TestArgument("probe")));
   EXPECT_THAT(CheckToolchainProbe(probe, tools), IsEmpty());
 }
 

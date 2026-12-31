@@ -486,18 +486,17 @@ TEST(RunProgramTest, TheChildGetsTheVariablesGivenAndTheCallerDoesNot) {
 // With replace_environment, the variables given are the child's whole
 // environment: one of the caller's own does not reach it.
 TEST(RunProgramTest, AReplacedEnvironmentIsOnlyTheVariablesGiven) {
-  ASSERT_THAT(syscalls::setenv("DCFS_SUBPROCESS_CALLERS", "the caller's",
+  ASSERT_THAT(syscalls::setenv("TZ", "the caller's",
                                /*overwrite=*/true),
               IsOk());
-  std::string script =
-      "echo \"$DCFS_SUBPROCESS_CALLERS|$DCFS_SUBPROCESS_TEST\"";
+  std::string script = "echo \"$TZ|$DCFS_SUBPROCESS_TEST\"";
   std::vector<std::string> argv = {"sh", "-c", script};
   std::vector<std::pair<std::string, std::string>> environment = {
       {"DCFS_SUBPROCESS_TEST", "given"}};
   absl::StatusOr<ProgramRun> run =
       RunProgram("/bin/sh", argv, Capture::kStdout,
                  {.environment = environment, .replace_environment = true});
-  ASSERT_THAT(syscalls::unsetenv("DCFS_SUBPROCESS_CALLERS"), IsOk());
+  ASSERT_THAT(syscalls::unsetenv("TZ"), IsOk());
   ASSERT_THAT(run, IsOk());
   EXPECT_EQ(run->output, "|given\n");
 }
@@ -528,21 +527,21 @@ TEST(RunProgramTest, AVariableNameThatCannotBeOneIsAnErrorOfTheRun) {
 // A name given twice is the last value (setenv(3) set them in order), and a
 // variable the caller has is replaced, not set beside its own.
 TEST(RunProgramTest, ARepeatedVariableIsTheLastGivenAndReplacesTheCallers) {
-  ASSERT_THAT(syscalls::setenv("DCFS_SUBPROCESS_CALLERS", "the caller's",
+  ASSERT_THAT(syscalls::setenv("TZ", "the caller's",
                                /*overwrite=*/true),
               IsOk());
   std::vector<std::string> argv = {
       "sh", "-c",
-      "echo \"$DCFS_SUBPROCESS_TEST|$DCFS_SUBPROCESS_CALLERS\"; env | grep -c "
-      "'^DCFS_SUBPROCESS_CALLERS='"};
+      "echo \"$DCFS_SUBPROCESS_TEST|$TZ\"; env | grep -c "
+      "'^TZ='"};
   std::vector<std::pair<std::string, std::string>> environment = {
       {"DCFS_SUBPROCESS_TEST", "first"},
-      {"DCFS_SUBPROCESS_CALLERS", "replaced once"},
+      {"TZ", "replaced once"},
       {"DCFS_SUBPROCESS_TEST", "second"},
-      {"DCFS_SUBPROCESS_CALLERS", "replaced twice"}};
+      {"TZ", "replaced twice"}};
   absl::StatusOr<ProgramRun> run = RunProgram("/bin/sh", argv, Capture::kStdout,
                                               {.environment = environment});
-  ASSERT_THAT(syscalls::unsetenv("DCFS_SUBPROCESS_CALLERS"), IsOk());
+  ASSERT_THAT(syscalls::unsetenv("TZ"), IsOk());
   ASSERT_THAT(run, IsOk());
   EXPECT_EQ(run->output, "second|replaced twice\n1\n");
 }

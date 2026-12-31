@@ -9,6 +9,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "third_party/abseil_tips/tips_index.h"
@@ -22,7 +23,6 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::dcfs::RunScript;
 using ::dcfs::ScriptNewDirectory;
-using ::dcfs::ScriptPathFromEnv;
 using ::dcfs::ScriptReadFile;
 using ::dcfs::ScriptWriteFile;
 using ::testing::FieldsAre;
@@ -96,7 +96,7 @@ TEST(MakeIndexTest, WritesTheTwoFiles) {
   std::string post = absl::StrCat(directory, "/2017-09-26-totw-1.md");
   std::string index = absl::StrCat(directory, "/index.tsv");
   std::string tips = absl::StrCat(directory, "/tips.md");
-  std::string program = ScriptPathFromEnv("MAKE_INDEX");
+  std::string program = TestArgumentPath("make_index");
   ASSERT_THAT(
       ScriptWriteFile(
           post, Post("2017-09-26-totw-1.md", "Tip of the Week #1: A").text),

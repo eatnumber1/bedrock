@@ -17,6 +17,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -26,6 +27,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::bedrock::TestArgumentPath;
 using ::testing::HasSubstr;
 
 constexpr char kTool[] = "format/format";
@@ -64,8 +66,7 @@ class FormatMainTest : public ::testing::Test {
     std::vector<std::pair<std::string, std::string>> environment = {
         {"PATH", git_}, {"BUILD_WORKSPACE_DIRECTORY", root}};
     absl::StatusOr<dcfs::ScriptOutcome> run = dcfs::RunScript(
-        kTool,
-        {absl::StrCat("--buildifier=", dcfs::ScriptPathFromEnv("BUILDIFIER"))},
+        kTool, {absl::StrCat("--buildifier=", TestArgumentPath("buildifier"))},
         {.environment = environment});
     if (!run.ok()) return {.exit_code = -1, .output = run.status().ToString()};
     return *std::move(run);

@@ -11,6 +11,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -116,7 +117,7 @@ TEST(DebsLockTest, ALockWithoutASetPinsNothing) {
 
 // The command prints the lines, and nothing but an error without them.
 TEST(DebsLockTest, TheCommandPrintsTheLines) {
-  std::string command = ScriptPathFromEnv("LOCK_DEBS");
+  std::string command = TestArgumentPath("lock_debs");
   ASSERT_OK_AND_ASSIGN(std::string directory, ScriptNewDirectory("command"));
   std::string path = absl::StrCat(directory, "/MODULE.bazel.lock");
   ASSERT_THAT(ScriptWriteFile(path, Lock()), IsOk());
@@ -138,7 +139,7 @@ TEST(DebsLockTest, TheCommandPrintsTheLines) {
 // No proof of this: the lines come from simdjson's parse of the lock, whose
 // vector code crux-llvm does not run.
 TEST(DebsLockTest, TheCommandPrintsTheFilesOfSeveralSetsOnce) {
-  std::string command = ScriptPathFromEnv("LOCK_DEBS");
+  std::string command = TestArgumentPath("lock_debs");
   ASSERT_OK_AND_ASSIGN(std::string directory, ScriptNewDirectory("sets"));
   std::string path = absl::StrCat(directory, "/MODULE.bazel.lock");
   // `more` names d, and b, which `small` needs too.

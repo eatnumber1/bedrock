@@ -163,6 +163,11 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["case_runs_test.cc"],
+    args = [
+        "--llvm_cov_program=$(rootpath @llvm_release//:bin/llvm-cov)",
+        "--llvm_profdata_program=$(rootpath @llvm_release//:bin/llvm-profdata)",
+        "--sample_cases=$(rootpath :sample_cases)",
+    ],
     data = [
         ":sample_cases",
         "@llvm_release//:bin/llvm-cov",
@@ -170,17 +175,12 @@ cc_test(
         "@llvm_release//:llvm-cov",
         "@llvm_release//:llvm-profdata",
     ],
-    env = {
-        "LLVM_COV_PROGRAM": "$(rootpath @llvm_release//:bin/llvm-cov)",
-        "LLVM_PROFDATA_PROGRAM": "$(rootpath @llvm_release//:bin/llvm-profdata)",
-        "SAMPLE_CASES": "$(rootpath :sample_cases)",
-    },
     deps = [
         ":case_runs",
         ":sample",
-        "//bedrock:environment",
         "//bedrock:whole_file",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -245,6 +245,11 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["test_similarity_test.cc"],
+    args = [
+        "--llvm_cov_program=$(rootpath @llvm_release//:bin/llvm-cov)",
+        "--llvm_profdata_program=$(rootpath @llvm_release//:bin/llvm-profdata)",
+        "--sample_cases=$(rootpath :sample_cases)",
+    ],
     data = [
         ":git",
         ":sample_cases",
@@ -254,17 +259,12 @@ cc_test(
         "@llvm_release//:llvm-cov",
         "@llvm_release//:llvm-profdata",
     ],
-    env = {
-        "LLVM_COV_PROGRAM": "$(rootpath @llvm_release//:bin/llvm-cov)",
-        "LLVM_PROFDATA_PROGRAM": "$(rootpath @llvm_release//:bin/llvm-profdata)",
-        "SAMPLE_CASES": "$(rootpath :sample_cases)",
-    },
     deps = [
-        "//bedrock:environment",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock:whole_file",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",

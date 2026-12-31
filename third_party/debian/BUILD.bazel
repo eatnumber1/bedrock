@@ -336,25 +336,24 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["debian_root_test.cc"],
+    args = [
+        "--copy_file=$(rootpath //tools/copy_file)",
+        "--debian_root=$(rootpath :debian_root)",
+    ],
     data = [
         ":debian_root",
         "//tools/copy_file",
     ],
-    env = {
-        "COPY_FILE": "$(rootpath //tools/copy_file)",
-        "DEBIAN_ROOT": "$(rootpath :debian_root)",
-    },
     exec_properties = TEST_USER_NAMESPACE,
     # Its programs need a loader under a sanitizer, and its tree has none.
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//bedrock:backing_syscalls",
-        "//bedrock:environment",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
-        "@absl//absl/container:flat_hash_map",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -510,6 +509,13 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["mkrootfs_test.cc"],
+    args = [
+        "--debugfs=$(rootpath //test/env:debugfs)",
+        "--mke2fs=$(rootpath //test/env:mke2fs)",
+        "--mke2fs_conf=$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
+        "--mkrootfs=$(rootpath :mkrootfs)",
+        "--qemu_img=$(rootpath //test/env:qemu_img)",
+    ],
     data = [
         ":mkrootfs",
         "//test/env:debugfs",
@@ -517,13 +523,6 @@ cc_test(
         "//test/env:qemu_img",
         "//third_party/e2fsprogs:mke2fs.conf",
     ],
-    env = {
-        "DEBUGFS": "$(rootpath //test/env:debugfs)",
-        "MKE2FS": "$(rootpath //test/env:mke2fs)",
-        "MKE2FS_CONF": "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
-        "MKROOTFS": "$(rootpath :mkrootfs)",
-        "QEMU_IMG": "$(rootpath //test/env:qemu_img)",
-    },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":image_inodes",
@@ -533,6 +532,7 @@ cc_test(
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
@@ -551,14 +551,17 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["tar_entries_test.cc"],
+    args = [
+        "--busybox=$(rootpath //test/env:busybox)",
+    ],
     data = ["//test/env:busybox"],
-    env = {"BUSYBOX": "$(rootpath //test/env:busybox)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":tar_entries",
         "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
@@ -594,8 +597,10 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["xfstests_tree_test.cc"],
+    args = [
+        "--tree=$(rootpath :trixie_xfstests_tree)",
+    ],
     data = [":trixie_xfstests_tree"],
-    env = {"TREE": "$(rootpath :trixie_xfstests_tree)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":elf_structure",
@@ -603,7 +608,7 @@ cc_test(
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
-        "//test/qemu:test_environment_value",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_set",
@@ -640,11 +645,14 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["debs_lock_test.cc"],
+    args = [
+        "--lock_debs=$(rootpath :lock_debs)",
+    ],
     data = [":lock_debs"],
-    env = {"LOCK_DEBS": "$(rootpath :lock_debs)"},
     deps = [
         ":debs_lock",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -685,18 +693,19 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["pinned_test.cc"],
+    args = [
+        "--module_lock=$(rootpath //:MODULE.bazel.lock)",
+        "--pinned=$(rootpath pinned.json)",
+    ],
     data = [
         "pinned.json",
         ":resolved_sets",
         "//:MODULE.bazel.lock",
     ],
-    env = {
-        "MODULE_LOCK": "$(rootpath //:MODULE.bazel.lock)",
-        "PINNED": "$(rootpath pinned.json)",
-    },
     deps = [
         ":debs_lock",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -737,22 +746,23 @@ cc_test(
     name = "rootfs_invariant_test",
     size = "medium",
     srcs = ["rootfs_invariant_test.cc"],
+    args = [
+        "--debugfs=$(rootpath //test/env:debugfs)",
+        "--image=$(rootpath :rootfs)",
+        "--tar=$(rootpath :rootfs_debian_files)",
+    ],
     data = [
         ":rootfs",
         ":rootfs_debian_files",
         "//test/env:debugfs",
     ],
-    env = {
-        "DEBUGFS": "$(rootpath //test/env:debugfs)",
-        "IMAGE": "$(rootpath :rootfs)",
-        "TAR": "$(rootpath :rootfs_debian_files)",
-    },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":image_inodes",
         ":rootfs_expectation",
         ":tar_entries",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
@@ -816,13 +826,16 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["closure_check_test.cc"],
+    args = [
+        "--tree=$(rootpath :trixie_test_tree)",
+    ],
     data = [":trixie_test_tree"],
-    env = {"TREE": "$(rootpath :trixie_test_tree)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":closure_check",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:status_matchers",
@@ -841,24 +854,32 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["closure_tree_test.cc"],
+    args = [
+        "'--%s=%s'" % argument
+        for argument in ({
+            "all_elf": "0",
+            "extra_dirs": "",
+            "objects": "",
+            "programs": "",
+        } | arguments).items()
+    ],
     data = [":trixie_%s_tree" % which],
-    env = env,
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":closure_check",
         "//bedrock/testonly:assert_ok_and_assign",
-        "//tools:script_test",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-) for name, which, env in [
+) for name, which, arguments in [
     (
         "host_tools_closure_test",
         "host",
         {
-            "OBJECTS": " ".join([
+            "objects": " ".join([
                 # perl's XS modules, NSS and gconv modules: loaded with
                 # dlopen, so outside ld.so --list of a program.
                 "usr/lib/x86_64-linux-gnu/perl",
@@ -866,58 +887,58 @@ cc_test(
                 "usr/lib/x86_64-linux-gnu/gconv",
                 "usr/lib/x86_64-linux-gnu@libnss_",
             ]),
-            "PROGRAMS": " ".join(KBUILD_TOOL_PROGRAMS),
-            "TREE": "$(rootpath :trixie_host_tree)",
+            "programs": " ".join(KBUILD_TOOL_PROGRAMS),
+            "tree": "$(rootpath :trixie_host_tree)",
         },
     ),
     (
         "test_tools_closure_test",
         "test",
         {
-            "OBJECTS": " ".join([
+            "objects": " ".join([
                 # QEMU's modules, NSS and gconv modules, as above.
                 "usr/lib/x86_64-linux-gnu/qemu",
                 "usr/lib/x86_64-linux-gnu/gconv",
                 "usr/lib/x86_64-linux-gnu@libnss_",
             ]),
-            "PROGRAMS": " ".join(TEST_TOOL_PROGRAMS),
-            "TREE": "$(rootpath :trixie_test_tree)",
+            "programs": " ".join(TEST_TOOL_PROGRAMS),
+            "tree": "$(rootpath :trixie_test_tree)",
         },
     ),
     (
         "trixie_python_closure_test",
         "python",
         {
-            "OBJECTS": "usr/lib/python3.13/lib-dynload",
-            "PROGRAMS": PYTHON_PATH,
-            "TREE": "$(rootpath :trixie_python_tree)",
+            "objects": "usr/lib/python3.13/lib-dynload",
+            "programs": PYTHON_PATH,
+            "tree": "$(rootpath :trixie_python_tree)",
         },
     ),
     (
         "trixie_guest_closure_test",
         "guest",
         {
-            "ALL_ELF": "1",
-            "EXTRA_DIRS": "usr/lib/x86_64-linux-gnu/ceph",
-            "TREE": "$(rootpath :trixie_guest_tree)",
+            "all_elf": "1",
+            "extra_dirs": "usr/lib/x86_64-linux-gnu/ceph",
+            "tree": "$(rootpath :trixie_guest_tree)",
         },
     ),
     (
         "trixie_xfstests_closure_test",
         "xfstests",
         {
-            "ALL_ELF": "1",
-            "EXTRA_DIRS": "usr/lib/x86_64-linux-gnu/ceph",
+            "all_elf": "1",
+            "extra_dirs": "usr/lib/x86_64-linux-gnu/ceph",
             # Every shared object, and the programs that are not in usr/bin.
-            "OBJECTS": "usr/lib/x86_64-linux-gnu usr/libexec",
-            "PROGRAMS": " ".join([
+            "objects": "usr/lib/x86_64-linux-gnu usr/libexec",
+            "programs": " ".join([
                 "usr/lib/x86_64-linux-gnu/awk/grcat",
                 "usr/lib/x86_64-linux-gnu/awk/pwcat",
                 "usr/lib/x86_64-linux-gnu/glib-2.0/gio-launch-desktop",
                 "usr/lib/x86_64-linux-gnu/glib-2.0/gio-querymodules",
                 "usr/lib/x86_64-linux-gnu/glib-2.0/glib-compile-schemas",
             ]),
-            "TREE": "$(rootpath :trixie_xfstests_tree)",
+            "tree": "$(rootpath :trixie_xfstests_tree)",
         },
     ),
 ]]
@@ -927,6 +948,16 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["tree_shape_test.cc"],
+    args = [
+        "'--trees=" + " ".join([
+            "$(rootpath :trixie_guest_tree)",
+            "$(rootpath :trixie_host_tree)",
+            "$(rootpath :trixie_python_tree)",
+            "$(rootpath :trixie_test_tree)",
+            "$(rootpath :trixie_xfstests_tree)",
+        ]) + "'",
+        "--test_tree=$(rootpath :trixie_test_tree)",
+    ],
     data = [
         ":trixie_guest_tree",
         ":trixie_host_tree",
@@ -934,22 +965,12 @@ cc_test(
         ":trixie_test_tree",
         ":trixie_xfstests_tree",
     ],
-    env = {
-        "TREES": " ".join([
-            "$(rootpath :trixie_guest_tree)",
-            "$(rootpath :trixie_host_tree)",
-            "$(rootpath :trixie_python_tree)",
-            "$(rootpath :trixie_test_tree)",
-            "$(rootpath :trixie_xfstests_tree)",
-        ]),
-        "TEST_TREE": "$(rootpath :trixie_test_tree)",
-    },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
-        "//tools:script_test",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -961,22 +982,23 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["trixie_lists_test.cc"],
+    args = [
+        "--linux_bzl=$(rootpath //third_party/linux:linux.bzl)",
+        "--lock=$(rootpath //:MODULE.bazel.lock)",
+        "--module=$(rootpath //:MODULE.bazel)",
+        "--packages=$(rootpath trixie_packages.bzl)",
+        "'--wrappers=" + " ".join(HOST_TOOLS + PYTHON_TOOLS) + "'",
+    ],
     data = [
         "trixie_packages.bzl",
         "//:MODULE.bazel",
         "//:MODULE.bazel.lock",
         "//third_party/linux:linux.bzl",
     ],
-    env = {
-        "LINUX_BZL": "$(rootpath //third_party/linux:linux.bzl)",
-        "LOCK": "$(rootpath //:MODULE.bazel.lock)",
-        "MODULE": "$(rootpath //:MODULE.bazel)",
-        "PACKAGES": "$(rootpath trixie_packages.bzl)",
-        "WRAPPERS": " ".join(HOST_TOOLS + PYTHON_TOOLS),
-    },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -994,6 +1016,18 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["host_tools_test.cc"],
+    args = [
+        "--dcfs_host_tools=$(rootpath //test/qemu:host_tools)",
+        "'--host_tools=" + " ".join([
+            "%s=$(rootpath :%s)" % (tool, tool)
+            for tool in HOST_TOOLS + PYTHON_TOOLS
+        ]) + "'",
+        "--python_tree=$(rootpath :trixie_python_tree)",
+        "--probe_object=$(rootpath :probe_object)",
+        "--strace_tree=$(rootpath :trixie_guest_tree)",
+        "--test_tree=$(rootpath :trixie_test_tree)",
+        "--tree=$(rootpath :trixie_host_tree)",
+    ],
     data = [
         ":probe_object",
         ":trixie_guest_tree",
@@ -1002,23 +1036,12 @@ cc_test(
         ":trixie_test_tree",
         "//test/qemu:host_tools",
     ] + [":" + tool for tool in HOST_TOOLS + PYTHON_TOOLS],
-    env = {
-        "DCFS_HOST_TOOLS": "$(rootpath //test/qemu:host_tools)",
-        "HOST_TOOLS": " ".join([
-            "%s=$(rootpath :%s)" % (tool, tool)
-            for tool in HOST_TOOLS + PYTHON_TOOLS
-        ]),
-        "PYTHON_TREE": "$(rootpath :trixie_python_tree)",
-        "PROBE_OBJECT": "$(rootpath :probe_object)",
-        "STRACE_TREE": "$(rootpath :trixie_guest_tree)",
-        "TEST_TREE": "$(rootpath :trixie_test_tree)",
-        "TREE": "$(rootpath :trixie_host_tree)",
-    },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",

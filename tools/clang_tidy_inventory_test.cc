@@ -27,6 +27,7 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "re2/re2.h"
@@ -154,7 +155,7 @@ std::vector<std::string> Problems(std::string_view table, const Truth &truth) {
 absl::StatusOr<Checks> PinnedChecks(std::vector<std::string> arguments) {
   arguments.insert(arguments.begin(), "--list-checks");
   ASSIGN_OR_RETURN(ScriptOutcome outcome,
-                   RunScript(ScriptPathFromEnv("CLANG_TIDY"), arguments));
+                   RunScript(TestArgumentPath("clang_tidy"), arguments));
   if (outcome.exit_code != 0) {
     return InternalErrorBuilder() << "clang-tidy: " << outcome.output;
   }
@@ -163,14 +164,14 @@ absl::StatusOr<Checks> PinnedChecks(std::vector<std::string> arguments) {
 
 TEST(ClangTidyInventoryTest, TheTableAgreesWithThePinnedClangTidy) {
   ASSERT_OK_AND_ASSIGN(std::string config,
-                       ScriptReadFile(ScriptPathFromEnv("CONFIG")));
+                       ScriptReadFile(TestArgumentPath("config")));
   ASSERT_OK_AND_ASSIGN(std::string table,
-                       ScriptReadFile(ScriptPathFromEnv("INVENTORY")));
+                       ScriptReadFile(TestArgumentPath("inventory")));
   Truth truth;
   ASSERT_OK_AND_ASSIGN(truth.all, PinnedChecks({"-checks=*", "--config={}"}));
   ASSERT_OK_AND_ASSIGN(
       truth.enabled, PinnedChecks({absl::StrCat("--config-file=",
-                                                ScriptPathFromEnv("CONFIG"))}));
+                                                TestArgumentPath("config"))}));
   ASSERT_OK_AND_ASSIGN(truth.named, NamedChecks(config));
   ASSERT_THAT(truth.enabled, Not(IsEmpty()));
   std::vector<std::string> problems = Problems(table, truth);

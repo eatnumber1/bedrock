@@ -5,12 +5,11 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_split.h"
-#include "bedrock/environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -21,10 +20,8 @@ using ::testing::IsEmpty;
 using ::testing::Not;
 
 TEST(StaticProgramsTest, NoProgramNamesALoader) {
-  using Variables = absl::flat_hash_map<std::string, std::string>;
-  Variables variables = ReadEnvironment();
   std::vector<std::string> programs =
-      absl::StrSplit(variables["PROGRAMS"], ' ', absl::SkipEmpty());
+      absl::StrSplit(TestArgument("programs"), ' ', absl::SkipEmpty());
   ASSERT_THAT(programs, Not(IsEmpty()));
   std::vector<std::string> dynamic;
   for (const std::string &program : programs) {

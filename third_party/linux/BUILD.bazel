@@ -483,6 +483,13 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["kernel_tree_test.cc"],
+    args = [
+        "--fake_merge_config=$(rootpath :fake_merge_config)",
+        "--kernel_action=$(rootpath :kernel_action)",
+        "--debian_root=$(rootpath //third_party/debian:debian_root)",
+        "--tools=third_party/debian",
+        "--tree=$(rootpath //third_party/debian:trixie_host_tree)",
+    ],
     data = [
         ":fake_merge_config",
         ":kernel_action",
@@ -513,19 +520,13 @@ cc_test(
             "xz",
         ]
     ],
-    env = {
-        "FAKE_MERGE_CONFIG": "$(rootpath :fake_merge_config)",
-        "KERNEL_ACTION": "$(rootpath :kernel_action)",
-        "DEBIAN_ROOT": "$(rootpath //third_party/debian:debian_root)",
-        "TOOLS": "third_party/debian",
-        "TREE": "$(rootpath //third_party/debian:trixie_host_tree)",
-    },
     exec_properties = TEST_USER_NAMESPACE,
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":kernel_tree",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -605,11 +606,14 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["need_fragment_cli_test.cc"],
+    args = [
+        "--need_fragment=$(rootpath :need_fragment)",
+    ],
     data = [":need_fragment"],
-    env = {"NEED_FRAGMENT": "$(rootpath :need_fragment)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:status_matchers",
@@ -625,6 +629,17 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["need_fragment_test.cc"],
+    args = [
+        "--need_table=$(rootpath //test/qemu:need_kernel_config.txt)",
+        "--qemu_sample=$(rootpath :qemu_need_fragment_sample)",
+        "--runner_config=$(rootpath qemu/runner.config)",
+        "'--uml_configs=" + " ".join([
+            "$(rootpath %s)" % fragment
+            for fragment in _UML_CONFIGS + ["uml/6_18.config"]
+        ]) + "'",
+        "--uml_fragment=$(rootpath :uml_need_fragment)",
+        "--uml_provides=$(rootpath //test/qemu:uml_provides.txt)",
+    ],
     data = [
         "qemu/runner.config",
         "uml/6_18.config",
@@ -633,14 +648,6 @@ cc_test(
         "//test/qemu:need_kernel_config.txt",
         "//test/qemu:uml_provides.txt",
     ] + _UML_CONFIGS,
-    env = {
-        "NEED_TABLE": "$(rootpath //test/qemu:need_kernel_config.txt)",
-        "QEMU_SAMPLE": "$(rootpath :qemu_need_fragment_sample)",
-        "RUNNER_CONFIG": "$(rootpath qemu/runner.config)",
-        "UML_CONFIGS": " ".join(["$(rootpath %s)" % fragment for fragment in _UML_CONFIGS + ["uml/6_18.config"]]),
-        "UML_FRAGMENT": "$(rootpath :uml_need_fragment)",
-        "UML_PROVIDES": "$(rootpath //test/qemu:uml_provides.txt)",
-    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":need_fragment_lib",
@@ -649,6 +656,7 @@ cc_test(
         "//bedrock:syscalls",
         "//bedrock:syscalls_environment",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -717,16 +725,17 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["arch_compile_log_test.cc"],
-    data = [":arch_compile_log_" + arch for arch in ARCHES],
-    env = {
-        "LOGS": " ".join([
+    args = [
+        "'--logs=" + " ".join([
             "%s=$(rootpath :arch_compile_log_%s)" % (arch, arch)
             for arch in ARCHES
-        ]),
-    },
+        ]) + "'",
+    ],
+    data = [":arch_compile_log_" + arch for arch in ARCHES],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
@@ -774,16 +783,17 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["release_configs_test.cc"],
-    data = [config for _, _, config in CHECKED_CONFIGS],
-    env = {
-        "CONFIGS": " ".join([
+    args = [
+        "'--configs=" + " ".join([
             "%s=%s=$(rootpath %s)" % (release, arch, config)
             for release, arch, config in CHECKED_CONFIGS
-        ]),
-    },
+        ]) + "'",
+    ],
+    data = [config for _, _, config in CHECKED_CONFIGS],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/strings",
         "@googletest//:gtest",
@@ -813,11 +823,14 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["uml_toolenv_test.cc"],
+    args = [
+        "--toolenv=$(rootpath :uml_6_18_toolenv)",
+        "--toolenv_sh=0",
+    ],
     data = [":uml_6_18_toolenv"],
-    env = {"TOOLENV": "$(rootpath :uml_6_18_toolenv)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        "//tools:script_test",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -850,26 +863,27 @@ cc_binary(
         size = "medium",
         timeout = "moderate",
         srcs = ["uml_smoke_test.cc"],
+        args = [
+            # The pinned compiler's own version string (third_party/llvm/
+            # README.md, "Pin": the release tag's upstream commit).
+            "'--uml_compiler=" + "clang version 23.1.8 " +
+            "(https://github.com/llvm/llvm-project " +
+            "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3)" + "'",
+            "--uml_init=$(rootpath :uml_smoke_init)",
+            "--uml_kernel=$(rootpath :uml_" + series + ")",
+            "--uml_release=" + KERNEL_RELEASES[series],
+        ],
         data = [
             ":uml_" + series,
             ":uml_smoke_init",
         ] + ([":uml_latest_needs"] if series == "latest" else []),
-        env = {
-            # The pinned compiler's own version string (third_party/llvm/
-            # README.md, "Pin": the release tag's upstream commit).
-            "UML_COMPILER": "clang version 23.1.8 " +
-                            "(https://github.com/llvm/llvm-project " +
-                            "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3)",
-            "UML_INIT": "$(rootpath :uml_smoke_init)",
-            "UML_KERNEL": "$(rootpath :uml_" + series + ")",
-            "UML_RELEASE": KERNEL_RELEASES[series],
-        },
         # Sanitizer and coverage builds change the host test, not the kernel.
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [
             "//bedrock:span_of",
             "//bedrock:syscalls_environment",
             "//bedrock:syscalls_process",
+            "//bedrock/testonly:test_argument",
             "//tools:script_test",
             "@absl//absl/container:btree",
             "@absl//absl/strings",

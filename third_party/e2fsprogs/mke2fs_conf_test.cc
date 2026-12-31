@@ -23,6 +23,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -108,7 +109,7 @@ absl::StatusOr<std::string> MakeExt4(std::string_view name, off_t size,
   std::string image = absl::StrCat(ScriptEnv("TEST_TMPDIR"), "/", name);
   RETURN_IF_ERROR(ScriptWriteFile(image, ""));
   RETURN_IF_ERROR(BackingTruncate(image, size));
-  RETURN_IF_ERROR(Run(ScriptPathFromEnv("MKE2FS"),
+  RETURN_IF_ERROR(Run(TestArgumentPath("mke2fs"),
                       {"-q", "-F", "-t", "ext4", image},
                       {{"MKE2FS_CONFIG", config}})
                       .status());
@@ -120,7 +121,7 @@ absl::StatusOr<std::string> SuperblockField(const std::string &image,
                                             std::string_view field) {
   ASSIGN_OR_RETURN(
       std::string stats,
-      Run(ScriptPathFromEnv("DEBUGFS"), {"-R", "show_super_stats -h", image}));
+      Run(TestArgumentPath("debugfs"), {"-R", "show_super_stats -h", image}));
   for (std::string_view line : absl::StrSplit(stats, '\n')) {
     if (absl::ConsumePrefix(&line, absl::StrCat(field, ":"))) {
       return std::string(absl::StripAsciiWhitespace(line));
@@ -140,14 +141,14 @@ absl::StatusOr<Features> FeaturesOf(const std::string &image) {
 // reverse.
 TEST(Mke2fsConfTest, TheConfigNamesTheExpectedFeatures) {
   ASSERT_OK_AND_ASSIGN(std::string config,
-                       ScriptReadFile(ScriptPathFromEnv("CONF")));
+                       ScriptReadFile(TestArgumentPath("conf")));
   EXPECT_EQ(ConfiguredFeatures(config), ExpectedFeatures());
 }
 
 TEST(Mke2fsConfTest, AnExt4HasTheFeaturesOfTheConfig) {
   ASSERT_OK_AND_ASSIGN(
       std::string image,
-      MakeExt4("features.img", 256 * kMebibyte, ScriptPathFromEnv("CONF")));
+      MakeExt4("features.img", 256 * kMebibyte, TestArgumentPath("conf")));
   ASSERT_OK_AND_ASSIGN(Features features, FeaturesOf(image));
   EXPECT_EQ(features, ExpectedFeatures());
 }
@@ -160,7 +161,7 @@ TEST(Mke2fsConfTest, EverySizeHasBlocksOf4096Bytes) {
     ASSERT_OK_AND_ASSIGN(
         std::string image,
         MakeExt4(absl::StrCat("blocks", mebibytes, ".img"),
-                 mebibytes * kMebibyte, ScriptPathFromEnv("CONF")));
+                 mebibytes * kMebibyte, TestArgumentPath("conf")));
     ASSERT_OK_AND_ASSIGN(std::string block_size,
                          SuperblockField(image, "Block size"));
     EXPECT_EQ(block_size, "4096");

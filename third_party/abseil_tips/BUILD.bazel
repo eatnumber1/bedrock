@@ -69,16 +69,17 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["index_test.cc"],
+    args = [
+        "--index=$(rootpath :index.tsv)",
+        "--tips=$(rootpath :tips.md)",
+    ],
     data = [
         ":index.tsv",
         ":tips.md",
     ],
-    env = {
-        "INDEX": "$(rootpath :index.tsv)",
-        "TIPS": "$(rootpath :tips.md)",
-    },
     deps = [
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//checks:totw_citations",
         "//tools:script_test",
         "@absl//absl/container:btree",
@@ -94,11 +95,14 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["make_index_test.cc"],
+    args = [
+        "--make_index=$(rootpath :make_index)",
+    ],
     data = [":make_index"],
-    env = {"MAKE_INDEX": "$(rootpath :make_index)"},
     deps = [
         ":tips_index",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",

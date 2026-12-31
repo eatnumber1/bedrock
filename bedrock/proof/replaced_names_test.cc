@@ -10,9 +10,9 @@
 
 #include "absl/strings/match.h"
 #include "absl/strings/str_split.h"
-#include "bedrock/environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -35,14 +35,13 @@ std::vector<std::string> NamesOfList(std::string_view text) {
 }
 
 TEST(ReplacedNamesTest, WhatTheStubsReplaceIsWrittenDown) {
-  auto environment = ReadEnvironment();
   ASSERT_OK_AND_ASSIGN(std::string text,
-                       ReadFileToString(environment["REPLACED"]));
+                       ReadFileToString(TestArgument("replaced")));
   ASSERT_OK_AND_ASSIGN(std::string stubs,
-                       ReadFileToString(environment["STUBS"]));
+                       ReadFileToString(TestArgument("stubs")));
   std::vector<std::string> replaced = Names(text);
-  std::vector<std::string> beside = Names(environment["BESIDE"]);
-  std::vector<std::string> maybe = Names(environment["MAYBE"]);
+  std::vector<std::string> beside = Names(TestArgument("beside"));
+  std::vector<std::string> maybe = Names(TestArgument("maybe"));
   // A proof need not link all that the stubs of every proof may replace.
   EXPECT_THAT(replaced, IsSupersetOf(beside));
   std::vector<std::string> written = NamesOfList(stubs);

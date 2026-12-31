@@ -15,11 +15,11 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/environment.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/process.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -140,8 +140,7 @@ std::string WrittenTo(std::string_view name, std::string_view text) {
 }
 
 TEST(ReachedByProofsTest, TakesTheReportsOfAllProofs) {
-  auto environment = ReadEnvironment();
-  std::string program = environment["REACHED_BY_PROOFS"];
+  std::string program = TestArgument("reached_by_proofs");
   std::string made = absl::StrCat(testing::TempDir(), "/made");
   WrittenTo("a.cc", kSource);
   std::vector<std::string> argv = {
@@ -161,8 +160,7 @@ TEST(ReachedByProofsTest, TakesTheReportsOfAllProofs) {
 }
 
 TEST(ReachedByProofsTest, SaysWhatItCannotRead) {
-  auto environment = ReadEnvironment();
-  std::string program = environment["REACHED_BY_PROOFS"];
+  std::string program = TestArgument("reached_by_proofs");
   std::string reached = WrittenTo("reached", "reached none.cc:3\n");
   std::string lcov =
       WrittenTo("none.lcov", "SF:none.cc\nDA:3,0\nend_of_record\n");

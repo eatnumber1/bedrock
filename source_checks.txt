@@ -16,38 +16,27 @@ bedrock/escape.h | older than the check | long_comment_blocks | 1
 bedrock/escape.h | written in dircachefs, which has the file or had it | cited_files | 1
 bedrock/fork_split.h | older than the check | step_numbers_in_comments | 1
 bedrock/fork_split.h | written in dircachefs, which has the file or had it | cited_files | 1
-bedrock/machine_code/glibc_code_source_test.cc | to be removed: GLIBC_CODE_MAIN | environment_variables | 2
 bedrock/poll_timeout.cc | written in dircachefs, which has the file or had it | cited_files | 1
 bedrock/proc_status.cc | lines from before the rule | kernel_citation_form | 1
 bedrock/proc_status.h | lines from before the rule | kernel_citation_form | 1
 bedrock/proc_status.h | older than the check | step_numbers_in_comments | 1
 bedrock/proof/BUILD.bazel | what makes the proofs of promises, and has none | promises_proved | 1
 bedrock/proof/crux_run.cc | to be removed: CRUX_RUN_Z3, CRUX_RUN_Z3_OPTION | environment_variables | 1
-bedrock/proof/make_crux_module_test.cc | to be removed: LLVM_AS, LLVM_DIS | environment_variables | 6
 bedrock/proof/planted_proof.cc | to be removed: PLANTED_NUMBERS | environment_variables | 1
 bedrock/proof/planted_proof_main.cc | to be removed: PLANTED_LIST | environment_variables | 2
-bedrock/proof/planted_proof_main_test.cc | to be removed: LLVM_DIS, LLVM_AS | environment_variables | 3
-bedrock/proof/promise_code_test.cc | to be removed: PROMISE_CODE | environment_variables | 2
-bedrock/proof/promise_list_test.cc | to be removed: LIST, NO_PROMISE, GLOBALS | environment_variables | 4
-bedrock/proof/promise_list_unit_test.cc | to be removed: PROMISE_LIST | environment_variables | 2
+bedrock/proof/planted_proof_main_test.cc | to be removed: a variable by a name that is not in the call | environment_variables | 1
 bedrock/proof/promises.bzl | what makes the proofs of promises, and has none | promises_proved | 2
-bedrock/proof/proof_libraries_test.cc | to be removed: a variable by a name that is not in the call | environment_variables | 1
 bedrock/proof/proved_test.bzl | older than the check | long_lines | 8
 bedrock/proof/proved_test.h | older than the check | no_test_only_comments | 1
-bedrock/proof/reached_lines_programs_test.cc | to be removed: LLVM_AS, LLVM_DIS, PROBE_LINES and 2 more | environment_variables | 6
-bedrock/proof/reached_lines_test.cc | to be removed: REPORT, SOURCE, REACHED | environment_variables | 5
-bedrock/proof/replaced_names_test.cc | to be removed: REPLACED, STUBS, BESIDE and 1 more | environment_variables | 5
 bedrock/proof/seeded_z3_main.cc | to be removed: CRUX_RUN_Z3, CRUX_RUN_Z3_OPTION | environment_variables | 3
-bedrock/proof/sometimes_listed_test.cc | to be removed: MODULE, LISTED, BODY | environment_variables | 4
 bedrock/span_of.h | the one place that may silence the warning | unsafe_buffer_pragma | 2
 bedrock/sqlite_durable_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
 bedrock/sqlite_files_at.cc | SQLite reads the errno of the calls that this makes for it | errno_outside_wrappers | 2
 bedrock/sqlite_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
-bedrock/state_machine/tla_test.cc | to be removed: POOL_MACHINE_TLA | environment_variables | 2
 bedrock/subprocess.cc | third party: hands a child the variables that Bazel, glibc and the shell set | environment_variables | 2
 bedrock/subprocess.h | third party: hands a child the variables that Bazel, glibc and the shell set | environment_variables | 1
 bedrock/subprocess_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 1
-bedrock/subprocess_test.cc | to be removed: DCFS_SUBPROCESS_CALLERS | environment_variables | 7
+bedrock/subprocess_test.cc | third party: the test that a child gets the variables that Bazel and glibc set | environment_variables | 3
 bedrock/syscalls.h | lines from before the rule | kernel_citation_form | 2
 bedrock/syscalls.h | the wrapper of getrandom(2) itself | unseeded_random | 2
 bedrock/syscalls_environment.cc | third party: the wrapper of getenv(3), which SQLite and glibc callers need | environment_variables | 6
@@ -67,9 +56,8 @@ bedrock/termination_signals_test.cc | fakes a libc call, or reads the errno of o
 bedrock/testonly/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
 bedrock/testonly/dm_device.h | written in dircachefs, which has the file or had it | cited_files | 1
 bedrock/testonly/fd_census.cc | third party: the sanitizers and LLVM name the files that they write in theirs | environment_variables | 1
-bedrock/testonly/fd_census_test.cc | to be removed: FD_CENSUS_PROBE | environment_variables | 2
-bedrock/testonly/instruction_counts.cc | to be removed: a variable by a name that is not in the call | environment_variables | 2
-bedrock/testonly/work_count_test.cc | to be removed: ITS_DATA | environment_variables | 2
+bedrock/testonly/fd_census_test.cc | third party: a gtest child gets the variables that Bazel sets, but some | environment_variables | 1
+bedrock/testonly/instruction_counts.cc | third party: Bazel, glibc and valgrind take their settings from it | environment_variables | 2
 bedrock/tsan_fork.cc | older than the check | no_test_only_comments | 1
 bedrock/whole_file.h | older than the check | fixed_arrays | 1
 bedrock/whole_file.h | older than the check | no_test_only_comments | 1
@@ -79,8 +67,6 @@ checks/code_checks_test.cc | plants the sources that the check refuses | unseede
 checks/rule_links.h | a made-up name | cited_files | 1
 checks/source_checks_test.cc | plants a source that the check refuses | unseeded_random | 1
 checks/tree_checks_main.cc | third party: git finds its files by PATH, and Bazel gives the tree in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
-checks/tree_checks_main_test.cc | to be removed: BUILDIFIER, LINKED_RULES | environment_variables | 2
-checks/wrap_binds_main_test.cc | to be removed: NM | environment_variables | 1
 commits/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
 commits/commit_subjects_main.cc | third party: git finds its files by PATH, and Bazel gives the tree in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
 docs/rules/design/reuse-existing-paths.md | lines from before the rule | kernel_citation_form | 2
@@ -129,9 +115,7 @@ docs/style.md | a page that dircachefs generates | split_code_spans | 1
 docs/style.md | written in dircachefs, which has the file or had it | cited_files | 52
 examples/no_daemon/BUILD.bazel | older than the check | long_lines | 1
 format/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
-format/bazel_files_test.cc | to be removed: BUILDIFIER | environment_variables | 1
 format/format_main.cc | third party: git finds its files by PATH, and Bazel gives the tree in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
-format/format_main_test.cc | to be removed: BUILDIFIER | environment_variables | 1
 groundrules/BUILD.bazel | tests from before the rule | explicit_test_tier | 8
 groundrules/README.md | a made-up name, and a file that dircachefs has or had | cited_files | 3
 groundrules/agents_md.h | a made-up name | cited_files | 1
@@ -149,7 +133,7 @@ test/bedrock/syscalls_test.cc | written in dircachefs, which has the file or had
 test/checks/BUILD.bazel | fixtures of what the checks refuse | style_findings_last | 1
 test/env/BUILD.bazel | written in dircachefs, which has the file or had it | cited_files | 1
 test/env/kernel.bzl | written in dircachefs, which has the file or had it | cited_files | 1
-test/own_mistakes/planted_proof_run_test.cc | to be removed: PROOF_PROGRAM, PROOF | environment_variables | 3
+test/own_mistakes/planted_proof_run_test.cc | to be removed: a variable by a name that is not in the call | environment_variables | 1
 test/qemu/BUILD.bazel | older than the check | long_lines | 1
 test/qemu/BUILD.bazel | older than the check | step_numbers_in_comments | 2
 test/qemu/BUILD.bazel | tests from before the rule | explicit_test_tier | 3
@@ -279,45 +263,21 @@ test/qemu/uml_runner_hang_test.cc | to be removed: FAKE_QEMU, FAKE_UML_CONSOLE, 
 test/qemu/uml_time_travel_host_sigterm_test.cc | to be removed: UML_TIME_TRAVEL_HOST | environment_variables | 1
 test/qemu/uml_verdict.cc | older than the check | errno_outside_wrappers | 6
 test/qemu/waitexit_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 2
-third_party/abseil_tips/index_test.cc | to be removed: INDEX, TIPS | environment_variables | 2
-third_party/abseil_tips/make_index_test.cc | to be removed: MAKE_INDEX | environment_variables | 1
 third_party/debian/BUILD.bazel | older than the check | long_comment_blocks | 1
 third_party/debian/BUILD.bazel | tests from before the rule | explicit_test_tier | 6
 third_party/debian/BUILD.bazel | trixie_lists_test reads MODULE.bazel alone | uncached_tests | 1
-third_party/debian/closure_check_test.cc | to be removed: TREE | environment_variables | 1
-third_party/debian/closure_tree_test.cc | to be removed: TREE, ALL_ELF | environment_variables | 2
-third_party/debian/debian_exec.cc | to be removed: a variable by a name that is not in the call | environment_variables | 2
+third_party/debian/debian_exec.cc | third party: execvp(3) finds a program by PATH, and Debian's programs get the rest | environment_variables | 2
 third_party/debian/debian_packages_test.bzl | tests from before the rule | explicit_test_tier | 2
 third_party/debian/debian_root.cc | older than the check | long_comment_blocks | 1
-third_party/debian/debian_root_test.cc | to be removed: COPY_FILE, DEBIAN_ROOT | environment_variables | 5
-third_party/debian/debs_lock_test.cc | to be removed: LOCK_DEBS | environment_variables | 2
-third_party/debian/host_tools_test.cc | to be removed: HOST_TOOLS, STRACE_TREE, TEST_TREE and 4 more | environment_variables | 8
-third_party/debian/mkrootfs_test.cc | to be removed: DEBUGFS, MKROOTFS, MKE2FS and 2 more | environment_variables | 10
-third_party/debian/pinned_test.cc | to be removed: MODULE_LOCK, PINNED | environment_variables | 2
-third_party/debian/rootfs_invariant_test.cc | to be removed: TAR, DEBUGFS, IMAGE | environment_variables | 5
 third_party/debian/tar_entries.cc | older than the check | fixed_arrays | 1
-third_party/debian/tar_entries_test.cc | to be removed: BUSYBOX | environment_variables | 1
-third_party/debian/tree_shape_test.cc | to be removed: TREES, TEST_TREE | environment_variables | 2
 third_party/debian/trixie.bzl | to be removed: DEBIAN_TREE, DEBIAN_PYTHON | environment_variables | 2
-third_party/debian/trixie_lists_test.cc | to be removed: MODULE, LOCK, PACKAGES and 2 more | environment_variables | 5
-third_party/debian/xfstests_tree_test.cc | to be removed: TREE | environment_variables | 2
-third_party/e2fsprogs/mke2fs_conf_test.cc | to be removed: MKE2FS, DEBUGFS, CONF | environment_variables | 5
 third_party/linux/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
-third_party/linux/arch_compile_log_test.cc | to be removed: LOGS | environment_variables | 1
 third_party/linux/kernel_releases.bzl | from before the check | fail_takes_refusals | 1
 third_party/linux/kernel_tree.cc | third party: TMPDIR, where POSIX has programs put their files | environment_variables | 1
-third_party/linux/kernel_tree_test.cc | to be removed: FAKE_MERGE_CONFIG, DEBIAN_ROOT, KERNEL_ACTION and 2 more | environment_variables | 5
-third_party/linux/need_fragment_cli_test.cc | to be removed: NEED_FRAGMENT | environment_variables | 1
-third_party/linux/need_fragment_test.cc | to be removed: NEED_TABLE, UML_PROVIDES, UML_FRAGMENT and 3 more | environment_variables | 10
 third_party/linux/qemu_boot_init.cc | older than the check | fixed_arrays | 2
-third_party/linux/qemu_boot_test.cc | to be removed: QEMU_BOOT_INIT, QEMU_BOOT_QBOOT, QEMU_BOOT_KERNEL and 3 more | environment_variables | 8
-third_party/linux/qemu_kernel_config_test.cc | to be removed: EXCEPTIONS, NEED_TABLE, RUNNER_CONFIG and 5 more | environment_variables | 14
-third_party/linux/release_configs_test.cc | to be removed: CONFIGS | environment_variables | 1
 third_party/linux/releases.bzl | from before the check | fail_takes_refusals | 2
 third_party/linux/required_options.txt | says which shebang the kernel has to know | shell_in_the_tree | 1
-third_party/linux/uml_smoke_test.cc | to be removed: UML_KERNEL, UML_INIT, UML_RELEASE and 1 more | environment_variables | 4
 third_party/linux/uml_toolenv_test.cc | older than the check | long_comment_blocks | 1
-third_party/linux/uml_toolenv_test.cc | to be removed: TOOLENV_SH, TOOLENV | environment_variables | 2
 third_party/llvm/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
 third_party/llvm/BUILD.bazel | unpacks the compiler, so there is none for it yet | python_frozen | 1
 third_party/llvm/extract.py | unpacks the compiler, so there is none for it yet | python_frozen | 1
@@ -328,10 +288,7 @@ tools/BUILD.bazel | tests from before the rule | explicit_test_tier | 2
 tools/agents/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
 tools/agents/guard_main.cc | third party: Claude Code gives a hook its project in CLAUDE_PROJECT_DIR | environment_variables | 1
 tools/agents/install_main.cc | third party: Bazel gives the tree in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
-tools/agents/installed_guard_test.cc | to be removed: INSTALL, HOOK | environment_variables | 4
 tools/banned_symbols/BUILD.bazel | tests from before the rule | explicit_test_tier | 3
-tools/banned_symbols/banned_symbols_engine_test.cc | to be removed: FIXTURE_OBJECTS, FIXTURE, NM and 6 more | environment_variables | 12
-tools/banned_symbols/banned_symbols_test.cc | to be removed: DENY_LIST, SHARED_LISTS, NM and 5 more | environment_variables | 9
 tools/base/BUILD.bazel | older than the check | long_comment_blocks | 1
 tools/base/BUILD.bazel | written in dircachefs, which has the file or had it | cited_files | 3
 tools/base/testutil.c | older than the check | long_comment_blocks | 2
@@ -342,28 +299,20 @@ tools/blocking/BUILD.bazel | tests from before the rule | explicit_test_tier | 4
 tools/blocking/blocking_calls.bzl | older than the check | long_lines | 1
 tools/blocking/testonly/BUILD.bazel | a fixture of what //tools/blocking refuses | style_findings_last | 1
 tools/bounded/BUILD.bazel | the lint has 28 findings in it that are not mended yet | style_findings_last | 1
-tools/bounded/programs_test.cc | to be removed: CLANG, PLUGIN, BOUNDED and 4 more | environment_variables | 10
 tools/bounded/testonly/BUILD.bazel | a fixture of what //tools/bounded refuses | style_findings_last | 1
 tools/build_settings/host_only.bzl | written in dircachefs, which has the file or had it | cited_files | 1
-tools/capture/capture_test.cc | to be removed: CAPTURE | environment_variables | 2
-tools/clang_tidy_inventory_test.cc | to be removed: CLANG_TIDY, CONFIG, INVENTORY | environment_variables | 4
-tools/copy_file/copy_file_test.cc | to be removed: COPY_FILE | environment_variables | 2
 tools/coverage/coverage_floor.h | a made-up name | cited_files | 1
 tools/coverage/coverage_floor.h | older than the check | long_comment_blocks | 1
-tools/coverage/coverage_floor_test.cc | to be removed: COVERAGE_FLOOR | environment_variables | 2
 tools/coverage/diff_coverage_command.cc | third party: git finds its files by PATH, and Bazel gives the tree in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
-tools/coverage/reached_by_proofs_test.cc | to be removed: REACHED_BY_PROOFS | environment_variables | 4
 tools/coverage/unchanged_lines_command.cc | third party: git finds its files by PATH | environment_variables | 1
 tools/exported_headers.bzl | from before the check | fail_takes_refusals | 1
 tools/own_mistakes/own_mistakes_main.cc | third party: git finds its files by PATH, and Bazel gives the tree in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
 tools/script_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 2
-tools/script_test.cc | to be removed: a variable by a name that is not in the call | environment_variables | 1
-tools/static_programs_test.cc | to be removed: PROGRAMS | environment_variables | 2
+tools/script_test.cc | third party: the helper for what Bazel sets, such as TEST_TMPDIR | environment_variables | 1
 tools/style/allowlist.h | written in dircachefs, which has the file or had it | cited_files | 1
 tools/style/function_listing.cc | written in dircachefs, which has the file or had it | cited_files | 1
 tools/style/function_listing.h | written in dircachefs, which has the file or had it | cited_files | 1
 tools/style/query_files.h | older than the check | long_comment_blocks | 1
-tools/style/tidy_config_main_test.cc | to be removed: TIDY_CONFIG_MAKER | environment_variables | 2
 tools/style/tidy_output.h | written in dircachefs, which has the file or had it | cited_files | 1
 tools/style_checks.bzl | older than the check | long_lines | 6
 tools/style_checks_test.bzl | older than the check | long_lines | 1
@@ -374,23 +323,11 @@ tools/style_matchers/errno_in_coroutine_good.cc | a fixture of what the lint tak
 tools/style_matchers/kept_element_address_good.cc | a fixture of what the lint takes | node_hash_without_reason | 1
 tools/style_matchers/status_without_builder_bad.cc | a fixture of what the lint refuses | errno_outside_wrappers | 1
 tools/style_matchers/unordered_walk_bad.cc | a fixture of what the lint refuses | node_hash_without_reason | 1
-tools/test_similarity/case_runs_test.cc | to be removed: SAMPLE_CASES, LLVM_PROFDATA_PROGRAM, LLVM_COV_PROGRAM | environment_variables | 4
 tools/test_similarity/sample_cases_test.cc | a sample that the tool must read, with a disabled test | duplicate_tests | 1
 tools/test_similarity/test_similarity_main.cc | third party: git and Bazel are found by PATH | environment_variables | 1
-tools/test_similarity/test_similarity_test.cc | to be removed: SAMPLE_CASES, LLVM_COV_PROGRAM, LLVM_PROFDATA_PROGRAM | environment_variables | 4
 tools/testonly/fake_java_main.cc | to be removed: FAKE_JAVA_OUTPUT, FAKE_JAVA_ERROR, FAKE_JAVA_WAITS and 2 more | environment_variables | 5
 tools/tidy_plugin/BUILD.bazel | tests from before the rule | explicit_test_tier | 1
-tools/tidy_plugin/checks_test.cc | to be removed: CLANG_TIDY, PLUGIN | environment_variables | 3
 tools/tlc_test_main.cc | to be removed: TLC_TEST_OPTIONS | environment_variables | 1
-tools/tlc_test_runner_test.cc | to be removed: TLC_TEST_TOOL, JDK_FILES, TLC_RUN and 3 more | environment_variables | 7
-tools/toolchain/toolchain_hermetic.cc | to be removed: a variable by a name that is not in the call | environment_variables | 1
-tools/toolchain/toolchain_hermetic_self_check_test.cc | to be removed: FIXTURES | environment_variables | 1
-tools/toolchain/toolchain_hermetic_test.cc | to be removed: PROBE_TOOLS, PROBE | environment_variables | 2
-tools/toolchain/toolchain_libs_declared_test.cc | to be removed: RUNTIME, FILE_SETS | environment_variables | 2
-tools/toolchain/toolchain_test.cc | to be removed: INFO | environment_variables | 1
-tools/type_names/shared_names_test.cc | to be removed: TYPE_LISTS | environment_variables | 1
-tools/type_names/type_names_test.cc | to be removed: TYPE_NAMES, DWARFDUMP | environment_variables | 4
 tools/warnings/BUILD.bazel | fixtures of what the compiler refuses | style_findings_last | 1
 weakens/BUILD.bazel | tests from before the rule | explicit_test_tier | 6
 weakens/weakens_main.cc | third party: git finds its files by PATH, and Bazel gives the tree in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
-weakens/weakens_test.cc | to be removed: KEY | environment_variables | 2

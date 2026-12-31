@@ -22,6 +22,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -47,8 +48,7 @@ constexpr int64_t kTime = 1700000000;
 
 absl::StatusOr<ScriptOutcome> Busybox(const std::vector<std::string> &args,
                                       std::string_view directory) {
-  return RunScript(ScriptPathFromEnv("BUSYBOX"), args,
-                   {.directory = directory});
+  return RunScript(TestArgumentPath("busybox"), args, {.directory = directory});
 }
 
 TarEntry File(std::string name, std::string_view contents) {

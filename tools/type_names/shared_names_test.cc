@@ -7,10 +7,10 @@
 #include "absl/container/btree_set.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/script_test.h"
 #include "tools/type_names/type_names.h"
 
 namespace bedrock {
@@ -22,7 +22,7 @@ using ::testing::Not;
 // No proof, and none tried: it compares what clang wrote of a whole program.
 TEST(SharedNamesTest, NoTwoTypesThatAreLinkedTogetherHaveOneName) {
   ASSERT_OK_AND_ASSIGN(std::string lists,
-                       ReadFileToString(::dcfs::ScriptEnv("TYPE_LISTS")));
+                       ReadFileToString(TestArgument("type_lists")));
   absl::btree_set<DefinedType> types;
   for (std::string_view list :
        absl::StrSplit(lists, '\n', absl::SkipWhitespace())) {

@@ -168,6 +168,8 @@ void CountRunProgram(std::string_view operation) {
   ASSERT_OK_AND_ASSIGN(std::string program,
                        syscalls::readlink("/proc/self/exe"));
   std::vector<std::string> command = {program, "--gtest_list_tests"};
+  // The first call also asks once for the thread's number, which is then kept.
+  CHECK_OK(RunProgram(program, command, Capture::kStdout));
   // chosen: few, since one takes milliseconds under valgrind.
   constexpr uint64_t kPrograms = 20;
   Count(

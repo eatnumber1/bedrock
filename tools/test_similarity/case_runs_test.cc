@@ -10,8 +10,8 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/test_argument.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -28,14 +28,13 @@ using ::testing::Key;
 
 // BUILD.bazel says where the programs are.
 absl::StatusOr<CaseSetting> Setting() {
-  auto environment = ReadEnvironment();
   std::string scratch = absl::StrCat(
       ::testing::TempDir(), "/",
       ::testing::UnitTest::GetInstance()->current_test_info()->name());
   RETURN_IF_ERROR(MakeDirectory(scratch));
-  return CaseSetting{.program = environment["SAMPLE_CASES"],
-                     .llvm_profdata = environment["LLVM_PROFDATA_PROGRAM"],
-                     .llvm_cov = environment["LLVM_COV_PROGRAM"],
+  return CaseSetting{.program = TestArgument("sample_cases"),
+                     .llvm_profdata = TestArgument("llvm_profdata_program"),
+                     .llvm_cov = TestArgument("llvm_cov_program"),
                      .scratch = scratch,
                      .jobs = 2};
 }
