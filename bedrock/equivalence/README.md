@@ -151,7 +151,9 @@ A question about sums, such as whether a record ends within its buffer, is first
 asked of whole numbers instead of bits, with how often each sum wraps as one
 more number. What else is in it may be any number then. Of what is read from
 memory it is only said that it is the same where the place is the same. If it
-follows all the same, it follows.
+follows all the same, it follows. The first try has only those facts that are of
+nothing but the question's own numbers: they are the same on many ways, and an
+answer is kept for each question, whatever its terms were numbered.
 
 Functions that C++ runs before all others are compared as entries are, and have
 to run in the same order, if they touch a variable that is needed.

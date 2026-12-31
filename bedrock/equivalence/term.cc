@@ -2001,6 +2001,24 @@ bool HasSum(TermRef goal) {
   return false;
 }
 
+std::vector<TermRef> NumbersOfSums(TermRef term) {
+  std::vector<TermRef> numbers;
+  std::vector<TermRef> open = {term};
+  absl::flat_hash_set<TermRef> seen;
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (!seen.insert(at).second || IsConstant(at)) continue;
+    if (IsOfSums(at)) {
+      absl::c_copy(at->arguments, std::back_inserter(open));
+    } else {
+      numbers.push_back(at);
+    }
+  }
+  absl::c_sort(numbers, [](TermRef a, TermRef b) { return a->id < b->id; });
+  return numbers;
+}
+
 std::string Question(std::span<const TermRef> facts, TermRef goal,
                      std::span<const std::vector<uint8_t>> tables,
                      std::span<const TermRef> unknown) {

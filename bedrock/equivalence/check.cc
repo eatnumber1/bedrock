@@ -528,6 +528,8 @@ class FunctionCheck : public Oracle {
   const std::vector<TermRef> &LongSumsOf(TermRef term);
   // The same of UnknownsIn().
   const std::vector<TermRef> &MadeOf(TermRef term);
+  // The same of NumbersOfSums().
+  const std::vector<TermRef> &SumsMadeOf(TermRef term);
   // Whether `goal` holds by those facts alone that have no unknown but those
   // that it has. That it does not says nothing, as the others may rule it out.
   absl::StatusOr<bool> FollowsFromItsOwn(const Path &path, TermRef goal);
@@ -614,6 +616,7 @@ class FunctionCheck : public Oracle {
   bool looks_past_stores_ = false;
   absl::flat_hash_map<TermRef, std::vector<TermRef>> long_sums_;
   absl::flat_hash_map<TermRef, std::vector<TermRef>> made_of_;
+  absl::flat_hash_map<TermRef, std::vector<TermRef>> sums_made_of_;
   absl::flat_hash_map<TermRef, TermRef> without_sums_;
   // Where a property begins.
   const Term *absl_nullable memory_at_entry_ = nullptr;
@@ -680,6 +683,19 @@ absl::StatusOr<bool> FunctionCheck::HoldsAsSums(const Path &path,
   // That nothing comes here is seen by the sums of the facts alone.
   if (!(IsFalse(goal) ? absl::c_any_of(path.facts, HasSum) : HasSum(goal))) {
     return false;
+  }
+  // Most follows from what is known of its own numbers. Those facts are the
+  // same on many ways, and the solver knows its answer to a question that it
+  // had. A copy, as the next one may move what is in the map.
+  std::vector<TermRef> has = SumsMadeOf(goal);
+  std::vector<TermRef> facts;
+  absl::c_copy_if(path.facts, std::back_inserter(facts), [&](TermRef fact) {
+    return absl::c_includes(has, SumsMadeOf(fact), ComesFirst);
+  });
+  if (facts.size() < path.facts.size() && !IsFalse(goal)) {
+    ASSIGN_OR_RETURN(Answer answer,
+                     solver_.Ask(QuestionOfSums(facts, goal), Effort::kShort));
+    if (answer == Answer::kHolds) return true;
   }
   ASSIGN_OR_RETURN(Answer answer, solver_.Ask(QuestionOfSums(path.facts, goal),
                                               Effort::kShort));
@@ -824,6 +840,13 @@ const std::vector<TermRef> &FunctionCheck::MadeOf(TermRef term) {
     return found->second;
   }
   return made_of_.emplace(term, UnknownsIn(term)).first->second;
+}
+
+const std::vector<TermRef> &FunctionCheck::SumsMadeOf(TermRef term) {
+  if (auto found = sums_made_of_.find(term); found != sums_made_of_.end()) {
+    return found->second;
+  }
+  return sums_made_of_.emplace(term, NumbersOfSums(term)).first->second;
 }
 
 const std::vector<TermRef> &FunctionCheck::LongSumsOf(TermRef term) {
