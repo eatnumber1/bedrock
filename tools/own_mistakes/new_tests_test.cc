@@ -995,9 +995,9 @@ TEST_F(FindUnprovenInGuestTest, ItIsComparedWithTheTestsOutside) {
   // Only the guest is named as one. It takes longer to start, and the limit of
   // a test outside does not grow with it.
   for (std::string_view end :
-       {"--test_timeout=500 --test_env=PLANTED_GUESTS=,//a:guest_test, -- "
+       {"--test_timeout=320 --test_env=PLANTED_GUESTS=,//a:guest_test, -- "
         "//a:guest_test",
-        "--test_timeout=120 --test_env=PLANTED_GUESTS=,//a:guest_test, "
+        "--test_timeout=121 --test_env=PLANTED_GUESTS=,//a:guest_test, "
         "--test_env=PLANTED_NUMBERS=,1, -- //a:b_test //a:c_test"}) {
     EXPECT_THAT(tools_.commands, Contains(testing::EndsWith(end)));
   }
@@ -1036,9 +1036,8 @@ TEST_F(FindUnprovenInGuestTest, AGuestThatItsOwnGuardStoppedIsNoVerdict) {
   };
   tools_.passes["//a:guest_test"] = "FAILED in 840.0s";
   tools_.first_output = output_of("//a:guest_test", kStopped);
-  EXPECT_THAT(Find(),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("//a:guest_test (HANG-SUSPECTED)")));
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("//a:guest_test (HANG-SUSPECTED)")));
   // One that only fails has a verdict, and so has a test outside a guest that
   // says the same.
   tools_.passes["//a:c_test"] = "FAILED in 0.1s";
@@ -1140,6 +1139,28 @@ TEST_F(FindUnprovenTest, NoTestIsLeftOutForItsTime) {
   EXPECT_THAT(said_, Contains(HasSubstr("beside 1 other tests")));
 }
 
+// It would take minutes for each mistake. What it declares says so.
+TEST_F(FindUnprovenTest, ATestWithShardsThatIsNotSmallIsNotCompared) {
+  Answer("$all) - attr(size, '^small$', $all)", {.output = "//a:c_test\n"});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(tools_.commands,
+              Contains(HasSubstr("let all = set(//a:c_test) in "
+                                 "attr(shard_count, "
+                                 "'^([2-9]|[1-9][0-9]+)$', $all) - ")));
+  EXPECT_THAT(said_, Contains("not compared, as they are slow in one piece: "
+                              "//a:c_test"));
+  EXPECT_THAT(said_, Contains(HasSubstr("beside 0 other tests")));
+
+  // One in a guest may be small and take minutes too.
+  Answer("rdeps(//..., kind('cc_library', ",
+         {.output = "//a:b_test\n//a:guest_test_bin\n"});
+  Answer("$all) - (attr(size, '^small$', $all) - set(//a:guest_test))",
+         {.output = "//a:guest_test\n"});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(said_, Contains("not compared, as they are slow in one piece: "
+                              "//a:guest_test"));
+}
+
 // A time or a machine stands in the way, so that another run may say.
 TEST_F(FindUnprovenTest, ATestThatGaveNoResultIsNoVerdict) {
   for (std::string_view status :
@@ -1147,9 +1168,10 @@ TEST_F(FindUnprovenTest, ATestThatGaveNoResultIsNoVerdict) {
         "FLAKY, failed in 1 out of 2 in 0.1s"}) {
     for (std::string_view test : {"//a:b_test", "//a:c_test"}) {
       tools_.passes = {{std::string(test), std::string(status)}};
-      EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
-                                   HasSubstr(absl::StrCat(
-                                       "gave no result: ", test, " ("))))
+      EXPECT_THAT(
+          Find(),
+          StatusIs(absl::StatusCode::kFailedPrecondition,
+                   HasSubstr(absl::StrCat("gave no result: ", test, " ("))))
           << status;
     }
   }
@@ -1176,15 +1198,14 @@ auto EndsWithoutAMistake(std::string_view test, const Cases &cases) {
 // Such as by the limit of the time that a program may work.
 TEST_F(FindUnprovenTest, ARunWithoutAMistakeThatWasStoppedIsNoVerdict) {
   for (const Cases &stopped :
-       {Cases{{"S.New", "RUN"}},
-        Cases{{"-- Test timed out at noon --", ""}}}) {
+       {Cases{{"S.New", "RUN"}}, Cases{{"-- Test timed out at noon --", ""}}}) {
     for (std::string_view test : {"//a:b_test", "//a:c_test"}) {
       tools_.ends = EndsWithoutAMistake(test, stopped);
-      EXPECT_THAT(Find(),
-                  StatusIs(absl::StatusCode::kFailedPrecondition,
-                           HasSubstr(absl::StrCat(
-                               "the run without a mistake of ", test,
-                               " did not come to its end"))));
+      EXPECT_THAT(
+          Find(),
+          StatusIs(absl::StatusCode::kFailedPrecondition,
+                   HasSubstr(absl::StrCat("the run without a mistake of ", test,
+                                          " did not come to its end"))));
     }
   }
 }
@@ -1213,20 +1234,21 @@ TEST_F(FindUnprovenTest, WhatTheTestsDeclareSaysHowManyMistakesThereAre) {
 }
 
 // A stopped run counts as a catch, so a busy machine must not come near the
-// limits: ten times what the slowest test took, and no less than a floor.
+// limits: four times what the slowest test took, and minutes besides.
 TEST_F(FindUnprovenTest, TheLimitsOfAPlantedRunOnlyEndAHang) {
   EXPECT_THAT(Find(), IsOk());
   EXPECT_THAT(tools_.commands,
               Contains(AllOf(HasSubstr(" --runs_per_test=6 "),
-                             HasSubstr(" --test_timeout=120 "))));
+                             HasSubstr(" --test_timeout=121 "))));
   tools_.passes["//a:c_test"] = "PASSED in 19.5s";
   tools_.commands.clear();
   EXPECT_THAT(Find(), IsOk());
-  EXPECT_THAT(tools_.built, ElementsAre(HasSubstr("rlimit work = {60, 65};"),
-                                        HasSubstr("rlimit work = {195, 200};")));
+  EXPECT_THAT(tools_.built,
+              ElementsAre(HasSubstr("rlimit work = {61, 66};"),
+                          HasSubstr("rlimit work = {255, 260};")));
   EXPECT_THAT(tools_.commands,
               Contains(AllOf(HasSubstr(" --runs_per_test="),
-                             HasSubstr(" --test_timeout=195 "),
+                             HasSubstr(" --test_timeout=198 "),
                              testing::EndsWith(" -- //a:c_test"))));
 }
 
