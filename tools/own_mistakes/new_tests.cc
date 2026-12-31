@@ -245,8 +245,12 @@ enum class Kind { kTests, kProofs };
 class Range {
  public:
   Range(groundrules::CommandRunner &runner, const NewTestsOptions &options,
-        absl::FunctionRef<void(std::string_view)> say)
-      : runner_(&runner), options_(&options), say_(say) {}
+        absl::FunctionRef<void(std::string_view)> say,
+        std::vector<std::string> *absl_nonnull unjudged)
+      : runner_(&runner),
+        options_(&options),
+        say_(say),
+        unjudged_(unjudged) {}
 
   absl::StatusOr<std::vector<Unproven>> Judge() {
     ASSIGN_OR_RETURN(std::string status, Ask({"git", "status", "--porcelain"}));
@@ -758,6 +762,11 @@ class Range {
       auto record = own.find(test);
       if (record == own.end()) {
         say_(absl::StrCat("not judged, as it does not pass: ", test));
+        if (absl::c_any_of(named_, [&](const NamedMistake &mistake) {
+              return mistake.test == test;
+            })) {
+          unjudged_->push_back(test);
+        }
         return true;
       }
       each.caught = record->second.caught;
@@ -1346,6 +1355,7 @@ class Range {
   groundrules::CommandRunner *absl_nonnull runner_;
   const NewTestsOptions *absl_nonnull options_;
   absl::FunctionRef<void(std::string_view)> say_;
+  std::vector<std::string> *absl_nonnull unjudged_;
   std::string base_;
   Names changed_;
   ChangedLines added_;
@@ -1363,8 +1373,9 @@ class Range {
 
 absl::StatusOr<std::vector<Unproven>> FindUnproven(
     groundrules::CommandRunner &runner, const NewTestsOptions &options,
-    absl::FunctionRef<void(std::string_view)> say) {
-  return Range(runner, options, say).Judge();
+    absl::FunctionRef<void(std::string_view)> say,
+    std::vector<std::string> *absl_nonnull unjudged) {
+  return Range(runner, options, say, unjudged).Judge();
 }
 
 }  // namespace bedrock

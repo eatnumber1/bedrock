@@ -307,9 +307,10 @@ class FindUnprovenTest : public ::testing::Test {
   }
 
   absl::StatusOr<std::vector<Unproven>> Find() {
+    unjudged_.clear();
     return FindUnproven(
         tools_, {.tree = tree_, .base = "main"},
-        [&](std::string_view line) { said_.emplace_back(line); });
+        [&](std::string_view line) { said_.emplace_back(line); }, &unjudged_);
   }
 
   // Of the commands that Find() runs, one after the other.
@@ -331,6 +332,7 @@ class FindUnprovenTest : public ::testing::Test {
       ::testing::UnitTest::GetInstance()->current_test_info()->name());
   FakeTools tools_ = FakeTools(tree_);
   std::vector<std::string> said_;
+  std::vector<std::string> unjudged_;
 };
 
 TEST_F(FindUnprovenTest, NamesTheNewCaseThatAnotherSubsumes) {
@@ -883,6 +885,11 @@ TEST_F(FindUnprovenTest, ACaseThatDoesNotRunIsNotJudged) {
   };
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(said_, Contains("not judged, as it does not pass: S.New"));
+  EXPECT_THAT(unjudged_, IsEmpty());
+  // One that a Catches line names is given back too.
+  Name("S.New");
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(unjudged_, ElementsAre("S.New"));
 }
 
 TEST_F(FindUnprovenTest, EveryCaseOfAFileWithoutABaseIsNew) {

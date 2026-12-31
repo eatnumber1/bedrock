@@ -33,13 +33,15 @@ absl::StatusOr<int> Judge(const std::string &base,
   const std::string &tree = environment["BUILD_WORKSPACE_DIRECTORY"];
   if (bazel.empty()) bazel = {"bazel"};
   groundrules::ProcessRunner runner(environment["PATH"], tree);
+  std::vector<std::string> unjudged;
   ASSIGN_OR_RETURN(std::vector<bedrock::Unproven> unproven,
                    bedrock::FindUnproven(
                        runner, {.tree = tree, .base = base, .bazel = bazel},
                        [](std::string_view line) {
                          absl::PrintF("%s\n", line);
                          static_cast<void>(std::fflush(stdout));
-                       }));
+                       },
+                       &unjudged));
   // chosen: enough to know where to look.
   constexpr size_t kMostNamed = 5;
   for (bedrock::Unproven &each : unproven) {
@@ -60,6 +62,13 @@ absl::StatusOr<int> Judge(const std::string &base,
                               each.caught, each.planted, others,
                               absl::StrJoin(each.others, " ")),
         each.test);
+  }
+  // Last, as one among the steps of a run that passes is easy to miss.
+  if (!unjudged.empty()) {
+    absl::PrintF(
+        "not judged, as they do not pass, cases that a Catches line names: "
+        "%d\n  %s\n",
+        unjudged.size(), absl::StrJoin(unjudged, "\n  "));
   }
   // chosen: neither that of a failure, 2, nor that of a crash.
   constexpr int kRefused = 3;

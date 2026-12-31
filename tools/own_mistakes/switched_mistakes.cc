@@ -454,8 +454,6 @@ constexpr std::string_view kWork = "rlimit work = {};";
 // of a test, whose target is among PLANTED_GUESTS, has no mistake. A machine of
 // BuildBuddy takes a crash, or too much work or memory, for a failure of its
 // own, so a mistake that leads to one ends the program as a failed test does.
-//
-// chosen: 256 MiB, as a unit test needs less than a tenth.
 constexpr std::string_view kSwitch =
     R"code(#pragma clang diagnostic ignored "-Weverything"
 #ifndef PLANTED_MISTAKE_
@@ -567,8 +565,15 @@ inline int StartPlanted_() {
   std::set_new_handler([] { _exit(1); });
   rlimit work = {};
   setrlimit(RLIMIT_CPU, &work);
-  rlimit data = {rlim_t{1} << 28, rlim_t{1} << 28};
-  setrlimit(RLIMIT_DATA, &data);
+  // chosen: 256 MiB on a host, where many programs run at once, as a unit
+  // test needs less than a tenth. In a guest, whose kernel's command line
+  // names the run, its memory is the bound, as thread stacks count too.
+  std::ifstream line("/proc/cmdline");
+  std::string words{std::istreambuf_iterator<char>(line), {}};
+  if (words.find(" TEST_RUN_NUMBER=") == std::string::npos) {
+    rlimit data = {rlim_t{1} << 28, rlim_t{1} << 28};
+    setrlimit(RLIMIT_DATA, &data);
+  }
   return planted;
 }
 inline bool IsPlanted_(int number) {
