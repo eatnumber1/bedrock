@@ -17,6 +17,7 @@ load(":guest_initramfs.bzl", "guest_initramfs")
 load(":guest_run.bzl", "guest_run")
 load(":guest_snapshot.bzl", "guest_snapshot")
 load(":guest_trial.bzl", "GUEST_TRIAL_REPOSITORY")
+load(":host_programs_test.bzl", "host_programs_test")
 load(":host_sh.bzl", "host_sh_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
 load(":kernel_facts.bzl", "kernel_facts_test")
@@ -4284,6 +4285,27 @@ memory_test(
     plain = 384,
     sanitized = 640,
     target = ":ram_disks_test",
+)
+
+# A guest test of each kind, under ThreadSanitizer: what it runs on the host is
+# built without it (host_programs_test.bzl).
+host_programs_test(
+    name = "host_programs_test_e2e",
+    expected = [
+        ":host_tools",
+        ":mke2fs",
+        ":run_qemu_of_a_test",
+    ],
+    target_under_test = ":ram_disks_test",
+)
+
+host_programs_test(
+    name = "host_programs_test_unit",
+    expected = [
+        ":mke2fs",
+        "flight_recorder_test_flight_check",
+    ],
+    target_under_test = ":flight_recorder_test",
 )
 
 # The commands run_qemu runs on the host, links to the declared busybox

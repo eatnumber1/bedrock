@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""A guest helper built without MemorySanitizer or ThreadSanitizer.
+"""A helper built without MemorySanitizer or ThreadSanitizer.
 
 MemorySanitizer is sound only for a process whose every byte of code it
 instruments, and what it reports about a third-party helper (fsstress, the
@@ -12,6 +12,10 @@ which some helpers are, so a helper is without it as well. Only under msan and
 tsan: in every other build the transition changes nothing, and ASan and UBSan
 keep the helpers as they are (the converse of sanitized.bzl, which builds the
 daemon sanitized whatever the invocation says).
+
+The programs of ours that a guest test runs beside the guest, on the host, are
+built the same way, for the sake of ThreadSanitizer (BUILD.bazel here and
+third_party/debian's; host_programs_test.bzl).
 """
 
 # .bazelrc's `--copt` and `--linkopt` lines of build:msan and build:tsan, in
