@@ -2,16 +2,21 @@
 // What a property of one program has to show, and what is undefined in one.
 //
 // No proof was tried, for the reasons in equivalence_test.cc.
+#include <algorithm>
+#include <cstddef>
 #include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "bedrock/equivalence/check.h"
 #include "bedrock/equivalence/property.h"
 #include "bedrock/equivalence/solver.h"
@@ -24,8 +29,10 @@
 namespace bedrock {
 namespace {
 
+using ::absl_testing::IsOkAndHolds;
 using ::testing::AllOf;
 using ::testing::Contains;
+using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::SizeIs;
@@ -1156,6 +1163,95 @@ class NoSolver : public Solver {
     return Answer::kUnknown;
   }
 };
+
+// A property has many of them, and each would be gone to its end: there is
+// nothing to ask of what comes on `other`.
+TEST(PropertyTest, AWayThatNothingGoesIsLeftWhereItBegins) {
+  constexpr std::string_view kNothing = "br label %end";
+  constexpr std::string_view kMore =
+      "%small = icmp ult i64 %b, 7\n  br i1 %small, label %one, label %end\n"
+      "one:\n  %less_still = icmp ult i64 %b, 5\n"
+      "  br i1 %less_still, label %two, label %end\ntwo:\n  br label %end";
+  auto program = [](std::string_view goes_on, std::string_view other) {
+    return absl::StrCat(
+        "define i1 @f(i64 %a, i64 %b) {\nentry:\n"
+        "  %next = add i64 %a, 1\n  %less = icmp ult i64 %a, %b\n"
+        "  br i1 %less, label %more, label %end\nmore:\n  %is = icmp ",
+        goes_on, "\n  br i1 %is, label %end, label %other\nother:\n  ", other,
+        "\nend:\n  ret i1 true\n}\n");
+  };
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  auto questions = [&](std::string_view goes_on,
+                       std::string_view other) -> absl::StatusOr<int> {
+    Solver solver(Z3_PATH);
+    ASSIGN_OR_RETURN(Report report,
+                     Prove(program(goes_on, other), spec, solver, {}));
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+    return solver.questions();
+  };
+  ASSERT_OK_AND_ASSIGN(int none, questions("ule i64 %next, %b", kNothing));
+  EXPECT_THAT(questions("ule i64 %next, %b", kMore), IsOkAndHolds(none));
+  // Some go here, and some do not.
+  ASSERT_OK_AND_ASSIGN(none, questions("ult i64 %next, %b", kNothing));
+  EXPECT_THAT(questions("ult i64 %next, %b", kMore), IsOkAndHolds(Gt(none)));
+  // That nobody knows whether something goes here is no reason to leave it.
+  NoSolver solver;
+  for (bool is_wrong : {false, true}) {
+    ASSERT_OK_AND_ASSIGN(Report report,
+                         Prove(program("ule i64 %next, %b",
+                                       is_wrong ? "ret i1 false" : kNothing),
+                               spec, solver, {}));
+    EXPECT_THAT(FailuresOf(report),
+                is_wrong ? testing::Matcher<std::string>(
+                               HasSubstr("the results differ"))
+                         : testing::Matcher<std::string>(Not(HasSubstr(":"))));
+  }
+}
+
+// Counts the facts of the question that has the most.
+class CountingSolver : public Solver {
+ public:
+  CountingSolver() : Solver(Z3_PATH) {}
+  absl::StatusOr<Answer> Ask(const std::string &question,
+                             Effort effort) override {
+    std::vector<std::string_view> parts = absl::StrSplit(question, "(assert ");
+    most_ = std::max(most_, parts.size());
+    return Solver::Ask(question, effort);
+  }
+  size_t most() const { return most_; }
+
+ private:
+  size_t most_ = 0;
+};
+
+// What took the solver a question at a branch may be what a later one, which
+// is too hard by the other facts, needs.
+TEST(PropertyTest, WhatIsProvenAtABranchIsAFactAfterIt) {
+  // Of the questions after a branch on `third`, where two facts are known.
+  auto facts = [](std::string_view third) -> absl::StatusOr<size_t> {
+    ASSIGN_OR_RETURN(Spec spec, ParseSpec("true f"));
+    CountingSolver solver;
+    ASSIGN_OR_RETURN(
+        Report report,
+        Prove(absl::StrCat(
+                  "define i1 @f(i64 %a, i64 %b, i64 %c, i64 %d) {\nentry:\n"
+                  "  %first = icmp ult i64 %a, %b\n"
+                  "  br i1 %first, label %more, label %end\nmore:\n"
+                  "  %second = icmp ult i64 %b, %c\n"
+                  "  br i1 %second, label %asks, label %end\nasks:\n"
+                  "  %third = icmp ult i64 ",
+                  third,
+                  "\n  br i1 %third, label %last, label %end\nlast:\n"
+                  "  %claim = icmp ult i64 %a, %d\n  ret i1 %claim\n"
+                  "end:\n  ret i1 true\n}\n"),
+              spec, solver, {}));
+    EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+    return solver.most();
+  };
+  // One that nobody knows is a fact on the way where it holds.
+  ASSERT_OK_AND_ASSIGN(size_t all, facts("%c, 9"));
+  EXPECT_THAT(facts("%a, %c"), IsOkAndHolds(all));
+}
 
 // Where `%a` and `%b` are known, or one of them is, `claim` of them is what the
 // way goes on by.
