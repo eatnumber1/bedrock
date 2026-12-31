@@ -31,10 +31,12 @@
 
 #include "absl/base/nullability.h"
 #include "absl/container/fixed_array.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/escape.h"
 #include "bedrock/fd.h"
 #include "bedrock/fd_raw.h"
 #include "bedrock/status.h"
@@ -191,8 +193,6 @@ absl::StatusOr<WaitIdResult> waitid(pid_t pid, int options) {
   // NOLINTEND(misc-include-cleaner)
 }
 
-#ifdef SYS_ustat
-
 // clone(2), by the name that ThreadSanitizer does not intercept: its own
 // wrapper takes the child's memory for a copy.
 int clone_of_glibc(int (&body)(void *absl_nonnull), void *absl_nonnull stack,
@@ -200,38 +200,51 @@ int clone_of_glibc(int (&body)(void *absl_nonnull), void *absl_nonnull stack,
 
 namespace {
 
-struct UstatCall {
-  dev_t dev = 0;
+constexpr int kNone = -1;
+
+struct OwnCall {
+  // One system call and nothing else: if the caller was killed, a lock of its
+  // memory, such as the allocator's, may be held for ever.
+  absl::FunctionRef<int64_t()> &call;
+  // The one descriptor that the process has, or kNone.
+  int kept = kNone;
   std::atomic<pid_t> &caller;
-  struct ustat answer = {};
+  int64_t result = 0;
   int error = 0;
 };
 
-// What the process does. System calls alone: if the caller was killed, a lock
-// of its memory, such as the allocator's, may be held for ever.
-int CallUstat(void *absl_nonnull argument) {
-  UstatCall &call = *static_cast<UstatCall *>(argument);
-  // With CLOSE_RANGE_UNSHARE it copies no descriptor first.
-  if (::syscall(SYS_close_range, 0U, ~0U, CLOSE_RANGE_UNSHARE) == -1) {
+// Gives the process a table of its own with none but `kept` in it.
+bool CloseAllBut(int kept) {
+  // With CLOSE_RANGE_UNSHARE it copies no descriptor first that it closes.
+  if (::syscall(SYS_close_range, static_cast<unsigned>(kept + 1), ~0U,
+                CLOSE_RANGE_UNSHARE) == -1) {
+    return false;
+  }
+  return kept <= 0 || ::syscall(SYS_close_range, 0U,
+                                static_cast<unsigned>(kept - 1), 0U) == 0;
+}
+
+// What the process does. System calls alone, as OwnCall::call.
+int MakeOwnCall(void *absl_nonnull argument) {
+  OwnCall &call = *static_cast<OwnCall *>(argument);
+  if (!CloseAllBut(call.kept)) {
     call.error = errno;
     return 0;
   }
   call.caller = static_cast<pid_t>(::syscall(SYS_gettid));
-  // The kernel's number of a device is the low half of glibc's (makedev(3)).
-  if (::syscall(SYS_ustat, static_cast<uint32_t>(call.dev), &call.answer) ==
-      -1) {
-    call.error = errno;
-  }
+  call.result = call.call();
+  if (call.result == -1) call.error = errno;
   return 0;
 }
 
-}  // namespace
-
-absl::StatusOr<struct ustat> ustat_in_own_process(dev_t dev,
-                                                  std::atomic<pid_t> &caller) {
-  UstatCall call = {.dev = dev, .caller = caller};
-  constexpr size_t kStackAlignment = 16;  // of the x86-64 ABI
-  // chosen: far more than three system calls take, with a sanitizer too.
+// Has a process of its own make `call`, and returns what that returns. `what`
+// names it in an error.
+absl::StatusOr<int64_t> InOwnProcess(std::string_view what, int kept,
+                                     std::atomic<pid_t> &caller,
+                                     absl::FunctionRef<int64_t()> made) {
+  OwnCall call = {.call = made, .kept = kept, .caller = caller};
+  constexpr size_t kStackAlignment = 16;  // of the x86-64 and arm64 ABIs
+  // chosen: far more than four system calls take, with a sanitizer too.
   constexpr size_t kStackSize = 16 * size_t{1024};
   alignas(kStackAlignment) std::array<std::byte, kStackSize> stack = {};
   // A handler of the process would run in both.
@@ -240,7 +253,7 @@ absl::StatusOr<struct ustat> ustat_in_own_process(dev_t dev,
   ASSIGN_OR_RETURN(sigset_t mask, pthread_sigmask_old(SIG_BLOCK, all));
   // As vfork(2): this thread waits, so that the process has its errno. Without
   // an exit signal only a wait with __WCLONE finds the process.
-  pid_t pid = clone_of_glibc(CallUstat, std::to_address(stack.end()),
+  pid_t pid = clone_of_glibc(MakeOwnCall, std::to_address(stack.end()),
                              CLONE_VM | CLONE_VFORK | CLONE_FILES, &call);
   if (pid == -1) call.error = errno;
   int status = 0;
@@ -252,10 +265,42 @@ absl::StatusOr<struct ustat> ustat_in_own_process(dev_t dev,
   RETURN_IF_ERROR(waited);
   if (status != 0) call.error = EINTR;
   if (call.error != 0) {
-    return ErrnoToStatus(call.error,
-                         absl::StrCat("ustat(", dev, ") by process ", pid));
+    return ErrnoToStatus(call.error, absl::StrCat(what, " by process ", pid));
   }
-  return call.answer;
+  return call.result;
+}
+
+}  // namespace
+
+absl::StatusOr<int> inotify_add_watch_in_own_process(
+    const FileDescriptor &fd, std::string_view path, uint32_t mask,
+    std::atomic<pid_t> &caller) {
+  int inotify = FdAccess::Get(fd);
+  std::string path_str(path);
+  ASSIGN_OR_RETURN(
+      int64_t watch,
+      InOwnProcess(absl::StrCat("inotify_add_watch(", EscapeBytes(path), ")"),
+                   inotify, caller, [&]() -> int64_t {
+                     return ::syscall(SYS_inotify_add_watch, inotify,
+                                      path_str.c_str(), mask);
+                   }));
+  return static_cast<int>(watch);
+}
+
+#ifdef SYS_ustat
+
+absl::StatusOr<struct ustat> ustat_in_own_process(dev_t dev,
+                                                  std::atomic<pid_t> &caller) {
+  struct ustat answer = {};
+  // The kernel's number of a device is the low half of glibc's (makedev(3)).
+  RETURN_IF_ERROR(InOwnProcess(absl::StrCat("ustat(", dev, ")"), kNone, caller,
+                               [&]() -> int64_t {
+                                 return ::syscall(SYS_ustat,
+                                                  static_cast<uint32_t>(dev),
+                                                  &answer);
+                               })
+                      .status());
+  return answer;
 }
 
 #endif  // SYS_ustat
