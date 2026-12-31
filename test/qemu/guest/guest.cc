@@ -414,12 +414,25 @@ absl::Status FlushBlockDeviceBuffers() {
   if (KernelIsSmp(version)) return absl::OkStatus();
   ASSIGN_OR_RETURN(std::string mountinfo,
                    ReadFileToString("/proc/self/mountinfo"));
-  // A device-mapper device has a dm directory in sysfs.
-  auto is_device_mapper = [](std::string_view major_minor) {
-    return syscalls::stat(absl::StrCat("/sys/dev/block/", major_minor, "/dm"))
-        .ok();
+  // The source node's st_rdev, not mountinfo's major:minor: btrfs reports an
+  // anonymous 0:N there. A device-mapper device has a dm directory in sysfs.
+  // If the source node cannot be stat'ed, decide by mountinfo as before.
+  auto device_of = [](std::string_view source,
+                      std::string_view mountinfo_device) {
+    FlushMountDevice device;
+    device.major_minor = std::string(mountinfo_device);
+    absl::StatusOr<struct stat> node = syscalls::stat(source);
+    if (node.ok()) {
+      device.major_minor =
+          absl::StrCat(major(node->st_rdev), ":", minor(node->st_rdev));
+    }
+    device.is_device_mapper =
+        syscalls::stat(
+            absl::StrCat("/sys/dev/block/", device.major_minor, "/dm"))
+            .ok();
+    return device;
   };
-  for (const std::string &path : DevicesToFlush(mountinfo, is_device_mapper)) {
+  for (const std::string &path : DevicesToFlush(mountinfo, device_of)) {
     ASSIGN_OR_RETURN(FileDescriptor device,
                      BackingOpenat(DirFd::kCwd, path, O_RDONLY));
     RETURN_IF_ERROR(BackingIoctl<BLKFLSBUF>(device, 0).status());
