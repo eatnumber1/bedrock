@@ -3,10 +3,14 @@
 #ifndef BEDROCK_CURL_QUOTE_H_
 #define BEDROCK_CURL_QUOTE_H_
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
+
+#include "bedrock/promise.h"
 
 namespace bedrock {
 
@@ -18,6 +22,34 @@ constexpr size_t CurlQuotedSize(size_t size) { return (2 * size) + 2; }
 // and \v, so that the value stays on its line. Returns the length, or nullopt
 // for a text with a NUL, which curl cannot carry, or if `out` is too short.
 std::optional<size_t> QuoteForCurl(std::string_view text, std::span<char> out);
+
+// Proved by //bedrock/curl_proof:quote. What it wrote is not said.
+template <>
+struct Promise<&QuoteForCurl> {
+  // That both can be what is in memory: no object is larger than PTRDIFF_MAX,
+  // and none goes past the end of the addresses.
+  static bool Requires(std::string_view text, std::span<char> out) {
+    return CanBe(text) && CanBe(out);
+  }
+  static std::array<Bytes, 1> Changes(std::string_view /*text*/,
+                                      std::span<char> out) {
+    return {{{.first = out.data(), .size = out.size()}}};
+  }
+  static bool Allows(std::string_view /*text*/, std::span<char> out,
+                     std::optional<size_t> answer) {
+    return !answer.has_value() || *answer <= out.size();
+  }
+
+ private:
+  static bool CanBe(std::span<const char> bytes) {
+    if (bytes.empty()) return true;
+    // Only the number of the address says where the addresses end.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): a number.
+    auto begin = reinterpret_cast<uintptr_t>(bytes.data());
+    return begin != 0 && bytes.size() <= PTRDIFF_MAX &&
+           bytes.size() <= UINTPTR_MAX - begin;
+  }
+};
 
 }  // namespace bedrock
 

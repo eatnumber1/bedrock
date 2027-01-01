@@ -12,6 +12,7 @@ weakens/ lines 99.47 branches 97.99
 # What no test measures. No name is ever added but a `proof_only/`. The lint and
 # the proofs read these directories, and nothing runs them:
 unmeasured bedrock/cpu_set_proof/proof_only/
+unmeasured bedrock/curl_proof/proof_only/
 unmeasured bedrock/dirents_proof/proof_only/
 unmeasured bedrock/equivalence/proof_only/
 unmeasured bedrock/line_proof/proof_only/
