@@ -197,6 +197,8 @@ class Terms {
   void PlaceGlobal(TermRef address, bool is_alone) {
     globals_.insert_or_assign(address, is_alone);
   }
+  // Of one that was placed.
+  bool IsAlone(TermRef global) const { return globals_.at(global); }
   // The address of the one global that `address` is in.
   const Term *absl_nullable GlobalOf(
       TermRef address ABSL_ATTRIBUTE_LIFETIME_BOUND) const;
