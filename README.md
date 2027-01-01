@@ -647,10 +647,11 @@ many it left out. A proof that needs more than 600 seconds is not compared, and
 one that needs them only with a mistake is taken as not finding it. One test
 file of dircachefs took about three minutes.
 
-A run with a mistake that does not end is stopped, and that counts as a catch.
-So the limits only end a hang: four times what the slowest of its tests took
-without a mistake and 120 seconds, or of work ten times that and 60 seconds. A
-busy machine does not come near them.
+A run with a mistake that works for too long is stopped, and that counts as a
+catch: ten times what the slowest of its tests took without a mistake and 60
+seconds of work. The clock only ends a hang, after four times that and 120
+seconds, and what it stops is neither a catch nor a miss: a case that is not
+shown to be alone without that run is then "could not say".
 
 A mistake that crashes a test can look to BuildBuddy like a failure of its
 machine, and Bazel then stops all other runs. The program runs them again, and

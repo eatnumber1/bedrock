@@ -58,12 +58,12 @@ constexpr size_t kMostNumbers = 200;
 // chosen: with fewer, a new case may well catch none. No more are planted if a
 // test takes long each time.
 constexpr size_t kFewMistakes = 64;
-// The limits are guards against a hang, and no verdict depends on the load. A
-// planted run that is stopped counts as a catch, so that none may be stopped
-// which only a busy machine made slow. It may take kRoom times what the slowest
-// of its tests took without a mistake, on the same machines minutes before, and
-// some minutes besides, which a quick test is far from. A time that was
-// measured only sizes a guard.
+// The limits are guards against a hang. Of a planted run that the guard of the
+// clock stopped, the case that it was in has neither caught the mistake nor
+// missed it, so that load makes no catch; one that worked too long for its own
+// limit is a catch. A run may take kRoom times what the slowest of its tests
+// took without a mistake, on the same machines minutes before, and some minutes
+// besides. A time that was measured only sizes a guard.
 //
 // chosen: of the first run, which measures, the limit of Bazel's longest class.
 // It has each test in one piece, so that one with shards takes as long as all
@@ -72,6 +72,8 @@ constexpr int kHangSeconds = 3600;
 // chosen: as above. A mistake that hangs a test costs the whole guard, which
 // with ten times would be an hour for one that takes 6 minutes. Load makes a
 // quick test slower by more than that, and has the seconds below for it.
+// A test that takes long and hangs by working may meet this guard before the
+// limit of its work, and then shows nothing.
 constexpr int kRoom = 4;
 // chosen: of the time that a program works, which ten busy threads have in one
 // second of the clock. The limit of the clock ends the others.
@@ -81,7 +83,8 @@ constexpr int kMoreCpuSeconds = 60;
 // chosen: of the time of a run, which also has a guest to start.
 constexpr int kMoreRunSeconds = 120;
 // chosen: nothing says what a proof takes without a mistake. Most take seconds,
-// and one that is stopped with a mistake counts as not finding it.
+// and one that is stopped with a mistake counts as not finding it: a guard of
+// the clock that still decides (a follow-up: a limit of its CPU time).
 constexpr int kProofSeconds = 600;
 // Of the tests `$all` of a query, those with more than one shard, and those
 // that are declared small.
@@ -893,6 +896,7 @@ class Range {
       return IsAlone(each, has_others);
     };
     bool is_first = true;
+    is_guarded_ = false;
     for (PlantedFiles &part : Parts(trial.planted, trial.most)) {
       absl::Status judged = JudgePart(part, trial, pending);
       // What comes next would judge the mistakes of a file that keeps them.
@@ -912,7 +916,24 @@ class Range {
         break;
       }
     }
+    RETURN_IF_ERROR(ExpectNoGuard(pending));
     return pending;
+  }
+
+  // An error if a guard stopped a run, and a case of `pending` that planted
+  // mistakes are seen by is not shown to be alone without it.
+  absl::Status ExpectNoGuard(const std::vector<Pending> &pending) const {
+    std::vector<std::string> cases;
+    for (const Pending &each : pending) {
+      if (!each.unseen) cases.push_back(each.found.test);
+    }
+    if (!is_guarded_ || cases.empty()) return absl::OkStatus();
+    return FailedPreconditionErrorBuilder()
+           << "could not say, as a hang guard stopped runs with planted "
+              "mistakes, and without them these may repeat a check: "
+           << absl::StrJoin(cases, ", ")
+           << "; run it again, or name a mistake that it alone catches in a "
+              "Catches line";
   }
 
   // Plants the mistakes of `part`, and leaves for each new case the checks that
@@ -1438,7 +1459,7 @@ class Range {
 
   // Takes into `all` what the log in `file` says of the run of `user`.
   absl::Status TakeLog(const std::string &file, const std::string &user,
-                       int run, Kind kind, Runs &all) const {
+                       int run, Kind kind, Runs &all) {
     absl::StatusOr<std::string> log = ReadFileToString(file);
     bool is_lost = absl::IsNotFound(log.status());
     if (!is_lost) {
@@ -1449,19 +1470,29 @@ class Range {
       all.lost.emplace(user, run);
       return absl::OkStatus();
     }
-    if (kind == Kind::kTests && !CameToItsEnd(user, *log)) {
+    bool is_guarded = kind == Kind::kTests && IsStoppedByGuard(user, *log);
+    if (is_guarded || (kind == Kind::kTests && !CameToItsEnd(*log))) {
       all.stopped.emplace(user, run);
     }
-    AddCaseResults(*log, all.results[run]);
+    std::string ended_in = AddCaseResults(*log, all.results[run]);
+    if (is_guarded) {
+      // It says nothing of the case that it stopped.
+      all.results[run].erase(ended_in);
+      is_guarded_ = true;
+    }
     return absl::OkStatus();
   }
 
-  // Whether no guard says that it stopped the run of `test`, and the last that
-  // gtest said of its whole run or of a case is not that one began.
-  bool CameToItsEnd(const std::string &test, std::string_view log) const {
+  // Whether a guard of the clock says that it stopped the run of `test`.
+  bool IsStoppedByGuard(const std::string &test, std::string_view log) const {
     // What Bazel's test-setup.sh writes.
-    if (absl::StrContains(log, "-- Test timed out at ")) return false;
-    if (guests_.contains(test) && SaysHang(log)) return false;
+    return absl::StrContains(log, "-- Test timed out at ") ||
+           (guests_.contains(test) && SaysHang(log));
+  }
+
+  // Whether the last that gtest said of its whole run or of a case is not that
+  // one began.
+  static bool CameToItsEnd(std::string_view log) {
     static const absl::NoDestructor<RE2> kLine(
         R"((?m)^(?:\x1b\[[\d;]*m)?\[(?: RUN +|==========)\](.*)$)");
     // A program without gtest says neither.
@@ -1586,6 +1617,8 @@ class Range {
   absl::btree_map<std::string, double> seconds_of_;  // that a test took
   int planted_ = 0;                                  // in the last build
   Names guests_;  // of the tests that are compared, those that run in one
+  // Whether a guard of the clock stopped a run of the trial that is judged.
+  bool is_guarded_ = false;
 };
 
 }  // namespace

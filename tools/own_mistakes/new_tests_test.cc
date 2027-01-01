@@ -1287,6 +1287,39 @@ TEST_F(FindUnprovenTest, ARunWithoutAMistakeThatWasStoppedIsNoVerdict) {
   }
 }
 
+// A guard that fires says that the run may hang, not what the mistake does.
+TEST_F(FindUnprovenTest, ARunThatAHangGuardStoppedIsNoCatch) {
+  Write("a/b_test.cc", "TEST(S, Old) { Old(); }\nTEST(S, Stuck) { Stuck(); }\n");
+  // With the first mistake, S.Stuck has no end, and the log has `more`.
+  auto stuck = [](const Cases &more, std::string_view also_fails_with) {
+    return [=](std::string_view target, int run, std::string_view) {
+      if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+      Cases cases = {{"S.Old", "OK"}, {"S.Stuck", "OK"}};
+      if (absl::StrCat(run) == also_fails_with) cases["S.Stuck"] = "FAILED";
+      if (run != 1) return cases;
+      cases["S.Stuck"] = "RUN";
+      cases.insert(more.begin(), more.end());
+      return cases;
+    };
+  };
+  // Such as by the limit of the time that a program may work: a catch.
+  tools_.ends = stuck({}, "");
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+
+  Cases timed_out = {{"-- Test timed out at noon --", ""}};
+  tools_.ends = stuck(timed_out, "");
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("a hang guard stopped runs with "
+                                         "planted mistakes, and without them "
+                                         "these may repeat a check: S.Stuck")));
+  EXPECT_THAT(ReadFileToString(absl::StrCat(tree_, "/a/b.cc")),
+              ::absl_testing::IsOkAndHolds(kCode));
+
+  // Another mistake still shows it.
+  tools_.ends = stuck(timed_out, "2");
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+}
+
 TEST_F(FindUnprovenTest, WhatTheTestsDeclareSaysHowManyMistakesThereAre) {
   constexpr int kLines = 250;
   std::string code = Lines("f(1);\n", kLines);
@@ -1310,8 +1343,8 @@ TEST_F(FindUnprovenTest, WhatTheTestsDeclareSaysHowManyMistakesThereAre) {
   EXPECT_THAT(tools_.built[0], PlantedMost(64));
 }
 
-// A stopped run counts as a catch, so a busy machine must not come near the
-// limits: four times what the slowest test took, and minutes besides.
+// The limits only end a hang, so a busy machine must not come near them: four
+// times what the slowest test took, and minutes besides.
 TEST_F(FindUnprovenTest, TheLimitsOfAPlantedRunOnlyEndAHang) {
   EXPECT_THAT(Find(), IsOk());
   EXPECT_THAT(tools_.commands,
