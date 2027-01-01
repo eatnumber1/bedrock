@@ -29,7 +29,7 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/stores.cc` | `switch (instruction.code) {` | the switch names every Code, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/machine.cc` | `switch (target.kind) {` | the switch names every Target::Kind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/machine.cc` | `ASSIGN_OR_RETURN(made, Calculated(machine, path, instruction, both));` | a calculation fails only for a promise, such as `nsw`, that is not kept, and LLVM's language has none for an atomic one |
-| `bedrock/machine_code/x86_64.cc` | `switch (static_cast<Condition>(` | the switch names every Condition, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
+| `bedrock/machine_code/x86_64.cc` | `switch (condition) {` | the switch names every Condition, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/machine_code/x86_64.cc` | `switch (operation) {` | the switch names every Operation, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/stack_unwinder.cc` | `if (FunctionOf(mended) == FunctionOf(frame)) frame = mended;` | `CrashTest` takes the other branch, for a function of one byte, in a process that the signal ends, which writes no coverage |
 | `bedrock/init.cc` | `if (on_termination.ok()) {` | sigaction(2) fails only for a signal that does not exist, or that none may handle, and SIGTERM is neither |

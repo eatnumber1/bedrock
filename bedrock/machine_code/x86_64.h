@@ -51,6 +51,8 @@ struct Flags {
   // False after an instruction that leaves one of these undefined, or whose
   // flags are not modelled. Nothing may read them then.
   bool known = false;
+  // Of these, whether the first is known all the same.
+  bool carry_known = false;
   bool carry = false;
   bool zero = false;
   bool sign = false;
