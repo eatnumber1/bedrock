@@ -173,6 +173,8 @@ cc_test(
         ":ir",
         ":places",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
