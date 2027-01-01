@@ -125,6 +125,49 @@ cc_binary(
     srcs = ["busy_probe.cc"],
 )
 
+run_binary(
+    name = "planted_forking_probe_source",
+    srcs = ["forking_probe.cc"],
+    outs = ["planted_forking_probe.cc"],
+    args = [
+        "$(execpath planted_forking_probe.cc)",
+        "$(execpath forking_probe.cc)",
+    ],
+    tool = ":plant_probe",
+)
+
+cc_binary(
+    name = "planted_forking_probe",
+    srcs = ["planted_forking_probe.cc"],
+)
+
+cc_binary(
+    name = "large_probe",
+    srcs = ["large_probe.cc"],
+)
+
+run_binary(
+    name = "planted_spawning_probe_source",
+    testonly = 1,
+    srcs = ["spawning_probe.cc"],
+    outs = ["planted_spawning_probe.cc"],
+    args = [
+        "$(execpath planted_spawning_probe.cc)",
+        "$(execpath spawning_probe.cc)",
+    ],
+    tool = ":plant_probe",
+)
+
+cc_binary(
+    name = "planted_spawning_probe",
+    testonly = 1,
+    srcs = ["planted_spawning_probe.cc"],
+    deps = [
+        "//test/qemu:spawn",
+        "@absl//absl/status:statusor",
+    ],
+)
+
 cc_test(
     name = "planted_probe_test",
     size = "small",
@@ -132,7 +175,10 @@ cc_test(
     srcs = ["planted_probe_test.cc"],
     data = [
         ":busy_probe",
+        ":large_probe",
+        ":planted_forking_probe",
         ":planted_probe",
+        ":planted_spawning_probe",
         ":planted_starting_probe",
         ":planted_threads_probe",
     ] + HUNGRY_PROBES.keys(),

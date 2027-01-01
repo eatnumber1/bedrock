@@ -33,4 +33,18 @@ TEST(ThreadsProbeTest, StartsThreadsWithMoreStackThanAHostsLimit) {
   pthread_attr_destroy(&attributes);
 }
 
+TEST(ThreadsProbeTest, StartsAsManyThreadsAsATestOfAPool) {
+  std::vector<pthread_t> threads;
+  // Of the default size, each of which stays until it is joined.
+  for (int i = 0; i < 128; ++i) {
+    pthread_t thread = {};
+    ASSERT_EQ(pthread_create(
+                  &thread, nullptr,
+                  [](void *) -> void * { return nullptr; }, nullptr),
+              0);
+    threads.push_back(thread);
+  }
+  for (pthread_t thread : threads) pthread_join(thread, nullptr);
+}
+
 }  // namespace

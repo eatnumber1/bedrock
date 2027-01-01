@@ -43,6 +43,7 @@ struct SpawnResult {
 // name it sees) and waits for it. The error is that of starting the child
 // (a program that cannot be executed, a directory or an input file that
 // cannot be entered or opened) or of reading its output or waiting for it.
+// The child's limit of data is this program's hard one, not its soft one.
 // The test links no more of dcfs than this: a host test does not link the
 // kernel layer (//tools:repo_shape_test), so this is posix_spawn(3) through
 // //bedrock:syscalls_process and nothing of the daemon.
