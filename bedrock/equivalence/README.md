@@ -209,6 +209,32 @@ have a line `address F`.
 - What placement `new` puts over an old object, and what is used through
   `std::launder`, has the type of the new one, as in C++.
 
+## Who changes a member
+
+`stores.h` lists, for a member of a struct, each function that names it or has
+its whole struct, and where the instructions are that may change it: there or in
+a function that it calls. Each function is read for what it does with an address
+that it is given, so a store in a helper counts for the caller that named the
+member, not for all callers. Assembly may change what it has the address of.
+What is not followed may give back any address that it is given, so a list may
+have a function that changes only something else.
+What a variable begins with is no change, and that a list is whole rests on
+these, which nothing has proven yet:
+
+| Line | What is taken for granted |
+| --- | --- |
+| `names` | the program uses what lies somewhere by its own name: never a member of this struct as one of another, or as a number that it has the address of from elsewhere |
+| `names F` | the same where `F` says so: it takes the address of the member, or one that it made from bytes, for that of a struct that the member does not hold |
+| `objects` | what is not in the program changes no such struct and gives nobody the address of such a member, unless another line names it |
+| `assembly` | assembly changes only what it is given the address of |
+| `address F` | `F` leaves the address of the member in memory, or gives it to what it calls through a pointer, to who calls it through one, or to assembly as a number, and nobody stores there |
+| `outside F` | `F`, which is not in the program, is given the address of the member or its struct. It stores nothing there, and leaves the address nowhere for others: it may give back the one that it was given, which is followed, but none that it made of it |
+| `variable V` | `V` begins with the address of the member, and nobody stores there |
+| `bytes F` | `F` makes an address by going on some bytes, or from a number, and what is stored there is not the member |
+| `copy F`, `clear F` | `F` copies or clears bytes where nothing names what is there, or more than what is named, and the member is not among them |
+
+A program of which some part was not read is refused.
+
 ## What is left to prove
 
 A report has many `assumed` lines, mostly the same thing at many places. Its

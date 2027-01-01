@@ -34,16 +34,6 @@ constexpr int kByte = 8;
 // behind that. What follows goes into the type.
 constexpr size_t kFirstIndex = 1;
 
-// Whether this may be how clang writes a union: as its largest member, and
-// bytes for the rest. Its name says nothing, as it may be that of a struct with
-// the same members. The other members are then used by names that it has not.
-bool MayBeUnion(TypeRef type) {
-  if (type->members.size() == 1) return true;
-  return type->members.size() == 2 &&
-         type->members[1]->kind == Type::Kind::kArray &&
-         type->members[1]->members[0]->bits == kByte;
-}
-
 // Whether clang made the type for what a variable begins with, so that no use
 // of the variable names it.
 // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as types are in types.
@@ -90,6 +80,13 @@ std::optional<uint64_t> BytesOf(const Instruction &step) {
 }
 
 }  // namespace
+
+bool MayBeUnion(TypeRef type) {
+  if (type->members.size() == 1) return true;
+  return type->members.size() == 2 &&
+         type->members[1]->kind == Type::Kind::kArray &&
+         type->members[1]->members[0]->bits == kByte;
+}
 
 size_t Places::CellNamed(const std::string &key, std::string name) {
   auto [found, is_new] = cells_.try_emplace(key, names_.size());

@@ -24,6 +24,11 @@
 
 namespace bedrock {
 
+// Whether this may be how clang writes a union: as its largest member, and
+// bytes for the rest. Its name says nothing, as it may be that of a struct with
+// the same members. The other members are then used by names that it has not.
+bool MayBeUnion(TypeRef type);
+
 // What is so many bytes behind an address.
 struct Part {
   uint64_t offset = 0;
@@ -43,6 +48,9 @@ class Places {
   const std::vector<std::string> &names() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return names_;
   }
+  // The cell of a member of a struct. None of a class that is a base and whose
+  // whole one is not in the program.
+  std::optional<size_t> Member(TypeRef type, size_t member);
 
  private:
   friend class FunctionPlaces;
@@ -62,7 +70,6 @@ class Places {
   };
 
   size_t CellNamed(const std::string &key, std::string name);
-  std::optional<size_t> Member(TypeRef type, size_t member);
   // The same number for two types only if they have the same members.
   size_t ShapeOf(TypeRef type);
   std::optional<Spot> SpotOfGlobal(const Value &address);

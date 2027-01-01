@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Which functions of a whole program change a member of a struct.
+//
+// A member is used by its name or with its whole struct, as places.h has it.
+// So its address is made where a function names it, and is followed from there
+// through registers, variables on the stack, and calls by name. Each function
+// is read for what it does with an address that it is given, so a store in a
+// helper is one of the caller that named the member, and not of every caller.
+#ifndef BEDROCK_EQUIVALENCE_STORES_H_
+#define BEDROCK_EQUIVALENCE_STORES_H_
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
+#include "absl/status/statusor.h"
+#include "bedrock/equivalence/ir.h"
+
+namespace bedrock {
+
+struct MemberStores {
+  // For each function that names the member or changes its whole struct, where
+  // the instructions are that may change it: in that function or in what it
+  // calls. Assembly may if it is given the address. What a variable begins with
+  // is no change.
+  absl::btree_map<std::string, absl::btree_set<std::string>> by = {};
+  // What is left to prove for `by` to have all of them, such as "bytes F".
+  // README.md says what each means.
+  absl::btree_set<std::string> assumed = {};
+};
+
+// Of member `member` of the struct `type`, such as "struct.ops". It is refused
+// if some of the program was not read.
+absl::StatusOr<MemberStores> StoresOf(const Module &module,
+                                      std::string_view type, size_t member);
+
+}  // namespace bedrock
+
+#endif  // BEDROCK_EQUIVALENCE_STORES_H_

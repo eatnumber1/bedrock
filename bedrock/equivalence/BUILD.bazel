@@ -173,10 +173,53 @@ cc_library(
 )
 
 cc_library(
+    name = "intrinsics",
+    hdrs = ["intrinsics.h"],
+    deps = ["@absl//absl/algorithm:container"],
+)
+
+cc_library(
+    name = "stores",
+    srcs = ["stores.cc"],
+    hdrs = ["stores.h"],
+    deps = [
+        ":intrinsics",
+        ":ir",
+        ":places",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "stores_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stores_test.cc"],
+    deps = [
+        ":ir",
+        ":stores",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "targets",
     srcs = ["targets.cc"],
     hdrs = ["targets.h"],
     deps = [
+        ":intrinsics",
         ":ir",
         ":places",
         "@absl//absl/algorithm:container",
