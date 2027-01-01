@@ -34,6 +34,7 @@ enum class ListFormat {
   kCount,       // `count`: `PATH COUNT [| reason]`
   kBarCount,    // `bar-count`: `PATH|FUNCTION|CHECK|COUNT`
   kBars,        // `bars:N`: the first N `|`-separated fields are the entry
+  kBody,        // `body`: `FUNCTION body=HASH`, which may get a new name
 };
 
 // What a ratchet's marker declares.
@@ -58,6 +59,7 @@ bool HeaderSaysShrinkOnly(std::string_view contents);
 
 enum class GrowsFindingKind {
   kGrew,            // a row or a count above what the list had
+  kNewFunction,     // the same, for a `body` list
   kMarkerRemoved,   // the commit takes the ratchet's marker away
   kBadMarker,       // the marker cannot be read
   kBadRow,          // a row that is not of the list's format
@@ -71,8 +73,9 @@ enum class GrowsFindingKind {
 // A problem a commit has with a list.
 struct GrowsFinding {
   GrowsFindingKind kind;
-  std::string list;           // the list's path
-  std::string entry = {};     // kGrew: the entry; the others: what is wrong
+  std::string list;  // the list's path
+  // kGrew, kNewFunction: the entry; the others: what is wrong
+  std::string entry = {};
   std::int64_t before = 0;    // kGrew: its weight before the commit
   std::int64_t after = 0;     // and after
   std::string old_text = {};  // kGrew: the rows of it before ...

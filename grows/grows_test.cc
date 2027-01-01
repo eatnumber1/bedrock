@@ -61,6 +61,16 @@ std::vector<std::string> Grew(const ListVerdict &verdict) {
   return names;
 }
 
+// The kinds of the findings a verdict's growth has.
+std::vector<GrowsFindingKind> Kinds(const ListVerdict &verdict) {
+  std::vector<GrowsFindingKind> kinds;
+  kinds.reserve(verdict.growth.size());
+  for (const GrowsFinding &finding : verdict.growth) {
+    kinds.push_back(finding.kind);
+  }
+  return kinds;
+}
+
 ListVerdict Judge(std::string_view before, std::string_view after,
                   const Renames &renames = {}) {
   return JudgeList(kList, before, after, renames);
@@ -86,6 +96,8 @@ TEST(ShrinkMarker, ReadsEachFormatAndOption) {
   EXPECT_EQ(MarkerOf("# shrink-only: word").format, ListFormat::kWord);
   EXPECT_EQ(MarkerOf("# shrink-only: count").format, ListFormat::kCount);
   EXPECT_EQ(MarkerOf("# shrink-only: bar-count").format, ListFormat::kBarCount);
+  EXPECT_EQ(MarkerOf("# shrink-only: body approval=russ").format,
+            ListFormat::kBody);
   EXPECT_EQ(MarkerOf("# shrink-only: no").format, ListFormat::kNotRatchet);
 }
 
@@ -100,7 +112,7 @@ TEST(ShrinkMarker, AnUnreadableMarkerIsAnError) {
        {"# shrink-only:\n", "# shrink-only: sorted\n",
         "# shrink-only: bars:0\n", "# shrink-only: bars:10\n",
         "# shrink-only: bars:x\n", "# shrink-only: lines kind=x\n",
-        "# shrink-only: lines prefix=\n",
+        "# shrink-only: lines prefix=\n", "# shrink-only: body\n",
         "# shrink-only: lines\n# shrink-only: lines\n"}) {
     EXPECT_THAT(ParseShrinkMarker(text),
                 StatusIs(absl::StatusCode::kInvalidArgument))
@@ -293,6 +305,24 @@ TEST(JudgeList, FactListRowsAreGrowthWhenTheyAreNewOrChange) {
               IsEmpty());
 }
 
+// No proof: the lists are read by absl's parsers into maps and by RE2, which
+// crux can't run. None was tried.
+TEST(JudgeList, AnotherBodyIsNoGrowthAndAnotherFunctionIs) {
+  constexpr std::string_view kMarker = "body approval=russ";
+  constexpr std::string_view kTwo =
+      "F(int) body=0000000000000001\nG() body=0000000000000002\n";
+  ListVerdict verdict = Judge(Marked(kMarker, "F(int) body=0000000000000000\n"),
+                              Marked(kMarker, kTwo));
+  EXPECT_THAT(Kinds(verdict), ElementsAre(GrowsFindingKind::kNewFunction));
+  EXPECT_THAT(Grew(verdict), ElementsAre("G()"));
+  EXPECT_TRUE(verdict.needs_russ);
+  verdict = Judge("", Marked(kMarker, "F(int)\n"));
+  ASSERT_THAT(verdict.refused, SizeIs(1));
+  EXPECT_EQ(verdict.refused[0].kind, GrowsFindingKind::kBadRow);
+  // Without its list each function of a library has to be proven.
+  EXPECT_THAT(JudgeRemovedList(kList, Marked(kMarker, kTwo)).growth, IsEmpty());
+}
+
 TEST(JudgeList, ASwapOfARowIsGrowthWhenTheEntryIsFinerThanTheFirstField) {
   // dcfs/backing.cc loses the exemption of OldFn and gains one for NewFn: a
   // new exemption. With one key field the group is the file, whose weight is
@@ -345,16 +375,6 @@ TEST(JudgeList, TakingTheMarkerAwayIsGrowth) {
   verdict = Judge(Marked("lines", "a\n"), Marked("no", "a\nb\n"));
   ASSERT_THAT(verdict.growth, SizeIs(1));
   EXPECT_EQ(verdict.growth[0].kind, GrowsFindingKind::kMarkerRemoved);
-}
-
-// The kinds of the findings a verdict's growth has.
-std::vector<GrowsFindingKind> Kinds(const ListVerdict &verdict) {
-  std::vector<GrowsFindingKind> kinds;
-  kinds.reserve(verdict.growth.size());
-  for (const GrowsFinding &finding : verdict.growth) {
-    kinds.push_back(finding.kind);
-  }
-  return kinds;
 }
 
 TEST(JudgeList, ChangingTheFormatIsGrowthEvenWhenTheRowsDoNotRise) {
@@ -1032,6 +1052,93 @@ TEST(CheckGrows, ARenameIntoDotTxtReadsTheOldPathBefore) {
   EXPECT_EQ(report.commits[0].findings[0].entry, "b");
 }
 
+constexpr std::string_view kOldName = "F() body=0000000000000001\n";
+constexpr std::string_view kNewName = "G() body=0000000000000001\n";
+
+// The names of the lists of `commit`, as the check asks for them.
+std::string BodyGrep(std::string_view commit) {
+  return absl::StrCat("git grep -l -z -e ^# shrink-only: body ", commit,
+                      " -- *.txt");
+}
+
+// A range at whose base `base` is the list of what is not proven. Its first
+// commit makes `first` of it, and the second, the end, `second`.
+ScriptedRunner BodyRunner(std::string_view base, std::string_view first,
+                          std::string_view second) {
+  ScriptedRunner runner = TwoCommits("s\n");
+  std::string list = absl::StrCat(":", kList);
+  auto say = [&](std::string_view revision, std::string_view rows) {
+    runner.Say(absl::StrCat("git show ", revision, list),
+               Marked("body approval=russ", rows));
+  };
+  say(kBase, base);
+  say(absl::StrCat(kFirst, "^"), base);
+  say(kFirst, first);
+  say(absl::StrCat(kSecond, "^"), first);
+  say(kSecond, second);
+  for (std::string_view id : {kFirst, kSecond}) {
+    runner.Say(DiffTree(id), Nul({"M", kList, ""}));
+  }
+  for (std::string_view id : {kBase, kSecond}) {
+    // Another file that has such a line, and is no list.
+    std::string notes = absl::StrCat(id, ":notes.txt");
+    runner.Say(BodyGrep(id), Nul({absl::StrCat(id, list), notes, ""}));
+    runner.Say(absl::StrCat("git show ", notes),
+               Marked("lines", Marked("body approval=russ", kOldName)));
+  }
+  runner.Say(absl::StrCat("git rev-parse --verify --quiet ", kFirst, "^"),
+             absl::StrCat(kBase, "\n"));
+  return runner;
+}
+
+// No proof: the lists are read by absl's parsers into maps and by RE2, which
+// crux can't run. None was tried.
+TEST(CheckGrows, AFunctionThatOnlyGotAnotherNameNeedsNoTrailer) {
+  constexpr std::string_view kOther = "C() body=0000000000000003\n";
+  constexpr std::string_view kOtherNew = "D() body=0000000000000003\n";
+  for (ScriptedRunner runner :
+       {// The old name may go later than the new one comes.
+        BodyRunner(kOldName, absl::StrCat(kOldName, kNewName), kNewName),
+        // One in each commit, and a row of a base that was never read.
+        BodyRunner(absl::StrCat(kOther, "E()\n", kOldName),
+                   absl::StrCat(kOther, kNewName),
+                   absl::StrCat(kOtherNew, kNewName))}) {
+    ASSERT_OK_AND_ASSIGN(GrowsReport report,
+                         CheckGrows(runner, {.first = kFirst, .last = "HEAD"}));
+    EXPECT_TRUE(report.Accepted()) << FormatGrowsReport(report);
+  }
+}
+
+// No proof: the lists are read by absl's parsers into maps and by RE2, which
+// crux can't run. None was tried.
+TEST(CheckGrows, WhatOnlyACommitInBetweenSaysOfABodyIsNotBelieved) {
+  constexpr std::string_view kChanged = "F() body=0000000000000002\n";
+  constexpr std::string_view kNewAndChanged = "G() body=0000000000000002\n";
+  for (ScriptedRunner runner :
+       {BodyRunner(kOldName, kChanged, kNewAndChanged),
+        BodyRunner(kOldName, kNewName, kNewAndChanged),
+        // The base has that body only in a comment.
+        BodyRunner(absl::StrCat("# ", kNewAndChanged, kOldName), kOldName,
+                   kNewAndChanged)}) {
+    ASSERT_OK_AND_ASSIGN(GrowsReport report,
+                         CheckGrows(runner, {.first = kFirst, .last = "HEAD"}));
+    EXPECT_FALSE(report.Accepted());
+    EXPECT_THAT(FormatGrowsReport(report),
+                HasSubstr("make two pull requests, the rename first"));
+  }
+}
+
+// No proof: the lists are read by absl's parsers into maps and by RE2, which
+// crux can't run. None was tried.
+TEST(CheckGrows, NothingIsRenamedInARangeThatStartsAtARootCommit) {
+  ScriptedRunner runner = BodyRunner(kOldName, kOldName, kNewName);
+  runner.Say(absl::StrCat("git rev-parse --verify --quiet ", kFirst, "^"), "",
+             1);
+  ASSERT_OK_AND_ASSIGN(GrowsReport report,
+                       CheckGrows(runner, {.first = kFirst, .last = "HEAD"}));
+  EXPECT_FALSE(report.Accepted());
+}
+
 TEST(FormatGrowsReport, SaysWhatEachKindOfFindingIs) {
   GrowsReport report = {.first = kFirst, .last = kSecond};
   GrowsCommit commit = {.id = kSecond};
@@ -1059,7 +1166,8 @@ TEST(FormatGrowsReport, SaysWhatEachKindOfFindingIs) {
        "growth; see docs/rules/process/test-weakening.md",
        "unreadable marker: l.txt: why; fix: write the marker as one line, "
        "`# shrink-only: FORMAT [approval=russ] [prefix=P]...`, FORMAT one "
-       "of lines, word, count, bar-count or bars:N",
+       "of lines, word, count, bar-count, bars:N or body, which needs "
+       "approval=russ",
        "row not of the list's format: l.txt: why; fix: make the row of the "
        "list's FORMAT, the word on its marker line, or take the row out",
        "Grows: trailer cannot waive: l.txt: why; fix: name the list's PATH and "
@@ -1079,7 +1187,8 @@ TEST(FormatGrowsReport, SaysWhatEachKindOfFindingIs) {
 }
 
 TEST(CheckGrows, AnyFailingGitCommandIsNoVerdict) {
-  for (ScriptedRunner runner : {TwoCommits("s\n"), RussRunner()}) {
+  for (ScriptedRunner runner : {TwoCommits("s\n"), RussRunner(),
+                                BodyRunner(kOldName, kOldName, kNewName)}) {
     ASSERT_THAT(CheckGrows(runner, {.first = kFirst, .last = "HEAD"}), IsOk());
     for (const std::string &command : runner.asked) {
       ScriptedRunner failing = runner;
