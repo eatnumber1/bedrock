@@ -12,6 +12,7 @@ cc_library(
     srcs = ["proof_only/any_sets.cc"],
     deps = [
         "//bedrock:cpu_set",
+        "//bedrock/equivalence:object",
         "@absl//absl/base:nullability",
     ],
 )

@@ -310,6 +310,36 @@ Written WrittenBy(Terms &terms, TermRef write, uint64_t size) {
   return {.end = size, .is_unset = {absl::c_linear_search(is_unset, true)}};
 }
 
+// The objects that `facts` tell of, on all ways or on some.
+std::vector<TermRef> ObjectsIn(std::span<const TermRef> facts) {
+  std::vector<TermRef> objects;
+  absl::flat_hash_set<TermRef> seen;
+  std::vector<TermRef> open(facts.begin(), facts.end());
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    // What is read from a memory tells of none.
+    if (at->op == Op::kLoad || !seen.insert(at).second) continue;
+    if (at->name == kHasObject) {
+      objects.push_back(at);
+      continue;
+    }
+    open.insert(open.end(), at->arguments.begin(), at->arguments.end());
+  }
+  return objects;
+}
+
+// Whether both are sums that have a number in common, or are one.
+bool SharesPart(TermRef a, TermRef b) {
+  auto parts_of = [](const TermRef &term) {
+    return term->op == Op::kLinear ? std::span<const TermRef>(term->arguments)
+                                   : std::span(&term, 1);
+  };
+  return absl::c_any_of(parts_of(a), [&](TermRef part) {
+    return absl::c_linear_search(parts_of(b), part);
+  });
+}
+
 }  // namespace
 
 // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as copies of copies.
@@ -431,6 +461,25 @@ Machine Runner::Enter(Version version, const Function &function,
 }
 
 // NOLINTBEGIN(misc-no-recursion): it goes as deep as terms are in terms.
+bool Runner::TellsOfObject(TermRef condition) {
+  auto [found, is_new] = tells_of_object_.try_emplace(condition, false);
+  if (is_new) found->second = !ObjectsIn(std::span(&condition, 1)).empty();
+  return found->second;
+}
+
+void Runner::AddFact(Path &path, TermRef condition, bool value) {
+  TermRef fact = value ? condition : terms_.Not(condition);
+  if (TellsOfObject(condition)) {
+    path.objects.push_back(fact);
+    return;
+  }
+  path.facts.push_back(fact);
+  if (condition->op == Op::kEqual && value &&
+      IsConstant(condition->arguments[1])) {
+    path.numbers.emplace(condition->arguments[0], condition->arguments[1]);
+  }
+}
+
 void Runner::Assume(Path &path, TermRef condition, bool value) {
   if (IsConstant(condition)) {
     if ((condition->value != 0) != value) {
@@ -453,11 +502,7 @@ void Runner::Assume(Path &path, TermRef condition, bool value) {
     if (known->second != value) path.facts.push_back(terms_.Bool(false));
     return;
   }
-  path.facts.push_back(value ? condition : terms_.Not(condition));
-  if (condition->op == Op::kEqual && value &&
-      IsConstant(condition->arguments[1])) {
-    path.numbers.emplace(condition->arguments[0], condition->arguments[1]);
-  }
+  AddFact(path, condition, value);
 }
 // NOLINTEND(misc-no-recursion)
 
@@ -674,6 +719,123 @@ std::optional<Runner::InVariable> Runner::VariableOf(TermRef address) {
   return std::nullopt;
 }
 
+void Runner::GiveObject(Path &path, TermRef argument,
+                        std::span<const std::string> promises) {
+  if (!HasProperties()) return;
+  for (const std::string &promise : promises) {
+    if (promise.starts_with("dereferenceable(")) {
+      TermRef size = terms_.Constant(kAddress, NumberIn(promise));
+      Assume(path, terms_.Apply(1, kHasObject, {argument, size}), true);
+    } else if (promise.starts_with("align ")) {
+      TermRef rest = terms_.Both(
+          argument, terms_.Constant(kAddress, NumberIn(promise) - 1));
+      Assume(path, terms_.Equal(rest, terms_.Constant(kAddress, 0)), true);
+    }
+  }
+}
+
+TermRef Runner::IsInside(TermRef offset, TermRef size, TermRef all) {
+  return terms_.Not(terms_.Either(
+      terms_.Less(Op::kUnsignedLess, all, offset),
+      terms_.Less(Op::kUnsignedLess, terms_.Subtract(all, offset), size)));
+}
+
+const Term *absl_nullable Runner::IsInGlobal(TermRef address, TermRef size) {
+  std::span<const TermRef> parts = address->arguments;
+  if (address->op != Op::kLinear) parts = std::span(&address, 1);
+  for (TermRef part : parts) {
+    if (!part->name.starts_with('@')) continue;
+    const GlobalPlace *place = program_.FindAddress(kBefore, part->name);
+    // A function has no bytes that a program may use.
+    if (place == nullptr) continue;
+    return IsInside(
+        terms_.Subtract(address, part), size,
+        terms_.Constant(kAddress, SizeOf(Known(place->global->type))));
+  }
+  return nullptr;
+}
+
+absl::StatusOr<bool> Runner::StaysInObject(const Machine &machine,
+                                           const Path &path, TermRef address,
+                                           TermRef size) {
+  const Term *in_global = IsInGlobal(address, size);
+  if (in_global != nullptr) {
+    ASSIGN_OR_RETURN(bool is_proven, oracle_.Proves(path, Known(in_global)));
+    if (is_proven) return true;
+  }
+  // The facts may say that it is an address in a variable.
+  if (std::optional<InVariable> variable =
+          VariableOf(terms_.Replace(path.facts, address));
+      variable.has_value() && !machine.gone.contains(variable->address)) {
+    ASSIGN_OR_RETURN(
+        bool is_proven,
+        oracle_.Proves(path,
+                       IsInside(variable->offset, size,
+                                terms_.Constant(kAddress, variable->size))));
+    if (is_proven) return true;
+  }
+  if (machine.may_have_freed) return false;
+  return StaysInKnownObject(path, address, size);
+}
+
+absl::StatusOr<bool> Runner::StaysInKnownObject(const Path &path,
+                                                TermRef address, TermRef size) {
+  if (path.objects.empty()) return false;
+  Path known = path;
+  known.facts.insert(known.facts.end(), path.objects.begin(),
+                     path.objects.end());
+  // It may be in one of several.
+  TermRef is_in_any = terms_.Bool(false);
+  for (TermRef object : ObjectsIn(path.objects)) {
+    TermRef offset = terms_.Subtract(address, object->arguments[0]);
+    TermRef is_in =
+        terms_.Both(object, IsInside(offset, size, object->arguments[1]));
+    if (IsFalse(is_in)) continue;
+    is_in_any = terms_.Either(is_in_any, is_in);
+    if (!SharesPart(address, object->arguments[0])) continue;
+    ASSIGN_OR_RETURN(bool is_proven, oracle_.Proves(known, is_in));
+    if (is_proven) return true;
+  }
+  if (IsFalse(is_in_any)) return false;
+  ASSIGN_OR_RETURN(Answer answer, oracle_.AnswerTo(known, is_in_any));
+  return answer == Answer::kHolds;
+}
+
+absl::StatusOr<TermRef> Runner::HasObject(const Machine &machine,
+                                          const Path &path, TermRef address,
+                                          TermRef size) {
+  if (std::optional<InVariable> variable = VariableOf(address)) {
+    if (machine.gone.contains(variable->address)) return terms_.Bool(false);
+    return IsInside(variable->offset, size,
+                    terms_.Constant(kAddress, variable->size));
+  }
+  ASSIGN_OR_RETURN(bool is_known, StaysInObject(machine, path, address, size));
+  if (is_known) return terms_.Bool(true);
+  // What the path knows of the object is from before it may have ended.
+  if (machine.may_have_freed) return terms_.FreshSymbol(1, kHasObject);
+  return terms_.Apply(1, kHasObject, {address, size});
+}
+
+absl::StatusOr<const Term *absl_nullable> Runner::IsMultiple(
+    const Machine &machine, const Path &path, TermRef address,
+    uint64_t number) {
+  const Term *is_multiple = MultipleOf(address, number);
+  if (std::optional<Local> local = FindLocal(address);
+      local.has_value() && IsProved(machine)) {
+    return MultipleIn(
+        local->offset,
+        machine.frames[local->frame].variables.at(local->name).alignment,
+        number);
+  }
+  if (is_multiple != nullptr || !IsProved(machine)) return is_multiple;
+  // It is a power of two, as each alignment is.
+  TermRef rest = terms_.Both(address, terms_.Constant(kAddress, number - 1));
+  ASSIGN_OR_RETURN(
+      bool is_proven,
+      oracle_.Proves(path, terms_.Equal(rest, terms_.Constant(kAddress, 0))));
+  return is_proven ? &*terms_.Bool(true) : nullptr;
+}
+
 absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
                                      std::string_view what, TermRef address,
                                      TermRef size) {
@@ -682,21 +844,23 @@ absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
                   terms_.Equal(size, terms_.Constant(kAddress, 0)));
   }
   std::optional<InVariable> variable = VariableOf(address);
-  if (!variable.has_value()) return MustBe(machine, path, what, nullptr);
+  if (!variable.has_value()) {
+    if (!IsProved(machine)) return absl::OkStatus();
+    ASSIGN_OR_RETURN(bool is_inside,
+                     StaysInObject(machine, path, address, size));
+    if (is_inside) return absl::OkStatus();
+    return MustBe(machine, path, what, nullptr);
+  }
   if (machine.gone.contains(variable->address)) {
     return MustBe(
         machine, path,
         absl::StrCat(what, " in ", variable->address->name, ", which is gone"),
         terms_.Bool(false));
   }
-  TermRef all = terms_.Constant(kAddress, variable->size);
-  TermRef passes =
-      terms_.Either(terms_.Less(Op::kUnsignedLess, all, variable->offset),
-                    terms_.Less(Op::kUnsignedLess,
-                                terms_.Subtract(all, variable->offset), size));
   return MustBe(machine, path,
                 absl::StrCat(what, " in ", variable->address->name),
-                terms_.Not(passes));
+                IsInside(variable->offset, size,
+                         terms_.Constant(kAddress, variable->size)));
 }
 
 absl::Status Runner::IsRead(const Machine &machine,
@@ -1002,9 +1166,11 @@ absl::StatusOr<std::vector<Runner::Piece>> Runner::PiecesOf(
     }
   }
   // The pieces ask for less.
+  ASSIGN_OR_RETURN(const Term *is_multiple,
+                   IsMultiple(machine, path, address, alignment));
   RETURN_IF_ERROR(Defined(machine, path,
                           absl::StrCat("a use at a multiple of ", alignment),
-                          {address}, MultipleOf(address, alignment)));
+                          {address}, is_multiple));
   return pieces;
 }
 
@@ -1348,9 +1514,11 @@ absl::Status Runner::UseAlone(const Machine &machine, Path &path,
   RETURN_IF_ERROR(AreSet(machine, path, what, std::span(&address, 1)));
   RETURN_IF_ERROR(StaysInVariable(machine, path, what, address,
                                   terms_.Constant(kAddress, size)));
+  ASSIGN_OR_RETURN(const Term *is_multiple,
+                   IsMultiple(machine, path, address, alignment));
   return MustBe(machine, path,
                 absl::StrCat(what, " at a multiple of ", alignment),
-                MultipleOf(address, alignment));
+                is_multiple);
 }
 
 absl::Status Runner::IsAtMultiple(const Machine &machine, Path &path,
@@ -2741,6 +2909,21 @@ absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
   return absl::OkStatus();
 }
 
+bool Runner::IsDoneHere(const Machine &machine, const Instruction &call) {
+  return IsIntrinsic(call.callee.name) ||
+         (IsPredicate(machine) && call.callee.name == kHasObject);
+}
+
+absl::Status Runner::DoHere(Machine &machine, Path &path,
+                            const Instruction &call) {
+  if (call.callee.name != kHasObject) return Intrinsic(machine, path, call);
+  std::vector<TermRef> given = EvaluateAll(machine, call.operands);
+  ASSIGN_OR_RETURN(TermRef has_object,
+                   HasObject(machine, path, given[0], given[1]));
+  machine.frames.back().registers.insert_or_assign(call.result, has_object);
+  return absl::OkStatus();
+}
+
 // NOLINTBEGIN(misc-no-recursion): each level is one more way at a branch.
 absl::Status Runner::Run(Machine machine, Path path, Next next) {
   for (;;) {
@@ -2797,8 +2980,8 @@ absl::Status Runner::Run(Machine machine, Path path, Next next) {
       continue;
     }
     if (instruction.code == Code::kCall) {
-      if (IsIntrinsic(instruction.callee.name)) {
-        RETURN_IF_ERROR(Intrinsic(machine, path, instruction));
+      if (IsDoneHere(machine, instruction)) {
+        RETURN_IF_ERROR(DoHere(machine, path, instruction));
         continue;
       }
       Event event = Call(machine, instruction);
