@@ -1,0 +1,4 @@
+# Of quote.cc: that QuoteForCurl changes nothing but its buffer.
+# shrink-only: no
+true ChangesNoMore
+holds bedrock::QuoteForCurl(...) LeavesThePlace for.cond
