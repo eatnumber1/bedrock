@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What any_quoted.txt proves of CurlQuoted: nothing in it is undefined, for a
-// text of any size. QuoteForCurl is there by its promise alone.
+// text of any size. QuoteForCurl is there by its contract alone.
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -12,7 +12,7 @@
 // NOLINTNEXTLINE(bugprone-suspicious-include): the library has no source here.
 #include "bedrock/curl.cc"
 #include "bedrock/curl_quote.h"
-#include "bedrock/proof/promised.h"
+#include "bedrock/proof/contracted.h"
 
 template struct bedrock::StandInFor<&bedrock::QuoteForCurl>;
 

@@ -469,7 +469,7 @@ Behind it, today's engines keep working until ours can replace them.
    one function, stated once in C++, used as the proof goal, as the stand-in for
    its callers and as a check in a test, with the list of what is proved and
    trusted. It runs on crux.
-2. **An aspect over `cc_library`** (begun: `bedrock/proof/promises.bzl`, one
+2. **An aspect over `cc_library`** (begun: `bedrock/proof/contracts.bzl`, one
    proof for each library with a stated property, and a test that refuses a
    function of it with none, unless the BUILD file names it; not yet the kernel
    or an output for each function). It follows each library and what the library
@@ -524,7 +524,7 @@ the whole daemon has been tried.
 | D | The targets of a call through a pointer | R26, R31 ([function pointers](#what-linux-guarantees-from-its-source)) | `targets.h` finds them, and no proof uses it yet. In a proof only allocators and what takes their memory back are known. Any other target may do anything, and that the call is defined is an assumption |
 | E | A 32-bit target | R30 | None. An address has 64 bits |
 | F | The object that a pointer leads to is there, and until when | R2 | In work |
-| G | Stand-ins made from promises | R14, and piece 11 of the front | In work |
+| G | Stand-ins made from contracts | R14, and piece 11 of the front | In work |
 
 | Who waits | Claim | Needs |
 | --- | --- | --- |

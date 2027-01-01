@@ -1616,7 +1616,7 @@ INSTANTIATE_TEST_SUITE_P(
                            "  br i1 %c, label %calls, label %end\ncalls:\n"
                            "  call void @says_no()\n  br label %end\n"
                            "end:\n  ret i1 true\n",
-                           "what is promised can't be true"}));
+                           "what a stand-in assumes can't be true"}));
 
 // Has no answer to what is of `%b`, too, and breaks after `left` questions.
 class DistractedSolver : public Solver {
@@ -2160,10 +2160,10 @@ constexpr std::string_view kSaysNo =
 INSTANTIATE_TEST_SUITE_P(
     All, StandInTest,
     testing::Values(
-        StandsIn{"WhatIsPromised", kAnyLess,
+        StandsIn{"WhatIsAssumed", kAnyLess,
                  "  %r = call i64 @g(ptr %v, i64 7)\n"
                  "  %c = icmp ult i64 %r, 7\n  ret i1 %c\n"},
-        StandsIn{"NoMoreThanIsPromised", kAnyLess,
+        StandsIn{"NoMoreThanIsAssumed", kAnyLess,
                  "  %r = call i64 @g(ptr %v, i64 7)\n"
                  "  %c = icmp ult i64 %r, 6\n  ret i1 %c\n",
                  "the results differ"},
@@ -2175,10 +2175,10 @@ INSTANTIATE_TEST_SUITE_P(
         // No number is less than 0.
         StandsIn{"WhatCantBe", kAnyLess,
                  "  %r = call i64 @g(ptr %v, i64 0)\n  ret i1 false\n",
-                 "what is promised can't be true"},
+                 "what a stand-in assumes can't be true"},
         StandsIn{"WhatIsNever", kSaysNo,
                  "  %r = call i64 @g(ptr %v, i64 0)\n  ret i1 false\n",
-                 "what is promised can't be true"},
+                 "what a stand-in assumes can't be true"},
         // The second way to the call is one that nothing comes.
         StandsIn{"WhatCantBeOnOneOfTwoWays", kSaysNo,
                  "  %square = mul i64 %n, %n\n  %low = and i64 %square, 3\n"
@@ -2187,7 +2187,7 @@ INSTANTIATE_TEST_SUITE_P(
                  "one:\n  br label %calls\nother:\n  br label %calls\n"
                  "calls:\n  %k = phi i64 [ 1, %one ], [ 2, %other ]\n"
                  "  %r = call i64 @g(ptr %v, i64 %k)\n  ret i1 true\n",
-                 "what is promised can't be true"},
+                 "what a stand-in assumes can't be true"},
         // Less than 0 on one way, and less than 2 on the other.
         StandsIn{"WhatCanBeOnOneOfTwoWays", kAnyLess,
                  "  %odd = trunc i64 %n to i1\n"
@@ -3195,7 +3195,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  call void @g()\n  ret i1 true\n}\n",
                {"rests_on h"},
                "stand_in g of h",
-               SpecWriter::kPromises},
+               SpecWriter::kContracts},
         Paired{"LimitsOfAMember",
                "%struct.s = type { i32 }\n"
                "define i1 @f(ptr %p) {\nentry:\n  ret i1 true\n}\n",

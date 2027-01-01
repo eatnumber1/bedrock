@@ -8,7 +8,7 @@
 # about the file system, or a check names each user of it.
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
-load("//bedrock/proof:promises.bzl", "promises_here")
+load("//bedrock/proof:contracts.bzl", "contracts_here")
 load("//bedrock/testonly:instruction_counts_test.bzl", "instruction_counts_test")
 load("//bedrock/testonly:released_test.bzl", "released_test")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
@@ -119,7 +119,7 @@ cc_library(
     srcs = ["curl_quote.cc"],
     hdrs = ["curl_quote.h"],
     visibility = ["//visibility:public"],
-    deps = [":promise"],
+    deps = [":contract"],
 )
 
 # One request by curl, its configuration on standard input (curl.h).
@@ -368,10 +368,10 @@ cc_test(
     ],
 )
 
-# What a function promises, written once for its proof and its callers' proofs.
+# What a function says of itself, once for its proof and its callers' proofs.
 cc_library(
-    name = "promise",
-    hdrs = ["promise.h"],
+    name = "contract",
+    hdrs = ["contract.h"],
     visibility = ["//visibility:public"],
     deps = ["@absl//absl/base:nullability"],
 )
@@ -383,7 +383,7 @@ cc_library(
     hdrs = ["poll_timeout.h"],
     visibility = ["//visibility:public"],
     deps = [
-        ":promise",
+        ":contract",
         ":ret_check",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -1711,7 +1711,7 @@ instruction_counts_test(
     ],
 )
 
-promises_here(
+contracts_here(
     proved_apart = {
         "curl_quote": ["//bedrock/curl_proof:quote"],
     },
