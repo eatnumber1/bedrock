@@ -2152,7 +2152,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %a = load i32, ptr %p, align 4\n  ret i32 %a\n}\n"
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %a = call i32 @g(ptr %p)\n  ret i1 true\n}\n",
-               {"memory g"}},
+               {"alignment g", "memory g"}},
         Paired{"PartsOfAValue",
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %a = load i128, ptr %p, align 16\n  ret i1 true\n}\n",
@@ -2196,13 +2196,25 @@ INSTANTIATE_TEST_SUITE_P(
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %a = call i32 @_ZNSt3__13getB3tagEPi(ptr %p)\n"
                "  ret i1 true\n}\n",
-               {"memory std::get(int*)"}},
+               {"alignment std::get(int*)", "memory std::get(int*)"}},
         Paired{"Trusted",
                "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
                "define i1 @f() {\nentry:\n  %v = alloca i32\n"
                "  call void @g(ptr %v)\n  ret i1 true\n}\n",
                {"changes_only g", "keeps_none g", "trusted g"},
                "trusted g\nkeeps_none g\nchanges_only g"},
+        // It may do what is undefined, or leave something unset.
+        Paired{"CallOutside",
+               "define i1 @f() {\nentry:\n"
+               "  call void @takes(ptr null)\n  ret i1 true\n}\n",
+               {"outside takes"}},
+        // No caller of `f` is proven to keep it.
+        Paired{"WhatACallerOwes",
+               "define i1 @few(i64 %a) {\nentry:\n"
+               "  %few = icmp ult i64 %a, 4\n  ret i1 %few\n}\n"
+               "define i1 @f(i64 %a) {\nentry:\n  ret i1 true\n}\n",
+               {"requires f few"},
+               "requires f few"},
         Paired{"LimitsOfAMember",
                "%struct.s = type { i32 }\n"
                "define i1 @f(ptr %p) {\nentry:\n  ret i1 true\n}\n",
