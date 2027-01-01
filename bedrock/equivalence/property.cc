@@ -184,8 +184,10 @@ bool MayHaveRight(TypeRef type, std::span<const std::string> promises) {
          (type->kind == Type::Kind::kInteger && type->bits <= kMostBits);
 }
 
+// `none` is what has no right of this kind.
 absl::Status HasWhatHasTheRight(const Module &program, const std::string &name,
-                                const RightLine &line) {
+                                const RightLine &line,
+                                const NoneOfRight &none) {
   auto found = program.functions.find(name);
   if (line.kind == RightLine::Kind::kTakesNone ||
       found == program.functions.end()) {
@@ -202,7 +204,12 @@ absl::Status HasWhatHasTheRight(const Module &program, const std::string &name,
     type = Known(parameter.type);
     promises = parameter.promises;
   }
-  if (MayHaveRight(type, promises)) return absl::OkStatus();
+  if (MayHaveRight(type, promises)) {
+    if (none.bits == 0 || WidthOf(type) == none.bits) return absl::OkStatus();
+    return InvalidArgumentErrorBuilder()
+           << what << " is no i" << none.bits << ", as `none` of the right "
+           << line.right << " is";
+  }
   return InvalidArgumentErrorBuilder()
          << what << " is no address and no number of 64 bits or less, so it "
          << "can't have a right";
@@ -255,11 +262,13 @@ absl::Status CheckRights(const Spec &spec, const Module &program) {
       return InvalidArgumentErrorBuilder() << name << " is not trusted";
     }
     for (size_t i = 0; i < lines.size(); ++i) {
-      if (!spec.rights.contains(lines[i].right)) {
+      auto right = spec.rights.find(lines[i].right);
+      if (right == spec.rights.end()) {
         return InvalidArgumentErrorBuilder()
                << "no line `right " << lines[i].right << "`";
       }
-      RETURN_IF_ERROR(HasWhatHasTheRight(program, name, lines[i]));
+      RETURN_IF_ERROR(
+          HasWhatHasTheRight(program, name, lines[i], right->second));
       for (const RightLine &other : std::span(lines).first(i)) {
         RETURN_IF_ERROR(AreBoth(name, lines[i], other));
       }
