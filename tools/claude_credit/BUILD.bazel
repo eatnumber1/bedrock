@@ -37,7 +37,7 @@ cc_binary(
         ":reply",
         "//bedrock:backing_syscalls",
         "//bedrock:curl",
-        "//bedrock:span_of",
+        "//bedrock:init",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock:syscalls_environment",

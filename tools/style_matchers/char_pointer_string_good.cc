@@ -34,6 +34,11 @@ void Parameter(std::string_view name, std::span<char> buffer,
 void Names(std::span<const std::string_view> names, const unsigned char *bytes,
            const void *opaque);
 
+// What main calls with its parameters.
+namespace bedrock {
+std::span<char *> Init(int argc, char **argv);
+}
+
 template <typename T>
 struct Box {
   T value;
