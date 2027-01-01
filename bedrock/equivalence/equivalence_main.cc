@@ -76,6 +76,20 @@ void TakeUntil(std::span<const std::string> &arguments,
   options.until = Take("--until=", arguments).value_or("");
 }
 
+std::string LinesOf(const bedrock::FunctionReport &function) {
+  std::string lines = absl::StrCat(
+      function.failures.empty() ? "same " : "not proven ", function.name, ": ",
+      function.places, " places, ", function.paths, " paths\n");
+  for (const std::string &failure : function.failures) {
+    absl::StrAppend(&lines, "  ", failure, "\n");
+  }
+  if (!function.failures.empty()) return lines;
+  for (const auto &[of, never] : function.never_in) {
+    absl::StrAppend(&lines, "of: ", of, " by ", function.name, "\n");
+  }
+  return lines;
+}
+
 absl::Status Run(std::span<const std::string> arguments) {
   // source: the lines above that say how to call it.
   constexpr size_t kCount = 5;
@@ -98,12 +112,7 @@ absl::Status Run(std::span<const std::string> arguments) {
                             spec_text, writer, options, solver));
   std::string out = report.same() ? "same\n" : "not proven\n";
   for (const auto &function : report.functions) {
-    absl::StrAppend(&out, function.failures.empty() ? "same " : "not proven ",
-                    function.name, ": ", function.places, " places, ",
-                    function.paths, " paths\n");
-    for (const std::string &failure : function.failures) {
-      absl::StrAppend(&out, "  ", failure, "\n");
-    }
+    absl::StrAppend(&out, LinesOf(function));
   }
   for (const std::string &difference : report.differences) {
     absl::StrAppend(&out, "may differ: ", difference, "\n");

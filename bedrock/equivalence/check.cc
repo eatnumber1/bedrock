@@ -413,6 +413,7 @@ class FunctionCheck : public Oracle {
         .insert(Runner::Place(machine));
   }
   absl::Status EndsWay(absl::Status status) override;
+  absl::Status ComesTo(const Machine &machine, const Path &path) override;
   absl::StatusOr<TermRef> Learn(Path &path, size_t field,
                                 TermRef value) override;
 
@@ -568,6 +569,10 @@ class FunctionCheck : public Oracle {
   // Gives the result those that the call made, which is what had none before.
   void MakeRights(const Event &event, const Term *absl_nullable result,
                   Machine &machine, Path &path);
+  // Notes that the proof has not been in what the claim is said to be of.
+  void BeginOf();
+  // That the proof of a claim went into what the claim is said to be of.
+  void CheckComesTo();
   absl::Status CallBoth(Machine before, const Event &old_event, Machine now,
                         Path path, const Event &event);
   // Whether both call the same, where the rest of the two calls `is_alike` or
@@ -1576,6 +1581,7 @@ absl::Status FunctionCheck::Run() {
                         value);
       }
     }
+    BeginOf();
     places_.clear();
     open_.clear();
     came_from_.clear();
@@ -1586,6 +1592,7 @@ absl::Status FunctionCheck::Run() {
   } while (restart_);
   CheckTurnsAreWhole();
   CheckAssumedCanBe();
+  CheckComesTo();
   report_.places = static_cast<int>(places_.size()) + 1;
   return absl::OkStatus();
 }
@@ -3108,6 +3115,35 @@ void FunctionCheck::CheckAssumedCanBe() {
     if (never == Answer::kFails) continue;
     FailUnproven(place, "what a stand-in assumes can't be true",
                  never == Answer::kHolds ? Answer::kFails : Answer::kUnknown);
+  }
+}
+
+void FunctionCheck::BeginOf() {
+  const auto &of = program_.spec().of;
+  auto found = of.find(functions_[kBefore]->name);
+  if (found == of.end()) return;
+  for (const std::string &function : found->second) {
+    report_.never_in.emplace(function, Answer::kHolds);
+  }
+}
+
+absl::Status FunctionCheck::ComesTo(const Machine &machine, const Path &path) {
+  auto found = report_.never_in.find(machine.frames.back().function->name);
+  if (found == report_.never_in.end()) return absl::OkStatus();
+  // One way is enough.
+  if (found->second == Answer::kFails) return absl::OkStatus();
+  ASSIGN_OR_RETURN(Answer never, AnswerTo(path, terms_.Bool(false)));
+  if (never != Answer::kHolds) found->second = never;
+  return absl::OkStatus();
+}
+
+void FunctionCheck::CheckComesTo() {
+  // A proof that failed may have come to an end before.
+  if (!report_.failures.empty()) return;
+  for (const auto &[function, never] : report_.never_in) {
+    if (never == Answer::kFails) continue;
+    FailUnproven(functions_[kBefore]->name,
+                 absl::StrCat("the proof never comes to ", function), never);
   }
 }
 

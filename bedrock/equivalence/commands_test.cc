@@ -1065,6 +1065,20 @@ TEST_F(CommandsTest, WhoStoresIsWritten) {
   }
 }
 
+TEST_F(CommandsTest, AReportSaysWhatAClaimIsOf) {
+  constexpr std::string_view kCalls =
+      "define i1 @f() {\nentry:\n  %r = call i32 @g(i32 1)\n"
+      "  ret i1 true\n}\n"
+      "define i32 @g(i32 %a) {\nentry:\n  ret i32 %a\n}\n";
+  ASSERT_THAT(WriteStringToFile(In("program"), kCalls), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("says"), "true f\nof f g\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      Outcome done, Execute(COMPARE_PATH, Paths({"program", "says", "out"})));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("out")),
+              IsOkAndHolds(HasSubstr("\nof: g by f\n")));
+}
+
 TEST_F(CommandsTest, TooFewArgumentsAreAnError) {
   ASSERT_OK_AND_ASSIGN(Outcome done, Execute(COMPARE_PATH, {"a"}));
   EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC OUT"));

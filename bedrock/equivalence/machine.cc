@@ -3777,7 +3777,13 @@ absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
                     IsFollowed);
   }
   machine.frames.push_back(std::move(inner));
-  return absl::OkStatus();
+  bool is_of_program =
+      IsProved(machine) &&
+      absl::c_none_of(machine.frames, [&](const Frame &frame) {
+        return program_.spec().stand_ins.contains(frame.function->name);
+      });
+  // The path has all now that is known of the call.
+  return is_of_program ? oracle_.ComesTo(machine, path) : absl::OkStatus();
 }
 
 bool Runner::IsDoneHere(const Instruction &call) const {

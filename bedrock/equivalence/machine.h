@@ -215,6 +215,9 @@ class Oracle {
   // known here.
   virtual void TakesForGranted(const Machine &machine,
                                std::string_view what) = 0;
+  // A property goes into the function of the last frame of `machine`, where no
+  // stand-in called it.
+  virtual absl::Status ComesTo(const Machine &machine, const Path &path) = 0;
   // The new version read `value` of a field that may differ. Adds what is known
   // of it to `path`, and returns the same number, maybe in other words.
   virtual absl::StatusOr<TermRef> Learn(Path &path, size_t field,

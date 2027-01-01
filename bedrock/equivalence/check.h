@@ -34,6 +34,9 @@ struct FunctionReport {
       granted = {};
   // The functions that are taken to give what LLVM's `allocsize` says.
   absl::btree_set<std::string> sized = {};
+  // Of a claim: the functions that it is said to be of, and whether its proof
+  // never comes to them. kFails: the solver has shown a way.
+  absl::btree_map<std::string, Answer> never_in = {};
 };
 
 struct Report {
