@@ -27,6 +27,7 @@ table says otherwise. The header has the details.
 | `background_log` | A log that never makes the thread that logs wait: a thread of its own writes, and what comes too fast is lost and counted. For a program whose threads run coroutines ([design](/bedrock/background_log.md)) |
 | `status` | An errno in an `absl::Status` and back, builders for new errors, `LogIfFailed` for a failure that is nobody's to return |
 | `blocking` | `BlockOnPurpose`: a call that blocks a coroutine on purpose, with its reason |
+| `caller_locks_ref` | `CallerLocksRef`: a function that a method calls under its caller's locks, which the lint checks ([how](/tools/tidy_plugin/README.md#bedrock-unseen-lock-call)) |
 | `ret_check` | `RET_CHECK` and its kind: an internal error where an invariant does not hold |
 | `subprocess` | `RunProgram`: runs a program and reads its output |
 | `curl` | One request by curl, with its configuration on standard input so that a secret is in no argument or environment. `curl_quote` quotes a value of it |
