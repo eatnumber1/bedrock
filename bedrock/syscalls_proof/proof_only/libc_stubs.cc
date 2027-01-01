@@ -231,57 +231,6 @@ int LibcQuotactl(int command, const void *absl_nullable special, int id,
                  void *absl_nullable data) {
   return Done(CallOf(Libc::kQuotactl, command, Text(special), id, data));
 }
-int LibcStat(const void *absl_nonnull path,
-             void *absl_nonnull out) __asm__("stat64");
-int LibcStat(const void *absl_nonnull path, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kStat, Text(path)), out);
-}
-int LibcStatfs(const void *absl_nonnull path,
-               void *absl_nonnull out) __asm__("statfs64");
-int LibcStatfs(const void *absl_nonnull path, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kStatfs, Text(path)), out);
-}
-int LibcFstat(int fd, void *absl_nonnull out) __asm__("fstat64");
-int LibcFstat(int fd, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kFstat, fd), out);
-}
-int LibcFstatfs(int fd, void *absl_nonnull out) __asm__("fstatfs64");
-int LibcFstatfs(int fd, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kFstatfs, fd), out);
-}
-int LibcFstatvfs(int fd, void *absl_nonnull out) __asm__("fstatvfs64");
-int LibcFstatvfs(int fd, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kFstatvfs, fd), out);
-}
-int LibcFstatat(int fd, const void *absl_nonnull path, void *absl_nonnull out,
-                int flags) __asm__("fstatat64");
-int LibcFstatat(int fd, const void *absl_nonnull path, void *absl_nonnull out,
-                int flags) {
-  return Filled(CallOf(Libc::kFstatat, fd, Text(path), flags), out);
-}
-int LibcStatx(int fd, const void *absl_nonnull path, int flags,
-              unsigned int mask, void *absl_nonnull out) __asm__("statx");
-int LibcStatx(int fd, const void *absl_nonnull path, int flags,
-              unsigned int mask, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kStatx, fd, Text(path), flags, mask), out);
-}
-int LibcClockGettime(int clock,
-                     void *absl_nonnull out) __asm__("clock_gettime");
-int LibcClockGettime(int clock, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kClockGettime, clock), out);
-}
-int LibcGetrlimit(int resource, void *absl_nonnull out) __asm__("getrlimit64");
-int LibcGetrlimit(int resource, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kGetrlimit, resource), out);
-}
-int LibcUname(void *absl_nonnull out) __asm__("uname");
-int LibcUname(void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kUname), out);
-}
-int LibcEventfdRead(int fd, void *absl_nonnull out) __asm__("eventfd_read");
-int LibcEventfdRead(int fd, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kEventfdRead, fd), out);
-}
 int LibcNanosleep(const struct timespec *absl_nonnull time,
                   const void *absl_nullable rest) __asm__("nanosleep");
 int LibcNanosleep(const struct timespec *absl_nonnull time,

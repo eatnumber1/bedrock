@@ -4,12 +4,20 @@
 #ifndef BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 #define BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 
+#include <linux/stat.h>
+#include <sys/eventfd.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <limits>
 #include <span>
 #include <type_traits>
@@ -158,6 +166,47 @@ struct FillsRoom<Answer(Arguments...), kCall, kSaysSize>
   }
 };
 
+// What a call fills, if the argument says where: one that is not const.
+template <typename T>
+std::span<char> OneOf(T *absl_nullable out) {
+  if constexpr (std::is_const_v<T>) {
+    return {};
+  } else {
+    return SpanOf(reinterpret_cast<char *>(out), sizeof(T));
+  }
+}
+template <typename T>
+std::span<char> OneOf(T /*argument*/) {
+  return {};
+}
+
+// It answers 0 if it filled all of the one thing that it has room for. The
+// record has the first number of it, and nothing of where it is.
+template <typename Type, Libc kCall>
+struct FillsOne;
+template <typename Answer, typename... Arguments, Libc kCall>
+struct FillsOne<Answer(Arguments...), kCall>
+    : AnswersUpTo<Answer(Arguments...), 0> {
+  static std::span<char> Fills(Arguments... arguments) {
+    std::span<char> room;
+    ((room = OneOf(arguments).empty() ? room : OneOf(arguments)), ...);
+    return room;
+  }
+  static size_t Filled(Arguments... arguments, Answer answer) {
+    return answer == 0 ? Fills(arguments...).size() : 0;
+  }
+  static void Keep(Arguments... arguments, Answer answer) {
+    LibcCall call = {.function = kCall};
+    size_t kept = 0;
+    ((OneOf(arguments).empty()
+          ? void(call.arguments[kept++] = AsNumber(AsKept(arguments)))
+          : void()),
+     ...);
+    KeepCall(call, answer, ErrorOf(answer));
+    if (answer == 0) g_libc.filled = Load<uint64_t>(Fills(arguments...));
+  }
+};
+
 // Those that are given no memory. Each has a name of ours, as some take any
 // arguments in the C library's header, and a guarantee is of a function that
 // does not (libc_rewrite.bzl).
@@ -279,6 +328,25 @@ int LibcTruncate(CText path, off_t length) __asm__("truncate64");
 int LibcUmount2(CText path, int flags) __asm__("umount2");
 int LibcUnlink(CText path) __asm__("unlink");
 int LibcUnlinkat(int fd, CText path, int flags) __asm__("unlinkat");
+
+// Those that fill one struct or number.
+int LibcClockGettime(int clock, struct timespec *absl_nonnull out) __asm__(
+    "clock_gettime");
+int LibcEventfdRead(int fd,
+                    eventfd_t *absl_nonnull out) __asm__("eventfd_read");
+int LibcFstat(int fd, struct stat *absl_nonnull out) __asm__("fstat64");
+int LibcFstatat(int fd, CText path, struct stat *absl_nonnull out,
+                int flags) __asm__("fstatat64");
+int LibcFstatfs(int fd, struct statfs *absl_nonnull out) __asm__("fstatfs64");
+int LibcFstatvfs(int fd,
+                 struct statvfs *absl_nonnull out) __asm__("fstatvfs64");
+int LibcGetrlimit(int resource,
+                  struct rlimit *absl_nonnull out) __asm__("getrlimit64");
+int LibcStat(CText path, struct stat *absl_nonnull out) __asm__("stat64");
+int LibcStatfs(CText path, struct statfs *absl_nonnull out) __asm__("statfs64");
+int LibcStatx(int fd, CText path, int flags, unsigned int mask,
+              struct statx *absl_nonnull out) __asm__("statx");
+int LibcUname(struct utsname *absl_nonnull out) __asm__("uname");
 
 // It is none of `Libc`: a wrapper of another call may close what it got.
 template <>
@@ -511,6 +579,36 @@ struct Guarantee<&LibcUnlink>
 template <>
 struct Guarantee<&LibcUnlinkat>
     : AnswersZero<decltype(LibcUnlinkat), Libc::kUnlinkat> {};
+
+template <>
+struct Guarantee<&LibcClockGettime>
+    : FillsOne<decltype(LibcClockGettime), Libc::kClockGettime> {};
+template <>
+struct Guarantee<&LibcEventfdRead>
+    : FillsOne<decltype(LibcEventfdRead), Libc::kEventfdRead> {};
+template <>
+struct Guarantee<&LibcFstat> : FillsOne<decltype(LibcFstat), Libc::kFstat> {};
+template <>
+struct Guarantee<&LibcFstatat>
+    : FillsOne<decltype(LibcFstatat), Libc::kFstatat> {};
+template <>
+struct Guarantee<&LibcFstatfs>
+    : FillsOne<decltype(LibcFstatfs), Libc::kFstatfs> {};
+template <>
+struct Guarantee<&LibcFstatvfs>
+    : FillsOne<decltype(LibcFstatvfs), Libc::kFstatvfs> {};
+template <>
+struct Guarantee<&LibcGetrlimit>
+    : FillsOne<decltype(LibcGetrlimit), Libc::kGetrlimit> {};
+template <>
+struct Guarantee<&LibcStat> : FillsOne<decltype(LibcStat), Libc::kStat> {};
+template <>
+struct Guarantee<&LibcStatfs> : FillsOne<decltype(LibcStatfs), Libc::kStatfs> {
+};
+template <>
+struct Guarantee<&LibcStatx> : FillsOne<decltype(LibcStatx), Libc::kStatx> {};
+template <>
+struct Guarantee<&LibcUname> : FillsOne<decltype(LibcUname), Libc::kUname> {};
 
 // It answers the error itself, and errno says nothing of it.
 template <>
