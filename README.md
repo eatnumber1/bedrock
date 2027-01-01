@@ -479,14 +479,16 @@ cd examples/rules && bazel test //...
 All run on BuildBuddy where `~/.bazelrc` has a key and `common --config=remote`
 ([buildbuddy.bazelrc](buildbuddy.bazelrc)), and on the machine otherwise.
 
-CI is one check, `//:presubmit` (`buildbuddy.yaml`), which
-[BuildBuddy](https://www.buildbuddy.io/docs/workflows-config) runs on each pull
-request: all of the above, the tests in virtual machines included. It starts
-from a saved machine whose Bazel has read the tree already, and `main`'s run
-once a day keeps that machine fresh. A step that fails lets the next ones
-run, and the last step lists those that failed. A pull request from a fork gets
-no key and fails at once. The tests with the tag `requires-root` need root,
-which they have on BuildBuddy. On a machine, run them with
+CI is two checks of each pull request. `//:own_mistakes`
+(`.github/workflows/own_mistakes.yml`) judges the new unit tests (below).
+`//:presubmit` (`buildbuddy.yaml`), which
+[BuildBuddy](https://www.buildbuddy.io/docs/workflows-config) runs, is all of
+the above, the tests in virtual machines included. It starts from a saved
+machine whose Bazel has read the tree already, and `main`'s run once a day keeps
+that machine fresh. A step that fails lets the next ones run, and the last step
+lists those that failed. A pull request from a fork gets no key and fails at
+once. The tests with the tag `requires-root` need root, which they have on
+BuildBuddy. On a machine, run them with
 `--strategy=TestRunner=local --run_under="sudo -E"`.
 
 `--config=asan`, `--config=ubsan`, `--config=msan` and `--config=tsan` build
@@ -601,8 +603,8 @@ before you merge them: a flaky failure of the second test counts as a catch, so
 a pair can look more alike than it is
 ([the rule](docs/rules/style/test-each-behaviour-one-way.md)).
 
-`tools/own_mistakes` judges the unit tests that a range of commits adds, and the
-presubmit runs it:
+`tools/own_mistakes` judges the unit tests that a range of commits adds. The
+check `//:own_mistakes` runs it for each pull request, on a runner of GitHub's:
 
 ```bash
 bazel run //tools/own_mistakes -- --base=origin/main
@@ -755,11 +757,12 @@ links lead to files that are only there.
 ## Submitting a change
 
 Changes reach `main` through [Mergify](https://docs.mergify.com/merge-queue/)'s
-merge queue (`.mergify.yml`). When a pull request is reviewed and its check
-`//:presubmit` passes, ask Mergify's API to queue it (below). The queue tests it
-on top of `main` and of the pull requests ahead of it, and submits its commits
-by a rebase: each keeps its message, but its id changes. So it holds only its
-own commits, each fit for `main`.
+merge queue (`.mergify.yml`). When a pull request is reviewed and its checks
+`//:presubmit` and `//:own_mistakes` pass, ask Mergify's API to queue it
+(below).
+The queue tests it on top of `main` and of the pull requests ahead of it, and
+submits its commits by a rebase: each keeps its message, but its id changes. So
+it holds only its own commits, each fit for `main`.
 
 ```bash
 curl -sS -w '%{http_code}\n' -X POST \
@@ -767,15 +770,18 @@ curl -sS -w '%{http_code}\n' -X POST \
 ```
 
 202 says that the request is recorded. A pull request that is reviewed before
-its check has passed waits for that. In a cloud thread the environment adds the
-key, and no thread sees it; russ's machine has none yet, and russ can comment
-`@mergifyio queue` instead. The same call brings a pull request back that left
-the queue for a failure that is not its own.
+its checks have passed waits for that. In a cloud thread the environment adds
+the key, and no thread sees it; russ's machine has none yet, and russ can
+comment `@mergifyio queue` instead. The same call brings a pull request back
+that left the queue for a failure that is not its own.
 
 - A push [cancels the request, or takes the pull request out of the
   queue](https://docs.mergify.com/commands/queue/). Ask again once the new
   commits are reviewed. Dequeue a pull request before you close it (`POST` to
   `.../pull/NUMBER/dequeue`): GitHub reports no push to it while it is closed.
+- A change of the base alone does not start `//:own_mistakes`. If a pull request
+  is based on another one, change its base to `main` first and push then. If it
+  is pushed already, close it and reopen it.
 - CI fails if that rebase would give other files than the branch has, as when a
   merge commit resolved a conflict. Rebase the branch on `main` then.
 - The queue takes no pull request from a fork, because its tests could read the

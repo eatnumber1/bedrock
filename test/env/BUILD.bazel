@@ -124,7 +124,7 @@ debian_status(
 # one place (third_party/linux/BUILD.bazel).
 kernel_environments()
 
-# What CI's kernel cache holds (.github/workflows/ci.yml, DCFS_KERNEL_TARGETS).
+# What CI's kernel cache holds (dircachefs's ci.yml, DCFS_KERNEL_TARGETS).
 filegroup(
     name = "cached_kernels",
     srcs = CACHED_KERNELS,

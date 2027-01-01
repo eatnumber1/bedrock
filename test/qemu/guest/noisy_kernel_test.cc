@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The noisy run took effect: under DCFS_NOISY=1 this guest's kernel is noisy.
 // It fails without the knob, which is the point: a noisy job in which it passes
-// is one whose guests were noisy (.github/workflows/ci.yml, job noisy). The
+// is one whose guests were noisy (dircachefs's ci.yml, job noisy). The
 // flusher's own writeback is not waited for, as there is no event to wait on;
 // the sysctls that it follows are read back.
 #include "gmock/gmock.h"
