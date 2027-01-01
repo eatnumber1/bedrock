@@ -16,10 +16,13 @@ namespace bedrock {
 // one. None if clang-tidy finds just what is marked. An error if the text does
 // not compile.
 //
+// The text includes `another` too, a header whose findings clang-tidy is
+// configured not to report, as the lint's leaves out those of other projects.
+//
 // The test has the arguments --clang_tidy and --plugin.
-absl::StatusOr<std::vector<std::string>> UnlikeMarks(std::string_view check,
-                                                     std::string_view library,
-                                                     std::string_view text);
+absl::StatusOr<std::vector<std::string>> UnlikeMarks(
+    std::string_view check, std::string_view library, std::string_view text,
+    std::string_view another = "");
 
 }  // namespace bedrock
 
