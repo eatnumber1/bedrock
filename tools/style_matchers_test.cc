@@ -230,10 +230,9 @@ TEST(PathFilterTest, ADescriptorsNumberMayStandInTheTestsOfTheWrappers) {
 TEST(PathFilterTest, ACharPointerMayLeaveInTheExitFiles) {
   ASSERT_OK_AND_ASSIGN(std::string filter,
                        PathFilter("char_pointer_string", "fusewire/fuse_"));
-  static constexpr std::array<std::string_view, 12> kTaken = {
+  static constexpr std::array<std::string_view, 11> kTaken = {
       "bedrock/sqlite.cc",
       "bedrock/sqlite_files_at.cc",
-      "bedrock/sqlite_one_program.cc",
       "ringwork/sqlite_vfs.cc",
       "bedrock/syscalls.cc",
       "dcfs/syscalls_flock.cc",
@@ -243,10 +242,8 @@ TEST(PathFilterTest, ACharPointerMayLeaveInTheExitFiles) {
       "fusewire/fuse_request.cc",
       "./bedrock/syscalls.cc",
       "/x/execroot/_main/bedrock/sqlite.cc"};
-  static constexpr std::array<std::string_view, 22> kLeft = {
+  static constexpr std::array<std::string_view, 20> kLeft = {
       "bedrock/sqlite.h",
-      "bedrock/sqlite_one_program.h",
-      "bedrock/sqlite_one_program_test.cc",
       "ringwork/sqlite_vfs.h",
       "ringwork/sqlite_vfs_test.cc",
       "bedrock/sqlite_test.cc",

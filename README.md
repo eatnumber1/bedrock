@@ -49,7 +49,6 @@ table says otherwise. The header has the details.
 | `sqlite` | SQLite with a status for each error: connections, cached statements, transactions, and whether a commit is on the disk |
 | `sqlite_files_at` | Has SQLite reach a database from its directory's descriptor, never by path |
 | `sqlite_rewrite_wal` | Puts a database's log on the disk for sure, for a program that may start after a sync of it failed |
-| `sqlite_one_program` | A SQLite database that only this program has open, the index of its log in plain memory |
 | `init` | What every `main` does first: the log, and a stack trace from a failed CHECK or a fatal signal |
 | `stack_unwinder` | Whole stack traces from Abseil in a program without frame pointers ([design](/bedrock/stack_unwinder.md)) |
 | `steady_map` | A hash table that grows a few entries at a time, so that no insertion takes long |

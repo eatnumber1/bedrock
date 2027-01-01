@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Patches of SQLite (README.md).
+load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//tools:style_checks.bzl", "style_findings_here")
 
 # What patch_copies.bzl compares a project's copies with.
@@ -7,6 +8,15 @@ filegroup(
     name = "patches",
     srcs = glob(["*.patch"]),
     visibility = ["//visibility:public"],
+)
+
+# For a program whose connections share a log's index. It has no code, and does
+# not compile on a SQLite without the patches.
+cc_library(
+    name = "patched",
+    srcs = ["patched.cc"],
+    visibility = ["//visibility:public"],
+    deps = ["@sqlite//:sqlite3"],
 )
 
 style_findings_here()

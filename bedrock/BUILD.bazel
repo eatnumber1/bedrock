@@ -1366,8 +1366,6 @@ cc_library(
 exports_files(
     [
         "sqlite.cc",
-        "sqlite_index_locks.h",
-        "sqlite_log_syncs.h",
         "sqlite_rewrite_wal.cc",
     ],
     visibility = ["//visibility:public"],
@@ -1460,36 +1458,6 @@ wrapped_cc_test(
     ],
 )
 
-cc_library(
-    name = "sqlite_index_locks",
-    hdrs = ["sqlite_index_locks.h"],
-    visibility = ["//bedrock:__subpackages__"],
-    deps = ["@sqlite//:sqlite3"],
-)
-
-cc_library(
-    name = "sqlite_log_syncs",
-    hdrs = ["sqlite_log_syncs.h"],
-    visibility = ["//bedrock:__subpackages__"],
-    deps = [
-        "@absl//absl/functional:function_ref",
-        "@sqlite//:sqlite3",
-    ],
-)
-
-cc_test(
-    name = "sqlite_index_locks_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["sqlite_index_locks_test.cc"],
-    deps = [
-        ":sqlite_index_locks",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-        "@sqlite//:sqlite3",
-    ],
-)
-
 cc_test(
     name = "sqlite_threads_test",
     size = "small",
@@ -1497,10 +1465,9 @@ cc_test(
     srcs = ["sqlite_threads_test.cc"],
     deps = [
         ":sqlite",
-        ":sqlite_one_program",
         ":status",
         "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:case_name",
+        "//third_party/sqlite:patched",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -1598,67 +1565,6 @@ cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-    ],
-)
-
-# A database that one program has open, its index in memory
-# (sqlite_one_program.h).
-cc_library(
-    name = "sqlite_one_program",
-    srcs = ["sqlite_one_program.cc"],
-    hdrs = ["sqlite_one_program.h"],
-    visibility = ["//visibility:public"],
-    deps = [
-        ":backing_syscalls",
-        ":not_held",
-        ":span_of",
-        ":sqlite",
-        ":sqlite_files_at",
-        ":sqlite_index_locks",
-        ":sqlite_log_syncs",
-        ":status",
-        ":syscalls",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/base:core_headers",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:fixed_array",
-        "@absl//absl/functional:function_ref",
-        "@absl//absl/status",
-        "@absl//absl/status:status_builder",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/synchronization",
-        "@sqlite//:sqlite3",
-    ],
-)
-
-cc_test(
-    name = "sqlite_one_program_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["sqlite_one_program_test.cc"],
-    deps = [
-        ":backing_syscalls",
-        ":ret_check",
-        ":sqlite",
-        ":sqlite_files_at",
-        ":sqlite_one_program",
-        ":status",
-        ":syscalls",
-        ":whole_file",
-        "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:files",
-        "@absl//absl/base:nullability",
-        "@absl//absl/cleanup",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-        "@sqlite//:sqlite3",
     ],
 )
 
