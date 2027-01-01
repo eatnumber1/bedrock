@@ -228,7 +228,39 @@ _PLANT_FRAMES_OF_BEFORE = planted(
     old = "  wal_->wrote_frames = false;",
 )
 
+_PLANT_HOOK_AFTER_FAILURE = planted(
+    name = "checkpoint_of_a_commit_after_a_failed_sync",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.checkpoint_after_failed_sync",
+    library = "//bedrock:sqlite",
+    new = "",
+    old = "  if (!state.failure.ok()) return SQLITE_OK;",
+)
+
+_PLANT_CHECKPOINT_AFTER_FAILURE = planted(
+    name = "checkpoint_after_a_failed_sync",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.checkpoint_after_failed_sync",
+    library = "//bedrock:sqlite",
+    new = "",
+    old = "  // As after a commit (CheckpointAfterCommit).\n" +
+          "  RETURN_IF_ERROR(StorageFailure());",
+)
+
 PROOFS = [
+    (
+        "no_checkpoint_after_a_failed_sync",
+        "NoCheckpointFollowsAFailedSync",
+        [
+            "failed && first.ok()",
+            "failed && !first.ok()",
+            "last.ok() && g_sqlite.checkpoints_run == 3",
+        ],
+        [
+            _PLANT_HOOK_AFTER_FAILURE,
+            _PLANT_CHECKPOINT_AFTER_FAILURE,
+        ],
+    ),
     (
         "ok_sync_transaction_is_synced",
         "AnOkSyncTransactionLeavesNoUnsyncedFrame",

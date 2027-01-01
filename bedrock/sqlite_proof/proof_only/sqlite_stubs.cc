@@ -249,10 +249,15 @@ int ExecRollbackTo(bool is_exec) {
   return DoneCode(is_exec);
 }
 
+int FailSync() {
+  g_sqlite.sync_failed = true;
+  return FailWith(SQLITE_IOERR_FSYNC);
+}
+
 int SyncLog(sqlite3_file *absl_nonnull, int) {
   ++g_sqlite.log_syncs;
   if (g_sqlite.allow_log_sync_fail && Either("log sync fail")) {
-    return FailWith(SQLITE_IOERR_FSYNC);
+    return FailSync();
   }
   g_sqlite.unsynced = false;
   return SQLITE_OK;
@@ -273,10 +278,13 @@ void CommitToLog() {
   }
   g_sqlite.unsynced = !g_sqlite.sync_full;
   if (g_wal_hook == nullptr) return;
+  int frames = g_sqlite.allow_long_log && Either("the log is long")
+                   ? kDefaultAutocheckpoint
+                   : 1;
   reinterpret_cast<int (*)(void *absl_nullable, ::sqlite3 *absl_nonnull,
                            const void *absl_nonnull, int)>(
       const_cast<void *>(g_wal_hook))(g_wal_hook_arg, &g_db_handle, "main",
-                                      /*frames=*/1);
+                                      frames);
 }
 
 int ExecCommit(bool is_exec) {
@@ -286,6 +294,10 @@ int ExecCommit(bool is_exec) {
       ResetTxState();
     }
     return FailWith(SQLITE_BUSY);
+  }
+  if (g_sqlite.allow_commit_sync_fail && g_sqlite.sync_full &&
+      g_sqlite.tx_writes != 0 && Either("commit sync fail")) {
+    return FailSync();
   }
   g_sqlite.committed_writes |= g_sqlite.tx_writes;
   bool wrote = g_sqlite.tx_writes != 0;
@@ -684,6 +696,10 @@ int SqliteWalCheckpointV2(::sqlite3 *absl_nullable, const void *absl_nullable,
     g_sqlite.checkpoint_after_auto_rollback = true;
   }
   if (g_sqlite.in_tx) return FailWith(SQLITE_LOCKED);
+  if (g_sqlite.sync_failed) g_sqlite.checkpoint_after_failed_sync = true;
+  if (g_sqlite.allow_checkpoint_sync_fail && Either("checkpoint sync fail")) {
+    return FailSync();
+  }
   return SQLITE_OK;
 }
 
@@ -717,7 +733,10 @@ void StubSetPayload(absl::Status *absl_nonnull, std::string_view,
 
 bool StubIsStorageFailure(const absl::Status &) __asm__(
     "_ZN7bedrock7sqlite316IsStorageFailureERKN4absl12lts_202608176StatusE");
-bool StubIsStorageFailure(const absl::Status &) { return false; }
+// The caller has the status of the call before.
+bool StubIsStorageFailure(const absl::Status &) {
+  return g_sqlite.last_rc == SQLITE_IOERR_FSYNC;
+}
 
 uintptr_t StubAddSourceLocation(uintptr_t rep, std::source_location) __asm__(
     "_ZN4absl12lts_202608176Status21AddSourceLocationImplEmNSt3__115source_"

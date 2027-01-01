@@ -431,7 +431,8 @@ constexpr std::string_view kCheckpointingInsert =
 // (the checkpoint follows it), and the failure is the next durable point's
 // and every later one's, though their own fsync would return 0 (Linux
 // reported the error to the checkpoint's: see MakeDurable). No durable
-// point is recorded.
+// point is recorded. Nor is there another checkpoint, after a commit or of
+// Checkpoint(): it would copy frames that the disk may lack.
 TEST_F(MakeDurableTest, FailedAutocheckpointFailsEveryLaterDurablePoint) {
   ASSERT_THAT(conn_->Exec("CREATE TABLE b (x BLOB)"), IsOk());
   FsyncFailure() = EIO;
@@ -442,6 +443,10 @@ TEST_F(MakeDurableTest, FailedAutocheckpointFailsEveryLaterDurablePoint) {
   // stops at the failure.
   EXPECT_THAT(FsyncedInodes(), ElementsAre(WalInode()));
   FsyncFailure() = 0;
+  Fsyncs().clear();
+  ASSERT_THAT(conn_->Exec("INSERT INTO t VALUES (1)"), IsOk());
+  EXPECT_EQ(conn_->Checkpoint(), conn_->StorageFailure());
+  EXPECT_THAT(Fsyncs(), IsEmpty());
   for (int i = 0; i < 2; ++i) {
     absl::Status status = conn_->MakeDurable();
     EXPECT_THAT(GetSqliteCodeFromStatus(status),
