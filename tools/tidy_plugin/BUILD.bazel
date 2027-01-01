@@ -8,7 +8,12 @@ load(":plugin.bzl", "PLUGIN_COPTS")
 
 cc_library(
     name = "checks",
-    srcs = ["checks.cc"],
+    srcs = [
+        "checks.cc",
+        "definitions.cc",
+        "walk.cc",
+        "walk.h",
+    ],
     copts = PLUGIN_COPTS,
     deps = ["@llvm_release//:plugin_api"],
     alwayslink = True,
@@ -122,7 +127,36 @@ cc_test(
         "//bedrock:whole_file",
         "//bedrock/testonly:case_name",
         "//bedrock/testonly:test_argument",
-        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "definitions_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["definitions_test.cc"],
+    args = [
+        "--clang_tidy=$(rootpath @llvm_release//:bin/clang-tidy)",
+        "--plugin=$(rootpath :tidy_plugin.so)",
+    ],
+    data = [
+        ":tidy_plugin.so",
+        "@llvm_release//:bin/clang-tidy",
+        "@llvm_release//:clang-tidy",
+    ],
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "//bedrock/testonly:test_argument",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
