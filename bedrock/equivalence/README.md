@@ -238,6 +238,7 @@ these, which nothing has proven yet:
 | `names F` | the same where `F` says so: it takes the address of the member, or one that it made from bytes, for that of a struct that the member does not hold |
 | `objects` | what is not in the program changes no such struct and gives nobody the address of such a member, unless another line names it |
 | `assembly` | assembly changes only what it is given the address of |
+| `assembly NAME` | the text in assembly does what the C does that is called in its place ([stand-ins](#stand-ins-for-assembly)) |
 | `address F` | `F` leaves the address of the member in memory, or gives it to what it calls through a pointer, to who calls it through one, or to assembly as a number, and nobody stores there |
 | `outside F` | `F`, which is not in the program, is given the address of the member or its struct. It stores nothing there, and leaves the address nowhere for others: it may give back the one that it was given, which is followed, but none that it made of it |
 | `variable V` | `V` begins with the address of the member, and nobody stores there |
@@ -289,6 +290,23 @@ the caller's has one `rests_on` line.
 Nothing checks that `AnyOf<T>::Make` (`bedrock/proof/promised.h`) gives each
 value that `AnyOf<T>::CanMake` lets through. That is trusted of each
 specialization: a value that it leaves out, no proof of a caller knows of.
+
+## Stand-ins for assembly
+
+What a text in assembly does is not read, so it may change any bit of what it is
+given, also if it only tests one. `stand_ins/x86_64.c` has for some texts of
+Linux a function with nothing but the text, `bedrock_assembly_NAME`, and one
+that does the same in C, `bedrock_stand_in_NAME`. Link it to the program:
+`UseStandIns` (`stand_ins.h`) then makes a call of the second of each such text
+in the program, if it is given operands of the same types.
+
+That the two do the same is left to prove, so each `NAME` that is used is in the
+list of what is taken for granted. It is also taken for granted that an
+operation with `lock` is atomic.
+
+Two versions of a program are always compared with their assembly, and a
+comparison refuses a program in which stand-ins are used: where `inline` follows
+into one, a version that leaves it out, or does it twice, could be the same.
 
 ## What is left to prove
 

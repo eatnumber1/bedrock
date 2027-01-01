@@ -50,6 +50,7 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/samples/twin_kept.c` | `(no coverage record)` | no program runs it: a test reads its text in LLVM's language |
 | `bedrock/equivalence/samples/twin_lost.c` | `(no coverage record)` | no program runs it: a test reads its text in LLVM's language |
 | `bedrock/equivalence/samples/types.c` | `(no coverage record)` | no program runs it: a test reads its text in LLVM's language |
+| `bedrock/equivalence/stand_ins/x86_64.c` | `(no coverage record)` | no program runs it: it is linked, in LLVM's language, with a program that is read |
 | `bedrock/equivalence/text_main.cc` | `ASSIGN_OR_RETURN(bedrock::ProgramRun run,` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/redundant_tests/redundant_tests_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
 | `tools/redundant_tests/switched_mistakes.cc` | `switch (mistake.kind) {` | the switch names every MistakeKind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside the enum |

@@ -57,7 +57,9 @@ struct CompareOptions {
   bool of_a_cut = false;
 };
 
-// Compares the entries of `spec` and all that they may call.
+// Compares the entries of `spec` and all that they may call. No stand-in may be
+// used in either (stand_ins.h): where the specification follows into it, a
+// version that leaves the assembly out could be the same.
 absl::StatusOr<Report> Compare(const Module &before, const Module &now,
                                const Spec &spec, Solver &solver,
                                const CompareOptions &options);
