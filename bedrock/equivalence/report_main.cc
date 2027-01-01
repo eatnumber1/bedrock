@@ -53,7 +53,8 @@ std::optional<std::vector<std::string_view>> PairsOf(std::string_view report) {
     if (absl::ConsumePrefix(&line, "pair: ")) {
       pairs.push_back(line);
       has_pair = true;
-    } else if (!absl::ConsumePrefix(&line, "assumed: ")) {
+    } else if (!absl::ConsumePrefix(&line, "assumed: ") &&
+               !absl::ConsumePrefix(&line, "owed: ")) {
       has_pair = false;
     } else if (!has_pair) {
       absl::PrintF("assumed without a pair: %s\n", line);

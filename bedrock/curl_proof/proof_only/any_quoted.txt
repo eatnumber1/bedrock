@@ -18,9 +18,16 @@ keeps_none _ZN4absl12lts_2026081713StatusBuilderD2Ev
 trusted _ZNR4absl12lts_2026081713StatusBuilderlsIA27_cEERS1_RKT_ GivesItself
 changes_only _ZNR4absl12lts_2026081713StatusBuilderlsIA27_cEERS1_RKT_ 0
 keeps_none _ZNR4absl12lts_2026081713StatusBuilderlsIA27_cEERS1_RKT_
-trusted _Znwm GivesABlock
+# What these four say of `new` is owed, and so is the size that LLVM's
+# `allocsize` says. The proof that discharges them is one over the source of the
+# allocator that is linked: libc++abi's `operator new`, and malloc under it.
+owed _Znwm GivesABlock
 changes_only _Znwm
 keeps_none _Znwm
+# It does if no program that links this sets a new handler. That is owed, too: a
+# proof over the text of the whole program discharges it. Until then
+# NO_NEW_HANDLER of tools/banned_symbols tests it.
+frees_none _Znwm
 trusted _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC2B9nqn230108EPKcmRKS4_
 changes_only _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC2B9nqn230108EPKcmRKS4_ 0
 keeps_none _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC2B9nqn230108EPKcmRKS4_

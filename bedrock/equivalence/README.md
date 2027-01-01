@@ -77,8 +77,9 @@ holds largest so_far for.cond
   an address is `bedrock_has_object(place, size)` in its predicate
   ([object.h](object.h)). A use within those bytes is proven then, and no
   `memory` pair. A call outside may end each object, so after it none is known
-  to be there. Ask for objects after an `&&` of their own, or in a predicate of
-  their own: the other questions are asked without them.
+  to be there, unless it is of a function with a `frees_none` line. Ask for
+  objects after an `&&` of their own, or in a predicate of their own: the other
+  questions are asked without them.
 - `bedrock_is_object(place, size)` says more: those bytes are all of the object.
   Two whole objects, and one and a global, are the same or have no byte in
   common. Of two with other sizes, that is known without a word. So each object
@@ -105,10 +106,20 @@ holds largest so_far for.cond
   what a function returns says that `n` is not 0 after its call.
 - After a `trusted` call, the memory may hold the addresses that `F` was given,
   so a pointer that is read there may be one of them. `keeps_none F` says that
-  it leaves none, which is `assumed` too. So is `changes_only F P ...`: that `F`
-  changes no more than the variables whose addresses it is given as its
-  parameters `P`. Without a `P` it changes nothing. Where such an address is not
-  proven to be in one variable, all of the memory may have changed.
+  it leaves none, which is `assumed` too. So is `frees_none F`: that it ends no
+  object. What was there still is then, and so is what LLVM's `allocsize` says
+  that `F` gives, unless it is null (a pair of the kind `allocsize`). So is
+  `changes_only F P ...`: that `F` changes no more than the variables whose
+  addresses it is given as its parameters `P`. Without a `P` it changes nothing.
+  Where such an address is not proven to be in one variable, all of the memory
+  may have changed.
+- What can be proven is not trusted. Of a function whose source is there, write
+  `owed F PREDICATE ...` instead of `trusted`. It does the same, but what it and
+  the other lines about `F` say is `owed` in the report and not `assumed`, and
+  each pair begins with `owed`: a proof of it has to come. A comment names that
+  proof. Of `operator new` it is one over the source of the allocator, and its
+  `frees_none` has a second pair, `new_handler`, for what the whole program must
+  not do.
 - What a `trusted` function has to be given is a `requires` line, and is proven.
 - `stand_in G` is of a function `G` of the program that is there in place of
   another, `F`. `G` may call what crux has for a program of its own
@@ -393,13 +404,16 @@ C++ name:
 | `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it returns, and throws nothing. If it is declared `noreturn`, also that it does not return |
 | `stops` | a way of the proof ends in a call of the function, which is outside and declared `noreturn`, as `abort()` is. Nothing is proven of what comes after. The claim says "if the program does not stop there". Where it must not, write `never F` |
 | `other` | anything else, such as of a number of floating point |
-| `trusted`, `keeps_none`, `changes_only`, `sets`, `stand_in` | the line of the specification about it |
+| `trusted`, `keeps_none`, `frees_none`, `changes_only`, `sets`, `stand_in` | the line of the specification about it |
 | `assembly` | that the C which is in place of a text in assembly does the same, by the `NAME` of both |
 | `cpu` | that the model of this CPU is right, where it is proven over it that the C does the same |
 | `case` | of a claim or an entry: that it is only called as its `case` lines say |
 | `field`, `new_member` | the line about the member, not a function: that only the functions of the program read or change it, by its name or with the whole struct, and that it is within the limits of the line where the proof begins |
 | `allocator`, `releaser` | the line about the member: that what it points to does what the line says |
 | `assembly_of_files` | that the assembly which stands outside of all functions (`module asm`) changes nothing of them or of what they use. It has no name |
+| `allocsize` | that the function, which has a `frees_none` line, gives null or an object of the size that it is declared to give |
+| `new_handler` | of an `operator new` with a `frees_none` line: that no program that links this sets a handler of `new`, which may end any object |
+| `owed`, alone or with one of these kinds | of a function with an `owed` line: what that line says, or the same as the kind. It is to be proven, and is not trusted |
 | `given` | of a claim: that who calls it gives what the types of its parameters say, such as a reference to a whole object |
 | `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
 | `keeps` | of a bit of a member, in a [`who_stores_test`](#who-changes-a-member): that the function has a lock while it puts the bit back as it was |
@@ -520,10 +534,12 @@ Other names in a comparison are looked up in the old program first.
 | `ends F NUMBER BLOCK ...` | Only for a `property_test`: a loop of `F` begins at the block, and what the function `NUMBER` returns there is less after each turn, as a number without a sign. So the loop ends. It is checked |
 | `follows F PREDICATE BLOCK ...` | The same, but it is proven from the `holds` lines of the block. The solver is quicker when it is told once what it would find again and again |
 | `trusted F [PREDICATE ...]` | Only for a `property_test`: `F` is not followed into, and the predicates hold after each call of it. No `field` may be beside it, since it may write one |
+| `owed F [PREDICATE ...]` | As `trusted`, of a function whose source is there: nothing that is said of it is trusted, and it stands only until it is proven. `F` has no `trusted` line then |
 | `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it. A call that is proven to be on no way is none |
-| `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
-| `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
-| `sets F` | Only of a `trusted F`: it leaves no byte unset of the variables that it may change, also where it fails. Without the line, each byte that was unset before the call is so after it, and to read it is refused. Write it only where a proof fails without it |
+| `keeps_none F` | Only of a `trusted F` or an `owed F`: it leaves no address that it is given in the memory |
+| `frees_none F` | Only of a `trusted F` or an `owed F`: it ends no object, so what is known to be there still is after it. It is an error in a program that names std::set_new_handler: `new` calls such a handler when there is no memory left, and that may free any. That the whole program sets none is for a `banned_symbols_test` with the list `NO_NEW_HANDLER` |
+| `changes_only F [P ...]` | Only of a `trusted F` or an `owed F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
+| `sets F` | Only of a `trusted F` or an `owed F`: it leaves no byte unset of the variables that it may change, also where it fails. Without the line, each byte that was unset before the call is so after it, and to read it is refused. Write it only where a proof fails without it |
 | `stand_in G [of F]` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert. With `of`, the guarantee of `F` is proven: only `guarantees_main` may write that, and it is an error in a file of an author |
 | `assembly NAME` | Only for a `property_test`: where the program has the text of `bedrock_assembly_NAME`, a proof goes on in `bedrock_stand_in_NAME` ([stand-ins](#stand-ins-for-assembly)) |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
