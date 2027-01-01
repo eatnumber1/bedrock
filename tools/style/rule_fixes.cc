@@ -166,6 +166,10 @@ constexpr MatcherFix kMatcherFixes[] = {
     {.rule = "log_sink_outside_main",
      .fix = "install it in the program's main file",
      .rule_file = "abseil-logging.md"},
+    {.rule = "main_without_init",
+     .fix = "call bedrock::Init(argc, argv) first, and use the arguments that "
+            "it gives back",
+     .rule_file = "abseil-logging.md"},
     {.rule = "nested_dcfs_namespace",
      .fix = "put the code in the project's namespace itself (only `syscalls`, "
             "and bedrock::sqlite3, are nested)",

@@ -64,14 +64,14 @@ status (nothing does it). The streamed text is joined as `original;
 added`, so start it with words, not `;` or a space.
 
 **Codes** (production constructor counts):
-- `kFailedPrecondition` (16): a startup check failed (`main.cc:144,186,300`),
+- `kFailedPrecondition` (16): a startup check failed (`main.cc`),
   the cache database is corrupt or belongs to another filesystem
   (`migrate.cc:54,75,301`, `backing.cc:483`), an object used in a state it
   cannot be (`Connection::Transaction` in `sqlite.cc`).
 - `kNotFound` (10): the cache has no such row; callers use
   `absl::IsNotFound` (`metadata_cache.cc:88`, `mount_fds.cc:25`).
 - `kInternal` (5, and every `RET_CHECK`): a broken invariant, or a libfuse
-  call that failed without an errno (`main.cc:483-531`): a bug in dcfs.
+  call that failed without an errno (`main.cc`): a bug in dcfs.
 - `kInvalidArgument` (4): malformed input (`file_handle.cc:83`).
   `kAborted` (2): the inode changed since the mutation resolved it; the
   caller retries three times, then `EAGAIN` (`metadata_cache.cc:1413`,

@@ -1,0 +1,9 @@
+# docs/style.md 1.7 and docs/rules/style/abseil-logging.md: the main of a binary
+# that we ship calls bedrock::Init, without which a crash says nothing.
+# Reported: the main of a file named main.cc that has no call of it. Our other
+# programs, tools and tests, are in files of other names (x_main.cc).
+# What this does not see: what main does before the call, and a call on one way
+# through main alone.
+# alias: the function goes by its own name, which no alias hides.
+let shipped isExpansionInFileMatching("(^|/)main[.]cc$")
+match functionDecl(ours, isMain(), isDefinition(), shipped, unless(hasDescendant(callExpr(callee(functionDecl(hasName("::bedrock::Init"))))))).bind("main_without_init")

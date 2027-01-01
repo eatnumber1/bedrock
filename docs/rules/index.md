@@ -239,7 +239,8 @@
 
 - [Abseil logging, nothing on top](/docs/rules/style/abseil-logging.md): Code
   must log with Abseil logging. Code must not contain a logging wrapper, `DLOG`
-  or `DCHECK`. Only the main file of a program may install a log sink.
+  or `DCHECK`. Only the main file of a program may install a log sink. The
+  `main` function of a shipped binary must call `bedrock::Init`.
 - [Abseil container algorithms](/docs/rules/style/absl-container-algorithms.md):
   Code must use an `absl::c_*` algorithm instead of a `std::` algorithm on an
   iterator pair.
