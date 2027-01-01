@@ -513,9 +513,16 @@ class Range {
 
   // The files of code among `expression`.
   absl::StatusOr<Names> CodeIn(std::string_view expression) {
-    ASSIGN_OR_RETURN(Names files,
-                     Query(absl::StrCat("kind('source file', ", expression,
-                                        ") intersect //...:*")));
+    ASSIGN_OR_RETURN(Names files, Query(FilesIn(expression)));
+    return OnlyCode(std::move(files));
+  }
+
+  static std::string FilesIn(std::string_view expression) {
+    return absl::StrCat("kind('source file', ", expression,
+                        ") intersect //...:*");
+  }
+
+  static Names OnlyCode(Names files) {
     absl::erase_if(
         files, [](const std::string &label) { return !IsCodeFile(label); });
     return files;
@@ -531,8 +538,8 @@ class Range {
   // The files that the unit test tests: of those that it uses directly, the
   // ones that the range changes. If it changes none, those of the programs that
   // the guest has, such as a daemon. If it changes none of them, those that are
-  // used directly and have the name of the test, or the rest that are not held
-  // only by testonly targets.
+  // used directly and have the name of the test, else what it changes further
+  // off, or the rest that are not held only by testonly targets.
   //
   // Code for tests is tested by the test of its name. Other code for tests is
   // too if the range changes it and no code but such: a mistake in a helper
@@ -557,6 +564,17 @@ class Range {
       return tested;
     }
     tested.merge(NamesakesOf(files, target));
+    if (tested.empty() && !RunsInAGuest(program)) {
+      // Such as of a program that the test runs, but not of one that only its
+      // build runs: that has no mistake switched on.
+      ASSIGN_OR_RETURN(Names all,
+                       QueryFar(FilesIn(absl::StrCat("deps(", target, ")")),
+                                {"--notool_deps"}));
+      all = OnlyCode(std::move(all));
+      TakeTestonly(all);
+      tested = Changed(std::move(all));
+      if (!tested.empty()) return tested;
+    }
     tested.merge(Changed(helpers));
     if (!tested.empty() || files.empty()) return tested;
     return LeaveOutTestonly(std::move(files));

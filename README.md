@@ -601,11 +601,13 @@ range changes, or else those with the test's name. Code for tests, whose path
 has `testonly` or `test_helper`, is the test's to test if it has the test's
 name, or if the range changes it and no other code that the test uses: a
 mistake in a helper that one case alone calls would show any case to be alone.
-The mistakes are all in one build, each behind a switch, and Bazel runs the
-tests once for each, so a changed test file takes 10 to 40 seconds on
-BuildBuddy. **It writes the mistakes into the checkout and takes them out
-again**, so the checkout must have no change that is not committed, and nobody
-else may use it meanwhile. If it is killed, `git checkout .` takes them out.
+Without a file of the first two kinds, the mistakes are in what the range
+changes of the rest that the test has, such as a program that it runs. They are
+all in one build, each behind a switch, and Bazel runs the tests once for each,
+so a changed test file takes 10 to 40 seconds on BuildBuddy. **It writes the
+mistakes into the checkout and takes them out again**, so the checkout must have
+no change that is not committed, and nobody else may use it meanwhile. If it is
+killed, `git checkout .` takes them out.
 
 A new case is compared with those of up to ten tests of the same code, and of up
 to four that run in a virtual machine (`qemu_cc_test`), the nearest first. One
