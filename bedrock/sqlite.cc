@@ -506,6 +506,8 @@ absl::Status Connection::Close() {
 
 absl::Status Connection::Checkpoint() {
   RETURN_IF_ERROR(EnsureReady());
+  // As after a commit (CheckpointAfterCommit).
+  RETURN_IF_ERROR(StorageFailure());
   if (sqlite3_wal_checkpoint_v2(db_, /*zDb=*/nullptr,
                                 SQLITE_CHECKPOINT_TRUNCATE,
                                 /*pnLog=*/nullptr,
@@ -885,6 +887,10 @@ int CheckpointAfterCommit(void *absl_nonnull arg, ::sqlite3 *absl_nonnull db,
   // vdbeapi.c, SQLite 3.53.4), once for each database that has them.
   if (std::string_view(db_name) == "main") state.wrote_frames = true;
   if (frames < state.autocheckpoint_frames) return SQLITE_OK;
+  // Its fsync of the WAL would return 0 whether or not the disk has the frames
+  // (MakeDurable), and it would copy them. Recovery then lays the older frames
+  // before the gap over the newer database.
+  if (!state.failure.ok()) return SQLITE_OK;
   // With SQLITE_OPEN_EXRESCODE the code is the extended one.
   int rc = sqlite3_wal_checkpoint_v2(db, db_name, SQLITE_CHECKPOINT_PASSIVE,
                                      /*pnLog=*/nullptr, /*pnCkpt=*/nullptr);

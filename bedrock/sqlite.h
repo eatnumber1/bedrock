@@ -351,7 +351,7 @@ class Connection {
   // while another connection reads. A no-op when the database is not in WAL
   // mode (an in-memory one). It fsyncs the WAL first (walCheckpoint in
   // wal.c, SQLite 3.53.4): a failure of the database's storage is held, as
-  // MakeDurable's is.
+  // MakeDurable's is, and returned by every later call, which copies nothing.
   absl::Status Checkpoint();
 
   // A durable point: fsyncs the WAL, after which every transaction committed
