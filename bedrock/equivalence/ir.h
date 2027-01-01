@@ -140,6 +140,9 @@ struct Instruction {
   bool is_atomic = false;  // a fence is one, too
   // Of a load or a store: what the address is a multiple of, or 0 for the size.
   uint64_t alignment = 0;
+  // Of the same: the type that the compiler took what lies there for, by the
+  // name of clang, such as "p1 int". None if the text says nothing of it.
+  const std::string *absl_nullable lies_there = nullptr;
   // Of a load: the least number, and the first one that is too large.
   std::optional<std::pair<uint64_t, uint64_t>> range = {};
   // Of a load of an address: that it is not null, and a multiple of a number.
@@ -197,7 +200,8 @@ struct Constructor {
 };
 
 struct Module {
-  std::deque<Type> types = {};  // which the rest points to
+  std::deque<Type> types = {};              // which the rest points to
+  std::deque<std::string> type_names = {};  // the same
   absl::btree_map<std::string, const Type *absl_nonnull> structs = {};
   absl::btree_map<std::string, Global> globals = {};
   absl::btree_map<std::string, Function> functions = {};
