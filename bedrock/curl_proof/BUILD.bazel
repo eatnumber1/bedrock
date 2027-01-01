@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Proofs of a text as a value of curl's configuration: the promise of
+# Proofs of a text as a value of curl's configuration: the guarantee of
 # QuoteForCurl (//bedrock:curl_quote), for any text and any room, and its caller
-# CurlQuoted (//bedrock:curl) over that promise.
+# CurlQuoted (//bedrock:curl) over that guarantee.
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load(
     "//bedrock/equivalence:equivalence.bzl",
+    "guarantee_proof",
     "program_text",
-    "promise_proof",
     "property_plants",
     "property_test",
 )
@@ -28,12 +28,12 @@ cc_library(
         "//bedrock:curl_quote.cc",
         "//bedrock:curl_quote.h",
     ],
-    deps = ["//bedrock:promise"],
+    deps = ["//bedrock:guarantee"],
 )
 
 _QUOTE_DEPS = [
     ":sources",
-    "//bedrock/proof:promised",
+    "//bedrock/proof:guaranteed",
     "//bedrock/proof:proved_test_stubs",
     "@absl//absl/base:nullability",
 ]
@@ -45,17 +45,17 @@ cc_library(
     deps = _QUOTE_DEPS,
 )
 
-promise_proof(
+guarantee_proof(
     name = "quote",
     dep = ":quote_claims",
     specs = {
         "ChangesNoMore": "proof_only/quote_frame.txt",
-        "KeepsItsPromise": "proof_only/quote_size.txt",
+        "KeepsItsGuarantee": "proof_only/quote_size.txt",
         "SetsWhatItChanges": "proof_only/quote_size.txt",
     },
     todos = {
         "ChangesNoMore": "proof_only/quote_frame_todo.txt",
-        "KeepsItsPromise": "proof_only/quote_keeps_todo.txt",
+        "KeepsItsGuarantee": "proof_only/quote_keeps_todo.txt",
         "SetsWhatItChanges": "proof_only/quote_sets_todo.txt",
     },
 )
@@ -64,7 +64,7 @@ promise_proof(
     property_plants(
         name = "quote_" + claim,
         claim = claim,
-        of_promise = True,
+        of_guarantee = True,
         plants = [planted(
             name = name,
             src = "//bedrock:curl_quote.cc",
@@ -97,7 +97,7 @@ promise_proof(
             "  return size;",
         ),
         (
-            "KeepsItsPromise",
+            "KeepsItsGuarantee",
             "proof_only/quote_size.txt",
             "one_more_than_it_wrote",
             "the results differ",
@@ -112,7 +112,7 @@ _QUOTED_DEPS = [
     "//bedrock:curl_quote",
     "//bedrock:status",
     "//bedrock:subprocess",
-    "//bedrock/proof:promised",
+    "//bedrock/proof:guaranteed",
     "//bedrock/proof:proved_test_stubs",
     "@absl//absl/base:nullability",
     "@absl//absl/container:fixed_array",
@@ -136,16 +136,17 @@ program_text(
 
 property_test(
     name = "any_quoted_test",
+    guarantees = ["//bedrock/curl_proof:quote"],
     program = ":any_quoted_text.ll",
-    promises = ["//bedrock/curl_proof:quote"],
     spec = "proof_only/any_quoted.txt",
     todo = "proof_only/any_quoted_todo.txt",
 )
 
-# A caller that gives what the promise of QuoteForCurl requires it not to.
+# A caller that gives what the guarantee of QuoteForCurl requires it not to.
 property_plants(
     name = "any_quoted",
     claim = "AShortTextIsQuoted",
+    guarantees = ["//bedrock/curl_proof:quote"],
     plants = [planted(
         name = "more_room_than_there_is",
         src = "//bedrock:curl.cc",
@@ -153,7 +154,6 @@ property_plants(
         new = "absl::MakeSpan(out.data(), out.size() + 64)",
         old = "absl::MakeSpan(out)",
     )],
-    promises = ["//bedrock/curl_proof:quote"],
     source = "proof_only/any_quoted.cc",
     spec = "proof_only/any_quoted.txt",
     deps = _QUOTED_DEPS,

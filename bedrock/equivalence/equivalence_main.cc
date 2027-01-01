@@ -5,7 +5,7 @@
 //   equivalence_main Z3 BEFORE.ll NOW.ll SPEC OUT
 //   equivalence_main Z3 PROGRAM.ll SPEC OUT
 // With `--cut`, PROGRAM.ll and SPEC are a cut (cut.h), and with
-// `--over_promises` next, promises_main wrote SPEC. `--only=NAME` is of the
+// `--over_guarantees` next, guarantees_main wrote SPEC. `--only=NAME` is of the
 // function NAME (its old name) alone, until something of it is not proven. With
 // `--until=FAILURE` after that, each is looked at until there is a case in
 // which it fails by FAILURE, a part of its text.
@@ -81,8 +81,8 @@ absl::Status Run(std::span<const std::string> arguments) {
   constexpr size_t kCount = 5;
   bedrock::CompareOptions options = {.threads = kThreads};
   options.of_a_cut = Take("--cut", arguments).has_value();
-  auto writer = Take("--over_promises", arguments).has_value()
-                    ? bedrock::SpecWriter::kPromises
+  auto writer = Take("--over_guarantees", arguments).has_value()
+                    ? bedrock::SpecWriter::kGuarantees
                     : bedrock::SpecWriter::kAuthor;
   TakeUntil(arguments, options);
   if (arguments.size() != kCount && arguments.size() + 1 != kCount) {
