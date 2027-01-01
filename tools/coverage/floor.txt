@@ -32,7 +32,5 @@ unmeasured bedrock/proof/crux_run_main.cc
 unmeasured bedrock/proof/replaced_names_main.cc
 unmeasured bedrock/proof/verdict_main.cc
 unmeasured bedrock/tsan_fork.cc
-unmeasured tools/base/progress.cc
-unmeasured tools/base/stress_phase.cc
 unmeasured tools/blocking/blocking_calls_main.cc
 unmeasured tools/blocking/report_test_main.cc

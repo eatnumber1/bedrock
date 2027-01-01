@@ -21,8 +21,8 @@ namespace bedrock {
 // one takes long (kFirstOption); in the second it has another random seed. No
 // event tells such a search from a slow one, so clocks do. They decide only
 // what the run costs: each try is a whole run whose verdict holds however Z3
-// was asked, the first goes on beside the second, and the limit is that of
-// both.
+// was asked, and the first goes on beside the second. Each has its own CPU
+// budget.
 struct SecondTry {
   // How long the first try has to itself.
   absl::Duration after = absl::ZeroDuration();
@@ -37,8 +37,8 @@ struct SecondTry {
 struct CruxRun {
   // The program and its arguments: argv[0] is its path.
   std::vector<std::string> argv;
-  // After this the run is killed. crux-llvm's own clocks are off, so that no
-  // verdict depends on one: a run ends by its verdict, or is red by this.
+  // CPU time allowed to each process of each try, rounded up to whole
+  // seconds. The remote executor bounds the action even when it uses no CPU.
   absl::Duration limit = absl::ZeroDuration();
   // The paths of programs that crux-llvm looks for: their directories come
   // before the caller's PATH.

@@ -3,6 +3,7 @@
 
 #include <linux/prctl.h>
 #include <sys/poll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -102,16 +103,25 @@ absl::StatusOr<std::vector<std::string>> ChildEnvironment(
   return entries;
 }
 
+bool HasOwnGroup(const ProgramSetting &setting) {
+  return setting.limit.has_value() || setting.cpu_limit.has_value();
+}
+
 // In the child: leads a session, and so a process group, if `setting` has a
-// limit, becomes the user of `setting`, if it has one, and asks to be killed
-// with the caller, if it does; in that order (the change of credentials clears
-// the request).
+// limit, sets its CPU limit, becomes the user of `setting`, if it has one,
+// and asks to be killed with the caller, if it does. The change of credentials
+// clears the request, so it goes first.
 absl::Status SetIdentity(const ProgramSetting &setting, pid_t caller) {
   absl::Status changed = absl::OkStatus();
   // Each step is made whatever the one before did: a refused change is the
   // same refusal for all of them, and the child does not run (the first
   // error is the one given).
-  if (setting.limit.has_value()) changed.Update(syscalls::setsid().status());
+  if (HasOwnGroup(setting)) changed.Update(syscalls::setsid().status());
+  if (setting.cpu_limit.has_value()) {
+    struct rlimit limit = {.rlim_cur = *setting.cpu_limit,
+                           .rlim_max = *setting.cpu_limit};
+    changed.Update(syscalls::setrlimit(RLIMIT_CPU, limit));
+  }
   if (setting.credentials.has_value()) {
     auto [uid, gid] = *setting.credentials;
     changed.Update(syscalls::setgroups({}));
@@ -191,7 +201,7 @@ void KillGroup(pid_t child) {
 // can no longer be watched. One that has `ended` is not killed: if SIGCHLD is
 // ignored, its pid may be another process's by now.
 void EndLimitedGroup(pid_t child, const ProgramSetting &setting, bool ended) {
-  if (!setting.limit.has_value()) return;
+  if (!HasOwnGroup(setting)) return;
   if (ended) {
     Kill(-child);
   } else {
@@ -377,11 +387,10 @@ absl::StatusOr<bool> AwaitEvent(const Streams &streams,
 // Sends the input and reads the output together, until both are done: one
 // that waited for the other would block when the child, as `cat` does, writes
 // before it has read it all. A child with a limit is waited for besides.
-absl::Status Exchange(Streams &streams) {
+absl::Status Exchange(Streams &streams, bool limited) {
   if (streams.input.has_value() && streams.input->empty()) {
     EndInput(streams);
   }
-  bool limited = streams.deadline.has_value();
   while (streams.input.has_value() || streams.reading || limited) {
     // The entries' places in `entries`.
     constexpr size_t kInput = 0;
@@ -461,7 +470,7 @@ absl::Status Watch(int child, const ProgramSetting &setting,
                    std::optional<Forwarding> &forwarding,
                    FileDescriptor &ends_with,
                    std::optional<absl::Duration> &deadline) {
-  if (setting.output_ends_with_child || setting.limit.has_value()) {
+  if (setting.output_ends_with_child || HasOwnGroup(setting)) {
     ASSIGN_OR_RETURN(ends_with, OpenChild(child));
   }
   if (setting.limit.has_value()) {
@@ -526,7 +535,8 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                   .forwarding = std::move(forwarding),
                   .deadline = deadline,
                   .child = child};
-  absl::Status exchanged = watched.ok() ? Exchange(streams) : watched;
+  absl::Status exchanged =
+      watched.ok() ? Exchange(streams, HasOwnGroup(setting)) : watched;
   EndLimitedGroup(child, setting, /*ended=*/exchanged.ok());
   absl::Status read = absl::OkStatus();
   if (!exchanged.ok()) {

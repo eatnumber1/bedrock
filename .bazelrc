@@ -141,6 +141,7 @@ coverage --experimental_generate_llvm_lcov
 # and atomic, because processes and threads share them.
 coverage --copt=-mllvm
 coverage --copt=-runtime-counter-relocation
+coverage --test_env=LLVM_PROFILE_CONTINUOUS_MODE=1
 coverage --copt=-fprofile-update=atomic
 # The filter chooses what is reported, not what has counters.
 coverage --per_file_copt=external/.*@-fno-profile-instr-generate,-fno-coverage-mapping

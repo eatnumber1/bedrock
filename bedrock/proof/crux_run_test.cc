@@ -93,14 +93,25 @@ TEST(RunCruxTest, ASignalIsAStatusOf128AndMore) {
   ASSERT_OK_AND_ASSIGN(CruxOutput killed, RunCrux(RunOf("kill -SEGV $$")));
   EXPECT_EQ(killed.status, 139);
   for (std::string_view script :
-       {"echo said; exec sleep infinity",
-        "trap '' TERM; echo said; while true; do sleep 1; done"}) {
+       {"echo said; while true; do :; done",
+        "trap '' TERM; echo said; while true; do :; done",
+        "echo said; exec 2>/dev/null; "
+        "sh -c 'while true; do :; done'; exit $?"}) {
     CruxRun endless = RunOf(script);
     endless.limit = absl::Seconds(1);
     ASSERT_OK_AND_ASSIGN(CruxOutput limited, RunCrux(endless));
     EXPECT_EQ(limited.status, 137);
     EXPECT_EQ(limited.text, "said\nexit 137\n");
   }
+}
+
+TEST(RunCruxTest, TimeAsleepDoesNotCountAgainstTheLimit) {
+  // The sleep crosses the old wall limit with almost no CPU time.
+  CruxRun run = RunOf("sleep 2; echo awake");
+  run.limit = absl::Seconds(1);
+  ASSERT_OK_AND_ASSIGN(CruxOutput output, RunCrux(run));
+  EXPECT_EQ(output.status, 0);
+  EXPECT_EQ(output.text, "awake\nexit 0\n");
 }
 
 // As when crux-llvm dies while Z3 solves.
@@ -268,13 +279,26 @@ TEST(RunCruxTest, ATryWithoutAVerdictAnswersNothing) {
 }
 
 TEST(RunCruxTest, TheLimitIsThatOfBothTries) {
-  CruxRun endless =
-      TwoTries("echo first; exec sleep infinity",
-               "echo second; exec sleep infinity", absl::Seconds(1));
+  // The second starts a second later and still gets two CPU seconds.
+  CruxRun endless = TwoTries(
+      "echo first; while true; do :; done",
+      absl::StrCat("if [ \"$(ulimit -t)\" != 2 ]; then ", kDisprove,
+                   "; fi; while true; do :; done"),
+      absl::Seconds(1));
   endless.limit = absl::Seconds(2);
   ASSERT_OK_AND_ASSIGN(CruxOutput output, RunCrux(endless));
   EXPECT_EQ(output.text, "first\nexit 137\n");
   EXPECT_EQ(output.status, 137);
+}
+
+TEST(RunCruxTest, RefusesAnInvalidCpuLimit) {
+  for (absl::Duration limit : {-absl::Seconds(1), absl::InfiniteDuration()}) {
+    CruxRun run = RunOf("true");
+    run.limit = limit;
+    EXPECT_THAT(
+        RunCrux(run),
+        ::absl_testing::StatusIs(absl::StatusCode::kInvalidArgument));
+  }
 }
 
 // Each try has a place to build of its own.

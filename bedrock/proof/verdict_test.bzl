@@ -116,6 +116,7 @@ def _planted(name, run, mode):
         data = [_DIS, _AS, _SEEDED_Z3, ":%s_module.bc" % run] +
                [label.replace(":bin/", ":") for label in [_DIS, _AS]] +
                list(crux["srcs"]) + list(crux["tools"]),
+        exec_properties = crux.get("exec_properties", {}),
         # Only //tools/own_mistakes runs it.
         tags = ["manual"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,

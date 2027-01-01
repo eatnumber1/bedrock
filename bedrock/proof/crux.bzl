@@ -7,6 +7,7 @@ into the module crux-llvm reads (crux_module.h), and `crux_run` runs the tool on
 it (crux_run.h). The verdict is read, and judged, by verdict_main.cc.
 """
 
+load("//tools:remote_cpus.bzl", "remote_cpus")
 load("//tools:run_program.bzl", "run_program")
 
 CRUX = str(Label("@crux_llvm//:crux-llvm-0.12-ubuntu-24.04-X64"))
@@ -184,6 +185,8 @@ def crux_run(
     seconds for each. `tags` are the action's.
 
     `entry` is the symbol of the function that crux runs, for main.
+
+    `limit` is CPU seconds per process of each try.
     """
     if config:
         _check_heap_canaries(name, config)
@@ -221,6 +224,9 @@ def crux_run(
             "--no-compile",
         ] + flags + [_path(module)],
         program = _tool("@proof_runner//bedrock/proof:crux_run"),
+        # Either try can spend a core on the solver. A dcfs setattr_size try
+        # used 1.96 GB alone, so leave room for two tries and their processes.
+        exec_properties = remote_cpus(2, 5000),
         tags = tags,
         target_compatible_with = TARGETS,
         tools = [

@@ -78,7 +78,6 @@ struct Try {
   Environment environment;
   // Where it builds.
   std::string scratch;
-  absl::Duration limit;
 };
 
 // `path` from any directory: crux-llvm starts its programs elsewhere.
@@ -132,17 +131,14 @@ absl::StatusOr<Try> TryWith(const CruxRun &run, const SecondTry &second,
       WriteStringToFile(absl::StrCat(scratch, "/crux_run_z3_option"),
                         absl::StrCat(option, "\n")));
   return Try{.environment = std::move(environment),
-             .scratch = std::move(scratch),
-             .limit = run.limit};
+             .scratch = std::move(scratch)};
 }
 
 // The only try of a run without a second.
 absl::StatusOr<Try> OnlyTry(const CruxRun &run) {
   ASSIGN_OR_RETURN(Environment environment,
                    EnvironmentOf(run.programs, run.scratch));
-  return Try{.environment = std::move(environment),
-             .scratch = run.scratch,
-             .limit = run.limit};
+  return Try{.environment = std::move(environment), .scratch = run.scratch};
 }
 
 // The text and the status of a try. `stop`: ProgramSetting::forwarded_signals.
@@ -156,10 +152,13 @@ absl::StatusOr<CruxOutput> RunTry(const CruxRun &run, const Try &one,
   RETURN_IF_ERROR(WriteStringToFile(errors_path, ""));
   ASSIGN_OR_RETURN(FileDescriptor errors,
                    syscalls::open(errors_path, O_WRONLY | O_APPEND));
+  // The kernel charges CPU in whole seconds, separately to Crux and Z3.
+  rlim_t limit = static_cast<rlim_t>(absl::ToInt64Seconds(
+      absl::Ceil(run.limit, absl::Seconds(1))));
   ASSIGN_OR_RETURN(ProgramRun ended,
                    RunProgram(run.argv.front(), run.argv, Capture::kStdout,
                               {.environment = one.environment,
-                               .limit = one.limit,
+                               .cpu_limit = limit,
                                .error_output = &errors,
                                .forwarded_signals = stop}));
   CruxOutput output = {.text = std::move(ended.output),
@@ -261,7 +260,6 @@ absl::Status RunTries(const CruxRun &run, const SecondTry &second,
   ASSIGN_OR_RETURN(Try second_try,
                    TryWith(run, second, absl::StrCat(run.scratch, ".second"),
                            kSecondOption));
-  second_try.limit -= second.after;
   ASSIGN_OR_RETURN(Thread first, Thread::Start({.name = "first try"}, [&] {
                      tries.SetFirst(RunTry(run, first_try, &stop));
                    }));
@@ -273,7 +271,7 @@ absl::Status RunTries(const CruxRun &run, const SecondTry &second,
   if (!beside.ok()) tries.SetSecond(beside.status());
   if (!tries.AwaitAnswer()) return absl::OkStatus();
   // One has ended, so the other alone reads the signal, and its group is killed
-  // when it ends by it (ProgramSetting::limit).
+  // when it ends by it (ProgramSetting::cpu_limit).
   return syscalls::kill(syscalls::getpid(), SIGUSR1);
 }
 
@@ -329,6 +327,10 @@ absl::StatusOr<CruxRun> CruxRunOf(std::span<const std::string> args) {
 }
 
 absl::StatusOr<CruxOutput> RunCrux(const CruxRun &run) {
+  if (run.limit < absl::ZeroDuration() || run.limit == absl::InfiniteDuration()) {
+    return InvalidArgumentErrorBuilder()
+           << "--limit must be finite and nonnegative";
+  }
   ASSIGN_OR_RETURN(absl::Duration start, Uptime());
   Tries tries;
   if (run.second.has_value()) {

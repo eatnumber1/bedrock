@@ -2,6 +2,7 @@
 #ifndef BEDROCK_SUBPROCESS_H_
 #define BEDROCK_SUBPROCESS_H_
 
+#include <sys/resource.h>
 #include <sys/types.h>
 
 #include <optional>
@@ -83,6 +84,11 @@ struct ProgramSetting {
   // nothing the child started and left in its group stays. The input and the
   // captured output end with the child, as with output_ends_with_child.
   std::optional<absl::Duration> limit = std::nullopt;
+  // Hard CPU limit in seconds (RLIMIT_CPU), applied to the child and
+  // inherited by its descendants. Each process is charged its own user and
+  // system CPU time. The child leads a session and the group is cleaned up
+  // at its exit, as with `limit`.
+  std::optional<rlim_t> cpu_limit = std::nullopt;
   // The file that the child's standard error goes to, whatever `capture` says.
   // Null: it goes where `capture` says.
   const FileDescriptor *absl_nullable error_output = nullptr;
