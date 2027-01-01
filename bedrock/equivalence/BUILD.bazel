@@ -12,6 +12,7 @@ load(
     "mutants_test",
     "program_text",
     "property_canary_test",
+    "property_plants",
     "property_test",
     "who_stores_test",
 )
@@ -1223,6 +1224,133 @@ property_canary_test(
     program = ":property_text.ll",
     spec = "samples/property_wrong.txt",
 )
+
+# Rights that exist once, each claim with its mistakes.
+RIGHTS_DEPS = [
+    ":object",
+    "@absl//absl/base:nullability",
+]
+
+cc_library(
+    name = "samples_rights",
+    srcs = ["proof_only/rights.cc"],
+    tags = NOT_BUILT_NATIVELY,
+    deps = RIGHTS_DEPS,
+)
+
+program_text(
+    name = "rights_text",
+    dep = ":samples_rights",
+)
+
+property_test(
+    name = "sent_or_put_test",
+    program = ":rights_text.ll",
+    spec = "proof_only/rights.txt",
+    todo = "proof_only/rights_todo.txt",
+)
+
+_USED_TWICE = "block_put uses the right put of its parameter 0"
+
+_PUT = "if (error != 0) block_put(block);"
+
+[
+    property_plants(
+        name = claim,
+        claim = claim,
+        plants = [
+            planted(
+                name = plant,
+                src = "proof_only/rights.cc",
+                check = check,
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in plants
+        ],
+        source = "proof_only/rights.cc",
+        spec = "proof_only/rights.txt",
+        deps = RIGHTS_DEPS,
+    )
+    for claim, plants in [
+        (
+            "IsSentOrPutOnce",
+            [
+                (
+                    "put_though_sent",
+                    _USED_TWICE,
+                    _PUT,
+                    "static_cast<void>(error); block_put(block);",
+                ),
+                (
+                    "put_if_sent",
+                    _USED_TWICE,
+                    _PUT,
+                    "if (error == 0) block_put(block);",
+                ),
+                (
+                    "put_twice",
+                    _USED_TWICE,
+                    _PUT,
+                    _PUT + " " + _PUT,
+                ),
+                (
+                    "forgotten",
+                    "the right put of block_send",
+                    _PUT,
+                    "static_cast<void>(error);",
+                ),
+                # By other ways in which an address that was sent comes back.
+                (
+                    "put_by_its_first_member",
+                    _USED_TWICE,
+                    _PUT,
+                    _PUT + " else block_put(reinterpret_cast<Block *>(&block->size));",
+                ),
+                (
+                    "put_by_where_it_is",
+                    _USED_TWICE,
+                    _PUT,
+                    _PUT + " Block **place = &block; if (error == 0) block_put(*place);",
+                ),
+                (
+                    "put_as_another_type",
+                    _USED_TWICE,
+                    _PUT,
+                    _PUT + " void *any = block; if (error == 0) block_put(static_cast<Block *>(any));",
+                ),
+            ],
+        ),
+        (
+            "IsSentOrPutOnceAfterAnyTries",
+            [
+                (
+                    "sent_again",
+                    "IsHeld does not hold",
+                    "if (SendOnce(block) == 0) return;",
+                    "SendOnce(block);",
+                ),
+                (
+                    "not_put_in_the_end",
+                    "the right put of",
+                    "  }\n  block_put(block);",
+                    "  }",
+                ),
+            ],
+        ),
+        (
+            "IsTakenFromTheCaller",
+            [
+                (
+                    "not_taken",
+                    "the right put of IsTakenFromTheCaller begins",
+                    "{\n  SendOrPut(block, most);",
+                    "{\n  if (most != 0) SendOrPut(block, most);",
+                ),
+            ],
+        ),
+    ]
+]
 
 cc_binary(
     name = "equivalence_main",
