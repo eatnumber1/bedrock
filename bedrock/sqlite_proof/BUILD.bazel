@@ -469,4 +469,114 @@ test_suite(
     visibility = ["//bedrock/proof:__pkg__"],
 )
 
+_INDEX_LOCKS_H = "//bedrock:sqlite_index_locks.h"
+
+# The proof, its test, what has to happen sometimes, and the mistakes: name,
+# check that finds it, old text, new text.
+INDEX_LOCKS_PROOFS = [
+    (
+        "index_lock",
+        "LockTakesWhatIsAskedOrNothing",
+        [
+            "in_the_way && request.shared",
+            "!in_the_way && request.shared && state.others != 0",
+            "!in_the_way && !request.shared",
+        ],
+        [
+            (
+                "writer_ignores_readers",
+                "code == in_the_way ? SQLITE_BUSY : SQLITE_OK",
+                ": others;",
+                ": others & kWriter;",
+            ),
+            (
+                "one_too_many_shares",
+                "code == in_the_way ? SQLITE_BUSY : SQLITE_OK",
+                "shared ? next & kWriter",
+                "shared ? others & kWriter",
+            ),
+            (
+                "forgets_what_it_has",
+                "state.IsKept()",
+                "held.part_ - own + wanted",
+                "wanted",
+            ),
+        ],
+    ),
+    (
+        "index_unlock",
+        "UnlockNeverFails",
+        [
+            "state.Now() != state.own",
+            "state.Now() == state.own",
+        ],
+        [(
+            "gives_back_what_it_lacks",
+            "state.IsKept()",
+            "word_.fetch_sub(own,",
+            "word_.fetch_and(~locks,",
+        )],
+    ),
+    (
+        "index_unlock_all",
+        "UnlockAllLeavesWhatTheOthersHave",
+        ["state.own != 0 && state.others != 0"],
+        [(
+            "leaves_the_last",
+            "state.Now() == 0",
+            "GiveBack(held, ~uint64_t{0})",
+            "GiveBack(held, ~uint64_t{0} >> 8)",
+        )],
+    ),
+    (
+        "index_barrier",
+        "BarrierChangesNoLock",
+        ["state.own != 0 && state.others != 0"],
+        [(
+            "adds_one",
+            "state.IsKept()",
+            "fetch_add(0,",
+            "fetch_add(1,",
+        )],
+    ),
+]
+
+[
+    proof(
+        name = name,
+        plants = [
+            planted(
+                name = plant,
+                src = _INDEX_LOCKS_H,
+                check = check,
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in plants
+        ],
+        sometimes = sometimes,
+        source = "index_locks_proof_test.cc",
+        test = "SqliteIndexLocksTest." + test,
+        deps = [
+            "//bedrock:sqlite_index_locks",
+            "@sqlite//:sqlite3",
+        ],
+    )
+    for name, test, sometimes, plants in INDEX_LOCKS_PROOFS
+]
+
+cc_test(
+    name = "index_locks_proof_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["index_locks_proof_test.cc"],
+    deps = [
+        "//bedrock:sqlite_index_locks",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@googletest//:gtest_main",
+        "@sqlite//:sqlite3",
+    ] + [":" + name + "_named" for name, _, _, _ in INDEX_LOCKS_PROOFS],
+)
+
 style_findings_here()
