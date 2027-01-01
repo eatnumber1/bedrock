@@ -18,6 +18,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::Pair;
 
 TEST(UseStandInsTest, EachUseIsOfTheStandIn) {
   constexpr std::string_view kModule = R"(%n = type { ptr, ptr }
@@ -56,6 +57,13 @@ define i32 @g(i32 %0) personality ptr @"other f" {
 )"));
 }
 
+TEST(StandInsInTest, EachHasItsSymbolWithoutQuotes) {
+  EXPECT_THAT(
+      StandInsIn("@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n "
+                 "{ ptr @_Z1fi, ptr @\"other f\" }\n"),
+      IsOkAndHolds(ElementsAre(Pair("_Z1fi", "other f"))));
+}
+
 TEST(UseStandInsTest, OneOfWhatNothingUsesIsForAProofThatDoesNotNameIt) {
   constexpr std::string_view kModule =
       "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n "
@@ -76,14 +84,15 @@ TEST(UseStandInsTest, NamesThatItCannotReadAreAnError) {
                        HasSubstr("1 StandInFor, of which 0")));
   EXPECT_THAT(FunctionsWithStandIn(kModule),
               StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(StandInsIn(kModule),
+              StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 TEST(FunctionsWithStandInTest, AreNamedAsTheirSymbols) {
-  EXPECT_THAT(
-      FunctionsWithStandIn(
-          "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n "
-          "{ ptr @_Z1fi, ptr @g }, align 8\n"),
-      IsOkAndHolds(ElementsAre("_Z1fi")));
+  EXPECT_THAT(FunctionsWithStandIn(
+                  "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n "
+                  "{ ptr @_Z1fi, ptr @g }, align 8\n"),
+              IsOkAndHolds(ElementsAre("_Z1fi")));
 }
 
 }  // namespace
