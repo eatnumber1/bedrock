@@ -8,7 +8,7 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 # the call.
 load("//bedrock/proof:log_stubs.bzl", "LOG_STUBS")
 load("//bedrock/proof:proved_test.bzl", "planted", "proof")
-load("//bedrock/proof:rests_on.bzl", "stand_in")
+load("//bedrock/proof:rests_on.bzl", "owed", "rests_on", "stand_in")
 load("//tools:style_checks.bzl", "style_findings_here")
 load(":libc_rewrite.bzl", "libc_rewrite")
 
@@ -18,7 +18,10 @@ cc_library(
     name = "libc_calls",
     srcs = ["libc_calls.cc"],
     hdrs = ["libc_calls.h"],
-    deps = ["@absl//absl/base:nullability"],
+    deps = [
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+    ],
 )
 
 cc_library(
@@ -29,6 +32,7 @@ cc_library(
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
+        "//bedrock/proof:crucible",
         "//bedrock/proof:proved_test",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
@@ -53,12 +57,54 @@ cc_library(
     srcs = ["proof_only/libc_stubs.cc"],
     deps = [
         ":libc_calls",
+        ":libc_guarantees",
         "//bedrock:span_of",
         "//bedrock/proof:crucible",
         "//bedrock/proof:proved_test",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
     ],
+)
+
+# What the C library's calls answer, and stand-ins made of it.
+cc_library(
+    name = "libc_guarantees",
+    hdrs = ["libc_guarantees.h"],
+    deps = [
+        ":libc_calls",
+        "//bedrock:guarantee",
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "libc_stand_ins",
+    srcs = ["proof_only/libc_stand_ins.cc"],
+    deps = [
+        ":libc_guarantees",
+        "//bedrock/proof:guaranteed",
+    ],
+)
+
+LIBC_STAND_IN = stand_in(
+    library = ":libc_stand_ins",
+    parts = {
+        "range": owed("a claim over the kernel's source that a call answers " +
+                      "an error or a number that libc_guarantees.h allows"),
+        "memory": owed("a claim over the kernel's source that a call changes " +
+                       "nothing here but what libc_guarantees.h says"),
+        "errno": owed("a proof of the C library's code, which makes -1 and " +
+                      "errno of the kernel's answer"),
+    },
+)
+
+# A repository that proves a `claim` of it reads here which ones to have.
+rests_on(
+    name = "libc_rests_on",
+    stand_ins = [LIBC_STAND_IN],
+    stubs = [],
+    visibility = ["//visibility:public"],
 )
 
 cc_library(
@@ -172,6 +218,7 @@ OUTCOMES = {
             "!" + OUTCOMES.get(name, "status") + ".ok()",
         ],
         source = "syscalls_proof_test.cc",
+        stand_ins = [LIBC_STAND_IN],
         stubs = [
             ":libc_stubs",
             ":text_stubs",
@@ -266,7 +313,9 @@ OUTCOMES = {
                     "g_libc.closes == 0",
                     "  if (::syncfs(FdAccess::Get(fd)) == -1) {",
                     "  bool failed = ::syncfs(FdAccess::Get(fd)) == -1;\n" +
+                    "  int error = errno;\n" +
                     "  ::close(FdAccess::Get(fd));\n" +
+                    "  errno = error;\n" +
                     "  if (failed) {",
                 ),
                 (
@@ -339,7 +388,7 @@ OUTCOMES = {
                     "    return ErrnoToStatus(rc,",
                     "  int rc = ::pthread_sigmask(how, &set, nullptr);\n" +
                     "  if (rc != 0) {\n" +
-                    "    return ErrnoToStatus(errno,",
+                    "    return ErrnoToStatus(1 + (errno & 1),",
                 ),
             ],
         ),
@@ -650,10 +699,13 @@ proof(
         "asked > 0",
     ],
     source = "poll_timeout_proof_test.cc",
-    stand_ins = [stand_in(
-        library = "//bedrock/poll_proof:poll_timeout_stand_in",
-        proved_by = "//bedrock:poll_timeout_guarantees_test",
-    )],
+    stand_ins = [
+        LIBC_STAND_IN,
+        stand_in(
+            library = "//bedrock/poll_proof:poll_timeout_stand_in",
+            proved_by = "//bedrock:poll_timeout_guarantees_test",
+        ),
+    ],
     stubs = [
         ":libc_stubs",
         ":text_stubs",
@@ -723,6 +775,7 @@ cc_test(
             "!status.ok()",
         ],
         source = "backing_syscalls_proof_test.cc",
+        stand_ins = [LIBC_STAND_IN],
         stubs = [
             ":libc_stubs",
             ":proc_path_stub",

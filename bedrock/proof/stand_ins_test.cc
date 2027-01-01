@@ -39,7 +39,7 @@ define i32 @g(i32 %0) personality ptr @_Z1fi {
   ret i32 %3
 }
 )";
-  EXPECT_THAT(UseStandIns(kModule, /*may_be_unused=*/false),
+  EXPECT_THAT(UseStandIns(kModule, MayBeUnused::kThoseOfTheCLibrary),
               IsOkAndHolds(R"(%n = type { ptr, ptr }
 
 @table = constant [2 x ptr] [ptr @"other f", ptr @_Z1fii]
@@ -79,14 +79,26 @@ TEST(StandInsInTest, AMemberHasOneUnlessItIsVirtual) {
                        HasSubstr("1 StandInFor, of which 0")));
 }
 
+TEST(UseStandInsTest, OneOfTheCLibraryIsUnusedOnlyWhereThatIsAllowed) {
+  constexpr std::string_view kModule =
+      "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n "
+      "{ %a { [1 x ptr] [ptr @fsync] }, ptr @g }\n"
+      "declare i32 @fsync(i32)\n";
+  EXPECT_THAT(UseStandIns(kModule, MayBeUnused::kThoseOfTheCLibrary),
+              IsOkAndHolds("declare i32 @fsync(i32)\n"));
+  EXPECT_THAT(UseStandIns(kModule, MayBeUnused::kNone),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("does not use: @fsync")));
+}
+
 TEST(UseStandInsTest, OneOfWhatNothingUsesIsForAProofThatDoesNotNameIt) {
   constexpr std::string_view kModule =
       "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n "
       "{ %a { [1 x ptr] [ptr @_Z1fi] }, ptr @g }\n"
       "declare i32 @_Z1fi(i32)\n";
-  EXPECT_THAT(UseStandIns(kModule, /*may_be_unused=*/true),
+  EXPECT_THAT(UseStandIns(kModule, MayBeUnused::kAny),
               IsOkAndHolds("declare i32 @_Z1fi(i32)\n"));
-  EXPECT_THAT(UseStandIns(kModule, /*may_be_unused=*/false),
+  EXPECT_THAT(UseStandIns(kModule, MayBeUnused::kThoseOfTheCLibrary),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("does not use: @_Z1fi")));
 }
@@ -94,7 +106,7 @@ TEST(UseStandInsTest, OneOfWhatNothingUsesIsForAProofThatDoesNotNameIt) {
 TEST(UseStandInsTest, NamesThatItCannotReadAreAnError) {
   constexpr std::string_view kModule =
       "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n undef\n";
-  EXPECT_THAT(UseStandIns(kModule, /*may_be_unused=*/true),
+  EXPECT_THAT(UseStandIns(kModule, MayBeUnused::kAny),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("1 StandInFor, of which 0")));
   EXPECT_THAT(FunctionsWithStandIn(kModule),

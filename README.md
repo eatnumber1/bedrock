@@ -435,7 +435,9 @@ a header.
   name, with a reason.
 - In a `proof`, a `StandInFor<&F>` puts any answer that the guarantee of `F`
   allows in its place (`stand_ins`). `NAME_rests_on.txt` lists which of them
-  are proved.
+  are proved. Of a call of the C library it has a line for each part of what
+  the guarantee says: the `claim` over the kernel's source that proves it, the
+  `fact` that a test shows where a proof can't be, or what is `owed`.
 - `errnos = True` gives a status of `//bedrock:status` its codes and its errno.
   A proof that asks an error for its text or payloads is then red. The symbols
   it replaces carry Abseil's version, so in a module that resolves to another

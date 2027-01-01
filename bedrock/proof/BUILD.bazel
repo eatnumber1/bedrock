@@ -20,7 +20,7 @@ load(
     "reached_lines",
 )
 load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "planted", "proof")
-load(":rests_on.bzl", "rests_on", "stand_in")
+load(":rests_on.bzl", "claim", "fact", "owed", "rests_on", "stand_in")
 load(":rests_on_check.bzl", "rests_on_check")
 load(":verdict_test.bzl", "verdict_test")
 
@@ -1079,6 +1079,20 @@ rests_on(
             library = ":crucible",
             trusted = "it is the prover's own",
         ),
+        stand_in(
+            library = ":guaranteed",
+            parts = {
+                "memory": claim(
+                    "getversion_sets_4",
+                    of = "fusewire",
+                ),
+                "range": fact(
+                    ":replaced_names_unit_test",
+                    no_proof = "a driver is not known",
+                ),
+                "errno": owed("the C library's own code"),
+            },
+        ),
     ],
     stubs = [":stubs"],
 )
@@ -1086,6 +1100,11 @@ rests_on(
 rests_on_check(
     name = "rests_on_check",
     expected = [
+        "guaranteed errno: owed: the C library's own code",
+        "guaranteed memory: claim getversion_sets_4 of fusewire, which this " +
+        "build does not see",
+        "guaranteed range: fact //bedrock/proof:replaced_names_unit_test, no " +
+        "proof: a driver is not known",
         "crucible is trusted: it is the prover's own",
         "errno_stubs is proved by //bedrock/proof:replaced_names_unit_test",
         "log_stubs is proved by //bedrock/proof:replaced_names_unit_test",
@@ -1182,6 +1201,7 @@ cc_test(
         "//bedrock:span_of",
         "//bedrock:status",
         "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status:statusor",
         "@googletest//:gtest",

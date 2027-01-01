@@ -3,6 +3,7 @@
 // MakeCruxModule with LLVM's own programs, on modules written here.
 #include <sys/wait.h>
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,7 +32,8 @@ using ::testing::Not;
 
 // The module that MakeCruxModule makes of the bitcode of `text`. Its files are
 // at `name` in the test's directory.
-absl::StatusOr<std::string> Made(std::string_view name, std::string_view text) {
+absl::StatusOr<std::string> Made(std::string_view name, std::string_view text,
+                                 std::span<const Rewrite> rewrites = {}) {
   std::string path = absl::StrCat(testing::TempDir(), "/", name);
   std::string as = TestArgument("llvm_as");
   std::string input = absl::StrCat(path, ".bc");
@@ -44,6 +46,7 @@ absl::StatusOr<std::string> Made(std::string_view name, std::string_view text) {
   std::string output = absl::StrCat(path, ".made.bc");
   RETURN_IF_ERROR(MakeCruxModule({.dis = TestArgument("llvm_dis"),
                                   .as = as,
+                                  .rewrites = rewrites,
                                   .input = input,
                                   .output = output}));
   return ReadFileToString(output);
@@ -137,6 +140,23 @@ TEST(MakeCruxModuleTest, AStandInThatNothingUsesIsRefused) {
   EXPECT_THAT(Made("unused", kModule),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("does not use: @_Z1fi")));
+}
+
+// No proof, none was tried: it is about what LLVM's own programs write. The
+// rewrite is as of a function that takes any arguments, which crux can't read.
+TEST(MakeCruxModuleTest, ARewriteMayNameAFunctionWithAStandIn) {
+  constexpr std::string_view kModule =
+      "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant "
+      "{ { [1 x ptr] }, ptr } "
+      "{ { [1 x ptr] } { [1 x ptr] [ptr @_Z1fi] }, ptr @other }\n"
+      "declare i32 @_Z1fi(i32)\n"
+      "declare i32 @any(...)\n"
+      "define i32 @other(i32 %0) {\n  ret i32 %0\n}\n"
+      "define i32 @caller() {\n  %1 = call i32 (...) @any(i32 1)\n"
+      "  ret i32 %1\n}\n";
+  Rewrite rewrite = {.pattern = R"(call i32 \(\.\.\.\) @any\()",
+                     .replacement = "call i32 @_Z1fi("};
+  EXPECT_THAT(Made("rewritten", kModule, {&rewrite, 1}), IsOk());
 }
 
 // No proof, none tried: it is about what LLVM's own programs write.

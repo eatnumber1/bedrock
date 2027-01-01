@@ -2,8 +2,9 @@
 // The C library's calls that bedrock/syscalls.cc makes, for crux-llvm: each
 // keeps what it was given (libc_calls.h) and answers in any of the ways that it
 // may: -1 and any errno, or what it is for. errno is any number after a call
-// that did not fail, as POSIX has it.
-// include-cleaner attributes sigset_t, struct iovec and SOL_SOCKET to these.
+// that did not fail, as POSIX has it. Those that are given no memory are made
+// of their guarantees (libc_guarantees.h). include-cleaner attributes sigset_t,
+// struct iovec and SOL_SOCKET to these.
 #include <asm-generic/socket.h>
 #include <bits/types/sigset_t.h>
 #include <bits/types/struct_iovec.h>
@@ -32,11 +33,10 @@
 #include "bedrock/proof/proved_test.h"
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls_proof/libc_calls.h"
+#include "bedrock/syscalls_proof/libc_guarantees.h"
 
 namespace bedrock {
 namespace {
-
-constexpr uint32_t kMaxErrno = 4095;  // include/linux/err.h (Linux v6.18)
 
 int g_errno __asm__("proof_errno");
 
@@ -115,17 +115,6 @@ void *absl_nullable NewText(const LibcCall &call) {
 int *absl_nonnull ErrnoLocation() __asm__("__errno_location");
 int *absl_nonnull ErrnoLocation() { return &g_errno; }
 
-int LibcClose(int fd) __asm__("close");
-int LibcClose(int fd) {
-  ++g_libc.closes;
-  g_libc.closed_before = g_libc.closed;
-  g_libc.closed = fd;
-  if (!Either("close fails")) return 0;
-  g_errno = AnyErrno();
-  g_libc.close_error = g_errno;
-  return -1;
-}
-
 ssize_t LibcRead(int fd, void *absl_nullable buffer,
                  size_t count) __asm__("read");
 ssize_t LibcRead(int fd, void *absl_nullable buffer, size_t count) {
@@ -200,10 +189,6 @@ int64_t LibcGetdents64(int fd, void *absl_nullable buffer,
 int64_t LibcGetdents64(int fd, void *absl_nullable buffer, size_t count) {
   return Answer(CallOf(Libc::kGetdents64, fd, buffer, count), count);
 }
-off_t LibcLseek(int fd, off_t offset, int whence) __asm__("lseek64");
-off_t LibcLseek(int fd, off_t offset, int whence) {
-  return Answer(CallOf(Libc::kLseek, fd, offset, whence), kMostLong);
-}
 ssize_t LibcCopyFileRange(int from, const off_t *absl_nonnull at, int to,
                           const off_t *absl_nonnull to_at, size_t count,
                           unsigned int flags) __asm__("copy_file_range");
@@ -250,10 +235,6 @@ ssize_t LibcListxattr(const void *absl_nonnull path, void *absl_nullable list,
   return Answer(CallOf(Libc::kListxattr, Text(path), list, count),
                 MostOfValue(count));
 }
-int LibcFcntl(int fd, int command, int argument) __asm__("proof_fcntl");
-int LibcFcntl(int fd, int command, int argument) {
-  return Number(CallOf(Libc::kFcntl, fd, command, argument));
-}
 int LibcFcntlLock(int fd, int command,
                   struct flock *absl_nonnull lock) __asm__("proof_fcntl_lock");
 int LibcFcntlLock(int fd, int command, struct flock *absl_nonnull lock) {
@@ -284,11 +265,6 @@ int LibcFsopen(const void *absl_nonnull name,
 int LibcFsopen(const void *absl_nonnull name, unsigned int flags) {
   return Number(CallOf(Libc::kFsopen, Text(name), flags));
 }
-int LibcFsmount(int fd, unsigned int flags,
-                unsigned int attributes) __asm__("fsmount");
-int LibcFsmount(int fd, unsigned int flags, unsigned int attributes) {
-  return Number(CallOf(Libc::kFsmount, fd, flags, attributes));
-}
 // The file's name instead of the pattern, of which one byte is looked at.
 int LibcMkostemp(void *absl_nonnull pattern, int flags) __asm__("mkostemp64");
 int LibcMkostemp(void *absl_nonnull pattern, int flags) {
@@ -296,34 +272,15 @@ int LibcMkostemp(void *absl_nonnull pattern, int flags) {
   if (fd != -1) *static_cast<char *>(pattern) = 'd';
   return fd;
 }
-int64_t LibcPidfdOpen(pid_t pid,
-                      unsigned int flags) __asm__("proof_pidfd_open");
-int64_t LibcPidfdOpen(pid_t pid, unsigned int flags) {
-  return Number(CallOf(Libc::kPidfdOpen, pid, flags));
-}
-int64_t LibcPidfdGetfd(int fd, int target,
-                       unsigned int flags) __asm__("proof_pidfd_getfd");
-int64_t LibcPidfdGetfd(int fd, int target, unsigned int flags) {
-  return Number(CallOf(Libc::kPidfdGetfd, fd, target, flags));
-}
 int LibcSignalfd(int fd, const void *absl_nullable mask,
                  int flags) __asm__("signalfd");
 int LibcSignalfd(int fd, const void *absl_nullable mask, int flags) {
   return Number(CallOf(Libc::kSignalfd, fd, mask, flags));
 }
-int LibcInotifyInit1(int flags) __asm__("inotify_init1");
-int LibcInotifyInit1(int flags) {
-  return Number(CallOf(Libc::kInotifyInit1, flags));
-}
 int LibcInotifyAddWatch(int fd, const void *absl_nonnull path,
                         uint32_t mask) __asm__("inotify_add_watch");
 int LibcInotifyAddWatch(int fd, const void *absl_nonnull path, uint32_t mask) {
   return Number(CallOf(Libc::kInotifyAddWatch, fd, Text(path), mask));
-}
-int LibcFanotifyInit(unsigned int flags,
-                     unsigned int event_f_flags) __asm__("fanotify_init");
-int LibcFanotifyInit(unsigned int flags, unsigned int event_f_flags) {
-  return Number(CallOf(Libc::kFanotifyInit, flags, event_f_flags));
 }
 int LibcFanotifyMark(int fd, unsigned int flags, uint64_t mask, int dirfd,
                      const void *absl_nullable path) __asm__("fanotify_mark");
@@ -331,59 +288,14 @@ int LibcFanotifyMark(int fd, unsigned int flags, uint64_t mask, int dirfd,
                      const void *absl_nullable path) {
   return Done(CallOf(Libc::kFanotifyMark, fd, flags, mask, dirfd, Text(path)));
 }
-int LibcEventfd(unsigned int value, int flags) __asm__("eventfd");
-int LibcEventfd(unsigned int value, int flags) {
-  return Number(CallOf(Libc::kEventfd, value, flags));
-}
 int LibcOpenByHandleAt(int fd, const void *absl_nullable handle,
                        int flags) __asm__("open_by_handle_at");
 int LibcOpenByHandleAt(int fd, const void *absl_nullable handle, int flags) {
   return Number(CallOf(Libc::kOpenByHandleAt, fd, handle, flags));
 }
-pid_t LibcSetsid() __asm__("setsid");
-pid_t LibcSetsid() { return Number(CallOf(Libc::kSetsid)); }
-int LibcFsync(int fd) __asm__("fsync");
-int LibcFsync(int fd) { return Done(CallOf(Libc::kFsync, fd)); }
-int LibcFdatasync(int fd) __asm__("fdatasync");
-int LibcFdatasync(int fd) { return Done(CallOf(Libc::kFdatasync, fd)); }
-int LibcSyncfs(int fd) __asm__("syncfs");
-int LibcSyncfs(int fd) { return Done(CallOf(Libc::kSyncfs, fd)); }
-int LibcFchdir(int fd) __asm__("fchdir");
-int LibcFchdir(int fd) { return Done(CallOf(Libc::kFchdir, fd)); }
-int LibcSetns(int fd, int type) __asm__("setns");
-int LibcSetns(int fd, int type) { return Done(CallOf(Libc::kSetns, fd, type)); }
-int LibcUnshare(int flags) __asm__("unshare");
-int LibcUnshare(int flags) { return Done(CallOf(Libc::kUnshare, flags)); }
-int LibcFchmod(int fd, mode_t mode) __asm__("fchmod");
-int LibcFchmod(int fd, mode_t mode) {
-  return Done(CallOf(Libc::kFchmod, fd, mode));
-}
-int LibcFtruncate(int fd, off_t length) __asm__("ftruncate64");
-int LibcFtruncate(int fd, off_t length) {
-  return Done(CallOf(Libc::kFtruncate, fd, length));
-}
 int LibcFutimens(int fd, const void *absl_nullable times) __asm__("futimens");
 int LibcFutimens(int fd, const void *absl_nullable times) {
   return Done(CallOf(Libc::kFutimens, fd, times));
-}
-int LibcSyncFileRange(int fd, int64_t offset, int64_t bytes,
-                      unsigned int flags) __asm__("sync_file_range");
-int LibcSyncFileRange(int fd, int64_t offset, int64_t bytes,
-                      unsigned int flags) {
-  return Done(CallOf(Libc::kSyncFileRange, fd, offset, bytes, flags));
-}
-int LibcFallocate(int fd, int mode, off_t offset,
-                  off_t length) __asm__("fallocate64");
-int LibcFallocate(int fd, int mode, off_t offset, off_t length) {
-  return Done(CallOf(Libc::kFallocate, fd, mode, offset, length));
-}
-// It returns the error, and errno says nothing of it.
-int LibcPosixFadvise(int fd, off_t offset, off_t length,
-                     int advice) __asm__("posix_fadvise64");
-int LibcPosixFadvise(int fd, off_t offset, off_t length, int advice) {
-  Done(CallOf(Libc::kPosixFadvise, fd, offset, length, advice));
-  g_errno = static_cast<int>(Any32("errno of a call that sets none"));
-  return g_libc.error;
 }
 int LibcFsetxattr(int fd, const void *absl_nonnull name,
                   const void *absl_nullable value, size_t count,
@@ -401,15 +313,8 @@ int LibcFsconfig(int fd, unsigned int command, const void *absl_nullable key,
                  const void *absl_nullable value, int aux) __asm__("fsconfig");
 int LibcFsconfig(int fd, unsigned int command, const void *absl_nullable key,
                  const void *absl_nullable value, int aux) {
-  return Done(CallOf(Libc::kFsconfig, fd, command, Text(key), Text(value), aux));
-}
-int LibcEventfdWrite(int fd, uint64_t value) __asm__("eventfd_write");
-int LibcEventfdWrite(int fd, uint64_t value) {
-  return Done(CallOf(Libc::kEventfdWrite, fd, value));
-}
-int LibcInotifyRmWatch(int fd, int watch) __asm__("inotify_rm_watch");
-int LibcInotifyRmWatch(int fd, int watch) {
-  return Done(CallOf(Libc::kInotifyRmWatch, fd, watch));
+  return Done(
+      CallOf(Libc::kFsconfig, fd, command, Text(key), Text(value), aux));
 }
 int64_t LibcPidfdSendSignal(
     int fd, int signal, const void *absl_nullable info,
@@ -437,32 +342,6 @@ int LibcMincore(void *absl_nullable address, size_t count,
 int LibcMincore(void *absl_nullable address, size_t count,
                 void *absl_nullable pages) {
   return Done(CallOf(Libc::kMincore, address, count, pages));
-}
-int LibcSetresuid(uid_t real, uid_t effective,
-                  uid_t saved) __asm__("setresuid");
-int LibcSetresuid(uid_t real, uid_t effective, uid_t saved) {
-  return Done(CallOf(Libc::kSetresuid, real, effective, saved));
-}
-int LibcSetresgid(gid_t real, gid_t effective,
-                  gid_t saved) __asm__("setresgid");
-int LibcSetresgid(gid_t real, gid_t effective, gid_t saved) {
-  return Done(CallOf(Libc::kSetresgid, real, effective, saved));
-}
-int64_t LibcSetresuidOfThread(uid_t real, uid_t effective,
-                              uid_t saved) __asm__("proof_setresuid");
-int64_t LibcSetresuidOfThread(uid_t real, uid_t effective, uid_t saved) {
-  return Done(CallOf(Libc::kSetresuidOfThread, real, effective, saved));
-}
-int64_t LibcSetresgidOfThread(gid_t real, gid_t effective,
-                              gid_t saved) __asm__("proof_setresgid");
-int64_t LibcSetresgidOfThread(gid_t real, gid_t effective, gid_t saved) {
-  return Done(CallOf(Libc::kSetresgidOfThread, real, effective, saved));
-}
-int LibcPrctl(int option, uint64_t argument, uint64_t third, uint64_t fourth,
-              uint64_t fifth) __asm__("proof_prctl");
-int LibcPrctl(int option, uint64_t argument, uint64_t third, uint64_t fourth,
-              uint64_t fifth) {
-  return Done(CallOf(Libc::kPrctl, option, argument, third, fourth, fifth));
 }
 int LibcChroot(const void *absl_nonnull path) __asm__("chroot");
 int LibcChroot(const void *absl_nonnull path) {
@@ -834,10 +713,6 @@ void *absl_nonnull LibcMmap(void *absl_nullable address, size_t count,
   return std::bit_cast<void *>(
       Answer(CallOf(Libc::kMmap, address, count, protection, flags, fd, offset),
              kMostLong));
-}
-int LibcIoctl(int fd, uint64_t request) __asm__("proof_ioctl");
-int LibcIoctl(int fd, uint64_t request) {
-  return Number(CallOf(Libc::kIoctl, fd, request));
 }
 // What it was asked, and the numbers that the wrappers look at.
 int64_t LibcStatmount(const struct mnt_id_req *absl_nonnull request,

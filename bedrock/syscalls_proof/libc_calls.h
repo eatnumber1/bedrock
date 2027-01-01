@@ -9,7 +9,6 @@
 
 #include <array>
 #include <bit>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -206,6 +205,11 @@ extern const void *absl_nullable g_path_of asm("proof_path_of");
 constexpr uint64_t kProcText = uint64_t{'/'} | uint64_t{'N'} << 8;
 
 extern LibcCalls g_libc __asm__("proof_libc_calls");
+
+// What a stand-in does when it has its answer. `error` is 0 if the call did not
+// fail.
+void KeepCall(const LibcCall &call, int64_t answer, int error);
+void KeepClose(int fd, int error);
 
 }  // namespace bedrock
 
