@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "bedrock/equivalence/guarantees.h"
+
 #include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -19,7 +23,6 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/equivalence/cut.h"
-#include "bedrock/equivalence/guarantees.h"
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/proof/stand_ins.h"
 #include "bedrock/status.h"
@@ -136,6 +139,26 @@ absl::Status IsProven(const std::string &function,
   return absl::OkStatus();
 }
 
+// The lines of ProvenIn below that of the function of `proof`.
+std::string WhatItSays(const ProofOfGuarantee &proof) {
+  absl::btree_set<std::string_view> pairs;
+  for (const ProofOfGuarantee::Claim &claim : proof.claims) {
+    for (std::string_view line : absl::StrSplit(claim.report, '\n')) {
+      if (line.starts_with("pair: ")) pairs.insert(line);
+    }
+  }
+  std::string lines;
+  if (!pairs.empty()) absl::StrAppend(&lines, "  assumes ", pairs.size(), "\n");
+  std::string by = absl::StrCat(" by ", kClaims[0], ": ");
+  for (std::string_view line : absl::StrSplit(proof.claims[0].report, '\n')) {
+    if (!absl::ConsumePrefix(&line, "of: ")) continue;
+    std::pair<std::string_view, std::string_view> of =
+        absl::StrSplit(line, absl::MaxSplits(by, 1));
+    absl::StrAppend(&lines, "  goes into ", of.first, ": ", of.second, "\n");
+  }
+  return lines;
+}
+
 // Each function of a StandInFor in `program`, with its proof.
 absl::StatusOr<std::vector<OfGuarantee>> GuaranteesIn(
     std::string_view program, std::span<const ProofOfGuarantee> proofs) {
@@ -196,7 +219,8 @@ absl::StatusOr<std::string> ProvenIn(std::string_view program,
                    GuaranteesIn(program, proofs));
   std::string report = "same\n";
   for (const OfGuarantee &guarantee : guarantees) {
-    absl::StrAppend(&report, "proven ", guarantee.function, "\n");
+    absl::StrAppend(&report, "proven ", guarantee.function, "\n",
+                    WhatItSays(proofs[guarantee.proof]));
   }
   return report;
 }

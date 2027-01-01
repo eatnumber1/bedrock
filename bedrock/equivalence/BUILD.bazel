@@ -1057,6 +1057,7 @@ cc_binary(
     deps = [
         ":cut",
         ":guarantees",
+        ":private_functions",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock/testonly:files",
