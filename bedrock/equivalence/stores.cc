@@ -78,9 +78,6 @@ bool IsPromised(const Value &argument, std::string_view what) {
 
 // Whether it is C's function that fills memory, or that copies it, and not
 // LLVM's. source: C17, 7.24, and the names of the kernel for the same.
-bool IsFillOfC(std::string_view name) {
-  return name == "memset" || name == "__memset";
-}
 bool IsCopyOfC(std::string_view name) {
   return name == "memcpy" || name == "__memcpy" || name == "memmove" ||
          name == "__memmove";
@@ -602,7 +599,7 @@ class Reader {
   bool ReadMemoryCall(const Instruction &call) {
     const std::string &name = call.callee.name;
     bool is_copy = IsCopy(name) || IsCopyOfC(name);
-    bool is_fill = name.starts_with("llvm.memset.") || IsFillOfC(name);
+    bool is_fill = IsFill(name);
     if (!is_copy && !is_fill) return false;
     const std::vector<Value> &operands = call.operands;
     Origins to = OriginsOf(operands[0]);

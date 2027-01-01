@@ -27,7 +27,7 @@ struct MemberChange {
   // Which 8 bytes of the member, counted in bytes. None: it may be any.
   std::optional<uint64_t> at = {};
   // Of the bits of those 8 bytes, or of any 8 of the member. What is in none of
-  // these is not written.
+  // these is not written. A "clear" may reach only some of them.
   uint64_t zeros = 0;  // are written as 0
   uint64_t ones = 0;
   uint64_t kept = 0;    // are written as the function has read them before
