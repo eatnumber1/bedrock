@@ -298,15 +298,10 @@ assembly_stand_ins(
     constants = ["stand_ins/x86_64_constant.c"],
     proofs = [
         ":test_bit",
-        ":test_constant_bit",
         ":set_bit",
         ":set_bit_alone",
-        ":set_bit_alone_of_number",
-        ":set_bit_of_number",
         ":clear_bit",
         ":clear_bit_alone",
-        ":clear_bit_alone_of_number",
-        ":clear_bit_of_number",
     ],
 )
 
@@ -359,40 +354,18 @@ proof(
         planted(
             name = "memory_changed",
             src = "x86_64_stand_ins_test.cc",
-            check = "Same(ran.after.buffer, ran.before.buffer)",
+            check = "ran.after == ran.before",
             new = "EXPECT_TRUE(outcome == Outcome::kLeft); " +
-                  "memory.buffer.front() = 0;",
+                  "word.front() = 0;",
             old = "EXPECT_TRUE(outcome == Outcome::kLeft);",
         ),
         planted(
             name = "other_bit_of_c",
             src = "x86_64_stand_ins_test.cc",
-            check = "is_set == of_array",
-            new = "static_cast<int64_t>(bit ^ 1));",
-            old = "static_cast<int64_t>(bit));",
+            check = "from_first == from_word",
+            new = ".at(any.first), any.bit ^ 1);",
+            old = ".at(any.first), any.bit);",
         ),
-    ],
-    proves = "assembly test_bit",
-    sometimes = [
-        "is_set == 1",
-        "static_cast<int64_t>(bit) < 0",
-    ],
-    source = "x86_64_stand_ins_test.cc",
-    test = "X8664StandInsTest.TestsABitInARegister",
-    deps = [
-        ":x86_64_stand_ins_code",
-        "//bedrock/machine_code:glibc_code",
-        "//bedrock/machine_code:jump_scene",
-        "//bedrock/machine_code:proof_scene",
-        "//bedrock/machine_code:x86_64",
-        "@absl//absl/base:nullability",
-    ],
-)
-
-proof(
-    name = "test_constant_bit",
-    over = "cpu x86_64",
-    plants = [
         planted(
             name = "other_bit",
             src = "//bedrock/machine_code:x86_64.cc",
@@ -403,30 +376,30 @@ proof(
         ),
     ],
     proves = "assembly test_bit",
-    sometimes = ["is_set == 1"],
+    sometimes = [
+        "is_set == 1",
+        "static_cast<int64_t>(bit) < 0",
+    ],
     source = "x86_64_stand_ins_test.cc",
-    test = "X8664StandInsTest.TestsAConstantBit",
+    test = "X8664StandInsTest.TestsABit",
     deps = [
         ":x86_64_stand_ins_code",
-        "//bedrock/machine_code:glibc_code",
-        "//bedrock/machine_code:jump_scene",
         "//bedrock/machine_code:proof_scene",
         "//bedrock/machine_code:x86_64",
         "@absl//absl/base:nullability",
     ],
 )
 
-# Those that change a bit. Each form on its own, as both of one took crux more
-# than 15 minutes.
+# Those that change a bit.
 [
     proof(
-        name = name + form,
+        name = name,
         over = "cpu x86_64",
         plants = [
             planted(
                 name = "bit_as_it_was",
                 src = "//bedrock/machine_code:x86_64.cc",
-                check = "Same(ran.after.buffer, by_c.buffer)",
+                check = "ran.after == by_c",
                 library = "//bedrock/machine_code:x86_64",
                 new = "Set(word, Width::kWord);",
                 old = "Set(%s, Width::kWord);" % changed,
@@ -434,33 +407,27 @@ proof(
             planted(
                 name = "other_bit_of_c",
                 src = "x86_64_stand_ins_test.cc",
-                check = "Same(ran.after.buffer, of_array.buffer)",
-                new = "static_cast<int64_t>(bit ^ 1));",
-                old = "static_cast<int64_t>(bit));",
+                check = "Same(from_first, from_word)",
+                new = ".at(any.first), any.bit ^ 1);",
+                old = ".at(any.first), any.bit);",
             ),
         ],
         proves = "assembly " + name,
-        sometimes = ["!Same(ran.after.buffer, ran.before.buffer)"],
+        sometimes = ["ran.after != ran.before"],
         source = "x86_64_stand_ins_test.cc",
-        test = "X8664StandInsTest." + test % number,
+        test = "X8664StandInsTest." + test,
         deps = [
             ":x86_64_stand_ins_code",
-            "//bedrock/machine_code:glibc_code",
-            "//bedrock/machine_code:jump_scene",
             "//bedrock/machine_code:proof_scene",
             "//bedrock/machine_code:x86_64",
             "@absl//absl/base:nullability",
         ],
     )
     for name, test, changed in [
-        ("set_bit", "Sets%sBit", "word | bit"),
-        ("set_bit_alone", "Sets%sBitAlone", "word | bit"),
-        ("clear_bit", "Clears%sBit", "word & ~bit"),
-        ("clear_bit_alone", "Clears%sBitAlone", "word & ~bit"),
-    ]
-    for form, number in [
-        ("", "A"),
-        ("_of_number", "AConstant"),
+        ("set_bit", "SetsABit", "word | bit"),
+        ("set_bit_alone", "SetsABitAlone", "word | bit"),
+        ("clear_bit", "ClearsABit", "word & ~bit"),
+        ("clear_bit_alone", "ClearsABitAlone", "word & ~bit"),
     ]
 ]
 
