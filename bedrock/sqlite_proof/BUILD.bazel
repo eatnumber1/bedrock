@@ -495,6 +495,105 @@ cc_test(
     ] + [":" + name + "_named" for name, _, _, _ in PROOFS],
 )
 
+cc_library(
+    name = "log_file",
+    hdrs = ["log_file.h"],
+)
+
+cc_library(
+    name = "log_file_stubs",
+    srcs = ["proof_only/log_file_stubs.cc"],
+    deps = [
+        ":log_file",
+        "//bedrock:backing_syscalls",
+        "//bedrock:fd_raw",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/proof:proved_test",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+proof(
+    name = "every_byte_rewritten",
+    errnos = True,
+    plants = [
+        planted(
+            name = plant,
+            src = "//bedrock:sqlite_rewrite_wal.cc",
+            check = check,
+            library = "//bedrock:sqlite_rewrite_wal",
+            new = new,
+            old = old,
+        )
+        for plant, check, old, new in [
+            (
+                "no_sync",
+                "!status.ok() || g_log_file.missing || g_log_file.synced",
+                "return BackingFsync(*file);",
+                "return absl::OkStatus();",
+            ),
+            (
+                "a_short_write_is_a_whole_one",
+                "!status.ok() || g_log_file.missing || g_log_file.synced",
+                "static_cast<off_t>(written);",
+                "static_cast<off_t>(count + 0 * written);",
+            ),
+            (
+                "at_the_start",
+                "!g_log_file.changed",
+                "bytes.data(), count, offset)",
+                "bytes.data(), count, offset / 2)",
+            ),
+            (
+                "any_open_that_fails",
+                "status.ok() == !g_log_file.failed",
+                "return OkIfErrno(file.status(), ENOENT);",
+                "return absl::OkStatus();",
+            ),
+        ]
+    ],
+    replaced = [
+        "_ZN7bedrock12BackingFsyncERKNS_14FileDescriptorE",
+        "_ZN7bedrock12BackingPreadERKNS_14FileDescriptorEPvml",
+        "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIc" +
+        "NS1_11char_traitsIcEEEEij",
+        "_ZN7bedrock13BackingPwriteERKNS_14FileDescriptorEPKvml",
+    ],
+    sometimes = [
+        "status.ok() && g_log_file.synced && whole",
+        "status.ok() && g_log_file.missing",
+        "!status.ok()",
+    ],
+    source = "rewrite_wal_proof_test.cc",
+    stubs = [":log_file_stubs"],
+    test = "RewriteWalProofTest.OkMeansThatEveryByteIsOnTheDisk",
+    deps = [
+        ":log_file",
+        "//bedrock:sqlite_rewrite_wal",
+        "@absl//absl/status",
+    ],
+)
+
+cc_test(
+    name = "rewrite_wal_proof_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rewrite_wal_proof_test.cc"],
+    deps = [
+        ":every_byte_rewritten_named",
+        ":log_file",
+        "//bedrock:sqlite_rewrite_wal",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@absl//absl/status",
+        "@googletest//:gtest_main",
+    ],
+)
+
 WAL_HEADER = "@sqlite//:sqlite3_wal_header.h"
 
 # Lines of walHdrWrite and walHdrRead. Copy 1 is written first.
