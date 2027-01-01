@@ -59,3 +59,10 @@ requires AddPutsItBehind XHasBool
 requires AddPutsItBehind XIsBefore
 requires AddPutsItBehind XIsBetweenEnds
 requires AddPutsItBehind XIsOther
+set AddKeepsBetween
+set AddKeepsEnds
+set AddKeepsNext
+set AddKeepsOrder
+set AddKeepsPrevious
+set AddLinksIt
+set AddPutsItBehind

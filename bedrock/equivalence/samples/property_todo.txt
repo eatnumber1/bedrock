@@ -5,3 +5,4 @@ alignment largest_is_kept
 memory largest
 memory largest_is_kept
 requires largest_is_kept fits
+set largest_is_kept

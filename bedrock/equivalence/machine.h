@@ -43,6 +43,9 @@ inline constexpr std::string_view kHasObject = "bedrock_has_object";
 // What an assumption about a function outside of the program begins with. The
 // symbol of the function is the rest.
 inline constexpr std::string_view kOutside = "a call outside, of ";
+// What an assumption is called that a byte which is read was set, where the
+// program did not do so: a caller gave it, or a call outside left it.
+inline constexpr std::string_view kSetByOthers = "what others set";
 
 // What a function of a `stand_in` line is made of, by the names that crux has
 // for the same (bedrock/proof/crucible.h). Whatever calls one:
@@ -347,6 +350,12 @@ class Runner {
                                           TermRef size);
   // That `size` bytes at `address` are in a global variable, if it is in one.
   const Term *absl_nullable IsInGlobal(TermRef address, TermRef size);
+  // Whether the bytes there are the program's own: of a variable, of which it is
+  // known what was not set, or of a global one, which begins with all set.
+  bool IsOfTheProgram(TermRef address);
+  // Says so if some of `read`, which was read just now from `target`, is not
+  // what the program wrote, nor of what is its own.
+  void SetByOthers(const Machine &machine, const Target &target, TermRef read);
   // What kHasObject gives of `address` and `size`.
   absl::StatusOr<TermRef> HasObject(const Machine &machine, const Path &path,
                                     TermRef address, TermRef size);
@@ -366,6 +375,9 @@ class Runner {
   // That such a use is defined.
   absl::Status UseAlone(const Machine &machine, Path &path, TermRef address,
                         uint64_t size, bool writes, uint64_t alignment);
+  // That the read of a copy is, and that what it reads is set.
+  absl::Status CopiesFrom(const Machine &machine, Path &path, TermRef from,
+                          TermRef size);
   // The same of a fill, a copy or a move.
   absl::Status CopyAlone(const Machine &machine, Path &path,
                          std::string_view name, TermRef to, TermRef size,

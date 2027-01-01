@@ -414,7 +414,7 @@ TEST_F(CommandsTest, WhatAPropertyAssumesIsInItsFile) {
     return Execute(REPORT_PATH, {"property", In("out"), In("left")});
   };
   constexpr std::string_view kFile =
-      "# shrink-only: lines\n\nmemory std::get(int*)\n";
+      "# shrink-only: lines\n\nmemory std::get(int*)\nset g\n";
   ASSERT_OK_AND_ASSIGN(Outcome done, judge("assumes", kFile));
   EXPECT_EQ(done.code, 0) << done.output;
   // A new assumption, an atomic among them, and a line for none.

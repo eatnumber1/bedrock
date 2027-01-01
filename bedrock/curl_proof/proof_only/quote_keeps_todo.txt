@@ -4,6 +4,7 @@ memory bedrock::(anonymous namespace)::Quoted::Add(char)
 memory bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)
 memory std::basic_string_view<char, std::char_traits<char>>::cend() const
 memory std::span<char, 18446744073709551615ul>::operator[](unsigned long) const
+set KeepsItsContract
 unset_or_null KeepsItsContract
 unset_or_null bedrock::(anonymous namespace)::Quoted::Add(char)
 unset_or_null bedrock::IsSetNumber<unsigned long>(unsigned long)
