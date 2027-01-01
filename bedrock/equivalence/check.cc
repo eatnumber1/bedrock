@@ -477,8 +477,8 @@ class FunctionCheck : public Oracle {
                                                       const Event &event,
                                                       Machine &before,
                                                       Machine &now);
-  // `rights`, by the name of each right that there is.
-  absl::btree_map<std::string, Rights> EachRight(const Rights &rights) const;
+  // Any of each right that there is, by its name.
+  absl::btree_map<std::string, Rights> AnyRights();
   std::span<const RightLine> RightLinesOf(const Event &event) const;
   // Whether the specification lets `event` be called where `machine` is, which
   // has no right any more then that the call uses. If not that is a failure.
@@ -1610,7 +1610,7 @@ absl::Status FunctionCheck::Begin() {
   Machine entered = Runner::Enter(kBefore, before, arguments, memory,
                                   std::move(fields[kBefore]));
   // KeepRights() leaves those that the `requires` lines ask for.
-  entered.rights = EachRight(Rights::Any(terms_));
+  entered.rights = AnyRights();
   runner_.BeginToAsk(path);
   std::vector<Assumed> required;
   if (auto found = program_.spec().required.find(before.name);
@@ -2279,7 +2279,7 @@ absl::Status FunctionCheck::From(const std::string &name) {
               .memory = memory,
               .gone = place.gone,
               .may_have_freed = place.may_have_freed,
-              .rights = EachRight(Rights::Any(terms_))},
+              .rights = AnyRights()},
       Machine{.version = kNow, .frames = place.frames[kNow], .memory = memory}};
   auto write = [&](Machine &machine, const Slot &slot, TermRef value) {
     Frame &frame = machine.frames[slot.frame];
@@ -2683,11 +2683,10 @@ absl::StatusOr<bool> FunctionCheck::IsSameCallee(
   return false;
 }
 
-absl::btree_map<std::string, Rights> FunctionCheck::EachRight(
-    const Rights &rights) const {
+absl::btree_map<std::string, Rights> FunctionCheck::AnyRights() {
   absl::btree_map<std::string, Rights> each;
-  for (const std::string &name : program_.spec().rights) {
-    each.emplace(name, rights);
+  for (const auto &[name, none] : program_.spec().rights) {
+    each.emplace(name, Rights::Any(terms_, none.value));
   }
   return each;
 }
@@ -2736,10 +2735,7 @@ absl::StatusOr<bool> FunctionCheck::UseRights(Machine &machine,
     TermRef address =
         terms_.ZeroExtend(event.arguments[line.parameter], kAddress);
     TermRef has = rights.Has(terms_, address);
-    if (line.or_null) {
-      has = terms_.Either(terms_.Equal(address, terms_.Constant(kAddress, 0)),
-                          has);
-    }
+    if (line.or_none) has = terms_.Either(rights.IsNone(terms_, address), has);
     ASSIGN_OR_RETURN(Answer answer, AnswerTo(path, has));
     if (answer != Answer::kHolds) {
       FailUnproven(Runner::Place(machine),
@@ -2773,9 +2769,8 @@ absl::StatusOr<bool> FunctionCheck::GiveWhere(
   Rights &rights = machine.rights.at(line.right);
   TermRef address =
       terms_.ZeroExtend(event.arguments[line.parameter], kAddress);
-  TermRef is_given = terms_.Both(
-      condition,
-      terms_.Not(terms_.Equal(address, terms_.Constant(kAddress, 0))));
+  TermRef is_given =
+      terms_.Both(condition, terms_.Not(rights.IsNone(terms_, address)));
   TermRef has = rights.Has(terms_, address);
   Answer none_lost = Answer::kHolds;
   if (program_.spec().must_use.contains(line.right)) {
@@ -2842,7 +2837,7 @@ void FunctionCheck::KeepRights(Machine &machine, Path &path) {
     bool is_said = absl::c_any_of(
         said, [&](const AskedRight &one) { return one.right == name; });
     // A claim begins with none but those that its callers say it has.
-    if (!begun_.has_value() && !is_said) rights = Rights();
+    if (!begun_.has_value() && !is_said) rights = Rights(rights.none());
   }
   for (const AskedRight &one : said) {
     if (!program_.spec().must_use.contains(one.right)) continue;
@@ -2885,12 +2880,12 @@ void FunctionCheck::MakeRights(const Event &event,
     if (line.kind != RightLine::Kind::kMakesResult) continue;
     Rights &rights = machine.rights.at(line.right);
     TermRef address = terms_.ZeroExtend(Known(result), kAddress);
-    TermRef is_null = terms_.Equal(address, terms_.Constant(kAddress, 0));
+    TermRef is_none = rights.IsNone(terms_, address);
     // No two are of one address.
     runner_.Assume(
-        path, terms_.Either(is_null, terms_.Not(rights.Has(terms_, address))),
+        path, terms_.Either(is_none, terms_.Not(rights.Has(terms_, address))),
         true);
-    rights.Give(address, terms_.Not(is_null), by);
+    rights.Give(address, terms_.Not(is_none), by);
   }
 }
 
