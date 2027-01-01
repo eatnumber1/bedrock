@@ -358,7 +358,7 @@ TEST_F(CommandsTest, APropertyIsOfOneProgram) {
 constexpr std::string_view kAssumes = R"(
 define i32 @_ZNSt3__13getB3tagEPi(ptr %p) {
 entry:
-  %a = load i32, ptr %p, align 4
+  %a = load i32, ptr %p, align 1
   ret i32 %a
 }
 define i1 @g(ptr %p) {
