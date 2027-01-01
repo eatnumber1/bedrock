@@ -7,6 +7,7 @@ load("//bedrock/proof:proved_test.bzl", "planted", "proof")
 load("//tools:style_checks.bzl", "style_findings_here")
 load(
     ":equivalence.bzl",
+    "assembly_stand_ins",
     "equivalence_test",
     "mutants_test",
     "program_text",
@@ -68,6 +69,16 @@ cc_library(
 )
 
 cc_library(
+    name = "crux_proofs",
+    srcs = ["crux_proofs.cc"],
+    hdrs = ["crux_proofs.h"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
     name = "twins",
     srcs = ["twins.cc"],
     hdrs = ["twins.h"],
@@ -83,6 +94,7 @@ cc_binary(
     srcs = ["text_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
+        ":crux_proofs",
         ":twins",
         "//bedrock:span_of",
         "//bedrock:status",
@@ -103,6 +115,7 @@ cc_library(
     srcs = ["ir.cc"],
     hdrs = ["ir.h"],
     deps = [
+        ":crux_proofs",
         ":twins",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
@@ -225,6 +238,7 @@ cc_library(
     srcs = ["stores.cc"],
     hdrs = ["stores.h"],
     deps = [
+        ":crux_proofs",
         ":intrinsics",
         ":ir",
         ":member_changes",
@@ -276,33 +290,28 @@ cc_library(
     ],
 )
 
-# To link to a program that has such assembly (README.md).
-cc_library(
+# For a program that has such assembly (README.md).
+assembly_stand_ins(
     name = "x86_64_stand_ins",
     srcs = ["stand_ins/x86_64.c"],
-    tags = NOT_BUILT_NATIVELY,
+    hdrs = ["stand_ins/x86_64_code.h"],
+    constants = ["stand_ins/x86_64_constant.c"],
+    proofs = [
+        ":test_bit",
+        ":test_constant_bit",
+    ],
 )
 
+# With nothing that says what is proven, and with it.
 program_text(
     name = "x86_64_stand_ins_text",
     dep = ":x86_64_stand_ins",
 )
 
-# As native code, however the rest is built.
-cc_library(
-    name = "x86_64_stand_ins_code",
-    srcs = [
-        "stand_ins/x86_64.c",
-        "stand_ins/x86_64_constant.c",
-    ],
-    hdrs = ["stand_ins/x86_64_code.h"],
-    copts = [
-        "-O2",
-        "-fomit-frame-pointer",
-        "-fno-profile-instr-generate",
-        "-fno-coverage-mapping",
-        "-fno-sanitize=all",
-    ],
+program_text(
+    name = "proven_stand_ins_text",
+    dep = ":twins_lib",
+    stand_ins = ":x86_64_stand_ins",
 )
 
 cc_test(
@@ -320,6 +329,7 @@ cc_test(
 
 proof(
     name = "test_bit",
+    over = "cpu x86_64",
     plants = [
         planted(
             name = "same_word",
@@ -354,6 +364,7 @@ proof(
             old = "static_cast<int64_t>(bit));",
         ),
     ],
+    proves = "assembly test_bit",
     sometimes = [
         "is_set == 1",
         "static_cast<int64_t>(bit) < 0",
@@ -372,6 +383,7 @@ proof(
 
 proof(
     name = "test_constant_bit",
+    over = "cpu x86_64",
     plants = [
         planted(
             name = "other_bit",
@@ -382,6 +394,7 @@ proof(
             old = "CarryIs(reader_.Byte());",
         ),
     ],
+    proves = "assembly test_bit",
     sometimes = ["is_set == 1"],
     source = "x86_64_stand_ins_test.cc",
     test = "X8664StandInsTest.TestsAConstantBit",
@@ -392,6 +405,25 @@ proof(
         "//bedrock/machine_code:proof_scene",
         "//bedrock/machine_code:x86_64",
         "@absl//absl/base:nullability",
+    ],
+)
+
+cc_test(
+    name = "proven_stand_ins_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["proven_stand_ins_test.cc"],
+    data = [":proven_stand_ins_text.ll"],
+    local_defines = [
+        'PROVEN_PATH=\\"$(rootpath :proven_stand_ins_text.ll)\\"',
+    ],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":crux_proofs",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -518,6 +550,7 @@ cc_library(
     srcs = ["cut.cc"],
     hdrs = ["cut.h"],
     deps = [
+        ":crux_proofs",
         ":spec",
         ":twins",
         "//bedrock:status",
@@ -645,6 +678,7 @@ cc_library(
     hdrs = ["property.h"],
     deps = [
         ":check",
+        ":crux_proofs",
         ":ir",
         ":solver",
         ":spec",

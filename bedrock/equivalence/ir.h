@@ -20,6 +20,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
+#include "bedrock/equivalence/crux_proofs.h"
 #include "bedrock/equivalence/twins.h"
 
 namespace bedrock {
@@ -210,8 +211,9 @@ struct Module {
   // read. What it may define is not known.
   std::string assembly = {};
   // What is called in place of assembly in the functions (stand_ins.h). That it
-  // does the same is left to prove.
+  // does the same is left to prove, unless it is in `crux_proofs`.
   absl::btree_set<std::string> stand_ins = {};
+  CruxProofs crux_proofs = {};
   // Declared so that they may be nowhere: their address is then null.
   absl::btree_set<std::string> weak = {};
   // What is needed and not known, and why, if that is no error.

@@ -543,9 +543,21 @@ TEST_F(CommandsTest, ATextIsWrittenOfWhatCanBeRead) {
   EXPECT_EQ(done.code, 0) << done.output;
   EXPECT_THAT(ReadFileToString(In("text")),
               IsOkAndHolds(HasSubstr("%struct.kept = type")));
+  // And of what is proven of it.
+  ASSERT_THAT(WriteStringToFile(In("proven"), "assembly t over cpu x\n"),
+              IsOk());
+  std::string proven = absl::StrCat("--proven=", In("proven"));
+  ASSERT_OK_AND_ASSIGN(done, Execute(TEXT_PATH, {proven, DIS_PATH, LINKED_PATH,
+                                                 In("text"), LINKED_PATH}));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("text")),
+              IsOkAndHolds(HasSubstr("\n; by crux: assembly t over cpu x\n")));
   ASSERT_OK_AND_ASSIGN(
-      done,
-      Execute(TEXT_PATH, {DIS_PATH, LINKED_PATH, In("text"), In("spec")}));
+      done, Execute(TEXT_PATH, {"--proven=/missing", DIS_PATH, LINKED_PATH,
+                                In("text"), LINKED_PATH}));
+  EXPECT_THAT(done, Fails("/missing"));
+  ASSERT_OK_AND_ASSIGN(done, Execute(TEXT_PATH, {DIS_PATH, LINKED_PATH,
+                                                 In("text"), In("spec")}));
   EXPECT_THAT(done, Fails("spec exited with status 1"));
   ASSERT_OK_AND_ASSIGN(done, Execute(TEXT_PATH, {DIS_PATH, In("spec"),
                                                  In("text"), LINKED_PATH}));
@@ -686,6 +698,8 @@ TEST_F(CommandsTest, TooFewArgumentsAreAnError) {
   ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, {"a"}));
   EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC"));
   ASSERT_OK_AND_ASSIGN(done, Execute(TEXT_PATH, {"dis", "linked", "out"}));
+  EXPECT_THAT(done, Fails("LLVM_DIS LINKED.bc OUT.ll FILE..."));
+  ASSERT_OK_AND_ASSIGN(done, Execute(TEXT_PATH, {}));
   EXPECT_THAT(done, Fails("LLVM_DIS LINKED.bc OUT.ll FILE..."));
   ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same"}));
   EXPECT_THAT(done, Fails("usage: "));

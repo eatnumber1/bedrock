@@ -247,6 +247,11 @@ TEST(CutTest, HasWhatTheLinesAboutItName) {
   EXPECT_THAT(cut.program, HasSubstr("@bedrock_assembly_t("));
   EXPECT_THAT(cut.program, HasSubstr("@bedrock_stand_in_t("));
   EXPECT_EQ(cut.spec, "true Claim\nassembly t\n");
+  constexpr std::string_view kProven =
+      "\n; by crux: assembly s over cpu x\n; by crux: assembly t over cpu x\n";
+  ASSERT_OK_AND_ASSIGN(
+      cut, CutOf(absl::StrCat(Program(), kProven), "true Claim\n", "Claim"));
+  EXPECT_THAT(cut.program, HasSubstr(kProven));
   ASSERT_OK_AND_ASSIGN(
       Cut named, CutOf(kNamed,
                        "true a::Claim\ntrue a::Other\n"
