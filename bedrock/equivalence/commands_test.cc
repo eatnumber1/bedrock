@@ -807,39 +807,70 @@ TEST_F(CommandsTest, WhatAPropertyAssumesIsInItsFile) {
 }
 
 TEST_F(CommandsTest, WhatIsNotProvenOfALibraryIsInItsFile) {
-  ASSERT_THAT(WriteStringToFile(In("list"),
-                                "proven ns::A()\n  by x: values all\n"
-                                "assumes ns::B()\n  its proof assumes 2\n"
-                                "guarantee bedrock::Guarantee<&A>::Allows()\n"
-                                "in part ns::C() in a.cc\nowed ns::D()\n"),
-              IsOk());
-  auto judge = [](std::string_view file) -> absl::StatusOr<Outcome> {
-    RETURN_IF_ERROR(WriteStringToFile(
-        In("left"),
-        absl::StrCat("# shrink-only: lines approval=russ\n", file)));
-    return Execute(REPORT_PATH, {"list", In("list"), In("left")});
+  constexpr std::string_view kReport =
+      "proven ns::A()\n  by x: values all\n"
+      "assumes ns::B()\n  its proof assumes 2\n  body 1\n"
+      "guarantee bedrock::Guarantee<&A>::Allows()\n"
+      "in part ns::C() in a.cc\n  body 2\nowed ns::D()\n  body 3\n"
+      "  claimed by //x:y\n";
+  constexpr std::string_view kMarker = "# shrink-only: body approval=russ\n";
+  constexpr std::string_view kRows =
+      "ns::B() body=1\nns::C() in a.cc body=2\nns::D() body=3\n";
+  std::string right = absl::StrCat(kMarker, "# Why.\n", kRows);
+  // `list` is empty if there is none.
+  auto judge =
+      [&](std::string_view report, std::string_view list,
+          std::vector<std::string> more = {}) -> absl::StatusOr<Outcome> {
+    RETURN_IF_ERROR(WriteStringToFile(In("report"), report));
+    RETURN_IF_ERROR(WriteStringToFile(In("list"), list));
+    more.insert(more.begin(), {In("report"), "//x:y_test",
+                               list.empty() ? In("none") : In("list")});
+    return Execute(PROOF_LIST_PATH, more);
   };
-  constexpr std::string_view kFile = "ns::B()\nns::C() in a.cc\nns::D()\n";
-  ASSERT_OK_AND_ASSIGN(Outcome done, judge(kFile));
+  ASSERT_OK_AND_ASSIGN(Outcome done, judge(kReport, right));
   EXPECT_EQ(done.code, 0) << done.output;
-  ASSERT_OK_AND_ASSIGN(done, judge("ns::C() in a.cc\nns::D()\n"));
-  EXPECT_THAT(done, Fails("\nnot in the file: ns::B()\n"));
-  ASSERT_OK_AND_ASSIGN(done, judge(absl::StrCat(kFile, "ns::A()\n")));
-  EXPECT_THAT(done,
-              Fails("\nproven or gone, delete it from the file: ns::A()\n"));
+  ASSERT_OK_AND_ASSIGN(done, judge("proven ns::A()\n", ""));
+  EXPECT_EQ(done.code, 0) << done.output;
+  for (std::string_view none :
+       {"", "# shrink-only: body approval=russ\n# Why.\n",
+        "# shrink-only: body approval=russ\n# Why."}) {
+    ASSERT_OK_AND_ASSIGN(done, judge(kReport, none));
+    EXPECT_THAT(done, Fails("\nnot in the list: ns::D() body=3\n"));
+  }
+  // Another body, and one that is proven now.
+  std::string old = absl::StrCat(kMarker,
+                                 "# Why.\nns::A() body=0\nns::B() body=1\n"
+                                 "ns::C() in a.cc body=0\nns::D() body=3\n");
+  ASSERT_OK_AND_ASSIGN(done, judge(kReport, old));
+  EXPECT_THAT(done, Fails("\nnot in the list: ns::C() in a.cc body=2\n"
+                          "proven, changed or gone: ns::A() body=0\n"
+                          "proven, changed or gone: ns::C() in a.cc body=0\n"
+                          "fix: write the lines of "));
+  EXPECT_THAT(done, Fails("\n  bazel run //x:y_test -- --write=\"$PWD\"\n"));
   // Nothing would stop a new line of this one.
-  ASSERT_THAT(WriteStringToFile(In("left"), kFile), IsOk());
-  ASSERT_OK_AND_ASSIGN(done,
-                       Execute(REPORT_PATH, {"list", In("list"), In("left")}));
-  EXPECT_THAT(done, Fails("\nthe file has to begin with: # shrink-only: "));
-  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"list", In("list")}));
-  EXPECT_THAT(done, Fails("\nnot in the file: ns::D()\n"));
-  ASSERT_THAT(WriteStringToFile(In("list"), "proven ns::A()\n"), IsOk());
-  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"list", In("list")}));
+  ASSERT_OK_AND_ASSIGN(done, judge(kReport, kRows));
+  EXPECT_THAT(done, Fails(" has to begin with: # shrink-only: body "));
+  ASSERT_OK_AND_ASSIGN(done, judge("same\n", right));
+  EXPECT_THAT(done, Fails("not a line of a list: same"));
+  ASSERT_OK_AND_ASSIGN(done, judge("owed a\nowed b\n  body 1\n", right));
+  EXPECT_THAT(done, Fails("no body of a"));
+  ASSERT_OK_AND_ASSIGN(done, judge("owed a\n  body 1\n  body 2\n", right));
+  EXPECT_THAT(done, Fails("one body too many: 2"));
+  ASSERT_OK_AND_ASSIGN(done, Execute(PROOF_LIST_PATH, {In("report")}));
+  EXPECT_THAT(done, Fails("usage: "));
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(PROOF_LIST_PATH, {In("no report"), "//x:y_test", "list"}));
+  EXPECT_THAT(done, Fails("no report"));
+
+  // The command that it names.
+  ASSERT_THAT(WriteStringToFile(In("list"), old), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("report"), kReport), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      done,
+      Execute(PROOF_LIST_PATH, {In("report"), "//x:y_test", "list",
+                                absl::StrCat("--write=", testing::TempDir())}));
   EXPECT_EQ(done.code, 0) << done.output;
-  ASSERT_THAT(WriteStringToFile(In("list"), "same\n"), IsOk());
-  ASSERT_OK_AND_ASSIGN(done, judge(""));
-  EXPECT_THAT(done, Fails("not a line of a list: same\n"));
+  EXPECT_THAT(ReadFileToString(In("list")), IsOkAndHolds(right));
 }
 
 TEST_F(CommandsTest, ACutIsWrittenAndProven) {

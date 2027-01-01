@@ -172,13 +172,13 @@ def _report_test_impl(ctx):
     program = ctx.actions.declare_file(ctx.label.name)
     ctx.actions.symlink(
         output = program,
-        target_file = ctx.executable._judge,
+        target_file = ctx.executable.judge,
         is_executable = True,
     )
     return [DefaultInfo(
         executable = program,
         runfiles = ctx.runfiles(files = ctx.files.data).merge(
-            ctx.attr._judge[DefaultInfo].default_runfiles,
+            ctx.attr.judge[DefaultInfo].default_runfiles,
         ),
     )]
 
@@ -187,7 +187,7 @@ _report_test = rule(
     test = True,
     attrs = {
         "data": attr.label_list(allow_files = True),
-        "_judge": attr.label(
+        "judge": attr.label(
             default = "//bedrock/equivalence:report_main",
             executable = True,
             cfg = "target",
@@ -406,17 +406,26 @@ def library_proofs(name, functions, reports = [], crux = None):
         target_compatible_with = TARGETS,
     )
 
-def library_proofs_test(name, left = None, **kwargs):
+def library_proofs_test(name, left, **kwargs):
     """Passes if `left` has the functions that library_proofs says aren't proven.
 
-    Without it, if all are.
+    Without that file, if all are. `bazel run` writes it, as the failure says.
     """
     library_proofs(name, **kwargs)
-    _judge(
-        name,
-        "list",
-        ["$(rootpath %s)" % left] if left else [],
-        data = [left] if left else [],
+    _report_test(
+        name = name,
+        size = "small",
+        timeout = "short",
+        args = [
+            "$(rootpath :%s_report.txt)" % name,
+            "//%s:%s" % (native.package_name(), name),
+            "%s/%s" % (native.package_name(), left),
+        ],
+        data = [":%s_report.txt" % name] +
+               native.glob([left], allow_empty = True),
+        judge = _label("//bedrock/equivalence:proof_list_main"),
+        tags = ["slow-build"],
+        target_compatible_with = TARGETS,
     )
 
 def _over_guarantees(name, program, spec, guarantees):

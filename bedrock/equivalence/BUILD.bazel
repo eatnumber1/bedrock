@@ -1467,6 +1467,24 @@ cc_binary(
     ],
 )
 
+cc_binary(
+    name = "proof_list_main",
+    srcs = ["proof_list_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 cc_library(
     name = "samples_before",
     srcs = [
@@ -1808,6 +1826,7 @@ cc_test(
         ":equivalence_main",
         ":guarantees_main",
         ":mutants_main",
+        ":proof_list_main",
         ":report_main",
         ":text_main",
         ":twins_program_bc",
@@ -1824,6 +1843,7 @@ cc_test(
         'LINKED_PATH=\\"$(rootpath :twins_program_bc)\\"',
         'MUTANTS_PATH=\\"$(rootpath :mutants_main)\\"',
         'GUARANTEES_PATH=\\"$(rootpath :guarantees_main)\\"',
+        'PROOF_LIST_PATH=\\"$(rootpath :proof_list_main)\\"',
         'REPORT_PATH=\\"$(rootpath :report_main)\\"',
         'TEXT_PATH=\\"$(rootpath :text_main)\\"',
         'WHO_STORES_PATH=\\"$(rootpath :who_stores_main)\\"',
