@@ -15,6 +15,7 @@ load(
     "facts_variant_tags",
     "kernel_series",
     "kernel_variant_plan",
+    "uml_latest_plan",
 )
 load(
     "//test/qemu:refusals.bzl",
@@ -106,6 +107,26 @@ def _not_on_impl(ctx):
     asserts.equals(env, ["t_latest"], [v["name"] for v in plan])
     other = kernel_variant_plan("//p:u", "u", [], {}, not_on)
     asserts.equals(env, 2, len(other))
+    return unittest.end(env)
+
+def _uml_push_impl(ctx):
+    env = unittest.begin(ctx)
+    push = {"//p:t_uml": {"latest": "why"}, "//p:u": {"latest": "why"}}
+    asserts.equals(
+        env,
+        {
+            "tags": ["e2e", "dcfs-kernel-7-3", "dcfs-kernel-push", "manual"],
+            "plain_only": False,
+        },
+        uml_latest_plan("//p:t_uml", ["e2e"], push),
+    )
+
+    # The entry of the QEMU target is not the UML target's.
+    asserts.equals(
+        env,
+        {"tags": ["dcfs-kernel-7-3", "manual"], "plain_only": True},
+        uml_latest_plan("//p:u_uml", [], push),
+    )
     return unittest.end(env)
 
 def _tables_impl(ctx):
@@ -279,6 +300,7 @@ _push_test = unittest.make(_push_impl)
 _facts_test = unittest.make(_facts_impl)
 _not_on_test = unittest.make(_not_on_impl)
 _tables_test = unittest.make(_tables_impl)
+_uml_push_test = unittest.make(_uml_push_impl)
 
 _TESTS = {
     "plan": _plan_test,
@@ -289,6 +311,7 @@ _TESTS = {
     "facts": _facts_test,
     "not_on": _not_on_test,
     "tables": _tables_test,
+    "uml_push": _uml_push_test,
 }
 
 def kernel_variants_test_suite(name):

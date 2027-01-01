@@ -27,7 +27,7 @@ load(
     "UML_SANITIZED_COVERAGE_COMPATIBLE",
 )
 load("//test/qemu:host_sh.bzl", "host_sh_test")
-load("//test/qemu:kernel_variants.bzl", "KERNEL_TAGS", plan_kernel_series = "kernel_series")
+load("//test/qemu:kernel_variants.bzl", "PUSH", "uml_latest_plan", plan_kernel_series = "kernel_series")
 load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load(
@@ -462,6 +462,12 @@ def uml_test_target(
         **kwargs
     )
     if not kernel_series and not uml_kernel and not kwargs.get("trial"):
+        tables = kwargs.get("tables")
+        twin = uml_latest_plan(
+            "//%s:%s_uml" % (native.package_name(), label_name),
+            tags,
+            tables.push if tables else PUSH,
+        )
         _uml_test_target(
             label_name,
             initramfs,
@@ -469,9 +475,10 @@ def uml_test_target(
             mem,
             asan_mem,
             disks,
-            tags + ["manual", KERNEL_TAGS["latest"]],
+            twin["tags"],
             kernel = "//third_party/linux:uml_latest",
             latest = True,
+            plain_only = twin["plain_only"],
             **kwargs
         )
 
@@ -508,7 +515,8 @@ def _uml_test_target(
         limit = None,
         trial = None,
         kernel = "//third_party/linux:uml_6_18",
-        latest = False):
+        latest = False,
+        plain_only = False):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
     `env` is the environment of the runner on the host: uml_runner reads
@@ -593,6 +601,9 @@ def _uml_test_target(
         limit: the guest's limit in seconds (uml_runner --limit), or None for
             Bazel's.
         trial: the alternate runner request, or None for a regular test.
+        kernel: the UML kernel.
+        latest: whether it is the twin on the newest kernel.
+        plain_only: whether the sanitizer and coverage builds leave it out.
     """
     refusal = expected_skips_refusal(
         "uml_test_target",
@@ -669,7 +680,9 @@ def _uml_test_target(
         target_compatible_with = _uml_compatibility(
             time_travel,
             sanitizers,
-        ) + target_compatible_with + (PLAIN_ONLY_COMPATIBLE if latest else []),
+        ) + target_compatible_with + (
+            PLAIN_ONLY_COMPATIBLE if plain_only else []
+        ),
         tags = [
             "cpu:1",
             "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
