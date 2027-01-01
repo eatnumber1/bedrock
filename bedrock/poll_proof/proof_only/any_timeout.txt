@@ -1,5 +1,5 @@
-# Of any_timeout.cc: PollMilliseconds answers every timeout as it promises, and
-# the promise allows one answer.
+# Of any_timeout.cc: PollMilliseconds answers every timeout as its contract
+# says, and the contract allows one answer.
 # A new `trusted` or `keeps_none` needs a `Grows` line (@bedrock//grows).
 # shrink-only: lines prefix=trusted prefix=keeps_none
 true ANegativeOneKeepsIt

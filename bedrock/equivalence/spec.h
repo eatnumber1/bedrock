@@ -100,8 +100,8 @@ struct Spec {
   absl::btree_map<std::string, absl::btree_set<size_t>> changes_only = {};
   // Of a property: functions of the program that are in the place of others,
   // which do no more than these. They alone may assume (kAssume of machine.h).
-  // Each has the function whose promise it is made of, if that is proven
-  // (promises.h).
+  // Each has the function whose contract it is made of, if that is proven
+  // (contracts.h).
   absl::btree_map<std::string, std::string> stand_ins = {};
   // Those that hold whenever the old version comes to a block, by function and
   // block.
@@ -129,9 +129,9 @@ absl::StatusOr<std::vector<std::vector<std::string>>> SpecLines(
 // without what names a version of a library. Of no C++ function, `symbol`.
 std::string CxxName(std::string_view symbol);
 
-// Who wrote a specification. `stand_in G of F` says that the promise of F is
-// proven, so that line is an error but in one that promises.h has written.
-enum class SpecWriter { kAuthor, kPromises };
+// Who wrote a specification. `stand_in G of F` says that the contract of F is
+// proven, so that line is an error but in one that contracts.h has written.
+enum class SpecWriter { kAuthor, kContracts };
 
 // One line for each thing, as in README.md, "The specification".
 absl::StatusOr<Spec> ParseSpec(std::string_view text,

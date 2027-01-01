@@ -7,7 +7,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
-#include "bedrock/promise.h"
+#include "bedrock/contract.h"
 
 namespace bedrock::syscalls {
 
@@ -21,9 +21,10 @@ absl::StatusOr<int> PollMilliseconds(absl::Duration timeout);
 
 namespace bedrock {
 
-// Proved, and one answer for each timeout: poll_proof/proof_only/any_timeout.cc.
+// Proved, and one answer for each timeout:
+// poll_proof/proof_only/any_timeout.cc.
 template <>
-struct Promise<&syscalls::PollMilliseconds> {
+struct Contract<&syscalls::PollMilliseconds> {
   static bool Allows(absl::Duration timeout,
                      const absl::StatusOr<int> &answer) {
     if (timeout == absl::InfiniteDuration()) {

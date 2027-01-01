@@ -10,7 +10,7 @@
 #include <span>
 #include <string_view>
 
-#include "bedrock/promise.h"
+#include "bedrock/contract.h"
 
 namespace bedrock {
 
@@ -25,7 +25,7 @@ std::optional<size_t> QuoteForCurl(std::string_view text, std::span<char> out);
 
 // Proved by //bedrock/curl_proof:quote. What it wrote is not said.
 template <>
-struct Promise<&QuoteForCurl> {
+struct Contract<&QuoteForCurl> {
   // That both can be what is in memory: no object is larger than PTRDIFF_MAX,
   // and none goes past the end of the addresses.
   static bool Requires(std::string_view text, std::span<char> out) {
