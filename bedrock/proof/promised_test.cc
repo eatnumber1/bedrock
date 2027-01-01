@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // No proof, none tried: it is of what a proof's check refuses, and gtest's run
-// of the same check shows it. //bedrock:poll_timeout_promises_test has the runs of crux.
+// of the same check shows it. //bedrock:poll_timeout_promises_test has the runs
+// of crux.
 #include "bedrock/proof/promised.h"
 
+#include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -14,6 +19,8 @@
 #include "absl/status/statusor.h"
 #include "bedrock/promise.h"
 #include "bedrock/proof/crucible.h"
+#include "bedrock/proof/proved_test.h"
+#include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
@@ -28,9 +35,13 @@ int NumberOf(const absl::StatusOr<int> &value) {
 }
 }  // namespace
 
-// crux's: here a stand-in may give any answer.
+// crux's: here a stand-in may give any answer, and writes one byte for all.
 void CrucibleAssume(uint8_t /*condition*/, const void *absl_nonnull /*file*/,
                     int /*line*/) {}
+constexpr char kAnyByte = '?';
+void CrucibleHavocMemory(void *absl_nonnull memory, size_t length) {
+  std::ranges::fill(SpanOf(static_cast<char *>(memory), length), kAnyByte);
+}
 
 template <>
 struct Promise<&FailsWithErrno> {
@@ -41,6 +52,59 @@ template <>
 struct Promise<&NumberOf> {
   static bool Allows(const absl::StatusOr<int> &value, int answer) {
     return answer == (value.ok() ? *value : 0);
+  }
+};
+
+namespace {
+
+// A buffer, and what a function does to it beside what it says.
+constexpr size_t kSize = 4;
+struct Given {
+  std::array<char, kSize> bytes = {1, 2, 'c', 'd'};
+  size_t written = 2;  // of the first
+  size_t more = 0;     // of the answer
+};
+std::optional<size_t> WritesFirst(Given &given, size_t room) {
+  std::fill_n(given.bytes.begin(), given.written, '\0');
+  if (room == 0) return std::nullopt;
+  return given.written + given.more;
+}
+
+// An answer that a stand-in gives, one that it doesn't, and one that nothing
+// set.
+enum class Said : uint8_t { kGiven, kNotGiven, kNotSet };
+std::optional<Said> Says(Said said) { return said; }
+
+}  // namespace
+
+template <>
+struct AnyOf<Said> {
+  static bool CanMake(Said said) { return said != Said::kNotGiven; }
+  static bool IsSet(Said said) { return said != Said::kNotSet; }
+};
+template <>
+struct Promise<&Says> {
+  static bool Allows(Said said, std::optional<Said> answer) {
+    return answer == said;
+  }
+};
+
+// It writes 2 bytes, and returns how many there were that were not 0.
+template <>
+struct Promise<&WritesFirst> {
+  static bool Requires(const Given &given, size_t room) {
+    return room <= given.bytes.size();
+  }
+  static std::array<Bytes, 1> Changes(Given &given, size_t /*room*/) {
+    return {{{.first = given.bytes.data(), .size = 2}}};
+  }
+  static size_t Before(const Given &given, size_t /*room*/) {
+    return static_cast<size_t>(given.bytes[1]);
+  }
+  static bool Allows(const Given &given, size_t room,
+                     std::optional<size_t> answer, size_t before) {
+    if (room == 0) return !answer.has_value();
+    return answer == before && given.bytes[1] == 0;
   }
 };
 
@@ -86,6 +150,64 @@ TEST(PromisedTest, AnArgumentThatNoProofIsOfIsRefused) {
                 Promised<&NumberOf>::StandIn(ErrnoToStatus(EIO, "to read"));
               }),
               ElementsAre(HasSubstr("are_arguments_of_the_proof")));
+}
+
+using OfFirst = Promised<&WritesFirst>;
+
+// The claims as they are for one call each: that they hold for all is for the
+// proofs of bedrock/equivalence.
+TEST(PromisedTest, AClaimIsFalseWhereThePromiseIsBroken) {
+  Given keeps;
+  EXPECT_TRUE(OfFirst::KeepsItsPromise(keeps, 1));
+  Given none;
+  EXPECT_TRUE(OfFirst::KeepsItsPromise(none, 0));
+  Given answers_more = {.more = 1};
+  EXPECT_FALSE(OfFirst::KeepsItsPromise(answers_more, 1));
+  EXPECT_TRUE(Promised<&NumberOf>::KeepsItsPromise(7));
+  // Nothing is promised of a call that may not be.
+  EXPECT_TRUE(OfFirst::KeepsItsPromise(answers_more, kSize + 1));
+}
+
+TEST(PromisedTest, AnAnswerIsSetAndOneOfTheStandIn) {
+  EXPECT_TRUE(Promised<&Says>::KeepsItsPromise(Said::kGiven));
+  EXPECT_FALSE(Promised<&Says>::KeepsItsPromise(Said::kNotGiven));
+  EXPECT_FALSE(Promised<&Says>::KeepsItsPromise(Said::kNotSet));
+}
+
+TEST(PromisedTest, AnyOptionalMayBeNone) {
+  bool is_none = false;
+  bool is_some = false;
+  RunOnManyValues([&] {
+    bool has = AnyOf<std::optional<size_t>>::Make("value").has_value();
+    (has ? is_some : is_none) = true;
+  });
+  EXPECT_TRUE(is_none && is_some);
+}
+
+TEST(PromisedTest, AClaimIsFalseWhereAnotherByteHasChanged) {
+  for (size_t place = 0; place < kSize; ++place) {
+    auto at = [&](const Given &given) {
+      return std::as_bytes(std::span(given.bytes)).subspan(place).data();
+    };
+    Given keeps;
+    EXPECT_TRUE(OfFirst::ChangesNoMore(keeps, 1, at(keeps)));
+    Given sets;
+    EXPECT_TRUE(OfFirst::SetsWhatItChanges(sets, 1, at(sets)));
+    Given writes_all = {.written = kSize};
+    EXPECT_EQ(OfFirst::ChangesNoMore(writes_all, 1, at(writes_all)), place < 2);
+    Given may_not_be = {.written = kSize};
+    EXPECT_TRUE(OfFirst::ChangesNoMore(may_not_be, kSize + 1, at(may_not_be)));
+    EXPECT_TRUE(
+        OfFirst::SetsWhatItChanges(may_not_be, kSize + 1, at(may_not_be)));
+  }
+}
+
+TEST(PromisedTest, AStandInChangesWhatThePromiseSays) {
+  Given given;
+  EXPECT_THAT(FailuresOf([&] { OfFirst::StandIn(given, 1); }), IsEmpty());
+  EXPECT_THAT(given.bytes, ElementsAre(kAnyByte, kAnyByte, 'c', 'd'));
+  EXPECT_THAT(FailuresOf([&] { OfFirst::StandIn(given, kSize + 1); }),
+              ElementsAre(HasSubstr("may_be_called")));
 }
 
 }  // namespace
