@@ -374,12 +374,48 @@ std::vector<bool> UnsetBytes(Terms &terms, TermRef memory, TermRef variable) {
   return is_unset;
 }
 
+TermRef Runner::BeforeCalls(TermRef memory, TermRef address) {
+  if (!HasProperties()) return memory;
+  const Term *variable = VariableOf(address);
+  const Term *global = terms_.GlobalOf(address);
+  bool is_constant =
+      global != nullptr &&
+      Known(Known(program_.FindAddress(kBefore, global->name))->global)
+          ->is_constant;
+  if (variable == nullptr && !is_constant) return memory;
+  while (true) {
+    if (auto found = left_.find(memory); found != left_.end()) {
+      const auto &[before, changed] = found->second;
+      if (!is_constant &&
+          (!changed.has_value() || changed->contains(Known(variable)))) {
+        return memory;
+      }
+      memory = before;
+    } else if (!memory->arguments.empty() &&
+               terms_.IsElsewhere(address, memory->arguments[1])) {
+      memory = memory->arguments[0];
+    } else {
+      return memory;
+    }
+  }
+}
+
+TermRef Runner::LoadBeforeCalls(TermRef memory, TermRef address, int width) {
+  while (true) {
+    TermRef loaded = terms_.Load(BeforeCalls(memory, address), address, width);
+    if (loaded->op != Op::kLoad) return loaded;
+    memory = loaded->arguments[0];
+    address = loaded->arguments[1];
+    if (BeforeCalls(memory, address) == memory) return loaded;
+  }
+}
+
 // The solver is slow with a load from memory that was written often, at places
 // that no number tells apart. With what the way knows, most writes are
 // elsewhere or give all of it, and each is a small question.
 absl::StatusOr<TermRef> Runner::LoadPast(const Path &path, TermRef memory,
                                          TermRef address, int width) {
-  TermRef loaded = terms_.Load(memory, address, width);
+  TermRef loaded = LoadBeforeCalls(memory, address, width);
   if (!HasProperties()) return loaded;
   auto less = [&](TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND,
                   TermRef b ABSL_ATTRIBUTE_LIFETIME_BOUND) {
@@ -403,7 +439,7 @@ absl::StatusOr<TermRef> Runner::LoadPast(const Path &path, TermRef memory,
                     terms_.Not(less(terms_.Subtract(to, address), size))));
     ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, is_elsewhere));
     if (holds) {
-      loaded = terms_.Load(memory->arguments[0], address, width);
+      loaded = LoadBeforeCalls(memory->arguments[0], address, width);
       continue;
     }
     if (memory->op != Op::kCopy) break;
@@ -417,7 +453,7 @@ absl::StatusOr<TermRef> Runner::LoadPast(const Path &path, TermRef memory,
     TermRef from = memory->arguments[kReadAddress];
     TermRef read = terms_.Add(from, after);
     terms_.Derive(read, from);
-    loaded = terms_.Load(memory->arguments[kReadMemory], read, width);
+    loaded = LoadBeforeCalls(memory->arguments[kReadMemory], read, width);
   }
   return loaded;
 }
@@ -2114,7 +2150,7 @@ absl::Status Runner::FillOrCopy(Machine &machine, Path &path,
       }
     }
   }
-  TermRef from_memory = machine.memory;
+  TermRef from_memory = BeforeCalls(machine.memory, source.address);
   std::vector<TermRef> from_fields = machine.fields;
   if (source.kind == Target::Kind::kTable) {
     from_memory = terms_.Table(source.table);
@@ -2142,7 +2178,7 @@ absl::Status Runner::CopyToVariable(Machine &machine, Path &path,
                                     const Target &target, const Target &source,
                                     TermRef from, TermRef size) {
   RETURN_IF_ERROR(StaysInside(machine, path, target, size, "a copy"));
-  TermRef from_memory = machine.memory;
+  TermRef from_memory = BeforeCalls(machine.memory, source.address);
   if (source.kind == Target::Kind::kMemory) {
     if (machine.version == kBefore && !IsPredicate(machine)) {
       AssumeExtent(path, from, size);

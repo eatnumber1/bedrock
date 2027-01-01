@@ -2421,6 +2421,72 @@ TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
   }
 }
 
+// What a call outside can't change is as before: a constant, and a variable
+// whose address it can't know.
+struct Left {
+  std::string_view name;
+  std::string_view is_read;  // before the call and after it
+  std::string_view failure = {};
+  std::string_view body = "  call void @outside()\n";
+};
+
+class LeftTest : public testing::TestWithParam<Left> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(LeftTest, IsAsBeforeIfItCantChange) {
+  std::string program = absl::StrCat(
+      "@number = external constant i32\n"
+      "@numbers = external constant [4 x i32]\n"
+      "@count = external global i32\n"
+      "declare void @outside()\n"
+      "declare void @takes(ptr)\n"
+      "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+      "define i1 @f(ptr %p, i64 %i) {\nentry:\n"
+      "  %v = alloca i32\n"
+      "  call void @takes(ptr %v)\n"
+      "  call void @llvm.memcpy.p0.p0.i64("
+      "ptr %v, ptr @number, i64 4, i1 false)\n"
+      "  %few = and i64 %i, 3\n"
+      "  %element = getelementptr inbounds i32, ptr @numbers, i64 %few\n"
+      "  %a = load i32, ptr ",
+      GetParam().is_read, "\n", GetParam().body, "  %b = load i32, ptr ",
+      GetParam().is_read, "\n  %c = icmp eq i32 %a, %b\n  ret i1 %c\n}\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(program, "true f\ntrusted takes\nkeeps_none takes"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty()) << GetParam().name;
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, LeftTest,
+    testing::Values(
+        Left{"Constant", "@number"}, Left{"Element", "%element"},
+        Left{"LastElement",
+             "getelementptr inbounds (i32, ptr @numbers, i64 3)"},
+        Left{"AfterTwo", "@number", "",
+             "  call void @outside()\n  call void @outside()\n"},
+        // The program itself may have written to where a constant is.
+        Left{"AfterAStore", "@number", "the results differ",
+             "  call void @outside()\n  store i32 1, ptr %p\n"},
+        Left{"AfterAStoreToAVariable", "@number", "",
+             "  call void @outside()\n  store i32 1, ptr %v\n"},
+        Left{"AfterACopy", "%v", "",
+             "  call void @outside()\n  call void @llvm.memcpy.p0.p0.i64("
+             "ptr %v, ptr @number, i64 4, i1 false)\n"},
+        Left{"Variable", "%v"},
+        Left{"VariableThatIsGiven", "%v", "the results differ",
+             "  call void @takes(ptr %v)\n"},
+        Left{"VariableInMemory", "%v", "the results differ",
+             "  store ptr %v, ptr %p\n  call void @outside()\n"},
+        Left{"VariableWhereAnyIsGiven", "%v", "the results differ",
+             "  %q = load volatile ptr, ptr %p\n"
+             "  call void @takes(ptr %q)\n"},
+        Left{"GlobalVariable", "@count", "the results differ"},
+        Left{"OfACaller", "%p", "the results differ"}));
+
 struct Wrong {
   std::string_view spec;
   std::string_view why;
