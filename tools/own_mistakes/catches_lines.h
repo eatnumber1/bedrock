@@ -3,9 +3,8 @@
 // duplicate, with a mistake that the program did not think of:
 //
 //   Catches: SUITE.CASE in FILE: `OLD` becomes `NEW`; kind: KIND
-//
-// A test of the kernel catches no mistake of ours. Its line names the function
-// that it pins:
+// or `NEW`; hangs; kind: KIND` if it hangs then. A test of the kernel catches
+// no mistake of ours, and names the function that it pins:
 //   Catches: SUITE.CASE pins the kernel's `FILE:FUNCTION` (Linux vVERSION)
 // Either line may go on in indented ones.
 #ifndef BEDROCK_TOOLS_OWN_MISTAKES_CATCHES_LINES_H_
@@ -26,6 +25,8 @@ struct NamedMistake {
   // space in it is one space.
   std::string before = {};
   std::string after = {};
+  // Whether the line says that the test hangs with it.
+  bool hangs = false;
 };
 
 struct KernelFact {

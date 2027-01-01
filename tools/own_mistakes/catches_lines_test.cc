@@ -76,10 +76,24 @@ TEST(ParseKernelFactsTest, ALineOfAnotherFormIsAnError) {
   }
 }
 
+// A hang that nobody expected is never taken for a catch, so the line says it.
+TEST(ParseCatchesLinesTest, OnlyALineThatSaysSoNamesAHang) {
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<NamedMistake> mistakes,
+      ParseCatchesLines("Catches: A.B in a.cc: `x` becomes `y`; hangs; kind:\n"
+                        "  kDropped\n"
+                        "Catches: A.C in a.cc: `x` becomes `y`; kind: none: it "
+                        "hangs\n"));
+  ASSERT_EQ(mistakes.size(), 2U);
+  EXPECT_TRUE(mistakes[0].hangs);
+  EXPECT_FALSE(mistakes[1].hangs);
+}
+
 // Else nobody hears that the program should learn the kind.
 TEST(ParseCatchesLinesTest, RefusesALineThatDoesNotSayTheKind) {
-  for (std::string_view end : {"", "; kind:", "; kind: none", "; kind: none:",
-                               "; kind: none, as it is", "; kind: WHAT"}) {
+  for (std::string_view end :
+       {"", "; kind:", "; kind: none",
+        "; kind: none:", "; kind: none, as it is", "; kind: WHAT", "; hangs"}) {
     EXPECT_THAT(ParseCatchesLines(absl::StrCat(
                     "Catches: A.B in a.cc: `x` becomes `y`", end, "\n")),
                 StatusIs(absl::StatusCode::kInvalidArgument,
