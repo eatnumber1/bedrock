@@ -607,7 +607,7 @@ cc_test(
     ],
 )
 
-# syscalls::poll with any timeout, over the promise of PollMilliseconds.
+# syscalls::poll with any timeout, over the guarantee of PollMilliseconds.
 proof(
     name = "poll_timeout",
     errnos = True,
@@ -616,7 +616,7 @@ proof(
         planted(
             name = "half_the_time",
             src = "//bedrock:syscalls.cc",
-            check = "PollPromise::Allows(timeout, asked)",
+            check = "PollGuarantee::Allows(timeout, asked)",
             library = "//bedrock:syscalls",
             new = "::poll(polled.data(), polled.size(), *timeout_ms / 2)",
             old = "::poll(polled.data(), polled.size(), *timeout_ms)",
@@ -633,7 +633,7 @@ proof(
         planted(
             name = "none_ready_instead_of_an_error",
             src = "//bedrock:syscalls.cc",
-            check = "PollPromise::Allows(timeout, count)",
+            check = "PollGuarantee::Allows(timeout, count)",
             library = "//bedrock:syscalls",
             new = "if (!timeout_ms.ok()) return 0;",
             old = "if (!timeout_ms.ok()) return timeout_ms.status();",
@@ -651,7 +651,7 @@ proof(
     source = "poll_timeout_proof_test.cc",
     stand_ins = [stand_in(
         library = "//bedrock/poll_proof:poll_timeout_stand_in",
-        proved_by = "//bedrock:poll_timeout_promises_test",
+        proved_by = "//bedrock:poll_timeout_guarantees_test",
     )],
     stubs = [
         ":libc_stubs",
@@ -664,7 +664,7 @@ proof(
         "//bedrock:poll_timeout",
         "//bedrock:status",
         "//bedrock:syscalls",
-        "//bedrock/proof:promised",
+        "//bedrock/proof:guaranteed",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@googletest//:gtest",
@@ -683,7 +683,7 @@ cc_test(
         "//bedrock:poll_timeout",
         "//bedrock:status",
         "//bedrock:syscalls",
-        "//bedrock/proof:promised",
+        "//bedrock/proof:guaranteed",
         "//bedrock/proof:proved_test",
         "//bedrock/proof:proved_test_native",
         "@absl//absl/status:statusor",

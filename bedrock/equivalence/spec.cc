@@ -465,8 +465,8 @@ absl::StatusOr<Spec> ReadSpec(std::string_view text,
         words.size() > 2 && words[2] == "of") {
       return InvalidArgumentErrorBuilder()
              << "`" << absl::StrJoin(words, " ")
-             << "` says that a promise is proven, which an author can't; fix: "
-                "name its promise_proof in the `promises` of the rule";
+             << "` says that a guarantee is proven, which an author can't; "
+                "fix: name its guarantee_proof in the `guarantees` of the rule";
     }
     RETURN_IF_ERROR(
         ParseLine(words[0], words[1], Words(words).subspan(2), spec));

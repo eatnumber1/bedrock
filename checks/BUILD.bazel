@@ -77,9 +77,9 @@ cc_library(
         ":comment_text",
         ":confession_comments",
         ":exceptions_lib",
+        ":guarantee_checks",
         ":language_checks",
         ":list_checks",
-        ":promise_checks",
         ":repository_rule_checks",
         ":source_tree",
         ":test_case_checks",
@@ -674,9 +674,9 @@ cc_test(
 )
 
 cc_library(
-    name = "promise_checks",
-    srcs = ["promise_checks.cc"],
-    hdrs = ["promise_checks.h"],
+    name = "guarantee_checks",
+    srcs = ["guarantee_checks.cc"],
+    hdrs = ["guarantee_checks.h"],
     visibility = ["//visibility:public"],
     deps = [
         ":starlark",
@@ -691,13 +691,13 @@ cc_library(
 )
 
 cc_test(
-    name = "promise_checks_test",
+    name = "guarantee_checks_test",
     size = "small",
     timeout = "short",
-    srcs = ["promise_checks_test.cc"],
+    srcs = ["guarantee_checks_test.cc"],
     data = ["//:rules"],
     deps = [
-        ":promise_checks",
+        ":guarantee_checks",
         "//groundrules:refusal_testonly",
         "@absl//absl/strings",
         "@googletest//:gtest",
