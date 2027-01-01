@@ -115,7 +115,7 @@ _report_test = rule(
     },
 )
 
-def _judge(name, kind, names):
+def _judge(name, kind, names, data = []):
     _report_test(
         name = name,
         size = "small",
@@ -123,7 +123,7 @@ def _judge(name, kind, names):
         # Bazel splits what has no quotes at its spaces.
         args = [kind, "$(rootpath :%s_report.txt)" % name] +
                ["'%s'" % named for named in names],
-        data = [":%s_report.txt" % name],
+        data = [":%s_report.txt" % name] + data,
         tags = ["slow-build"],
         target_compatible_with = TARGETS,
     )
@@ -149,7 +149,14 @@ def _cut(name, program, spec, claim):
     )
     return [":%s_cut.ll" % name], ":%s_cut.txt" % name
 
-def _proof(name, programs, spec, only = None, judge = "same", names = []):
+def _proof(
+        name,
+        programs,
+        spec,
+        only = None,
+        judge = "same",
+        names = [],
+        data = []):
     options = ["--only=" + only] if only else []
     if len(programs) == 1:
         programs, spec = _cut(name, programs[0], spec, only)
@@ -163,7 +170,7 @@ def _proof(name, programs, spec, only = None, judge = "same", names = []):
         options,
         1 if only else _THREADS,
     )
-    _judge(name, judge, names)
+    _judge(name, judge, names, data)
 
 def equivalence_test(name, before, now, spec):
     """Passes if the two program_texts are proven to do the same by `spec`.
@@ -172,14 +179,25 @@ def equivalence_test(name, before, now, spec):
     """
     _proof(name, [before, now], spec)
 
-def property_test(name, program, spec, claim = None):
+def property_test(name, program, spec, todo, claim = None):
     """Passes if what `spec` says is always true of a program_text is proven so.
 
     The report is NAME_report.txt. It also has what the proof takes for granted.
     With `claim`, a function of a `true` line, only that one is proven: a test
     for each has their proofs run on several machines.
+
+    `todo` is a file of what is left to prove (README.md, "What is left to
+    prove"): it has the pairs of the report, or the test fails.
     """
-    _proof(name, [program], spec, only = claim)
+    _proof(
+        name,
+        [program],
+        spec,
+        only = claim,
+        judge = "property",
+        names = ["$(rootpath %s)" % todo],
+        data = [todo],
+    )
 
 def property_plants(name, source, spec, claim, plants, deps):
     """Tests that `claim`, a function that a property_test proves, can fail.

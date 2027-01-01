@@ -47,8 +47,11 @@ property_test(
     name = "largest_test",
     program = ":text.ll",
     spec = "largest.txt",
+    todo = "largest_todo.txt",
 )
 ```
+
+`todo` is [what is left to prove](#what-is-left-to-prove).
 
 `samples/property.c` has the program, and `samples/property.txt` says of it:
 
@@ -132,6 +135,35 @@ A proof reads only a cut of the program and its specification: what the claim,
 or all of them, comes to, with numbers that depend on that alone (`cut.h`). So
 a change elsewhere in the library runs no proof again.
 
+## What is left to prove
+
+A report has many `assumed` lines, mostly the same thing at many places. Its
+`pair` lines say the same once for each kind and function, with the function by
+its C++ name:
+
+| Kind | What is taken for granted in the function |
+| --- | --- |
+| `memory` | a use of memory of unknown size |
+| `unset_or_null` | that an argument or a result is set, not null, or what else its type says |
+| `alignment` | what an address is a multiple of |
+| `call` | what a call is declared to do |
+| `pointer` | that a call through a pointer is defined |
+| `product` | a signed product of 64 bits |
+| `atomic` | an atomic operation is a plain one |
+| `other` | anything else, such as of a number of floating point |
+| `trusted`, `keeps_none`, `changes_only` | the line of the specification about it |
+| `field` | the limits of a `field` line, of a member and not a function |
+
+The `todo` file of a `property_test` has these lines, and the test fails unless
+the two are the same: it names a pair that the file lacks, and a line that no
+longer matches, which has to be deleted. No tool writes the file. Its first
+line is `# shrink-only: lines`, so a commit that adds a line needs a `Grows`
+line, which a reviewer judges ([lists that only
+shrink](/docs/rules/process/test-weakening.md)).
+
+A pair says nothing of how often: a second such use in a function that has one
+is no new pair. What a claim `requires` is what it proves, and no pair.
+
 ## What it does
 
 Clang turns both versions into LLVM's intermediate language, and does not
@@ -188,7 +220,8 @@ they have in the `.ll` files. There, two structs with the same types of members
 may have become one, with one of the names.
 
 Any function name, including a predicate, can also use its demangled C++
-spelling. Omit the inline namespaces `lts_YYYYMMDD` and `__1`.
+spelling. Omit the inline namespaces `lts_YYYYMMDD` and `__1`, and ABI tags such
+as `[abi:nqn230108]`.
 Write `absl::Status::Unref(unsigned long)` to select a signature, or
 `absl::StrCat(...)` when only one function matches. An ambiguous name lists
 the matching signatures and symbols. When signatures are identical, use an

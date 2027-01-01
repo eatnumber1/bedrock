@@ -71,9 +71,11 @@ struct Free {
   void operator()(void *absl_nullable memory) const { std::free(memory); }
 };
 
-void StripInlineNamespaces(std::string &name) {
-  static const absl::NoDestructor<RE2> kInline(R"(\b(?:__1|lts_[0-9]{8})::)");
-  RE2::GlobalReplace(&name, *kInline, "");
+// The inline namespaces and the ABI tags.
+void StripVersions(std::string &name) {
+  static const absl::NoDestructor<RE2> kVersions(
+      R"(\b(?:__1|lts_[0-9]{8})::|\[abi:[^\]]+\])");
+  RE2::GlobalReplace(&name, *kVersions, "");
 }
 
 // Drop the result that the demangler writes before a function template.
@@ -115,16 +117,27 @@ bool Matches(std::string_view name, std::string_view signature) {
     return false;
   }
   if (!absl::ConsumePrefix(&signature, name)) return false;
-  static const absl::NoDestructor<RE2> kTags(R"((?:\[abi:[^\]]+\])+)");
   static const absl::NoDestructor<RE2> kTail(
       R"((?: (?:const|volatile|&&|&))*(?: \[clone [^\]]+\]| \(\.[^()]+\))?)");
-  RE2::Consume(&signature, *kTags);
   if (signature.starts_with('<') && !TakeGroup(signature, '<', '>')) {
     return false;
   }
   // A scope after a group is part of another name, even if that scope was
   // made by a function with the requested name.
   return TakeGroup(signature, '(', ')') && RE2::FullMatch(signature, *kTail);
+}
+
+// What `symbol` is in C++, as CxxName says, or nothing if it is none.
+std::optional<std::string> SignatureOf(const std::string &symbol) {
+  if (!symbol.starts_with("_Z")) return std::nullopt;
+  std::unique_ptr<char, Free> text(
+      abi::__cxa_demangle(symbol.c_str(), nullptr, nullptr, nullptr));
+  if (text == nullptr) return std::nullopt;
+  std::string name(text.get());
+  StripVersions(name);
+  // "non-virtual thunk to F()" and its like are not F: they stay whole.
+  if (symbol.starts_with("_ZT")) return name;
+  return std::string(WithoutResult(name));
 }
 
 class Symbols {
@@ -139,7 +152,7 @@ class Symbols {
     }
     std::string plain = name;
     absl::RemoveExtraAsciiWhitespace(&plain);
-    StripInlineNamespaces(plain);
+    StripVersions(plain);
     absl::btree_map<std::string, std::string> matches;
     Find(plain, matches);
     if (matches.empty() && other != nullptr) other->Find(plain, matches);
@@ -170,16 +183,9 @@ class Symbols {
   std::vector<std::pair<std::string, std::string>> ReadNames() const {
     std::vector<std::pair<std::string, std::string>> names;
     for (std::string &symbol : FunctionSymbols(program_)) {
-      if (!symbol.starts_with("_Z")) continue;
-      std::unique_ptr<char, Free> text(
-          abi::__cxa_demangle(symbol.c_str(), nullptr, nullptr, nullptr));
-      if (text == nullptr) continue;
-      std::string name(text.get());
-      StripInlineNamespaces(name);
-      // "non-virtual thunk to F()" and its like are not F: they stay whole.
-      bool is_special = symbol.starts_with("_ZT");
-      names.emplace_back(std::move(symbol), is_special ? std::string_view(name)
-                                                       : WithoutResult(name));
+      std::optional<std::string> name = SignatureOf(symbol);
+      if (!name.has_value()) continue;
+      names.emplace_back(std::move(symbol), *std::move(name));
     }
     return names;
   }
@@ -460,6 +466,10 @@ absl::StatusOr<Spec> ReadSpec(std::string_view text,
 }
 
 }  // namespace
+
+std::string CxxName(std::string_view symbol) {
+  return SignatureOf(std::string(symbol)).value_or(std::string(symbol));
+}
 
 absl::StatusOr<std::vector<std::vector<std::string>>> SpecLines(
     std::string_view text, std::optional<std::string_view> before,

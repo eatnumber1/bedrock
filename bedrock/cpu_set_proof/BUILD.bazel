@@ -25,6 +25,7 @@ property_test(
     name = "any_sets_test",
     program = ":any_sets_text.ll",
     spec = "proof_only/any_sets.txt",
+    todo = "proof_only/any_sets_todo.txt",
 )
 
 [

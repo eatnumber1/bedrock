@@ -29,6 +29,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/types/optional_ref.h"
@@ -391,6 +392,7 @@ class FunctionCheck : public Oracle {
   }
   void TakesForGranted(const Machine &machine, std::string_view what) override {
     report_.granted.insert(absl::StrCat(Runner::Place(machine), ": ", what));
+    report_.granted_in.emplace(what, machine.frames.back().function->name);
   }
   absl::StatusOr<TermRef> Learn(Path &path, size_t field,
                                 TermRef value) override;
@@ -2997,16 +2999,43 @@ bool Report::same() const {
 
 namespace {
 
-// Fails for what is said of a block where no proof ever stops: nothing checked
-// it, and nothing used it.
+// The kind of what MustBe (machine.h) takes for granted, by how it says it.
+std::string_view KindOf(std::string_view what) {
+  if (absl::StrContains(what, " that depends on ")) return "unset_or_null";
+  static constexpr std::array<std::pair<std::string_view, std::string_view>,
+                              12>
+      kKinds = {{{"something ", "unset_or_null"},
+                 {"a reference", "unset_or_null"},
+                 {"a use at a multiple", "alignment"},
+                 {"an assumption of align", "alignment"},
+                 // Before the other calls.
+                 {"a call of a pointer", "pointer"},
+                 {"a call of ", "call"},
+                 {"mul ", "product"},
+                 {"an atomic", "atomic"},
+                 {"a read", "memory"},
+                 {"a write", "memory"},
+                 {"an address", "memory"},
+                 {"a copy", "memory"}}};
+  for (auto [begin, kind] : kKinds) {
+    if (what.starts_with(begin)) return kind;
+  }
+  return "other";
+}
+
 void AddGranted(Report &report) {
   for (const FunctionReport &function : report.functions) {
     for (const std::string &granted : function.granted) {
       report.assumptions.push_back(absl::StrCat(granted, " is defined"));
     }
+    for (const auto &[what, in] : function.granted_in) {
+      report.pairs.insert(absl::StrCat(KindOf(what), " ", CxxName(in)));
+    }
   }
 }
 
+// Fails for what is said of a block where no proof ever stops: nothing checked
+// it, and nothing used it.
 void AddUnused(const Spec &spec, Report &report) {
   absl::btree_set<std::pair<std::string, std::string>> stops;
   for (const FunctionReport &function : report.functions) {

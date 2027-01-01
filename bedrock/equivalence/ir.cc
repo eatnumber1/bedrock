@@ -1359,6 +1359,7 @@ class Parser {
       RETURN_IF_ERROR(ParseAtomic(instruction));
     } else if (word == "fence") {
       instruction.code = Code::kFence;
+      instruction.is_atomic = true;
       RETURN_IF_ERROR(SkipOrdering());
     } else if (word == "getelementptr") {
       instruction.code = Code::kAddress;
@@ -1381,7 +1382,7 @@ class Parser {
 
   absl::Status ParseLoadOrStore(bool is_load, Instruction &instruction) {
     // There is one thread.
-    bool is_atomic = tokens_.TakeIf("atomic");
+    instruction.is_atomic = tokens_.TakeIf("atomic");
     instruction.is_volatile = tokens_.TakeIf("volatile");
     if (is_load) {
       instruction.code = Code::kLoad;
@@ -1392,13 +1393,14 @@ class Parser {
       instruction.type = instruction.operands[0].type;
     }
     RETURN_IF_ERROR(ParseNextOperand(instruction));
-    return is_atomic ? SkipOrdering() : absl::OkStatus();
+    return instruction.is_atomic ? SkipOrdering() : absl::OkStatus();
   }
 
   absl::Status ParseAtomic(Instruction &instruction) {
     static const absl::NoDestructor<absl::btree_set<std::string_view>> kAtomics(
         {"xchg", "add", "sub", "and", "or", "xor"});
     instruction.code = Code::kAtomic;
+    instruction.is_atomic = true;
     instruction.word = std::string(tokens_.Take());
     if (!kAtomics->contains(instruction.word)) {
       return tokens_.Unknown("an atomic operation");
@@ -1411,6 +1413,7 @@ class Parser {
 
   absl::Status ParseExchange(Instruction &instruction) {
     instruction.code = Code::kExchange;
+    instruction.is_atomic = true;
     tokens_.TakeIf("weak");
     RETURN_IF_ERROR(ParseOperand(instruction));
     RETURN_IF_ERROR(ParseNextOperand(instruction));

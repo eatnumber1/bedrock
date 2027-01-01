@@ -33,6 +33,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::AllOf;
 using ::testing::Contains;
+using ::testing::ElementsAreArray;
 using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::Not;
@@ -2094,6 +2095,120 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"true counts_all\ncase count 0 1", "count is followed into"},
         Wrong{"true counts_all\nrequires count below",
               "count is followed into"}));
+
+// What is taken for granted, as pairs of a kind and a function.
+struct Paired {
+  std::string_view name;
+  std::string_view program;
+  std::vector<std::string_view> pairs;
+  std::string_view more = {};  // of the specification
+};
+
+class PairedTest : public testing::TestWithParam<Paired> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PairedTest, IsOfItsKindAndFunction) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("declare void @takes(ptr)\n", GetParam().program),
+                absl::StrCat("true f\n", GetParam().more)));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  EXPECT_THAT(report.pairs, ElementsAreArray(GetParam().pairs));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Pairs, PairedTest,
+    testing::Values(
+        Paired{"AtomicLoad",
+               "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  store i32 1, ptr %v, align 4\n"
+               "  %a = load atomic i32, ptr %v seq_cst, align 4\n"
+               "  ret i1 true\n}\n",
+               {"atomic f"}},
+        Paired{"AtomicStore",
+               "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  store atomic i32 1, ptr %v seq_cst, align 4\n"
+               "  ret i1 true\n}\n",
+               {"atomic f"}},
+        Paired{"AtomicAdd",
+               "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  store i32 1, ptr %v, align 4\n"
+               "  %a = atomicrmw add ptr %v, i32 1 seq_cst, align 4\n"
+               "  ret i1 true\n}\n",
+               {"atomic f"}},
+        Paired{"Exchange",
+               "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  store i32 1, ptr %v, align 4\n"
+               "  %a = cmpxchg ptr %v, i32 1, i32 2 seq_cst seq_cst\n"
+               "  ret i1 true\n}\n",
+               {"atomic f"}},
+        Paired{"Fence",
+               "define i1 @f() {\nentry:\n  fence seq_cst\n  ret i1 true\n}\n",
+               {"atomic f"}},
+        // The innermost function is the one that assumes.
+        Paired{"MemoryOfACaller",
+               "define i32 @g(ptr %p) {\nentry:\n"
+               "  %a = load i32, ptr %p, align 4\n  ret i32 %a\n}\n"
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %a = call i32 @g(ptr %p)\n  ret i1 true\n}\n",
+               {"memory g"}},
+        Paired{"PartsOfAValue",
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %a = load i128, ptr %p, align 16\n  ret i1 true\n}\n",
+               {"alignment f", "memory f"}},
+        Paired{"Promised",
+               "define i1 @g(ptr align 4 %p) {\nentry:\n  ret i1 true\n}\n"
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %a = call i1 @g(ptr align 4 %p)\n  ret i1 true\n}\n",
+               {"unset_or_null f"}},
+        Paired{"Unset",
+               "define i1 @f(i64 %n) {\nentry:\n"
+               "  %x = alloca [4 x i32], align 4\n"
+               "  store i32 1, ptr %x, align 4\n  %some = and i64 %n, 3\n"
+               "  %p = getelementptr i32, ptr %x, i64 %some\n"
+               "  %a = load i32, ptr %p, align 4\n"
+               "  %c = icmp eq i32 %a, 0\n"
+               "  br i1 %c, label %one, label %other\n"
+               "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
+               {"unset_or_null f"}},
+        Paired{"DeclaredOfACall",
+               "define void @g() #0 {\nentry:\n  ret void\n}\n"
+               "define i1 @f() {\nentry:\n  call void @g()\n  ret i1 true\n}\n"
+               "attributes #0 = { memory(read) }\n",
+               {"call f"}},
+        Paired{"ThroughAPointer",
+               "define i1 @f(ptr %g) {\nentry:\n  call void %g()\n"
+               "  ret i1 true\n}\n",
+               {"pointer f"}},
+        Paired{"Product",
+               "define i1 @f(i64 %a, i64 %b) {\nentry:\n"
+               "  %c = mul nsw i64 %a, %b\n  ret i1 true\n}\n",
+               {"product f"}},
+        Paired{"AnotherNumber",
+               "define i1 @f(double %d) {\nentry:\n"
+               "  %a = fptosi double %d to i32\n  ret i1 true\n}\n",
+               {"other f"}},
+        // A C++ name, as a specification may write it.
+        Paired{"NameOfCpp",
+               "define i32 @_ZNSt3__13getB3tagEPi(ptr %p) {\nentry:\n"
+               "  %a = load i32, ptr %p, align 4\n  ret i32 %a\n}\n"
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %a = call i32 @_ZNSt3__13getB3tagEPi(ptr %p)\n"
+               "  ret i1 true\n}\n",
+               {"memory std::get(int*)"}},
+        Paired{"Trusted",
+               "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
+               "define i1 @f() {\nentry:\n  %v = alloca i32\n"
+               "  call void @g(ptr %v)\n  ret i1 true\n}\n",
+               {"changes_only g", "keeps_none g", "trusted g"},
+               "trusted g\nkeeps_none g\nchanges_only g"},
+        Paired{"LimitsOfAMember",
+               "%struct.s = type { i32 }\n"
+               "define i1 @f(ptr %p) {\nentry:\n  ret i1 true\n}\n",
+               {"field struct.s member 0"},
+               "field struct.s 0 range 0 5"}),
+    [](const auto &each) { return std::string(each.param.name); });
 
 }  // namespace
 }  // namespace bedrock

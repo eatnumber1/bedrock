@@ -27,6 +27,7 @@ property_test(
     name = "any_line_test",
     program = ":any_line_text.ll",
     spec = "proof_only/any_line.txt",
+    todo = "proof_only/any_line_todo.txt",
 )
 
 [

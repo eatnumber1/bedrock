@@ -136,6 +136,7 @@ struct Instruction {
   bool is_exact = false;  // or `disjoint`, `nneg`
   bool in_bounds = false;
   bool is_volatile = false;
+  bool is_atomic = false;  // a fence is one, too
   // Of a load or a store: what the address is a multiple of, or 0 for the size.
   uint64_t alignment = 0;
   // Of a load: the least number, and the first one that is too large.

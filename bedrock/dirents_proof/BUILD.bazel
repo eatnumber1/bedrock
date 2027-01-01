@@ -33,6 +33,7 @@ program_text(
         claim = claim,
         program = ":any_listing_text.ll",
         spec = "proof_only/any_listing.txt",
+        todo = "proof_only/%s_todo.txt" % claim,
     )
     for claim in [
         "DotsAreAsRead",

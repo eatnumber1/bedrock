@@ -213,6 +213,11 @@ declare void
                                                 "_ZNK2ns1C1fEv.cold"));
   EXPECT_EQ(ParseSpec("entry \"absl::Fun(int)", kProgram).status().ToString(),
             "INVALID_ARGUMENT: an unclosed quoted name");
+  // An ABI tag names a version of a library, as an inline namespace does.
+  ASSERT_OK_AND_ASSIGN(Spec tagged,
+                       ParseSpec("never \"ns::C::end() const\"",
+                                 "declare void @_ZNK2ns1C3endB3tagEv(ptr)"));
+  EXPECT_THAT(tagged.never, ElementsAre("_ZNK2ns1C3endB3tagEv"));
 
   ASSERT_OK_AND_ASSIGN(
       Spec pair,

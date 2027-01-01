@@ -2249,6 +2249,11 @@ absl::Status Runner::Step(Machine &machine, Path &path,
     frame.registers.insert_or_assign(instruction.result, value);
     return absl::OkStatus();
   };
+  // There is one thread: an atomic is taken for a plain one.
+  if (instruction.is_atomic) {
+    RETURN_IF_ERROR(
+        MustBe(machine, path, "an atomic as a plain one", nullptr));
+  }
   if (instruction.code == Code::kAlloca) {
     return set(Allocate(machine, instruction));
   }
@@ -2284,7 +2289,6 @@ absl::Status Runner::Step(Machine &machine, Path &path,
       instruction.code == Code::kExchange) {
     return Atomic(machine, path, instruction);
   }
-  // There is one thread.
   if (instruction.code == Code::kFence) return absl::OkStatus();
   if (instruction.code == Code::kFreeze) {
     TermRef value = Evaluate(machine, instruction.operands[0]);
