@@ -6,12 +6,13 @@ def _name(label):
     return str(label).removeprefix("@@") if not label.repo_name else str(label)
 
 def stand_in(library, proved_by = None, trusted = None):
-    """What `proof` has in place of functions of ours, made of their promises.
+    """What `proof` has in place of functions of ours, made of their contracts.
 
-    `library` has a StandInFor of each (promised.h), and `proved_by` is the test
-    that proves the same Promise of the real function. Nothing checks that it
-    does: LIBRARY_promises_test (promises.bzl) does so of each. A promise is of
-    the answer alone: that the real function changes nothing else is assumed.
+    `library` has a StandInFor of each (contracted.h), and `proved_by` is the
+    test that proves the same Contract of the real function. Nothing checks that
+    it does: LIBRARY_contracts_test (contracts.bzl) does so of each. A contract
+    is of the answer alone: that the real function changes nothing else is
+    assumed.
     `trusted` is the reason where there is no such proof.
     """
     if bool(proved_by) == bool(trusted):

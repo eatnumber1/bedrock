@@ -2,7 +2,7 @@
 //
 // Writes what a proof comes to (cut.h):
 //   cut_main PROGRAM.ll SPEC OUT.ll OUT.txt [CLAIM]
-// With `--over_promises` first, promises_main wrote SPEC.
+// With `--over_contracts` first, contracts_main wrote SPEC.
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -24,8 +24,8 @@ namespace {
 
 absl::Status Run(std::span<const std::string> arguments) {
   auto writer = bedrock::SpecWriter::kAuthor;
-  if (!arguments.empty() && arguments[0] == "--over_promises") {
-    writer = bedrock::SpecWriter::kPromises;
+  if (!arguments.empty() && arguments[0] == "--over_contracts") {
+    writer = bedrock::SpecWriter::kContracts;
     arguments = arguments.subspan(1);
   }
   // source: the line above that says how to call it.

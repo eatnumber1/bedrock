@@ -237,7 +237,7 @@ void AddStandIns(const Spec &spec, Report &report) {
     if (!function.empty()) {
       report.pairs.insert(absl::StrCat("rests_on ", CxxName(function)));
       report.assumptions.push_back(
-          absl::StrCat("what the proof of the promise of ", function,
+          absl::StrCat("what the proof of the contract of ", function,
                        " takes for granted, and that it returns"));
       continue;
     }
