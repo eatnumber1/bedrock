@@ -642,24 +642,31 @@ TEST_F(FindUnprovenTest, OfACaseThatCatchesOnlyWhatIsNamedThatDecides) {
 
 TEST_F(FindUnprovenTest, SaysThatTheCaseDoesNotCatchWhatIsNamed) {
   Name("S.New");
-  for (const Cases &cases :
-       {Cases{{"S.New", "OK"}, {"S.Old", "OK"}}, Cases{{"S.Old", "FAILED"}}}) {
-    said_.clear();
-    EndWithIt(cases);
-    EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
-    EXPECT_THAT(said_, Contains("S.New does not fail with the mistake that its "
-                                "Catches line names in a/b.cc"));
-  }
+  EndWithIt({{"S.New", "OK"}, {"S.Old", "OK"}});
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_EQ(unproven[0].untrue,
+            "does not fail with the mistake that its Catches line names in "
+            "a/b.cc");
+  EXPECT_THAT(said_, Contains("S.New does not fail with the mistake that its "
+                              "Catches line names in a/b.cc"));
 }
 
-TEST_F(FindUnprovenTest, TriesNoMistakeOfAnotherCaseOrOfOneThatHasItsOwn) {
+// It runs without the mistake, so something kept it from running: nobody can
+// say what it would have done.
+TEST_F(FindUnprovenTest, ACaseThatDidNotRunWithItsNamedMistakeIsNoVerdict) {
+  Name("S.New");
+  EndWithIt({{"S.Old", "FAILED"}});
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("S.New did not run in //a:b_test")));
+  EXPECT_THAT(said_, Not(Contains(HasSubstr("does not fail"))));
+  EXPECT_THAT(ReadFileToString(absl::StrCat(tree_, "/a/b.cc")),
+              ::absl_testing::IsOkAndHolds(kCode));
+}
+
+TEST_F(FindUnprovenTest, TriesNoMistakeOfACaseThatIsNotNew) {
   Name("S.Gone");
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
-  Name("S.New");
-  tools_.ends = [](std::string_view, int run, std::string_view) {
-    return Cases{{"S.New", run == 1 ? "FAILED" : "OK"}, {"S.Old", "OK"}};
-  };
-  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
   // A run of the mistake that is named has none of those that are planted.
   EXPECT_THAT(tools_.commands, Not(Contains(HasSubstr("NUMBERS=,, "))));
 }
@@ -1064,6 +1071,22 @@ TEST_F(KernelFactTest, ACaseThatFailsWithNoMistakeIsStillRefused) {
   EXPECT_TRUE(unproven[0].unseen);
 }
 
+// The line of the kernel says nothing of the other line of the case.
+TEST_F(KernelFactTest, ACaseWithAnUntrueLineIsStillRefused) {
+  Answer("git log",
+         {.output = "a: b\n\nCatches: S.New pins the kernel's\n"
+                    "  `fs/open.c:filp_close` (Linux v6.18)\n"
+                    "Catches: S.New in a/b.cc: `F(bool a)` becomes `F(bool)`; "
+                    "kind: none: x\n"});
+  tools_.ends = [](std::string_view target, int, std::string_view) {
+    if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+    return Cases{{"S.Old", "OK"}, {"S.New", "OK"}};
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].untrue, HasSubstr("does not fail"));
+}
+
 TEST_F(FindUnprovenTest, ACaseThatNoPlantedMistakeSaysAnythingOfIsRefused) {
   // There is no other test, whose cases could have missed what it catches.
   Answer("rdeps(//..., kind('cc_library'", {.output = "//a:b_test\n"});
@@ -1156,6 +1179,87 @@ TEST_F(FindUnprovenTest, AnotherTestOfTheFileMayRunTheCase) {
   EXPECT_THAT(tools_.commands,
               Not(Contains(AllOf(HasSubstr("bazel test "),
                                  HasSubstr("//a:d_test")))));
+}
+
+// The first test does not see the new case and passes with the mistake that is
+// named; the second shows the case to be alone. The line is untrue all the
+// same.
+TEST_F(FindUnprovenTest, AnUntrueLineIsRefusedThoughAnotherTestShowsItAlone) {
+  Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)",
+         {.output = "//a:b_test\n//a:d_test\n"});
+  Answer("tests(//...)", {.output = "//a:b_test\n//a:c_test\n//a:d_test\n"});
+  Answer("kind('source file', deps(//a:d_test, 2))", {.output = "//a:b.cc\n"});
+  ASSERT_THAT(MakeDirectory(absl::StrCat(tree_, "/logs/a/d_test")), IsOk());
+  Name("S.New");
+  tools_.ends = [](std::string_view target, int run, std::string_view code) {
+    if (target == "//a:d_test") {
+      return Cases{{"S.New", run == 1 ? "FAILED" : "OK"}, {"S.Old", "OK"}};
+    }
+    // It fails in the build with the switches alone.
+    bool is_switched = absl::StrContains(code, "IsPlanted_");
+    return Cases{{"S.New", is_switched && run == 0 ? "FAILED" : "OK"},
+                 {"S.Old", "OK"}};
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_EQ(unproven[0].target, "//a:b_test");
+  EXPECT_THAT(unproven[0].untrue, HasSubstr("does not fail"));
+}
+
+TEST_F(FindUnprovenTest, AnUntrueLineOfACaseThatIsAloneAlreadyIsRefused) {
+  Name("S.New");
+  // It alone fails with the first planted mistake, and passes with the one
+  // that is named.
+  tools_.ends = [](std::string_view target, int run, std::string_view code) {
+    if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+    bool is_switched = absl::StrContains(code, "IsPlanted_");
+    return Cases{{"S.New", is_switched && run == 1 ? "FAILED" : "OK"},
+                 {"S.Old", "OK"}};
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_EQ(unproven[0].test, "S.New");
+  EXPECT_THAT(unproven[0].untrue, HasSubstr("does not fail"));
+}
+
+// What else fails with the mistake that is named takes nothing from a case that
+// the planted ones show to be alone.
+TEST_F(FindUnprovenTest, ATrueLineLeavesACaseAloneThatIsAloneAlready) {
+  // No other test has the code.
+  Answer(
+      "rdeps(//..., kind('cc_library', "
+      "same_pkg_direct_rdeps(set(//a:b.cc))), 1)",
+      {.output = "//a:b_test\n"});
+  Name("S.New");
+  tools_.ends = [](std::string_view, int run, std::string_view code) {
+    if (absl::StrContains(code, "F(bool)")) {
+      return Cases{{"S.Old", "FAILED"}, {"S.New", "FAILED"}};
+    }
+    return Cases{{"S.Old", "OK"}, {"S.New", run == 1 ? "FAILED" : "OK"}};
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+}
+
+// A test that leaves the case out says nothing of its line.
+TEST_F(FindUnprovenTest, ATestThatLeavesTheCaseOutSaysNothingOfItsLine) {
+  Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)",
+         {.output = "//a:b_test\n//a:d_test\n"});
+  Answer("tests(//...)", {.output = "//a:b_test\n//a:c_test\n//a:d_test\n"});
+  Answer("kind('source file', deps(//a:d_test, 2))", {.output = "//a:b.cc\n"});
+  ASSERT_THAT(MakeDirectory(absl::StrCat(tree_, "/logs/a/d_test")), IsOk());
+  Name("S.New");
+  // Both leave no log of the run that asks what each runs, so that both are
+  // tried, in the order of their names.
+  tools_.ends = [](std::string_view target, int run, std::string_view code) {
+    if (code.empty()) return Cases{};
+    if (target == "//a:d_test") {
+      return Cases{{"S.New", run == 1 ? "FAILED" : "OK"}, {"S.Old", "OK"}};
+    }
+    return Cases{{"S.Old", "OK"}};
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, Contains("S.New did not run in //a:b_test with the "
+                              "mistake that its Catches line names in a/b.cc"));
 }
 
 // A package may have many tests of one file that each leave out all but a case,
@@ -1839,7 +1943,9 @@ TEST_F(FindHangTest, AHangInOneRunOfTheTwoIsNoCatch) {
                            Ends{.first = passes_, .second = hangs_}}) {
     with_it_ = ends;
     said_.clear();
-    EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+    ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+    ASSERT_THAT(unproven, SizeIs(1));
+    EXPECT_THAT(unproven[0].untrue, HasSubstr("does not hang"));
     EXPECT_THAT(said_,
                 Contains("S.Stuck does not hang, alone and in both runs, "
                          "with the mistake that its Catches line names "
@@ -1877,6 +1983,21 @@ TEST_F(FindHangTest, WithoutAPassAloneWithoutTheMistakeThereIsNoCatch) {
     return absl::StrContains(tools_.commands.back(), " --test_filter=S.");
   };
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+}
+
+// Nothing is known of the line then: another test may run the case.
+TEST_F(FindHangTest, AHangThatIsNotShownSaysNothingOfACaseThatIsNotSeen) {
+  planted_ = {{"S.Old", "OK"}};
+  with_it_ = {.first = passes_, .second = passes_};
+  // It does not pass alone without the mistake, or does not hang with it.
+  for (const Ends &without : {Ends{.first = hangs_, .second = hangs_},
+                              Ends{.first = passes_, .second = passes_}}) {
+    without_it_ = without;
+    ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+    ASSERT_THAT(unproven, SizeIs(1));
+    EXPECT_TRUE(unproven[0].unseen);
+    EXPECT_EQ(unproven[0].untrue, "");
+  }
 }
 
 // It may catch the mistake too, also if no planted mistake let S.Stuck run, so

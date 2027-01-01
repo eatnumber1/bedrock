@@ -701,6 +701,13 @@ uses and that is no test, and in code for tests only where the program plants.
 The line also says which kind was added to the program for it, or why it is of
 no kind, so that the program refuses fewer good tests with time.
 
+The program tries the line of each case that it compares, also of one that the
+planted mistakes show to be alone. A line that it finds untrue refuses the case
+(exit 3): the case does not fail with the mistake, or does not hang with it. A
+test that leaves the case out by a filter says nothing of its line. If the case
+runs without the mistake and does not with it, as when an earlier case ends the
+program, the program could not say (exit 2).
+
 A test of what the kernel does catches no mistake of the project's own code. Its
 line names the function of the kernel that the case pins instead:
 

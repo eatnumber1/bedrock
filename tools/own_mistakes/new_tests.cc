@@ -435,12 +435,22 @@ struct Pending {
 // Whether no other check may make its claims. Of one that catches nothing, any
 // other is as good, if there is one. Proofs that did not run say nothing of it.
 bool IsAlone(const Pending &pending, bool has_others) {
-  if (pending.unseen) return false;
+  if (pending.unseen || !pending.found.untrue.empty()) return false;
   bool has_other = !pending.others && has_others;
   for (const auto &names : {pending.own, pending.others, pending.proofs}) {
     has_other |= names && !names->empty();
   }
   return !has_other;
+}
+
+// Whether planted mistakes see the case and no line of it was found untrue.
+bool IsOpen(const Pending &pending) {
+  return !pending.unseen && pending.found.untrue.empty();
+}
+
+// Whether another test may still say what this one cannot see.
+bool MayBeSeenByAnother(const Pending &pending) {
+  return pending.unseen && pending.found.untrue.empty();
 }
 
 // What is said of one that is not alone.
@@ -546,7 +556,8 @@ class Range {
                         " pins the kernel's ", fact.function));
       // One that fails as it is has caught none either, and does not pass.
       std::erase_if(unproven, [&](const Unproven &each) {
-        return each.test == fact.test && !each.unseen && each.caught == 0;
+        return each.test == fact.test && !each.unseen && each.caught == 0 &&
+               each.untrue.empty();
       });
     }
     return unproven;
@@ -1311,7 +1322,7 @@ class Range {
       tests.clear();
       unseen.clear();
       for (Pending &each : pending) {
-        if (each.unseen) {
+        if (MayBeSeenByAnother(each)) {
           tests.push_back(each.found.test);
           unseen.push_back(std::move(each));
         } else {
@@ -1348,11 +1359,9 @@ class Range {
         judged.Update(WriteStringToFile(InTree(path), planted.text));
       }
       RETURN_IF_ERROR(judged);
+      // Before any is left out: a line is tried also of one that is alone.
+      if (is_first) RETURN_IF_ERROR(TryNamed(trial, pending));
       std::erase_if(pending, is_alone);
-      if (is_first) {
-        RETURN_IF_ERROR(TryNamed(trial, pending));
-        std::erase_if(pending, is_alone);
-      }
       is_first = false;
       // More mistakes say nothing of one that no mistake is seen by.
       if (absl::c_all_of(pending,
@@ -1369,7 +1378,8 @@ class Range {
   absl::Status ExpectNoGuard(const std::vector<Pending> &pending) const {
     std::vector<std::string> cases;
     for (const Pending &each : pending) {
-      if (!each.unseen) cases.push_back(each.found.test);
+      // One with an untrue line is refused whatever the run would have said.
+      if (IsOpen(each)) cases.push_back(each.found.test);
     }
     if (!is_guarded_ || cases.empty()) return absl::OkStatus();
     return FailedPreconditionErrorBuilder()
@@ -2003,35 +2013,44 @@ class Range {
         return one.found.test == mistake.test;
       });
       if (each == pending.end()) continue;
-      // A mistake in a helper would show what its caller does.
-      if (IsTestonly(mistake.file) &&
-          absl::c_none_of(trial.files, [&](const std::string &label) {
-            return PathOf(label) == mistake.file;
-          })) {
-        return InvalidArgumentErrorBuilder()
-               << "a Catches line names a mistake in " << mistake.file
-               << ", which " << trial.target << " does not test";
-      }
-      Holders holders;
-      if (mistake.hangs) {
-        ASSIGN_OR_RETURN(bool passes, PassesAlone(trial.target, mistake.test));
-        if (!passes) {
-          say_(absl::StrCat("a hang of ", mistake.test, " would be no catch, ",
-                            "as it does not pass alone, in both runs, without ",
-                            "a mistake"));
-          continue;
-        }
-        ASSIGN_OR_RETURN(holders, HoldersOf(mistake.test, trial.others));
-      }
-      std::string path = InTree(mistake.file);
-      ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
-      ASSIGN_OR_RETURN(std::string with, WithNamedMistake(text, mistake));
-      RETURN_IF_ERROR(WriteStringToFile(path, with));
-      absl::Status tried = TryPlanted(trial, mistake, holders, *each);
-      tried.Update(WriteStringToFile(path, text));
-      RETURN_IF_ERROR(tried);
+      RETURN_IF_ERROR(TryOne(trial, mistake, *each));
     }
     return absl::OkStatus();
+  }
+
+  // Whether the line of `mistake` is true of the case of `pending`.
+  absl::Status TryOne(const Trial &trial, const NamedMistake &mistake,
+                      Pending &pending) {
+    // Of one that is alone already, only whether the line is true counts:
+    // what else fails with its mistake is nothing that it may repeat, and a
+    // guard that stops a run of it hides nothing.
+    bool was_alone = IsAlone(pending, !trial.others.empty());
+    if (was_alone && !pending.others) pending.others.emplace();
+    // A mistake in a helper would show what its caller does.
+    if (IsTestonly(mistake.file) &&
+        absl::c_none_of(trial.files, [&](const std::string &label) {
+          return PathOf(label) == mistake.file;
+        })) {
+      return InvalidArgumentErrorBuilder()
+             << "a Catches line names a mistake in " << mistake.file
+             << ", which " << trial.target << " does not test";
+    }
+    Holders holders;
+    if (mistake.hangs) {
+      ASSIGN_OR_RETURN(std::optional<Holders> found,
+                       HoldersForAHang(trial, mistake, pending));
+      if (!found) return absl::OkStatus();
+      holders = *std::move(found);
+    }
+    std::string path = InTree(mistake.file);
+    ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
+    ASSIGN_OR_RETURN(std::string with, WithNamedMistake(text, mistake));
+    RETURN_IF_ERROR(WriteStringToFile(path, with));
+    bool was_guarded = is_guarded_;
+    absl::Status tried = TryPlanted(trial, mistake, holders, pending);
+    if (was_alone) is_guarded_ = was_guarded;
+    tried.Update(WriteStringToFile(path, text));
+    return tried;
   }
 
   // Two runs of nothing but the case `test` of `targets`, with what the files
@@ -2102,6 +2121,27 @@ class Range {
     return holders;
   }
 
+  // Those that hold the case, for a hang of it. No value if a hang would be no
+  // catch, as the case does not pass alone without a mistake.
+  absl::StatusOr<std::optional<Holders>> HoldersForAHang(
+      const Trial &trial, const NamedMistake &mistake, Pending &pending) {
+    ASSIGN_OR_RETURN(bool passes, PassesAlone(trial.target, mistake.test));
+    if (passes) {
+      ASSIGN_OR_RETURN(Holders holders,
+                       HoldersOf(mistake.test, trial.others));
+      return std::optional<Holders>(std::move(holders));
+    }
+    say_(absl::StrCat("a hang of ", mistake.test, " would be no catch, as it ",
+                      "does not pass alone, in both runs, without a mistake"));
+    // Another test may run one that this one does not.
+    if (!pending.unseen) {
+      pending.found.untrue =
+          "does not pass alone without a mistake, so that the hang that its "
+          "Catches line names would be no catch";
+    }
+    return std::nullopt;
+  }
+
   // Runs all tests of `trial` with the mistake that is planted now. Not the
   // case of `mistake` if that hangs, as it would hide those after it, in any
   // test that has it.
@@ -2143,13 +2183,53 @@ class Range {
     return true;
   }
 
+  // Whether the case of `pending` failed with the mistake, by the `cases` that
+  // `runs` of `trial` have with it. Says, and notes in `pending`, that it did
+  // not. An error if the mistake kept it from running. A hang, which a caller
+  // has seen already, is shown.
+  absl::StatusOr<bool> IsShown(const Trial &trial, const NamedMistake &mistake,
+                               const Runs &runs, const CaseResults &cases,
+                               Pending &pending) {
+    if (mistake.hangs) return true;
+    const std::string &test = pending.found.test;
+    auto own = cases.find(test);
+    if (own == cases.end()) {
+      std::string what = absl::StrCat(
+          test, " did not run in ", trial.target,
+          " with the mistake that its Catches line names in ", mistake.file);
+      // It runs there without one, so something kept it from running.
+      if (!pending.unseen) {
+        return FailedPreconditionErrorBuilder()
+               << "could not say, as "
+               << (runs.hung.empty() ? "" : "a hang guard stopped runs: ")
+               << what;
+      }
+      say_(what);
+      return false;
+    }
+    if (own->second.failed) return true;
+    std::string how = absl::StrCat(
+        "does not fail with the mistake that its Catches line names in ",
+        mistake.file);
+    say_(absl::StrCat(test, " ", how));
+    pending.found.untrue = std::move(how);
+    return false;
+  }
+
   // `holders` have its case too, if that hangs.
   absl::Status TryPlanted(const Trial &trial, const NamedMistake &mistake,
                           const Holders &holders, Pending &pending) {
     const std::string &test = pending.found.test;
     if (mistake.hangs) {
       ASSIGN_OR_RETURN(bool caught, IsCaughtByAHang(trial, mistake, holders));
-      if (!caught) return absl::OkStatus();
+      if (!caught) {
+        if (!pending.unseen) {
+          pending.found.untrue = absl::StrCat(
+              "does not hang with the mistake that its Catches line names in ",
+              mistake.file);
+        }
+        return absl::OkStatus();
+      }
     }
     // Both have the mistake.
     ASSIGN_OR_RETURN(Runs runs, RunWithNamed(trial, mistake));
@@ -2161,12 +2241,9 @@ class Range {
              << "the mistake that the Catches line of " << test
              << " names left no log of " << trial.target;
     }
-    auto own = cases.find(test);
-    if (!mistake.hangs && (own == cases.end() || !own->second.failed)) {
-      say_(absl::StrCat(test, " does not fail with the mistake that its ",
-                        "Catches line names in ", mistake.file));
-      return absl::OkStatus();
-    }
+    ASSIGN_OR_RETURN(bool is_shown,
+                     IsShown(trial, mistake, runs, cases, pending));
+    if (!is_shown) return absl::OkStatus();
     Names same_proofs;
     absl::c_copy_if(trial.proofs, std::inserter(same_proofs, same_proofs.end()),
                     [&](const std::string &proof) {
