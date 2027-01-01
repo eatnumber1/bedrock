@@ -542,6 +542,23 @@ TEST_F(FindUnprovenTest, AMistakeThatOthersMayCatchTooDecidesNothing) {
   }
 }
 
+// A test of what a rule or an aspect makes: none is planted there.
+TEST_F(FindUnprovenTest, AMistakeInARuleOfBazelDecidesToo) {
+  std::string rule = absl::StrCat(tree_, "/a/rule.bzl");
+  Write("a/rule.bzl", "def F(bool a)\n");
+  Name("S.New", "a/rule.bzl");
+  tools_.ends = [&](std::string_view target, int run, std::string_view) {
+    if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+    absl::StatusOr<std::string> text = ReadFileToString(rule);
+    bool has_it = text.ok() && absl::StrContains(*text, "F(bool)");
+    return Cases{{"S.New", has_it || run == 1 ? "FAILED" : "OK"},
+                 {"S.Old", !has_it && run == 1 ? "FAILED" : "OK"}};
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(ReadFileToString(rule),
+              ::absl_testing::IsOkAndHolds("def F(bool a)\n"));
+}
+
 // Without the name it catches nothing, so that any other may repeat it.
 TEST_F(FindUnprovenTest, OfACaseThatCatchesOnlyWhatIsNamedThatDecides) {
   Name("S.New");
@@ -601,6 +618,9 @@ TEST_F(FindUnprovenTest, AMistakeThatCannotBeTriedIsAnError) {
   Name("S.New", "a/b_test.cc");
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument,
                                HasSubstr("a mistake in a/b_test.cc, which")));
+  Name("S.New", "a/b_test.bzl");
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument,
+                               HasSubstr("a mistake in a/b_test.bzl, which")));
 }
 
 TEST_F(FindUnprovenTest, ALostLogOfAMistakeSaysNothing) {
