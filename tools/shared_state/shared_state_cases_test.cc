@@ -28,6 +28,7 @@ namespace {
 
 using ::absl_testing::IsOkAndHolds;
 using ::testing::HasSubstr;
+using ::testing::UnorderedElementsAre;
 using ::testing::UnorderedElementsAreArray;
 
 // The library's types, which are known by their names, and a lock.
@@ -215,14 +216,17 @@ absl::StatusOr<std::string> FactsOf(std::string_view text) {
   return ReadFileToString(output);
 }
 
-// The rows of the findings in the program of this file.
-absl::StatusOr<std::vector<std::string>> Rows(std::string_view text) {
+// The findings in the program of this file.
+absl::StatusOr<std::vector<SharedFinding>> Findings(std::string_view text) {
   ASSIGN_OR_RETURN(std::string of_file, FactsOf(absl::StrCat(kLibrary, text)));
   FactLines facts;
   RETURN_IF_ERROR(AddFacts("source.cc", of_file, facts));
-  ASSIGN_OR_RETURN(
-      std::vector<SharedFinding> findings,
-      Judge(facts, {.serving = "app::Serve", .roots = {"app::Root"}}));
+  return Judge(facts, {.serving = "app::Serve", .roots = {"app::Root"}});
+}
+
+// Their rows.
+absl::StatusOr<std::vector<std::string>> Rows(std::string_view text) {
+  ASSIGN_OR_RETURN(std::vector<SharedFinding> findings, Findings(text));
   std::vector<std::string> rows;
   rows.reserve(findings.size());
   for (const SharedFinding &finding : findings) {
@@ -844,6 +848,36 @@ INSTANTIATE_TEST_SUITE_P(
              "void Handler(Root &root) { Store(root.a); } ",
              {"A::a|written"}}),
     CaseName());
+
+// The program is linked as IR, which has places and no names.
+TEST(SharedStateFileTest, AFindingSaysWhereItLies) {
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<SharedFinding> findings,
+      Findings(absl::StrCat(
+          "struct Part { char a; int *b; int c : 3; int d : 7; };"
+          "struct Root { char a; Part part; int &b; Root(); }; struct Later;"
+          "extern Later later; void *Take(Later &later);"
+          "void Count(int) { static int n; ++n; }"
+          "void Count(char) { static char n; ++n; }"
+          "void Handler(Root &root) { Count(1); Count('a'); Take(later);"
+          "root.part.a = root.part.d = 1; root.part.b = nullptr; }",
+          kProgram)));
+  std::vector<std::string> places;
+  for (const SharedFinding &finding : findings) {
+    for (const Layout &layout : finding.layouts) {
+      places.push_back(absl::StrCat(finding.kind, " ", layout.record, " ",
+                                    layout.offset, " ", layout.size, " ",
+                                    layout.record_size));
+    }
+  }
+  EXPECT_THAT(
+      places,
+      UnorderedElementsAre(
+          "written app::Part 0 8 192", "written app::Part 64 64 192",
+          "pointer app::Part 64 64 192", "written app::Part 131 7 192",
+          "pointer app::Root 256 64 320", "written _ZZN3app5CountEiE1n 0 32 32",
+          "written _ZZN3app5CountEcE1n 0 8 8"));
+}
 
 TEST(SharedStateFileTest, FactsThatCannotBeWrittenAreAnError) {
   ASSERT_OK_AND_ASSIGN(ProgramRun run, WriteFacts("", "/none/facts"));

@@ -103,11 +103,12 @@ TEST_P(NoFactTest, Refused) {
 
 // An unknown kind, and each form with too few operands.
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
-INSTANTIATE_TEST_SUITE_P(Each, NoFactTest,
-                         testing::Values("", "wrote\tf\tx", "field\tRoot::a",
-                                         "base", "record\tRoot", "any-time",
-                                         "calls\tf", "whole\tf\tRoot",
-                                         "writes\tf\tx\ty"));
+INSTANTIATE_TEST_SUITE_P(
+    Each, NoFactTest,
+    testing::Values("", "wrote\tf\tx", "field\tRoot::a", "base", "record\tRoot",
+                    "any-time", "calls\tf", "whole\tf\tRoot", "writes\tf\tx\ty",
+                    "lies\tx\tx\t0\t8", "lies\tx\tx\t-\t8\t8",
+                    "lies\tx\tx\t0\t-\t8", "lies\tx\tx\t0\t8\t-"));
 
 }  // namespace
 }  // namespace bedrock
