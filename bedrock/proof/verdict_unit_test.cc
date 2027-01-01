@@ -149,6 +149,21 @@ TEST(VerdictTest, AFunctionWithNoBodyIsAFindOnlyWhenTheCanaryNamesIt) {
   EXPECT_FALSE(Judge("merged", no_body, "").green);
 }
 
+// No proof: it is about the words that crux prints, which are an input here as
+// they are in the other tests of this file. None was tried.
+TEST(VerdictTest, ANumberForAnAddressIsAFindOnlyWhenTheCanaryNamesIt) {
+  std::string number =
+      "[Crux] Found counterexample for verification goal\n"
+      "[Crux]   internal: error: in StandIn\n"
+      "[Crux]   Undefined comparison between pointer and integer\n"
+      "[Crux] Overall status: Invalid.\n[Crux]   Total: 2\n"
+      "[Crux]   Proved: 1\n[Crux]   Disproved: 1\nexit 1\n";
+  EXPECT_TRUE(Judge("found", number, "address").green);
+  EXPECT_FALSE(Judge("found", number, "memory").green);
+  EXPECT_FALSE(Judge("found", kDisproved, "address").green);
+  EXPECT_FALSE(Judge("merged", number, "").green);
+}
+
 TEST(VerdictTest, AStopInsideGtestIsAFindOnlyWhenTheCanaryNamesIt) {
   constexpr std::string_view kCounts =
       "[Crux] Overall status: Invalid.\n[Crux]   Total: 2\n"

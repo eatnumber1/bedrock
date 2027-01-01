@@ -157,3 +157,4 @@ program links. Write a `|` in a cell as `\|`.
 | `groundrules/rule_logic_main.cc` | `constexpr int kNoReport` | as the row above |
 | `bedrock/syscalls.cc` | `return done == -1 ? ErrnoToStatus(errno, "quotactl_fd") : absl::OkStatus();` | it succeeds only where the file system has quotas, which a test on any machine cannot know; `//bedrock/syscalls_proof:changes_by_name_proof_test` proves that the success is told |
 | `bedrock/proof/guaranteed.h` | `return (... && IsSetNumber(word)); },` | IsSetNumber is always true: what it is for is the prover, which refuses a value that nothing set |
+| `bedrock/proof/guaranteed.h` | `return IsSetNumber(value.data()) && IsSetNumber(value.size());` | IsSetNumber is always true: what it is for is the prover, which refuses a value that nothing set |
