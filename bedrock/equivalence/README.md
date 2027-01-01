@@ -240,7 +240,7 @@ Other names in a comparison are looked up in the old program first.
 | `true F` | Only for a `property_test`, which has no `entry`: `F` always returns true |
 | `renamed OLD NEW` | A function or a constant has a new name |
 | `inline F [in G ...]` | `F` is followed into, not compared on its own. With `in`, only in the proofs of these |
-| `field S M [OLD:NEW ...]` | Member `M` of `S` is kept apart from the rest of the memory. Where the old version has the number `OLD`, the new one may have `NEW` |
+| `field S M [OLD:NEW ...]` | Member `M` of `S` is kept apart from the rest of the memory. Where the old version has the number `OLD`, the new one may have `NEW`. A struct that may have a second name in a program, such as `S.base` or `S.3`, is refused |
 | `field S M unless G NUMBER ...` | It may differ while member `G` is one of the numbers |
 | `field S M range LEAST MOST` | It is never outside of these. Each write is checked |
 | `field S M extent BYTES` | It is null or points to no more than so many bytes. Each write is checked |
