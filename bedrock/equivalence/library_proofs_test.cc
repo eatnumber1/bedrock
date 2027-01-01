@@ -71,11 +71,12 @@ INSTANTIATE_TEST_SUITE_P(
         NamedInput<Given>{
             "NothingIsToProveOfAGuarantee",
             {.functions = "function bedrock::Guarantee<&a>::Allows(int)\n"
-                          "  symbol allows\n"
-                          "function bedrock::GuaranteeKeeper()\n  symbol k\n",
-             .says =
-                 "guarantee bedrock::Guarantee<&a>::Allows(int)\n"
-                 "owed bedrock::GuaranteeKeeper()\n  no proven guarantee\n"}},
+                          "  guarantee lines 3-5\n  symbol allows\n"
+                          "function bedrock::Guarantee<&a>::Used()\n"
+                          "  symbol used\n",
+             .says = "guarantee bedrock::Guarantee<&a>::Allows(int)\n"
+                     "owed bedrock::Guarantee<&a>::Used()\n"
+                     "  no proven guarantee\n"}},
         NamedInput<Given>{
             "InPartIfOneProofIs",
             {.functions = absl::StrCat(kA, kB, kP),

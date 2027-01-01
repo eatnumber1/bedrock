@@ -99,6 +99,15 @@ class Uses : public OwnedCode {
     return of_guarantees_;
   }
 
+  // Whether `function` is of a guarantee, and nothing but guarantees uses it.
+  bool IsGuaranteesAlone(const clang::FunctionDecl &function) const {
+    return IsOfGuarantee(&function) &&
+           llvm::none_of(of_guarantees_, [&](const UseOfGuarantee &use) {
+             return use.function->getCanonicalDecl() ==
+                    function.getCanonicalDecl();
+           });
+  }
+
   // Whether another function is an alias of `symbol`.
   bool HasAlias(llvm::StringRef symbol) const {
     return aliased_.contains(symbol);
@@ -243,6 +252,12 @@ class Definitions : public OwnedCode {
     }
     for (const std::string &symbol : symbols) {
       out_ << "  symbol " << symbol << "\n";
+    }
+    if (uses_.IsGuaranteesAlone(*function)) {
+      clang::SourceRange range = function->getSourceRange();
+      out_ << "  guarantee lines "
+           << sources_.getExpansionLineNumber(range.getBegin()) << "-"
+           << sources_.getExpansionLineNumber(range.getEnd()) << "\n";
     }
     if (!function->isExternallyVisible()) WriteUses(*function, symbols);
     return true;
