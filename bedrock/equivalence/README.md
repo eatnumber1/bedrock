@@ -122,7 +122,8 @@ holds largest so_far for.cond
   That `F` does no more than `G` is `assumed`. The proof of `F` has to show it,
   for the caller to know anything: with any arguments and memory for which `G`
   asserts nothing false, `F` has nothing undefined, changes no other byte, frees
-  nothing, leaves unset nothing that `G` sets, and returns what `G` may.
+  nothing, leaves unset nothing that `G` sets, and returns what `G` may. With
+  `promises`, [below](#a-caller-over-a-promise), that is proven.
 - What is undefined is a failure: an overflow, a division by zero, a use past
   the end of a variable or after it has ended, a way, an address or a result
   that depends on what nothing set, and so on.
@@ -234,6 +235,50 @@ these, which nothing has proven yet:
 | `copy F`, `clear F` | `F` copies or clears bytes where nothing names what is there, or more than what is named, and the member is not among them |
 
 A program of which some part was not read is refused.
+
+## A caller over a promise
+
+A function with a loop is often too much for the proof of each of its callers.
+What it needs, changes and returns can be a `Promise` beside its declaration
+(`bedrock/promise.h`), which is proven once, and the callers are proven of the
+promise alone. `//bedrock/curl_proof` has an example.
+
+```starlark
+promise_proof(
+    name = "quote",
+    dep = ":quote_claims",
+    specs = {...},
+    todos = {...},
+)
+
+property_test(
+    name = "any_quoted_test",
+    program = ":any_quoted_text.ll",
+    promises = [":quote"],
+    ...
+)
+```
+
+- `quote_claims` has `template struct bedrock::ClaimsOf<&F>;` and the invariants
+  of `F`. It is proven that `F` keeps its promise, changes no byte that the
+  promise does not name, and sets those that it names.
+- The caller's program has `template struct bedrock::StandInFor<&F>;`. Its proof
+  is made only if all three claims are proven, of the same code of `F` and of
+  its promise as the caller has, and with no line that takes something for
+  granted that the promise does not say: no `requires`, nothing `trusted`, and
+  of the pairs [below](#what-is-left-to-prove) only `memory`, `unset_or_null`,
+  `alignment`, `call`, `product` and `rests_on`.
+- Two functions can't rest on each other: Bazel refuses such a cycle of targets.
+- In `promises_here()` of the library of `F`, `proved_apart` names the proof.
+
+What the proof of `F` takes for granted, no caller is asked for: that the memory
+which the arguments point to is there, and with a loop that what it sets is set
+(`unset_or_null bedrock::IsSetNumber`). It is in the `todo` files of `F`, and
+the caller's has one `rests_on` line.
+
+Nothing checks that `AnyOf<T>::Make` (`bedrock/proof/promised.h`) gives each
+value that `AnyOf<T>::CanMake` lets through. That is trusted of each
+specialization: a value that it leaves out, no proof of a caller knows of.
 
 ## What is left to prove
 
