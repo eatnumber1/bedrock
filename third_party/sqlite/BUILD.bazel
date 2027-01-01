@@ -2,4 +2,11 @@
 # Patches of SQLite (README.md).
 load("//tools:style_checks.bzl", "style_findings_here")
 
+# What patch_copies.bzl compares a project's copies with.
+filegroup(
+    name = "patches",
+    srcs = glob(["*.patch"]),
+    visibility = ["//visibility:public"],
+)
+
 style_findings_here()
