@@ -265,7 +265,7 @@ absl::StatusOr<Cut> UseGuarantees(std::string_view program,
     absl::StrAppend(&over.spec, "stand_in ", guarantee.stand_in, " of ",
                     guarantee.function, "\n");
   }
-  ASSIGN_OR_RETURN(over.program, UseStandIns(program, /*may_be_unused=*/false));
+  ASSIGN_OR_RETURN(over.program, UseStandIns(program, MayBeUnused::kNone));
   return over;
 }
 

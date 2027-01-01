@@ -11,13 +11,17 @@
 
 namespace bedrock {
 
+// Which stand-ins a module may have and not use. One file has those of all
+// calls of the C library, for many proofs.
+enum class MayBeUnused { kNone, kThoseOfTheCLibrary, kAny };
+
 // The text of `module` (llvm-dis) in which each function that has a StandInFor
 // (guaranteed.h) is that stand-in, wherever `module` uses it. An error if one
-// is used nowhere, unless `may_be_unused`: a proof that names it would say that
-// it rests on what it does not. A call that clang had put in line has the real
-// body, and stays so without a word.
+// is used nowhere that `may_be_unused` does not allow: a proof that names it
+// would say that it rests on what it does not. A call that clang had put in
+// line has the real body, and stays so without a word.
 absl::StatusOr<std::string> UseStandIns(std::string_view module,
-                                        bool may_be_unused);
+                                        MayBeUnused may_be_unused);
 
 // The symbols of the functions that `module` has a StandInFor of, each with
 // that of its stand-in.

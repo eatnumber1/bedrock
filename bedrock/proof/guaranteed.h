@@ -49,15 +49,6 @@ bool IsSetNumber(T value) {
 template <typename T>
 struct AnyOf;
 
-template <>
-struct AnyOf<int> {
-  static int Make(const void *absl_nonnull name) {
-    return static_cast<int>(Any32(name));
-  }
-  static bool CanMake(int) { return true; }
-  static bool IsSet(int value) { return IsSetNumber(value); }
-};
-
 // Any, with the quarters of a nanosecond that a Duration counts in.
 template <>
 struct AnyOf<absl::Duration> {
@@ -128,6 +119,15 @@ struct AnyOf<T> {
     } else {
       return static_cast<T>(Any32UpTo(name, std::numeric_limits<T>::max()));
     }
+  }
+  static bool CanMake(T) { return true; }
+  static bool IsSet(T value) { return IsSetNumber(value); }
+};
+
+template <std::signed_integral T>
+struct AnyOf<T> {
+  static T Make(const void *absl_nonnull name) {
+    return static_cast<T>(AnyOf<std::make_unsigned_t<T>>::Make(name));
   }
   static bool CanMake(T) { return true; }
   static bool IsSet(T value) { return IsSetNumber(value); }
@@ -300,7 +300,7 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
   template <typename... Places>
   static bool AreThere(Places... places) {
     if constexpr (kSaysMore) {
-      return (IsThere<Arguments>(places) && ...);
+      return (IsThere<Arguments>(static_cast<const void *>(places)) && ...);
     } else {
       return true;
     }
@@ -455,6 +455,12 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
     if constexpr (kAnswers) {
       Answer answer = AnyOf<Answer>::Make("answer");
       assume(answer);
+      // For the proofs of its callers, and no part of what it says.
+      if constexpr (requires {
+                      Guarantee<function>::Keep(arguments..., answer);
+                    }) {
+        Guarantee<function>::Keep(arguments..., answer);
+      }
       return answer;
     } else {
       assume();
