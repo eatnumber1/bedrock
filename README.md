@@ -492,16 +492,13 @@ gh run list --workflow=run.yml --branch=BRANCH
 With `-f commands='["test //a", "test //b"]'` instead, each command has a job of
 its own, and four of them run at once.
 
-CI is two checks of each pull request. `//:own_mistakes`
-(`.github/workflows/own_mistakes.yml`) judges the new unit tests (below).
-`//:presubmit` (`buildbuddy.yaml`), which
-[BuildBuddy](https://www.buildbuddy.io/docs/workflows-config) runs, is all of
-the above, the tests in virtual machines included. It starts from a saved
-machine whose Bazel has read the tree already, and `main`'s run once a day keeps
-that machine fresh. A step that fails lets the next ones run, and the last step
-lists those that failed. A pull request from a fork gets no key and fails at
-once. The tests with the tag `requires-root` need root, which they have on
-BuildBuddy. On a machine, run them with
+CI is two checks of each pull request, each a job on a runner of GitHub's
+(`.github/workflows`) with its builds and tests on BuildBuddy. `//:own_mistakes`
+judges the new unit tests (below). `//:presubmit` is all of the above, the tests
+in virtual machines included. A step that fails lets the next ones run, and the
+last step lists those that failed. A pull request from a fork gets no key and
+fails at once. The tests with the tag `requires-root` need root, which they have
+on BuildBuddy. On a machine, run them with
 `--strategy=TestRunner=local --run_under="sudo -E"`.
 
 `--config=asan`, `--config=ubsan`, `--config=msan` and `--config=tsan` build
@@ -510,7 +507,7 @@ machines (`test/bedrock`) with the first three. MemorySanitizer needs a C++
 library built with it (`third_party/libcxx_msan`), which another module can use
 too.
 
-`bazel coverage` with the targets that `buildbuddy.yaml` gives it measures which
+`bazel coverage` with the targets that `presubmit.yml` gives it measures which
 lines and branches the tests run. CI fails if that falls below
 `tools/coverage/floor.txt`, if no test measures a file that the floor doesn't
 name, or if a change lowers the floor or adds such a name. When tests raise it,
