@@ -18,7 +18,8 @@ namespace bedrock {
 
 // Whether each function of `spec.proved` returns true whenever it returns. All
 // that they call is followed into. A proof stops at the starts of loops alone,
-// where it knows no more than what `spec` holds there.
+// where it knows no more than what `spec` holds there. Of a text in assembly
+// that `spec` names it follows into what stands in for it (stand_ins.h).
 absl::StatusOr<Report> Prove(std::string_view program, Spec spec,
                              Solver &solver, const CompareOptions &options);
 absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
