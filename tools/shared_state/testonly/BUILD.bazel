@@ -7,6 +7,7 @@ load("//tools:exported_headers.bzl", "exported_headers")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/shared_state:shared_state.bzl", "shared_state_test")
 load(":parts_check.bzl", "parts_check")
+load(":plain_build_check.bzl", "plain_build_check")
 
 cc_library(
     name = "counter",
@@ -131,6 +132,13 @@ parts_check(
         "@@sqlite3+//:sqlite3",
     ],
     program = ":parts",
+)
+
+plain_build_check(
+    name = "plain_build_check",
+    testonly = True,
+    facts = ":example_test_facts",
+    program = ":example",
 )
 
 style_findings_here()
