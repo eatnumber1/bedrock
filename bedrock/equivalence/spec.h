@@ -116,6 +116,8 @@ struct Spec {
   // The names of the rights that exist once, and the lines about them by
   // function, each of which is trusted.
   absl::btree_set<std::string> rights = {};
+  // Those of them that have to be used.
+  absl::btree_set<std::string> must_use = {};
   absl::btree_map<std::string, std::vector<RightLine>> right_lines = {};
   // Those that hold whenever the old version comes to a block, by function and
   // block.
