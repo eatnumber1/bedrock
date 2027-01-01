@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# What //bedrock/proof:guarantees.bzl has to find, in functions made for it.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bedrock/proof:guarantees.bzl", "guarantees_here", "guarantees_run")
+load("//bedrock/proof:verdict_test.bzl", "verdict_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+cc_library(
+    name = "halved",
+    srcs = ["proof_only/halved.cc"],
+    hdrs = ["proof_only/halved.h"],
+    deps = ["//bedrock:guarantee"],
+)
+
+cc_library(
+    name = "nearer",
+    srcs = ["proof_only/nearer.cc"],
+    hdrs = ["proof_only/nearer.h"],
+    deps = [
+        ":halved",
+        "//bedrock:guarantee",
+    ],
+)
+
+# The rest cannot all be proved.
+guarantees_here(
+    globals = {
+        "nearer": {"_ZN7bedrock13calls_countedE": "to show that one is found"},
+    },
+    no_guarantee = {
+        "nearer": {"_ZN7bedrock8UnprovedEi": "to show that one is found"},
+    },
+)
+
+cc_library(
+    name = "impossible",
+    srcs = ["proof_only/impossible.cc"],
+    hdrs = ["proof_only/impossible.h"],
+    deps = ["//bedrock:guarantee"],
+)
+
+# One that no function can keep.
+guarantees_run("impossible_proof", "impossible", "proof")
+
+verdict_test(
+    "impossible_canary_test",
+    "impossible_proof",
+    [
+        "found",
+        "'kept'",
+    ],
+)
+
+cc_library(
+    name = "rounded_down",
+    srcs = ["proof_only/rounded_down.cc"],
+    hdrs = ["proof_only/rounded_down.h"],
+    deps = [
+        ":halved",
+        "//bedrock:guarantee",
+    ],
+)
+
+cc_library(
+    name = "of_nothing",
+    srcs = ["proof_only/of_nothing.cc"],
+    hdrs = ["proof_only/of_nothing.h"],
+    deps = [
+        ":impossible",
+        "//bedrock:guarantee",
+    ],
+)
+
+# A caller is proved with the guarantee of what it calls, not with its code.
+guarantees_run("rounded_down", "rounded_down", "proof")
+
+verdict_test(
+    "rounded_down_canary_test",
+    "rounded_down",
+    [
+        "found",
+        "'kept'",
+    ],
+)
+
+cc_library(
+    name = "fails_with_errno",
+    srcs = ["proof_only/fails_with_errno.cc"],
+    hdrs = ["proof_only/fails_with_errno.h"],
+    deps = [
+        "//bedrock:guarantee",
+        "//bedrock:status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# Callers would be proved without its answer.
+guarantees_run("fails_with_errno_proof", "fails_with_errno", "proof")
+
+verdict_test(
+    "fails_with_errno_canary_test",
+    "fails_with_errno_proof",
+    [
+        "found",
+        "'is_one_of_the_stand_in'",
+    ],
+)
+
+# Where a call never comes back, what is after it is proved of nothing: green,
+# and the run that looks for a value finds none.
+guarantees_run("of_nothing_proof", "of_nothing", "proof")
+
+verdict_test(
+    "of_nothing_proof_test",
+    "of_nothing_proof",
+    ["merged"],
+    planted = False,
+)
+
+guarantees_run("of_nothing_sometimes", "of_nothing", "vacuity")
+
+verdict_test(
+    "of_nothing_sometimes_canary_test",
+    "of_nothing_sometimes",
+    ["merged"],
+    planted = False,
+)
+
+style_findings_here()

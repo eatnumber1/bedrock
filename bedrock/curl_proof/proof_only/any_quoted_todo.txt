@@ -20,7 +20,7 @@ keeps_none bedrock::InvalidArgumentErrorBuilder(std::source_location)
 keeps_none operator new(unsigned long)
 keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::basic_string(char const*, unsigned long, std::allocator<char> const&)
 keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
-memory bedrock::PromisedOfType<std::optional<unsigned long> (std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>), &bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)>::StandIn(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)::'lambda'(auto const&...)::operator()<bedrock::Bytes>(auto const&...) const
+memory bedrock::GuaranteedOfType<std::optional<unsigned long> (std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>), &bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)>::StandIn(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)::'lambda'(auto const&...)::operator()<bedrock::Bytes>(auto const&...) const
 rests_on bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)
 trusted absl::FixedArray<char, 18446744073709551615ul, std::allocator<char>>::~FixedArray()
 trusted absl::Status::Unref(unsigned long)
