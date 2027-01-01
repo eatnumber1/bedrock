@@ -892,6 +892,43 @@ TEST_F(CommandsTest, AnAuthorCannotSayThatAStandInIsProven) {
               IsOkAndHolds(HasSubstr("pair: rests_on h\n")));
 }
 
+TEST_F(CommandsTest, WhoStoresIsWritten) {
+  constexpr std::string_view kStores =
+      "%struct.a = type { i32 }\n"
+      "define void @sets(ptr %p) {\nentry:\n"
+      "  %m = getelementptr %struct.a, ptr %p, i32 0, i32 0\n"
+      "  store i32 1, ptr %m\n  ret void\n}\n";
+  ASSERT_THAT(WriteStringToFile(In("stores"), kStores), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("who"), "stores struct.a 0 sets\n"), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("nobody"), "stores struct.a 0\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      Outcome done,
+      Execute(WHO_STORES_PATH, {In("stores"), In("who"), In("out")}));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("out")),
+              IsOkAndHolds("same\nchange: stores struct.a 0 sets: sets: store "
+                           "at 0 ones 1 zeros fffffffe\npair: names\n"
+                           "pair: objects\n"));
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(WHO_STORES_PATH, {In("stores"), In("nobody"), In("out")}));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(
+      ReadFileToString(In("out")),
+      IsOkAndHolds(StartsWith(
+          "not proven\n  in no line: stores struct.a 0 sets\nchange: ")));
+  // That it cannot tell is no answer.
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(WHO_STORES_PATH, {In("stores"), In("wrong"), In("out")}));
+  EXPECT_THAT(done, Fails("who_stores: "));
+  using Names = std::pair<std::string_view, std::string_view>;
+  for (const auto &[program, spec] :
+       {Names("missing", "who"), Names("stores", "missing")}) {
+    ASSERT_OK_AND_ASSIGN(
+        done, Execute(WHO_STORES_PATH, {In(program), In(spec), In("out")}));
+    EXPECT_THAT(done, Fails("missing"));
+  }
+}
+
 TEST_F(CommandsTest, TooFewArgumentsAreAnError) {
   ASSERT_OK_AND_ASSIGN(Outcome done, Execute(COMPARE_PATH, {"a"}));
   EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC OUT"));
@@ -903,6 +940,8 @@ TEST_F(CommandsTest, TooFewArgumentsAreAnError) {
   EXPECT_THAT(done, Fails("LLVM_DIS LINKED.bc OUT.ll FILE..."));
   ASSERT_OK_AND_ASSIGN(done, Execute(TEXT_PATH, {}));
   EXPECT_THAT(done, Fails("LLVM_DIS LINKED.bc OUT.ll FILE..."));
+  ASSERT_OK_AND_ASSIGN(done, Execute(WHO_STORES_PATH, {"a"}));
+  EXPECT_THAT(done, Fails("PROGRAM.ll SPEC OUT"));
   ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same"}));
   EXPECT_THAT(done, Fails("usage: "));
   ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same", In("missing")}));

@@ -1,0 +1,6 @@
+# What is left to prove (bedrock/equivalence/README.md).
+# shrink-only: lines
+keeps struct.node 1:0 set_mode
+keeps struct.node 1:1 set_mode
+names
+objects

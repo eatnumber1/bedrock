@@ -3,6 +3,7 @@
 
 #include <cxxabi.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -209,6 +210,12 @@ absl::Status ResolveLine(std::vector<std::string> &words, Symbols &before,
   if (kind == "field" || kind == "new_member" || kind == "allocator" ||
       kind == "releaser" || kind == "assembly") {
     return absl::OkStatus();
+  }
+  // source: the first three words are `stores STRUCT MEMBER`.
+  constexpr size_t kWhoStores = 3;
+  if (kind == "stores" || kind == "keeps") {
+    return ResolveNames(
+        std::span(words).subspan(std::min(words.size(), kWhoStores)), before);
   }
   RETURN_IF_ERROR(before.Resolve(words[1], kind == "renamed" ? nullptr : now));
   if (kind == "renamed" && words.size() > 2) {
