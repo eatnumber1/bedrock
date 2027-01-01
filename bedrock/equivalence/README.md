@@ -221,7 +221,8 @@ have a function that changes only something else.
 `member_changes.h` has what each instruction stores: which bits it writes as 0
 or 1, which it writes as the function has read them before, and which may become
 anything. A constant that the caller gives to a helper such as `set_bit` is
-followed into it. A plain store of bits that were read loses what another thread
+followed into it. What fills memory with a known byte writes those bits, if it
+reaches them. A plain store of bits that were read loses what another thread
 stored there in between, so `kept` bits are for whoever proves a lock. Of
 assembly there is the text with the constants that it is given, and any bit may
 change, in a member of more than 8 bytes also behind the place that it is given.

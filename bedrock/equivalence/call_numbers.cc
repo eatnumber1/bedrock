@@ -25,6 +25,14 @@ bool IsNumber(TypeRef type) {
          (type->kind == Type::Kind::kInteger && type->bits <= kWord);
 }
 
+// Whether it says nothing of what is in a variable that it is given. What is
+// read before it is stored is nobody's number, so it does not matter where a
+// scope begins.
+bool LeavesVariables(const Instruction &instruction) {
+  return instruction.code == Code::kLoad ||
+         absl::StartsWith(instruction.callee.name, "llvm.lifetime.");
+}
+
 }  // namespace
 
 CallNumbers::CallNumbers(const Function &function,
@@ -46,7 +54,7 @@ void CallNumbers::AddVariables() {
   for (const Block &block : function_.blocks) {
     for (const Instruction &each : block.instructions) {
       const std::vector<Value> &operands = each.operands;
-      if (each.code == Code::kLoad) continue;
+      if (LeavesVariables(each)) continue;
       if (each.code != Code::kStore) {
         absl::c_for_each(operands, [&](const Value &value) { Lose(value); });
         continue;
