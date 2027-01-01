@@ -105,6 +105,8 @@ class Namer {
     if (parameter != nullptr && callee_ != nullptr && call_ != nullptr &&
         IsOfCallee(*parameter)) {
       unsigned index = parameter->getFunctionScopeIndex();
+      // An inherited constructor gives on what nothing in the tree names.
+      if (index >= call_->arguments.size()) return {};
       return Namer(nullptr, nullptr).Of(*call_->arguments.at(index));
     }
     const auto *variable = dyn_cast<clang::VarDecl>(&decl);

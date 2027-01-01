@@ -174,6 +174,36 @@ struct InADefault {
   int a = Value();  // HIT
 };
 )"},
+                    NamedInput<std::string_view>{"AnInheritedConstructor", R"(
+struct Base {
+  Base();
+  explicit Base(int) NEEDS(global);
+  explicit Base(char) NEEDS(!global);
+  explicit Base(Shared &shared) NEEDS(shared.mutex);
+  explicit Base(long);
+};
+struct OfAnInt : Base {
+  using Base::Base;  // HIT
+};
+struct OfAChar : Base {
+  using Base::Base;  // HIT
+};
+struct OfAnother : Base {
+  using Base::Base;  // HIT
+};
+struct OfALong : Base {
+  using Base::Base;
+};
+struct Unused : Base {
+  using Base::Base;
+};
+void F(Shared &shared) {
+  OfAnInt of_an_int(1);
+  OfAChar of_a_char('a');
+  OfAnother of_another(shared);
+  OfALong of_a_long(1L);
+}
+)"},
                     NamedInput<std::string_view>{"ItsOwnLock", R"(
 class A {
  public:
