@@ -87,13 +87,20 @@ cc_library(
     ],
 )
 
+# The name of a call is a part with all that the kernel does in it: the others
+# are of the calls that have no part of their own.
 LIBC_STAND_IN = stand_in(
     library = ":libc_stand_ins",
     parts = {
+        "getdents64": owed("the claim getdents64_sets_all_but_padding of fusewire"),
+        "getxattr": owed("the claim getxattr_sets_what_it_answers of fusewire"),
+        "readlinkat": owed("the claim readlinkat_sets_what_it_answers of fusewire"),
         "range": owed("a claim over the kernel's source that a call answers " +
                       "an error or a number that libc_guarantees.h allows"),
         "memory": owed("a claim over the kernel's source that a call changes " +
                        "nothing here but what libc_guarantees.h says"),
+        "filled": owed("a claim over the kernel's source that the first " +
+                       "`Filled` bytes of `Fills` are set"),
         "errno": owed("a proof of the C library's code, which makes -1 and " +
                       "errno of the kernel's answer"),
     },
@@ -256,6 +263,18 @@ OUTCOMES = {
                     "    return ErrnoToStatus(errno, \"pread\");\n" +
                     "  }\n" +
                     "  return count;",
+                ),
+                (
+                    "more_than_there_is_room_for",
+                    "memory-store",
+                    "::read(FdAccess::Get(fd), buf, count)",
+                    "::read(FdAccess::Get(fd), buf, count + 1)",
+                ),
+                (
+                    "more_than_the_caller_has",
+                    "memory",
+                    "::send(FdAccess::Get(fd), buf, count, flags)",
+                    "::send(FdAccess::Get(fd), buf, count + 1, flags)",
                 ),
             ],
         ),
@@ -587,6 +606,15 @@ OUTCOMES = {
                     "signal.ok() == whole",
                     "  RET_CHECK_EQ(n, static_cast<ssize_t>(sizeof(info)));\n",
                     "",
+                ),
+                (
+                    "a_signal_that_nothing_set",
+                    "memory",
+                    "  struct signalfd_siginfo info = {};\n" +
+                    "  ssize_t n = ::read(FdAccess::Get(fd), &info, sizeof(info));\n",
+                    "  struct signalfd_siginfo info;\n" +
+                    "  ssize_t n = ::read(FdAccess::Get(fd), &info, sizeof(info));\n" +
+                    "  if (n != -1) return static_cast<int>(info.ssi_signo);\n",
                 ),
                 (
                     "another_field",

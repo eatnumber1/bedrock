@@ -193,6 +193,35 @@ concept HasBefore = requires(Arguments &...arguments) {
   Guarantee<function>::Before(arguments...);
 };
 
+template <auto function, typename... Arguments>
+concept HasFills = requires(Arguments &...arguments) {
+  Guarantee<function>::Fills(arguments...);
+};
+template <auto function, typename... Arguments>
+concept HasReads = requires(Arguments &...arguments) {
+  Guarantee<function>::Reads(arguments...);
+};
+
+// Reads any one of `bytes`. Of a proof that gives less memory, or has not set
+// all of them, crux says so.
+inline bool AreSet(std::span<const char> bytes) {
+  auto index = AnyOf<size_t>::Make("the byte that is read");
+  if (index >= bytes.size()) return true;
+  const volatile char &byte = bytes[index];
+  return IsSetNumber(int{byte});
+}
+// Writes any bytes. Of a proof that gives less memory, crux says so. There may
+// be none at all at no address.
+inline void WriteAny(std::span<char> bytes) {
+  if (!bytes.empty()) CrucibleHavocMemory(bytes.data(), bytes.size());
+}
+// The bytes after the first `filled` are as they were on one way, and any on
+// another: so nothing is known of them, not even that they are set.
+inline void Fill(std::span<char> bytes, size_t filled) {
+  WriteAny(bytes.first(filled));
+  if (Either("the rest is changed")) WriteAny(bytes.subspan(filled));
+}
+
 // Whether `place` is one of `changes`.
 template <size_t n>
 bool IsIn(const std::array<Bytes, n> &changes,
@@ -287,9 +316,12 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
   static constexpr bool kHasRequires = HasRequires<function, Arguments...>;
   static constexpr bool kHasChanges = HasChanges<function, Arguments...>;
   static constexpr bool kHasBefore = HasBefore<function, Arguments...>;
+  static constexpr bool kHasFills = HasFills<function, Arguments...>;
+  static constexpr bool kHasReads = HasReads<function, Arguments...>;
   // Whether it says more than crux proves.
-  static constexpr bool kSaysMore =
-      kHasRequires || kHasChanges || kHasBefore || kIsMember || !kAnswers;
+  static constexpr bool kSaysMore = kHasRequires || kHasChanges || kHasBefore ||
+                                    kHasFills || kHasReads || kIsMember ||
+                                    !kAnswers;
   static_assert(kHasChanges || (!CanChange<Arguments> && ...),
                 "the function can change an argument, which its stand-in does "
                 "not; fix: say what in `Changes`, or have it answer with the "
@@ -441,6 +473,11 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
           (AnyOf<std::remove_cvref_t<Arguments>>::CanMake(arguments) && ...);
       EXPECT_TRUE(are_arguments_of_the_proof);
     }
+    if constexpr (kHasReads) {
+      bool is_set_what_it_reads =
+          AreSet(Guarantee<function>::Reads(arguments...));
+      EXPECT_TRUE(is_set_what_it_reads);
+    }
     auto changes = Changes(arguments...);
     auto before = Before(arguments...);
     std::apply(
@@ -458,6 +495,10 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
     if constexpr (kAnswers) {
       Answer answer = AnyOf<Answer>::Make("answer");
       assume(answer);
+      if constexpr (kHasFills) {
+        Fill(Guarantee<function>::Fills(arguments...),
+             Guarantee<function>::Filled(arguments..., answer));
+      }
       // For the proofs of its callers, and no part of what it says.
       if constexpr (requires {
                       Guarantee<function>::Keep(arguments..., answer);
@@ -501,6 +542,9 @@ const StandInFor<function>::Names StandInFor<function>::kNames = {
 // by which its claims are found, and what they are of (guarantees.h there).
 template <auto function>
 struct ClaimsOf {
+  static_assert(!Guaranteed<function>::kHasFills &&
+                    !Guaranteed<function>::kHasReads,
+                "no claim speaks of what a function fills or reads");
   struct Names {
     std::array<decltype(function), 1> real;
     const void *absl_nonnull stand_in;

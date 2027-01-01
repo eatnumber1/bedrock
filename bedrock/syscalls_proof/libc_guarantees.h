@@ -6,13 +6,17 @@
 
 #include <sys/types.h>
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <utility>
 
 #include "absl/base/nullability.h"
 #include "bedrock/guarantee.h"
+#include "bedrock/span_of.h"
 #include "bedrock/syscalls_proof/libc_calls.h"
 
 namespace bedrock {
@@ -55,13 +59,73 @@ template <typename Answer, typename... Arguments, Libc kCall, int64_t kMost>
 struct OfCall<Answer(Arguments...), kCall, kMost>
     : AnswersUpTo<Answer(Arguments...), kMost> {
   static void Keep(Arguments... arguments, Answer answer) {
-    KeepCall(CallOf(kCall, arguments...), answer, ErrorOf(answer));
+    KeepCall(CallOf(kCall, AsKept(arguments)...), answer, ErrorOf(answer));
   }
 };
 template <typename Type, Libc kCall>
 using AnswersZero = OfCall<Type, kCall, 0>;
 template <typename Type, Libc kCall>
 using AnswersInt = OfCall<Type, kCall, std::numeric_limits<int>::max()>;
+
+// The bytes that a call fills: those at its `void *`, as many as the count
+// after it says. Of one that reads them the pointer is to const.
+template <typename... After>
+std::span<char> RoomOf(void *absl_nullable first, size_t size,
+                       After... /*after*/) {
+  return SpanOf(static_cast<char *>(first), size);
+}
+template <typename... After>
+std::span<const char> RoomOf(const void *absl_nullable first, size_t size,
+                             After... /*after*/) {
+  return SpanOf(static_cast<const char *>(first), size);
+}
+template <typename Before, typename... After>
+auto RoomOf(Before /*before*/, After... after) {
+  return RoomOf(after...);
+}
+
+// It answers a number of the bytes, which its caller gives it. Some say how
+// many there would be if they are given no room (fs/xattr.c:do_getxattr, Linux
+// v6.18).
+template <typename Type, Libc kCall, bool kSaysSize>
+struct Transfers;
+template <typename Answer, typename... Arguments, Libc kCall, bool kSaysSize>
+struct Transfers<Answer(Arguments...), kCall, kSaysSize>
+    : OfCall<Answer(Arguments...), kCall, std::numeric_limits<Answer>::max()> {
+  static bool Allows(Arguments... arguments, Answer answer) {
+    size_t count = RoomOf(arguments...).size();
+    bool is_up_to_count = answer == -1 || (kSaysSize && count == 0) ||
+                          std::cmp_less_equal(answer, count);
+    return is_up_to_count &&
+           AnswersUpTo<Answer(Arguments...),
+                       std::numeric_limits<Answer>::max()>::Allows(arguments...,
+                                                                   answer);
+  }
+};
+template <typename Type, Libc kCall>
+struct ReadsRoom;
+template <typename Answer, typename... Arguments, Libc kCall>
+struct ReadsRoom<Answer(Arguments...), kCall>
+    : Transfers<Answer(Arguments...), kCall, false> {
+  static std::span<const char> Reads(Arguments... arguments) {
+    return RoomOf(arguments...);
+  }
+};
+// It may have changed also those after the ones that it has filled, and after
+// an error any.
+template <typename Type, Libc kCall, bool kSaysSize = false>
+struct FillsRoom;
+template <typename Answer, typename... Arguments, Libc kCall, bool kSaysSize>
+struct FillsRoom<Answer(Arguments...), kCall, kSaysSize>
+    : Transfers<Answer(Arguments...), kCall, kSaysSize> {
+  static std::span<char> Fills(Arguments... arguments) {
+    return RoomOf(arguments...);
+  }
+  static size_t Filled(Arguments... arguments, Answer answer) {
+    size_t count = RoomOf(arguments...).size();
+    return answer == -1 ? 0 : std::min(static_cast<size_t>(answer), count);
+  }
+};
 
 // Those that are given no memory. Each has a name of ours, as some take any
 // arguments in the C library's header, and a guarantee is of a function that
@@ -112,6 +176,30 @@ int64_t LibcSetresuidOfThread(uid_t real, uid_t effective,
 pid_t LibcSetsid() __asm__("setsid");
 int LibcSyncFileRange(int fd, int64_t offset, int64_t bytes,
                       unsigned int flags) __asm__("sync_file_range");
+
+// Those that fill memory, or read it. Of a text the record has what it says.
+ssize_t LibcFgetxattr(int fd, CText name, void *absl_nullable value,
+                      size_t count) __asm__("fgetxattr");
+ssize_t LibcFlistxattr(int fd, void *absl_nullable list,
+                       size_t count) __asm__("flistxattr");
+int64_t LibcGetdents64(int fd, void *absl_nullable buffer,
+                       size_t count) __asm__("proof_getdents64");
+ssize_t LibcGetxattr(CText path, CText name, void *absl_nullable value,
+                     size_t count) __asm__("getxattr");
+ssize_t LibcListxattr(CText path, void *absl_nullable list,
+                      size_t count) __asm__("listxattr");
+ssize_t LibcPread(int fd, void *absl_nullable buffer, size_t count,
+                  off_t offset) __asm__("pread64");
+ssize_t LibcPwrite(int fd, const void *absl_nullable buffer, size_t count,
+                   off_t offset) __asm__("pwrite64");
+ssize_t LibcRead(int fd, void *absl_nullable buffer,
+                 size_t count) __asm__("read");
+ssize_t LibcReadlinkat(int fd, CText path, void *absl_nullable buffer,
+                       size_t count) __asm__("readlinkat");
+ssize_t LibcSend(int fd, const void *absl_nullable buffer, size_t count,
+                 int flags) __asm__("send");
+ssize_t LibcWrite(int fd, const void *absl_nullable buffer,
+                  size_t count) __asm__("write");
 
 // It is none of `Libc`: a wrapper of another call may close what it got.
 template <>
@@ -197,6 +285,54 @@ struct Guarantee<&LibcSetsid>
 template <>
 struct Guarantee<&LibcLseek> : OfCall<decltype(LibcLseek), Libc::kLseek,
                                       std::numeric_limits<off_t>::max()> {};
+
+template <>
+struct Guarantee<&LibcFgetxattr>
+    : FillsRoom<decltype(LibcFgetxattr), Libc::kFgetxattr, true> {};
+template <>
+struct Guarantee<&LibcFlistxattr>
+    : FillsRoom<decltype(LibcFlistxattr), Libc::kFlistxattr, true> {};
+// It leaves out the bytes between a name and the next record, so that some of
+// the first `answer` are not set (fs/readdir.c:filldir64, Linux v6.18). Which
+// ones is not said here, so that a caller has to set all of them before.
+template <>
+struct Guarantee<&LibcGetdents64>
+    : FillsRoom<decltype(LibcGetdents64), Libc::kGetdents64> {
+  static size_t Filled(int /*fd*/, void *absl_nullable /*buffer*/,
+                       size_t /*count*/, int64_t /*answer*/) {
+    return 0;
+  }
+};
+template <>
+struct Guarantee<&LibcGetxattr>
+    : FillsRoom<decltype(LibcGetxattr), Libc::kGetxattr, true> {};
+template <>
+struct Guarantee<&LibcListxattr>
+    : FillsRoom<decltype(LibcListxattr), Libc::kListxattr, true> {};
+template <>
+struct Guarantee<&LibcPread> : FillsRoom<decltype(LibcPread), Libc::kPread> {};
+template <>
+struct Guarantee<&LibcReadlinkat>
+    : FillsRoom<decltype(LibcReadlinkat), Libc::kReadlinkat> {};
+template <>
+struct Guarantee<&LibcPwrite> : ReadsRoom<decltype(LibcPwrite), Libc::kPwrite> {
+};
+template <>
+struct Guarantee<&LibcSend> : ReadsRoom<decltype(LibcSend), Libc::kSend> {};
+template <>
+struct Guarantee<&LibcWrite> : ReadsRoom<decltype(LibcWrite), Libc::kWrite> {};
+// Where a proof asks for it, the record has the first number that came.
+template <>
+struct Guarantee<&LibcRead> : FillsRoom<decltype(LibcRead), Libc::kRead> {
+  static void Keep(int fd, void *absl_nullable buffer, size_t count,
+                   ssize_t answer) {
+    FillsRoom<decltype(LibcRead), Libc::kRead>::Keep(fd, buffer, count, answer);
+    if (g_libc.reads && answer >= ssize_t{sizeof(uint32_t)}) {
+      g_libc.filled =
+          Load<uint32_t>(SpanOf(static_cast<char *>(buffer), count));
+    }
+  }
+};
 
 // It answers the error itself, and errno says nothing of it.
 template <>

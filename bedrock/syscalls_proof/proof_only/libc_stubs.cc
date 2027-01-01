@@ -2,8 +2,8 @@
 // The C library's calls that bedrock/syscalls.cc makes, for crux-llvm: each
 // keeps what it was given (libc_calls.h) and answers in any of the ways that it
 // may: -1 and any errno, or what it is for. errno is any number after a call
-// that did not fail, as POSIX has it. Those that are given no memory are made
-// of their guarantees (libc_guarantees.h). include-cleaner attributes sigset_t,
+// that did not fail, as POSIX has it. Others are made of their guarantees
+// (libc_guarantees.h). include-cleaner attributes sigset_t,
 // struct iovec and SOL_SOCKET to these.
 #include <asm-generic/socket.h>
 #include <bits/types/sigset_t.h>
@@ -69,19 +69,6 @@ int64_t Answer(const LibcCall &call, uint64_t most) {
   return g_libc.answer;
 }
 
-// The most that a call for an extended attribute, or for their names, answers:
-// a count of 0 asks for the size (fs/xattr.c:do_getxattr, Linux v6.18).
-uint64_t MostOfValue(size_t count) { return count == 0 ? kMostLong : count; }
-
-// A text as one number: its first byte and the one after. 0 for none.
-uint64_t Text(const void *absl_nullable text) {
-  if (text == nullptr) return 0;
-  std::span<const unsigned char> bytes =
-      SpanOf(static_cast<const unsigned char *>(text), 2);
-  constexpr int kByte = 8;
-  return uint64_t{bytes[0]} | uint64_t{bytes[1]} << kByte;
-}
-
 int Done(const LibcCall &call) { return static_cast<int>(Answer(call, 0)); }
 // `call` fills the struct at `out`, if any, of which the first number is
 // looked at.
@@ -115,39 +102,6 @@ void *absl_nullable NewText(const LibcCall &call) {
 int *absl_nonnull ErrnoLocation() __asm__("__errno_location");
 int *absl_nonnull ErrnoLocation() { return &g_errno; }
 
-ssize_t LibcRead(int fd, void *absl_nullable buffer,
-                 size_t count) __asm__("read");
-ssize_t LibcRead(int fd, void *absl_nullable buffer, size_t count) {
-  ssize_t answer = Answer(CallOf(Libc::kRead, fd, buffer, count), count);
-  if (g_libc.reads && answer > 0) {
-    g_libc.filled = Any32("filled");
-    *static_cast<uint32_t *>(buffer) = static_cast<uint32_t>(g_libc.filled);
-  }
-  return answer;
-}
-ssize_t LibcWrite(int fd, const void *absl_nullable buffer,
-                  size_t count) __asm__("write");
-ssize_t LibcWrite(int fd, const void *absl_nullable buffer, size_t count) {
-  return Answer(CallOf(Libc::kWrite, fd, buffer, count), count);
-}
-ssize_t LibcPread(int fd, void *absl_nullable buffer, size_t count,
-                  off_t offset) __asm__("pread64");
-ssize_t LibcPread(int fd, void *absl_nullable buffer, size_t count,
-                  off_t offset) {
-  return Answer(CallOf(Libc::kPread, fd, buffer, count, offset), count);
-}
-ssize_t LibcPwrite(int fd, const void *absl_nullable buffer, size_t count,
-                   off_t offset) __asm__("pwrite64");
-ssize_t LibcPwrite(int fd, const void *absl_nullable buffer, size_t count,
-                   off_t offset) {
-  return Answer(CallOf(Libc::kPwrite, fd, buffer, count, offset), count);
-}
-ssize_t LibcSend(int fd, const void *absl_nullable buffer, size_t count,
-                 int flags) __asm__("send");
-ssize_t LibcSend(int fd, const void *absl_nullable buffer, size_t count,
-                 int flags) {
-  return Answer(CallOf(Libc::kSend, fd, buffer, count, flags), count);
-}
 ssize_t LibcReadv(int fd, const void *absl_nullable parts,
                   int count) __asm__("readv");
 ssize_t LibcReadv(int fd, const void *absl_nullable parts, int count) {
@@ -184,11 +138,6 @@ ssize_t LibcPwritev2(int fd, const void *absl_nullable parts, int count,
   return Answer(CallOf(Libc::kPwritev2, fd, parts, count, offset, flags),
                 kMostLong);
 }
-int64_t LibcGetdents64(int fd, void *absl_nullable buffer,
-                       size_t count) __asm__("proof_getdents64");
-int64_t LibcGetdents64(int fd, void *absl_nullable buffer, size_t count) {
-  return Answer(CallOf(Libc::kGetdents64, fd, buffer, count), count);
-}
 ssize_t LibcCopyFileRange(int from, const off_t *absl_nonnull at, int to,
                           const off_t *absl_nonnull to_at, size_t count,
                           unsigned int flags) __asm__("copy_file_range");
@@ -197,43 +146,6 @@ ssize_t LibcCopyFileRange(int from, const off_t *absl_nonnull at, int to,
                           unsigned int flags) {
   return Answer(
       CallOf(Libc::kCopyFileRange, from, *at, to, *to_at, count, flags), count);
-}
-ssize_t LibcReadlinkat(int fd, const void *absl_nonnull path,
-                       void *absl_nullable buffer,
-                       size_t count) __asm__("readlinkat");
-ssize_t LibcReadlinkat(int fd, const void *absl_nonnull path,
-                       void *absl_nullable buffer, size_t count) {
-  return Answer(CallOf(Libc::kReadlinkat, fd, Text(path), buffer, count),
-                count);
-}
-ssize_t LibcFgetxattr(int fd, const void *absl_nonnull name,
-                      void *absl_nullable value,
-                      size_t count) __asm__("fgetxattr");
-ssize_t LibcFgetxattr(int fd, const void *absl_nonnull name,
-                      void *absl_nullable value, size_t count) {
-  return Answer(CallOf(Libc::kFgetxattr, fd, Text(name), value, count),
-                MostOfValue(count));
-}
-ssize_t LibcFlistxattr(int fd, void *absl_nullable list,
-                       size_t count) __asm__("flistxattr");
-ssize_t LibcFlistxattr(int fd, void *absl_nullable list, size_t count) {
-  return Answer(CallOf(Libc::kFlistxattr, fd, list, count), MostOfValue(count));
-}
-ssize_t LibcGetxattr(const void *absl_nonnull path,
-                     const void *absl_nonnull name, void *absl_nullable value,
-                     size_t count) __asm__("getxattr");
-ssize_t LibcGetxattr(const void *absl_nonnull path,
-                     const void *absl_nonnull name, void *absl_nullable value,
-                     size_t count) {
-  return Answer(CallOf(Libc::kGetxattr, Text(path), Text(name), value, count),
-                MostOfValue(count));
-}
-ssize_t LibcListxattr(const void *absl_nonnull path, void *absl_nullable list,
-                      size_t count) __asm__("listxattr");
-ssize_t LibcListxattr(const void *absl_nonnull path, void *absl_nullable list,
-                      size_t count) {
-  return Answer(CallOf(Libc::kListxattr, Text(path), list, count),
-                MostOfValue(count));
 }
 int LibcFcntlLock(int fd, int command,
                   struct flock *absl_nonnull lock) __asm__("proof_fcntl_lock");

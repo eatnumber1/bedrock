@@ -67,24 +67,26 @@ PROOF(SyscallsProofTest, Transfers) {
   AnyDescriptor other("other fd");
   AnyName path("path");
   AnyName name("name");
-  char byte = 0;
-  size_t count = Any64("count");
+  AnyRoom room("count");
+  void *bytes = room.bytes;
+  std::span<char> chars = room.all();
+  size_t count = room.count;
   off_t offset = AnyLong("offset");
   off_t other_offset = AnyLong("other offset");
   int flags = AnyInt("flags");
   int parts = AnyInt("parts");
   std::array<struct iovec, 2> iov = {};
   int in = fd.number;
-  ExpectNumber(syscalls::read(fd.get(), &byte, count),
-               CallOf(Libc::kRead, in, &byte, count));
-  ExpectNumber(syscalls::write(fd.get(), &byte, count),
-               CallOf(Libc::kWrite, in, &byte, count));
-  ExpectNumber(syscalls::pread(fd.get(), &byte, count, offset),
-               CallOf(Libc::kPread, in, &byte, count, offset));
-  ExpectNumber(syscalls::pwrite(fd.get(), &byte, count, offset),
-               CallOf(Libc::kPwrite, in, &byte, count, offset));
-  ExpectNumber(syscalls::send(fd.get(), &byte, count, flags),
-               CallOf(Libc::kSend, in, &byte, count, flags));
+  ExpectNumber(syscalls::read(fd.get(), bytes, count),
+               CallOf(Libc::kRead, in, bytes, count));
+  ExpectNumber(syscalls::write(fd.get(), bytes, count),
+               CallOf(Libc::kWrite, in, bytes, count));
+  ExpectNumber(syscalls::pread(fd.get(), bytes, count, offset),
+               CallOf(Libc::kPread, in, bytes, count, offset));
+  ExpectNumber(syscalls::pwrite(fd.get(), bytes, count, offset),
+               CallOf(Libc::kPwrite, in, bytes, count, offset));
+  ExpectNumber(syscalls::send(fd.get(), bytes, count, flags),
+               CallOf(Libc::kSend, in, bytes, count, flags));
   ExpectNumber(syscalls::readv(fd.get(), iov.data(), parts),
                CallOf(Libc::kReadv, in, iov.data(), parts));
   ExpectNumber(syscalls::writev(fd.get(), iov.data(), parts),
@@ -97,8 +99,8 @@ PROOF(SyscallsProofTest, Transfers) {
                CallOf(Libc::kPreadv2, in, iov.data(), 2, offset, flags));
   ExpectNumber(syscalls::pwritev2(fd.get(), iov, offset, flags),
                CallOf(Libc::kPwritev2, in, iov.data(), 2, offset, flags));
-  ExpectNumber(syscalls::getdents64(fd.get(), &byte, count),
-               CallOf(Libc::kGetdents64, in, &byte, count));
+  ExpectNumber(syscalls::getdents64(fd.get(), bytes, count),
+               CallOf(Libc::kGetdents64, in, bytes, count));
   ExpectNumber(syscalls::lseek(fd.get(), offset, flags),
                CallOf(Libc::kLseek, in, offset, flags));
   auto unsigned_flags = static_cast<unsigned int>(flags);
@@ -106,16 +108,16 @@ PROOF(SyscallsProofTest, Transfers) {
                                          other_offset, count, unsigned_flags),
                CallOf(Libc::kCopyFileRange, in, offset, other.number,
                       other_offset, count, flags));
-  ExpectNumber(syscalls::readlinkat(fd.get(), path.view(), &byte, count),
-               CallOf(Libc::kReadlinkat, in, path.text(), &byte, count));
-  ExpectNumber(syscalls::fgetxattr(fd.get(), name.view(), &byte, count),
-               CallOf(Libc::kFgetxattr, in, name.text(), &byte, count));
-  ExpectNumber(syscalls::flistxattr(fd.get(), &byte, count),
-               CallOf(Libc::kFlistxattr, in, &byte, count));
-  ExpectNumber(syscalls::getxattr(path.view(), name.view(), &byte, count),
-               CallOf(Libc::kGetxattr, path.text(), name.text(), &byte, count));
-  ExpectNumber(syscalls::listxattr(path.view(), &byte, count),
-               CallOf(Libc::kListxattr, path.text(), &byte, count));
+  ExpectNumber(syscalls::readlinkat(fd.get(), path.view(), chars.data(), count),
+               CallOf(Libc::kReadlinkat, in, path.text(), bytes, count));
+  ExpectNumber(syscalls::fgetxattr(fd.get(), name.view(), bytes, count),
+               CallOf(Libc::kFgetxattr, in, name.text(), bytes, count));
+  ExpectNumber(syscalls::flistxattr(fd.get(), chars.data(), count),
+               CallOf(Libc::kFlistxattr, in, bytes, count));
+  ExpectNumber(syscalls::getxattr(path.view(), name.view(), bytes, count),
+               CallOf(Libc::kGetxattr, path.text(), name.text(), bytes, count));
+  ExpectNumber(syscalls::listxattr(path.view(), chars.data(), count),
+               CallOf(Libc::kListxattr, path.text(), bytes, count));
 }
 
 PROOF(SyscallsProofTest, Descriptors) {
