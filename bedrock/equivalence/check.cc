@@ -37,6 +37,7 @@
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/machine.h"
 #include "bedrock/equivalence/program.h"
+#include "bedrock/equivalence/rights.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/equivalence/term.h"
@@ -472,6 +473,22 @@ class FunctionCheck : public Oracle {
                                                       const Event &event,
                                                       Machine &before,
                                                       Machine &now);
+  // `rights`, by the name of each right that there is.
+  absl::btree_map<std::string, Rights> EachRight(const Rights &rights) const;
+  std::span<const RightLine> RightLinesOf(const Event &event) const;
+  // Whether the specification lets `event` be called where `machine` is, which
+  // has no right any more then that the call uses. If not that is a failure.
+  absl::StatusOr<bool> IsCalledAsSaid(Machine &machine, const Path &path,
+                                      const Event &event,
+                                      std::string_view callee);
+  // Takes from `machine` the rights that the call uses. Whether it has them,
+  // and the call takes no other. If not that is a failure. `callee` is how a
+  // failure calls the function.
+  absl::StatusOr<bool> UseRights(Machine &machine, const Path &path,
+                                 const Event &event, std::string_view callee);
+  // Gives it those that the call made, which are of what had none before.
+  void MakeRights(const Event &event, const Term *absl_nullable result,
+                  Machine &machine, Path &path);
   absl::Status CallBoth(Machine before, const Event &old_event, Machine now,
                         Path path, const Event &event);
   // Whether both call the same, where the rest of the two calls `is_alike` or
@@ -1551,6 +1568,9 @@ absl::Status FunctionCheck::Begin() {
     fields[kBefore][i] = pair.before;
     fields[kNow][i] = pair.now;
   }
+  Machine entered = Runner::Enter(kBefore, before, arguments, memory,
+                                  std::move(fields[kBefore]));
+  entered.rights = EachRight(Rights());
   std::vector<Assumed> required;
   if (auto found = program_.spec().required.find(before.name);
       found != program_.spec().required.end()) {
@@ -1559,9 +1579,7 @@ absl::Status FunctionCheck::Begin() {
     }
   }
   return BothWhere(
-      required,
-      Runner::Enter(kBefore, before, arguments, memory,
-                    std::move(fields[kBefore])),
+      required, std::move(entered),
       Runner::Enter(kNow, now, arguments, memory, std::move(fields[kNow])),
       std::move(path));
 }
@@ -2217,7 +2235,8 @@ absl::Status FunctionCheck::From(const std::string &name) {
               .frames = place.frames[kBefore],
               .memory = memory,
               .gone = place.gone,
-              .may_have_freed = place.may_have_freed},
+              .may_have_freed = place.may_have_freed,
+              .rights = EachRight(Rights::Any(terms_))},
       Machine{.version = kNow, .frames = place.frames[kNow], .memory = memory}};
   auto write = [&](Machine &machine, const Slot &slot, TermRef value) {
     Frame &frame = machine.frames[slot.frame];
@@ -2610,6 +2629,96 @@ absl::StatusOr<bool> FunctionCheck::IsSameCallee(
   return false;
 }
 
+absl::btree_map<std::string, Rights> FunctionCheck::EachRight(
+    const Rights &rights) const {
+  absl::btree_map<std::string, Rights> each;
+  for (const std::string &name : program_.spec().rights) {
+    each.emplace(name, rights);
+  }
+  return each;
+}
+
+std::span<const RightLine> FunctionCheck::RightLinesOf(
+    const Event &event) const {
+  auto found = program_.spec().right_lines.find(event.callee);
+  if (found == program_.spec().right_lines.end()) return {};
+  return found->second;
+}
+
+absl::StatusOr<bool> FunctionCheck::IsCalledAsSaid(Machine &machine,
+                                                   const Path &path,
+                                                   const Event &event,
+                                                   std::string_view callee) {
+  ASSIGN_OR_RETURN(Answer answer,
+                   MayCall(machine, path, event.callee, event.arguments));
+  if (answer == Answer::kHolds) return UseRights(machine, path, event, callee);
+  FailUnproven(Runner::Place(machine),
+               absl::StrCat(callee, " is not called as the specification says"),
+               answer);
+  return false;
+}
+
+absl::StatusOr<bool> FunctionCheck::UseRights(Machine &machine,
+                                              const Path &path,
+                                              const Event &event,
+                                              std::string_view callee) {
+  std::span<const RightLine> lines = RightLinesOf(event);
+  for (const auto &[name, rights] : machine.rights) {
+    bool has_line = absl::c_any_of(
+        lines, [&](const RightLine &line) { return line.right == name; });
+    if (has_line || !rights.MayHaveSome()) continue;
+    Fail(Runner::Place(machine),
+         absl::StrCat(callee, " may take the right ", name,
+                      ", which may be had here: say `uses` or `takes_none`"));
+    return false;
+  }
+  for (const RightLine &line : lines) {
+    if (line.kind != RightLine::Kind::kUses) continue;
+    Rights &rights = machine.rights.at(line.right);
+    TermRef address =
+        terms_.ZeroExtend(event.arguments[line.parameter], kAddress);
+    TermRef has = rights.Has(terms_, address);
+    if (line.or_null) {
+      has = terms_.Either(terms_.Equal(address, terms_.Constant(kAddress, 0)),
+                          has);
+    }
+    ASSIGN_OR_RETURN(Answer answer, AnswerTo(path, has));
+    if (answer != Answer::kHolds) {
+      FailUnproven(Runner::Place(machine),
+                   absl::StrCat(callee, " uses the right ", line.right,
+                                " of its parameter ", line.parameter,
+                                ", which may not have it"),
+                   answer);
+      return false;
+    }
+    rights.Take(terms_, address);
+  }
+  return true;
+}
+
+void FunctionCheck::MakeRights(const Event &event,
+                               const Term *absl_nullable result,
+                               Machine &machine, Path &path) {
+  for (const RightLine &line : RightLinesOf(event)) {
+    Rights &rights = machine.rights.at(line.right);
+    if (line.kind == RightLine::Kind::kMakes) {
+      TermRef address =
+          terms_.ZeroExtend(event.arguments[line.parameter], kAddress);
+      rights.Give(address, terms_.Not(terms_.Equal(
+                               address, terms_.Constant(kAddress, 0))));
+      continue;
+    }
+    if (line.kind != RightLine::Kind::kMakesResult) continue;
+    TermRef address = terms_.ZeroExtend(Known(result), kAddress);
+    TermRef is_null = terms_.Equal(address, terms_.Constant(kAddress, 0));
+    // No two are of one address.
+    runner_.Assume(
+        path, terms_.Either(is_null, terms_.Not(rights.Has(terms_, address))),
+        true);
+    rights.Give(address, terms_.Not(is_null));
+  }
+}
+
 absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
                                      Machine now, Path path,
                                      const Event &event) {
@@ -2664,14 +2773,8 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
     return absl::OkStatus();
   }
   if (!event.callee.empty()) called_.insert(event.callee);
-  ASSIGN_OR_RETURN(Answer may_call,
-                   MayCall(before, path, event.callee, event.arguments));
-  if (may_call != Answer::kHolds) {
-    FailUnproven(
-        place, absl::StrCat(callee, " is not called as the specification says"),
-        may_call);
-    return absl::OkStatus();
-  }
+  ASSIGN_OR_RETURN(bool may_call, IsCalledAsSaid(before, path, event, callee));
+  if (!may_call) return absl::OkStatus();
   if (event.allocator == nullptr && !event.is_release) {
     RETURN_IF_ERROR(PassFields(before, now, path, event.callee, place));
   }
@@ -2717,6 +2820,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
       }
       next_path.allocated.emplace_back(result, size);
     }
+    MakeRights(event, result, next_before, next_path);
     return GoOnAfter(event, result, std::move(next_before), std::move(next_now),
                      std::move(next_path));
   };
