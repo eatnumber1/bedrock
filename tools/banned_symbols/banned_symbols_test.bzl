@@ -49,6 +49,10 @@ SYMBOL_TOOLS_ARGS = [
 # The list of what waits by the clock.
 NO_TIMERS = str(Label("//tools/banned_symbols:no_timers.txt"))
 
+# The list of what sets the handler that `new` calls when no memory is left. Our
+# proofs take `new` to end no object, and such a handler may end any.
+NO_NEW_HANDLER = str(Label("//tools/banned_symbols:no_new_handler.txt"))
+
 # The list of the C and C++ runtimes that every program links.
 USUAL_INPUTS = str(Label("//tools/banned_symbols:usual_inputs.txt"))
 

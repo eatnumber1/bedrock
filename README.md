@@ -315,8 +315,9 @@ Names are the mangled ones, and `*` stands for any text. A line that nothing
 needs fails the test too.
 [banned_symbols.h](tools/banned_symbols/banned_symbols.h) has the format.
 `shared_lists = [NO_TIMERS]`, from the same file, adds what
-[waits by the clock](docs/rules/style/no-timers.md). A project that ships no
-program gives its libraries to `banned_symbols_in_libraries_test`.
+[waits by the clock](docs/rules/style/no-timers.md), and `NO_NEW_HANDLER` what
+sets a handler of `new`, which our proofs take no program to do. A project that
+ships no program gives its libraries to `banned_symbols_in_libraries_test`.
 
 ### Proofs
 
