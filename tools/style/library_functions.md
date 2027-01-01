@@ -1,0 +1,40 @@
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+# The functions of a library
+
+The lint writes `LIBRARY_functions.txt` for each `cc_library` that it reads:
+every function that the library's own files define, as clang sees it.
+
+```sh
+bazel build //bedrock:style_findings --output_groups=functions
+```
+
+```text
+function bedrock::syscalls::PollMilliseconds(absl::Duration)
+  at bedrock/poll_timeout.cc:17
+  symbol _ZN7bedrock8syscalls16PollMillisecondsEN4absl12lts_202608178DurationE
+```
+
+| Line | Meaning |
+| --- | --- |
+| `function NAME` | The C++ name, with the types of the parameters, and without the namespaces that change with a release (`__1`, `lts_...`) |
+| `at FILE:LINE` | Where the definition is |
+| `symbol SYMBOL` | What the linker calls it. A constructor has several |
+| `template` | It is a template or in one, so each use has a symbol of its own |
+| `private` | No other file can see it |
+
+- A template is one function, whatever is made of it. A specialization with a
+  body of its own is another.
+- What a template asks of its parameters is in its name, since two may differ in
+  that alone: `requires ...`, and `of template <...>` if a parameter has no name
+  or is no type.
+- A name that other files can't see ends with `in FILE`.
+- A lambda is a part of the function that it is in. One that a variable or a
+  member begins with is `a lambda of` that.
+- What is defaulted, deleted or `consteval` is not in the list.
+
+Nothing is left out without a word. The build of the list fails for a function
+that has no name of its own, such as one of an unnamed class, for a file of the
+library that clang does not read, and for one that does not compile.
+
+What an `#if` leaves out of this build is not in the list. Neither is what a
+variable begins with, unless a lambda has it.
