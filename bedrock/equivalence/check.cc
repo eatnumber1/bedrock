@@ -3264,6 +3264,11 @@ void AddGranted(Report &report) {
         report.pairs.insert(absl::StrCat("outside ", CxxName(outside)));
         continue;
       }
+      // Who calls the claim has to see to it, wherever it is read.
+      if (what == kSetByOthers) {
+        report.pairs.insert(absl::StrCat("set ", CxxName(function.name)));
+        continue;
+      }
       report.pairs.insert(absl::StrCat(KindOf(what), " ", CxxName(in)));
     }
   }

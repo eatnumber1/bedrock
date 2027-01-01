@@ -52,3 +52,8 @@ requires RemoveKeepsPrevious PreviousHasBool
 requires RemoveKeepsPrevious PreviousOfXHasBool
 requires RemoveKeepsPrevious XHasBool
 requires RemoveKeepsPrevious XIsAfter
+set RemoveKeepsBetween
+set RemoveKeepsEnds
+set RemoveKeepsNext
+set RemoveKeepsOrder
+set RemoveKeepsPrevious

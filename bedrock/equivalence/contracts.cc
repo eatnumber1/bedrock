@@ -91,8 +91,9 @@ absl::Status IsOfSame(std::string_view program, const OfContract &contract,
 // which the contract would have no word, or that is of a kind not known here.
 std::optional<std::string_view> PairOfCallers(std::string_view report) {
   // What is left to prove in the function itself, which its `todo` file has.
-  constexpr std::array<std::string_view, 6> kOfItsOwn = {
-      "memory", "unset_or_null", "alignment", "call", "product", "rests_on"};
+  constexpr std::array<std::string_view, 7> kOfItsOwn = {
+      "memory", "set",     "unset_or_null", "alignment",
+      "call",   "product", "rests_on"};
   for (std::string_view line : absl::StrSplit(report, '\n')) {
     if (!absl::ConsumePrefix(&line, "pair: ")) continue;
     std::string_view kind = line.substr(0, line.find(' '));

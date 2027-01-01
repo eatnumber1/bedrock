@@ -22,3 +22,7 @@ requires TakeTakesTheFirst IsXAnObject
 requires TakeTakesTheFirst IsXThere
 requires TakeTakesTheFirst ListHasEnds
 requires TakeTakesTheFirst XHasBool
+set AddPutsOneIn
+set RemoveTakesOne
+set TakeLastTakesTheLast
+set TakeTakesTheFirst

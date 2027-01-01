@@ -1342,7 +1342,7 @@ TEST(PropertyTest, AStructWithANameInQuotesIsCopied) {
                 "true f"));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   // How large it is, is known by its name.
-  EXPECT_THAT(report.pairs, ElementsAreArray({"given f"}));
+  EXPECT_THAT(report.pairs, ElementsAreArray({"given f", "set f"}));
 }
 
 // Of what has no name in the function each is read, too.
@@ -2111,10 +2111,11 @@ TEST(PropertyTest, WhatACallMakesIsThereIfItFreesNone) {
                    "  %r = getelementptr i8, ptr %q, i64 4\n"
                    "  %a = load i32, ptr %r, align 1\n  ret i1 true\n}\n");
   ASSERT_OK_AND_ASSIGN(Report report, ProveText(uses, kTrustsMakes));
-  EXPECT_THAT(report.pairs, ElementsAre("memory f", "trusted makes"));
+  EXPECT_THAT(report.pairs, ElementsAre("memory f", "set f", "trusted makes"));
   ASSERT_OK_AND_ASSIGN(
       report, ProveText(uses, absl::StrCat(kTrustsMakes, "frees_none makes")));
-  EXPECT_THAT(report.pairs, ElementsAre("frees_none makes", "trusted makes"));
+  EXPECT_THAT(report.pairs,
+              ElementsAre("frees_none makes", "set f", "trusted makes"));
 }
 
 // What LLVM says of a function that gives memory: null, or so many bytes.
@@ -2140,7 +2141,7 @@ TEST(PropertyTest, WhatACallIsDeclaredToGiveIsThereIfItFreesNone) {
   ASSERT_OK_AND_ASSIGN(Report report,
                        ProveText(uses("#1", "8", "%is"), kFreesNone));
   EXPECT_THAT(report.pairs, ElementsAre("allocsize makes", "frees_none makes",
-                                        "trusted makes"));
+                                        "set f", "trusted makes"));
   // Too few, null, no word of it, and what is not followed: a product, a number
   // that is no address, and one that is not given.
   for (const std::string &program :
@@ -2234,16 +2235,72 @@ TEST(PropertyTest, WhereNoneWasACallMayMakeAnObject) {
         "  br i1 %is, label %read, label %end\n"}) {
     std::string program = absl::StrCat(kMakes, claim, kReadsBehind);
     ASSERT_OK_AND_ASSIGN(Report report, ProveText(program, kTrustsMakes));
-    EXPECT_THAT(report.pairs, ElementsAre("memory f", "trusted makes"))
+    EXPECT_THAT(report.pairs, ElementsAre("memory f", "set f", "trusted makes"))
         << claim;
     ASSERT_OK_AND_ASSIGN(
         report,
         ProveText(program, absl::StrCat(kTrustsMakes, "frees_none makes")));
-    EXPECT_THAT(report.pairs,
-                ElementsAre("frees_none makes", "memory f", "trusted makes"))
+    EXPECT_THAT(report.pairs, ElementsAre("frees_none makes", "memory f",
+                                          "set f", "trusted makes"))
         << claim;
   }
 }
+
+// What a claim reads, and who set it.
+struct Reads {
+  std::string_view name;
+  std::string_view body;  // of f(ptr %p, i64 %n), and it reads a byte at last
+  bool is_listed;
+};
+
+class ReadsTest : public testing::TestWithParam<Reads> {};
+
+// A byte that the program did not set may be unset.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ReadsTest, WhatTheProgramDidNotSetIsListed) {
+  std::string program = absl::StrCat(
+      "@mine = global i64 0\ndeclare void @changes(ptr)\n"
+      "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+      "declare i1 @bedrock_has_object(ptr, i64)\n"
+      "define i1 @there(ptr %p) {\nentry:\n"
+      "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n  ret i1 %is\n}\n"
+      "define i1 @f(ptr %p, i8 %n) {\nentry:\n"
+      "  %x = alloca i64, align 8\n",
+      GetParam().body, "  ret i1 true\n}\n");
+  std::string_view trusted =
+      absl::StrContains(GetParam().body, "@changes(") ? "trusted changes" : "";
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(program, absl::StrCat("true f\nrequires f there\n", trusted)));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  EXPECT_EQ(report.pairs.contains("set f"), GetParam().is_listed);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, ReadsTest,
+    testing::Values(
+        Reads{"Given", "  %a = load i8, ptr %p\n", true},
+        Reads{"GivenBehind",
+              "  store i8 %n, ptr %p\n  %q = getelementptr i8, ptr %p, i64 1\n"
+              "  %a = load i8, ptr %q\n",
+              true},
+        Reads{"Copied",
+              "  call void @llvm.memcpy.p0.p0.i64(ptr %x, ptr %p, i64 8, i1 "
+              "false)\n  %a = load i8, ptr %x\n",
+              true},
+        Reads{"LeftByACall",
+              "  store i64 1, ptr %p\n  call void @changes(ptr %p)\n"
+              "  %q = getelementptr i8, ptr %x, i64 0\n  store i64 1, ptr %x\n"
+              "  %a = load i8, ptr %p\n",
+              true},
+        Reads{"SetHere", "  store i8 %n, ptr %p\n  %a = load i8, ptr %p\n",
+              false},
+        Reads{"OfAVariable", "  store i64 1, ptr %x\n  %a = load i8, ptr %x\n",
+              false},
+        // The program begins with it set.
+        Reads{"OfAGlobal", "  %a = load i8, ptr @mine\n", false}),
+    [](const auto &param) { return std::string(param.param.name); });
 
 // A claim about a call of a stand-in: the body of each.
 struct StandsIn {
@@ -2878,11 +2935,11 @@ INSTANTIATE_TEST_SUITE_P(
                "  %a = load i32, ptr %p, align 4\n  ret i32 %a\n}\n"
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %a = call i32 @g(ptr %p)\n  ret i1 true\n}\n",
-               {"alignment g", "memory g"}},
+               {"alignment g", "memory g", "set f"}},
         Paired{"PartsOfAValue",
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %a = load i128, ptr %p, align 16\n  ret i1 true\n}\n",
-               {"alignment f", "memory f"}},
+               {"alignment f", "memory f", "set f"}},
         Paired{"Promised",
                "define i1 @g(ptr align 4 %p) {\nentry:\n  ret i1 true\n}\n"
                "define i1 @f(ptr %p) {\nentry:\n"
@@ -2922,7 +2979,7 @@ INSTANTIATE_TEST_SUITE_P(
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %a = call i32 @_ZNSt3__13getB3tagEPi(ptr %p)\n"
                "  ret i1 true\n}\n",
-               {"alignment std::get(int*)", "memory std::get(int*)"}},
+               {"alignment std::get(int*)", "memory std::get(int*)", "set f"}},
         Paired{"Trusted",
                "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
                "define i1 @f() {\nentry:\n  %v = alloca i32\n"
@@ -2934,43 +2991,43 @@ INSTANTIATE_TEST_SUITE_P(
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %q = getelementptr i8, ptr %p, i64 4\n"
                "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
-               {kThere},
+               {kThere, "set f"},
                kThere},
         Paired{"PastAnObject",
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %q = getelementptr i8, ptr %p, i64 5\n"
                "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
-               {"memory f", kThere},
+               {"memory f", kThere, "set f"},
                kThere},
         Paired{"BeforeAnObject",
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %q = getelementptr i8, ptr %p, i64 -1\n"
                "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
-               {"memory f", kThere},
+               {"memory f", kThere, "set f"},
                kThere},
         Paired{"InAnObjectAtSomeMultiple",
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %a = load i32, ptr %p, align 4\n  ret i1 true\n}\n",
-               {"alignment f", kThere},
+               {"alignment f", kThere, "set f"},
                kThere},
         // It may have freed the object, whether or not it was given it.
         Paired{"ACallOutsideMayEndAnObject",
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %v = alloca i32, align 4\n  call void @takes(ptr %v)\n"
                "  %a = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
-               {"memory f", "outside takes", kThere},
+               {"memory f", "outside takes", kThere, "set f"},
                kThere},
         Paired{"ACallOutsideThatFreesNone",
                "define i1 @f(ptr %p) {\nentry:\n  call void @takes(ptr null)\n"
                "  %a = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
-               {"frees_none takes", kThere, "trusted takes"},
+               {"frees_none takes", kThere, "set f", "trusted takes"},
                "requires f there\ntrusted takes\nfrees_none takes"},
         Paired{"InOneOfTwoObjects",
                "define i1 @f(ptr %p, i1 %b) {\nentry:\n"
                "  %q = getelementptr i8, ptr %p, i64 4\n"
                "  %r = select i1 %b, ptr %p, ptr %q\n"
                "  %a = load i32, ptr %r, align 1\n  ret i1 true\n}\n",
-               {kThere},
+               {kThere, "set f"},
                kThere},
         Paired{"AnObjectIsThereAfterALoop",
                "define i1 @f(ptr %p, i32 %n) {\nentry:\n"
@@ -2981,7 +3038,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %a = load i32, ptr %p, align 1\n"
                "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
                "  %b = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
-               {kThere},
+               {kThere, "set f"},
                kThere},
         Paired{"ALoopMayEndAnObject",
                "define i1 @f(ptr %p, i32 %n) {\nentry:\n"
@@ -2992,24 +3049,24 @@ INSTANTIATE_TEST_SUITE_P(
                "  call void @takes(ptr null)\n"
                "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
                "  %b = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
-               {"memory f", "outside takes", kThere},
+               {"memory f", "outside takes", kThere, "set f"},
                kThere},
         Paired{"TypeOfAParameter",
                "define i1 @f(ptr align 4 dereferenceable(8) %p) {\nentry:\n"
                "  %q = getelementptr i8, ptr %p, i64 4\n"
                "  %a = load i32, ptr %q, align 4\n  ret i1 true\n}\n",
-               {"given f"}},
+               {"given f", "set f"}},
         Paired{"PastTheTypeOfAParameter",
                "define i1 @f(ptr dereferenceable(8) %p) {\nentry:\n"
                "  %q = getelementptr i8, ptr %p, i64 6\n"
                "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
-               {"given f", "memory f"}},
+               {"given f", "memory f", "set f"}},
         Paired{"AtSomePlaceInAnObject",
                "define i1 @f(ptr %p, i64 %n) {\nentry:\n"
                "  %i = and i64 %n, 7\n"
                "  %q = getelementptr i8, ptr %p, i64 %i\n"
                "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
-               {"memory f", kThere},
+               {"memory f", kThere, "set f"},
                kThere},
         // An empty text has an end, wherever it is.
         Paired{"NoBytesAfterAnAddress",
@@ -3055,13 +3112,13 @@ INSTANTIATE_TEST_SUITE_P(
                "  %q = getelementptr i8, ptr %p, i64 4\n"
                "  %a = load i32, ptr %q, align 1\n  ret i1 true\nno:\n"
                "  ret i1 true\n}\n",
-               {}},
+               {"set f"}},
         Paired{"NoObjectIsAskedFor",
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
                "  br i1 %is, label %yes, label %no\nyes:\n  ret i1 true\nno:\n"
                "  %a = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
-               {"memory f"}},
+               {"memory f", "set f"}},
         // Nothing says that it is the object of before.
         Paired{"AnObjectIsAskedForAfterACallOutside",
                "define i1 @f(ptr %p) {\nentry:\n  call void @takes(ptr null)\n"
@@ -3069,7 +3126,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  br i1 %is, label %yes, label %no\nyes:\n"
                "  %a = load i32, ptr %p, align 1\n  ret i1 true\nno:\n"
                "  ret i1 true\n}\n",
-               {"memory f", "outside takes"}},
+               {"memory f", "outside takes", "set f"}},
         Paired{"AnEndedVariableIsNoObject",
                "define ptr @g() {\nentry:\n  %v = alloca i32, align 4\n"
                "  ret ptr %v\n}\n"
@@ -3103,7 +3160,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %r = getelementptr i8, ptr %q, i64 8\n"
                "  %a = load i32, ptr %r, align 1\n  ret i1 true\nend:\n"
                "  ret i1 true\n}\n",
-               {"memory f", "outside takes"}},
+               {"memory f", "outside takes", "set f"}},
         Paired{"AnObjectIsGivenOn",
                "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
                "define i1 @f(ptr %p) {\nentry:\n  call void @g(ptr %p)\n"
@@ -3120,7 +3177,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  br i1 %is, label %yes, label %no\nyes:\n"
                "  %a = load i32, ptr %q, align 1\n  ret i1 true\nno:\n"
                "  ret i1 true\n}\n",
-               {"outside takes"}},
+               {"outside takes", "set f"}},
         Paired{"IsPastAVariableOnThisWay",
                "@kept = global ptr null\n"
                "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
@@ -3130,7 +3187,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  br i1 %is, label %yes, label %no\nyes:\n"
                "  %a = load i64, ptr %q, align 1\n  ret i1 true\nno:\n"
                "  ret i1 true\n}\n",
-               {"memory f", "outside takes"}},
+               {"memory f", "outside takes", "set f"}},
         Paired{"WasAVariableOnThisWay",
                "@kept = global ptr null\n@other = global i32 0, align 4\n"
                "define ptr @g() {\nentry:\n  %v = alloca i32, align 4\n"
@@ -3181,7 +3238,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  ret i1 %c\n"
                "}\n"
                "!0 = !{i8 0, i8 2}\n",
-               {"range f", kThere},
+               {"range f", kThere, "set f"},
                kThere},
         // Of what the program stores, only what was there before is given.
         Paired{"AStoreOfAnotherNumber",
@@ -3199,7 +3256,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  ret i1 %c\n"
                "}\n"
                "!0 = !{i8 0, i8 2}\n",
-               {"given f", "range f"}},
+               {"given f", "range f", "set f"}},
         Paired{"AStoreOfANumberInTheRange",
                "define i1 @f(ptr dereferenceable(8) %p, ptr dereferenceable(8) "
                "%q) {\n"
@@ -3210,7 +3267,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  ret i1 %c\n"
                "}\n"
                "!0 = !{i8 0, i8 2}\n",
-               {"given f", "range f"}},
+               {"given f", "range f", "set f"}},
         Paired{"AGivenNumberThatIsInItsRange",
                "define i1 @is_one(ptr %p) {\n"
                "entry:\n"
@@ -3224,7 +3281,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  ret i1 true\n"
                "}\n"
                "!0 = !{i8 0, i8 2}\n",
-               {"given f", "requires f is_one"},
+               {"given f", "requires f is_one", "set f"},
                "requires f is_one"},
         Paired{"ANumberThatIsInItsRange",
                "define i1 @f() {\n"
@@ -3279,14 +3336,14 @@ INSTANTIATE_TEST_SUITE_P(
                "ptr dereferenceable(4) %q) {\nentry:\n"
                "  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 4, "
                "i1 false)\n  ret i1 true\n}\n",
-               {"given f", "memory f"}},
+               {"given f", "memory f", "set f"}},
         Paired{"CopyOfWhatIsApart",
                "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
                "define i1 @f(ptr dereferenceable(8) %p) {\nentry:\n"
                "  %q = getelementptr i8, ptr %p, i64 4\n"
                "  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 4, "
                "i1 false)\n  ret i1 true\n}\n",
-               {"given f"}},
+               {"given f", "set f"}},
         // What is returned in memory: nobody else has a way to it.
         Paired{"ReturnedStruct",
                "%struct.s = type { i32, i32 }\n"
@@ -3394,7 +3451,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %q = load ptr, ptr @kept, align 1\n"
                "  call void @llvm.memcpy.p0.p0.i64(ptr %v, ptr %q, i64 4, "
                "i1 false)\n  ret i1 true\n}\n",
-               {"memory f", "outside takes"}},
+               {"memory f", "outside takes", "set f"}},
         // These are seen to on the way through the function.
         Paired{"DeclaredToUseNoMemory",
                "define i64 @g(i64 %a) #0 {\nentry:\n"

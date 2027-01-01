@@ -49,3 +49,20 @@ requires StartTakesAwaited XIsThere
 requires StartTakesBackground BackgroundHasFirst
 requires StartTakesBackground IsThere
 requires StartTakesBackground XIsThere
+set ANewLineIsEmpty
+set AddKeepsLimitsAndEntry
+set AddLeavesTheOthers
+set AddPutsItLast
+set FinishGivesItsMemoryBack
+set FinishKeepsLimitsAndLists
+set NoLessUrgentPassesAhead
+set NoLessUrgentPassesAwaited
+set RemoveKeepsLimitsAndOthers
+set RemoveTakesItBack
+set StartOfAheadKeepsTheRest
+set StartOfAwaitedKeepsTheRest
+set StartOfBackgroundKeepsTheRest
+set StartOfNoneTakesNone
+set StartTakesAhead
+set StartTakesAwaited
+set StartTakesBackground

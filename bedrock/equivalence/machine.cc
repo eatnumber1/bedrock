@@ -1730,6 +1730,33 @@ absl::Status Runner::StaysInside(Machine &machine, Path &path,
                  {target.address, size}, terms_.Not(passes));
 }
 
+bool Runner::IsOfTheProgram(TermRef address) {
+  return FindVariable(address).has_value() ||
+         IsInGlobal(address, terms_.Constant(kAddress, 1)) != nullptr;
+}
+
+void Runner::SetByOthers(const Machine &machine, const Target &target,
+                         TermRef read) {
+  if (!IsProved(machine)) return;
+  // What the program wrote to its own was looked at when it was read.
+  if (target.kind == Target::Kind::kMemory && IsOfTheProgram(target.address)) {
+    return;
+  }
+  absl::flat_hash_set<TermRef> seen;
+  std::vector<TermRef> open = {read};
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (!seen.insert(at).second) continue;
+    if (at->op != Op::kLoad) {
+      open.insert(open.end(), at->arguments.begin(), at->arguments.end());
+    } else if (!IsOfTheProgram(at->arguments[1])) {
+      oracle_.TakesForGranted(machine, kSetByOthers);
+      return;
+    }
+  }
+}
+
 absl::StatusOr<TermRef> Runner::Load(Machine &machine, Path &path,
                                      TermRef address, TypeRef type,
                                      uint64_t alignment) {
@@ -1743,10 +1770,12 @@ absl::StatusOr<TermRef> Runner::Load(Machine &machine, Path &path,
     case Target::Kind::kMemory: {
       ASSIGN_OR_RETURN(value,
                        LoadPast(path, machine.memory, target.address, width));
+      SetByOthers(machine, target, value);
       break;
     }
     case Target::Kind::kField:
       value = terms_.Load(machine.fields[target.field], target.address, width);
+      SetByOthers(machine, target, value);
       if (const auto &range = program_.fields()[target.field].field.range;
           range.has_value() && value->op == Op::kLoad &&
           kept_.contains(value->arguments[0])) {
@@ -1931,6 +1960,14 @@ absl::Status Runner::CopyMembers(Machine &machine, Path &path, TypeRef type,
   return absl::OkStatus();
 }
 
+absl::Status Runner::CopiesFrom(const Machine &machine, Path &path,
+                                TermRef from, TermRef size) {
+  if (IsProved(machine) && !IsOfTheProgram(from)) {
+    oracle_.TakesForGranted(machine, kSetByOthers);
+  }
+  return StaysInVariable(machine, path, "a read", from, size);
+}
+
 absl::Status Runner::CopyAlone(const Machine &machine, Path &path,
                                std::string_view name, TermRef to, TermRef size,
                                TermRef from) {
@@ -1943,7 +1980,7 @@ absl::Status Runner::CopyAlone(const Machine &machine, Path &path,
   // FillOrCopy asks this itself of a variable that has a memory of its own, in
   // which nothing is written here.
   if (FindLocal(from).has_value()) return absl::OkStatus();
-  RETURN_IF_ERROR(StaysInVariable(machine, path, "a read", from, size));
+  RETURN_IF_ERROR(CopiesFrom(machine, path, from, size));
   if (absl::StrContains(name, "memmove") || terms_.IsElsewhere(to, from)) {
     return absl::OkStatus();
   }
@@ -2140,7 +2177,7 @@ absl::Status Runner::CopyToVariable(Machine &machine, Path &path,
     }
     if (HasProperties()) {
       RETURN_IF_ERROR(UsesMemory(machine, path, from));
-      RETURN_IF_ERROR(StaysInVariable(machine, path, "a read", from, size));
+      RETURN_IF_ERROR(CopiesFrom(machine, path, from, size));
     } else {
       RETURN_IF_ERROR(
           Defined(machine, path, "a copy from, of", {from, size}, nullptr));
