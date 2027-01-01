@@ -255,6 +255,7 @@ style_checks_test(
         "//tools/coverage:style_findings",
         "//tools/coverage/only_closes:style_findings",
         "//tools/own_mistakes:style_findings",
+        "//tools/same_files:style_findings",
         "//tools/shared_state:style_findings",
         "//tools/shared_state/testonly:style_findings",
         "//tools/style:style_findings",
