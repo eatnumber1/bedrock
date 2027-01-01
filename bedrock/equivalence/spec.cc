@@ -463,30 +463,55 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
          << "an unknown line of the specification: " << kind;
 }
 
+// Two files that were linked may each have a private function of one name. The
+// linker leaves it to one and puts a number behind the others, `f.3`. These are
+// the others, each by the name that it had.
+absl::btree_map<std::string, std::string> Renamed(std::string_view program) {
+  static const absl::NoDestructor<RE2> kName(R"((.+)\.[0-9]+)");
+  absl::btree_map<std::string, std::string> renamed;
+  for (const std::string &symbol : FunctionSymbols(program)) {
+    std::string name;
+    if (RE2::FullMatch(symbol, *kName, &name)) renamed.emplace(name, symbol);
+  }
+  return renamed;
+}
+
+// Why `claim` can't be of `function`, or nothing if it can.
+std::string WhyNotOf(const Spec &spec, const std::string &claim,
+                     const std::string &function) {
+  if (function == claim) return "no claim is of itself";
+  if (spec.trusted.contains(function)) {
+    return absl::StrCat(function, " is trusted, so no proof goes into it");
+  }
+  if (spec.stand_ins.contains(function)) {
+    return absl::StrCat(
+        function, " stands in for another, which the claim is not proven of");
+  }
+  return "";
+}
+
 // That each `of` line is of a claim, and of a function that a proof may go
 // into.
-absl::Status CheckOf(const Spec &spec) {
-  // crux has no end of an empty map to compare with.
-  if (spec.of.empty()) return absl::OkStatus();
+absl::Status CheckOf(const Spec &spec,
+                     std::optional<std::string_view> program) {
+  absl::btree_map<std::string, std::string> renamed =
+      Renamed(program.value_or(""));
   for (const auto &[claim, functions] : spec.of) {
     if (!absl::c_linear_search(spec.proved, claim)) {
       return InvalidArgumentErrorBuilder()
              << "`of " << claim << " ...`: " << claim << " has no `true` line";
     }
     for (const std::string &function : functions) {
-      std::string_view why;
-      if (function == claim) {
-        why = "no claim is of itself";
-      } else if (spec.trusted.contains(function)) {
-        why = " is trusted, so no proof goes into it";
-      } else if (spec.stand_ins.contains(function)) {
-        why = " stands in for another, which the claim is not proven of";
-      } else {
-        continue;
+      std::string why = WhyNotOf(spec, claim, function);
+      if (auto other = renamed.find(function); other != renamed.end()) {
+        why = absl::StrCat("another private function had that name, and is ",
+                           other->second,
+                           " now, so nobody knows which one the line is of; "
+                           "fix: give one of them another name");
       }
+      if (why.empty()) continue;
       return InvalidArgumentErrorBuilder()
-             << "`of " << claim << " " << function
-             << "`: " << (function == claim ? "" : function) << why;
+             << "`of " << claim << " " << function << "`: " << why;
     }
   }
   return absl::OkStatus();
@@ -520,7 +545,9 @@ absl::StatusOr<Spec> ReadSpec(std::string_view text,
            << "a `stand_in` may write any bytes, so it can't be beside a "
               "`field`";
   }
-  RETURN_IF_ERROR(CheckOf(spec));
+  // crux has no end of an empty map to compare with, and no copy of a `program`
+  // that is none.
+  RETURN_IF_ERROR(spec.of.empty() ? absl::OkStatus() : CheckOf(spec, program));
   return spec;
 }
 
