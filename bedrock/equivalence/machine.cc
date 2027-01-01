@@ -742,6 +742,10 @@ bool Runner::IsClosed(TermRef term) const {
     return term->name.starts_with('&') || term->name.starts_with('@') ||
            terms_.IsGiven(term);
   }
+  // What a constant has at a place that is known.
+  if (term->op == Op::kLoad) {
+    return term->arguments[0]->op == Op::kTable && IsClosed(term->arguments[1]);
+  }
   return term->op == Op::kLinear &&
          absl::c_all_of(term->arguments,
                         [this](TermRef part) { return IsClosed(part); });
