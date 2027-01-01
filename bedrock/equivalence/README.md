@@ -600,7 +600,7 @@ Other names in a comparison are looked up in the old program first.
 | --- | --- |
 | `entry F` | Other programs call `F`. It is compared, and all that it may call |
 | `true F` | Only for a `property_test`, which has no `entry`: `F` always returns true |
-| `of CLAIM F` | Only of a `true CLAIM`: it is a claim about `F`. Its proof goes into the body of `F`, which is checked. `F` is not `trusted`, not a stand-in and not the claim |
+| `of CLAIM F` | Only of a `true CLAIM`: it is a claim about `F`. Its proof goes into the body of `F`, which is checked. `F` is not `trusted`, not a stand-in and not the claim, and no other private function of the program had its name |
 | `renamed OLD NEW` | A function or a constant has a new name |
 | `inline F [in G ...]` | `F` is followed into, not compared on its own. With `in`, only in the proofs of these |
 | `field S M [OLD:NEW ...]` | Member `M` of `S` is kept apart from the rest of the memory. Where the old version has the number `OLD`, the new one may have `NEW`. A struct that may have a second name in a program, such as `S.base` or `S.3`, is refused. So is one that has the same members as another struct of the program, but for a line that only keeps the member apart ([why](#structs-with-the-same-members)) |
