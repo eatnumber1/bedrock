@@ -180,6 +180,27 @@ absl::Status IsAssemblyThere(const Spec &spec, const Module &program) {
   return absl::OkStatus();
 }
 
+// Whether what `changes_only` names are parameters, and addresses.
+absl::Status AreAddresses(const Spec &spec, const Module &program) {
+  for (const auto &[name, parameters] : spec.changes_only) {
+    auto found = program.functions.find(name);
+    if (found == program.functions.end()) continue;
+    const std::vector<Value> &taken = found->second.parameters;
+    for (size_t parameter : parameters) {
+      if (parameter >= taken.size()) {
+        return InvalidArgumentErrorBuilder()
+               << name << " has no parameter " << parameter;
+      }
+      if (Known(taken[parameter].type)->kind != Type::Kind::kPointer) {
+        return InvalidArgumentErrorBuilder()
+               << "parameter " << parameter << " of " << name
+               << " is no address";
+      }
+    }
+  }
+  return absl::OkStatus();
+}
+
 // Whether what is trusted is what a proof comes to. Of a cut (cut.h), which
 // has checked that of all claims, this claim may come to some of it alone.
 absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
@@ -200,16 +221,7 @@ absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
     if (spec.trusted.contains(name)) continue;
     return InvalidArgumentErrorBuilder() << name << " is not trusted";
   }
-  for (const auto &[name, parameters] : spec.changes_only) {
-    auto found = program.functions.find(name);
-    if (found == program.functions.end() || parameters.empty() ||
-        *parameters.rbegin() < found->second.parameters.size()) {
-      continue;
-    }
-    return InvalidArgumentErrorBuilder()
-           << name << " has no parameter " << *parameters.rbegin();
-  }
-  return absl::OkStatus();
+  return AreAddresses(spec, program);
 }
 
 // Whether the type of a parameter says how large the object is that it is the
