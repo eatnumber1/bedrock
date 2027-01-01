@@ -3,7 +3,8 @@
 //
 // A program is linked with a library such as stand_ins/x86_64.c, which has for
 // each text that it knows
-//   bedrock_assembly_NAME   nothing but the text, as the program has it
+//   bedrock_assembly_NAME   nothing but the text, as the program has it, and a
+//                           parameter for each operand, in their order
 //   bedrock_stand_in_NAME   C that is given, and gives back, what the text is
 // This is for what is said of one program, never for a comparison of two
 // (README.md, "Stand-ins for assembly").
