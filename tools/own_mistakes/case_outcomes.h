@@ -22,8 +22,9 @@ using CaseResults = absl::btree_map<std::string, CaseResult>;
 
 // Adds how each case ended, by the output of a googletest program, to
 // `results`. A case has failed if one of its instances did, and also if the
-// program ended in it. Not a case that the program did not come to.
-void AddCaseResults(std::string_view log, CaseResults &results);
+// program ended in it: that case is returned, or "". Not a case that the
+// program did not come to.
+std::string AddCaseResults(std::string_view log, CaseResults &results);
 
 // What one case did with each mistake.
 struct CaseRecord {
