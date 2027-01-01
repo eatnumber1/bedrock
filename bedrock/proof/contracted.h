@@ -17,6 +17,7 @@
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "bedrock/contract.h"
+#include "bedrock/equivalence/object.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/proof/proved_test.h"
 #include "bedrock/status.h"
@@ -212,6 +213,7 @@ struct ContractedOfType<Answer(Arguments...), function> {
   // `place` is that of any byte there is.
   static bool ChangesNoMore(Arguments... arguments,
                             const std::byte *absl_nonnull place) {
+    if (!bedrock_has_object(place, 1)) return true;
     if (!MayBeCalled(arguments...)) return true;
     if (IsIn(Changes(arguments...), place)) return true;
     std::byte was = *place;

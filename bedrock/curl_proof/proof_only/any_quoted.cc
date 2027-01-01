@@ -12,6 +12,7 @@
 // NOLINTNEXTLINE(bugprone-suspicious-include): the library has no source here.
 #include "bedrock/curl.cc"
 #include "bedrock/curl_quote.h"
+#include "bedrock/equivalence/object.h"
 #include "bedrock/proof/contracted.h"
 
 template struct bedrock::StandInFor<&bedrock::QuoteForCurl>;
@@ -36,12 +37,13 @@ uintptr_t AddressOf(const void *absl_nullable place) {
   return reinterpret_cast<uintptr_t>(place);
 }
 
-// Whether there can be a text: none goes past the end of the addresses. And
+// Whether the text is there: none goes past the end of the addresses. And
 // whether its quoted form can be there: no object is larger than PTRDIFF_MAX.
 bool IsText(std::string_view text) {
-  return (text.data() != nullptr || text.empty()) &&
-         text.size() <= (PTRDIFF_MAX - 2) / 2 &&
-         text.size() <= UINTPTR_MAX - AddressOf(text.data());
+  return text.empty() ||
+         (text.data() != nullptr && text.size() <= (PTRDIFF_MAX - 2) / 2 &&
+          text.size() <= UINTPTR_MAX - AddressOf(text.data()) &&
+          bedrock_has_object(text.data(), text.size()));
 }
 
 // So that the answer is used. That it is one is claimed, not which.

@@ -26,6 +26,14 @@
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
 
+// A proof has no body of bedrock_has_object. What these tests give is there.
+// NOLINTNEXTLINE(misc-use-internal-linkage): contracted.h calls it.
+bool IsAlwaysThere(const void *absl_nullable place,
+                   size_t size) asm("bedrock_has_object");
+bool IsAlwaysThere(const void *absl_nullable /*place*/, size_t /*size*/) {
+  return true;
+}
+
 namespace bedrock {
 
 namespace {

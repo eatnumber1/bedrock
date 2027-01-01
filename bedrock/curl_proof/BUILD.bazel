@@ -28,7 +28,10 @@ cc_library(
         "//bedrock:curl_quote.cc",
         "//bedrock:curl_quote.h",
     ],
-    deps = ["//bedrock:contract"],
+    deps = [
+        "//bedrock:contract",
+        "//bedrock/equivalence:object",
+    ],
 )
 
 _QUOTE_DEPS = [
@@ -112,6 +115,7 @@ _QUOTED_DEPS = [
     "//bedrock:curl_quote",
     "//bedrock:status",
     "//bedrock:subprocess",
+    "//bedrock/equivalence:object",
     "//bedrock/proof:contracted",
     "//bedrock/proof:proved_test_stubs",
     "@absl//absl/base:nullability",

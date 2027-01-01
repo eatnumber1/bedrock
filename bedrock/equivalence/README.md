@@ -204,15 +204,20 @@ property_test(
   is made only if all three claims are proven, of the same code of `F` and of
   its contract as the caller has, and with no line that takes something for
   granted that the contract does not say: no `requires`, nothing `trusted`, and
-  of the pairs [below](#what-is-left-to-prove) only `memory`, `unset_or_null`,
-  `alignment`, `call`, `product` and `rests_on`.
+  of the pairs [below](#what-is-left-to-prove) only `call`, `product` and
+  `rests_on`.
+- So `Requires` has to say that the memory which the arguments point to is
+  there: `bedrock_has_object(place, size)`, joined to the rest with `&&`. Each
+  caller is then asked for it.
 - Two functions can't rest on each other: Bazel refuses such a cycle of targets.
 - In `contracts_here()` of the library of `F`, `proved_apart` names the proof.
 
-What the proof of `F` takes for granted, no caller is asked for: that the memory
-which the arguments point to is there, and with a loop that what it sets is set
-(`unset_or_null bedrock::IsSetNumber`). It is in the `todo` files of `F`, and
-the caller's has one `rests_on` line.
+The pairs that are left are in the `todo` files of `F`, and the caller's has one
+`rests_on` line. No file says that the memory which `F` is given is taken to be
+set: a caller that gives it bytes that nothing set is not found.
+
+A loop that `F` has over its argument is best written so that the argument is
+what is left of it: what `Requires` says of it is then true at each turn.
 
 Nothing checks that `AnyOf<T>::Make` (`bedrock/proof/contracted.h`) gives each
 value that `AnyOf<T>::CanMake` lets through. That is trusted of each
