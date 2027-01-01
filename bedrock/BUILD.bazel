@@ -559,6 +559,43 @@ released_test(
     ],
 )
 
+cc_test(
+    name = "stack_unwinder_stripped_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stack_unwinder_stripped_test.cc"],
+    args = [
+        "--nm=$(rootpath @llvm_release//:bin/llvm-nm)",
+        "--position_independent=$(rootpath //bedrock/testonly:stack_trace_probe)",
+        "--position_independent_stripped=$(rootpath //bedrock/testonly:stack_trace_probe_stripped)",
+        "--static=$(rootpath //bedrock/testonly:static_stack_trace_probe)",
+        "--static_stripped=$(rootpath //bedrock/testonly:static_stack_trace_probe_stripped)",
+        "--symbolizer=$(rootpath @llvm_release//:bin/llvm-symbolizer)",
+    ],
+    data = [
+        "//bedrock/testonly:stack_trace_probe",
+        "//bedrock/testonly:stack_trace_probe_stripped",
+        "//bedrock/testonly:static_stack_trace_probe",
+        "//bedrock/testonly:static_stack_trace_probe_stripped",
+        "@llvm_release//:bin/llvm-nm",
+        "@llvm_release//:bin/llvm-symbolizer",
+        "@llvm_release//:nm",
+        "@llvm_release//:symbolizer",
+    ],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "status",
     srcs = [
