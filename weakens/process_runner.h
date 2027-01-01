@@ -21,7 +21,9 @@ absl::StatusOr<std::string> ResolveProgram(std::string_view name,
 
 // Runs the programs of the test-first check as child processes: argv[0] is
 // searched for in `path` (a ':'-separated list, as PATH) unless it has a '/',
-// and the child's standard output and error come back together. A child that
+// and the child's standard output and error come back together. Of git the
+// error comes back, after the output, only if it is fatal, and is logged
+// otherwise: it may be a warning, which is no answer. A child that
 // dies of a signal has exit code 128 plus the signal, as a shell reports it.
 // The child starts in `directory`, or in the caller's if that is empty.
 class ProcessRunner : public CommandRunner {
