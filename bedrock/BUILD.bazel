@@ -870,6 +870,7 @@ cc_library(
     hdrs = ["termination_signals.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":guarantee",
         ":status",
         ":syscalls",
         "@absl//absl/base:core_headers",
@@ -1761,6 +1762,7 @@ guarantees_here(
         "clock_reading": ["//bedrock/value_proof:failed"],
         "curl_quote": ["//bedrock/curl_proof:quote"],
         "dirents": ["//bedrock/value_proof:mode_of_dirent_type"],
+        "termination_signals": ["//bedrock/value_proof:ignored_by_default"],
     },
     replaced = {
         # For the text of an error.
