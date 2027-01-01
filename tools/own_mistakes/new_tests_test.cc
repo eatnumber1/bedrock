@@ -1035,6 +1035,52 @@ TEST_F(FindUnprovenTest, ACaseThatNoPlantedMistakeSaysAnythingOfIsRefused) {
   }
 }
 
+// A new row of a parameterized test is a new case, which no new name shows.
+TEST_F(FindUnprovenTest, SaysHowManyNewRowsItDoesNotJudge) {
+  // Suite P has two tests that run; T has its tests in another file.
+  auto file = [](std::string_view p, std::string_view more) {
+    return absl::StrCat(
+        "TEST_P(P, A) {}\nTEST_P(P, B) {}\nTEST_P(P, DISABLED_C) {}\n"
+        "INSTANTIATE_TEST_SUITE_P(I, P, testing::",
+        p, ");\n", more);
+  };
+  auto of = [](std::string_view name, std::string_view values) {
+    return absl::StrCat("INSTANTIATE_TEST_SUITE_P(", name, ", testing::",
+                        values, ");\n");
+  };
+  Answer("git show f00d:a/b_test.cc",
+         {.output = file("Values(1)", absl::StrCat(of("I, Q", "Bool()"),
+                                                   of("I, T", "Values(1)"),
+                                                   of("I, R",
+                                                      "ValuesIn(kAway)")))});
+  Write("a/b_test.cc",
+        file("Values(1, 2, 3)",
+             absl::StrCat(of("J, P", "Values(1)"), of("I, Q", "Bool()"),
+                          of("I, T", "Values(1, 2)"), of("I, R", "Bool()"))));
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(
+      unjudged_,
+      ElementsAre(
+          "not judged, as they are new rows of a suite (cases: 4): I/P in "
+          "a/b_test.cc",
+          "not judged, as they are new rows of a suite (cases: 2): J/P in "
+          "a/b_test.cc",
+          "not judged, as they are new rows of a suite (cases: 1): I/T in "
+          "a/b_test.cc",
+          "not judged, as a new row of it cannot be counted: I/R in "
+          "a/b_test.cc"));
+
+  Write("a/b_test.cc", file("ValuesIn(Rows())", ""));
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(unjudged_, ElementsAre("not judged, as a new row of it cannot be "
+                                     "counted: I/P in a/b_test.cc"));
+
+  // The cases of a new TEST_P are judged by its name.
+  Answer("git show f00d:a/b_test.cc", {.output = "TEST(S, Old) { Old(); }\n"});
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(unjudged_, IsEmpty());
+}
+
 TEST_F(FindUnprovenTest, ANamedMistakeDecidesOfACaseThatNoPlantedOneCan) {
   tools_.ends = WithoutAVerdict({{"S.Old", "OK"}, {"S.New", "FAILED"}});
   Name("S.New");
