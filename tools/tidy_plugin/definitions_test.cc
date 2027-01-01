@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Runs the pinned clang-tidy with the plugin on small sources.
+//
+// No proof, and none tried: it runs clang, whose reading of the source is what
+// the list is for.
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
+#include "bedrock/testonly/test_argument.h"
+#include "bedrock/whole_file.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "re2/re2.h"
+
+namespace bedrock {
+namespace {
+
+using ::absl_testing::IsOkAndHolds;
+using ::testing::StrEq;
+
+struct Source {
+  // source.cc, which may include ours.h and theirs.h.
+  std::string_view text;
+  // Without what was read, the places and the symbols.
+  std::string_view written;
+  std::string_view ours = "inline void Ours() {}\n";
+};
+
+// What the plugin writes of `source`. The library also has ours.h, absent.h,
+// which the source does not include, and gone.h, which is not there.
+absl::StatusOr<std::string> Written(const Source &source) {
+  std::string directory = testing::TempDir();
+  auto path = [&](std::string_view file) {
+    return absl::StrCat(directory, "/", file);
+  };
+  RETURN_IF_ERROR(WriteStringToFile(path("source.cc"), source.text));
+  RETURN_IF_ERROR(WriteStringToFile(path("ours.h"), source.ours));
+  RETURN_IF_ERROR(WriteStringToFile(path("absent.h"), "void Absent();\n"));
+  RETURN_IF_ERROR(WriteStringToFile(path("theirs.h"),
+                                    "template <typename T>\n"
+                                    "void Theirs(T t) { t.Call(); }\n"
+                                    "using Their = decltype([] {});\n"));
+  std::string program = TestArgument("clang_tidy");
+  std::vector<std::string> argv = {
+      program,
+      "--quiet",
+      absl::StrCat("--config={CheckOptions: {bedrock-definitions.Output: '",
+                   path("out.txt"), "', bedrock-definitions.Files: \"",
+                   path("source.cc"), "\\n", path("ours.h"), "\\n",
+                   path("absent.h"), "\\n", path("gone.h"), "\"}}"),
+      "--checks=-*,bedrock-definitions",
+      absl::StrCat("--load=", TestArgument("plugin")),
+      path("source.cc"),
+      "--",
+      "-std=c++23",
+      "-nostdinc"};
+  RETURN_IF_ERROR(RunProgram(program, argv, Capture::kOutput).status());
+  ASSIGN_OR_RETURN(std::string written, ReadFileToString(path("out.txt")));
+  return absl::StrReplaceAll(written, {{absl::StrCat(directory, "/"), ""}});
+}
+
+TEST(DefinitionsFormatTest, AFunctionHasItsPlaceAndItsSymbols) {
+  EXPECT_THAT(Written({.text = "#include \"ours.h\"\n"
+                               "#include \"theirs.h\"\n"
+                               "struct S { S(); };\n"
+                               "S::S() {}\n"}),
+              IsOkAndHolds("read source.cc\n"
+                           "read ours.h\n"
+                           "function Ours()\n"
+                           "  at ours.h:1\n"
+                           "  symbol _Z4Oursv\n"
+                           "function S::S()\n"
+                           "  at source.cc:4\n"
+                           "  symbol _ZN1SC2Ev\n"
+                           "  symbol _ZN1SC1Ev\n"));
+}
+
+class DefinitionsTest : public testing::TestWithParam<NamedInput<Source>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(DefinitionsTest, AreWritten) {
+  ASSERT_OK_AND_ASSIGN(std::string written, Written(GetParam().input));
+  RE2::GlobalReplace(&written, "(?m)^(read|  at|  symbol) .*\n", "");
+  EXPECT_THAT(written, StrEq(GetParam().input.written));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Functions, DefinitionsTest,
+    testing::Values(
+        NamedInput<Source>{"OverloadsAndOperators",
+                           {"namespace n {\n"
+                            "inline namespace lts_20260817 { struct S {}; }\n"
+                            "void F(const int a, char *b, ...) {}\n"
+                            "void F(const S &) {}\n"
+                            "bool operator==(S, S) { return true; }\n"
+                            "}\n",
+                            "function n::F(int, char *, ...)\n"
+                            "function n::F(const n::S &)\n"
+                            "function n::operator==(n::S, n::S)\n"}},
+        NamedInput<Source>{
+            "Members",
+            {"struct S {\n"
+             "  S() = default;\n"
+             "  S(const S &) = delete;\n"
+             "  S(int) {}\n"
+             "  virtual ~S();\n"
+             "  virtual void Pure() = 0;\n"
+             "  explicit operator bool() const & { return true; }\n"
+             "  void V() volatile && {}\n"
+             "  friend void Friend(S &) {}\n"
+             "};\n"
+             "S::~S() {}\n",
+             "function S::S(int)\n"
+             "function S::operator bool() const &\n"
+             "function S::V() volatile &&\n"
+             "function Friend(S &)\n"
+             "function S::~S()\n"}},
+        NamedInput<Source>{"ATemplateIsOneAndASpecializationAnother",
+                           {"template <typename T> void F(T, int) {}\n"
+                            "template <> void F(char, int) {}\n"
+                            "template void F(long, int);\n"
+                            "template <typename T> struct C { void M(T) {} };\n"
+                            "template <> void C<int>::M(int) {}\n"
+                            "template struct C<long>;\n"
+                            "void Use() { F(1, 1); C<short>().M(1); }\n",
+                            "function F(T, int)\n"
+                            "  template\n"
+                            "function F<char>(char, int)\n"
+                            "function C::M(T)\n"
+                            "  template\n"
+                            "function C<int>::M(int)\n"
+                            "function Use()\n"}},
+        NamedInput<Source>{"WhatOtherFilesCannotSee",
+                           {"static void F() {}\n"
+                            "namespace { void G() {} }\n"
+                            "void H() { struct Local { void M() {} }; }\n",
+                            "function F() in source.cc\n"
+                            "  private\n"
+                            "function (anonymous namespace)::G() in source.cc\n"
+                            "  private\n"
+                            "function H()\n"
+                            "function H()::Local::M() in source.cc\n"
+                            "  private\n"}},
+        NamedInput<Source>{
+            "ThoseThatAMacroMakes",
+            {"#define MAKE(name) void name##One() {} void name##Two() {}\n"
+             "MAKE(F)\n",
+             "function FOne()\n"
+             "function FTwo()\n"}},
+        NamedInput<Source>{
+            "ACoroutine",
+            {"namespace std {\n"
+             "template <typename T, typename... A> struct coroutine_traits {\n"
+             "  using promise_type = T::promise_type;\n"
+             "};\n"
+             "template <typename T = void> struct coroutine_handle {\n"
+             "  static coroutine_handle from_address(void *) noexcept;\n"
+             "};\n"
+             "}\n"
+             "struct Wait {\n"
+             "  bool await_ready() noexcept;\n"
+             "  void await_suspend(auto) noexcept;\n"
+             "  void await_resume() noexcept;\n"
+             "};\n"
+             "struct Task { struct promise_type {\n"
+             "  Task get_return_object();\n"
+             "  Wait initial_suspend();\n"
+             "  Wait final_suspend() noexcept;\n"
+             "  void return_void();\n"
+             "  void unhandled_exception();\n"
+             "}; };\n"
+             "Task F() { co_return; }\n",
+             "function F()\n"}},
+        NamedInput<Source>{"WhatRunsAndHasABody",
+                           {"void Declared();\n"
+                            "consteval int F() { return 1; }\n"
+                            "constexpr int G() { return 1; }\n"
+                            "extern \"C\" void H() {}\n"
+                            "void Also() __attribute__((alias(\"H\")));\n"
+                            "int I() {\n"
+                            "  auto same = [](auto a) { return a; };\n"
+                            "  return same(1);\n"
+                            "}\n",
+                            "function G()\n"
+                            "function H()\n"
+                            "function Also()\n"
+                            "function I()\n"}}),
+    CaseName());
+
+}  // namespace
+}  // namespace bedrock
