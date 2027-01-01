@@ -430,6 +430,8 @@ struct Pending {
   std::optional<Names> proofs = std::nullopt;
   // The mistakes that it catches of those that are planted.
   absl::btree_set<int> caught = {};
+  // It came to its end and passed in every run of them, in its test.
+  bool passed_all = true;
 };
 
 // Whether no other check may make its claims. Of one that catches nothing, any
@@ -540,6 +542,7 @@ class Range {
         Ask({"git", "log", "--format=%B", absl::StrCat(base_, "..HEAD")}));
     ASSIGN_OR_RETURN(named_, ParseCatchesLines(messages));
     std::vector<KernelFact> facts = ParseKernelFacts(messages);
+    for (const KernelFact &fact : facts) pinned_.insert(fact.test);
     for (const NamedMistake &mistake : named_) {
       if (!MayBeNamed(mistake.file)) {
         return InvalidArgumentErrorBuilder()
@@ -1398,7 +1401,10 @@ class Range {
     std::vector<std::string> cases;
     for (const Pending &each : pending) {
       // One with an untrue line is refused whatever the run would have said.
-      if (IsOpen(each)) cases.push_back(each.found.test);
+      // One that a line pins to the kernel passes for it if it caught nothing,
+      // which its own runs say alone: what hung besides it does not matter.
+      bool passes_for_it = each.passed_all && pinned_.contains(each.found.test);
+      if (IsOpen(each) && !passes_for_it) cases.push_back(each.found.test);
     }
     if (guarded_.empty() || cases.empty()) return absl::OkStatus();
     return FailedPreconditionErrorBuilder()
@@ -1432,6 +1438,8 @@ class Range {
         continue;
       }
       each.caught = record->second.caught;
+      each.passed_all &=
+          record->second.missed.size() == static_cast<size_t>(planted_);
       each.found.caught += static_cast<int>(each.caught.size());
       each.found.planted += planted_;
       std::vector<std::string> same = MayRepeat(own, test);
@@ -2340,6 +2348,8 @@ class Range {
   absl::btree_map<std::string, std::string> statuses_;
   bool is_part_said_ = false;
   std::vector<NamedMistake> named_;
+  // The cases that a line of a commit pins to a function of the kernel.
+  Names pinned_;
   int cpu_seconds_ = 0;  // that a program may work for
   absl::btree_map<std::string, double> seconds_of_;  // that a test took
   int planted_ = 0;                                  // in the last build
