@@ -209,6 +209,7 @@ class Parser {
     double_ = NewType({.kind = Type::Kind::kFloat, .bits = kPointerBits});
     while (!tokens_.at_end()) RETURN_IF_ERROR(ParseLine());
     RETURN_IF_ERROR(names_);
+    OpenAliased();
     ReplaceAliases();
     RETURN_IF_ERROR(entries_.empty() ? CheckTypes() : KeepNeeded());
     for (auto &[name, function] : module_.functions) {
@@ -902,6 +903,7 @@ class Parser {
     bool is_external =
         tokens_.token() == "external" || tokens_.token() == "extern_weak";
     if (tokens_.token() == "extern_weak") module_.weak.insert(global.name);
+    global.is_internal = BeginsInternal();
     while (tokens_.token() != "constant" && tokens_.token() != "global") {
       if (tokens_.token() == "unnamed_addr") global.is_unnamed = true;
       std::string_view attribute = tokens_.token();
@@ -939,7 +941,9 @@ class Parser {
     RETURN_IF_ERROR(tokens_.Expect(","));
     RETURN_IF_ERROR(tokens_.Expect("ptr"));
     if (!tokens_.token().starts_with('@')) return tokens_.Unknown("no alias");
-    aliases_[name] = TakeName();
+    std::string other = TakeName();
+    aliased_.insert(other);
+    aliases_[name] = std::move(other);
     tokens_.SkipLineRest();
     return absl::OkStatus();
   }
@@ -951,6 +955,23 @@ class Parser {
     for (int i = 0; i < kMost && alias != aliases_.end(); ++i) {
       name = alias->second;
       alias = aliases_.find(name);
+    }
+  }
+
+  // Whether what comes is for no other object.
+  bool BeginsInternal() const {
+    return tokens_.token() == "internal" || tokens_.token() == "private";
+  }
+
+  // What has another name may be known to all by that.
+  void OpenAliased() {
+    for (const std::string &name : aliased_) {
+      auto function = module_.functions.find(name);
+      if (function != module_.functions.end()) {
+        function->second.is_internal = false;
+      }
+      auto global = module_.globals.find(name);
+      if (global != module_.globals.end()) global->second.is_internal = false;
     }
   }
 
@@ -1080,7 +1101,7 @@ class Parser {
   absl::Status ParseFunction() {
     bool is_defined = tokens_.Take() == "define";
     bool is_weak = tokens_.token() == "extern_weak";
-    Function function;
+    Function function = {.is_internal = BeginsInternal()};
     Attributes of_result = TakeAttributes();
     function.extension = of_result.extension;
     function.promises = std::move(of_result.promises);
@@ -1666,6 +1687,7 @@ class Parser {
   bool is_lenient_;
   Module module_;
   absl::flat_hash_map<std::string, std::string> aliases_;
+  absl::btree_set<std::string> aliased_;  // what those are names of
   // Why something is not known, by its name.
   absl::flat_hash_map<std::string, std::string> unread_;
   std::vector<TypeRef> used_;  // the structs in what is read now
