@@ -581,7 +581,6 @@ released_test(
     size = "small",
     timeout = "short",
     srcs = ["stack_unwinder_test.cc"],
-    copts = ["-fomit-frame-pointer"],
     features = ["fully_static_link"],
     thin_lto = True,
     deps = [

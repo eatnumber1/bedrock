@@ -19,3 +19,22 @@ cc_feature(
     feature_name = "quiet_lto_backend",
     visibility = ["//visibility:public"],
 )
+
+# A register more for the code: 3 to 16 % fewer instructions for a request or a
+# small operation. Off unless asked for, and for releases alone: `perf record
+# --call-graph fp` and Abseil's stack traces need the frame pointer that
+# toolchains_llvm asks for. A program that wants stack traces calls
+# bedrock::Init (bedrock/init.h), or UnwindStacksByTables
+# (bedrock/stack_unwinder.h).
+cc_args(
+    name = "omit_frame_pointer_args",
+    actions = ["@rules_cc//cc/toolchains/actions:compile_actions"],
+    args = ["-fomit-frame-pointer"],
+)
+
+cc_feature(
+    name = "omit_frame_pointer",
+    args = [":omit_frame_pointer_args"],
+    feature_name = "omit_frame_pointer",
+    visibility = ["//visibility:public"],
+)
