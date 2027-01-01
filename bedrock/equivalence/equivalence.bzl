@@ -147,11 +147,12 @@ def _run(
         spec,
         arguments,
         options = [],
-        threads = _THREADS):
+        threads = _THREADS,
+        data = []):
     run_program(
         name = name,
         testonly = True,
-        srcs = programs + [spec],
+        srcs = programs + [spec] + data,
         outs = [name + ".txt"],
         arguments = options + [
             "$(execpath %s)" % Z3,
@@ -476,19 +477,41 @@ def mutants_test(name, before, now, spec, function, each = 1, not_found = []):
     """
     _mutants(name, [before, now], spec, function, each, not_found)
 
-def property_mutants_test(name, program, spec, function, each = 1, not_found = []):
+def property_mutants_test(name, proof, function, each = 1, not_found = []):
     """Passes if a property_test fails for small wrong changes of `function`.
 
-    The proof has to come to that function. The rest is as for mutants_test.
+    `proof` is the label of that test. Its proof has to come to `function`, and
+    what it has proven of the program as it is is not proven again. The rest is
+    as for mutants_test.
     """
-    _mutants(name, [program], spec, function, each, not_found)
+    report = proof + "_report.txt"
+    _mutants(
+        name,
+        [proof + "_cut.ll"],
+        proof + "_cut.txt",
+        function,
+        each,
+        not_found,
+        ["--proof=$(execpath %s)" % report],
+        [report],
+    )
 
-def _mutants(name, programs, spec, function, each, not_found):
+def _mutants(
+        name,
+        programs,
+        spec,
+        function,
+        each,
+        not_found,
+        options = [],
+        data = []):
     _run(
         name + "_report",
         _label("//bedrock/equivalence:mutants_main"),
         programs,
         spec,
         [function, str(each)],
+        options,
+        data = data,
     )
     _judge(name, "mutants", not_found)

@@ -482,6 +482,13 @@ TEST_F(CommandsTest, APropertyIsOfOneProgram) {
   EXPECT_THAT(done, Fails("`true` is of one program"));
   mutants.erase(mutants.begin() + 2);
   ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, mutants));
+  EXPECT_THAT(done, Fails("--proof=REPORT"));
+  ASSERT_THAT(WriteStringToFile(In("report"), report), IsOk());
+  auto with_proof = [](std::vector<std::string> arguments) {
+    arguments.insert(arguments.begin(), absl::StrCat("--proof=", In("report")));
+    return arguments;
+  };
+  ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, with_proof(mutants)));
   EXPECT_EQ(done.code, 0) << done.output;
   ASSERT_OK_AND_ASSIGN(report, ReadFileToString(In("out")));
   EXPECT_THAT(report, AllOf(StartsWith("found 3 of 4\n"),
@@ -493,9 +500,119 @@ TEST_F(CommandsTest, APropertyIsOfOneProgram) {
         std::tuple(2, "is_false", "no function g")}) {
     std::vector<std::string> bad = mutants;
     bad[static_cast<size_t>(index)] = In(name);
-    ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, bad));
+    ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, with_proof(bad)));
     EXPECT_THAT(done, Fails(why));
   }
+}
+
+// Two claims: `is_over` comes to `f`, and `is_below`, which is wrong, does not.
+constexpr std::string_view kTwoClaims = R"(
+define i8 @f(i8 %a) {
+entry:
+  %b = or i8 %a, 1
+  ret i8 %b
+}
+define i1 @is_over(i8 %a) {
+entry:
+  %b = call i8 @f(i8 %a)
+  %c = icmp ne i8 %b, 0
+  ret i1 %c
+}
+define i1 @is_below(i8 %a) {
+entry:
+  %c = icmp ult i8 %a, 200
+  ret i1 %c
+}
+)";
+
+class MutantsOfAProofTest : public CommandsTest {
+ protected:
+  void SetUp() override {
+    ASSERT_THAT(WriteStringToFile(In("program"), kTwoClaims), IsOk());
+  }
+
+  // What mutants_main says of `f`, by the proof in the file `report` of the
+  // claims `spec`.
+  static absl::StatusOr<Outcome> Mutants(std::string_view spec) {
+    RETURN_IF_ERROR(WriteStringToFile(In("claims"), spec));
+    std::vector<std::string> arguments = Paths({"program", "claims"});
+    arguments.insert(arguments.begin(), absl::StrCat("--proof=", In("report")));
+    arguments.insert(arguments.end(), {"f", "1", In("out")});
+    return Execute(MUTANTS_PATH, arguments);
+  }
+
+  // Proves the claims `spec` and writes the report.
+  static absl::StatusOr<Outcome> ProveThem(std::string_view spec) {
+    RETURN_IF_ERROR(WriteStringToFile(In("claims"), spec));
+    return Execute(COMPARE_PATH, Paths({"program", "claims", "report"}));
+  }
+};
+
+// The changes of a program that is not proven as it is say nothing: any is
+// "found".
+TEST_F(MutantsOfAProofTest, AProgramThatIsNotProvenHasNoMutants) {
+  constexpr std::string_view kBoth = "true is_over\ntrue is_below\n";
+  ASSERT_OK_AND_ASSIGN(Outcome done, ProveThem(kBoth));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(done, Mutants(kBoth));
+  EXPECT_THAT(done, Fails("the program is not proven as it is"));
+}
+
+// A report of fewer claims is of another specification.
+TEST_F(MutantsOfAProofTest, AReportHasToHaveEachClaim) {
+  ASSERT_OK_AND_ASSIGN(Outcome done, ProveThem("true is_over\n"));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(done, Mutants("true is_over\ntrue is_below\n"));
+  EXPECT_THAT(done, Fails("is_below is not proven as it is"));
+}
+
+// Each file in turn is missing, then the claim is of no function, and then the
+// solver is none.
+TEST_F(MutantsOfAProofTest, WhatIsMissingIsAnError) {
+  ASSERT_THAT(WriteStringToFile(In("claims"), "true is_over\n"), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("no_claim"), "true is_over\ntrue is_none\n"),
+              IsOk());
+  ASSERT_THAT(WriteStringToFile(In("report"),
+                                "same\nsame is_over: 1\nsame is_none: 1\n"),
+              IsOk());
+  std::vector<std::string> good = {absl::StrCat("--proof=", In("report")),
+                                   Z3_PATH,
+                                   In("program"),
+                                   In("claims"),
+                                   "f",
+                                   "1",
+                                   In("out")};
+  // source: the places in `good`.
+  constexpr size_t kProgramAt = 2;
+  constexpr size_t kClaimsAt = 3;
+  for (const auto &[at, word, why] :
+       {std::tuple(size_t{0}, absl::StrCat("--proof=", In("none")), "none"),
+        std::tuple(kProgramAt, In("none"), "none"),
+        std::tuple(kClaimsAt, In("none"), "none"),
+        std::tuple(kClaimsAt, In("no_claim"), "is_none"),
+        std::tuple(size_t{1}, std::string(REPORT_PATH), "Z3 says: ")}) {
+    std::vector<std::string> bad = good;
+    bad[at] = word;
+    SCOPED_TRACE(absl::StrCat(at, " ", word));
+    ASSERT_OK_AND_ASSIGN(Outcome done, Execute(MUTANTS_PATH, bad));
+    EXPECT_THAT(done, Fails(why));
+  }
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(MUTANTS_PATH, {}));
+  EXPECT_THAT(done, Fails("--proof=REPORT"));
+}
+
+// What comes to no change is as the report says, and is not proven again: the
+// wrong claim would find each change.
+TEST_F(MutantsOfAProofTest, AClaimThatDoesNotComeToTheFunctionIsNotAsked) {
+  ASSERT_THAT(WriteStringToFile(In("report"),
+                                "same\nsame is_over: 1 places, 1 paths\n"
+                                "same is_below: 1 places, 1 paths\n"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(Outcome done, Mutants("true is_over\ntrue is_below\n"));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(std::string found, ReadFileToString(In("out")));
+  EXPECT_THAT(found, AllOf(StartsWith("found "),
+                           HasSubstr("not found: entry 0: 1 is one more\n")));
 }
 
 // A claim that uses memory which a caller gives, by two functions.
@@ -748,8 +865,13 @@ TEST_F(CommandsTest, AnAuthorCannotSayThatAStandInIsProven) {
   cut_of_claim.emplace_back("KeepsItsGuarantee");
   std::vector<std::string> proof = {Z3_PATH, In("program"), In("says"),
                                     In("out")};
-  std::vector<std::string> mutants = {Z3_PATH, In("program"), In("says"),
-                                      "s",     "1",           In("out")};
+  std::vector<std::string> mutants = {absl::StrCat("--proof=", In("says")),
+                                      Z3_PATH,
+                                      In("program"),
+                                      In("says"),
+                                      "s",
+                                      "1",
+                                      In("out")};
   using Call = std::pair<std::string, std::vector<std::string>>;
   for (const auto &[command, arguments] :
        {Call(CUT_PATH, cut), Call(CUT_PATH, cut_of_claim),

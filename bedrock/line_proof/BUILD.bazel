@@ -36,8 +36,7 @@ property_test(
         name = "any_line_%s_mutants_test" % name,
         function = "_ZN%s7bedrock11ComputeLine%s" % function,
         not_found = not_found,
-        program = ":any_line_text.ll",
-        spec = "proof_only/any_line.txt",
+        proof = ":any_line_test",
     )
     for name, function, not_found in [
         # Out of the loop, where null is returned too.
