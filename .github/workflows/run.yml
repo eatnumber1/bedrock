@@ -10,6 +10,8 @@ name: Run
 run-name: bazel ${{ inputs.command }}
 
 on:
+  push:
+    branches: [s4b-run-trial]
   workflow_dispatch:
     inputs:
       command:
@@ -36,4 +38,4 @@ jobs:
       # xargs reads the quotes, and nothing else of a shell's.
       - run: xargs bazel <<<"$COMMAND"
         env:
-          COMMAND: ${{ inputs.command }}
+          COMMAND: ${{ inputs.command || 'run @bedrock//checks:tree_checks' }}
