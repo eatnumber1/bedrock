@@ -22,6 +22,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/types/optional_ref.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/program.h"
 #include "bedrock/equivalence/solver.h"
@@ -39,10 +40,14 @@ inline constexpr std::string_view kPerhapsUndefined = "?perhaps undefined";
 // an address are of one object that is there (object.h). No program has a body
 // of it.
 inline constexpr std::string_view kHasObject = "bedrock_has_object";
+// The same, and whether the object has no other byte.
+inline constexpr std::string_view kIsObject = "bedrock_is_object";
 
 // What an assumption about a function outside of the program begins with. The
 // symbol of the function is the rest.
 inline constexpr std::string_view kOutside = "a call outside, of ";
+// The same, of a way of the proof that ends in such a call.
+inline constexpr std::string_view kStops = "a way that ends in a call of ";
 
 // What a function of a `stand_in` line is made of, by the names that crux has
 // for the same (bedrock/proof/crucible.h). Whatever calls one:
@@ -178,6 +183,9 @@ class Oracle {
   // `answer` is what the solver said of it.
   virtual void Owes(const Machine &machine, std::string_view what,
                     Answer answer) = 0;
+  // What `status` of a way is for the others: nothing, if they are looked at
+  // all the same.
+  virtual absl::Status EndsWay(absl::Status status) = 0;
   // Something that the specification says is not so.
   virtual void Fails(const Machine &machine, std::string_view what,
                      Answer answer) = 0;
@@ -223,7 +231,8 @@ class Runner {
                        std::span<const TermRef> arguments, TermRef memory,
                        std::vector<TermRef> fields);
 
-  // Whether `condition` has a kHasObject in it. Assume puts it apart then.
+  // Whether `condition` has a kHasObject or kIsObject in it. Assume puts it
+  // apart then.
   bool TellsOfObject(TermRef condition);
   // Adds that `condition` is `value`.
   void Assume(Path &path, TermRef condition, bool value);
@@ -243,6 +252,8 @@ class Runner {
                   std::span<const Program::Span> spans);
 
   static std::string Place(const Machine &machine);
+  // The calls that it is in, from the first function on.
+  static std::string CallsOf(const Machine &machine);
   // Whether `address` is that of a field with a memory of its own, or in it.
   bool IsOfField(TermRef address) const;
   // That who calls the function of the last frame knows that it writes `field`,
@@ -256,7 +267,7 @@ class Runner {
   };
   std::optional<Local> FindLocal(TermRef address) const;
   // Only of addresses of the program and its stack, of constants, and of what a
-  // property is given.
+  // property is given. For a property, also what is made of them.
   bool IsClosed(TermRef term) const;
   bool HasProperties() const;
   // Which frame is that of the stand-in, if `event` is a call that only one may
@@ -284,14 +295,24 @@ class Runner {
   absl::Status KeepsLimits(const Machine &machine, Path &path);
   // That `memory`, of a field, has kept to them so far.
   void Keeps(TermRef memory) { kept_.insert(memory); }
+  // That a call outside left `memory` where `before` was, and that it has found
+  // the addresses of these variables alone, or of any. It can't have changed
+  // the others, nor a constant: a call that does is undefined.
+  void Left(TermRef memory, TermRef before,
+            absl::optional_ref<const absl::btree_set<TermRef>> variables) {
+    left_.try_emplace(memory, before, variables.as_optional());
+  }
+  // What it loads, past all calls that can't have changed it.
+  TermRef LoadBeforeCalls(TermRef memory, TermRef address, int width);
   // After a call that may free memory.
   static void Forget(Path &path);
-  // What the parameters of `predicate` from `first` on name in the last frame
-  // of `machine` that has such a name.
-  absl::StatusOr<std::vector<TermRef>> ArgumentsOf(const Machine &machine,
-                                                   const Function &predicate,
-                                                   size_t first = 0);
-  // The same of `arguments`, by the names of the parameters of `function`.
+  // What the parameters of `predicate` name at `machine` (NamedAt). Of what is
+  // trusted after a call, those after the first `given`, which the call gives.
+  absl::StatusOr<std::vector<TermRef>> ArgumentsOf(
+      const Machine &machine, const Function &predicate,
+      std::optional<size_t> given = std::nullopt);
+  // The same of `arguments`, by the names of the parameters of `function`, or
+  // in order if it has none.
   static absl::StatusOr<std::vector<TermRef>> ArgumentsOf(
       const Function &function, const std::vector<TermRef> &arguments,
       const Function &predicate);
@@ -328,6 +349,22 @@ class Runner {
                         const Term *absl_nullable condition);
   // Adds that `condition` is `value` to those of the facts where it belongs.
   void AddFact(Path &path, TermRef condition, bool value);
+  // A whole object, which is there unless `unless` holds.
+  struct Whole {
+    TermRef address;
+    TermRef size;
+    std::optional<TermRef> unless = {};
+  };
+  // The one that a fact of Path::objects tells of.
+  std::optional<Whole> WholeIn(TermRef fact);
+  // None if the global at `address` may share bytes with another.
+  std::optional<Whole> WholeOfGlobal(TermRef address);
+  // Adds what follows from such a fact: that the object is there, and that it
+  // is apart from the others. With a global, that is added where it is used.
+  void AddWhole(Path &path, TermRef fact);
+  // Adds that `whole` is apart from each that the facts tell of, or is that.
+  void AddPairs(Path &path, const Whole &whole);
+  void AddPair(Path &path, const Whole &one, const Whole &other);
   // That `condition` holds, or that what has none is only listed.
   absl::Status MustBe(const Machine &machine, Path &path, std::string_view what,
                       const Term *absl_nullable condition);
@@ -350,6 +387,8 @@ class Runner {
   // What kHasObject gives of `address` and `size`.
   absl::StatusOr<TermRef> HasObject(const Machine &machine, const Path &path,
                                     TermRef address, TermRef size);
+  // What kIsObject gives of them.
+  TermRef IsObject(const Machine &machine, TermRef address, TermRef size);
   // That `size` bytes from `offset` on are in what has `all`.
   TermRef IsInside(TermRef offset, TermRef size, TermRef all);
   // The same as MultipleOf, but also if only the facts of `path` say so.
@@ -376,9 +415,6 @@ class Runner {
                           TermRef address, bool by_one);
   // That a function that is called could be read.
   absl::Status IsRead(const Machine &machine, const std::string &callee) const;
-  // The function that is called, if the call is not through a pointer.
-  const Function *absl_nullable CalledBy(const Machine &machine,
-                                         const Event &event) const;
   // That what `event`, of a stand-in, is given was set, and that what it writes
   // is there.
   absl::Status OfStandIn(const Machine &machine, Path &path,
@@ -423,8 +459,23 @@ class Runner {
       Machine &machine, Path &path, const Instruction &instruction);
   // Where the code says that it never comes to.
   absl::Status ComesToNone(Machine machine, Path path, Next next);
-  static std::pair<const Frame *absl_nonnull, std::string> NearestOf(
-      const Machine &machine, const std::string &name);
+  // A parameter or variable of the source, by what `frame` calls it.
+  struct Named {
+    const Frame *absl_nonnull frame;
+    std::string name;
+  };
+  // What the source calls `name`, which `predicate` asks for: in the last
+  // frame, or in the only other one.
+  static absl::StatusOr<Named> NamedAt(const Machine &machine,
+                                       const std::string &name,
+                                       const Function &predicate);
+  // What it is to a predicate that takes a `type`: if it is a variable, what
+  // that holds.
+  TermRef HeldBy(const Machine &machine, const Named &named, TypeRef type);
+  // A memory that has the same at `address` as `memory`: one from before the
+  // last calls, if they can't have changed what is there.
+  TermRef BeforeCalls(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                      TermRef address);
   // What it loads, as simple as `path` lets it be.
   absl::StatusOr<TermRef> LoadPast(const Path &path, TermRef memory,
                                    TermRef address, int width);
@@ -488,6 +539,12 @@ class Runner {
   absl::StatusOr<TermRef> Arithmetic(Machine &machine, Path &path,
                                      const Instruction &instruction,
                                      std::span<const TermRef> operands);
+  // The sum or the difference, of any width.
+  TermRef SumOf(TermRef a, TermRef b, bool subtracts);
+  // What the intrinsic `name` gives if it adds or subtracts: the number, and
+  // whether it has wrapped.
+  std::optional<TermRef> WithOverflow(std::string_view name,
+                                      std::span<const TermRef> operands);
   // Of WideArithmetic. WideShift has a number
   // for a constant that it knows, and otherwise what is only always the same.
   TermRef WideProduct(TermRef a, TermRef b);
@@ -584,9 +641,13 @@ class Runner {
   TermRef IsNotNull(TermRef address ABSL_ATTRIBUTE_LIFETIME_BOUND);
   bool IsOnlyOfItsNumbers(Version version,
                           const Instruction &instruction) const;
+  // What an intrinsic gives that does no more than give a number.
+  std::optional<TermRef> NumberOf(const Machine &machine,
+                                  const Instruction &instruction,
+                                  const std::vector<TermRef> &operands);
   absl::Status Intrinsic(Machine &machine, Path &path,
                          const Instruction &instruction);
-  // Does what an intrinsic does, or kHasObject.
+  // Does what an intrinsic does, or kHasObject or kIsObject.
   absl::Status DoHere(Machine &machine, Path &path, const Instruction &call);
   // That the function `name` may be given these.
   absl::Status DefinedAt(Machine &machine, Path &path, std::string_view name,
@@ -627,6 +688,12 @@ class Runner {
   static bool IsPredicate(const Machine &machine);
   // Whether DoHere does all of `call`, and nothing is followed into.
   bool IsDoneHere(const Instruction &call) const;
+  // The function `name` if a call of it is followed into, or null.
+  const Function *absl_nullable FollowedInto(const Machine &machine,
+                                             std::string_view name) const;
+  // Of what, if the last thing done was a call outside that is said not to
+  // return.
+  std::optional<std::string> LeftForGood(const Machine &machine) const;
   static std::string LocalName(size_t frame, std::string_view name);
 
   const Program &program_;
@@ -641,6 +708,10 @@ class Runner {
   // To how many bytes at most a value of a field with an extent points.
   absl::flat_hash_map<TermRef, uint64_t> extents_;
   absl::flat_hash_set<TermRef> kept_;
+  // By the memory that a call left, what Left() says of it.
+  absl::flat_hash_map<
+      TermRef, std::pair<TermRef, std::optional<absl::btree_set<TermRef>>>>
+      left_;
   absl::flat_hash_map<TermRef, bool> tells_of_object_;
 };
 

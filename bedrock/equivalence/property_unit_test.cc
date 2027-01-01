@@ -403,6 +403,31 @@ attributes #0 = { memory(read) }
   }
 }
 
+// What says that there is a whole object at a parameter, and a function to
+// give one.
+constexpr std::string_view kWholes =
+    "declare i1 @bedrock_is_object(ptr, i64)\n"
+    "define i1 @whole(ptr %p) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  ret i1 %is\n}\n"
+    "define i1 @whole_if_any(ptr %p) {\nentry:\n"
+    "  %none = icmp eq ptr %p, null\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  %or = or i1 %none, %is\n  ret i1 %or\n}\n"
+    "define i1 @wholes(ptr %p, ptr %q) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  %is_too = call i1 @bedrock_is_object(ptr %q, i64 16)\n"
+    "  %both = and i1 %is, %is_too\n  ret i1 %both\n}\n"
+    "define i1 @alike(ptr %p, ptr %q) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  %is_too = call i1 @bedrock_is_object(ptr %q, i64 8)\n"
+    "  %both = and i1 %is, %is_too\n  ret i1 %both\n}\n"
+    "define i1 @one_is_whole(ptr %p, ptr %q) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  %is_too = call i1 @bedrock_is_object(ptr %q, i64 8)\n"
+    "  %or = or i1 %is, %is_too\n  ret i1 %or\n}\n"
+    "define void @asks(ptr %p) {\nentry:\n  ret void\n}\n";
+
 // Of a whole program: what is not so, or what is only taken for granted.
 struct Said {
   std::string_view name;
@@ -421,7 +446,7 @@ TEST_P(SaidTest, IsNotPassedOver) {
       ProveText(absl::StrCat("declare void @takes(ptr)\n"
                              "declare void @llvm.lifetime.start.p0(ptr)\n"
                              "declare void @llvm.lifetime.end.p0(ptr)\n",
-                             GetParam().program),
+                             kWholes, GetParam().program),
                 absl::StrCat("true f\n", GetParam().more)));
   if (GetParam().failure.empty()) {
     EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
@@ -790,6 +815,95 @@ INSTANTIATE_TEST_SUITE_P(
              "}\n"
              "!0 = !{i8 0, i8 2}\n",
              "may be undefined: a number of a range", "", "requires f is_five"},
+        // Two objects of one size may be one.
+        Said{"AnObjectThatMayBeTheOther",
+             "define i1 @f(ptr %p, ptr %q) {\n"
+             "entry:\n"
+             "  store i64 1, ptr %p, align 1\n"
+             "  store i64 2, ptr %q, align 1\n"
+             "  %a = load i64, ptr %p, align 1\n"
+             "  %c = icmp eq i64 %a, 1\n"
+             "  ret i1 %c\n"
+             "}\n",
+             "the results differ", "", "requires f alike"},
+        Said{"AnObjectThatMayBeTheGlobal",
+             "@one = global i64 0, align 8\n"
+             "define i1 @f(ptr %p) {\n"
+             "entry:\n"
+             "  store i64 1, ptr @one, align 1\n"
+             "  store i64 2, ptr %p, align 1\n"
+             "  %a = load i64, ptr @one, align 1\n"
+             "  %c = icmp eq i64 %a, 1\n"
+             "  ret i1 %c\n"
+             "}\n",
+             "the results differ", "", "requires f whole"},
+        // Nothing follows for one of two, of which only one is known to be.
+        Said{"OneOfTwoObjectsAndAGlobal",
+             "@one = global i32 0, align 4\n"
+             "define i1 @f(ptr %p, ptr %q) {\nentry:\n"
+             "  store i32 1, ptr @one, align 1\n"
+             "  store i64 2, ptr %p, align 1\n"
+             "  %a = load i32, ptr @one, align 1\n"
+             "  %c = icmp eq i32 %a, 1\n  ret i1 %c\n}\n",
+             "the results differ", "", "requires f one_is_whole"},
+        // A part of an object is not the whole of it.
+        Said{"TheFirstPartOfAnObject",
+             "define i1 @f() {\n"
+             "entry:\n"
+             "  %v = alloca [2 x i64], align 8\n"
+             "  call void @asks(ptr %v)\n"
+             "  ret i1 true\n"
+             "}\n",
+             "asks is not called as the specification says", "",
+             "trusted asks\nrequires asks whole"},
+        Said{"TheEndOfAnObject",
+             "define i1 @f() {\n"
+             "entry:\n"
+             "  %v = alloca i64, align 8\n"
+             "  %p = getelementptr i8, ptr %v, i64 4\n"
+             "  call void @asks(ptr %p)\n"
+             "  ret i1 true\n"
+             "}\n",
+             "asks is not called as the specification says", "",
+             "trusted asks\nrequires asks whole"},
+        Said{"TheFirstPartOfAGlobal",
+             "@one = global [2 x i64] zeroinitializer, align 8\n"
+             "define i1 @f() {\n"
+             "entry:\n"
+             "  call void @asks(ptr @one)\n"
+             "  ret i1 true\n"
+             "}\n",
+             "asks is not called as the specification says", "",
+             "trusted asks\nrequires asks whole"},
+        Said{"AGlobalThatMayHaveTwoNames",
+             "@one = external global i64\n"
+             "define i1 @f() {\n"
+             "entry:\n"
+             "  call void @asks(ptr @one)\n"
+             "  ret i1 true\n"
+             "}\n",
+             "asks is not called as the specification says", "",
+             "trusted asks\nrequires asks whole"},
+        Said{"AWholeObjectThatMayHaveEnded",
+             "define i1 @f(ptr %p) {\n"
+             "entry:\n"
+             "  call void @takes(ptr null)\n"
+             "  call void @asks(ptr %p)\n"
+             "  ret i1 true\n"
+             "}\n",
+             "asks is not called as the specification says", "",
+             "requires f whole\ntrusted asks\nrequires asks whole"},
+        Said{"AWholeObjectThatHasEnded",
+             "define i1 @f() {\n"
+             "entry:\n"
+             "  %v = alloca i64, align 8\n"
+             "  call void @llvm.lifetime.start.p0(ptr %v)\n"
+             "  call void @llvm.lifetime.end.p0(ptr %v)\n"
+             "  call void @asks(ptr %v)\n"
+             "  ret i1 true\n"
+             "}\n",
+             "asks is not called as the specification says", "",
+             "trusted asks\nrequires asks whole"},
         Said{"AFunctionIsNoObject",
              "declare i1 @bedrock_has_object(ptr, i64)\n"
              "define i1 @there(ptr %p) {\nentry:\n"
@@ -2230,6 +2344,104 @@ TEST(PropertyTest, WhatIsSaidOfAnOwedFunctionHasToBeProven) {
               Contains("owed new_handler operator new[](unsigned long)"));
 }
 
+// The same of whole objects.
+constexpr std::string_view kWholesMade =
+    "declare i1 @bedrock_is_object(ptr, i64)\ndeclare ptr @makes()\n"
+    "define void @asks(ptr %p) {\nentry:\n  ret void\n}\n"
+    "define i1 @whole(ptr %q) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %q, i64 8)\n  ret i1 %is\n}\n"
+    "define i1 @was_whole(ptr %p) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n  ret i1 %is\n}\n"
+    "define i1 @none(ptr %p) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  %not = xor i1 %is, true\n  ret i1 %not\n}\n";
+
+// A program, what is said of it, and what its proof has to have.
+struct WholeMade {
+  std::string_view name;
+  std::string_view claim;
+  std::string_view more;
+  std::string_view failure = {};  // or none
+  std::string_view pair = {};     // or that there is no `memory f`
+};
+
+class WholeMadeTest : public testing::TestWithParam<WholeMade> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WholeMadeTest, IsNotWhatWasThereBefore) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat(kWholesMade, GetParam().claim),
+                absl::StrCat("true f\nfrees_none makes\n", GetParam().more)));
+  if (GetParam().failure.empty()) {
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure));
+  }
+  if (GetParam().pair.empty()) {
+    EXPECT_THAT(report.pairs, Not(Contains(StartsWith("memory f"))));
+  } else {
+    EXPECT_THAT(report.pairs, Contains(GetParam().pair));
+  }
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, WholeMadeTest,
+    testing::Values(
+        // It returns false if `makes` gives a block at %p.
+        WholeMade{"AClaimAsksBeforeAndAfter",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %was = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+                  "  br i1 %was, label %end, label %no\nno:\n"
+                  "  %q = call ptr @makes()\n"
+                  "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+                  "  br i1 %is, label %made, label %end\n"
+                  "made:\n  ret i1 false\nend:\n  ret i1 true\n}\n",
+                  "trusted makes", "the results differ"},
+        WholeMade{"APredicateSaysItBefore",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %q = call ptr @makes()\n  %same = icmp eq ptr %q, %p\n"
+                  "  br i1 %same, label %read, label %end\n"
+                  "read:\n  %r = getelementptr i8, ptr %p, i64 8\n"
+                  "  %a = load i32, ptr %r, align 1\n  ret i1 true\n"
+                  "end:\n  ret i1 true\n}\n",
+                  "trusted makes whole\nrequires f none", "", "memory f"},
+        WholeMade{"AClaimAsksBefore",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %was = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+                  "  br i1 %was, label %end, label %no\nno:\n"
+                  "  %q = call ptr @makes()\n  %same = icmp eq ptr %q, %p\n"
+                  "  br i1 %same, label %read, label %end\n"
+                  "read:\n  %r = getelementptr i8, ptr %p, i64 8\n"
+                  "  %a = load i32, ptr %r, align 1\n  ret i1 true\n"
+                  "end:\n  ret i1 true\n}\n",
+                  "trusted makes whole", "", "memory f"},
+        // What is not too little: the call ended none.
+        WholeMade{"WhatWasWholeStillIs",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %q = call ptr @makes()\n  call void @asks(ptr %p)\n"
+                  "  ret i1 true\n}\n",
+                  "trusted makes\ntrusted asks\nrequires asks was_whole\n"
+                  "requires f was_whole"},
+        WholeMade{"WhatIsMadeIsThere",
+                  "define i1 @f() {\nentry:\n"
+                  "  %q = call ptr @makes()\n"
+                  "  store i64 1, ptr %q, align 1\n  ret i1 true\n}\n",
+                  "trusted makes whole"},
+        // The new one is apart from what was there, or is that.
+        WholeMade{"WhatIsMadeIsApart",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %q = call ptr @makes()\n  %same = icmp eq ptr %q, %p\n"
+                  "  br i1 %same, label %end, label %two\ntwo:\n"
+                  "  store i64 1, ptr %p, align 1\n"
+                  "  store i64 2, ptr %q, align 1\n"
+                  "  %a = load i64, ptr %p, align 1\n"
+                  "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n"
+                  "end:\n  ret i1 true\n}\n",
+                  "trusted makes whole\nrequires f was_whole"}),
+    [](const auto &each) { return std::string(each.param.name); });
+
 // What was no object before the call may be one after it. So the way to this
 // read, behind its eight bytes, is not one that nothing comes to.
 constexpr std::string_view kReadsBehind =
@@ -2655,6 +2867,33 @@ TEST(PropertyTest, WhatIsNotAskedIsNotProven) {
   EXPECT_THAT(report.functions, SizeIs(1));
 }
 
+// No proof: tried none, as this asks Z3 about a program of many blocks.
+TEST(PropertyTest, TheFailureThatIsAskedForIsSaidAfterManyOthers) {
+  constexpr int kOthers = 25;  // chosen: more than a report lists.
+  std::string program = "define i1 @f(i64 %a) {\nentry:\n  br label %b0\n";
+  for (int i = 0; i < kOthers; ++i) {
+    absl::StrAppend(&program, "b", i, ":\n  %s", i, " = lshr i64 %a, ", i,
+                    "\n  %q", i, " = udiv i64 9, %s", i, "\n  br label %b",
+                    i + 1, "\n");
+  }
+  absl::StrAppend(&program, "b", kOthers,
+                  ":\n  %c = icmp ult i64 %a, 99\n  ret i1 %c\n}\n");
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  CompareOptions until = {.all_failures = false, .until = "the results differ"};
+  Solver solver(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(Report report, Prove(program, spec, solver, until));
+  ASSERT_THAT(report.functions, SizeIs(1));
+  const std::vector<std::string> &said = report.functions[0].failures;
+  EXPECT_THAT(said, SizeIs(21));
+  EXPECT_THAT(said.back(), HasSubstr("the results differ"));
+  // Without an answer there is no case, so it goes on.
+  NoSolver none;
+  ASSERT_OK_AND_ASSIGN(report, Prove(program, spec, none, until));
+  ASSERT_THAT(report.functions, SizeIs(1));
+  EXPECT_THAT(report.functions[0].failures, SizeIs(20));
+  EXPECT_THAT(report.functions[0].failures, Each(HasSubstr("no answer")));
+}
+
 struct Asks {
   std::string name;
   std::string program;
@@ -2777,6 +3016,632 @@ INSTANTIATE_TEST_SUITE_P(All, NoAnswerTest,
                            return std::string(param.param.name);
                          });
 
+// h has an address that is called as the member is, `unique`.
+constexpr std::string_view kNames = R"(
+define void @g() {
+entry:
+  what
+}
+define i1 @small(i64 %unique) {
+entry:
+  %is = icmp ult i64 %unique, 5
+  ret i1 %is
+}
+define i1 @returned(i64 %retval) {
+entry:
+  %is = icmp ult i64 %retval, 5
+  ret i1 %is
+}
+define i64 @h(ptr %p) {
+entry:
+  %retval = alloca i64
+  %unique = getelementptr i8, ptr %p, i64 8
+  %n = ptrtoint ptr %unique to i64
+  call void @g()
+  ret i64 %n
+}
+define i64 @has(i64 %unique, ptr %p) {
+entry:
+  %n = call i64 @h(ptr %p)
+  ret i64 %n
+}
+define i64 @holds_one(ptr %p) {
+entry:
+  %unique = alloca i64
+  %n = load i64, ptr %p
+  store i64 %n, ptr %unique
+  call void @g()
+  ret i64 %n
+}
+define i1 @f(ptr %p) {
+entry:
+  %n = call i64 @h(ptr %p)
+  ret i1 true
+}
+define i1 @of_result(ptr %p) {
+entry:
+  %unique = call i64 @h(ptr %p)
+  ret i1 true
+}
+define i64 @has_another(i64 %unique) {
+entry:
+  %unique.addr = alloca i64
+  %unique1 = alloca i64
+  %unique_one = alloca i64
+  store i64 %unique, ptr %unique.addr
+  call void @g()
+  ret i64 1
+}
+define i1 @of_either(i64 %n) {
+entry:
+  %one = call i64 @has_another(i64 %n)
+  ret i1 true
+}
+define i1 @of_two(i64 %unique, ptr %p) {
+entry:
+  %n = call i64 @has(i64 %unique, ptr %p)
+  ret i1 true
+}
+define i1 @of_parameter(i64 %unique, ptr %p) {
+entry:
+  %n = call i64 @h(ptr %p)
+  %is = icmp ult i64 %unique, 5
+  ret i1 %is
+}
+define i1 @of_address(i64 %unique, ptr %p) {
+entry:
+  %n = call i64 @h(ptr %p)
+  %is = icmp ult i64 %n, 5
+  ret i1 %is
+}
+define i1 @of_variable(i64 %unique, ptr %p) {
+entry:
+  %n = call i64 @holds_one(ptr %p)
+  %is = icmp ult i64 %n, 5
+  ret i1 %is
+}
+)";
+
+TEST(PropertyTest, APredicateIsOfAVariableAndNotOfARegisterOfItsName) {
+  auto failures_of = [](std::string_view claim) -> absl::StatusOr<std::string> {
+    ASSIGN_OR_RETURN(
+        Report report,
+        ProveText(kNames, absl::StrCat("true ", claim, "\ntrusted g small\n",
+                                       "changes_only g")));
+    return FailuresOf(report);
+  };
+  EXPECT_THAT(failures_of("of_parameter"), IsOkAndHolds(Not(HasSubstr(":"))));
+  EXPECT_THAT(failures_of("of_address"),
+              IsOkAndHolds(HasSubstr("the results differ")));
+  // What the function itself has is nearer than what its caller has.
+  EXPECT_THAT(failures_of("of_variable"), IsOkAndHolds(Not(HasSubstr(":"))));
+}
+
+// What a call outside can't change is as before: a constant, and a variable
+// whose address it can't know.
+struct Left {
+  std::string_view name;
+  std::string_view is_read;  // before the call and after it
+  std::string_view failure = {};
+  std::string_view body = "  call void @outside()\n";
+};
+
+class LeftTest : public testing::TestWithParam<Left> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(LeftTest, IsAsBeforeIfItCantChange) {
+  std::string program = absl::StrCat(
+      "@number = external constant i32\n"
+      "@numbers = external constant [10 x i32]\n"
+      "@count = external global i32\n"
+      "declare void @outside()\n"
+      "declare void @takes(ptr)\n"
+      "declare void @may_keep(ptr)\n"
+      "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+      "define i1 @f(ptr %p, i64 %i) {\nentry:\n"
+      "  %kept = alloca i32\n"
+      "  store i32 0, ptr %kept\n"
+      "  call void @may_keep(ptr %kept)\n"
+      "  %v = alloca [10 x i32]\n"
+      "  call void @takes(ptr %v)\n"
+      "  call void @llvm.memcpy.p0.p0.i64("
+      "ptr %v, ptr @numbers, i64 36, i1 false)\n"
+      "  %few = and i64 %i, 3\n"
+      "  %element = getelementptr inbounds i32, ptr @numbers, i64 %few\n"
+      "  %a = load i32, ptr ",
+      GetParam().is_read, "\n", GetParam().body, "  %b = load i32, ptr ",
+      GetParam().is_read, "\n  %c = icmp eq i32 %a, %b\n  ret i1 %c\n}\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(program, "true f\ntrusted takes\nkeeps_none takes"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty()) << GetParam().name;
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, LeftTest,
+    testing::Values(
+        Left{"Constant", "@number"}, Left{"Element", "%element"},
+        Left{"LastElement",
+             "getelementptr inbounds (i32, ptr @numbers, i64 9)"},
+        Left{"AfterTwo", "@number", "",
+             "  call void @outside()\n  call void @outside()\n"},
+        // The program itself may have written to where a constant is.
+        Left{"AfterAStore", "@number", "the results differ",
+             "  call void @outside()\n  store i32 1, ptr %p\n"},
+        Left{"AfterAStoreToAVariable", "@number", "",
+             "  call void @outside()\n  store i32 1, ptr %v\n"},
+        // Too long for some loads and stores, and not the whole variable, of
+        // which each element is copied apart.
+        Left{"AfterACopy", "%v", "",
+             "  call void @outside()\n  call void @llvm.memcpy.p0.p0.i64("
+             "ptr %v, ptr @numbers, i64 36, i1 false)\n"},
+        Left{"Variable", "%v"},
+        Left{"VariableAfterAStoreBeside", "%v", "",
+             "  call void @outside()\n"
+             "  %beside = getelementptr inbounds i32, ptr %v, i64 1\n"
+             "  store i32 1, ptr %beside\n"},
+        Left{"VariableThatIsGiven", "%v", "the results differ",
+             "  call void @takes(ptr %v)\n"},
+        Left{"VariableThatAnEarlierCallMayKeep", "%kept", "the results differ"},
+        Left{"VariableInMemory", "%v", "the results differ",
+             "  store ptr %v, ptr %p\n  call void @outside()\n"},
+        Left{"VariableWhereAnyIsGiven", "%v", "the results differ",
+             "  %d = sitofp i64 %i to double\n"
+             "  %n = bitcast double %d to i64\n"
+             "  %q = inttoptr i64 %n to ptr\n"
+             "  call void @takes(ptr %q)\n"},
+        Left{"VariableWhereAVolatileIsGiven", "%v", "",
+             "  %q = load volatile ptr, ptr %p\n"
+             "  call void @takes(ptr %q)\n"},
+        // Another thread may have read it before it was written over.
+        Left{"VariableThatAVolatileMayHave", "%v", "the results differ",
+             "  store ptr %v, ptr %p\n  store ptr null, ptr %p\n"
+             "  %q = load volatile ptr, ptr %p\n"
+             "  call void @takes(ptr %q)\n"},
+        // An address of any kind was there, and was written over.
+        Left{"VariableThatAVolatileMayHaveOfAny", "%v", "the results differ",
+             "  %d = sitofp i64 %i to double\n"
+             "  %n = bitcast double %d to i64\n"
+             "  store i64 %n, ptr %p\n  store i64 0, ptr %p\n"
+             "  %q = load volatile ptr, ptr %p\n"
+             "  call void @takes(ptr %q)\n"},
+        Left{"GlobalVariable", "@count", "the results differ"},
+        Left{"OfACaller", "%p", "the results differ"}));
+
+// A variable whose address a volatile load may give on one way or turn, and not
+// on another that has loaded as often.
+struct Volatile {
+  std::string_view name;
+  std::string_view body;  // with a variable %x that has 1
+  std::string_view failure = "the results differ";
+};
+
+class VolatileTest : public testing::TestWithParam<Volatile> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(VolatileTest, MayGiveWhatIsInTheMemoryByThen) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("define i1 @f(ptr %p, ptr %c, i1 %one) {\nentry:\n"
+                             "  %x = alloca i64\n  store i64 1, ptr %x\n",
+                             GetParam().body,
+                             "end:\n  %a = load i64, ptr %x\n"
+                             "  %r = icmp eq i64 %a, 1\n  ret i1 %r\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty())
+      << GetParam().name << ": " << FailuresOf(report);
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, VolatileTest,
+    testing::Values(
+        Volatile{"OnALaterTurn",
+                 "  br label %loop\nloop:\n"
+                 "  %q = load volatile ptr, ptr %p\n  store i64 2, ptr %q\n"
+                 "  store ptr %x, ptr %p\n"
+                 "  %m = load volatile i8, ptr %c\n"
+                 "  %more = trunc i8 %m to i1\n"
+                 "  br i1 %more, label %loop, label %end\n"},
+        Volatile{"OnTheFirstWay",
+                 "  br i1 %one, label %has, label %not\n"
+                 "has:\n  store ptr %x, ptr %p\n"
+                 "  %q = load volatile ptr, ptr %p\n  store i64 2, ptr %q\n"
+                 "  br label %end\n"
+                 "not:\n  %s = load volatile ptr, ptr %p\n"
+                 "  store i64 2, ptr %s\n  br label %end\n"},
+        Volatile{"OnTheSecondWay",
+                 "  br i1 %one, label %not, label %has\n"
+                 "has:\n  store ptr %x, ptr %p\n"
+                 "  %q = load volatile ptr, ptr %p\n  store i64 2, ptr %q\n"
+                 "  br label %end\n"
+                 "not:\n  %s = load volatile ptr, ptr %p\n"
+                 "  store i64 2, ptr %s\n  br label %end\n"},
+        Volatile{"OnNone",
+                 "  br i1 %one, label %other, label %not\n"
+                 "other:\n  store ptr null, ptr %p\n"
+                 "  %q = load volatile ptr, ptr %p\n  store i64 2, ptr %q\n"
+                 "  br label %end\n"
+                 "not:\n  %s = load volatile ptr, ptr %p\n"
+                 "  store i64 2, ptr %s\n  br label %end\n",
+                 ""}));
+
+// A way that ends with a call, after which the program says that there is none.
+struct Ends {
+  std::string_view name;
+  std::string_view stops;  // what is known of the function
+  std::string_view failure = {};
+  std::string_view call = "call void @stops()";
+};
+
+class EndsTest : public testing::TestWithParam<Ends> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(EndsTest, AWayEndsWithACallThatIsSaidNotToReturn) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat(GetParam().stops,
+                             "\nattributes #0 = { noreturn }\n"
+                             "define i1 @f(i64 %a) {\nentry:\n"
+                             "  %four = icmp uge i64 %a, 4\n"
+                             "  br i1 %four, label %none, label %end\n"
+                             "none:\n  ",
+                             GetParam().call,
+                             "\n  unreachable\nend:\n  ret i1 true\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty()) << GetParam().name;
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, EndsTest,
+    testing::Values(Ends{"Declared", "declare void @stops() #0"},
+                    Ends{"SaidAtTheCall", "declare void @stops()", "",
+                         "call void @stops() #0"},
+                    Ends{"MayReturn", "declare void @stops()",
+                         "a way that is said to be none"},
+                    // What is followed into is seen to return.
+                    Ends{"Returns",
+                         "define void @stops() #0 {\nentry:\n  ret void\n}",
+                         "a way that is said to be none"},
+                    Ends{"ByAPointer", "@stop = external global ptr",
+                         "a way that is said to be none",
+                         "%p = load ptr, ptr @stop\n  call void %p()"},
+                    Ends{"IsNoCall", "declare void @stops() #0",
+                         "a way that is said to be none",
+                         "%b = add i64 %a, 1"}));
+
+// The result of an assembly of which clang says that it is 0 or 1.
+struct Flag {
+  std::string_view name;
+  std::string_view type;
+  std::string_view constraints;
+  std::string_view result;
+  std::string_view failure = {};
+};
+
+class FlagTest : public testing::TestWithParam<Flag> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FlagTest, AFlagThatAnAssemblyGivesIsZeroOrOne) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("declare void @llvm.assume(i1)\n"
+                             "define i1 @f() {\nentry:\n  %a = call ",
+                             GetParam().type, " asm \"decl %eax\", \"",
+                             GetParam().constraints,
+                             "\"()\n  %b = ", GetParam().result,
+                             "\n  %c = icmp ult i8 %b, 2\n"
+                             "  call void @llvm.assume(i1 %c)\n"
+                             "  ret i1 true\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty()) << GetParam().name;
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, FlagTest,
+    testing::Values(Flag{"Alone", "i8", "={@cce},~{memory}", "add i8 %a, 0"},
+                    Flag{"SecondOfTwo", "{ i8, i8 }", "=&r,={@ccz}",
+                         "extractvalue { i8, i8 } %a, 1"},
+                    Flag{"FirstOfTwo", "{ i8, i8 }", "={@ccz},=r",
+                         "extractvalue { i8, i8 } %a, 0"},
+                    Flag{"TheOtherOfTwo", "{ i8, i8 }", "=r,={@ccz}",
+                         "extractvalue { i8, i8 } %a, 0", "an assumption"},
+                    // What is written to memory is no result.
+                    Flag{"AfterMemory", "{ i8, i8 }", "=*m,=r,={@ccz}",
+                         "extractvalue { i8, i8 } %a, 1"},
+                    Flag{"ARegister", "i8", "={ax},~{cc}", "add i8 %a, 0",
+                         "an assumption"}));
+
+// A predicate at a loop that names a variable as a bool.
+struct Named {
+  std::string_view name;
+  std::string_view type;
+  std::string_view set;
+  std::string_view failure = {};
+  std::string_view parameter = "i1 zeroext";
+  std::string_view body = "ret i1 %done";
+  std::string_view variable = {};  // its type, if not that of its member
+};
+
+class NamedTest : public testing::TestWithParam<Named> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NamedTest, ABoolInMemoryIsGivenToAPredicate) {
+  std::string type(GetParam().type);
+  std::string_view variable =
+      GetParam().variable.empty() ? GetParam().type : GetParam().variable;
+  absl::StatusOr<Report> report =
+      ProveText(absl::StrCat("declare i1 @outside()\n"
+                             "define i1 @is_done(",
+                             GetParam().parameter, " %done) {\nentry:\n  ",
+                             GetParam().body,
+                             "\n}\n"
+                             "define i1 @f() {\nentry:\n  %done = alloca ",
+                             variable, "\n  store ", type, " ", GetParam().set,
+                             ", ptr %done\n  br label %loop\nloop:\n"
+                             "  %more = call i1 @outside()\n"
+                             "  br i1 %more, label %loop, label %end\nend:\n"
+                             "  %a = load ",
+                             type, ", ptr %done\n  %b = icmp ne ", type,
+                             " %a, 0\n  ret i1 %b\n}\n"),
+                "true f\nholds f is_done loop");
+  std::string why =
+      report.ok() ? FailuresOf(*report) : absl::StrCat(report.status());
+  EXPECT_EQ(report.ok() && report->same(), GetParam().failure.empty())
+      << GetParam().name << ": " << why;
+  EXPECT_THAT(why, HasSubstr(GetParam().failure)) << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, NamedTest,
+    testing::Values(
+        Named{"True", "i8", "1"},
+        // A char, which C makes true.
+        Named{"NotZero", "i8", "2"},
+        Named{"False", "i8", "0", "is_done does not hold"},
+        Named{"AnInt", "i32", "1", "done has another type in is_done"},
+        Named{"AChar", "i8", "1", "", "i8 zeroext",
+              "%a = icmp eq i8 %done, 1\n  ret i1 %a"},
+        Named{"AnotherChar", "i8", "2", "is_done does not hold", "i8 zeroext",
+              "%a = icmp eq i8 %done, 1\n  ret i1 %a"},
+        Named{"AMember", "i8", "1", "", "ptr",
+              "%a = load i8, ptr %done\n  %b = icmp eq i8 %a, 1\n"
+              "  ret i1 %b",
+              "{ i8 }"}));
+
+// A copy of a constant that is given on behind a loop.
+struct KeptInALoop {
+  std::string_view name;
+  std::string_view turn;
+  std::string_view failure = {};
+  std::string_view more_types = {};  // of the constant
+  std::string_view more = {};
+  std::string_view before = {};  // the loop
+};
+
+class KeptInALoopTest : public testing::TestWithParam<KeptInALoop> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(KeptInALoopTest, ACopyThatNothingWritesIsAsBefore) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(
+          absl::StrCat(
+              "%struct.pair = type { i64, i64", GetParam().more_types,
+              " }\n@pair = internal constant %struct.pair { i64 8, i64 9",
+              GetParam().more,
+              " }\n"
+              "declare i1 @outside()\n"
+              "declare i64 @index()\n"
+              "declare i1 @takes(ptr)\n"
+              "declare ptr @another()\n"
+              "define i1 @is_eight(ptr byval(%struct.pair) align 8 %p) {\n"
+              "entry:\n  %a = load i64, ptr %p\n  %b = icmp eq i64 %a, 8\n"
+              "  ret i1 %b\n}\n"
+              "define i1 @g(ptr byval(%struct.pair) align 8 %p) {\nentry:\n",
+              GetParam().before, "  br label %loop\nloop:\n  ", GetParam().turn,
+              "\n  br i1 %more, label %loop, label %end\nend:\n"
+              "  %a = call i1 @is_eight(ptr byval(%struct.pair) align 8 %p)\n"
+              "  ret i1 %a\n}\n"
+              "define i1 @f() {\nentry:\n"
+              "  %a = call i1 @g(ptr byval(%struct.pair) align 8 @pair)\n"
+              "  ret i1 %a\n}\n"),
+          "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty())
+      << GetParam().name << ": " << FailuresOf(report);
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, KeptInALoopTest,
+    testing::Values(
+        KeptInALoop{"Left", "%more = call i1 @outside()"},
+        // Too long for some loads and stores.
+        KeptInALoop{"Long", "%more = call i1 @outside()", "", ", [4 x i64]",
+                    ", [4 x i64] zeroinitializer"},
+        KeptInALoop{"AnyElement", "%more = call i1 @outside()",
+                    "the results differ", "", "",
+                    "  %i = call i64 @index()\n"
+                    "  %one = and i64 %i, 1\n"
+                    "  %at = getelementptr i64, ptr @pair, i64 %one\n"
+                    "  %e = load i64, ptr %at\n"
+                    "  store i64 %e, ptr %p\n"},
+        KeptInALoop{"GivenWhatAVariableHas",
+                    "%at = phi ptr [ null, %entry ], [ %next, %loop ]\n"
+                    "  %more = call i1 @takes(ptr %at)\n"
+                    "  %next = call ptr @another()"},
+        KeptInALoop{"GivenOnceByAVariable",
+                    "%at = phi ptr [ %p, %entry ], [ %next, %loop ]\n"
+                    "  %more = call i1 @takes(ptr %at)\n"
+                    "  %next = call ptr @another()",
+                    "the results differ"},
+        KeptInALoop{"Given", "%more = call i1 @takes(ptr %p)",
+                    "the results differ"},
+        KeptInALoop{"Written",
+                    "%more = call i1 @outside()\n  store i64 9, ptr %p",
+                    "the results differ"}));
+
+// What a loop leaves as it is, in a variable: what is made of the parameters.
+struct Made {
+  std::string_view name;
+  std::string_view made;  // of %a and %p, before the loop
+  std::string_view failure = {};
+  std::string_view turn = {};
+};
+
+class MadeTest : public testing::TestWithParam<Made> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(MadeTest, WhatALoopLeavesIsAsBefore) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("declare i1 @outside()\n"
+                             "define i1 @f(i8 %a, ptr %p) {\nentry:\n"
+                             "  %v = alloca i8\n  ",
+                             GetParam().made,
+                             "\n  store i8 %made, ptr %v\n"
+                             "  br label %loop\nloop:\n",
+                             GetParam().turn,
+                             "  %more = call i1 @outside()\n"
+                             "  br i1 %more, label %loop, label %end\nend:\n"
+                             "  %b = load i8, ptr %v\n"
+                             "  %r = icmp ule i8 %b, 1\n  ret i1 %r\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty())
+      << GetParam().name << ": " << FailuresOf(report);
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, MadeTest,
+    testing::Values(
+        Made{"OfAParameter", "%made = and i8 %a, 1"},
+        Made{"OfWhatWasInTheMemory",
+             "%m = load i8, ptr %p\n  %made = and i8 %m, 1",
+             "the results differ"},
+        Made{"OfOneTwice",
+             "%low = icmp ult i8 %a, 7\n  %high = icmp ugt i8 %a, 3\n"
+             "  %both = and i1 %low, %high\n  %made = zext i1 %both to i8"},
+        Made{"OfAnyNumber", "%made = or i8 %a, 1", "the results differ"},
+        Made{"Written", "%made = and i8 %a, 1", "the results differ",
+             "  %n = load i8, ptr %v\n  %next = add i8 %n, 1\n"
+             "  store i8 %next, ptr %v\n"}));
+
+// What is known of the address that a function returns to.
+struct Returns {
+  std::string_view name;
+  std::string_view body;
+  std::string_view failure = {};
+};
+
+class ReturnsTest : public testing::TestWithParam<Returns> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ReturnsTest, TheAddressIsOfTheCallAndOfNoVariable) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("declare ptr @llvm.returnaddress(i32)\n"
+                             "declare void @takes(ptr)\n"
+                             "define ptr @g() {\nentry:\n"
+                             "  %a = call ptr @llvm.returnaddress(i32 0)\n"
+                             "  ret ptr %a\n}\n"
+                             "define i1 @f() {\nentry:\n  ",
+                             GetParam().body, "\n  ret i1 %r\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty())
+      << GetParam().name << ": " << FailuresOf(report);
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, ReturnsTest,
+    testing::Values(
+        Returns{"ReadTwice",
+                "%a = call ptr @llvm.returnaddress(i32 0)\n"
+                "  %b = call ptr @llvm.returnaddress(i32 0)\n"
+                "  %r = icmp eq ptr %a, %b"},
+        Returns{"OfTwoCalls",
+                "%a = call ptr @g()\n  %b = call ptr @g()\n"
+                "  %r = icmp eq ptr %a, %b",
+                "the results differ"},
+        Returns{"OfTwoFunctions",
+                "%a = call ptr @g()\n"
+                "  %b = call ptr @llvm.returnaddress(i32 0)\n"
+                "  %r = icmp eq ptr %a, %b",
+                "the results differ"},
+        Returns{"NotZero", "%a = call ptr @g()\n  %r = icmp ne ptr %a, null",
+                "the results differ"},
+        Returns{"GivenToACall",
+                "%x = alloca i32\n  store i32 1, ptr %x\n"
+                "  call void @takes(ptr null)\n"
+                "  %a = call ptr @g()\n  call void @takes(ptr %a)\n"
+                "  %b = load i32, ptr %x\n  %r = icmp eq i32 %b, 1"},
+        // LLVM gives any number for one that is further out.
+        Returns{"OfTheCaller",
+                "%a = call ptr @llvm.returnaddress(i32 1)\n"
+                "  %r = icmp eq ptr %a, %a",
+                "a call of llvm.returnaddress"}));
+
+// What a function requires that is only declared, so that its parameters have
+// no names.
+struct Required {
+  std::string_view name;
+  std::string_view parameters;  // of the predicate
+  std::string_view failure = {};
+  std::string_view given = "i64 1, i64 2";
+  std::string_view body = "%less = icmp ult i64 %a, %b";
+};
+
+class RequiredTest : public testing::TestWithParam<Required> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RequiredTest, APredicateTakesWhatADeclaredFunctionTakes) {
+  absl::StatusOr<Report> report = ProveText(
+      absl::StrCat("declare void @puts(i64, i64)\n"
+                   "define i1 @is_less(",
+                   GetParam().parameters, ") {\nentry:\n  ", GetParam().body,
+                   "\n  ret i1 %less\n}\n"
+                   "define i1 @f() {\nentry:\n  call void @puts(",
+                   GetParam().given, ")\n  ret i1 true\n}\n"),
+      "true f\nrequires puts is_less");
+  std::string why = report.ok() ? FailuresOf(*report)
+                                : std::string(absl::StrCat(report.status()));
+  EXPECT_EQ(report.ok() && report->same(), GetParam().failure.empty())
+      << GetParam().name << ": " << why;
+  EXPECT_THAT(why, HasSubstr(GetParam().failure)) << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, RequiredTest,
+    testing::Values(Required{"Kept", "i64 %a, i64 %b"},
+                    Required{"Broken", "i64 %a, i64 %b",
+                             "puts is not called as the specification says",
+                             "i64 2, i64 1"},
+                    Required{"OfMore", "i64 %a, i64 %b, i64 %c",
+                             "is_less takes other than what puts is given"},
+                    Required{"OfAnotherType", "i32 %a, i64 %b",
+                             "is_less takes other than what puts is given",
+                             "i64 1, i64 2", "%less = icmp ult i32 %a, 2"}));
+
 struct Wrong {
   std::string_view spec;
   std::string_view why;
@@ -2809,6 +3674,8 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"true f\nchanges_only odd", "odd is not trusted", kTrusts},
         Wrong{"true keeps\ntrusted changes\nchanges_only changes 1",
               "changes has no parameter 1", kTrusts},
+        Wrong{"true g\ntrusted again\nchanges_only again 0",
+              "parameter 0 of again is no address", kTrusts},
         Wrong{"true f\ntrusted changes", "no proof comes to changes", kTrusts},
         Wrong{"true f\nnever nothing", "no function nothing", kTrusts},
         Wrong{"true f\ntrusted odd\nstand_in nothing",
@@ -2827,6 +3694,22 @@ INSTANTIATE_TEST_SUITE_P(
               "  ret i1 true\n}\n"
               "define i1 @f() {\nentry:\n  %n = call i64 @odd()\n"
               "  ret i1 true\n}\n"},
+        Wrong{"true f\ntrusted g small",
+              "no unique for small at f/entry#1 > h/entry: it is no variable "
+              "of the source in h",
+              kNames},
+        Wrong{"true of_two\ntrusted g small",
+              "more than one unique for small at of_two/entry#1 > has/entry#1 "
+              "> h/entry: in has, of_two",
+              kNames},
+        Wrong{"true of_either\ntrusted g small",
+              "unique for small at of_either/entry#1 > has_another/entry may "
+              "be each of unique.addr and unique1 in has_another",
+              kNames},
+        Wrong{"true of_result\ntrusted g small",
+              "no unique for small at of_result/entry#1 > h/entry", kNames},
+        Wrong{"true f\ntrusted g returned",
+              "no retval for returned at f/entry#1 > h/entry", kNames},
         Wrong{"true f\ntrusted odd is_one", "is_one takes other than what odd",
               kTrusts},
         Wrong{"true f\ntrusted odd missing", "no predicate missing", kTrusts},
@@ -2865,7 +3748,7 @@ TEST_P(PairedTest, IsOfItsKindAndFunction) {
                              "define i1 @there(ptr %p) {\nentry:\n"
                              "  %is = call i1 @bedrock_has_object(ptr %p, i64 "
                              "8)\n  ret i1 %is\n}\n",
-                             GetParam().program),
+                             kWholes, GetParam().program),
                 absl::StrCat("true f\n", GetParam().more), GetParam().writer));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   EXPECT_THAT(report.pairs, ElementsAreArray(GetParam().pairs));
@@ -2875,6 +3758,25 @@ TEST_P(PairedTest, IsOfItsKindAndFunction) {
 INSTANTIATE_TEST_SUITE_P(
     Pairs, PairedTest,
     testing::Values(
+        // That the program may end there is said beside the call.
+        Paired{"EndsInACall",
+               "declare void @_Z5abortv() #0\n"
+               "define i1 @f() {\nentry:\n  call void @_Z5abortv()\n"
+               "  unreachable\n}\nattributes #0 = { noreturn }\n",
+               {"outside abort()", "stops abort()"}},
+        Paired{"EndsInATrustedCall",
+               "declare void @stop() #0\n"
+               "define i1 @f() {\nentry:\n  call void @stop()\n"
+               "  unreachable\n}\nattributes #0 = { noreturn }\n",
+               {"stops stop", "trusted stop"},
+               "trusted stop"},
+        Paired{"EndsInACallOfAPointer",
+               "@stop = external global ptr\n"
+               "define i1 @f() {\nentry:\n"
+               "  %p = load ptr, ptr @stop, align 8\n"
+               "  call void %p() #0\n  unreachable\n}\n"
+               "attributes #0 = { noreturn }\n",
+               {"alignment f", "pointer f", "stops a pointer"}},
         Paired{"AtomicLoad",
                "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
                "  store i32 1, ptr %v, align 4\n"
@@ -3265,6 +4167,63 @@ INSTANTIATE_TEST_SUITE_P(
                "}\n"
                "!0 = !{i8 0, i8 2}\n",
                {}},
+        // Two objects are one or have no byte in common. Of another size, they
+        // are not one.
+        Paired{"TwoObjects",
+               "define i1 @f(ptr %p, ptr %q) {\nentry:\n"
+               "  store i64 1, ptr %p, align 1\n"
+               "  %r = getelementptr i8, ptr %q, i64 8\n"
+               "  store i64 2, ptr %r, align 1\n"
+               "  %a = load i64, ptr %p, align 1\n"
+               "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n}\n",
+               {"requires f wholes"},
+               "requires f wholes"},
+        Paired{"TwoObjectsAtTwoAddresses",
+               "define i1 @f(ptr %p, ptr %q) {\nentry:\n"
+               "  %same = icmp eq ptr %p, %q\n"
+               "  br i1 %same, label %one, label %two\n"
+               "one:\n  ret i1 true\n"
+               "two:\n  store i64 1, ptr %p, align 1\n"
+               "  store i64 2, ptr %q, align 1\n"
+               "  %a = load i64, ptr %p, align 1\n"
+               "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n}\n",
+               {"requires f alike"},
+               "requires f alike"},
+        // The global is used before and after the object is known.
+        Paired{"AnObjectAndTwoGlobals",
+               "@one = global i32 0, align 4\n@two = global i32 0, align 4\n"
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  store i32 1, ptr @one, align 1\n"
+               "  store i32 1, ptr @two, align 1\n"
+               "  store i64 2, ptr %p, align 1\n"
+               "  %a = load i32, ptr @one, align 1\n"
+               "  %b = load i32, ptr @two, align 1\n"
+               "  %c = icmp eq i32 %a, %b\n  ret i1 %c\n}\n",
+               {"requires f whole"},
+               "requires f whole"},
+        Paired{"AnObjectIfAnyAndAGlobal",
+               "@one = global i32 0, align 4\n"
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %none = icmp eq ptr %p, null\n"
+               "  br i1 %none, label %no, label %yes\n"
+               "no:\n  ret i1 true\n"
+               "yes:\n  store i32 1, ptr @one, align 1\n"
+               "  store i64 2, ptr %p, align 1\n"
+               "  %a = load i32, ptr @one, align 1\n"
+               "  %c = icmp eq i32 %a, 1\n  ret i1 %c\n}\n",
+               {"requires f whole_if_any"},
+               "requires f whole_if_any"},
+        // A call may end the object of the caller, but no variable and no
+        // global.
+        Paired{"WholeObjectsThatAreGiven",
+               "@one = global i64 0, align 8\n"
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %v = alloca i64, align 8\n"
+               "  call void @asks(ptr %p)\n"
+               "  call void @asks(ptr %v)\n  call void @asks(ptr @one)\n"
+               "  ret i1 true\n}\n",
+               {"requires f whole", "trusted asks"},
+               "requires f whole\ntrusted asks\nrequires asks whole"},
         Paired{"TwoGlobals",
                "@one = global i32 0, align 4\n@two = global i32 0, align 4\n"
                "define i1 @f() {\nentry:\n"

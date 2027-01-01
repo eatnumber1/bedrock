@@ -59,6 +59,13 @@ declare i64 @llvm.expect.i64(i64, i64)
 declare i32 @llvm.bswap.i32(i32)
 declare i64 @llvm.bswap.i64(i64)
 declare i128 @llvm.bswap.i128(i128)
+declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)
+declare { i32, i1 } @llvm.uadd.with.overflow.i32(i32, i32)
+declare { i32, i1 } @llvm.ssub.with.overflow.i32(i32, i32)
+declare { i32, i1 } @llvm.usub.with.overflow.i32(i32, i32)
+declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)
+declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64)
+declare { i65, i1 } @llvm.sadd.with.overflow.i65(i65, i65)
 declare <2 x i32> @llvm.bswap.v2i32(<2 x i32>)
 declare i32 @llvm.ctlz.i32(i32, i1) #1
 declare double @llvm.fabs.f64(double) #1
@@ -87,13 +94,13 @@ define i32 @holds(i32 %a) {
 entry:
   ret i32 1
 }
-define i32 @no_address(ptr %c) {
+define i32 @no_address(ptr %p) {
 entry:
-  %d = icmp ne ptr %c, null
+  %d = icmp ne ptr %p, null
   %e = zext i1 %d to i32
   ret i32 %e
 }
-define i32 @is_any(ptr %c) {
+define i32 @is_any(ptr %p) {
 entry:
   ret i32 1
 }
@@ -519,7 +526,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %y = icmp eq i32 %a, 0\n"
                "  br i1 %y, label %one, label %two\n"
                "one:\n  br label %two\n"
-               "two:\n  store i32 1, ptr %c\n  ret i32 1",
+               "two:\n  store i32 1, ptr %p\n  ret i32 1",
                "holds f no_address two"},
         Itself{"%x = alloca i32\n  store ptr %x, ptr %p\n  ret i32 1"},
         // A struct with something between its members, to a variable from the
@@ -549,7 +556,8 @@ INSTANTIATE_TEST_SUITE_P(
                "  %y = icmp eq i32 %a, 0\n"
                "  br i1 %y, label %one, label %two\n"
                "one:\n  br label %two\n"
-               "two:\n  store i32 1, ptr %c\n  ret i32 1",
+               "two:\n  store i32 1, ptr %c\n  store i32 1, ptr %p\n"
+               "  ret i32 1",
                "holds f is_any two"},
         // One of a variable whose address is known elsewhere.
         Itself{"%x = alloca i32\n  call void @take(ptr %x)\n"
@@ -583,6 +591,63 @@ INSTANTIATE_TEST_SUITE_P(
              "  %e = lshr i128 %s, 68\n"
              "  %g = trunc i128 %e to i32\n  ret i32 %g",
              "%c = trunc i64 %w to i32\n  ret i32 %c"},
+        // What an operation gives that says whether it has wrapped.
+        Pair{"%c = call { i32, i1 } @llvm.sadd.with.overflow.i32(i32 %a, "
+             "i32 5)\n  %d = extractvalue { i32, i1 } %c, 0\n  ret i32 %d",
+             "%c = add i32 %a, 5\n  ret i32 %c"},
+        Pair{"%c = call { i32, i1 } @llvm.usub.with.overflow.i32(i32 %a, "
+             "i32 5)\n  %d = extractvalue { i32, i1 } %c, 0\n  ret i32 %d",
+             "%c = sub i32 %a, 5\n  ret i32 %c"},
+        Pair{"%c = call { i32, i1 } @llvm.sadd.with.overflow.i32(i32 %a, "
+             "i32 5)\n  %d = extractvalue { i32, i1 } %c, 1\n"
+             "  %e = zext i1 %d to i32\n  ret i32 %e",
+             "%c = icmp sgt i32 %a, 2147483642\n  %e = zext i1 %c to i32\n  "
+             "ret i32 %e"},
+        Pair{
+            "%c = call { i32, i1 } @llvm.uadd.with.overflow.i32(i32 %a, "
+            "i32 5)\n  %d = extractvalue { i32, i1 } %c, 1\n"
+            "  %e = zext i1 %d to i32\n  ret i32 %e",
+            "%c = icmp ugt i32 %a, -6\n  %e = zext i1 %c to i32\n  ret i32 %e"},
+        Pair{"%c = call { i32, i1 } @llvm.ssub.with.overflow.i32(i32 %a, "
+             "i32 5)\n  %d = extractvalue { i32, i1 } %c, 1\n"
+             "  %e = zext i1 %d to i32\n  ret i32 %e",
+             "%c = icmp slt i32 %a, -2147483643\n  %e = zext i1 %c to i32\n  "
+             "ret i32 %e"},
+        Pair{"%c = call { i32, i1 } @llvm.usub.with.overflow.i32(i32 %a, "
+             "i32 5)\n  %d = extractvalue { i32, i1 } %c, 1\n"
+             "  %e = zext i1 %d to i32\n  ret i32 %e",
+             "%c = icmp ult i32 %a, 5\n  %e = zext i1 %c to i32\n  ret i32 %e"},
+        // Of 65 bits, which clang takes for two numbers of other types.
+        Pair{"%x = ptrtoint ptr %p to i64\n  %y = zext i64 %w to i65\n"
+             "  %z = zext i64 %x to i65\n"
+             "  %c = call { i65, i1 } @llvm.sadd.with.overflow.i65(i65 %y, i65 "
+             "%z)\n  %d = extractvalue { i65, i1 } %c, 1\n"
+             "  %e = zext i1 %d to i32\n  ret i32 %e",
+             "%x = ptrtoint ptr %p to i64\n"
+             "  %c = call { i64, i1 } @llvm.uadd.with.overflow.i64(i64 %w, i64 "
+             "%x)\n  %d = extractvalue { i64, i1 } %c, 1\n"
+             "  %e = zext i1 %d to i32\n  ret i32 %e"},
+        Pair{"%x = ptrtoint ptr %p to i64\n  %y = sext i64 %w to i65\n"
+             "  %z = sext i64 %x to i65\n"
+             "  %c = call { i65, i1 } @llvm.sadd.with.overflow.i65(i65 %y, i65 "
+             "%z)\n  %d = extractvalue { i65, i1 } %c, 0\n"
+             "  %t = trunc i65 %d to i64\n  %u = sext i64 %t to i65\n"
+             "  %v = icmp ne i65 %d, %u\n"
+             "  %e = zext i1 %v to i32\n  ret i32 %e",
+             "%x = ptrtoint ptr %p to i64\n"
+             "  %c = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %w, i64 "
+             "%x)\n  %d = extractvalue { i64, i1 } %c, 1\n"
+             "  %e = zext i1 %d to i32\n  ret i32 %e"},
+        Pair{"%c = sext i64 %w to i65\n  %d = sub i65 0, %c\n"
+             "  %x = icmp slt i65 %d, 0\n  %e = zext i1 %x to i32\n"
+             "  ret i32 %e",
+             "%c = icmp sgt i64 %w, 0\n  %e = zext i1 %c to i32\n"
+             "  ret i32 %e"},
+        Pair{"%c = zext i64 %w to i65\n  %d = add i65 %c, -1\n"
+             "  %x = lshr i65 %d, 64\n  %e = trunc i65 %x to i32\n"
+             "  ret i32 %e",
+             "%c = icmp eq i64 %w, 0\n  %e = zext i1 %c to i32\n"
+             "  ret i32 %e"},
         // Whichever comes first, a product is the same.
         Pair{"%c = zext i64 %w to i128\n  %x = ptrtoint ptr %p to i64\n"
              "  %d = sext i64 %x to i128\n  %e = mul i128 %c, %d\n"
@@ -718,6 +783,9 @@ TEST_P(DiffersTest, IsNotProven) {
 INSTANTIATE_TEST_SUITE_P(
     Machine, DiffersTest,
     testing::Values(
+        // A product of so many bits is not followed.
+        Pair{"%c = zext i64 %w to i65\n  %d = mul i65 %c, %c\n  ret i32 1",
+             "%c = zext i64 %w to i65\n  %d = mul i65 %c, %c\n  ret i32 1"},
         Pair{"ret i32 %a", "ret i32 undef"}, Pair{"ret i32 1", "unreachable"},
         Pair{"store i32 1, ptr %p\n ret i32 1",
              "store i8 1, ptr %p\n ret i32 1"},

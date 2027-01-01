@@ -32,6 +32,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/types/optional_ref.h"
 #include "bedrock/equivalence/ir.h"
@@ -327,6 +328,14 @@ struct KeptWord {
   TermRef value;
 };
 
+// The variables whose addresses may be somewhere, or nothing if it may be any.
+using Held = std::optional<absl::btree_set<TermRef>>;
+
+void HasOnly(Terms &terms, TermRef term,
+             absl::optional_ref<const absl::btree_set<TermRef>> held) {
+  if (held.has_value()) terms.KnowsOnly(term, *held);
+}
+
 // A place in both versions, and what is known whenever they are there.
 struct Place {
   std::array<std::vector<Frame>, 2> frames = {};  // of the first time
@@ -351,9 +360,10 @@ struct Place {
   absl::btree_set<TermRef> gone = {};
   bool may_have_freed = false;
   bool may_have_made = false;  // objects: Machine::made_by
-  // The variables whose addresses may be in the memory, or nothing if it may be
-  // any.
-  std::optional<absl::btree_set<TermRef>> held = absl::btree_set<TermRef>();
+  // The variables whose addresses may be in the memory.
+  Held held = absl::btree_set<TermRef>();
+  // The same of what each slot has.
+  absl::btree_map<Slot, Held> held_by = {};
 };
 
 // A predicate that is taken to hold where a way begins.
@@ -369,12 +379,13 @@ class FunctionCheck : public Oracle {
   FunctionCheck(const Program &program ABSL_ATTRIBUTE_LIFETIME_BOUND,
                 Solver &solver ABSL_ATTRIBUTE_LIFETIME_BOUND,
                 const Function &before, const Function &now,
-                std::optional<Case> of_case, bool all_failures)
+                std::optional<Case> of_case,
+                const CompareOptions &options ABSL_ATTRIBUTE_LIFETIME_BOUND)
       : program_(program),
         solver_(solver),
         functions_({&before, &now}),
         case_(std::move(of_case)),
-        all_failures_(all_failures) {}
+        options_(options) {}
 
   absl::Status Run();
 
@@ -400,6 +411,7 @@ class FunctionCheck : public Oracle {
     report_.granted.insert(absl::StrCat(Runner::Place(machine), ": ", what));
     report_.granted_in.emplace(what, machine.frames.back().function->name);
   }
+  absl::Status EndsWay(absl::Status status) override;
   absl::StatusOr<TermRef> Learn(Path &path, size_t field,
                                 TermRef value) override;
 
@@ -415,9 +427,11 @@ class FunctionCheck : public Oracle {
   void FailUnproven(std::string_view place, std::string_view why,
                     Answer answer);
   // Whether nobody asks for more than what has failed so far.
-  bool IsEnough() const { return !all_failures_ && !report_.failures.empty(); }
+  bool IsEnough() const { return is_enough_; }
   void AlignAll();
   absl::Status RunOnce();
+  // Makes a failure of what the prover does not know.
+  absl::Status SaysUnknown(absl::Status status);
   absl::Status Begin();
   // Says so of what a property is given.
   void GiveAll(std::span<const TermRef> arguments, TermRef memory);
@@ -449,9 +463,11 @@ class FunctionCheck : public Oracle {
   // How the value of `slot` is called where a proof goes on from `place`.
   static std::string HintOf(const Place &place, const Slot &slot,
                             Version version);
-  // Adds the variables whose addresses are in the memory of `machine` to those
-  // of `place`, and whether that was more.
-  bool AddHeld(Place &place, const Machine &machine);
+  // What `slot` may have whenever a way comes to `place`.
+  TermRef AnyAt(const Place &place, const Slot &slot, Version version);
+  // Adds the variables whose addresses `machine` has in its memory and in each
+  // slot to those of `place`, and whether that was more.
+  bool AddHeldAt(Place &place, const Machine &machine);
   // Adds what may have ended, and whether objects may have been made, on the
   // way of `machine`. Returns whether that was more.
   static bool AddObjects(Place &place, const Machine &machine);
@@ -476,6 +492,8 @@ class FunctionCheck : public Oracle {
   // Has a property know that `left`, which a call left, has no address of a
   // variable that isn't in `known`.
   void KnowsOnly(TermRef left, std::span<const TermRef> known);
+  // That each flag in `result`, of an assembly, is 0 or 1.
+  void KnowFlags(Path &path, const Event &event, TermRef result);
   // Any memory, as `event` leaves it in both. Gives what it was given.
   absl::StatusOr<std::vector<TermRef>> LeaveAnyMemory(const Path &path,
                                                       const Event &event,
@@ -685,7 +703,8 @@ class FunctionCheck : public Oracle {
   uint64_t last_made_by_ = 0;  // of all machines: Machine::made_by
   bool restart_ = false;
   bool stopped_ = false;  // at a failure, as no more are wanted
-  bool all_failures_;
+  const CompareOptions &options_;
+  bool is_enough_ = false;
   std::string at_;
   FunctionReport report_;
 };
@@ -1014,20 +1033,24 @@ bool FunctionCheck::IsPlace(Version version, const Function &function,
 }
 
 void FunctionCheck::Fail(std::string_view place, std::string_view why) {
-  // chosen: more than someone reads at once.
-  constexpr size_t kMost = 20;
-  std::string failure = absl::StrCat(place, ": ", why);
-  if (report_.failures.size() < kMost &&
-      !absl::c_linear_search(report_.failures, failure)) {
-    report_.failures.push_back(std::move(failure));
-  }
+  FailUnproven(place, why, Answer::kFails);
 }
 
 void FunctionCheck::FailUnproven(std::string_view place, std::string_view why,
                                  Answer answer) {
-  Fail(place, absl::StrCat(why, answer == Answer::kUnknown
-                                    ? " (the solver has no answer)"
-                                    : ""));
+  // chosen: more than someone reads at once.
+  constexpr size_t kMost = 20;
+  bool has_case = answer != Answer::kUnknown;
+  bool is_asked_for = options_.until.empty() ||
+                      (has_case && absl::StrContains(why, options_.until));
+  if (is_asked_for && !options_.all_failures) is_enough_ = true;
+  std::string failure = absl::StrCat(
+      place, ": ", why, has_case ? "" : " (the solver has no answer)");
+  // The one that ends the search is said in any case.
+  if ((report_.failures.size() < kMost || is_enough_) &&
+      !absl::c_linear_search(report_.failures, failure)) {
+    report_.failures.push_back(std::move(failure));
+  }
 }
 
 void FunctionCheck::Owes(const Machine &machine, std::string_view what,
@@ -1477,7 +1500,7 @@ void FunctionCheck::AlignAll() {
 absl::Status FunctionCheck::Run() {
   AlignAll();
   do {
-    restart_ = stopped_ = false;
+    restart_ = stopped_ = is_enough_ = false;
     for (auto &stops : stops_) stops.clear();
     for (const Aligned &aligned : alignment_) {
       for (const auto &[a, b] : aligned.pairs) {
@@ -1518,12 +1541,22 @@ absl::Status FunctionCheck::RunOnce() {
     begun = From(name);
   }
   if (stopped_) return absl::OkStatus();
+  return SaysUnknown(begun);
+}
+
+absl::Status FunctionCheck::SaysUnknown(absl::Status status) {
   // What the tool does not know is no proof, and no error of the run.
-  if (absl::IsUnimplemented(begun) || absl::IsOutOfRange(begun)) {
-    Fail(at_, absl::StrCat(begun));
+  if (absl::IsUnimplemented(status) || absl::IsOutOfRange(status)) {
+    Fail(at_, absl::StrCat(status));
     return absl::OkStatus();
   }
-  return begun;
+  return status;
+}
+
+absl::Status FunctionCheck::EndsWay(absl::Status status) {
+  // A failure is left, so nothing is proven of a program with such a way.
+  return options_.until.empty() ? std::move(status)
+                                : SaysUnknown(std::move(status));
 }
 
 // Whether two results are given in the same place, if both are there.
@@ -1653,7 +1686,8 @@ std::vector<KeptWord> FunctionCheck::KeptWords(const Machine &machine) {
     uint64_t size = std::min(ExtentOf(variable).value_or(Extent{}).size, kMost);
     for (uint64_t i = 0; i + kWord <= size; i += kWord) {
       TermRef address = terms_.AddConstant(variable, i);
-      TermRef value = terms_.Load(machine.memory, address, kAddress);
+      TermRef value =
+          runner_.LoadBeforeCalls(machine.memory, address, kAddress);
       if (runner_.IsClosed(value)) {
         kept.push_back({.address = address, .value = value});
       }
@@ -1677,7 +1711,8 @@ bool FunctionCheck::KeepAsAtEntry(Place &place, const Machine &machine,
     return false;
   }
   size_t changed = std::erase_if(place.kept_words, [&](const KeptWord &word) {
-    return terms_.Load(machine.memory, word.address, kAddress) != word.value;
+    return runner_.LoadBeforeCalls(machine.memory, word.address, kAddress) !=
+           word.value;
   });
   changed += std::erase_if(place.given_facts, [&](TermRef fact) {
     return !absl::c_linear_search(path.facts, fact) &&
@@ -1716,7 +1751,7 @@ TermRef FunctionCheck::MemoryAt(const Place &place) {
   if (!runner_.HasProperties()) return terms_.FreshMemory("memory");
   auto any_memory = [&](std::string_view name) {
     TermRef any = terms_.FreshMemory(name);
-    if (place.held.has_value()) terms_.KnowsOnly(any, *place.held);
+    HasOnly(terms_, any, place.held);
     return any;
   };
   TermRef memory = place.keeps_memory ? Known(memory_at_entry_)
@@ -1999,17 +2034,26 @@ bool FunctionCheck::AddUnsetBytes(Place &place, const Machine &machine) {
   return is_more;
 }
 
-bool FunctionCheck::AddHeld(Place &place, const Machine &machine) {
-  if (!place.held.has_value()) return false;
-  std::optional<absl::btree_set<TermRef>> held =
-      terms_.VariablesIn(std::span(&machine.memory, 1));
-  if (!held.has_value()) {
-    place.held.reset();
+// Whether `held` is more, with those in `value`.
+bool AddHeld(const Terms &terms, Held &held, TermRef value) {
+  if (!held.has_value()) return false;
+  Held more = terms.VariablesIn(std::span(&value, 1));
+  if (!more.has_value()) {
+    held.reset();
     return true;
   }
-  size_t count = place.held->size();
-  place.held->insert(held->begin(), held->end());
-  return place.held->size() > count;
+  size_t count = held->size();
+  held->insert(more->begin(), more->end());
+  return held->size() > count;
+}
+
+bool FunctionCheck::AddHeldAt(Place &place, const Machine &machine) {
+  bool is_more = AddHeld(terms_, place.held, machine.memory);
+  for (const Slot &slot : Slots(machine)) {
+    Held &held = place.held_by.try_emplace(slot, std::in_place).first->second;
+    if (AddHeld(terms_, held, Read(machine, slot))) is_more = true;
+  }
+  return is_more;
 }
 
 bool FunctionCheck::AddObjects(Place &place, const Machine &machine) {
@@ -2038,7 +2082,7 @@ bool FunctionCheck::AddUnset(Place &place, const Machine &machine) {
     place.memory_may_be_unset = is_more = true;
   }
   if (AddUnsetBytes(place, machine)) is_more = true;
-  if (AddHeld(place, machine)) is_more = true;
+  if (AddHeldAt(place, machine)) is_more = true;
   if (AddObjects(place, machine)) is_more = true;
   return is_more;
 }
@@ -2248,6 +2292,17 @@ std::string FunctionCheck::HintOf(const Place &place, const Slot &slot,
   return absl::StrCat(slot.name, "@", version == kBefore ? "old" : "new");
 }
 
+TermRef FunctionCheck::AnyAt(const Place &place, const Slot &slot,
+                             Version version) {
+  std::string hint = HintOf(place, slot, version);
+  TermRef value = slot.width == 0 ? terms_.FreshMemory(hint)
+                                  : terms_.FreshSymbol(slot.width, hint);
+  if (auto held = place.held_by.find(slot); held != place.held_by.end()) {
+    HasOnly(terms_, value, held->second);
+  }
+  return value;
+}
+
 absl::Status FunctionCheck::From(const std::string &name) {
   at_ = name;
   const Place &place = places_.at(name);
@@ -2317,9 +2372,7 @@ absl::Status FunctionCheck::From(const std::string &name) {
           return UnimplementedErrorBuilder()
                  << "the address of a part of a variable goes further";
         }
-        std::string hint = HintOf(place, slot, machine.version);
-        value = slot.width == 0 ? terms_.FreshMemory(hint)
-                                : terms_.FreshSymbol(slot.width, hint);
+        value = AnyAt(place, slot, machine.version);
       }
       write(machine, slot, value);
     }
@@ -2381,7 +2434,7 @@ absl::Status FunctionCheck::From(const std::string &name) {
 }
 
 absl::Status FunctionCheck::Both(Machine before, Machine now, Path path) {
-  return runner_.Run(
+  return EndsWay(runner_.Run(
       std::move(before), std::move(path),
       [&](Machine old_machine, Path old_path, Event old_event) -> absl::Status {
         if (restart_) return absl::OkStatus();
@@ -2398,7 +2451,7 @@ absl::Status FunctionCheck::Both(Machine before, Machine now, Path path) {
               return Meet(old_machine, old_event, std::move(new_machine),
                           std::move(new_path), event);
             });
-      });
+      }));
 }
 
 // The function and block of an event that is a place.
@@ -2606,6 +2659,7 @@ absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
   if (!program_.spec().keeps_none.contains(event.callee)) kept = given.size();
   TermRef any = terms_.FreshMemory("memory");
   KnowsOnly(any, std::span(given).first(kept));
+  runner_.Left(any, before.memory, terms_.VariablesIn(given));
   auto changes = program_.spec().changes_only.find(event.callee);
   if (changes == program_.spec().changes_only.end()) {
     before.memory = now.memory = any;
@@ -2775,6 +2829,37 @@ void FunctionCheck::FreeOrMake(const Event &event,
   }
 }
 
+void FunctionCheck::KnowFlags(Path &path, const Event &event, TermRef result) {
+  std::string_view constraints = event.callee;
+  if (!absl::ConsumePrefix(&constraints, "assembly ")) return;
+  // They are quoted, after the text of the assembly.
+  absl::ConsumeSuffix(&constraints, "\"");
+  constraints.remove_prefix(constraints.rfind('"') + 1);
+  size_t output = 0;
+  for (std::string_view constraint : absl::StrSplit(constraints, ',')) {
+    // One in memory is no part of the result.
+    if (!constraint.starts_with('=') || absl::StrContains(constraint, '*')) {
+      continue;
+    }
+    size_t member = output++;
+    // source: LLVM's language, of an output that is a flag. It sets a register
+    // to 0 or 1 by it, whatever the assembly is.
+    if (!constraint.starts_with("={@cc")) continue;
+    TypeRef type = Known(event.type);
+    int bit = 0;
+    if (type->kind == Type::Kind::kStruct) {
+      bit = BitOf(type, member);
+      type = Known(type->members[member]);
+    }
+    int width = WidthOf(type);
+    runner_.Assume(
+        path,
+        terms_.Less(Op::kUnsignedLess, terms_.Extract(result, bit, width),
+                    terms_.Constant(width, 2)),
+        true);
+  }
+}
+
 absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
                                      Machine now, Path path,
                                      const Event &event) {
@@ -2897,6 +2982,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
   }
   TermRef result = terms_.FreshSymbol(WidthOf(Known(event.type)), callee);
   KnowsOnly(result, given);
+  KnowFlags(path, event, result);
   if (event.allocator == nullptr) return go_on(std::move(path), result);
   TermRef zero = terms_.Constant(kAddress, 0);
   TermRef failed = terms_.Equal(result, zero);
@@ -3097,13 +3183,13 @@ struct Job {
 
 absl::StatusOr<FunctionReport> Do(const Program &program, Solver &solver,
                                   const Reached &reached, const Job &job,
-                                  bool all_failures) {
+                                  const CompareOptions &options) {
   if (job.functions[kBefore] == nullptr || job.functions[kNow] == nullptr) {
     return FunctionReport{.name = job.name,
                           .failures = {"only one version has it"}};
   }
   FunctionCheck check(program, solver, *job.functions[kBefore],
-                      *job.functions[kNow], job.of_case, all_failures);
+                      *job.functions[kNow], job.of_case, options);
   RETURN_IF_ERROR(check.Run());
   FunctionReport report = check.TakeReport();
   for (const std::string &name : check.called()) {
@@ -3268,6 +3354,10 @@ void AddGranted(Report &report) {
         report.pairs.insert(absl::StrCat("outside ", CxxName(outside)));
         continue;
       }
+      if (absl::ConsumePrefix(&outside, kStops)) {
+        report.pairs.insert(absl::StrCat("stops ", CxxName(outside)));
+        continue;
+      }
       report.pairs.insert(absl::StrCat(KindOf(what), " ", CxxName(in)));
     }
   }
@@ -3384,7 +3474,7 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
   }
   absl::FixedArray<absl::StatusOr<FunctionReport>> results(jobs.size());
   auto do_one = [&](const Job &job) {
-    return Do(program, solver, reached, job, options.all_failures);
+    return Do(program, solver, reached, job, options);
   };
   RETURN_IF_ERROR(DoAll(jobs, options, do_one, std::span(results)));
   Report report;

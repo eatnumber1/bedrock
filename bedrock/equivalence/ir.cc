@@ -37,6 +37,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/equivalence/twins.h"
 #include "bedrock/status.h"
@@ -50,7 +51,8 @@ namespace {
 constexpr int kByte = 8;
 // source: the System V ABI of x86-64: an address has 64 bits.
 constexpr int kPointerBits = 64;
-// source: C's __int128, the only integer of clang's that is wider.
+// source: C's __int128, the widest integer that is read. Clang takes one of
+// more than 64 bits also to add a signed number and an unsigned one.
 constexpr int kWideBits = 128;
 
 uint64_t RoundUp(uint64_t size, uint64_t alignment) {
@@ -203,6 +205,20 @@ uint32_t BitsOfFloat(double number) {
 
 // How a read of a register is named, as assembly is by its text.
 constexpr std::string_view kReadRegister = "the register";
+// How a write of one is named until it is known to change nothing.
+constexpr std::string_view kWriteRegister = "a write to a register";
+
+// Whether the one result of `assembly` is what the stack pointer has then.
+bool GivesStackPointer(const Instruction &assembly) {
+  if (assembly.callee.kind != Value::Kind::kAssembly) return false;
+  // The last text is what it takes and gives. No text has a quote in it.
+  std::vector<std::string_view> texts =
+      absl::StrSplit(assembly.callee.name, '"');
+  if (texts.size() < 2) return false;
+  std::string_view constraints = texts[texts.size() - 2];
+  return absl::ConsumePrefix(&constraints, "={rsp}") &&
+         (constraints.empty() || constraints.starts_with(','));
+}
 
 class Parser {
  public:
@@ -486,9 +502,9 @@ class Parser {
 
   // What is said of an instruction by the metadata `name`, which comes later:
   // of a load, that its number is in the range there, or a multiple of it, and
-  // of a read of a register, which one it is.
+  // of a read or a write of a register, which one it is.
   struct Promised {
-    enum class Kind : uint8_t { kRange, kMultiple, kRegister };
+    enum class Kind : uint8_t { kRange, kMultiple, kRegister, kStackPointer };
     std::string function = {};
     size_t block = 0;
     size_t instruction = 0;
@@ -497,11 +513,19 @@ class Parser {
   };
 
   absl::Status SetPromised(const Promised &load) {
+    using enum Promised::Kind;
+    if (load.kind == kStackPointer) {
+      auto text = texts_.find(load.name);
+      if (text != texts_.end() && text->second == "!\"rsp\"") {
+        return absl::OkStatus();
+      }
+      return UnimplementedErrorBuilder()
+             << kWriteRegister << " that is not the stack pointer";
+    }
     const std::vector<uint64_t> &numbers = numbers_[load.name];
     Instruction &instruction = module_.functions.at(load.function)
                                    .blocks[load.block]
                                    .instructions[load.instruction];
-    using enum Promised::Kind;
     if (load.kind == kRegister) {
       auto text = texts_.find(load.name);
       if (text == texts_.end()) {
@@ -663,7 +687,7 @@ class Parser {
     if (token == "void") return void_;
     if (token == "ptr") return pointer_;
     if (token.starts_with('i') && absl::SimpleAtoi(token.substr(1), &bits)) {
-      if (bits > kPointerBits && bits != kWideBits) {
+      if (bits > kWideBits) {
         return tokens_.Unknown("a wide integer");
       }
       return Integer(bits);
@@ -797,8 +821,8 @@ class Parser {
     }
     value.number = absl::Uint128Low64(number);
     uint64_t high = absl::Uint128High64(number);
-    if (type->bits == kWideBits) {
-      value.high = high;
+    if (type->bits > kPointerBits) {
+      value.high = high & (~uint64_t{0} >> (kWideBits - type->bits));
     } else if (high != 0 && high != ~uint64_t{0}) {
       return tokens_.Unknown("a number that is too large");
     }
@@ -1186,7 +1210,10 @@ class Parser {
     while (!tokens_.TakeIf(")")) {
       if (tokens_.TakeIf("...")) continue;
       // Only an intrinsic is given any, which is then no operand here.
-      if (tokens_.TakeIf("metadata")) continue;
+      if (tokens_.TakeIf("metadata")) {
+        tokens_.TakeIf(",");
+        continue;
+      }
       ASSIGN_OR_RETURN(TypeRef type, ParseType());
       Attributes attributes = TakeAttributes();
       Value parameter = {.kind = Value::Kind::kRegister,
@@ -1237,13 +1264,16 @@ class Parser {
       if (function.blocks.empty()) return tokens_.Unknown("no label");
       ASSIGN_OR_RETURN(Instruction instruction, ParseInstruction());
       RETURN_IF_ERROR(ParseHints(instruction, function));
-      AddInstruction(std::move(instruction), function);
+      RETURN_IF_ERROR(AddInstruction(std::move(instruction), function));
     }
     return absl::OkStatus();
   }
 
-  void AddInstruction(Instruction instruction, Function &function) {
+  absl::Status AddInstruction(Instruction instruction, Function &function) {
     Block &block = function.blocks.back();
+    if (instruction.callee.name == kWriteRegister) {
+      return LeaveOutWrite(std::move(instruction), function);
+    }
     if (instruction.callee.name == kReadRegister) {
       Promise(Promised::Kind::kRegister, std::exchange(instruction.word, {}),
               function);
@@ -1253,6 +1283,24 @@ class Parser {
     } else {
       block.instructions.push_back(std::move(instruction));
     }
+    return absl::OkStatus();
+  }
+
+  // Clang writes to the stack pointer what the assembly right before says that
+  // it has, where C gives that assembly the register as a variable to change.
+  // That changes nothing, so it is left out, and no other write is read.
+  absl::Status LeaveOutWrite(Instruction write, const Function &function) {
+    const std::vector<Instruction> &before =
+        function.blocks.back().instructions;
+    const Value &written = write.operands[0];
+    if (before.empty() || !GivesStackPointer(before.back()) ||
+        written.kind != Value::Kind::kRegister ||
+        written.name != before.back().result ||
+        written.type != Integer(kPointerBits)) {
+      return tokens_.Unknown(kWriteRegister);
+    }
+    Promise(Promised::Kind::kStackPointer, std::move(write.word), function);
+    return absl::OkStatus();
   }
 
   // Assembly that goes on at one of its labels is a call of it, and then one
@@ -1825,6 +1873,9 @@ class Parser {
     if (instruction.callee.name.starts_with("llvm.read_register.")) {
       return ParseRegister(instruction);
     }
+    if (instruction.callee.name.starts_with("llvm.write_register.")) {
+      return ParseWrite(instruction);
+    }
     while (!tokens_.TakeIf(")")) {
       RETURN_IF_ERROR(ParseOperand(instruction));
       tokens_.TakeIf(",");
@@ -1844,6 +1895,17 @@ class Parser {
     instruction.callee = {.kind = Value::Kind::kAssembly,
                           .name = std::string(kReadRegister)};
     instruction.word = std::string(tokens_.Take());
+    return tokens_.Expect(")");
+  }
+
+  // The rest of `(metadata !0, i64 %a)`.
+  absl::Status ParseWrite(Instruction &instruction) {
+    RETURN_IF_ERROR(tokens_.Expect("metadata"));
+    instruction.callee.name = std::string(kWriteRegister);
+    instruction.word = std::string(tokens_.Take());
+    RETURN_IF_ERROR(tokens_.Expect(","));
+    ASSIGN_OR_RETURN(Value written, ParseTypedValue());
+    instruction.operands.push_back(std::move(written));
     return tokens_.Expect(")");
   }
 

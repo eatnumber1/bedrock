@@ -226,7 +226,8 @@ TEST(ParseModuleTest, ReadsNumbersOfEachKind) {
                .high = 1},
         Number{.body = "%b = add i128 -2, 0",
                .low = ~uint64_t{1},
-               .high = ~uint64_t{0}}}) {
+               .high = ~uint64_t{0}},
+        Number{.body = "%b = add i65 -2, 0", .low = ~uint64_t{1}, .high = 1}}) {
     ASSERT_OK_AND_ASSIGN(Value value, first(number.body));
     EXPECT_EQ(value.number, number.low) << number.body;
     EXPECT_EQ(value.high, number.high) << number.body;
@@ -307,6 +308,7 @@ declare void @made()
 @other = external global i32
 declare void @mad()
 declare i64 @llvm.read_register.i64(metadata)
+declare void @llvm.write_register.i64(metadata, i64)
 define void @kept() align 16 prefalign(16) {
 entry:
   %x = alloca i32, align 4
@@ -329,6 +331,13 @@ entry:
   %a = call i64 @llvm.read_register.i64(metadata !0)
   ret i64 %a
 }
+define void @calls_on_the_stack() {
+entry:
+  %a = call i64 @llvm.read_register.i64(metadata !0)
+  %b = call i64 asm sideeffect "call f", "={rsp},{rsp},~{flags}"(i64 %a) #2, !srcloc !1
+  call void @llvm.write_register.i64(metadata !0, i64 %b)
+  ret void
+}
 define void @calls() {
 entry:
   call void @made()
@@ -350,7 +359,8 @@ entry:
 )";
 
 TEST(ParseModuleTest, ReadsWhatOnlyAKernelHas) {
-  std::vector<std::string> entries = {"static_branch", "stack", "calls_mad"};
+  std::vector<std::string> entries = {"static_branch", "stack",
+                                      "calls_on_the_stack", "calls_mad"};
   ASSERT_OK_AND_ASSIGN(Module module, ParseModule(kKernel, entries));
   EXPECT_EQ(module.assembly,
             ".globl made ; made: ret ; .quad kept\n\t.set other, kept\n");
@@ -371,7 +381,77 @@ TEST(ParseModuleTest, ReadsWhatOnlyAKernelHas) {
   EXPECT_EQ(read.callee.kind, Value::Kind::kAssembly);
   EXPECT_THAT(read.callee.name, HasSubstr("rsp"));
   EXPECT_THAT(read.operands, IsEmpty());
+  // The register has what is written to it, so nothing is left of the write.
+  const std::vector<Instruction> &call =
+      module.functions.at("calls_on_the_stack").blocks[0].instructions;
+  ASSERT_EQ(call.size(), 3);
+  EXPECT_THAT(call[1].callee.name, HasSubstr("call f"));
+  EXPECT_EQ(call[2].code, Code::kReturn);
 }
+
+// A write to a register that may change what it has.
+struct Write {
+  std::string_view name;
+  std::string_view body;
+  std::string_view metadata = "!0 = !{!\"rsp\"}\n";
+};
+
+class WrongWriteTest : public testing::TestWithParam<Write> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WrongWriteTest, IsRefused) {
+  EXPECT_THAT(ParseModule(absl::StrCat("define void @f(i64 %x) {\nentry:\n",
+                                       GetParam().body, "  ret void\n}\n",
+                                       GetParam().metadata)),
+              StatusIs(absl::StatusCode::kUnimplemented,
+                       HasSubstr("a write to a register")))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, WrongWriteTest,
+    testing::Values(
+        Write{"First",
+              "  call void @llvm.write_register.i64(metadata !0, i64 %x)\n"},
+        Write{"OfAnother",
+              "  %a = call i64 asm \"\", \"={rsp}\"()\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %x)\n"},
+        Write{"OfANumber",
+              "  %a = call i64 asm \"\", \"={rsp}\"()\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 1)\n"},
+        Write{"OfNoAssembly",
+              "  %a = add i64 %x, 1\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %a)\n"},
+        Write{"AfterMore",
+              "  %a = call i64 asm \"\", \"={rsp}\"()\n"
+              "  call void asm \"pop %rax\", \"\"()\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %a)\n"},
+        Write{"OfAnyRegister",
+              "  %a = call i64 asm \"\", \"=r\"()\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %a)\n"},
+        Write{"OfOneOfTwoRegisters",
+              "  %a = call i64 asm \"\", \"={rsp}|={rax}\"()\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %a)\n"},
+        // It changes nothing either, but no compiler writes it.
+        Write{"OfWhatWasRead",
+              "  %a = call i64 @llvm.read_register.i64(metadata !0)\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %a)\n"},
+        // Its text is no constraint.
+        Write{"OfATextThatSaysSo",
+              "  %a = call i64 asm \"={rsp},\", \"=r\"()\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %a)\n"},
+        Write{"OfHalf",
+              "  %a = call i32 asm \"\", \"={rsp}\"()\n"
+              "  call void @llvm.write_register.i32(metadata !0, i32 %a)\n"},
+        Write{"ToAnother",
+              "  %a = call i64 asm \"\", \"={rsp}\"()\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %a)\n",
+              "!0 = !{!\"rbp\"}\n"},
+        Write{"ToUnknown",
+              "  %a = call i64 asm \"\", \"={rsp}\"()\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %a)\n",
+              ""}));
 
 // What the assembly of a file defines is not read, so a proof that comes to it
 // would not know what it does. A name that it only has in another is none.
@@ -690,6 +770,8 @@ INSTANTIATE_TEST_SUITE_P(
         "@llvm.read_register.i64(metadata !0)\n  ret i64 %a\n}",
         "define i64 @f() {\nentry:\n  %a = call i64 "
         "@llvm.read_register.i64(i64 0)\n  ret i64 %a\n}",
+        "define void @f() {\nentry:\n  call void "
+        "@llvm.write_register.i64(metadata !0, i64 what)\n  ret void\n}",
         "module asm", "module asm x", "module asm \"\\z\"", "module \"nop\"",
         "module asm(a", "define void @f() {\nentry:\n  ret void more\n}"));
 

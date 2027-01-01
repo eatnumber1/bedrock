@@ -7,9 +7,11 @@
 // With `--cut` first, PROGRAM.ll and SPEC are a cut (cut.h).
 // With `--over_contracts` next, contracts_main wrote SPEC.
 // With `--only=NAME` before Z3, of the function NAME (its old name) alone, and
-// until something of it is not proven.
+// until something of it is not proven. With `--until=FAILURE` after that, until
+// there is a case in which it fails by FAILURE, a part of what is said of it.
 // It fails only if it cannot tell: that they differ is an answer.
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -57,28 +59,37 @@ absl::StatusOr<bedrock::Report> ReportOn(std::span<const std::string> programs,
   return bedrock::Compare(before, now, spec, solver, options);
 }
 
-// Whether `flag` is the first of `arguments`, which then begin after it.
-bool TakeFlag(std::span<const std::string> &arguments, std::string_view flag) {
-  if (arguments.empty() || arguments[0] != flag) return false;
+// What `option` is given, if `arguments` begin with it. Takes it away then.
+std::optional<std::string> Take(std::string_view option,
+                                std::span<const std::string> &arguments) {
+  if (arguments.empty()) return std::nullopt;
+  std::string_view value = arguments[0];
+  if (!absl::ConsumePrefix(&value, option)) return std::nullopt;
   arguments = arguments.subspan(1);
-  return true;
+  return std::string(value);
+}
+
+// The same of all options.
+bedrock::CompareOptions TakeOptions(std::span<const std::string> &arguments,
+                                    bedrock::SpecWriter &writer) {
+  bedrock::CompareOptions options = {.threads = kThreads};
+  options.of_a_cut = Take("--cut", arguments).has_value();
+  if (Take("--over_contracts", arguments).has_value()) {
+    writer = bedrock::SpecWriter::kContracts;
+  }
+  options.only = Take("--only=", arguments);
+  if (options.only.has_value()) {
+    options.all_failures = false;
+    options.until = Take("--until=", arguments).value_or("");
+  }
+  return options;
 }
 
 absl::Status Run(std::span<const std::string> arguments) {
   // source: the lines above that say how to call it.
   constexpr size_t kCount = 5;
-  bedrock::CompareOptions options = {.threads = kThreads};
-  options.of_a_cut = TakeFlag(arguments, "--cut");
-  auto writer = TakeFlag(arguments, "--over_contracts")
-                    ? bedrock::SpecWriter::kContracts
-                    : bedrock::SpecWriter::kAuthor;
-  std::string_view first;
-  if (!arguments.empty()) first = arguments[0];
-  if (absl::ConsumePrefix(&first, "--only=")) {
-    options.only = std::string(first);
-    options.all_failures = false;
-    arguments = arguments.subspan(1);
-  }
+  auto writer = bedrock::SpecWriter::kAuthor;
+  bedrock::CompareOptions options = TakeOptions(arguments, writer);
   if (arguments.size() != kCount && arguments.size() + 1 != kCount) {
     return bedrock::InvalidArgumentErrorBuilder()
            << "Z3 BEFORE.ll NOW.ll SPEC OUT, or Z3 PROGRAM.ll SPEC OUT, both "

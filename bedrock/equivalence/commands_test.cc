@@ -189,6 +189,32 @@ TEST_F(CommandsTest, AChangeThatDoesTheSameIsNamed) {
                             HasSubstr("not found: entry 0: 3 is one more\n")));
 }
 
+// Each change of `g` makes it come to the call, after which it is still true.
+TEST_F(CommandsTest, AChangeThatTakesMoreForGrantedIsFound) {
+  ASSERT_THAT(WriteStringToFile(In("stops"), R"(
+declare void @abort() #0
+define i1 @g() {
+entry:
+  %right = icmp eq i32 1, 1
+  br i1 %right, label %end, label %wrong
+wrong:
+  call void @abort()
+  unreachable
+end:
+  ret i1 true
+}
+attributes #0 = { noreturn }
+)"),
+              IsOk());
+  ASSERT_THAT(WriteStringToFile(In("true_g"), "true g"), IsOk());
+  std::vector<std::string> arguments = Paths({"stops", "true_g"});
+  arguments.insert(arguments.end(), {"g", "1", In("out")});
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(MUTANTS_PATH, arguments));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(std::string report, ReadFileToString(In("out")));
+  EXPECT_EQ(report, "found 5 of 5\n");
+}
+
 TEST_F(CommandsTest, AChangeIsNotFoundOnlyIfItIsNamed) {
   auto judge = [](std::string_view report,
                   std::vector<std::string> names) -> absl::StatusOr<int> {
@@ -286,6 +312,71 @@ TEST_F(CommandsTest, AClaimIsDisprovedOnlyByACaseOfItsOwn) {
   ASSERT_OK_AND_ASSIGN(done,
                        Execute(REPORT_PATH, {"disproved", In("out"), "f"}));
   EXPECT_THAT(done, Fails("usage: "));
+}
+
+// It does what nothing defines on its first way, and is wrong on the other.
+// `is_never` is wrong only where it has done that, and the first way of
+// `is_odd` comes to what can't be read.
+constexpr std::string_view kWrongLater = R"(
+define i1 @is_wrong(i64 %a) {
+entry:
+  %few = icmp ult i64 %a, 9
+  br i1 %few, label %undefined, label %defined
+undefined:
+  %b = udiv i64 9, %a
+  ret i1 true
+defined:
+  %c = icmp ne i64 %a, 77
+  ret i1 %c
+}
+define i1 @is_never(i64 %a) {
+entry:
+  %b = udiv i64 9, %a
+  %c = icmp ne i64 %a, 0
+  ret i1 %c
+}
+define i64 @odd() {
+entry:
+  what
+}
+define i1 @is_odd(i64 %a) {
+entry:
+  %few = icmp ult i64 %a, 9
+  br i1 %few, label %unread, label %read
+unread:
+  %b = call i64 @odd()
+  ret i1 true
+read:
+  %c = icmp ne i64 %a, 77
+  ret i1 %c
+}
+)";
+
+TEST_F(CommandsTest, AClaimIsDisprovedOnAnotherWayThanWhatIsUndefined) {
+  ASSERT_THAT(WriteStringToFile(In("claims"), kWrongLater), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("both"),
+                                "true is_wrong\ntrue is_never\ntrue is_odd\n"),
+              IsOk());
+  auto judge = [&](std::string_view claim,
+                   std::vector<std::string> options) -> absl::StatusOr<int> {
+    options.insert(options.begin(), absl::StrCat("--only=", claim));
+    for (std::string &path : Paths({"claims", "both", "out"})) {
+      options.push_back(std::move(path));
+    }
+    ASSIGN_OR_RETURN(Outcome done, Execute(COMPARE_PATH, options));
+    if (done.code != 0) return done.code;
+    ASSIGN_OR_RETURN(
+        done, Execute(REPORT_PATH, {"disproved", In("out"), std::string(claim),
+                                    "the results differ"}));
+    return done.code;
+  };
+  EXPECT_THAT(judge("is_wrong", {"--until=the results differ"}),
+              IsOkAndHolds(0));
+  EXPECT_THAT(judge("is_wrong", {}), IsOkAndHolds(1));
+  EXPECT_THAT(judge("is_odd", {"--until=the results differ"}), IsOkAndHolds(0));
+  // Of what comes after it, nothing is said where it is undefined.
+  EXPECT_THAT(judge("is_never", {"--until=the results differ"}),
+              IsOkAndHolds(1));
 }
 
 TEST_F(CommandsTest, WhatIsMissingOrWrongIsAnError) {
@@ -495,9 +586,8 @@ TEST_F(CommandsTest, ATextIsWrittenOfWhatCanBeRead) {
   EXPECT_EQ(done.code, 0) << done.output;
   EXPECT_THAT(ReadFileToString(In("text")),
               IsOkAndHolds(HasSubstr("%struct.kept = type")));
-  ASSERT_OK_AND_ASSIGN(
-      done,
-      Execute(TEXT_PATH, {DIS_PATH, LINKED_PATH, In("text"), In("spec")}));
+  ASSERT_OK_AND_ASSIGN(done, Execute(TEXT_PATH, {DIS_PATH, LINKED_PATH,
+                                                 In("text"), In("spec")}));
   EXPECT_THAT(done, Fails("spec exited with status 1"));
   ASSERT_OK_AND_ASSIGN(done, Execute(TEXT_PATH, {DIS_PATH, In("spec"),
                                                  In("text"), LINKED_PATH}));

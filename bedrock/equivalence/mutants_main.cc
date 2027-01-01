@@ -72,6 +72,14 @@ std::vector<Mutant> SomeMutantsOf(const Function &function, size_t each) {
   return some;
 }
 
+// Whether `changed` is proven and no more is taken for granted than for
+// `whole`: a property_test fails for a pair that its todo file does not have.
+absl::StatusOr<bool> IsStillProven(const Proof &prove, const Module &changed,
+                                   const Report &whole) {
+  ASSIGN_OR_RETURN(Report report, prove(changed));
+  return report.same() && absl::c_includes(whole.pairs, report.pairs);
+}
+
 // What changes of `only` are still proven, by `prove`, and how many are not.
 absl::StatusOr<std::string> TryAll(const Module &program,
                                    const std::string &only, size_t each,
@@ -95,12 +103,7 @@ absl::StatusOr<std::string> TryAll(const Module &program,
         for (size_t at = next++; at < mutants.size(); at = next++) {
           Module changed = program;
           mutants[at].change(changed.functions.at(only));
-          absl::StatusOr<Report> report = prove(changed);
-          if (report.ok()) {
-            survives[at] = report->same();
-          } else {
-            survives[at] = report.status();
-          }
+          survives[at] = IsStillProven(prove, changed, whole);
         }
       };
       ASSIGN_OR_RETURN(bedrock::Thread worker,

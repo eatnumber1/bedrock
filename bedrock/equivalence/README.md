@@ -79,6 +79,11 @@ holds largest so_far for.cond
   to be there, unless it is of a function with a `frees_none` line. Ask for
   objects after an `&&` of their own, or in a predicate of their own: the other
   questions are asked without them.
+- `bedrock_is_object(place, size)` says more: those bytes are all of the object.
+  Two whole objects, and one and a global, are the same or have no byte in
+  common. Of two with other sizes, that is known without a word. So each object
+  takes one line, and no pair of them does. A caller has to give all of a
+  variable or of a global for it: a member of a struct is no whole object.
 - A function that this program can't read is a failure if the proof comes to a
   call of it. With `field` lines it is one, too, if the program gives its
   address away, or that of a function that comes to it, and then calls something
@@ -307,7 +312,8 @@ its C++ name:
 | `product` | a signed product of 64 bits that is not proven to be one |
 | `atomic` | an atomic operation is a plain one |
 | `range` | that a number which was in memory before is one of its type, such as 0 or 1 of a `bool`. After a loop or a call, this is also assumed of what the program itself stored before it |
-| `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing |
+| `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing. If it is declared `noreturn`, also that it does not return |
+| `stops` | a way of the proof ends in a call of the function, which is outside and declared `noreturn`, as `abort()` is. Nothing is proven of what comes after. The claim says "if the program does not stop there". Where it must not, write `never F` |
 | `other` | anything else, such as of a number of floating point |
 | `trusted`, `keeps_none`, `frees_none`, `changes_only`, `stand_in` | the line of the specification about it |
 | `allocsize` | that the function, which has a `frees_none` line, gives null or an object of the size that it is declared to give |
@@ -328,9 +334,14 @@ shrink](/docs/rules/process/test-weakening.md)).
 A pair says nothing of how often: a second such use in a function that has one
 is no new pair.
 
-Nothing else is taken for granted of a call outside: the memory may be any
-after it, and the result is any number. It can only not be the address of a
-variable that the function was not given and that is not in the memory.
+Nothing else is taken for granted of a call outside: the memory may be any after
+it, and the result is any number. An output of an assembly that is a flag, such
+as `=@cce`, is 0 or 1, as LLVM makes it so. The result can only not be the
+address of a variable that the function was not given and that is not in the
+memory. Such a variable is as before, and so is a `const` variable of the whole
+program: a call that changes one of them is not defined. So declare what only
+the specification reads as `extern const`. Where the program itself may have
+written to it since, a constant is not known to be as before.
 
 ## What it does
 
@@ -376,6 +387,9 @@ in another order, or with other such functions, is not proven.
 A volatile variable may have another number each time that it is read. Each use
 of one, and their order, have to be the same.
 
+In a proof of a property, the address that a function returns to is some number,
+the same for the same call, and not the address of a variable.
+
 The new version may do nothing that C does not define, such as an overflow of a
 signed number, unless the old one does the same.
 
@@ -417,7 +431,7 @@ Other names in a comparison are looked up in the old program first.
 | `allocator S M P ...` | The member points to a function that gives memory of zeros: as many bytes as the product of its parameters `P` |
 | `releaser S M` | The member points to a function that takes memory back. It uses no member that is kept apart, and calls nothing of the programs |
 | `case F P VALUE ... [each VARIABLE ...]` | `F` is only called with such parameters, which is checked, and is compared for each case. A loop that counts with a variable after `each` is followed turn by turn |
-| `requires F PREDICATE` | The predicate holds at each call of `F`, which is checked |
+| `requires F PREDICATE` | The predicate holds at each call of `F`, which is checked. It takes the parameters of `F` of those names. If `F` is only declared, they have no names, and it takes what `F` takes, in order |
 | `holds F PREDICATE BLOCK ...` | It holds whenever the old `F` comes to a block, which is checked. The block is one where a proof stops, such as the start of a loop. If none does, the report says so, and nothing is proven |
 | `ends F NUMBER BLOCK ...` | Only for a `property_test`: a loop of `F` begins at the block, and what the function `NUMBER` returns there is less after each turn, as a number without a sign. So the loop ends. It is checked |
 | `follows F PREDICATE BLOCK ...` | The same, but it is proven from the `holds` lines of the block. The solver is quicker when it is told once what it would find again and again |
@@ -432,8 +446,12 @@ Other names in a comparison are looked up in the old program first.
 
 A predicate is a C function, linked with the old version, that returns whether
 something holds. Each parameter has the name of a parameter or a variable of the
-function that it speaks of, or of one that this was followed into from; for
-`requires`, of a parameter.
+function that it speaks of. If this has none of the name, it is that of the one
+function that has it among those that this was followed into from: two are an
+error, and so is none. For `requires` it is of a parameter. Other registers of
+the name are no variables, such as the address of a member. Of two variables `x`
+of one function Clang calls the second `x1`. So for `trusted`, which nothing
+proves, `x` is an error where there is an `x1`.
 
 A wrong line makes no wrong proof: all of them are checked, but for what the
 report lists as `assumed`. What it lists as `may differ` is what the two do not
@@ -503,6 +521,9 @@ that claim fails, by what the mistake is said to break.
 claim itself, such that only a way that comes to its end shows it.
 `property_canary_test` asks the same of one wrong claim about a program that is
 as it should be.
+For both, the proof goes on until it has a case of the failure that the test
+names. What is undefined, or can't be read, is left out: the other ways are
+looked at, and the same one for what is defined there.
 A change that does nothing is named in the test, and whoever adds it says why.
 `term_test` compares what this program simplifies with plain arithmetic and with
 Z3.

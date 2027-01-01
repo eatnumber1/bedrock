@@ -313,8 +313,9 @@ Written WrittenBy(Terms &terms, TermRef write, uint64_t size) {
   return {.end = size, .is_unset = {absl::c_linear_search(is_unset, true)}};
 }
 
-// The objects that `facts` tell of, on all ways or on some.
-std::vector<TermRef> ObjectsIn(std::span<const TermRef> facts) {
+// The objects that `facts` tell of by `name`, on all ways or on some.
+std::vector<TermRef> ObjectsIn(std::span<const TermRef> facts,
+                               std::string_view name) {
   std::vector<TermRef> objects;
   absl::flat_hash_set<TermRef> seen;
   std::vector<TermRef> open(facts.begin(), facts.end());
@@ -323,7 +324,7 @@ std::vector<TermRef> ObjectsIn(std::span<const TermRef> facts) {
     open.pop_back();
     // What is read from a memory tells of none.
     if (at->op == Op::kLoad || !seen.insert(at).second) continue;
-    if (at->name == kHasObject) {
+    if (at->name == name) {
       objects.push_back(at);
       continue;
     }
@@ -373,12 +374,48 @@ std::vector<bool> UnsetBytes(Terms &terms, TermRef memory, TermRef variable) {
   return is_unset;
 }
 
+TermRef Runner::BeforeCalls(TermRef memory, TermRef address) {
+  if (!HasProperties()) return memory;
+  const Term *variable = VariableOf(address);
+  const Term *global = terms_.GlobalOf(address);
+  bool is_constant =
+      global != nullptr &&
+      Known(Known(program_.FindAddress(kBefore, global->name))->global)
+          ->is_constant;
+  if (variable == nullptr && !is_constant) return memory;
+  for (;;) {
+    if (auto found = left_.find(memory); found != left_.end()) {
+      const auto &[before, changed] = found->second;
+      if (!is_constant &&
+          (!changed.has_value() || changed->contains(Known(variable)))) {
+        return memory;
+      }
+      memory = before;
+    } else if (!memory->arguments.empty() &&
+               terms_.IsElsewhere(address, memory->arguments[1])) {
+      memory = memory->arguments[0];
+    } else {
+      return memory;
+    }
+  }
+}
+
+TermRef Runner::LoadBeforeCalls(TermRef memory, TermRef address, int width) {
+  for (;;) {
+    TermRef loaded = terms_.Load(BeforeCalls(memory, address), address, width);
+    if (loaded->op != Op::kLoad) return loaded;
+    memory = loaded->arguments[0];
+    address = loaded->arguments[1];
+    if (BeforeCalls(memory, address) == memory) return loaded;
+  }
+}
+
 // The solver is slow with a load from memory that was written often, at places
 // that no number tells apart. With what the way knows, most writes are
 // elsewhere or give all of it, and each is a small question.
 absl::StatusOr<TermRef> Runner::LoadPast(const Path &path, TermRef memory,
                                          TermRef address, int width) {
-  TermRef loaded = terms_.Load(memory, address, width);
+  TermRef loaded = LoadBeforeCalls(memory, address, width);
   if (!HasProperties()) return loaded;
   auto less = [&](TermRef a ABSL_ATTRIBUTE_LIFETIME_BOUND,
                   TermRef b ABSL_ATTRIBUTE_LIFETIME_BOUND) {
@@ -402,7 +439,7 @@ absl::StatusOr<TermRef> Runner::LoadPast(const Path &path, TermRef memory,
                     terms_.Not(less(terms_.Subtract(to, address), size))));
     ASSIGN_OR_RETURN(bool holds, oracle_.Proves(path, is_elsewhere));
     if (holds) {
-      loaded = terms_.Load(memory->arguments[0], address, width);
+      loaded = LoadBeforeCalls(memory->arguments[0], address, width);
       continue;
     }
     if (memory->op != Op::kCopy) break;
@@ -416,7 +453,7 @@ absl::StatusOr<TermRef> Runner::LoadPast(const Path &path, TermRef memory,
     TermRef from = memory->arguments[kReadAddress];
     TermRef read = terms_.Add(from, after);
     terms_.Derive(read, from);
-    loaded = terms_.Load(memory->arguments[kReadMemory], read, width);
+    loaded = LoadBeforeCalls(memory->arguments[kReadMemory], read, width);
   }
   return loaded;
 }
@@ -471,7 +508,10 @@ Machine Runner::Enter(Version version, const Function &function,
 // NOLINTBEGIN(misc-no-recursion): it goes as deep as terms are in terms.
 bool Runner::TellsOfObject(TermRef condition) {
   auto [found, is_new] = tells_of_object_.try_emplace(condition, false);
-  if (is_new) found->second = !ObjectsIn(std::span(&condition, 1)).empty();
+  if (is_new) {
+    found->second = !ObjectsIn(std::span(&condition, 1), kHasObject).empty() ||
+                    !ObjectsIn(std::span(&condition, 1), kIsObject).empty();
+  }
   return found->second;
 }
 
@@ -479,6 +519,7 @@ void Runner::AddFact(Path &path, TermRef condition, bool value) {
   TermRef fact = value ? condition : terms_.Not(condition);
   if (TellsOfObject(condition)) {
     path.objects.push_back(fact);
+    AddWhole(path, fact);
     return;
   }
   path.facts.push_back(fact);
@@ -486,6 +527,68 @@ void Runner::AddFact(Path &path, TermRef condition, bool value) {
       IsConstant(condition->arguments[1])) {
     path.numbers.emplace(condition->arguments[0], condition->arguments[1]);
   }
+}
+
+std::optional<Runner::Whole> Runner::WholeIn(TermRef fact) {
+  const Term *object = fact->name == kIsObject ? fact : nullptr;
+  std::optional<TermRef> unless;
+  for (size_t i = 0; i < 2 && fact->op == Op::kOr; ++i) {
+    if (fact->arguments[i]->name != kIsObject) continue;
+    object = fact->arguments[i];
+    unless = fact->arguments[1 - i];
+  }
+  // Of what is there if another object is, only facts of objects would follow.
+  if (object == nullptr || (unless.has_value() && TellsOfObject(*unless))) {
+    return std::nullopt;
+  }
+  return Whole{.address = object->arguments[0],
+               .size = object->arguments[1],
+               .unless = unless};
+}
+
+std::optional<Runner::Whole> Runner::WholeOfGlobal(TermRef address) {
+  if (!terms_.IsAlone(address)) return std::nullopt;
+  const GlobalPlace *place =
+      Known(program_.FindAddress(kBefore, address->name));
+  return Whole{.address = address,
+               .size = terms_.Constant(
+                   kAddress, SizeOf(Known(Known(place->global)->type)))};
+}
+
+void Runner::AddWhole(Path &path, TermRef fact) {
+  std::optional<Whole> whole = WholeIn(fact);
+  if (!whole.has_value()) return;
+  TermRef is_there = terms_.Apply(1, kHasObject, {whole->address, whole->size});
+  if (whole->unless.has_value()) {
+    is_there = terms_.Either(*whole->unless, is_there);
+  }
+  Assume(path, is_there, true);
+  AddPairs(path, *whole);
+}
+
+void Runner::AddPairs(Path &path, const Whole &whole) {
+  // What is added is no fact of objects.
+  for (TermRef fact : path.objects) {
+    std::optional<Whole> other = WholeIn(fact);
+    if (other.has_value()) AddPair(path, whole, *other);
+  }
+}
+
+void Runner::AddPair(Path &path, const Whole &one, const Whole &other) {
+  TermRef is_one = terms_.Both(terms_.Equal(one.address, other.address),
+                               terms_.Equal(one.size, other.size));
+  // How far each is after the other. If it is before it, that is more than the
+  // size of any object.
+  TermRef after = terms_.Subtract(one.address, other.address);
+  TermRef before = terms_.Subtract(other.address, one.address);
+  TermRef meets =
+      terms_.Either(terms_.Less(Op::kUnsignedLess, after, other.size),
+                    terms_.Less(Op::kUnsignedLess, before, one.size));
+  TermRef follows = terms_.Either(is_one, terms_.Not(meets));
+  for (std::optional<TermRef> unless : {one.unless, other.unless}) {
+    if (unless.has_value()) follows = terms_.Either(*unless, follows);
+  }
+  Assume(path, follows, true);
 }
 
 void Runner::Assume(Path &path, TermRef condition, bool value) {
@@ -551,15 +654,21 @@ std::optional<bool> Runner::Decide(const Path &path, TermRef condition) const {
 }
 // NOLINTEND(misc-no-recursion)
 
-std::string Runner::Place(const Machine &machine) {
-  std::string place;
-  for (size_t i = 0; i < machine.frames.size(); ++i) {
-    const Frame &frame = machine.frames[i];
-    absl::StrAppend(&place, i == 0 ? "" : " > ", frame.function->name, "/",
-                    frame.function->blocks[frame.block].name);
-    if (i + 1 < machine.frames.size()) absl::StrAppend(&place, "#", frame.next);
+std::string Runner::CallsOf(const Machine &machine) {
+  std::string calls;
+  for (const Frame &frame :
+       std::span(machine.frames).first(machine.frames.size() - 1)) {
+    absl::StrAppend(&calls, frame.function->name, "/",
+                    frame.function->blocks[frame.block].name, "#", frame.next,
+                    " > ");
   }
-  return place;
+  return calls;
+}
+
+std::string Runner::Place(const Machine &machine) {
+  const Frame &frame = machine.frames.back();
+  return absl::StrCat(CallsOf(machine), frame.function->name, "/",
+                      frame.function->blocks[frame.block].name);
 }
 
 const absl::btree_set<std::string> &Runner::Live(const Function &function,
@@ -632,18 +741,28 @@ std::optional<Runner::Local> Runner::FindLocal(TermRef address) const {
   return std::nullopt;
 }
 
-// NOLINTBEGIN(misc-no-recursion): it goes as deep as the sum is made.
 bool Runner::IsClosed(TermRef term) const {
-  if (IsConstant(term)) return true;
-  if (term->op == Op::kSymbol) {
-    return term->name.starts_with('&') || term->name.starts_with('@') ||
-           terms_.IsGiven(term);
+  absl::flat_hash_set<TermRef> seen;
+  std::vector<TermRef> open = {term};
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (!seen.insert(at).second || IsConstant(at) || at->op == Op::kTable ||
+        at->name.starts_with('&') || at->name.starts_with('@') ||
+        terms_.IsGiven(at)) {
+      continue;
+    }
+    // A volatile load is a kApply, and another number each time. Of what was
+    // in the memory only a constant is known without a question.
+    bool is_any = at->op == Op::kSymbol || at->op == Op::kAnyMemory ||
+                  at->op == Op::kApply ||
+                  (at->op == Op::kLoad && at->arguments[0]->op != Op::kTable);
+    bool is_sum = at->op == Op::kLinear || at->op == Op::kLoad;
+    if (is_any || (!is_sum && !HasProperties())) return false;
+    open.insert(open.end(), at->arguments.begin(), at->arguments.end());
   }
-  return term->op == Op::kLinear &&
-         absl::c_all_of(term->arguments,
-                        [this](TermRef part) { return IsClosed(part); });
+  return true;
 }
-// NOLINTEND(misc-no-recursion)
 
 // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as the value is made.
 TermRef Runner::Evaluate(const Machine &machine, const Value &value) {
@@ -652,8 +771,9 @@ TermRef Runner::Evaluate(const Machine &machine, const Value &value) {
   }
   if (value.kind == Value::Kind::kNumber) {
     if (value.type->bits > kAddress) {
-      std::array halves = {terms_.Constant(kAddress, value.number),
-                           terms_.Constant(kAddress, value.high)};
+      std::array halves = {
+          terms_.Constant(kAddress, value.number),
+          terms_.Constant(value.type->bits - kAddress, value.high)};
       return terms_.Concat(halves);
     }
     return terms_.Constant(value.type->bits, value.number);
@@ -824,7 +944,7 @@ absl::StatusOr<bool> Runner::StaysInKnownObject(const Path &path,
                      path.objects.end());
   // It may be in one of several.
   TermRef is_in_any = terms_.Bool(false);
-  for (TermRef object : ObjectsIn(path.objects)) {
+  for (TermRef object : ObjectsIn(path.objects, kHasObject)) {
     TermRef offset = terms_.Subtract(address, object->arguments[0]);
     TermRef is_in =
         terms_.Both(object, IsInside(offset, size, object->arguments[1]));
@@ -852,6 +972,25 @@ absl::StatusOr<TermRef> Runner::HasObject(const Machine &machine,
   // What the path knows of the object is from before it may have ended.
   if (machine.may_have_freed) return terms_.FreshSymbol(1, kHasObject);
   return IsObject(address, size, machine.made_by);
+}
+
+TermRef Runner::IsObject(const Machine &machine, TermRef address,
+                         TermRef size) {
+  if (std::optional<InVariable> variable = FindVariable(address)) {
+    if (machine.gone.contains(variable->address)) return terms_.Bool(false);
+    return terms_.Both(
+        terms_.Equal(variable->offset, terms_.Constant(kAddress, 0)),
+        terms_.Equal(size, terms_.Constant(kAddress, variable->size)));
+  }
+  if (const Term *in_global = terms_.GlobalOf(address)) {
+    std::optional<Whole> global = WholeOfGlobal(Known(in_global));
+    if (global.has_value()) {
+      return terms_.Both(terms_.Equal(address, global->address),
+                         terms_.Equal(size, global->size));
+    }
+  }
+  if (machine.may_have_freed) return terms_.FreshSymbol(1, kIsObject);
+  return terms_.Apply(1, kIsObject, {address, size});
 }
 
 absl::StatusOr<const Term *absl_nullable> Runner::IsMultiple(
@@ -883,6 +1022,11 @@ absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
   }
   std::optional<InVariable> variable = FindVariable(address);
   if (!variable.has_value()) {
+    const Term *in_global = terms_.GlobalOf(address);
+    if (in_global != nullptr) {
+      std::optional<Whole> global = WholeOfGlobal(Known(in_global));
+      if (global.has_value()) AddPairs(path, *global);
+    }
     if (!IsProved(machine)) return absl::OkStatus();
     ASSIGN_OR_RETURN(bool is_inside,
                      StaysInObject(machine, path, address, size));
@@ -899,12 +1043,6 @@ absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
                 absl::StrCat(what, " in ", variable->address->name),
                 IsInside(variable->offset, size,
                          terms_.Constant(kAddress, variable->size)));
-}
-
-const Function *absl_nullable Runner::CalledBy(const Machine &machine,
-                                               const Event &event) const {
-  if (event.callee.empty()) return nullptr;
-  return program_.FindFunction(machine.version, event.callee);
 }
 
 std::optional<size_t> Runner::StandInOf(const Machine &machine,
@@ -1040,6 +1178,50 @@ TermRef Runner::WideProduct(TermRef a, TermRef b) {
   return terms_.Concat(halves);
 }
 
+TermRef Runner::SumOf(TermRef a, TermRef b, bool subtracts) {
+  auto sum_of = [&](TermRef x, TermRef y) {
+    return subtracts ? terms_.Subtract(x, y) : terms_.Add(x, y);
+  };
+  if (a->width <= kAddress) return sum_of(a, b);
+  int rest = a->width - kAddress;
+  TermRef low_a = terms_.Extract(a, 0, kAddress);
+  TermRef low_b = terms_.Extract(b, 0, kAddress);
+  TermRef low = sum_of(low_a, low_b);
+  TermRef carries = subtracts ? terms_.Less(Op::kUnsignedLess, low_a, low_b)
+                              : terms_.Less(Op::kUnsignedLess, low, low_a);
+  TermRef high = sum_of(terms_.Extract(a, kAddress, rest),
+                        terms_.Extract(b, kAddress, rest));
+  std::array halves = {low, sum_of(high, terms_.ZeroExtend(carries, rest))};
+  return terms_.Concat(halves);
+}
+
+std::optional<TermRef> Runner::WithOverflow(std::string_view name,
+                                            std::span<const TermRef> operands) {
+  // Whether it is signed, and whether it subtracts.
+  static constexpr std::pair<std::string_view, std::pair<bool, bool>> kKinds[] =
+      {{"llvm.sadd.with.overflow.i", {true, false}},
+       {"llvm.uadd.with.overflow.i", {false, false}},
+       {"llvm.ssub.with.overflow.i", {true, true}},
+       {"llvm.usub.with.overflow.i", {false, true}}};
+  const auto *kind = absl::c_find_if(
+      kKinds, [&](const auto &each) { return name.starts_with(each.first); });
+  if (kind == std::end(kKinds)) return std::nullopt;
+  auto [is_signed, subtracts] = kind->second;
+  TermRef a = operands[0];
+  TermRef b = operands[1];
+  TermRef sum = SumOf(a, b, subtracts);
+  TermRef wraps = subtracts ? terms_.Less(Op::kUnsignedLess, a, b)
+                            : terms_.Less(Op::kUnsignedLess, sum, a);
+  if (is_signed) {
+    // The sign is not that of `a`, though `b` can't have changed it.
+    TermRef all = terms_.Both(terms_.Binary(Op::kXor, a, sum),
+                              terms_.Binary(Op::kXor, b, subtracts ? a : sum));
+    wraps = terms_.Extract(all, a->width - 1, 1);
+  }
+  std::array members = {sum, wraps};
+  return terms_.Concat(members);
+}
+
 TermRef Runner::WideShift(std::string_view word, TermRef a, TermRef by) {
   int width = a->width;
   by = terms_.Extract(by, 0, kAddress);
@@ -1073,30 +1255,13 @@ absl::StatusOr<TermRef> Runner::WideArithmetic(Machine &machine, Path &path,
   if (word == "and") return terms_.Binary(Op::kAnd, a, b);
   if (word == "or") return terms_.Binary(Op::kOr, a, b);
   if (word == "xor") return terms_.Binary(Op::kXor, a, b);
-  auto low = [&](TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND) {
-    return terms_.Extract(term, 0, kAddress);
-  };
-  auto high = [&](TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND) {
-    return terms_.Extract(term, kAddress, kAddress);
-  };
-  auto join = [&](TermRef lower, TermRef upper) {
-    std::array halves = {lower, upper};
-    return terms_.Concat(halves);
-  };
-  auto carry = [&](TermRef condition ABSL_ATTRIBUTE_LIFETIME_BOUND) {
-    return terms_.ZeroExtend(condition, kAddress);
-  };
-  if (word == "mul") return WideProduct(a, b);
-  if (word == "add") {
-    TermRef sum = terms_.Add(low(a), low(b));
-    TermRef carried = carry(terms_.Less(Op::kUnsignedLess, sum, low(a)));
-    return join(sum, terms_.Add(terms_.Add(high(a), high(b)), carried));
+  if (word == "mul") {
+    if (width != 2 * kAddress) {
+      return UnimplementedErrorBuilder() << "a product of " << width << " bits";
+    }
+    return WideProduct(a, b);
   }
-  if (word == "sub") {
-    TermRef borrowed = carry(terms_.Less(Op::kUnsignedLess, low(a), low(b)));
-    return join(terms_.Subtract(low(a), low(b)),
-                terms_.Subtract(terms_.Subtract(high(a), high(b)), borrowed));
-  }
+  if (word == "add" || word == "sub") return SumOf(a, b, word == "sub");
   if (word == "shl" || word == "lshr" || word == "ashr") {
     TermRef all = terms_.Constant(width, static_cast<uint64_t>(width));
     RETURN_IF_ERROR(flag("shift", terms_.Less(Op::kUnsignedLess, b, all)));
@@ -2105,7 +2270,7 @@ absl::Status Runner::FillOrCopy(Machine &machine, Path &path,
       }
     }
   }
-  TermRef from_memory = machine.memory;
+  TermRef from_memory = BeforeCalls(machine.memory, source.address);
   std::vector<TermRef> from_fields = machine.fields;
   if (source.kind == Target::Kind::kTable) {
     from_memory = terms_.Table(source.table);
@@ -2133,7 +2298,7 @@ absl::Status Runner::CopyToVariable(Machine &machine, Path &path,
                                     const Target &target, const Target &source,
                                     TermRef from, TermRef size) {
   RETURN_IF_ERROR(StaysInside(machine, path, target, size, "a copy"));
-  TermRef from_memory = machine.memory;
+  TermRef from_memory = BeforeCalls(machine.memory, source.address);
   if (source.kind == Target::Kind::kMemory) {
     if (machine.version == kBefore && !IsPredicate(machine)) {
       AssumeExtent(path, from, size);
@@ -2301,6 +2466,34 @@ bool Runner::IsOnlyOfItsNumbers(Version version,
          absl::c_linear_search(declared.attributes, "memory(none)");
 }
 
+std::optional<TermRef> Runner::NumberOf(const Machine &machine,
+                                        const Instruction &instruction,
+                                        const std::vector<TermRef> &operands) {
+  const std::string &name = instruction.callee.name;
+  // There is one thread. The other gives its first operand, and says what that
+  // is most often.
+  if (name.starts_with("llvm.threadlocal.address.") ||
+      name.starts_with("llvm.expect.")) {
+    return operands[0];
+  }
+  if (name.starts_with("llvm.bswap.")) {
+    TypeRef type = Known(instruction.type);
+    bool is_vector = type->kind == Type::Kind::kVector;
+    return Swapped(operands[0], WidthOf(is_vector ? type->members[0] : type));
+  }
+  // source: LLVM's language. That of a function further out may be any number.
+  if (HasProperties() && name == "llvm.returnaddress" &&
+      instruction.operands[0].number == 0) {
+    TermRef address = terms_.Apply(
+        kAddress, absl::StrCat("the address after ", CallsOf(machine)),
+        operands);
+    // It is one of the code.
+    terms_.KnowsOnly(address, {});
+    return address;
+  }
+  return WithOverflow(name, operands);
+}
+
 absl::Status Runner::Intrinsic(Machine &machine, Path &path,
                                const Instruction &instruction) {
   const std::string &name = instruction.callee.name;
@@ -2325,17 +2518,9 @@ absl::Status Runner::Intrinsic(Machine &machine, Path &path,
     machine.frames.back().registers.insert_or_assign(instruction.result, value);
     return absl::OkStatus();
   };
-  // There is one thread. The other gives its first operand, and says what that
-  // is most often.
-  if (name.starts_with("llvm.threadlocal.address.") ||
-      name.starts_with("llvm.expect.")) {
-    return set(operands[0]);
-  }
-  if (name.starts_with("llvm.bswap.")) {
-    TypeRef type = Known(instruction.type);
-    bool is_vector = type->kind == Type::Kind::kVector;
-    return set(
-        Swapped(operands[0], WidthOf(is_vector ? type->members[0] : type)));
+  if (std::optional<TermRef> number =
+          NumberOf(machine, instruction, operands)) {
+    return set(*number);
   }
   if (name == "llvm.assume") return Assume(machine, path, instruction);
   // Of what it does with them, nothing is known.
@@ -2509,7 +2694,9 @@ absl::StatusOr<TermRef> Runner::Loaded(Machine &machine, Path &path,
   if (instruction.is_volatile) {
     Watch(machine, absl::StrCat("load", value->width), {address});
     // Whatever there is may have changed it.
-    value = terms_.Apply(value->width, "volatile", {Known(machine.uses)});
+    // Whoever did knows no address that was not in the memory.
+    value = terms_.ApplyInside(value->width, "volatile", {Known(machine.uses)},
+                               machine.memory);
   }
   if (instruction.range.has_value()) {
     RETURN_IF_ERROR(IsInItsRange(machine, path, value, *instruction.range));
@@ -2883,8 +3070,12 @@ absl::Status Runner::GoesOutside(const Machine &machine, Path &path,
 }
 
 absl::Status Runner::ComesToNone(Machine machine, Path path, Next next) {
-  RETURN_IF_ERROR(MustBe(machine, path, "a way that is said to be none",
-                         terms_.Bool(false)));
+  // The call is taken for granted, and so that it does what it is said to.
+  std::optional<std::string> stops = LeftForGood(machine);
+  RETURN_IF_ERROR(MustBe(machine, path,
+                         stops.has_value() ? absl::StrCat(kStops, *stops)
+                                           : "a way that is said to be none",
+                         stops.has_value() ? nullptr : &*terms_.Bool(false)));
   return next(std::move(machine), std::move(path),
               {.kind = Event::Kind::kImpossible});
 }
@@ -2954,43 +3145,125 @@ absl::StatusOr<std::vector<std::pair<std::string, Path>>> Runner::Ways(
   return taken;
 }
 
-// The last frame of `machine` that has something of the name, or the last of
-// all, and what it is called there: a parameter also has a variable.
-std::pair<const Frame *absl_nonnull, std::string> Runner::NearestOf(
-    const Machine &machine, const std::string &name) {
+namespace {
+
+// What the parameter or variable `name` of the source is called in `frame`, or
+// nothing if its function has none. Clang gives what it makes itself such
+// names, too: the address of a member is called as the member.
+std::optional<std::string> SourceNameIn(const Frame &frame,
+                                        const std::string &name) {
+  const Function &function = *frame.function;
+  auto is_variable = [&](const std::string &register_name) {
+    return absl::c_any_of(function.blocks[0].instructions,
+                          [&](const Instruction &instruction) {
+                            return instruction.code == Code::kAlloca &&
+                                   instruction.result == register_name;
+                          });
+  };
+  // A parameter has a variable, too, which may have changed since. Where the
+  // function begins there is none yet.
   std::string variable = absl::StrCat(name, ".addr");
-  for (const Frame &frame : std::views::reverse(machine.frames)) {
-    if (frame.registers.contains(variable)) return {&frame, variable};
-    if (frame.registers.contains(name)) return {&frame, name};
+  bool has_begun = frame.block != 0 || frame.registers.contains(variable);
+  if (has_begun && is_variable(variable)) return variable;
+  bool is_parameter = absl::c_any_of(
+      function.parameters,
+      [&](const Value &parameter) { return parameter.name == name; });
+  // Clang's own, for what a function returns.
+  if (is_parameter || (name != "retval" && is_variable(name))) return name;
+  return std::nullopt;
+}
+
+// Another variable of `function` that the source may call `name`, or an empty
+// name: of two of one name, Clang gives the second a number.
+std::string_view PerhapsToo(const Function &function, std::string_view name) {
+  for (const Instruction &instruction : function.blocks[0].instructions) {
+    std::string_view number = instruction.result;
+    if (instruction.code == Code::kAlloca &&
+        absl::ConsumePrefix(&number, name) && !number.empty() &&
+        absl::c_all_of(number, absl::ascii_isdigit)) {
+      return instruction.result;
+    }
   }
-  return {&machine.frames.back(), name};
+  return {};
+}
+
+}  // namespace
+
+absl::StatusOr<Runner::Named> Runner::NamedAt(const Machine &machine,
+                                              const std::string &name,
+                                              const Function &predicate) {
+  std::vector<Named> found;
+  std::vector<std::string_view> others;
+  for (const Frame &frame : std::views::reverse(machine.frames)) {
+    if (auto called = SourceNameIn(frame, name); called.has_value()) {
+      found.push_back({.frame = &frame, .name = *std::move(called)});
+      // The function that the line speaks of hides those it was come to from.
+      if (&frame == &machine.frames.back()) return found[0];
+    } else if (frame.registers.contains(name)) {
+      others.push_back(frame.function->name);
+    }
+  }
+  if (found.size() == 1) return found[0];
+  std::string what =
+      absl::StrCat(name, " for ", predicate.name, " at ", Place(machine));
+  if (found.size() > 1) {
+    return InvalidArgumentErrorBuilder()
+           << "more than one " << what << ": in "
+           << absl::StrJoin(
+                  found, ", ",
+                  [](std::string *absl_nonnull names, const Named &at) {
+                    absl::StrAppend(names, at.frame->function->name);
+                  });
+  }
+  if (others.empty()) return InvalidArgumentErrorBuilder() << "no " << what;
+  return InvalidArgumentErrorBuilder()
+         << "no " << what << ": it is no variable of the source in "
+         << absl::StrJoin(others, ", ");
+}
+
+TermRef Runner::HeldBy(const Machine &machine, const Named &named,
+                       TypeRef type) {
+  const auto &[frame, name] = named;
+  TermRef value = frame->registers.at(name);
+  // A variable has one, and a parameter is what was given.
+  auto pointee = frame->pointees.find(name);
+  if (pointee == frame->pointees.end() || !IsScalar(pointee->second)) {
+    return value;
+  }
+  auto variable = frame->variables.find(name);
+  bool is_in_memory = variable == frame->variables.end();
+  TermRef held =
+      terms_.Load(is_in_memory ? machine.memory : variable->second.content,
+                  is_in_memory ? value : terms_.Constant(kAddress, 0),
+                  static_cast<int>(SizeOf(pointee->second)) * kByte);
+  if (held->width != kByte || WidthOf(type) != 1) return held;
+  // A bool is a byte in memory. What C makes of any byte is right for it.
+  return terms_.Not(terms_.Equal(held, terms_.Constant(kByte, 0)));
 }
 
 absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
-    const Machine &machine, const Function &predicate, size_t first) {
+    const Machine &machine, const Function &predicate,
+    std::optional<size_t> given) {
   std::vector<TermRef> arguments;
   for (const Value &parameter :
-       std::span(predicate.parameters).subspan(first)) {
-    const auto &[frame, name] = NearestOf(machine, parameter.name);
-    auto found = frame->registers.find(name);
-    if (found == frame->registers.end()) {
+       std::span(predicate.parameters).subspan(given.value_or(0))) {
+    ASSIGN_OR_RETURN(Named named, NamedAt(machine, parameter.name, predicate));
+    const Function &function = *named.frame->function;
+    // It is not that of a caller then, which may have another value.
+    if (!named.frame->registers.contains(named.name)) {
       return InvalidArgumentErrorBuilder()
              << "no " << parameter.name << " for " << predicate.name << " at "
-             << Place(machine);
+             << Place(machine) << ": it has no value there that is read";
     }
-    TermRef value = found->second;
-    auto pointee = frame->pointees.find(name);
-    bool is_variable = pointee != frame->pointees.end() &&
-                       value->op == Op::kSymbol && value->name.starts_with('&');
-    if (is_variable && IsScalar(pointee->second)) {
-      auto variable = frame->variables.find(name);
-      value = terms_.Load(
-          variable == frame->variables.end() ? machine.memory
-                                             : variable->second.content,
-          variable == frame->variables.end() ? value
-                                             : terms_.Constant(kAddress, 0),
-          static_cast<int>(SizeOf(pointee->second)) * kByte);
+    // Nothing proves what is trusted, so it has to be of the right one.
+    if (std::string_view other = PerhapsToo(function, parameter.name);
+        given.has_value() && !other.empty()) {
+      return InvalidArgumentErrorBuilder()
+             << parameter.name << " for " << predicate.name << " at "
+             << Place(machine) << " may be each of " << named.name << " and "
+             << other << " in " << function.name;
     }
+    TermRef value = HeldBy(machine, named, Known(parameter.type));
     if (value->width != WidthOf(Known(parameter.type))) {
       return InvalidArgumentErrorBuilder()
              << parameter.name << " has another type in " << predicate.name;
@@ -3003,6 +3276,20 @@ absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
 absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
     const Function &function, const std::vector<TermRef> &arguments,
     const Function &predicate) {
+  // LLVM keeps no names of what is only declared.
+  if (absl::c_all_of(function.parameters, [](const Value &parameter) {
+        return parameter.name.empty();
+      })) {
+    bool fits =
+        absl::c_equal(arguments, predicate.parameters,
+                      [](TermRef value, const Value &parameter) {
+                        return value->width == WidthOf(Known(parameter.type));
+                      });
+    if (fits) return arguments;
+    return InvalidArgumentErrorBuilder()
+           << predicate.name << " takes other than what " << function.name
+           << " is given";
+  }
   std::vector<TermRef> given;
   for (const Value &parameter : predicate.parameters) {
     auto named = absl::c_find_if(function.parameters, [&](const Value &other) {
@@ -3190,17 +3477,56 @@ absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
 
 bool Runner::IsDoneHere(const Instruction &call) const {
   return IsIntrinsic(call.callee.name) ||
-         (HasProperties() && call.callee.name == kHasObject);
+         (HasProperties() &&
+          (call.callee.name == kHasObject || call.callee.name == kIsObject));
 }
 
 absl::Status Runner::DoHere(Machine &machine, Path &path,
                             const Instruction &call) {
-  if (call.callee.name != kHasObject) return Intrinsic(machine, path, call);
+  bool is_whole = call.callee.name == kIsObject;
+  if (!is_whole && call.callee.name != kHasObject) {
+    return Intrinsic(machine, path, call);
+  }
   std::vector<TermRef> given = EvaluateAll(machine, call.operands);
-  ASSIGN_OR_RETURN(TermRef has_object,
-                   HasObject(machine, path, given[0], given[1]));
-  machine.frames.back().registers.insert_or_assign(call.result, has_object);
+  TermRef is_there = terms_.Bool(false);
+  if (is_whole) {
+    is_there = IsObject(machine, given[0], given[1]);
+  } else {
+    ASSIGN_OR_RETURN(is_there, HasObject(machine, path, given[0], given[1]));
+  }
+  machine.frames.back().registers.insert_or_assign(call.result, is_there);
   return absl::OkStatus();
+}
+
+const Function *absl_nullable Runner::FollowedInto(
+    const Machine &machine, std::string_view name) const {
+  const Function *callee = program_.FindFunction(machine.version, name);
+  if (callee == nullptr || callee->blocks.empty()) return nullptr;
+  bool is_followed =
+      IsPredicate(machine) ||
+      program_.IsInlined(
+          name,
+          program_.OldName(machine.version, machine.frames[0].function->name));
+  return is_followed ? callee : nullptr;
+}
+
+std::optional<std::string> Runner::LeftForGood(const Machine &machine) const {
+  const Frame &frame = machine.frames.back();
+  // The next one is after the one that is being done.
+  constexpr size_t kSinceLast = 2;
+  if (frame.next < kSinceLast) return std::nullopt;
+  const Instruction &last =
+      frame.function->blocks[frame.block].instructions[frame.next - kSinceLast];
+  if (last.code != Code::kCall) return std::nullopt;
+  std::string name = program_.OldName(machine.version, last.callee.name);
+  if (FollowedInto(machine, name) != nullptr) return std::nullopt;
+  const Function *callee = program_.FindFunction(machine.version, name);
+  if (!absl::c_linear_search(last.attributes, "noreturn") &&
+      (callee == nullptr ||
+       !absl::c_linear_search(callee->attributes, "noreturn"))) {
+    return std::nullopt;
+  }
+  return callee == nullptr ? "a pointer" : name;
 }
 
 absl::Status Runner::Run(Machine machine, Path path, Next next) {
@@ -3219,12 +3545,13 @@ absl::Status Runner::Run(Machine machine, Path path, Next next) {
         oracle_.IsPlace(way.machine.version, *at.function, at.block)) {
       RETURN_IF_ERROR(Breaks(way.machine, way.path, "willreturn", 0));
       std::string place = Place(way.machine);
-      RETURN_IF_ERROR(
+      RETURN_IF_ERROR(oracle_.EndsWay(
           next(std::move(way.machine), std::move(way.path),
-               {.kind = Event::Kind::kPlace, .place = std::move(place)}));
+               {.kind = Event::Kind::kPlace, .place = std::move(place)})));
     } else {
-      RETURN_IF_ERROR(GoStraight(std::move(way.machine), std::move(way.path),
-                                 way.choices, next, waiting));
+      RETURN_IF_ERROR(oracle_.EndsWay(GoStraight(std::move(way.machine),
+                                                 std::move(way.path),
+                                                 way.choices, next, waiting)));
     }
   }
   return absl::OkStatus();
@@ -3262,8 +3589,7 @@ absl::Status Runner::Fork(Machine machine, Path path,
     ASSIGN_OR_RETURN(bool never, oracle_.Proves(path, terms_.Bool(false)));
     if (never) return absl::OkStatus();
   }
-  ASSIGN_OR_RETURN(auto ways,
-                   SetWays(machine, std::move(path), instruction));
+  ASSIGN_OR_RETURN(auto ways, SetWays(machine, std::move(path), instruction));
   if (ways.empty()) return absl::OkStatus();
   // Each way that waits keeps what is known on it, so many more would take more
   // memory than there is. Only a predicate, with its far more blocks, can come
@@ -3306,18 +3632,13 @@ absl::StatusOr<std::optional<Event>> Runner::CallOrReturn(
   }
   Event event = Call(machine, instruction);
   RETURN_IF_ERROR(CallsPointer(machine, path, event));
-  const Function *callee = CalledBy(machine, event);
   if (StandInOf(machine, event).has_value()) {
     RETURN_IF_ERROR(OfStandIn(machine, path, event));
     return event;
   }
   RETURN_IF_ERROR(IsRead(machine, event.callee));
-  if (callee != nullptr && !callee->blocks.empty() &&
-      (IsPredicate(machine) ||
-       program_.IsInlined(
-           event.callee,
-           program_.OldName(machine.version,
-                            machine.frames[0].function->name)))) {
+  if (const Function *callee = FollowedInto(machine, event.callee);
+      callee != nullptr) {
     RETURN_IF_ERROR(GoIn(machine, path, *callee, event, instruction));
     return std::nullopt;
   }
