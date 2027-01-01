@@ -148,6 +148,13 @@ struct Event {
   const Term *absl_nullable value = nullptr;  // of a return
 };
 
+// That a predicate asked whether `address` has a right.
+struct AskedRight {
+  std::string right = {};
+  TermRef address;
+  TermRef where;  // what holds on the way on which it asked
+};
+
 // What the machine asks of the proof.
 class Oracle {
  public:
@@ -251,6 +258,10 @@ class Runner {
   absl::Status Ask(const Machine &machine, Path path, const Function &predicate,
                    std::vector<TermRef> arguments, Answered next);
   // The same, with what `function` returns, which may be any number.
+  // The rights that `predicate` asks for, on any way through it.
+  absl::StatusOr<std::vector<AskedRight>> RightsAskedBy(
+      const Machine &machine, const Path &path, const Function &predicate,
+      std::vector<TermRef> arguments);
   absl::Status AskNumber(const Machine &machine, Path path,
                          const Function &function,
                          std::vector<TermRef> arguments, Answered next);
@@ -568,8 +579,8 @@ class Runner {
   absl::Status Intrinsic(Machine &machine, Path &path,
                          const Instruction &instruction);
   // What kHasRight gives: of the name at an address, and what has the right.
-  absl::StatusOr<TermRef> HasRight(const Machine &machine, TermRef name,
-                                   TermRef address);
+  absl::StatusOr<TermRef> HasRight(const Machine &machine, const Path &path,
+                                   TermRef name, TermRef address);
   // Does what an intrinsic does, or what a predicate may ask for (object.h).
   absl::Status DoHere(Machine &machine, Path &path, const Instruction &call);
   // That the function `name` may be given these.
@@ -630,6 +641,10 @@ class Runner {
       TermRef, std::pair<TermRef, std::optional<absl::btree_set<TermRef>>>>
       left_;
   absl::flat_hash_map<TermRef, bool> tells_of_object_;
+  // What RightsAskedBy() finds, where it has the facts of a way, and how many
+  // of them the way began with.
+  std::vector<AskedRight> asked_rights_;
+  size_t facts_before_asking_ = 0;
 };
 
 }  // namespace bedrock
