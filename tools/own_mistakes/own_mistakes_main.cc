@@ -22,6 +22,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/environment.h"
+#include "bedrock/status.h"
 #include "tools/own_mistakes/new_tests.h"
 #include "weakens/process_runner.h"
 
@@ -30,9 +31,17 @@ namespace {
 absl::StatusOr<int> Judge(const std::string &base,
                           std::vector<std::string> bazel) {
   auto environment = bedrock::ReadEnvironment();
-  const std::string &tree = environment["BUILD_WORKSPACE_DIRECTORY"];
+  // Copies: looking up a name that is not there adds it, which may move the
+  // others.
+  std::string tree = environment["BUILD_WORKSPACE_DIRECTORY"];
+  std::string path = environment["PATH"];
+  // With none, every file of the range would be gone, and no case new.
+  if (tree.empty()) {
+    return bedrock::FailedPreconditionErrorBuilder()
+           << "BUILD_WORKSPACE_DIRECTORY is not set: start it with `bazel run`";
+  }
   if (bazel.empty()) bazel = {"bazel"};
-  groundrules::ProcessRunner runner(environment["PATH"], tree);
+  groundrules::ProcessRunner runner(path, tree);
   std::vector<std::string> unjudged;
   ASSIGN_OR_RETURN(std::vector<bedrock::Unproven> unproven,
                    bedrock::FindUnproven(

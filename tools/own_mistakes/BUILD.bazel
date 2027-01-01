@@ -120,6 +120,7 @@ cc_binary(
     deps = [
         ":new_tests",
         "//bedrock:environment",
+        "//bedrock:status",
         "//weakens:process_runner",
         "@absl//absl/base:nullability",
         "@absl//absl/flags:flag",
