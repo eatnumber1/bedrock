@@ -714,13 +714,14 @@ A test that waits for what the mistake takes away hangs, and a hang is a catch
 only if the line says so, with `; hangs` before the kind, and if the mistake is
 what hangs it. So the program first runs the named case alone without the
 mistake, twice, where it must pass, and then alone with the mistake, twice,
-where the guard of the clock must stop it both times. It says "caught by a
-hang". All other cases then run with the mistake and without the named one, and
-are judged as ever: one of them that hangs may catch the mistake too. Another
-test that has the named case, such as the same program on another kernel, runs
-without it too, and the report names that test. Each such line costs the whole
-guard, two minutes and more. A test that fails at once is better, if it can be
-written.
+where the guard of the clock must stop it both times. If another test has the
+case too, such as the same program on another kernel, that one may show all of
+this instead, and the report names it. The report says "caught by a hang". All
+other cases then run with the mistake and without the named one, and are judged
+as ever: one of them that hangs may catch the mistake too. Each test that has
+the named case runs without it, and the report names those. Each such line costs
+the whole guard, two minutes and more. A test that fails at once is better, if
+it can be written.
 
 Another project runs `@bedrock//tools/own_mistakes` the same way, with its own
 Bazel at the end if it has one: `-- tools/bazel`.

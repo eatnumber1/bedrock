@@ -1932,7 +1932,7 @@ class Range {
                << "a Catches line names a mistake in " << mistake.file
                << ", which " << trial.target << " does not test";
       }
-      Names also_with;
+      Holders holders;
       if (mistake.hangs) {
         ASSIGN_OR_RETURN(bool passes, PassesAlone(trial.target, mistake.test));
         if (!passes) {
@@ -1941,13 +1941,13 @@ class Range {
                             "a mistake"));
           continue;
         }
-        ASSIGN_OR_RETURN(also_with, ThoseWith(mistake.test, trial.others));
+        ASSIGN_OR_RETURN(holders, HoldersOf(mistake.test, trial.others));
       }
       std::string path = InTree(mistake.file);
       ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
       ASSIGN_OR_RETURN(std::string with, WithNamedMistake(text, mistake));
       RETURN_IF_ERROR(WriteStringToFile(path, with));
-      absl::Status tried = TryPlanted(trial, mistake, also_with, *each);
+      absl::Status tried = TryPlanted(trial, mistake, holders, *each);
       tried.Update(WriteStringToFile(path, text));
       RETURN_IF_ERROR(tried);
     }
@@ -1976,6 +1976,17 @@ class Range {
     });
   }
 
+  // The first of `targets` in which a guard of the clock stops `test`, alone
+  // and in both runs.
+  absl::StatusOr<std::optional<std::string>> WhereItHangs(
+      const std::vector<std::string> &targets, const std::string &test) {
+    for (const std::string &target : targets) {
+      ASSIGN_OR_RETURN(bool hangs, HangsAlone(target, test));
+      if (hangs) return target;
+    }
+    return std::nullopt;
+  }
+
   // Whether a guard of the clock stops `test`, alone and in both runs.
   absl::StatusOr<bool> HangsAlone(const std::string &target,
                                   const std::string &test) {
@@ -1986,19 +1997,29 @@ class Range {
     });
   }
 
-  // Those of `targets` that have the case `test`, or that left no log which
-  // would say so, with no mistake planted.
-  absl::StatusOr<Names> ThoseWith(const std::string &test,
-                                  const Names &targets) {
+  // The other tests of a trial that have a case.
+  struct Holders {
+    Names all;  // or that left no log, which would say so
+    // Those in which it passes alone, in both runs.
+    std::vector<std::string> passing;
+  };
+
+  // Those of `targets` that have the case `test`, with no mistake planted.
+  absl::StatusOr<Holders> HoldersOf(const std::string &test,
+                                    const Names &targets) {
     ASSIGN_OR_RETURN(Runs runs, RunAlone(targets, test));
-    Names with;
+    Holders holders;
     for (const std::string &target : targets) {
       if (runs.cases_of[target].contains(test) ||
           runs.lost.contains({target, 1}) || runs.lost.contains({target, 2})) {
-        with.insert(target);
+        holders.all.insert(target);
       }
     }
-    return with;
+    for (const std::string &target : holders.all) {
+      ASSIGN_OR_RETURN(bool passes, PassesAlone(target, test));
+      if (passes) holders.passing.push_back(target);
+    }
+    return holders;
   }
 
   // Runs all tests of `trial` with the mistake that is planted now. Not the
@@ -2013,25 +2034,42 @@ class Range {
     return Run(users, {}, Kind::kTests, filter);
   }
 
-  // `also_with` are the other tests that have its case, if that hangs.
+  // Whether the case of `mistake`, which is planted now, hangs in the test of
+  // `trial` or in one of `holders`, and says so.
+  absl::StatusOr<bool> IsCaughtByAHang(const Trial &trial,
+                                       const NamedMistake &mistake,
+                                       const Holders &holders) {
+    const std::string &test = mistake.test;
+    // One kernel alone may have what the case is about.
+    std::vector<std::string> targets = holders.passing;
+    targets.insert(targets.begin(), trial.target);
+    ASSIGN_OR_RETURN(std::optional<std::string> where,
+                     WhereItHangs(targets, test));
+    if (!where) {
+      say_(absl::StrCat(test, " does not hang, alone and in both runs, with ",
+                        "the mistake that its Catches line names in ",
+                        mistake.file));
+      return false;
+    }
+    std::string elsewhere =
+        *where == trial.target ? "" : absl::StrCat(", in ", *where);
+    say_(absl::StrCat("caught by a hang: the mistake that the Catches line ",
+                      "of ", test, " names in ", mistake.file, elsewhere));
+    if (!holders.all.empty()) {
+      say_(absl::StrCat("with that mistake, ", test, " is left out of these ",
+                        "too, which have it or left no log: ",
+                        absl::StrJoin(holders.all, ", ")));
+    }
+    return true;
+  }
+
+  // `holders` have its case too, if that hangs.
   absl::Status TryPlanted(const Trial &trial, const NamedMistake &mistake,
-                          const Names &also_with, Pending &pending) {
+                          const Holders &holders, Pending &pending) {
     const std::string &test = pending.found.test;
     if (mistake.hangs) {
-      ASSIGN_OR_RETURN(bool hangs, HangsAlone(trial.target, test));
-      if (!hangs) {
-        say_(absl::StrCat(test, " does not hang, alone and in both runs, with ",
-                          "the mistake that its Catches line names in ",
-                          mistake.file));
-        return absl::OkStatus();
-      }
-      say_(absl::StrCat("caught by a hang: the mistake that the Catches line ",
-                        "of ", test, " names in ", mistake.file));
-      if (!also_with.empty()) {
-        say_(absl::StrCat("with that mistake, ", test, " is left out of these ",
-                          "too, which have it or left no log: ",
-                          absl::StrJoin(also_with, ", ")));
-      }
+      ASSIGN_OR_RETURN(bool caught, IsCaughtByAHang(trial, mistake, holders));
+      if (!caught) return absl::OkStatus();
     }
     // Both have the mistake.
     ASSIGN_OR_RETURN(Runs runs, RunWithNamed(trial, mistake));
