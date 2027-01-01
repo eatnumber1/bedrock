@@ -35,6 +35,21 @@ inline constexpr std::string_view kUndefined = "?undefined";
 // The same, if it is only so on some ways, or of a part.
 inline constexpr std::string_view kPerhapsUndefined = "?perhaps undefined";
 
+// What a function of a `stand_in` line is made of, by the names that crux has
+// for the same (bedrock/proof/crucible.h). Whatever calls one:
+// - kAssume: no way goes on where its first argument is 0.
+// - kAssert: that is proven not to be 0.
+// - kAnyBytes: the memory at the first argument has any bytes, as many as the
+//   second says. If some of the variable there was unset, they may be, too.
+// - kAnyByte, kAnyNumber: returns any.
+// What is any may be an address that is in the memory, or that the stand-in was
+// given, and of no other variable.
+inline constexpr std::string_view kAssume = "crucible_assume";
+inline constexpr std::string_view kAssert = "crucible_assert";
+inline constexpr std::string_view kAnyBytes = "crucible_havoc_memory";
+inline constexpr std::string_view kAnyByte = "crucible_int8_t";
+inline constexpr std::string_view kAnyNumber = "crucible_int64_t";
+
 // Whether a value depends on what nothing has set.
 enum class Unset : uint8_t { kNo, kPerhaps, kYes };
 Unset FindUnset(Terms &terms, TermRef term);
@@ -204,6 +219,10 @@ class Runner {
   // property is given.
   bool IsClosed(TermRef term) const;
   bool HasProperties() const;
+  // Which frame is that of the stand-in, if `event` is a call that only one may
+  // make.
+  std::optional<size_t> StandInOf(const Machine &machine,
+                                  const Event &event) const;
 
   // Drops the registers of a frame that waits for a call which it does not read
   // after it. So the same ones are there on each way to a place.
@@ -295,6 +314,13 @@ class Runner {
                           TermRef address);
   // That a function that is called could be read.
   absl::Status IsRead(const Machine &machine, const std::string &callee) const;
+  // The function that is called, if the call is not through a pointer.
+  const Function *absl_nullable CalledBy(const Machine &machine,
+                                         const Event &event) const;
+  // That what `event`, of a stand-in, is given was set, and that what it writes
+  // is there.
+  absl::Status OfStandIn(const Machine &machine, Path &path,
+                         const Event &event);
   // That `values` were set, where `what` needs them.
   absl::Status AreSet(const Machine &machine, Path &path, std::string_view what,
                       std::span<const TermRef> values);

@@ -223,6 +223,12 @@ TEST(CutTest, HasWhatTheLinesAboutItName) {
   EXPECT_THAT(cut.program, Not(HasSubstr("@Fine(")));
   EXPECT_EQ(cut.spec,
             "true Claim\nnever deep\nnever gone\nholds callee Any entry\n");
+  // Another claim comes to a stand-in that this one does not.
+  ASSERT_OK_AND_ASSIGN(
+      cut, CutOf(Program(),
+                 "true Claim\ntrue Other\nstand_in callee\nstand_in Other\n",
+                 "Claim"));
+  EXPECT_EQ(cut.spec, "true Claim\nstand_in callee\n");
   ASSERT_OK_AND_ASSIGN(
       Cut named, CutOf(kNamed,
                        "true a::Claim\ntrue a::Other\n"
@@ -268,6 +274,9 @@ TEST(CutTest, RefusesWhatItWouldLose) {
            Refused{.program = Program(),
                    .spec = "true Claim\ntrusted Other\n",
                    .why = "no proof comes to Other"},
+           Refused{.program = Program(),
+                   .spec = "true Claim\nstand_in Other\n",
+                   .why = "no proof comes to the stand-in Other"},
            Refused{.program = Program(),
                    .spec = fine,
                    .why = "no `true` line has Missing",

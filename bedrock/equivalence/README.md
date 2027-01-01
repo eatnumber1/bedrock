@@ -99,6 +99,25 @@ holds largest so_far for.cond
   parameters `P`. Without a `P` it changes nothing. Where such an address is not
   proven to be in one variable, all of the memory may have changed.
 - What a `trusted` function has to be given is a `requires` line, and is proven.
+- `stand_in G` is of a function `G` of the program that is there in place of
+  another, `F`. `G` may call what crux has for a program of its own
+  (`bedrock/proof/crucible.h`), and so say what `F` needs, changes and returns:
+  - `crucible_assert(B)`: each caller is proven to have it so.
+  - `crucible_havoc_memory(P, N)`: these bytes may be any then. Of a variable,
+    it is proven that they are in it. If some of it was unset, they may still
+    be.
+  - `crucible_int64_t()` and `crucible_int8_t()`: any number. Like the bytes, it
+    may be the address of a variable only if `G` was given that, or it was in
+    the memory.
+  - `crucible_assume(B)`: no way goes on where it is not so. So one that says
+    too much proves all that is after it. It is a failure if it can't be so on
+    any way that comes there, and nothing finds one that leaves out a part of
+    what `F` does.
+
+  That `F` does no more than `G` is `assumed`. The proof of `F` has to show it,
+  for the caller to know anything: with any arguments and memory for which `G`
+  asserts nothing false, `F` has nothing undefined, changes no other byte, frees
+  nothing, leaves unset nothing that `G` sets, and returns what `G` may.
 - What is undefined is a failure: an overflow, a division by zero, a use past
   the end of a variable or after it has ended, a way, an address or a result
   that depends on what nothing set, and so on.
@@ -151,7 +170,7 @@ its C++ name:
 | `product` | a signed product of 64 bits |
 | `atomic` | an atomic operation is a plain one |
 | `other` | anything else, such as of a number of floating point |
-| `trusted`, `keeps_none`, `changes_only` | the line of the specification about it |
+| `trusted`, `keeps_none`, `changes_only`, `stand_in` | the line of the specification about it |
 | `field` | the limits of a `field` line, of a member and not a function |
 
 The `todo` file of a `property_test` has these lines, and the test fails unless
@@ -257,6 +276,7 @@ Other names in a comparison are looked up in the old program first.
 | `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it. A call that is proven to be on no way is none |
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
 | `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
+| `stand_in G` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
 
 A predicate is a C function, linked with the old version, that returns whether

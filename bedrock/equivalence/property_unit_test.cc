@@ -1439,6 +1439,9 @@ TEST_P(JudgedTest, AFailureSaysWhetherTheSolverHadAnAnswer) {
       "define i1 @is_small(i64 %a) {\nentry:\n"
       "  %small = icmp ult i64 %a, 3\n  ret i1 %small\n}\n"
       "define i1 @never(i64 %a) {\nentry:\n  ret i1 false\n}\n"
+      "declare void @crucible_assume(i8, ptr, i32)\n"
+      "define void @says_no() {\nentry:\n"
+      "  call void @crucible_assume(i8 0, ptr null, i32 0)\n  ret void\n}\n"
       "define i1 @f(i64 %a) {\nentry:\n",
       GetParam().body, "}\n");
   ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec(GetParam().spec));
@@ -1476,7 +1479,13 @@ INSTANTIATE_TEST_SUITE_P(
                            "  br i1 %c, label %calls, label %end\ncalls:\n"
                            "  call void @takes(i64 %a)\n  br label %end\n"
                            "end:\n  ret i1 true\n",
-                           "what is trusted of takes can't all be true"}));
+                           "what is trusted of takes can't all be true"},
+                    Judged{"true f\nstand_in says_no",
+                           "  %c = icmp ult i64 %a, 3\n"
+                           "  br i1 %c, label %calls, label %end\ncalls:\n"
+                           "  call void @says_no()\n  br label %end\n"
+                           "end:\n  ret i1 true\n",
+                           "what is promised can't be true"}));
 
 // Has no answer to what is of `%b`, too, and breaks after `left` questions.
 class DistractedSolver : public Solver {
@@ -1874,6 +1883,242 @@ TEST(PropertyTest, WhatACallKeepsNoAddressOfIsNotFoundInTheMemory) {
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
 }
 
+// A claim about a call of a stand-in: the body of each.
+struct StandsIn {
+  std::string_view name;
+  std::string_view stand_in;      // of (ptr %p, i64 %n), returns an i64
+  std::string_view claim;         // of (i64 %n), with two numbers at %v
+  std::string_view failure = {};  // none if it is proven
+  std::string_view spec = "true f\nstand_in g";
+};
+
+std::string TextOf(const StandsIn &given) {
+  return absl::StrCat(
+      "declare void @crucible_assume(i8, ptr, i32)\n"
+      "declare void @crucible_assert(i8, ptr, i32)\n"
+      "declare void @crucible_havoc_memory(ptr, i64)\n"
+      "declare i8 @crucible_int8_t(ptr)\n"
+      "declare i64 @crucible_int64_t(ptr)\n"
+      "define i64 @g(ptr %p, i64 %n) {\nentry:\n",
+      given.stand_in,
+      "}\ndefine i1 @f(i64 %n) {\nentry:\n"
+      "  %v = alloca [2 x i64], align 8\n"
+      "  %second = getelementptr i64, ptr %v, i64 1\n"
+      "  store i64 1, ptr %v, align 8\n"
+      "  store i64 1, ptr %second, align 8\n",
+      given.claim, "}\n");
+}
+
+class StandInTest : public testing::TestWithParam<StandsIn> {};
+
+// No proof: as for TrustedTest.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(StandInTest, MayBeAllThatItSaysAndNoMore) {
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       ProveText(TextOf(GetParam()), GetParam().spec));
+  if (GetParam().failure.empty()) {
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure));
+  }
+}
+
+// Any number that is less than %n.
+constexpr std::string_view kAnyLess =
+    "  %any = call i64 @crucible_int64_t(ptr null)\n"
+    "  %less = icmp ult i64 %any, %n\n  %says = zext i1 %less to i8\n"
+    "  call void @crucible_assume(i8 %says, ptr null, i32 0)\n"
+    "  ret i64 %any\n";
+// The address that it is given.
+constexpr std::string_view kItself =
+    "  %any = call i64 @crucible_int64_t(ptr null)\n"
+    "  %at = ptrtoint ptr %p to i64\n"
+    "  %same = icmp eq i64 %any, %at\n  %says = zext i1 %same to i8\n"
+    "  call void @crucible_assume(i8 %says, ptr null, i32 0)\n"
+    "  ret i64 %any\n";
+// Any bytes, as many as %n.
+constexpr std::string_view kAnyBytesThere =
+    "  call void @crucible_havoc_memory(ptr %p, i64 %n)\n  ret i64 0\n";
+// Needs %n to be 8.
+constexpr std::string_view kNeedsEight =
+    "  %eight = icmp eq i64 %n, 8\n  %says = zext i1 %eight to i8\n"
+    "  call void @crucible_assert(i8 %says, ptr null, i32 0)\n  ret i64 0\n";
+constexpr std::string_view kSaysNo =
+    "  call void @crucible_assume(i8 0, ptr null, i32 0)\n  ret i64 0\n";
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, StandInTest,
+    testing::Values(
+        StandsIn{"WhatIsPromised", kAnyLess,
+                 "  %r = call i64 @g(ptr %v, i64 7)\n"
+                 "  %c = icmp ult i64 %r, 7\n  ret i1 %c\n"},
+        StandsIn{"NoMoreThanIsPromised", kAnyLess,
+                 "  %r = call i64 @g(ptr %v, i64 7)\n"
+                 "  %c = icmp ult i64 %r, 6\n  ret i1 %c\n",
+                 "the results differ"},
+        StandsIn{"AnotherEachTime", kAnyLess,
+                 "  %r = call i64 @g(ptr %v, i64 7)\n"
+                 "  %s = call i64 @g(ptr %v, i64 7)\n"
+                 "  %c = icmp eq i64 %r, %s\n  ret i1 %c\n",
+                 "the results differ"},
+        // No number is less than 0.
+        StandsIn{"WhatCantBe", kAnyLess,
+                 "  %r = call i64 @g(ptr %v, i64 0)\n  ret i1 false\n",
+                 "what is promised can't be true"},
+        StandsIn{"WhatIsNever", kSaysNo,
+                 "  %r = call i64 @g(ptr %v, i64 0)\n  ret i1 false\n",
+                 "what is promised can't be true"},
+        // The second way to the call is one that nothing comes.
+        StandsIn{"WhatCantBeOnOneOfTwoWays", kSaysNo,
+                 "  %square = mul i64 %n, %n\n  %low = and i64 %square, 3\n"
+                 "  %never = icmp eq i64 %low, 2\n"
+                 "  br i1 %never, label %one, label %other\n"
+                 "one:\n  br label %calls\nother:\n  br label %calls\n"
+                 "calls:\n  %k = phi i64 [ 1, %one ], [ 2, %other ]\n"
+                 "  %r = call i64 @g(ptr %v, i64 %k)\n  ret i1 true\n",
+                 "what is promised can't be true"},
+        // Less than 0 on one way, and less than 2 on the other.
+        StandsIn{"WhatCanBeOnOneOfTwoWays", kAnyLess,
+                 "  %odd = trunc i64 %n to i1\n"
+                 "  br i1 %odd, label %one, label %other\n"
+                 "one:\n  br label %calls\nother:\n  br label %calls\n"
+                 "calls:\n  %k = phi i64 [ 2, %one ], [ 0, %other ]\n"
+                 "  %r = call i64 @g(ptr %v, i64 %k)\n  ret i1 true\n"},
+        StandsIn{"WhatCanBeOnTheOtherWay", kAnyLess,
+                 "  %odd = trunc i64 %n to i1\n"
+                 "  br i1 %odd, label %one, label %other\n"
+                 "one:\n  br label %calls\nother:\n  br label %calls\n"
+                 "calls:\n  %k = phi i64 [ 0, %one ], [ 2, %other ]\n"
+                 "  %r = call i64 @g(ptr %v, i64 %k)\n  ret i1 true\n"},
+        StandsIn{"WhatCantBeWhereNothingComes", kSaysNo,
+                 "  %square = mul i64 %n, %n\n  %low = and i64 %square, 3\n"
+                 "  %never = icmp eq i64 %low, 2\n"
+                 "  br i1 %never, label %calls, label %end\ncalls:\n"
+                 "  %r = call i64 @g(ptr %v, i64 0)\n  ret i1 false\n"
+                 "end:\n  ret i1 true\n"},
+        StandsIn{"AnyByte",
+                 "  %any = call i8 @crucible_int8_t(ptr null)\n"
+                 "  %wide = zext i8 %any to i64\n  ret i64 %wide\n",
+                 "  %r = call i64 @g(ptr %v, i64 0)\n"
+                 "  %c = icmp ult i64 %r, 255\n  ret i1 %c\n",
+                 "the results differ"},
+        StandsIn{"WhatItWasGiven", kItself,
+                 "  %r = call i64 @g(ptr %v, i64 0)\n"
+                 "  %at = ptrtoint ptr %v to i64\n"
+                 "  %c = icmp eq i64 %r, %at\n  ret i1 %c\n"},
+        // That can be, or this would be proven.
+        StandsIn{"NothingFromWhatItWasGiven", kItself,
+                 "  %r = call i64 @g(ptr %v, i64 0)\n  ret i1 false\n",
+                 "the results differ"},
+        StandsIn{"AnAddressOfAGlobal",
+                 "  %any = call i64 @crucible_int64_t(ptr null)\n"
+                 "  %same = icmp eq i64 %any, ptrtoint (ptr @g to i64)\n"
+                 "  %says = zext i1 %same to i8\n"
+                 "  call void @crucible_assume(i8 %says, ptr null, i32 0)\n"
+                 "  ret i64 %any\n",
+                 "  %r = call i64 @g(ptr %v, i64 0)\n  ret i1 false\n",
+                 "the results differ"},
+        StandsIn{"TheEndOfWhatItWasGiven",
+                 "  %any = call i64 @crucible_int64_t(ptr null)\n"
+                 "  %at = ptrtoint ptr %p to i64\n"
+                 "  %end = add i64 %at, 16\n"
+                 "  %same = icmp eq i64 %any, %end\n"
+                 "  %says = zext i1 %same to i8\n"
+                 "  call void @crucible_assume(i8 %says, ptr null, i32 0)\n"
+                 "  ret i64 %any\n",
+                 "  %r = call i64 @g(ptr %v, i64 0)\n  ret i1 false\n",
+                 "the results differ"},
+        StandsIn{"NoVariableThatItCantKnow",
+                 "  %any = call i64 @crucible_int64_t(ptr null)\n"
+                 "  ret i64 %any\n",
+                 "  %r = call i64 @g(ptr null, i64 0)\n"
+                 "  %to = inttoptr i64 %r to ptr\n"
+                 "  store i64 5, ptr %to, align 8\n"
+                 "  %a = load i64, ptr %v, align 8\n"
+                 "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n"},
+        // After its loop it is not known what it was given, so that may be it.
+        StandsIn{"AnyNumberAfterALoop",
+                 "  br label %again\nagain:\n"
+                 "  %i = phi i64 [ 0, %entry ], [ %j, %again ]\n"
+                 "  %j = add i64 %i, 1\n  %more = icmp ult i64 %j, %n\n"
+                 "  br i1 %more, label %again, label %done\ndone:\n"
+                 "  %any = call i64 @crucible_int64_t(ptr null)\n"
+                 "  ret i64 %any\n",
+                 "  %r = call i64 @g(ptr %v, i64 %n)\n"
+                 "  %at = ptrtoint ptr %v to i64\n"
+                 "  %c = icmp ne i64 %r, %at\n  ret i1 %c\n",
+                 "the results differ"},
+        // That is no call of crux's, and its arguments are not there to read.
+        StandsIn{"ACallWithoutArguments",
+                 "  call void @crucible_assume()\n  ret i64 0\n",
+                 "  %r = call i64 @g(ptr %v, i64 0)\n  ret i1 true\n"},
+        StandsIn{"WhatItWritesToNoVariable", kAnyBytesThere,
+                 "  %to = inttoptr i64 %n to ptr\n"
+                 "  %was = load i64, ptr %to, align 8\n"
+                 "  %r = call i64 @g(ptr %to, i64 8)\n"
+                 "  %a = load i64, ptr %to, align 8\n"
+                 "  %c = icmp eq i64 %a, %was\n  ret i1 %c\n",
+                 "the results differ"},
+        StandsIn{"WhatItWrites", kAnyBytesThere,
+                 "  %r = call i64 @g(ptr %v, i64 8)\n"
+                 "  %a = load i64, ptr %v, align 8\n"
+                 "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n",
+                 "the results differ"},
+        StandsIn{"WhatIsBesideThat", kAnyBytesThere,
+                 "  %r = call i64 @g(ptr %v, i64 8)\n"
+                 "  %a = load i64, ptr %second, align 8\n"
+                 "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n"},
+        StandsIn{"MoreThanIsThere", kAnyBytesThere,
+                 "  %r = call i64 @g(ptr %v, i64 17)\n  ret i1 true\n",
+                 "may be undefined: a write in &0:v"},
+        StandsIn{"WhatItRequires", kNeedsEight,
+                 "  %r = call i64 @g(ptr %v, i64 8)\n  ret i1 true\n"},
+        StandsIn{"OtherThanItRequires", kNeedsEight,
+                 "  %r = call i64 @g(ptr %v, i64 %n)\n  ret i1 true\n",
+                 "a function is not called as it requires"},
+        StandsIn{"OfWhatNothingSet",
+                 "  %unset = alloca i8, align 1\n"
+                 "  %says = load i8, ptr %unset, align 1\n"
+                 "  call void @crucible_assume(i8 %says, ptr null, i32 0)\n"
+                 "  ret i64 0\n",
+                 "  %r = call i64 @g(ptr %v, i64 8)\n  ret i1 true\n",
+                 "what a stand-in says that depends on what nothing set"},
+        // Elsewhere that would be to trust what no line says.
+        StandsIn{"OutsideOfAStandIn", kAnyLess,
+                 "  %r = call i64 @g(ptr %v, i64 7)\n"
+                 "  %c = icmp ult i64 %r, 7\n  ret i1 %c\n",
+                 "the results differ", "true f"}),
+    [](const auto &each) { return std::string(each.param.name); });
+
+// The real one may have left any of them as it was.
+TEST(PropertyTest, WhatAStandInWritesMayBeUnsetWhereItWas) {
+  auto claim = [](std::string_view address) {
+    return absl::StrCat(
+        "  %unset = alloca i64, align 8\n"
+        "  %r = call i64 @g(ptr ",
+        address, ", i64 8)\n  %a = load i64, ptr ", address,
+        ", align 8\n  %c = icmp eq i64 %a, 1\n"
+        "  br i1 %c, label %one, label %end\none:\n  br label %end\n"
+        "end:\n  ret i1 true\n");
+  };
+  std::string was_unset = claim("%unset");
+  std::string was_set = claim("%v");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(
+          TextOf({.name = {}, .stand_in = kAnyBytesThere, .claim = was_unset}),
+          "true f\nstand_in g"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  EXPECT_THAT(report.pairs,
+              testing::ElementsAre("stand_in g", "unset_or_null f"));
+  ASSERT_OK_AND_ASSIGN(
+      report,
+      ProveText(
+          TextOf({.name = {}, .stand_in = kAnyBytesThere, .claim = was_set}),
+          "true f\nstand_in g"));
+  EXPECT_THAT(report.pairs, testing::ElementsAre("stand_in g"));
+}
+
 // What `@f` gives `@change`, and what is said of that.
 struct Changes {
   std::string_view spec;   // more of it
@@ -2013,9 +2258,21 @@ TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
       "yes:\n  ret i1 true\n"
       "no:\n  ret i1 false\n}\n";
   std::string counts = CountsBy(kByOne);
+  std::string stands_in =
+      TextOf({.name = {},
+              .stand_in = kAnyLess,
+              .claim = "  %r = call i64 @g(ptr %v, i64 7)\n  ret i1 true\n"});
+  std::string says_no =
+      TextOf({.name = {},
+              .stand_in = kSaysNo,
+              .claim = "  %r = call i64 @g(ptr %v, i64 7)\n  ret i1 true\n"});
+  std::string needs =
+      TextOf({.name = {},
+              .stand_in = kNeedsEight,
+              .claim = "  %r = call i64 @g(ptr %v, i64 %n)\n  ret i1 true\n"});
   for (const std::string &program :
        {Program("  %b = add nsw i64 %a, 9\n"), CopiesAString(), may_be_false,
-        std::string(kTrusts), leaves_most, counts}) {
+        std::string(kTrusts), leaves_most, counts, stands_in, says_no, needs}) {
     std::string_view lines = "true f\nrequires f few";
     if (program == kTrusts) {
       lines = "true f\ntrue comes_to_none\ntrusted odd more never";
@@ -2024,6 +2281,7 @@ TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
       lines = "true f\ntrusted change\nchanges_only change 0";
     }
     if (program == counts) lines = "true f\nends f left loop";
+    if (absl::StrContains(program, "crucible_")) lines = "true f\nstand_in g";
     ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec(lines));
     absl::Status status = absl::InternalError("not run");
     for (int left = 0; !status.ok(); ++left) {
@@ -2071,6 +2329,11 @@ INSTANTIATE_TEST_SUITE_P(
               "changes has no parameter 1", kTrusts},
         Wrong{"true f\ntrusted changes", "no proof comes to changes", kTrusts},
         Wrong{"true f\nnever nothing", "no function nothing", kTrusts},
+        Wrong{"true f\ntrusted odd\nstand_in nothing",
+              "no proof comes to the stand-in nothing", kTrusts},
+        Wrong{"true f\nstand_in g", "no proof comes to the stand-in g",
+              "declare void @g()\ndefine i1 @f() {\nentry:\n"
+              "  call void @g()\n  ret i1 true\n}\n"},
         Wrong{"true f\ntrusted odd is_few", "is_few takes other than what odd",
               "define i64 @odd() {\nentry:\n  what\n}\n"
               "define i1 @is_few(i32 %n) {\nentry:\n  ret i1 true\n}\n"
@@ -2203,6 +2466,12 @@ INSTANTIATE_TEST_SUITE_P(
                "  call void @g(ptr %v)\n  ret i1 true\n}\n",
                {"changes_only g", "keeps_none g", "trusted g"},
                "trusted g\nkeeps_none g\nchanges_only g"},
+        Paired{"StandIn",
+               "define void @g() {\nentry:\n  ret void\n}\n"
+               "define i1 @f() {\nentry:\n"
+               "  call void @g()\n  ret i1 true\n}\n",
+               {"stand_in g"},
+               "stand_in g"},
         Paired{"LimitsOfAMember",
                "%struct.s = type { i32 }\n"
                "define i1 @f(ptr %p) {\nentry:\n  ret i1 true\n}\n",

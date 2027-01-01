@@ -463,6 +463,20 @@ class FunctionCheck : public Oracle {
                                                       const Event &event,
                                                       Machine &before,
                                                       Machine &now);
+  // Goes on after a call that only `stand_in` may make.
+  absl::Status GoOnInStandIn(const Frame &stand_in, const Event &event,
+                             Machine before, Machine now, Path path);
+  // The same after one that says something, and after one that gives anything.
+  absl::Status GoOnAsSaid(const Event &event, Machine before, Machine now,
+                          Path path);
+  absl::Status GoOnWithAny(const Frame &stand_in, const Event &event,
+                           Machine before, Machine now, Path path);
+  // The same where what is promised `holds`.
+  absl::Status GoOnAsPromised(TermRef holds, Machine before, Machine now,
+                              Path path);
+  // That something can be as promised wherever a stand-in says so, or all after
+  // it would be proven of nothing.
+  void CheckPromisesCanBe();
   absl::Status CallBoth(Machine before, const Event &old_event, Machine now,
                         Path path, const Event &event);
   // Whether both call the same, where the rest of the two calls `is_alike` or
@@ -631,6 +645,9 @@ class FunctionCheck : public Oracle {
   std::optional<Machine> begun_;
   absl::flat_hash_map<TermRef, Root> field_roots_;  // by the new memory
   absl::btree_set<std::string> called_;
+  // By the place where a stand-in says what is promised: kFails once something
+  // can be so there.
+  absl::btree_map<std::string, Answer> never_as_promised_;
   absl::flat_hash_map<const Function *absl_nonnull, std::vector<size_t>> order_;
   absl::flat_hash_map<TermRef, std::vector<TermRef>> one_of_;
   // The loads of PastStores so far, where these facts hold.
@@ -1445,9 +1462,11 @@ absl::Status FunctionCheck::Run() {
     came_from_.clear();
     begun_.reset();
     called_.clear();
+    never_as_promised_.clear();
     RETURN_IF_ERROR(RunOnce());
   } while (restart_);
   CheckTurnsAreWhole();
+  CheckPromisesCanBe();
   report_.places = static_cast<int>(places_.size()) + 1;
   return absl::OkStatus();
 }
@@ -2554,11 +2573,113 @@ absl::StatusOr<bool> FunctionCheck::IsSameCallee(
   return false;
 }
 
+absl::Status FunctionCheck::GoOnInStandIn(const Frame &stand_in,
+                                          const Event &event, Machine before,
+                                          Machine now, Path path) {
+  if (event.callee == kAssume || event.callee == kAssert) {
+    return GoOnAsSaid(event, std::move(before), std::move(now),
+                      std::move(path));
+  }
+  return GoOnWithAny(stand_in, event, std::move(before), std::move(now),
+                     std::move(path));
+}
+
+absl::Status FunctionCheck::GoOnAsSaid(const Event &event, Machine before,
+                                       Machine now, Path path) {
+  TermRef said = event.arguments[0];
+  TermRef holds =
+      terms_.Not(terms_.Equal(said, terms_.Constant(said->width, 0)));
+  if (event.callee == kAssume) {
+    return GoOnAsPromised(holds, std::move(before), std::move(now),
+                          std::move(path));
+  }
+  ASSIGN_OR_RETURN(Answer answer, AnswerTo(path, holds));
+  if (answer != Answer::kHolds) {
+    FailUnproven(Runner::Place(before),
+                 "a function is not called as it requires", answer);
+    return absl::OkStatus();
+  }
+  return Both(std::move(before), std::move(now), std::move(path));
+}
+
+absl::Status FunctionCheck::GoOnWithAny(const Frame &stand_in,
+                                        const Event &event, Machine before,
+                                        Machine now, Path path) {
+  // What it was given, unless some of that is no longer known.
+  std::vector<TermRef> given = {before.memory};
+  for (const Value &parameter : stand_in.function->parameters) {
+    auto found = stand_in.registers.find(parameter.name);
+    if (found != stand_in.registers.end()) given.push_back(found->second);
+  }
+  bool has_all = given.size() == stand_in.function->parameters.size() + 1;
+  auto knows_what_was_given = [&](TermRef any) {
+    if (has_all) KnowsOnly(any, given);
+  };
+  if (event.callee == kAnyBytes) {
+    TermRef to = event.arguments[0];
+    TermRef size = event.arguments[1];
+    const Term *variable = VariableOf(to);
+    // It need not have written each of them.
+    bool may_be_unset =
+        variable != nullptr &&
+        absl::c_linear_search(
+            UnsetBytes(terms_, before.memory, Known(variable)), true);
+    TermRef any = terms_.FreshMemory(may_be_unset ? kPerhapsUndefined
+                                                  : std::string_view("memory"));
+    knows_what_was_given(any);
+    before.memory = now.memory =
+        may_be_unset ? terms_.Copy(before.memory, to, any, to, size)
+                     : terms_.CopyWords(before.memory, to, any, to, size);
+    return Both(std::move(before), std::move(now), std::move(path));
+  }
+  TermRef any =
+      terms_.FreshSymbol(WidthOf(Known(event.type)), stand_in.function->name);
+  knows_what_was_given(any);
+  before.frames.back().registers.insert_or_assign(event.result, any);
+  now.frames.back().registers.insert_or_assign(event.result, any);
+  return Both(std::move(before), std::move(now), std::move(path));
+}
+
+absl::Status FunctionCheck::GoOnAsPromised(TermRef holds, Machine before,
+                                           Machine now, Path path) {
+  std::string place = Runner::Place(before);
+  Path there = path;
+  runner_.Assume(path, holds, true);
+  auto found = never_as_promised_.find(place);
+  if (found == never_as_promised_.end() || found->second != Answer::kFails) {
+    ASSIGN_OR_RETURN(Answer never, AskIfNever(path));
+    Answer never_comes = Answer::kFails;
+    if (never != Answer::kFails) {
+      ASSIGN_OR_RETURN(never_comes, AskIfNever(there));
+    }
+    // Where nothing comes, nothing is promised.
+    if (never_comes != Answer::kHolds) {
+      never_as_promised_[place] =
+          never_comes == Answer::kFails ? never : Answer::kUnknown;
+    }
+  }
+  if (IsFalse(holds)) return absl::OkStatus();
+  return Both(std::move(before), std::move(now), std::move(path));
+}
+
+void FunctionCheck::CheckPromisesCanBe() {
+  for (const auto &[place, never] : never_as_promised_) {
+    if (never == Answer::kFails) continue;
+    FailUnproven(place, "what is promised can't be true",
+                 never == Answer::kHolds ? Answer::kFails : Answer::kUnknown);
+  }
+}
+
+// What a report has of what is called.
+std::string CalleeOf(const Event &event) {
+  return event.callee.empty() ? "a pointer" : event.callee;
+}
+
 absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
                                      Machine now, Path path,
                                      const Event &event) {
   std::string place = Runner::Place(before);
-  std::string callee = event.callee.empty() ? "a pointer" : event.callee;
+  std::string callee = CalleeOf(event);
   absl::flat_hash_map<TermRef, TermRef> chosen;
   bool same = old_event.callee == event.callee &&
               old_event.arguments.size() == event.arguments.size() &&
@@ -2606,6 +2727,10 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
                  absl::StrCat("the memory differs at a call of ", callee),
                  same_memory);
     return absl::OkStatus();
+  }
+  if (auto stand_in = runner_.StandInOf(before, event); stand_in.has_value()) {
+    return GoOnInStandIn(before.frames[*stand_in], event, before,
+                         std::move(now), std::move(path));
   }
   if (!event.callee.empty()) called_.insert(event.callee);
   ASSIGN_OR_RETURN(Answer may_call,
