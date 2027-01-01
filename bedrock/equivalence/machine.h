@@ -107,6 +107,10 @@ struct Machine {
   absl::btree_set<TermRef> gone = {};
   // Whether a call may have ended what the facts say is there.
   bool may_have_freed = false;
+  // The last call that ended nothing but may have made objects, or 0. What
+  // kHasObject gave before it is no answer after it, where it said that none
+  // is there.
+  uint64_t made_by = 0;
   int blocks = 0;  // since both versions were at one place
 };
 
@@ -198,6 +202,16 @@ class Runner {
 
   // Calls `next` for each event that comes next, on each way there.
   absl::Status Run(Machine machine, Path path, Next next);
+
+  // That so many bytes at `address` are of one object, after the call
+  // `made_by` (Machine).
+  TermRef IsObject(TermRef address, TermRef size, uint64_t made_by);
+
+  // Adds to `path` what a call that ended no object is declared to give: null
+  // or an object, of a size that it is given (`allocsize` of LLVM). Returns
+  // whether it is.
+  bool GiveBlock(const Machine &machine, Path &path, const Event &event,
+                 TermRef result);
 
   // Adds to `path` what the type of a claim's parameter says of `argument`: how
   // large the object is whose address it is, and what it is a multiple of.

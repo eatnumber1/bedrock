@@ -735,13 +735,42 @@ std::optional<Runner::InVariable> Runner::FindVariable(TermRef address) {
   return std::nullopt;
 }
 
+TermRef Runner::IsObject(TermRef address, TermRef size, uint64_t made_by) {
+  return terms_.Apply(1, kHasObject,
+                      {address, size, terms_.Constant(kAddress, made_by)});
+}
+
+bool Runner::GiveBlock(const Machine &machine, Path &path, const Event &event,
+                       TermRef result) {
+  for (const std::string &attribute : Known(event.call)->attributes) {
+    std::string_view size = attribute;
+    // That of two parameters is their product.
+    if (!absl::ConsumePrefix(&size, "allocsize(") ||
+        absl::StrContains(size, ',')) {
+      continue;
+    }
+    uint64_t parameter = NumberIn(size);
+    if (parameter >= event.arguments.size() || result->width != kAddress ||
+        event.arguments[parameter]->width != kAddress) {
+      continue;
+    }
+    Assume(path,
+           terms_.Either(
+               terms_.Equal(result, terms_.Constant(kAddress, 0)),
+               IsObject(result, event.arguments[parameter], machine.made_by)),
+           true);
+    return true;
+  }
+  return false;
+}
+
 void Runner::GiveObject(Path &path, TermRef argument,
                         std::span<const std::string> promises) {
   if (!HasProperties()) return;
   for (const std::string &promise : promises) {
     if (promise.starts_with("dereferenceable(")) {
       TermRef size = terms_.Constant(kAddress, NumberIn(promise));
-      Assume(path, terms_.Apply(1, kHasObject, {argument, size}), true);
+      Assume(path, IsObject(argument, size, 0), true);
     } else if (promise.starts_with("align ")) {
       TermRef rest = terms_.Both(
           argument, terms_.Constant(kAddress, NumberIn(promise) - 1));
@@ -822,7 +851,7 @@ absl::StatusOr<TermRef> Runner::HasObject(const Machine &machine,
   if (is_known) return terms_.Bool(true);
   // What the path knows of the object is from before it may have ended.
   if (machine.may_have_freed) return terms_.FreshSymbol(1, kHasObject);
-  return terms_.Apply(1, kHasObject, {address, size});
+  return IsObject(address, size, machine.made_by);
 }
 
 absl::StatusOr<const Term *absl_nullable> Runner::IsMultiple(

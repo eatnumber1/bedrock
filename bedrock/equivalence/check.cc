@@ -350,6 +350,7 @@ struct Place {
   bool memory_may_be_unset = false;
   absl::btree_set<TermRef> gone = {};
   bool may_have_freed = false;
+  bool may_have_made = false;  // objects: Machine::made_by
   // The variables whose addresses may be in the memory, or nothing if it may be
   // any.
   std::optional<absl::btree_set<TermRef>> held = absl::btree_set<TermRef>();
@@ -451,6 +452,14 @@ class FunctionCheck : public Oracle {
   // Adds the variables whose addresses are in the memory of `machine` to those
   // of `place`, and whether that was more.
   bool AddHeld(Place &place, const Machine &machine);
+  // Adds what may have ended, and whether objects may have been made, on the
+  // way of `machine`. Returns whether that was more.
+  static bool AddObjects(Place &place, const Machine &machine);
+  // Machine::made_by where a way goes on from `place`: each way there may have
+  // come from another call.
+  uint64_t MadeBy(const Place &place) {
+    return place.may_have_made ? ++last_made_by_ : 0;
+  }
   // Adds what `machine` has not set at `place`, and whether that was more.
   bool AddUnset(Place &place, const Machine &machine);
   bool AddUnsetBytes(Place &place, const Machine &machine);
@@ -486,6 +495,10 @@ class FunctionCheck : public Oracle {
   // That something can be as assumed wherever a stand-in says so, or all after
   // it would be proven of nothing.
   void CheckAssumedCanBe();
+  // That the function that `event` calls may have ended each object, or, if it
+  // ends none, may have made some: what it is declared to give is one.
+  void FreeOrMake(const Event &event, const Term *absl_nullable result,
+                  Machine &before, Machine &now, Path &path);
   absl::Status CallBoth(Machine before, const Event &old_event, Machine now,
                         Path path, const Event &event);
   // Whether both call the same, where the rest of the two calls `is_alike` or
@@ -669,6 +682,7 @@ class FunctionCheck : public Oracle {
   absl::flat_hash_map<TermRef, TermRef> without_sums_;
   // Where a property begins.
   const Term *absl_nullable memory_at_entry_ = nullptr;
+  uint64_t last_made_by_ = 0;  // of all machines: Machine::made_by
   bool restart_ = false;
   bool stopped_ = false;  // at a failure, as no more are wanted
   bool all_failures_;
@@ -1998,6 +2012,19 @@ bool FunctionCheck::AddHeld(Place &place, const Machine &machine) {
   return place.held->size() > count;
 }
 
+bool FunctionCheck::AddObjects(Place &place, const Machine &machine) {
+  bool is_more = false;
+  if (machine.may_have_freed && !place.may_have_freed) {
+    place.may_have_freed = is_more = true;
+  }
+  if (machine.made_by != 0 && !place.may_have_made) {
+    place.may_have_made = is_more = true;
+  }
+  size_t count = place.gone.size();
+  place.gone.insert(machine.gone.begin(), machine.gone.end());
+  return is_more || place.gone.size() > count;
+}
+
 bool FunctionCheck::AddUnset(Place &place, const Machine &machine) {
   if (program_.spec().proved.empty()) return false;
   bool is_more = false;
@@ -2012,12 +2039,7 @@ bool FunctionCheck::AddUnset(Place &place, const Machine &machine) {
   }
   if (AddUnsetBytes(place, machine)) is_more = true;
   if (AddHeld(place, machine)) is_more = true;
-  if (machine.may_have_freed && !place.may_have_freed) {
-    place.may_have_freed = is_more = true;
-  }
-  size_t count = place.gone.size();
-  place.gone.insert(machine.gone.begin(), machine.gone.end());
-  if (place.gone.size() > count) is_more = true;
+  if (AddObjects(place, machine)) is_more = true;
   return is_more;
 }
 
@@ -2231,13 +2253,18 @@ absl::Status FunctionCheck::From(const std::string &name) {
   const Place &place = places_.at(name);
   Path path = PathAt(place);
   TermRef memory = MemoryAt(place);
+  uint64_t made_by = MadeBy(place);
   std::array<Machine, 2> machines = {
       Machine{.version = kBefore,
               .frames = place.frames[kBefore],
               .memory = memory,
               .gone = place.gone,
-              .may_have_freed = place.may_have_freed},
-      Machine{.version = kNow, .frames = place.frames[kNow], .memory = memory}};
+              .may_have_freed = place.may_have_freed,
+              .made_by = made_by},
+      Machine{.version = kNow,
+              .frames = place.frames[kNow],
+              .memory = memory,
+              .made_by = made_by}};
   // A volatile load from here on is none of those before, of which the facts
   // may tell.
   machines[kBefore].uses = machines[kNow].uses =
@@ -2734,6 +2761,20 @@ std::string CalleeOf(const Event &event) {
   return event.callee.empty() ? "a pointer" : event.callee;
 }
 
+void FunctionCheck::FreeOrMake(const Event &event,
+                               const Term *absl_nullable result,
+                               Machine &before, Machine &now, Path &path) {
+  if (!program_.spec().frees_none.contains(event.callee)) {
+    before.may_have_freed = true;
+    return;
+  }
+  before.made_by = now.made_by = ++last_made_by_;
+  if (result != nullptr &&
+      runner_.GiveBlock(before, path, event, Known(result))) {
+    report_.sized.insert(event.callee);
+  }
+}
+
 absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
                                      Machine now, Path path,
                                      const Event &event) {
@@ -2812,7 +2853,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
                    const Term *absl_nullable result) -> absl::Status {
     Machine next_before = before;
     Machine next_now = now;
-    next_before.may_have_freed = true;
+    FreeOrMake(event, result, next_before, next_now, next_path);
     if (result != nullptr) {
       // Without a name it is not used.
       next_before.frames.back().registers.insert_or_assign(old_event.result,
