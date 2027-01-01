@@ -521,7 +521,7 @@ the whole daemon has been tried.
 | A | The IR of a whole program, also of the kernel's C | R1, R17, U3 | A library of Bazel with all that it depends on. Inline assembly is a call outside. Kernel code not tried |
 | B | An invariant of shared memory: it holds when a lock is taken, and is proved when the lock is given back | R10 | None. The engine has one thread, and lists each atomic operation as an assumption |
 | C | Every store of a field, in the whole program | R10, R26, R31 ([any number of threads](#what-linux-guarantees-from-its-source)) | Only for a member that a specification names, and that is used by its name |
-| D | The targets of a call through a pointer | R26, R31 ([function pointers](#what-linux-guarantees-from-its-source)) | Only allocators and what takes their memory back. Any other target may do anything, and that the call is defined is an assumption |
+| D | The targets of a call through a pointer | R26, R31 ([function pointers](#what-linux-guarantees-from-its-source)) | `targets.h` finds them, and no proof uses it yet. In a proof only allocators and what takes their memory back are known. Any other target may do anything, and that the call is defined is an assumption |
 | E | A 32-bit target | R30 | None. An address has 64 bits |
 | F | The object that a pointer leads to is there, and until when | R2 | In work |
 | G | Stand-ins made from promises | R14, and piece 11 of the front | In work |
@@ -670,7 +670,9 @@ for step 4. The hard parts are:
 - **Callers outside `fs/fuse`:** the VFS, nfsd, page faults, unmounting. Each
   call into `fs/fuse` must be known, with the locks that it holds.
 - **Function pointers.** Each set of targets must be closed: every place that
-  stores such a pointer is found.
+  stores such a pointer is found, by the shape of the struct and the member, and
+  a store that can't be told counts for every call. A module may fill a slot of
+  a table, so in a kernel object a slot is never closed.
 - **Any number of threads.** A step under a lock counts as one step only once it
   is proved that nothing else reads or writes there without the lock.
 - **Modules from outside Linux** can call anything. They are an assumption.
