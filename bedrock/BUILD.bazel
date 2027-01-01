@@ -1362,6 +1362,7 @@ exports_files(
     [
         "sqlite.cc",
         "sqlite_index_locks.h",
+        "sqlite_log_syncs.h",
     ],
     visibility = ["//visibility:public"],
 )
@@ -1458,6 +1459,16 @@ cc_library(
     hdrs = ["sqlite_index_locks.h"],
     visibility = ["//bedrock:__subpackages__"],
     deps = ["@sqlite//:sqlite3"],
+)
+
+cc_library(
+    name = "sqlite_log_syncs",
+    hdrs = ["sqlite_log_syncs.h"],
+    visibility = ["//bedrock:__subpackages__"],
+    deps = [
+        "@absl//absl/functional:function_ref",
+        "@sqlite//:sqlite3",
+    ],
 )
 
 cc_test(
@@ -1557,6 +1568,7 @@ cc_library(
         ":sqlite",
         ":sqlite_files_at",
         ":sqlite_index_locks",
+        ":sqlite_log_syncs",
         ":status",
         ":syscalls",
         "@absl//absl/algorithm:container",
@@ -1564,6 +1576,7 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/container:fixed_array",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_builder",
         "@absl//absl/status:statusor",
