@@ -97,6 +97,8 @@ struct Spec {
   // Those of a single program that return true whenever they return, with
   // nothing undefined on the way (property.h).
   std::vector<std::string> proved = {};
+  // Of those: the functions that each is of. Its proof has to go into them.
+  absl::btree_map<std::string, absl::btree_set<std::string>> of = {};
   // Of functions and constants with two names: the new one's old name.
   absl::btree_map<std::string, std::string> old_names = {};
   // Functions that are followed into, with the functions in whose proofs they

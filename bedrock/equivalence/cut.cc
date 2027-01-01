@@ -346,8 +346,8 @@ absl::StatusOr<std::string> CutSpec(
     const std::vector<std::vector<std::string>> &lines, const Items &items,
     const absl::flat_hash_set<std::string> &kept, bool has_claim) {
   static constexpr std::string_view kOfFunctions[] = {
-      "true",  "requires", "holds", "follows", "ends",
-      "apart", "inline",   "case",  "stand_in"};
+      "true",  "requires", "holds", "follows",  "ends",
+      "apart", "inline",   "case",  "stand_in", "of"};
   std::string cut;
   for (const std::vector<std::string> &words : lines) {
     if (absl::c_linear_search(kOfFunctions, words[0])) {
