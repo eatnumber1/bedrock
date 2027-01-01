@@ -265,6 +265,19 @@ bool MakesIt(const RightLine &line) {
          line.kind == RightLine::Kind::kMakesResult;
 }
 
+// Whether both say what becomes of one right. A parameter may have one before
+// that is used, and another after that is made.
+bool AreOfOne(const RightLine &line, const RightLine &other) {
+  using Kind = RightLine::Kind;
+  if (line.parameter != other.parameter) return false;
+  if (line.kind == other.kind) return true;
+  if (line.kind == Kind::kMakesResult || other.kind == Kind::kMakesResult) {
+    return false;
+  }
+  return line.kind == Kind::kNeeds || line.kind == Kind::kPasses ||
+         other.kind == Kind::kNeeds || other.kind == Kind::kPasses;
+}
+
 // Whether `line` can't be beside `other`, of the same function.
 absl::Status AreBoth(const std::string &name, const RightLine &line,
                      const RightLine &other) {
@@ -280,9 +293,7 @@ absl::Status AreBoth(const std::string &name, const RightLine &line,
            << name << " makes the right " << line.right
            << " of what it returns and of a parameter, which may be one";
   }
-  if (line.kind != other.kind || line.parameter != other.parameter) {
-    return absl::OkStatus();
-  }
+  if (!AreOfOne(line, other)) return absl::OkStatus();
   return InvalidArgumentErrorBuilder()
          << "two lines say of the right " << line.right << " what " << name
          << " does";
@@ -440,6 +451,19 @@ void AddRight(const Spec &spec, const std::string &name, const RightLine &line,
       AddSaid(spec, "uses", name,
               absl::StrCat(" takes the right ", line.right, " of parameter ",
                            line.parameter, " and of no other without a line"),
+              report, line.right);
+      return;
+    case RightLine::Kind::kNeeds:
+      AddSaid(spec, "needs", name,
+              absl::StrCat(" leaves the right ", line.right, " of parameter ",
+                           line.parameter),
+              report, line.right);
+      return;
+    case RightLine::Kind::kPasses:
+      AddSaid(spec, "passes", name,
+              absl::StrCat(" takes the right ", line.right, " of parameter ",
+                           line.parameter, ", but where ", line.unless,
+                           " holds, and no other without a line"),
               report, line.right);
       return;
   }

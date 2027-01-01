@@ -205,9 +205,20 @@ absl::Status ResolveNames(std::span<std::string> names, Symbols &before,
   return absl::OkStatus();
 }
 
+// Of a line that has the name of a right first, and then a function.
+absl::Status ResolveRightLine(std::span<std::string> words, Symbols &before) {
+  if (words.size() > 2) RETURN_IF_ERROR(before.Resolve(words[2]));
+  // The predicate after `unless`.
+  return words[0] == "passes" ? before.Resolve(words.back()) : absl::OkStatus();
+}
+
 // What a line begins with that names no function.
 constexpr std::array<std::string_view, 6> kOfNoFunction = {
     "field", "new_member", "allocator", "releaser", "assembly", "right"};
+
+// What a line begins with that has the name of a right, and then a function.
+constexpr std::array<std::string_view, 4> kOfARight = {"makes", "uses", "needs",
+                                                       "passes"};
 
 absl::Status ResolveLine(std::vector<std::string> &words, Symbols &before,
                          Symbols *absl_nullable now) {
@@ -219,9 +230,8 @@ absl::Status ResolveLine(std::vector<std::string> &words, Symbols &before,
     return ResolveNames(
         std::span(words).subspan(std::min(words.size(), kWhoStores)), before);
   }
-  if (kind == "makes" || kind == "uses") {
-    size_t functions = std::min<size_t>(words.size() - 2, 1);
-    return ResolveNames(std::span(words).subspan(2, functions), before);
+  if (absl::c_linear_search(kOfARight, kind)) {
+    return ResolveRightLine(words, before);
   }
   RETURN_IF_ERROR(before.Resolve(words[1], kind == "renamed" ? nullptr : now));
   if (kind == "renamed" && words.size() > 2) {
@@ -477,17 +487,36 @@ absl::Status ParseMakes(const std::string &name, Words rest, Spec &spec) {
   return absl::OkStatus();
 }
 
-absl::Status ParseUses(const std::string &name, Words rest, Spec &spec) {
-  bool or_null = !rest.empty() && rest.back() == "or_null";
-  if (or_null) rest = rest.first(rest.size() - 1);
-  if (rest.size() < 2) return UnknownLine("uses");
+// The same of what has to have the right, where `line` says what becomes of it.
+absl::Status ParseUses(RightLine line, Words rest, Spec &spec) {
+  std::string_view kind =
+      line.kind == RightLine::Kind::kNeeds ? "needs" : "uses";
+  line.or_null = !rest.empty() && rest.back() == "or_null";
+  if (line.or_null) rest = rest.first(rest.size() - 1);
+  if (rest.size() < 2) return UnknownLine(kind);
   ASSIGN_OR_RETURN(std::vector<uint64_t> parameters, Numbers(rest.subspan(1)));
   for (uint64_t parameter : parameters) {
-    spec.right_lines[rest[0]].push_back({.kind = RightLine::Kind::kUses,
-                                         .right = name,
-                                         .parameter = parameter,
-                                         .or_null = or_null});
+    line.parameter = parameter;
+    spec.right_lines[rest[0]].push_back(line);
   }
+  return absl::OkStatus();
+}
+
+// `rest` is `F P [or_null] unless PREDICATE`.
+absl::Status ParsePasses(const std::string &name, Words rest, Spec &spec) {
+  // source: the words of the line above without `[or_null]`.
+  constexpr size_t kFewest = 4;
+  bool or_null = rest.size() == kFewest + 1 && rest[2] == "or_null";
+  if (rest.size() != kFewest + (or_null ? 1 : 0) ||
+      rest[rest.size() - 2] != "unless") {
+    return UnknownLine("passes");
+  }
+  ASSIGN_OR_RETURN(size_t parameter, Number(rest[1]));
+  spec.right_lines[rest[0]].push_back({.kind = RightLine::Kind::kPasses,
+                                       .right = name,
+                                       .parameter = parameter,
+                                       .or_null = or_null,
+                                       .unless = rest.back()});
   return absl::OkStatus();
 }
 
@@ -501,8 +530,8 @@ absl::Status ParseTakesNone(const std::string &name, Words rest, Spec &spec) {
 // Whether the line is about what is not followed into, and has a parser of its
 // own.
 bool IsOfWhatIsTrusted(std::string_view kind) {
-  static constexpr std::string_view kKinds[] = {"right", "makes", "uses",
-                                                "takes_none"};
+  static constexpr std::string_view kKinds[] = {
+      "right", "makes", "uses", "needs", "passes", "takes_none"};
   return absl::c_linear_search(kKinds, kind);
 }
 
@@ -510,7 +539,15 @@ absl::Status ParseWhatIsTrusted(std::string_view kind, const std::string &name,
                                 Words rest, Spec &spec) {
   if (kind == "right") return ParseRight(name, rest, spec);
   if (kind == "makes") return ParseMakes(name, rest, spec);
-  if (kind == "uses") return ParseUses(name, rest, spec);
+  if (kind == "uses") {
+    return ParseUses({.kind = RightLine::Kind::kUses, .right = name}, rest,
+                     spec);
+  }
+  if (kind == "needs") {
+    return ParseUses({.kind = RightLine::Kind::kNeeds, .right = name}, rest,
+                     spec);
+  }
+  if (kind == "passes") return ParsePasses(name, rest, spec);
   return ParseTakesNone(name, rest, spec);
 }
 
@@ -680,6 +717,11 @@ std::vector<std::string> PredicatesOf(const Spec &spec) {
   for (const auto *of_functions : {&spec.required, &spec.trusted}) {
     for (const auto &[of, predicates] : *of_functions) {
       all.insert(all.end(), predicates.begin(), predicates.end());
+    }
+  }
+  for (const auto &[of, lines] : spec.right_lines) {
+    for (const RightLine &line : lines) {
+      if (!line.unless.empty()) all.push_back(line.unless);
     }
   }
   for (const auto *of_blocks : {&spec.held, &spec.following, &spec.ending}) {
