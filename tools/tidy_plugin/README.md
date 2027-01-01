@@ -100,3 +100,51 @@ any is refused where it is used: write the constructor out, with the mark.
 
 Not seen: an object that its constructor has handed to another thread, or that
 one still uses while it is destroyed.
+
+## bedrock-unstable-element
+
+`absl::flat_hash_map`, `flat_hash_set`, `btree_map`, `btree_set` and
+`std::vector` move their elements when another is put in, and so does
+[`bedrock::SteadyMap`](/bedrock/steady_map.h). Who keeps a reference
+to one while another request runs reads what is no longer there. So no public
+method of a class lends one from a member. Refused are:
+
+- a method whose result has in it a reference, a pointer, a view or an iterator
+  to an element, or to something inside one. So is one that may set a pointer
+  that it gets by a reference or a pointer (`T *&`, `T **`);
+- a method that gives one to a function whose result is a `co::Co` or something
+  else to await. Any other function runs to its end at once, and may have it;
+- a whole map or set, by a reference or a pointer: who walks over it has such
+  references. A whole vector may be lent;
+- what a `std::shared_ptr` in an element points at, without the `shared_ptr`,
+  also where a class of the program's own has the pointer, or a plain one and a
+  destructor that may end what that points at. What a
+  `std::unique_ptr` in an element points at may be lent, as it does not move;
+- a class that has such a container as its base.
+
+Give a copy, or a handle that the element has. The type of the result decides
+whether a method is looked at, and then its code: it passes if it never touches
+such a member, or if no `return` has in it the member, a method that is not
+public or that takes a function, or a variable that could refer to an element.
+In doubt it is refused. A `const` member never changes, and may lend. So may a
+method that is declared `&&`, which is the last to use its object. Another
+object of the class itself has elements of its own.
+
+A container counts wherever it is in a member, also as a private part of another
+class, such as a `bedrock::Sharded`. What the check cannot tell apart is an
+element and something else of its type that stays, and a `void *` into one and a
+`void *` to memory that lives on, such as a mapping. Then a row in the project's
+allow-list remains, and the comment of the method says what keeps the memory.
+
+A project leaves out a directory where nothing runs beside the code, a build
+tool, by a line with the reason in its `unstable_element_directories.txt`
+([README.md](/README.md#the-lint)).
+
+Not seen: a method that is not public, and what a friend does; a member that is
+public itself; an element that is put into an argument's member, or into a
+pointer of a class, as an iterator is; a container that the class only points
+to, or a global one; one that is not named above, such as `absl::InlinedVector`
+or a `std::string` whose characters are lent; a reference that is two steps
+away, in what the result points at, or that a cast gives another type; a
+template that is not used; and a method that waits itself while it has one. When
+an element is erased, what a `std::unique_ptr` in it pointed at ends, too.
