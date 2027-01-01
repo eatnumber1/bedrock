@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("//bedrock/proof:crux.bzl", "Z3")
 load("//groundrules:defs.bzl", "agents_page", "rules_index")
+load("//tools:remote_cpus.bzl", "remote_cpus")
+load("//tools:run_program.bzl", "run_program")
 
 exports_files([
     ".clang-format",
@@ -7,7 +10,9 @@ exports_files([
     "LICENSE",
     "docs/clang-tidy.md",
     "docs/rules/_agents.md",
+    "docs/rules/examples.txt",
     "docs/rules/index.md",
+    "docs/rules/own_words.txt",
     "docs/rules/words.txt",
     "source_checks.txt",
 ])
@@ -37,6 +42,14 @@ filegroup(
         exclude = OWN_RULES,
     ),
     visibility = ["//visibility:public"],
+)
+
+# This project's own rules, for the test of the rules as logic
+# (groundrules/rule_logic_rules_test.cc).
+filegroup(
+    name = "own_rules",
+    srcs = OWN_RULES,
+    visibility = ["//groundrules:__pkg__"],
 )
 
 # What the pages of a project may link: the rules and their index.
@@ -80,4 +93,38 @@ exports_files(
         "MODULE.bazel.lock",
     ],
     visibility = ["//third_party/debian:__pkg__"],
+)
+
+# How many questions of the rules as logic are asked at once, each on a CPU.
+LOGIC_THREADS = 16
+
+# The rules as logic: the report of Z3's answers on the rules and on the
+# examples (groundrules/rule_logic_main.cc), to read when
+# //groundrules:rule_logic_rules_test fails: that is the gate.
+run_program(
+    name = "rules_logic",
+    srcs = [
+        "docs/rules/examples.txt",
+        "docs/rules/own_words.txt",
+        "docs/rules/words.txt",
+        ":rules",
+    ] + OWN_RULES,
+    outs = ["rules_logic.txt"],
+    arguments = [
+        "--z3=$(execpath %s)" % Z3,
+        "--examples=$(execpath docs/rules/examples.txt)",
+        "--output=$(execpath :rules_logic.txt)",
+        "--threads=%d" % LOGIC_THREADS,
+        "$(execpath docs/rules/words.txt)",
+        "$(execpath docs/rules/own_words.txt)",
+        "$(execpaths :rules)",
+    ] + ["$(execpath %s)" % rule for rule in OWN_RULES],
+    # chosen: well over what the program and that many Z3 processes take.
+    exec_properties = remote_cpus(LOGIC_THREADS, 8000),
+    program = "//groundrules:rule_logic_report",
+    tags = ["manual"],
+    tools = [
+        Z3,
+        "@z3_prebuilt//:all",
+    ],
 )

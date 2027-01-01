@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// No proof, and none tried: the parser and the word list are made of
+// std::string, whose code crux-llvm cannot run.
 #include "groundrules/rule_language.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -26,6 +30,7 @@ using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::SizeIs;
 
 constexpr std::string_view kWords = R"(
 # Whom a rule binds.
@@ -42,6 +47,15 @@ term main : branch
 term checkout
 term class
 term code
+term change
+term evidence
+term kernel value
+term KVM
+term machine
+term one-off run
+term package
+term software
+term Bazel server
 term credential
 term crash
 term commit
@@ -60,6 +74,12 @@ verb contain contains
 verb create creates
 verb depend depends
 verb fail fails
+verb delete deletes
+verb have has
+verb quote quotes
+verb remove removes
+verb ship ships
+verb stop stops
 verb fix fixes
 verb land lands
 verb log logs
@@ -228,8 +248,8 @@ TEST(ParseRuleSentenceTest, RefusesAListWithTwoReadings) {
 TEST(ParseRuleSentenceTest, ReadsEachShape) {
   for (std::string_view text :
        {"Only a reviewer may push main.", "Bazel must run a test.",
-        "Code should not use a timer.",
-        "An author should fix a failure.", "A timeout is not a time bound.",
+        "Code should not use a timer.", "An author should fix a failure.",
+        "A timeout is not a time bound.",
         "After a failure, the gate must not push main.",
         "Before an agent pushes a branch, the agent must run each test.",
         "A test must print whether the tool runs.",
@@ -252,10 +272,37 @@ TEST(ParseRuleSentenceTest, RefusesAWordThatIsNotListed) {
               Refused("has 'gizmo' where a term of the word list"));
 }
 
-TEST(ParseRuleSentenceTest, RefusesAWordThatIsNotListedInAPhrase) {
-  EXPECT_THAT(Read("Code must use a timer in a gizmo."),
+struct Unlisted {
+  std::string_view name;
+  std::string_view sentence;  // with the word `gizmo`, which no list has
+};
+
+class UnlistedNounTest : public testing::TestWithParam<Unlisted> {};
+
+// The nouns that stand inside a phrase, another noun or a condition are read as
+// strictly as the others.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UnlistedNounTest, IsRefused) {
+  EXPECT_THAT(Read(GetParam().sentence),
               Refused("has 'gizmo' where a term of the word list"));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, UnlistedNounTest,
+    testing::Values(
+        Unlisted{"InAPhrase", "Code must use a timer in a gizmo."},
+        Unlisted{"InAPhraseBeforeTheVerb",
+                 "An agent in a gizmo must run a test."},
+        Unlisted{"InAPhraseOfACondition",
+                 "When an agent pushes a branch in a gizmo, the agent must run "
+                 "a test."},
+        Unlisted{"AfterOf", "An agent must quote the failure of the gizmo."},
+        Unlisted{"AfterThat",
+                 "An agent must run a test that the gizmo runs."},
+        Unlisted{"AfterBefore",
+                 "Before the gizmo, an agent must run a test."}),
+    bedrock::CaseName());
 
 TEST(ParseRuleSentenceTest, RefusesAConditionWithNoVerb) {
   EXPECT_THAT(Read("When a test, an author must fix the test."),
@@ -336,12 +383,10 @@ INSTANTIATE_TEST_SUITE_P(
                  "The gate must not run a large test.", RuleRelation::kNone},
         TwoRules{"WhatOnlyOneMayDoConflictsWithAnothersPermission",
                  "A cloud thread may push a branch.",
-                 "Only a reviewer may push a branch.",
-                 RuleRelation::kConflict},
+                 "Only a reviewer may push a branch.", RuleRelation::kConflict},
         TwoRules{"WhatOnlyOneMayDoConflictsWithWhatOnlyAnotherMay",
                  "Only an author may push main.",
-                 "Only a reviewer may push a branch.",
-                 RuleRelation::kConflict},
+                 "Only a reviewer may push a branch.", RuleRelation::kConflict},
         TwoRules{"WhatOnlyOneMayDoAndTheDutyOfThatOne",
                  "A reviewer must push main.",
                  "Only a reviewer may push a branch.", RuleRelation::kNone},
@@ -530,6 +575,262 @@ TEST(CompareRulesTest, ADutyTowardsEachThingIsOneWithShouldToo) {
   EXPECT_THAT(Relation("The gate must run each test.",
                        "The gate must not run a large test in a tool."),
               IsOkAndHolds(RuleRelation::kNone));
+}
+
+constexpr std::string_view kVerbs = R"(
+verb change changes
+verb fix fixes : change
+verb mend mends : fix
+verb edit edits : change, mend
+verb alter alters : modify
+verb modify modifies : alter
+verb have has
+verb lack lacks : not have
+verb exist exists : be
+)";
+
+TEST(VerbRelationTest, GivesTheBaseFormOfAFormAfterIt) {
+  ASSERT_OK_AND_ASSIGN(WordList words, WordList::Parse(kVerbs));
+  EXPECT_EQ(words.VerbBase("fixes"), "fix");
+  EXPECT_EQ(words.VerbBase("has"), "have");
+  EXPECT_EQ(words.VerbBase("is"), "be");
+  EXPECT_EQ(words.VerbBase("fix"), "fix");
+  EXPECT_EQ(words.VerbBase("agent"), "agent");
+}
+
+TEST(VerbRelationTest, AKindIsAKindOfWhatItsKindIs) {
+  ASSERT_OK_AND_ASSIGN(WordList words, WordList::Parse(kVerbs));
+  EXPECT_TRUE(words.IsVerbKindOf("fix", "fix"));
+  EXPECT_TRUE(words.IsVerbKindOf("mend", "change"));
+  EXPECT_TRUE(words.IsVerbKindOf("edit", "fix"));
+  EXPECT_TRUE(words.IsVerbKindOf("exist", "be"));
+  EXPECT_FALSE(words.IsVerbKindOf("change", "fix"));
+  EXPECT_FALSE(words.IsVerbKindOf("lack", "have"));
+}
+
+TEST(VerbRelationTest, VerbsThatNameEachOtherAreSynonymsAndTheSearchEnds) {
+  ASSERT_OK_AND_ASSIGN(WordList words, WordList::Parse(kVerbs));
+  EXPECT_TRUE(words.IsVerbKindOf("alter", "modify"));
+  EXPECT_TRUE(words.IsVerbKindOf("modify", "alter"));
+  EXPECT_FALSE(words.IsVerbKindOf("alter", "change"));
+}
+
+TEST(VerbRelationTest, GivesTheVerbThatAVerbNegates) {
+  ASSERT_OK_AND_ASSIGN(WordList words, WordList::Parse(kVerbs));
+  EXPECT_EQ(words.Negates("lack"), "have");
+  EXPECT_EQ(words.Negates("have"), std::nullopt);
+  EXPECT_EQ(words.Negates("fix"), std::nullopt);
+}
+
+struct BadList {
+  std::string_view name;
+  std::string_view list;
+  std::string_view refusal;
+};
+
+class RefusedVerbListTest : public testing::TestWithParam<BadList> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RefusedVerbListTest, IsRefused) {
+  EXPECT_THAT(WordList::Parse(GetParam().list), Refused(GetParam().refusal));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RefusedVerbListTest,
+    testing::Values(
+        BadList{"AKindThatIsNotListed", "verb fix fixes : change",
+                "'change', a kind of which is 'fix', is no verb of the list"},
+        BadList{"ANegatedVerbThatIsNotListed", "verb lack lacks : not have",
+                "'have', which 'lack' negates, is no verb of the list"},
+        BadList{"ANegationWithAList",
+                "verb have has\nverb lack lacks : not have, have",
+                "line 2: is none of"},
+        BadList{"AListWithANegation",
+                "verb have has\nverb lack lacks : have, not have",
+                "line 2: is none of"},
+        BadList{"ANegationOfNothing", "verb lack lacks : not",
+                "line 1: is none of"},
+        BadList{"ANegationThatEndsWithAComma",
+                "verb have has\nverb lack lacks : not have,",
+                "line 2: is none of"},
+        BadList{"AnEmptyListOfKinds", "verb fix fixes : ,",
+                "line 1: is none of"},
+        BadList{"ANegatedStateThatIsNotListed",
+                "state impossible : not possible",
+                "'possible', which 'impossible' negates, is no state of the "
+                "list"},
+        BadList{"TwoStatesThatNegateEachOther",
+                "state possible : not impossible\n"
+                "state impossible : not possible",
+                "'possible', which 'impossible' negates, negates another "
+                "state"},
+        BadList{"TwoVerbsThatNegateEachOther",
+                "verb fail fails : not pass\nverb pass passes : not fail",
+                "'pass', which 'fail' negates, negates another verb"},
+        BadList{"AStateThatNegatesItself", "state possible : not possible",
+                "'possible', which 'possible' negates, negates another "
+                "state"},
+        BadList{"AStateThatNegatesNothing", "state impossible : not",
+                "line 1: is none of"},
+        BadList{"AStateThatNegatesTwo",
+                "state possible\nstate likely\n"
+                "state impossible : not possible, likely",
+                "line 3: is none of"},
+        BadList{"AStateThatIsListedTwice", "state possible\nstate possible",
+                "line 2: 'state possible' says again"},
+        BadList{"AStateThatIsAKindOfAnother",
+                "state possible\nstate likely : possible",
+                "line 2: is none of"},
+        BadList{"TwoVerbsWithOneForm", "verb fix fixes\nverb fixe fixes",
+                "line 2: 'fixes' is the form of both 'fix' and 'fixe'"}),
+    bedrock::CaseName());
+
+absl::StatusOr<RuleClause> ReadClause(std::string_view text) {
+  ASSIGN_OR_RETURN(WordList words, Words());
+  return ParseRuleClause(text, words);
+}
+
+// The one element of `all`, or an empty one after a failure.
+template <typename T>
+T Only(const std::vector<T> &all) {
+  EXPECT_THAT(all, SizeIs(1));
+  return all.size() == 1 ? all.front() : T();
+}
+
+TEST(RuleStructureTest, KeepsTheClauseOfAWhen) {
+  ASSERT_OK_AND_ASSIGN(
+      RuleSentence rule,
+      Read("When a machine has KVM, an agent must run Bazel with KVM."));
+  EXPECT_EQ(rule.condition_word, "when");
+  EXPECT_FALSE(rule.negated);
+  RuleClause when = Only(rule.when);
+  EXPECT_THAT(when.subjects, ElementsAre(Term("machine")));
+  EXPECT_EQ(when.verb, "have");
+  EXPECT_THAT(when.objects, ElementsAre(Term("KVM")));
+  EXPECT_FALSE(when.negated);
+  EXPECT_EQ(when.text, "a machine has KVM");
+}
+
+TEST(RuleStructureTest, KeepsTheClauseOfABeforeAndTheOfOfItsRule) {
+  ASSERT_OK_AND_ASSIGN(
+      RuleSentence rule,
+      Read("Before an agent removes a checkout, the agent must stop the Bazel "
+           "server of the checkout."));
+  EXPECT_EQ(rule.condition_word, "before");
+  RuleClause before = Only(rule.when);
+  EXPECT_THAT(before.subjects, ElementsAre(Term("agent")));
+  EXPECT_EQ(before.verb, "remove");
+  EXPECT_THAT(before.objects, ElementsAre(Term("checkout")));
+  RuleNoun server = Only(rule.objects);
+  EXPECT_EQ(server.term, "Bazel server");
+  EXPECT_THAT(server.of, ElementsAre(Term("checkout")));
+  EXPECT_THAT(server.that, IsEmpty());
+}
+
+TEST(RuleStructureTest, ABareNounOfAConditionHasNoVerb) {
+  ASSERT_OK_AND_ASSIGN(RuleSentence rule,
+                       Read("After the one-off run, the agent must delete the "
+                            "software."));
+  EXPECT_EQ(rule.condition_word, "after");
+  RuleClause after = Only(rule.when);
+  EXPECT_THAT(after.subjects, ElementsAre(Term("one-off run")));
+  EXPECT_THAT(after.verb, IsEmpty());
+  EXPECT_EQ(after.text, "the one-off run");
+}
+
+TEST(RuleStructureTest, NoBeforeTheSubjectOfAThatClauseDeniesIt) {
+  ASSERT_OK_AND_ASSIGN(
+      RuleSentence rule,
+      Read("An author must write a kernel value that no package ships."));
+  RuleNoun value = Only(rule.objects);
+  EXPECT_FALSE(value.none);
+  RuleClause that = Only(value.that);
+  RuleNoun package = Only(that.subjects);
+  EXPECT_EQ(package.term, "package");
+  EXPECT_TRUE(package.none);
+  EXPECT_EQ(that.verb, "ship");
+  EXPECT_THAT(that.objects, IsEmpty());
+  EXPECT_EQ(that.text, "no package ships");
+}
+
+// `is not` negates a sentence, which then has no condition, and `must not` is
+// a ban, not a negation.
+TEST(RuleStructureTest, NeverDoesNotAndIsNotNegate) {
+  ASSERT_OK_AND_ASSIGN(RuleSentence definition,
+                       Read("A timeout is not a time bound."));
+  EXPECT_TRUE(definition.negated);
+  EXPECT_THAT(definition.condition_word, IsEmpty());
+  EXPECT_THAT(definition.when, IsEmpty());
+  ASSERT_OK_AND_ASSIGN(RuleSentence ban,
+                       Read("A timeout must not be a time bound."));
+  EXPECT_FALSE(ban.negated);
+
+  for (std::string_view condition :
+       {"When a gate never fails", "When a gate does not fail"}) {
+    ASSERT_OK_AND_ASSIGN(
+        RuleSentence rule,
+        Read(absl::StrCat(condition, ", an author must run a test.")));
+    RuleClause when = Only(rule.when);
+    EXPECT_TRUE(when.negated) << condition;
+    EXPECT_EQ(when.verb, "fail") << condition;
+  }
+}
+
+TEST(RuleStructureTest, KeepsAThatInsideAnOf) {
+  ASSERT_OK_AND_ASSIGN(
+      RuleSentence rule,
+      Read("A commit must quote the failure of a test that only a gate runs."));
+  RuleNoun failure = Only(rule.objects);
+  EXPECT_EQ(failure.qualifier, "of a test that only a gate runs");
+  RuleNoun test = Only(failure.of);
+  RuleClause that = Only(test.that);
+  EXPECT_TRUE(that.only);
+  EXPECT_THAT(that.subjects, ElementsAre(Term("gate")));
+  EXPECT_EQ(that.verb, "run");
+}
+
+TEST(ParseRuleClauseTest, ReadsOneClause) {
+  ASSERT_OK_AND_ASSIGN(
+      RuleClause clause,
+      ReadClause("An agent pushes a branch or main durable in a test."));
+  EXPECT_THAT(clause.subjects, ElementsAre(Term("agent")));
+  EXPECT_FALSE(clause.only);
+  EXPECT_FALSE(clause.negated);
+  EXPECT_EQ(clause.verb, "push");
+  EXPECT_THAT(clause.objects, ElementsAre(Term("branch"), Term("main")));
+  EXPECT_TRUE(clause.either_object);
+  EXPECT_THAT(clause.states, ElementsAre("durable"));
+  EXPECT_THAT(clause.phrases,
+              ElementsAre(Field(&RulePhrase::text, "in a test")));
+  EXPECT_EQ(clause.text, "an agent pushes a branch or main durable in a test");
+}
+
+TEST(ParseRuleClauseTest, AnOrOfStatesJoinsNoObjects) {
+  ASSERT_OK_AND_ASSIGN(RuleClause clause,
+                       ReadClause("A test is first or durable."));
+  EXPECT_EQ(clause.verb, "be");
+  EXPECT_FALSE(clause.either_object);
+  EXPECT_THAT(clause.states, ElementsAre("first", "durable"));
+}
+
+// The `or` stands before the first object, so it joins no two objects.
+TEST(ParseRuleClauseTest, AnOrBeforeTheFirstObjectJoinsNoObjects) {
+  ASSERT_OK_AND_ASSIGN(
+      RuleClause clause,
+      ReadClause("An agent pushes durable or main and a branch."));
+  EXPECT_THAT(clause.objects, ElementsAre(Term("main"), Term("branch")));
+  EXPECT_FALSE(clause.either_object);
+}
+
+TEST(ParseRuleClauseTest, RefusesWhatIsNotOneClause) {
+  EXPECT_THAT(ReadClause("An agent pushes main"), Refused("full stop"));
+  EXPECT_THAT(ReadClause("An agent must push main."),
+              Refused("has 'must' where a verb of the word list"));
+  EXPECT_THAT(ReadClause("An agent pushes main, a test fails."),
+              Refused("has ',' where the end"));
+  EXPECT_THAT(ReadClause("When a test fails."),
+              Refused("has 'when' where a term"));
 }
 
 }  // namespace
