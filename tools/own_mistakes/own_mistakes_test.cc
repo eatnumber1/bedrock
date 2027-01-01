@@ -192,6 +192,11 @@ TEST_F(OwnMistakesTest, WithoutAnAnswerThereIsNoVerdict) {
   ASSERT_OK_AND_ASSIGN(ended, RunTool());
   EXPECT_EQ(ended.code, 2);
   EXPECT_THAT(ended.output, HasSubstr("NOT_FOUND"));
+  // Not started by `bazel run`: no file of the range would be there to read.
+  tree_.clear();
+  ASSERT_OK_AND_ASSIGN(ended, RunTool());
+  EXPECT_EQ(ended.code, 2);
+  EXPECT_THAT(ended.output, HasSubstr("BUILD_WORKSPACE_DIRECTORY"));
 }
 
 }  // namespace
