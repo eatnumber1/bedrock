@@ -96,11 +96,13 @@ cc_test(
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:test_argument",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@re2",
     ],
 )
 

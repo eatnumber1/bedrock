@@ -209,6 +209,11 @@ class Library {
           symbol.has_value() ? "no proven guarantee" : WhyNoSymbol(facts),
           "\n");
     }
+    if (!lines.starts_with("proven ")) {
+      for (std::string_view body : Of(facts, "body ")) {
+        absl::StrAppend(&lines, "  body ", body, "\n");
+      }
+    }
     if (!symbol.has_value()) return lines;
     if (auto found = claimed_.find(*symbol); found != claimed_.end()) {
       absl::StrAppend(&lines, "  claimed by ",

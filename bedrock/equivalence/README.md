@@ -351,6 +351,8 @@ function has one of these:
 | `owed F` | It needs a guarantee. The lines below it say why |
 | `guarantee F` | It is a part of a `Guarantee`, so it says what is to be proven of another. The lint refuses the list of a library whose own code uses one |
 
+`body HASH` is below each that is not `proven`
+([what it is a hash of](/tools/style/library_functions.md#what-a-function-says)).
 `claimed by TARGET, CLAIM: LEVEL` is what a claim proves of `F`. That is not all
 of `F`, as a claim may give it one number alone.
 
@@ -368,12 +370,22 @@ library's guarantees.
 
 `proof_list_here()` (`//bedrock/proof:proof_list.bzl`) at the end of a BUILD file
 makes that list for each `cc_library` above it, and a test `LIBRARY_proofs_test`.
-It passes if `proofs/LIBRARY.txt` has the functions that are not `proven`, by
-their names alone. So one that goes from `owed` to `assumes` changes no file.
-The test says which line to add or to delete. A library whose functions are all
-proven has no file. The first line of each file is
-`# shrink-only: lines approval=russ`, so only russ can admit a new function that
-is not proven.
+It passes if `proofs/LIBRARY.txt` has the functions that are not `proven`, each
+as `NAME body=HASH`. So one that goes from `owed` to `assumes` changes no file,
+and a change of what one says changes its line. The failure has the command that
+writes the lines:
+
+```sh
+bazel run //bedrock:LIBRARY_proofs_test -- --write="$PWD"
+```
+
+A library whose functions are all proven needs no file. The first line of each
+file is `# shrink-only: body approval=russ`, so only russ can admit a new
+function that is not proven. One that only got another name or went to another
+file is not new: [the hash](/tools/style/library_functions.md) of what it says
+is the same, and that is how [grows_tool](/docs/rules/process/test-weakening.md)
+knows it. The hash is of the text before any macro, so if a macro that it uses
+stands for something else now, the rename is judged by the text alone.
 
 What crux proves assumes each stub that is there in place of real code, and that
 each variable which the function may read has its first value.

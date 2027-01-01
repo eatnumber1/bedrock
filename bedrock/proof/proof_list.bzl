@@ -87,9 +87,8 @@ def proof_list_here():
         if not library:
             fail(("%s: no plain build has it; fix: call " +
                   "style_findings_here() above") % name)
-        file = "proofs/%s.txt" % name
         library_proofs_test(
             name + "_proofs_test",
-            left = file if file in files else None,
+            left = "proofs/%s.txt" % name,
             **_inputs(name, library, rules)
         )
