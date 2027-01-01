@@ -62,6 +62,21 @@ struct Case {
   std::vector<std::string> each = {};
 };
 
+// What a call of a function that is not followed into does to a right.
+struct RightLine {
+  enum class Kind : uint8_t {
+    kMakesResult,  // what it returns has a right, if it is not null
+    kMakes,        // `parameter` has a right after it
+    kUses,         // `parameter` has the right before it, and not after it
+    kTakesNone,    // it leaves the rights of this name as they are
+  };
+  Kind kind;
+  std::string right = {};
+  size_t parameter = 0;
+  // Of kUses: whether `parameter` may be null, and then has none.
+  bool or_null = false;
+};
+
 struct Spec {
   // The functions that other programs call.
   std::vector<std::string> entries = {};
@@ -98,6 +113,10 @@ struct Spec {
   // Those that change only the variables whose addresses they are given as
   // these parameters, or nothing if there are none.
   absl::btree_map<std::string, absl::btree_set<size_t>> changes_only = {};
+  // The names of the rights that exist once, and the lines about them by
+  // function, each of which is trusted.
+  absl::btree_set<std::string> rights = {};
+  absl::btree_map<std::string, std::vector<RightLine>> right_lines = {};
   // Those that hold whenever the old version comes to a block, by function and
   // block.
   absl::btree_map<std::pair<std::string, std::string>, std::vector<std::string>>

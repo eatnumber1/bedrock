@@ -3,6 +3,7 @@
 
 #include <cxxabi.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -204,8 +205,12 @@ absl::Status ResolveLine(std::vector<std::string> &words, Symbols &before,
                          Symbols *absl_nullable now) {
   std::string_view kind = words[0];
   if (kind == "field" || kind == "new_member" || kind == "allocator" ||
-      kind == "releaser") {
+      kind == "releaser" || kind == "right") {
     return absl::OkStatus();
+  }
+  if (kind == "makes" || kind == "uses") {
+    size_t functions = std::min<size_t>(words.size() - 2, 1);
+    return ResolveNames(std::span(words).subspan(2, functions), before);
   }
   RETURN_IF_ERROR(before.Resolve(words[1], kind == "renamed" ? nullptr : now));
   if (kind == "renamed" && words.size() > 2) {
@@ -392,6 +397,70 @@ absl::Status ParseChanges(const std::string &name, Words rest, Spec &spec) {
   return absl::OkStatus();
 }
 
+absl::Status UnknownLine(std::string_view kind) {
+  return InvalidArgumentErrorBuilder()
+         << "an unknown line of the specification: " << kind;
+}
+
+absl::Status ParseRight(const std::string &name, Words rest, Spec &spec) {
+  if (rest.size() == 1 && rest[0] == "must") {
+    return UnimplementedErrorBuilder() << "`must` is not built yet";
+  }
+  if (!rest.empty()) return UnknownLine("right");
+  if (spec.rights.insert(name).second) return absl::OkStatus();
+  return InvalidArgumentErrorBuilder() << "two lines `right " << name << "`";
+}
+
+// `rest` is the function, and its parameters that have the right `name`.
+absl::Status ParseMakes(const std::string &name, Words rest, Spec &spec) {
+  if (rest.empty() || rest.size() > 2) return UnknownLine("makes");
+  RightLine line = {.kind = RightLine::Kind::kMakesResult, .right = name};
+  if (rest.size() == 2) {
+    line.kind = RightLine::Kind::kMakes;
+    ASSIGN_OR_RETURN(line.parameter, Number(rest[1]));
+  }
+  spec.right_lines[rest[0]].push_back(std::move(line));
+  return absl::OkStatus();
+}
+
+absl::Status ParseUses(const std::string &name, Words rest, Spec &spec) {
+  bool or_null = !rest.empty() && rest.back() == "or_null";
+  if (or_null) rest = rest.first(rest.size() - 1);
+  if (rest.size() < 2) return UnknownLine("uses");
+  ASSIGN_OR_RETURN(std::vector<uint64_t> parameters, Numbers(rest.subspan(1)));
+  for (uint64_t parameter : parameters) {
+    spec.right_lines[rest[0]].push_back({.kind = RightLine::Kind::kUses,
+                                         .right = name,
+                                         .parameter = parameter,
+                                         .or_null = or_null});
+  }
+  return absl::OkStatus();
+}
+
+absl::Status ParseTakesNone(const std::string &name, Words rest, Spec &spec) {
+  if (rest.size() != 1) return UnknownLine("takes_none");
+  spec.right_lines[name].push_back(
+      {.kind = RightLine::Kind::kTakesNone, .right = rest[0]});
+  return absl::OkStatus();
+}
+
+// Whether the line is about what is not followed into, and has a parser of its
+// own.
+bool IsOfWhatIsTrusted(std::string_view kind) {
+  static constexpr std::string_view kKinds[] = {"changes_only", "right",
+                                                "makes", "uses", "takes_none"};
+  return absl::c_linear_search(kKinds, kind);
+}
+
+absl::Status ParseWhatIsTrusted(std::string_view kind, const std::string &name,
+                                Words rest, Spec &spec) {
+  if (kind == "changes_only") return ParseChanges(name, rest, spec);
+  if (kind == "right") return ParseRight(name, rest, spec);
+  if (kind == "makes") return ParseMakes(name, rest, spec);
+  if (kind == "uses") return ParseUses(name, rest, spec);
+  return ParseTakesNone(name, rest, spec);
+}
+
 // `rest` is what follows the first two words, `kind` and `name`.
 absl::Status ParseLine(std::string_view kind, const std::string &name,
                        Words rest, Spec &spec) {
@@ -401,7 +470,9 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
       ParseTurns(kind, name, rest, spec)) {
     return absl::OkStatus();
   }
-  if (kind == "changes_only") return ParseChanges(name, rest, spec);
+  if (IsOfWhatIsTrusted(kind)) {
+    return ParseWhatIsTrusted(kind, name, rest, spec);
+  }
   if (kind == "renamed" && rest.size() == 1) {
     spec.old_names[rest[0]] = name;
     return absl::OkStatus();
@@ -443,8 +514,7 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
     for (const std::string &block : rest) spec.apart.emplace(name, block);
     return absl::OkStatus();
   }
-  return InvalidArgumentErrorBuilder()
-         << "an unknown line of the specification: " << kind;
+  return UnknownLine(kind);
 }
 
 absl::StatusOr<Spec> ReadSpec(std::string_view text,
@@ -514,7 +584,8 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
       {"ends", !spec.ending.empty()},
       {"trusted", !spec.trusted.empty()},
       {"keeps_none", !spec.keeps_none.empty()},
-      {"changes_only", !spec.changes_only.empty()}};
+      {"changes_only", !spec.changes_only.empty()},
+      {"right", !spec.rights.empty()}};
   for (auto [kind, is_there] : kinds) {
     if (is_there) {
       return InvalidArgumentErrorBuilder()
