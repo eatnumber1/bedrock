@@ -3062,6 +3062,70 @@ INSTANTIATE_TEST_SUITE_P(
               "  ret i1 %b",
               "{ i8 }"}));
 
+// A copy of a constant that is given on behind a loop.
+struct KeptInALoop {
+  std::string_view name;
+  std::string_view turn;
+  std::string_view failure = {};
+  std::string_view more_types = {};  // of the constant
+  std::string_view more = {};
+  std::string_view before = {};  // the loop
+};
+
+class KeptInALoopTest : public testing::TestWithParam<KeptInALoop> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(KeptInALoopTest, ACopyThatNothingWritesIsAsBefore) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(
+          absl::StrCat(
+              "%struct.pair = type { i64, i64", GetParam().more_types,
+              " }\n@pair = internal constant %struct.pair { i64 8, i64 9",
+              GetParam().more,
+              " }\n"
+              "declare i1 @outside()\n"
+              "declare i64 @index()\n"
+              "declare i1 @takes(ptr)\n"
+              "define i1 @is_eight(ptr byval(%struct.pair) align 8 %p) {\n"
+              "entry:\n  %a = load i64, ptr %p\n  %b = icmp eq i64 %a, 8\n"
+              "  ret i1 %b\n}\n"
+              "define i1 @g(ptr byval(%struct.pair) align 8 %p) {\nentry:\n",
+              GetParam().before, "  br label %loop\nloop:\n  ", GetParam().turn,
+              "\n  br i1 %more, label %loop, label %end\nend:\n"
+              "  %a = call i1 @is_eight(ptr byval(%struct.pair) align 8 %p)\n"
+              "  ret i1 %a\n}\n"
+              "define i1 @f() {\nentry:\n"
+              "  %a = call i1 @g(ptr byval(%struct.pair) align 8 @pair)\n"
+              "  ret i1 %a\n}\n"),
+          "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty())
+      << GetParam().name << ": " << FailuresOf(report);
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, KeptInALoopTest,
+    testing::Values(
+        KeptInALoop{"Left", "%more = call i1 @outside()"},
+        // Too long for some loads and stores.
+        KeptInALoop{"Long", "%more = call i1 @outside()", "", ", [4 x i64]",
+                    ", [4 x i64] zeroinitializer"},
+        KeptInALoop{"AnyElement", "%more = call i1 @outside()",
+                    "the results differ", "", "",
+                    "  %i = call i64 @index()\n"
+                    "  %one = and i64 %i, 1\n"
+                    "  %at = getelementptr i64, ptr @pair, i64 %one\n"
+                    "  %e = load i64, ptr %at\n"
+                    "  store i64 %e, ptr %p\n"},
+        KeptInALoop{"Given", "%more = call i1 @takes(ptr %p)",
+                    "the results differ"},
+        KeptInALoop{"Written",
+                    "%more = call i1 @outside()\n  store i64 9, ptr %p",
+                    "the results differ"}));
+
 // What a function requires that is only declared, so that its parameters have
 // no names.
 struct Required {

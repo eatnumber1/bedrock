@@ -285,6 +285,8 @@ class Runner {
             absl::optional_ref<const absl::btree_set<TermRef>> variables) {
     left_.try_emplace(memory, before, variables.as_optional());
   }
+  // What it loads, past all calls that can't have changed it.
+  TermRef LoadBeforeCalls(TermRef memory, TermRef address, int width);
   // After a call that may free memory.
   static void Forget(Path &path);
   // What the parameters of `predicate` name at `machine` (NamedAt). Of what is
@@ -456,9 +458,7 @@ class Runner {
   // last calls, if they can't have changed what is there.
   TermRef BeforeCalls(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND,
                       TermRef address);
-  // What it loads, past all calls that can't have changed it.
-  TermRef LoadBeforeCalls(TermRef memory, TermRef address, int width);
-  // The same, as simple as `path` lets it be.
+  // What it loads, as simple as `path` lets it be.
   absl::StatusOr<TermRef> LoadPast(const Path &path, TermRef memory,
                                    TermRef address, int width);
   // Makes a variable, and returns its address.
