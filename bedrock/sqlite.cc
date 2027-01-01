@@ -407,12 +407,16 @@ sqlite3_stmt *absl_nullable Statement::Get() const { return stmt_; }
 
 namespace {
 
-// Puts the database in WAL mode, or, for `only_look`, asks for its mode.
+// Puts the database in WAL mode, or, for `only_look`, asks for its mode. The
+// look is through the PRAGMA's table: SQLite calls PRAGMA journal_mode a write
+// (sqlite3_stmt_readonly) even when it only asks, and this asks of "main" only.
 absl::StatusOr<std::string> JournalMode(Connection &conn, bool only_look) {
   ASSIGN_OR_RETURN(
       Statement mode,
-      Statement::Prepare(
-          conn, only_look ? "PRAGMA journal_mode" : "PRAGMA journal_mode=WAL"));
+      Statement::Prepare(conn,
+                         only_look
+                             ? "SELECT journal_mode FROM pragma_journal_mode"
+                             : "PRAGMA journal_mode=WAL"));
   ASSIGN_OR_RETURN(bool has_row, mode.Step());
   RET_CHECK(has_row) << "PRAGMA journal_mode returned no row";
   return mode.Column<std::string>(0);
