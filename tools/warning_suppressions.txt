@@ -97,3 +97,6 @@ tools/style_matchers/BUILD.bazel | -Wno-global-constructors | //tools/style_matc
 tools/style_matchers/BUILD.bazel | -Wno-missing-prototypes | //tools/style_matchers:matcher_fixture_header_main | the main is defined and declared nowhere
 tools/style_matchers/BUILD.bazel | -Wno-misleading-indentation | //tools/style_matchers:tidy_fixtures | the fixtures have the code that clang-tidy is to find
 tools/tidy_plugin/plugin.bzl | -Wno-global-constructors | //tools/tidy_plugin, //tools/bounded:work_plugin | a plugin is found by the constructor of a global
+tools/tidy_plugin/unseen_lock_call_test.cc | #pragma clang diagnostic push | one template of an input | a text that the test gives to clang-tidy: a template without the warning is no code of ours
+tools/tidy_plugin/unseen_lock_call_test.cc | #pragma clang diagnostic ignored "-Wthread-safety-analysis" | one template of an input | a text that the test gives to clang-tidy: a template without the warning is no code of ours
+tools/tidy_plugin/unseen_lock_call_test.cc | #pragma clang diagnostic pop | one template of an input | a text that the test gives to clang-tidy: a template without the warning is no code of ours
