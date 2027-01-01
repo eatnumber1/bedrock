@@ -15,6 +15,7 @@ package(
 exports_files([
     "context_test.cc",
     "setjmp_test.cc",
+    "x86_64.cc",
 ])
 
 cc_library(
