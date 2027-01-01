@@ -2420,6 +2420,53 @@ INSTANTIATE_TEST_SUITE_P(
         Left{"GlobalVariable", "@count", "the results differ"},
         Left{"OfACaller", "%p", "the results differ"}));
 
+// A way that ends with a call, after which the program says that there is none.
+struct Ends {
+  std::string_view name;
+  std::string_view stops;  // what is known of the function
+  std::string_view failure = {};
+  std::string_view call = "call void @stops()";
+};
+
+class EndsTest : public testing::TestWithParam<Ends> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(EndsTest, AWayEndsWithACallThatIsSaidNotToReturn) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat(GetParam().stops,
+                             "\nattributes #0 = { noreturn }\n"
+                             "define i1 @f(i64 %a) {\nentry:\n"
+                             "  %four = icmp uge i64 %a, 4\n"
+                             "  br i1 %four, label %none, label %end\n"
+                             "none:\n  ",
+                             GetParam().call,
+                             "\n  unreachable\nend:\n  ret i1 true\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty()) << GetParam().name;
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, EndsTest,
+    testing::Values(Ends{"Declared", "declare void @stops() #0"},
+                    Ends{"SaidAtTheCall", "declare void @stops()", "",
+                         "call void @stops() #0"},
+                    Ends{"MayReturn", "declare void @stops()",
+                         "a way that is said to be none"},
+                    // What is followed into is seen to return.
+                    Ends{"Returns",
+                         "define void @stops() #0 {\nentry:\n  ret void\n}",
+                         "a way that is said to be none"},
+                    Ends{"ByAPointer", "@stop = external global ptr",
+                         "a way that is said to be none",
+                         "%p = load ptr, ptr @stop\n  call void %p()"},
+                    Ends{"IsNoCall", "declare void @stops() #0",
+                         "a way that is said to be none",
+                         "%b = add i64 %a, 1"}));
+
 struct Wrong {
   std::string_view spec;
   std::string_view why;
@@ -2510,6 +2557,25 @@ TEST_P(PairedTest, IsOfItsKindAndFunction) {
 INSTANTIATE_TEST_SUITE_P(
     Pairs, PairedTest,
     testing::Values(
+        // That the program may end there is said beside the call.
+        Paired{"EndsInACall",
+               "declare void @_Z5abortv() #0\n"
+               "define i1 @f() {\nentry:\n  call void @_Z5abortv()\n"
+               "  unreachable\n}\nattributes #0 = { noreturn }\n",
+               {"outside abort()", "stops abort()"}},
+        Paired{"EndsInATrustedCall",
+               "declare void @stop() #0\n"
+               "define i1 @f() {\nentry:\n  call void @stop()\n"
+               "  unreachable\n}\nattributes #0 = { noreturn }\n",
+               {"stops stop", "trusted stop"},
+               "trusted stop"},
+        Paired{"EndsInACallOfAPointer",
+               "@stop = external global ptr\n"
+               "define i1 @f() {\nentry:\n"
+               "  %p = load ptr, ptr @stop, align 8\n"
+               "  call void %p() #0\n  unreachable\n}\n"
+               "attributes #0 = { noreturn }\n",
+               {"alignment f", "pointer f", "stops a pointer"}},
         Paired{"AtomicLoad",
                "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
                "  store i32 1, ptr %v, align 4\n"

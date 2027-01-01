@@ -45,6 +45,8 @@ inline constexpr std::string_view kIsObject = "bedrock_is_object";
 // What an assumption about a function outside of the program begins with. The
 // symbol of the function is the rest.
 inline constexpr std::string_view kOutside = "a call outside, of ";
+// The same, of a way of the proof that ends in such a call.
+inline constexpr std::string_view kStops = "a way that ends in a call of ";
 
 // Whether a value depends on what nothing has set.
 enum class Unset : uint8_t { kNo, kPerhaps, kYes };
@@ -626,6 +628,12 @@ class Runner {
   static bool IsPredicate(const Machine &machine);
   // Whether DoHere does all of `call`, and nothing is followed into.
   static bool IsDoneHere(const Machine &machine, const Instruction &call);
+  // The function `name` if a call of it is followed into, or null.
+  const Function *absl_nullable FollowedInto(const Machine &machine,
+                                             std::string_view name) const;
+  // Of what, if the last thing done was a call outside that is said not to
+  // return.
+  std::optional<std::string> LeftForGood(const Machine &machine) const;
   static std::string LocalName(size_t frame, std::string_view name);
 
   const Program &program_;

@@ -169,7 +169,8 @@ its C++ name:
 | `product` | a signed product of 64 bits that is not proven to be one |
 | `atomic` | an atomic operation is a plain one |
 | `range` | that a number which was in memory before is one of its type, such as 0 or 1 of a `bool`. After a loop or a call, this is also assumed of what the program itself stored before it |
-| `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing |
+| `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing. If it is declared `noreturn`, also that it does not return |
+| `stops` | a way of the proof ends in a call of the function, which is outside and declared `noreturn`, as `abort()` is. Nothing is proven of what comes after. The claim says "if the program does not stop there". Where it must not, write `never F` |
 | `other` | anything else, such as of a number of floating point |
 | `trusted`, `keeps_none`, `changes_only` | the line of the specification about it |
 | `field` | the limits of a `field` line, of a member and not a function |
