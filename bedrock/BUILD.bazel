@@ -1384,6 +1384,7 @@ cc_library(
     hdrs = ["sqlite.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":guarantee",
         ":ret_check",
         ":span_of",
         ":status",
@@ -1766,6 +1767,7 @@ guarantees_here(
         "curl_quote": ["//bedrock/curl_proof:quote"],
         "dirents": ["//bedrock/value_proof:mode_of_dirent_type"],
         "span_of": ["//bedrock/value_proof:blob_of"],
+        "sqlite": ["//bedrock/value_proof:canonical"],
         "termination_signals": ["//bedrock/value_proof:ignored_by_default"],
     },
     replaced = {

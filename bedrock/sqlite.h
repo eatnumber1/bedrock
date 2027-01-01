@@ -25,6 +25,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "bedrock/guarantee.h"
 #include "bedrock/span_of.h"
 #include "sqlite3.h"
 
@@ -665,6 +666,50 @@ T Statement::Column(int index) {
 }
 
 }  // namespace bedrock::sqlite3
+
+namespace bedrock {
+
+template <>
+struct Guarantee<&sqlite3::Sqlite3ErrorCodeToCanonical> {
+  // Which codes each answer is for.
+  static bool Allows(int err, absl::StatusCode answer) {
+    // source: https://www.sqlite.org/rescode.html: the low byte of an extended
+    // code is its primary code.
+    constexpr int kPrimaryCodeBits = 0xFF;
+    auto is = [primary = err & kPrimaryCodeBits](auto... codes) {
+      return (... || (primary == codes));
+    };
+    bool is_there_already =
+        err == SQLITE_CONSTRAINT_UNIQUE || err == SQLITE_CONSTRAINT_PRIMARYKEY;
+    switch (answer) {
+      case absl::StatusCode::kOk:
+        return is(SQLITE_OK, SQLITE_ROW, SQLITE_DONE);
+      case absl::StatusCode::kUnavailable:
+        return is(SQLITE_BUSY, SQLITE_LOCKED, SQLITE_CANTOPEN, SQLITE_IOERR,
+                  SQLITE_READONLY);
+      case absl::StatusCode::kNotFound:
+        return is(SQLITE_NOTFOUND);
+      case absl::StatusCode::kInvalidArgument:
+        return is(SQLITE_RANGE, SQLITE_MISMATCH);
+      case absl::StatusCode::kResourceExhausted:
+        return is(SQLITE_FULL, SQLITE_NOMEM);
+      case absl::StatusCode::kAlreadyExists:
+        return is_there_already;
+      case absl::StatusCode::kFailedPrecondition:
+        return is(SQLITE_CONSTRAINT) && !is_there_already;
+      case absl::StatusCode::kInternal:
+        return !is(SQLITE_OK, SQLITE_ROW, SQLITE_DONE, SQLITE_BUSY,
+                   SQLITE_LOCKED, SQLITE_CANTOPEN, SQLITE_IOERR,
+                   SQLITE_READONLY, SQLITE_NOTFOUND, SQLITE_RANGE,
+                   SQLITE_MISMATCH, SQLITE_FULL, SQLITE_NOMEM,
+                   SQLITE_CONSTRAINT);
+      default:
+        return false;
+    }
+  }
+};
+
+}  // namespace bedrock
 
 // Code in namespace dcfs writes sqlite3::Connection. A using-directive would
 // not do: the library's own type ::sqlite3 would be as near.

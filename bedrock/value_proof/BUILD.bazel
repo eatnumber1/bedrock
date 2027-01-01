@@ -24,6 +24,12 @@ _OF = {
         "_ZN7bedrock6BlobOfENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE",
         [],
     ),
+    "canonical": (
+        "//bedrock:sqlite",
+        "_ZN7bedrock7sqlite327Sqlite3ErrorCodeToCanonicalEi",
+        # SQLITE_MISUSE, which has the answer of a code without a case.
+        ["entry 5: 21 is one more"],
+    ),
     "failed": (
         "//bedrock:clock_reading",
         "_ZN7bedrock12ClockReading6FailedEi",
