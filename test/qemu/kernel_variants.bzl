@@ -39,7 +39,8 @@ default kernel alone (row F3050 asks for it on the others). A UML target
 has its own `NAME_uml_latest` twin when the
 test has no `kernel_series` opt-out or explicit UML kernel. That twin is
 plain-only and manual, and bedrock's `other_kernels` suite runs it in
-presubmit.
+presubmit. An entry of PUSH for `NAME_uml` on `latest` puts the twin in the
+push set, as an entry for `NAME` does with the QEMU variant.
 The rows of test/qemu/test_needs.txt are the base test's: a variant has none
 of its own (tools:test_needs_test reads them from the base), so a need that a
 series lacks (6.18's fuse_io_uring) puts the test in NOT_ON for that kernel,
@@ -102,6 +103,25 @@ def facts_variant_tags(series):
     if series not in VARIANT_KERNELS:
         return []
     return [KERNEL_TAGS[series], PUSH_TAG, "manual"]
+
+def uml_latest_plan(label, tags, push):
+    """The parts of the newest kernel's twin of a UML target.
+
+    Args:
+        label: of the UML target, "//package:name_uml".
+        tags: of the UML target.
+        push: the PUSH table.
+
+    Returns:
+        A dict, as one of kernel_variant_plan's: tags (the target's, the
+        kernel's, the push tag if the push set has the twin, and `manual`)
+        and plain_only.
+    """
+    pushed = [PUSH_TAG] if "latest" in push.get(label, {}) else []
+    return {
+        "tags": tags + [KERNEL_TAGS["latest"]] + pushed + ["manual"],
+        "plain_only": not pushed,
+    }
 
 def kernel_variant_plan(label, name, tags, push, not_on, flavour = None):
     """The variants of the test `label`, as a list of their parts.
