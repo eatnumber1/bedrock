@@ -23,11 +23,11 @@ namespace {
 using Variables = absl::btree_map<std::string, std::string>;
 
 // Runs a program of this package with these variables too. Those of this test
-// are not to name the mistake, as own_mistakes may run it.
+// are not to name the mistake, as redundant_tests may run it.
 absl::StatusOr<ProgramRun> RunProbe(std::vector<std::string> command,
                                     Variables variables) {
   for (std::string &word : command) {
-    word = absl::StrCat("test/own_mistakes/", word);
+    word = absl::StrCat("test/redundant_tests/", word);
   }
   variables.insert({"PLANTED_NUMBERS", ""});
   std::vector<std::pair<std::string, std::string>> environment(

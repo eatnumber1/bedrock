@@ -99,10 +99,10 @@ std::vector<syscalls::SpawnAction> Actions(const SpawnOptions &options,
   return actions;
 }
 
-// Starts the child with all the data that this program may have: own_mistakes
-// holds one with planted mistakes to little, and what it starts, such as
-// qemu, may be large. posix_spawn runs no fork handler that would give the
-// child more. `lowered` says what failed once there is a child.
+// Starts the child with all the data that this program may have:
+// redundant_tests holds one with planted mistakes to little, and what it
+// starts, such as qemu, may be large. posix_spawn runs no fork handler that
+// would give the child more. `lowered` says what failed once there is a child.
 absl::StatusOr<pid_t> SpawnWithWholeData(
     std::string_view path, const std::vector<syscalls::SpawnAction> &actions,
     std::span<const std::string> argv, const std::vector<std::string> &env,

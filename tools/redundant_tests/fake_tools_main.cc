@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Stands in for git and for Bazel in own_mistakes_test.cc. The file `answers`
-// of the working directory has a line for each command: a text that the command
-// has, the exit code (0 or 3), and the file to print, with tabs between them.
+// Stands in for git and for Bazel in redundant_tests_test.cc. The file
+// `answers` of the working directory has a line for each command: a text that
+// the command has, the exit code (0 or 3), and the file to print, with tabs
+// between them.
 // The first line that fits is the answer.
 #include <cstddef>
 #include <string>

@@ -25,7 +25,7 @@ cc_binary(
     deps = [
         "//bedrock:span_of",
         "//bedrock:whole_file",
-        "//tools/own_mistakes:switched_mistakes",
+        "//tools/redundant_tests:switched_mistakes",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

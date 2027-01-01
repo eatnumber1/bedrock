@@ -216,8 +216,8 @@ TEST(PromisedTest, AStandInChangesWhatThePromiseSays) {
 static_assert(CanChange<int &>);
 static_assert(!CanChange<const int &> && !CanChange<int> && !CanChange<int &&>);
 
-// Compiled alone, so that //tools/own_mistakes sees which mistakes in it do not
-// compile for an absl::StatusOr.
+// Compiled alone, so that //tools/redundant_tests sees which mistakes in it do
+// not compile for an absl::StatusOr.
 template struct StandInFor<&FailsWithErrno>;
 
 }  // namespace bedrock

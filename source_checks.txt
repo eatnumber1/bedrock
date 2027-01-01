@@ -302,7 +302,7 @@ tools/coverage/coverage_floor.h | older than the check | long_comment_blocks | 1
 tools/coverage/diff_coverage_command.cc | third party: git finds its files by PATH, and Bazel gives the tree in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
 tools/coverage/unchanged_lines_command.cc | third party: git finds its files by PATH | environment_variables | 1
 tools/exported_headers.bzl | from before the check | fail_takes_refusals | 1
-tools/own_mistakes/own_mistakes_main.cc | third party: git finds its files by PATH, and Bazel gives the tree in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
+tools/redundant_tests/redundant_tests_main.cc | third party: git finds its files by PATH, and Bazel gives the tree in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
 tools/script_test.cc | fakes a libc call, or reads the errno of one that it makes | errno_outside_wrappers | 2
 tools/script_test.cc | third party: the helper for what Bazel sets, such as TEST_TMPDIR | environment_variables | 1
 tools/style/allowlist.h | written in dircachefs, which has the file or had it | cited_files | 1

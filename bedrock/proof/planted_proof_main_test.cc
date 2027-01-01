@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The program itself, with LLVM's own programs and a script in place of
 // crux-llvm. No proof, none tried: it starts processes and prints.
-// //test/own_mistakes:planted_proof_run_test runs it with a real proof.
+// //test/redundant_tests:planted_proof_run_test runs it with a real proof.
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WEXITSTATUS here
 
 #include <string>
@@ -36,8 +36,8 @@ struct Ended {
   std::string output;
 };
 
-// chosen: more than tools/own_mistakes ever plants, so in a run of its without
-// a mistake the program has none either.
+// chosen: more than tools/redundant_tests ever plants, so in a run of its
+// without a mistake the program has none either.
 constexpr int kMistake = 123456;
 
 // It has a switch of the mistake $0.
@@ -125,8 +125,8 @@ class PlantedProofMainTest : public ::testing::Test {
   }
 
   std::string module_ = absl::StrCat(testing::TempDir(), "/module.bc");
-  // The mistake that this test runs with, when tools/own_mistakes runs it: then
-  // the program has that one too.
+  // The mistake that this test runs with, when tools/redundant_tests runs it:
+  // then the program has that one too.
   int mistake_ = kMistake;
   std::string dis_;
   std::string as_;

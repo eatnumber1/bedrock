@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests and not proofs: no proof was tried. The mistakes are found by regular
 // expressions in a text of any length, and RE2 is another program's code.
-#include "tools/own_mistakes/switched_mistakes.h"
+#include "tools/redundant_tests/switched_mistakes.h"
 
 #include <array>
 #include <cstddef>

@@ -394,8 +394,8 @@ def proof_of_variant(name, source, test, deps):
     """The body of a `proof`, for another library that it can link.
 
     Only `NAME_proof_test`: the `proof` of the body shows that its checks are
-    reached and can fail, and //tools/own_mistakes compares tests with it alone.
-    `source` and `test` are its own, and `deps` too, but for the library.
+    reached and can fail, and //tools/redundant_tests compares tests with it
+    alone. `source` and `test` are its own, and `deps` too, but for the library.
     """
     options = struct(
         last = [],
