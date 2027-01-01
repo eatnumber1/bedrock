@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The proof that a std::unique_ptr frees what it owns, once. A package apart,
+# because all that a proof builds is testonly.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load(
+    "//bedrock/equivalence:equivalence.bzl",
+    "program_text",
+    "property_mutants_test",
+    "property_plants",
+    "property_test",
+)
+load("//bedrock/proof:proved_test.bzl", "planted")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+OWNED_DEPS = [
+    "//bedrock/equivalence:object",
+    "@absl//absl/base:nullability",
+]
+
+cc_library(
+    name = "owned",
+    srcs = ["proof_only/owned.cc"],
+    deps = OWNED_DEPS,
+)
+
+program_text(
+    name = "owned_text",
+    dep = ":owned",
+)
+
+property_test(
+    name = "owned_test",
+    program = ":owned_text.ll",
+    spec = "proof_only/owned.txt",
+    todo = "proof_only/owned_todo.txt",
+)
+
+_UNIQUE_PTR = "_ZNSt3__110unique_ptrIiNS_14default_deleteIiEEE"
+
+# Each small wrong change of a function of libc++ loses a block, frees one
+# twice, or has one used after that.
+[
+    property_mutants_test(
+        name = "%s_mutants_test" % name,
+        function = _UNIQUE_PTR + function,
+        program = ":owned_text.ll",
+        spec = "proof_only/owned.txt",
+    )
+    for name, function in {
+        "destructor": "D2B9nqn230108Ev",
+        "move": "C2B9nqn230108EOS3_",
+        "move_assignment": "aSB9nqn230108EOS3_",
+        "release": "7releaseB9nqn230108Ev",
+        "reset": "5resetB9nqn230108EPi",
+    }.items()
+]
+
+# And what a caller can do wrong.
+[
+    property_plants(
+        name = claim,
+        claim = claim,
+        plants = [planted(
+            name = plant,
+            src = "proof_only/owned.cc",
+            check = check,
+            new = new,
+            old = old,
+        )],
+        source = "proof_only/owned.cc",
+        spec = "proof_only/owned.txt",
+        deps = OWNED_DEPS,
+    )
+    for claim, plant, check, old, new in [
+        (
+            "ReleaseLeavesItToTheCaller",
+            "forgotten",
+            "the right free of _Znwm",
+            "std::unique_ptr<int> next(owner.release());\n  use(next.get());",
+            "use(owner.release());",
+        ),
+        (
+            "ResetFreesWhatWasThere",
+            "freed_twice",
+            "uses the right free of its parameter 0",
+            "owner.reset(next.release());",
+            "owner.reset(next.get());",
+        ),
+        (
+            "TheDestructorFrees",
+            "used_after_its_end",
+            "use uses the right free of its parameter 0",
+            "use(owner.get());\n  return true;",
+            "int *block = owner.get();\n  owner.reset();\n  use(block);\n  return true;",
+        ),
+    ]
+]
+
+style_findings_here()

@@ -220,6 +220,7 @@ style_checks_test(
         "//bedrock/poll_proof:style_findings",
         "//bedrock/machine_code:style_findings",
         "//bedrock/machine_code/testonly:style_findings",
+        "//bedrock/unique_ptr_proof:style_findings",
         "//bedrock/proof:style_findings",
         "//bedrock/proof/promise_example:style_findings",
         "//bedrock/sqlite_proof:style_findings",
