@@ -14,6 +14,19 @@ cc_library(
     alwayslink = True,
 )
 
+# The facts for //tools/shared_state.
+cc_library(
+    name = "shared_state",
+    srcs = [
+        "shared_state.cc",
+        "shared_state_types.cc",
+    ],
+    hdrs = ["shared_state_types.h"],
+    copts = PLUGIN_COPTS,
+    deps = ["@llvm_release//:plugin_api"],
+    alwayslink = True,
+)
+
 cc_library(
     name = "types_within",
     srcs = ["types_within.cc"],
@@ -76,6 +89,7 @@ cc_binary(
         ":checks",
         ":constructor_locks",
         ":ends_at_pause",
+        ":shared_state",
         ":unseen_lock_call",
     ],
 )
