@@ -170,7 +170,10 @@ TEST_F(OwnMistakesTest, ACaseThatCatchesNothingIsRefused) {
       ended.output,
       AllOf(HasSubstr("caught none of 1 planted mistakes; fix: "),
             HasSubstr(
-                "`Catches: S.New in FILE: `OLD` becomes `NEW`; kind: WHAT`")));
+                "`Catches: S.New in FILE: `OLD` becomes `NEW`; kind: WHAT`"),
+            HasSubstr("a case that pins what the kernel does takes `Catches: "
+                      "S.New pins the kernel's `FILE:FUNCTION` (Linux "
+                      "vVERSION)` instead")));
 }
 
 TEST_F(OwnMistakesTest, WithoutAnAnswerThereIsNoVerdict) {

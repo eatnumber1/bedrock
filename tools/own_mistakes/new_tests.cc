@@ -428,6 +428,7 @@ class Range {
         std::string messages,
         Ask({"git", "log", "--format=%B", absl::StrCat(base_, "..HEAD")}));
     ASSIGN_OR_RETURN(named_, ParseCatchesLines(messages));
+    std::vector<KernelFact> facts = ParseKernelFacts(messages);
     for (const NamedMistake &mistake : named_) {
       // In a test, it would show what that test expects and nothing else.
       if (!IsCodeFile(mistake.file)) {
@@ -443,7 +444,7 @@ class Range {
       by_file[each.file].push_back(std::move(each.test));
     }
     std::vector<Unproven> unproven;
-    if (by_file.empty()) return unproven;
+    if (by_file.empty()) return WithKernelFacts(facts, std::move(unproven));
     ASSIGN_OR_RETURN(std::string diff, Ask({"git", "diff", "--unified=0",
                                             "--no-renames", base_, "HEAD"}));
     ASSIGN_OR_RETURN(added_, ParseChangedLines(diff));
@@ -451,10 +452,25 @@ class Range {
     for (const auto &[file, tests] : by_file) {
       RETURN_IF_ERROR(JudgeFile(file, tests, unproven));
     }
-    return unproven;
+    return WithKernelFacts(facts, std::move(unproven));
   }
 
  private:
+  // Lets a case pass that a line of `facts` names, if it caught none of the
+  // planted mistakes. Says each line, as only a reviewer can judge it.
+  std::vector<Unproven> WithKernelFacts(const std::vector<KernelFact> &facts,
+                                        std::vector<Unproven> unproven) {
+    for (const KernelFact &fact : facts) {
+      say_(absl::StrCat("a reviewer must judge this Catches line: ", fact.test,
+                        " pins the kernel's ", fact.function));
+      // One that fails as it is has caught none either, and does not pass.
+      std::erase_if(unproven, [&](const Unproven &each) {
+        return each.test == fact.test && !each.unseen && each.caught == 0;
+      });
+    }
+    return unproven;
+  }
+
   // What a program prints, which must end well, or with `also_well`.
   absl::StatusOr<std::string> Ask(const std::vector<std::string> &command,
                                   int also_well = 0) {

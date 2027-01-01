@@ -64,12 +64,19 @@ absl::StatusOr<int> Judge(const std::string &base,
           "the same",
           each.caught, each.planted, others, absl::StrJoin(each.others, " "));
     }
+    std::string kernel;
+    if (!each.unseen && each.caught == 0) {
+      kernel = absl::StrFormat(
+          "; a case that pins what the kernel does takes `Catches: %s pins "
+          "the kernel's `FILE:FUNCTION` (Linux vVERSION)` instead",
+          each.test);
+    }
     absl::PrintF(
         "%s of %s %s, or name a mistake that it alone catches, in the last "
         "paragraph of the commit's message: "
-        "`Catches: %s in FILE: `OLD` becomes `NEW`; kind: WHAT`; see "
+        "`Catches: %s in FILE: `OLD` becomes `NEW`; kind: WHAT`%s; see "
         "docs/rules/style/test-each-behaviour-one-way.md\n",
-        each.test, each.target, what, each.test);
+        each.test, each.target, what, each.test, kernel);
   }
   // Last, as one among the steps of a run that passes is easy to miss.
   if (!unjudged.empty()) {

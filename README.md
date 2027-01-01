@@ -686,6 +686,16 @@ test, and in code for tests only where the program plants. The line also says
 which kind was added to the program for it, or why it is of no kind, so that
 the program refuses fewer good tests with time.
 
+A test of what the kernel does catches no mistake of the project's own code. Its
+line names the function of the kernel that the case pins instead:
+
+```text
+Catches: SUITE.CASE pins the kernel's `FILE:FUNCTION` (Linux vVERSION)
+```
+
+The case passes for it only if it caught none of the planted mistakes. The
+program prints each such line, which the reviewer must judge.
+
 Another project runs `@bedrock//tools/own_mistakes` the same way, with its own
 Bazel at the end if it has one: `-- tools/bazel`.
 

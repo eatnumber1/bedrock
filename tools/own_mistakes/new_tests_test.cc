@@ -929,6 +929,54 @@ auto WithoutAVerdict(const Cases &without) {
   };
 }
 
+// Each Catches line that pins a function of the kernel is said, and only a case
+// that caught none of the planted mistakes passes for its line.
+class KernelFactTest : public FindUnprovenTest {
+ protected:
+  static constexpr std::string_view kSaid =
+      "a reviewer must judge this Catches line: S.New pins the kernel's "
+      "`fs/open.c:filp_close` (Linux v6.18)";
+
+  void SetUp() override {
+    FindUnprovenTest::SetUp();
+    Answer("git log", {.output = "a: b\n\nCatches: S.New pins the kernel's\n"
+                                 "  `fs/open.c:filp_close` (Linux v6.18)\n"});
+  }
+};
+
+TEST_F(KernelFactTest, ACaseThatCatchesNothingPassesForItsLineAlone) {
+  Write("a/b_test.cc",
+        "TEST(S, Old) { Old(); }\nTEST(S, Moved) { Moved(); }\n"
+        "TEST(S, New) { New(); }\nTEST(S, Unnamed) { Unnamed(); }\n");
+  tools_.ends = [](std::string_view target, int run, std::string_view) {
+    if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+    return Cases{{"S.Old", run == 1 ? "FAILED" : "OK"},
+                 {"S.New", "OK"},
+                 {"S.Unnamed", "OK"}};
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_EQ(unproven[0].test, "S.Unnamed");
+  EXPECT_THAT(said_, Contains(std::string(kSaid)));
+}
+
+// It tests this code then, and another case does what it does.
+TEST_F(KernelFactTest, ACaseThatCatchesSomethingIsStillRefused) {
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_EQ(unproven[0].test, "S.New");
+  EXPECT_THAT(said_, Contains(std::string(kSaid)));
+}
+
+// A case that fails has caught none either.
+TEST_F(KernelFactTest, ACaseThatFailsWithNoMistakeIsStillRefused) {
+  Answer("rdeps(//..., kind('cc_library'", {.output = "//a:b_test\n"});
+  tools_.ends = WithoutAVerdict({{"S.Old", "OK"}, {"S.New", "FAILED"}});
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_TRUE(unproven[0].unseen);
+}
+
 TEST_F(FindUnprovenTest, ACaseThatNoPlantedMistakeSaysAnythingOfIsRefused) {
   // There is no other test, whose cases could have missed what it catches.
   Answer("rdeps(//..., kind('cc_library'", {.output = "//a:b_test\n"});
