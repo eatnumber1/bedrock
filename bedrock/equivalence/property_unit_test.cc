@@ -2199,6 +2199,16 @@ INSTANTIATE_TEST_SUITE_P(
         Changes{"changes_only change 0", "%a, ptr %b", "%a", false},
         // Of a variable it may change more than what is at the address.
         Changes{"changes_only change 0", "%d, ptr %b", "%c", false},
+        // But not if it is said how many bytes that is.
+        Changes{"changes_only change 0:8", "%d, ptr %b", "%c", true},
+        Changes{"changes_only change 0:8", "%c, ptr %b", "%d", true},
+        Changes{"changes_only change 0:8", "%d, ptr %b", "%d", false},
+        Changes{"changes_only change 0:9", "%c, ptr %b", "%d", false},
+        Changes{"changes_only change 0:16", "%c, ptr %b", "%d", false},
+        Changes{"changes_only change 0:16", "%c, ptr %b", "%a", true},
+        // These do not all fit behind the address.
+        Changes{"changes_only change 0:9", "%d, ptr %b", "%a", false},
+        Changes{"changes_only change 0:17", "%c, ptr %b", "%a", false},
         // The address may be that of more than one, or of what a caller has.
         Changes{"changes_only change 0", "%either, ptr %b", "%a", false},
         Changes{"changes_only change 0", "%either, ptr %b", "%b", false},
@@ -2221,9 +2231,11 @@ TEST(PropertyTest, WhatACallChangesIsListed) {
   for (auto [line, assumed] :
        {Listed{.line = "changes_only changes",
                .assumed = "changes changes no memory"},
+        Listed{.line = "changes_only changes 0",
+               .assumed = "changes changes only what is at its parameters 0"},
         Listed{
-            .line = "changes_only changes 0",
-            .assumed = "changes changes only what is at its parameters 0"}}) {
+            .line = "changes_only changes 0:8",
+            .assumed = "changes changes only what is at its parameters 0:8"}}) {
     ASSERT_OK_AND_ASSIGN(
         Report report,
         ProveText(kTrusts,

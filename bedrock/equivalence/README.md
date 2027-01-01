@@ -106,8 +106,10 @@ holds largest so_far for.cond
   so a pointer that is read there may be one of them. `keeps_none F` says that
   it leaves none, which is `assumed` too. So is `changes_only F P ...`: that `F`
   changes no more than the variables whose addresses it is given as its
-  parameters `P`. Without a `P` it changes nothing. Where such an address is not
-  proven to be in one variable, all of the memory may have changed.
+  parameters `P`. Without a `P` it changes nothing. `P:N` says that it changes
+  no more than the `N` bytes from that address on, as of one member of a struct.
+  Where such an address, with its `N` bytes, is not proven to be in one
+  variable, all of the memory may have changed.
 - What a `trusted` function has to be given is a `requires` line, and is proven.
 - A right that exists once, such as to free a block, is a line `right R`. No
   program stores it: a `trusted` function `makes` it, and another `uses` it, and
@@ -304,7 +306,7 @@ Other names in a comparison are looked up in the old program first.
 | `trusted F [PREDICATE ...]` | Only for a `property_test`: `F` is not followed into, and the predicates hold after each call of it. No `field` may be beside it, since it may write one |
 | `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it. A call that is proven to be on no way is none |
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
-| `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
+| `changes_only F [P[:N] ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of, or the `N` bytes there. A struct that is returned through an address is parameter 0 |
 | `right R [must] [none iBITS VALUE]` | Only for a `property_test`: there is a kind of right `R` that exists once. With `must`, none may be left when a claim returns. `VALUE` has none, as -1 is no descriptor, and what has one is as wide as that. Without it, null has none |
 | `makes R F [P]` | Only of a `trusted F`: what it returns has a new `R`, or its parameter `P` has one, unless that is what has none |
 | `uses R F P ... [or_none]` | Only of a `trusted F`: its parameters `P` have an `R` at each call, which is checked, and not after it. It takes no other. With `or_none` they may be what has none |

@@ -390,6 +390,23 @@ bool ParseTurns(std::string_view kind, const std::string &name, Words rest,
   return true;
 }
 
+// A parameter of `changes_only`: `P`, or `P:N` of N bytes.
+absl::StatusOr<std::pair<size_t, std::optional<uint64_t>>> ParseChanged(
+    std::string_view word) {
+  if (!absl::StrContains(word, ':')) {
+    ASSIGN_OR_RETURN(size_t parameter, Number(word));
+    return std::pair(parameter, std::nullopt);
+  }
+  std::pair<std::string_view, std::string_view> parts =
+      absl::StrSplit(word, absl::MaxSplits(':', 1));
+  ASSIGN_OR_RETURN(size_t parameter, Number(parts.first));
+  ASSIGN_OR_RETURN(uint64_t bytes, Number(parts.second));
+  if (bytes == 0) {
+    return InvalidArgumentErrorBuilder() << "no bytes to change: " << word;
+  }
+  return std::pair(parameter, bytes);
+}
+
 absl::Status ParseChanges(const std::string &name, Words rest, Spec &spec) {
   // Two lines would each say that it changes no more than its own.
   auto [found, is_new] = spec.changes_only.try_emplace(name);
@@ -397,8 +414,11 @@ absl::Status ParseChanges(const std::string &name, Words rest, Spec &spec) {
     return InvalidArgumentErrorBuilder() << "two lines `changes_only " << name;
   }
   for (const std::string &word : rest) {
-    ASSIGN_OR_RETURN(size_t parameter, Number(word));
-    found->second.insert(parameter);
+    ASSIGN_OR_RETURN(auto changed, ParseChanged(word));
+    if (!found->second.insert(changed).second) {
+      return InvalidArgumentErrorBuilder()
+             << "a parameter twice in `changes_only " << name;
+    }
   }
   return absl::OkStatus();
 }

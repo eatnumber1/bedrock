@@ -121,8 +121,10 @@ struct Spec {
   // Those of them that leave no address that they are given in the memory.
   absl::btree_set<std::string> keeps_none = {};
   // Those that change only the variables whose addresses they are given as
-  // these parameters, or nothing if there are none.
-  absl::btree_map<std::string, absl::btree_set<size_t>> changes_only = {};
+  // these parameters, or nothing if there are none. One with a number changes
+  // no more than so many bytes from its address on.
+  absl::btree_map<std::string, absl::btree_map<size_t, std::optional<uint64_t>>>
+      changes_only = {};
   // The rights that exist once by name, and the lines about them by function,
   // each of which is trusted.
   absl::btree_map<std::string, NoneOfRight> rights = {};

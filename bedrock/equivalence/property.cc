@@ -2,7 +2,9 @@
 #include "bedrock/equivalence/property.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -343,7 +345,7 @@ absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
   }
   for (const auto &[name, parameters] : spec.changes_only) {
     if (parameters.empty()) continue;
-    RETURN_IF_ERROR(HasParameter(program, name, *parameters.rbegin()));
+    RETURN_IF_ERROR(HasParameter(program, name, parameters.rbegin()->first));
   }
   return CheckRights(spec, program);
 }
@@ -377,6 +379,13 @@ void AddOwed(const Spec &spec, const Module &program,
   }
 }
 
+// A parameter of `changes_only`, as the line has it.
+void AppendChanged(std::string *absl_nonnull text,
+                   const std::pair<const size_t, std::optional<uint64_t>> &of) {
+  absl::StrAppend(text, of.first);
+  if (of.second.has_value()) absl::StrAppend(text, ":", *of.second);
+}
+
 void AddAssumptions(const Spec &spec, Report &report) {
   for (const auto &[name, predicates] : spec.trusted) {
     if (spec.never.contains(name)) continue;
@@ -399,7 +408,7 @@ void AddAssumptions(const Spec &spec, Report &report) {
         parameters.empty()
             ? absl::StrCat(name, " changes no memory")
             : absl::StrCat(name, " changes only what is at its parameters ",
-                           absl::StrJoin(parameters, ", ")));
+                           absl::StrJoin(parameters, ", ", AppendChanged)));
   }
   AddRights(spec, report);
   for (const Field &field : spec.fields) {
