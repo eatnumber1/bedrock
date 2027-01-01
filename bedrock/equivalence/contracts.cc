@@ -87,12 +87,14 @@ absl::Status IsOfSame(std::string_view program, const OfContract &contract,
   return absl::OkStatus();
 }
 
-// The first pair of `report` that says something of who calls the function, for
-// which the contract would have no word, or that is of a kind not known here.
+// The first pair of `report` that says something of who calls the function,
+// which its contract has to say in `Requires`, or that is of a kind not known
+// here. So are `memory` and `alignment`: what is there, and where. And so is
+// `unset_or_null`: a byte that the function may not have set is only that.
 std::optional<std::string_view> PairOfCallers(std::string_view report) {
   // What is left to prove in the function itself, which its `todo` file has.
-  constexpr std::array<std::string_view, 6> kOfItsOwn = {
-      "memory", "unset_or_null", "alignment", "call", "product", "rests_on"};
+  constexpr std::array<std::string_view, 3> kOfItsOwn = {"call", "product",
+                                                         "rests_on"};
   for (std::string_view line : absl::StrSplit(report, '\n')) {
     if (!absl::ConsumePrefix(&line, "pair: ")) continue;
     std::string_view kind = line.substr(0, line.find(' '));

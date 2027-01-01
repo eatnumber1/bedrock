@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "bedrock/contract.h"
+#include "bedrock/equivalence/object.h"
 
 namespace bedrock {
 
@@ -26,10 +27,10 @@ std::optional<size_t> QuoteForCurl(std::string_view text, std::span<char> out);
 // Proved by //bedrock/curl_proof:quote. What it wrote is not said.
 template <>
 struct Contract<&QuoteForCurl> {
-  // That both can be what is in memory: no object is larger than PTRDIFF_MAX,
-  // and none goes past the end of the addresses.
+  // That both are in memory: no object is larger than PTRDIFF_MAX, and none
+  // goes past the end of the addresses.
   static bool Requires(std::string_view text, std::span<char> out) {
-    return CanBe(text) && CanBe(out);
+    return IsThere(text) && IsThere(out);
   }
   static std::array<Bytes, 1> Changes(std::string_view /*text*/,
                                       std::span<char> out) {
@@ -41,13 +42,14 @@ struct Contract<&QuoteForCurl> {
   }
 
  private:
-  static bool CanBe(std::span<const char> bytes) {
+  static bool IsThere(std::span<const char> bytes) {
     if (bytes.empty()) return true;
     // Only the number of the address says where the addresses end.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): a number.
     auto begin = reinterpret_cast<uintptr_t>(bytes.data());
     return begin != 0 && bytes.size() <= PTRDIFF_MAX &&
-           bytes.size() <= UINTPTR_MAX - begin;
+           bytes.size() <= UINTPTR_MAX - begin &&
+           bedrock_has_object(bytes.data(), bytes.size());
   }
 };
 
