@@ -142,10 +142,11 @@ absl::Status Run(std::span<const std::string> arguments) {
   CompareOptions options = {.threads = 1, .all_failures = false};
   std::string found;
   if (is_of_two) {
-    ASSIGN_OR_RETURN(Spec spec, bedrock::ParseSpecOfTwo(spec_text));
     options.only = only;
     ASSIGN_OR_RETURN(std::string second,
                      bedrock::ReadFileToString(arguments[2]));
+    ASSIGN_OR_RETURN(Spec spec,
+                     bedrock::ParseSpecOfTwo(spec_text, first, second));
     std::vector<std::string> entries = bedrock::RootsOf(spec);
     ASSIGN_OR_RETURN(Module before, ParseModule(first, entries));
     ASSIGN_OR_RETURN(Module now, ParseModule(second, entries));
@@ -159,7 +160,7 @@ absl::Status Run(std::span<const std::string> arguments) {
                                                     solver, options);
                                    }));
   } else {
-    ASSIGN_OR_RETURN(Spec spec, bedrock::ParseSpec(spec_text));
+    ASSIGN_OR_RETURN(Spec spec, bedrock::ParseSpec(spec_text, first));
     ASSIGN_OR_RETURN(Module program,
                      ParseWhatIsKnown(first, bedrock::RootsOf(spec),
                                       bedrock::TrustedOf(spec)));

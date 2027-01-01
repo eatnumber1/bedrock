@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/proof/proved_test.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -21,7 +22,9 @@
 namespace bedrock {
 namespace {
 
+using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Optional;
 using ::testing::Pair;
@@ -125,6 +128,110 @@ TEST(ParseSpecTest, OnlyAPropertyTrusts) {
   EXPECT_FALSE(ParseSpecOfTwo("entry f\nnever g\n").ok());
 }
 
+// No proof: crux cannot run the ABI demangler. These examples include both
+// declarations and definitions, whose symbols have to be read before parsing
+// the proof's reachable bodies.
+TEST(ParseSpecTest, CppNamesChooseOneFunction) {
+  constexpr std::string_view kProgram = R"(
+target triple = "x86_64-unknown-linux-gnu"
+declare void @plain()
+declare void @_Z()
+declare void @_ZN4absl12lts_202608173FunENSt3__14viewE(ptr)
+declare void @_ZN4absl12lts_2026081712_GLOBAL__N_13FunEi(i32)
+declare void @_ZN3foo3BarIiEEvT_(i32)
+declare void @_ZN3foo3TagB3barEv()
+declare void @_ZN3foo3ObjE()
+declare void @_Z3foov()
+declare void @_ZNK2FnclEi(ptr, i32)
+declare void @_ZNK2FnltEi(ptr, i32)
+define void @"_ZN4absl12lts_202608173FunEi"(i32 %x) {
+  ret void
+}
+; declare void @_ZN4absl12lts_202608173FunEc(i8)
+declare void
+)";
+  constexpr std::string_view kView = "_ZN4absl12lts_202608173FunENSt3__14viewE";
+  constexpr std::string_view kInt = "_ZN4absl12lts_202608173FunEi";
+  ASSERT_OK_AND_ASSIGN(
+      Spec spec, ParseSpec("trusted absl::Fun(std::view) absl::Fun(int)\n"
+                           "requires absl::Fun(int) absl::Fun(std::view)\n"
+                           "keeps_none absl::Fun(std::view)# comment\n"
+                           "changes_only absl::Fun(std::view) 0\n"
+                           "renamed absl::Fun(std::view) absl::Fun(int)\n"
+                           "follows foo(...) foo::Tag loop\n"
+                           "ends foo(...) plain loop\n"
+                           "never \"absl::(anonymous namespace)::Fun(...)\"\n"
+                           "never foo::Bar(...)\n"
+                           "never \"llvm#probe\"# comment\n"
+                           "never \"Fn::operator<(...)\"\n"
+                           "never \"Fn::operator()(int) const\"",
+                           kProgram));
+  EXPECT_THAT(spec.trusted, Contains(Pair(kView, ElementsAre(kInt))));
+  EXPECT_THAT(spec.required, ElementsAre(Pair(kInt, ElementsAre(kView))));
+  EXPECT_THAT(spec.keeps_none, ElementsAre(kView));
+  EXPECT_THAT(spec.changes_only, ElementsAre(Pair(kView, ElementsAre(0))));
+  EXPECT_THAT(spec.old_names, ElementsAre(Pair(kInt, kView)));
+  EXPECT_THAT(PredicatesOf(spec),
+              UnorderedElementsAre(kInt, kView, "_ZN3foo3TagB3barEv", "plain"));
+  EXPECT_THAT(spec.never,
+              UnorderedElementsAre("_ZN4absl12lts_2026081712_GLOBAL__N_13FunEi",
+                                   "_ZN3foo3BarIiEEvT_", "_ZNK2FnclEi",
+                                   "_ZNK2FnltEi", "llvm#probe"));
+  EXPECT_EQ(
+      ParseSpec("trusted Fn::operator(...)", kProgram).status().ToString(),
+      "INVALID_ARGUMENT: no function Fn::operator(...)");
+  auto ambiguous = ParseSpec("never absl::Fun(...)", kProgram).status();
+  EXPECT_EQ(ambiguous.code(), absl::StatusCode::kInvalidArgument);
+  EXPECT_THAT(ambiguous.ToString(), HasSubstr("absl::Fun(std::view)"));
+  EXPECT_THAT(ambiguous.ToString(), HasSubstr("absl::Fun(int)"));
+  auto absent = ParseSpec("never absl::Fun(char)", kProgram).status();
+  EXPECT_EQ(absent.ToString(), "INVALID_ARGUMENT: no function absl::Fun(char)");
+  EXPECT_EQ(ParseSpec("never foo::Obj(...)", kProgram).status().ToString(),
+            "INVALID_ARGUMENT: no function foo::Obj(...)");
+  EXPECT_EQ(ParseSpec("trusted bedrock::F(...)",
+                      "declare void @_ZZN7bedrock1FEiENKUlvE_clEv(ptr)")
+                .status()
+                .ToString(),
+            "INVALID_ARGUMENT: no function bedrock::F(...)");
+  EXPECT_EQ(
+      ParseSpec("trusted ns::C(...)", "declare void @_ZN2ns1CIiEC2Ev(ptr)")
+          .status()
+          .ToString(),
+      "INVALID_ARGUMENT: no function ns::C(...)");
+  // A thunk is another function than the one that its name ends with.
+  EXPECT_EQ(
+      ParseSpec("trusted ns::C::f(...)", "declare void @_ZThn8_N2ns1C1fEv(ptr)")
+          .status()
+          .ToString(),
+      "INVALID_ARGUMENT: no function ns::C::f(...)");
+  ASSERT_OK_AND_ASSIGN(Spec whole,
+                       ParseSpec("never ns::F(...)\nnever ns::C::f(...)",
+                                 "declare void @_ZN2ns1FB3tagIiEEvv()\n"
+                                 "declare void @_ZNK2ns1C1fEv.cold(ptr)\n"
+                                 "declare void @_ZThn8_N2ns1C1fEv(ptr)"));
+  EXPECT_THAT(whole.never, UnorderedElementsAre("_ZN2ns1FB3tagIiEEvv",
+                                                "_ZNK2ns1C1fEv.cold"));
+  EXPECT_EQ(ParseSpec("entry \"absl::Fun(int)", kProgram).status().ToString(),
+            "INVALID_ARGUMENT: an unclosed quoted name");
+
+  ASSERT_OK_AND_ASSIGN(
+      Spec pair,
+      ParseSpecOfTwo(
+          "entry absl::Fun(std::view)\n"
+          "renamed absl::Fun(std::view) absl::Fun(std::view)\n"
+          "inline absl::Fun(int) in absl::Fun(std::view)\n"
+          "field struct.s 0",
+          "declare void @_ZN4absl12lts_202507013FunENSt3__14viewE(ptr)",
+          kProgram));
+  constexpr std::string_view kOldView =
+      "_ZN4absl12lts_202507013FunENSt3__14viewE";
+  EXPECT_THAT(RootsOf(pair), ElementsAre(kOldView, kView));
+  EXPECT_THAT(pair.inlined, ElementsAre(Pair(kInt, ElementsAre(kOldView))));
+  ASSERT_OK_AND_ASSIGN(
+      pair, ParseSpecOfTwo("entry absl::Fun(int)", std::nullopt, kProgram));
+  EXPECT_THAT(pair.entries, ElementsAre(kInt));
+}
+
 TEST(ParseSpecTest, OnlyALoopOfAPropertyIsSaidToEnd) {
   ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("ends f n one two\n"));
   EXPECT_THAT(spec.ending,
@@ -151,12 +258,16 @@ TEST(RootsOfTest, AProofBeginsWithTheEntriesAndThePredicates) {
 class WrongLineTest : public testing::TestWithParam<std::string_view> {};
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
-TEST_P(WrongLineTest, IsAnError) { EXPECT_FALSE(ParseSpec(GetParam()).ok()); }
+TEST_P(WrongLineTest, IsAnError) {
+  EXPECT_FALSE(ParseSpec(GetParam()).ok());
+  EXPECT_FALSE(ParseSpec(GetParam(), "").ok());
+}
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     ParseSpecTest, WrongLineTest,
     testing::Values(
+        "follows f",  // No third word for a C++ name to be in.
         "entry", "entry a b", "true a b", "asume f", "field struct.a",
         "field struct.a x", "field struct.a 1 5", "renamed a",
         "field struct.a 1 range 5", "inline f of g", "holds f p",

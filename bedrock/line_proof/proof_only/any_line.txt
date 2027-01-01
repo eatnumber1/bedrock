@@ -67,5 +67,5 @@ requires RemoveKeepsLimitsAndOthers EntryIsThere
 true FinishKeepsLimitsAndLists
 requires FinishKeepsLimitsAndLists IsThere
 # Loops of three turns, which are followed one by one.
-apart _ZN7bedrock11ComputeLine5StartEv for.cond
-apart _ZNSt3__15arrayIN7bedrock13IntrusiveListINS1_11ComputeLine5EntryEXadL_ZNS4_5linksEEEEELm3EEC2Ev arrayctor.loop
+apart bedrock::ComputeLine::Start() for.cond
+apart "std::array<bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul>::array()" arrayctor.loop
