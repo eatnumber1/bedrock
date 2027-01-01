@@ -336,6 +336,28 @@ TEST_F(CommandsTest, AClaimIsDisprovedOnAnotherWayThanWhatIsUndefined) {
               IsOkAndHolds(1));
 }
 
+TEST_F(CommandsTest, EachClaimGoesOnUntilACaseOfItsOwn) {
+  ASSERT_THAT(WriteStringToFile(In("claims"), kWrongLater), IsOk());
+  auto judge = [&](std::string_view spec,
+                   std::vector<std::string> options) -> absl::StatusOr<int> {
+    RETURN_IF_ERROR(WriteStringToFile(In("wrong"), spec));
+    for (std::string &path : Paths({"claims", "wrong", "out"})) {
+      options.push_back(std::move(path));
+    }
+    ASSIGN_OR_RETURN(Outcome done, Execute(COMPARE_PATH, options));
+    EXPECT_EQ(done.code, 0) << done.output;
+    ASSIGN_OR_RETURN(done, Execute(REPORT_PATH, {"all_disproved", In("out"),
+                                                 "the results differ"}));
+    return done.code;
+  };
+  std::string until = "--until=the results differ";
+  EXPECT_THAT(judge("true is_wrong\ntrue is_odd\n", {until}), IsOkAndHolds(0));
+  EXPECT_THAT(judge("true is_wrong\ntrue is_odd\n", {}), IsOkAndHolds(1));
+  // One that fails in another way alone is not made up for by the others.
+  EXPECT_THAT(judge("true is_wrong\ntrue is_never\ntrue is_odd\n", {until}),
+              IsOkAndHolds(1));
+}
+
 TEST_F(CommandsTest, EachClaimIsDisprovedByACaseOfItsOwn) {
   auto judge = [](std::string_view check) -> absl::StatusOr<int> {
     ASSIGN_OR_RETURN(
