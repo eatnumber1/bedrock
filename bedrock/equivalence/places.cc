@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -175,6 +176,17 @@ void Places::AddParts(const Spot &spot, Range range, std::vector<Part> &parts) {
   }
 }
 
+std::vector<size_t> Places::CellsIn(const Spot &spot, uint64_t size) {
+  std::vector<Part> parts;
+  AddParts({.type = spot.type, .cell = spot.cell},
+           {.begin = spot.offset, .end = spot.offset + size}, parts);
+  std::vector<size_t> cells;
+  for (const Part &part : parts) {
+    if (part.cell.has_value()) cells.push_back(*part.cell);
+  }
+  return cells;
+}
+
 FunctionPlaces::FunctionPlaces(Places &places, const Function &function)
     : places_(&places), function_(&function) {
   for (const Block &block : function.blocks) {
@@ -237,6 +249,37 @@ std::optional<FunctionPlaces::Spot> FunctionPlaces::NamedSpot(
   }
   if (!is_named && spot.type->kind != Type::Kind::kStruct) return std::nullopt;
   return spot;
+}
+
+std::vector<FunctionPlaces::Spot> FunctionPlaces::Spots(const Value &address) {
+  std::vector<Spot> spots = ObjectSpots(address);
+  if (const Instruction *maker = MakerOf(address)) {
+    std::optional<Spot> named = NamedSpot(*maker);
+    if (named.has_value()) spots.push_back(*named);
+  }
+  return spots;
+}
+
+std::vector<size_t> FunctionPlaces::ScalarsAt(const Value &address) {
+  std::vector<size_t> cells;
+  for (const Spot &spot : Spots(address)) {
+    bool is_struct = spot.type->kind == Type::Kind::kStruct;
+    if (is_struct && spot.offset == 0 && address.kind != Value::Kind::kGlobal) {
+      continue;
+    }
+    absl::c_copy(places_->CellsIn(spot, kAddressBits / kByte),
+                 std::back_inserter(cells));
+  }
+  return cells;
+}
+
+std::vector<size_t> FunctionPlaces::CellsFrom(const Value &address) {
+  std::vector<size_t> cells;
+  for (const Spot &spot : Spots(address)) {
+    absl::c_copy(places_->CellsIn(spot, SizeOf(spot.type)),
+                 std::back_inserter(cells));
+  }
+  return cells;
 }
 
 std::vector<Part> FunctionPlaces::PartsAt(const Value &address, uint64_t size) {

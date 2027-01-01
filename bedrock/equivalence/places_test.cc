@@ -4,11 +4,16 @@
 // No proof was tried, for the reason in ir_test.cc: each reads a program.
 #include "bedrock/equivalence/places.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gtest/gtest.h"
@@ -36,6 +41,7 @@ constexpr std::string_view kProgram = R"(
 @ops = global %struct.ops zeroinitializer
 @table = global [4 x %struct.ops] zeroinitializer
 @pointers = global [4 x ptr] zeroinitializer
+@pair = global %struct.small zeroinitializer
 @made = global { i32, ptr } zeroinitializer
 @all_made = global [2 x { i32, ptr }] zeroinitializer
 define ptr @f(ptr %p, i64 %i) {
@@ -157,6 +163,63 @@ INSTANTIATE_TEST_SUITE_P(
         Address{"%at = getelementptr %struct.one, ptr %p, i64 0", "0: ?"},
         Address{"%at = getelementptr %struct.one, ptr %p, i64 0, i32 0",
                 "0: struct.one 0"}));
+
+struct Given {
+  std::string_view address;  // in the program, or in what `made` makes
+  std::string_view scalars;
+  std::string_view from;
+  std::string_view made = {};
+};
+
+class GivenAddressTest : public testing::TestWithParam<Given> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(GivenAddressTest, LeadsToTheseCells) {
+  auto [given, scalars, from, made] = GetParam();
+  std::string text(kProgram);
+  constexpr std::string_view kAddress = "ADDRESS";
+  text.replace(text.find(kAddress), kAddress.size(),
+               absl::StrCat(made, "\n  store ptr ", given, ", ptr %p\n",
+                            "  %at = load ptr, ptr %p"));
+  ASSERT_OK_AND_ASSIGN(Module module, ParseModule(text));
+  const Function &function = module.functions.at("f");
+  Places places(module);
+  FunctionPlaces in_function(places, function);
+  auto store = absl::c_find_if(function.blocks[0].instructions,
+                               [](const Instruction &instruction) {
+                                 return instruction.code == Code::kStore;
+                               });
+  const Value &address = store->operands.front();
+  auto names = [&](const std::vector<size_t> &cells) {
+    return absl::StrJoin(cells, ", ",
+                         [&](std::string *absl_nonnull out, size_t cell) {
+                           absl::StrAppend(out, places.names()[cell]);
+                         });
+  };
+  EXPECT_EQ(names(in_function.ScalarsAt(address)), scalars);
+  EXPECT_EQ(names(in_function.CellsFrom(address)), from);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Places, GivenAddressTest,
+    testing::Values(
+        Given{"%word", "f %word", "f %word"},
+        Given{"@pointers", "@pointers",
+              "@pointers, @pointers, @pointers, @pointers"},
+        // That of a struct is not that of its first member, but in a constant.
+        Given{"%held", "",
+              "struct.holds 0, struct.ops 1, struct.ops 2, struct.ops 2"},
+        Given{"@pair", "struct.small 0", "struct.small 0"},
+        // Of a member, by what names it and by the object.
+        Given{"%at.1", "struct.ops 1", "struct.ops 1",
+              "%at.1 = getelementptr %struct.ops, ptr %p, i64 0, i32 1"},
+        Given{"%at.1", "struct.ops 2", "struct.ops 2, struct.ops 2",
+              "%at.1 = getelementptr i8, ptr %held, i64 24"},
+        // A struct in a struct.
+        Given{"%at.1", "", "struct.ops 1, struct.ops 2, struct.ops 2",
+              "%at.1 = getelementptr %struct.holds, ptr %p, i64 0, i32 1"},
+        Given{"%p", "", ""}));
 
 }  // namespace
 }  // namespace bedrock
