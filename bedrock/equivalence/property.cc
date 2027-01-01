@@ -157,6 +157,19 @@ void MakeCopies(const Module &program, Function &function) {
                std::make_move_iterator(copies.end()));
 }
 
+// Whether each stand-in is there, as what a proof comes to is.
+absl::Status AreStandInsCalled(const Spec &spec, const Module &program) {
+  for (const std::string &name : spec.stand_ins) {
+    auto found = program.functions.find(name);
+    if (found != program.functions.end() && !found->second.blocks.empty()) {
+      continue;
+    }
+    return InvalidArgumentErrorBuilder()
+           << "no proof comes to the stand-in " << name;
+  }
+  return absl::OkStatus();
+}
+
 // Whether what is trusted is what a proof comes to. Of a cut (cut.h), which
 // has checked that of all claims, this claim may come to some of it alone.
 absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
@@ -167,6 +180,7 @@ absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
              << "no proof comes to " << name << ", which is trusted";
     }
   }
+  RETURN_IF_ERROR(AreStandInsCalled(spec, program));
   std::vector<std::string> promising(spec.keeps_none.begin(),
                                      spec.keeps_none.end());
   for (const auto &[name, parameters] : spec.changes_only) {
@@ -217,6 +231,16 @@ void AddOwed(const Spec &spec, const Module &program,
   }
 }
 
+// What a proof over stand-ins takes for granted of them.
+void AddStandIns(const Spec &spec, Report &report) {
+  for (const std::string &name : spec.stand_ins) {
+    report.pairs.insert(absl::StrCat("stand_in ", CxxName(name)));
+    report.assumptions.push_back(absl::StrCat(
+        "what ", name,
+        " stands in for returns, and does nothing that it could not do"));
+  }
+}
+
 void AddAssumptions(const Spec &spec, Report &report) {
   for (const auto &[name, predicates] : spec.trusted) {
     if (spec.never.contains(name)) continue;
@@ -241,6 +265,7 @@ void AddAssumptions(const Spec &spec, Report &report) {
             : absl::StrCat(name, " changes only what is at its parameters ",
                            absl::StrJoin(parameters, ", ")));
   }
+  AddStandIns(spec, report);
   for (const Field &field : spec.fields) {
     if (!field.range.has_value() && !field.extent.has_value()) continue;
     report.pairs.insert(
