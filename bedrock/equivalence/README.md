@@ -112,14 +112,19 @@ holds largest so_far for.cond
 - A right that exists once, such as to free a block, is a line `right R`. No
   program stores it: a `trusted` function `makes` it, and another `uses` it, and
   then it is gone. So a second free of a block is a failure, by whatever name
-  the block is called. A claim begins with none. A right is of an address or of
-  any other number of at most 64 bits, and a null has none. `bedrock_has_right("R", place)` in a
-  predicate says that `place` has it ([object.h](object.h)), which `holds` has
-  to say for what is used after a loop. Where a right may be had, a call that is
-  not followed into and has no line for `R` is a failure. Its line may be
-  `takes_none`, which is `assumed`, as the others are. With `right R must` each
-  one has to be used before the claim returns, so that a lost block is a failure
-  too. What `holds` says at a loop has to ask for each that is had there.
+  the block is called. One that `needs` it leaves it, so a use after the free is
+  a failure. One that `passes` it takes it unless it fails.
+  A right is of an address or of any other number of at most 64 bits, and a null
+  has none. `bedrock_has_right("R", place)` in a predicate says that `place` has
+  it ([object.h](object.h)), which `holds` has to say for what is used after a
+  loop. A claim begins with none but what its `requires` lines say, which
+  whoever calls it owes.
+- Where a right may be had, a call that is not followed into and has no line for
+  `R` is a failure. Its line may be `takes_none`, which is `assumed`, as the
+  others are. With `right R must` each one has to be used before the claim
+  returns, so that a lost block is a failure too. What `holds` says at a loop
+  has to ask for each that is had there. [rights.cc](samples/rights.cc) has an
+  example.
 - What is undefined is a failure: an overflow, a division by zero, a use past
   the end of a variable or after it has ended, a way, an address or a result
   that depends on what nothing set, and so on.
@@ -301,6 +306,8 @@ Other names in a comparison are looked up in the old program first.
 | `right R [must]` | Only for a `property_test`: there is a kind of right `R` that exists once. With `must`, none may be left when a claim returns |
 | `makes R F [P]` | Only of a `trusted F`: what it returns has a new `R`, or its parameter `P` has one, if that is not null |
 | `uses R F P ... [or_null]` | Only of a `trusted F`: its parameters `P` have an `R` at each call, which is checked, and not after it. It takes no other. With `or_null` they may be null |
+| `needs R F P ... [or_null]` | Only of a `trusted F`: the same, but they have it after the call too |
+| `passes R F P [or_null] unless PREDICATE` | Only of a `trusted F`: as `uses`, but its parameter `P` has the `R` again where the predicate holds. That takes what `F` is given, and then what it returns |
 | `takes_none F R` | Only of a `trusted F`: it leaves each `R` as it is |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
 

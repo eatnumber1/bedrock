@@ -246,6 +246,12 @@ std::vector<std::string> AskedBy(const Spec &spec, const std::string &name) {
   if (auto found = spec.trusted.find(name); found != spec.trusted.end()) {
     add(found->second);
   }
+  if (auto found = spec.right_lines.find(name);
+      found != spec.right_lines.end()) {
+    for (const RightLine &line : found->second) {
+      if (!line.unless.empty()) asked.push_back(line.unless);
+    }
+  }
   for (const auto *of_blocks : {&spec.held, &spec.following, &spec.ending}) {
     for (const auto &[at, predicates] : *of_blocks) {
       if (at.first == name) add(predicates);
