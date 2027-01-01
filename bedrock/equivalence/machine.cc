@@ -3144,7 +3144,8 @@ absl::StatusOr<Runner::Named> Runner::NamedAt(const Machine &machine,
          << absl::StrJoin(others, ", ");
 }
 
-TermRef Runner::HeldBy(const Machine &machine, const Named &named) {
+TermRef Runner::HeldBy(const Machine &machine, const Named &named,
+                       TypeRef type) {
   const auto &[frame, name] = named;
   TermRef value = frame->registers.at(name);
   // A variable has one, and a parameter is what was given.
@@ -3154,9 +3155,13 @@ TermRef Runner::HeldBy(const Machine &machine, const Named &named) {
   }
   auto variable = frame->variables.find(name);
   bool is_in_memory = variable == frame->variables.end();
-  return terms_.Load(is_in_memory ? machine.memory : variable->second.content,
-                     is_in_memory ? value : terms_.Constant(kAddress, 0),
-                     static_cast<int>(SizeOf(pointee->second)) * kByte);
+  TermRef held =
+      terms_.Load(is_in_memory ? machine.memory : variable->second.content,
+                  is_in_memory ? value : terms_.Constant(kAddress, 0),
+                  static_cast<int>(SizeOf(pointee->second)) * kByte);
+  if (held->width != kByte || WidthOf(type) != 1) return held;
+  // A bool is a byte in memory. What C makes of any byte is right for it.
+  return terms_.Not(terms_.Equal(held, terms_.Constant(kByte, 0)));
 }
 
 absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
@@ -3181,7 +3186,7 @@ absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
              << Place(machine) << " may be each of " << named.name << " and "
              << other << " in " << function.name;
     }
-    TermRef value = HeldBy(machine, named);
+    TermRef value = HeldBy(machine, named, Known(parameter.type));
     if (value->width != WidthOf(Known(parameter.type))) {
       return InvalidArgumentErrorBuilder()
              << parameter.name << " has another type in " << predicate.name;

@@ -3004,6 +3004,64 @@ INSTANTIATE_TEST_SUITE_P(
                     Flag{"ARegister", "i8", "={ax},~{cc}", "add i8 %a, 0",
                          "an assumption"}));
 
+// A predicate at a loop that names a variable as a bool.
+struct Named {
+  std::string_view name;
+  std::string_view type;
+  std::string_view set;
+  std::string_view failure = {};
+  std::string_view parameter = "i1 zeroext";
+  std::string_view body = "ret i1 %done";
+  std::string_view variable = {};  // its type, if not that of its member
+};
+
+class NamedTest : public testing::TestWithParam<Named> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NamedTest, ABoolInMemoryIsGivenToAPredicate) {
+  std::string type(GetParam().type);
+  std::string_view variable =
+      GetParam().variable.empty() ? GetParam().type : GetParam().variable;
+  absl::StatusOr<Report> report =
+      ProveText(absl::StrCat("declare i1 @outside()\n"
+                             "define i1 @is_done(",
+                             GetParam().parameter, " %done) {\nentry:\n  ",
+                             GetParam().body,
+                             "\n}\n"
+                             "define i1 @f() {\nentry:\n  %done = alloca ",
+                             variable, "\n  store ", type, " ", GetParam().set,
+                             ", ptr %done\n  br label %loop\nloop:\n"
+                             "  %more = call i1 @outside()\n"
+                             "  br i1 %more, label %loop, label %end\nend:\n"
+                             "  %a = load ",
+                             type, ", ptr %done\n  %b = icmp ne ", type,
+                             " %a, 0\n  ret i1 %b\n}\n"),
+                "true f\nholds f is_done loop");
+  std::string why =
+      report.ok() ? FailuresOf(*report) : absl::StrCat(report.status());
+  EXPECT_EQ(report.ok() && report->same(), GetParam().failure.empty())
+      << GetParam().name << ": " << why;
+  EXPECT_THAT(why, HasSubstr(GetParam().failure)) << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, NamedTest,
+    testing::Values(
+        Named{"True", "i8", "1"},
+        // A char, which C makes true.
+        Named{"NotZero", "i8", "2"},
+        Named{"False", "i8", "0", "is_done does not hold"},
+        Named{"AnInt", "i32", "1", "done has another type in is_done"},
+        Named{"AChar", "i8", "1", "", "i8 zeroext",
+              "%a = icmp eq i8 %done, 1\n  ret i1 %a"},
+        Named{"AnotherChar", "i8", "2", "is_done does not hold", "i8 zeroext",
+              "%a = icmp eq i8 %done, 1\n  ret i1 %a"},
+        Named{"AMember", "i8", "1", "", "ptr",
+              "%a = load i8, ptr %done\n  %b = icmp eq i8 %a, 1\n"
+              "  ret i1 %b",
+              "{ i8 }"}));
+
 struct Wrong {
   std::string_view spec;
   std::string_view why;
