@@ -27,6 +27,9 @@ struct StyleLists {
   // tools/unordered_walk_sites.txt, where the comment above each line says
   // why the order of the walk cannot escape.
   std::string walk_allowlist;
+  // Where bedrock-unstable-element leaves all code out, each directory with the
+  // reason above it (excepted_directories.h).
+  std::string excepted_directories;
   std::string tidy_config;  // .clang-tidy
   std::string macros;       // tools/approved_macros.txt
 };

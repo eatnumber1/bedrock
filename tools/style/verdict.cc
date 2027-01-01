@@ -16,7 +16,6 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -26,6 +25,7 @@
 #include "tools/approved_macros.h"
 #include "tools/style/allowlist.h"
 #include "tools/style/cxx_text.h"
+#include "tools/style/excepted_directories.h"
 #include "tools/style/function_listing.h"
 #include "tools/style/suppressions.h"
 #include "tools/style/tidy_output.h"
@@ -91,34 +91,25 @@ void Append(std::vector<std::string> more, std::vector<std::string> &all) {
   absl::c_move(more, std::back_inserter(all));
 }
 
-// Each line of the walks' list has a reason in the comment directly above it:
-// never the list's header, and never another line's.
+// Each line of the walks' list has a reason of its own.
 std::vector<std::string> UnexplainedWalks(std::string_view list) {
   std::vector<std::string> problems;
-  std::string reason;
-  int number = 0;
-  for (std::string_view line : absl::StrSplit(list, '\n')) {
-    ++number;
-    line = absl::StripAsciiWhitespace(line);
-    if (line.starts_with('#') && !line.starts_with("# shrink-only:")) {
-      absl::StrAppend(&reason, line, " ");
-      continue;
-    }
-    if (!line.empty() && !line.starts_with('#') && !HasReason(reason)) {
+  for (const ExplainedLine &line : ExplainedLines(list)) {
+    if (!line.has_reason) {
       problems.push_back(absl::StrCat(
-          kWalkWords.path, ":", number, ": ", line,
+          kWalkWords.path, ":", line.number, ": ", line.text,
           " has no reason above it; fix: write a comment line directly above "
           "that says why the order of this walk cannot reach I/O, a statement "
           "step, a LOG or a counter, or sort the walk and delete the line"));
     }
-    reason.clear();
   }
   return problems;
 }
 
-// Compares `found` with the three allowlists, each with its own rules.
+// Compares `all` with the three allowlists, each with its own rules, but for
+// what the excepted directories have.
 absl::StatusOr<std::vector<std::string>> AllowlistsProblems(
-    const Allowlist &found, const StyleLists &lists,
+    const Allowlist &all, const StyleLists &lists,
     const absl::btree_set<std::string> *absl_nullable scope) {
   struct List {
     std::string_view text;
@@ -141,7 +132,8 @@ absl::StatusOr<std::vector<std::string>> AllowlistsProblems(
   };
   StaleLines stale =
       scope == nullptr ? StaleLines::kAll : StaleLines::kSourcesOnly;
-  std::vector<std::string> problems;
+  auto [found, problems] =
+      WithoutExcepted(all, lists.excepted_directories, stale);
   for (const List &list : each) {
     ASSIGN_OR_RETURN(Allowlist allowed, ParseAllowlist(list.text));
     Allowlist judged = Filtered(found, [&](const FindingKey &key) {
