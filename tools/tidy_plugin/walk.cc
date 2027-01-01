@@ -73,6 +73,11 @@ void WriteAsked(const clang::FunctionDecl &function,
   for (llvm::StringRef word : words) out << ' ' << word;
 }
 
+bool IsOfLambda(const clang::FunctionDecl &function) {
+  const auto *method = llvm::dyn_cast<clang::CXXMethodDecl>(&function);
+  return method != nullptr && method->getParent()->isLambda();
+}
+
 }  // namespace
 
 clang::PrintingPolicy PolicyOf(const clang::ASTContext &context) {
@@ -116,15 +121,26 @@ std::vector<std::string> SymbolsOf(const clang::FunctionDecl &function) {
 
 bool IsDefinition(const clang::FunctionDecl &function) {
   return function.isThisDeclarationADefinition() && !function.isDefaulted() &&
-         !function.isDeleted() && !function.isConsteval();
+         !function.isDeleted() && !function.isConsteval() &&
+         !function.isImplicit();
+}
+
+const clang::FunctionDecl &SourceOf(const clang::FunctionDecl &function) {
+  const clang::FunctionDecl *source =
+      function.getTemplateInstantiationPattern();
+  if (source == nullptr) source = &function;
+  const clang::FunctionDecl *definition = source->getDefinition();
+  return definition == nullptr ? *source : *definition;
 }
 
 // NOLINTNEXTLINE(misc-no-recursion): as deep as the declarations.
 bool OwnedCode::TraverseDecl(const clang::Decl *_Nullable declaration) {
   const clang::ValueDecl *outer = owner_;
   const auto *value = llvm::dyn_cast_or_null<clang::ValueDecl>(declaration);
+  const auto *function = llvm::dyn_cast_or_null<clang::FunctionDecl>(value);
   const auto *variable = llvm::dyn_cast_or_null<clang::VarDecl>(value);
-  bool is_part = variable != nullptr && variable->isLocalVarDecl();
+  bool is_part = (function != nullptr && IsOfLambda(*function)) ||
+                 (variable != nullptr && variable->isLocalVarDecl());
   if (value != nullptr && !is_part) owner_ = value;
   bool go_on =
       clang::ConstDynamicRecursiveASTVisitor::TraverseDecl(declaration);

@@ -256,5 +256,167 @@ INSTANTIATE_TEST_SUITE_P(
                             "function F()\n"}}),
     CaseName());
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Uses, DefinitionsTest,
+    testing::Values(
+        NamedInput<Source>{"ACallIsByTheFunctionInTheSource",
+                           {"static int F() { return 1; }\n"
+                            "template <typename T> int G() { return F(); }\n"
+                            "int H() { return G<int>() + G<char>(); }\n"
+                            "int I() { return [] { return F(); }(); }\n",
+                            "function F() in source.cc\n"
+                            "  private\n"
+                            "  called by G()\n"
+                            "  called by I()\n"
+                            "function G()\n"
+                            "  template\n"
+                            "function H()\n"
+                            "function I()\n"}},
+        NamedInput<Source>{
+            "ACallWithoutItsNameIsOne",
+            {"namespace {\n"
+             "struct S {\n"
+             "  S(int) {}\n"
+             "  int operator+(int) { return 1; }\n"
+             "  operator int() { return 1; }\n"
+             "};\n"
+             "template <typename T> int F(T) { return 1; }\n"
+             "}\n"
+             "template <typename T> int Any(T t) { return F(t); }\n"
+             "int G() { S s = 1; int i = s; return s + Any(i); }\n",
+             "function (anonymous namespace)::S::S(int) in source.cc\n"
+             "  private\n"
+             "  called by G()\n"
+             "function (anonymous namespace)::S::operator+(int) in source.cc\n"
+             "  private\n"
+             "  called by G()\n"
+             "function (anonymous namespace)::S::operator int() in source.cc\n"
+             "  private\n"
+             "  called by G()\n"
+             "function (anonymous namespace)::F(T) in source.cc\n"
+             "  template\n"
+             "  private\n"
+             "  called by Any(T)\n"
+             "function Any(T)\n"
+             "  template\n"
+             "function G()\n"}},
+        NamedInput<Source>{"AnAddress",
+                           {"static void F() {}\n"
+                            "static void Clean(int *) {}\n"
+                            "auto G() { return &F; }\n"
+                            "auto H() {\n"
+                            "  struct Local { void M() {} };\n"
+                            "  return &Local::M;\n"
+                            "}\n"
+                            "void I() { int i [[gnu::cleanup(Clean)]]; }\n",
+                            "function F() in source.cc\n"
+                            "  private\n"
+                            "  address taken\n"
+                            "function Clean(int *) in source.cc\n"
+                            "  private\n"
+                            "  address taken\n"
+                            "function G()\n"
+                            "function H()\n"
+                            "function H()::Local::M() in source.cc\n"
+                            "  private\n"
+                            "  address taken\n"
+                            "function I()\n"}},
+        NamedInput<Source>{
+            "ACallByNoFunctionOfTheLibrary",
+            {"#include \"theirs.h\"\n"
+             "namespace {\n"
+             "struct Of { void Call() {} };\n"
+             "int F() { return 1; }\n"
+             "struct S { S(int) {} S(const S &) {} };\n"
+             "struct T : S { using S::S; };\n"
+             "}\n"
+             "int variable = F();\n"
+             "void G() { T t = 1; T same = t; Theirs(Of()); }\n",
+             "function (anonymous namespace)::Of::Call() in source.cc\n"
+             "  private\n"
+             "  callers unknown: code that is in no function of the library "
+             "calls it\n"
+             "function (anonymous namespace)::F() in source.cc\n"
+             "  private\n"
+             "  callers unknown: code that is in no function of the library "
+             "calls it\n"
+             "function (anonymous namespace)::S::S(int) in source.cc\n"
+             "  private\n"
+             "  callers unknown: code that is in no function of the library "
+             "calls it\n"
+             "function (anonymous namespace)::S::S(const (anonymous "
+             "namespace)::S &) in source.cc\n"
+             "  private\n"
+             "  callers unknown: code that is in no function of the library "
+             "calls it\n"
+             "function G()\n"}},
+        NamedInput<Source>{
+            "CallsThatClangDoesNotWriteDown",
+            {"namespace {\n"
+             "struct S {\n"
+             "  virtual void V() {}\n"
+             "  ~S() {}\n"
+             "  void operator delete(void *) {}\n"
+             "};\n"
+             "[[gnu::constructor]] void First() {}\n"
+             "[[gnu::destructor]] void Last() {}\n"
+             "[[gnu::used]] void Assembly() {}\n"
+             "void F() {}\n"
+             "void *Resolve() { return nullptr; }\n"
+             "}\n"
+             "[[gnu::alias(\"_ZN12_GLOBAL__N_11FEv\")]] void G();\n"
+             "[[gnu::ifunc(\"_ZN12_GLOBAL__N_17ResolveEv\")]] void H();\n"
+             "int variable = (S().V(), 1);\n",
+             "function (anonymous namespace)::S::V() in source.cc\n"
+             "  private\n"
+             "  callers unknown: it is virtual\n"
+             "function (anonymous namespace)::S::~S() in source.cc\n"
+             "  private\n"
+             "  callers unknown: it is a destructor\n"
+             "function (anonymous namespace)::S::operator delete(void *) in "
+             "source.cc\n"
+             "  private\n"
+             "  callers unknown: it is an operator new or delete\n"
+             "function (anonymous namespace)::First() in source.cc\n"
+             "  private\n"
+             "  callers unknown: it has an attribute for it\n"
+             "function (anonymous namespace)::Last() in source.cc\n"
+             "  private\n"
+             "  callers unknown: it has an attribute for it\n"
+             "function (anonymous namespace)::Assembly() in source.cc\n"
+             "  private\n"
+             "  callers unknown: it has an attribute for it\n"
+             "function (anonymous namespace)::F() in source.cc\n"
+             "  private\n"
+             "  callers unknown: it has an alias\n"
+             "function (anonymous namespace)::Resolve() in source.cc\n"
+             "  private\n"
+             "  callers unknown: it has an alias\n"
+             "function G()\n"
+             "function H()\n"}},
+        NamedInput<Source>{"InAHeaderAFriendOrAMacros",
+                           {"#include \"ours.h\"\n"
+                            "#define MAKE(name) static void name() {}\n"
+                            "MAKE(F)\n"
+                            "namespace { struct S {\n"
+                            "  friend void Friend(S &) {}\n"
+                            "}; }\n"
+                            "void G() { F(); }\n",
+                            "function Ours() in ours.h\n"
+                            "  private\n"
+                            "  callers unknown: other files can include it\n"
+                            "function F() in source.cc\n"
+                            "  private\n"
+                            "  macro\n"
+                            "  called by G()\n"
+                            "function (anonymous namespace)::Friend((anonymous "
+                            "namespace)::S &) in source.cc\n"
+                            "  private\n"
+                            "  friend\n"
+                            "function G()\n",
+                            "static void Ours() {}\n"}}),
+    CaseName());
+
 }  // namespace
 }  // namespace bedrock
