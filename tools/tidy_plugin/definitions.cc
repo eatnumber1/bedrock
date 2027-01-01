@@ -5,6 +5,7 @@
 // nothing wrong.
 //
 // As checks.cc, it can have nothing of ours or of Abseil's.
+#include <cstddef>
 #include <string>
 #include <system_error>
 
@@ -13,7 +14,7 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclBase.h"
-#include "clang/AST/DynamicRecursiveASTVisitor.h"
+#include "clang/AST/ExprCXX.h"
 #include "clang/AST/PrettyPrinter.h"
 #include "clang/ASTMatchers/ASTMatchFinder.h"
 #include "clang/ASTMatchers/ASTMatchers.h"
@@ -23,15 +24,29 @@
 #include "clang/Basic/SourceManager.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
+#include "llvm/Support/Casting.h"
 #include "llvm/Support/raw_ostream.h"
 #include "tools/tidy_plugin/walk.h"
 
 namespace bedrock {
 namespace {
 
-class Definitions : public clang::ConstDynamicRecursiveASTVisitor {
+// Whether `name` has no class in it that the source gives no name. An unnamed
+// namespace has one: no two of a file are different.
+bool HasName(llvm::StringRef name) {
+  for (llvm::StringRef unnamed : {"(unnamed", "(lambda", "(anonymous"}) {
+    for (std::size_t at = name.find(unnamed); at != llvm::StringRef::npos;
+         at = name.find(unnamed, at + 1)) {
+      if (!name.substr(at).starts_with("(anonymous namespace)")) return false;
+    }
+  }
+  return true;
+}
+
+class Definitions : public OwnedCode {
  public:
   Definitions(const clang::ASTContext &context, llvm::StringRef files,
               llvm::raw_ostream &out)
@@ -67,6 +82,23 @@ class Definitions : public clang::ConstDynamicRecursiveASTVisitor {
     return true;
   }
 
+  // One in a function is a part of that.
+  bool VisitLambdaExpr(const clang::LambdaExpr *_Nonnull lambda) override {
+    const auto *function = llvm::dyn_cast_or_null<clang::FunctionDecl>(owner());
+    if (function != nullptr && IsDefinition(*function)) return true;
+    if (owner() == nullptr || function != nullptr ||
+        llvm::isa<clang::ParmVarDecl>(owner())) {
+      Refuse(lambda->getBeginLoc(),
+             "neither a function of the list nor a variable has this lambda");
+      return true;
+    }
+    std::string name = "a lambda of ";
+    llvm::raw_string_ostream text(name);
+    owner()->printQualifiedName(text, policy_);
+    Begin(*owner(), WithFile(*owner(), name));
+    return true;
+  }
+
  private:
   // The path of the library's file that has `location`, or none.
   llvm::StringRef FileOf(clang::SourceLocation location) const {
@@ -78,6 +110,11 @@ class Definitions : public clang::ConstDynamicRecursiveASTVisitor {
     return (FileOf(location) + ":" +
             llvm::Twine(sources_.getExpansionLineNumber(location)))
         .str();
+  }
+
+  void Refuse(clang::SourceLocation location, const llvm::Twine &why) {
+    if (FileOf(location).empty()) return;
+    out_ << "refused " << PlaceOf(location) << ": " << why << "\n";
   }
 
   // Each file may have its own of a name that no other file can see.
@@ -96,6 +133,17 @@ class Definitions : public clang::ConstDynamicRecursiveASTVisitor {
   bool Begin(const clang::NamedDecl &declaration, const std::string &name) {
     clang::SourceLocation location = declaration.getLocation();
     if (FileOf(location).empty()) return false;
+    if (!HasName(name)) {
+      Refuse(location, "a class without a name is in that of " + name);
+      return false;
+    }
+    auto [known, is_new] = named_.try_emplace(name, &declaration);
+    if (!is_new) {
+      if (known->second != &declaration) {
+        Refuse(location, "another function here has the name " + name);
+      }
+      return false;
+    }
     out_ << "function " << name << "\n  at " << PlaceOf(location) << "\n";
     return true;
   }
@@ -104,6 +152,7 @@ class Definitions : public clang::ConstDynamicRecursiveASTVisitor {
   clang::PrintingPolicy policy_;
   llvm::raw_ostream &out_;
   llvm::DenseMap<const clang::FileEntry *, llvm::StringRef> ours_;
+  llvm::StringMap<const clang::NamedDecl *> named_;
 };
 
 // Its options are `Output`, the file to write, without which it does nothing,
@@ -130,6 +179,10 @@ class DefinitionsCheck : public clang::tidy::ClangTidyCheck {
     llvm::raw_fd_ostream out(output_, error);
     const clang::Decl *program = result.Context->getTranslationUnitDecl();
     Definitions definitions(*result.Context, files_, out);
+    // What clang could not read is not in its tree.
+    if (result.Context->getDiagnostics().hasUncompilableErrorOccurred()) {
+      out << "refused: clang cannot read all of this\n";
+    }
     definitions.TraverseDecl(program);
   }
 
