@@ -164,6 +164,36 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "targets",
+    srcs = ["targets.cc"],
+    hdrs = ["targets.h"],
+    deps = [
+        ":ir",
+        ":places",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+    ],
+)
+
+cc_test(
+    name = "targets_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["targets_test.cc"],
+    deps = [
+        ":ir",
+        ":targets",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "places_test",
     size = "small",

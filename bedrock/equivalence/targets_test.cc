@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What a call through a pointer may run, by where the pointer is from.
+//
+// No proof was tried, for the reason in ir_test.cc: each reads a program.
+#include "bedrock/equivalence/targets.h"
+
+#include <array>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "bedrock/equivalence/ir.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "gtest/gtest.h"
+
+namespace bedrock {
+namespace {
+
+// @a and @two have their address taken, @b only where a case does it.
+constexpr std::string_view kProgram = R"(
+%struct.ops = type { i32, ptr }
+%struct.other = type { ptr, i64 }
+@keep = global [2 x ptr] [ptr @a, ptr @two]
+declare void @outside(ptr)
+define void @a(ptr %x) {
+entry:
+  ret void
+}
+define void @b(ptr %x) {
+entry:
+  ret void
+}
+define void @two(ptr %x, i32 %y) {
+entry:
+  ret void
+}
+define void @f(ptr %o, i1 %i, i64 %n) {
+entry:
+  %variable = alloca ptr
+  %struct = alloca %struct.ops
+  %slot = getelementptr %struct.ops, ptr %o, i32 0, i32 1
+)";
+
+struct Program {
+  std::string_view body;     // the end of @f
+  std::string_view targets;  // of each call through a pointer
+  std::string_view more = {};
+  bool is_whole = true;
+  std::string_view call = "call void %p(ptr null)";
+};
+
+std::string Said(const CallTargets &targets) {
+  return absl::StrCat(targets.functions.empty() ? "" : " ",
+                      absl::StrJoin(targets.functions, " "),
+                      targets.unlike.empty() ? "" : " unlike ",
+                      absl::StrJoin(targets.unlike, " "),
+                      targets.is_by_signature ? " by signature" : "",
+                      targets.is_outside ? " outside" : "");
+}
+
+std::string AllTargets(const Module &module, bool is_whole) {
+  auto targets = TargetsIn(module, is_whole);
+  std::vector<std::string> all;
+  auto add = [&](const Function &function, const Block &block) {
+    for (const Instruction &instruction : block.instructions) {
+      auto call = targets.find(&instruction);
+      if (call == targets.end()) continue;
+      all.push_back(absl::StrCat(function.name, ":", Said(call->second)));
+    }
+  };
+  for (const auto &[name, function] : module.functions) {
+    for (const Block &block : function.blocks) add(function, block);
+  }
+  return absl::StrJoin(all, "; ");
+}
+
+class TargetsTest : public testing::TestWithParam<Program> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(TargetsTest, AreByWhereThePointerIsFrom) {
+  auto [body, expected, more, is_whole, call] = GetParam();
+  ASSERT_OK_AND_ASSIGN(Module module,
+                       ParseModule(absl::StrCat(kProgram, body, "\n  ", call,
+                                                "\n  ret void\n}\n", more)));
+  EXPECT_EQ(AllTargets(module, is_whole), expected) << more << body;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cells, TargetsTest,
+    testing::Values(
+        // A register.
+        Program{.body = "  %p = select i1 %i, ptr @a, ptr @b",
+                .targets = "f: a b"},
+        // A variable.
+        Program{.body = R"(  store ptr @b, ptr %variable
+  %p = load ptr, ptr %variable)",
+                .targets = "f: b"},
+        // A member, of whatever object.
+        Program{
+            .body =
+                R"(  %set = getelementptr %struct.ops, ptr %struct, i32 0, i32 1
+  store ptr @b, ptr %set
+  %p = load ptr, ptr %slot)",
+            .targets = "f: b"},
+        // What a variable of the program begins with.
+        Program{.body = "  %p = load ptr, ptr %slot",
+                .targets = "f: b",
+                .more = "@table = global [1 x %struct.ops] [%struct.ops { i32 "
+                        "0, ptr @b }]"},
+        // Nothing is stored there.
+        Program{.body = "  %p = load ptr, ptr %slot", .targets = "f:"},
+        // Numbers are no function.
+        Program{
+            .body = R"(  %one = extractelement <2 x i64> <i64 1, i64 2>, i64 0
+  %p = inttoptr i64 %one to ptr)",
+            .targets = "f:"},
+        // Exchanged, in both directions.
+        Program{.body = R"(  store ptr @b, ptr %variable
+  %p = atomicrmw xchg ptr %variable, ptr null seq_cst)",
+                .targets = "f: b"},
+        Program{
+            .body =
+                R"(  %old = cmpxchg ptr %variable, ptr null, ptr @b seq_cst seq_cst
+  %p = load ptr, ptr %variable)",
+            .targets = "f: b"},
+        // A variable whose own address goes on: to a call, to memory, by an
+        // exchange, by what is chosen, and in what another variable begins
+        // with.
+        Program{.body = R"(  call void @a(ptr %variable)
+  %p = load ptr, ptr %variable)",
+                .targets = "f: a by signature"},
+        Program{.body = R"(  store ptr %variable, ptr %o
+  %p = load ptr, ptr %variable)",
+                .targets = "f: a by signature"},
+        Program{.body = R"(  %old = atomicrmw xchg ptr %o, ptr %variable seq_cst
+  %p = load ptr, ptr %variable)",
+                .targets = "f: a by signature"},
+        Program{.body = R"(  %at = select i1 %i, ptr %variable, ptr %o
+  store ptr @b, ptr %at
+  %p = load ptr, ptr %variable)",
+                .targets = "f: a b by signature"},
+        Program{.body = "  %p = load ptr, ptr @v",
+                .targets = "f: a by signature",
+                .more = R"(@v = global ptr null
+@to = global ptr @v)"},
+        // The address of a struct is that of its first member only in a
+        // constant.
+        Program{.body = R"(  call void @a(ptr @v)
+  %p = load ptr, ptr @v)",
+                .targets = "f: a by signature",
+                .more = "@v = global %struct.other zeroinitializer"},
+        Program{.body = R"(  %v = alloca %struct.other
+  call void @a(ptr %v)
+  %at = getelementptr %struct.other, ptr %v, i32 0, i32 0
+  %p = load ptr, ptr %at)",
+                .targets = "f:"},
+        // LLVM keeps nothing of what it is told.
+        Program{.body = R"(  call void @llvm.lifetime.start.p0(ptr %variable)
+  %p = load ptr, ptr %variable)",
+                .targets = "f:",
+                .more = "declare void @llvm.lifetime.start.p0(ptr)"},
+        // Nobody keeps what is compared, and a small number is no address.
+        Program{.body = R"(  %c = icmp eq ptr %variable, %o
+  store i32 0, ptr %struct
+  %small = load i32, ptr %struct
+  %p = load ptr, ptr %variable)",
+                .targets = "f:"},
+        // A place that nothing names.
+        Program{.body = "  %p = load ptr, ptr %o",
+                .targets = "f: a by signature"},
+        // A variable whose type has no name counts for each load.
+        Program{.body = "  %p = load ptr, ptr %slot",
+                .targets = "f: b",
+                .more = "@table = global { i32, ptr } { i32 0, ptr @b }"},
+        // Not so a table of virtual functions, as no load names it.
+        Program{
+            .body = "  %p = load ptr, ptr %slot",
+            .targets = "f:",
+            .more = R"(@_ZTV1x = constant { [1 x ptr] } { [1 x ptr] [ptr @b] }
+@_ZTC1x0_1y = constant { [1 x ptr] } { [1 x ptr] [ptr @b] })"},
+        Program{
+            .body = R"(  %table = load ptr, ptr %o
+  %p = load ptr, ptr %table)",
+            .targets = "f: a b by signature",
+            .more =
+                "@_ZTV1x = constant { [1 x ptr] } { [1 x ptr] [ptr @b] }"}));
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Signatures, TargetsTest,
+    testing::Values(
+        // A pointer and a number of its width, as a cast in C may have it.
+        Program{.body = "  %p = select i1 %i, ptr @number, ptr @a",
+                .targets = "f: a number",
+                .more = R"(define void @number(i64 %x) {
+entry:
+  ret void
+})"},
+        // Another width, and a number that goes in another register.
+        Program{.body = "  %p = select i1 %i, ptr @small, ptr @real",
+                .targets = "f: unlike real small",
+                .more = R"(define void @small(i32 %x) {
+entry:
+  ret void
+}
+define void @real(double %x) {
+entry:
+  ret void
+})"},
+        // More arguments than it takes, as a call in C without a prototype may
+        // have, and less.
+        Program{.body = "  %p = select i1 %i, ptr @a, ptr @two",
+                .targets = "f: a two",
+                .call = "call void (...) %p(ptr null, i32 0)"},
+        Program{.body = "  %p = select i1 %i, ptr @a, ptr @two",
+                .targets = "f: a unlike two"},
+        // Any number of them.
+        Program{.body = "  %p = select i1 %i, ptr @any, ptr @b",
+                .targets = "f: any b",
+                .more = R"(define void @any(ptr %x, ...) {
+entry:
+  ret void
+})",
+                .call = "call void (ptr, ...) %p(ptr null, double 0.0)"},
+        // A place for the result, and a struct on the stack.
+        Program{.body = "  %p = select i1 %i, ptr @result, ptr @a",
+                .targets = "f: result unlike a",
+                .more = R"(define void @result(ptr sret(%struct.ops) %x) {
+entry:
+  ret void
+})",
+                .call = "call void %p(ptr sret(%struct.ops) null)"},
+        Program{.body = "  %p = select i1 %i, ptr @copy, ptr @a",
+                .targets = "f: a unlike copy",
+                .more = R"(define void @copy(ptr byval(%struct.ops) %x) {
+entry:
+  ret void
+})"},
+        // How a struct that is no memory is given is not known here.
+        Program{.body = "  %p = select i1 %i, ptr @pair, ptr @a",
+                .targets = "f: a pair",
+                .more = R"(define void @pair({ i64, i32 } %x) {
+entry:
+  ret void
+})"},
+        Program{.body = "  %p = select i1 %i, ptr @a, ptr @two",
+                .targets = "f: a unlike two",
+                .call = "call void %p({ i64, i32 } zeroinitializer)"}));
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Outside, TargetsTest,
+    testing::Values(
+        // A table with a slot that a module may fill.
+        Program{.body = "  %p = load ptr, ptr getelementptr (%struct.ops, ptr "
+                        "@v, i32 0, i32 1)",
+                .targets = "f: a b by signature outside",
+                .more = "@v = global %struct.ops { i32 0, ptr @b }",
+                .is_whole = false},
+        // A variable of a function has no name there.
+        Program{.body = R"(  store ptr @b, ptr %variable
+  %p = load ptr, ptr %variable)",
+                .targets = "f: b",
+                .is_whole = false},
+        // One that is defined outside, and what is given to there.
+        Program{.body = "  %p = load ptr, ptr %slot",
+                .targets = "f: a by signature outside",
+                .more = "@v = external global %struct.ops"},
+        Program{.body = R"(  call void @outside(ptr %struct)
+  %p = load ptr, ptr %slot)",
+                .targets = "f: a by signature outside"},
+        Program{
+            .body = R"(  call void %o(ptr %struct)
+  %p = load ptr, ptr %slot)",
+            .targets = "f: a by signature outside; f: a by signature outside"},
+        Program{
+            .body = R"(  call void asm "", "*m"(ptr elementtype(ptr) %variable)
+  %p = load ptr, ptr %variable)",
+            .targets = "f: a by signature outside"}));
+
+// One function that is not read may store anything.
+TEST(TargetsUnreadTest, IsNotWhole) {
+  std::array<std::string, 1> entries = {"f"};
+  ASSERT_OK_AND_ASSIGN(Module module,
+                       ParseWhatIsKnown(absl::StrCat(kProgram, R"(
+  store ptr @keep, ptr %o
+  call void @odd(ptr null)
+  %p = load ptr, ptr %slot
+  call void %p(ptr null)
+  ret void
+}
+define void @odd(ptr %x) {
+entry:
+  unheard of
+  ret void
+})"),
+                                        entries));
+  EXPECT_EQ(AllTargets(module, true), "f: a unlike two by signature outside");
+}
+
+}  // namespace
+}  // namespace bedrock
