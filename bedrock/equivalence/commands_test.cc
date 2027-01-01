@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The three commands that equivalence.bzl runs, from their arguments to what
+// The commands that equivalence.bzl runs, from their arguments to what
 // they write.
 //
 // No proof was tried: a command is a process with files, which no model of the
@@ -350,6 +350,50 @@ TEST_F(CommandsTest, APropertyIsOfOneProgram) {
     std::vector<std::string> bad = mutants;
     bad[static_cast<size_t>(index)] = In(name);
     ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, bad));
+    EXPECT_THAT(done, Fails(why));
+  }
+}
+
+TEST_F(CommandsTest, ACutIsWrittenAndProven) {
+  ASSERT_THAT(WriteStringToFile(In("is_true"), "true g"), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("program"),
+                                "define i1 @g() {\nentry:\n  ret i1 true\n}\n"),
+              IsOk());
+  for (const std::vector<std::string> &claim :
+       {std::vector<std::string>{}, std::vector<std::string>{"g"}}) {
+    std::vector<std::string> arguments = {In("program"), In("is_true"),
+                                          In("cut.ll"), In("cut.txt")};
+    arguments.insert(arguments.end(), claim.begin(), claim.end());
+    ASSERT_OK_AND_ASSIGN(Outcome done, Execute(CUT_PATH, arguments));
+    EXPECT_EQ(done.code, 0) << done.output;
+  }
+  std::vector<std::string> proof = Paths({"cut.ll", "cut.txt", "out"});
+  proof.insert(proof.begin(), {"--cut", "--only=g"});
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(COMPARE_PATH, proof));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(std::string report, ReadFileToString(In("out")));
+  EXPECT_THAT(report, HasSubstr("same g"));
+  ASSERT_OK_AND_ASSIGN(done, Execute(COMPARE_PATH, {"--cut"}));
+  EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC OUT"));
+}
+
+TEST_F(CommandsTest, ACutThatCanNotBeWrittenIsAnError) {
+  ASSERT_THAT(WriteStringToFile(In("is_true"), "true g"), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("program"),
+                                "define i1 @g() {\nentry:\n  ret i1 true\n}\n"),
+              IsOk());
+  std::vector<std::string> good = {In("program"), In("is_true"), In("cut.ll"),
+                                   In("cut.txt")};
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(CUT_PATH, {"a"}));
+  EXPECT_THAT(done, Fails("PROGRAM.ll SPEC OUT.ll OUT.txt"));
+  for (const auto &[index, name, why] :
+       {std::tuple(0, "missing", "missing"),
+        std::tuple(1, "missing", "missing"),
+        std::tuple(1, "wrong", "a word alone"),
+        std::tuple(2, "missing/cut.ll", "missing")}) {
+    std::vector<std::string> bad = good;
+    bad[static_cast<size_t>(index)] = In(name);
+    ASSERT_OK_AND_ASSIGN(done, Execute(CUT_PATH, bad));
     EXPECT_THAT(done, Fails(why));
   }
 }

@@ -128,14 +128,39 @@ def _judge(name, kind, names):
         target_compatible_with = TARGETS,
     )
 
+def _cut(name, program, spec, claim):
+    """What the proof comes to, NAME_cut.ll and NAME_cut.txt (cut.h).
+
+    Bazel runs the proof again only if one of these changes.
+    """
+    run_program(
+        name = name + "_cut",
+        testonly = True,
+        srcs = [program, spec],
+        outs = [name + "_cut.ll", name + "_cut.txt"],
+        arguments = [
+            "$(execpath %s)" % program,
+            "$(execpath %s)" % spec,
+            "$(execpath :%s_cut.ll)" % name,
+            "$(execpath :%s_cut.txt)" % name,
+        ] + ([claim] if claim else []),
+        program = _label("//bedrock/equivalence:cut_main"),
+        target_compatible_with = TARGETS,
+    )
+    return [":%s_cut.ll" % name], ":%s_cut.txt" % name
+
 def _proof(name, programs, spec, only = None, judge = "same", names = []):
+    options = ["--only=" + only] if only else []
+    if len(programs) == 1:
+        programs, spec = _cut(name, programs[0], spec, only)
+        options = ["--cut"] + options
     _run(
         name + "_report",
         _label("//bedrock/equivalence:equivalence_main"),
         programs,
         spec,
         [],
-        ["--only=" + only] if only else [],
+        options,
         1 if only else _THREADS,
     )
     _judge(name, judge, names)

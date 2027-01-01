@@ -1205,6 +1205,10 @@ TEST(PropertyTest, AStructWithANameInQuotesIsCopied) {
                 "  %is = icmp eq i64 %n, 1\n  ret i1 %is\n}\n",
                 "true f"));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  // Without the struct, whose name unrelated code may change (cut.h).
+  EXPECT_THAT(
+      report.assumptions,
+      testing::Contains(testing::HasSubstr("something byval is defined")));
 }
 
 // Of what has no name in the function each is read, too.

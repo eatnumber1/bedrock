@@ -4,6 +4,7 @@
 // has its properties (property.h):
 //   equivalence_main Z3 BEFORE.ll NOW.ll SPEC OUT
 //   equivalence_main Z3 PROGRAM.ll SPEC OUT
+// With `--cut` first, PROGRAM.ll and SPEC are a cut (cut.h).
 // With `--only=NAME` before Z3, of the function NAME (its old name) alone, and
 // until something of it is not proven.
 // It fails only if it cannot tell: that they differ is an answer.
@@ -57,6 +58,10 @@ absl::Status Run(std::span<const std::string> arguments) {
   // source: the lines above that say how to call it.
   constexpr size_t kCount = 5;
   bedrock::CompareOptions options = {.threads = kThreads};
+  if (!arguments.empty() && arguments[0] == "--cut") {
+    options.of_a_cut = true;
+    arguments = arguments.subspan(1);
+  }
   std::string_view first;
   if (!arguments.empty()) first = arguments[0];
   if (absl::ConsumePrefix(&first, "--only=")) {
