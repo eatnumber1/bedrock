@@ -67,6 +67,8 @@ the function returns.
   known and the memory after each. `x86_64_test.cc` does the same with each kind
   of instruction alone. They do so for some values. An instruction that the
   model does not have makes the proof red.
+- **An instruction with `lock` is one step** for other threads. The model has
+  one thread, so nothing in it shows that.
 - **The thread has no shadow stack**, which a program only has if it asks for
   one. glibc's code for it is not proved.
 - **The kernel does what rt_sigprocmask(2) says.** It is the only system call
