@@ -95,6 +95,7 @@ cc_library(
         ":switched_mistakes",
         "//bedrock:status",
         "//bedrock:whole_file",
+        "//checks:starlark",
         "//checks:test_cases",
         "//tools/coverage:diff_coverage_lib",
         "//weakens:command_runner",
