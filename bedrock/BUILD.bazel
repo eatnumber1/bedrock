@@ -186,6 +186,7 @@ cc_library(
     name = "capability_set",
     hdrs = ["capability_set.h"],
     visibility = ["//visibility:public"],
+    deps = [":guarantee"],
 )
 
 cc_library(
@@ -1855,6 +1856,7 @@ instruction_counts_test(
 
 guarantees_here(
     proved_apart = {
+        "capability_set": ["//bedrock/value_proof:from_kernel"],
         "curl_quote": ["//bedrock/curl_proof:quote"],
     },
     replaced = {

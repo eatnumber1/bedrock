@@ -4,6 +4,7 @@
 #define BEDROCK_PROOF_GUARANTEED_H_
 
 #include <array>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -72,6 +73,27 @@ struct AnyOf<absl::Duration> {
            (Either("quarter") ? quarter : absl::ZeroDuration());
   }
   static bool CanMake(absl::Duration) { return true; }
+};
+
+// Also what the functions of T never make, such as an enum without a name.
+template <typename T>
+  requires kIsOfAnyBytes<T>
+struct AnyOf<T> {
+  static_assert(std::is_trivially_copyable_v<T> &&
+                std::has_unique_object_representations_v<T>);
+
+  static T Make(const void *absl_nonnull /*name*/) {
+    std::array<std::byte, sizeof(T)> bytes = {};
+    CrucibleHavocMemory(bytes.data(), bytes.size());
+    return std::bit_cast<T>(bytes);
+  }
+  static bool CanMake(const T &) { return true; }
+  static bool IsSet(const T &value) {
+    using Word = uint32_t;
+    return std::apply(
+        [](const auto &...word) { return (... && IsSetNumber(word)); },
+        std::bit_cast<std::array<Word, sizeof(T) / sizeof(Word)>>(value));
+  }
 };
 
 template <>

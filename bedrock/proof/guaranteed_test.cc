@@ -2,8 +2,11 @@
 // No proof, none tried: it is of what a proof's check refuses, and gtest's run
 // of the same check shows it. //bedrock:poll_timeout_guarantees_test has the
 // runs of crux.
+#include "bedrock/proof/guaranteed.h"
+
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -17,7 +20,6 @@
 #include "absl/status/statusor.h"
 #include "bedrock/guarantee.h"
 #include "bedrock/proof/crucible.h"
-#include "bedrock/proof/guaranteed.h"
 #include "bedrock/proof/proved_test.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
@@ -74,7 +76,15 @@ std::optional<size_t> WritesFirst(Given &given, size_t room) {
 enum class Said : uint8_t { kGiven, kNotGiven, kNotSet };
 std::optional<Said> Says(Said said) { return said; }
 
+struct Pair {
+  uint32_t first;
+  uint32_t second;
+};
+
 }  // namespace
+
+template <>
+inline constexpr bool kIsOfAnyBytes<Pair> = true;
 
 template <>
 struct AnyOf<Said> {
@@ -109,6 +119,7 @@ struct Guarantee<&WritesFirst> {
 
 namespace {
 
+using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -181,6 +192,14 @@ TEST(GuaranteedTest, AnyOptionalMayBeNone) {
     (has ? is_some : is_none) = true;
   });
   EXPECT_TRUE(is_none && is_some);
+}
+
+TEST(GuaranteedTest, AnAnswerMayHaveAnyBytes) {
+  auto bytes_of = []<typename T>(const T &answer) {
+    EXPECT_TRUE(AnyOf<T>::CanMake(answer) && AnyOf<T>::IsSet(answer));
+    return std::bit_cast<std::array<char, sizeof(T)>>(answer);
+  };
+  EXPECT_THAT(bytes_of(AnyOf<Pair>::Make("answer")), Each(kAnyByte));
 }
 
 TEST(GuaranteedTest, AClaimIsFalseWhereAnotherByteHasChanged) {

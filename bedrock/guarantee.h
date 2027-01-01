@@ -44,6 +44,12 @@ namespace bedrock {
 template <auto function>
 struct Guarantee;
 
+// Whether each value of its bytes is a T, so that a stand-in can answer with
+// any (AnyOf in bedrock/proof/guaranteed.h). Not if it has a pointer, a bool or
+// an enum without a type of its own. No trait says that, so each T is named.
+template <typename T>
+inline constexpr bool kIsOfAnyBytes = false;
+
 // `size` bytes from `first` on.
 struct Bytes {
   void *absl_nonnull first;
