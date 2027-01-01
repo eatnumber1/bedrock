@@ -8,6 +8,7 @@
 // comment could suppress; the check does nothing without the option. Like
 // checks.cc, this is compiled against LLVM's headers alone.
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
 #include <string>
 #include <system_error>
@@ -28,6 +29,7 @@
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprConcepts.h"
 #include "clang/AST/OperationKinds.h"
+#include "clang/AST/RecordLayout.h"
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtCXX.h"
@@ -402,6 +404,14 @@ class Visitor : public clang::RecursiveASTVisitor<Visitor> {
     std::string how = IsConst(type) ? "const" : "plain";
     if (field.isMutable()) how = "mutable";
     Declared("field", names_.Field(field), how, field);
+    const clang::RecordDecl &record = *field.getParent();
+    const clang::ASTRecordLayout &layout = context_.getASTRecordLayout(&record);
+    uint64_t size = field.isBitField() ? field.getBitWidthValue()
+                                       : context_.getTypeSize(type);
+    Lies(names_.Field(field),
+         names_.Record(llvm::cast<clang::CXXRecordDecl>(record)),
+         layout.getFieldOffset(field.getFieldIndex()), size,
+         static_cast<uint64_t>(context_.toBits(layout.getSize())));
   }
 
   void Declare(const clang::VarDecl &variable) {
@@ -415,6 +425,17 @@ class Visitor : public clang::RecursiveASTVisitor<Visitor> {
       how = "thread_local";
     }
     Declared("variable", names_.Variable(variable), how, variable);
+    // That of another file, which has the type.
+    if (variable.getType()->isIncompleteType()) return;
+    uint64_t size = context_.getTypeSize(variable.getType());
+    Lies(names_.Variable(variable), names_.Symbol(variable), 0, size, size);
+  }
+
+  // Where it is in `record`, in bits.
+  void Lies(const std::string &name, const std::string &record, uint64_t offset,
+            uint64_t size, uint64_t record_size) {
+    facts_.Add({"lies", name, record, llvm::utostr(offset), llvm::utostr(size),
+                llvm::utostr(record_size)});
   }
 
   // A reference names the same object for ever, as a const pointer does.

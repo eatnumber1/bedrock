@@ -14,6 +14,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
 #include "absl/types/span.h"
 #include "bedrock/status.h"
@@ -49,7 +50,7 @@ class Indexer {
   // False for what is no fact.
   bool Add(std::string_view kind, Words operands) {
     return AddDeclaration(kind, operands) || AddFunction(kind, operands) ||
-           AddWrite(kind, operands);
+           AddWrite(kind, operands) || AddLayout(kind, operands);
   }
 
   ProgramIndex Finish() && {
@@ -134,6 +135,21 @@ class Indexer {
     } else {
       return false;
     }
+    return true;
+  }
+
+  bool AddLayout(std::string_view kind, Words operands) {
+    // The name, the record, and the three numbers.
+    constexpr size_t kOfLayout = 5;
+    if (kind != "lies" || operands.size() != kOfLayout) return false;
+    Layout layout = {.record = operands[1]};
+    absl::Span<const std::string> numbers = operands.subspan(2);
+    if (!absl::SimpleAtoi(numbers[0], &layout.offset) ||
+        !absl::SimpleAtoi(numbers[1], &layout.size) ||
+        !absl::SimpleAtoi(numbers[2], &layout.record_size)) {
+      return false;
+    }
+    index_.layouts[operands[0]].push_back(std::move(layout));
     return true;
   }
 

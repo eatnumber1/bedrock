@@ -90,7 +90,11 @@ class SharedWalk {
     std::vector<SharedFinding> findings;
     findings.reserve(found_.size());
     for (const auto &[row, why] : found_) {
-      findings.push_back({.name = row.first, .kind = row.second, .why = why});
+      SharedFinding finding = {
+          .name = row.first, .kind = row.second, .why = why};
+      auto layouts = index_.layouts.find(row.first);
+      if (layouts != index_.layouts.end()) finding.layouts = layouts->second;
+      findings.push_back(std::move(finding));
     }
     return findings;
   }
