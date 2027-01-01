@@ -2,7 +2,9 @@
 #include "bedrock/equivalence/property.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -185,9 +187,8 @@ absl::Status IsAssemblyThere(const Spec &spec, const Module &program) {
 
 // Whether `parameters` are some of `function`, and `are_addresses`.
 absl::Status AreParameters(const std::string &name, const Function &function,
-                           const absl::btree_set<size_t> &parameters,
-                           bool are_addresses) {
-  for (size_t parameter : parameters) {
+                           const Parameters &parameters, bool are_addresses) {
+  for (const auto &[parameter, bytes] : parameters) {
     if (parameter >= function.parameters.size()) {
       return InvalidArgumentErrorBuilder()
              << name << " has no parameter " << parameter;
@@ -419,6 +420,13 @@ void AddAssembly(const absl::btree_set<std::string> &assembly,
   }
 }
 
+// A parameter of `changes_only` or `keeps_only`, as the line has it.
+void AppendNamed(std::string *absl_nonnull text,
+                 const std::pair<const size_t, std::optional<uint64_t>> &of) {
+  absl::StrAppend(text, of.first);
+  if (of.second.has_value()) absl::StrAppend(text, ":", *of.second);
+}
+
 // Whether the function is an `operator new` or `operator new[]`.
 bool IsNew(std::string_view name) {
   return name.starts_with("_Znw") || name.starts_with("_Zna");
@@ -516,7 +524,7 @@ void AddOnly(const Spec &spec, Report &report) {
     AddSaid(spec, parameters.empty() ? "keeps_none" : "keeps_only", name,
             absl::StrCat(" leaves no address that it is given in the memory",
                          parameters.empty() ? "" : " but its parameters ",
-                         absl::StrJoin(parameters, ", ")),
+                         absl::StrJoin(parameters, ", ", AppendNamed)),
             report);
   }
   for (const auto &[name, parameters] : spec.changes_only) {
@@ -524,7 +532,7 @@ void AddOnly(const Spec &spec, Report &report) {
             parameters.empty()
                 ? " changes no memory"
                 : absl::StrCat(" changes only what is at its parameters ",
-                               absl::StrJoin(parameters, ", ")),
+                               absl::StrJoin(parameters, ", ", AppendNamed)),
             report);
   }
 }

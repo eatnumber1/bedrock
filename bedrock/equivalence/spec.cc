@@ -20,7 +20,6 @@
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
-#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -434,7 +433,7 @@ bool ParseApart(std::string_view kind, const std::string &name, Words rest,
   return true;
 }
 
-using Only = absl::btree_map<std::string, absl::btree_set<size_t>>;
+using Only = absl::btree_map<std::string, Parameters>;
 
 // Where a line `kind` belongs that names parameters, or `none`.
 Only *absl_nullable OnlyOf(std::string_view kind, bool none, Spec &spec) {
@@ -443,6 +442,23 @@ Only *absl_nullable OnlyOf(std::string_view kind, bool none, Spec &spec) {
   }
   return kind == (none ? "keeps_none" : "keeps_only") ? &spec.keeps_only
                                                       : nullptr;
+}
+
+// `P`, or `P:N` of N bytes, which only `changes_only` may have.
+absl::StatusOr<std::pair<size_t, std::optional<uint64_t>>> ParseNamed(
+    std::string_view kind, std::string_view word) {
+  if (kind != "changes_only" || !absl::StrContains(word, ':')) {
+    ASSIGN_OR_RETURN(size_t parameter, Number(word));
+    return std::pair(parameter, std::nullopt);
+  }
+  std::pair<std::string_view, std::string_view> parts =
+      absl::StrSplit(word, absl::MaxSplits(':', 1));
+  ASSIGN_OR_RETURN(size_t parameter, Number(parts.first));
+  ASSIGN_OR_RETURN(uint64_t bytes, Number(parts.second));
+  if (bytes == 0) {
+    return InvalidArgumentErrorBuilder() << "no bytes to change: " << word;
+  }
+  return std::pair(parameter, bytes);
 }
 
 // Into `only`: what says of the function that it is so of these parameters, and
@@ -456,8 +472,11 @@ absl::Status ParseOnly(std::string_view kind, const std::string &name,
            << "two lines `" << kind << " " << name;
   }
   for (const std::string &word : rest) {
-    ASSIGN_OR_RETURN(size_t parameter, Number(word));
-    found->second.insert(parameter);
+    ASSIGN_OR_RETURN(auto changed, ParseNamed(kind, word));
+    if (!found->second.insert(changed).second) {
+      return InvalidArgumentErrorBuilder()
+             << "a parameter twice in `" << kind << " " << name;
+    }
   }
   return absl::OkStatus();
 }

@@ -499,6 +499,10 @@ class FunctionCheck : public Oracle {
   void KnowsOnly(TermRef left, std::span<const TermRef> known);
   // That each flag in `result`, of an assembly, is 0 or 1.
   void KnowFlags(Path &path, const Event &event, TermRef result);
+  // What `event` may leave in the memory of what it is `given`, which is the
+  // memory and then its arguments.
+  std::vector<TermRef> KeptBy(const Event &event,
+                              std::span<const TermRef> given) const;
   // Any memory, as `event` leaves it in both. Gives what it was given.
   absl::StatusOr<std::vector<TermRef>> LeaveAnyMemory(const Path &path,
                                                       const Event &event,
@@ -2726,22 +2730,27 @@ void FunctionCheck::KnowsOnly(TermRef left, std::span<const TermRef> known) {
   if (variables.has_value()) terms_.KnowsOnly(left, *variables);
 }
 
+std::vector<TermRef> FunctionCheck::KeptBy(
+    const Event &event, std::span<const TermRef> given) const {
+  auto keeps = program_.spec().keeps_only.find(event.callee);
+  if (keeps == program_.spec().keeps_only.end()) {
+    return {given.begin(), given.end()};
+  }
+  std::vector<TermRef> kept = {given.front()};
+  for (const auto &[parameter, bytes] : keeps->second) {
+    if (parameter < event.arguments.size()) {
+      kept.push_back(event.arguments[parameter]);
+    }
+  }
+  return kept;
+}
+
 absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
     const Path &path, const Event &event, Machine &before, Machine &now) {
   std::vector<TermRef> given = {before.memory};
   given.insert(given.end(), event.arguments.begin(), event.arguments.end());
-  std::vector<TermRef> kept = given;
-  auto keeps = program_.spec().keeps_only.find(event.callee);
-  if (keeps != program_.spec().keeps_only.end()) {
-    kept = {before.memory};
-    for (size_t parameter : keeps->second) {
-      if (parameter < event.arguments.size()) {
-        kept.push_back(event.arguments[parameter]);
-      }
-    }
-  }
   TermRef any = terms_.FreshMemory("memory");
-  KnowsOnly(any, kept);
+  KnowsOnly(any, KeptBy(event, given));
   terms_.Left(any, {.before = before.memory,
                     .found = terms_.VariablesIn(given),
                     .sets = !runner_.HasProperties() ||
@@ -2752,26 +2761,30 @@ absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
     return given;
   }
   TermRef left = before.memory;
-  for (size_t parameter : changes->second) {
+  for (auto [parameter, bytes] : changes->second) {
     const Term *variable = nullptr;
     if (parameter < event.arguments.size()) {
       variable = VariableOf(event.arguments[parameter]);
     }
-    TermRef size = terms_.Constant(kAddress, 0);
+    uint64_t size = 0;
     bool is_in = false;
     if (variable != nullptr) {
-      size =
-          terms_.Constant(kAddress, ExtentOf(variable).value_or(Extent{}).size);
+      size = ExtentOf(variable).value_or(Extent{}).size;
       TermRef offset = terms_.Subtract(event.arguments[parameter], variable);
+      // How many offsets are of a place with all of `bytes` behind it.
+      uint64_t places = size - std::min(size, bytes.value_or(1) - 1);
       ASSIGN_OR_RETURN(
-          is_in, Proves(path, terms_.Less(Op::kUnsignedLess, offset, size)));
+          is_in, Proves(path, terms_.Less(Op::kUnsignedLess, offset,
+                                          terms_.Constant(kAddress, places))));
     }
     if (!is_in) {
       // It may be the address of any that is there.
       left = any;
       break;
     }
-    left = terms_.Copy(left, variable, any, variable, size);
+    TermRef from = bytes.has_value() ? event.arguments[parameter] : variable;
+    left = terms_.Copy(left, from, any, from,
+                       terms_.Constant(kAddress, bytes.value_or(size)));
   }
   before.memory = now.memory = left;
   return given;
