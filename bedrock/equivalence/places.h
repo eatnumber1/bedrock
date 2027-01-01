@@ -68,6 +68,8 @@ class Places {
   std::optional<Spot> SpotOfGlobal(const Value &address);
   void AddParts(const Spot &spot, Range range, std::vector<Part> &parts);
 
+  std::vector<size_t> CellsIn(const Spot &spot, uint64_t size);
+
   const Module *absl_nonnull module_;
   std::vector<std::string> names_;
   absl::flat_hash_map<std::string, size_t> cells_;
@@ -86,9 +88,18 @@ class FunctionPlaces {
   // the program uses them by two names.
   std::vector<Part> PartsAt(const Value &address, uint64_t size);
 
+  // What `address` may be that of itself: a member or a variable that is no
+  // struct. In a constant the address of a struct is that of its first member,
+  // too.
+  std::vector<size_t> ScalarsAt(const Value &address);
+  // All that is from `address` to the end of what it is in.
+  std::vector<size_t> CellsFrom(const Value &address);
+
  private:
   using Spot = Places::Spot;
 
+  // By the object that the address is in, and by what the address names.
+  std::vector<Spot> Spots(const Value &address);
   // The spots by what the objects are that the address is in.
   std::vector<Spot> ObjectSpots(const Value &address);
   // By the types that a getelementptr names itself.
