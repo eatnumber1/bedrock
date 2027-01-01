@@ -198,6 +198,9 @@ struct Module {
   absl::btree_map<std::string, Global> globals = {};
   absl::btree_map<std::string, Function> functions = {};
   std::vector<Constructor> constructors = {};  // as they stand there
+  // What stands outside of all functions, a line for each text, and is not
+  // read. What it may define is not known.
+  std::string assembly = {};
   // Declared so that they may be nowhere: their address is then null.
   absl::btree_set<std::string> weak = {};
   // What is needed and not known, and why, if that is no error.
