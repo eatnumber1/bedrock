@@ -416,6 +416,18 @@ INSTANTIATE_TEST_SUITE_P(
         Code{"NoLineOfAPointer",
              "  %p = call ptr @make()\n  call void %x(ptr %p)\n",
              "a pointer may take the right free"},
+        // It is known which function that is, and it has a line.
+        Code{"AKnownPointer",
+             "  %p = call ptr @make()\n  %v = alloca ptr\n"
+             "  store ptr @put, ptr %v\n  %use = load ptr, ptr %v\n"
+             "  call void %use(ptr %p)\n",
+             {},
+             "trusted put\nuses free put 0 or_none\n"},
+        Code{"AKnownPointerUsesItTwice",
+             "  %p = call ptr @make()\n  %v = alloca ptr\n"
+             "  store ptr @put, ptr %v\n  %use = load ptr, ptr %v\n"
+             "  call void %use(ptr %p)\n  call void @put(ptr %p)\n",
+             kNotHad},
         Code{"NoLineOfAssembly",
              "  %p = call ptr @make()\n"
              "  call void asm sideeffect \"nop\", \"r\"(ptr %p)\n",

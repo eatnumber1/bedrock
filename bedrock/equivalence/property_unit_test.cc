@@ -2571,6 +2571,56 @@ INSTANTIATE_TEST_SUITE_P(
                "define i1 @f(ptr %g) {\nentry:\n  call void %g()\n"
                "  ret i1 true\n}\n",
                {"pointer f"}},
+        // It is known which function that is, so the proof goes on in it.
+        Paired{"ThroughAKnownPointer",
+               "define i1 @g(i1 %a) {\nentry:\n  ret i1 %a\n}\n"
+               "define i1 @f() {\nentry:\n  %v = alloca ptr, align 8\n"
+               "  store ptr @g, ptr %v, align 8\n"
+               "  %g = load ptr, ptr %v, align 8\n"
+               "  %is = call i1 %g(i1 true)\n  ret i1 %is\n}\n",
+               {}},
+        // The same call of a function that takes or gives another type is
+        // undefined. So are both more and fewer arguments.
+        Paired{
+            "ThroughAPointerOfAnotherParameter",
+            "define void @g(i32 %a) {\nentry:\n  ret void\n}\n"
+            "define i1 @f() {\nentry:\n  %g = select i1 true, ptr @g, ptr @g\n"
+            "  call void %g(i8 1)\n  ret i1 true\n}\n",
+            {"pointer f"}},
+        Paired{
+            "ThroughAPointerOfMoreParameters",
+            "define void @g(i32 %a) {\nentry:\n  ret void\n}\n"
+            "define i1 @f() {\nentry:\n  %g = select i1 true, ptr @g, ptr @g\n"
+            "  call void %g()\n  ret i1 true\n}\n",
+            {"pointer f"}},
+        Paired{
+            "ThroughAPointerOfAnotherResult",
+            "define i8 @g() {\nentry:\n  ret i8 1\n}\n"
+            "define i1 @f() {\nentry:\n  %g = select i1 true, ptr @g, ptr @g\n"
+            "  %a = call i32 %g()\n  ret i1 true\n}\n",
+            {"pointer f"}},
+        Paired{
+            "ThroughAPointerThatMayBeNull",
+            "declare extern_weak void @g()\n"
+            "define i1 @f() {\nentry:\n  %g = select i1 true, ptr @g, ptr @g\n"
+            "  call void %g()\n  ret i1 true\n}\n",
+            {"pointer f"}},
+        Paired{
+            "ThroughAPointerOfAGlobal",
+            "@g = global i32 0\n"
+            "define i1 @f() {\nentry:\n  %g = select i1 true, ptr @g, ptr @g\n"
+            "  call void %g()\n  ret i1 true\n}\n",
+            {"pointer f"}},
+        // No proof goes into a function from itself.
+        Paired{
+            "ThroughAPointerToItself",
+            "define void @g(i1 %more) {\nentry:\n"
+            "  br i1 %more, label %again, label %end\nagain:\n"
+            "  %g = select i1 true, ptr @g, ptr @g\n"
+            "  call void %g(i1 false)\n  br label %end\nend:\n  ret void\n}\n"
+            "define i1 @f(i1 %more) {\nentry:\n  call void @g(i1 %more)\n"
+            "  ret i1 true\n}\n",
+            {"pointer g"}},
         Paired{"Product",
                "define i1 @f(i64 %a, i64 %b) {\nentry:\n"
                "  %c = mul nsw i64 %a, %b\n  ret i1 true\n}\n",
