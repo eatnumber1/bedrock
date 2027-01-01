@@ -203,6 +203,40 @@ cc_test(
     ],
 )
 
+cc_library(
+    name = "types_lib",
+    srcs = [
+        "proof_only/types_over_old.cc",
+        "samples/types.c",
+    ],
+    tags = NOT_BUILT_NATIVELY,
+    deps = ["@absl//absl/base:nullability"],
+)
+
+program_text(
+    name = "types_text",
+    dep = ":types_lib",
+    flags = ["-fstrict-aliasing"],
+)
+
+cc_test(
+    name = "types_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["types_test.cc"],
+    data = [":types_text.ll"],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":ir",
+        ":targets",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "places_test",
     size = "small",
