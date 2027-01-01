@@ -2723,6 +2723,58 @@ TEST(PropertyTest, APredicateIsOfAVariableAndNotOfARegisterOfItsName) {
   EXPECT_THAT(failures_of("of_variable"), IsOkAndHolds(Not(HasSubstr(":"))));
 }
 
+// A text that reads eight bytes, and C in its place.
+TEST(PropertyTest, AssemblyDoesWhatStandsInForIt) {
+  constexpr std::string_view kProgram = R"(
+define i64 @bedrock_assembly_get(ptr %p) {
+entry:
+  %r = call i64 asm "movq $1,$0", "=r,*m"(ptr elementtype(i64) %p)
+  ret i64 %r
+}
+define i64 @bedrock_stand_in_get(ptr %p) {
+entry:
+  %r = load i64, ptr %p
+  ret i64 %r
+}
+define i1 @is(i64 %wanted) {
+entry:
+  %v = alloca i64, align 8
+  store i64 4, ptr %v
+  %r = call i64 asm "movq $1,$0", "=r,*m"(ptr elementtype(i64) %v)
+  %is = icmp eq i64 %r, %wanted
+  ret i1 %is
+}
+define i1 @four() {
+entry:
+  %is = call i1 @is(i64 4)
+  ret i1 %is
+}
+define i1 @five() {
+entry:
+  %is = call i1 @is(i64 5)
+  ret i1 %is
+}
+define i1 @none() {
+entry:
+  ret i1 true
+}
+)";
+  ASSERT_OK_AND_ASSIGN(Report four,
+                       ProveText(kProgram, "true four\nassembly get"));
+  EXPECT_TRUE(four.same());
+  EXPECT_THAT(four.pairs, testing::ElementsAre("assembly get"));
+  ASSERT_OK_AND_ASSIGN(Report five,
+                       ProveText(kProgram, "true five\nassembly get"));
+  EXPECT_FALSE(five.same());
+  // Without the line nothing is known of what the text gives back.
+  ASSERT_OK_AND_ASSIGN(Report unknown, ProveText(kProgram, "true four"));
+  EXPECT_FALSE(unknown.same());
+  // What no claim comes to is not taken for granted.
+  ASSERT_OK_AND_ASSIGN(Report none,
+                       ProveText(kProgram, "true none\nassembly get"));
+  EXPECT_THAT(none.pairs, testing::IsEmpty());
+}
+
 struct Wrong {
   std::string_view spec;
   std::string_view why;
@@ -2757,6 +2809,7 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"true f\nnever nothing", "no function nothing", kTrusts},
         Wrong{"true f\ntrusted odd\nstand_in nothing",
               "no proof comes to the stand-in nothing", kTrusts},
+        Wrong{"true f\nassembly t", "no function bedrock_assembly_t", kTrusts},
         Wrong{"true f\nstand_in g", "no proof comes to the stand-in g",
               "declare void @g()\ndefine i1 @f() {\nentry:\n"
               "  call void @g()\n  ret i1 true\n}\n"},

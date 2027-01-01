@@ -25,10 +25,12 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/equivalence/ir.h"
+#include "bedrock/equivalence/stand_ins.h"
 #include "bedrock/status.h"
 #include "re2/re2.h"
 
@@ -205,7 +207,7 @@ absl::Status ResolveLine(std::vector<std::string> &words, Symbols &before,
                          Symbols *absl_nullable now) {
   std::string_view kind = words[0];
   if (kind == "field" || kind == "new_member" || kind == "allocator" ||
-      kind == "releaser") {
+      kind == "releaser" || kind == "assembly") {
     return absl::OkStatus();
   }
   RETURN_IF_ERROR(before.Resolve(words[1], kind == "renamed" ? nullptr : now));
@@ -362,6 +364,10 @@ bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
   if (kind == "stand_in" &&
       (rest.empty() || (rest.size() == 2 && rest[0] == "of"))) {
     spec.stand_ins[name] = rest.empty() ? "" : rest[1];
+    return true;
+  }
+  if (kind == "assembly" && rest.empty()) {
+    spec.assembly.insert(name);
     return true;
   }
   if (kind != "keeps_none" || !rest.empty()) return false;
@@ -535,7 +541,8 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
       {"trusted", !spec.trusted.empty()},
       {"keeps_none", !spec.keeps_none.empty()},
       {"changes_only", !spec.changes_only.empty()},
-      {"stand_in", !spec.stand_ins.empty()}};
+      {"stand_in", !spec.stand_ins.empty()},
+      {"assembly", !spec.assembly.empty()}};
   for (auto [kind, is_there] : kinds) {
     if (is_there) {
       return InvalidArgumentErrorBuilder()
@@ -560,6 +567,15 @@ std::vector<std::string> PredicatesOf(const Spec &spec) {
   return all;
 }
 
+std::vector<std::string> AssemblyOf(const Spec &spec) {
+  std::vector<std::string> names;
+  for (const std::string &name : spec.assembly) {
+    names.push_back(absl::StrCat(kAssemblyOf, name));
+    names.push_back(absl::StrCat(kStandInOf, name));
+  }
+  return names;
+}
+
 std::vector<std::string> RootsOf(const Spec &spec) {
   if (spec.entries.empty()) return {};
   std::vector<std::string> roots = PredicatesOf(spec);
@@ -567,6 +583,7 @@ std::vector<std::string> RootsOf(const Spec &spec) {
   for (const auto &[now, old] : spec.old_names) {
     if (absl::c_linear_search(spec.entries, old)) roots.push_back(now);
   }
+  for (const std::string &name : AssemblyOf(spec)) roots.push_back(name);
   return roots;
 }
 

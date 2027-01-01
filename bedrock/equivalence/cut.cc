@@ -310,6 +310,9 @@ absl::StatusOr<std::vector<std::string>> Reached(
   }
   // A function of a `never` line has to be there, whatever comes to it.
   roots.insert(spec.never.begin(), spec.never.end());
+  // No name leads to these: what is in their place is found by its text.
+  std::vector<std::string> assembly = AssemblyOf(spec);
+  roots.insert(assembly.begin(), assembly.end());
   std::vector<std::string> order;
   size_t before = 0;
   while (before != roots.size()) {
