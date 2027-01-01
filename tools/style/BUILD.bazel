@@ -154,6 +154,19 @@ cc_library(
 )
 
 cc_library(
+    name = "excepted_directories",
+    testonly = True,
+    srcs = ["excepted_directories.cc"],
+    hdrs = ["excepted_directories.h"],
+    deps = [
+        ":allowlist",
+        ":suppressions",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
     name = "verdict",
     testonly = True,
     srcs = ["verdict.cc"],
@@ -162,6 +175,7 @@ cc_library(
     deps = [
         ":allowlist",
         ":cxx_text",
+        ":excepted_directories",
         ":function_listing",
         ":suppressions",
         ":tidy_output",
@@ -364,6 +378,22 @@ cc_test(
     deps = [
         ":canned_diagnostics",
         ":tidy_output",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "excepted_directories_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["excepted_directories_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":allowlist",
+        ":excepted_directories",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
