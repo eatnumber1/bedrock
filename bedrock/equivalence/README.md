@@ -123,7 +123,7 @@ holds largest so_far for.cond
   for the caller to know anything: with any arguments and memory for which `G`
   asserts nothing false, `F` has nothing undefined, changes no other byte, frees
   nothing, leaves unset nothing that `G` sets, and returns what `G` may. With
-  `promises`, [below](#a-caller-over-a-promise), that is proven.
+  `guarantees`, [below](#a-caller-over-a-guarantee), that is proven.
 - What is undefined is a failure: an overflow, a division by zero, a use past
   the end of a variable or after it has ended, a way, an address or a result
   that depends on what nothing set, and so on.
@@ -249,15 +249,15 @@ these, which nothing has proven yet:
 
 A program of which some part was not read is refused.
 
-## A caller over a promise
+## A caller over a guarantee
 
 A function with a loop is often too much for the proof of each of its callers.
-What it needs, changes and returns can be a `Promise` beside its declaration
-(`bedrock/promise.h`), which is proven once, and the callers are proven of the
-promise alone. `//bedrock/curl_proof` has an example.
+What it needs, changes and returns can be a `Guarantee` beside its declaration
+(`bedrock/guarantee.h`), which is proven once, and the callers are proven of the
+guarantee alone. `//bedrock/curl_proof` has an example.
 
 ```starlark
-promise_proof(
+guarantee_proof(
     name = "quote",
     dep = ":quote_claims",
     specs = {...},
@@ -267,29 +267,29 @@ promise_proof(
 property_test(
     name = "any_quoted_test",
     program = ":any_quoted_text.ll",
-    promises = [":quote"],
+    guarantees = [":quote"],
     ...
 )
 ```
 
 - `quote_claims` has `template struct bedrock::ClaimsOf<&F>;` and the invariants
-  of `F`. It is proven that `F` keeps its promise, changes no byte that the
-  promise does not name, and sets those that it names.
+  of `F`. It is proven that `F` keeps its guarantee, changes no byte that the
+  guarantee does not name, and sets those that it names.
 - The caller's program has `template struct bedrock::StandInFor<&F>;`. Its proof
   is made only if all three claims are proven, of the same code of `F` and of
-  its promise as the caller has, and with no line that takes something for
-  granted that the promise does not say: no `requires`, nothing `trusted`, and
+  its guarantee as the caller has, and with no line that takes something for
+  granted that the guarantee does not say: no `requires`, nothing `trusted`, and
   of the pairs [below](#what-is-left-to-prove) only `memory`, `unset_or_null`,
   `alignment`, `call`, `product` and `rests_on`.
 - Two functions can't rest on each other: Bazel refuses such a cycle of targets.
-- In `promises_here()` of the library of `F`, `proved_apart` names the proof.
+- In `guarantees_here()` of the library of `F`, `proved_apart` names the proof.
 
 What the proof of `F` takes for granted, no caller is asked for: that the memory
 which the arguments point to is there, and with a loop that what it sets is set
 (`unset_or_null bedrock::IsSetNumber`). It is in the `todo` files of `F`, and
 the caller's has one `rests_on` line.
 
-Nothing checks that `AnyOf<T>::Make` (`bedrock/proof/promised.h`) gives each
+Nothing checks that `AnyOf<T>::Make` (`bedrock/proof/guaranteed.h`) gives each
 value that `AnyOf<T>::CanMake` lets through. That is trusted of each
 specialization: a value that it leaves out, no proof of a caller knows of.
 
@@ -340,7 +340,7 @@ its C++ name:
 | `field` | the limits of a `field` line, of a member and not a function |
 | `given` | of a claim: that who calls it gives what the types of its parameters say, such as a reference to a whole object |
 | `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
-| `rests_on` | what the proof of the promise of the function takes for granted, which its own `todo` files have, and that it returns |
+| `rests_on` | what the proof of the guarantee of the function takes for granted, which its own `todo` files have, and that it returns |
 
 The `todo` file of a `property_test` has these lines, and the test fails unless
 the two are the same: it names a pair that the file lacks, and a line that no
@@ -449,7 +449,7 @@ Other names in a comparison are looked up in the old program first.
 | `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it. A call that is proven to be on no way is none |
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
 | `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
-| `stand_in G [of F]` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert. With `of`, the promise of `F` is proven: only `promises_main` may write that, and it is an error in a file of an author |
+| `stand_in G [of F]` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert. With `of`, the guarantee of `F` is proven: only `guarantees_main` may write that, and it is an error in a file of an author |
 | `assembly NAME` | Only for a `property_test`: where the program has the text of `bedrock_assembly_NAME`, a proof goes on in `bedrock_stand_in_NAME` ([stand-ins](#stand-ins-for-assembly)) |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
 

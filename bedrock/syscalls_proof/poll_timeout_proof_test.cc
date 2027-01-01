@@ -6,7 +6,7 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "bedrock/poll_timeout.h"
-#include "bedrock/proof/promised.h"
+#include "bedrock/proof/guaranteed.h"
 #include "bedrock/proof/proved_test.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_proof/expect.h"
@@ -15,12 +15,12 @@
 namespace bedrock {
 namespace {
 
-using PollPromise = Promise<&syscalls::PollMilliseconds>;
+using PollGuarantee = Guarantee<&syscalls::PollMilliseconds>;
 
 // syscalls::poll waits as long as it was asked to, whatever PollMilliseconds
-// answers of what it promises: poll(2) gets the timeout, or is not called, and
-// then the caller gets the error. gtest does not run this: there is no C
-// library to fake.
+// answers of what its guarantee allows: poll(2) gets the timeout, or is not
+// called, and then the caller gets the error. gtest does not run this: there is
+// no C library to fake.
 PROOF(PollTimeoutProofTest, WaitsAsLongAsAsked) {
   AnyDescriptor fd("fd");
   auto events = static_cast<int16_t>(AnyInt("events"));
@@ -33,12 +33,12 @@ PROOF(PollTimeoutProofTest, WaitsAsLongAsAsked) {
   SOMETIMES(refused);
   if (refused) {
     EXPECT_FALSE(count.ok());
-    EXPECT_TRUE(PollPromise::Allows(timeout, count));
+    EXPECT_TRUE(PollGuarantee::Allows(timeout, count));
     return;
   }
   constexpr size_t kTimeout = 5;
   auto asked = static_cast<int>(g_libc.last.arguments[kTimeout]);
-  EXPECT_TRUE(PollPromise::Allows(timeout, asked));
+  EXPECT_TRUE(PollGuarantee::Allows(timeout, asked));
   SOMETIMES(timeout == absl::InfiniteDuration());
   SOMETIMES(asked > 0);
   ExpectNumber(count,
