@@ -163,6 +163,9 @@ class Oracle {
   // `answer` is what the solver said of it.
   virtual void Owes(const Machine &machine, std::string_view what,
                     Answer answer) = 0;
+  // What `status` of a way is for the others: nothing, if they are looked at
+  // all the same.
+  virtual absl::Status EndsWay(absl::Status status) = 0;
   // Something that the specification says is not so.
   virtual void Fails(const Machine &machine, std::string_view what,
                      Answer answer) = 0;
