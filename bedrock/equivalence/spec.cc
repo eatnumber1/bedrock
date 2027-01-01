@@ -358,6 +358,10 @@ bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
     spec.trusted.try_emplace(name);
     return true;
   }
+  if (kind == "stand_in" && rest.empty()) {
+    spec.stand_ins.insert(name);
+    return true;
+  }
   if (kind != "keeps_none" || !rest.empty()) return false;
   spec.keeps_none.insert(name);
   return true;
@@ -462,6 +466,11 @@ absl::StatusOr<Spec> ReadSpec(std::string_view text,
            << "what a `trusted` function writes is not known, so it can't be "
               "beside a `field`";
   }
+  if (!spec.stand_ins.empty() && !spec.fields.empty()) {
+    return InvalidArgumentErrorBuilder()
+           << "a `stand_in` may write any bytes, so it can't be beside a "
+              "`field`";
+  }
   return spec;
 }
 
@@ -514,7 +523,8 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
       {"ends", !spec.ending.empty()},
       {"trusted", !spec.trusted.empty()},
       {"keeps_none", !spec.keeps_none.empty()},
-      {"changes_only", !spec.changes_only.empty()}};
+      {"changes_only", !spec.changes_only.empty()},
+      {"stand_in", !spec.stand_ins.empty()}};
   for (auto [kind, is_there] : kinds) {
     if (is_there) {
       return InvalidArgumentErrorBuilder()
