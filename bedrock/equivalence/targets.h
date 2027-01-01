@@ -34,16 +34,9 @@ struct CallTargets {
 struct ProgramTargets {
   // For each call through a pointer.
   absl::flat_hash_map<const Instruction *absl_nonnull, CallTargets> calls = {};
-  // What `calls` takes for granted: what rests on it has these left to prove.
-  // - "address F", "copy F": where F stores what may be the address of a
-  //   function, or copies to, nothing names a member or a variable, and it is
-  //   none.
-  // - "outside F", "assembly F", "pointer F": F itself, which is not in the
-  //   program, assembly in F, or what F calls through a pointer, stores none in
-  //   memory that it is given, but where the call names that.
-  // - "arguments F": F calls through a pointer only what takes such arguments.
-  // - "callers F", "variable V": nobody outside of the program calls F by its
-  //   name, and nobody there stores the address of a function in V by its name.
+  // What `calls` takes for granted, such as "address F", "types" or
+  // "callers F": what rests on it has these left to prove. README.md says what
+  // each means.
   absl::btree_set<std::string> assumed = {};
 };
 

@@ -148,6 +148,48 @@ A proof reads only a cut of the program and its specification: what the claim,
 or all of them, comes to, with numbers that depend on that alone (`cut.h`). So
 a change elsewhere in the library runs no proof again.
 
+## What a call through a pointer may run
+
+`targets.h` follows the addresses of functions through a whole program. It
+lists what it takes for granted, which nothing has proven yet:
+
+| Line | What is taken for granted |
+| --- | --- |
+| `address F`, `copy F` | where `F` stores what may be the address of a function, or copies to, nothing names a member or a variable, and it is none |
+| `outside F`, `assembly F`, `pointer F` | `F` itself, which is not in the program, assembly in `F`, or what `F` calls through a pointer, stores none in memory that it is given, but where the call names that |
+| `arguments F` | `F` calls through a pointer only what takes such arguments |
+| `callers F`, `variable V` | nobody outside of the program calls `F` by its name, and nobody there stores the address of a function in `V` by its name |
+| `types`, `pointer types` | the program keeps the rule of C about the types of objects, as follows |
+
+Each of these is one line for the whole program, and all that is said of any
+call rests on it, as on every other line of the list.
+
+- `types`: **a load of the address of a function, or of a `void *`, sees only
+  what a store of such a type put there, or of another pointer, or one whose
+  type is not known.** So it does not see what was stored as a `long`. clang
+  takes that for granted, too, when it optimizes with `-fstrict-aliasing`.
+- `pointer types`: **nor does it see what was stored as the address of an object
+  that has a type, such as an `int *`.** C has this rule, but clang does not use
+  it, and its TypeSanitizer does not check it. So nothing would show that a
+  program breaks it.
+
+A load of an `int *` or a `long` sees only what was stored as just that, or as a
+type that is not known. Without the two lines the functions with such stores
+have a line `address F`.
+
+- Both rest on what clang says of the type of each load and store (`!tbaa`), so
+  only a text made with `flags = ["-fstrict-aliasing"]` can have them. What the
+  text says nothing of may be of any type, so a program or a part of one that is
+  built without the rule, such as a kernel, gets nothing from them.
+- Of any type are also a `char`, a member of a union, a type that
+  `may_alias`, what is atomic, and what `memcpy` copies. A function that stores
+  such a thing where nothing names the place has its own line, `address F` or
+  `copy F`.
+- clang has one name for a `void *` and the address of a function, so a store of
+  the one counts for the other.
+- What placement `new` puts over an old object, and what is used through
+  `std::launder`, has the type of the new one, as in C++.
+
 ## What is left to prove
 
 A report has many `assumed` lines, mostly the same thing at many places. Its

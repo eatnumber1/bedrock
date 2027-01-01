@@ -122,6 +122,27 @@ bool IsCopy(std::string_view intrinsic) {
          intrinsic.starts_with("llvm.memmove.");
 }
 
+// A type of clang that what `access` loads or stores has, by the rule of C that
+// an object is used by its own type. None if it may be any: clang says nothing
+// of an atomic one, and calls a member of a union a char. It has one name for
+// the address of a function and a `void *`.
+std::string_view OwnType(const Instruction &access) {
+  if (access.lies_there == nullptr) return {};
+  std::string_view type = *access.lies_there;
+  return type == "omnipotent char" ? std::string_view() : type;
+}
+
+// Whether `type` may be the address of a function.
+bool MayBeFunction(std::string_view type) {
+  return type.empty() || type.starts_with("any ");
+}
+
+// Whether `type` is the address of an object that has a type, such as "p1 int".
+bool IsPointer(std::string_view type) {
+  type = type.substr(0, 2);
+  return type >= "p1" && type <= "p9";
+}
+
 // Small numbers.
 class Numbers {
  public:
@@ -163,11 +184,14 @@ class Flow {
         is_whole_(is_whole && module.unread.empty()),
         places_(module) {
     Add(unnamed_, kUnnamed);
+    Edge(typed_, unnamed_);
+    Edge(pointers_, typed_);
     for (const auto &[name, function] : module.functions) {
       result_of_.emplace(&function, New());
       for (size_t i = 0; i < function.parameters.size(); ++i) New();
     }
     AddGlobals();
+    assemblies_.insert(module.assembly);
     for (const auto &[name, function] : module.functions) {
       AddFunction(function);
     }
@@ -197,6 +221,10 @@ class Flow {
     }
     for (const auto &[function, stored] : stored_) {
       if (!nodes_[stored].items.IsEmpty()) Assume("address ", function->name);
+    }
+    if (!nodes_[typed_].items.IsEmpty()) targets_.assumed.insert("types");
+    if (!nodes_[pointers_].items.IsEmpty()) {
+      targets_.assumed.insert("pointer types");
     }
     return std::move(targets_);
   }
@@ -239,6 +267,15 @@ class Flow {
   Node Register(std::string_view name) {
     auto [found, is_new] = registers_.try_emplace(name, 0);
     if (is_new) found->second = New();
+    return found->second;
+  }
+  // What is stored as a `type` at places that nothing names.
+  Node StoredAs(std::string_view type) {
+    auto [found, is_new] = stored_as_.try_emplace(type, 0);
+    if (is_new) {
+      found->second = New();
+      Edge(found->second, IsPointer(type) ? pointers_ : typed_);
+    }
     return found->second;
   }
   Node ParameterOf(const Function &function, size_t i) const {
@@ -362,24 +399,30 @@ class Flow {
     const std::vector<Value> &operands = instruction.operands;
     Code code = instruction.code;
     if (code == Code::kAlloca) {
-      variables_.insert(instruction.result);
+      variables_.emplace(instruction.result, Known(instruction.type));
       return;
     }
     if (code == Code::kLoad) {
       Load(places, operands[0], Known(instruction.type),
            Register(instruction.result));
+      if (!IsOnlyByName(operands[0])) {
+        LoadStoredAs(OwnType(instruction), Register(instruction.result));
+      }
       return;
     }
     if (code == Code::kStore) {
       Open(places, operands[0]);
-      Store(places, operands[1], operands[0]);
+      std::string_view type = OwnType(instruction);
+      Store(places, operands[1], operands[0],
+            MayBeFunction(type) ? stored_.back().second : StoredAs(type));
       return;
     }
     if (code == Code::kAtomic || code == Code::kExchange) {
       Open(places, operands.back());
       Load(places, operands[0], Known(operands.back().type),
            Register(instruction.result));
-      Store(places, operands[0], operands.back());
+      LoadStoredAs({}, Register(instruction.result));
+      Store(places, operands[0], operands.back(), stored_.back().second);
       return;
     }
     if (code == Code::kAddress) {
@@ -411,12 +454,29 @@ class Flow {
       Edge(part.cell.has_value() ? CellNode(*part.cell) : unnamed_, to);
     }
   }
-  void Store(FunctionPlaces &places, const Value &address, const Value &value) {
+  // Whether `address` is a variable of the function that is being read, with a
+  // cell of its own, which a struct has not. Who stores there by another name
+  // has opened the cell.
+  bool IsOnlyByName(const Value &address) const {
+    if (address.kind != Value::Kind::kRegister) return false;
+    auto variable = variables_.find(address.name);
+    return variable != variables_.end() && IsScalar(variable->second);
+  }
+  // What a store of the same type may have put there, where nothing names it.
+  void LoadStoredAs(std::string_view type, Node to) {
+    if (type.empty()) {
+      Edge(typed_, to);
+    } else if (!MayBeFunction(type)) {
+      Edge(StoredAs(type), to);
+    }
+  }
+  // It comes to `unnamed` where nothing names the address.
+  void Store(FunctionPlaces &places, const Value &address, const Value &value,
+             Node unnamed) {
     TypeRef type = Known(value.type);
     if (!HoldsAddress(type)) return;
     for (const Part &part : AddressParts(places, address, type)) {
-      Carry(value, part.cell.has_value() ? CellNode(*part.cell)
-                                         : stored_.back().second);
+      Carry(value, part.cell.has_value() ? CellNode(*part.cell) : unnamed);
     }
   }
   const std::string &Reading() const { return stored_.back().first->name; }
@@ -580,6 +640,9 @@ class Flow {
   std::vector<NodeData> nodes_;
   std::vector<Node> open_;  // those with something fresh
   Node unnamed_ = New();    // what is at places that nothing names
+  Node typed_ = New();      // what is stored there as no address of a function
+  Node pointers_ = New();   // the same, as that of something else
+  absl::flat_hash_map<std::string_view, Node> stored_as_;  // by the type
   // The nodes of the parameters are behind it.
   absl::flat_hash_map<const Function *absl_nonnull, Node> result_of_;
   absl::flat_hash_set<const Function *absl_nonnull> called_;  // by their names
@@ -590,7 +653,7 @@ class Flow {
   absl::flat_hash_map<size_t, Node> cells_;
   // Of the function that is being read.
   absl::flat_hash_map<std::string_view, Node> registers_;
-  absl::flat_hash_set<std::string_view> variables_;
+  absl::flat_hash_map<std::string_view, TypeRef> variables_;
   // Those with their address taken.
   std::vector<const Function *absl_nonnull> functions_;
   absl::flat_hash_map<const Function *absl_nonnull, Item> items_;

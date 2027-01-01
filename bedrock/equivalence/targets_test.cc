@@ -43,6 +43,33 @@ entry:
   %slot = getelementptr %struct.ops, ptr %o, i32 0, i32 1
 )";
 
+// source: what clang 23 writes of `void *`, `int *` and others.
+constexpr std::string_view kTags = R"(
+!0 = !{!"Simple C++ TBAA"}
+!1 = !{!"omnipotent char", !0, i64 0}
+!2 = !{!"any pointer", !1, i64 0}
+!3 = !{!"p1 int", !2, i64 0}
+!4 = !{!"long", !1, i64 0}
+!5 = !{!"ops", !4, i64 0, !3, i64 8}
+!6 = !{!"any p2 pointer", !2, i64 0}
+!11 = !{!1, !1, i64 0}
+!12 = !{!2, !2, i64 0}
+!13 = !{!3, !3, i64 0}
+!14 = !{!4, !4, i64 0}
+!15 = !{!5, !3, i64 8}
+!16 = !{!6, !6, i64 0}
+!17 = !{!1, !98, i64 0}
+!7 = !{!"pid", !1, i64 0}
+!18 = !{!7, !7, i64 0}
+)";
+
+constexpr std::string_view kVariable = R"(
+@variable = global ptr @a
+!1 = !{!"omnipotent char", !1, i64 0}
+!3 = !{!"p1 int", !1, i64 0}
+!13 = !{!3, !3, i64 0}
+)";
+
 struct Program {
   std::string_view body;     // the end of @f
   std::string_view targets;  // of each call through a pointer
@@ -367,6 +394,92 @@ TEST_P(GrantedTest, IsSaid) {
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
+    Types, GrantedTest,
+    testing::Values(
+        // It is the address of a number, also as a member.
+        Granted{.body = "  store ptr @b, ptr %o, !tbaa !13",
+                .assumed = "pointer types, types",
+                .more = kTags},
+        Granted{.body = "  store ptr @b, ptr %o, !tbaa !15",
+                .assumed = "pointer types, types",
+                .more = kTags},
+        // It is a number.
+        Granted{.body = "  store ptr @b, ptr %o, !tbaa !14",
+                .assumed = "types",
+                .more = kTags},
+        // Its name only begins like one.
+        Granted{.body = "  store ptr @b, ptr %o, !tbaa !18",
+                .assumed = "types",
+                .more = kTags},
+        // That of anything, or of a function, or what may be used by any type.
+        Granted{.body = "  store ptr @b, ptr %o, !tbaa !12",
+                .assumed = "address f",
+                .more = kTags},
+        Granted{.body = "  store ptr @b, ptr %o, !tbaa !16",
+                .assumed = "address f",
+                .more = kTags},
+        Granted{.body = "  store ptr @b, ptr %o, !tbaa !11",
+                .assumed = "address f",
+                .more = kTags},
+        // The text says nothing of the type.
+        Granted{.body = "  store ptr @b, ptr %o, !tbaa !17",
+                .assumed = "address f",
+                .more = kTags},
+        Granted{.body = "  store ptr @b, ptr %o, !tbaa !99",
+                .assumed = "address f",
+                .more = kTags},
+        // It is none of a function.
+        Granted{.body = "  store ptr null, ptr %o, !tbaa !13",
+                .assumed = "",
+                .more = kTags}));
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Types, TargetsTest,
+    testing::Values(
+        // What is loaded by the same type may be from there.
+        Program{.body = R"(  store ptr @b, ptr %o, !tbaa !13
+  %p = load ptr, ptr %slot, !tbaa !13)",
+                .targets = "f: b",
+                .more = kTags},
+        // Not by another one.
+        Program{.body = R"(  store ptr @b, ptr %o, !tbaa !13
+  %p = load ptr, ptr %slot, !tbaa !14)",
+                .targets = "f:",
+                .more = kTags},
+        Program{.body = R"(  store ptr @b, ptr %o, !tbaa !13
+  %p = load ptr, ptr %slot, !tbaa !12)",
+                .targets = "f:",
+                .more = kTags},
+        // By any type it may.
+        Program{.body = R"(  store ptr @b, ptr %o, !tbaa !13
+  %p = load ptr, ptr %slot, !tbaa !11)",
+                .targets = "f: b",
+                .more = kTags},
+        Program{.body = R"(  store ptr @b, ptr %o, !tbaa !13
+  %p = load ptr, ptr %slot)",
+                .targets = "f: b",
+                .more = kTags},
+        // A variable that no struct is has no other name here, but a struct
+        // and what all functions can name may.
+        Program{.body = R"(  store ptr @b, ptr %o, !tbaa !13
+  store ptr @a, ptr %variable
+  %p = load ptr, ptr %variable)",
+                .targets = "f: a",
+                .more = kTags},
+        Program{.body = R"(  %pair = alloca { ptr, i32 }
+  store ptr @b, ptr %o, !tbaa !13
+  store ptr @a, ptr %pair
+  %p = load ptr, ptr %pair)",
+                .targets = "f: a b",
+                .more = kTags},
+        Program{.body = R"(  store ptr @b, ptr %o, !tbaa !13
+  %p = load ptr, ptr @variable)",
+                .targets = "f: a b",
+                .more = kVariable}));
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
     Each, GrantedTest,
     testing::Values(
         // An address of a function goes to a place that nothing names.
@@ -442,6 +555,15 @@ entry:
                 .more = R"(define internal void @g(ptr %p) {
 entry:
   call void asm sideeffect "call g\0A", ""()
+  call void %p(ptr null)
+  ret void
+})"},
+        // Also in what stands outside of all functions.
+        Granted{.body = "  call void @g(ptr @b)",
+                .assumed = "callers g",
+                .more = R"(module asm "jmp g"
+define internal void @g(ptr %p) {
+entry:
   call void %p(ptr null)
   ret void
 })"},
