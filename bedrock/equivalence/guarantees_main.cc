@@ -4,8 +4,10 @@
 //   guarantees_main claims PROGRAM.ll OUT.ll
 //   guarantees_main proven PROGRAM.ll OUT.txt PROOF...
 //   guarantees_main use PROGRAM.ll SPEC OUT.ll OUT.txt PROOF...
+//   guarantees_main private FUNCTIONS OUT.txt REPORT...
 // where a PROOF is its program, and the specification and the report of each
-// claim.
+// claim, FUNCTIONS is a LIBRARY_functions.txt of the lint, and a REPORT is what
+// `proven` wrote (private_functions.h).
 #include <cstddef>
 #include <span>
 #include <string>
@@ -19,6 +21,7 @@
 #include "absl/strings/str_format.h"
 #include "bedrock/equivalence/cut.h"
 #include "bedrock/equivalence/guarantees.h"
+#include "bedrock/equivalence/private_functions.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/files.h"
@@ -48,7 +51,8 @@ absl::StatusOr<std::vector<ProofOfGuarantee>> ReadProofs(
   return proofs;
 }
 
-// source: how `claims` and `proven` are called, above, without a PROOF.
+// source: how all but `use` are called, above, without what there may be many
+// of.
 constexpr size_t kTwoFiles = 2;
 // source: the same of `use`.
 constexpr size_t kOfUse = 4;
@@ -65,6 +69,15 @@ absl::Status Run(std::string_view command, std::span<const std::string> files) {
     ASSIGN_OR_RETURN(std::string report, ProvenIn(program, proofs));
     return WriteStringToFile(files[1], report);
   }
+  if (command == "private" && files.size() >= kTwoFiles) {
+    ASSIGN_OR_RETURN(std::string functions, ReadFileToString(files[0]));
+    std::vector<std::string> reports;
+    for (const std::string &file : files.subspan(kTwoFiles)) {
+      ASSIGN_OR_RETURN(reports.emplace_back(), ReadFileToString(file));
+    }
+    ASSIGN_OR_RETURN(std::string carried, CarriedBy(functions, reports));
+    return WriteStringToFile(files[1], carried);
+  }
   if (command == "use" && files.size() >= kOfUse) {
     ASSIGN_OR_RETURN(std::string program, ReadFileToString(files[0]));
     ASSIGN_OR_RETURN(std::string spec, ReadFileToString(files[1]));
@@ -76,7 +89,8 @@ absl::Status Run(std::string_view command, std::span<const std::string> files) {
   }
   return InvalidArgumentErrorBuilder()
          << "usage: claims PROGRAM.ll OUT.ll, or proven PROGRAM.ll OUT.txt "
-            "PROOF..., or use PROGRAM.ll SPEC OUT.ll OUT.txt PROOF...";
+            "PROOF..., or use PROGRAM.ll SPEC OUT.ll OUT.txt PROOF..., or "
+            "private FUNCTIONS OUT.txt REPORT...";
 }
 
 }  // namespace

@@ -250,6 +250,16 @@ TEST(ProvenInTest, EachFunctionHasAProof) {
                    "  ret i32 %a\n}\n");
   EXPECT_THAT(ProvenIn(stand_ins, {{Proven()}}),
               IsOkAndHolds("same\nproven f\n"));
+  // What the proofs take for granted, each thing once, and the bodies that the
+  // proof of what the function returns goes into.
+  ProofOfGuarantee proof = Proven();
+  absl::StrAppend(&proof.claims[0].report, "of: g by ", kClaims[0],
+                  ": values some, ends yes\npair: memory f\n");
+  absl::StrAppend(&proof.claims[1].report, "of: h by ", kClaims[1],
+                  ": values all, ends yes\npair: memory f\npair: call f\n");
+  EXPECT_THAT(ProvenIn(stand_ins, {{proof}}),
+              IsOkAndHolds("same\nproven f\n  assumes 2\n"
+                           "  goes into g: values some, ends yes\n"));
   EXPECT_THAT(ProvenIn(stand_ins, {}),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("no proof of the guarantee of f")));

@@ -702,10 +702,24 @@ TEST_F(CommandsTest, AStandInIsUsedOnlyWithItsProofs) {
               IsOkAndHolds(HasSubstr("call i32 @s(i32 1)")));
   EXPECT_THAT(ReadFileToString(In("over_spec")),
               IsOkAndHolds("true g\nstand_in s of h\n"));
+  ASSERT_THAT(WriteStringToFile(In("functions"),
+                                "function h()\n  symbol h\n"
+                                "function i()\n  called by h()\n  private\n"
+                                "  symbol i\n"),
+              IsOk());
+  std::vector<std::string> in_private = {"functions", "carried", "is_proven"};
+  ASSERT_OK_AND_ASSIGN(done, run("private", in_private));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("carried")),
+              IsOkAndHolds("owed i()\n  the proof of h() does not say that it "
+                           "goes into it\n"));
 
   // Each file in turn, once where there is none and once with what is none.
   std::vector<std::pair<std::string_view, std::vector<std::string>>> calls = {
-      {"claims", {"claims", "named_again"}}, {"proven", proven}, {"use", use}};
+      {"claims", {"claims", "named_again"}},
+      {"proven", proven},
+      {"use", use},
+      {"private", in_private}};
   for (const auto &[command, names] : calls) {
     for (size_t i = 0; i < names.size(); ++i) {
       SCOPED_TRACE(absl::StrCat(command, " ", i));
@@ -718,13 +732,15 @@ TEST_F(CommandsTest, AStandInIsUsedOnlyWithItsProofs) {
     wrong[0] = "wrong";
     ASSERT_OK_AND_ASSIGN(done, run(command, wrong));
     EXPECT_THAT(done, Fails("guarantees: INVALID_ARGUMENT"));
+    ASSERT_OK_AND_ASSIGN(done, run(command, {"caller"}));
+    EXPECT_THAT(done, Fails("usage: "));
+    // A library may have no guarantee.
+    if (command == "private") continue;
     wrong = names;
     wrong.pop_back();
     ASSERT_OK_AND_ASSIGN(done, run(command, wrong));
     EXPECT_THAT(done,
                 Fails(command == "claims" ? "usage: " : "files of proofs"));
-    ASSERT_OK_AND_ASSIGN(done, run(command, {"caller"}));
-    EXPECT_THAT(done, Fails("usage: "));
   }
   ASSERT_OK_AND_ASSIGN(done, Execute(GUARANTEES_PATH, {}));
   EXPECT_THAT(done, Fails("usage: "));
