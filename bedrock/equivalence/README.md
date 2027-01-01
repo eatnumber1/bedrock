@@ -301,6 +301,9 @@ in another order, or with other such functions, is not proven.
 A volatile variable may have another number each time that it is read. Each use
 of one, and their order, have to be the same.
 
+In a proof of a property, the address that a function returns to is some number,
+the same for the same call, and not the address of a variable.
+
 The new version may do nothing that C does not define, such as an overflow of a
 signed number, unless the old one does the same.
 

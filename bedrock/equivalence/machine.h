@@ -237,6 +237,8 @@ class Runner {
                   std::span<const Program::Span> spans);
 
   static std::string Place(const Machine &machine);
+  // The calls that it is in, from the first function on.
+  static std::string CallsOf(const Machine &machine);
   // Whether `address` is that of a field with a memory of its own, or in it.
   bool IsOfField(TermRef address) const;
   // That who calls the function of the last frame knows that it writes `field`,
@@ -623,6 +625,10 @@ class Runner {
   TermRef IsNotNull(TermRef address ABSL_ATTRIBUTE_LIFETIME_BOUND);
   bool IsOnlyOfItsNumbers(Version version,
                           const Instruction &instruction) const;
+  // What an intrinsic gives that does no more than give a number.
+  std::optional<TermRef> NumberOf(const Machine &machine,
+                                  const Instruction &instruction,
+                                  const std::vector<TermRef> &operands);
   absl::Status Intrinsic(Machine &machine, Path &path,
                          const Instruction &instruction);
   // Does what an intrinsic does, or kHasObject or kIsObject.

@@ -654,15 +654,21 @@ std::optional<bool> Runner::Decide(const Path &path, TermRef condition) const {
 }
 // NOLINTEND(misc-no-recursion)
 
-std::string Runner::Place(const Machine &machine) {
-  std::string place;
-  for (size_t i = 0; i < machine.frames.size(); ++i) {
-    const Frame &frame = machine.frames[i];
-    absl::StrAppend(&place, i == 0 ? "" : " > ", frame.function->name, "/",
-                    frame.function->blocks[frame.block].name);
-    if (i + 1 < machine.frames.size()) absl::StrAppend(&place, "#", frame.next);
+std::string Runner::CallsOf(const Machine &machine) {
+  std::string calls;
+  for (const Frame &frame :
+       std::span(machine.frames).first(machine.frames.size() - 1)) {
+    absl::StrAppend(&calls, frame.function->name, "/",
+                    frame.function->blocks[frame.block].name, "#", frame.next,
+                    " > ");
   }
-  return place;
+  return calls;
+}
+
+std::string Runner::Place(const Machine &machine) {
+  const Frame &frame = machine.frames.back();
+  return absl::StrCat(CallsOf(machine), frame.function->name, "/",
+                      frame.function->blocks[frame.block].name);
 }
 
 const absl::btree_set<std::string> &Runner::Live(const Function &function,
@@ -2412,6 +2418,34 @@ bool Runner::IsOnlyOfItsNumbers(Version version,
          absl::c_linear_search(declared.attributes, "memory(none)");
 }
 
+std::optional<TermRef> Runner::NumberOf(const Machine &machine,
+                                        const Instruction &instruction,
+                                        const std::vector<TermRef> &operands) {
+  const std::string &name = instruction.callee.name;
+  // There is one thread. The other gives its first operand, and says what that
+  // is most often.
+  if (name.starts_with("llvm.threadlocal.address.") ||
+      name.starts_with("llvm.expect.")) {
+    return operands[0];
+  }
+  if (name.starts_with("llvm.bswap.")) {
+    TypeRef type = Known(instruction.type);
+    bool is_vector = type->kind == Type::Kind::kVector;
+    return Swapped(operands[0], WidthOf(is_vector ? type->members[0] : type));
+  }
+  // source: LLVM's language. That of a function further out may be any number.
+  if (HasProperties() && name == "llvm.returnaddress" &&
+      instruction.operands[0].number == 0) {
+    TermRef address = terms_.Apply(
+        kAddress, absl::StrCat("the address after ", CallsOf(machine)),
+        operands);
+    // It is one of the code.
+    terms_.KnowsOnly(address, {});
+    return address;
+  }
+  return WithOverflow(name, operands);
+}
+
 absl::Status Runner::Intrinsic(Machine &machine, Path &path,
                                const Instruction &instruction) {
   const std::string &name = instruction.callee.name;
@@ -2436,20 +2470,9 @@ absl::Status Runner::Intrinsic(Machine &machine, Path &path,
     machine.frames.back().registers.insert_or_assign(instruction.result, value);
     return absl::OkStatus();
   };
-  // There is one thread. The other gives its first operand, and says what that
-  // is most often.
-  if (name.starts_with("llvm.threadlocal.address.") ||
-      name.starts_with("llvm.expect.")) {
-    return set(operands[0]);
-  }
-  if (name.starts_with("llvm.bswap.")) {
-    TypeRef type = Known(instruction.type);
-    bool is_vector = type->kind == Type::Kind::kVector;
-    return set(
-        Swapped(operands[0], WidthOf(is_vector ? type->members[0] : type)));
-  }
-  if (std::optional<TermRef> sum = WithOverflow(name, operands)) {
-    return set(*sum);
+  if (std::optional<TermRef> number =
+          NumberOf(machine, instruction, operands)) {
+    return set(*number);
   }
   if (name == "llvm.assume") return Assume(machine, path, instruction);
   // Of what it does with them, nothing is known.
