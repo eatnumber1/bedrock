@@ -33,6 +33,8 @@ constexpr std::string_view kProgram = R"(
 @one = global %struct.s zeroinitializer
 declare i64 @llvm.expect.i64(i64, i64)
 declare i64 @outside(i64)
+declare void @llvm.lifetime.start.p0(ptr)
+declare void @llvm.lifetime.end.p0(ptr)
 define i64 @f(i64 %five, ptr %p, i1 %c, i64 %n) {
 entry:
   %var = alloca i64
@@ -188,54 +190,62 @@ INSTANTIATE_TEST_SUITE_P(
             "1:5 0:fffffffffffffffa old:0"}));
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
-INSTANTIATE_TEST_SUITE_P(OfVariables, CallNumbersTest,
-                         testing::Values(Case{R"(  store i64 %old, ptr %var
+INSTANTIATE_TEST_SUITE_P(
+    OfVariables, CallNumbersTest,
+    testing::Values(Case{R"(  store i64 %old, ptr %var
   %r = load i64, ptr %var
   ret i64 %r)",
-                                              "1:0 0:0 old:ffffffffffffffff"},
-                                         // Stored later, maybe more than once.
-                                         Case{R"(  br label %next
+                         "1:0 0:0 old:ffffffffffffffff"},
+                    // As clang says where its scope is.
+                    Case{R"(  call void @llvm.lifetime.start.p0(ptr %var)
+  store i64 %old, ptr %var
+  %r = load i64, ptr %var
+  call void @llvm.lifetime.end.p0(ptr %var)
+  ret i64 %r)",
+                         "1:0 0:0 old:ffffffffffffffff"},
+                    // Stored later, maybe more than once.
+                    Case{R"(  br label %next
 next:
   store i64 %five, ptr %var
   %r = load i64, ptr %var
   ret i64 %r)",
-                                              "1:5 0:fffffffffffffffa old:0"},
-                                         Case{R"(  br label %next
+                         "1:5 0:fffffffffffffffa old:0"},
+                    Case{R"(  br label %next
 next:
   store i64 %old, ptr %var
   %r = load i64, ptr %var
   ret i64 %r)",
-                                              kNothing},
-                                         Case{R"(  br label %next
+                         kNothing},
+                    Case{R"(  br label %next
 next:
   %r = load i64, ptr %var
   %r1 = add i64 %r, 1
   store i64 %r1, ptr %var
   ret i64 %r1)",
-                                              kNothing},
-                                         // What is in it is not known.
-                                         Case{R"(  store i64 1, ptr %var
+                         kNothing},
+                    // What is in it is not known.
+                    Case{R"(  store i64 1, ptr %var
   store i64 1, ptr %var
   %r = load i64, ptr %var
   ret i64 %r)",
-                                              kNothing},
-                                         Case{R"(  store i64 1, ptr %var
+                         kNothing},
+                    Case{R"(  store i64 1, ptr %var
   store ptr %var, ptr %p
   %r = load i64, ptr %var
   ret i64 %r)",
-                                              kNothing},
-                                         Case{R"(  store i64 1, ptr %var
+                         kNothing},
+                    Case{R"(  store i64 1, ptr %var
   %r = insertvalue { ptr, i64 } { ptr null, i64 1 }, ptr %var, 0
   %r1 = load i64, ptr %var
   ret i64 %r1)",
-                                              kNothing},
-                                         Case{R"(  store i32 1, ptr %var
+                         kNothing},
+                    Case{R"(  store i32 1, ptr %var
   %r = load i64, ptr %var
   ret i64 %r)",
-                                              kNothing},
-                                         Case{R"(  %r = load i64, ptr %var
+                         kNothing},
+                    Case{R"(  %r = load i64, ptr %var
   ret i64 %r)",
-                                              kNothing}));
+                         kNothing}));
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(

@@ -208,6 +208,7 @@ cc_library(
     hdrs = ["member_changes.h"],
     deps = [
         ":call_numbers",
+        ":intrinsics",
         ":ir",
         ":known_bits",
         ":term",
