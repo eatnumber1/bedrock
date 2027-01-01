@@ -51,7 +51,8 @@ namespace {
 constexpr int kByte = 8;
 // source: the System V ABI of x86-64: an address has 64 bits.
 constexpr int kPointerBits = 64;
-// source: C's __int128, the only integer of clang's that is wider.
+// source: C's __int128, the widest integer that is read. Clang takes one of
+// more than 64 bits also to add a signed number and an unsigned one.
 constexpr int kWideBits = 128;
 
 uint64_t RoundUp(uint64_t size, uint64_t alignment) {
@@ -686,7 +687,7 @@ class Parser {
     if (token == "void") return void_;
     if (token == "ptr") return pointer_;
     if (token.starts_with('i') && absl::SimpleAtoi(token.substr(1), &bits)) {
-      if (bits > kPointerBits && bits != kWideBits) {
+      if (bits > kWideBits) {
         return tokens_.Unknown("a wide integer");
       }
       return Integer(bits);
@@ -820,8 +821,8 @@ class Parser {
     }
     value.number = absl::Uint128Low64(number);
     uint64_t high = absl::Uint128High64(number);
-    if (type->bits == kWideBits) {
-      value.high = high;
+    if (type->bits > kPointerBits) {
+      value.high = high & (~uint64_t{0} >> (kWideBits - type->bits));
     } else if (high != 0 && high != ~uint64_t{0}) {
       return tokens_.Unknown("a number that is too large");
     }

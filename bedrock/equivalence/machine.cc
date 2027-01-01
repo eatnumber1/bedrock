@@ -755,8 +755,9 @@ TermRef Runner::Evaluate(const Machine &machine, const Value &value) {
   }
   if (value.kind == Value::Kind::kNumber) {
     if (value.type->bits > kAddress) {
-      std::array halves = {terms_.Constant(kAddress, value.number),
-                           terms_.Constant(kAddress, value.high)};
+      std::array halves = {
+          terms_.Constant(kAddress, value.number),
+          terms_.Constant(value.type->bits - kAddress, value.high)};
       return terms_.Concat(halves);
     }
     return terms_.Constant(value.type->bits, value.number);
@@ -1138,6 +1139,50 @@ TermRef Runner::WideProduct(TermRef a, TermRef b) {
   return terms_.Concat(halves);
 }
 
+TermRef Runner::SumOf(TermRef a, TermRef b, bool subtracts) {
+  auto sum_of = [&](TermRef x, TermRef y) {
+    return subtracts ? terms_.Subtract(x, y) : terms_.Add(x, y);
+  };
+  if (a->width <= kAddress) return sum_of(a, b);
+  int rest = a->width - kAddress;
+  TermRef low_a = terms_.Extract(a, 0, kAddress);
+  TermRef low_b = terms_.Extract(b, 0, kAddress);
+  TermRef low = sum_of(low_a, low_b);
+  TermRef carries = subtracts ? terms_.Less(Op::kUnsignedLess, low_a, low_b)
+                              : terms_.Less(Op::kUnsignedLess, low, low_a);
+  TermRef high = sum_of(terms_.Extract(a, kAddress, rest),
+                        terms_.Extract(b, kAddress, rest));
+  std::array halves = {low, sum_of(high, terms_.ZeroExtend(carries, rest))};
+  return terms_.Concat(halves);
+}
+
+std::optional<TermRef> Runner::WithOverflow(std::string_view name,
+                                            std::span<const TermRef> operands) {
+  // Whether it is signed, and whether it subtracts.
+  static constexpr std::pair<std::string_view, std::pair<bool, bool>> kKinds[] =
+      {{"llvm.sadd.with.overflow.i", {true, false}},
+       {"llvm.uadd.with.overflow.i", {false, false}},
+       {"llvm.ssub.with.overflow.i", {true, true}},
+       {"llvm.usub.with.overflow.i", {false, true}}};
+  const auto *kind = absl::c_find_if(
+      kKinds, [&](const auto &each) { return name.starts_with(each.first); });
+  if (kind == std::end(kKinds)) return std::nullopt;
+  auto [is_signed, subtracts] = kind->second;
+  TermRef a = operands[0];
+  TermRef b = operands[1];
+  TermRef sum = SumOf(a, b, subtracts);
+  TermRef wraps = subtracts ? terms_.Less(Op::kUnsignedLess, a, b)
+                            : terms_.Less(Op::kUnsignedLess, sum, a);
+  if (is_signed) {
+    // The sign is not that of `a`, though `b` can't have changed it.
+    TermRef all = terms_.Both(terms_.Binary(Op::kXor, a, sum),
+                              terms_.Binary(Op::kXor, b, subtracts ? a : sum));
+    wraps = terms_.Extract(all, a->width - 1, 1);
+  }
+  std::array members = {sum, wraps};
+  return terms_.Concat(members);
+}
+
 TermRef Runner::WideShift(std::string_view word, TermRef a, TermRef by) {
   int width = a->width;
   by = terms_.Extract(by, 0, kAddress);
@@ -1171,30 +1216,13 @@ absl::StatusOr<TermRef> Runner::WideArithmetic(Machine &machine, Path &path,
   if (word == "and") return terms_.Binary(Op::kAnd, a, b);
   if (word == "or") return terms_.Binary(Op::kOr, a, b);
   if (word == "xor") return terms_.Binary(Op::kXor, a, b);
-  auto low = [&](TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND) {
-    return terms_.Extract(term, 0, kAddress);
-  };
-  auto high = [&](TermRef term ABSL_ATTRIBUTE_LIFETIME_BOUND) {
-    return terms_.Extract(term, kAddress, kAddress);
-  };
-  auto join = [&](TermRef lower, TermRef upper) {
-    std::array halves = {lower, upper};
-    return terms_.Concat(halves);
-  };
-  auto carry = [&](TermRef condition ABSL_ATTRIBUTE_LIFETIME_BOUND) {
-    return terms_.ZeroExtend(condition, kAddress);
-  };
-  if (word == "mul") return WideProduct(a, b);
-  if (word == "add") {
-    TermRef sum = terms_.Add(low(a), low(b));
-    TermRef carried = carry(terms_.Less(Op::kUnsignedLess, sum, low(a)));
-    return join(sum, terms_.Add(terms_.Add(high(a), high(b)), carried));
+  if (word == "mul") {
+    if (width != 2 * kAddress) {
+      return UnimplementedErrorBuilder() << "a product of " << width << " bits";
+    }
+    return WideProduct(a, b);
   }
-  if (word == "sub") {
-    TermRef borrowed = carry(terms_.Less(Op::kUnsignedLess, low(a), low(b)));
-    return join(terms_.Subtract(low(a), low(b)),
-                terms_.Subtract(terms_.Subtract(high(a), high(b)), borrowed));
-  }
+  if (word == "add" || word == "sub") return SumOf(a, b, word == "sub");
   if (word == "shl" || word == "lshr" || word == "ashr") {
     TermRef all = terms_.Constant(width, static_cast<uint64_t>(width));
     RETURN_IF_ERROR(flag("shift", terms_.Less(Op::kUnsignedLess, b, all)));
@@ -2421,6 +2449,9 @@ absl::Status Runner::Intrinsic(Machine &machine, Path &path,
     bool is_vector = type->kind == Type::Kind::kVector;
     return set(
         Swapped(operands[0], WidthOf(is_vector ? type->members[0] : type)));
+  }
+  if (std::optional<TermRef> sum = WithOverflow(name, operands)) {
+    return set(*sum);
   }
   if (name == "llvm.assume") return Assume(machine, path, instruction);
   // Of what it does with them, nothing is known.
