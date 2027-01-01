@@ -26,6 +26,7 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/check.cc` | `reached.outside.contains(name);` | Reach has every name that a function calls, so all are reached; the line is there for when it does not |
 | `bedrock/equivalence/check.cc` | `is not compared` | Reach has every name that a function calls, so all are reached; the line is there for when it does not |
 | `bedrock/equivalence/ir.cc` | `switch (type->kind) {` | the switch names every Type::Kind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
+| `bedrock/equivalence/lent.cc` | `operator==(const Source &a, const Source &b) = default;` | clang writes the function, and counts no edge for a member that differs: `LentTest` compares sources of another kind and of another parameter, and left it at 0 |
 | `bedrock/equivalence/stores.cc` | `switch (instruction.code) {` | the switch names every Code, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/machine.cc` | `switch (target.kind) {` | the switch names every Target::Kind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/machine.cc` | `ASSIGN_OR_RETURN(made, Calculated(machine, path, instruction, both));` | a calculation fails only for a promise, such as `nsw`, that is not kept, and LLVM's language has none for an atomic one |

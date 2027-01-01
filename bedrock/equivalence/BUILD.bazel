@@ -842,6 +842,53 @@ cc_test(
 )
 
 cc_library(
+    name = "lent",
+    srcs = ["lent.cc"],
+    hdrs = ["lent.h"],
+    deps = [
+        ":intrinsics",
+        ":ir",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "lent_lambdas",
+    srcs = ["proof_only/lent_lambdas.cc"],
+    tags = NOT_BUILT_NATIVELY,
+    deps = ["@absl//absl/functional:function_ref"],
+)
+
+program_text(
+    name = "lent_text",
+    dep = ":lent_lambdas",
+)
+
+cc_test(
+    name = "lent_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["lent_test.cc"],
+    data = [":lent_text.ll"],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":ir",
+        ":lent",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "types_lib",
     srcs = [
         "proof_only/types_over_old.cc",

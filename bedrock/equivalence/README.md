@@ -211,6 +211,23 @@ have a line `address F`.
 - What placement `new` puts over an old object, and what is used through
   `std::launder`, has the type of the new one, as in C++.
 
+### A function that is lent
+
+Of an `absl::FunctionRef` the above says only that a call of it may run each
+function of the program that some `FunctionRef` has, if its parameters fit. So a
+request that lends a lambda would seem to run those of all others. But a lambda
+is a variable, and may run only until the function returns that has it. `lent.h`
+finds the functions that are given the address of a variable in this way, and
+who has the variable. What they do is then done by that function, in any call
+that it makes, and not by who calls the `FunctionRef`. A plain function is never
+lent, nor is what a coroutine has.
+
+It rests on `callers F`, as above, and on this:
+
+| Line | What is taken for granted |
+| --- | --- |
+| `lent STRUCT` | who calls the function whose address is in such a struct gives it the address that was stored beside it, and the variable there has not ended |
+
 ## Who changes a member
 
 `stores.h` lists, for a member of a struct, each function that names it or has
