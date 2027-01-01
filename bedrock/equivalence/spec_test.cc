@@ -11,6 +11,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -26,6 +28,7 @@ using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Key;
 using ::testing::Optional;
 using ::testing::Pair;
 using ::testing::SizeIs;
@@ -119,6 +122,22 @@ TEST(ParseSpecTest, NumbersMayBeNegative) {
               ElementsAre(static_cast<uint64_t>(int64_t{-2})));
 }
 
+TEST(ParseSpecTest, ARightSaysWhatHasNone) {
+  ASSERT_OK_AND_ASSIGN(Spec spec,
+                       ParseSpec("right a\nright b must\nright c none i32 -1\n"
+                                 "right d must none i8 255\n"
+                                 "right e none i32 -2147483648\n"
+                                 "right f none i64 -1\n"));
+  EXPECT_THAT(spec.must_use, ElementsAre("b", "d"));
+  std::vector<std::pair<int, uint64_t>> none;
+  for (const auto &[name, of] : spec.rights) {
+    none.emplace_back(of.bits, of.value);
+  }
+  EXPECT_THAT(none, ElementsAre(Pair(0, 0), Pair(0, 0), Pair(32, 0xffffffff),
+                                Pair(8, 255), Pair(32, 0x80000000),
+                                Pair(64, UINT64_MAX)));
+}
+
 TEST(ParseSpecTest, OnlyAPropertyTrusts) {
   ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("trusted f p q\ntrusted g\n"));
   EXPECT_THAT(spec.trusted, ElementsAre(Pair("f", ElementsAre("p", "q")),
@@ -165,10 +184,10 @@ declare void
                            "changes_only absl::Fun(std::view) 0\n"
                            "right absl::Fun(int)\n"
                            "makes free absl::Fun(std::view)\n"
-                           "uses free absl::Fun(std::view) 0 or_null\n"
+                           "uses free absl::Fun(std::view) 0 or_none\n"
                            "takes_none absl::Fun(std::view) absl::Fun(int)\n"
                            "needs free absl::Fun(int) 0\n"
-                           "passes free absl::Fun(int) 0 or_null unless "
+                           "passes free absl::Fun(int) 0 or_none unless "
                            "foo::Bar(...)\n"
                            "renamed absl::Fun(std::view) absl::Fun(int)\n"
                            "follows foo(...) foo::Tag loop\n"
@@ -184,7 +203,7 @@ declare void
   EXPECT_THAT(spec.keeps_only, ElementsAre(Pair(kView, ElementsAre())));
   EXPECT_THAT(spec.changes_only, ElementsAre(Pair(kView, ElementsAre(0))));
   // The name of a right is no function.
-  EXPECT_THAT(spec.rights, ElementsAre("absl::Fun(int)"));
+  EXPECT_THAT(spec.rights, ElementsAre(Key("absl::Fun(int)")));
   EXPECT_THAT(spec.right_lines, UnorderedElementsAre(Pair(kView, SizeIs(3)),
                                                      Pair(kInt, SizeIs(2))));
   EXPECT_THAT(spec.old_names, ElementsAre(Pair(kInt, kView)));
