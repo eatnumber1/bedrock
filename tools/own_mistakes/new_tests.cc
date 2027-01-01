@@ -116,11 +116,41 @@ bool IsTestFile(std::string_view path) {
   return absl::EndsWith(path, "_test.cc");
 }
 
-// Whether `path` looks like code that a test tests, by its name alone.
-bool IsProductFile(std::string_view path) {
+// Whether `path` is code that a test may test, by its name alone.
+bool IsCodeFile(std::string_view path) {
   return (absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h")) &&
-         !IsTestFile(path) && !absl::StrContains(path, "testonly") &&
-         !absl::StrContains(path, "test_helper");
+         !IsTestFile(path);
+}
+
+// Whether `path` is code for tests, such as a fixture, by its name alone.
+bool IsTestonly(std::string_view path) {
+  return absl::StrContains(path, "testonly") ||
+         absl::StrContains(path, "test_helper");
+}
+
+// Takes the code for tests out of `files` and returns it.
+Names TakeTestonly(Names &files) {
+  Names testonly;
+  absl::erase_if(files, [&](const std::string &label) {
+    if (!IsTestonly(label)) return false;
+    testonly.insert(label);
+    return true;
+  });
+  return testonly;
+}
+
+// The files of `files` that have the name of the test `target`.
+Names NamesakesOf(const Names &files, std::string_view target) {
+  Names namesakes;
+  for (const std::string &label : files) {
+    std::string_view stem = label;
+    stem = stem.substr(stem.rfind(':'));
+    stem = stem.substr(0, stem.rfind('.'));
+    if (absl::EndsWith(target, absl::StrCat(stem, "_test"))) {
+      namesakes.insert(label);
+    }
+  }
+  return namesakes;
 }
 
 // dir/file.cc of //dir:file.cc.
@@ -325,7 +355,7 @@ class Range {
     ASSIGN_OR_RETURN(named_, ParseCatchesLines(messages));
     for (const NamedMistake &mistake : named_) {
       // In a test, it would show what that test expects and nothing else.
-      if (!IsProductFile(mistake.file)) {
+      if (!IsCodeFile(mistake.file)) {
         return InvalidArgumentErrorBuilder()
                << "a Catches line names a mistake in " << mistake.file
                << ", which is not code that a test tests";
@@ -481,7 +511,7 @@ class Range {
                      Query(absl::StrCat("kind('source file', ", expression,
                                         ") intersect //...:*")));
     absl::erase_if(
-        files, [](const std::string &label) { return !IsProductFile(label); });
+        files, [](const std::string &label) { return !IsCodeFile(label); });
     return files;
   }
 
@@ -497,30 +527,32 @@ class Range {
   // the guest has, such as a daemon. If it changes none of them, those that are
   // used directly and have the name of the test, or the rest that are not held
   // only by testonly targets.
+  //
+  // Code for tests is tested by the test of its name. Other code for tests is
+  // too if the range changes it and no code but such: a mistake in a helper
+  // that one case alone calls would show any case to be alone.
   absl::StatusOr<Names> ProductFiles(const std::string &program,
                                      const std::string &target) {
     ASSIGN_OR_RETURN(Names files,
                      CodeIn(absl::StrCat("deps(", program, ", 2)")));
-    if (Names changed = Changed(files); !changed.empty()) return changed;
-    if (RunsInAGuest(program)) {
+    Names helpers = TakeTestonly(files);
+    Names tested = NamesakesOf(helpers, target);
+    Names changed = Changed(files);
+    if (changed.empty() && RunsInAGuest(program)) {
       ASSIGN_OR_RETURN(Names all, CodeIn(absl::StrCat("deps(", target, ")")));
       // Not the harness.
       absl::erase_if(all, [](std::string_view label) {
-        return absl::StartsWith(label, "//test/");
+        return absl::StartsWith(label, "//test/") || IsTestonly(label);
       });
-      if (Names changed = Changed(all); !changed.empty()) return changed;
+      changed = Changed(all);
     }
-    Names namesakes;
-    for (const std::string &label : files) {
-      std::string_view stem = label;
-      stem = stem.substr(stem.rfind(':'));
-      stem = stem.substr(0, stem.rfind('.'));
-      if (absl::EndsWith(target, absl::StrCat(stem, "_test"))) {
-        namesakes.insert(label);
-      }
+    if (!changed.empty()) {
+      tested.merge(changed);
+      return tested;
     }
-    if (!namesakes.empty()) return namesakes;
-    if (files.empty()) return files;
+    tested.merge(NamesakesOf(files, target));
+    tested.merge(Changed(helpers));
+    if (!tested.empty() || files.empty()) return tested;
     return LeaveOutTestonly(std::move(files));
   }
 
@@ -801,6 +833,7 @@ class Range {
   // What the new cases of a file are judged by.
   struct Trial {
     std::string target;  // the unit test that has the file
+    Names files;         // what it tests
     Names others;
     Names proofs;
     PlantedFiles planted;
@@ -837,6 +870,7 @@ class Range {
     ASSIGN_OR_RETURN(Names proofs, ProofsOf(files));
     users.erase(target);
     return Trial{.target = std::move(target),
+                 .files = std::move(files),
                  .others = std::move(users),
                  .proofs = std::move(proofs),
                  .planted = std::move(planted),
@@ -1534,6 +1568,15 @@ class Range {
         return one.found.test == mistake.test;
       });
       if (each == pending.end()) continue;
+      // A mistake in a helper would show what its caller does.
+      if (IsTestonly(mistake.file) &&
+          absl::c_none_of(trial.files, [&](const std::string &label) {
+            return PathOf(label) == mistake.file;
+          })) {
+        return InvalidArgumentErrorBuilder()
+               << "a Catches line names a mistake in " << mistake.file
+               << ", which " << trial.target << " does not test";
+      }
       std::string path = InTree(mistake.file);
       ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
       ASSIGN_OR_RETURN(std::string with, WithNamedMistake(text, mistake));
