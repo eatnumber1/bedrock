@@ -277,6 +277,9 @@ def equivalence_test(name, before, now, spec, todo):
 # Those of guarantees.h.
 _CLAIMS = ["KeepsItsGuarantee", "ChangesNoMore", "SetsWhatItChanges"]
 
+# What guarantees_here (//bedrock/proof:guarantees.bzl) makes of what crux proves.
+_OF_CRUX = ["_list", "_crux.txt", "_replaced.txt"]
+
 def _prove_property(name, program, spec, todo, claim, guarantees):
     _proof(
         name,
@@ -364,6 +367,55 @@ def guarantees_proven_test(name, stand_ins, guarantees, visibility = None):
         target_compatible_with = TARGETS,
     )
     _judge(name, "same", [], visibility = visibility)
+
+def library_proofs(name, functions, reports = [], crux = None):
+    """NAME_report.txt: what is proven of each function of a library.
+
+    README.md says what its lines mean ("What is proven of a library").
+    `functions` is the LIBRARY_functions.txt of the lint. The guarantees of this
+    library alone are proven by `reports`, those of guarantees_proven_tests, and
+    by `crux`, the guarantees_run of //bedrock/proof:guarantees.bzl.
+    """
+    if crux:
+        run_program(
+            name = name + "_crux",
+            testonly = True,
+            srcs = [crux + end for end in _OF_CRUX],
+            outs = [name + "_crux.txt"],
+            arguments = ["crux"] + [
+                "$(execpath %s%s)" % (crux, end)
+                for end in _OF_CRUX
+            ] + ["$(execpath :%s_crux.txt)" % name],
+            program = _label("//bedrock/equivalence:guarantees_main"),
+            target_compatible_with = TARGETS,
+        )
+        reports = reports + [":%s_crux.txt" % name]
+    run_program(
+        name = name + "_report",
+        testonly = True,
+        srcs = [functions] + reports,
+        outs = [name + "_report.txt"],
+        arguments = [
+            "list",
+            "$(execpath %s)" % functions,
+            "$(execpath :%s_report.txt)" % name,
+        ] + ["$(execpath %s)" % report for report in reports],
+        program = _label("//bedrock/equivalence:guarantees_main"),
+        target_compatible_with = TARGETS,
+    )
+
+def library_proofs_test(name, left = None, **kwargs):
+    """Passes if `left` has the functions that library_proofs says aren't proven.
+
+    Without it, if all are.
+    """
+    library_proofs(name, **kwargs)
+    _judge(
+        name,
+        "list",
+        ["$(rootpath %s)" % left] if left else [],
+        data = [left] if left else [],
+    )
 
 def _over_guarantees(name, program, spec, guarantees):
     """The program and specification of a proof over stand-ins of guarantees.
