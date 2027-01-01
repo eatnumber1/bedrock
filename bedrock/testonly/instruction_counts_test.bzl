@@ -12,30 +12,8 @@ A new one starts with an empty file for `pins`, and its failure says what
 belongs there.
 """
 
-load("//bedrock/testonly:rebuilt_test.bzl", "rebuilt_test", "rebuilt_test_rule")
+load("//bedrock/testonly:released_test.bzl", "released_test")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
-
-_opt = transition(
-    implementation = lambda _settings, _attr: {
-        "//command_line_option:compilation_mode": "opt",
-    },
-    inputs = [],
-    outputs = ["//command_line_option:compilation_mode"],
-)
-
-_FEATURES = "//command_line_option:features"
-
-_opt_thin_lto = transition(
-    implementation = lambda settings, _attr: {
-        "//command_line_option:compilation_mode": "opt",
-        _FEATURES: settings[_FEATURES] + ["thin_lto"],
-    },
-    inputs = [_FEATURES],
-    outputs = ["//command_line_option:compilation_mode", _FEATURES],
-)
-
-_instruction_counts_test = rebuilt_test_rule(_opt)
-_thin_lto_instruction_counts_test = rebuilt_test_rule(_opt_thin_lto)
 
 _VALGRIND = str(Label("@valgrind//:bin/valgrind.bin"))
 _CALLGRIND = str(Label("@valgrind//:libexec/valgrind/callgrind-amd64-linux"))
@@ -61,9 +39,9 @@ def instruction_counts_test(name, pins, deps, data = [], thin_lto = False, **kwa
       **kwargs: the cc_test's, but for args, features and
       target_compatible_with.
     """
-    rebuilt_test(
+    released_test(
         name = name,
-        test_rule = _thin_lto_instruction_counts_test if thin_lto else _instruction_counts_test,
+        thin_lto = thin_lto,
         compatible_with = HOST_ONLY_COMPATIBLE + select({
             Label("@platforms//cpu:x86_64"): [],
             "//conditions:default": [Label("@platforms//:incompatible")],
