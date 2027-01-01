@@ -1,0 +1,17 @@
+# Of owned.cc: a std::unique_ptr frees what it owns, once.
+# shrink-only: lines prefix=trusted prefix=keeps_none
+true TheDestructorFrees
+true ResetFreesWhatWasThere
+true ResetOfNothingFreesNothing
+true AMoveHasOneOwner
+true AMoveAssignmentFreesWhatWasThere
+true AMoveToItselfFreesNothing
+true ReleaseLeavesItToTheCaller
+right free must
+# It throws where it has no memory, and is called from code that catches nothing.
+trusted "operator new(unsigned long)" IsNewBlock
+makes free "operator new(unsigned long)"
+trusted "operator delete(void*, unsigned long)"
+uses free "operator delete(void*, unsigned long)" 0 or_none
+trusted use
+needs free use 0
