@@ -23,10 +23,6 @@
 namespace bedrock {
 namespace {
 
-// What a function of a `Guarantee` (bedrock/guarantee.h) begins with. It says
-// what is to be proven of another.
-constexpr std::string_view kOfGuarantee = "bedrock::Guarantee<";
-
 using Facts = absl::btree_set<std::string>;
 // The facts of each function, by its name or its symbol.
 using Functions = absl::btree_map<std::string, Facts>;
@@ -197,7 +193,8 @@ class Library {
   }
 
   std::string LinesOf(const std::string &name, const Facts &facts) const {
-    if (name.starts_with(kOfGuarantee)) {
+    // It says what is to be proven of another.
+    if (!Of(facts, "guarantee ").empty()) {
       return absl::StrCat("guarantee ", name, "\n");
     }
     std::string lines;
