@@ -156,9 +156,18 @@ class FakeTools : public groundrules::CommandRunner {
   groundrules::CommandResult FirstTest(std::span<const std::string> argv) {
     groundrules::CommandResult result = {.exit_code = first_exit_code,
                                          .output = first_output};
+    bool logs = absl::c_linear_search(argv, "--test_output=all");
     for (std::string_view target : Parse(argv).targets) {
       if (target == left_out) continue;
       auto [found, _] = passes.try_emplace(target, "PASSED in 0.1s");
+      // A test without a case has no log here, as one that does not run.
+      std::string log = logs ? LogOf(ends(target, 0, "")) : "";
+      if (!log.empty()) {
+        // Bazel's ruler under a log.
+        constexpr size_t kRuler = 80;
+        absl::StrAppend(&result.output, "==================== Test output for ",
+                        target, ":\n", log, std::string(kRuler, '='), "\n");
+      }
       absl::StrAppend(&result.output, target, "    ", found->second, "\n");
     }
     return result;
@@ -189,12 +198,9 @@ class FakeTools : public groundrules::CommandRunner {
                     : tested;
   }
 
-  // Without a case, the run has no log. A case that ends with RUN has no end,
-  // and neither has the run then. One that ends with nothing is a line of the
-  // log and no case.
-  absl::Status WriteLog(std::string_view target, std::string_view run,
-                        const Cases &cases) const {
-    if (cases.empty()) return absl::OkStatus();
+  // The log of a program with these cases; none without a case.
+  static std::string LogOf(const Cases &cases) {
+    if (cases.empty()) return "";
     std::string log;
     bool is_whole = true;
     for (const auto &[name, end] : cases) {
@@ -211,6 +217,16 @@ class FakeTools : public groundrules::CommandRunner {
                       name, " (0 ms)\n");
     }
     if (is_whole) absl::StrAppend(&log, "[==========] the tests ran.\n");
+    return log;
+  }
+
+  // Without a case, the run has no log. A case that ends with RUN has no end,
+  // and neither has the run then. One that ends with nothing is a line of the
+  // log and no case.
+  absl::Status WriteLog(std::string_view target, std::string_view run,
+                        const Cases &cases) const {
+    if (cases.empty()) return absl::OkStatus();
+    std::string log = LogOf(cases);
     std::string directory = absl::StrCat(
         tree_, "/logs/", absl::StrReplaceAll(target, {{"//", ""}, {":", "/"}}));
     RETURN_IF_ERROR(MakeIfMissing(directory));
@@ -1044,6 +1060,74 @@ TEST_F(FindUnprovenTest, AnotherTestOfTheFileMayRunTheCase) {
   EXPECT_THAT(tools_.commands,
               Not(Contains(AllOf(HasSubstr("bazel test "),
                                  HasSubstr("//a:d_test")))));
+}
+
+// A package may have many tests of one file that each leave out all but a case,
+// such as those that inject faults: one that runs the case is to judge it.
+TEST_F(FindUnprovenTest, EachCaseIsJudgedByATestThatRunsIt) {
+  std::string programs;
+  std::string cases = "TEST(S, Old) {}\nTEST(S, Moved) {}\n";
+  // One more of them than are tried for a case that no mistake is seen by.
+  constexpr int kCases = 5;
+  for (int i = 0; i <= kCases; ++i) {
+    absl::StrAppend(&programs, "//a:", i, "_test\n");
+    Answer(absl::StrCat("kind('source file', deps(//a:", i, "_test, 2))"),
+           {.output = "//a:b.cc\n"});
+    if (i > 0) absl::StrAppend(&cases, "TEST(S, New", i, ") {}\n");
+  }
+  Write("a/b_test.cc", cases);
+  Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)", {.output = programs});
+  Answer("tests(//...)", {.output = programs + "//a:b_test\n//a:c_test\n"});
+  tools_.ends = [](std::string_view target, int run, std::string_view) {
+    int number = target[std::string_view("//a:").size()] - '0';
+    if (number < 1 || number > kCases) return Cases{{"S.Old", "OK"}};
+    return Cases{{"S.Old", "OK"},
+                 {absl::StrCat("S.New", number), run == 1 ? "FAILED" : "OK"}};
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  // The one that runs none of them is not planted in vain.
+  EXPECT_THAT(tools_.commands,
+              Not(Contains(AllOf(HasSubstr("--runs_per_test="),
+                                 HasSubstr("//a:0_test")))));
+  ExpectEachFailureIsTheResult();
+  tools_.fails_at = 0;
+  tools_.first_exit_code = kOtherError;
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
+                               HasSubstr("cannot run the tests: ")));
+}
+
+// One that fails the case as it is does not run it. Of the others, the second
+// is there if no planted mistake says anything in the first, and one that left
+// no log may still run it.
+TEST_F(FindUnprovenTest, TheNextTestThatRunsTheCaseIsThereForIt) {
+  std::string programs;
+  constexpr int kLast = 3;
+  for (int i = 0; i <= kLast; ++i) {
+    absl::StrAppend(&programs, "//a:", i, "_test\n");
+    Answer(absl::StrCat("kind('source file', deps(//a:", i, "_test, 2))"),
+           {.output = "//a:b.cc\n"});
+  }
+  Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)", {.output = programs});
+  Answer("tests(//...)", {.output = programs + "//a:b_test\n//a:c_test\n"});
+  // `code` is empty in the run that asks what each runs.
+  tools_.ends = [](std::string_view target, int run, std::string_view code) {
+    std::string_view end = run == 1 ? "FAILED" : "OK";
+    if (target == "//a:0_test") return Cases{{"S.New", "FAILED"}};
+    if (target == "//a:1_test" && !code.empty() && run == 0) {
+      return Cases{{"S.New", "FAILED"}};
+    }
+    if (target == "//a:3_test" && code.empty()) return Cases{};
+    if (!target.ends_with("_test") || target == "//a:c_test") {
+      return Cases{{"S.Old", "OK"}};
+    }
+    return Cases{{"S.Old", "OK"}, {"S.New", std::string(end)}};
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(tools_.commands, Contains(AllOf(HasSubstr("--runs_per_test="),
+                                              HasSubstr("//a:2_test"))));
+  EXPECT_THAT(tools_.commands,
+              Not(Contains(AllOf(HasSubstr("--runs_per_test="),
+                                 HasSubstr("//a:0_test")))));
 }
 
 // A name that is gone from where it was has moved. One that is still there has

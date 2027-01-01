@@ -616,23 +616,25 @@ no change that is not committed, and nobody else may use it meanwhile. If it is
 killed, `git checkout .` takes them out.
 
 The cases of a file that only a `cc_library` holds are judged by a unit test
-that links it. A new case is compared with those of up to ten tests of the same
-code, and of up to four that run in a virtual machine (`qemu_cc_test`), the
-nearest first. One
-that has shards, and is not `size = "small"` or runs in a virtual machine, is
-not compared, as it would run in one piece for each mistake. No test is left out
-for the time that it took. A test in a virtual machine is judged too: if the
-range changes nothing that it uses directly, the mistakes are in what it changes
-of the programs in the machine, such as a daemon. That takes a minute or more: a
-copy of a case of `//test/bedrock:fd_test` was refused after 81 seconds. The
-tests run once without a mistake first, each in one piece, without its shards,
-and with an hour to end a hang. It plants up to 400 mistakes, and 64 if a test
-that it compares runs in a virtual machine, has shards or is not
-`size = "small"`: what is declared says so, not a time that a machine took. Nor
-does it compare with a test that needs something, such as a kernel, which a
-program with the changed code builds: that would be built again. Before the
-program refuses a case, it tries what did not fit in one build too, in up to
-three more.
+that links it. A file may be in many tests, of which some leave cases out,
+such as those that inject a fault into a single one: if the first of them does
+not run all the new cases, each is run once without a mistake, and a case is
+judged by one that runs it. A new case is compared with those of up to ten
+tests of the same code, and of up to four that run in a virtual machine
+(`qemu_cc_test`), the nearest first. One that has shards, and is not
+`size = "small"` or runs in a virtual machine, is not compared, as it would run
+in one piece for each mistake. No test is left out for the time that it took. A
+test in a virtual machine is judged too: if the range changes nothing that it
+uses directly, the mistakes are in what it changes of the programs in the
+machine, such as a daemon. That takes a minute or more: a copy of a case of
+`//test/bedrock:fd_test` was refused after 81 seconds. The tests run once
+without a mistake first, each in one piece, without its shards, and with an hour
+to end a hang. It plants up to 400 mistakes, and 64 if a test that it compares
+runs in a virtual machine, has shards or is not `size = "small"`: what is
+declared says so, not a time that a machine took. Nor does it compare with a
+test that needs something, such as a kernel, which a program with the changed
+code builds: that would be built again. Before the program refuses a case, it
+tries what did not fit in one build too, in up to three more.
 
 A case is not new if a module that the project pins with `git_override` at the
 base of the range has a case of the same suite, name, set-up and body, whatever
