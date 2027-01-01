@@ -285,6 +285,7 @@ class FindUnprovenTest : public ::testing::Test {
         // All that are compared are small and have no shards.
         {"attr(size, ", {}},
         {"attr(tags, ", {}},
+        {"kind('cc_library', same_pkg_direct_rdeps(a/", {}},
         {" rdeps(deps(set(", {}},
         {" --notool_deps let proofs = kind(planted_proof_test, rdeps(//..., "
          "set(//a:b.cc), ",
@@ -1020,6 +1021,46 @@ TEST_F(FindUnprovenTest, AFileOfNoUnitTestIsNotJudged) {
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(unjudged_, ElementsAre("not judged, as no unit test has it: "
                                      "a/b_test.cc"));
+}
+
+// So that the test may also be built for a proof, such as.
+TEST_F(FindUnprovenTest, CasesThatALibraryHoldsAreJudgedByATestThatLinksIt) {
+  Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)",
+         {.output = "//a:tool_bin\n"});
+  Answer("kind('cc_library', same_pkg_direct_rdeps(a/b_test.cc))",
+         {.output = "//a:b_test_lib\n"});
+  Answer("let all = rdeps(//..., set(//a:b_test_lib), 1) in kind(cc_test, ",
+         {.output = "//a:b_test\n"});
+  // The code is a step further from the test than from the library.
+  Answer("kind('source file', deps(set(//a:b_test_lib), 2))",
+         {.output = "//a:b.cc\n//a:b_test.cc\n"});
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_EQ(unproven[0].target, "//a:b_test");
+  EXPECT_EQ(unproven[0].planted, 5);
+  EXPECT_THAT(unjudged_, IsEmpty());
+  ExpectEachFailureIsTheResult();
+}
+
+// One library may be linked into dozens of tests.
+TEST_F(FindUnprovenTest, NoMoreThanAFewTestsAreTriedForACase) {
+  std::string programs;
+  for (std::string_view test : {"d", "e", "f", "g", "h"}) {
+    absl::StrAppend(&programs, "//a:", test, "_test\n");
+    Answer(absl::StrCat("kind('source file', deps(//a:", test, "_test, 2))"),
+           {.output = "//a:b.cc\n"});
+    ASSERT_THAT(
+        MakeDirectory(absl::StrCat(tree_, "/logs/a/", test, "_test")), IsOk());
+  }
+  Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)", {.output = programs});
+  Answer("tests(//...)", {.output = programs});
+  tools_.ends = [](std::string_view, int, std::string_view) {
+    return Cases{{"S.Old", "OK"}};
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_EQ(unproven[0].target, "//a:g_test");
+  EXPECT_THAT(tools_.built, SizeIs(4));
 }
 
 // a/guest_test.cc is in a guest, and //a:b_test uses the same code outside.
