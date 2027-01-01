@@ -21,6 +21,7 @@
 #include "absl/strings/escaping.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/status.h"
@@ -45,6 +46,48 @@ const Type *absl_nullable FindStruct(const Module &module,
                                      std::string_view name) {
   auto found = module.structs.find(std::string(name));
   return found == module.structs.end() ? nullptr : found->second;
+}
+
+// source: clang's name for a class where it is the base of another and has
+// room at its end, which the other uses.
+constexpr std::string_view kBase = ".base";
+
+// Without that, and without the numbers that LLVM gives to all but one of the
+// structs that had one name.
+std::string_view Stem(std::string_view name) {
+  for (;;) {
+    size_t end = name.find_last_not_of("0123456789");
+    if (absl::ConsumeSuffix(&name, kBase)) continue;
+    if (end == std::string_view::npos || end + 1 == name.size() ||
+        name[end] != '.') {
+      return name;
+    }
+    name = name.substr(0, end);
+  }
+}
+
+// Another name that what has the name `type` may have in `module`, or none.
+std::string OtherName(const Module &module, std::string_view type,
+                      TypeRef layout) {
+  auto is_base = [](std::string_view name) {
+    return absl::StrContains(name.substr(Stem(name).size()), kBase);
+  };
+  for (const auto &[name, other] : module.structs) {
+    if (name != type && Stem(name) == Stem(type) &&
+        (is_base(name) || is_base(type) || ArePassedAlike(other, layout))) {
+      return name;
+    }
+  }
+  return "";
+}
+
+// A use of a member by another name of its struct would not be seen as one.
+absl::Status CheckOneName(const Module &module, std::string_view type,
+                          TypeRef layout) {
+  std::string other = OtherName(module, type, layout);
+  if (other.empty()) return absl::OkStatus();
+  return InvalidArgumentErrorBuilder()
+         << type << " may be " << other << ", too";
 }
 
 }  // namespace
@@ -96,6 +139,9 @@ absl::Status Program::AddField(Field field, bool is_new_only) {
     return InvalidArgumentErrorBuilder()
            << "no member " << field.member << " of " << field.type;
   }
+  RETURN_IF_ERROR(CheckOneName(ModuleOf(kBefore), field.type,
+                               before == nullptr ? now : before));
+  RETURN_IF_ERROR(CheckOneName(ModuleOf(kNow), field.type, now));
   FieldMemory memory = {.name = absl::StrCat(field.type, ".", field.member)};
   memory.members[kNow] = field.member;
   memory.offset = OffsetOf(now, field.member);

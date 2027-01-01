@@ -112,7 +112,36 @@ INSTANTIATE_TEST_SUITE_P(
         // Of two in the new version only one is said to be new.
         Wrong{kTwo, "%struct.a = type { i32, i32, i32, i32 }",
               "new_member struct.a 1",
-              "struct.a has another number of members"}));
+              "struct.a has another number of members"},
+        // One struct may have two names, in one of the versions or in both.
+        Wrong{"%struct.a = type { i32, i32 }\n%struct.a.7 = type { i32, i32 }",
+              kTwo, "field struct.a 0", "struct.a may be struct.a.7, too"},
+        Wrong{"%struct.a.7 = type { i32, i32 }",
+              "%struct.a.7 = type { i32, i32 }\n%struct.a = type { i32, i32 }",
+              "field struct.a.7 0", "struct.a.7 may be struct.a, too"},
+        Wrong{kTwo, "%struct.a = type { i32, i32 }\n%struct.a.base = type {}",
+              "field struct.a 0", "struct.a may be struct.a.base, too"},
+        Wrong{kTwo,
+              "%struct.a = type { i32, i32 }\n%struct.a.base.3 = type { i8 }",
+              "field struct.a 0", "struct.a may be struct.a.base.3, too"},
+        Wrong{kTwo,
+              "%struct.a = type { i32, i64 }\n%struct.a.base = type { i32 }",
+              "field struct.a.base 0", "struct.a.base may be struct.a, too"}));
+
+// Names that are alike and mean two structs.
+TEST(ProgramTest, AFieldMayBeOfAStructThatSharesAName) {
+  constexpr std::string_view kText =
+      "%struct.a = type { i32, i32 }\n%struct.a.1 = type { i32, i64 }\n"
+      "%struct.a.2 = type { i32 }\n%struct.ab = type { i32, i32 }\n"
+      "%struct.b.1 = type { i32, i32 }\n%struct.a.b = type { i32, i32 }\n"
+      "%struct.a7 = type { i32, i32 }\n%struct.a8 = type { i32, i32 }\n"
+      "%7 = type { i32, i32 }\n";
+  ASSERT_OK_AND_ASSIGN(
+      auto made, Make(kText, kText, "field struct.a 1\nfield struct.a7 1"));
+  EXPECT_THAT(ProgramOf(*made).fields(),
+              ElementsAre(Field(&FieldMemory::name, "struct.a.1"),
+                          Field(&FieldMemory::name, "struct.a7.1")));
+}
 
 TEST(ProgramTest, AMemberThatMovedHasAMemoryOfItsOwn) {
   ASSERT_OK_AND_ASSIGN(
