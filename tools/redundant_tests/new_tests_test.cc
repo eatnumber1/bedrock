@@ -1087,6 +1087,31 @@ TEST_F(KernelFactTest, ACaseWithAnUntrueLineIsStillRefused) {
   EXPECT_THAT(unproven[0].untrue, HasSubstr("does not fail"));
 }
 
+// What the line says is known of S.New then: it came to its end with each
+// mistake.
+TEST_F(KernelFactTest, ACaseWhoseNeighbourHangsAfterItPassesForItsLine) {
+  // With the first mistake, S.Old, which runs after it, has no end.
+  tools_.ends = [](std::string_view target, int run, std::string_view) {
+    if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+    if (run != 1) return Cases{{"S.New", "OK"}, {"S.Old", "OK"}};
+    return Cases{{"-- Test timed out at noon --", ""},
+                 {"S.New", "OK"},
+                 {"S.Old", "RUN"}};
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+}
+
+// It may catch the mistake with which it hangs, and then another case may too.
+TEST_F(KernelFactTest, ACaseThatHangsItselfIsNoVerdictForItsLine) {
+  tools_.ends = [](std::string_view target, int run, std::string_view) {
+    if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+    if (run != 1) return Cases{{"S.New", "OK"}, {"S.Old", "OK"}};
+    return Cases{{"-- Test timed out at noon --", ""}, {"S.New", "RUN"}};
+  };
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("these may repeat a check: S.New")));
+}
+
 TEST_F(FindUnprovenTest, ACaseThatNoPlantedMistakeSaysAnythingOfIsRefused) {
   // There is no other test, whose cases could have missed what it catches.
   Answer("rdeps(//..., kind('cc_library'", {.output = "//a:b_test\n"});
