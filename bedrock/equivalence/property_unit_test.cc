@@ -2481,6 +2481,33 @@ TEST(PropertyTest, WhatIsNotAskedIsNotProven) {
   EXPECT_THAT(report.functions, SizeIs(1));
 }
 
+// No proof: tried none, as this asks Z3 about a program of many blocks.
+TEST(PropertyTest, TheFailureThatIsAskedForIsSaidAfterManyOthers) {
+  constexpr int kOthers = 25;  // chosen: more than a report lists.
+  std::string program = "define i1 @f(i64 %a) {\nentry:\n  br label %b0\n";
+  for (int i = 0; i < kOthers; ++i) {
+    absl::StrAppend(&program, "b", i, ":\n  %s", i, " = lshr i64 %a, ", i,
+                    "\n  %q", i, " = udiv i64 9, %s", i, "\n  br label %b",
+                    i + 1, "\n");
+  }
+  absl::StrAppend(&program, "b", kOthers,
+                  ":\n  %c = icmp ult i64 %a, 99\n  ret i1 %c\n}\n");
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  CompareOptions until = {.all_failures = false, .until = "the results differ"};
+  Solver solver(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(Report report, Prove(program, spec, solver, until));
+  ASSERT_THAT(report.functions, SizeIs(1));
+  const std::vector<std::string> &said = report.functions[0].failures;
+  EXPECT_THAT(said, SizeIs(21));
+  EXPECT_THAT(said.back(), HasSubstr("the results differ"));
+  // Without an answer there is no case, so it goes on.
+  NoSolver none;
+  ASSERT_OK_AND_ASSIGN(report, Prove(program, spec, none, until));
+  ASSERT_THAT(report.functions, SizeIs(1));
+  EXPECT_THAT(report.functions[0].failures, SizeIs(20));
+  EXPECT_THAT(report.functions[0].failures, Each(HasSubstr("no answer")));
+}
+
 struct Asks {
   std::string name;
   std::string program;
