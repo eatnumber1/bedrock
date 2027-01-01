@@ -231,6 +231,11 @@ class Terms {
   // `memory` without the last writes, as far as they are elsewhere.
   TermRef PastElsewhere(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND,
                         TermRef address);
+  // `memory` without any write that is elsewhere, those before others too. The
+  // solver does not know which variables an address can't be in, and would take
+  // it to be in one.
+  TermRef WithoutElsewhere(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                           TermRef address) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // What a load gives of which the last write to `memory` has a part, as its
   // two halves: in the end that part is known apart from the rest.
   TermRef LoadHalves(TermRef memory, TermRef address,

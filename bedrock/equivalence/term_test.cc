@@ -884,6 +884,27 @@ TEST_F(FormsTest, AVariableIsWhereNothingElseIs) {
   EXPECT_FALSE(terms_.IsElsewhere(some, later));
 }
 
+// A store that may be to where the load is hides none of those below it.
+TEST_F(FormsTest, ALoadHasNoWriteToAVariableThatItIsNotIn) {
+  TermRef given = terms_.Symbol(kAddress, "given");
+  TermRef unsure = terms_.Symbol(kAddress, "unsure");
+  for (TermRef term : {given, unsure, memory_}) terms_.Give(term);
+  TermRef v = terms_.Variable("v", {.size = kIntBytes});
+  TermRef before = terms_.Store(memory_, given, v);
+  TermRef four = terms_.Constant(kAddress, kIntBytes);
+  for (TermRef in_v :
+       {terms_.Store(before, v, x_), terms_.Copy(before, v, memory_, v, four),
+        terms_.Fill(before, v, four, terms_.Constant(kByte, kFew))}) {
+    TermRef after = terms_.Store(in_v, unsure, y_);
+    EXPECT_EQ(terms_.Load(after, given, kInt),
+              terms_.Load(terms_.Store(before, unsure, y_), given, kInt));
+    // It may be in `v`: so says what it was read from.
+    TermRef read = terms_.Load(before, unsure, kAddress);
+    EXPECT_NE(terms_.Load(after, read, kInt),
+              terms_.Load(terms_.Store(before, unsure, y_), read, kInt));
+  }
+}
+
 // Each is made of a number and one that was there at the entry, or not.
 TEST_F(FormsTest, WhatIsMadeOfAnAddressMayBeOne) {
   TermRef v = terms_.Variable("v", {.size = 1});
