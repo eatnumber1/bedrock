@@ -407,6 +407,8 @@ INSTANTIATE_TEST_SUITE_P(
              "auto *b = Guarantee<1>::B;\n",
              "function bedrock::Guarantee<1>::A()\n"
              "function bedrock::Guarantee<1>::B()\n"
+             "function bedrock::Guarantee<1>::C()\n"
+             "  guarantee lines 6-8\n"
              "function other::Guarantee<1>::A()\n"
              "function F()\n"
              "refused source.cc:4: nothing proves bedrock::Guarantee<1>::A(), "
@@ -426,6 +428,7 @@ INSTANTIATE_TEST_SUITE_P(
              "template <> struct Guarantee<1> {\n"
              "  static void A() {}\n"
              "  static void B() { A(); }\n"
+             "  static void\n  C() {\n  }\n"
              "};\n"
              "}\n"
              "namespace other {\n"

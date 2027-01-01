@@ -20,6 +20,7 @@ function bedrock::syscalls::PollMilliseconds(absl::Duration)
 | `at FILE:LINE` | Where the definition is |
 | `symbol SYMBOL` | What the linker calls it. A constructor has several |
 | `template` | It is a template or in one, so each use has a symbol of its own |
+| `guarantee lines FIRST-LAST` | It is in a `Guarantee` (`bedrock/guarantee.h`), which says what is to be proven of another function, and nothing but a `Guarantee` uses it. These are its lines |
 
 One that other files can't see has these, too:
 

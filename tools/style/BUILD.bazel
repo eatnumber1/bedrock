@@ -355,6 +355,7 @@ filegroup(
     testonly = True,
     srcs = ["//bedrock:style_findings"],
     output_group = "functions",
+    visibility = ["//tools/coverage:__pkg__"],
 )
 
 cc_test(
