@@ -20,6 +20,8 @@
 // yet; `of` and `that` belong to the noun just before them. After `to`, a word
 // that is both a verb and a term is the verb. Nothing else is open to choice,
 // and any other sentence is refused. A list has `and` or `or`, not both.
+// What was read is kept as a structure: the nouns, and the clauses of a
+// condition and of a `that`.
 
 #ifndef GROUNDRULES_RULE_LANGUAGE_H_
 #define GROUNDRULES_RULE_LANGUAGE_H_
@@ -37,15 +39,16 @@
 
 namespace groundrules {
 
-// The words a rule may use, each with one meaning. A line of the list is one
-// of these, or blank, or a comment that starts with `#`:
-//
+// The words a rule may use. A line is blank, a `#` comment or one of:
 //   term cloud thread : agent   a noun, and the broader terms it is a kind of
 //   verb push pushes            a verb, and its form after `it`
+//   verb fix fixes : change     and broader verbs; two that name each other
+//   verb lack lacks : not have  are synonyms; or the one verb it negates
 //   state durable               what a thing is, or how a thing is done
+//   state impossible : not possible    and the one state it negates
 //   say checkout : clone        a word not to use, after the one to use
-//
 // A term is also a kind of the term it ends with: `failing test` of `test`.
+// `be` is a verb of every list, and no two verbs have one form.
 class WordList {
  public:
   // A file of lines, and the name an error gives it.
@@ -71,43 +74,97 @@ class WordList {
   bool IsVerbForm(std::string_view word) const {
     return verb_forms_.contains(word);
   }
+  // The base form of `word` if it is a form after `it`, else `word` itself.
+  std::string VerbBase(std::string_view form) const;
+  // Whether to do `narrow` is to do `broad`.
+  bool IsVerbKindOf(std::string_view narrow, std::string_view broad) const;
+  // The verb that `verb` is the negation of, if it is one.
+  std::optional<std::string> Negates(std::string_view verb) const;
   bool IsState(std::string_view word) const { return states_.contains(word); }
+  // The state that `state` is the negation of, if it is one.
+  std::optional<std::string> NegatesState(std::string_view state) const;
   // The word to use in place of `word`, if there is one.
   std::optional<std::string> Preferred(std::string_view word) const;
 
   // Whether each thing `narrow` names is one that `broad` names.
   bool IsKindOf(std::string_view narrow, std::string_view broad) const;
+  // Every term of the list, in order.
+  std::vector<std::string> Terms() const;
 
  private:
   WordList() = default;
 
   absl::Status AddTerm(std::string_view term, std::string_view kinds);
+  absl::Status AddVerb(std::string_view base, std::string_view form,
+                       std::string_view relation);
+  absl::Status AddState(std::string_view state, std::string_view relation);
   absl::Status AddLines(std::string_view text);
   absl::Status AddLine(std::string_view line);
   // Whether the lines, each in order by itself, are so together.
   absl::Status CheckReferences() const;
+  absl::Status CheckVerbReferences() const;
+  absl::Status CheckStateReferences() const;
 
   absl::btree_map<std::string, std::vector<std::string>> terms_;
   absl::btree_set<std::string> verbs_;
-  absl::btree_set<std::string> verb_forms_;
+  // Each form after `it`, and its base form.
+  absl::btree_map<std::string, std::string> verb_forms_;
+  absl::btree_map<std::string, std::vector<std::string>> broader_verbs_;
+  absl::btree_map<std::string, std::string> negations_;
   absl::btree_set<std::string> states_;
+  absl::btree_map<std::string, std::string> state_negations_;
   absl::btree_map<std::string, std::string> preferred_;
 };
 
+struct RuleClause;
+struct RulePhrase;
+
+// Each of the three holds others of them, so that what the compiler writes to
+// copy one calls itself: once for each level of one sentence.
+// NOLINTNEXTLINE(misc-no-recursion): a copy is one level of one sentence.
 struct RuleNoun {
   std::string term;
   // What narrows the term: its `of` and `that`, and a subject's phrases.
   std::string qualifier;
   // Whether it speaks of every such thing (`each`, `any`).
   bool every = false;
+  // Whether `no` stands before it.
+  bool none = false;
+  // The noun after its `of`; at most one.
+  std::vector<RuleNoun> of;
+  // The clause after its `that`; at most one.
+  std::vector<RuleClause> that;
+  // The phrases of a subject, which `qualifier` holds as words.
+  std::vector<RulePhrase> phrases{};
 };
 
+// NOLINTNEXTLINE(misc-no-recursion): a copy is one level of one sentence.
 struct RulePhrase {
   std::string preposition;
   // Empty where a clause follows the preposition; `text` then holds it.
   std::vector<RuleNoun> nouns;
   // Whether `and` joins the nouns.
   bool all = false;
+  std::string text;
+};
+
+// A noun, a verb that agrees with it, and what follows.
+// NOLINTNEXTLINE(misc-no-recursion): a copy is one level of one sentence.
+struct RuleClause {
+  // At most one. Empty in a `that` clause whose subject is the noun before it.
+  std::vector<RuleNoun> subjects;
+  bool only = false;     // `only` stands before the subject
+  bool negated = false;  // `is not`, `does not`, `never`
+  // The base form: `be` for `is`. Empty for a bare noun: `After the run,`.
+  std::string verb;
+  std::vector<RuleNoun> objects;
+  bool either_object = false;  // whether `or` joins the objects
+  // Whether `or` joins states, or a state or phrase to what stands before it.
+  // Set only in what ParseRuleClause() gives: a RuleSentence has its own.
+  bool either_other = false;
+  std::vector<RulePhrase> phrases;
+  std::vector<std::string> states;
+  // Its words, without the word of a condition, a comma or a full stop.
   std::string text;
 };
 
@@ -131,16 +188,29 @@ struct RuleSentence {
   std::vector<RuleNoun> objects;
   bool either_subject = false;  // whether `or` joins the subjects
   bool either_object = false;
+  // As in a RuleClause, and of every clause in the sentence.
+  bool either_other = false;
   std::vector<RulePhrase> phrases;
   std::vector<std::string> states;
   // What stands before the first comma, or empty.
   std::string condition;
+  // The clause of the condition; at most one.
+  std::vector<RuleClause> when;
+  // `when`, `before`, `after` or empty.
+  std::string condition_word;
+  bool negated = false;  // `NOUN is not ...`
 };
 
 // Reads one sentence, with its full stop. An error is InvalidArgument and says
 // which word the grammar or the word list has no place for.
 absl::StatusOr<RuleSentence> ParseRuleSentence(std::string_view text,
                                                const WordList &words);
+
+// Reads one clause with its full stop and nothing after it: `An agent pushes a
+// foreign branch.` The first word is read as that of a sentence. An error is as
+// one of `ParseRuleSentence`.
+absl::StatusOr<RuleClause> ParseRuleClause(std::string_view text,
+                                           const WordList &words);
 
 enum class RuleRelation {
   kNone,
