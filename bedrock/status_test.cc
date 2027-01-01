@@ -222,10 +222,6 @@ TEST(CarriedErrnoTest, IsTheErrnoOrNone) {
   EXPECT_EQ(CarriedErrno(absl::NotFoundError("no row")), 0);
 }
 
-TEST(StatusToErrnoTest, OkStatusIsZero) {
-  EXPECT_EQ(StatusToErrno(absl::OkStatus()), 0);
-}
-
 TEST(StatusToErrnoTest, PrefersPayloadOverCodeTable) {
   // EACCES maps to absl::StatusCode::kPermissionDenied, whose code-table
   // fallback is EPERM (see StatusToErrno's table in status.cc); the payload

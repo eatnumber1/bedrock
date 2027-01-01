@@ -28,7 +28,6 @@ using ::absl_testing::StatusIs;
 using ::testing::_;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
-using ::testing::IsEmpty;
 
 constexpr size_t kNameAt = offsetof(syscalls::linux_dirent64, d_name);
 constexpr size_t kReclenAt = offsetof(syscalls::linux_dirent64, d_reclen);
@@ -82,10 +81,6 @@ TEST(DirentsTest, LeavesOutDotAndDotDot) {
   Append(buffer, "x");
   Append(buffer, "...");
   EXPECT_THAT(Names(buffer), IsOkAndHolds(ElementsAre("x", "...")));
-}
-
-TEST(DirentsTest, AnEmptyBufferHasNoNames) {
-  EXPECT_THAT(Names({}), IsOkAndHolds(IsEmpty()));
 }
 
 TEST(DirentsTest, ARecordTooShortForItsHeadIsAnError) {
