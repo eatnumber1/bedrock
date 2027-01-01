@@ -1641,17 +1641,15 @@ constexpr int64_t kLimitStep = 256;
 constexpr int64_t kEnough = 262144;
 
 // A database with an empty table t whose connection has committed and never
-// rolled back, and that holds as many statements as a daemon's: they have what
-// SQLite sets aside for a connection (its lookaside), which no limit takes
-// away.
+// rolled back. It has none of the memory that SQLite sets aside for a
+// connection (its lookaside), which no limit takes away.
 absl::StatusOr<Connection> OpenWithoutLookaside() {
   ASSIGN_OR_RETURN(Connection conn, OpenMemory());
+  RET_CHECK_EQ(sqlite3_db_config(conn.Get(), SQLITE_DBCONFIG_LOOKASIDE,
+                                 static_cast<void *>(nullptr), 0, 0),
+               SQLITE_OK);
   RETURN_IF_ERROR(conn.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"));
   RETURN_IF_ERROR(conn.Transaction([] { return absl::OkStatus(); }));
-  constexpr int kStatements = 200;
-  for (int i = 0; i < kStatements; ++i) {
-    RETURN_IF_ERROR(conn.Prepared(absl::StrCat("SELECT ", i)).status());
-  }
   return conn;
 }
 
