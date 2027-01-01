@@ -204,7 +204,8 @@ bool Covers(const std::vector<LockMark> &offered, const LockMark &asked) {
   return llvm::any_of(offered, [&](const LockMark &mark) {
     if (!asked.lock.known() || mark.lock.path != asked.lock.path) return false;
     return mark.asks == asked.asks ||
-           (mark.asks == Asks::kHeld && asked.asks == Asks::kHeldShared);
+           (mark.asks == Asks::kHeld && asked.asks == Asks::kHeldShared) ||
+           (mark.asks == Asks::kNotHeld && asked.asks == Asks::kExcluded);
   });
 }
 
