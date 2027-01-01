@@ -1,0 +1,372 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What a proof knows of a right that exists once, such as to free a block.
+//
+// No proof was tried, for the reasons in equivalence_test.cc.
+#include <string>
+#include <string_view>
+
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "bedrock/equivalence/check.h"
+#include "bedrock/equivalence/property.h"
+#include "bedrock/equivalence/solver.h"
+#include "bedrock/equivalence/spec.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace bedrock {
+namespace {
+
+using ::testing::Contains;
+using ::testing::HasSubstr;
+using ::testing::Not;
+using ::testing::SizeIs;
+
+// What is outside, and the predicates.
+constexpr std::string_view kProgram = R"ll(
+@.str = private unnamed_addr constant [5 x i8] c"free\00", align 1
+@.str.1 = private unnamed_addr constant [4 x i8] c"end\00", align 1
+@.str.2 = private unnamed_addr constant [4 x i8] c"odd\00", align 1
+declare ptr @make()
+declare i64 @number()
+declare void @begin(ptr)
+declare void @put(ptr)
+declare void @put_number(i64)
+declare void @put_both(ptr, ptr)
+declare void @stop(ptr)
+declare void @look(ptr %given)
+declare ptr @again(ptr)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare zeroext i1 @bedrock_has_right(ptr, ptr)
+define zeroext i1 @has_p(ptr %p) {
+entry:
+  %has = call zeroext i1 @bedrock_has_right(ptr @.str, ptr %p)
+  ret i1 %has
+}
+define zeroext i1 @has_end(ptr %p) {
+entry:
+  %has = call zeroext i1 @bedrock_has_right(ptr @.str.1, ptr %p)
+  ret i1 %has
+}
+define zeroext i1 @x_has_it(ptr %x) {
+entry:
+  %has = call zeroext i1 @bedrock_has_right(ptr @.str, ptr %x)
+  ret i1 %has
+}
+define zeroext i1 @given_has_it(ptr %given) {
+entry:
+  %has = call zeroext i1 @bedrock_has_right(ptr @.str, ptr %given)
+  ret i1 %has
+}
+define zeroext i1 @odd_is_had(ptr %given) {
+entry:
+  %has = call zeroext i1 @bedrock_has_right(ptr @.str.2, ptr %given)
+  ret i1 %has
+}
+define zeroext i1 @unnamed_is_had(ptr %given) {
+entry:
+  %has = call zeroext i1 @bedrock_has_right(ptr %given, ptr %given)
+  ret i1 %has
+}
+define zeroext i1 @is_p(ptr %given, ptr %p) {
+entry:
+  %is_p = icmp eq ptr %given, %p
+  %is_any = icmp ne ptr %given, null
+  %both = and i1 %is_p, %is_any
+  ret i1 %both
+}
+)ll";
+
+// What is said of a function that is outside.
+struct Outside {
+  std::string_view name;
+  std::string_view lines;
+};
+constexpr Outside kOutside[] = {
+    {.name = "make", .lines = "makes free make"},
+    {.name = "number", .lines = "makes free number"},
+    {.name = "begin", .lines = "makes end begin 0"},
+    {.name = "put", .lines = "uses free put 0 or_null\ntakes_none put end"},
+    {.name = "put_number", .lines = "uses free put_number 0"},
+    {.name = "put_both", .lines = "uses free put_both 0 1"},
+    {.name = "stop", .lines = "uses end stop 0\ntakes_none stop free"},
+    {.name = "look", .lines = ""},
+    {.name = "again", .lines = "uses free again 0 or_null\nmakes free again"}};
+
+struct Code {
+  std::string_view name;
+  std::string_view body;
+  // What the failure says, or nothing if it is proven.
+  std::string_view why = {};
+  std::string_view spec = {};  // more of it
+};
+
+absl::StatusOr<Report> ProveCode(const Code &code) {
+  std::string spec = "true f\nright free\nright end\n";
+  for (const Outside &outside : kOutside) {
+    if (!absl::StrContains(code.body, absl::StrCat("@", outside.name, "("))) {
+      continue;
+    }
+    absl::StrAppend(&spec, "trusted ", outside.name, "\n", outside.lines, "\n");
+  }
+  absl::StrAppend(&spec, code.spec);
+  ASSIGN_OR_RETURN(Spec parsed, ParseSpec(spec));
+  Solver solver(Z3_PATH);
+  return Prove(
+      absl::StrCat(kProgram, "define i1 @f(ptr %x, i64 %n, i1 %b) {\nentry:\n",
+                   code.body, "  ret i1 true\n}\n"),
+      parsed, solver, {});
+}
+
+std::string FailuresOf(const Report &report) {
+  std::string failures;
+  for (const FunctionReport &function : report.functions) {
+    absl::StrAppend(&failures, absl::StrJoin(function.failures, "\n"), "\n");
+  }
+  return failures;
+}
+
+class RightsTest : public testing::TestWithParam<Code> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RightsTest, IsUsedOnce) {
+  ASSERT_OK_AND_ASSIGN(Report report, ProveCode(GetParam()));
+  ASSERT_THAT(report.functions, Not(SizeIs(0)));
+  std::string failures = FailuresOf(report);
+  EXPECT_THAT(failures, Not(HasSubstr("no answer")));
+  if (GetParam().why.empty()) {
+    EXPECT_THAT(failures, Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(failures, HasSubstr(GetParam().why));
+  }
+}
+
+constexpr std::string_view kNotHad =
+    "put uses the right free of its parameter 0, which may not have it";
+constexpr std::string_view kMayTake = "look may take the right free";
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Straight, RightsTest,
+    testing::Values(
+        Code{"MadeAndPut",
+             "  %p = call ptr @make()\n  call void @put(ptr %p)\n"},
+        Code{"PutOfNull", "  call void @put(ptr null)\n"},
+        Code{"PutTwice",
+             "  %p = call ptr @make()\n  call void @put(ptr %p)\n"
+             "  call void @put(ptr %p)\n",
+             kNotHad},
+        Code{"PutByAnotherName",
+             "  %p = call ptr @make()\n"
+             "  %q = getelementptr i8, ptr %p, i64 %n\n"
+             "  call void @put(ptr %p)\n  call void @put(ptr %q)\n",
+             kNotHad},
+        Code{"TwoMade",
+             "  %p = call ptr @make()\n  %q = call ptr @make()\n"
+             "  call void @put(ptr %p)\n  call void @put(ptr %q)\n"},
+        Code{"PutIfEqual",
+             "  %p = call ptr @make()\n  %q = call ptr @make()\n"
+             "  call void @put(ptr %p)\n  %same = icmp eq ptr %p, %q\n"
+             "  br i1 %same, label %end, label %other\n"
+             "other:\n  call void @put(ptr %q)\n  br label %end\nend:\n"},
+        Code{"PutOnOneWay",
+             "  %p = call ptr @make()\n  br i1 %b, label %one, label %end\n"
+             "one:\n  call void @put(ptr %p)\n  br label %end\n"
+             "end:\n  call void @put(ptr %p)\n",
+             kNotHad},
+        Code{"OfTheCaller", "  call void @put(ptr %x)\n", kNotHad},
+        // A claim begins with no right, so this can't be.
+        Code{"OfTheCallerWhoHasIt", "  call void @put(ptr %x)\n",
+             "can't all be true", "requires f x_has_it\n"},
+        Code{"OfMemory",
+             "  %p = load ptr, ptr %x, align 8\n  call void @put(ptr %p)\n",
+             kNotHad},
+        Code{"ByACopy",
+             "  %from = alloca ptr, align 8\n  %to = alloca ptr, align 8\n"
+             "  %p = call ptr @make()\n  store ptr %p, ptr %from, align 8\n"
+             "  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %to, ptr align 8 "
+             "%from, i64 8, i1 false)\n"
+             "  %q = load ptr, ptr %to, align 8\n"
+             "  call void @put(ptr %p)\n  call void @put(ptr %q)\n",
+             kNotHad},
+        Code{"OfANumber",
+             "  %p = call i64 @number()\n  %any = icmp ne i64 %p, 0\n"
+             "  br i1 %any, label %use, label %end\n"
+             "use:\n  call void @put_number(i64 %p)\n  br label %end\nend:\n"},
+        // Only `or_null` lets a null pass.
+        Code{"OfANumberThatMayBeNull",
+             "  %p = call i64 @number()\n  call void @put_number(i64 %p)\n",
+             "put_number uses the right free of its parameter 0"},
+        Code{"OfAParameter",
+             "  call void @begin(ptr %x)\n  call void @stop(ptr %x)\n"},
+        Code{"OfAParameterTwice",
+             "  call void @begin(ptr %x)\n  call void @stop(ptr %x)\n"
+             "  call void @stop(ptr %x)\n",
+             "stop uses the right end of its parameter 0"},
+        Code{"OfAnotherKind",
+             "  %p = call ptr @make()\n  call void @stop(ptr %p)\n",
+             "stop uses the right end of its parameter 0"}),
+    CaseName());
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Calls, RightsTest,
+    testing::Values(
+        Code{"BothParameters",
+             "  %p = call ptr @make()\n  %q = call ptr @make()\n"
+             "  %no_p = icmp eq ptr %p, null\n  %no_q = icmp eq ptr %q, null\n"
+             "  %no = or i1 %no_p, %no_q\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  call void @put_both(ptr %p, ptr %q)\n"
+             "  br label %end\nend:\n"},
+        Code{"OneAsBothParameters",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  call void @put_both(ptr %p, ptr %p)\n"
+             "  br label %end\nend:\n",
+             "put_both uses the right free of its parameter 1"},
+        Code{"UsedAndMade",
+             "  %p = call ptr @make()\n  %q = call ptr @again(ptr %p)\n"
+             "  call void @put(ptr %q)\n"},
+        Code{"UsedAndMadeAndUsed",
+             "  %p = call ptr @make()\n  %q = call ptr @again(ptr %p)\n"
+             "  call void @put(ptr %p)\n",
+             kNotHad},
+        Code{"NoLine",
+             "  %p = call ptr @make()\n  call void @look(ptr %p)\n"
+             "  call void @put(ptr %p)\n",
+             kMayTake},
+        // It is given another address, but may have this one.
+        Code{"NoLineOfAnother",
+             "  %p = call ptr @make()\n  call void @look(ptr %x)\n", kMayTake},
+        Code{"NoLineOfAPointer",
+             "  %p = call ptr @make()\n  call void %x(ptr %p)\n",
+             "a pointer may take the right free"},
+        Code{"NoLineAndNothingHeld",
+             "  call void @look(ptr %x)\n  %p = call ptr @make()\n"
+             "  call void @put(ptr %p)\n  call void @look(ptr %x)\n"},
+        Code{"TakesNone",
+             "  %p = call ptr @make()\n  call void @look(ptr %p)\n"
+             "  call void @put(ptr %p)\n",
+             "", "takes_none look free\n"},
+        Code{"TakesNoneOfAnotherKind",
+             "  %p = call ptr @make()\n  call void @look(ptr %p)\n", kMayTake,
+             "takes_none look end\n"},
+        // What is trusted of it says that it is what is already held.
+        Code{"MadeWhileHeld",
+             "  %p = call ptr @make()\n  %q = call ptr @make()\n",
+             "can't all be true", "trusted make is_p\n"},
+        Code{"RequiredAndHad",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  call void @look(ptr %p)\n  call void @put(ptr %p)\n"
+             "  br label %end\nend:\n",
+             "", "takes_none look free\nrequires look given_has_it\n"},
+        Code{"RequiredAndNotHad",
+             "  %p = call ptr @make()\n  call void @put(ptr %p)\n"
+             "  call void @look(ptr %p)\n",
+             "look is not called as the specification says",
+             "takes_none look free\nrequires look given_has_it\n"}),
+    CaseName());
+
+// A loop that does nothing, and what is done in it or after it.
+constexpr std::string_view kPutAfterALoop =
+    "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+    "  br i1 %no, label %end, label %loop\n"
+    "loop:\n  br i1 %b, label %loop, label %after\n"
+    "after:\n  call void @put(ptr %p)\n  br label %end\nend:\n";
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Places, RightsTest,
+    testing::Values(
+        Code{"PutAfterALoop", kPutAfterALoop, "", "holds f has_p loop\n"},
+        Code{"PutAfterALoopThatSaysNothing", kPutAfterALoop, kNotHad},
+        Code{"PutInALoop",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %loop\n"
+             "loop:\n  call void @put(ptr %p)\n"
+             "  br i1 %b, label %loop, label %end\nend:\n",
+             "has_p does not hold", "holds f has_p loop\n"},
+        Code{"OfAnotherKindAfterALoop", kPutAfterALoop, "has_end does not hold",
+             "holds f has_end loop\n"},
+        // After a loop something may be held, whatever is said of it.
+        Code{"NoLineAfterALoop",
+             "  br label %loop\n"
+             "loop:\n  br i1 %b, label %loop, label %after\n"
+             "after:\n  call void @look(ptr %x)\n",
+             kMayTake, "takes_none look end\n"}),
+    CaseName());
+
+TEST(RightsReportTest, HasWhatIsSaidOfAFunction) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveCode({.name = "All",
+                 .body = "  %p = call ptr @make()\n  call void @look(ptr %p)\n"
+                         "  call void @begin(ptr %x)\n"
+                         "  call void @put(ptr %p)\n",
+                 .spec = "takes_none look free\ntakes_none look end\n"
+                         "takes_none begin free\n"}));
+  for (std::string_view pair :
+       {"makes make free", "makes begin end", "uses put free",
+        "takes_none look free", "takes_none look end", "takes_none put end"}) {
+    EXPECT_THAT(report.pairs, Contains(pair));
+  }
+  for (std::string_view assumed :
+       {"what make returns has a right free that nothing else has",
+        "parameter 0 of begin has a right end after it",
+        "put takes the right free of parameter 0 and of no other without a "
+        "line",
+        "look takes no right free"}) {
+    EXPECT_THAT(report.assumptions, Contains(assumed));
+  }
+}
+
+struct Wrong {
+  std::string_view spec;
+  std::string_view why;
+};
+
+class WrongRightsTest : public testing::TestWithParam<Wrong> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WrongRightsTest, IsAnError) {
+  absl::StatusOr<Report> report =
+      ProveCode({.name = "Wrong",
+                 .body = "  call void @look(ptr %x)\n",
+                 .spec = GetParam().spec});
+  EXPECT_THAT(absl::StrCat(report.status()), HasSubstr(GetParam().why));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, WrongRightsTest,
+    testing::Values(
+        Wrong{"right other must", "`must` is not built yet"},
+        Wrong{"right free", "two lines `right free`"},
+        Wrong{"right other may", "an unknown line"},
+        Wrong{"uses other look 0", "no line `right other`"},
+        Wrong{"takes_none look other", "no line `right other`"},
+        Wrong{"takes_none look", "an unknown line"},
+        Wrong{"uses free look", "an unknown line"},
+        Wrong{"uses free look or_null", "an unknown line"},
+        Wrong{"uses free look x", "no number: x"},
+        Wrong{"makes free look 0 1", "an unknown line"},
+        Wrong{"uses free has_p 0", "has_p is not trusted"},
+        Wrong{"takes_none has_p free", "has_p is not trusted"},
+        Wrong{"uses free look 1", "look has no parameter 1"},
+        Wrong{"makes free look", "look returns nothing to have a right"},
+        Wrong{"uses free look 0\nuses free look 0 or_null",
+              "two lines say of the right free what look does"},
+        Wrong{"uses free look 0\ntakes_none look free",
+              "look takes the right free, and a line says that it takes none"},
+        Wrong{"requires look odd_is_had", "no line `right odd`"},
+        Wrong{"requires look unnamed_is_had", "a right without a name"}));
+
+}  // namespace
+}  // namespace bedrock
