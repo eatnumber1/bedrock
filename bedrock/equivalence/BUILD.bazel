@@ -293,15 +293,43 @@ cc_library(
 # For a program that has such assembly (README.md).
 assembly_stand_ins(
     name = "x86_64_stand_ins",
-    srcs = ["stand_ins/x86_64.c"],
-    hdrs = ["stand_ins/x86_64_code.h"],
-    constants = ["stand_ins/x86_64_constant.c"],
+    srcs = [
+        "stand_ins/x86_64.c",
+        "stand_ins/x86_64_counters.c",
+    ],
+    hdrs = [
+        "stand_ins/x86_64_code.h",
+        "stand_ins/x86_64_counters_code.h",
+    ],
+    constants = [
+        "stand_ins/x86_64_constant.c",
+        "stand_ins/x86_64_counters_constant.c",
+    ],
     proofs = [
         ":test_bit",
         ":set_bit",
         ":set_bit_alone",
         ":clear_bit",
         ":clear_bit_alone",
+        ":or_byte",
+        ":and_byte",
+        ":increment",
+        ":increment_long",
+        ":decrement",
+        ":decrement_to_0",
+        ":add_long",
+        ":subtract_long_to_0",
+    ],
+)
+
+cc_library(
+    name = "text_scene",
+    srcs = ["proof_only/text_scene.cc"],
+    hdrs = ["proof_only/text_scene.h"],
+    deps = [
+        "//bedrock/machine_code:proof_scene",
+        "//bedrock/machine_code:x86_64",
+        "//bedrock/proof:proved_test",
     ],
 )
 
@@ -345,16 +373,18 @@ proof(
         ),
         planted(
             name = "register_lost",
-            src = "x86_64_stand_ins_test.cc",
+            src = "proof_only/text_scene.cc",
             check = "Same(cpu.registers, called.registers)",
+            library = ":text_scene",
             new = "EXPECT_TRUE(outcome == Outcome::kLeft); " +
                   "cpu.At(Register::kRcx) = 0;",
             old = "EXPECT_TRUE(outcome == Outcome::kLeft);",
         ),
         planted(
             name = "memory_changed",
-            src = "x86_64_stand_ins_test.cc",
+            src = "proof_only/text_scene.cc",
             check = "ran.after == ran.before",
+            library = ":text_scene",
             new = "EXPECT_TRUE(outcome == Outcome::kLeft); " +
                   "word.front() = 0;",
             old = "EXPECT_TRUE(outcome == Outcome::kLeft);",
@@ -383,6 +413,7 @@ proof(
     source = "x86_64_stand_ins_test.cc",
     test = "X8664StandInsTest.TestsABit",
     deps = [
+        ":text_scene",
         ":x86_64_stand_ins_code",
         "//bedrock/machine_code:proof_scene",
         "//bedrock/machine_code:x86_64",
@@ -417,6 +448,7 @@ proof(
         source = "x86_64_stand_ins_test.cc",
         test = "X8664StandInsTest." + test,
         deps = [
+            ":text_scene",
             ":x86_64_stand_ins_code",
             "//bedrock/machine_code:proof_scene",
             "//bedrock/machine_code:x86_64",
@@ -428,6 +460,75 @@ proof(
         ("set_bit_alone", "SetsABitAlone", "word | bit"),
         ("clear_bit", "ClearsABit", "word & ~bit"),
         ("clear_bit_alone", "ClearsABitAlone", "word & ~bit"),
+    ]
+]
+
+# Those that change a number or a byte.
+[
+    proof(
+        name = name,
+        over = "cpu x86_64",
+        plants = [
+            planted(
+                name = plant,
+                src = "//bedrock/machine_code:x86_64.cc",
+                check = check,
+                library = "//bedrock/machine_code:x86_64",
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in [
+                (
+                    "other_result",
+                    "ran.after == std::bit_cast<uint64_t>(by_c)",
+                    old,
+                    new,
+                ),
+            ] + ([
+                (
+                    "other_flag",
+                    "is_0 == expected",
+                    "holds = flags.zero;",
+                    "holds = flags.sign;",
+                ),
+            ] if name.endswith("_to_0") else [])
+        ],
+        proves = "assembly " + name,
+        sometimes = ["ran.after != ran.before"] +
+                    (["is_0 == 1"] if name.endswith("_to_0") else []),
+        source = "x86_64_counters_test.cc",
+        test = "X8664CountersTest." + test,
+        deps = [
+            ":text_scene",
+            ":x86_64_stand_ins_code",
+            "//bedrock/machine_code:x86_64",
+            "@absl//absl/base:nullability",
+        ],
+    )
+    for name, test, old, new in [
+        ("or_byte", "OrsAByte", "Logic(a | b, width)", "Logic(a ^ b, width)"),
+        ("and_byte", "AndsAByte", "Logic(a & b, width)", "Logic(a, width)"),
+        ("increment", "Increments", "Get(width), 1, ", "Get(width), 3, "),
+        (
+            "increment_long",
+            "IncrementsALong",
+            "Get(width), 1, ",
+            "Get(width), 3, ",
+        ),
+        ("decrement", "Decrements", "Get(width), 1, ", "Get(width), 3, "),
+        (
+            "decrement_to_0",
+            "DecrementsTo0",
+            "Get(width), 1, ",
+            "Get(width), 3, ",
+        ),
+        ("add_long", "AddsALong", "= Add(a, b, width)", "= Add(a, a, width)"),
+        (
+            "subtract_long_to_0",
+            "SubtractsALongTo0",
+            "= Subtract(a, b, width)",
+            "= Subtract(a, a, width)",
+        ),
     ]
 ]
 

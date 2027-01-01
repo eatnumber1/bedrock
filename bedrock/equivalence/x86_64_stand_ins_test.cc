@@ -11,6 +11,7 @@
 #include <span>
 
 #include "absl/base/nullability.h"
+#include "bedrock/equivalence/proof_only/text_scene.h"
 #include "bedrock/equivalence/stand_ins/x86_64_code.h"
 #include "bedrock/machine_code/proof_only/proof_scene.h"
 #include "bedrock/machine_code/x86_64.h"
@@ -33,73 +34,16 @@ constexpr uint64_t kWordBits = uint64_t{2} * kHalfBits;
 // source: Linux, arch/x86/include/asm/bitops.h: "I" is at most this.
 constexpr uint32_t kMostConstant = 31;
 
-// chosen: more than any of the texts has instructions, with its RET.
-constexpr int kMostSteps = 8;
 // chosen: some distance before a word and behind it. A longer array is the same
 // arithmetic.
 constexpr size_t kArrayWords = 16;
 
-// Whether the word at `a` and that at `b` share no byte.
-bool AreApart(uint64_t a, uint64_t b) {
-  return static_cast<bool>(static_cast<int>(b - a >= kWordBytes) &
-                           static_cast<int>(a - b >= kWordBytes));
-}
-
-// What a function of `words` and `bit` did.
-struct Ran {
-  uint64_t rax = 0;
-  bool keeps_rax = false;
-  // The word that has the bit.
-  uint64_t before = 0;
-  uint64_t after = 0;
-};
-
-// Runs `code`, such a function, on any machine, with `words` any distance from
-// the word that has the bit. There is no other memory than that word and the
-// return address, so what comes to any other is red. It returns, and changes no
-// register but %rax, and not the return address.
+// Runs `code`, a function of an array and of `bit`. The array begins as far
+// from the word that has the bit as the number says.
 Ran Run(std::span<const uint8_t> code, uint64_t bit) {
-  uint64_t base = Any64("program");
-  uint64_t place = Any64("place");
-  uint64_t stack = Any64("stack");
-  uint64_t caller = Any64("caller");
-  Assume(AreApart(place, stack));
-  Assume(caller - base >= code.size());
-  std::array word = {Any64("word")};
-  std::array returns_to = {caller};
-  uint64_t before = word.front();
   uint64_t distance = static_cast<uint64_t>(static_cast<int64_t>(bit) >>
                                             std::countr_zero(kWordBits));
-
-  Cpu called;
-  Anything(called.registers);
-  called.rip = base;
-  called.At(Register::kRdi) = place - (distance * kWordBytes);
-  called.At(Register::kRsi) = bit;
-  called.At(Register::kRsp) = stack;
-  Cpu cpu = called;
-  std::array regions = {Region{.base = place, .words = word},
-                        Region{.base = stack, .words = returns_to}};
-  Code all = {.offset = 0, .bytes = code};
-  Program program = {.base = base, .code = std::span(&all, 1)};
-  Outcome outcome = Outcome::kDone;
-  for (int i = 0; i < kMostSteps && outcome == Outcome::kDone; ++i) {
-    outcome = Step(program, regions, cpu);
-  }
-  EXPECT_TRUE(outcome == Outcome::kLeft);
-  EXPECT_TRUE(cpu.rip == caller);
-  EXPECT_TRUE(returns_to.front() == caller);
-
-  Ran ran = {.rax = cpu.At(Register::kRax),
-             .keeps_rax = cpu.At(Register::kRax) == called.At(Register::kRax),
-             .before = before,
-             .after = word.front()};
-  uint64_t returned = called.At(Register::kRsp) + kWordBytes;
-  EXPECT_TRUE(cpu.At(Register::kRsp) == returned);
-  cpu.At(Register::kRax) = called.At(Register::kRax);
-  cpu.At(Register::kRsp) = called.At(Register::kRsp);
-  EXPECT_TRUE(Same(cpu.registers, called.registers));
-  return ran;
+  return RunText(code, -(distance * kWordBytes), bit);
 }
 
 // An array, and a bit that is in it, counted from one of its words on.

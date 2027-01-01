@@ -295,21 +295,23 @@ specialization: a value that it leaves out, no proof of a caller knows of.
 ## Stand-ins for assembly
 
 What a text in assembly does is not read, so it may change any bit of what it is
-given, also if it only tests one. `stand_ins/x86_64.c` has for some texts of
-Linux a function with nothing but the text, `bedrock_assembly_NAME`, and one
-that does the same in C, `bedrock_stand_in_NAME`. Link it to the program:
-`UseStandIns` (`stand_ins.h`) then makes a call of the second of each such text
-in the program, if it is given operands of the same types. A `property_test`
-does so for each text that has a line `assembly NAME`.
+given, also if it only tests one. `stand_ins/x86_64.c` (of bits) and
+`stand_ins/x86_64_counters.c` have for some texts of Linux a function with
+nothing but the text, `bedrock_assembly_NAME`, and one that does the same in C,
+`bedrock_stand_in_NAME`. Link it to the program: `UseStandIns` (`stand_ins.h`)
+then makes a call of the second of each such text in the program, if it is given
+operands of the same types. A `property_test` does so for each text that has a
+line `assembly NAME`.
 
-`x86_64_stand_ins_test.cc` proves that the two do the same: crux-llvm runs the
-machine code of the text with the [model of a CPU](/bedrock/machine_code), for
-every value of the registers and the memory. That is done of all.
-Give the library to the program's text as `program_text(stand_ins = ...)`: it
-links it, and asks the build for what is proven. A report has `assembly NAME`
-for what it uses without a proof, and `cpu x86_64` for what has one. If a proof
-fails, the text is not built. Taken for granted in any case is that an operation
-with `lock` is atomic, as the model has one thread.
+`x86_64_stand_ins_test.cc` and `x86_64_counters_test.cc` prove that the two do
+the same: crux-llvm runs the machine code of the text with the [model of a
+CPU](/bedrock/machine_code), for every value of the registers and the memory.
+That is done of all. Give the library to the program's text as
+`program_text(stand_ins = ...)`: it links it, and asks the build for what is
+proven. A report has `assembly NAME` for what it uses without a proof, and `cpu
+x86_64` for what has one. If a proof fails, the text is not built. Taken for
+granted in any case is that an operation with `lock` is atomic, as the model has
+one thread.
 
 Two versions of a program are always compared with their assembly, and a
 comparison refuses a program in which stand-ins are used: where `inline` follows
