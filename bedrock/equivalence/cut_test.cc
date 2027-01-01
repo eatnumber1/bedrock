@@ -324,5 +324,19 @@ TEST(CutTest, IsProvenWithWhatTheWholeProgramAssumes) {
                        HasSubstr("no proof comes to unused_log")));
 }
 
+// What the lines say of its parameters is checked with the whole program.
+TEST(CutTest, IsProvenWithLinesAboutParametersThatItLacks) {
+  ASSERT_OK_AND_ASSIGN(Cut cut, CutOf(Program(), kSpec, "Claim"));
+  std::string spec = absl::StrCat(
+      With(cut.spec, "changes_only unused_log", "changes_only unused_log 0"),
+      "right free\nuses free unused_log 0\n");
+  Solver solver(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(Spec parsed, ParseSpec(spec));
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Prove(cut.program, parsed, solver, {.only = "Claim", .of_a_cut = true}));
+  EXPECT_THAT(report.pairs, Contains("uses unused_log free"));
+}
+
 }  // namespace
 }  // namespace bedrock
