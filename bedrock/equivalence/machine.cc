@@ -2836,6 +2836,30 @@ absl::Status Runner::PromisedOfCall(Machine &machine, Path &path,
   return absl::OkStatus();
 }
 
+const Function *absl_nullable Runner::FunctionAt(
+    const Machine &machine, TermRef address, const Instruction &call) const {
+  if (!HasProperties() || address->op != Op::kSymbol ||
+      program_.MayBeNull(address->name)) {
+    return nullptr;
+  }
+  std::string_view name = address->name;
+  if (!absl::ConsumePrefix(&name, "@")) return nullptr;
+  const Function *function = program_.FindFunction(machine.version, name);
+  if (function == nullptr ||
+      !ArePassedAlike(Known(function->result), Known(call.type)) ||
+      !absl::c_equal(function->parameters, call.operands,
+                     [](const Value &parameter, const Value &argument) {
+                       return ArePassedAlike(Known(parameter.type),
+                                             Known(argument.type));
+                     })) {
+    return nullptr;
+  }
+  bool is_there = absl::c_any_of(machine.frames, [&](const Frame &frame) {
+    return frame.function == function;
+  });
+  return is_there ? nullptr : function;
+}
+
 Event Runner::Call(Machine &machine, const Instruction &instruction) {
   Event event = {.kind = Event::Kind::kCall,
                  .type = instruction.type,
@@ -2850,7 +2874,12 @@ Event Runner::Call(Machine &machine, const Instruction &instruction) {
   } else if (instruction.callee.kind == Value::Kind::kGlobal) {
     event.callee = program_.OldName(machine.version, instruction.callee.name);
   } else {
-    event.callee_address = Evaluate(machine, instruction.callee);
+    TermRef address = Evaluate(machine, instruction.callee);
+    if (const Function *function = FunctionAt(machine, address, instruction)) {
+      event.callee = program_.OldName(machine.version, function->name);
+    } else {
+      event.callee_address = address;
+    }
     const Frame &frame = machine.frames.back();
     event.allocator = program_.FindAllocator(
         frame.function->blocks[frame.block], instruction);

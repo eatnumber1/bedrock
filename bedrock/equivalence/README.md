@@ -133,9 +133,10 @@ holds largest so_far for.cond
   with where it is: a use of memory that a caller or an allocator gives, whose
   size no predicate and no type of a claim's parameter says, or at an address
   that is one of several, such as null or that of a variable. That it is inside
-  of anything is not proven then. So are a call through a pointer, and what may
-  be unset on some way, in a part or after a loop. The same is true of a signed
-  product of 64 bits, unless one of the two is a constant.
+  of anything is not proven then. So are a call through a pointer, unless it is
+  known which function that is, and what may be unset on some way, in a part or
+  after a loop. The same is true of a signed product of 64 bits, unless one of
+  the two is a constant.
 - Two globals have no byte in common if the program defines both, and a global
   has none in common with a variable. So a use at an address of a global has to
   stay in that global, or is a `memory` pair, whatever else is known of the
