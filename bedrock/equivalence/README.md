@@ -245,6 +245,7 @@ its C++ name:
 | --- | --- |
 | `memory` | a use of memory of unknown size |
 | `unset_or_null` | that an argument or a result is set, not null, or what else its type says |
+| `unset` | that no way, result or address depends on what may be unset |
 | `alignment` | what an address is a multiple of |
 | `call` | what a call is declared to do |
 | `pointer` | that a call through a pointer is defined |

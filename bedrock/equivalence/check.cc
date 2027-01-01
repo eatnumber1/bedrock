@@ -3223,7 +3223,7 @@ namespace {
 
 // The kind of what MustBe (machine.h) takes for granted, by how it says it.
 std::string_view KindOf(std::string_view what) {
-  if (absl::StrContains(what, " that depends on ")) return "unset_or_null";
+  if (absl::StrContains(what, " that depends on ")) return "unset";
   if (absl::StrContains(what, " at a multiple of ")) return "alignment";
   static constexpr std::array<std::pair<std::string_view, std::string_view>, 11>
       kKinds = {{{"something ", "unset_or_null"},

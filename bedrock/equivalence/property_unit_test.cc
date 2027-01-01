@@ -2574,8 +2574,7 @@ TEST(PropertyTest, WhatAStandInWritesMayBeUnsetWhereItWas) {
           TextOf({.name = {}, .stand_in = kAnyBytesThere, .claim = was_unset}),
           "true f\nstand_in g"));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-  EXPECT_THAT(report.pairs,
-              testing::ElementsAre("stand_in g", "unset_or_null f"));
+  EXPECT_THAT(report.pairs, testing::ElementsAre("stand_in g", "unset f"));
   ASSERT_OK_AND_ASSIGN(
       report,
       ProveText(
@@ -2968,7 +2967,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %c = icmp eq i32 %a, 0\n"
                "  br i1 %c, label %one, label %other\n"
                "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
-               {"unset_or_null f"}},
+               {"unset f"}},
         Paired{"DeclaredOfACall",
                "define void @g() #0 {\nentry:\n  ret void\n}\n"
                "define i1 @f() {\nentry:\n  call void @g()\n  ret i1 true\n}\n"

@@ -209,7 +209,7 @@ TEST(UseContractsTest, AProofTakesNothingForGranted) {
 TEST(UseContractsTest, AProofSaysWhatACallerWouldOwe) {
   for (std::string_view pair :
        {"outside h", "pointer f", "given ChangesNoMore", "other f", "new f",
-        "memory f", "alignment f", "unset_or_null f", "set f"}) {
+        "memory f", "alignment f", "unset_or_null f", "unset f", "set f"}) {
     ProofOfContract proof = Proven();
     absl::StrAppend(&proof.claims.at(1).report, "pair: ", pair, "\n");
     EXPECT_THAT(
