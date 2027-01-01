@@ -112,6 +112,13 @@ absl::Status CheckTwins(const Module &module, const Spec &spec) {
   return absl::OkStatus();
 }
 
+// That the assembly of `module` is its own, and not what stands in for it.
+absl::Status CheckAssembly(const Module &module) {
+  if (module.stand_ins.empty()) return absl::OkStatus();
+  return InvalidArgumentErrorBuilder()
+         << "versions are compared with their assembly, not with stand-ins";
+}
+
 }  // namespace
 
 absl::StatusOr<Program> Program::Create(const Module &before, const Module &now,
@@ -120,6 +127,8 @@ absl::StatusOr<Program> Program::Create(const Module &before, const Module &now,
   RETURN_IF_ERROR(program.CheckNames());
   RETURN_IF_ERROR(CheckTwins(before, spec));
   RETURN_IF_ERROR(CheckTwins(now, spec));
+  RETURN_IF_ERROR(CheckAssembly(before));
+  RETURN_IF_ERROR(CheckAssembly(now));
   RETURN_IF_ERROR(program.AddFields());
   program.PlaceGlobals();
   program.FindEscaping();
