@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
-// Judges a report (equivalence.bzl):
-//   report_main same REPORT            of equivalence_main
-//   report_main property REPORT FILE   the same, and the lines of FILE but `#`
-//                                      ones are the pairs of the report
-//   report_main mutants REPORT NAME... of mutants_main, where the changes
-//                                      NAME, and no others, are not found
-//   report_main disproved REPORT CLAIM CHECK   of equivalence_main, where CLAIM
-//                                      alone fails, in a case of the solver,
-//                                      by CHECK, a part of what is said of it
+// Judges a report of equivalence_main, or of mutants_main (equivalence.bzl):
+//   same REPORT                   it is proven
+//   property REPORT FILE          and its pairs are FILE's lines but `#` ones
+//   mutants REPORT NAME...        the changes NAME, no others, are not found
+//   disproved REPORT CLAIM CHECK  CLAIM alone fails, in a case of the solver,
+//                                 by CHECK, a part of what is said of it
+//   all_disproved REPORT CHECK    so does each claim, and there is one
 #include <cstddef>
 #include <iterator>
 #include <optional>
@@ -20,6 +18,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -39,6 +38,7 @@ constexpr size_t kReport = 2;
 constexpr size_t kNames = 3;
 constexpr std::string_view kNotFound = "not found: ";
 constexpr std::string_view kNotProven = "not proven ";
+constexpr std::string_view kSame = "same ";
 // What check.cc writes behind a failure that it knows no case of.
 constexpr std::string_view kNoAnswer = "(the solver has no answer)";
 
@@ -100,6 +100,31 @@ bool IsDisproved(std::string_view report, std::string_view claim,
   return has_case && report.starts_with("not proven\n");
 }
 
+// Whether every claim of `report` is not proven, as IsDisproved has it of one.
+// Says which are not so. A claim that is split into cases has a line of its
+// name for each, and fails if it does in one.
+bool AreAllDisproved(std::string_view report, std::string_view check) {
+  absl::btree_map<std::string_view, bool> has_case;
+  std::string_view claim;
+  for (std::string_view line : absl::StrSplit(report, '\n')) {
+    std::string_view rest = line;
+    if (absl::ConsumePrefix(&rest, kNotProven) ||
+        absl::ConsumePrefix(&rest, kSame)) {
+      claim = rest.substr(0, rest.find(':'));
+      has_case.try_emplace(claim, false);
+    } else if (line.starts_with(absl::StrCat("  ", claim, "/")) &&
+               !line.ends_with(kNoAnswer) && absl::StrContains(line, check)) {
+      has_case[claim] = true;
+    }
+  }
+  bool are_all = true;
+  for (const auto &[name, has] : has_case) {
+    if (!has) absl::PrintF("no case against %s\n", name);
+    are_all &= has;
+  }
+  return are_all && !has_case.empty() && report.starts_with("not proven\n");
+}
+
 // Whether the report is as `kind` and `names` say, or none if they say nothing.
 std::optional<bool> IsRight(std::string_view kind, std::string_view report,
                             std::vector<std::string_view> names) {
@@ -107,6 +132,9 @@ std::optional<bool> IsRight(std::string_view kind, std::string_view report,
   if (kind == "mutants") return IsExpected(report, std::move(names));
   if (kind == "disproved" && names.size() == 2) {
     return IsDisproved(report, names[0], names[1]);
+  }
+  if (kind == "all_disproved" && names.size() == 1) {
+    return AreAllDisproved(report, names[0]);
   }
   return std::nullopt;
 }
@@ -117,7 +145,8 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   std::span<char *absl_nonnull> arguments =
       bedrock::SpanOf(argv, static_cast<size_t>(argc));
   constexpr std::string_view kUsage =
-      "usage: report_main same|property|mutants|disproved REPORT [NAME...]\n";
+      "usage: report_main same|property|mutants|disproved|all_disproved "
+      "REPORT [NAME...]\n";
   if (arguments.size() < kNames) {
     absl::PrintF("%s", kUsage);
     return 1;
@@ -139,8 +168,7 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
     }
     is_right = IsProperty(*report, *file);
   } else {
-    is_right =
-        IsRight(arguments[kKind], *report, {names.begin(), names.end()});
+    is_right = IsRight(arguments[kKind], *report, {names.begin(), names.end()});
   }
   if (!is_right.has_value()) {
     absl::PrintF("%s", kUsage);
