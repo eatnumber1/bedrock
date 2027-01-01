@@ -176,7 +176,10 @@ def refused_parts(program, not_read):
     facts = program[_Facts]
     if not facts.linked:
         return ["%s links nothing; fix: name a cc_binary" % program.label]
-    is_cpp = {each.name: each.cpp for each in facts.objects.to_list()}
+    is_cpp = {}
+    for each in facts.objects.to_list():
+        # Two sources in two directories can have objects of one name.
+        is_cpp[each.name] = each.cpp and is_cpp.get(each.name, True)
     parts = {}
     for file in facts.linked:
         if _is_known(file.owner):
@@ -194,8 +197,8 @@ def refused_parts(program, not_read):
                             "it in `deps` of what uses it, with its C++ in " +
                             "`srcs`") % label)
         elif label not in not_read:
-            refused.append(("%s, which has no C++ source; fix: name it in " +
-                            "not_read, if it may be passed over") % label)
+            refused.append(("%s, which is not C++ source alone; fix: name it " +
+                            "in not_read, if it may be passed over") % label)
     for label in sorted(not_read):
         if not parts.get(label):
             refused.append(("no %s, which not_read has, without C++ source; " +
