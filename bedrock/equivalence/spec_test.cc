@@ -28,6 +28,7 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Optional;
 using ::testing::Pair;
+using ::testing::SizeIs;
 using ::testing::UnorderedElementsAre;
 
 // `any` is up to how far the last letter is from `first`.
@@ -126,6 +127,7 @@ TEST(ParseSpecTest, OnlyAPropertyTrusts) {
   EXPECT_THAT(PredicatesOf(spec), ElementsAre("p", "q"));
   EXPECT_FALSE(ParseSpecOfTwo("entry f\ntrusted g\n").ok());
   EXPECT_FALSE(ParseSpecOfTwo("entry f\nnever g\n").ok());
+  EXPECT_FALSE(ParseSpecOfTwo("entry f\nright g\n").ok());
 }
 
 // No proof: crux cannot run the ABI demangler. These examples include both
@@ -157,6 +159,9 @@ declare void
                            "requires absl::Fun(int) absl::Fun(std::view)\n"
                            "keeps_none absl::Fun(std::view)# comment\n"
                            "changes_only absl::Fun(std::view) 0\n"
+                           "right absl::Fun(int)\n"
+                           "makes free absl::Fun(std::view)\n"
+                           "takes_none absl::Fun(std::view) absl::Fun(int)\n"
                            "renamed absl::Fun(std::view) absl::Fun(int)\n"
                            "follows foo(...) foo::Tag loop\n"
                            "ends foo(...) plain loop\n"
@@ -170,6 +175,9 @@ declare void
   EXPECT_THAT(spec.required, ElementsAre(Pair(kInt, ElementsAre(kView))));
   EXPECT_THAT(spec.keeps_none, ElementsAre(kView));
   EXPECT_THAT(spec.changes_only, ElementsAre(Pair(kView, ElementsAre(0))));
+  // The name of a right is no function.
+  EXPECT_THAT(spec.rights, ElementsAre("absl::Fun(int)"));
+  EXPECT_THAT(spec.right_lines, ElementsAre(Pair(kView, SizeIs(2))));
   EXPECT_THAT(spec.old_names, ElementsAre(Pair(kInt, kView)));
   EXPECT_THAT(PredicatesOf(spec),
               UnorderedElementsAre(kInt, kView, "_ZN3foo3TagB3barEv", "plain"));

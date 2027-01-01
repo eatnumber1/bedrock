@@ -109,6 +109,16 @@ holds largest so_far for.cond
   parameters `P`. Without a `P` it changes nothing. Where such an address is not
   proven to be in one variable, all of the memory may have changed.
 - What a `trusted` function has to be given is a `requires` line, and is proven.
+- A right that exists once, such as to free a block, is a line `right R`. No
+  program stores it: a `trusted` function `makes` it, and another `uses` it, and
+  then it is gone. So a second free of a block is a failure, by whatever name
+  the block is called. A claim begins with none. A right is of an address or of
+  any other number of at most 64 bits, and a null has none. `bedrock_has_right("R", place)` in a
+  predicate says that `place` has it ([object.h](object.h)), which `holds` has
+  to say for what is used after a loop. Where a right may be had, a call that is
+  not followed into and has no line for `R` is a failure. Its line may be
+  `takes_none`, which is `assumed`, as the others are. That each right is used
+  at all is not asked.
 - What is undefined is a failure: an overflow, a division by zero, a use past
   the end of a variable or after it has ended, a way, an address or a result
   that depends on what nothing set, and so on.
@@ -171,7 +181,7 @@ its C++ name:
 | `range` | that a number which was in memory before is one of its type, such as 0 or 1 of a `bool`. After a loop or a call, this is also assumed of what the program itself stored before it |
 | `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing |
 | `other` | anything else, such as of a number of floating point |
-| `trusted`, `keeps_none`, `changes_only` | the line of the specification about it |
+| `trusted`, `keeps_none`, `changes_only`, `makes`, `uses`, `takes_none` | the line of the specification about it |
 | `field` | the limits of a `field` line, of a member and not a function |
 | `given` | of a claim: that who calls it gives what the types of its parameters say, such as a reference to a whole object |
 | `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
@@ -287,6 +297,10 @@ Other names in a comparison are looked up in the old program first.
 | `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it. A call that is proven to be on no way is none |
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
 | `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
+| `right R` | Only for a `property_test`: there is a kind of right `R` that exists once |
+| `makes R F [P]` | Only of a `trusted F`: what it returns has a new `R`, or its parameter `P` has one, if that is not null |
+| `uses R F P ... [or_null]` | Only of a `trusted F`: its parameters `P` have an `R` at each call, which is checked, and not after it. It takes no other. With `or_null` they may be null |
+| `takes_none F R` | Only of a `trusted F`: it leaves each `R` as it is |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
 
 A predicate is a C function, linked with the old version, that returns whether
