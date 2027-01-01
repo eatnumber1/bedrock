@@ -56,6 +56,20 @@ absl::StatusOr<absl::btree_map<std::string_view, std::string_view>> StandInsOf(
 
 }  // namespace
 
+absl::StatusOr<absl::btree_map<std::string, std::string>> StandInsIn(
+    std::string_view module) {
+  ASSIGN_OR_RETURN(auto stand_ins, StandInsOf(module));
+  absl::btree_map<std::string, std::string> symbols;
+  auto symbol_of = [](std::string_view name) {
+    return std::string(
+        absl::StripSuffix(absl::StripPrefix(name.substr(1), "\""), "\""));
+  };
+  for (const auto &[name, other] : stand_ins) {
+    symbols[symbol_of(name)] = symbol_of(other);
+  }
+  return symbols;
+}
+
 absl::StatusOr<absl::btree_set<std::string>> FunctionsWithStandIn(
     std::string_view module) {
   ASSIGN_OR_RETURN(auto stand_ins, StandInsOf(module));

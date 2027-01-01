@@ -267,7 +267,7 @@ absl::Status CheckWhole(const Items &items, const Spec &spec) {
     return InvalidArgumentErrorBuilder()
            << "no proof comes to " << name << ", which is trusted";
   }
-  for (const std::string &name : spec.stand_ins) {
+  for (const auto &[name, function] : spec.stand_ins) {
     if (whole.contains("@" + name)) continue;
     return InvalidArgumentErrorBuilder()
            << "no proof comes to the stand-in " << name;
@@ -430,10 +430,11 @@ Rank RankOf(std::string_view text) {
 }  // namespace
 
 absl::StatusOr<Cut> CutOf(std::string_view program, std::string_view spec,
-                          std::optional<std::string_view> claim) {
+                          std::optional<std::string_view> claim,
+                          SpecWriter writer) {
   ASSIGN_OR_RETURN(std::vector<std::vector<std::string>> lines,
                    SpecLines(spec, program));
-  ASSIGN_OR_RETURN(Spec parsed, ParseSpec(spec, program));
+  ASSIGN_OR_RETURN(Spec parsed, ParseSpec(spec, program, writer));
   ASSIGN_OR_RETURN(Items items, ItemsOf(program));
   Declare(parsed, items);
   ASSIGN_OR_RETURN(std::vector<std::string> order,

@@ -172,6 +172,7 @@ its C++ name:
 | `other` | anything else, such as of a number of floating point |
 | `trusted`, `keeps_none`, `changes_only`, `stand_in` | the line of the specification about it |
 | `field` | the limits of a `field` line, of a member and not a function |
+| `rests_on` | what the proof of the promise of the function takes for granted, which its own `todo` files have, and that it returns |
 
 The `todo` file of a `property_test` has these lines, and the test fails unless
 the two are the same: it names a pair that the file lacks, and a line that no
@@ -276,7 +277,7 @@ Other names in a comparison are looked up in the old program first.
 | `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it. A call that is proven to be on no way is none |
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
 | `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
-| `stand_in G` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert |
+| `stand_in G [of F]` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert. With `of`, the promise of `F` is proven: only `promises_main` may write that, and it is an error in a file of an author |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
 
 A predicate is a C function, linked with the old version, that returns whether
