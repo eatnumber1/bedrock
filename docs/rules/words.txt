@@ -11,7 +11,7 @@ term another session : session
 term author : agent
 term cheapest check
 term cloud thread : agent
-term dcfs
+term dcfs : project
 term earlier test
 term expensive setup
 term missing file
@@ -30,12 +30,12 @@ term 20 lines
 term 72 columns
 term 80 columns
 term ABI settings
-term Abseil
+term Abseil : library
 term Abseil checklist
 term Abseil logging
 term Abseil tip
 term absent value
-term accessor
+term accessor : function
 term acquired resource
 term action
 term added context
@@ -64,7 +64,7 @@ term backing inode number
 term backing layer
 term backing mount descriptor
 term backing syscall
-term bash
+term bash : shell
 term Bazel
 term Bazel command
 term Bazel server
@@ -83,7 +83,7 @@ term borrowed object : object
 term boundary
 term branch
 term brief
-term bug
+term bug : defect
 term build
 term BUILD file
 term build rule
@@ -92,7 +92,7 @@ term builder
 term BuildBuddy
 term buildifier
 term bytes
-term C file : file
+term C file : file, source file
 term C header
 term C struct
 term C++
@@ -131,7 +131,7 @@ term CI
 term claim
 term clang-format
 term clang-tidy finding
-term class
+term class : type
 term clock
 term code
 term code change
@@ -179,7 +179,7 @@ term dead mount
 term debug output
 term deciding measure
 term decision
-term defect
+term defect : problem
 term definition
 term deleted subject
 term deletion
@@ -227,7 +227,7 @@ term efficiency
 term element
 term entry
 term entry point
-term enum
+term enum : type
 term enumerator
 term environment
 term environment variable
@@ -306,13 +306,13 @@ term free functions
 term full asan suite
 term full sentences
 term function
-term function pointer
+term function pointer : callable
 term FUSE limitation
 term FUSE operation
 term generation
 term general-purpose LLVM pass
 term GitHub
-term glibc
+term glibc : library
 term Google Markdown style guide
 term Google Python style guide
 term Google shell style guide
@@ -449,8 +449,8 @@ term main : branch
 term main checkout
 term main file
 term maker
-term manpage
-term Markdown file
+term manpage : documentation
+term Markdown file : document
 term marketing
 term masculine pronoun
 term matcher
@@ -477,7 +477,7 @@ term most useful answer
 term mount
 term mutable global
 term mutation
-term mutex
+term mutex : lock
 term name
 term named helper
 term named mistake
@@ -550,7 +550,7 @@ term patch
 term path
 term period
 term PID
-term pidfd
+term pidfd : descriptor
 term pin
 term pinned external source
 term pipe
@@ -582,7 +582,7 @@ term production code
 term production default
 term production file
 term production kernel
-term production path
+term production path : code path
 term production struct
 term program
 term progress argument
@@ -601,11 +601,11 @@ term punctuation mark
 term pure virtual interface
 term purpose
 term Python code
-term Python function
-term Python module
-term Python test
+term Python function : Python code
+term Python module : Python code
+term Python test : Python code
 term Python test file
-term Python tool
+term Python tool : Python code
 term question
 term random number
 term range
@@ -615,7 +615,7 @@ term raw syscall
 term reachable case
 term read
 term reader
-term README
+term README : document
 term real code
 term reason
 term record
@@ -736,7 +736,7 @@ term status macro
 term step
 term stop
 term string
-term struct
+term struct : type
 term style
 term style question
 term style rule
@@ -770,16 +770,16 @@ term ten lines
 term test
 term test binary
 term test helper
-term test hook
+term test hook : test-only code
 term test script
 term test suite
 term test-only build
 term test-only code
-term test-only conditional
+term test-only conditional : test-only code
 term test-only feature
-term test-only friend
-term test-only library
-term test-only syscall helper
+term test-only friend : test-only code
+term test-only library : test-only code
+term test-only syscall helper : test-only code
 term tested kernels
 term tested property
 term text
@@ -876,7 +876,7 @@ verb catch catches
 verb change changes
 verb check checks
 verb choose chooses
-verb cite cites
+verb cite cites : name
 verb come comes
 verb commit commits
 verb compare compares
@@ -894,11 +894,11 @@ verb cross crosses
 verb debug debugs
 verb decide decides
 verb declare declares
-verb decline declines
+verb decline declines : not accept
 verb decode decodes
 verb defeat defeats
 verb define defines
-verb delete deletes
+verb delete deletes : remove
 verb depend depends
 verb describe describes
 verb discard discards
@@ -920,7 +920,7 @@ verb rebuild rebuilds
 verb record records
 verb release releases
 verb rename renames
-verb replace replaces
+verb replace replaces : change
 verb reply replies
 verb search searches
 verb serialize serializes
@@ -936,7 +936,7 @@ verb unmount unmounts
 
 verb distort distorts
 verb duplicate duplicates
-verb edit edits
+verb edit edits : change
 verb end ends
 verb escape escapes
 verb exceed exceeds
@@ -950,11 +950,11 @@ verb fetch fetches
 verb file files
 verb find finds
 verb fit fits
-verb fix fixes
+verb fix fixes : change
 verb follow follows
 verb format formats
 verb forward forwards
-verb grow grows
+verb grow grows : change
 verb guard guards
 verb handle handles
 verb have has
@@ -966,28 +966,28 @@ verb judge judges
 verb justify justifies
 verb keep keeps
 verb know knows
-verb lack lacks
+verb lack lacks : not have
 verb land lands
 verb leave leaves
 verb list lists
 verb load loads
 verb lock locks
 verb log logs
-verb loosen loosens
-verb lower lowers
+verb loosen loosens : weaken
+verb lower lowers : change
 verb make makes
 verb mark marks
 verb match matches
 verb measure measures
 verb merge merges
-verb move moves
+verb move moves : change
 verb name names
 verb narrate narrates
 verb need needs
 verb observe observes
 verb open opens
 verb overrule overrules
-verb patch patches
+verb patch patches : change
 verb poll polls
 verb print prints
 verb produce produces
@@ -998,7 +998,7 @@ verb push pushes
 verb qualify qualifies
 verb queue queues
 verb quote quotes
-verb raise raises
+verb raise raises : change
 verb reach reaches
 verb read reads
 verb rebase rebases
@@ -1010,7 +1010,7 @@ verb resolve resolves
 verb restart restarts
 verb restate restates
 verb return returns
-verb reuse reuses
+verb reuse reuses : use
 verb rewrite rewrites
 verb run runs
 verb select selects
@@ -1030,10 +1030,10 @@ verb survey surveys
 verb take takes
 verb treat treats
 verb trust trusts
-verb undo undoes
+verb undo undoes : change
 verb use uses
 verb wait waits
-verb weaken weakens
+verb weaken weakens : loosen
 verb work works
 verb write writes
 
@@ -1046,7 +1046,7 @@ state degraded
 state durable
 state durably
 state first
-state impossible
+state impossible : not possible
 state interruptible
 state irreproducible
 state linked
