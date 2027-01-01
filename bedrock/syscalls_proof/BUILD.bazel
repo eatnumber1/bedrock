@@ -350,6 +350,12 @@ OUTCOMES = {
             "ChangesByName",
             [
                 (
+                    "a_path_without_its_end",
+                    "memory",
+                    "::chdir(path_str.c_str())",
+                    "::chdir(path.data())",
+                ),
+                (
                     "a_link_to_itself",
                     "g_libc.last.arguments[i] == expected.arguments[i]",
                     "::symlink(target_str.c_str(), linkpath_str.c_str())",
