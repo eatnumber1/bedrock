@@ -520,7 +520,7 @@ the whole daemon has been tried.
 | --- | --- | --- | --- |
 | A | The IR of a whole program, also of the kernel's C | R1, R17, U3 | A library of Bazel with all that it depends on. Inline assembly is a call outside. The kernel's fs/fuse is read, and no proof of it is in a tree yet |
 | B | An invariant of shared memory: it holds when a lock is taken, and is proved when the lock is given back | R10 | None. The engine has one thread, and lists each atomic operation as an assumption |
-| C | Every store of a field, in the whole program | R10, R26, R31 ([any number of threads](#what-linux-guarantees-from-its-source)) | Only for a member that a specification names, and that is used by its name |
+| C | Every store of a field, in the whole program | R10, R26, R31 ([any number of threads](#what-linux-guarantees-from-its-source)) | `stores.h` finds them, with what that rests on, and no proof uses it yet |
 | D | The targets of a call through a pointer | R26, R31 ([function pointers](#what-linux-guarantees-from-its-source)) | `targets.h` finds them, and no proof uses it yet. In a proof only allocators and what takes their memory back are known. Any other target may do anything, and that the call is defined is an assumption |
 | E | A 32-bit target | R30 | None. An address has 64 bits |
 | F | The object that a pointer leads to is there, and until when | R2 | In work |
