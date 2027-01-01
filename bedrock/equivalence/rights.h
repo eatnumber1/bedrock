@@ -4,6 +4,7 @@
 #ifndef BEDROCK_EQUIVALENCE_RIGHTS_H_
 #define BEDROCK_EQUIVALENCE_RIGHTS_H_
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
@@ -17,11 +18,14 @@ namespace bedrock {
 // The addresses, or other numbers, that one kind of right is had of.
 class Rights {
  public:
-  // None.
-  Rights() = default;
+  // None, of a right that the number `none` never has.
+  explicit Rights(uint64_t none) : none_(none) {}
   // Any, as where a proof goes on from a place. Those that have to be used are
   // of addresses that Keep() is told of.
-  static Rights Any(Terms &terms);
+  static Rights Any(Terms &terms, uint64_t none);
+
+  uint64_t none() const { return none_; }
+  TermRef IsNone(Terms &terms, TermRef address) const;
 
   // Whether the right of `address` is had, a number of one bit.
   TermRef Has(Terms &terms, TermRef address) const;
@@ -42,6 +46,7 @@ class Rights {
   bool MayHaveSome() const { return at_first_.has_value() || !given_.empty(); }
 
  private:
+  uint64_t none_;
   // A memory that says it of each address, or nothing if there was none.
   std::optional<TermRef> at_first_ = {};
   // What has changed since, in order: an address, and whether it is had.
