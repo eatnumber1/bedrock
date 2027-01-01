@@ -12,6 +12,13 @@ package(default_testonly = True)
 LLVM_DIS = "@llvm_release//:bin/llvm-dis"
 
 cc_library(
+    name = "object",
+    hdrs = ["object.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+cc_library(
     name = "term",
     srcs = ["term.cc"],
     hdrs = ["term.h"],

@@ -12,6 +12,7 @@ cc_library(
     srcs = ["proof_only/any_list.cc"],
     deps = [
         "//bedrock:intrusive_list",
+        "//bedrock/equivalence:object",
         "@absl//absl/base:nullability",
     ],
 )

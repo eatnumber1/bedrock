@@ -349,6 +349,7 @@ struct Place {
   absl::btree_map<TermRef, std::vector<bool>> unset_bytes = {};
   bool memory_may_be_unset = false;
   absl::btree_set<TermRef> gone = {};
+  bool may_have_freed = false;
 };
 
 // A predicate that is taken to hold where a way begins.
@@ -1296,20 +1297,32 @@ absl::Status FunctionCheck::AssumeHolds(const Machine &before,
                                         std::vector<TermRef> arguments,
                                         Path &path) {
   size_t known = path.facts.size();
-  std::vector<TermRef> ways;
-  RETURN_IF_ERROR(runner_.Ask(before, path, predicate, std::move(arguments),
-                              [&](const Path &after, TermRef value) {
-                                TermRef all = value;
-                                for (TermRef fact :
-                                     std::span(after.facts).subspan(known)) {
-                                  all = terms_.Both(all, fact);
-                                }
-                                ways.push_back(all);
-                                return absl::OkStatus();
-                              }));
+  size_t objects = path.objects.size();
+  // On each way: what holds there, and the same with what tells of objects.
+  std::vector<std::pair<TermRef, TermRef>> ways;
+  RETURN_IF_ERROR(runner_.Ask(
+      before, path, predicate, std::move(arguments),
+      [&](const Path &after, TermRef value) {
+        bool tells = runner_.TellsOfObject(value);
+        TermRef all = tells ? terms_.Bool(true) : value;
+        for (TermRef fact : std::span(after.facts).subspan(known)) {
+          all = terms_.Both(all, fact);
+        }
+        TermRef more = terms_.Both(all, value);
+        for (TermRef object : std::span(after.objects).subspan(objects)) {
+          more = terms_.Both(more, object);
+        }
+        ways.emplace_back(all, more);
+        return absl::OkStatus();
+      }));
   TermRef any = terms_.Bool(false);
-  for (TermRef way : ways) any = terms_.Either(any, way);
+  TermRef any_with_objects = terms_.Bool(false);
+  for (const auto &[all, more] : ways) {
+    any = terms_.Either(any, all);
+    any_with_objects = terms_.Either(any_with_objects, more);
+  }
   runner_.Assume(path, any, true);
+  if (any_with_objects != any) runner_.Assume(path, any_with_objects, true);
   return absl::OkStatus();
 }
 
@@ -1494,6 +1507,7 @@ absl::Status FunctionCheck::Begin() {
   if (!Program::IsPromised(before.attributes, now.attributes)) {
     return UnimplementedErrorBuilder() << "the new version promises more";
   }
+  Path path;
   std::vector<TermRef> arguments;
   for (size_t i = 0; i < before.parameters.size(); ++i) {
     int width = WidthOf(Known(before.parameters[i].type));
@@ -1506,6 +1520,7 @@ absl::Status FunctionCheck::Begin() {
       return UnimplementedErrorBuilder() << "another type of a parameter";
     }
     arguments.push_back(terms_.FreshSymbol(width, before.parameters[i].name));
+    runner_.GiveObject(path, arguments.back(), before.parameters[i].promises);
   }
   if (case_.has_value()) {
     for (const auto &[parameter, value] : case_->values) {
@@ -1540,7 +1555,8 @@ absl::Status FunctionCheck::Begin() {
       required,
       Runner::Enter(kBefore, before, arguments, memory,
                     std::move(fields[kBefore])),
-      Runner::Enter(kNow, now, arguments, memory, std::move(fields[kNow])), {});
+      Runner::Enter(kNow, now, arguments, memory, std::move(fields[kNow])),
+      std::move(path));
 }
 
 void FunctionCheck::GiveAll(std::span<const TermRef> arguments,
@@ -1613,15 +1629,19 @@ bool FunctionCheck::KeepAsAtEntry(Place &place, const Machine &machine,
   if (is_new) {
     place.keeps_memory = keeps_memory;
     place.kept_words = KeptWords(machine);
-    absl::c_copy_if(path.facts, std::back_inserter(place.given_facts),
-                    [this](TermRef fact) { return IsOfGiven(fact); });
+    for (std::span<const TermRef> facts :
+         {std::span(path.facts), std::span(path.objects)}) {
+      absl::c_copy_if(facts, std::back_inserter(place.given_facts),
+                      [this](TermRef fact) { return IsOfGiven(fact); });
+    }
     return false;
   }
   size_t changed = std::erase_if(place.kept_words, [&](const KeptWord &word) {
     return terms_.Load(machine.memory, word.address, kAddress) != word.value;
   });
   changed += std::erase_if(place.given_facts, [&](TermRef fact) {
-    return !absl::c_linear_search(path.facts, fact);
+    return !absl::c_linear_search(path.facts, fact) &&
+           !absl::c_linear_search(path.objects, fact);
   });
   bool is_less = changed > 0 || (place.keeps_memory && !keeps_memory);
   place.keeps_memory = place.keeps_memory && keeps_memory;
@@ -1756,7 +1776,10 @@ absl::StatusOr<Answer> FunctionCheck::AskIfNever(const Path &path) {
 absl::StatusOr<bool> FunctionCheck::MayBe(const Path &path,
                                           std::string_view what,
                                           const Path *absl_nullable without) {
-  ASSIGN_OR_RETURN(Answer answer, AskIfNever(path));
+  Path known = path;
+  known.facts.insert(known.facts.end(), path.objects.begin(),
+                     path.objects.end());
+  ASSIGN_OR_RETURN(Answer answer, AskIfNever(known));
   if (answer == Answer::kFails) return true;
   // Where nothing is known to come here, nothing is known to be wrong here.
   Answer never_comes = Answer::kFails;
@@ -1943,6 +1966,9 @@ bool FunctionCheck::AddUnset(Place &place, const Machine &machine) {
     place.memory_may_be_unset = is_more = true;
   }
   if (AddUnsetBytes(place, machine)) is_more = true;
+  if (machine.may_have_freed && !place.may_have_freed) {
+    place.may_have_freed = is_more = true;
+  }
   for (TermRef variable : machine.gone) {
     if (place.gone.insert(variable).second) is_more = true;
   }
@@ -2163,7 +2189,8 @@ absl::Status FunctionCheck::From(const std::string &name) {
       Machine{.version = kBefore,
               .frames = place.frames[kBefore],
               .memory = memory,
-              .gone = place.gone},
+              .gone = place.gone,
+              .may_have_freed = place.may_have_freed},
       Machine{.version = kNow, .frames = place.frames[kNow], .memory = memory}};
   auto write = [&](Machine &machine, const Slot &slot, TermRef value) {
     Frame &frame = machine.frames[slot.frame];
@@ -2629,6 +2656,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
                    const Term *absl_nullable result) -> absl::Status {
     Machine next_before = before;
     Machine next_now = now;
+    next_before.may_have_freed = true;
     if (result != nullptr) {
       // Without a name it is not used.
       next_before.frames.back().registers.insert_or_assign(old_event.result,

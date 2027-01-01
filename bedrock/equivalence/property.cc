@@ -188,11 +188,26 @@ absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
   return absl::OkStatus();
 }
 
+// Whether the type of a parameter says how large the object is that it is the
+// address of, or what the address is a multiple of.
+bool TellsOfObjects(const Function &function) {
+  return absl::c_any_of(function.parameters, [](const Value &parameter) {
+    return absl::c_any_of(parameter.promises, [](std::string_view promise) {
+      return promise.starts_with("dereferenceable(") ||
+             promise.starts_with("align ");
+    });
+  });
+}
+
 // What whoever calls a claim owes: no caller is proven to keep it yet.
-void AddOwed(const Spec &spec, absl::optional_ref<const std::string> only,
-             Report &report) {
+void AddOwed(const Spec &spec, const Module &program,
+             absl::optional_ref<const std::string> only, Report &report) {
   for (const std::string &claim : spec.proved) {
     if (only.has_value() && claim != *only) continue;
+    // Compare() has proven it, so it is there.
+    if (TellsOfObjects(program.functions.find(claim)->second)) {
+      report.pairs.insert(absl::StrCat("given ", CxxName(claim)));
+    }
     auto found = spec.required.find(claim);
     if (found == spec.required.end()) continue;
     for (const std::string &predicate : found->second) {
@@ -274,7 +289,7 @@ absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
   RETURN_IF_ERROR(AreCalled(spec, real, options.of_a_cut));
   RETURN_IF_ERROR(FollowAll(real, spec));
   ASSIGN_OR_RETURN(Report report, Compare(real, proved, spec, solver, options));
-  AddOwed(spec, options.only, report);
+  AddOwed(spec, real, options.only, report);
   AddAssumptions(spec, report);
   return report;
 }

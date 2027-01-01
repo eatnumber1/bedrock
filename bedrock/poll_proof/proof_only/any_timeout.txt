@@ -13,6 +13,7 @@ requires AllowsOneNumber IsDuration
 true AllowsOneError
 requires AllowsOneError IsDuration
 requires AllowsOneError IsStatus
+requires AllowsOneError ErrorIsThere
 # The text of the error and what it is made of: only that it is internal is
 # known.
 trusted bedrock::RetCheckFailOp(...)
