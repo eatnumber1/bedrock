@@ -30,6 +30,7 @@
 #include "absl/strings/strip.h"
 #include "bedrock/status.h"
 #include "bedrock/whole_file.h"
+#include "checks/starlark.h"
 #include "checks/test_cases.h"
 #include "re2/re2.h"
 #include "tools/coverage/diff_coverage.h"
@@ -199,10 +200,80 @@ Names CasesOf(std::string_view code) {
   return names;
 }
 
+// A token of literals that follow each other, as one literal: where a formatter
+// breaks the line between them, or breaks one in two, says nothing of a body.
+std::string Joined(std::string_view token) {
+  static const absl::NoDestructor<RE2> kLiterals(
+      R"re((?:"(?:[^"\\\n]|\\.)*"\s*)+)re");
+  if (!RE2::FullMatch(token, *kLiterals)) return std::string(token);
+  static const absl::NoDestructor<RE2> kLiteral(R"re("((?:[^"\\\n]|\\.)*)")re");
+  std::string joined = "\"";
+  std::string_view part;
+  while (RE2::FindAndConsume(&token, *kLiteral, &part)) joined += part;
+  joined += '"';
+  return joined;
+}
+
+// Each case of `code` with all that must be equal for it to be the same case
+// elsewhere: its name, what sets it up and the words of its body.
+std::vector<std::vector<std::string>> BodiesOf(std::string_view code) {
+  std::vector<std::vector<std::string>> bodies;
+  for (const groundrules::TestCase &test : groundrules::ReadTestCases(code)) {
+    std::vector<std::string> &body = bodies.emplace_back();
+    body.push_back(absl::StrCat(test.suite, ".", test.name));
+    body.push_back(test.fixture);
+    for (const std::string &token : test.tokens) body.push_back(Joined(token));
+  }
+  return bodies;
+}
+
+using Bodies = absl::btree_map<std::string, std::vector<std::string>>;
+
+// The bodies of `code` by the name of the case.
+Bodies BodiesByName(std::string_view code) {
+  Bodies bodies;
+  for (std::vector<std::string> &body : BodiesOf(code)) {
+    std::string name = body.front();
+    bodies.emplace(std::move(name), std::move(body));
+  }
+  return bodies;
+}
+
+// A module that MODULE.bazel pins with git_override.
+struct Pin {
+  std::string module;
+  std::string commit;
+  std::string remote;
+};
+
+absl::StatusOr<std::vector<Pin>> PinsOf(std::string_view module_file) {
+  ASSIGN_OR_RETURN(groundrules::StarlarkNode root,
+                   groundrules::ParseStarlark(module_file));
+  std::vector<Pin> pins;
+  for (const groundrules::StarlarkNode *call :
+       groundrules::CallsOf(root, "git_override")) {
+    auto argument = [call](std::string_view name) {
+      const groundrules::StarlarkNode *value =
+          groundrules::KeywordArgument(*call, name);
+      return value == nullptr ? std::string() : value->text;
+    };
+    Pin pin = {.module = argument("module_name"),
+               .commit = argument("commit"),
+               .remote = argument("remote")};
+    // One that names a tag or a branch says nothing of what the base had.
+    if (!pin.commit.empty() && !pin.remote.empty()) {
+      pins.push_back(std::move(pin));
+    }
+  }
+  return pins;
+}
+
 // One case, and the unit test it is in.
 struct NewCase {
   std::string test;
   std::string file;
+  // As BodiesOf has it.
+  std::vector<std::string> body;
 };
 
 // A file of the checkout, and the mistakes to plant in it.
@@ -366,6 +437,7 @@ class Range {
       }
     }
     ASSIGN_OR_RETURN(std::vector<NewCase> cases, NewCases());
+    RETURN_IF_ERROR(DropMoved(cases));
     absl::btree_map<std::string, std::vector<std::string>> by_file;
     for (NewCase &each : cases) {
       by_file[each.file].push_back(std::move(each.test));
@@ -465,6 +537,7 @@ class Range {
     struct File {
       Names old;
       Names now;
+      Bodies bodies;
     };
     absl::btree_map<std::string, File> files;
     for (const std::string &path : changed_) {
@@ -480,6 +553,7 @@ class Range {
       if (!absl::IsNotFound(after.status())) {
         RETURN_IF_ERROR(after.status());
         file.now = CasesOf(*after);
+        file.bodies = BodiesByName(*after);
       }
       absl::c_set_difference(file.old, file.now,
                              std::inserter(gone, gone.end()));
@@ -503,10 +577,60 @@ class Range {
         continue;
       }
       for (const std::string &test : file.now) {
-        cases.push_back({.test = test, .file = path});
+        cases.push_back(
+            {.test = test, .file = path, .body = file.bodies[test]});
       }
     }
     return cases;
+  }
+
+  // The bodies of the cases of every test file of what `pin` names.
+  absl::StatusOr<absl::btree_set<std::vector<std::string>>> BodiesAt(
+      const Pin &pin) {
+    // The checkout need not have the commit.
+    RETURN_IF_ERROR(Ask({"git", "fetch", "-q", "--no-tags",
+                         "--no-write-fetch-head", pin.remote, pin.commit})
+                        .status());
+    ASSIGN_OR_RETURN(std::string files, Ask({"git", "ls-tree", "-r",
+                                             "--name-only", pin.commit}));
+    absl::btree_set<std::vector<std::string>> bodies;
+    for (const std::string &path : Lines(files)) {
+      if (!IsTestFile(path)) continue;
+      ASSIGN_OR_RETURN(
+          std::string code,
+          Ask({"git", "show", absl::StrCat(pin.commit, ":", path)}));
+      for (std::vector<std::string> &body : BodiesOf(code)) {
+        bodies.insert(std::move(body));
+      }
+    }
+    return bodies;
+  }
+
+  // Takes from `cases` those that a module has which the project pinned at the
+  // base, body for body: the project had them, so they only moved here.
+  absl::Status DropMoved(std::vector<NewCase> &cases) {
+    if (cases.empty()) return absl::OkStatus();
+    std::vector<std::string> show = {"git", "show",
+                                     absl::StrCat(base_, ":MODULE.bazel")};
+    ASSIGN_OR_RETURN(groundrules::CommandResult module_file,
+                     runner_->Run(show));
+    // A base without one pins nothing.
+    if (module_file.exit_code != 0) return absl::OkStatus();
+    ASSIGN_OR_RETURN(std::vector<Pin> pins, PinsOf(module_file.output));
+    for (const Pin &pin : pins) {
+      if (cases.empty()) break;
+      ASSIGN_OR_RETURN(auto bodies, BodiesAt(pin));
+      size_t before = cases.size();
+      std::erase_if(cases, [&](const NewCase &each) {
+        return bodies.contains(each.body);
+      });
+      if (cases.size() < before) {
+        say_(absl::StrCat(before - cases.size(),
+                          " cases taken for moved from module ", pin.module,
+                          " at ", pin.commit));
+      }
+    }
+    return absl::OkStatus();
   }
 
   // The files of code among `expression`.
