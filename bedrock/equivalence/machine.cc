@@ -871,6 +871,46 @@ absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
                          terms_.Constant(kAddress, variable->size)));
 }
 
+const Function *absl_nullable Runner::CalledBy(const Machine &machine,
+                                               const Event &event) const {
+  if (event.callee.empty()) return nullptr;
+  return program_.FindFunction(machine.version, event.callee);
+}
+
+std::optional<size_t> Runner::StandInOf(const Machine &machine,
+                                        const Event &event) const {
+  // What each is given at least.
+  static constexpr std::array<std::pair<std::string_view, size_t>, 5> kCalls = {
+      {{kAssume, 1},
+       {kAssert, 1},
+       {kAnyBytes, 2},
+       {kAnyByte, 0},
+       {kAnyNumber, 0}}};
+  if (absl::c_none_of(kCalls, [&](const auto &call) {
+        return event.callee == call.first &&
+               event.arguments.size() >= call.second;
+      })) {
+    return std::nullopt;
+  }
+  for (size_t i = machine.frames.size(); i-- > 0;) {
+    if (program_.spec().stand_ins.contains(machine.frames[i].function->name)) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+absl::Status Runner::OfStandIn(const Machine &machine, Path &path,
+                               const Event &event) {
+  std::span<const TermRef> given = event.arguments;
+  if (event.callee == kAssume || event.callee == kAssert) {
+    return AreSet(machine, path, "what a stand-in says", given.first(1));
+  }
+  if (event.callee != kAnyBytes) return absl::OkStatus();
+  RETURN_IF_ERROR(AreSet(machine, path, "what a stand-in writes", given));
+  return StaysInVariable(machine, path, "a write", given[0], given[1]);
+}
+
 absl::Status Runner::IsRead(const Machine &machine,
                             const std::string &callee) const {
   const auto &unread = program_.ModuleOf(machine.version).unread;
@@ -3157,10 +3197,11 @@ absl::Status Runner::Run(Machine machine, Path path, Next next) {
       }
       Event event = Call(machine, instruction);
       RETURN_IF_ERROR(CallsPointer(machine, path, event));
-      const Function *callee =
-          event.callee.empty()
-              ? nullptr
-              : program_.FindFunction(machine.version, event.callee);
+      const Function *callee = CalledBy(machine, event);
+      if (StandInOf(machine, event).has_value()) {
+        RETURN_IF_ERROR(OfStandIn(machine, path, event));
+        return next(std::move(machine), std::move(path), std::move(event));
+      }
       RETURN_IF_ERROR(IsRead(machine, event.callee));
       if (callee != nullptr && !callee->blocks.empty() &&
           (IsPredicate(machine) ||
