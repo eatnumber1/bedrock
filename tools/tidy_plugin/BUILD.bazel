@@ -14,6 +14,25 @@ cc_library(
     alwayslink = True,
 )
 
+cc_library(
+    name = "types_within",
+    srcs = ["types_within.cc"],
+    hdrs = ["types_within.h"],
+    copts = PLUGIN_COPTS,
+    deps = ["@llvm_release//:plugin_api"],
+)
+
+cc_library(
+    name = "ends_at_pause",
+    srcs = ["ends_at_pause.cc"],
+    copts = PLUGIN_COPTS,
+    deps = [
+        ":types_within",
+        "@llvm_release//:plugin_api",
+    ],
+    alwayslink = True,
+)
+
 # Its undefined symbols are those of the clang-tidy that loads it.
 cc_binary(
     name = "tidy_plugin.so",
@@ -22,7 +41,10 @@ cc_binary(
     features = ["-fully_static_link"],
     linkshared = True,
     visibility = ["//visibility:public"],
-    deps = [":checks"],
+    deps = [
+        ":checks",
+        ":ends_at_pause",
+    ],
 )
 
 cc_test(
@@ -52,6 +74,48 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@re2",
+    ],
+)
+
+cc_library(
+    name = "plugin_findings",
+    testonly = True,
+    srcs = ["testonly/plugin_findings.cc"],
+    hdrs = ["testonly/plugin_findings.h"],
+    deps = [
+        "//bedrock:ret_check",
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "ends_at_pause_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["ends_at_pause_test.cc"],
+    args = [
+        "--clang_tidy=$(rootpath @llvm_release//:bin/clang-tidy)",
+        "--plugin=$(rootpath :tidy_plugin.so)",
+    ],
+    data = [
+        ":tidy_plugin.so",
+        "@llvm_release//:bin/clang-tidy",
+        "@llvm_release//:clang-tidy",
+    ],
+    deps = [
+        ":plugin_findings",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
