@@ -147,4 +147,10 @@ program links. Write a `|` in a cell as `\|`.
 | `tools/tidy_plugin/unseen_lock_call.cc` | `while (!parents.empty() && parents[0]` | clang gives every expression that a matcher finds a declaration above it; the line refuses if it ever does not |
 | `tools/tidy_plugin/unseen_lock_call.cc` | `if (parents.empty()) return true;` | as the row above |
 | `tools/tidy_plugin/unstable_element.cc` | `switch (LibraryOf(*record)) {` | the switch names every Library, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
+| `groundrules/rule_parallel.cc` | `ASSIGN_OR_RETURN(` | pthread_create(3) fails only at the limit on threads |
 | `groundrules/rule_solver.cc` | `ASSIGN_OR_RETURN(` | a Z3 that does not run prints no answer, which AnswerOf() refuses; what fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
+| `groundrules/rule_report.cc` | `switch (verdict) {` | the switch names every Verdict, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
+| `groundrules/rule_logic_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
+| `groundrules/rule_logic_main.cc` | `ASSIGN_OR_RETURN(std::vector<absl::StatusOr<groundrules::ExampleResult>>` | logic.JudgeAll fails only if pthread_create(3) does, at the limit on threads |
+| `groundrules/rule_logic_main.cc` | `namespace {` | no code: the coverage record counts the lines after an ABSL_FLAG to a function that the macro makes, which never runs (the row above) |
+| `groundrules/rule_logic_main.cc` | `constexpr int kNoReport` | as the row above |

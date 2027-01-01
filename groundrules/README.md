@@ -75,6 +75,35 @@ The pinned files are then in
 `examples/rules` is a small project that does all this. It is a module of its
 own, so test it too: `cd examples/rules && bazel test //...`.
 
+## The rules as logic
+
+`//:agents_rules_test` compares two sentences at a time.
+`//groundrules:rule_logic_rules_test` translates all of bedrock's rules to logic
+and asks Z3 about them. It is a test of bedrock alone: a project that uses the
+rules does not run it. It fails for:
+
+- contradictions, also of three rules or more, where one duty sets off another;
+- conditions that hold only where another rule is broken;
+- permissions that nobody can use, and duties and bans that follow from others;
+- the lines of `docs/rules/examples.txt` of which the rules say something else
+  than the line does;
+- a question that Z3 does not decide, a scene with too many acts to ask about,
+  and a sentence that no question reads, but for three that are older than the
+  test.
+
+Correct a rule, or state the exception in the file of the rule. If the rules
+agree, correct the word list. `bazel build //:rules_logic` writes all of it as a
+report, `bazel-bin/rules_logic.txt`.
+
+It knows of the words only what the word lists say: `verb fix fixes : change`,
+`verb lack lacks : not have`, `state impossible : not possible`. A relation that
+is missing hides a contradiction or makes one up: two conditions that exclude
+each other look as if both could hold until the word list says that one is `not`
+the other. Of the order of acts it reads only that what is done before a thing
+is not done after it. It follows a chain of three duties, and no longer one. A
+contradiction that needs no condition hides others, so correct it and run the
+test again. [rule_logic.h](rule_logic.h) says how a rule is read.
+
 ## The checks of the files
 
 Each check refuses what breaks a rule. A project runs those of C and C++ with

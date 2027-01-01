@@ -2,6 +2,7 @@
 # The programs that check rule files and make a project's AGENTS.md of them.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//bedrock/proof:crux.bzl", "TARGETS", "Z3")
+load("//tools:remote_cpus.bzl", "remote_cpus")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
@@ -344,6 +345,405 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "rule_kinds",
+    srcs = ["rule_kinds.cc"],
+    hdrs = ["rule_kinds.h"],
+    deps = [
+        ":rule_language",
+        "//bedrock:not_held",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+        "@absl//absl/synchronization",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_test(
+    name = "rule_kinds_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_kinds_test.cc"],
+    deps = [
+        ":rule_kinds",
+        ":rule_language",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "rule_scene",
+    srcs = ["rule_scene.cc"],
+    hdrs = ["rule_scene.h"],
+    deps = [
+        ":rule_kinds",
+        ":rule_language",
+        ":rule_solver",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_test(
+    name = "rule_scene_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_scene_test.cc"],
+    deps = [
+        ":rule_kinds",
+        ":rule_language",
+        ":rule_scene",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "rule_form",
+    srcs = ["rule_form.cc"],
+    hdrs = ["rule_form.h"],
+    deps = [
+        ":rule_kinds",
+        ":rule_language",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "rule_form_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_form_test.cc"],
+    deps = [
+        ":rule_form",
+        ":rule_language",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "rule_expand",
+    srcs = ["rule_expand.cc"],
+    hdrs = ["rule_expand.h"],
+    deps = [
+        ":rule_form",
+        ":rule_kinds",
+        ":rule_language",
+        ":rule_scene",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_test(
+    name = "rule_expand_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_expand_test.cc"],
+    deps = [
+        ":rule_expand",
+        ":rule_language",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "rule_parallel",
+    srcs = ["rule_parallel.cc"],
+    hdrs = ["rule_parallel.h"],
+    deps = [
+        "//bedrock:thread",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "rule_logic",
+    srcs = ["rule_logic.cc"],
+    hdrs = ["rule_logic.h"],
+    deps = [
+        ":rule_examples",
+        ":rule_expand",
+        ":rule_form",
+        ":rule_kinds",
+        ":rule_language",
+        ":rule_parallel",
+        ":rule_scene",
+        ":rule_solver",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:optional_ref",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_test(
+    name = "rule_logic_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_logic_test.cc"],
+    data = [
+        Z3,
+        "@z3_prebuilt//:all",
+    ],
+    local_defines = ['Z3_PATH=\\"$(rootpath %s)\\"' % Z3],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":rule_examples",
+        ":rule_expand",
+        ":rule_language",
+        ":rule_logic",
+        ":rule_solver",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "rule_logic_rules_test",
+    # It asks Z3 thousands of questions, on 8 CPUs for most of a minute.
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["rule_logic_rules_test.cc"],
+    args = [
+        "$(rootpath //:docs/rules/words.txt)",
+        "$(rootpath //:docs/rules/own_words.txt)",
+        "$(rootpaths //:rules)",
+        "$(rootpaths //:own_rules)",
+    ],
+    data = [
+        Z3,
+        "//:docs/rules/examples.txt",
+        "//:docs/rules/own_words.txt",
+        "//:docs/rules/words.txt",
+        "//:own_rules",
+        "//:rules",
+        "@z3_prebuilt//:all",
+    ],
+    # chosen: well over what the test and that many Z3 processes take.
+    exec_properties = remote_cpus(8, 8000),
+    local_defines = ['Z3_PATH=\\"$(rootpath %s)\\"' % Z3],
+    # One for each of its tests.
+    shard_count = 4,
+    target_compatible_with = TARGETS,
+    deps = [
+        ":rule_examples",
+        ":rule_load",
+        ":rule_logic",
+        ":rule_solver",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_library(
+    name = "rule_examples",
+    srcs = ["rule_examples.cc"],
+    hdrs = ["rule_examples.h"],
+    deps = [
+        ":rule_check_lib",
+        ":rule_language",
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "rule_examples_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_examples_test.cc"],
+    deps = [
+        ":rule_examples",
+        ":rule_language",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "rule_report",
+    srcs = ["rule_report.cc"],
+    hdrs = ["rule_report.h"],
+    deps = [
+        ":rule_examples",
+        ":rule_logic",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "rule_report_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_report_test.cc"],
+    deps = [
+        ":rule_examples",
+        ":rule_logic",
+        ":rule_report",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "rule_load",
+    srcs = ["rule_load.cc"],
+    hdrs = ["rule_load.h"],
+    deps = [
+        ":rule_check_lib",
+        ":rule_file",
+        ":rule_language",
+        ":rule_logic",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_binary(
+    name = "rule_logic_report",
+    srcs = ["rule_logic_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":rule_examples",
+        ":rule_language",
+        ":rule_load",
+        ":rule_logic",
+        ":rule_report",
+        ":rule_solver",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "rule_load_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_load_test.cc"],
+    deps = [
+        ":rule_load",
+        ":rule_logic",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "rule_logic_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_logic_main_test.cc"],
+    data = [
+        Z3,
+        ":fake_z3",
+        ":rule_logic_report",
+        "@z3_prebuilt//:all",
+    ],
+    local_defines = [
+        'FAKE_Z3_PATH=\\"$(rootpath :fake_z3)\\"',
+        'Z3_PATH=\\"$(rootpath %s)\\"' % Z3,
+    ],
+    target_compatible_with = TARGETS,
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
