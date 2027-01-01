@@ -101,6 +101,11 @@ TEST(PlantedProbeTest, OneThatWorksForLongMayNotFillTheKernelsMemory) {
   ASSERT_THAT(threads, ::absl_testing::IsOk());
   EXPECT_EQ(WEXITSTATUS(threads->wait_status), 1);
   EXPECT_THAT(threads->output, ::testing::HasSubstr("pthread_create("));
+  // A test with many threads of no size of its own is not to wait for ones
+  // that it cannot have.
+  EXPECT_THAT(threads->output,
+              ::testing::HasSubstr("[       OK ] ThreadsProbeTest."
+                                   "StartsAsManyThreadsAsATestOfAPool"));
 }
 
 TEST(PlantedProbeTest, AProgramThatItStartsMayWorkForASecond) {
@@ -108,6 +113,15 @@ TEST(PlantedProbeTest, AProgramThatItStartsMayWorkForASecond) {
       RunProbe({"planted_starting_probe", "busy_probe"}, NoMistake());
   ASSERT_THAT(run, ::absl_testing::IsOk());
   EXPECT_EQ(run->wait_status, 0);
+  // Nor is it held to the limit of memory, as it may be a large one of others,
+  // such as qemu: one that has mistakes limits itself.
+  for (std::string starts :
+       {"planted_forking_probe", "planted_spawning_probe"}) {
+    absl::StatusOr<ProgramRun> large =
+        RunProbe({starts, "large_probe"}, NoMistake());
+    ASSERT_THAT(large, ::absl_testing::IsOk()) << starts;
+    EXPECT_EQ(large->wait_status, 0) << starts;
+  }
 }
 
 }  // namespace

@@ -3656,6 +3656,7 @@ cc_library(
     deps = [
         ":environment",
         ":environment_of_this_process",
+        "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "@absl//absl/container:btree",
         "@absl//absl/status",

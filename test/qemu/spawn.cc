@@ -2,6 +2,7 @@
 #include "test/qemu/spawn.h"
 
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -19,6 +20,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
@@ -97,6 +99,26 @@ std::vector<syscalls::SpawnAction> Actions(const SpawnOptions &options,
   return actions;
 }
 
+// Starts the child with all the data that this program may have: own_mistakes
+// holds one with planted mistakes to little, and what it starts, such as
+// qemu, may be large. posix_spawn runs no fork handler that would give the
+// child more. `lowered` says what failed once there is a child.
+absl::StatusOr<pid_t> SpawnWithWholeData(
+    std::string_view path, const std::vector<syscalls::SpawnAction> &actions,
+    std::span<const std::string> argv, const std::vector<std::string> &env,
+    absl::Status &lowered) {
+  absl::StatusOr<struct rlimit> data = syscalls::getrlimit(RLIMIT_DATA);
+  if (!data.ok()) return data.status();
+  struct rlimit whole = *data;
+  whole.rlim_cur = whole.rlim_max;
+  absl::Status raised = syscalls::setrlimit(RLIMIT_DATA, whole);
+  if (!raised.ok()) return raised;
+  absl::StatusOr<pid_t> spawned =
+      syscalls::posix_spawn(path, actions, argv, env);
+  lowered = syscalls::setrlimit(RLIMIT_DATA, *data);
+  return spawned;
+}
+
 }  // namespace
 
 absl::StatusOr<SpawnResult> Spawn(std::string_view path,
@@ -110,8 +132,9 @@ absl::StatusOr<SpawnResult> Spawn(std::string_view path,
   if (capture && pipe2(pipe_fds, O_CLOEXEC) != 0) {
     return ErrnoStatus("pipe2", errno);
   }
-  absl::StatusOr<pid_t> spawned = syscalls::posix_spawn(
-      path, Actions(options, pipe_fds[1]), argv_text, *env_text);
+  absl::Status lowered = absl::OkStatus();
+  absl::StatusOr<pid_t> spawned = SpawnWithWholeData(
+      path, Actions(options, pipe_fds[1]), argv_text, *env_text, lowered);
   if (capture) close(pipe_fds[1]);
   if (!spawned.ok()) {
     if (capture) close(pipe_fds[0]);
@@ -119,7 +142,7 @@ absl::StatusOr<SpawnResult> Spawn(std::string_view path,
   }
   pid_t pid = *spawned;
   SpawnResult result;
-  absl::Status read_status = absl::OkStatus();
+  absl::Status read_status = std::move(lowered);
   if (capture) {
     absl::StatusOr<std::string> output = ReadAndClose(pipe_fds[0]);
     if (output.ok()) {
