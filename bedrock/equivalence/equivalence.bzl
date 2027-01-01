@@ -163,11 +163,14 @@ def _proof(
         programs,
         spec,
         only = None,
+        until = None,
         judge = "same",
         names = [],
         data = [],
         promises = []):
     options = ["--only=" + only] if only else []
+    if until:
+        options.append("--until=" + until)
     if len(programs) == 1:
         program, spec = _over_promises(name, programs[0], spec, promises)
 
@@ -331,13 +334,16 @@ def property_canary_test(name, program, spec, claim, check):
     `claim` is a wrong one, or `program` has a mistake. The solver must have a
     case in which the claim fails by `check`, a part of the line that the report
     has of that: that the solver came to a limit does not pass, nor that the
-    prover does not follow something, or that something else fails.
+    prover does not follow something, or that something else fails. But
+    something may fail on other ways, or before on the same one: what is
+    undefined there is left out, so the case is one without it.
     """
     _proof(
         name,
         [program],
         spec,
         only = claim,
+        until = check,
         judge = "disproved",
         names = [claim, check],
     )
@@ -383,6 +389,7 @@ def property_plants(
             [":" + run + "_text.ll"],
             spec,
             only = claim,
+            until = plant.check,
             judge = "disproved",
             names = [claim, plant.check],
             promises = promises,
