@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What crux-llvm has proven, as a file that others can rest on."""
 
+load(":crux.bzl", "CruxOutputInfo")
+
 CruxRunInfo = provider(
     doc = "A run of crux-llvm that proves something.",
     fields = {
@@ -20,7 +22,7 @@ CruxProvenInfo = provider(
 def _crux_proof_impl(ctx):
     return [CruxRunInfo(
         mode = ctx.attr.mode,
-        output = ctx.file.output,
+        output = ctx.attr.run[CruxOutputInfo].file,
         over = ctx.attr.over,
         proves = ctx.attr.proves,
     )]
@@ -30,9 +32,9 @@ crux_proof = rule(
     implementation = _crux_proof_impl,
     attrs = {
         "mode": attr.string(mandatory = True, values = ["merged", "valid"]),
-        "output": attr.label(mandatory = True, allow_single_file = [".txt"]),
         "over": attr.string(mandatory = True),
         "proves": attr.string(mandatory = True),
+        "run": attr.label(mandatory = True, providers = [CruxOutputInfo]),
     },
 )
 
