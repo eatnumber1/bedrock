@@ -624,6 +624,12 @@ program with the changed code builds: that would be built again. Before the
 program refuses a case, it tries what did not fit in one build too, in up to
 three more.
 
+A case is not new if a module that the project pins with `git_override` at the
+base of the range has a case of the same suite, name, set-up and body, whatever
+the line breaks: the project had it, and it only moved here. The program fetches
+the pinned commit itself, and says how many cases it took for moved and from
+where. A changed body is a new case.
+
 A new case goes without a verdict only for what the tree says of it: its file
 has lost as many cases, which are likely the old ones renamed or merged; no unit
 test has the file, or the test uses no code directly; the test does not run on

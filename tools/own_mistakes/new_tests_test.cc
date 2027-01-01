@@ -987,6 +987,89 @@ TEST_F(FindUnprovenTest, ACaseWhoseNameIsStillElsewhereIsNew) {
   EXPECT_EQ(unproven[0].test, "S.New");
 }
 
+// A MODULE.bazel that pins module m at `m`, beside one that it names by a tag,
+// one without a remote, and one more that is pinned too.
+std::string ModuleFile(std::string_view m) {
+  return absl::StrCat(
+      "module(name = \"p\")\n"
+      "git_override(module_name = \"t\", tag = \"v1\", "
+      "remote = \"https://host/t.git\")\n"
+      "git_override(module_name = \"r\", commit = \"bcd\")\n"
+      "git_override(module_name = \"m\", commit = \"",
+      m,
+      "\", remote = \"https://host/m.git\")\n"
+      "git_override(module_name = \"n\", commit = \"cde\", "
+      "remote = \"https://host/n.git\")\n");
+}
+
+// The base pins module m at abc, whose x/y_test.cc is `text`, and the head has
+// the same pins.
+class MovedCaseTest : public FindUnprovenTest {
+ protected:
+  void Pin(std::string_view text) {
+    Answer("git show f00d:MODULE.bazel", {.output = ModuleFile("abc")});
+    Answer("git show HEAD:MODULE.bazel", {.output = ModuleFile("abc")});
+    Answer("git fetch", {});
+    Answer("git ls-tree -r --name-only abc",
+           {.output = "x/y.cc\nx/y_test.cc\n"});
+    Answer("git ls-tree -r --name-only cde", {});
+    Answer("git show abc:x/y_test.cc", {.output = std::string(text)});
+  }
+
+  absl::StatusOr<std::vector<std::string>> Judged() {
+    ASSIGN_OR_RETURN(std::vector<Unproven> unproven, Find());
+    std::vector<std::string> tests;
+    tests.reserve(unproven.size());
+    for (const Unproven &each : unproven) tests.push_back(each.test);
+    return tests;
+  }
+};
+
+// The line break of a formatter, in a literal too, changes no case.
+TEST_F(MovedCaseTest, ACaseThatAPinnedModuleHasIsNotNew) {
+  Write("a/b_test.cc",
+        "TEST(S, Old) { Old(); }\nTEST(S, Moved) { Moved(); }\n"
+        "TEST(S, New) { New(\"one two\"); }\n");
+  Pin("// Moved from here.\n"
+      "TEST(S, New) {\n  New(\"one \"\n      \"two\");\n}\n");
+  EXPECT_THAT(Judged(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_,
+              Contains("1 cases taken for moved from module m at abc"));
+  EXPECT_THAT(tools_.commands,
+              Contains(HasSubstr("git fetch -q --no-tags "
+                                 "--no-write-fetch-head https://host/m.git "
+                                 "abc")));
+  // Nothing else is left to look for, and nothing to build.
+  EXPECT_THAT(tools_.commands, Not(Contains(HasSubstr("host/n.git"))));
+  EXPECT_THAT(tools_.commands,
+              Not(Contains(testing::StartsWith("bazel "))));
+}
+
+TEST_F(MovedCaseTest, TheSameNameWithAnotherBodyOrSetUpIsJudged) {
+  Pin("TEST(S, New) { Newer(); }\nTEST_F(S, New) { New(); }\n");
+  EXPECT_THAT(Judged(), ::absl_testing::IsOkAndHolds(ElementsAre("S.New")));
+}
+
+// What the head pins is not what the project had.
+TEST_F(MovedCaseTest, ACaseThatOnlyTheNewPinHasIsJudged) {
+  Pin("TEST(S, Other) {}\n");
+  Write("MODULE.bazel", ModuleFile("def"));
+  Answer("git show HEAD:MODULE.bazel", {.output = ModuleFile("def")});
+  Answer("git ls-tree -r --name-only def", {.output = "x/y_test.cc\n"});
+  Answer("git show def:x/y_test.cc", {.output = "TEST(S, New) { New(); }\n"});
+  EXPECT_THAT(Judged(), ::absl_testing::IsOkAndHolds(ElementsAre("S.New")));
+}
+
+TEST_F(MovedCaseTest, APinThatCannotBeReadIsAnError) {
+  Pin("TEST(S, New) { New(); }\n");
+  ExpectEachFailureIsTheResult();
+  Answer("git fetch", {.exit_code = kGitFailed, .output = "no such host"});
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
+                               HasSubstr("no such host")));
+  Answer(":MODULE.bazel", {.output = "git_override(\n"});
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
 TEST_F(FindUnprovenTest, EveryCaseOfAFileWithoutABaseIsNew) {
   Answer("git show f00d:a/b_test.cc", {.exit_code = kGitFailed});
   ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
