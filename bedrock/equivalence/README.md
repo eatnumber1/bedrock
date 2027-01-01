@@ -76,8 +76,9 @@ holds largest so_far for.cond
   an address is `bedrock_has_object(place, size)` in its predicate
   ([object.h](object.h)). A use within those bytes is proven then, and no
   `memory` pair. A call outside may end each object, so after it none is known
-  to be there. Ask for objects after an `&&` of their own, or in a predicate of
-  their own: the other questions are asked without them.
+  to be there, unless it is of a function with a `frees_none` line. Ask for
+  objects after an `&&` of their own, or in a predicate of their own: the other
+  questions are asked without them.
 - A function that this program can't read is a failure if the proof comes to a
   call of it. With `field` lines it is one, too, if the program gives its
   address away, or that of a function that comes to it, and then calls something
@@ -99,10 +100,16 @@ holds largest so_far for.cond
   what a function returns says that `n` is not 0 after its call.
 - After a `trusted` call, the memory may hold the addresses that `F` was given,
   so a pointer that is read there may be one of them. `keeps_none F` says that
-  it leaves none, which is `assumed` too. So is `changes_only F P ...`: that `F`
-  changes no more than the variables whose addresses it is given as its
-  parameters `P`. Without a `P` it changes nothing. Where such an address is not
-  proven to be in one variable, all of the memory may have changed.
+  it leaves none, which is `assumed` too. So is `frees_none F`: that it ends no
+  object. What was there still is then, and so is what LLVM's `allocsize` says
+  that `F` gives, unless it is null (a pair of the kind `allocsize`). So is
+  `changes_only F P ...`: that `F` changes no more than the variables whose
+  addresses it is given as its parameters `P`. Without a `P` it changes nothing.
+  Where such an address is not proven to be in one variable, all of the memory
+  may have changed.
+- What is said of a function that can be read is a debt and no trust: a proof of
+  it has to come. `owed F` makes each such line of the report `owed` instead of
+  `assumed`, and its pairs begin with `owed`.
 - What a `trusted` function has to be given is a `requires` line, and is proven.
 - `stand_in G` is of a function `G` of the program that is there in place of
   another, `F`. `G` may call what crux has for a program of its own
@@ -224,7 +231,9 @@ its C++ name:
 | `atomic` | an atomic operation is a plain one |
 | `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing |
 | `other` | anything else, such as of a number of floating point |
-| `trusted`, `keeps_none`, `changes_only`, `stand_in` | the line of the specification about it |
+| `trusted`, `keeps_none`, `frees_none`, `changes_only`, `stand_in` | the line of the specification about it |
+| `allocsize` | that the function, which has a `frees_none` line, gives null or an object of the size that it is declared to give |
+| `owed` and one of these kinds | the same, of a function with an `owed` line: its source is there, so it is to be proven |
 | `field` | the limits of a `field` line, of a member and not a function |
 | `given` | of a claim: that who calls it gives what the types of its parameters say, such as a reference to a whole object |
 | `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
@@ -336,6 +345,8 @@ Other names in a comparison are looked up in the old program first.
 | `trusted F [PREDICATE ...]` | Only for a `property_test`: `F` is not followed into, and the predicates hold after each call of it. No `field` may be beside it, since it may write one |
 | `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it. A call that is proven to be on no way is none |
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
+| `frees_none F` | Only of a `trusted F`: it ends no object, so what is known to be there still is after it. It is an error in a program that names std::set_new_handler: `new` calls such a handler when there is no memory left, and that may free any. That the whole program sets none is for a `banned_symbols_test` with the list `NO_NEW_HANDLER` |
+| `owed F` | Only of a `trusted F`: what is said of it is not accepted, and only stands until it is proven |
 | `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
 | `stand_in G [of F]` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert. With `of`, the contract of `F` is proven: only `contracts_main` may write that, and it is an error in a file of an author |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |

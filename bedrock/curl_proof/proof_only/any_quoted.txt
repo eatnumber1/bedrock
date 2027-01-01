@@ -20,6 +20,11 @@ keeps_none _ZNR4absl12lts_2026081713StatusBuilderlsIA27_cEERS1_RKT_
 trusted _Znwm GivesABlock
 changes_only _Znwm
 keeps_none _Znwm
+# But for a handler of std::set_new_handler, which no program of ours sets
+# (NO_NEW_HANDLER of tools/banned_symbols).
+frees_none _Znwm
+# Its source is there, in libc++abi and glibc, so a proof has to come.
+owed _Znwm
 trusted _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC2B9nqn230108EPKcmRKS4_
 changes_only _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC2B9nqn230108EPKcmRKS4_ 0
 keeps_none _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC2B9nqn230108EPKcmRKS4_

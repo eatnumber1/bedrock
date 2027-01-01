@@ -105,6 +105,9 @@ absl::Status Run(std::span<const std::string> arguments) {
   for (const std::string &assumption : report.assumptions) {
     absl::StrAppend(&out, "assumed: ", assumption, "\n");
   }
+  for (const std::string &owed : report.owed) {
+    absl::StrAppend(&out, "owed: ", owed, "\n");
+  }
   for (const std::string &pair : report.pairs) {
     absl::StrAppend(&out, "pair: ", pair, "\n");
   }

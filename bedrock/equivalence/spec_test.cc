@@ -299,5 +299,26 @@ INSTANTIATE_TEST_SUITE_P(
         "changes_only f 0\nchanges_only f 1", "changes_only f p",
         "trusted f\nfield struct.a 1", "stand_in f\nfield struct.a 1"));
 
+TEST(SpecTest, AFunctionThatFreesNoneOrIsOwedHasNoParameters) {
+  for (std::string_view line : {"frees_none f p", "owed f p"}) {
+    EXPECT_FALSE(ParseSpec(line).ok()) << line;
+  }
+}
+
+// A handler that `new` calls may free anything.
+TEST(SpecTest, NothingFreesNoneWhereNewHasAHandler) {
+  constexpr std::string_view kFreesNone = "trusted _Znwm\nfrees_none _Znwm";
+  constexpr std::string_view kSetsIt =
+      "declare ptr @_Znwm(i64)\n"
+      "declare ptr @_ZSt15set_new_handlerPFvvE(ptr)\n";
+  EXPECT_TRUE(ParseSpec("trusted _Znwm", kSetsIt).ok());
+  ASSERT_OK_AND_ASSIGN(Spec of_new,
+                       ParseSpec(kFreesNone, "declare ptr @_Znwm(i64)\n"));
+  EXPECT_THAT(of_new.frees_none, ElementsAre("_Znwm"));
+  absl::StatusOr<Spec> spec = ParseSpec(kFreesNone, kSetsIt);
+  EXPECT_THAT(spec.status().ToString(),
+              HasSubstr("calls std::set_new_handler"));
+}
+
 }  // namespace
 }  // namespace bedrock

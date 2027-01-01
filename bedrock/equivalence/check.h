@@ -30,6 +30,8 @@ struct FunctionReport {
   absl::btree_set<std::string> granted = {};
   // The same, as what and the innermost function there.
   absl::btree_set<std::pair<std::string, std::string>> granted_in = {};
+  // The functions that are taken to give what LLVM's `allocsize` says.
+  absl::btree_set<std::string> sized = {};
 };
 
 struct Report {
@@ -38,6 +40,8 @@ struct Report {
   std::vector<std::string> differences = {};
   // What the proof takes for granted, of these programs.
   std::vector<std::string> assumptions = {};
+  // The same, of functions with an `owed` line: a proof of it has to come.
+  std::vector<std::string> owed = {};
   // Of a property: what is left to prove, as pairs `KIND FUNCTION`, or for a
   // member `field TYPE member N`. What says what the proof proves, such as a
   // `requires` of its claim, is none.

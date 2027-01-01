@@ -364,8 +364,17 @@ bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
     spec.stand_ins[name] = rest.empty() ? "" : rest[1];
     return true;
   }
-  if (kind != "keeps_none" || !rest.empty()) return false;
-  spec.keeps_none.insert(name);
+  if (!rest.empty()) return false;
+  if (kind == "keeps_none") {
+    spec.keeps_none.insert(name);
+    return true;
+  }
+  if (kind == "frees_none") {
+    spec.frees_none.insert(name);
+    return true;
+  }
+  if (kind != "owed") return false;
+  spec.owed.insert(name);
   return true;
 }
 
@@ -481,6 +490,13 @@ absl::StatusOr<Spec> ReadSpec(std::string_view text,
            << "a `stand_in` may write any bytes, so it can't be beside a "
               "`field`";
   }
+  // The handler is called when there is no memory left, to free some.
+  if (!spec.frees_none.empty() && program.has_value() &&
+      absl::StrContains(*program, "@_ZSt15set_new_handlerPFvvE")) {
+    return InvalidArgumentErrorBuilder()
+           << "a `frees_none` in a program that calls std::set_new_handler: "
+              "what `new` calls then may free anything";
+  }
   return spec;
 }
 
@@ -534,6 +550,8 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
       {"ends", !spec.ending.empty()},
       {"trusted", !spec.trusted.empty()},
       {"keeps_none", !spec.keeps_none.empty()},
+      {"frees_none", !spec.frees_none.empty()},
+      {"owed", !spec.owed.empty()},
       {"changes_only", !spec.changes_only.empty()},
       {"stand_in", !spec.stand_ins.empty()}};
   for (auto [kind, is_there] : kinds) {
