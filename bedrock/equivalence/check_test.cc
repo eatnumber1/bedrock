@@ -6,6 +6,11 @@
 // No proof was tried, for the reasons in equivalence_test.cc.
 #include "bedrock/equivalence/check.h"
 
+// include-cleaner looks for pthread_attr_t here, not in <pthread.h>.
+#include <bits/pthreadtypes.h>
+#include <pthread.h>
+
+#include <cstddef>
 #include <deque>
 #include <optional>
 #include <string>
@@ -1705,6 +1710,53 @@ TEST(CheckTest, ALoopMayBeInAnotherDepthOfCalls) {
   ASSERT_OK_AND_ASSIGN(
       report, CompareTexts(Both(kLoops, own), Both(kLoops, only), kSpec));
   EXPECT_THAT(FailuresOf(report), Not(IsEmpty()));
+}
+
+// A loop in a predicate whose end the predicate's argument decides.
+constexpr std::string_view kPredicateThatCounts = R"(
+define i32 @counts(i32 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %next, %loop ]
+  %next = add i32 %i, 1
+  %more = icmp ult i32 %next, %n
+  br i1 %more, label %loop, label %out
+out:
+  ret i32 1
+}
+define i32 @f(i32 %n) {
+entry:
+  ret i32 %n
+}
+)";
+
+// Each turn of such a loop is one more way that waits. The runner called itself
+// for each, up to the million blocks of a predicate, for which no stack does,
+// and what is known on the ways that wait takes more memory than there is. A
+// function gives up after 1000 blocks, and the 1 MiB that own_mistakes gives a
+// planted thread did not hold so many calls either. This program ended with
+// SIGSEGV in both.
+TEST(CheckTest, ALoopThatIsNotCountedFillsNeitherStackNorMemory) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      CompareTexts(kPredicateThatCounts, kPredicateThatCounts,
+                   "entry f\nrequires f counts"));
+  EXPECT_THAT(FailuresOf(report),
+              Contains(HasSubstr("too many choices on one way")));
+
+  pthread_attr_t usual = {};
+  ASSERT_EQ(pthread_getattr_default_np(&usual), 0);
+  pthread_attr_t small = usual;
+  ASSERT_EQ(pthread_attr_setstacksize(&small, std::size_t{1} << 20), 0);
+  ASSERT_EQ(pthread_setattr_default_np(&small), 0);
+  absl::StatusOr<Report> unshared = CompareTexts(
+      Changed(kLoops, "@loops", "@f"),
+      "define i32 @f(i32 %n) {\nentry:\n  ret i32 %n\n}\n", "entry f");
+  ASSERT_EQ(pthread_setattr_default_np(&usual), 0);
+  ASSERT_TRUE(unshared.ok()) << unshared.status();
+  EXPECT_THAT(FailuresOf(*unshared),
+              Contains(HasSubstr("a loop that the versions do not share")));
 }
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
