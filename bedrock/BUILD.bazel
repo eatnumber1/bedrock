@@ -502,7 +502,10 @@ cc_library(
     name = "span_of",
     hdrs = ["span_of.h"],
     visibility = ["//visibility:public"],
-    deps = ["@absl//absl/base:nullability"],
+    deps = [
+        ":guarantee",
+        "@absl//absl/base:nullability",
+    ],
 )
 
 cc_library(
@@ -1762,6 +1765,7 @@ guarantees_here(
         "clock_reading": ["//bedrock/value_proof:failed"],
         "curl_quote": ["//bedrock/curl_proof:quote"],
         "dirents": ["//bedrock/value_proof:mode_of_dirent_type"],
+        "span_of": ["//bedrock/value_proof:blob_of"],
         "termination_signals": ["//bedrock/value_proof:ignored_by_default"],
     },
     replaced = {

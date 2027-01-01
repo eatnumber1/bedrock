@@ -111,6 +111,9 @@ std::string_view OwnErrorOf(std::string_view what) {
   if (what == "no-body") {
     return "[Crux]     No implementation or override found for pointer";
   }
+  if (what == "address") {
+    return "[Crux]   Undefined comparison between pointer and integer";
+  }
   // In a function of namespace testing (IsStopInGtest).
   if (what == "gtest") return kStop;
   return "";

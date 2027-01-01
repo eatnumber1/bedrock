@@ -16,6 +16,7 @@
 #include <type_traits>
 
 #include "absl/base/nullability.h"
+#include "bedrock/guarantee.h"
 
 namespace bedrock {
 
@@ -39,6 +40,17 @@ std::span<T> SpanOf(T *absl_nullable data, size_t size) {
 inline std::span<const uint8_t> BlobOf(std::string_view text) {
   return SpanOf(reinterpret_cast<const uint8_t *>(text.data()), text.size());
 }
+
+template <>
+struct Guarantee<&BlobOf> {
+  // Nothing, as it reads none of them. It is there because crux, which proves
+  // a guarantee of an answer alone, can't prove that of an address.
+  static bool Requires(std::string_view) { return true; }
+  static bool Allows(std::string_view text, std::span<const uint8_t> answer) {
+    return answer.data() == reinterpret_cast<const uint8_t *>(text.data()) &&
+           answer.size() == text.size();
+  }
+};
 
 // What a T read from the first sizeof(T) bytes of `bytes` is. The bytes may
 // sit anywhere (a record in a buffer is not aligned for T); T is a plain

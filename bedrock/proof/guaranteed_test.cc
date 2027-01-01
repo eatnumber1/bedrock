@@ -208,6 +208,8 @@ TEST(GuaranteedTest, AnAnswerMayHaveAnyBytes) {
     return std::bit_cast<std::array<char, sizeof(T)>>(answer);
   };
   EXPECT_THAT(bytes_of(AnyOf<Pair>::Make("answer")), Each(kAnyByte));
+  EXPECT_THAT(bytes_of(AnyOf<std::span<const char>>::Make("answer")),
+              Each(kAnyByte));
 }
 
 TEST(GuaranteedTest, AClaimIsFalseWhereAnotherByteHasChanged) {

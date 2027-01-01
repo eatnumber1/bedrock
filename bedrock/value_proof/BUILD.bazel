@@ -19,6 +19,11 @@ _CLAIMS = [
 # By the name of its source: the library of the function, its symbol, and the
 # mistakes in it that the guarantee does not find.
 _OF = {
+    "blob_of": (
+        "//bedrock:span_of",
+        "_ZN7bedrock6BlobOfENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE",
+        [],
+    ),
     "failed": (
         "//bedrock:clock_reading",
         "_ZN7bedrock12ClockReading6FailedEi",

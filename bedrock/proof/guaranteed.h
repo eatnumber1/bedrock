@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <type_traits>
 
@@ -94,6 +95,21 @@ struct AnyOf<T> {
     return std::apply(
         [](const auto &...word) { return (... && IsSetNumber(word)); },
         std::bit_cast<std::array<Word, sizeof(T) / sizeof(Word)>>(value));
+  }
+};
+
+// A view of any place. Only for bedrock/equivalence: crux has no address that
+// is any, so each of its proofs that comes to one fails (guarantee_example).
+template <typename T>
+struct AnyOf<std::span<T>> {
+  static std::span<T> Make(const void *absl_nonnull /*name*/) {
+    std::array<std::byte, sizeof(std::span<T>)> bytes = {};
+    CrucibleHavocMemory(bytes.data(), bytes.size());
+    return std::bit_cast<std::span<T>>(bytes);
+  }
+  static bool CanMake(std::span<T>) { return true; }
+  static bool IsSet(std::span<T> value) {
+    return IsSetNumber(value.data()) && IsSetNumber(value.size());
   }
 };
 

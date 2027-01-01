@@ -146,3 +146,4 @@ program links. Write a `|` in a cell as `\|`.
 | `groundrules/rule_logic_main.cc` | `constexpr int kNoReport` | as the row above |
 
 | `bedrock/proof/guaranteed.h` | `return (... && IsSetNumber(word)); },` | IsSetNumber is always true: what it is for is the prover, which refuses a value that nothing set |
+| `bedrock/proof/guaranteed.h` | `return IsSetNumber(value.data()) && IsSetNumber(value.size());` | IsSetNumber is always true: what it is for is the prover, which refuses a value that nothing set |
