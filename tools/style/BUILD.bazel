@@ -206,6 +206,39 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "plugin_facts",
+    srcs = ["plugin_facts.cc"],
+    hdrs = ["plugin_facts.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+# Makes the LIBRARY_functions.txt of //tools:style_checks.bzl.
+cc_binary(
+    name = "library_functions",
+    srcs = ["library_functions_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":plugin_facts",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # Makes //tools/style_matchers:tidy_config.
 cc_binary(
     name = "tidy_config_maker",
@@ -286,6 +319,30 @@ cc_test(
         ":canned_diagnostics",
         ":function_listing",
         ":tidy_output",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "library_functions_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["library_functions_main_test.cc"],
+    args = [
+        "--library_functions=$(rootpath :library_functions)",
+    ],
+    data = [":library_functions"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:case_name",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
