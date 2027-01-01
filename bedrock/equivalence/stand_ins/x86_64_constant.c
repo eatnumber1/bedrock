@@ -8,6 +8,8 @@ void bedrock_constant_set_bit(unsigned long *words);
 void bedrock_constant_clear_bit(unsigned long *words);
 void bedrock_constant_set_bit_alone(unsigned long *words);
 void bedrock_constant_clear_bit_alone(unsigned long *words);
+unsigned char bedrock_constant_test_and_set_bit(unsigned long *words);
+unsigned char bedrock_constant_test_and_clear_bit(unsigned long *words);
 
 unsigned char bedrock_constant_test_bit(const unsigned long *words) {
   unsigned char is_set;
@@ -28,4 +30,20 @@ void bedrock_constant_set_bit_alone(unsigned long *words) {
 }
 void bedrock_constant_clear_bit_alone(unsigned long *words) {
   __asm__ volatile(" btrq  %1,%0" : : "m"(*words), "Ir"(0L) : "memory");
+}
+unsigned char bedrock_constant_test_and_set_bit(unsigned long *words) {
+  unsigned char was_set;
+  __asm__ volatile("lock  btsq  %2, %0"
+                   : "=m"(*words), "=@ccc"(was_set)
+                   : "Ir"(0L), "m"(*words)
+                   : "memory");
+  return was_set;
+}
+unsigned char bedrock_constant_test_and_clear_bit(unsigned long *words) {
+  unsigned char was_set;
+  __asm__ volatile("lock  btrq  %2, %0"
+                   : "=m"(*words), "=@ccc"(was_set)
+                   : "Ir"(0L), "m"(*words)
+                   : "memory");
+  return was_set;
 }

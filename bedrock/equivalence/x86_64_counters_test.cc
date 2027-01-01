@@ -33,6 +33,17 @@ void bedrock_stand_in_add_long(int64_t *absl_nonnull value, int64_t number,
 uint8_t bedrock_stand_in_subtract_long_to_0(int64_t *absl_nonnull value,
                                             int64_t number,
                                             const int64_t *absl_nonnull same);
+int32_t bedrock_stand_in_fetch_add(int32_t *absl_nonnull value, int32_t number,
+                                   const int32_t *absl_nonnull same);
+int64_t bedrock_stand_in_fetch_add_long(int64_t *absl_nonnull value,
+                                        int64_t number,
+                                        const int64_t *absl_nonnull same);
+void *absl_nullable bedrock_stand_in_exchange(
+    void *absl_nullable *absl_nonnull value, void *absl_nullable now,
+    void *absl_nullable const *absl_nonnull same);
+void *absl_nullable bedrock_stand_in_compare_exchange(
+    uint64_t *absl_nonnull value, void *absl_nullable now,
+    void *absl_nullable expected, const uint64_t *absl_nonnull same);
 }
 
 namespace bedrock {
@@ -84,6 +95,17 @@ void CheckTellsOf0(std::span<const uint8_t> code, uint64_t second,
   auto is_0 = static_cast<uint8_t>(both.ran.rax);
   EXPECT_TRUE(is_0 == both.told);
   SOMETIMES(is_0 == 1);
+}
+
+// The same of one that adds, and gives back the number that was there.
+template <typename Number, typename StandIn>
+void CheckFetches(std::span<const uint8_t> code, StandIn stand_in) {
+  uint64_t second = Any64("second");
+  Both<Number> both =
+      CheckChanges<Number>(code, second, [=](Number *absl_nonnull value) {
+        return stand_in(value, static_cast<Number>(second));
+      });
+  EXPECT_TRUE(static_cast<Number>(both.ran.rax) == both.told);
 }
 
 // Any number that is a byte of an instruction, with its sign.
@@ -191,6 +213,44 @@ PROOF(X8664CountersTest, SubtractsALongTo0) {
           return bedrock_stand_in_subtract_long_to_0(value, number, value);
         });
       });
+}
+
+PROOF(X8664CountersTest, FetchesAndAdds) {
+  CheckFetches<int32_t>(
+      kFetchAdd, [](int32_t *absl_nonnull value, int32_t number) {
+        return bedrock_stand_in_fetch_add(value, number, value);
+      });
+}
+
+PROOF(X8664CountersTest, FetchesAndAddsALong) {
+  CheckFetches<int64_t>(
+      kFetchAddLong, [](int64_t *absl_nonnull value, int64_t number) {
+        return bedrock_stand_in_fetch_add_long(value, number, value);
+      });
+}
+
+PROOF(X8664CountersTest, Exchanges) {
+  uint64_t now = Any64("second");
+  Ran ran = RunText(kExchange, /*offset=*/0, now);
+  auto *by_c = std::bit_cast<void *>(ran.before);
+  void *old =
+      bedrock_stand_in_exchange(&by_c, std::bit_cast<void *>(now), &by_c);
+  EXPECT_TRUE(ran.after == std::bit_cast<uint64_t>(by_c));
+  EXPECT_TRUE(ran.rax == std::bit_cast<uint64_t>(old));
+  SOMETIMES(ran.after != ran.before);
+}
+
+PROOF(X8664CountersTest, ComparesAndExchanges) {
+  uint64_t now = Any64("second");
+  Ran ran = RunText(kCompareExchange, /*offset=*/0, now);
+  uint64_t by_c = ran.before;
+  void *old = bedrock_stand_in_compare_exchange(
+      &by_c, std::bit_cast<void *>(now), std::bit_cast<void *>(ran.third),
+      &by_c);
+  EXPECT_TRUE(ran.after == by_c);
+  EXPECT_TRUE(ran.rax == std::bit_cast<uint64_t>(old));
+  SOMETIMES(ran.after != ran.before);
+  SOMETIMES(ran.rax != ran.third);
 }
 
 }  // namespace
