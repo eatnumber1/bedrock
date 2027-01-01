@@ -403,10 +403,9 @@ absl::Status UnknownLine(std::string_view kind) {
 }
 
 absl::Status ParseRight(const std::string &name, Words rest, Spec &spec) {
-  if (rest.size() == 1 && rest[0] == "must") {
-    return UnimplementedErrorBuilder() << "`must` is not built yet";
-  }
-  if (!rest.empty()) return UnknownLine("right");
+  bool must = rest.size() == 1 && rest[0] == "must";
+  if (!rest.empty() && !must) return UnknownLine("right");
+  if (must) spec.must_use.insert(name);
   if (spec.rights.insert(name).second) return absl::OkStatus();
   return InvalidArgumentErrorBuilder() << "two lines `right " << name << "`";
 }

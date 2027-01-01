@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "bedrock/equivalence/rights.h"
 
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "bedrock/equivalence/term.h"
 
 namespace bedrock {
@@ -29,14 +33,19 @@ TermRef Rights::Has(Terms &terms, TermRef address) const {
   return has;
 }
 
-void Rights::Give(TermRef address, TermRef is_had) {
+void Rights::Give(TermRef address, TermRef is_had, std::string by) {
   changes_.emplace_back(address, is_had);
-  given_.insert(address);
+  given_.emplace_back(address, std::move(by));
+}
+
+void Rights::Keep(TermRef address, std::string by) {
+  given_.emplace_back(address, std::move(by));
 }
 
 void Rights::Take(Terms &terms, TermRef address) {
   changes_.emplace_back(address, terms.Bool(false));
-  given_.erase(address);
+  std::erase_if(given_,
+                [&](const auto &given) { return given.first == address; });
 }
 
 }  // namespace bedrock
