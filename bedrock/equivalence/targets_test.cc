@@ -339,7 +339,13 @@ entry:
 })"},
         Program{.body = "  %p = call ptr @signal(ptr null)",
                 .targets = "f: a by signature outside",
-                .more = "declare ptr @signal(ptr)"}));
+                .more = "declare ptr @signal(ptr)"},
+        // The number beside it is from no place of an address.
+        Program{.body = R"(  %pair = alloca { ptr, i32 }
+  store ptr @b, ptr %pair
+  %both = load { ptr, i32 }, ptr %pair
+  %p = extractvalue { ptr, i32 } %both, 0)",
+                .targets = "f: b"}));
 
 struct Granted {
   std::string_view body;
@@ -462,6 +468,25 @@ entry:
                 .more = R"(@v = internal global ptr @b
 @other = alias ptr, ptr @v)",
                 .call = "call void %p(ptr null, i32 0)"},
+        // The number beside an address is no cell, and has none.
+        Granted{.body = R"(  %pair = alloca { ptr, i32 }
+  %both = call { ptr, i32 } @signal()
+  store { ptr, i32 } %both, ptr %pair)",
+                .assumed = "",
+                .more = "declare { ptr, i32 } @signal()"},
+        Granted{.body = R"(  %pair = alloca { i32, ptr }
+  %both = call { i32, ptr } @signal()
+  store { i32, ptr } %both, ptr %pair)",
+                .assumed = "",
+                .more = "declare { i32, ptr } @signal()"},
+        Granted{.body = R"(  %both = call [2 x ptr] @signal()
+  store [2 x ptr] %both, ptr %o)",
+                .assumed = "address f",
+                .more = "declare [2 x ptr] @signal()"},
+        Granted{.body = R"(  %both = call { i32, ptr } @signal()
+  store { i32, ptr } %both, ptr %o)",
+                .assumed = "address f",
+                .more = "declare { i32, ptr } @signal()"},
         // A copy goes there. What has no address of a function may.
         Granted{
             .body = "  call void @llvm.memcpy.p0.p0.i64(ptr %o, ptr %struct, "
