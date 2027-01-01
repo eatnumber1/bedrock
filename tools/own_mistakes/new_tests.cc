@@ -301,6 +301,11 @@ struct Runs {
   absl::btree_set<std::pair<std::string, int>> lost;
   // The runs of tests that did not come to their end, with their numbers.
   absl::btree_set<std::pair<std::string, int>> stopped;
+  // Those of them that a guard of the clock stopped, and the case that each was
+  // in.
+  absl::btree_map<std::pair<std::string, int>, std::string> hung;
+  // By the test, its cases that ran.
+  absl::btree_map<std::string, Names> cases_of;
   // What Bazel says of the failure, of those lost runs that it names.
   absl::btree_map<std::pair<std::string, int>, std::string> failures;
   // The same, by the test, of one that crashed with no mistake on.
@@ -312,7 +317,20 @@ struct Batch {
   Names users;
   // Of each run but the last. 0 is of a mistake that is left out.
   std::vector<int> mistakes;
+  // The cases to run, as gtest takes them. Empty: all.
+  std::string filter = {};
 };
+
+// The filter of gtest for the case `test`, also as an instance of it or of its
+// suite: AddCaseResults gives them one name.
+std::string FilterOf(std::string_view test) {
+  std::pair<std::string_view, std::string_view> name =
+      absl::StrSplit(test, '.');
+  return absl::StrReplaceAll(
+      "SUITE.CASE:SUITE.CASE/*:*/SUITE.CASE:*/SUITE.CASE/*:SUITE/*.CASE:"
+      "*/SUITE/*.CASE",
+      {{"SUITE", name.first}, {"CASE", name.second}});
+}
 
 // What `bazel test` ends with: all pass, one does not build, one fails, there
 // is none (src/main/protobuf/failure_details.proto of Bazel).
@@ -1663,9 +1681,8 @@ class Range {
     return GuardOf(kRoom * longest, kMoreRunSeconds);
   }
 
-  std::vector<std::string> CommandOf(const Names &users,
-                                     const std::vector<int> &mistakes,
-                                     Kind kind) const {
+  std::vector<std::string> CommandOf(const Batch &batch, Kind kind) const {
+    const auto &[users, mistakes, filter] = batch;
     std::vector<std::string> command =
         Bazel({"test", "--noshow_progress", "--keep_going",
                "--test_output=summary", "--test_summary=none",
@@ -1694,6 +1711,9 @@ class Range {
       } else {
         command.push_back(absl::StrCat("--test_env=PLANTED_NUMBERS=", numbers));
       }
+    }
+    if (!filter.empty()) {
+      command.push_back(absl::StrCat("--test_filter=", filter));
     }
     command.emplace_back("--");
     command.insert(command.end(), users.begin(), users.end());
@@ -1740,25 +1760,25 @@ class Range {
 
   // The runs without a log are in the result, and the cases are not yet.
   absl::StatusOr<Runs> RunCommands(const Names &users,
-                                   const std::vector<int> &mistakes,
-                                   Kind kind) {
+                                   const std::vector<int> &mistakes, Kind kind,
+                                   const std::string &filter) {
     // Apart, as one command has one limit for all its tests.
     std::array<Names, 2> parts;
+    std::vector<Batch> open;
     for (const std::string &user : users) {
       parts[guests_.contains(user) ? 1 : 0].insert(user);
     }
-    std::vector<Batch> open;
     for (Names &part : parts) {
       if (part.empty()) continue;
-      open.push_back({.users = std::move(part), .mistakes = mistakes});
+      open.push_back(
+          {.users = std::move(part), .mistakes = mistakes, .filter = filter});
     }
     Runs all;
     while (!open.empty()) {
       Batch batch = std::move(open.back());
       open.pop_back();
-      ASSIGN_OR_RETURN(
-          groundrules::CommandResult result,
-          runner_->Run(CommandOf(batch.users, batch.mistakes, kind)));
+      ASSIGN_OR_RETURN(groundrules::CommandResult result,
+                       runner_->Run(CommandOf(batch, kind)));
       ASSIGN_OR_RETURN(Runs of_batch, LostRuns(result));
       all.lost.insert(of_batch.lost.begin(), of_batch.lost.end());
       if (!EndedWell(result)) RunTheRest(of_batch, std::move(batch), all, open);
@@ -1797,9 +1817,9 @@ class Range {
   }
 
   absl::StatusOr<Runs> Run(const Names &users, const std::vector<int> &mistakes,
-                           Kind kind) {
+                           Kind kind, const std::string &filter = {}) {
     int runs = LastRun(mistakes);
-    ASSIGN_OR_RETURN(Runs all, RunCommands(users, mistakes, kind));
+    ASSIGN_OR_RETURN(Runs all, RunCommands(users, mistakes, kind, filter));
     ASSIGN_OR_RETURN(std::string logs, Ask(Bazel({"info", "--noshow_progress",
                                                   "--ui_event_filters=-info",
                                                   "bazel-testlogs"})));
@@ -1837,11 +1857,17 @@ class Range {
     if (is_guarded || (kind == Kind::kTests && !CameToItsEnd(*log))) {
       all.stopped.emplace(user, run);
     }
-    std::string ended_in = AddCaseResults(*log, all.results[run]);
+    CaseResults cases;
+    std::string ended_in = AddCaseResults(*log, cases);
+    for (const auto &[name, result] : cases) {
+      all.results[run][name].failed |= result.failed;
+      all.cases_of[user].insert(name);
+    }
     if (is_guarded) {
       // It says nothing of the case that it stopped.
       all.results[run].erase(ended_in);
       is_guarded_ = true;
+      all.hung.emplace(std::pair(user, run), std::move(ended_in));
     }
     return absl::OkStatus();
   }
@@ -1906,24 +1932,109 @@ class Range {
                << "a Catches line names a mistake in " << mistake.file
                << ", which " << trial.target << " does not test";
       }
+      Names also_with;
+      if (mistake.hangs) {
+        ASSIGN_OR_RETURN(bool passes, PassesAlone(trial.target, mistake.test));
+        if (!passes) {
+          say_(absl::StrCat("a hang of ", mistake.test, " would be no catch, ",
+                            "as it does not pass alone, in both runs, without ",
+                            "a mistake"));
+          continue;
+        }
+        ASSIGN_OR_RETURN(also_with, ThoseWith(mistake.test, trial.others));
+      }
       std::string path = InTree(mistake.file);
       ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
       ASSIGN_OR_RETURN(std::string with, WithNamedMistake(text, mistake));
       RETURN_IF_ERROR(WriteStringToFile(path, with));
-      absl::Status tried = TryPlanted(trial, mistake, *each);
+      absl::Status tried = TryPlanted(trial, mistake, also_with, *each);
       tried.Update(WriteStringToFile(path, text));
       RETURN_IF_ERROR(tried);
     }
     return absl::OkStatus();
   }
 
-  absl::Status TryPlanted(const Trial &trial, const NamedMistake &mistake,
-                          Pending &pending) {
-    const std::string &test = pending.found.test;
+  // Two runs of nothing but the case `test` of `targets`, with what the files
+  // have now.
+  absl::StatusOr<Runs> RunAlone(const Names &targets, const std::string &test) {
+    // A guard that stops it here hides no catch of another.
+    bool was_guarded = is_guarded_;
+    absl::StatusOr<Runs> runs = Run(targets, {}, Kind::kTests, FilterOf(test));
+    is_guarded_ = was_guarded;
+    return runs;
+  }
+
+  // Whether `test` comes to its end and passes, alone and in both runs.
+  absl::StatusOr<bool> PassesAlone(const std::string &target,
+                                   const std::string &test) {
+    ASSIGN_OR_RETURN(Runs runs, RunAlone({target}, test));
+    return absl::c_all_of(std::array{1, 2}, [&](int run) {
+      auto found = runs.results[run].find(test);
+      return !runs.lost.contains({target, run}) &&
+             !runs.stopped.contains({target, run}) &&
+             found != runs.results[run].end() && !found->second.failed;
+    });
+  }
+
+  // Whether a guard of the clock stops `test`, alone and in both runs.
+  absl::StatusOr<bool> HangsAlone(const std::string &target,
+                                  const std::string &test) {
+    ASSIGN_OR_RETURN(Runs runs, RunAlone({target}, test));
+    return absl::c_all_of(std::array{1, 2}, [&](int run) {
+      auto found = runs.hung.find({target, run});
+      return found != runs.hung.end() && found->second == test;
+    });
+  }
+
+  // Those of `targets` that have the case `test`, or that left no log which
+  // would say so, with no mistake planted.
+  absl::StatusOr<Names> ThoseWith(const std::string &test,
+                                  const Names &targets) {
+    ASSIGN_OR_RETURN(Runs runs, RunAlone(targets, test));
+    Names with;
+    for (const std::string &target : targets) {
+      if (runs.cases_of[target].contains(test) ||
+          runs.lost.contains({target, 1}) || runs.lost.contains({target, 2})) {
+        with.insert(target);
+      }
+    }
+    return with;
+  }
+
+  // Runs all tests of `trial` with the mistake that is planted now. Not the
+  // case of `mistake` if that hangs, as it would hide those after it, in any
+  // test that has it.
+  absl::StatusOr<Runs> RunWithNamed(const Trial &trial,
+                                    const NamedMistake &mistake) {
     Names users = trial.others;
     users.insert(trial.target);
+    std::string filter;
+    if (mistake.hangs) filter = absl::StrCat("-", FilterOf(mistake.test));
+    return Run(users, {}, Kind::kTests, filter);
+  }
+
+  // `also_with` are the other tests that have its case, if that hangs.
+  absl::Status TryPlanted(const Trial &trial, const NamedMistake &mistake,
+                          const Names &also_with, Pending &pending) {
+    const std::string &test = pending.found.test;
+    if (mistake.hangs) {
+      ASSIGN_OR_RETURN(bool hangs, HangsAlone(trial.target, test));
+      if (!hangs) {
+        say_(absl::StrCat(test, " does not hang, alone and in both runs, with ",
+                          "the mistake that its Catches line names in ",
+                          mistake.file));
+        return absl::OkStatus();
+      }
+      say_(absl::StrCat("caught by a hang: the mistake that the Catches line ",
+                        "of ", test, " names in ", mistake.file));
+      if (!also_with.empty()) {
+        say_(absl::StrCat("with that mistake, ", test, " is left out of these ",
+                          "too, which have it or left no log: ",
+                          absl::StrJoin(also_with, ", ")));
+      }
+    }
     // Both have the mistake.
-    ASSIGN_OR_RETURN(Runs runs, Run(users, {}, Kind::kTests));
+    ASSIGN_OR_RETURN(Runs runs, RunWithNamed(trial, mistake));
     CaseResults cases = std::move(runs.results[1]);
     cases.merge(runs.results[2]);
     if (runs.lost.contains({trial.target, 1}) &&
@@ -1933,7 +2044,7 @@ class Range {
              << " names left no log of " << trial.target;
     }
     auto own = cases.find(test);
-    if (own == cases.end() || !own->second.failed) {
+    if (!mistake.hangs && (own == cases.end() || !own->second.failed)) {
       say_(absl::StrCat(test, " does not fail with the mistake that its ",
                         "Catches line names in ", mistake.file));
       return absl::OkStatus();
@@ -1950,6 +2061,14 @@ class Range {
       cases.merge(of_proofs.results[1]);
     }
     pending.unseen = false;
+    if (!pending.others && !runs.hung.empty()) {
+      // LeaveWhatFails would not know of a case that a hang hides.
+      return FailedPreconditionErrorBuilder()
+             << "could not say, as a hang guard stopped "
+             << runs.hung.begin()->first.first
+             << " with the mistake that the Catches line of " << test
+             << " names, which it may catch too";
+    }
     LeaveWhatFails(cases, pending);
     return absl::OkStatus();
   }

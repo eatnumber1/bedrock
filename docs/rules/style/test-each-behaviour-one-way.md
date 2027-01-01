@@ -95,7 +95,9 @@ if the mistake is of a kind that the program could make by itself, add the kind
 to `tools/own_mistakes/switched_mistakes.h` of bedrock, with that mistake as its
 test, and name it as KIND. Any other project names bedrock's pull request too.
 If the mistake is too special to be a kind, KIND is `none: ` and the reason. The
-program refuses a line without it.
+program refuses a line without it. If the test can only hang with the mistake,
+as it waits for what then never comes, write `; hangs` before `; kind: `: a hang
+that no line names is no catch.
 
 A test of a kernel fact has no mistake of ours to name. Its line names the
 function of the kernel that the case pins, [cited](kernel-citation-form.md) with
