@@ -27,6 +27,7 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/check.cc` | `is not compared` | Reach has every name that a function calls, so all are reached; the line is there for when it does not |
 | `bedrock/equivalence/ir.cc` | `switch (type->kind) {` | the switch names every Type::Kind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/lent.cc` | `operator==(const Source &a, const Source &b) = default;` | clang writes the function, and counts no edge for a member that differs: `LentTest` compares sources of another kind and of another parameter, and left it at 0 |
+| `bedrock/equivalence/property.cc` | `switch (line.kind) {` | the switch names every RightLine::Kind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/stores.cc` | `switch (instruction.code) {` | the switch names every Code, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/term.cc` | `switch (term->op) {` | the switch names every Op, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/term.cc` | `case Op::kConstant:` | in NumbersIn, whose callers know of a constant themselves; -Wswitch wants it named |
