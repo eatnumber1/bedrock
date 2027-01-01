@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -56,8 +57,9 @@ class FailingSolver : public Solver {
 };
 
 absl::StatusOr<Report> ProveText(std::string_view program,
-                                 std::string_view spec_text) {
-  ASSIGN_OR_RETURN(Spec spec, ParseSpec(spec_text));
+                                 std::string_view spec_text,
+                                 SpecWriter writer = SpecWriter::kAuthor) {
+  ASSIGN_OR_RETURN(Spec spec, ParseSpec(spec_text, std::nullopt, writer));
   Solver solver(Z3_PATH);
   return Prove(program, spec, solver, {});
 }
@@ -2632,6 +2634,7 @@ struct Paired {
   std::string_view program;
   std::vector<std::string_view> pairs;
   std::string_view more = {};  // of the specification
+  SpecWriter writer = SpecWriter::kAuthor;
 };
 
 // What the caller of `f` has to keep: that eight bytes at its parameter are of
@@ -2650,7 +2653,7 @@ TEST_P(PairedTest, IsOfItsKindAndFunction) {
                              "  %is = call i1 @bedrock_has_object(ptr %p, i64 "
                              "8)\n  ret i1 %is\n}\n",
                              GetParam().program),
-                absl::StrCat("true f\n", GetParam().more)));
+                absl::StrCat("true f\n", GetParam().more), GetParam().writer));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   EXPECT_THAT(report.pairs, ElementsAreArray(GetParam().pairs));
 }
@@ -3186,6 +3189,13 @@ INSTANTIATE_TEST_SUITE_P(
                "  call void @g()\n  ret i1 true\n}\n",
                {"stand_in g"},
                "stand_in g"},
+        Paired{"ProvenStandIn",
+               "define void @g() {\nentry:\n  ret void\n}\n"
+               "define i1 @f() {\nentry:\n"
+               "  call void @g()\n  ret i1 true\n}\n",
+               {"rests_on h"},
+               "stand_in g of h",
+               SpecWriter::kPromises},
         Paired{"LimitsOfAMember",
                "%struct.s = type { i32 }\n"
                "define i1 @f(ptr %p) {\nentry:\n  ret i1 true\n}\n",

@@ -2,6 +2,7 @@
 //
 // Writes what a proof comes to (cut.h):
 //   cut_main PROGRAM.ll SPEC OUT.ll OUT.txt [CLAIM]
+// With `--over_promises` first, promises_main wrote SPEC.
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -14,13 +15,19 @@
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/equivalence/cut.h"
+#include "bedrock/equivalence/spec.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/files.h"
 
 namespace {
 
-absl::Status Run(const std::vector<std::string> &arguments) {
+absl::Status Run(std::span<const std::string> arguments) {
+  auto writer = bedrock::SpecWriter::kAuthor;
+  if (!arguments.empty() && arguments[0] == "--over_promises") {
+    writer = bedrock::SpecWriter::kPromises;
+    arguments = arguments.subspan(1);
+  }
   // source: the line above that says how to call it.
   constexpr size_t kProgram = 0;
   // source: the same line.
@@ -41,7 +48,8 @@ absl::Status Run(const std::vector<std::string> &arguments) {
                    bedrock::ReadFileToString(arguments[kSpec]));
   std::optional<std::string_view> claim;
   if (arguments.size() > kCount) claim = arguments[kCount];
-  ASSIGN_OR_RETURN(bedrock::Cut cut, bedrock::CutOf(program, spec, claim));
+  ASSIGN_OR_RETURN(bedrock::Cut cut,
+                   bedrock::CutOf(program, spec, claim, writer));
   RETURN_IF_ERROR(
       bedrock::WriteStringToFile(arguments[kOutProgram], cut.program));
   return bedrock::WriteStringToFile(arguments[kOutSpec], cut.spec);
@@ -52,7 +60,8 @@ absl::Status Run(const std::vector<std::string> &arguments) {
 int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   std::span<char *absl_nonnull> given =
       bedrock::SpanOf(argv, static_cast<size_t>(argc)).subspan(1);
-  absl::Status status = Run({given.begin(), given.end()});
+  std::vector<std::string> arguments(given.begin(), given.end());
+  absl::Status status = Run(arguments);
   if (status.ok()) return 0;
   absl::FPrintF(stderr, "cut: %s\n", status.ToString());
   return 1;

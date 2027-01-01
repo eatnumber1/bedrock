@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
+#include "bedrock/equivalence/spec.h"
 
 namespace bedrock {
 
@@ -25,7 +26,8 @@ struct Cut {
 // error, and so is a `trusted` line that no claim comes to, which the proof of
 // a cut can't tell.
 absl::StatusOr<Cut> CutOf(std::string_view program, std::string_view spec,
-                          std::optional<std::string_view> claim);
+                          std::optional<std::string_view> claim,
+                          SpecWriter writer = SpecWriter::kAuthor);
 
 }  // namespace bedrock
 
