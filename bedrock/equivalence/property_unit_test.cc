@@ -2593,6 +2593,107 @@ INSTANTIATE_TEST_SUITE_P(All, NoAnswerTest,
                            return std::string(param.param.name);
                          });
 
+// h has an address that is called as the member is, `unique`.
+constexpr std::string_view kNames = R"(
+define void @g() {
+entry:
+  what
+}
+define i1 @small(i64 %unique) {
+entry:
+  %is = icmp ult i64 %unique, 5
+  ret i1 %is
+}
+define i1 @returned(i64 %retval) {
+entry:
+  %is = icmp ult i64 %retval, 5
+  ret i1 %is
+}
+define i64 @h(ptr %p) {
+entry:
+  %retval = alloca i64
+  %unique = getelementptr i8, ptr %p, i64 8
+  %n = ptrtoint ptr %unique to i64
+  call void @g()
+  ret i64 %n
+}
+define i64 @has(i64 %unique, ptr %p) {
+entry:
+  %n = call i64 @h(ptr %p)
+  ret i64 %n
+}
+define i64 @holds_one(ptr %p) {
+entry:
+  %unique = alloca i64
+  %n = load i64, ptr %p
+  store i64 %n, ptr %unique
+  call void @g()
+  ret i64 %n
+}
+define i1 @f(ptr %p) {
+entry:
+  %n = call i64 @h(ptr %p)
+  ret i1 true
+}
+define i1 @of_result(ptr %p) {
+entry:
+  %unique = call i64 @h(ptr %p)
+  ret i1 true
+}
+define i64 @has_another(i64 %unique) {
+entry:
+  %unique.addr = alloca i64
+  %unique1 = alloca i64
+  %unique_one = alloca i64
+  store i64 %unique, ptr %unique.addr
+  call void @g()
+  ret i64 1
+}
+define i1 @of_either(i64 %n) {
+entry:
+  %one = call i64 @has_another(i64 %n)
+  ret i1 true
+}
+define i1 @of_two(i64 %unique, ptr %p) {
+entry:
+  %n = call i64 @has(i64 %unique, ptr %p)
+  ret i1 true
+}
+define i1 @of_parameter(i64 %unique, ptr %p) {
+entry:
+  %n = call i64 @h(ptr %p)
+  %is = icmp ult i64 %unique, 5
+  ret i1 %is
+}
+define i1 @of_address(i64 %unique, ptr %p) {
+entry:
+  %n = call i64 @h(ptr %p)
+  %is = icmp ult i64 %n, 5
+  ret i1 %is
+}
+define i1 @of_variable(i64 %unique, ptr %p) {
+entry:
+  %n = call i64 @holds_one(ptr %p)
+  %is = icmp ult i64 %n, 5
+  ret i1 %is
+}
+)";
+
+TEST(PropertyTest, APredicateIsOfAVariableAndNotOfARegisterOfItsName) {
+  auto failures_of = [](std::string_view claim) -> absl::StatusOr<std::string> {
+    ASSIGN_OR_RETURN(
+        Report report,
+        ProveText(kNames, absl::StrCat("true ", claim, "\ntrusted g small\n",
+                                       "changes_only g")));
+    return FailuresOf(report);
+  };
+  EXPECT_THAT(failures_of("of_parameter"), IsOkAndHolds(Not(HasSubstr(":"))));
+  EXPECT_THAT(failures_of("of_address"),
+              IsOkAndHolds(HasSubstr("the results differ")));
+  // What the function itself has is nearer than what its caller has.
+  EXPECT_THAT(failures_of("of_variable"), IsOkAndHolds(Not(HasSubstr(":"))));
+}
+
 struct Wrong {
   std::string_view spec;
   std::string_view why;
@@ -2641,6 +2742,22 @@ INSTANTIATE_TEST_SUITE_P(
               "  ret i1 true\n}\n"
               "define i1 @f() {\nentry:\n  %n = call i64 @odd()\n"
               "  ret i1 true\n}\n"},
+        Wrong{"true f\ntrusted g small",
+              "no unique for small at f/entry#1 > h/entry: it is no variable "
+              "of the source in h",
+              kNames},
+        Wrong{"true of_two\ntrusted g small",
+              "more than one unique for small at of_two/entry#1 > has/entry#1 "
+              "> h/entry: in has, of_two",
+              kNames},
+        Wrong{"true of_either\ntrusted g small",
+              "unique for small at of_either/entry#1 > has_another/entry may "
+              "be each of unique.addr and unique1 in has_another",
+              kNames},
+        Wrong{"true of_result\ntrusted g small",
+              "no unique for small at of_result/entry#1 > h/entry", kNames},
+        Wrong{"true f\ntrusted g returned",
+              "no retval for returned at f/entry#1 > h/entry", kNames},
         Wrong{"true f\ntrusted odd is_one", "is_one takes other than what odd",
               kTrusts},
         Wrong{"true f\ntrusted odd missing", "no predicate missing", kTrusts},
