@@ -12,6 +12,7 @@ cc_library(
     srcs = ["proof_only/any_lines.cc"],
     deps = [
         "//bedrock:log_buffer",
+        "//bedrock/equivalence:object",
         "@absl//absl/base:nullability",
     ],
 )
