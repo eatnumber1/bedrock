@@ -29,7 +29,9 @@ struct Quoted {
 std::optional<size_t> QuoteForCurl(std::string_view text, std::span<char> out) {
   Quoted quoted{.out = out};
   quoted.Add('"');
-  for (char c : text) {
+  // `text` is what is left of it, which is all that the proof needs to know.
+  for (; !text.empty(); text.remove_prefix(1)) {
+    char c = text.front();
     if (c == '\0') return std::nullopt;
     char letter = c;
     switch (c) {
