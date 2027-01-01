@@ -21,7 +21,8 @@ callers in its own file too. It may still use there what it learned of the real
 body, such as a constant that it returns: list none that returns a plain value
 and not, as a StatusOr is, through memory, unless it is in line in a header: of
 one that the linker may replace, LLVM learns nothing. The output groups `roots`
-and `all` are the two, for replaced_names below.
+and `all` are the two, for replaced_names below; `objects` are the files that
+are linked, each on its own.
 
 The objects of the sources `left_out`, by their names without an ending, are not
 in the module: those of assembly, which has no bitcode. What they define is then
@@ -145,9 +146,9 @@ def _bitcode_impl(ctx):
     ]
     overrides = own_objects(ctx.attr.overrides)
     out = ctx.actions.declare_file(ctx.label.name + ".bc")
-    parts = {}
+    parts = {"objects": depset(objects + overrides)}
     if ctx.attr.only_needed:
-        parts = link_only_needed(
+        parts |= link_only_needed(
             ctx,
             roots = objects_of(ctx.attr.dep[0], ctx.attr.dep[0].label) +
                     overrides,

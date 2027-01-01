@@ -20,6 +20,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
+#include "bedrock/equivalence/twins.h"
 
 namespace bedrock {
 
@@ -201,6 +202,8 @@ struct Module {
   absl::btree_set<std::string> weak = {};
   // What is needed and not known, and why, if that is no error.
   absl::btree_map<std::string, std::string> unread = {};
+  Twins twins = {};
+  bool names_may_be_lost = false;  // other twins than these
 };
 
 // With only what the functions `entries` may come to, and what runs before

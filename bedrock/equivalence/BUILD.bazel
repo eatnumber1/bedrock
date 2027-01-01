@@ -9,6 +9,8 @@ load(":equivalence.bzl", "equivalence_test", "mutants_test", "program_text", "pr
 
 package(default_testonly = True)
 
+LLVM_DIS = "@llvm_release//:bin/llvm-dis"
+
 cc_library(
     name = "term",
     srcs = ["term.cc"],
@@ -28,10 +30,42 @@ cc_library(
 )
 
 cc_library(
+    name = "twins",
+    srcs = ["twins.cc"],
+    hdrs = ["twins.h"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "text_main",
+    srcs = ["text_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":twins",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_library(
     name = "ir",
     srcs = ["ir.cc"],
     hdrs = ["ir.h"],
     deps = [
+        ":twins",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:core_headers",
@@ -93,6 +127,7 @@ cc_library(
     deps = [
         ":ir",
         ":spec",
+        ":twins",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:core_headers",
@@ -112,6 +147,7 @@ cc_library(
     hdrs = ["cut.h"],
     deps = [
         ":spec",
+        ":twins",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
@@ -241,6 +277,7 @@ cc_test(
         ":property",
         ":solver",
         ":spec",
+        ":twins",
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -374,6 +411,37 @@ program_text(
 program_text(
     name = "now",
     dep = ":samples_now",
+)
+
+cc_library(
+    name = "twins_lib",
+    srcs = [
+        "samples/twin_kept.c",
+        "samples/twin_lost.c",
+    ],
+    tags = NOT_BUILT_NATIVELY,
+)
+
+program_text(
+    name = "twins_program",
+    dep = ":twins_lib",
+)
+
+cc_test(
+    name = "twins_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["twins_test.cc"],
+    data = [":twins_program.ll"],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":twins",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 cc_library(
@@ -586,14 +654,21 @@ cc_test(
         ":equivalence_main",
         ":mutants_main",
         ":report_main",
+        ":text_main",
+        ":twins_program_bc",
+        LLVM_DIS,
+        "@llvm_release//:llvm-dis",
         Z3,
         "@z3_prebuilt//:all",
     ],
     local_defines = [
         'COMPARE_PATH=\\"$(rootpath :equivalence_main)\\"',
         'CUT_PATH=\\"$(rootpath :cut_main)\\"',
+        'DIS_PATH=\\"$(rootpath %s)\\"' % LLVM_DIS,
+        'LINKED_PATH=\\"$(rootpath :twins_program_bc)\\"',
         'MUTANTS_PATH=\\"$(rootpath :mutants_main)\\"',
         'REPORT_PATH=\\"$(rootpath :report_main)\\"',
+        'TEXT_PATH=\\"$(rootpath :text_main)\\"',
         'Z3_PATH=\\"$(rootpath %s)\\"' % Z3,
     ],
     target_compatible_with = TARGETS,
