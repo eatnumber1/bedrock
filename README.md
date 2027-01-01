@@ -683,10 +683,10 @@ statement or a turn of a loop that is left out, a number that is one more, an
 empty string (`switched_mistakes.h` has the kinds). It does not think of every
 mistake, so it also refuses tests that are no duplicates: on 13 changes of
 2026-12, it refused 35 of 184 new cases. The line `Catches:` of a commit's
-message names such a mistake, in any C++ or `.bzl` file that the test uses and
-that is no test, and in code for tests only where the program plants. The line
-also says which kind was added to the program for it, or why it is of no kind,
-so that the program refuses fewer good tests with time.
+message names such a mistake, in any C++, `.bzl` or `.patch` file that the test
+uses and that is no test, and in code for tests only where the program plants.
+The line also says which kind was added to the program for it, or why it is of
+no kind, so that the program refuses fewer good tests with time.
 
 A test of what the kernel does catches no mistake of the project's own code. Its
 line names the function of the kernel that the case pins instead:

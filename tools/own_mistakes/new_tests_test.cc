@@ -560,6 +560,21 @@ TEST_F(FindUnprovenTest, AMistakeInARuleOfBazelDecidesToo) {
               ::absl_testing::IsOkAndHolds("def F(bool a)\n"));
 }
 
+// A test of a library that is patched here: none is planted there.
+TEST_F(FindUnprovenTest, AMistakeInAPatchDecidesToo) {
+  std::string patch = absl::StrCat(tree_, "/a/fix.patch");
+  Write("a/fix.patch", "+  F(bool a);\n");
+  Name("S.New", "a/fix.patch");
+  tools_.ends = [&](std::string_view target, int run, std::string_view) {
+    if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+    absl::StatusOr<std::string> text = ReadFileToString(patch);
+    bool has_it = text.ok() && absl::StrContains(*text, "F(bool)");
+    return Cases{{"S.New", has_it || run == 1 ? "FAILED" : "OK"},
+                 {"S.Old", !has_it && run == 1 ? "FAILED" : "OK"}};
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+}
+
 // Without the name it catches nothing, so that any other may repeat it.
 TEST_F(FindUnprovenTest, OfACaseThatCatchesOnlyWhatIsNamedThatDecides) {
   Name("S.New");

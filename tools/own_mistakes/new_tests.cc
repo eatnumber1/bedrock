@@ -161,7 +161,7 @@ Names NamesakesOf(const Names &files, std::string_view target) {
 // Whether a commit may name a mistake in `path`. In a test, it would show what
 // that test expects and nothing else.
 bool MayBeNamed(std::string_view path) {
-  return IsCodeFile(path) ||
+  return IsCodeFile(path) || absl::EndsWith(path, ".patch") ||
          (absl::EndsWith(path, ".bzl") && !absl::EndsWith(path, "_test.bzl"));
 }
 
