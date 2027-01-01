@@ -350,6 +350,9 @@ struct Place {
   bool memory_may_be_unset = false;
   absl::btree_set<TermRef> gone = {};
   bool may_have_freed = false;
+  // The variables whose addresses may be in the memory, or nothing if it may be
+  // any.
+  std::optional<absl::btree_set<TermRef>> held = absl::btree_set<TermRef>();
 };
 
 // A predicate that is taken to hold where a way begins.
@@ -424,7 +427,8 @@ class FunctionCheck : public Oracle {
   TermRef MemoryAt(const Place &place) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // `memory` with something that may be unset in each such byte of `variable`.
   TermRef WithUnset(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND,
-                    TermRef variable, const std::vector<bool> &unset)
+                    TermRef variable, const std::vector<bool> &unset,
+                    absl::optional_ref<const absl::btree_set<TermRef>> held)
       ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // The addresses of those that are in the memory.
   std::vector<TermRef> VariablesOf(std::span<const Frame> frames) const;
@@ -444,6 +448,9 @@ class FunctionCheck : public Oracle {
   // How the value of `slot` is called where a proof goes on from `place`.
   static std::string HintOf(const Place &place, const Slot &slot,
                             Version version);
+  // Adds the variables whose addresses are in the memory of `machine` to those
+  // of `place`, and whether that was more.
+  bool AddHeld(Place &place, const Machine &machine);
   // Adds what `machine` has not set at `place`, and whether that was more.
   bool AddUnset(Place &place, const Machine &machine);
   bool AddUnsetBytes(Place &place, const Machine &machine);
@@ -1648,14 +1655,16 @@ bool FunctionCheck::KeepAsAtEntry(Place &place, const Machine &machine,
   return is_less;
 }
 
-TermRef FunctionCheck::WithUnset(TermRef memory, TermRef variable,
-                                 const std::vector<bool> &unset) {
+TermRef FunctionCheck::WithUnset(
+    TermRef memory, TermRef variable, const std::vector<bool> &unset,
+    absl::optional_ref<const absl::btree_set<TermRef>> held) {
   for (size_t i = 0; i < unset.size();) {
     size_t end = i;
     while (end < unset.size() && unset[end] == unset[i]) ++end;
     if (unset[i]) {
-      memory = terms_.Copy(memory, terms_.AddConstant(variable, i),
-                           terms_.FreshMemory(kPerhapsUndefined),
+      TermRef any = terms_.FreshMemory(kPerhapsUndefined);
+      if (held.has_value()) terms_.KnowsOnly(any, *held);
+      memory = terms_.Copy(memory, terms_.AddConstant(variable, i), any,
                            terms_.Constant(kAddress, 0),
                            terms_.Constant(kAddress, end - i));
     }
@@ -1672,19 +1681,23 @@ Path FunctionCheck::PathAt(const Place &place) {
 
 TermRef FunctionCheck::MemoryAt(const Place &place) {
   if (!runner_.HasProperties()) return terms_.FreshMemory("memory");
-  TermRef memory =
-      place.keeps_memory
-          ? Known(memory_at_entry_)
-          : terms_.FreshMemory(place.memory_may_be_unset ? kPerhapsUndefined
-                                                         : "memory");
+  auto any_memory = [&](std::string_view name) {
+    TermRef any = terms_.FreshMemory(name);
+    if (place.held.has_value()) terms_.KnowsOnly(any, *place.held);
+    return any;
+  };
+  TermRef memory = place.keeps_memory ? Known(memory_at_entry_)
+                                      : any_memory(place.memory_may_be_unset
+                                                       ? kPerhapsUndefined
+                                                       : "memory");
   TermRef zero = terms_.Constant(kAddress, 0);
   for (TermRef variable : VariablesOf(place.frames[kBefore])) {
     const std::vector<bool> &unset = place.unset_bytes.at(variable);
     if (place.keeps_memory) {
-      memory = terms_.Copy(memory, variable, terms_.FreshMemory(variable->name),
-                           zero, terms_.Constant(kAddress, unset.size()));
+      memory = terms_.Copy(memory, variable, any_memory(variable->name), zero,
+                           terms_.Constant(kAddress, unset.size()));
     }
-    memory = WithUnset(memory, variable, unset);
+    memory = WithUnset(memory, variable, unset, place.held);
   }
   for (const KeptWord &word : place.kept_words) {
     memory = terms_.Store(memory, word.address, word.value);
@@ -1953,6 +1966,19 @@ bool FunctionCheck::AddUnsetBytes(Place &place, const Machine &machine) {
   return is_more;
 }
 
+bool FunctionCheck::AddHeld(Place &place, const Machine &machine) {
+  if (!place.held.has_value()) return false;
+  std::optional<absl::btree_set<TermRef>> held =
+      terms_.VariablesIn(std::span(&machine.memory, 1));
+  if (!held.has_value()) {
+    place.held.reset();
+    return true;
+  }
+  size_t count = place.held->size();
+  place.held->insert(held->begin(), held->end());
+  return place.held->size() > count;
+}
+
 bool FunctionCheck::AddUnset(Place &place, const Machine &machine) {
   if (program_.spec().proved.empty()) return false;
   bool is_more = false;
@@ -1966,12 +1992,13 @@ bool FunctionCheck::AddUnset(Place &place, const Machine &machine) {
     place.memory_may_be_unset = is_more = true;
   }
   if (AddUnsetBytes(place, machine)) is_more = true;
+  if (AddHeld(place, machine)) is_more = true;
   if (machine.may_have_freed && !place.may_have_freed) {
     place.may_have_freed = is_more = true;
   }
-  for (TermRef variable : machine.gone) {
-    if (place.gone.insert(variable).second) is_more = true;
-  }
+  size_t count = place.gone.size();
+  place.gone.insert(machine.gone.begin(), machine.gone.end());
+  if (place.gone.size() > count) is_more = true;
   return is_more;
 }
 

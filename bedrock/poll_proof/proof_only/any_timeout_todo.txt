@@ -1,38 +1,10 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
-call ALongOneKeepsIt
-call ANegativeOneKeepsIt
-call AShortOneKeepsIt
-call AllowsOneError
-call AllowsOneNumber
-call absl::Duration::operator-=(absl::Duration)
-call absl::InfiniteDuration()
-call absl::Milliseconds<int, 0>(int)
-call absl::StatusBuilder::IsKnownToBeEmpty() const
-call absl::ToInt64Milliseconds(absl::Duration)
-call absl::operator<(absl::Duration, absl::Duration)
-call absl::operator<=(absl::Duration, absl::Duration)
-call absl::operator==(absl::Duration, absl::Duration)
-call absl::operator>(absl::Duration, absl::Duration)
-call absl::operator>=(absl::Duration, absl::Duration)
-call absl::time_internal::FromInt64<1000l>(long, std::ratio<1l, 1000l>)
-call absl::time_internal::IsInfiniteDuration(absl::Duration)
-call absl::time_internal::MakeDuration(long, long)
-call absl::time_internal::MakeNormalizedDuration(long, long)
-call bedrock::Promise<&bedrock::syscalls::PollMilliseconds(absl::Duration)>::Allows(absl::Duration, absl::StatusOr<int> const&)
-call bedrock::syscalls::PollMilliseconds(absl::Duration)
 keeps_none absl::Status::Unref(unsigned long)
 keeps_none absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
 keeps_none bedrock::RetCheckFailOp<absl::Duration, absl::Duration>(std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, absl::Duration const&, absl::Duration const&, std::source_location)
-memory absl::Duration::operator-=(absl::Duration)
-memory absl::operator-(absl::Duration, absl::Duration)
 memory absl::status_internal::StatusRep::code() const
-memory absl::time_internal::GetRepHi(absl::Duration)
-memory bedrock::syscalls::PollMilliseconds(absl::Duration)
 outside strlen
-product (anonymous namespace)::NumberOf(long, unsigned int)
-product absl::ToInt64Milliseconds(absl::Duration)
-product absl::time_internal::FromInt64<1000l>(long, std::ratio<1l, 1000l>)
 requires ALongOneKeepsIt IsDuration
 requires ANegativeOneKeepsIt IsDuration
 requires AShortOneKeepsIt IsDuration
@@ -45,15 +17,4 @@ trusted absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilde
 trusted absl::internal_statusor::Helper::Crash(absl::Status const&)
 trusted bedrock::RetCheckFailOp<absl::Duration, absl::Duration>(std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, absl::Duration const&, absl::Duration const&, std::source_location)
 trusted std::default_delete<absl::StatusBuilder::Rep>::operator()(absl::StatusBuilder::Rep*) const
-unset_or_null (anonymous namespace)::KeepsItsPromise(absl::Duration)
-unset_or_null AllowsOneError
-unset_or_null AllowsOneNumber
-unset_or_null absl::IsInternal(absl::Status const&)
-unset_or_null absl::Status::code() const
 unset_or_null absl::Status::raw_code() const
-unset_or_null absl::StatusBuilder::~StatusBuilder()
-unset_or_null absl::StatusOr<int>::ok() const
-unset_or_null absl::StatusOr<int>::status() const &
-unset_or_null absl::internal_statusor::StatusOrData<int>::~StatusOrData()
-unset_or_null bedrock::Promise<&bedrock::syscalls::PollMilliseconds(absl::Duration)>::Allows(absl::Duration, absl::StatusOr<int> const&)
-unset_or_null bedrock::syscalls::PollMilliseconds(absl::Duration)
