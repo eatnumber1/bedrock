@@ -208,7 +208,8 @@ TEST(UseContractsTest, AProofTakesNothingForGranted) {
 // might free memory. What is left to prove in the function stays in its file.
 TEST(UseContractsTest, AProofSaysWhatACallerWouldOwe) {
   for (std::string_view pair :
-       {"outside h", "pointer f", "given ChangesNoMore", "other f", "new f"}) {
+       {"outside h", "pointer f", "given ChangesNoMore", "other f", "new f",
+        "memory f", "alignment f", "unset_or_null f", "set f"}) {
     ProofOfContract proof = Proven();
     absl::StrAppend(&proof.claims.at(1).report, "pair: ", pair, "\n");
     EXPECT_THAT(
@@ -218,8 +219,7 @@ TEST(UseContractsTest, AProofSaysWhatACallerWouldOwe) {
                                         "than the contract says: `",
                                         pair, "`"))));
   }
-  for (std::string_view pair : {"memory f", "unset_or_null f", "alignment f",
-                                "call f", "product f", "rests_on h"}) {
+  for (std::string_view pair : {"call f", "product f", "rests_on h"}) {
     ProofOfContract proof = Proven();
     absl::StrAppend(&proof.claims.at(1).report, "pair: ", pair, "\n");
     EXPECT_THAT(Use(proof), absl_testing::IsOk()) << pair;

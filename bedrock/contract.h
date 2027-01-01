@@ -19,10 +19,13 @@ namespace bedrock {
 //
 // Three more members are for functions that do more. Only bedrock/equivalence
 // proves a contract that has one of them, and crux none:
-//     // What each caller has to keep to, and is proven to.
+//     // What each caller has to keep to, and is proven to: also that there is
+//     // memory where an argument points to (bedrock_has_object, in
+//     // bedrock/equivalence/object.h), and that it is set (bedrock_is_set).
 //     static bool Requires(ARGUMENTS...);
 //     // All that F may change: everything else is as it was. It may read the
-//     // memory. Without it F changes nothing.
+//     // memory. Without it F changes nothing. What F may leave unset of it is
+//     // as set as before, unless `Allows` says that it is set.
 //     static std::array<Bytes, N> Changes(ARGUMENTS...);
 //     // What `Allows` has to know of what was there before: it is given this
 //     // as its last argument, and finds the memory as F leaves it.
