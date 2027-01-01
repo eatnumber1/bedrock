@@ -1930,6 +1930,86 @@ INSTANTIATE_TEST_SUITE_P(
         Trusted{"true keeps\ntrusted changes", "the results differ"},
         Trusted{"true keeps\ntrusted changes is_one", ""}));
 
+// Assembly may give anything and leave anything in the memory, and where it may
+// go on in several places, each of them is a way.
+struct Assembly {
+  std::string_view name;
+  std::string_view body;
+  bool is_proven = false;
+};
+
+class AssemblyTest : public testing::TestWithParam<Assembly> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(AssemblyTest, MayDoAnything) {
+  std::string program =
+      absl::StrCat("define i1 @f(ptr %p) {\nentry:\n  store i32 1, ptr %p\n",
+                   GetParam().body, "}\n!0 = !{!\"rsp\"}\n");
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(program, "true f"));
+  EXPECT_EQ(report.same(), GetParam().is_proven) << FailuresOf(report);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, AssemblyTest,
+    testing::Values(
+        Assembly{"Memory",
+                 "  call void asm sideeffect \"\", \"~{memory}\"()\n"
+                 "  %a = load i32, ptr %p\n  %c = icmp eq i32 %a, 1\n"
+                 "  ret i1 %c\n"},
+        Assembly{"Result",
+                 "  %a = call i32 asm \"rdtsc\", \"={ax}\"()\n"
+                 "  %c = icmp eq i32 %a, 0\n  ret i1 %c\n"},
+        Assembly{"Register",
+                 "  %a = call i64 @llvm.read_register.i64(metadata !0)\n"
+                 "  %c = icmp eq i64 %a, 0\n  ret i1 %c\n"},
+        Assembly{"ResultOfAJump",
+                 "  %r = callbr i32 asm \"jmp\", \"=r,!i\"() to label %a "
+                 "[label %b]\na:\n  %c = icmp eq i32 %r, 0\n  ret i1 %c\n"
+                 "b:\n  ret i1 true\n"},
+        Assembly{"FirstWay",
+                 "  callbr void asm \"jmp\", \"!i\"() to label %a "
+                 "[label %b]\na:\n  ret i1 false\n"
+                 "b:\n  ret i1 true\n"},
+        Assembly{"OtherWay",
+                 "  callbr void asm \"jmp\", \"!i\"() to label %a "
+                 "[label %b]\na:\n  ret i1 true\n"
+                 "b:\n  ret i1 false\n"},
+        Assembly{"LastOfThree",
+                 "  callbr void asm \"jmp\", \"!i,!i\"() to label %a "
+                 "[label %b, label %c]\na:\n  ret i1 true\n"
+                 "b:\n  ret i1 true\nc:\n  ret i1 false\n"},
+        Assembly{"MemoryOfAJump",
+                 "  callbr void asm \"jmp\", \"!i\"() to label %a "
+                 "[label %b]\na:\n  %x = load i32, ptr %p\n"
+                 "  %c = icmp eq i32 %x, 1\n  ret i1 %c\n"
+                 "b:\n  ret i1 true\n"},
+        Assembly{"EachWay",
+                 "  callbr void asm \"jmp\", \"!i\"() to label %a "
+                 "[label %b]\na:\n  ret i1 true\nb:\n  ret i1 true\n",
+                 true}),
+    [](const auto &named) { return std::string(named.param.name); });
+
+TEST(PropertyTest, TheAssemblyOfAFileIsAssumedToBeNoPartOfTheProof) {
+  constexpr std::string_view kProgram =
+      "module asm \"made: ret\"\n"
+      "declare void @made()\n"
+      "define i1 @f() {\nentry:\n  ret i1 true\n}\n"
+      "define i1 @g() {\nentry:\n  call void @made()\n  ret i1 true\n}\n";
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(kProgram, "true f"));
+  EXPECT_TRUE(report.same());
+  EXPECT_THAT(report.assumptions, Contains(HasSubstr("The assembly")));
+  ASSERT_OK_AND_ASSIGN(report, ProveText(kProgram, "true g"));
+  EXPECT_FALSE(report.same());
+  EXPECT_THAT(FailuresOf(report), HasSubstr("the assembly of the program"));
+  ASSERT_OK_AND_ASSIGN(report, ProveText(kProgram, "true g\ntrusted made"));
+  EXPECT_TRUE(report.same());
+  ASSERT_OK_AND_ASSIGN(
+      report,
+      ProveText("define i1 @f() {\nentry:\n  ret i1 true\n}\n", "true f"));
+  EXPECT_THAT(report.assumptions, Not(Contains(HasSubstr("The assembly"))));
+}
+
 // Whether anything goes to the call had no answer where the way to it begins.
 TEST(PropertyTest, WhatIsTrustedOfACallThatIsNeverMadeMayBeFalse) {
   ASSERT_OK_AND_ASSIGN(Spec spec,
@@ -2125,6 +2205,33 @@ TEST(PropertyTest, WhatIsNotAskedIsNotProven) {
   ASSERT_OK_AND_ASSIGN(Report report, ProveText(kHasAnAddress, "true f"));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   EXPECT_THAT(report.functions, SizeIs(1));
+}
+
+// No proof: tried none, as this asks Z3 about a program of many blocks.
+TEST(PropertyTest, TheFailureThatIsAskedForIsSaidAfterManyOthers) {
+  constexpr int kOthers = 25;  // chosen: more than a report lists.
+  std::string program = "define i1 @f(i64 %a) {\nentry:\n  br label %b0\n";
+  for (int i = 0; i < kOthers; ++i) {
+    absl::StrAppend(&program, "b", i, ":\n  %s", i, " = lshr i64 %a, ", i,
+                    "\n  %q", i, " = udiv i64 9, %s", i, "\n  br label %b",
+                    i + 1, "\n");
+  }
+  absl::StrAppend(&program, "b", kOthers,
+                  ":\n  %c = icmp ult i64 %a, 99\n  ret i1 %c\n}\n");
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f"));
+  CompareOptions until = {.all_failures = false, .until = "the results differ"};
+  Solver solver(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(Report report, Prove(program, spec, solver, until));
+  ASSERT_THAT(report.functions, SizeIs(1));
+  const std::vector<std::string> &said = report.functions[0].failures;
+  EXPECT_THAT(said, SizeIs(21));
+  EXPECT_THAT(said.back(), HasSubstr("the results differ"));
+  // Without an answer there is no case, so it goes on.
+  NoSolver none;
+  ASSERT_OK_AND_ASSIGN(report, Prove(program, spec, none, until));
+  ASSERT_THAT(report.functions, SizeIs(1));
+  EXPECT_THAT(report.functions[0].failures, SizeIs(20));
+  EXPECT_THAT(report.functions[0].failures, Each(HasSubstr("no answer")));
 }
 
 TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {

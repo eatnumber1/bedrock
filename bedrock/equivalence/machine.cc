@@ -3147,16 +3147,16 @@ absl::Status Runner::Run(Machine machine, Path path, Next next) {
             oracle_.IsPlace(there.version, *at.function, at.block)) {
           RETURN_IF_ERROR(Breaks(there, ways[i].second, "willreturn", 0));
           std::string place = Place(there);
-          RETURN_IF_ERROR(
+          RETURN_IF_ERROR(oracle_.EndsWay(
               next(std::move(there), std::move(ways[i].second),
-                   {.kind = Event::Kind::kPlace, .place = std::move(place)}));
+                   {.kind = Event::Kind::kPlace, .place = std::move(place)})));
         } else if (is_last) {
           machine = std::move(there);
           path = std::move(ways[i].second);
           goes_on = true;
         } else {
-          RETURN_IF_ERROR(
-              Run(std::move(there), std::move(ways[i].second), next));
+          RETURN_IF_ERROR(oracle_.EndsWay(
+              Run(std::move(there), std::move(ways[i].second), next)));
         }
       }
       if (!goes_on) return absl::OkStatus();

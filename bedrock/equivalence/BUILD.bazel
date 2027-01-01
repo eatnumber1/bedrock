@@ -5,7 +5,14 @@ load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY")
 load("//bedrock/proof:crux.bzl", "TARGETS", "Z3")
 load("//bedrock/proof:proved_test.bzl", "planted", "proof")
 load("//tools:style_checks.bzl", "style_findings_here")
-load(":equivalence.bzl", "equivalence_test", "mutants_test", "program_text", "property_test")
+load(
+    ":equivalence.bzl",
+    "equivalence_test",
+    "mutants_test",
+    "program_text",
+    "property_canary_test",
+    "property_test",
+)
 
 package(default_testonly = True)
 
@@ -81,6 +88,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@re2",
     ],
 )
 
@@ -311,6 +319,14 @@ property_test(
     program = ":property_text.ll",
     spec = "samples/property.txt",
     todo = "samples/property_todo.txt",
+)
+
+property_canary_test(
+    name = "above_canary_test",
+    check = "the results differ",
+    claim = "largest_is_above",
+    program = ":property_text.ll",
+    spec = "samples/property_wrong.txt",
 )
 
 cc_binary(
@@ -643,7 +659,9 @@ cc_test(
     deps = [
         ":ir",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",

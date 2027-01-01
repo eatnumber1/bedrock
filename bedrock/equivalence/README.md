@@ -332,7 +332,11 @@ members.
 - **More than one thread.** An atomic operation is taken for a plain one, and
   its order for nothing.
 - **What assembly does**, in the text of a function or in a file of its own. In
-  a function it is taken for a call: the same text has to be given the same.
+  a function it is taken for a call: the same text has to be given the same. It
+  may give anything, change all memory, and go on at any of its labels. Of what
+  a file has of it outside of all functions (`module asm`), as the kernel's
+  have, the report says that it was not read. A function or a variable that it
+  may define is not known, so a proof that needs one fails.
 - **How numbers of floating point are rounded**, if a program changes that.
 - **How clang optimizes**, and the machine. Both versions go through the same
   compiler, and neither goes through a proven one.
@@ -347,6 +351,11 @@ asks for more than that it is not proven: the solver must have a case in which
 that claim fails, by what the mistake is said to break.
 `//bedrock/dirents_proof` has an example. One of the mistakes should be in the
 claim itself, such that only a way that comes to its end shows it.
+`property_canary_test` asks the same of one wrong claim about a program that is
+as it should be.
+For both, the proof goes on until it has a case of the failure that the test
+names. What is undefined, or can't be read, is left out: the other ways are
+looked at, and the same one for what is defined there.
 A change that does nothing is named in the test, and whoever adds it says why.
 `term_test` compares what this program simplifies with plain arithmetic and with
 Z3.
