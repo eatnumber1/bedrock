@@ -1,12 +1,5 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
-alignment bedrock::(anonymous namespace)::WholeOf(std::span<char const, 18446744073709551615ul>)
-alignment std::__copy<std::__wrap_iter<char const*>, std::__wrap_iter<char const*>, char*>(std::__wrap_iter<char const*>, std::__wrap_iter<char const*>, char*)
-alignment std::__copy_impl::operator()<char const, char, 0>(char const*, char const*, char*) const
-alignment std::__copy_move_unwrap_iters<std::__copy_impl, std::__wrap_iter<char const*>, std::__wrap_iter<char const*>, char*, 0>(std::__wrap_iter<char const*>, std::__wrap_iter<char const*>, char*)
-alignment std::__copy_trivial_impl<char const, char>(char const*, char const*, char*)
-alignment std::__in_out_result<std::__wrap_iter<char const*>, char*>::operator std::ranges::in_out_result<std::__wrap_iter<char const*>, char*><std::__wrap_iter<char const*>, char*>() &&
-alignment std::ranges::__copy::operator()<std::span<char const, 18446744073709551615ul>, char*>(T&&, T0) const
 changes_only WhereFirst
 changes_only absl::AlphaNum::AlphaNum(char const*)
 changes_only absl::AlphaNum::AlphaNum(unsigned long)
@@ -14,6 +7,7 @@ changes_only absl::Status::Unref(unsigned long)
 changes_only absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
 changes_only bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
 changes_only std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
+given DotsAreAsRead
 keeps_none WhereFirst
 keeps_none absl::Status::Unref(unsigned long)
 keeps_none absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
@@ -28,5 +22,3 @@ trusted absl::Status::Unref(unsigned long)
 trusted absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
 trusted bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
 trusted std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
-unset_or_null bedrock::Load<unsigned short>(std::span<char const, 18446744073709551615ul>)
-unset_or_null std::ranges::__copy::operator()<std::span<char const, 18446744073709551615ul>, char*>(T&&, T0) const

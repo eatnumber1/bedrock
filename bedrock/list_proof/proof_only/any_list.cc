@@ -13,6 +13,7 @@
 #include <cstdint>
 
 #include "absl/base/nullability.h"
+#include "bedrock/equivalence/object.h"
 #include "bedrock/intrusive_list.h"
 
 namespace bedrock {
@@ -88,6 +89,12 @@ bool HasBool(const Object *absl_nullable object) {
 
 bool ArePlaces(const Listed &listed, const Object &x) {
   return All(MayBe(listed, x.links.previous), MayBe(listed, x.links.next));
+}
+
+// That it is there, and those next to it.
+bool AreObjects(const Object &x) {
+  return All(HasObject(&x), HasObjectIfAny(x.links.previous),
+             HasObjectIfAny(x.links.next));
 }
 
 // The ends are in the list, and nothing is beyond them.
@@ -191,6 +198,11 @@ bool AreThere(const Listed *absl_nullable listed,
               const Object *absl_nullable x);
 bool AreThereOne(const Listed *absl_nullable listed,
                  const Object *absl_nullable object);
+bool AreAllObjects(const Listed *absl_nonnull listed,
+                   const Object *absl_nonnull object,
+                   const Object *absl_nonnull x);
+bool AreAllObjectsOfOne(const Listed *absl_nonnull listed,
+                        const Object *absl_nonnull object);
 bool ObjectHasBool(const Object *absl_nonnull object);
 bool XHasBool(const Object *absl_nonnull x);
 bool PreviousHasBool(const Object *absl_nonnull object);
@@ -240,6 +252,8 @@ bool TakeTakesTheFirst(Listed *absl_nonnull listed, Object *absl_nonnull x);
 bool TakeLastTakesTheLast(Listed *absl_nonnull listed, Object *absl_nonnull x);
 bool IsXThere(const Listed *absl_nullable listed,
               const Object *absl_nullable x);
+bool IsXAnObject(const Listed *absl_nonnull listed,
+                 const Object *absl_nonnull x);
 bool AreEndsLinked(const Listed *absl_nonnull listed);
 bool ANewListIsEmpty();
 bool AddKeepsEnds(Listed *absl_nonnull listed, Object *absl_nonnull object);
@@ -273,6 +287,17 @@ bool AreThere(const Listed *absl_nullable listed,
   return IsPlace(listed) && IsObject(*listed, object) && IsObject(*listed, x) &&
          All(MayBe(*listed, FirstOf(*listed)), MayBe(*listed, LastOf(*listed)),
              ArePlaces(*listed, *object), ArePlaces(*listed, *x));
+}
+bool AreAllObjects(const Listed *absl_nonnull listed,
+                   const Object *absl_nonnull object,
+                   const Object *absl_nonnull x) {
+  return All(HasObject(listed), HasObjectIfAny(FirstOf(*listed)),
+             HasObjectIfAny(LastOf(*listed)), AreObjects(*object),
+             AreObjects(*x));
+}
+bool AreAllObjectsOfOne(const Listed *absl_nonnull listed,
+                        const Object *absl_nonnull object) {
+  return AreAllObjects(listed, object, object);
 }
 bool AreThereOne(const Listed *absl_nullable listed,
                  const Object *absl_nullable object) {
@@ -369,7 +394,8 @@ bool YIsThere(const Listed *absl_nonnull listed,
               const Object *absl_nonnull object, const Object *absl_nonnull x,
               const Object *absl_nullable y) {
   return IsObject(*listed, y) &&
-         All(ArePlaces(*listed, *y), y != x, y != object, y->links.in_list);
+         All(ArePlaces(*listed, *y), y != x, y != object, y->links.in_list) &&
+         AreObjects(*y);
 }
 bool AreXAndYInOrder(const Object *absl_nonnull x,
                      const Object *absl_nonnull y) {
@@ -477,12 +503,17 @@ bool IsXThere(const Listed *absl_nullable listed,
               const Object *absl_nullable x) {
   return AreThere(listed, x, x);
 }
+bool IsXAnObject(const Listed *absl_nonnull listed,
+                 const Object *absl_nonnull x) {
+  return AreAllObjects(listed, x, x);
+}
 // Of the first and the last, IsLinked, but for what is next to them.
 bool AreEndsLinked(const Listed *absl_nonnull listed) {
   const Object *first = FirstOf(*listed);
   const Object *last = LastOf(*listed);
   return first == nullptr || last == nullptr ||
-         All(ArePlaces(*listed, *first), ArePlaces(*listed, *last));
+         (All(ArePlaces(*listed, *first), ArePlaces(*listed, *last)) &&
+          All(AreObjects(*first), AreObjects(*last)));
 }
 
 bool TakeTakesTheFirst(Listed *absl_nonnull listed, Object *absl_nonnull x) {

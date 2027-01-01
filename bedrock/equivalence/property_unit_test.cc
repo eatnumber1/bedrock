@@ -674,6 +674,60 @@ INSTANTIATE_TEST_SUITE_P(
              "  ret i1 %c\n}\n",
              "", "Member 1 of struct.s keeps to its limits",
              "field struct.s 1 range 0 5"},
+        // What a function has to be given is proven of a variable, by its size.
+        Said{"TooSmallAnObject",
+             "declare i1 @bedrock_has_object(ptr, i64)\n"
+             "define i1 @there(ptr %p) {\nentry:\n"
+             "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+             "  ret i1 %is\n}\n"
+             "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
+             "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+             "  call void @g(ptr %v)\n  ret i1 true\n}\n",
+             "g is not called as the specification says", "",
+             "trusted g\nrequires g there"},
+        // The call before may have ended what the caller of `f` gave.
+        Said{"AnObjectThatMayHaveEnded",
+             "declare i1 @bedrock_has_object(ptr, i64)\n"
+             "define i1 @there(ptr %p) {\nentry:\n"
+             "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+             "  ret i1 %is\n}\n"
+             "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
+             "define i1 @f(ptr %p) {\nentry:\n"
+             "  call void @takes(ptr null)\n"
+             "  call void @g(ptr %p)\n  ret i1 true\n}\n",
+             "g is not called as the specification says", "",
+             "requires f there\ntrusted g\nrequires g there"},
+        Said{"AnEndedObject",
+             "declare i1 @bedrock_has_object(ptr, i64)\n"
+             "define i1 @there(ptr %p) {\nentry:\n"
+             "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+             "  ret i1 %is\n}\n"
+             "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
+             "define i1 @f() {\nentry:\n  %v = alloca i64, align 8\n"
+             "  call void @llvm.lifetime.start.p0(ptr %v)\n"
+             "  call void @llvm.lifetime.end.p0(ptr %v)\n"
+             "  call void @g(ptr %v)\n  ret i1 true\n}\n",
+             "g is not called as the specification says", "",
+             "trusted g\nrequires g there"},
+        Said{"AFunctionIsNoObject",
+             "declare i1 @bedrock_has_object(ptr, i64)\n"
+             "define i1 @there(ptr %p) {\nentry:\n"
+             "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+             "  ret i1 %is\n}\n"
+             "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
+             "define i1 @f() {\nentry:\n"
+             "  call void @g(ptr @there)\n  ret i1 true\n}\n",
+             "g is not called as the specification says", "",
+             "trusted g\nrequires g there"},
+        Said{"LargeEnoughAnObject",
+             "declare i1 @bedrock_has_object(ptr, i64)\n"
+             "define i1 @there(ptr %p) {\nentry:\n"
+             "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+             "  ret i1 %is\n}\n"
+             "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
+             "define i1 @f() {\nentry:\n  %v = alloca i64, align 4\n"
+             "  call void @g(ptr %v)\n  ret i1 true\n}\n",
+             "", "g", "trusted g\nrequires g there"},
         Said{"ExtentOfGiven",
              "%struct.s = type { ptr, i32 }\n"
              "define i1 @f(ptr %p) {\nentry:\n"
@@ -2013,9 +2067,33 @@ TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
       "yes:\n  ret i1 true\n"
       "no:\n  ret i1 false\n}\n";
   std::string counts = CountsBy(kByOne);
+  std::string uses_objects =
+      "@kept = global ptr null\n"
+      "@global = global [2 x i32] zeroinitializer, align 4\n"
+      "declare i1 @bedrock_has_object(ptr, i64)\n"
+      "define i1 @there(ptr %p) {\nentry:\n"
+      "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n  ret i1 %is\n}\n"
+      "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
+      "define i1 @f(ptr align 4 dereferenceable(16) %p, i64 %n) {\nentry:\n"
+      "  %v = alloca i64, align 8\n  %i = and i64 %n, 1\n"
+      "  %in = getelementptr i32, ptr @global, i64 %i\n"
+      "  %a = load i32, ptr %in, align 4\n"
+      "  %q = getelementptr i64, ptr %p, i64 %i\n"
+      "  %b = load i32, ptr %q, align 4\n"
+      "  %w = load i128, ptr %q, align 4\n"
+      "  %c = icmp eq i64 %i, 0\n"
+      "  %r = select i1 %c, ptr %p, ptr %q\n"
+      "  %d = load i32, ptr %r, align 4\n"
+      "  call void @g(ptr %q)\n  call void @g(ptr %v)\n"
+      "  %k = load ptr, ptr @kept, align 8\n"
+      "  %is = icmp eq ptr %k, %v\n"
+      "  br i1 %is, label %yes, label %no\nyes:\n"
+      "  %at = getelementptr i8, ptr %k, i64 %i\n"
+      "  %e = load i32, ptr %at, align 4\n  ret i1 true\nno:\n"
+      "  ret i1 true\n}\n";
   for (const std::string &program :
        {Program("  %b = add nsw i64 %a, 9\n"), CopiesAString(), may_be_false,
-        std::string(kTrusts), leaves_most, counts}) {
+        std::string(kTrusts), leaves_most, counts, uses_objects}) {
     std::string_view lines = "true f\nrequires f few";
     if (program == kTrusts) {
       lines = "true f\ntrue comes_to_none\ntrusted odd more never";
@@ -2024,6 +2102,9 @@ TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
       lines = "true f\ntrusted change\nchanges_only change 0";
     }
     if (program == counts) lines = "true f\nends f left loop";
+    if (program == uses_objects) {
+      lines = "true f\ntrusted g\nrequires g there";
+    }
     ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec(lines));
     absl::Status status = absl::InternalError("not run");
     for (int left = 0; !status.ok(); ++left) {
@@ -2104,13 +2185,22 @@ struct Paired {
   std::string_view more = {};  // of the specification
 };
 
+// What the caller of `f` has to keep: that eight bytes at its parameter are of
+// one object.
+constexpr std::string_view kThere = "requires f there";
+
 class PairedTest : public testing::TestWithParam<Paired> {};
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(PairedTest, IsOfItsKindAndFunction) {
   ASSERT_OK_AND_ASSIGN(
       Report report,
-      ProveText(absl::StrCat("declare void @takes(ptr)\n", GetParam().program),
+      ProveText(absl::StrCat("declare void @takes(ptr)\n"
+                             "declare i1 @bedrock_has_object(ptr, i64)\n"
+                             "define i1 @there(ptr %p) {\nentry:\n"
+                             "  %is = call i1 @bedrock_has_object(ptr %p, i64 "
+                             "8)\n  ret i1 %is\n}\n",
+                             GetParam().program),
                 absl::StrCat("true f\n", GetParam().more)));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   EXPECT_THAT(report.pairs, ElementsAreArray(GetParam().pairs));
@@ -2203,6 +2293,138 @@ INSTANTIATE_TEST_SUITE_P(
                "  call void @g(ptr %v)\n  ret i1 true\n}\n",
                {"changes_only g", "keeps_none g", "trusted g"},
                "trusted g\nkeeps_none g\nchanges_only g"},
+        // Its last byte is the object's last one.
+        Paired{"InAnObject",
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %q = getelementptr i8, ptr %p, i64 4\n"
+               "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
+               {kThere},
+               kThere},
+        Paired{"PastAnObject",
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %q = getelementptr i8, ptr %p, i64 5\n"
+               "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
+               {"memory f", kThere},
+               kThere},
+        Paired{"BeforeAnObject",
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %q = getelementptr i8, ptr %p, i64 -1\n"
+               "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
+               {"memory f", kThere},
+               kThere},
+        Paired{"InAnObjectAtSomeMultiple",
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %a = load i32, ptr %p, align 4\n  ret i1 true\n}\n",
+               {"alignment f", kThere},
+               kThere},
+        // It may have freed the object, whether or not it was given it.
+        Paired{"ACallOutsideMayEndAnObject",
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %v = alloca i32, align 4\n  call void @takes(ptr %v)\n"
+               "  %a = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
+               {"memory f", "outside takes", kThere},
+               kThere},
+        Paired{"InOneOfTwoObjects",
+               "define i1 @f(ptr %p, i1 %b) {\nentry:\n"
+               "  %q = getelementptr i8, ptr %p, i64 4\n"
+               "  %r = select i1 %b, ptr %p, ptr %q\n"
+               "  %a = load i32, ptr %r, align 1\n  ret i1 true\n}\n",
+               {kThere},
+               kThere},
+        Paired{"AnObjectIsThereAfterALoop",
+               "define i1 @f(ptr %p, i32 %n) {\nentry:\n"
+               "  br label %loop\nloop:\n"
+               "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+               "  %more = icmp ult i32 %i, %n\n"
+               "  br i1 %more, label %turn, label %end\nturn:\n"
+               "  %a = load i32, ptr %p, align 1\n"
+               "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
+               "  %b = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
+               {kThere},
+               kThere},
+        Paired{"ALoopMayEndAnObject",
+               "define i1 @f(ptr %p, i32 %n) {\nentry:\n"
+               "  br label %loop\nloop:\n"
+               "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+               "  %more = icmp ult i32 %i, %n\n"
+               "  br i1 %more, label %turn, label %end\nturn:\n"
+               "  call void @takes(ptr null)\n"
+               "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
+               "  %b = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
+               {"memory f", "outside takes", kThere},
+               kThere},
+        Paired{"TypeOfAParameter",
+               "define i1 @f(ptr align 4 dereferenceable(8) %p) {\nentry:\n"
+               "  %q = getelementptr i8, ptr %p, i64 4\n"
+               "  %a = load i32, ptr %q, align 4\n  ret i1 true\n}\n",
+               {"given f"}},
+        Paired{"PastTheTypeOfAParameter",
+               "define i1 @f(ptr dereferenceable(8) %p) {\nentry:\n"
+               "  %q = getelementptr i8, ptr %p, i64 6\n"
+               "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
+               {"given f", "memory f"}},
+        Paired{"AtSomePlaceInAnObject",
+               "define i1 @f(ptr %p, i64 %n) {\nentry:\n"
+               "  %i = and i64 %n, 7\n"
+               "  %q = getelementptr i8, ptr %p, i64 %i\n"
+               "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
+               {"memory f", kThere},
+               kThere},
+        Paired{"AnObjectIsGivenOn",
+               "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
+               "define i1 @f(ptr %p) {\nentry:\n  call void @g(ptr %p)\n"
+               "  ret i1 true\n}\n",
+               {kThere, "trusted g"},
+               "requires f there\ntrusted g\nrequires g there"},
+        // Nothing but the way says that it is in `%v`, or in what was `%v`.
+        Paired{"IsAVariableOnThisWay",
+               "@kept = global ptr null\n"
+               "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  call void @takes(ptr %v)\n"
+               "  %q = load ptr, ptr @kept, align 1\n"
+               "  %is = icmp eq ptr %q, %v\n"
+               "  br i1 %is, label %yes, label %no\nyes:\n"
+               "  %a = load i32, ptr %q, align 1\n  ret i1 true\nno:\n"
+               "  ret i1 true\n}\n",
+               {"outside takes"}},
+        Paired{"IsPastAVariableOnThisWay",
+               "@kept = global ptr null\n"
+               "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  call void @takes(ptr %v)\n"
+               "  %q = load ptr, ptr @kept, align 1\n"
+               "  %is = icmp eq ptr %q, %v\n"
+               "  br i1 %is, label %yes, label %no\nyes:\n"
+               "  %a = load i64, ptr %q, align 1\n  ret i1 true\nno:\n"
+               "  ret i1 true\n}\n",
+               {"memory f", "outside takes"}},
+        Paired{"WasAVariableOnThisWay",
+               "@kept = global ptr null\n@other = global i32 0, align 4\n"
+               "define ptr @g() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  call void @takes(ptr %v)\n"
+               "  %q = load ptr, ptr @kept, align 1\n"
+               "  %is = icmp eq ptr %q, %v\n"
+               "  br i1 %is, label %yes, label %no\nyes:\n"
+               "  ret ptr %q\nno:\n  ret ptr @other\n}\n"
+               "define i1 @f() {\nentry:\n  %q = call ptr @g()\n"
+               "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
+               {"memory f", "outside takes"}},
+        Paired{"PartsOfAVariable",
+               "define i1 @f() {\nentry:\n  %v = alloca i128, align 16\n"
+               "  store i128 1, ptr %v, align 16\n"
+               "  %a = load i128, ptr %v, align 16\n  ret i1 true\n}\n",
+               {}},
+        Paired{"InAGlobal",
+               "@global = global [2 x i32] zeroinitializer, align 4\n"
+               "define i1 @f(i64 %n) {\nentry:\n  %i = and i64 %n, 1\n"
+               "  %q = getelementptr i32, ptr @global, i64 %i\n"
+               "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
+               {}},
+        Paired{"PastAGlobal",
+               "@global = global [2 x i32] zeroinitializer, align 4\n"
+               "define i1 @f(i64 %n) {\nentry:\n  %i = and i64 %n, 3\n"
+               "  %q = getelementptr i32, ptr @global, i64 %i\n"
+               "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
+               {"memory f"}},
         // It may do what is undefined, or leave something unset.
         Paired{"CallOutside",
                "define i1 @f() {\nentry:\n"

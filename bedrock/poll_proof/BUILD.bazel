@@ -30,6 +30,7 @@ cc_library(
     deps = [
         "//bedrock:poll_timeout",
         "//bedrock:promise",
+        "//bedrock/equivalence:object",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",

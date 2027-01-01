@@ -72,7 +72,12 @@ holds largest so_far for.cond
   long as the loop leaves them alone.
 - To prove a claim of each element, give the property a number `any`, and claim
   it of the element `any`.
-- What a caller has to promise is a `requires` line.
+- What a caller has to promise is a `requires` line. That there is an object at
+  an address is `bedrock_has_object(place, size)` in its predicate
+  ([object.h](object.h)). A use within those bytes is proven then, and no
+  `memory` pair. A call outside may end each object, so after it none is known
+  to be there. Ask for objects after an `&&` of their own, or in a predicate of
+  their own: the other questions are asked without them.
 - A function that this program can't read is a failure if the proof comes to a
   call of it. With `field` lines it is one, too, if the program gives its
   address away, or that of a function that comes to it, and then calls something
@@ -104,11 +109,11 @@ holds largest so_far for.cond
   that depends on what nothing set, and so on.
 - What can't be known here is no failure, but the report has it as `assumed`,
   with where it is: a use of memory that a caller or an allocator gives, whose
-  size is not known, or at an address that is one of several, such as null or
-  that of a variable. That it is inside of anything is not proven then. So are a
-  call through a pointer, and what may be unset on some way, in a part or after
-  a loop. The same is true of a signed product of 64 bits, which is not
-  calculated, and of a use of a global variable.
+  size no predicate and no type of a claim's parameter says, or at an address
+  that is one of several, such as null or that of a variable. That it is inside
+  of anything is not proven then. So are a call through a pointer, and what may
+  be unset on some way, in a part or after a loop. The same is true of a signed
+  product of 64 bits, which is not calculated.
 
 Everything that the function calls in the program is followed into, so no
 function may call itself. What `requires` or `case` says of one of them would be
@@ -154,6 +159,7 @@ its C++ name:
 | `other` | anything else, such as of a number of floating point |
 | `trusted`, `keeps_none`, `changes_only` | the line of the specification about it |
 | `field` | the limits of a `field` line, of a member and not a function |
+| `given` | of a claim: that who calls it gives what the types of its parameters say, such as a reference to a whole object |
 | `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
 
 The `todo` file of a `property_test` has these lines, and the test fails unless
