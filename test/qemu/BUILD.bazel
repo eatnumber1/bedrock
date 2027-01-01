@@ -2233,12 +2233,16 @@ cc_test(
     ],
 )
 
-# A trap is reported with its stack in a sanitizer build (handle_sigill in
-# guest/init_main.cc).
+# What the sanitizers' options ask for (guest/init_main.cc): a trap is reported
+# with its stack (handle_sigill) and, under ASan, so is an ioctl(2) that the
+# kernel writes past its buffer (handle_ioctl).
 qemu_cc_test(
     name = "sanitizer_trap_test",
     size = "small",
-    srcs = ["guest/sanitizer_trap_test.cc"],
+    srcs = [
+        "guest/asan_ioctl_test.cc",
+        "guest/sanitizer_trap_test.cc",
+    ],
     kernel_series = "it checks the options of a sanitizer, not a kernel",
     target_compatible_with = select({
         "//tools/build_settings:asan_build": [],
@@ -2247,6 +2251,31 @@ qemu_cc_test(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The guest's half is in sanitizer_trap_test; a host test's option is from
+# .bazelrc.
+cc_test(
+    name = "asan_ioctl_host_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/asan_ioctl_test.cc"],
+    target_compatible_with = select({
+        "//tools/build_settings:asan_build": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
