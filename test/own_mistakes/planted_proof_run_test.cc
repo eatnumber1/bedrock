@@ -21,7 +21,8 @@ using ::testing::HasSubstr;
 using ::testing::Not;
 
 // What the proof of at_most_nine.cc writes with these arguments and Bazel
-// variables.
+// variables, which with TEST_TMPDIR are all that it gets: the TEST_RUN_NUMBER of
+// this test, where it runs more than once, would turn a mistake on.
 std::string Written(std::vector<std::string> extra,
                     std::vector<std::pair<std::string, std::string>> with) {
   std::string program = TestArgument("proof_program");
@@ -32,7 +33,8 @@ std::string Written(std::vector<std::string> extra,
   arguments.insert(arguments.end(), extra.begin(), extra.end());
   with.emplace_back("TEST_TMPDIR", testing::TempDir());
   absl::StatusOr<ProgramRun> run = RunProgram(
-      program, arguments, Capture::kOutput, {.environment = std::move(with)});
+      program, arguments, Capture::kOutput,
+      {.environment = std::move(with), .replace_environment = true});
   return run.ok() ? run->output : run.status().ToString();
 }
 
