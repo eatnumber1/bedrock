@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The check that what the requests of a program share is const, a lock, guarded
-# by one, or listed.
+# by one, or listed (shared_state.bzl).
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
@@ -176,6 +176,47 @@ cc_test(
         "//bedrock/testonly:case_name",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "shared_state_test_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["shared_state_test_main_test.cc"],
+    args = ["--judge=$(rootpath //tools/shared_state/testonly:judge)"],
+    data = ["//tools/shared_state/testonly:judge"],
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The main of each shared_state_test.
+cc_library(
+    name = "shared_state_test_main",
+    testonly = True,
+    srcs = ["shared_state_test_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":facts",
+        ":judge",
+        ":unguarded_list",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 

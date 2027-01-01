@@ -247,6 +247,13 @@ two waits. It fails with the way to each loop, copy or recursion that has no
 maximum. `work_count_test` (`bedrock/testonly/work_count_test.bzl`) is a test
 that can ask how much one step really ran, in a number that hardly varies.
 
+### State that requests share
+
+[`shared_state_test`](tools/shared_state/README.md) finds every field and
+variable that two requests of a server can reach: each is constant, a lock, an
+atomic, guarded by a lock, or never written while the program serves, or it is
+on a list that only shrinks.
+
 ### Instructions of each operation
 
 `instruction_counts_test` (`bedrock/testonly/instruction_counts_test.bzl`) holds
