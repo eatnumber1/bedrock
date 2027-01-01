@@ -201,8 +201,10 @@ bool HasScopeOfItsOwn(std::string_view name) {
   // door_twin_call reads the Backing* layer's files alone. The location in
   // friend_of_testonly is the befriended class's, not the match's. The rule
   // absent_value_default is for test code alone, by russ's word (F4076).
+  // main_without_init is for the binaries that we ship, which the names of
+  // their files say.
   return name == kDoorCallRule || name == "friend_of_testonly" ||
-         name == "absent_value_default";
+         name == "absent_value_default" || name == "main_without_init";
 }
 
 // Reads the matcher files in the order of clang-query's one session, where a

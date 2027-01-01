@@ -122,6 +122,7 @@ cc_library(
             "flags_outside_main_good.cc",
             "log_sink_outside_main_good.cc",
             "flags_outside_main_paths/dcfs/header_main.cc",
+            "main_without_init_paths/**",
         ],
     ),
     copts = FIXTURE_COPTS,
@@ -196,6 +197,23 @@ cc_binary(
     ],
 )
 
+# The inputs of main_without_init.query, which are programs.
+cc_binary(
+    name = "matcher_fixture_main_without_init",
+    testonly = 1,
+    srcs = ["main_without_init_paths/dcfs/main.cc"],
+)
+
+cc_binary(
+    name = "matcher_fixture_main_with_init",
+    testonly = 1,
+    srcs = ["main_without_init_paths/bedrock/main.cc"],
+    deps = [
+        "//bedrock:init",
+        "@absl//absl/base:nullability",
+    ],
+)
+
 # The known-good input of char_pointer_string.query that is a program too: the
 # span of argv in main.
 cc_binary(
@@ -249,6 +267,8 @@ style_findings(
         ":matcher_fixture_argv_span",
         ":matcher_fixture_header_main",
         ":matcher_fixture_log_sink",
+        ":matcher_fixture_main_with_init",
+        ":matcher_fixture_main_without_init",
         ":matcher_fixture_programs",
         ":matcher_fixtures",
     ],
