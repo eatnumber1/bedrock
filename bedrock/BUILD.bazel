@@ -10,8 +10,10 @@
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//bedrock/proof:promises.bzl", "promises_here")
 load("//bedrock/testonly:instruction_counts_test.bzl", "instruction_counts_test")
+load("//bedrock/testonly:released_test.bzl", "released_test")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:host_only.bzl", "NOT_SANITIZER_COMPATIBLE")
 
 exports_files([
     "backing_syscalls.h",  # //tools:repo_shape_self_check_test
@@ -493,6 +495,68 @@ cc_library(
     hdrs = ["span_of.h"],
     visibility = ["//visibility:public"],
     deps = ["@absl//absl/base:nullability"],
+)
+
+cc_library(
+    name = "stack_unwinder",
+    srcs = ["stack_unwinder.cc"],
+    hdrs = ["stack_unwinder.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/debugging:stacktrace",
+        "@llvm_release//:libunwind",
+    ],
+)
+
+# Not with a sanitizer, which has its own signal handlers and unwinder. Without
+# frame pointers, as a release; the test's own functions are enough for that.
+cc_test(
+    name = "stack_unwinder_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stack_unwinder_test.cc"],
+    copts = ["-fomit-frame-pointer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":stack_unwinder",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/debugging:failure_signal_handler",
+        "@absl//absl/debugging:stacktrace",
+        "@absl//absl/debugging:symbolize",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/log:check",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A static program has another way to the tables, which locks.
+released_test(
+    name = "stack_unwinder_static_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stack_unwinder_test.cc"],
+    copts = ["-fomit-frame-pointer"],
+    features = ["fully_static_link"],
+    thin_lto = True,
+    deps = [
+        ":stack_unwinder",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/debugging:failure_signal_handler",
+        "@absl//absl/debugging:stacktrace",
+        "@absl//absl/debugging:symbolize",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/log:check",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 cc_library(

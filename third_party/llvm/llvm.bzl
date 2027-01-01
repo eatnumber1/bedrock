@@ -101,6 +101,19 @@ filegroup(
 )
 """
 
+# LLVM's libunwind, which each program is linked with (--unwindlib, above).
+_LIBUNWIND = """
+cc_library(
+    name = "libunwind",
+    hdrs = [
+        "include/__libunwind_config.h",
+        "include/libunwind.h",
+    ],
+    strip_include_prefix = "include",
+    visibility = ["//visibility:public"],
+)
+"""
+
 # What a plugin of clang-tidy (//tools/tidy_plugin) is compiled against: the
 # headers of its libraries, and those of the C++ library that the release's
 # programs are linked with, which is GCC's and not the toolchain's. A plugin
@@ -337,7 +350,7 @@ def _llvm_distribution_impl(rctx):
     template = _with_runtime_libs(rctx.read(_BUILD_TEMPLATE))
     rctx.file("BUILD.bazel", template.format(
                                  LLVM_VERSION = rctx.attr.llvm_major_version,
-                             ) + _RUNTIME_FILEGROUP + _CFG_FILEGROUP + _PROGRAM_FILEGROUPS +
+                             ) + _RUNTIME_FILEGROUP + _LIBUNWIND + _CFG_FILEGROUP + _PROGRAM_FILEGROUPS +
                              _PLUGIN_API % (_LIBSTDCXX, _LIBSTDCXX, rctx.attr.llvm_major_version))
     _unpack_libc(rctx)
     rctx.download(rctx.attr.url, "llvm.tar.xz", sha256 = rctx.attr.sha256)
