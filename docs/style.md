@@ -296,7 +296,8 @@ each.
   After startup, dcfs must not use a path. [details](/docs/rules/style/no-paths-after-startup.md)
 - Only `dcfs/backing.cc`, the lower layers of `dcfs/backing.cc` and the startup
   in `main.cc` may make a backing syscall. `dcfs/backing_syscalls_users.txt`
-  must list each target that makes a backing syscall. [details](/docs/rules/style/backing-syscalls-only-in-backing.md)
+  must list each target that makes a backing syscall. A function that changes an
+  object on the backing filesystem must take the `Mutation` of the object. [details](/docs/rules/style/backing-syscalls-only-in-backing.md)
 - Code must lock a cache database with `InstanceLock`. `dcfs/flock_users.txt`
   must list each user of `flock`. [details](/docs/rules/style/flock-gate.md)
 - Code must not hold a transaction or a statement cursor during a backing

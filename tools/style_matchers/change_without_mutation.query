@@ -1,0 +1,38 @@
+# docs/style.md 1.8 (rule-backing-syscalls-only-in-backing): a function of dcfs
+# that changes an object on the backing filesystem takes the Mutation that names
+# the object, so that none is changed while the cache may still answer for it or
+# record what was read of it before. Reported in the namespace dcfs, in a
+# function that has no parameter of a reference to dcfs::Mutation (a lambda is
+# part of the function that it stands in):
+# - a use of a wrapper that changes an object: every bedrock::Backing* and
+#   co::syscalls::* but those of changesNone. So a new wrapper is one that
+#   changes an object until it is named there;
+# - an open that may create or empty a file: its flags name O_CREAT, O_TRUNC or
+#   O_TMPFILE, or come from a field, a call or a variable other than a constexpr
+#   one of literals;
+# - any ioctl: one that changes no object is a line of the project's list,
+#   tools/style_checks_allow.txt, and a new one has to be added there.
+# It does not see whether the Mutation is of the object that is changed. That is
+# for the proofs of the function.
+# Exempt by path: tests, benchmarks, what only builds or checks dcfs (tools/ but
+# for its directories not named here, and third_party/debian), and the files that
+# write only what is dcfs's own, which no Mutation names: its database and what
+# lies beside that (main.cc, cache_mark.cc, cache_failure.cc, fsck.cc), its lock
+# files (umount_helper.cc) and a node in a tmpfs of its own
+# (superblock_probe.cc).
+# alias: one of Mutation hides none that is there (the good input has one).
+# A pointer to a wrapper counts as a use. A wrapper that is called through one
+# of the thin calls of bedrock::syscalls is thin_syscall_twin's.
+let changesNone functionDecl(hasAnyName("::bedrock::BackingRead", "::bedrock::BackingReadv", "::bedrock::BackingFstatvfs", "::bedrock::BackingFstat", "::bedrock::BackingFstatat", "::bedrock::BackingFaccessat", "::bedrock::BackingNameToHandleAt", "::bedrock::BackingOpenByHandleAt", "::bedrock::BackingGetdents64", "::bedrock::BackingLseek", "::bedrock::BackingStatx", "::bedrock::BackingFstatfs", "::bedrock::BackingReadlinkat", "::bedrock::BackingFgetxattr", "::bedrock::BackingFlistxattr", "::bedrock::BackingGetxattr", "::bedrock::BackingListxattr", "::bedrock::BackingFsync", "::bedrock::BackingFdatasync", "::bedrock::BackingSyncfs", "::bedrock::BackingSyncFileRange", "::bedrock::BackingWriteOut", "::bedrock::BackingUnheardError", "::bedrock::BackingPosixFadvise", "::bedrock::BackingPread", "::bedrock::BackingPreadv", "::bedrock::BackingMount", "::bedrock::BackingUmount2", "::co::syscalls::fstatvfs", "::co::syscalls::getxattr", "::co::syscalls::listxattr", "::co::syscalls::open_by_handle_at", "::co::syscalls::readlinkat", "::co::syscalls::statx", "::co::syscalls::getdents64", "::co::syscalls::pread", "::co::syscalls::read", "::co::syscalls::fsync", "::co::syscalls::fdatasync"))
+let opens functionDecl(hasAnyName("::bedrock::BackingOpenat", "::co::syscalls::openat"))
+let ofTheBacking functionDecl(unless(cxxMethodDecl()), anyOf(matchesName("^::bedrock::Backing[A-Za-z0-9]+$"), hasDeclContext(namespaceDecl(hasName("::co::syscalls")))))
+let changes functionDecl(ofTheBacking, unless(changesNone), unless(opens))
+let mayMake integerLiteral(anyOf(isExpandedFromMacro("O_CREAT"), isExpandedFromMacro("O_TRUNC"), isExpandedFromMacro("O_TMPFILE")))
+let namedFlags varDecl(isConstexpr(), unless(hasInitializer(anyOf(mayMake, hasDescendant(mayMake), declRefExpr(), hasDescendant(declRefExpr()), callExpr(), hasDescendant(callExpr())))))
+let notWrittenHere expr(anyOf(declRefExpr(to(varDecl(unless(namedFlags)))), memberExpr(), callExpr()))
+let flagsThatMayChange expr(anyOf(ignoringParenImpCasts(mayMake), ignoringParenImpCasts(notWrittenHere), hasDescendant(mayMake), hasDescendant(notWrittenHere)))
+let withItsMutation functionDecl(hasAnyParameter(hasType(references(qualType(hasCanonicalType(hasDeclaration(cxxRecordDecl(hasName("::dcfs::Mutation")))))))))
+let inDcfs hasAncestor(namespaceDecl(hasName("::dcfs")))
+let exempt isExpansionInFileMatching("_test[.](cc|h)$|(^|/)(testonly|test|bench|third_party|tools/(base|parser_proof))/|(^|/)tools/[^/]*[.](cc|h)$|(^|/)dcfs/(main|cache_mark|cache_failure|fsck|umount_helper|superblock_probe)[.]cc$")
+match declRefExpr(ours, inDcfs, to(changes), unless(hasAncestor(withItsMutation)), unless(exempt)).bind("change_without_mutation")
+match callExpr(ours, inDcfs, callee(opens), hasArgument(2, flagsThatMayChange), unless(hasAncestor(withItsMutation)), unless(exempt)).bind("change_without_mutation")
