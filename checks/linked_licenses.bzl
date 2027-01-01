@@ -2,10 +2,10 @@
 """The check that a shipped binary links no AGPL, GPL or LGPL code.
 
 A shipped binary is a cc_binary or a cc_shared_library of ours that is not
-testonly. The aspect of defs.bzl refuses one that links a target or a file of
-another repository whose licence is not known, or is one of those three, or
-that links glibc statically, which is LGPL. A target of ours has our licence
-unless the project declares another. Neither the toolchain nor the sysroot has a
+testonly. The aspect of defs.bzl refuses one that links a target or a file
+whose licence is not known, or is one of those three, or that links glibc
+statically, which is LGPL. A target or a file of ours has our licence unless the
+project declares another. Neither the toolchain nor the sysroot has a
 label, so of them only the static glibc is seen.
 """
 
@@ -93,12 +93,13 @@ def _linked_labels_impl(target, ctx):
             if type(each) == "Target" and LinkedLabels in each:
                 below.append(each[LinkedLabels].labels)
 
-    # The files of another repository, which may have a licence of their own.
+    # A file may have a licence of its own, one of ours too: the kernel's in a
+    # project that is not.
     files = [
         str(file.owner)
         for name in _ATTRIBUTES
         for file in getattr(ctx.rule.files, name, [])
-        if file.is_source and file.owner.repo_name
+        if file.is_source
     ]
     return [LinkedLabels(
         labels = depset([str(target.label)] + files, transitive = below),
@@ -143,7 +144,7 @@ def _names(prefix, label):
     if not label.startswith(prefix):
         return False
     rest = label[len(prefix):]
-    return not rest or prefix.endswith("/") or rest[0] in "/:"
+    return not rest or prefix.endswith(("/", ":")) or rest[0] in "/:"
 
 def _longest(prefixes, label):
     """The longest of `prefixes` that names `label`, or an empty string."""
