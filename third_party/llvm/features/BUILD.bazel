@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# What ../toolchain.bzl adds to the toolchain. A package of its own: each
+# project that uses the toolchain loads it.
+load("@rules_cc//cc/toolchains:args.bzl", "cc_args")
+load("@rules_cc//cc/toolchains:feature.bzl", "cc_feature")
+
+# The backend step of ThinLTO compiles bitcode, and gets all flags of a source.
+# Clang has no use there for those of the preprocessor, and says so, which is an
+# error in a project with -Werror. Where a source is compiled the warning stays.
+cc_args(
+    name = "quiet_lto_backend_args",
+    actions = ["@rules_cc//cc/toolchains/actions:lto_backend"],
+    args = ["-Qunused-arguments"],
+)
+
+cc_feature(
+    name = "quiet_lto_backend",
+    args = [":quiet_lto_backend_args"],
+    feature_name = "quiet_lto_backend",
+    visibility = ["//visibility:public"],
+)

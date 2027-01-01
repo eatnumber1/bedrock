@@ -186,6 +186,28 @@ cc_test(
     ],
 )
 
+# ThinLTO as a project turns it on, by the feature.
+cc_library(
+    name = "thin_lto_callee",
+    testonly = True,
+    srcs = ["thin_lto_callee.cc"],
+    hdrs = ["thin_lto_callee.h"],
+    features = ["thin_lto"],
+)
+
+cc_test(
+    name = "thin_lto_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["thin_lto_test.cc"],
+    features = ["thin_lto"],
+    deps = [
+        ":thin_lto_callee",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The file sets of @llvm_toolchain's cc_toolchain that run a tool (the
 # archiver, strip, objcopy, dwp and the assembler have no extra-files hook in
 # toolchains_llvm: llvm.bzl adds the libraries to their filegroups; the
