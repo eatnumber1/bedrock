@@ -186,6 +186,10 @@ std::string Names::Variable(const clang::VarDecl &variable) {
   return name + Where(variable);
 }
 
+std::string Names::Symbol(const clang::VarDecl &variable) {
+  return mangler_.getName(&variable);
+}
+
 std::string Names::Function(const clang::FunctionDecl &function) {
   const clang::FunctionDecl *first = function.getCanonicalDecl();
   auto [found, added] = functions_.try_emplace(first);

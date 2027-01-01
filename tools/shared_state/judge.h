@@ -23,6 +23,9 @@ struct SharedFinding {
   std::string name;  // of the field, the variable or the function
   std::string kind;  // guarded and atomic are right, any other is a mistake
   std::string why;   // for a person
+  // Where it is in memory. None for a function, a base and a root, and for a
+  // variable whose type no file defines; more than one as in index.h.
+  std::vector<Layout> layouts = {};
 };
 
 // The findings, sorted. An error when the program is not the one of the facts:

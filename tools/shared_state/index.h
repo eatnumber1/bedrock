@@ -53,6 +53,9 @@ struct ProgramIndex {
   NameRelation writers;    // of a field or a variable
   NameRelation unchecked;  // the functions where Clang checks no guard of it
   NameRelation casts;      // the types whose const a function takes away
+  // Of a field or a variable. Two variables of functions that overload each
+  // other have one name.
+  absl::btree_map<std::string, std::vector<Layout>> layouts;
 
   // A function, by the name that a person knows.
   std::string Readable(std::string_view function) const;
