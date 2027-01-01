@@ -1,0 +1,34 @@
+# What is left to prove (bedrock/equivalence/README.md).
+# shrink-only: lines
+alignment bedrock::syscalls::close(bedrock::FileDescriptor&&)
+makes epoll_create1 close
+memory bedrock::syscalls::close(bedrock::FileDescriptor&&)
+needs use close
+takes_none __errno_location close
+takes_none absl::AlphaNum::AlphaNum(char const*) close
+takes_none absl::AlphaNum::AlphaNum(int) close
+takes_none absl::Status::Unref(unsigned long) close
+takes_none absl::StrCat(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&) close
+takes_none absl::log_internal::LogMessage::LogMessage(char const*, int, absl::log_internal::LogMessage::ErrorTag) close
+takes_none absl::log_internal::LogMessage::operator<<<absl::Status>(absl::Status const&) close
+takes_none absl::log_internal::LogMessage::~LogMessage() close
+takes_none absl::log_internal::Voidify::operator&&<absl::log_internal::LogMessage&>(absl::log_internal::LogMessage&) const && close
+takes_none bedrock::ErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>) close
+takes_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string() close
+trusted __errno_location
+trusted absl::AlphaNum::AlphaNum(char const*)
+trusted absl::AlphaNum::AlphaNum(int)
+trusted absl::Status::Unref(unsigned long)
+trusted absl::StrCat(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
+trusted absl::log_internal::LogMessage::LogMessage(char const*, int, absl::log_internal::LogMessage::ErrorTag)
+trusted absl::log_internal::LogMessage::operator<<<absl::Status>(absl::Status const&)
+trusted absl::log_internal::LogMessage::~LogMessage()
+trusted absl::log_internal::Voidify::operator&&<absl::log_internal::LogMessage&>(absl::log_internal::LogMessage&) const &&
+trusted bedrock::ErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
+trusted close
+trusted epoll_create1
+trusted is_left_open
+trusted std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
+trusted use
+uses close close
+uses is_left_open close

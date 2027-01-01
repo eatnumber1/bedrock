@@ -213,6 +213,7 @@ style_checks_test(
         "//bedrock/cpu_set_proof:style_findings",
         "//bedrock/dirents_proof:style_findings",
         "//bedrock/equivalence:style_findings",
+        "//bedrock/fd_proof:style_findings",
         "//bedrock/line_proof:style_findings",
         "//bedrock/list_proof:style_findings",
         "//bedrock/log_proof:style_findings",
