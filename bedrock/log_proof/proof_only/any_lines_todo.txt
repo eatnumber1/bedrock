@@ -6,7 +6,5 @@ memory std::__unwrap_iter_impl<char const*, true>::__rewrap(char const*, char co
 memory std::basic_string_view<char, std::char_traits<char>>::cend() const
 memory std::basic_string_view<char, std::char_traits<char>>::operator[](unsigned long) const
 requires LinesAreKept AreThere
-unset_or_null LinesAreKept
 unset_or_null bedrock::(anonymous namespace)::AddOne(bedrock::LogBuffer<262144ul>&, std::basic_string_view<char, std::char_traits<char>>, unsigned long, bedrock::(anonymous namespace)::Wanted&)
 unset_or_null std::basic_string_view<char, std::char_traits<char>>::operator[](unsigned long) const
-unset_or_null std::span<std::basic_string_view<char, std::char_traits<char>> const, 18446744073709551615ul>::operator[](unsigned long) const

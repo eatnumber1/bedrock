@@ -13,7 +13,6 @@ keeps_none absl::Status::Unref(unsigned long)
 keeps_none absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
 keeps_none bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
 keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
-memory NoDotsAreVisited
 requires NoDotsAreVisited IsThere
 trusted WhereFirst
 trusted absl::AlphaNum::AlphaNum(char const*)
@@ -22,6 +21,3 @@ trusted absl::Status::Unref(unsigned long)
 trusted absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
 trusted bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
 trusted std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
-unset_or_null NoDotsAreVisited
-unset_or_null bedrock::ForEachDirent<bedrock::ToNoDots>(std::span<char const, 18446744073709551615ul>, bedrock::ToNoDots)
-unset_or_null bedrock::ForEveryDirent<absl::Status bedrock::ForEachDirent<bedrock::ToNoDots>(std::span<char const, 18446744073709551615ul>, bedrock::ToNoDots)::'lambda'(bedrock::Dirent const&)>(std::span<char const, 18446744073709551615ul>, bedrock::ToNoDots)
