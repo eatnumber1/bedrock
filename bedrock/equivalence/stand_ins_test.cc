@@ -6,8 +6,10 @@
 // crux-llvm does not end on that.
 #include "bedrock/equivalence/stand_ins.h"
 
+#include <initializer_list>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -33,6 +35,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::EndsWith;
 using ::testing::HasSubstr;
 
 // A text that sets bits, and its stand-in.
@@ -149,6 +152,28 @@ TEST(StandInsTest, KnowTheTextsOfLinux) {
   %r = call i8 asm sideeffect " btq  $2,$1", "={@ccc},*m,Ir,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, i64 %n))",
                                   kEnd)),
             " | assembly test_bit");
+  using NameAndCall = std::pair<std::string_view, std::string_view>;
+  for (
+      auto [name, call] : std::initializer_list<NameAndCall>{
+          {"or_byte",
+           R"(  call void asm sideeffect "lock orb ${1:b},$0", "=*m,iq,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i8) %m, i32 2, ptr elementtype(i8) %m))"},
+          {"and_byte",
+           R"(  call void asm sideeffect "lock andb ${1:b},$0", "=*m,iq,*m,~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i8) %m, i32 -3, ptr elementtype(i8) %m))"},
+          {"increment",
+           R"(  call void asm sideeffect "lock incl $0", "=*m,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i32) %m, ptr elementtype(i32) %m))"},
+          {"increment_long",
+           R"(  call void asm sideeffect "lock incq $0", "=*m,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, ptr elementtype(i64) %m))"},
+          {"decrement",
+           R"(  call void asm sideeffect "lock decl $0", "=*m,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i32) %m, ptr elementtype(i32) %m))"},
+          {"decrement_to_0",
+           R"(  %r = call i8 asm sideeffect "lock decl $0", "=*m,={@cce},*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i32) %m, ptr elementtype(i32) %m))"},
+          {"add_long",
+           R"(  call void asm sideeffect "lock addq $1, $0", "=*m,er,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, i64 %n, ptr elementtype(i64) %m))"},
+          {"subtract_long_to_0",
+           R"(  %r = call i8 asm sideeffect "lock subq $2, $0", "=*m,={@cce},er,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, i64 %n, ptr elementtype(i64) %m))"}}) {
+    EXPECT_THAT(StoresIn(absl::StrCat(library, kBegin, call, kEnd)),
+                EndsWith(absl::StrCat(" | assembly ", name)));
+  }
 }
 
 TEST(StandInsTest, RestOnWhatTheProofIsOverIfThereIsOne) {
