@@ -116,6 +116,47 @@ cc_binary(
     ],
 )
 
+# Judges what others rest on, in an action (crux_proven.bzl).
+cc_binary(
+    name = "crux_proven_main",
+    testonly = True,
+    srcs = ["crux_proven_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":verdict",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "crux_proven_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["crux_proven_main_test.cc"],
+    args = ["--program=$(rootpath :crux_proven_main)"],
+    data = [":crux_proven_main"],
+    target_compatible_with = TARGETS,
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "verdict_unit_test_lib",
     testonly = True,
