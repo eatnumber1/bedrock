@@ -3062,6 +3062,48 @@ INSTANTIATE_TEST_SUITE_P(
               "  ret i1 %b",
               "{ i8 }"}));
 
+// What a function requires that is only declared, so that its parameters have
+// no names.
+struct Required {
+  std::string_view name;
+  std::string_view parameters;  // of the predicate
+  std::string_view failure = {};
+  std::string_view given = "i64 1, i64 2";
+  std::string_view body = "%less = icmp ult i64 %a, %b";
+};
+
+class RequiredTest : public testing::TestWithParam<Required> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RequiredTest, APredicateTakesWhatADeclaredFunctionTakes) {
+  absl::StatusOr<Report> report = ProveText(
+      absl::StrCat("declare void @puts(i64, i64)\n"
+                   "define i1 @is_less(",
+                   GetParam().parameters, ") {\nentry:\n  ", GetParam().body,
+                   "\n  ret i1 %less\n}\n"
+                   "define i1 @f() {\nentry:\n  call void @puts(",
+                   GetParam().given, ")\n  ret i1 true\n}\n"),
+      "true f\nrequires puts is_less");
+  std::string why = report.ok() ? FailuresOf(*report)
+                                : std::string(absl::StrCat(report.status()));
+  EXPECT_EQ(report.ok() && report->same(), GetParam().failure.empty())
+      << GetParam().name << ": " << why;
+  EXPECT_THAT(why, HasSubstr(GetParam().failure)) << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, RequiredTest,
+    testing::Values(Required{"Kept", "i64 %a, i64 %b"},
+                    Required{"Broken", "i64 %a, i64 %b",
+                             "puts is not called as the specification says",
+                             "i64 2, i64 1"},
+                    Required{"OfMore", "i64 %a, i64 %b, i64 %c",
+                             "is_less takes other than what puts is given"},
+                    Required{"OfAnotherType", "i32 %a, i64 %b",
+                             "is_less takes other than what puts is given",
+                             "i64 1, i64 2", "%less = icmp ult i32 %a, 2"}));
+
 struct Wrong {
   std::string_view spec;
   std::string_view why;
@@ -3092,6 +3134,8 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"true f\nchanges_only odd", "odd is not trusted", kTrusts},
         Wrong{"true keeps\ntrusted changes\nchanges_only changes 1",
               "changes has no parameter 1", kTrusts},
+        Wrong{"true g\ntrusted again\nchanges_only again 0",
+              "parameter 0 of again is no address", kTrusts},
         Wrong{"true f\ntrusted changes", "no proof comes to changes", kTrusts},
         Wrong{"true f\nnever nothing", "no function nothing", kTrusts},
         Wrong{"true f\ntrusted odd\nstand_in nothing",

@@ -292,7 +292,8 @@ class Runner {
   absl::StatusOr<std::vector<TermRef>> ArgumentsOf(
       const Machine &machine, const Function &predicate,
       std::optional<size_t> given = std::nullopt);
-  // The same of `arguments`, by the names of the parameters of `function`.
+  // The same of `arguments`, by the names of the parameters of `function`, or
+  // in order if it has none.
   static absl::StatusOr<std::vector<TermRef>> ArgumentsOf(
       const Function &function, const std::vector<TermRef> &arguments,
       const Function &predicate);
