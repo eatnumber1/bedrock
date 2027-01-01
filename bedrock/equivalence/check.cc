@@ -1623,7 +1623,8 @@ std::vector<KeptWord> FunctionCheck::KeptWords(const Machine &machine) {
     uint64_t size = std::min(ExtentOf(variable).value_or(Extent{}).size, kMost);
     for (uint64_t i = 0; i + kWord <= size; i += kWord) {
       TermRef address = terms_.AddConstant(variable, i);
-      TermRef value = terms_.Load(machine.memory, address, kAddress);
+      TermRef value =
+          runner_.LoadBeforeCalls(machine.memory, address, kAddress);
       if (runner_.IsClosed(value)) {
         kept.push_back({.address = address, .value = value});
       }
@@ -1647,7 +1648,8 @@ bool FunctionCheck::KeepAsAtEntry(Place &place, const Machine &machine,
     return false;
   }
   size_t changed = std::erase_if(place.kept_words, [&](const KeptWord &word) {
-    return terms_.Load(machine.memory, word.address, kAddress) != word.value;
+    return runner_.LoadBeforeCalls(machine.memory, word.address, kAddress) !=
+           word.value;
   });
   changed += std::erase_if(place.given_facts, [&](TermRef fact) {
     return !absl::c_linear_search(path.facts, fact) &&
