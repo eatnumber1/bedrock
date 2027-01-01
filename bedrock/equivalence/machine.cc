@@ -313,8 +313,9 @@ Written WrittenBy(Terms &terms, TermRef write, uint64_t size) {
   return {.end = size, .is_unset = {absl::c_linear_search(is_unset, true)}};
 }
 
-// The objects that `facts` tell of, on all ways or on some.
-std::vector<TermRef> ObjectsIn(std::span<const TermRef> facts) {
+// The objects that `facts` tell of by `name`, on all ways or on some.
+std::vector<TermRef> ObjectsIn(std::span<const TermRef> facts,
+                               std::string_view name) {
   std::vector<TermRef> objects;
   absl::flat_hash_set<TermRef> seen;
   std::vector<TermRef> open(facts.begin(), facts.end());
@@ -323,7 +324,7 @@ std::vector<TermRef> ObjectsIn(std::span<const TermRef> facts) {
     open.pop_back();
     // What is read from a memory tells of none.
     if (at->op == Op::kLoad || !seen.insert(at).second) continue;
-    if (at->name == kHasObject) {
+    if (at->name == name) {
       objects.push_back(at);
       continue;
     }
@@ -471,7 +472,10 @@ Machine Runner::Enter(Version version, const Function &function,
 // NOLINTBEGIN(misc-no-recursion): it goes as deep as terms are in terms.
 bool Runner::TellsOfObject(TermRef condition) {
   auto [found, is_new] = tells_of_object_.try_emplace(condition, false);
-  if (is_new) found->second = !ObjectsIn(std::span(&condition, 1)).empty();
+  if (is_new) {
+    found->second = !ObjectsIn(std::span(&condition, 1), kHasObject).empty() ||
+                    !ObjectsIn(std::span(&condition, 1), kIsObject).empty();
+  }
   return found->second;
 }
 
@@ -479,6 +483,7 @@ void Runner::AddFact(Path &path, TermRef condition, bool value) {
   TermRef fact = value ? condition : terms_.Not(condition);
   if (TellsOfObject(condition)) {
     path.objects.push_back(fact);
+    AddWhole(path, fact);
     return;
   }
   path.facts.push_back(fact);
@@ -486,6 +491,68 @@ void Runner::AddFact(Path &path, TermRef condition, bool value) {
       IsConstant(condition->arguments[1])) {
     path.numbers.emplace(condition->arguments[0], condition->arguments[1]);
   }
+}
+
+std::optional<Runner::Whole> Runner::WholeIn(TermRef fact) {
+  const Term *object = fact->name == kIsObject ? fact : nullptr;
+  std::optional<TermRef> unless;
+  for (size_t i = 0; i < 2 && fact->op == Op::kOr; ++i) {
+    if (fact->arguments[i]->name != kIsObject) continue;
+    object = fact->arguments[i];
+    unless = fact->arguments[1 - i];
+  }
+  // Of what is there if another object is, only facts of objects would follow.
+  if (object == nullptr || (unless.has_value() && TellsOfObject(*unless))) {
+    return std::nullopt;
+  }
+  return Whole{.address = object->arguments[0],
+               .size = object->arguments[1],
+               .unless = unless};
+}
+
+std::optional<Runner::Whole> Runner::WholeOfGlobal(TermRef address) {
+  if (!terms_.IsAlone(address)) return std::nullopt;
+  const GlobalPlace *place =
+      Known(program_.FindAddress(kBefore, address->name));
+  return Whole{.address = address,
+               .size = terms_.Constant(
+                   kAddress, SizeOf(Known(Known(place->global)->type)))};
+}
+
+void Runner::AddWhole(Path &path, TermRef fact) {
+  std::optional<Whole> whole = WholeIn(fact);
+  if (!whole.has_value()) return;
+  TermRef is_there = terms_.Apply(1, kHasObject, {whole->address, whole->size});
+  if (whole->unless.has_value()) {
+    is_there = terms_.Either(*whole->unless, is_there);
+  }
+  Assume(path, is_there, true);
+  AddPairs(path, *whole);
+}
+
+void Runner::AddPairs(Path &path, const Whole &whole) {
+  // What is added is no fact of objects.
+  for (TermRef fact : path.objects) {
+    std::optional<Whole> other = WholeIn(fact);
+    if (other.has_value()) AddPair(path, whole, *other);
+  }
+}
+
+void Runner::AddPair(Path &path, const Whole &one, const Whole &other) {
+  TermRef is_one = terms_.Both(terms_.Equal(one.address, other.address),
+                               terms_.Equal(one.size, other.size));
+  // How far each is after the other. If it is before it, that is more than the
+  // size of any object.
+  TermRef after = terms_.Subtract(one.address, other.address);
+  TermRef before = terms_.Subtract(other.address, one.address);
+  TermRef meets =
+      terms_.Either(terms_.Less(Op::kUnsignedLess, after, other.size),
+                    terms_.Less(Op::kUnsignedLess, before, one.size));
+  TermRef follows = terms_.Either(is_one, terms_.Not(meets));
+  for (std::optional<TermRef> unless : {one.unless, other.unless}) {
+    if (unless.has_value()) follows = terms_.Either(*unless, follows);
+  }
+  Assume(path, follows, true);
 }
 
 void Runner::Assume(Path &path, TermRef condition, bool value) {
@@ -795,7 +862,7 @@ absl::StatusOr<bool> Runner::StaysInKnownObject(const Path &path,
                      path.objects.end());
   // It may be in one of several.
   TermRef is_in_any = terms_.Bool(false);
-  for (TermRef object : ObjectsIn(path.objects)) {
+  for (TermRef object : ObjectsIn(path.objects, kHasObject)) {
     TermRef offset = terms_.Subtract(address, object->arguments[0]);
     TermRef is_in =
         terms_.Both(object, IsInside(offset, size, object->arguments[1]));
@@ -823,6 +890,25 @@ absl::StatusOr<TermRef> Runner::HasObject(const Machine &machine,
   // What the path knows of the object is from before it may have ended.
   if (machine.may_have_freed) return terms_.FreshSymbol(1, kHasObject);
   return terms_.Apply(1, kHasObject, {address, size});
+}
+
+TermRef Runner::IsObject(const Machine &machine, TermRef address,
+                         TermRef size) {
+  if (std::optional<InVariable> variable = FindVariable(address)) {
+    if (machine.gone.contains(variable->address)) return terms_.Bool(false);
+    return terms_.Both(
+        terms_.Equal(variable->offset, terms_.Constant(kAddress, 0)),
+        terms_.Equal(size, terms_.Constant(kAddress, variable->size)));
+  }
+  if (const Term *in_global = terms_.GlobalOf(address)) {
+    std::optional<Whole> global = WholeOfGlobal(Known(in_global));
+    if (global.has_value()) {
+      return terms_.Both(terms_.Equal(address, global->address),
+                         terms_.Equal(size, global->size));
+    }
+  }
+  if (machine.may_have_freed) return terms_.FreshSymbol(1, kIsObject);
+  return terms_.Apply(1, kIsObject, {address, size});
 }
 
 absl::StatusOr<const Term *absl_nullable> Runner::IsMultiple(
@@ -854,6 +940,11 @@ absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
   }
   std::optional<InVariable> variable = FindVariable(address);
   if (!variable.has_value()) {
+    const Term *in_global = terms_.GlobalOf(address);
+    if (in_global != nullptr) {
+      std::optional<Whole> global = WholeOfGlobal(Known(in_global));
+      if (global.has_value()) AddPairs(path, *global);
+    }
     if (!IsProved(machine)) return absl::OkStatus();
     ASSIGN_OR_RETURN(bool is_inside,
                      StaysInObject(machine, path, address, size));
@@ -3106,16 +3197,24 @@ absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
 
 bool Runner::IsDoneHere(const Machine &machine, const Instruction &call) {
   return IsIntrinsic(call.callee.name) ||
-         (IsPredicate(machine) && call.callee.name == kHasObject);
+         (IsPredicate(machine) &&
+          (call.callee.name == kHasObject || call.callee.name == kIsObject));
 }
 
 absl::Status Runner::DoHere(Machine &machine, Path &path,
                             const Instruction &call) {
-  if (call.callee.name != kHasObject) return Intrinsic(machine, path, call);
+  bool is_whole = call.callee.name == kIsObject;
+  if (!is_whole && call.callee.name != kHasObject) {
+    return Intrinsic(machine, path, call);
+  }
   std::vector<TermRef> given = EvaluateAll(machine, call.operands);
-  ASSIGN_OR_RETURN(TermRef has_object,
-                   HasObject(machine, path, given[0], given[1]));
-  machine.frames.back().registers.insert_or_assign(call.result, has_object);
+  TermRef is_there = terms_.Bool(false);
+  if (is_whole) {
+    is_there = IsObject(machine, given[0], given[1]);
+  } else {
+    ASSIGN_OR_RETURN(is_there, HasObject(machine, path, given[0], given[1]));
+  }
+  machine.frames.back().registers.insert_or_assign(call.result, is_there);
   return absl::OkStatus();
 }
 
