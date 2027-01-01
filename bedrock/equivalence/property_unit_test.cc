@@ -399,6 +399,31 @@ attributes #0 = { memory(read) }
   }
 }
 
+// What says that there is a whole object at a parameter, and a function to
+// give one.
+constexpr std::string_view kWholes =
+    "declare i1 @bedrock_is_object(ptr, i64)\n"
+    "define i1 @whole(ptr %p) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  ret i1 %is\n}\n"
+    "define i1 @whole_if_any(ptr %p) {\nentry:\n"
+    "  %none = icmp eq ptr %p, null\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  %or = or i1 %none, %is\n  ret i1 %or\n}\n"
+    "define i1 @wholes(ptr %p, ptr %q) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  %is_too = call i1 @bedrock_is_object(ptr %q, i64 16)\n"
+    "  %both = and i1 %is, %is_too\n  ret i1 %both\n}\n"
+    "define i1 @alike(ptr %p, ptr %q) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  %is_too = call i1 @bedrock_is_object(ptr %q, i64 8)\n"
+    "  %both = and i1 %is, %is_too\n  ret i1 %both\n}\n"
+    "define i1 @one_is_whole(ptr %p, ptr %q) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  %is_too = call i1 @bedrock_is_object(ptr %q, i64 8)\n"
+    "  %or = or i1 %is, %is_too\n  ret i1 %or\n}\n"
+    "define void @asks(ptr %p) {\nentry:\n  ret void\n}\n";
+
 // Of a whole program: what is not so, or what is only taken for granted.
 struct Said {
   std::string_view name;
@@ -417,7 +442,7 @@ TEST_P(SaidTest, IsNotPassedOver) {
       ProveText(absl::StrCat("declare void @takes(ptr)\n"
                              "declare void @llvm.lifetime.start.p0(ptr)\n"
                              "declare void @llvm.lifetime.end.p0(ptr)\n",
-                             GetParam().program),
+                             kWholes, GetParam().program),
                 absl::StrCat("true f\n", GetParam().more)));
   if (GetParam().failure.empty()) {
     EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
@@ -786,6 +811,95 @@ INSTANTIATE_TEST_SUITE_P(
              "}\n"
              "!0 = !{i8 0, i8 2}\n",
              "may be undefined: a number of a range", "", "requires f is_five"},
+        // Two objects of one size may be one.
+        Said{"AnObjectThatMayBeTheOther",
+             "define i1 @f(ptr %p, ptr %q) {\n"
+             "entry:\n"
+             "  store i64 1, ptr %p, align 1\n"
+             "  store i64 2, ptr %q, align 1\n"
+             "  %a = load i64, ptr %p, align 1\n"
+             "  %c = icmp eq i64 %a, 1\n"
+             "  ret i1 %c\n"
+             "}\n",
+             "the results differ", "", "requires f alike"},
+        Said{"AnObjectThatMayBeTheGlobal",
+             "@one = global i64 0, align 8\n"
+             "define i1 @f(ptr %p) {\n"
+             "entry:\n"
+             "  store i64 1, ptr @one, align 1\n"
+             "  store i64 2, ptr %p, align 1\n"
+             "  %a = load i64, ptr @one, align 1\n"
+             "  %c = icmp eq i64 %a, 1\n"
+             "  ret i1 %c\n"
+             "}\n",
+             "the results differ", "", "requires f whole"},
+        // Nothing follows for one of two, of which only one is known to be.
+        Said{"OneOfTwoObjectsAndAGlobal",
+             "@one = global i32 0, align 4\n"
+             "define i1 @f(ptr %p, ptr %q) {\nentry:\n"
+             "  store i32 1, ptr @one, align 1\n"
+             "  store i64 2, ptr %p, align 1\n"
+             "  %a = load i32, ptr @one, align 1\n"
+             "  %c = icmp eq i32 %a, 1\n  ret i1 %c\n}\n",
+             "the results differ", "", "requires f one_is_whole"},
+        // A part of an object is not the whole of it.
+        Said{"TheFirstPartOfAnObject",
+             "define i1 @f() {\n"
+             "entry:\n"
+             "  %v = alloca [2 x i64], align 8\n"
+             "  call void @asks(ptr %v)\n"
+             "  ret i1 true\n"
+             "}\n",
+             "asks is not called as the specification says", "",
+             "trusted asks\nrequires asks whole"},
+        Said{"TheEndOfAnObject",
+             "define i1 @f() {\n"
+             "entry:\n"
+             "  %v = alloca i64, align 8\n"
+             "  %p = getelementptr i8, ptr %v, i64 4\n"
+             "  call void @asks(ptr %p)\n"
+             "  ret i1 true\n"
+             "}\n",
+             "asks is not called as the specification says", "",
+             "trusted asks\nrequires asks whole"},
+        Said{"TheFirstPartOfAGlobal",
+             "@one = global [2 x i64] zeroinitializer, align 8\n"
+             "define i1 @f() {\n"
+             "entry:\n"
+             "  call void @asks(ptr @one)\n"
+             "  ret i1 true\n"
+             "}\n",
+             "asks is not called as the specification says", "",
+             "trusted asks\nrequires asks whole"},
+        Said{"AGlobalThatMayHaveTwoNames",
+             "@one = external global i64\n"
+             "define i1 @f() {\n"
+             "entry:\n"
+             "  call void @asks(ptr @one)\n"
+             "  ret i1 true\n"
+             "}\n",
+             "asks is not called as the specification says", "",
+             "trusted asks\nrequires asks whole"},
+        Said{"AWholeObjectThatMayHaveEnded",
+             "define i1 @f(ptr %p) {\n"
+             "entry:\n"
+             "  call void @takes(ptr null)\n"
+             "  call void @asks(ptr %p)\n"
+             "  ret i1 true\n"
+             "}\n",
+             "asks is not called as the specification says", "",
+             "requires f whole\ntrusted asks\nrequires asks whole"},
+        Said{"AWholeObjectThatHasEnded",
+             "define i1 @f() {\n"
+             "entry:\n"
+             "  %v = alloca i64, align 8\n"
+             "  call void @llvm.lifetime.start.p0(ptr %v)\n"
+             "  call void @llvm.lifetime.end.p0(ptr %v)\n"
+             "  call void @asks(ptr %v)\n"
+             "  ret i1 true\n"
+             "}\n",
+             "asks is not called as the specification says", "",
+             "trusted asks\nrequires asks whole"},
         Said{"AFunctionIsNoObject",
              "declare i1 @bedrock_has_object(ptr, i64)\n"
              "define i1 @there(ptr %p) {\nentry:\n"
@@ -2309,7 +2423,7 @@ TEST_P(PairedTest, IsOfItsKindAndFunction) {
                              "define i1 @there(ptr %p) {\nentry:\n"
                              "  %is = call i1 @bedrock_has_object(ptr %p, i64 "
                              "8)\n  ret i1 %is\n}\n",
-                             GetParam().program),
+                             kWholes, GetParam().program),
                 absl::StrCat("true f\n", GetParam().more)));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   EXPECT_THAT(report.pairs, ElementsAreArray(GetParam().pairs));
@@ -2611,6 +2725,63 @@ INSTANTIATE_TEST_SUITE_P(
                "}\n"
                "!0 = !{i8 0, i8 2}\n",
                {}},
+        // Two objects are one or have no byte in common. Of another size, they
+        // are not one.
+        Paired{"TwoObjects",
+               "define i1 @f(ptr %p, ptr %q) {\nentry:\n"
+               "  store i64 1, ptr %p, align 1\n"
+               "  %r = getelementptr i8, ptr %q, i64 8\n"
+               "  store i64 2, ptr %r, align 1\n"
+               "  %a = load i64, ptr %p, align 1\n"
+               "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n}\n",
+               {"requires f wholes"},
+               "requires f wholes"},
+        Paired{"TwoObjectsAtTwoAddresses",
+               "define i1 @f(ptr %p, ptr %q) {\nentry:\n"
+               "  %same = icmp eq ptr %p, %q\n"
+               "  br i1 %same, label %one, label %two\n"
+               "one:\n  ret i1 true\n"
+               "two:\n  store i64 1, ptr %p, align 1\n"
+               "  store i64 2, ptr %q, align 1\n"
+               "  %a = load i64, ptr %p, align 1\n"
+               "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n}\n",
+               {"requires f alike"},
+               "requires f alike"},
+        // The global is used before and after the object is known.
+        Paired{"AnObjectAndTwoGlobals",
+               "@one = global i32 0, align 4\n@two = global i32 0, align 4\n"
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  store i32 1, ptr @one, align 1\n"
+               "  store i32 1, ptr @two, align 1\n"
+               "  store i64 2, ptr %p, align 1\n"
+               "  %a = load i32, ptr @one, align 1\n"
+               "  %b = load i32, ptr @two, align 1\n"
+               "  %c = icmp eq i32 %a, %b\n  ret i1 %c\n}\n",
+               {"requires f whole"},
+               "requires f whole"},
+        Paired{"AnObjectIfAnyAndAGlobal",
+               "@one = global i32 0, align 4\n"
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %none = icmp eq ptr %p, null\n"
+               "  br i1 %none, label %no, label %yes\n"
+               "no:\n  ret i1 true\n"
+               "yes:\n  store i32 1, ptr @one, align 1\n"
+               "  store i64 2, ptr %p, align 1\n"
+               "  %a = load i32, ptr @one, align 1\n"
+               "  %c = icmp eq i32 %a, 1\n  ret i1 %c\n}\n",
+               {"requires f whole_if_any"},
+               "requires f whole_if_any"},
+        // A call may end the object of the caller, but no variable and no
+        // global.
+        Paired{"WholeObjectsThatAreGiven",
+               "@one = global i64 0, align 8\n"
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %v = alloca i64, align 8\n"
+               "  call void @asks(ptr %p)\n"
+               "  call void @asks(ptr %v)\n  call void @asks(ptr @one)\n"
+               "  ret i1 true\n}\n",
+               {"requires f whole", "trusted asks"},
+               "requires f whole\ntrusted asks\nrequires asks whole"},
         Paired{"TwoGlobals",
                "@one = global i32 0, align 4\n@two = global i32 0, align 4\n"
                "define i1 @f() {\nentry:\n"
