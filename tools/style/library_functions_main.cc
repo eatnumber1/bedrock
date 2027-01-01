@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Prints the functions that the files of a library define, each once, of what
-// the plugin of clang-tidy (tools/tidy_plugin/definitions.cc) wrote of each
-// file that the lint reads:
+// Prints the functions that the files of a library define, each once
+// (library_functions.md), of what the plugin of clang-tidy
+// (tools/tidy_plugin/definitions.cc) wrote of each file that the lint reads:
 //
 //   library_functions DEFINITIONS... -- FILE...
 //

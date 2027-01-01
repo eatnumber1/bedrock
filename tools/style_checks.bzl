@@ -36,7 +36,11 @@ load(":refusals.bzl", "style_build_refusal", "style_constraint_refusal")
 
 StyleInfo = provider(
     doc = "The clang-tidy outputs of a target.",
-    fields = {"outputs": "depset of File"},
+    fields = {
+        "functions": "depset of File, the functions that a cc_library " +
+                     "defines (tools/style/library_functions.md)",
+        "outputs": "depset of File",
+    },
 )
 
 _KINDS = ("cc_library", "cc_binary", "cc_test")
@@ -72,12 +76,13 @@ def compile_flags(ctx, target, cc_toolchain, feature_configuration):
     )
     return flags
 
-def _tidy_action(ctx, source, flags, inputs, tools, output, config, mnemonic, message):
+def _tidy_action(ctx, source, flags, inputs, tools, output, config, mnemonic, message, outputs = []):
     """clang-tidy over `source` into `output`: it exits 1 for a finding and
     for a file it cannot parse (tools/style/tidy_output.h tells the two apart in the
-    output); any other status is a crash."""
+    output); any other status is a crash. `outputs` are what a check writes
+    beside it."""
     ctx.actions.run(
-        outputs = [output],
+        outputs = [output] + outputs,
         inputs = inputs,
         tools = tools,
         executable = ctx.executable._capture,
@@ -95,9 +100,98 @@ def _tidy_action(ctx, source, flags, inputs, tools, output, config, mnemonic, me
         progress_message = "%s %s" % (message, source.short_path),
     )
 
+def _headers_of(files):
+    return [f for f in files if f.extension == "h"]
+
+def plugin_facts(ctx, source, flags, inputs, tools, check, options, stem):
+    """The file STEM.txt that a check of the plugin writes of `source`
+    (tools/style/plugin_facts.h), for an aspect with the attributes of
+    `style_aspect`.
+
+    This is a run of its own, without the other checks: what says where the
+    check writes is an option of it, and a configuration file leaves no room for
+    one.
+
+    Args:
+      ctx: the aspect's.
+      source: the C++ source.
+      flags: its compile_flags().
+      inputs: a depset with its headers and the toolchain's files.
+      tools: a depset with clang-tidy and the plugin.
+      check: the check's name.
+      options: more options of the check.
+      stem: the file's name, without .txt.
+    """
+    out = ctx.actions.declare_file(stem + ".txt")
+    options = {
+        "%s.%s" % (check, name): value
+        for name, value in (options | {"Output": out.path}).items()
+    }
+    _tidy_action(
+        ctx,
+        source,
+        flags,
+        depset([source], transitive = [inputs]),
+        tools,
+        ctx.actions.declare_file(stem + ".log.txt"),
+        [
+            "--checks=-*," + check,
+            "--config=" + json.encode({"CheckOptions": options}),
+        ],
+        "PluginFacts",
+        check,
+        outputs = [out],
+    )
+    return out
+
+def _library_functions(ctx, srcs, hdrs, flags, inputs, tools):
+    """The file LIBRARY_functions.txt of a cc_library."""
+    own = depset(
+        ctx.rule.files.srcs + hdrs + ctx.rule.files.textual_hdrs,
+    ).to_list()
+    sources = list(srcs)
+    if hdrs:
+        # Perhaps no source of the library includes one of its headers.
+        sources.append(ctx.actions.declare_file(
+            "_functions/%s/headers.cc" % ctx.label.name,
+        ))
+        ctx.actions.write(sources[-1], "".join([
+            "#include \"%s\"\n" % header.path
+            for header in _headers_of(hdrs)
+        ]))
+    definitions = [
+        plugin_facts(
+            ctx,
+            source,
+            flags,
+            inputs,
+            tools,
+            "bedrock-definitions",
+            {"Files": "\n".join([f.path for f in own])},
+            "_functions/%s/%s" % (ctx.label.name, source.short_path),
+        )
+        for source in sources
+    ]
+    functions = ctx.actions.declare_file(ctx.label.name + "_functions.txt")
+    ctx.actions.run(
+        outputs = [functions],
+        inputs = definitions,
+        tools = [ctx.executable._library_functions],
+        executable = ctx.executable._capture,
+        arguments = [ctx.actions.args()
+            .add(functions)
+            .add("0")
+            .add(ctx.executable._library_functions)
+            .add_all(definitions)
+            .add("--")
+            .add_all(own)],
+        mnemonic = "LibraryFunctions",
+    )
+    return functions
+
 def _aspect_impl(target, ctx):
     if ctx.rule.kind not in _KINDS:
-        return [StyleInfo(outputs = depset())]
+        return [StyleInfo(functions = depset(), outputs = depset())]
     cc_toolchain = find_cpp_toolchain(ctx)
     feature_configuration = cc_common.configure_features(
         ctx = ctx,
@@ -107,10 +201,10 @@ def _aspect_impl(target, ctx):
     )
     hdrs = getattr(ctx.rule.files, "hdrs", [])  # a cc_binary has none
     srcs = [f for f in ctx.rule.files.srcs if f.extension == "cc"]
-    headers = [] if srcs else [f for f in hdrs if f.extension == "h"]
+    headers = [] if srcs else _headers_of(hdrs)
     cc_ctx = target[CcInfo].compilation_context
     inputs = depset(
-        ctx.rule.files.srcs + hdrs + [ctx.file._tidy_config],
+        ctx.rule.files.srcs + hdrs,
         transitive = [cc_ctx.headers, cc_toolchain.all_files],
     )
     tools = depset(
@@ -132,7 +226,7 @@ def _aspect_impl(target, ctx):
             ctx,
             source,
             flags_of_source,
-            inputs,
+            depset([ctx.file._tidy_config], transitive = [inputs]),
             tools,
             tidy,
             [
@@ -165,9 +259,7 @@ def _aspect_impl(target, ctx):
         parse_flags = [f for f in flags if f != "-fcolor-diagnostics"] + [
             "-fno-color-diagnostics",
         ]
-        for header in hdrs:
-            if header.extension != "h":
-                continue
+        for header in _headers_of(hdrs):
             parsed = ctx.actions.declare_file(
                 "_style/%s/%s.parse.txt" % (ctx.label.name, header.short_path),
             )
@@ -189,7 +281,13 @@ def _aspect_impl(target, ctx):
             )
             outputs.append(parsed)
             groups["style_parse@" + header.short_path] = depset([parsed])
-    return [StyleInfo(outputs = depset(outputs)), OutputGroupInfo(**groups)]
+    functions = []
+    if ctx.rule.kind == "cc_library" and not only_custom:
+        functions.append(_library_functions(ctx, srcs, hdrs, flags, inputs, tools))
+    return [
+        StyleInfo(functions = depset(functions), outputs = depset(outputs)),
+        OutputGroupInfo(**groups),
+    ]
 
 style_aspect = aspect(
     implementation = _aspect_impl,
@@ -197,6 +295,11 @@ style_aspect = aspect(
         "tidy": attr.string(values = ["yes", "custom"]),
         "_capture": attr.label(
             default = "//tools/capture",
+            executable = True,
+            cfg = "exec",
+        ),
+        "_library_functions": attr.label(
+            default = "//tools/style:library_functions",
             executable = True,
             cfg = "exec",
         ),
@@ -232,7 +335,13 @@ def _findings_impl(ctx):
         ctx.files.sources + [expected],
         transitive = [t[StyleInfo].outputs for t in targets],
     )
-    return [DefaultInfo(files = outputs, runfiles = ctx.runfiles(transitive_files = outputs))]
+    return [
+        DefaultInfo(files = outputs, runfiles = ctx.runfiles(transitive_files = outputs)),
+        # LIBRARY_functions.txt of each cc_library.
+        OutputGroupInfo(functions = depset(
+            transitive = [t[StyleInfo].functions for t in targets],
+        )),
+    ]
 
 style_findings = rule(
     implementation = _findings_impl,

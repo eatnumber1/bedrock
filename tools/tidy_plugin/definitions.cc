@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Writes down each function that the files of a library define: its name, and
-// in lines below it where it is, what the linker calls it, and whether it is a
-// template or private to its file. It is a check of clang-tidy's that finds
-// nothing wrong.
+// Writes down each function that the files of a library define, as
+// tools/style/library_functions.md says, for tools/style_checks.bzl. It is a
+// check of clang-tidy's that finds nothing wrong.
 //
 // As checks.cc, it can have nothing of ours or of Abseil's.
 #include <cstddef>
