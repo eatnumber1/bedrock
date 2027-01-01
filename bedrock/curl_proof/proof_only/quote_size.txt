@@ -1,0 +1,5 @@
+# Of quote.cc: that QuoteForCurl keeps its promise.
+# shrink-only: no
+true KeepsItsPromise
+true SetsWhatItChanges
+holds bedrock::QuoteForCurl(...) StaysInRoom for.cond

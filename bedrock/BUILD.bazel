@@ -27,7 +27,10 @@ exports_files(
         "backing_syscalls.cc",
         "cpu_set.h",
         "compute_line.cc",
+        "curl.cc",
+        "curl.h",
         "curl_quote.cc",
+        "curl_quote.h",
         "dirents.h",
         "escape.cc",
         "intrusive_list.h",
@@ -116,6 +119,7 @@ cc_library(
     srcs = ["curl_quote.cc"],
     hdrs = ["curl_quote.h"],
     visibility = ["//visibility:public"],
+    deps = [":promise"],
 )
 
 # One request by curl, its configuration on standard input (curl.h).
@@ -1842,6 +1846,9 @@ instruction_counts_test(
 )
 
 promises_here(
+    proved_apart = {
+        "curl_quote": ["//bedrock/curl_proof:quote"],
+    },
     replaced = {
         # For the text of an error.
         "poll_timeout": [
