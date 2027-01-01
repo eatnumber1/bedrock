@@ -278,6 +278,7 @@ class FindUnprovenTest : public ::testing::Test {
         {"kind('source file', deps(//a:b_test, 2))",
          {.output = "//a:b.cc\n//a:b.h\n//a:b_test.cc\n//a:c.cc\n"
                     "//a:test_helper.h\n"}},
+        {" --notool_deps kind('source file', deps(//a:b_test)) ", {}},
         {"rdeps(//..., kind('cc_library', "
          "same_pkg_direct_rdeps(set(//a:b.cc))), 1)",
          {.output = "//a:b_test\n//a:c_test\n//a:tool_bin\n"}},
@@ -1618,6 +1619,34 @@ TEST_F(FindUnprovenTestonlyTest, AMistakeMayBeNamedInTestonlyCodeThatIsTested) {
   Name("S.New", "a/testonly/c.cc");
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument,
                                HasSubstr("which //a:b_test does not test")));
+}
+
+// Such as a program that it runs, or a plugin of one.
+TEST_F(FindUnprovenTest, WhatATestUsesFurtherOffCountsIfItChanged) {
+  Answer("git diff --name-only",
+         {.output = "a/b_test.cc\na/tool.cc\na/testonly/d.cc\n"});
+  Write("a/tool.cc", "f(1);\n");
+  Write("a/c.cc", "f(1);\n");
+  Answer("kind('source file', deps(//a:b_test, 2))",
+         {.output = "//a:c.cc\n"});
+  Answer("deps(//a:b_test)) ",
+         {.output = "//a:c.cc\n//a:tool.cc\n//a:tool_test.cc\n"
+                    "//a/testonly:d.cc\n"});
+  for (std::string_view file : {"//a:tool.cc", "//a:c.cc"}) {
+    Answer(absl::StrCat("same_pkg_direct_rdeps(set(", file, "))"),
+           {.output = "//a:tool\n"});
+  }
+  Answer(" --notool_deps let proofs = ", {});
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(said_, Contains(HasSubstr("other tests of //a:tool.cc")));
+  ExpectEachFailureIsTheResult();
+  tools_.fails_at = 0;
+  // What it uses directly and has its name is nearer.
+  said_.clear();
+  Answer("kind('source file', deps(//a:b_test, 2))",
+         {.output = "//a:b.cc\n//a:c.cc\n"});
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(said_, Contains(HasSubstr("other tests of //a:b.cc")));
 }
 
 TEST_F(FindUnprovenTest, FallbackLeavesOutFilesOnlyInTestonlyLibraries) {
