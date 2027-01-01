@@ -2,7 +2,6 @@
 #include "bedrock/equivalence/targets.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -17,6 +16,7 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/equivalence/intrinsics.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/places.h"
 
@@ -104,22 +104,6 @@ bool Takes(const Function &function, const Instruction &call) {
     }
   }
   return true;
-}
-
-// What LLVM says to itself, or asks, of an address.
-bool KeepsNothing(std::string_view intrinsic) {
-  constexpr auto kNames = std::to_array<std::string_view>(
-      {"llvm.lifetime.", "llvm.memset.", "llvm.assume", "llvm.prefetch.",
-       "llvm.invariant.", "llvm.is.constant.", "llvm.va_", "llvm.objectsize."});
-  return absl::c_any_of(kNames, [&](std::string_view name) {
-    return intrinsic.starts_with(name);
-  });
-}
-
-// Whether it copies memory, from its second operand to its first.
-bool IsCopy(std::string_view intrinsic) {
-  return intrinsic.starts_with("llvm.memcpy.") ||
-         intrinsic.starts_with("llvm.memmove.");
 }
 
 // A type of clang that what `access` loads or stores has, by the rule of C that
