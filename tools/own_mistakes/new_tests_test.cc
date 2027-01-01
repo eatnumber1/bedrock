@@ -1808,6 +1808,31 @@ TEST_F(FindHangTest, TheCaseIsLeftOutOfEachTestThatHasIt) {
   }
 }
 
+// Such as one kernel alone that can do what the case is about. That test has to
+// show by itself that it is the mistake that hangs the case.
+TEST_F(FindHangTest, AHangInAnotherTestThatHasTheCaseIsACatch) {
+  Cases passes = {{"C.Other", "OK"}, {"S.Stuck", "OK"}};
+  Cases hangs = {{"-- Test timed out at noon --", ""},
+                 {"C.Other", "OK"},
+                 {"S.Stuck", "RUN"}};
+  with_it_ = {.first = passes_, .second = passes_};
+  others_without_it_ = passes;
+  others_with_it_ = {.first = hangs, .second = hangs};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, Contains("caught by a hang: the mistake that the Catches "
+                              "line of S.Stuck names in a/b.cc, in "
+                              "//a:c_test"));
+  ExpectEachFailureIsTheResult();
+  tools_.fails_at = 0;
+  // Not in both runs.
+  others_with_it_ = {.first = hangs, .second = passes};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  // Nor if it does not pass there as it is.
+  others_with_it_ = {.first = hangs, .second = hangs};
+  others_without_it_ = {{"C.Other", "OK"}, {"S.Stuck", "FAILED"}};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+}
+
 // It may be the machine that stopped one.
 TEST_F(FindHangTest, AHangInOneRunOfTheTwoIsNoCatch) {
   for (const Ends &ends : {Ends{.first = hangs_, .second = passes_},
