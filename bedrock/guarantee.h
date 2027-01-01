@@ -38,6 +38,7 @@ namespace bedrock {
 //     static std::span<const char> Reads(ARGUMENTS...);
 //     // What it may change beside `Changes`.
 //     static std::span<char> Fills(ARGUMENTS...);
+//     // Either may be a range of such spans, which are as one after another.
 //     // How many of the first of these are set after `answer`. Nobody knows
 //     // whether it changed the others.
 //     static size_t Filled(ARGUMENTS..., ANSWER answer);

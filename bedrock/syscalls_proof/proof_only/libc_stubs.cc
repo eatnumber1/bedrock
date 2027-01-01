@@ -102,42 +102,6 @@ void *absl_nullable NewText(const LibcCall &call) {
 int *absl_nonnull ErrnoLocation() __asm__("__errno_location");
 int *absl_nonnull ErrnoLocation() { return &g_errno; }
 
-ssize_t LibcReadv(int fd, const void *absl_nullable parts,
-                  int count) __asm__("readv");
-ssize_t LibcReadv(int fd, const void *absl_nullable parts, int count) {
-  return Answer(CallOf(Libc::kReadv, fd, parts, count), kMostLong);
-}
-ssize_t LibcWritev(int fd, const void *absl_nullable parts,
-                   int count) __asm__("writev");
-ssize_t LibcWritev(int fd, const void *absl_nullable parts, int count) {
-  return Answer(CallOf(Libc::kWritev, fd, parts, count), kMostLong);
-}
-ssize_t LibcPreadv(int fd, const void *absl_nullable parts, int count,
-                   off_t offset) __asm__("preadv64");
-ssize_t LibcPreadv(int fd, const void *absl_nullable parts, int count,
-                   off_t offset) {
-  return Answer(CallOf(Libc::kPreadv, fd, parts, count, offset), kMostLong);
-}
-ssize_t LibcPwritev(int fd, const void *absl_nullable parts, int count,
-                    off_t offset) __asm__("pwritev64");
-ssize_t LibcPwritev(int fd, const void *absl_nullable parts, int count,
-                    off_t offset) {
-  return Answer(CallOf(Libc::kPwritev, fd, parts, count, offset), kMostLong);
-}
-ssize_t LibcPreadv2(int fd, const void *absl_nullable parts, int count,
-                    off_t offset, int flags) __asm__("preadv64v2");
-ssize_t LibcPreadv2(int fd, const void *absl_nullable parts, int count,
-                    off_t offset, int flags) {
-  return Answer(CallOf(Libc::kPreadv2, fd, parts, count, offset, flags),
-                kMostLong);
-}
-ssize_t LibcPwritev2(int fd, const void *absl_nullable parts, int count,
-                     off_t offset, int flags) __asm__("pwritev64v2");
-ssize_t LibcPwritev2(int fd, const void *absl_nullable parts, int count,
-                     off_t offset, int flags) {
-  return Answer(CallOf(Libc::kPwritev2, fd, parts, count, offset, flags),
-                kMostLong);
-}
 ssize_t LibcCopyFileRange(int from, const off_t *absl_nonnull at, int to,
                           const off_t *absl_nonnull to_at, size_t count,
                           unsigned int flags) __asm__("copy_file_range");
