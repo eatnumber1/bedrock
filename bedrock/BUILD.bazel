@@ -25,6 +25,8 @@ exports_files(
         "backing_syscalls.cc",
         "cpu_set.h",
         "compute_line.cc",
+        "curl.cc",
+        "curl.h",
         "curl_quote.cc",
         "curl_quote.h",
         "dirents.h",
