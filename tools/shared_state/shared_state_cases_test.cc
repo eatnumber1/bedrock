@@ -5,6 +5,7 @@
 // No proof, and none tried: clang says what a program is made of.
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status_macros.h"
@@ -217,16 +218,21 @@ absl::StatusOr<std::string> FactsOf(std::string_view text) {
 }
 
 // The findings in the program of this file.
-absl::StatusOr<std::vector<SharedFinding>> Findings(std::string_view text) {
+absl::StatusOr<std::vector<SharedFinding>> Findings(
+    std::string_view text, std::vector<std::string> locks = {}) {
   ASSIGN_OR_RETURN(std::string of_file, FactsOf(absl::StrCat(kLibrary, text)));
   FactLines facts;
   RETURN_IF_ERROR(AddFacts("source.cc", of_file, facts));
-  return Judge(facts, {.serving = "app::Serve", .roots = {"app::Root"}});
+  return Judge(facts, {.serving = "app::Serve",
+                       .roots = {"app::Root"},
+                       .locks = std::move(locks)});
 }
 
 // Their rows.
-absl::StatusOr<std::vector<std::string>> Rows(std::string_view text) {
-  ASSIGN_OR_RETURN(std::vector<SharedFinding> findings, Findings(text));
+absl::StatusOr<std::vector<std::string>> Rows(std::string_view text,
+                                              std::vector<std::string> locks) {
+  ASSIGN_OR_RETURN(std::vector<SharedFinding> findings,
+                   Findings(text, std::move(locks)));
   std::vector<std::string> rows;
   rows.reserve(findings.size());
   for (const SharedFinding &finding : findings) {
@@ -243,13 +249,14 @@ struct Case {
   std::string_view name;
   std::string_view text;
   std::vector<std::string_view> rows;
+  std::vector<std::string> locks = {};  // of the project
 };
 
 class SharedStateTest : public testing::TestWithParam<Case> {};
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(SharedStateTest, Finds) {
-  EXPECT_THAT(Rows(absl::StrCat(GetParam().text, kProgram)),
+  EXPECT_THAT(Rows(absl::StrCat(GetParam().text, kProgram), GetParam().locks),
               IsOkAndHolds(UnorderedElementsAreArray(GetParam().rows)));
 }
 
@@ -655,10 +662,24 @@ INSTANTIATE_TEST_SUITE_P(
             "OfNoLock",
             "struct __attribute__((capability(\"role\"))) Role {}; "
             "struct Root { Role role; int a __attribute__((guarded_by(role))); "
+            "absl::Mutex mutex; "
+            "int c __attribute__((guarded_by(mutex, role))); "
+            "int d; int e __attribute__((guarded_by(d))); "
             "absl::Mutex *const lock = nullptr; int b "
             "__attribute__((guarded_by(lock))); "
             "Root(); }; void Handler(Root &root) {} ",
-            {"Root::a|guard"}},
+            {"Root::a|guard", "Root::c|guard", "Root::e|guard"}},
+        Case{"OfALockOfTheProject",
+             "struct __attribute__((capability(\"mutex\"))) Lock { int owner; "
+             "void Take() __attribute__((acquire_capability())) { owner = 1; } "
+             "void Give() __attribute__((release_capability())) { owner = 0; } "
+             "}; struct Root { Lock lock; Lock *const other = nullptr; "
+             "int a __attribute__((guarded_by(lock))); "
+             "int *const b __attribute__((pt_guarded_by(other))) = nullptr; "
+             "Root(); }; void Handler(Root &root) { root.lock.Take(); "
+             "root.a = 1; root.lock.Give(); } ",
+             {"Root::a|guarded", "Root::b|guarded"},
+             {"app::Lock"}},
         Case{"OfThePointerAlone",
              "struct Root { absl::Mutex mutex; Root() {}"
              "  int *a __attribute__((guarded_by(mutex))); };"

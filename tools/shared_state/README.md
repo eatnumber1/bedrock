@@ -11,6 +11,7 @@ load("@bedrock//tools/shared_state:shared_state.bzl", "shared_state_test")
 
 shared_state_test(
     name = "shared_state_test",
+    locks = {"app::Mutex": "it is an absl::Mutex that counts its waiters"},
     program = ":server",
     roots = ["app::Service"],
     serving = "app::Serve",
@@ -19,11 +20,15 @@ shared_state_test(
 ```
 
 `roots` are the types whose objects the requests share, and `serving` is the
-function in which `main` handles requests. The list has a row `NAME|KIND|REASON`
-for each finding, and the line `# shrink-only: bars:2`, by which a commit that
-adds a row needs a `Grows` line. It may also have rows of the kinds `passes` and
-`owed`, which say how a value may pass from one request to another by that
-field. This test does not judge those.
+function in which `main` handles requests. `locks` are the project's own types
+of locks, each with the reason why it is one; those of `std::` and `absl::` are
+known. That a type is a capability to Clang does not make it a lock: a role or a
+permission keeps nobody out. One that no `GUARDED_BY` needs fails the test. The
+list has a row `NAME|KIND|REASON` for each finding, and the line
+`# shrink-only: bars:2`, by which a commit that adds a row needs a `Grows` line.
+It may also have rows of the kinds `passes` and `owed`, which say how a value
+may pass from one request to another by that field. This test does not judge
+those.
 
 ## How it works
 
@@ -49,7 +54,7 @@ The kinds of a finding:
 | `opaque` | A type that no file defines, or a library's that is not known |
 | `union` | Fields that share their bytes |
 | `cast` | A function that takes away the const of what it is given |
-| `guard` | A `GUARDED_BY` that does not name a lock |
+| `guard` | A `GUARDED_BY` that names neither a known lock nor one of `locks` |
 | `unchecked` | A guarded field is used where Clang checks no lock |
 | `guarded`, `atomic` | It is shared and written, and that is right: no row is needed |
 
@@ -60,6 +65,8 @@ Abseil is passed over, as its types are known.
 
 ## What it assumes
 
+- **A type in `locks` keeps others out**, as its annotations say. It is not
+  looked into.
 - **Clang's analysis is on.** `-Wthread-safety` must be an error in each file
   that uses a guarded field. Where it is off, each use is `unchecked`.
 - **Types of `std::` and `absl::` do what their names say.** They are not looked

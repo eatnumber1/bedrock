@@ -51,6 +51,10 @@ TEST(SharedStateTestMainTest, SaysWhatIsWrong) {
   ExpectFails({list, "Serve", "Root", "--", "/none"}, "/none");
   ExpectFails({list, "Serve", "Root", "--", half}, half);
   ExpectFails({list, "Serve", "Rot", "--", facts}, "root type Rot");
+  ExpectFails({list, "Serve", "Root", "--lock=Mutex|it waits", "--", facts},
+              "needs Mutex");
+  ExpectFails({list, "Serve", "Root", "--lock=Mutex| ", "--", facts},
+              "why is Mutex a lock");
   ExpectFails({"/none", "Serve", "Root", "--", facts}, "/none");
 }
 

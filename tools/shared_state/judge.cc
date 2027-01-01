@@ -196,6 +196,17 @@ absl::StatusOr<std::vector<SharedFinding>> Judge(
   ASSIGN_OR_RETURN(ProgramIndex index, IndexOf(facts));
   ASSIGN_OR_RETURN(WhileServing while_serving,
                    FunctionsWhileServing(index, program.serving));
+  for (const std::string &lock : program.locks) {
+    bool guards = absl::c_any_of(index.guards, [&lock](const auto &guarded) {
+      return guarded.second.contains(lock);
+    });
+    if (!guards) {
+      return FailedPreconditionErrorBuilder()
+             << "no GUARDED_BY of the program needs " << lock
+             << " to be listed as a lock";
+    }
+  }
+  index.Trust(program.locks);
   SharedWalk walk(index, while_serving);
   if (program.roots.empty()) {
     return InvalidArgumentErrorBuilder() << "no root type is given";

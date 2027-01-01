@@ -42,7 +42,8 @@ FactLines SmallProgram() {
 TEST(IndexOfTest, HasWhatTheFactsSay) {
   FactLines facts = SmallProgram();
   facts.insert({"any-time\tf", "calls\tmain\tf", "names\tg\tf",
-                "unchecked\tf\tRoot::o", "unconst\tf\tint", "writes\tf\tx",
+                "guard\tRoot::o\tMutex", "unchecked\tf\tRoot::o",
+                "unconst\tf\tint", "writes\tf\tx",
                 "variable\tx\tplain\tunguarded\tunguarded\tvalue\ta.cc:1:5"});
   ASSERT_OK_AND_ASSIGN(ProgramIndex index, IndexOf(facts));
   EXPECT_THAT(index.records, ElementsAre("Base", "Either", "Root"));
@@ -55,6 +56,7 @@ TEST(IndexOfTest, HasWhatTheFactsSay) {
   EXPECT_THAT(NamesOf(index.named_by, "f"), ElementsAre("g"));
   EXPECT_THAT(NamesOf(index.unchecked, "Root::o"), ElementsAre("f"));
   EXPECT_THAT(NamesOf(index.casts, "f"), ElementsAre("int"));
+  EXPECT_THAT(NamesOf(index.guards, "Root::o"), ElementsAre("Mutex"));
   EXPECT_THAT(NamesOf(index.writers, "x"), ElementsAre("f"));
   EXPECT_EQ(index.Readable("f"), "app::F");
   EXPECT_EQ(index.Readable("main"), "main");

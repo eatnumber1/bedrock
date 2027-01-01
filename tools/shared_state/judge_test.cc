@@ -76,6 +76,13 @@ INSTANTIATE_TEST_SUITE_P(
                                 {.serving = "Serve", .roots = {"Rot"}},
                                 absl::StatusCode::kNotFound,
                                 "root type Rot"},
+                    RefusedCase{"ALockThatGuardsNothing",
+                                "guard Root::a Role",
+                                {.serving = "Serve",
+                                 .roots = {"Root"},
+                                 .locks = {"Role", "Mutex"}},
+                                absl::StatusCode::kFailedPrecondition,
+                                "no GUARDED_BY of the program needs Mutex"},
                     RefusedCase{"NoRoot",
                                 "",
                                 {.serving = "Serve", .roots = {}},
@@ -100,8 +107,9 @@ class JudgeTest : public testing::TestWithParam<JudgedCase> {};
 TEST_P(JudgeTest, Finds) {
   ASSERT_OK_AND_ASSIGN(
       std::vector<SharedFinding> findings,
-      Judge(FactsOf(absl::StrCat(kProgram, ";", GetParam().more)),
-            {.serving = "Serve", .roots = {"Root"}}));
+      Judge(FactsOf(absl::StrCat(kProgram, ";guard nowhere Mutex;",
+                                 GetParam().more)),
+            {.serving = "Serve", .roots = {"Root"}, .locks = {"Mutex"}}));
   std::vector<std::string> rows;
   rows.reserve(findings.size());
   for (const SharedFinding &finding : findings) {
@@ -169,6 +177,33 @@ INSTANTIATE_TEST_SUITE_P(
         JudgedCase{"GuardedByNoLock",
                    "field Root::a plain misguarded unguarded value p",
                    {"Root::a|guard"}},
+        JudgedCase{"GuardedByALockOfTheProject",
+                   "field Root::a plain misguarded unguarded value p;"
+                   "guard Root::a Mutex;writes handle Root::a;"
+                   "unchecked handle Root::a",
+                   {"Root::a|guarded", "Root::a|unchecked"}},
+        JudgedCase{"PointeeGuardedByALockOfTheProject",
+                   "field Root::b const unguarded misguarded value p "
+                   "pointee Part;guard Root::b Mutex;"
+                   "field Part::c plain unguarded unguarded value p;"
+                   "writes handle Part::c",
+                   {"Part::c|guarded"}},
+        JudgedCase{"AVariableGuardedByALockOfTheProject",
+                   "variable a plain misguarded unguarded value p;"
+                   "guard a Mutex;writes handle a",
+                   {"a|guarded"}},
+        JudgedCase{"GuardedByALockAndByWhatIsNone",
+                   "field Root::a plain misguarded unguarded value p;"
+                   "guard Root::a Mutex;guard Root::a Role",
+                   {"Root::a|guard"}},
+        JudgedCase{"ALockOfTheProject",
+                   "record Mutex struct;base Mutex value Part;"
+                   "field Root::a plain unguarded unguarded opened p value "
+                   "Mutex;"
+                   "field Mutex::b plain unguarded unguarded value p;"
+                   "field Part::c plain unguarded unguarded value p;"
+                   "writes handle Mutex::b;writes handle Part::c",
+                   {}},
         JudgedCase{"PointeeGuardedByNoLock",
                    "field Root::a plain unguarded misguarded value p",
                    {"Root::a|guard"}},

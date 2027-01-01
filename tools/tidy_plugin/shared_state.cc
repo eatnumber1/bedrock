@@ -394,9 +394,26 @@ class Visitor : public clang::RecursiveASTVisitor<Visitor> {
   }
 
   static bool IsMutex(const clang::Expr *_Nonnull lock) {
-    QualType type = lock->IgnoreParenImpCasts()->getType();
-    if (type->isPointerType()) type = type->getPointeeType();
-    return KindOf(type) == Library::kLock;
+    return KindOf(TypeOfLock(*lock)) == Library::kLock;
+  }
+
+  static QualType TypeOfLock(const clang::Expr &lock) {
+    QualType type = lock.IgnoreParenImpCasts()->getType();
+    return type->isPointerType() ? type->getPointeeType() : type;
+  }
+
+  // Each that is not the library's: the project says which of them are locks.
+  template <typename Attribute>
+  void NoteLocks(const std::string &name, const clang::ValueDecl &decl) {
+    const auto *by = decl.getAttr<Attribute>();
+    if (by == nullptr) return;
+    for (const clang::Expr *lock : by->args()) {
+      if (IsMutex(lock)) continue;
+      const clang::CXXRecordDecl *record =
+          TypeOfLock(*lock)->getAsCXXRecordDecl();
+      facts_.Add({"guard", name,
+                  record == nullptr ? "no class" : names_.Record(*record)});
+    }
   }
 
   void Declare(const clang::FieldDecl &field) {
@@ -448,6 +465,8 @@ class Visitor : public clang::RecursiveASTVisitor<Visitor> {
                 const std::string &how, const clang::ValueDecl &decl) {
     llvm::StringRef guard = Guard<clang::GuardedByAttr>(decl);
     llvm::StringRef pointee = Guard<clang::PtGuardedByAttr>(decl);
+    NoteLocks<clang::GuardedByAttr>(name, decl);
+    NoteLocks<clang::PtGuardedByAttr>(name, decl);
     TypeParts parts(names_);
     parts.Content(decl.getType());
     // Of an object that is opened, the facts are its fields'.
