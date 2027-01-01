@@ -40,6 +40,15 @@ class SqliteFilesAt {
   // calls going by path. Check it once the database is open.
   static absl::Status Reaches(const sqlite3::Connection &db);
 
+  // Where SQLite's calls reach `path`: in the directory of the installed
+  // SqliteFilesAt, if there is one and SQLite names a file of it so. For
+  // another's call on a file of SQLite's, as long as `path` is there.
+  struct Place {
+    DirFd dir;
+    std::string_view name;
+  };
+  static Place PlaceOf(std::string_view path);
+
   // Puts SQLite's own calls back. Only once no connection is open: an open
   // database's later calls would go by path again.
   ~SqliteFilesAt();
