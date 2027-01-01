@@ -32,7 +32,8 @@ those.
 
 ## How it works
 
-1. The pinned clang-tidy loads `tools/tidy_plugin`, whose check
+1. The program is taken as the plain build has it, also under a sanitizer.
+   The pinned clang-tidy loads `tools/tidy_plugin`, whose check
    `bedrock-shared-state` writes down for each C++ file of the program, also
    those of other modules, its types, variables, writes and calls.
 2. The test follows the fields of each root, and each global, `static` and
