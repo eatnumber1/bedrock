@@ -313,6 +313,7 @@ its C++ name:
 | --- | --- |
 | `memory` | a use of memory of unknown size |
 | `unset_or_null` | that an argument or a result is set, not null, or what else its type says |
+| `unset` | that no way, result or address depends on what may be unset |
 | `alignment` | what an address is a multiple of |
 | `call` | what a call is declared to do |
 | `pointer` | that a call through a pointer is defined |
@@ -338,8 +339,11 @@ line is `# shrink-only: lines`, so a commit that adds a line needs a `Grows`
 line, which a reviewer judges ([lists that only
 shrink](/docs/rules/process/test-weakening.md)).
 
-A pair says nothing of how often: a second such use in a function that has one
-is no new pair.
+A second such use in a function that has one is a pair, too, and so on:
+`memory F`, `memory F #2`. Else a new one would hide behind what is known. A use
+is what is said of one instruction, however often a proof comes to it: a copy
+reads and writes, which are two. Of `outside` and `set`, which are of a function
+outside and of a claim, a pair says nothing of how often.
 
 Nothing else is taken for granted of a call outside: the memory may be any
 after it, and the result is any number. It can only not be the address of a

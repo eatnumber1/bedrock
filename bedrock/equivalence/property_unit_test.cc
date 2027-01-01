@@ -2793,8 +2793,7 @@ TEST(PropertyTest, WhatAStandInWritesMayBeUnsetWhereItWas) {
           TextOf({.name = {}, .stand_in = kAnyBytesThere, .claim = was_unset}),
           "true f\nstand_in g"));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-  EXPECT_THAT(report.pairs,
-              testing::ElementsAre("stand_in g", "unset_or_null f"));
+  EXPECT_THAT(report.pairs, testing::ElementsAre("stand_in g", "unset f"));
   ASSERT_OK_AND_ASSIGN(
       report,
       ProveText(
@@ -3196,7 +3195,7 @@ INSTANTIATE_TEST_SUITE_P(
         Paired{"PartsOfAValue",
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %a = load i128, ptr %p, align 16\n  ret i1 true\n}\n",
-               {"alignment f", "memory f", "set f"}},
+               {"alignment f", "alignment f #2", "memory f", "set f"}},
         Paired{"Promised",
                "define i1 @g(ptr align 4 %p) {\nentry:\n  ret i1 true\n}\n"
                "define i1 @f(ptr %p) {\nentry:\n"
@@ -3211,7 +3210,35 @@ INSTANTIATE_TEST_SUITE_P(
                "  %c = icmp eq i32 %a, 0\n"
                "  br i1 %c, label %one, label %other\n"
                "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
-               {"unset_or_null f"}},
+               {"unset f"}},
+        // A use that is new must not go unseen behind one that is known.
+        Paired{"UnsetAtTwoPlaces",
+               "define i1 @f(i64 %n) {\nentry:\n"
+               "  %x = alloca [4 x i32], align 4\n"
+               "  store i32 1, ptr %x, align 4\n  %some = and i64 %n, 3\n"
+               "  %p = getelementptr i32, ptr %x, i64 %some\n"
+               "  %a = load i32, ptr %p, align 4\n"
+               "  %c = icmp eq i32 %a, 0\n"
+               "  br i1 %c, label %one, label %other\n"
+               "one:\n  ret i1 true\nother:\n"
+               "  %d = icmp eq i32 %a, 2\n"
+               "  br i1 %d, label %one, label %last\n"
+               "last:\n  ret i1 true\n}\n",
+               {"unset f", "unset f #2"}},
+        // One place, however the proof comes to it.
+        Paired{"UnsetInAFunctionCalledTwice",
+               "define void @g(i32 %a) {\nentry:\n"
+               "  %c = icmp eq i32 %a, 0\n"
+               "  br i1 %c, label %one, label %other\n"
+               "one:\n  ret void\nother:\n  ret void\n}\n"
+               "define i1 @f(i64 %n) {\nentry:\n"
+               "  %x = alloca [4 x i32], align 4\n"
+               "  store i32 1, ptr %x, align 4\n  %some = and i64 %n, 3\n"
+               "  %p = getelementptr i32, ptr %x, i64 %some\n"
+               "  %a = load i32, ptr %p, align 4\n"
+               "  call void @g(i32 %a)\n  call void @g(i32 %a)\n"
+               "  ret i1 true\n}\n",
+               {"unset g"}},
         Paired{"DeclaredOfACall",
                "define void @g() #0 {\nentry:\n  ret void\n}\n"
                "define i1 @f() {\nentry:\n  call void @g()\n  ret i1 true\n}\n"
@@ -3649,7 +3676,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  call void @g(ptr %w)\n"
                "  call void @g(ptr sret(%struct.s) align 4 %v)\n"
                "  ret i1 true\n}\n",
-               {"unset_or_null f"}},
+               {"unset_or_null f", "unset_or_null f #2"}},
         Paired{"ReturnedStructAndAnyNumberAfterALoop",
                "%struct.s = type { i32, i32 }\n"
                "define void @g(ptr noalias sret(%struct.s) align 4 %r) "
@@ -3675,7 +3702,7 @@ INSTANTIATE_TEST_SUITE_P(
                "{\nentry:\n  ret void\n}\n"
                "define i1 @f(ptr %p) {\nentry:\n  call void @g(ptr %p)\n"
                "  ret i1 true\n}\n",
-               {"unset_or_null f"}},
+               {"unset_or_null f", "unset_or_null f #2", "unset_or_null f #3"}},
         Paired{"ReturnedArray",
                "define void @g(ptr sret([2 x i32]) %r) {\nentry:\n"
                "  ret void\n}\n"
@@ -3708,7 +3735,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %q = load ptr, ptr @kept, align 1\n"
                "  call void @llvm.memcpy.p0.p0.i64(ptr %v, ptr %q, i64 4, "
                "i1 false)\n  ret i1 true\n}\n",
-               {"memory f", "outside takes", "set f"}},
+               {"memory f", "memory f #2", "outside takes", "set f"}},
         // These are seen to on the way through the function.
         Paired{"DeclaredToUseNoMemory",
                "define i64 @g(i64 %a) #0 {\nentry:\n"

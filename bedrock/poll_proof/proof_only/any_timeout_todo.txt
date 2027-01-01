@@ -1,6 +1,7 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
 memory absl::status_internal::StatusRep::code() const
+memory absl::status_internal::StatusRep::code() const #2
 outside strlen
 owed absl::Status::Unref(unsigned long)
 owed absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
