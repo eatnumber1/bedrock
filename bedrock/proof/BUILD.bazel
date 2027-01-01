@@ -596,6 +596,7 @@ cc_library(
     name = "stand_ins",
     srcs = ["stand_ins.cc"],
     hdrs = ["stand_ins.h"],
+    visibility = ["//bedrock:__subpackages__"],
     deps = [
         "//bedrock:status",
         "@absl//absl/base:no_destructor",

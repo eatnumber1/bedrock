@@ -300,6 +300,33 @@ const StandInFor<function>::Names StandInFor<function>::kNames = {
     .real = reinterpret_cast<const void *>(function),
     .stand_in = reinterpret_cast<const void *>(&Promised<function>::StandIn)};
 
+// The program of a promise_proof (bedrock/equivalence/equivalence.bzl) has
+//
+//   template struct bedrock::ClaimsOf<&F>;
+//
+// by which its claims are found, and what they are of (promises.h there).
+template <auto function>
+struct ClaimsOf {
+  struct Names {
+    const void *absl_nonnull real;
+    const void *absl_nonnull stand_in;
+    const void *absl_nonnull keeps_its_promise;
+    const void *absl_nonnull changes_no_more;
+    const void *absl_nonnull sets_what_it_changes;
+  };
+  static const Names kNames;
+};
+template <auto function>
+const ClaimsOf<function>::Names ClaimsOf<function>::kNames = {
+    .real = reinterpret_cast<const void *>(function),
+    .stand_in = reinterpret_cast<const void *>(&Promised<function>::StandIn),
+    .keeps_its_promise =
+        reinterpret_cast<const void *>(&Promised<function>::KeepsItsPromise),
+    .changes_no_more =
+        reinterpret_cast<const void *>(&Promised<function>::ChangesNoMore),
+    .sets_what_it_changes =
+        reinterpret_cast<const void *>(&Promised<function>::SetsWhatItChanges)};
+
 }  // namespace bedrock
 
 #endif  // BEDROCK_PROOF_PROMISED_H_
