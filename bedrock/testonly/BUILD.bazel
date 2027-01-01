@@ -722,4 +722,21 @@ stripped_program(
     visibility = ["//bedrock:__pkg__"],
 )
 
+# What init_test runs.
+cc_binary(
+    name = "init_probe",
+    testonly = True,
+    srcs = ["init_probe_main.cc"],
+    visibility = ["//bedrock:__pkg__"],
+    deps = [
+        "//bedrock:init",
+        "//bedrock:thread",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/log:check",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 style_findings_here()
