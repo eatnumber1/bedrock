@@ -8,8 +8,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -17,6 +19,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/equivalence/check.h"
 #include "bedrock/equivalence/property.h"
@@ -2331,6 +2334,217 @@ INSTANTIATE_TEST_SUITE_P(
         Reads{"OfAGlobal", "  %a = load i8, ptr @mine\n", false}),
     [](const auto &param) { return std::string(param.param.name); });
 
+// What bedrock_is_set says: a claim, and what is listed if it is proven.
+struct IsSet {
+  std::string_view name;
+  std::string body;               // of f(ptr %p, i8 %n), with a variable at %x
+  std::string_view failure = {};  // none if it is proven
+  std::string_view listed = {};   // then, beside that `given` is required
+};
+
+class IsSetTest : public testing::TestWithParam<IsSet> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(IsSetTest, IsSaidOfWhatWasSetAlone) {
+  std::string program = absl::StrCat(
+      "@mine = global i8 0\ndeclare void @changes(ptr)\n"
+      "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+      "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)\n"
+      "declare i1 @bedrock_is_set(ptr, i64)\n"
+      "declare i1 @bedrock_has_object(ptr, i64)\n"
+      "declare void @crucible_assume(i8, ptr, i32)\n"
+      "declare void @crucible_havoc_memory(ptr, i64)\n"
+      "define void @keeps(ptr %p) {\nentry:\n"
+      "  store i64 1, ptr %p\n  ret void\n}\n"
+      "define ptr @ends() {\nentry:\n  %v = alloca i64\n  ret ptr %v\n}\n"
+      // It leaves any bytes there.
+      "define void @havocs(ptr %p, i64 %n) {\nentry:\n"
+      "  call void @crucible_havoc_memory(ptr %p, i64 %n)\n  ret void\n}\n"
+      // And it says that they are set.
+      "define void @sets(ptr %p, i64 %n) {\nentry:\n"
+      "  call void @crucible_havoc_memory(ptr %p, i64 %n)\n"
+      "  %is = call i1 @bedrock_is_set(ptr %p, i64 %n)\n"
+      "  %says = zext i1 %is to i8\n"
+      "  call void @crucible_assume(i8 %says, ptr null, i32 0)\n"
+      "  ret void\n}\n"
+      // 8 bytes are set, and 8 more are only there.
+      "define i1 @given(ptr %p) {\nentry:\n"
+      "  %is = call i1 @bedrock_is_set(ptr %p, i64 8)\n"
+      "  %more = call i1 @bedrock_has_object(ptr %p, i64 16)\n"
+      "  %both = and i1 %is, %more\n  ret i1 %both\n}\n"
+      // What it writes is gone after it, and what it says is still known. It
+      // may ask of its own too, and learns nothing of what it has not set.
+      "define i1 @so_far(ptr %q, i64 %i) {\nentry:\n"
+      "  %mine = alloca i64, align 8\n  call void @keeps(ptr %mine)\n"
+      "  %unset = alloca i64, align 8\n  %less = icmp ult i64 %i, 9\n"
+      "  %own = call i1 @bedrock_is_set(ptr %unset, i64 8)\n"
+      "  %few = or i1 %own, %less\n"
+      "  %more = call i1 @bedrock_has_object(ptr %q, i64 8)\n"
+      "  %is = call i1 @bedrock_is_set(ptr %q, i64 %i)\n"
+      "  %and = and i1 %few, %more\n  %all = and i1 %and, %is\n"
+      "  ret i1 %all\n}\n"
+      "define i1 @f(ptr %p, i8 %n) {\nentry:\n"
+      "  %x = alloca i64, align 8\n"
+      "  %q = getelementptr i8, ptr %p, i64 8\n",
+      GetParam().body, "}\n");
+  std::string spec = "true f\nrequires f given\n";
+  using Line = std::pair<std::string_view, std::string_view>;
+  for (auto [part, line] : {Line{"@changes(", "trusted changes\n"},
+                            Line{"@havocs(", "stand_in havocs\n"},
+                            Line{"@sets(", "stand_in sets\n"},
+                            Line{"loop:", "holds f so_far loop\n"}}) {
+    if (absl::StrContains(GetParam().body, part)) absl::StrAppend(&spec, line);
+  }
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(program, spec));
+  if (!GetParam().failure.empty()) {
+    EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure));
+    return;
+  }
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  // As asked for above.
+  absl::erase_if(report.pairs, [](std::string_view pair) {
+    return pair == "requires f given" || pair.starts_with("stand_in ");
+  });
+  EXPECT_THAT(absl::StrJoin(report.pairs, ", "), GetParam().listed);
+}
+
+// A loop that should set the 8 bytes at %q, and does `store` at each turn. Then
+// it asks whether `asked` is set.
+std::string SetsEach(std::string_view store,
+                     std::string_view asked = "ptr %q, i64 8") {
+  return absl::StrCat(
+      "  br label %loop\nloop:\n"
+      "  %i = phi i64 [ 0, %entry ], [ %next, %turn ]\n"
+      "  %more = icmp ult i64 %i, 8\n"
+      "  br i1 %more, label %turn, label %after\nturn:\n"
+      "  %at = getelementptr i8, ptr %q, i64 %i\n",
+      store,
+      "  %next = add i64 %i, 1\n  br label %loop\nafter:\n"
+      "  %is = call i1 @bedrock_is_set(",
+      asked, ")\n  ret i1 %is\n");
+}
+
+constexpr std::string_view kDiffers = "the results differ";
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, IsSetTest,
+    testing::Values(
+        IsSet{"WhatIsAskedOfTheCaller",
+              "  %last = getelementptr i8, ptr %p, i64 7\n"
+              "  %a = load i8, ptr %last\n  ret i1 true\n"},
+        IsSet{"WhatIsBehindThat", "  %a = load i8, ptr %q\n  ret i1 true\n", "",
+              "set f"},
+        IsSet{"OneTooMany",
+              "  %is = call i1 @bedrock_is_set(ptr %p, i64 9)\n  ret i1 %is\n",
+              kDiffers},
+        IsSet{"WhatIsWritten",
+              "  store i8 %n, ptr %q\n"
+              "  %is = call i1 @bedrock_is_set(ptr %p, i64 9)\n  ret i1 %is\n"},
+        IsSet{"AWriteThatMayBeElsewhere",
+              "  %i = zext i8 %n to i64\n  %j = and i64 %i, 7\n"
+              "  %at = getelementptr i8, ptr %q, i64 %j\n"
+              "  store i8 %n, ptr %at\n"
+              "  %is = call i1 @bedrock_is_set(ptr %q, i64 1)\n  ret i1 %is\n",
+              kDiffers},
+        IsSet{
+            "WhatIsCopied",
+            "  call void @llvm.memcpy.p0.p0.i64(ptr %q, ptr %p, i64 8, i1 "
+            "false)\n"
+            "  %is = call i1 @bedrock_is_set(ptr %p, i64 16)\n  ret i1 %is\n"},
+        IsSet{"ACopyOfWhatIsNotSet",
+              "  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %x, i64 8, i1 "
+              "false)\n"
+              "  %is = call i1 @bedrock_is_set(ptr %p, i64 8)\n  ret i1 %is\n",
+              kDiffers},
+        // Of any size, as one of 8 bytes is a store of a word.
+        IsSet{"ACopyThereAndBackAndThere",
+              absl::StrReplaceAll(
+                  "  %i = zext i8 %n to i64\n  %few = and i64 %i, 7\n"
+                  "  call COPY(ptr %q, ptr %p, i64 %few, i1 false)\n"
+                  "  call COPY(ptr %p, ptr %q, i64 %few, i1 false)\n"
+                  "  call COPY(ptr %q, ptr %p, i64 %few, i1 false)\n"
+                  "  %is = call i1 @bedrock_is_set(ptr %p, i64 8)\n"
+                  "  ret i1 %is\n",
+                  {{"COPY", "void @llvm.memcpy.p0.p0.i64"}})},
+        IsSet{"WhatIsFilled",
+              "  call void @llvm.memset.p0.i64(ptr %q, i8 0, i64 8, i1 false)\n"
+              "  %is = call i1 @bedrock_is_set(ptr %p, i64 16)\n"
+              "  ret i1 %is\n"},
+        IsSet{"AnyOfTheBytesBehindThat",
+              "  %i = zext i8 %n to i64\n  %few = icmp ult i64 %i, 8\n"
+              "  %j = select i1 %few, i64 %i, i64 0\n"
+              "  %at = getelementptr i8, ptr %q, i64 %j\n"
+              "  %is = call i1 @bedrock_is_set(ptr %at, i64 1)\n  ret i1 %is\n",
+              kDiffers},
+        IsSet{"WithAnotherFact",
+              "  %h = uitofp i8 %n to double\n  %c = fcmp ogt double %h, 1.0\n"
+              "  %was = call i1 @bedrock_is_set(ptr %q, i64 8)\n"
+              "  %or = or i1 %was, %c\n"
+              "  br i1 %or, label %one, label %end\none:\n"
+              "  br i1 %c, label %end, label %two\ntwo:\n"
+              "  %is = call i1 @bedrock_is_set(ptr %p, i64 16)\n  ret i1 %is\n"
+              "end:\n  ret i1 true\n"},
+        IsSet{"AGlobal",
+              "  %is = call i1 @bedrock_is_set(ptr @mine, i64 1)\n"
+              "  ret i1 %is\n"},
+        IsSet{"AnEndedVariable",
+              "  %v = call ptr @ends()\n"
+              "  %is = call i1 @bedrock_is_set(ptr %v, i64 1)\n"
+              "  %no = xor i1 %is, true\n  ret i1 %no\n"},
+        IsSet{"AVariable",
+              "  %is = call i1 @bedrock_is_set(ptr %x, i64 1)\n  ret i1 %is\n",
+              kDiffers},
+        IsSet{"AVariableThatIsSet",
+              "  store i8 %n, ptr %x\n"
+              "  %is = call i1 @bedrock_is_set(ptr %x, i64 1)\n  ret i1 %is\n"},
+        // It may have ended the object, and another may be there.
+        IsSet{"AfterACall",
+              "  call void @changes(ptr %x)\n"
+              "  %is = call i1 @bedrock_is_set(ptr %p, i64 8)\n  ret i1 %is\n",
+              kDiffers},
+        IsSet{"AVariableAfterACall",
+              "  store i8 %n, ptr %x\n  call void @changes(ptr %p)\n"
+              "  %is = call i1 @bedrock_is_set(ptr %x, i64 1)\n  ret i1 %is\n",
+              "", "trusted changes"},
+        IsSet{"WhatAStandInLeaves",
+              "  call void @havocs(ptr %p, i64 8)\n"
+              "  %is = call i1 @bedrock_is_set(ptr %p, i64 8)\n  ret i1 %is\n"},
+        IsSet{"WhatAStandInDoesNotSay",
+              "  call void @havocs(ptr %q, i64 8)\n"
+              "  %is = call i1 @bedrock_is_set(ptr %q, i64 1)\n  ret i1 %is\n",
+              kDiffers},
+        IsSet{"AsManyAsAStandInLeaves",
+              "  %i = zext i8 %n to i64\n  %few = and i64 %i, 15\n"
+              "  call void @havocs(ptr %p, i64 %few)\n"
+              "  %is = call i1 @bedrock_is_set(ptr %p, i64 9)\n  ret i1 %is\n",
+              kDiffers},
+        // It was looked at when it was read.
+        IsSet{"WhatIsReadOfWhatAStandInLeaves",
+              "  call void @havocs(ptr %p, i64 8)\n  %a = load i64, ptr %p, "
+              "align 1\n"
+              "  store i64 %a, ptr %q, align 1\n"
+              "  %is = call i1 @bedrock_is_set(ptr %q, i64 8)\n  ret i1 %is\n"},
+        IsSet{
+            "WhatAStandInSays",
+            "  call void @sets(ptr %q, i64 8)\n  %a = load i8, ptr %q\n"
+            "  %is = call i1 @bedrock_is_set(ptr %p, i64 16)\n  ret i1 %is\n"},
+        IsSet{"WhatALoopSets", SetsEach("  store i8 %n, ptr %at\n")},
+        // Nobody says where that was written.
+        IsSet{"AGlobalAfterACopyOfWhatIsNotSet",
+              absl::StrCat("  call void @llvm.memcpy.p0.p0.i64(ptr %q, ptr %x, "
+                           "i64 8, i1 false)\n",
+                           SetsEach("  store i8 %n, ptr %at\n",
+                                    "ptr @mine, i64 1")),
+              kDiffers},
+        // It counts a byte that it did not write.
+        IsSet{"ALoopThatSkipsAByte",
+              SetsEach("  %skips = icmp eq i8 %n, 34\n"
+                       "  %to = select i1 %skips, ptr %p, ptr %at\n"
+                       "  store i8 %n, ptr %to\n"),
+              "so_far"}),
+    [](const auto &param) { return std::string(param.param.name); });
+
 // A claim about a call of a stand-in: the body of each.
 struct StandsIn {
   std::string_view name;
@@ -2348,6 +2562,7 @@ std::string TextOf(const StandsIn &given) {
       "declare i8 @crucible_int8_t(ptr)\n"
       "declare i64 @crucible_int64_t(ptr)\n"
       "declare i1 @bedrock_has_object(ptr, i64)\n"
+      "declare i1 @bedrock_is_set(ptr, i64)\n"
       "define i64 @g(ptr %p, i64 %n) {\nentry:\n",
       given.stand_in,
       "}\ndefine i1 @f(i64 %n) {\nentry:\n"
@@ -2802,6 +3017,19 @@ std::vector<Asks> ProgramsThatAsk() {
                       "  br i1 %either, label %there, label %other\nthere:\n"
                       "  %q = getelementptr inbounds i8, ptr %p, i64 %n\n"
                       "  ret i1 true\nother:\n  ret i1 true\n}\n",
+           .lines = "true f"},
+          {.name = "AsksWhatIsSet",
+           .program = "declare i1 @bedrock_is_set(ptr, i64)\n"
+                      "define i1 @f(ptr %p, i64 %i) {\nentry:\n"
+                      "  %is = call i1 @bedrock_is_set(ptr %p, i64 8)\n"
+                      "  %few = icmp ult i64 %i, 5\n  %and = and i1 %is, %few\n"
+                      "  br i1 %and, label %yes, label %no\nyes:\n"
+                      "  %at = getelementptr i8, ptr %p, i64 %i\n"
+                      "  %a = load i8, ptr %at, align 1\n  ret i1 true\nno:\n"
+                      "  br i1 %is, label %more, label %end\nmore:\n"
+                      "  %last = getelementptr i8, ptr %p, i64 7\n"
+                      "  %one = call i1 @bedrock_is_set(ptr %last, i64 1)\n"
+                      "  ret i1 %one\nend:\n  ret i1 true\n}\n",
            .lines = "true f"},
           {.name = "StandsIn", .program = stands_in, .lines = kOverG},
           {.name = "SaysNo", .program = says_no, .lines = kOverG},

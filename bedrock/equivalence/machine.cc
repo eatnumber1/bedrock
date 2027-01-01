@@ -256,6 +256,13 @@ std::optional<uint64_t> SizeOfWrite(TermRef write) {
   return size->value;
 }
 
+TermRef LengthOf(Terms &terms, TermRef write) {
+  if (write->op == Op::kStore) {
+    return terms.Constant(kAddress, SizeOfWrite(write).value_or(0));
+  }
+  return write->arguments[write->op == Op::kFill ? 2 : kReadSize];
+}
+
 // Whether what is read of `memory` from `address` on may be unset.
 // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as copies of copies.
 bool MayReadUnset(Terms &terms, TermRef memory, TermRef address) {
@@ -313,9 +320,9 @@ Written WrittenBy(Terms &terms, TermRef write, uint64_t size) {
   return {.end = size, .is_unset = {absl::c_linear_search(is_unset, true)}};
 }
 
-// The objects that `facts` tell of, on all ways or on some.
-std::vector<TermRef> ObjectsIn(std::span<const TermRef> facts) {
-  std::vector<TermRef> objects;
+// What `facts` tell of objects, on all ways or on some.
+std::vector<TermRef> ToldIn(std::span<const TermRef> facts) {
+  std::vector<TermRef> told;
   absl::flat_hash_set<TermRef> seen;
   std::vector<TermRef> open(facts.begin(), facts.end());
   while (!open.empty()) {
@@ -323,13 +330,50 @@ std::vector<TermRef> ObjectsIn(std::span<const TermRef> facts) {
     open.pop_back();
     // What is read from a memory tells of none.
     if (at->op == Op::kLoad || !seen.insert(at).second) continue;
-    if (at->name == kHasObject) {
-      objects.push_back(at);
+    if (at->op == Op::kApply &&
+        (at->name == kHasObject || at->name.starts_with(kIsSet))) {
+      told.push_back(at);
       continue;
     }
     open.insert(open.end(), at->arguments.begin(), at->arguments.end());
   }
+  return told;
+}
+
+// The objects that `facts` tell of.
+std::vector<TermRef> ObjectsIn(std::span<const TermRef> facts) {
+  std::vector<TermRef> objects = ToldIn(facts);
+  std::erase_if(objects, [](TermRef at) { return at->name != kHasObject; });
   return objects;
+}
+
+// The bytes that `facts` tell to be set, each in one memory.
+std::vector<TermRef> SetIn(std::span<const TermRef> facts) {
+  std::vector<TermRef> bytes = ToldIn(facts);
+  std::erase_if(bytes, [](TermRef at) { return at->name == kHasObject; });
+  return bytes;
+}
+
+// What a fact is called that bytes are set in `memory`.
+std::string SetInMemory(TermRef memory) {
+  return absl::StrCat(kIsSet, " in ", memory->id);
+}
+
+// Whether `write` is of bytes that are as set as what was there before. The
+// program may write such a byte elsewhere, and then it has read it.
+bool LeavesSet(TermRef write) {
+  const Term *memory = nullptr;
+  const Term *from = nullptr;
+  if (write->op == Op::kCopy) {
+    memory = write->arguments[kReadMemory];
+    from = write->arguments[kReadAddress];
+  } else if (TermRef value = write->arguments.back();
+             write->op == Op::kStore && value->op == Op::kLoad) {
+    memory = value->arguments[0];
+    from = value->arguments[1];
+  }
+  return memory != nullptr && memory->name.starts_with(kLeftSet) &&
+         from == write->arguments[1];
 }
 
 // Whether both are sums that have a number in common, or are one.
@@ -391,10 +435,7 @@ absl::StatusOr<TermRef> Runner::LoadPast(const Path &path, TermRef memory,
     address = loaded->arguments[1];
     if (memory->arguments.empty()) break;
     TermRef to = memory->arguments[1];
-    TermRef length =
-        memory->op == Op::kStore
-            ? terms_.Constant(kAddress, SizeOfWrite(memory).value_or(0))
-            : memory->arguments[memory->op == Op::kFill ? 2 : kReadSize];
+    TermRef length = LengthOf(terms_, memory);
     TermRef after = terms_.Subtract(address, to);
     TermRef is_elsewhere = terms_.Either(
         terms_.Equal(length, terms_.Constant(kAddress, 0)),
@@ -471,7 +512,7 @@ Machine Runner::Enter(Version version, const Function &function,
 // NOLINTBEGIN(misc-no-recursion): it goes as deep as terms are in terms.
 bool Runner::TellsOfObject(TermRef condition) {
   auto [found, is_new] = tells_of_object_.try_emplace(condition, false);
-  if (is_new) found->second = !ObjectsIn(std::span(&condition, 1)).empty();
+  if (is_new) found->second = !ToldIn(std::span(&condition, 1)).empty();
   return found->second;
 }
 
@@ -1735,13 +1776,7 @@ bool Runner::IsOfTheProgram(TermRef address) {
          IsInGlobal(address, terms_.Constant(kAddress, 1)) != nullptr;
 }
 
-void Runner::SetByOthers(const Machine &machine, const Target &target,
-                         TermRef read) {
-  if (!IsProved(machine)) return;
-  // What the program wrote to its own was looked at when it was read.
-  if (target.kind == Target::Kind::kMemory && IsOfTheProgram(target.address)) {
-    return;
-  }
+bool Runner::IsOfOthers(TermRef read) {
   absl::flat_hash_set<TermRef> seen;
   std::vector<TermRef> open = {read};
   while (!open.empty()) {
@@ -1751,11 +1786,158 @@ void Runner::SetByOthers(const Machine &machine, const Target &target,
     if (at->op != Op::kLoad) {
       open.insert(open.end(), at->arguments.begin(), at->arguments.end());
     } else if (!IsOfTheProgram(at->arguments[1])) {
-      oracle_.TakesForGranted(machine, kSetByOthers);
-      return;
+      return true;
     }
   }
+  return false;
 }
+
+absl::Status Runner::SetByOthers(const Machine &machine, const Path &path,
+                                 TermRef address, TermRef size) {
+  // Else it is no use to ask.
+  bool is_set = !SetIn(path.objects).empty();
+  if (is_set) {
+    ASSIGN_OR_RETURN(is_set, IsKnownSet(machine, path, address, size));
+  }
+  if (!is_set) oracle_.TakesForGranted(machine, kSetByOthers);
+  return absl::OkStatus();
+}
+
+absl::Status Runner::LoadsWhatIsSet(const Machine &machine, const Path &path,
+                                    const Target &target, TermRef read) {
+  if (!IsProved(machine) || !IsOfOthers(read)) return absl::OkStatus();
+  // Such a memory is apart, and no fact is of it.
+  if (target.kind == Target::Kind::kField) {
+    oracle_.TakesForGranted(machine, kSetByOthers);
+    return absl::OkStatus();
+  }
+  // What the program wrote to its own was looked at when it was read.
+  if (IsOfTheProgram(target.address)) return absl::OkStatus();
+  return SetByOthers(
+      machine, path, target.address,
+      terms_.Constant(kAddress, static_cast<uint64_t>(read->width) / kByte));
+}
+
+absl::StatusOr<TermRef> Runner::IsSet(const Machine &machine, const Path &path,
+                                      TermRef address, TermRef size) {
+  ASSIGN_OR_RETURN(TermRef is_there, HasObject(machine, path, address, size));
+  if (IsFalse(is_there)) return is_there;
+  ASSIGN_OR_RETURN(bool is_set, IsKnownSet(machine, path, address, size));
+  if (is_set) return is_there;
+  // As in HasObject.
+  if (machine.may_have_freed) return terms_.FreshSymbol(1, kIsSet);
+  return terms_.Both(
+      is_there, terms_.Apply(1, SetInMemory(ProgramMemory(machine, address)),
+                             {address, size}));
+}
+
+TermRef Runner::ProgramMemory(const Machine &machine, TermRef address) {
+  auto predicate = absl::c_find_if(
+      machine.frames, [](const Frame &frame) { return frame.is_predicate; });
+  auto first = static_cast<uint64_t>(predicate - machine.frames.begin());
+  auto is_of_predicate = [&](TermRef term) {
+    std::optional<Extent> extent = ExtentOf(term);
+    return extent.has_value() && extent->depth >= first;
+  };
+  absl::flat_hash_set<TermRef> seen;
+  std::vector<TermRef> open = {address};
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (is_of_predicate(at)) return machine.memory;
+    if (!seen.insert(at).second) continue;
+    open.insert(open.end(), at->arguments.begin(), at->arguments.end());
+  }
+  TermRef memory = machine.memory;
+  while (!memory->arguments.empty()) {
+    const Term *variable = VariableOf(memory->arguments[1]);
+    if (variable == nullptr || !is_of_predicate(Known(variable))) break;
+    memory = memory->arguments[0];
+  }
+  return memory;
+}
+
+absl::StatusOr<bool> Runner::IsKnownSet(const Machine &machine,
+                                        const Path &path, TermRef place,
+                                        TermRef size) {
+  // What was set may have ended, and there is another object.
+  if (machine.may_have_freed && !IsOfTheProgram(place)) return false;
+  // Any one of them.
+  TermRef offset = terms_.Constant(kAddress, 0);
+  Path known = path;
+  known.facts.insert(known.facts.end(), path.objects.begin(),
+                     path.objects.end());
+  if (!IsConstant(size) || size->value != 1) {
+    offset = terms_.FreshSymbol(kAddress, "byte");
+    known.facts.push_back(terms_.Less(Op::kUnsignedLess, offset, size));
+  }
+  TermRef byte = terms_.Add(place, offset);
+  terms_.Derive(byte, place);
+  SetBytes found;
+  TermRef is_set =
+      IsByteSet(SetIn(path.objects), machine.memory, byte, found);
+  if (IsConstant(is_set)) return IsTrue(is_set);
+  return oracle_.Proves(known, is_set);
+}
+
+// NOLINTBEGIN(misc-no-recursion): it goes as deep as copies of copies.
+TermRef Runner::IsByteSet(std::span<const TermRef> facts, TermRef memory,
+                          TermRef address, SetBytes &found) {
+  if (auto known = found.find({memory, address}); known != found.end()) {
+    return known->second;
+  }
+  // From the last one on.
+  std::vector<TermRef> writes;
+  TermRef first = memory;
+  for (; !first->arguments.empty(); first = first->arguments[0]) {
+    writes.push_back(first);
+  }
+  // A caller's bytes are not the program's, and nothing says that they are set.
+  TermRef is_set = terms_.Bool(IsOfTheProgram(address) &&
+                               UnsetOfMemory(terms_, first) == Unset::kNo);
+  auto with_facts = [&](TermRef at, TermRef before) {
+    std::string name = SetInMemory(at);
+    for (TermRef fact : facts) {
+      if (fact->name != name) continue;
+      TermRef is_in =
+          terms_.Less(Op::kUnsignedLess,
+                      terms_.Subtract(address, fact->arguments[0]),
+                      fact->arguments[1]);
+      before = terms_.Either(before, terms_.Both(fact, is_in));
+    }
+    return before;
+  };
+  is_set = with_facts(first, is_set);
+  while (!writes.empty()) {
+    TermRef write = writes.back();
+    writes.pop_back();
+    is_set = with_facts(write, IsByteSetBy(facts, write, address, is_set,
+                                           found));
+  }
+  found.insert_or_assign({memory, address}, is_set);
+  return is_set;
+}
+
+TermRef Runner::IsByteSetBy(std::span<const TermRef> facts, TermRef write,
+                            TermRef address, TermRef before, SetBytes &found) {
+  TermRef to = write->arguments[1];
+  if (LeavesSet(write) || terms_.IsElsewhere(address, to)) return before;
+  TermRef offset = terms_.Subtract(address, to);
+  TermRef is_set = terms_.Bool(false);
+  if (write->op == Op::kCopy) {
+    TermRef from = write->arguments[kReadAddress];
+    TermRef read = terms_.Add(from, offset);
+    terms_.Derive(read, from);
+    is_set = IsByteSet(facts, write->arguments[kReadMemory], read, found);
+  } else {
+    is_set = terms_.Bool(FindUnset(terms_, write->arguments.back()) ==
+                         Unset::kNo);
+  }
+  return terms_.Choose(
+      terms_.Less(Op::kUnsignedLess, offset, LengthOf(terms_, write)), is_set,
+      before);
+}
+// NOLINTEND(misc-no-recursion)
 
 absl::StatusOr<TermRef> Runner::Load(Machine &machine, Path &path,
                                      TermRef address, TypeRef type,
@@ -1770,12 +1952,12 @@ absl::StatusOr<TermRef> Runner::Load(Machine &machine, Path &path,
     case Target::Kind::kMemory: {
       ASSIGN_OR_RETURN(value,
                        LoadPast(path, machine.memory, target.address, width));
-      SetByOthers(machine, target, value);
+      RETURN_IF_ERROR(LoadsWhatIsSet(machine, path, target, value));
       break;
     }
     case Target::Kind::kField:
       value = terms_.Load(machine.fields[target.field], target.address, width);
-      SetByOthers(machine, target, value);
+      RETURN_IF_ERROR(LoadsWhatIsSet(machine, path, target, value));
       if (const auto &range = program_.fields()[target.field].field.range;
           range.has_value() && value->op == Op::kLoad &&
           kept_.contains(value->arguments[0])) {
@@ -1963,7 +2145,7 @@ absl::Status Runner::CopyMembers(Machine &machine, Path &path, TypeRef type,
 absl::Status Runner::CopiesFrom(const Machine &machine, Path &path,
                                 TermRef from, TermRef size) {
   if (IsProved(machine) && !IsOfTheProgram(from)) {
-    oracle_.TakesForGranted(machine, kSetByOthers);
+    RETURN_IF_ERROR(SetByOthers(machine, path, from, size));
   }
   return StaysInVariable(machine, path, "a read", from, size);
 }
@@ -3227,16 +3409,21 @@ absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
 
 bool Runner::IsDoneHere(const Instruction &call) const {
   return IsIntrinsic(call.callee.name) ||
-         (HasProperties() && call.callee.name == kHasObject);
+         (HasProperties() &&
+          (call.callee.name == kHasObject || call.callee.name == kIsSet));
 }
 
 absl::Status Runner::DoHere(Machine &machine, Path &path,
                             const Instruction &call) {
-  if (call.callee.name != kHasObject) return Intrinsic(machine, path, call);
+  bool asks_if_set = call.callee.name == kIsSet;
+  if (!asks_if_set && call.callee.name != kHasObject) {
+    return Intrinsic(machine, path, call);
+  }
   std::vector<TermRef> given = EvaluateAll(machine, call.operands);
-  ASSIGN_OR_RETURN(TermRef has_object,
-                   HasObject(machine, path, given[0], given[1]));
-  machine.frames.back().registers.insert_or_assign(call.result, has_object);
+  ASSIGN_OR_RETURN(TermRef is_so,
+                   asks_if_set ? IsSet(machine, path, given[0], given[1])
+                               : HasObject(machine, path, given[0], given[1]));
+  machine.frames.back().registers.insert_or_assign(call.result, is_so);
   return absl::OkStatus();
 }
 

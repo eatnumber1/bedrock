@@ -12,6 +12,9 @@ extern "C" {
 // Whether the `size` bytes at `place` are of one object that is there. It has
 // no body: a proof knows it by its name, and no other program may call it.
 bool bedrock_has_object(const void *absl_nullable place, size_t size);
+// The same, and that each of the bytes was set: a proof that reads one that was
+// not may say nothing.
+bool bedrock_is_set(const void *absl_nullable place, size_t size);
 }
 
 namespace bedrock {
