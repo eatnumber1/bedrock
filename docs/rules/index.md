@@ -227,7 +227,7 @@
   agent twice, the agent must report the error.
 - [Git worktrees](/docs/rules/process/worktrees.md): An agent must work in a
   linked worktree of the agent. An agent must not work in the main checkout. An
-  agent must run each command in the worktree of the agent. An agent must not
+  agent must run a command only in the worktree of the agent. An agent must not
   write a file outside the worktree of the agent. When an agent starts a worker,
   the agent must name the worktree of the worker. An agent must use a worktree
   for a single change. An agent must reuse the worktree of a change for each
@@ -351,9 +351,9 @@
   `EXPECT_*` instead of `ASSERT_*`. When a later check depends on a value, a
   test may check the value with `ASSERT_*`.
 - [Extend an existing test or write a new one](/docs/rules/style/extend-or-new-test.md):
-  When an unprovable behaviour is new, an author must write a new test. When a
-  setup is new, an author must write a new test. When an existing scenario lacks
-  a check, an author must extend the existing test.
+  When a proof is not possible, an author must write a new test for a new
+  behaviour or a new setup. When an existing scenario lacks a check, an author
+  must extend the existing test.
 - [A failure that can happen is handled](/docs/rules/style/failure-handled.md):
   Code must handle each failure of a call. Code must not drop a failure with
   `IgnoreError()`, a `void` cast or `.value_or()`.
