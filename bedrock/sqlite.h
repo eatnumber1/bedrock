@@ -421,6 +421,10 @@ class Connection {
   absl::Status EnsureReady();
   absl::Status EnsureReadySlow();
 
+  // Why this connection may not sync or checkpoint, or OK: it only reads
+  // (ConnectionFactory::only_reads), or it holds a StorageFailure().
+  absl::Status EnsureMaySync() const;
+
   // Prepared() and Exec() without EnsureReady(), for RollBack() and Undo().
   absl::StatusOr<Statement *absl_nonnull> Cached(std::string_view sql);
   absl::Status Run(std::string_view sql);
@@ -493,6 +497,13 @@ struct ConnectionFactory {
   // back. (A connection
   // of SQLITE_OPEN_READONLY cannot take the lock that only_user needs.)
   bool only_look = false;
+  // For one of several connections of which another writes: a statement that
+  // writes fails, a database in another journal mode is refused and not
+  // converted, and the log is left to the writer. Checkpoint(), MakeDurable()
+  // and a kSync Transaction() are FailedPrecondition, and Close() copies
+  // nothing, also as the last one. The kernel tells of a failed fsync once, so
+  // only the connection that made it holds the failure (StorageFailure).
+  bool only_reads = false;
 
   // Opens `path` via sqlite3_open_v2 (always OR'd with SQLITE_OPEN_NOMUTEX
   // and SQLITE_OPEN_EXRESCODE) and applies these pragmas:
