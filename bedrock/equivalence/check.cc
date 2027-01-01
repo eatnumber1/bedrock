@@ -3247,6 +3247,10 @@ void AddGranted(Report &report) {
         report.pairs.insert(absl::StrCat("outside ", CxxName(outside)));
         continue;
       }
+      if (absl::ConsumePrefix(&outside, kStops)) {
+        report.pairs.insert(absl::StrCat("stops ", CxxName(outside)));
+        continue;
+      }
       report.pairs.insert(absl::StrCat(KindOf(what), " ", CxxName(in)));
     }
   }

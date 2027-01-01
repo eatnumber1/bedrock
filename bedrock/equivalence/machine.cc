@@ -1000,12 +1000,6 @@ absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
                          terms_.Constant(kAddress, variable->size)));
 }
 
-const Function *absl_nullable Runner::CalledBy(const Machine &machine,
-                                               const Event &event) const {
-  if (event.callee.empty()) return nullptr;
-  return program_.FindFunction(machine.version, event.callee);
-}
-
 std::optional<size_t> Runner::StandInOf(const Machine &machine,
                                         const Event &event) const {
   // What each is given at least.
@@ -2999,8 +2993,12 @@ absl::Status Runner::GoesOutside(const Machine &machine, Path &path,
 }
 
 absl::Status Runner::ComesToNone(Machine machine, Path path, Next next) {
-  RETURN_IF_ERROR(MustBe(machine, path, "a way that is said to be none",
-                         terms_.Bool(false)));
+  // The call is taken for granted, and so that it does what it is said to.
+  std::optional<std::string> stops = LeftForGood(machine);
+  RETURN_IF_ERROR(MustBe(machine, path,
+                         stops.has_value() ? absl::StrCat(kStops, *stops)
+                                           : "a way that is said to be none",
+                         stops.has_value() ? nullptr : &*terms_.Bool(false)));
   return next(std::move(machine), std::move(path),
               {.kind = Event::Kind::kImpossible});
 }
@@ -3404,6 +3402,37 @@ absl::Status Runner::DoHere(Machine &machine, Path &path,
   return absl::OkStatus();
 }
 
+const Function *absl_nullable Runner::FollowedInto(
+    const Machine &machine, std::string_view name) const {
+  const Function *callee = program_.FindFunction(machine.version, name);
+  if (callee == nullptr || callee->blocks.empty()) return nullptr;
+  bool is_followed =
+      IsPredicate(machine) ||
+      program_.IsInlined(
+          name,
+          program_.OldName(machine.version, machine.frames[0].function->name));
+  return is_followed ? callee : nullptr;
+}
+
+std::optional<std::string> Runner::LeftForGood(const Machine &machine) const {
+  const Frame &frame = machine.frames.back();
+  // The next one is after the one that is being done.
+  constexpr size_t kSinceLast = 2;
+  if (frame.next < kSinceLast) return std::nullopt;
+  const Instruction &last =
+      frame.function->blocks[frame.block].instructions[frame.next - kSinceLast];
+  if (last.code != Code::kCall) return std::nullopt;
+  std::string name = program_.OldName(machine.version, last.callee.name);
+  if (FollowedInto(machine, name) != nullptr) return std::nullopt;
+  const Function *callee = program_.FindFunction(machine.version, name);
+  if (!absl::c_linear_search(last.attributes, "noreturn") &&
+      (callee == nullptr ||
+       !absl::c_linear_search(callee->attributes, "noreturn"))) {
+    return std::nullopt;
+  }
+  return callee == nullptr ? "a pointer" : name;
+}
+
 absl::Status Runner::Run(Machine machine, Path path, Next next) {
   // The ways are not calls of this function into itself: a loop that the
   // versions do not share has one for each of its turns, of which there may be
@@ -3507,17 +3536,13 @@ absl::StatusOr<std::optional<Event>> Runner::CallOrReturn(
   }
   Event event = Call(machine, instruction);
   RETURN_IF_ERROR(CallsPointer(machine, path, event));
-  const Function *callee = CalledBy(machine, event);
   if (StandInOf(machine, event).has_value()) {
     RETURN_IF_ERROR(OfStandIn(machine, path, event));
     return event;
   }
   RETURN_IF_ERROR(IsRead(machine, event.callee));
-  if (callee != nullptr && !callee->blocks.empty() &&
-      (IsPredicate(machine) ||
-       program_.IsInlined(
-           event.callee, program_.OldName(machine.version,
-                                          machine.frames[0].function->name)))) {
+  if (const Function *callee = FollowedInto(machine, event.callee);
+      callee != nullptr) {
     RETURN_IF_ERROR(GoIn(machine, path, *callee, event, instruction));
     return std::nullopt;
   }

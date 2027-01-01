@@ -189,6 +189,32 @@ TEST_F(CommandsTest, AChangeThatDoesTheSameIsNamed) {
                             HasSubstr("not found: entry 0: 3 is one more\n")));
 }
 
+// Each change of `g` makes it come to the call, after which it is still true.
+TEST_F(CommandsTest, AChangeThatTakesMoreForGrantedIsFound) {
+  ASSERT_THAT(WriteStringToFile(In("stops"), R"(
+declare void @abort() #0
+define i1 @g() {
+entry:
+  %right = icmp eq i32 1, 1
+  br i1 %right, label %end, label %wrong
+wrong:
+  call void @abort()
+  unreachable
+end:
+  ret i1 true
+}
+attributes #0 = { noreturn }
+)"),
+              IsOk());
+  ASSERT_THAT(WriteStringToFile(In("true_g"), "true g"), IsOk());
+  std::vector<std::string> arguments = Paths({"stops", "true_g"});
+  arguments.insert(arguments.end(), {"g", "1", In("out")});
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(MUTANTS_PATH, arguments));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(std::string report, ReadFileToString(In("out")));
+  EXPECT_EQ(report, "found 5 of 5\n");
+}
+
 TEST_F(CommandsTest, AChangeIsNotFoundOnlyIfItIsNamed) {
   auto judge = [](std::string_view report,
                   std::vector<std::string> names) -> absl::StatusOr<int> {
@@ -541,9 +567,8 @@ TEST_F(CommandsTest, ATextIsWrittenOfWhatCanBeRead) {
   EXPECT_EQ(done.code, 0) << done.output;
   EXPECT_THAT(ReadFileToString(In("text")),
               IsOkAndHolds(HasSubstr("%struct.kept = type")));
-  ASSERT_OK_AND_ASSIGN(
-      done,
-      Execute(TEXT_PATH, {DIS_PATH, LINKED_PATH, In("text"), In("spec")}));
+  ASSERT_OK_AND_ASSIGN(done, Execute(TEXT_PATH, {DIS_PATH, LINKED_PATH,
+                                                 In("text"), In("spec")}));
   EXPECT_THAT(done, Fails("spec exited with status 1"));
   ASSERT_OK_AND_ASSIGN(done, Execute(TEXT_PATH, {DIS_PATH, In("spec"),
                                                  In("text"), LINKED_PATH}));

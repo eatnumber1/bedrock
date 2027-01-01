@@ -45,13 +45,10 @@ program_text(
         spec = "proof_only/any_list_change.txt",
     )
     for name, function, not_found in [
-        # A byte more, which has no meaning.
         (
             "add",
             ("", "3Add", "RS1_"),
-            [
-                "entry 18: 17 is one more",
-            ],
+            [],
         ),
         # The number of the way out, which clang stores and nothing reads.
         (
