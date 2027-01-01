@@ -1012,7 +1012,8 @@ void FunctionCheck::FailUnproven(std::string_view place, std::string_view why,
   bool has_case = answer != Answer::kUnknown;
   bool is_asked_for = options_.until.empty() ||
                       (has_case && absl::StrContains(why, options_.until));
-  if (is_asked_for && !options_.all_failures) is_enough_ = true;
+  bool is_last = !options_.all_failures || !options_.until.empty();
+  if (is_asked_for && is_last) is_enough_ = true;
   std::string failure = absl::StrCat(
       place, ": ", why, has_case ? "" : " (the solver has no answer)");
   // The one that ends the search is said in any case.
