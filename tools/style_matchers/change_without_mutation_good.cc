@@ -12,6 +12,10 @@ int BackingOpenat(int dir, const char *path, int flags, int mode = 0);
 int BackingIoctl(int fd, uint64_t request, void *arg);
 }  // namespace bedrock
 
+namespace co::syscalls {
+int poll_add(int fd, int events);
+}  // namespace co::syscalls
+
 namespace dcfs {
 
 class Mutation {};
@@ -52,5 +56,7 @@ int Read(int dir) {
   int fd = bedrock::BackingOpenat(dir, "a", O_RDONLY | O_CLOEXEC);
   return bedrock::BackingStatx(dir, "a") + bedrock::BackingFsync(fd);
 }
+
+int Wait(int fd) { return co::syscalls::poll_add(fd, 1); }
 
 }  // namespace dcfs
