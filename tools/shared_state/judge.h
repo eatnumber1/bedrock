@@ -17,6 +17,7 @@ namespace bedrock {
 struct ServingProgram {
   std::string serving;             // the function that serves, qualified
   std::vector<std::string> roots;  // the types whose objects requests share
+  std::vector<std::string> locks = {};  // the project's own, by their types
 };
 
 struct SharedFinding {
@@ -29,7 +30,7 @@ struct SharedFinding {
 };
 
 // The findings, sorted. An error when the program is not the one of the facts:
-// no such root, or no such call from outside.
+// no such root, no such call from outside, or a lock that guards nothing.
 absl::StatusOr<std::vector<SharedFinding>> Judge(const FactLines &facts,
                                                  const ServingProgram &program);
 
