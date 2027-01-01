@@ -61,12 +61,12 @@ std::string Said(const CallTargets &targets) {
 }
 
 std::string AllTargets(const Module &module, bool is_whole) {
-  auto targets = TargetsIn(module, is_whole);
+  ProgramTargets targets = TargetsIn(module, is_whole);
   std::vector<std::string> all;
   auto add = [&](const Function &function, const Block &block) {
     for (const Instruction &instruction : block.instructions) {
-      auto call = targets.find(&instruction);
-      if (call == targets.end()) continue;
+      auto call = targets.calls.find(&instruction);
+      if (call == targets.calls.end()) continue;
       all.push_back(absl::StrCat(function.name, ":", Said(call->second)));
     }
   };
@@ -281,6 +281,82 @@ INSTANTIATE_TEST_SUITE_P(
   %p = load ptr, ptr %variable)",
             .targets = "f: a by signature outside"}));
 
+struct Granted {
+  std::string_view body;
+  std::string_view assumed;
+  std::string_view more = {};
+  std::string_view call = {};
+};
+
+class GrantedTest : public testing::TestWithParam<Granted> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(GrantedTest, IsSaid) {
+  auto [body, assumed, more, call] = GetParam();
+  ASSERT_OK_AND_ASSIGN(Module module,
+                       ParseModule(absl::StrCat(kProgram, body, "\n  ", call,
+                                                "\n  ret void\n}\n", more)));
+  EXPECT_EQ(absl::StrJoin(TargetsIn(module, true).assumed, ", "), assumed);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Each, GrantedTest,
+    testing::Values(
+        // An address of a function goes to a place that nothing names.
+        Granted{.body = "  store ptr @b, ptr %o", .assumed = "address f"},
+        // Not so here: a member, and null.
+        Granted{.body = R"(  store ptr @b, ptr %slot
+  store ptr null, ptr %o)",
+                .assumed = ""},
+        // A copy goes there. What has no address of a function may.
+        Granted{
+            .body = "  call void @llvm.memcpy.p0.p0.i64(ptr %o, ptr %struct, "
+                    "i64 16, i1 false)",
+            .assumed = "copy f",
+            .more = "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)"},
+        Granted{
+            .body =
+                R"(  call void @llvm.memcpy.p0.p0.i64(ptr %struct, ptr %o, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %o, ptr @text, i64 8, i1 false))",
+            .assumed = "",
+            .more = R"(@text = constant [8 x i8] zeroinitializer
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1))"},
+        Granted{.body = "  call void @llvm.memmove.p0.p0.i64(ptr %o, ptr "
+                        "@text, i64 8, i1 false)",
+                .assumed = "copy f",
+                .more = R"(@text = global [8 x i8] zeroinitializer
+declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1))"},
+        Granted{.body = "  call void @llvm.memcpy.p0.p0.i64(ptr %o, ptr "
+                        "@table, i64 16, i1 false)",
+                .assumed = "copy f",
+                .more = R"(@table = constant %struct.ops { i32 0, ptr @b }
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1))"},
+        // Who is outside gets memory, by a name, in assembly and by a pointer.
+        Granted{.body = R"(  call void @outside(ptr %variable)
+  call void @outside(ptr @v))",
+                .assumed = "outside outside",
+                .more = "@v = global ptr null"},
+        Granted{.body = R"(  call void asm "", "r"(ptr %variable))",
+                .assumed = "assembly f"},
+        Granted{.body = "  %p = load ptr, ptr %o",
+                .assumed = "arguments f, pointer f",
+                .call = "call void %p(ptr %variable)"},
+        // No memory, or none that can change.
+        Granted{.body = R"(  call void @outside(ptr null)
+  call void @outside(ptr @b)
+  call void @outside(ptr @text)
+  call void @number(i64 %n))",
+                .assumed = "",
+                .more = R"(declare void @number(i64)
+@text = constant [8 x i8] zeroinitializer)"},
+        // Another function is left out, as it takes other arguments.
+        Granted{.body = "  %p = select i1 %i, ptr @a, ptr @two",
+                .assumed = "arguments f",
+                .call = "call void %p(ptr null)"},
+        Granted{.body = "  %p = select i1 %i, ptr @a, ptr @b",
+                .assumed = "",
+                .call = "call void %p(ptr null)"}));
 // One function that is not read may store anything.
 TEST(TargetsUnreadTest, IsNotWhole) {
   std::array<std::string, 1> entries = {"f"};

@@ -14,6 +14,7 @@
 #include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/strings/str_cat.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/places.h"
 
@@ -72,6 +73,12 @@ bool KeepsNothing(std::string_view intrinsic) {
   });
 }
 
+// Whether it copies memory, from its second operand to its first.
+bool IsCopy(std::string_view intrinsic) {
+  return intrinsic.starts_with("llvm.memcpy.") ||
+         intrinsic.starts_with("llvm.memmove.");
+}
+
 // Small numbers.
 class Numbers {
  public:
@@ -119,18 +126,20 @@ class Flow {
     }
   }
 
-  absl::flat_hash_map<const Instruction *absl_nonnull, CallTargets> Follow() {
+  ProgramTargets Follow() {
     while (!open_.empty()) {
       Node node = open_.back();
       open_.pop_back();
       Numbers fresh = std::exchange(nodes_[node].fresh, {});
       for (Node to : nodes_[node].to) Add(to, fresh);
     }
-    absl::flat_hash_map<const Instruction *absl_nonnull, CallTargets> calls;
-    for (const auto &[call, callee] : calls_) {
-      calls[call] = TargetsOf(nodes_[callee].items, *call);
+    for (const Call &call : calls_) {
+      targets_.calls[call.instruction] = TargetsOf(call);
     }
-    return calls;
+    for (const auto &[function, stored] : stored_) {
+      if (!nodes_[stored].items.IsEmpty()) Assume("address ", function->name);
+    }
+    return std::move(targets_);
   }
 
  private:
@@ -151,6 +160,11 @@ class Flow {
     std::vector<Node> to = {};
     Numbers items = {};
     Numbers fresh = {};  // those of `items` that `to` has not yet
+  };
+  struct Call {
+    const Function *absl_nonnull from;
+    const Instruction *absl_nonnull instruction;
+    Node callee;
   };
 
   Node New() {
@@ -192,6 +206,10 @@ class Flow {
   void Edge(Node from, Node to) {
     nodes_[from].to.push_back(to);
     Add(to, nodes_[from].items);
+  }
+
+  void Assume(std::string_view what, std::string_view function) {
+    targets_.assumed.insert(absl::StrCat(what, function));
   }
 
   // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as values are in values.
@@ -252,6 +270,8 @@ class Flow {
     }
   }
   void AddFunction(const Function &function) {
+    stored_.emplace_back(&function, New());
+    Edge(stored_.back().second, unnamed_);
     registers_.clear();
     variables_.clear();
     for (const Value &parameter : function.parameters) {
@@ -320,23 +340,52 @@ class Flow {
     TypeRef type = Known(value.type);
     if (!HoldsAddress(type)) return;
     for (const Part &part : places.PartsAt(address, SizeOf(type))) {
-      Carry(value, part.cell.has_value() ? CellNode(*part.cell) : unnamed_);
+      Carry(value, part.cell.has_value() ? CellNode(*part.cell)
+                                         : stored_.back().second);
     }
   }
+  const std::string &Reading() const { return stored_.back().first->name; }
   void AddCall(FunctionPlaces &places, const Instruction &call) {
     const std::string &name = call.callee.name;
     if (KeepsNothing(name)) return;
     for (const Value &operand : call.operands) Open(places, operand);
     AddUnknown(Register(call.result));
-    if (call.callee.kind == Value::Kind::kRegister) {
-      calls_.emplace_back(&call, Register(name));
-    }
     auto function = module_.functions.find(name);
     bool is_read =
         function != module_.functions.end() && !function->second.blocks.empty();
     if (is_read) return;
     // One outside of the program may store there, and so may LLVM.
     for (const Value &operand : call.operands) GiveMemory(places, operand);
+    if (call.callee.kind == Value::Kind::kRegister) {
+      calls_.push_back({.from = stored_.back().first,
+                        .instruction = &call,
+                        .callee = Register(name)});
+    } else if (IsCopy(name)) {
+      AddCopy(places, call);
+    } else if (GivesMemory(call)) {
+      bool is_named = call.callee.kind == Value::Kind::kGlobal;
+      Assume(is_named ? "outside " : "assembly ", is_named ? name : Reading());
+    }
+  }
+  void AddCopy(FunctionPlaces &places, const Instruction &call) {
+    auto from = module_.globals.find(call.operands[1].name);
+    bool is_without_address = from != module_.globals.end() &&
+                              from->second.is_constant &&
+                              from->second.addresses.empty();
+    bool is_told = !places.CellsFrom(call.operands[0]).empty();
+    if (!is_told && !is_without_address) Assume("copy ", Reading());
+  }
+  // Whether who is called may store in memory of the program.
+  bool GivesMemory(const Instruction &call) const {
+    return absl::c_any_of(call.operands, [&](const Value &operand) {
+      auto global = module_.globals.find(operand.name);
+      bool is_variable = operand.kind == Value::Kind::kGlobal &&
+                         global != module_.globals.end() &&
+                         !global->second.is_constant;
+      bool is_computed = operand.kind == Value::Kind::kRegister &&
+                         Known(operand.type)->kind == Type::Kind::kPointer;
+      return is_variable || is_computed;
+    });
   }
   void GiveMemory(FunctionPlaces &places, const Value &address) {
     for (size_t cell : places.CellsFrom(address)) AddUnknown(CellNode(cell));
@@ -357,16 +406,21 @@ class Flow {
     }
     return all;
   }
-  CallTargets TargetsOf(const Numbers &items, const Instruction &call) const {
+  CallTargets TargetsOf(const Call &call) {
+    const Numbers &items = nodes_[call.callee].items;
     CallTargets targets = {.is_by_signature = items.Has(kUnnamed),
                            .is_outside = items.Has(kOutside)};
+    if (targets.is_outside && GivesMemory(*call.instruction)) {
+      Assume("pointer ", call.from->name);
+    }
     for (Item item : Functions(items)) {
       const Function &function = FunctionOf(item);
-      if (Takes(function, call)) {
+      if (Takes(function, *call.instruction)) {
         targets.functions.insert(function.name);
-      } else if (items.Has(item)) {
-        targets.unlike.insert(function.name);
+        continue;
       }
+      Assume("arguments ", call.from->name);
+      if (items.Has(item)) targets.unlike.insert(function.name);
     }
     return targets;
   }
@@ -385,14 +439,16 @@ class Flow {
   std::vector<const Function *absl_nonnull> functions_;
   absl::flat_hash_map<const Function *absl_nonnull, Item> items_;
   absl::flat_hash_set<Item> in_tables_;
-  // Those through a pointer, and that.
-  std::vector<std::pair<const Instruction *absl_nonnull, Node>> calls_;
+  std::vector<Call> calls_;  // those through a pointer
+  // What a function stores at places that nothing names. The last one is the
+  // one that is being read.
+  std::vector<std::pair<const Function *absl_nonnull, Node>> stored_;
+  ProgramTargets targets_;
 };
 
 }  // namespace
 
-absl::flat_hash_map<const Instruction *absl_nonnull, CallTargets> TargetsIn(
-    const Module &module, bool is_whole) {
+ProgramTargets TargetsIn(const Module &module, bool is_whole) {
   return Flow(module, is_whole).Follow();
 }
 
