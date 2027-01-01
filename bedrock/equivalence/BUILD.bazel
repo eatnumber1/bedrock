@@ -299,6 +299,14 @@ assembly_stand_ins(
     proofs = [
         ":test_bit",
         ":test_constant_bit",
+        ":set_bit",
+        ":set_bit_alone",
+        ":set_bit_alone_of_number",
+        ":set_bit_of_number",
+        ":clear_bit",
+        ":clear_bit_alone",
+        ":clear_bit_alone_of_number",
+        ":clear_bit_of_number",
     ],
 )
 
@@ -390,8 +398,8 @@ proof(
             src = "//bedrock/machine_code:x86_64.cc",
             check = "is_set == expected",
             library = "//bedrock/machine_code:x86_64",
-            new = "CarryIs(reader_.Byte() ^ 1);",
-            old = "CarryIs(reader_.Byte());",
+            new = "(field_), reader_.Byte() ^ 1);",
+            old = "(field_), reader_.Byte());",
         ),
     ],
     proves = "assembly test_bit",
@@ -408,6 +416,54 @@ proof(
     ],
 )
 
+# Those that change a bit. Each form on its own, as both of one took crux more
+# than 15 minutes.
+[
+    proof(
+        name = name + form,
+        over = "cpu x86_64",
+        plants = [
+            planted(
+                name = "bit_as_it_was",
+                src = "//bedrock/machine_code:x86_64.cc",
+                check = "Same(ran.after.buffer, by_c.buffer)",
+                library = "//bedrock/machine_code:x86_64",
+                new = "Set(word, Width::kWord);",
+                old = "Set(%s, Width::kWord);" % changed,
+            ),
+            planted(
+                name = "other_bit_of_c",
+                src = "x86_64_stand_ins_test.cc",
+                check = "Same(ran.after.buffer, of_array.buffer)",
+                new = "static_cast<int64_t>(bit ^ 1));",
+                old = "static_cast<int64_t>(bit));",
+            ),
+        ],
+        proves = "assembly " + name,
+        sometimes = ["!Same(ran.after.buffer, ran.before.buffer)"],
+        source = "x86_64_stand_ins_test.cc",
+        test = "X8664StandInsTest." + test % number,
+        deps = [
+            ":x86_64_stand_ins_code",
+            "//bedrock/machine_code:glibc_code",
+            "//bedrock/machine_code:jump_scene",
+            "//bedrock/machine_code:proof_scene",
+            "//bedrock/machine_code:x86_64",
+            "@absl//absl/base:nullability",
+        ],
+    )
+    for name, test, changed in [
+        ("set_bit", "Sets%sBit", "word | bit"),
+        ("set_bit_alone", "Sets%sBitAlone", "word | bit"),
+        ("clear_bit", "Clears%sBit", "word & ~bit"),
+        ("clear_bit_alone", "Clears%sBitAlone", "word & ~bit"),
+    ]
+    for form, number in [
+        ("", "A"),
+        ("_of_number", "AConstant"),
+    ]
+]
+
 cc_test(
     name = "proven_stand_ins_test",
     size = "small",
@@ -422,6 +478,7 @@ cc_test(
         ":crux_proofs",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

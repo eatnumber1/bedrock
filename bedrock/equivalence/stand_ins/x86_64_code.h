@@ -20,6 +20,24 @@ inline constexpr auto kTestConstantBit = std::to_array<uint8_t>(
 // the last byte, after REX, two of the opcode and ModRM.
 inline constexpr size_t kConstantOfTest = 4;
 
+// Those without the prefix are the rest of each.
+// lock bts %rsi, (%rdi); ret
+inline constexpr auto kSetBit =
+    std::to_array<uint8_t>({0xf0, 0x48, 0x0f, 0xab, 0x37, 0xc3});
+// lock bts $0, (%rdi); ret
+inline constexpr auto kSetConstantBit =
+    std::to_array<uint8_t>({0xf0, 0x48, 0x0f, 0xba, 0x2f, 0x00, 0xc3});
+// lock btr %rsi, (%rdi); ret
+inline constexpr auto kClearBit =
+    std::to_array<uint8_t>({0xf0, 0x48, 0x0f, 0xb3, 0x37, 0xc3});
+// lock btr $0, (%rdi); ret
+inline constexpr auto kClearConstantBit =
+    std::to_array<uint8_t>({0xf0, 0x48, 0x0f, 0xba, 0x37, 0x00, 0xc3});
+// source: the same, "LOCK prefix": it is a byte of its own, before all others.
+inline constexpr size_t kLockBytes = 1;
+// source: the same, "BTS": as of BT, and the prefix is ahead of it.
+inline constexpr size_t kConstantOfChange = 5;
+
 }  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_STAND_INS_X86_64_CODE_H_
