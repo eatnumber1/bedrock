@@ -607,8 +607,10 @@ BuildBuddy. **It writes the mistakes into the checkout and takes them out
 again**, so the checkout must have no change that is not committed, and nobody
 else may use it meanwhile. If it is killed, `git checkout .` takes them out.
 
-A new case is compared with those of up to ten tests of the same code, and of up
-to four that run in a virtual machine (`qemu_cc_test`), the nearest first. One
+The cases of a file that only a `cc_library` holds are judged by a unit test
+that links it. A new case is compared with those of up to ten tests of the same
+code, and of up to four that run in a virtual machine (`qemu_cc_test`), the
+nearest first. One
 that has shards, and is not `size = "small"` or runs in a virtual machine, is
 not compared, as it would run in one piece for each mistake. No test is left out
 for the time that it took. A test in a virtual machine is judged too: if the
