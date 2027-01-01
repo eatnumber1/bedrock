@@ -97,6 +97,31 @@ TEST(ProcessRunnerTest, NoProgramIsAnError) {
   EXPECT_THAT(runner.Run({}), StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
+// A warning of git, as of a slow `git fetch`, is no part of its answer. What it
+// says of a fatal error is.
+// No proof, and none tried: it starts a program and reads what that wrote to
+// two files, and no prover of ours has a model of fork(2) and execve(2).
+TEST(ProcessRunnerTest, GitsErrorsAreOfItsOutputOnlyIfTheyAreFatal) {
+  ASSERT_OK_AND_ASSIGN(std::string directory, bedrock::syscalls::getcwd());
+  ASSERT_OK_AND_ASSIGN(
+      std::string link,
+      bedrock::syscalls::mkdtemp(::testing::TempDir() + "/git.XXXXXX"));
+  ASSERT_THAT(bedrock::syscalls::symlink(
+                  absl::StrCat(directory, "/", kPrograms, "/fake_program"),
+                  link + "/git"),
+              IsOk());
+  ProcessRunner runner(link);
+  for (std::string code : {"0", "1", "127"}) {
+    std::vector<std::string> argv = {"git", "both", "answer", "warning", code};
+    ASSERT_OK_AND_ASSIGN(CommandResult result, runner.Run(argv));
+    EXPECT_EQ(result.output, "answer\n") << code;
+  }
+  std::vector<std::string> argv = {"git", "both", "answer", "fatal", "128"};
+  ASSERT_OK_AND_ASSIGN(CommandResult result, runner.Run(argv));
+  EXPECT_EQ(result.exit_code, kGitFatal);
+  EXPECT_EQ(result.output, "answer\nfatal\n");
+}
+
 // A directory of /tmp holding what a test makes.
 class ResolveTest : public ::testing::Test {
  protected:
