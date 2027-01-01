@@ -265,6 +265,7 @@ property_test(
     name = "largest_test",
     program = ":property_text.ll",
     spec = "samples/property.txt",
+    todo = "samples/property_todo.txt",
 )
 
 cc_binary(

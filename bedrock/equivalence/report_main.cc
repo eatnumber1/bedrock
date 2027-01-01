@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Judges a report (equivalence.bzl):
-//   report_main same REPORT          of equivalence_main
-//   report_main mutants REPORT NAME...   of mutants_main, where the changes
-//                                    NAME, and no others, are not found
+//   report_main same REPORT            of equivalence_main
+//   report_main property REPORT FILE   the same, and the lines of FILE but `#`
+//                                      ones are the pairs of the report
+//   report_main mutants REPORT NAME... of mutants_main, where the changes
+//                                      NAME, and no others, are not found
 //   report_main disproved REPORT CLAIM CHECK   of equivalence_main, where CLAIM
-//                                    fails, and nothing else, and the solver
-//                                    has a case in which it fails by CHECK, a
-//                                    part of what the report says of it
+//                                      alone fails, in a case of the solver,
+//                                      by CHECK, a part of what is said of it
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -23,6 +25,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "bedrock/span_of.h"
 #include "bedrock/testonly/files.h"
 
@@ -38,6 +41,33 @@ constexpr std::string_view kNotFound = "not found: ";
 constexpr std::string_view kNotProven = "not proven ";
 // What check.cc writes behind a failure that it knows no case of.
 constexpr std::string_view kNoAnswer = "(the solver has no answer)";
+
+// Whether `report` says that it is proven, and `file` has a line for each of
+// its pairs and no other. Says which are not so.
+bool IsProperty(std::string_view report, std::string_view file) {
+  if (!report.starts_with("same\n")) return false;
+  std::vector<std::string_view> pairs;
+  for (std::string_view line : absl::StrSplit(report, '\n')) {
+    if (absl::ConsumePrefix(&line, "pair: ")) pairs.push_back(line);
+  }
+  std::vector<std::string_view> listed;
+  for (std::string_view line : absl::StrSplit(file, '\n')) {
+    if (!line.empty() && !line.starts_with('#')) listed.push_back(line);
+  }
+  absl::c_sort(pairs);
+  absl::c_sort(listed);
+  std::vector<std::string_view> added;
+  absl::c_set_difference(pairs, listed, std::back_inserter(added));
+  for (std::string_view pair : added) {
+    absl::PrintF("not in the file: %s\n", pair);
+  }
+  std::vector<std::string_view> stale;
+  absl::c_set_difference(listed, pairs, std::back_inserter(stale));
+  for (std::string_view line : stale) {
+    absl::PrintF("no longer assumed, delete it from the file: %s\n", line);
+  }
+  return added.empty() && stale.empty();
+}
 
 // Whether the lines name just what `expected` has, and one change was found.
 bool IsExpected(std::string_view report,
@@ -87,7 +117,7 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   std::span<char *absl_nonnull> arguments =
       bedrock::SpanOf(argv, static_cast<size_t>(argc));
   constexpr std::string_view kUsage =
-      "usage: report_main same|mutants|disproved REPORT [NAME...]\n";
+      "usage: report_main same|property|mutants|disproved REPORT [NAME...]\n";
   if (arguments.size() < kNames) {
     absl::PrintF("%s", kUsage);
     return 1;
@@ -100,8 +130,18 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   }
   absl::PrintF("%s", *report);
   std::span<char *absl_nonnull> names = arguments.subspan(kNames);
-  std::optional<bool> is_right =
-      IsRight(arguments[kKind], *report, {names.begin(), names.end()});
+  std::optional<bool> is_right;
+  if (std::string_view(arguments[kKind]) == "property" && names.size() == 1) {
+    absl::StatusOr<std::string> file = bedrock::ReadFileToString(names[0]);
+    if (!file.ok()) {
+      absl::PrintF("%s\n", file.status().ToString());
+      return 1;
+    }
+    is_right = IsProperty(*report, *file);
+  } else {
+    is_right =
+        IsRight(arguments[kKind], *report, {names.begin(), names.end()});
+  }
   if (!is_right.has_value()) {
     absl::PrintF("%s", kUsage);
     return 1;

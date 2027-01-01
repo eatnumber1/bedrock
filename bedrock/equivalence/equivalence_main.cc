@@ -95,6 +95,9 @@ absl::Status Run(std::span<const std::string> arguments) {
   for (const std::string &assumption : report.assumptions) {
     absl::StrAppend(&out, "assumed: ", assumption, "\n");
   }
+  for (const std::string &pair : report.pairs) {
+    absl::StrAppend(&out, "pair: ", pair, "\n");
+  }
   absl::StrAppend(&out, solver.questions(), " questions\n");
   return bedrock::WriteStringToFile(files[1], out);
 }

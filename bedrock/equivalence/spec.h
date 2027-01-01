@@ -120,6 +120,10 @@ absl::StatusOr<std::vector<std::vector<std::string>>> SpecLines(
     std::string_view text, std::optional<std::string_view> before = {},
     std::optional<std::string_view> now = {});
 
+// The C++ name of `symbol`, as a specification may write it: demangled,
+// without what names a version of a library. Of no C++ function, `symbol`.
+std::string CxxName(std::string_view symbol);
+
 // One line for each thing, as in README.md, "The specification".
 absl::StatusOr<Spec> ParseSpec(std::string_view text,
                                std::optional<std::string_view> program = {});

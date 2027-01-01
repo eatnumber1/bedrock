@@ -1,0 +1,42 @@
+# What is left to prove (bedrock/equivalence/README.md).
+# shrink-only: lines
+alignment std::__copy<std::__wrap_iter<char const*>, std::__wrap_iter<char const*>, char*>(std::__wrap_iter<char const*>, std::__wrap_iter<char const*>, char*)
+alignment std::__copy_impl::operator()<char const, char, 0>(char const*, char const*, char*) const
+alignment std::__copy_move_unwrap_iters<std::__copy_impl, std::__wrap_iter<char const*>, std::__wrap_iter<char const*>, char*, 0>(std::__wrap_iter<char const*>, std::__wrap_iter<char const*>, char*)
+alignment std::__copy_trivial_impl<char const, char>(char const*, char const*, char*)
+alignment std::__in_out_result<std::__wrap_iter<char const*>, char*>::operator std::ranges::in_out_result<std::__wrap_iter<char const*>, char*><std::__wrap_iter<char const*>, char*>() &&
+alignment std::ranges::__copy::operator()<std::span<char const, 18446744073709551615ul>, char*>(T&&, T0) const
+changes_only WhereFirst
+changes_only absl::AlphaNum::AlphaNum(char const*)
+changes_only absl::AlphaNum::AlphaNum(unsigned long)
+changes_only absl::Status::Unref(unsigned long)
+changes_only absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
+changes_only bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
+changes_only std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
+keeps_none WhereFirst
+keeps_none absl::Status::Unref(unsigned long)
+keeps_none absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
+keeps_none bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
+keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
+memory EachIsVisited
+memory std::__constexpr_memmove<char, char const>(char*, char const*, std::__element_count)
+memory std::__wrap_iter<char const*>::operator+=(long)
+memory std::span<char const, 18446744073709551615ul>::end() const
+memory std::span<char const, 18446744073709551615ul>::subspan(unsigned long, unsigned long) const
+memory std::span<unsigned char const, 18446744073709551615ul>::subspan(unsigned long, unsigned long) const
+trusted WhereFirst
+trusted absl::AlphaNum::AlphaNum(char const*)
+trusted absl::AlphaNum::AlphaNum(unsigned long)
+trusted absl::Status::Unref(unsigned long)
+trusted absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
+trusted bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
+trusted std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
+unset_or_null EachIsVisited
+unset_or_null bedrock::ForEveryDirent<bedrock::ToEach>(std::span<char const, 18446744073709551615ul>, bedrock::ToEach)
+unset_or_null bedrock::Load<long>(std::span<char const, 18446744073709551615ul>)
+unset_or_null bedrock::Load<unsigned char>(std::span<char const, 18446744073709551615ul>)
+unset_or_null bedrock::Load<unsigned long>(std::span<char const, 18446744073709551615ul>)
+unset_or_null bedrock::Load<unsigned short>(std::span<char const, 18446744073709551615ul>)
+unset_or_null std::ranges::__copy::operator()<std::span<char const, 18446744073709551615ul>, char*>(T&&, T0) const
+unset_or_null std::span<unsigned char const, 18446744073709551615ul>::back() const
+unset_or_null strlen

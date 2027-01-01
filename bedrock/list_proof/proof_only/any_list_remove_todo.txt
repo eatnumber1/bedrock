@@ -1,0 +1,19 @@
+# What is left to prove (bedrock/equivalence/README.md).
+# shrink-only: lines
+memory RemoveKeepsNext
+memory RemoveKeepsPrevious
+memory bedrock::(anonymous namespace)::AreInOrder(bedrock::Object const&, bedrock::Object const&)
+memory bedrock::(anonymous namespace)::FirstOf(bedrock::Listed const&)
+memory bedrock::(anonymous namespace)::HasEnds(bedrock::Listed const&)
+memory bedrock::(anonymous namespace)::IsAfter(bedrock::Object const*, bedrock::Object const&, bedrock::Object const*)
+memory bedrock::(anonymous namespace)::IsBefore(bedrock::Object const*, bedrock::Object const&, bedrock::Object const*)
+memory bedrock::(anonymous namespace)::IsBetweenEnds(bedrock::Listed const&, bedrock::Object const&)
+memory bedrock::(anonymous namespace)::LastOf(bedrock::Listed const&)
+memory bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::Remove(bedrock::Object&)
+unset_or_null RemoveKeepsBetween
+unset_or_null RemoveKeepsEnds
+unset_or_null RemoveKeepsNext
+unset_or_null RemoveKeepsOrder
+unset_or_null RemoveKeepsPrevious
+unset_or_null bedrock::(anonymous namespace)::HasEnds(bedrock::Listed const&)
+unset_or_null bedrock::(anonymous namespace)::IsBetweenEnds(bedrock::Listed const&, bedrock::Object const&)

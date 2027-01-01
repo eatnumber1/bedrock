@@ -25,6 +25,7 @@ property_test(
     name = "any_lines_test",
     program = ":any_lines_text.ll",
     spec = "proof_only/any_lines.txt",
+    todo = "proof_only/any_lines_todo.txt",
 )
 
 property_mutants_test(

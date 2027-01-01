@@ -190,6 +190,7 @@ absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
 void AddAssumptions(const Spec &spec, Report &report) {
   for (const auto &[name, predicates] : spec.trusted) {
     if (spec.never.contains(name)) continue;
+    report.pairs.insert(absl::StrCat("trusted ", CxxName(name)));
     report.assumptions.push_back(absl::StrCat(
         name, " returns",
         predicates.empty()
@@ -198,10 +199,12 @@ void AddAssumptions(const Spec &spec, Report &report) {
                            " holds")));
   }
   for (const std::string &name : spec.keeps_none) {
+    report.pairs.insert(absl::StrCat("keeps_none ", CxxName(name)));
     report.assumptions.push_back(absl::StrCat(
         name, " leaves no address that it is given in the memory"));
   }
   for (const auto &[name, parameters] : spec.changes_only) {
+    report.pairs.insert(absl::StrCat("changes_only ", CxxName(name)));
     report.assumptions.push_back(
         parameters.empty()
             ? absl::StrCat(name, " changes no memory")
@@ -210,6 +213,8 @@ void AddAssumptions(const Spec &spec, Report &report) {
   }
   for (const Field &field : spec.fields) {
     if (!field.range.has_value() && !field.extent.has_value()) continue;
+    report.pairs.insert(
+        absl::StrCat("field ", field.type, " member ", field.member));
     report.assumptions.push_back(
         absl::StrCat("Member ", field.member, " of ", field.type,
                      " keeps to its limits in the memory that is given"));

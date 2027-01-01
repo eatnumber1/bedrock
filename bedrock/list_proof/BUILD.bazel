@@ -26,6 +26,7 @@ program_text(
         name = "any_list_%s_test" % name,
         program = ":any_list_text.ll",
         spec = "proof_only/any_list_%s.txt" % name,
+        todo = "proof_only/any_list_%s_todo.txt" % name,
     )
     for name in [
         "add",

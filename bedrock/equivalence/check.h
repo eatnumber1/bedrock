@@ -28,6 +28,8 @@ struct FunctionReport {
   // Of a property (property.h): what may be undefined for all that is known,
   // and where.
   absl::btree_set<std::string> granted = {};
+  // The same, as what and the innermost function there.
+  absl::btree_set<std::pair<std::string, std::string>> granted_in = {};
 };
 
 struct Report {
@@ -36,6 +38,10 @@ struct Report {
   std::vector<std::string> differences = {};
   // What the proof takes for granted, of these programs.
   std::vector<std::string> assumptions = {};
+  // Of a property: what is left to prove, as pairs `KIND FUNCTION`, or for a
+  // member `field TYPE member N`. What says what the proof proves, such as a
+  // `requires` of its claim, is none.
+  absl::btree_set<std::string> pairs = {};
 
   bool same() const;
 };

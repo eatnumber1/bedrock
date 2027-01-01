@@ -354,6 +354,77 @@ TEST_F(CommandsTest, APropertyIsOfOneProgram) {
   }
 }
 
+// A claim that uses memory which a caller gives, by two functions.
+constexpr std::string_view kAssumes = R"(
+define i32 @_ZNSt3__13getB3tagEPi(ptr %p) {
+entry:
+  %a = load i32, ptr %p, align 4
+  ret i32 %a
+}
+define i1 @g(ptr %p) {
+entry:
+  %a = call i32 @_ZNSt3__13getB3tagEPi(ptr %p)
+  ret i1 true
+}
+)";
+
+// The same, where `g` has an atomic of its own.
+constexpr std::string_view kAtomic = R"(
+define i32 @_ZNSt3__13getB3tagEPi(ptr %p) {
+entry:
+  %a = load i32, ptr %p, align 4
+  ret i32 %a
+}
+define i1 @g(ptr %p) {
+entry:
+  %a = call i32 @_ZNSt3__13getB3tagEPi(ptr %p)
+  fence seq_cst
+  ret i1 true
+}
+)";
+
+TEST_F(CommandsTest, WhatAPropertyAssumesIsInItsFile) {
+  ASSERT_THAT(WriteStringToFile(In("is_true"), "true g"), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("assumes"), kAssumes), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("atomic"), kAtomic), IsOk());
+  auto judge = [](std::string_view program,
+                  std::string_view file) -> absl::StatusOr<Outcome> {
+    RETURN_IF_ERROR(WriteStringToFile(In("left"), file));
+    ASSIGN_OR_RETURN(
+        Outcome proven,
+        Execute(COMPARE_PATH, Paths({std::string(program), "is_true", "out"})));
+    if (proven.code != 0) return proven;
+    return Execute(REPORT_PATH, {"property", In("out"), In("left")});
+  };
+  constexpr std::string_view kFile =
+      "# shrink-only: lines\n\nmemory std::get(int*)\n";
+  ASSERT_OK_AND_ASSIGN(Outcome done, judge("assumes", kFile));
+  EXPECT_EQ(done.code, 0) << done.output;
+  // A new assumption, an atomic among them, and a line for none.
+  ASSERT_OK_AND_ASSIGN(done, judge("assumes", "# shrink-only: lines\n"));
+  EXPECT_THAT(done, Fails("not in the file: memory std::get(int*)\n"));
+  ASSERT_OK_AND_ASSIGN(done, judge("atomic", kFile));
+  EXPECT_THAT(done, Fails("not in the file: atomic g\n"));
+  ASSERT_OK_AND_ASSIGN(done,
+                       judge("assumes", absl::StrCat(kFile, "memory g\n")));
+  EXPECT_THAT(done, Fails("delete it from the file: memory g\n"));
+  // A line twice is one too many.
+  ASSERT_OK_AND_ASSIGN(
+      done,
+      judge("assumes", absl::StrCat(kFile, "memory std::get(int*)\n")));
+  EXPECT_THAT(done, Fails("delete it from the file: memory std::get(int*)\n"));
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(REPORT_PATH, {"property", In("out"), In("missing")}));
+  EXPECT_THAT(done, Fails("missing"));
+  // The proof itself has to hold.
+  ASSERT_THAT(WriteStringToFile(In("out"), "not proven\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(done,
+                       Execute(REPORT_PATH, {"property", In("out"), In("left")}));
+  EXPECT_THAT(done, Fails("This is not as the test says."));
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"property", In("out")}));
+  EXPECT_THAT(done, Fails("usage: "));
+}
+
 TEST_F(CommandsTest, ACutIsWrittenAndProven) {
   ASSERT_THAT(WriteStringToFile(In("is_true"), "true g"), IsOk());
   ASSERT_THAT(WriteStringToFile(In("program"),

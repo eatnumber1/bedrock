@@ -1,0 +1,24 @@
+# What is left to prove (bedrock/equivalence/README.md).
+# shrink-only: lines
+memory AddKeepsNext
+memory AddKeepsPrevious
+memory AddPutsItBehind
+memory bedrock::(anonymous namespace)::AreInOrder(bedrock::Object const&, bedrock::Object const&)
+memory bedrock::(anonymous namespace)::FirstOf(bedrock::Listed const&)
+memory bedrock::(anonymous namespace)::HasEnds(bedrock::Listed const&)
+memory bedrock::(anonymous namespace)::IsAfter(bedrock::Object const*, bedrock::Object const&, bedrock::Object const*)
+memory bedrock::(anonymous namespace)::IsBefore(bedrock::Object const*, bedrock::Object const&, bedrock::Object const*)
+memory bedrock::(anonymous namespace)::IsBetweenEnds(bedrock::Listed const&, bedrock::Object const&)
+memory bedrock::(anonymous namespace)::IsLinked(bedrock::Listed const&, bedrock::Object const&)
+memory bedrock::(anonymous namespace)::LastOf(bedrock::Listed const&)
+memory bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::Add(bedrock::Object&)
+unset_or_null AddKeepsBetween
+unset_or_null AddKeepsEnds
+unset_or_null AddKeepsNext
+unset_or_null AddKeepsOrder
+unset_or_null AddKeepsPrevious
+unset_or_null AddLinksIt
+unset_or_null AddPutsItBehind
+unset_or_null bedrock::(anonymous namespace)::HasEnds(bedrock::Listed const&)
+unset_or_null bedrock::(anonymous namespace)::IsBetweenEnds(bedrock::Listed const&, bedrock::Object const&)
+unset_or_null bedrock::(anonymous namespace)::IsLinked(bedrock::Listed const&, bedrock::Object const&)
