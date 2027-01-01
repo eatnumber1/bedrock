@@ -201,7 +201,8 @@ declare void
   EXPECT_THAT(spec.trusted, Contains(Pair(kView, ElementsAre(kInt))));
   EXPECT_THAT(spec.required, ElementsAre(Pair(kInt, ElementsAre(kView))));
   EXPECT_THAT(spec.keeps_only, ElementsAre(Pair(kView, ElementsAre())));
-  EXPECT_THAT(spec.changes_only, ElementsAre(Pair(kView, ElementsAre(0))));
+  EXPECT_THAT(spec.changes_only,
+              ElementsAre(Pair(kView, ElementsAre(Pair(0, std::nullopt)))));
   // The name of a right is no function.
   EXPECT_THAT(spec.rights, ElementsAre(Key("absl::Fun(int)")));
   EXPECT_THAT(spec.right_lines, UnorderedElementsAre(Pair(kView, SizeIs(3)),
@@ -340,9 +341,11 @@ INSTANTIATE_TEST_SUITE_P(
         "keeps_none f\nkeeps_only f 0", "stand_in f p", "stand_in f p q",
         "stand_in f of", "from_entry f p", "never f p", "follows f p",
         "ends f p", "apart f", "changes_only f 0\nchanges_only f 1",
-        "changes_only f p", "changes_only f", "changes_nothing f 0",
-        "changes_nothing f\nchanges_only f 0", "trusted f\nfield struct.a 1",
-        "stand_in f\nfield struct.a 1"));
+        "changes_only f p", "changes_only f 0 0:8",
+        "changes_only f 0:", "changes_only f 0:0", "changes_only f 0:p",
+        "changes_only f p:8", "keeps_only f 0:8", "changes_only f",
+        "changes_nothing f 0", "changes_nothing f\nchanges_only f 0",
+        "trusted f\nfield struct.a 1", "stand_in f\nfield struct.a 1"));
 
 TEST(SpecTest, WhatIsOwedIsNotTrusted) {
   ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("owed f p\nowed f q"));
