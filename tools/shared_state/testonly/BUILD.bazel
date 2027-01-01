@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# A program of three files for shared_state_test itself: that what each does is
+# read, however the program depends on it.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//tools:exported_headers.bzl", "exported_headers")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/shared_state:shared_state.bzl", "shared_state_test")
+load(":parts_check.bzl", "parts_check")
+
+cc_library(
+    name = "counter",
+    testonly = True,
+    srcs = ["counter.cc"],
+    hdrs = ["counter.h"],
+)
+
+cc_library(
+    name = "service",
+    testonly = True,
+    srcs = ["service.cc"],
+    hdrs = ["service.h"],
+    deps = [":counter"],
+)
+
+cc_binary(
+    name = "example",
+    testonly = True,
+    srcs = ["example_main.cc"],
+    deps = [":service"],
+)
+
+# The program of a shared_state_test, for what it says when it fails.
+cc_binary(
+    name = "judge",
+    testonly = True,
+    visibility = ["//tools/shared_state:__pkg__"],
+    deps = ["//tools/shared_state:shared_state_test_main"],
+)
+
+shared_state_test(
+    name = "example_test",
+    size = "small",
+    timeout = "short",
+    program = ":example",
+    roots = ["bedrock::Service"],
+    serving = "bedrock::Serve",
+    unguarded = "example_unguarded.txt",
+)
+
+# It gives on what :service links, by an attribute that the facts do not follow.
+exported_headers(
+    name = "service_behind",
+    testonly = True,
+    dep = ":service",
+    headers = ["service.h"],
+)
+
+# Of each way that code comes into a program. It is looked at and never built.
+cc_binary(
+    name = "parts",
+    testonly = True,
+    srcs = [
+        "example_main.cc",
+        "@llvm_release//:lib/x86_64-unknown-linux-gnu/libarcher_static.a",
+    ],
+    tags = ["manual"],
+    deps = [
+        ":service_behind",
+        "@absl//absl/strings",
+        "@zlib//:z",
+    ],
+)
+
+_ARCHIVE = ("@@+toolchain+llvm_release//:lib/x86_64-unknown-linux-gnu/" +
+            "libarcher_static.a")
+
+parts_check(
+    name = "parts_check",
+    testonly = True,
+    expected = [
+        "%s, which has no C++ source" % _ARCHIVE,
+        ":counter, and nothing says what it shares",
+        ":service, and nothing says what it shares",
+        "@@zlib+//:z, which has no C++ source",
+    ],
+    program = ":parts",
+)
+
+# A name may stand for what has no C++ alone, and for what is linked.
+parts_check(
+    name = "named_parts_check",
+    testonly = True,
+    expected = [
+        ":counter, and nothing says what it shares",
+        ":service, and nothing says what it shares",
+        "no :service, which not_read has, without C++ source",
+        "no @@sqlite3+//:sqlite3, which not_read has, without C++ source",
+    ],
+    not_read = [
+        _ARCHIVE,
+        "@@zlib+//:z",
+        "@@//tools/shared_state/testonly:service",
+        "@@sqlite3+//:sqlite3",
+    ],
+    program = ":parts",
+)
+
+style_findings_here()
