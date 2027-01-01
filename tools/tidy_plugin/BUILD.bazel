@@ -14,6 +14,19 @@ cc_library(
     alwayslink = True,
 )
 
+# The facts for //tools/shared_state.
+cc_library(
+    name = "shared_state",
+    srcs = [
+        "shared_state.cc",
+        "shared_state_types.cc",
+    ],
+    hdrs = ["shared_state_types.h"],
+    copts = PLUGIN_COPTS,
+    deps = ["@llvm_release//:plugin_api"],
+    alwayslink = True,
+)
+
 # Its undefined symbols are those of the clang-tidy that loads it.
 cc_binary(
     name = "tidy_plugin.so",
@@ -22,7 +35,10 @@ cc_binary(
     features = ["-fully_static_link"],
     linkshared = True,
     visibility = ["//visibility:public"],
-    deps = [":checks"],
+    deps = [
+        ":checks",
+        ":shared_state",
+    ],
 )
 
 cc_test(

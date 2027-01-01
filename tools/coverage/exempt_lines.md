@@ -125,3 +125,4 @@ program links. Write a `|` in a cell as `\|`.
 | `tools/claude_credit/credit.cc` | `if (__builtin_add_overflow(reading.left` | proved, and so tested by nothing else: `ClaudeCreditProof.AReadingSumsExactlyWhatExpiresFirst` |
 | `tools/claude_credit/credit.cc` | `if (reading.granted == 0 \|\| reading.left > reading.granted) {` | proved, and so tested by nothing else: `ClaudeCreditProof.AReadingSumsExactlyWhatExpiresFirst` |
 | `bedrock/curl.cc` | `ASSIGN_OR_RETURN(ProgramRun run,` | a curl that is no program ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
+| `tools/tidy_plugin/shared_state_types.cc` | `switch (LibraryKind(` | the switch names every Library, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
