@@ -704,6 +704,15 @@ INSTANTIATE_TEST_SUITE_P(
              "  %a = load i32, ptr %v, align 8\n  %c = icmp eq i32 %a, 1\n"
              "  ret i1 %c\n}\n",
              "depends on what nothing set"},
+        // A linker script may give a global of another file the same address.
+        Said{"AGlobalThatIsElsewhereDefined",
+             "@one = global i32 0, align 4\n@two = external global i32\n"
+             "define i1 @f() {\nentry:\n"
+             "  store i32 1, ptr @one, align 4\n"
+             "  store i32 2, ptr @two, align 4\n"
+             "  %a = load i32, ptr @one, align 4\n"
+             "  %c = icmp eq i32 %a, 1\n  ret i1 %c\n}\n",
+             "the results differ"},
         // What a function has to be given is proven of a variable, by its size.
         Said{"TooSmallAnObject",
              "declare i1 @bedrock_has_object(ptr, i64)\n"
@@ -2457,6 +2466,42 @@ INSTANTIATE_TEST_SUITE_P(
                "  %q = getelementptr i32, ptr @global, i64 %i\n"
                "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
                {"memory f"}},
+        // What is at an address of a global is of that global alone, whatever
+        // else is known of the address. So the use is not proven.
+        Paired{"PastAGlobalIntoAnObject",
+               "@global = global i32 0, align 4\n"
+               "define i1 @f(ptr %p, i64 %n) {\nentry:\n"
+               "  %q = getelementptr i8, ptr @global, i64 %n\n"
+               "  %c = icmp eq ptr %p, %q\n"
+               "  br i1 %c, label %same, label %other\n"
+               "same:\n  %a = load i32, ptr %q, align 1\n  ret i1 true\n"
+               "other:\n  ret i1 true\n}\n",
+               {"memory f", kThere},
+               kThere},
+        Paired{"TwoGlobals",
+               "@one = global i32 0, align 4\n@two = global i32 0, align 4\n"
+               "define i1 @f() {\nentry:\n"
+               "  store i32 1, ptr @one, align 1\n"
+               "  store i32 2, ptr @two, align 1\n"
+               "  %a = load i32, ptr @one, align 1\n"
+               "  %c = icmp eq i32 %a, 1\n  ret i1 %c\n}\n",
+               {}},
+        // The number may be anything that the call left, so the use of the
+        // global is not proven. But if it is one, it is not one of the
+        // variable.
+        Paired{"AVariableAndSomePlaceInAGlobal",
+               "@global = global [2 x i32] zeroinitializer, align 4\n"
+               "@n = global i64 0, align 8\n"
+               "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  call void @takes(ptr %v)\n"
+               "  store i32 1, ptr %v, align 4\n"
+               "  %n = load i64, ptr @n, align 1\n"
+               "  %g = ptrtoint ptr @global to i64\n"
+               "  %at = add i64 %g, %n\n  %q = inttoptr i64 %at to ptr\n"
+               "  store i32 2, ptr %q, align 1\n"
+               "  %a = load i32, ptr %v, align 4\n"
+               "  %c = icmp eq i32 %a, 1\n  ret i1 %c\n}\n",
+               {"memory f", "outside takes"}},
         // It may do what is undefined, or leave something unset.
         Paired{"CallOutside",
                "define i1 @f() {\nentry:\n"
