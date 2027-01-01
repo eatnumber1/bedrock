@@ -32,6 +32,8 @@ struct FunctionReport {
   absl::btree_map<std::pair<std::string, std::string>,
                   absl::btree_set<std::string>>
       granted = {};
+  // The functions that are taken to give what LLVM's `allocsize` says.
+  absl::btree_set<std::string> sized = {};
 };
 
 struct Report {
@@ -41,7 +43,8 @@ struct Report {
   // What the proof takes for granted, and so what is left to prove. Each has
   // the pair that a `todo` file lists, `KIND FUNCTION` or, of a member, `KIND
   // TYPE member N`, and behind it all that this means in these programs. So
-  // nothing is taken for granted that no list has.
+  // nothing is taken for granted that no list has. A pair that begins with
+  // `owed` is no trust: a proof of it has to come.
   absl::btree_map<std::string, absl::btree_set<std::string>> assumptions = {};
 
   bool same() const;

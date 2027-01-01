@@ -36,11 +36,13 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::AllOf;
 using ::testing::Contains;
+using ::testing::ElementsAre;
 using ::testing::ElementsAreArray;
 using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::SizeIs;
+using ::testing::StartsWith;
 
 // Answers `left` questions and no more.
 class FailingSolver : public Solver {
@@ -2327,6 +2329,267 @@ TEST(PropertyTest, WhatACallKeepsNoAddressOfIsNotFoundInTheMemory) {
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
 }
 
+// A call that makes an object where there was none: %q has eight bytes, and may
+// be at %p.
+constexpr std::string_view kMakes =
+    "declare i1 @bedrock_has_object(ptr, i64)\ndeclare ptr @makes()\n"
+    "define i1 @made(ptr %q) {\nentry:\n"
+    "  %is = call i1 @bedrock_has_object(ptr %q, i64 8)\n  ret i1 %is\n}\n";
+constexpr std::string_view kTrustsMakes = "true f\ntrusted makes made\n";
+
+TEST(PropertyTest, WhatACallMakesIsThereIfItFreesNone) {
+  std::string uses =
+      absl::StrCat(kMakes,
+                   "define i1 @f() {\nentry:\n  %q = call ptr @makes()\n"
+                   "  %r = getelementptr i8, ptr %q, i64 4\n"
+                   "  %a = load i32, ptr %r, align 1\n  ret i1 true\n}\n");
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(uses, kTrustsMakes));
+  EXPECT_THAT(report.pairs(), ElementsAre("memory f", "trusted makes"));
+  ASSERT_OK_AND_ASSIGN(
+      report, ProveText(uses, absl::StrCat(kTrustsMakes, "frees_none makes")));
+  EXPECT_THAT(report.pairs(), ElementsAre("frees_none makes", "trusted makes"));
+}
+
+// What LLVM says of a function that gives memory: null, or so many bytes.
+TEST(PropertyTest, WhatACallIsDeclaredToGiveIsThereIfItFreesNone) {
+  auto uses = [](std::string_view attributes, std::string_view size,
+                 std::string_view may_read) {
+    return absl::StrCat(
+        "declare ptr @makes(i32, i64)\ndefine i1 @f() {\nentry:\n"
+        "  %q = call ptr @makes(i32 9, i64 ",
+        size, ") ", attributes, "\n  %is = icmp ne ptr %q, null\n  br i1 ",
+        may_read,
+        ", label %read, label %end\nread:\n"
+        "  %r = getelementptr i8, ptr %q, i64 4\n"
+        "  %a = load i32, ptr %r, align 1\n  ret i1 true\nend:\n"
+        "  ret i1 true\n}\n"
+        "attributes #1 = { builtin allocsize(1) }\n"
+        "attributes #2 = { allocsize(0,1) }\nattributes #3 = { willreturn }\n"
+        "attributes #4 = { allocsize(0) }\nattributes #5 = { allocsize(2) }\n");
+  };
+  constexpr std::string_view kTrusted = "true f\ntrusted makes";
+  constexpr std::string_view kFreesNone =
+      "true f\ntrusted makes\nfrees_none makes";
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       ProveText(uses("#1", "8", "%is"), kFreesNone));
+  EXPECT_THAT(report.pairs(), ElementsAre("allocsize makes", "frees_none makes",
+                                          "trusted makes"));
+  // Too few, null, no word of it, and what is not followed: a product, a number
+  // that is no address, and one that is not given.
+  for (const std::string &program :
+       {uses("#1", "7", "%is"), uses("#1", "8", "true"), uses("", "8", "%is"),
+        uses("#2", "8", "%is"), uses("#3", "8", "%is"), uses("#4", "8", "%is"),
+        uses("#5", "8", "%is")}) {
+    ASSERT_OK_AND_ASSIGN(report, ProveText(program, kFreesNone));
+    EXPECT_THAT(report.pairs(), Contains("memory f")) << program;
+  }
+  ASSERT_OK_AND_ASSIGN(report, ProveText(uses("#1", "8", "%is"), kTrusted));
+  EXPECT_THAT(report.pairs(), Contains("memory f"));
+  // No object is at a number.
+  ASSERT_OK_AND_ASSIGN(
+      report, ProveText("declare i32 @makes(i64)\ndefine i1 @f() {\nentry:\n"
+                        "  %n = call i32 @makes(i64 8) #1\n  ret i1 true\n}\n"
+                        "attributes #1 = { allocsize(0) }\n",
+                        kFreesNone));
+  EXPECT_THAT(report.pairs(), ElementsAre("frees_none makes", "trusted makes"));
+}
+
+// What is taken of a function whose source is there is a debt, and no trust.
+TEST(PropertyTest, WhatIsSaidOfAnOwedFunctionHasToBeProven) {
+  constexpr std::string_view kUses =
+      "declare ptr @_Znwm(i64)\ndeclare void @logs()\n"
+      "define i1 @f() {\nentry:\n"
+      "  %q = call ptr @_Znwm(i64 8) #1\n  call void @logs()\n"
+      "  ret i1 true\n}\nattributes #1 = { allocsize(0) }\n";
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(kUses,
+                "true f\ntrusted logs\nowed _Znwm\nkeeps_none _Znwm\n"
+                "frees_none _Znwm\nchanges_only _Znwm\nsets _Znwm"));
+  constexpr std::string_view kNew = " operator new(unsigned long)";
+  EXPECT_THAT(report.pairs(),
+              ElementsAre(absl::StrCat("owed allocsize", kNew),
+                          absl::StrCat("owed changes_only", kNew),
+                          absl::StrCat("owed frees_none", kNew),
+                          absl::StrCat("owed keeps_none", kNew),
+                          absl::StrCat("owed new_handler", kNew),
+                          absl::StrCat("owed", kNew),
+                          absl::StrCat("owed sets", kNew), "trusted logs"));
+  EXPECT_THAT(AssumedOf(report),
+              ElementsAre("_Znwm gives null, or an object of the size that it "
+                          "is declared to give",
+                          "_Znwm changes no memory", "_Znwm ends no object",
+                          "_Znwm leaves no address that it is given in the "
+                          "memory",
+                          "_Znwm calls no handler that may end one: no program "
+                          "that links this sets a handler of `new`",
+                          "_Znwm returns, and anything may be so then",
+                          "_Znwm leaves no byte unset that it may set, also "
+                          "where it fails",
+                          "logs returns, and anything may be so then"));
+  // That of an array has the handler too.
+  ASSERT_OK_AND_ASSIGN(
+      report, ProveText("declare ptr @_Znam(i64)\ndefine i1 @f() {\nentry:\n"
+                        "  %q = call ptr @_Znam(i64 8)\n  ret i1 true\n}\n",
+                        "true f\nowed _Znam\nfrees_none _Znam"));
+  EXPECT_THAT(report.pairs(),
+              Contains("owed new_handler operator new[](unsigned long)"));
+}
+
+// The same of whole objects.
+constexpr std::string_view kWholesMade =
+    "declare i1 @bedrock_is_object(ptr, i64)\ndeclare ptr @makes()\n"
+    "define void @asks(ptr %p) {\nentry:\n  ret void\n}\n"
+    "define i1 @whole(ptr %q) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %q, i64 8)\n  ret i1 %is\n}\n"
+    "define i1 @was_whole(ptr %p) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n  ret i1 %is\n}\n"
+    "define i1 @none(ptr %p) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  %not = xor i1 %is, true\n  ret i1 %not\n}\n"
+    "define i1 @whole_if_any(ptr %p) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+    "  %null = icmp eq ptr %p, null\n"
+    "  %either = or i1 %null, %is\n  ret i1 %either\n}\n";
+
+// A program, what is said of it, and what its proof has to have.
+struct WholeMade {
+  std::string_view name;
+  std::string_view claim;
+  std::string_view more;
+  std::string_view failure = {};  // or none
+  std::string_view pair = {};     // or that there is no `memory f`
+};
+
+class WholeMadeTest : public testing::TestWithParam<WholeMade> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WholeMadeTest, IsNotWhatWasThereBefore) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat(kWholesMade, GetParam().claim),
+                absl::StrCat("true f\nfrees_none makes\n", GetParam().more)));
+  if (GetParam().failure.empty()) {
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure));
+  }
+  if (GetParam().pair.empty()) {
+    EXPECT_THAT(report.pairs(), Not(Contains(StartsWith("memory f"))));
+  } else {
+    EXPECT_THAT(report.pairs(), Contains(GetParam().pair));
+  }
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, WholeMadeTest,
+    testing::Values(
+        // It returns false if `makes` gives a block at %p.
+        WholeMade{"AClaimAsksBeforeAndAfter",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %was = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+                  "  br i1 %was, label %end, label %no\nno:\n"
+                  "  %q = call ptr @makes()\n"
+                  "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+                  "  br i1 %is, label %made, label %end\n"
+                  "made:\n  ret i1 false\nend:\n  ret i1 true\n}\n",
+                  "trusted makes", "the results differ"},
+        WholeMade{"APredicateSaysItBefore",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %q = call ptr @makes()\n  %same = icmp eq ptr %q, %p\n"
+                  "  br i1 %same, label %read, label %end\n"
+                  "read:\n  %r = getelementptr i8, ptr %p, i64 8\n"
+                  "  %a = load i32, ptr %r, align 1\n  ret i1 true\n"
+                  "end:\n  ret i1 true\n}\n",
+                  "trusted makes whole\nrequires f none", "", "memory f"},
+        WholeMade{"AClaimAsksBefore",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %was = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+                  "  br i1 %was, label %end, label %no\nno:\n"
+                  "  %q = call ptr @makes()\n  %same = icmp eq ptr %q, %p\n"
+                  "  br i1 %same, label %read, label %end\n"
+                  "read:\n  %r = getelementptr i8, ptr %p, i64 8\n"
+                  "  %a = load i32, ptr %r, align 1\n  ret i1 true\n"
+                  "end:\n  ret i1 true\n}\n",
+                  "trusted makes whole", "", "memory f"},
+        // It returns false if %p is null.
+        WholeMade{"WhatMayBeNullIsNotWholeAfterTwoCalls",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %q = call ptr @makes()\n  %r = call ptr @makes()\n"
+                  "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n"
+                  "  ret i1 %is\n}\n",
+                  "trusted makes\nrequires f whole_if_any",
+                  "the results differ"},
+        // What is not too little: the call ended none.
+        WholeMade{"WhatWasWholeStillIs",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %q = call ptr @makes()\n  call void @asks(ptr %p)\n"
+                  "  ret i1 true\n}\n",
+                  "trusted makes\ntrusted asks\nrequires asks was_whole\n"
+                  "requires f was_whole"},
+        WholeMade{"WhatIsMadeIsThere",
+                  "define i1 @f() {\nentry:\n"
+                  "  %q = call ptr @makes()\n"
+                  "  store i64 1, ptr %q, align 1\n  ret i1 true\n}\n",
+                  "trusted makes whole"},
+        // The new one is apart from what was there, or is that.
+        WholeMade{"WhatIsMadeIsApart",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %q = call ptr @makes()\n  %same = icmp eq ptr %q, %p\n"
+                  "  br i1 %same, label %end, label %two\ntwo:\n"
+                  "  store i64 1, ptr %p, align 1\n"
+                  "  store i64 2, ptr %q, align 1\n"
+                  "  %a = load i64, ptr %p, align 1\n"
+                  "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n"
+                  "end:\n  ret i1 true\n}\n",
+                  "trusted makes whole\nrequires f was_whole"}),
+    [](const auto &each) { return std::string(each.param.name); });
+
+// What was no object before the call may be one after it. So the way to this
+// read, behind its eight bytes, is not one that nothing comes to.
+constexpr std::string_view kReadsBehind =
+    "read:\n  %r = getelementptr i8, ptr %p, i64 8\n"
+    "  %a = load i32, ptr %r, align 1\n  ret i1 true\n"
+    "end:\n  ret i1 true\n}\n";
+
+TEST(PropertyTest, WhereNoneWasACallMayMakeAnObject) {
+  for (std::string_view claim :
+       {"define i1 @f(ptr %p) {\nentry:\n"
+        "  %was = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+        "  br i1 %was, label %end, label %no\nno:\n"
+        "  %q = call ptr @makes()\n  %same = icmp eq ptr %q, %p\n"
+        "  br i1 %same, label %read, label %end\n",
+        // The answer is only looked at after the call.
+        "define i1 @f(ptr %p) {\nentry:\n"
+        "  %was = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+        "  %q = call ptr @makes()\n  %same = icmp eq ptr %q, %p\n"
+        "  br i1 %same, label %at, label %end\nat:\n"
+        "  br i1 %was, label %end, label %read\n",
+        // The call is in a loop.
+        "define i1 @f(ptr %p, i32 %n) {\nentry:\n"
+        "  %was = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+        "  br i1 %was, label %end, label %loop\nloop:\n"
+        "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+        "  %more = icmp ult i32 %i, %n\n"
+        "  br i1 %more, label %turn, label %after\nturn:\n"
+        "  %q = call ptr @makes()\n  %next = add i32 %i, 1\n"
+        "  br label %loop\nafter:\n"
+        "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+        "  br i1 %is, label %read, label %end\n"}) {
+    std::string program = absl::StrCat(kMakes, claim, kReadsBehind);
+    ASSERT_OK_AND_ASSIGN(Report report, ProveText(program, kTrustsMakes));
+    EXPECT_THAT(report.pairs(), ElementsAre("memory f", "trusted makes"))
+        << claim;
+    ASSERT_OK_AND_ASSIGN(
+        report,
+        ProveText(program, absl::StrCat(kTrustsMakes, "frees_none makes")));
+    EXPECT_THAT(report.pairs(),
+                ElementsAre("frees_none makes", "memory f", "trusted makes"))
+        << claim;
+  }
+}
+
 // A claim about a call of a stand-in: the body of each.
 struct StandsIn {
   std::string_view name;
@@ -3771,6 +4034,8 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"true f", "the instruction what",
               "define i1 @f() {\nentry:\n  what\n}\n"},
         Wrong{"true f\nkeeps_none odd", "odd is not trusted", kTrusts},
+        Wrong{"true f\nfrees_none odd", "odd is not trusted", kTrusts},
+        Wrong{"true f\nowed changes", "no proof comes to changes", kTrusts},
         Wrong{"true f\nchanges_only odd", "odd is not trusted", kTrusts},
         Wrong{"true keeps\ntrusted changes\nchanges_only changes 1",
               "changes has no parameter 1", kTrusts},
@@ -4068,6 +4333,11 @@ INSTANTIATE_TEST_SUITE_P(
                "  %a = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
                {"memory f", "outside takes", kThere},
                kThere},
+        Paired{"ACallOutsideThatFreesNone",
+               "define i1 @f(ptr %p) {\nentry:\n  call void @takes(ptr null)\n"
+               "  %a = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
+               {"frees_none takes", kThere, "trusted takes"},
+               "requires f there\ntrusted takes\nfrees_none takes"},
         Paired{"InOneOfTwoObjects",
                "define i1 @f(ptr %p, i1 %b) {\nentry:\n"
                "  %q = getelementptr i8, ptr %p, i64 4\n"
@@ -4177,6 +4447,18 @@ INSTANTIATE_TEST_SUITE_P(
                "define ptr @g() {\nentry:\n  %v = alloca i32, align 4\n"
                "  ret ptr %v\n}\n"
                "define i1 @f() {\nentry:\n  %q = call ptr @g()\n"
+               "  %is = call i1 @bedrock_has_object(ptr %q, i64 4)\n"
+               "  %no = xor i1 %is, true\n  ret i1 %no\n}\n",
+               {}},
+        Paired{"AnEndedVariableIsNoObjectAfterALoop",
+               "define ptr @g() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  ret ptr %v\n}\n"
+               "define i1 @f(i32 %n) {\nentry:\n  %q = call ptr @g()\n"
+               "  br label %loop\nloop:\n"
+               "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+               "  %more = icmp ult i32 %i, %n\n"
+               "  br i1 %more, label %turn, label %after\nturn:\n"
+               "  %next = add i32 %i, 1\n  br label %loop\nafter:\n"
                "  %is = call i1 @bedrock_has_object(ptr %q, i64 4)\n"
                "  %no = xor i1 %is, true\n  ret i1 %no\n}\n",
                {}},

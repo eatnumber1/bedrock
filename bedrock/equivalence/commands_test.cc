@@ -217,6 +217,19 @@ TEST_F(CommandsTest, AChangeIsNotFoundOnlyIfItIsNamed) {
   EXPECT_THAT(judge("", {}), IsOkAndHolds(1));
 }
 
+TEST_F(CommandsTest, WhatIsOwedIsNotCalledAssumed) {
+  constexpr std::string_view kProgram =
+      "declare void @logs()\ndefine i1 @f() {\nentry:\n"
+      "  call void @logs()\n  ret i1 true\n}\n";
+  ASSERT_THAT(WriteStringToFile(In("logs"), kProgram), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("owes"), "true f\nowed logs\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(Outcome done,
+                       Execute(COMPARE_PATH, Paths({"logs", "owes", "out"})));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("out")),
+              IsOkAndHolds(HasSubstr("\npair: owed logs\nowed: logs returns")));
+}
+
 // Two claims, of which one is false.
 constexpr std::string_view kClaims = R"(
 define i1 @is_small(i8 %a) {
@@ -774,15 +787,16 @@ TEST_F(CommandsTest, WhatAPropertyAssumesIsInItsFile) {
       done, Execute(REPORT_PATH, {"property", In("out"), In("missing")}));
   EXPECT_THAT(done, Fails("missing"));
   // What is assumed has a pair, which the file can have.
-  ASSERT_THAT(
-      WriteStringToFile(In("out"),
-                        "same\nassumed: this\npair: memory std::get(int*)\n"
-                        "assumed: that\nassumed: more\n"),
-      IsOk());
+  ASSERT_THAT(WriteStringToFile(In("out"),
+                                "same\nassumed: this\nowed: that\n"
+                                "pair: memory std::get(int*)\n"
+                                "assumed: one\nowed: more\nassumed: most\n"),
+              IsOk());
   ASSERT_THAT(WriteStringToFile(In("left"), kFile), IsOk());
   ASSERT_OK_AND_ASSIGN(
       done, Execute(REPORT_PATH, {"property", In("out"), In("left")}));
-  EXPECT_THAT(done, Fails("assumed without a pair: this\nThis is not"));
+  EXPECT_THAT(done, Fails("assumed without a pair: this\n"
+                          "assumed without a pair: that\nThis is not"));
   // The proof itself has to hold.
   ASSERT_THAT(WriteStringToFile(In("out"), "not proven\n"), IsOk());
   ASSERT_OK_AND_ASSIGN(

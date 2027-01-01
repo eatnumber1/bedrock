@@ -110,8 +110,9 @@ absl::Status Run(std::span<const std::string> arguments) {
   }
   for (const auto &[pair, means] : report.assumptions) {
     absl::StrAppend(&out, "pair: ", pair, "\n");
+    std::string_view how = pair.starts_with("owed ") ? "owed: " : "assumed: ";
     for (const std::string &each : means) {
-      absl::StrAppend(&out, "assumed: ", each, "\n");
+      absl::StrAppend(&out, how, each, "\n");
     }
   }
   absl::StrAppend(&out, solver.questions(), " questions\n");

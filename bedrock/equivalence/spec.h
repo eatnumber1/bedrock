@@ -95,6 +95,11 @@ struct Spec {
   absl::btree_set<std::string> never = {};
   // Those of them that leave no address that they are given in the memory.
   absl::btree_set<std::string> keeps_none = {};
+  // Those of them that end no object.
+  absl::btree_set<std::string> frees_none = {};
+  // Those of them that are not to be trusted: their source is there, so what is
+  // said of them is to be proven, and only stands until then.
+  absl::btree_set<std::string> owed = {};
   // Those that change only the variables whose addresses they are given as
   // these parameters, or nothing if there are none.
   absl::btree_map<std::string, absl::btree_set<size_t>> changes_only = {};
