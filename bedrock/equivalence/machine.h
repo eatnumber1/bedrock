@@ -46,6 +46,8 @@ inline constexpr std::string_view kIsObject = "bedrock_is_object";
 // What an assumption about a function outside of the program begins with. The
 // symbol of the function is the rest.
 inline constexpr std::string_view kOutside = "a call outside, of ";
+// The same, of a way of the proof that ends in such a call.
+inline constexpr std::string_view kStops = "a way that ends in a call of ";
 
 // What a function of a `stand_in` line is made of, by the names that crux has
 // for the same (bedrock/proof/crucible.h). Whatever calls one:
@@ -394,9 +396,6 @@ class Runner {
                           TermRef address, bool by_one);
   // That a function that is called could be read.
   absl::Status IsRead(const Machine &machine, const std::string &callee) const;
-  // The function that is called, if the call is not through a pointer.
-  const Function *absl_nullable CalledBy(const Machine &machine,
-                                         const Event &event) const;
   // That what `event`, of a stand-in, is given was set, and that what it writes
   // is there.
   absl::Status OfStandIn(const Machine &machine, Path &path,
@@ -674,6 +673,12 @@ class Runner {
   static bool IsPredicate(const Machine &machine);
   // Whether DoHere does all of `call`, and nothing is followed into.
   bool IsDoneHere(const Instruction &call) const;
+  // The function `name` if a call of it is followed into, or null.
+  const Function *absl_nullable FollowedInto(const Machine &machine,
+                                             std::string_view name) const;
+  // Of what, if the last thing done was a call outside that is said not to
+  // return.
+  std::optional<std::string> LeftForGood(const Machine &machine) const;
   static std::string LocalName(size_t frame, std::string_view name);
 
   const Program &program_;

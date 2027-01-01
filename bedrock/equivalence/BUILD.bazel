@@ -1234,6 +1234,7 @@ cc_binary(
         "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/status",

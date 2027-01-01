@@ -615,6 +615,57 @@ TEST_F(MutantsOfAProofTest, AClaimThatDoesNotComeToTheFunctionIsNotAsked) {
                            HasSubstr("not found: entry 0: 1 is one more\n")));
 }
 
+// Each change of `f` makes it come to the call, after which it is still true.
+TEST_F(MutantsOfAProofTest, AChangeThatTakesMoreForGrantedIsFound) {
+  ASSERT_THAT(WriteStringToFile(In("program"), R"(
+declare void @abort() #0
+define i1 @f() {
+entry:
+  %right = icmp eq i32 1, 1
+  br i1 %right, label %end, label %wrong
+wrong:
+  call void @abort()
+  unreachable
+end:
+  ret i1 true
+}
+attributes #0 = { noreturn }
+)"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(Outcome done, ProveThem("true f"));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(done, Mutants("true f"));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(std::string report, ReadFileToString(In("out")));
+  EXPECT_EQ(report, "found 5 of 5\n");
+}
+
+// `f` comes to the call as it is, so a change of the way there takes no more.
+TEST_F(MutantsOfAProofTest, AChangeThatTakesTheSameForGrantedIsNotFound) {
+  ASSERT_THAT(WriteStringToFile(In("program"), R"(
+declare void @abort() #0
+define i1 @f(i1 %right) {
+entry:
+  br i1 %right, label %end, label %wrong
+wrong:
+  call void @abort()
+  unreachable
+end:
+  ret i1 true
+}
+attributes #0 = { noreturn }
+)"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(Outcome done, ProveThem("true f"));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(done, Mutants("true f"));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(std::string report, ReadFileToString(In("out")));
+  EXPECT_EQ(report,
+            "found 1 of 2\n"
+            "not found: entry 0: the branch goes the other way\n");
+}
+
 // A claim that uses memory which a caller gives, by two functions.
 constexpr std::string_view kAssumes = R"(
 define i32 @_ZNSt3__13getB3tagEPi(ptr %p) {

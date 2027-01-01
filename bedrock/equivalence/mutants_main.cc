@@ -20,6 +20,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
@@ -88,6 +89,14 @@ absl::Status NotProven(std::string_view name) {
          << name << " is not proven as it is";
 }
 
+// Whether `changed` is proven and takes no more for granted than `pairs`, those
+// of the program as it is: a property_test fails for a pair that its todo file
+// does not have.
+bool IsStillProven(const Report &changed,
+                   const absl::btree_set<std::string> &pairs) {
+  return changed.same() && absl::c_includes(pairs, changed.pairs);
+}
+
 // What changes of `only` are still proven, by `prove`, and how many are not.
 // `program` has `only`, and is proven as it is.
 absl::StatusOr<std::string> TryAll(const Module &program,
@@ -142,15 +151,16 @@ absl::StatusOr<std::string> OfTwo(std::span<const std::string> files,
   absl::c_move(bedrock::PredicatesOf(spec), std::back_inserter(roots));
   Module old_part = OnlyFor(before, roots);
   Module new_part = OnlyFor(now, std::span(&only, 1));
-  auto is_same = [&](const Module &changed) -> absl::StatusOr<bool> {
-    ASSIGN_OR_RETURN(Report report,
-                     Compare(old_part, changed, spec, solver, options));
-    return report.same();
-  };
   RETURN_IF_ERROR(IsThere(new_part, only));
-  ASSIGN_OR_RETURN(bool is_proven, is_same(new_part));
-  if (!is_proven) return NotProven(only);
-  return TryAll(new_part, only, each, is_same);
+  ASSIGN_OR_RETURN(Report whole,
+                   Compare(old_part, new_part, spec, solver, options));
+  if (!whole.same()) return NotProven(only);
+  return TryAll(
+      new_part, only, each, [&](const Module &changed) -> absl::StatusOr<bool> {
+        ASSIGN_OR_RETURN(Report report,
+                         Compare(old_part, changed, spec, solver, options));
+        return IsStillProven(report, whole.pairs);
+      });
 }
 
 // The claims of `spec` that come to `function`. Each claim has to be proven in
@@ -180,6 +190,15 @@ absl::StatusOr<std::vector<std::string>> ClaimsOn(const std::string &function,
   return claims;
 }
 
+// What `proof`, a report of equivalence_main, takes for granted.
+absl::btree_set<std::string> PairsOf(std::string_view proof) {
+  absl::btree_set<std::string> pairs;
+  for (std::string_view line : absl::StrSplit(proof, '\n')) {
+    if (absl::ConsumePrefix(&line, "pair: ")) pairs.emplace(line);
+  }
+  return pairs;
+}
+
 // `mutants_main --proof=REPORT Z3 PROGRAM.ll SPEC FUNCTION EACH OUT`, without
 // OUT.
 absl::StatusOr<std::string> OfAProperty(const std::string &report,
@@ -196,6 +215,7 @@ absl::StatusOr<std::string> OfAProperty(const std::string &report,
   RETURN_IF_ERROR(IsThere(program, only));
   ASSIGN_OR_RETURN(std::vector<std::string> claims,
                    ClaimsOn(only, proof, text, spec_text, spec));
+  absl::btree_set<std::string> pairs = PairsOf(proof);
   return TryAll(
       program, only, each, [&](const Module &changed) -> absl::StatusOr<bool> {
         for (const std::string &claim : claims) {
@@ -203,7 +223,7 @@ absl::StatusOr<std::string> OfAProperty(const std::string &report,
               Report said,
               Prove(changed, spec, solver,
                     {.only = claim, .all_failures = false, .of_a_cut = true}));
-          if (!said.same()) return false;
+          if (!IsStillProven(said, pairs)) return false;
         }
         return true;
       });
