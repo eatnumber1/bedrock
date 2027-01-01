@@ -11,6 +11,7 @@ bazel build //bedrock:style_findings --output_groups=functions
 ```text
 function bedrock::syscalls::PollMilliseconds(absl::Duration)
   at bedrock/poll_timeout.cc:17
+  body 0123456789abcdef
   symbol _ZN7bedrock8syscalls16PollMillisecondsEN4absl12lts_202608178DurationE
 ```
 
@@ -18,6 +19,7 @@ function bedrock::syscalls::PollMilliseconds(absl::Duration)
 | --- | --- |
 | `function NAME` | The C++ name, with the types of the parameters, and without the namespaces that change with a release (`__1`, `lts_...`) |
 | `at FILE:LINE` | Where the definition is |
+| `body HASH` | A hash of what it says, which is as before if only its name is another ([below](#what-a-function-says)) |
 | `symbol SYMBOL` | What the linker calls it. A constructor has several |
 | `template` | It is a template or in one, so each use has a symbol of its own |
 | `guarantee lines FIRST-LAST` | It is in a `Guarantee` (`bedrock/guarantee.h`), which says what is to be proven of another function, and nothing but a `Guarantee` uses it. These are its lines |
@@ -55,3 +57,17 @@ use in a template that the library never makes anything of, and one in a
 
 What an `#if` leaves out of this build is not in the list. Neither is what a
 variable begins with, unless a lambda has it.
+
+## What a function says
+
+`body` is a hash of the words of the definition: the parameters of its template,
+the type of its result, and all behind its name. Neither its name nor its class
+counts, nor do comments and spaces. Where it uses itself, it does not matter by
+what name. So a function that only got another name, or went to another file, has
+the same hash, and one of which a word is another has not. For `a lambda of` a
+variable they are all the words behind the name of the variable.
+
+They are the words of the source, before any macro. If a macro that the function
+uses stands for something else now, the hash is as before, so whether that is a
+new name alone is judged by the text alone. For a function that a macro makes,
+they are the name and the arguments of that macro.
