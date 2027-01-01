@@ -4750,6 +4750,8 @@ cc_test(
         "FAKE_UML_HOST": "$(rootpath :fake_uml_host)",
         "UML_RUNNER": "$(rootpath :uml_runner_main)",
     },
+    # One for each test: each waits for the limit of its own run.
+    shard_count = 13,
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":spawn",
