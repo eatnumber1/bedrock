@@ -405,6 +405,21 @@ sqlite3_stmt *absl_nullable Statement::Get() const { return stmt_; }
 
 // --- Connection ---------------------------------------------------------
 
+namespace {
+
+// Puts the database in WAL mode, or, for `only_look`, asks for its mode.
+absl::StatusOr<std::string> JournalMode(Connection &conn, bool only_look) {
+  ASSIGN_OR_RETURN(
+      Statement mode,
+      Statement::Prepare(
+          conn, only_look ? "PRAGMA journal_mode" : "PRAGMA journal_mode=WAL"));
+  ASSIGN_OR_RETURN(bool has_row, mode.Step());
+  RET_CHECK(has_row) << "PRAGMA journal_mode returned no row";
+  return mode.Column<std::string>(0);
+}
+
+}  // namespace
+
 // The wal hook's state (CheckpointAfterCommit's argument).
 struct WalState {
   // The WAL size, in frames, from which a commit is followed by a
@@ -414,6 +429,9 @@ struct WalState {
   // checkpoint's of the database file), which every later MakeDurable()
   // returns; OK while there is none.
   absl::Status failure = absl::OkStatus();
+  // Whether a commit has written frames to the main database's WAL since the
+  // last outermost kSync Transaction() began.
+  bool wrote_frames = false;
 };
 
 // Out of line: ConnectionState and WalState are complete only here.
@@ -663,11 +681,18 @@ absl::Status Connection::Transaction(absl::FunctionRef<absl::Status()> body,
   // "Safety level may not be changed inside a transaction").
   RETURN_IF_ERROR(Exec("PRAGMA synchronous=FULL"));
   sync_transaction_ = true;
+  wal_->wrote_frames = false;
   absl::Status status = RunTransaction(body);
   sync_transaction_ = false;
   // It is refused while a transaction that could not be undone is open.
   undo_failed_.Update(Run("PRAGMA synchronous=NORMAL"));
-  return status;
+  if (!status.ok() || wal_->wrote_frames) return status;
+  // A COMMIT that writes no frame syncs nothing (sqlite3PagerCommitPhaseOne in
+  // pager.c, SQLite 3.53.4), so the commits before it are not yet durable.
+  ASSIGN_OR_RETURN(std::string mode, JournalMode(*this, /*only_look=*/true));
+  // Not for a database in memory, or one that the caller took out of WAL mode.
+  if (mode != "wal") return absl::OkStatus();
+  return MakeDurable();
 }
 
 absl::Status Connection::RunTransaction(
@@ -800,17 +825,6 @@ bool Connection::InTransaction() const {
 
 namespace {
 
-// Puts the database in WAL mode, or, for `only_look`, asks for its mode.
-absl::StatusOr<std::string> JournalMode(Connection &conn, bool only_look) {
-  ASSIGN_OR_RETURN(
-      Statement mode,
-      Statement::Prepare(
-          conn, only_look ? "PRAGMA journal_mode" : "PRAGMA journal_mode=WAL"));
-  ASSIGN_OR_RETURN(bool has_row, mode.Step());
-  RET_CHECK(has_row) << "PRAGMA journal_mode returned no row";
-  return mode.Column<std::string>(0);
-}
-
 absl::Status ApplyOpenPragmas(Connection &conn,
                               const ConnectionFactory &factory) {
   // Before the database is first read, or SQLite has made the -shm file.
@@ -863,6 +877,9 @@ absl::Status ApplyOpenPragmas(Connection &conn,
 int CheckpointAfterCommit(void *absl_nonnull arg, ::sqlite3 *absl_nonnull db,
                           const char *absl_nonnull db_name, int frames) {
   WalState &state = *static_cast<WalState *>(arg);
+  // SQLite calls this only for a commit that wrote frames (doWalCallbacks in
+  // vdbeapi.c, SQLite 3.53.4), once for each database that has them.
+  if (std::string_view(db_name) == "main") state.wrote_frames = true;
   if (frames < state.autocheckpoint_frames) return SQLITE_OK;
   // With SQLITE_OPEN_EXRESCODE the code is the extended one.
   int rc = sqlite3_wal_checkpoint_v2(db, db_name, SQLITE_CHECKPOINT_PASSIVE,

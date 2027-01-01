@@ -72,6 +72,11 @@ enum class Durability {
   // once Transaction() returns OK the transaction -- and, WAL frames being
   // appended in order, every transaction committed before it -- survives a
   // power loss. Costs one fdatasync of the WAL (plus a device cache flush).
+  // SQLite syncs nothing for a transaction that changed no byte of the main
+  // database, so Transaction() then does it with MakeDurable(). Of the earlier
+  // commits to an attached database it promises nothing.
+
+  // A database in memory has nothing to sync: this is kNormal there.
   kSync,
 };
 
@@ -300,6 +305,11 @@ class Connection {
   // FailedPrecondition. A connection that holds a StorageFailure() refuses an
   // outermost kSync one with it, before BEGIN: its fsync would return 0 though
   // the WAL may have a gap on disk (MakeDurable).
+
+  // A kSync one that changed nothing may return MakeDurable()'s error. There is
+  // then nothing of it to undo; the commits before it stay in the database, but
+  // a power loss may undo them, and the connection holds the failure
+  // (StorageFailure).
   absl::Status Transaction(absl::FunctionRef<absl::Status()> body,
                            Durability durability = Durability::kNormal);
 
@@ -371,11 +381,8 @@ class Connection {
   // Whether a transaction committed since the last MakeDurable() (or since
   // the connection opened). Read from SQLite's data version
   // (SQLITE_FCNTL_DATA_VERSION), which every commit moves. A kSync commit
-  // moves it too, though it fsynced the WAL: so does a kSync transaction
-  // that wrote nothing, with no fsync (sqlite3.c, sqlite3PagerCommitPhaseOne
-  // returns before the WAL is written; phase two moves the version), so the
-  // version cannot tell the two apart and a MakeDurable() after a kSync
-  // commit is redundant but harmless.
+  // moves it too, though it fsynced the WAL, so a MakeDurable() after one is
+  // redundant but harmless.
   absl::StatusOr<bool> CommittedSinceDurable() const;
 
   ::sqlite3 *absl_nullable Get() const;

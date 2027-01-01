@@ -1299,6 +1299,7 @@ wrapped_cc_test(
         "//bedrock/testonly:wrapper_calls",
         "@absl//absl/base:no_destructor",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

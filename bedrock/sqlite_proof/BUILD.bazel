@@ -208,7 +208,40 @@ _PLANT_UNDO_FAILED_CHECK = planted(
           "  }",
 )
 
+_PLANT_EMPTY_SYNC = planted(
+    name = "drop_sync_of_an_empty_commit",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.unsynced",
+    library = "//bedrock:sqlite",
+    new = "if (mode != \"wal\") return absl::OkStatus();\n" +
+          "  return absl::OkStatus();",
+    old = "if (mode != \"wal\") return absl::OkStatus();\n" +
+          "  return MakeDurable();",
+)
+
+_PLANT_FRAMES_OF_BEFORE = planted(
+    name = "count_frames_of_an_earlier_commit",
+    src = "//bedrock:sqlite.cc",
+    check = "!g_sqlite.unsynced",
+    library = "//bedrock:sqlite",
+    new = "",
+    old = "  wal_->wrote_frames = false;",
+)
+
 PROOFS = [
+    (
+        "ok_sync_transaction_is_synced",
+        "AnOkSyncTransactionLeavesNoUnsyncedFrame",
+        [
+            "tx.ok() && g_sqlite.log_syncs == 0",
+            "tx.ok() && g_sqlite.log_syncs == 1",
+            "!tx.ok()",
+        ],
+        [
+            _PLANT_EMPTY_SYNC,
+            _PLANT_FRAMES_OF_BEFORE,
+        ],
+    ),
     (
         "fault_a_exec_script",
         "AfterFailedRollbackExecScript",

@@ -195,6 +195,29 @@ uint32_t PickFrom4(uint32_t which, std::array<uint32_t, kFourChoices> choices) {
   return choices[static_cast<size_t>(which)];
 }
 
+// An OK Durability::kSync transaction leaves no frame of the log unsynced, of
+// its own or of the commit before it, also if it changed nothing.
+PROOF(SqliteProofTest, AnOkSyncTransactionLeavesNoUnsyncedFrame) {
+  Harness h = OpenHarness();
+  g_sqlite.allow_unchanged_commit = true;
+  g_sqlite.allow_log_sync_fail = true;
+  g_sqlite.allow_commit_fail = true;
+  g_sqlite.allow_pragma_fail = true;
+  EXPECT_TRUE(h.conn.Exec("W0").ok());
+
+  absl::Status tx = h.conn.Transaction(
+      [&] {
+        if (Either("body writes")) return h.conn.Exec("W1");
+        return Either("body fails") ? AbortError() : absl::OkStatus();
+      },
+      Durability::kSync);
+
+  if (tx.ok()) EXPECT_FALSE(g_sqlite.unsynced);
+  SOMETIMES(tx.ok() && g_sqlite.log_syncs == 0);
+  SOMETIMES(tx.ok() && g_sqlite.log_syncs == 1);
+  SOMETIMES(!tx.ok());
+}
+
 // Fault (a): ExecScript after a failed ROLLBACK.
 PROOF(SqliteProofTest, AfterFailedRollbackExecScript) {
   absl::Status s = RunAfterFailedRollback(kOpExecScript, false);

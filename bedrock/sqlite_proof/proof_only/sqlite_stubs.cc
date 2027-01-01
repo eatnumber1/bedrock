@@ -64,6 +64,10 @@ constexpr size_t kPrefixShortRollbackToLen = 6;  // strlen("RB_SP_")
 ::sqlite3 g_db_handle = {.dummy = 1};
 std::array<sqlite3_stmt, kMaxStmts> g_stmt_handles = {};
 
+// The hook that sqlite3_wal_hook set, and its argument.
+const void *absl_nullable g_wal_hook = nullptr;
+void *absl_nullable g_wal_hook_arg = nullptr;
+
 void ClearCache();
 
 bool StartsWith(std::string_view s, std::string_view prefix) {
@@ -245,6 +249,36 @@ int ExecRollbackTo(bool is_exec) {
   return DoneCode(is_exec);
 }
 
+int SyncLog(sqlite3_file *absl_nonnull, int) {
+  ++g_sqlite.log_syncs;
+  if (g_sqlite.allow_log_sync_fail && Either("log sync fail")) {
+    return FailWith(SQLITE_IOERR_FSYNC);
+  }
+  g_sqlite.unsynced = false;
+  return SQLITE_OK;
+}
+
+constexpr sqlite3_io_methods kLogMethods = [] {
+  sqlite3_io_methods methods = {};
+  methods.xSync = &SyncLog;
+  return methods;
+}();
+sqlite3_file g_log = {.pMethods = &kLogMethods};
+
+// A commit of changes: it writes frames, unless each write left every byte as
+// it was, and calls the hook if it wrote any.
+void CommitToLog() {
+  if (g_sqlite.allow_unchanged_commit && Either("commit changes no byte")) {
+    return;
+  }
+  g_sqlite.unsynced = !g_sqlite.sync_full;
+  if (g_wal_hook == nullptr) return;
+  reinterpret_cast<int (*)(void *absl_nullable, ::sqlite3 *absl_nonnull,
+                           const void *absl_nonnull, int)>(
+      const_cast<void *>(g_wal_hook))(g_wal_hook_arg, &g_db_handle, "main",
+                                      /*frames=*/1);
+}
+
 int ExecCommit(bool is_exec) {
   if (!g_sqlite.in_tx) return FailWith(SQLITE_ERROR);
   if (g_sqlite.allow_commit_fail && Either("commit fail")) {
@@ -254,7 +288,9 @@ int ExecCommit(bool is_exec) {
     return FailWith(SQLITE_BUSY);
   }
   g_sqlite.committed_writes |= g_sqlite.tx_writes;
+  bool wrote = g_sqlite.tx_writes != 0;
   ResetTxState();
+  if (wrote) CommitToLog();
   ++g_sqlite.data_version;
   return DoneCode(is_exec);
 }
@@ -299,6 +335,7 @@ int ExecWrite(uint8_t write_id, bool is_exec) {
   } else {
     g_sqlite.committed_writes |= (uint32_t{1} << write_id);
     ++g_sqlite.data_version;
+    CommitToLog();
   }
   return DoneCode(is_exec);
 }
@@ -466,6 +503,9 @@ int SqliteFileControl(::sqlite3 *absl_nullable, const void *absl_nullable,
   if (op == SQLITE_FCNTL_DATA_VERSION && arg != nullptr) {
     *static_cast<unsigned int *>(arg) = g_sqlite.data_version;
   }
+  if (op == SQLITE_FCNTL_JOURNAL_POINTER && arg != nullptr) {
+    *static_cast<sqlite3_file **>(arg) = &g_log;
+  }
   return SQLITE_OK;
 }
 
@@ -478,12 +518,14 @@ const void *absl_nonnull SqliteDbFilename(::sqlite3 *absl_nullable,
 }
 
 void *absl_nullable SqliteWalHook(::sqlite3 *absl_nullable,
-                                  const void *absl_nullable,
-                                  void *absl_nullable)
+                                  const void *absl_nullable hook,
+                                  void *absl_nullable arg)
     __asm__("sqlite3_wal_hook");
 void *absl_nullable SqliteWalHook(::sqlite3 *absl_nullable,
-                                  const void *absl_nullable,
-                                  void *absl_nullable) {
+                                  const void *absl_nullable hook,
+                                  void *absl_nullable arg) {
+  g_wal_hook = hook;
+  g_wal_hook_arg = arg;
   return nullptr;
 }
 
