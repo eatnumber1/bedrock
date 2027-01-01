@@ -1335,13 +1335,16 @@ entry:
 }
 define i32 @f(i32 %a) {
 entry:
-  %b = and i32 %a, 3
+  %b = alloca i32
+  %low = and i32 %a, 3
+  store i32 %low, ptr %b
   %c = icmp eq i32 %a, 0
   br i1 %c, label %one, label %two
 one:
   br label %two
 two:
-  ret i32 %b
+  %held = load i32, ptr %b
+  ret i32 %held
 }
 )";
 // Of g, the proof of `none` has no place at `one` once the new version checks
@@ -1386,6 +1389,29 @@ out:
 define i32 @never() {
 entry:
   ret i32 1
+}
+)";
+// Nothing reads the `n` of g from `two` on, and its caller has another one.
+constexpr std::string_view kReadNoMore = R"(
+define i32 @is_some(i32 %n) {
+entry:
+  %c = icmp ne i32 %n, 0
+  %d = zext i1 %c to i32
+  ret i32 %d
+}
+define i32 @g(i32 %n) {
+entry:
+  %c = icmp eq i32 %n, 0
+  br i1 %c, label %one, label %two
+one:
+  br label %two
+two:
+  ret i32 1
+}
+define i32 @f(i32 %n) {
+entry:
+  %r = call i32 @g(i32 0)
+  ret i32 %n
 }
 )";
 constexpr std::string_view kGSetsGuard = R"(
@@ -1738,10 +1764,9 @@ entry:
 // a planted thread did not hold so many calls either. This program ended with
 // SIGSEGV in both.
 TEST(CheckTest, ALoopThatIsNotCountedFillsNeitherStackNorMemory) {
-  ASSERT_OK_AND_ASSIGN(
-      Report report,
-      CompareTexts(kPredicateThatCounts, kPredicateThatCounts,
-                   "entry f\nrequires f counts"));
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       CompareTexts(kPredicateThatCounts, kPredicateThatCounts,
+                                    "entry f\nrequires f counts"));
   EXPECT_THAT(FailuresOf(report),
               Contains(HasSubstr("too many choices on one way")));
 
@@ -2060,6 +2085,8 @@ INSTANTIATE_TEST_SUITE_P(
                  "the proof never stops at entry"},
         Unproven{kFollows, "entry f\nholds none is_below two",
                  "the proof never stops at two"},
+        Unproven{kReadNoMore, "entry f\ninline g\nholds g is_some two",
+                 "g/two: it has no value there that is read"},
         Unproven{kTwoCallers, "entry never\ninline g\nholds g is_some one",
                  "the proof never stops at one"},
         Unproven{kField, "entry f\nholds f of_other two",

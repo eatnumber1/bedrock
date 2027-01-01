@@ -2912,43 +2912,120 @@ absl::StatusOr<std::vector<std::pair<std::string, Path>>> Runner::Ways(
   return taken;
 }
 
-// The last frame of `machine` that has something of the name, or the last of
-// all, and what it is called there: a parameter also has a variable.
-std::pair<const Frame *absl_nonnull, std::string> Runner::NearestOf(
-    const Machine &machine, const std::string &name) {
+namespace {
+
+// What the parameter or variable `name` of the source is called in `frame`, or
+// nothing if its function has none. Clang gives what it makes itself such
+// names, too: the address of a member is called as the member.
+std::optional<std::string> SourceNameIn(const Frame &frame,
+                                        const std::string &name) {
+  const Function &function = *frame.function;
+  auto is_variable = [&](const std::string &register_name) {
+    return absl::c_any_of(function.blocks[0].instructions,
+                          [&](const Instruction &instruction) {
+                            return instruction.code == Code::kAlloca &&
+                                   instruction.result == register_name;
+                          });
+  };
+  // A parameter has a variable, too, which may have changed since. Where the
+  // function begins there is none yet.
   std::string variable = absl::StrCat(name, ".addr");
-  for (const Frame &frame : std::views::reverse(machine.frames)) {
-    if (frame.registers.contains(variable)) return {&frame, variable};
-    if (frame.registers.contains(name)) return {&frame, name};
+  bool has_begun = frame.block != 0 || frame.registers.contains(variable);
+  if (has_begun && is_variable(variable)) return variable;
+  bool is_parameter = absl::c_any_of(
+      function.parameters,
+      [&](const Value &parameter) { return parameter.name == name; });
+  // Clang's own, for what a function returns.
+  if (is_parameter || (name != "retval" && is_variable(name))) return name;
+  return std::nullopt;
+}
+
+// Another variable of `function` that the source may call `name`, or an empty
+// name: of two of one name, Clang gives the second a number.
+std::string_view PerhapsToo(const Function &function, std::string_view name) {
+  for (const Instruction &instruction : function.blocks[0].instructions) {
+    std::string_view number = instruction.result;
+    if (instruction.code == Code::kAlloca &&
+        absl::ConsumePrefix(&number, name) && !number.empty() &&
+        absl::c_all_of(number, absl::ascii_isdigit)) {
+      return instruction.result;
+    }
   }
-  return {&machine.frames.back(), name};
+  return {};
+}
+
+}  // namespace
+
+absl::StatusOr<Runner::Named> Runner::NamedAt(const Machine &machine,
+                                              const std::string &name,
+                                              const Function &predicate) {
+  std::vector<Named> found;
+  std::vector<std::string_view> others;
+  for (const Frame &frame : std::views::reverse(machine.frames)) {
+    if (auto called = SourceNameIn(frame, name); called.has_value()) {
+      found.push_back({.frame = &frame, .name = *std::move(called)});
+      // The function that the line speaks of hides those it was come to from.
+      if (&frame == &machine.frames.back()) return found[0];
+    } else if (frame.registers.contains(name)) {
+      others.push_back(frame.function->name);
+    }
+  }
+  if (found.size() == 1) return found[0];
+  std::string what =
+      absl::StrCat(name, " for ", predicate.name, " at ", Place(machine));
+  if (found.size() > 1) {
+    return InvalidArgumentErrorBuilder()
+           << "more than one " << what << ": in "
+           << absl::StrJoin(
+                  found, ", ",
+                  [](std::string *absl_nonnull names, const Named &at) {
+                    absl::StrAppend(names, at.frame->function->name);
+                  });
+  }
+  if (others.empty()) return InvalidArgumentErrorBuilder() << "no " << what;
+  return InvalidArgumentErrorBuilder()
+         << "no " << what << ": it is no variable of the source in "
+         << absl::StrJoin(others, ", ");
+}
+
+TermRef Runner::HeldBy(const Machine &machine, const Named &named) {
+  const auto &[frame, name] = named;
+  TermRef value = frame->registers.at(name);
+  // A variable has one, and a parameter is what was given.
+  auto pointee = frame->pointees.find(name);
+  if (pointee == frame->pointees.end() || !IsScalar(pointee->second)) {
+    return value;
+  }
+  auto variable = frame->variables.find(name);
+  bool is_in_memory = variable == frame->variables.end();
+  return terms_.Load(is_in_memory ? machine.memory : variable->second.content,
+                     is_in_memory ? value : terms_.Constant(kAddress, 0),
+                     static_cast<int>(SizeOf(pointee->second)) * kByte);
 }
 
 absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
-    const Machine &machine, const Function &predicate, size_t first) {
+    const Machine &machine, const Function &predicate,
+    std::optional<size_t> given) {
   std::vector<TermRef> arguments;
   for (const Value &parameter :
-       std::span(predicate.parameters).subspan(first)) {
-    const auto &[frame, name] = NearestOf(machine, parameter.name);
-    auto found = frame->registers.find(name);
-    if (found == frame->registers.end()) {
+       std::span(predicate.parameters).subspan(given.value_or(0))) {
+    ASSIGN_OR_RETURN(Named named, NamedAt(machine, parameter.name, predicate));
+    const Function &function = *named.frame->function;
+    // It is not that of a caller then, which may have another value.
+    if (!named.frame->registers.contains(named.name)) {
       return InvalidArgumentErrorBuilder()
              << "no " << parameter.name << " for " << predicate.name << " at "
-             << Place(machine);
+             << Place(machine) << ": it has no value there that is read";
     }
-    TermRef value = found->second;
-    auto pointee = frame->pointees.find(name);
-    bool is_variable = pointee != frame->pointees.end() &&
-                       value->op == Op::kSymbol && value->name.starts_with('&');
-    if (is_variable && IsScalar(pointee->second)) {
-      auto variable = frame->variables.find(name);
-      value = terms_.Load(
-          variable == frame->variables.end() ? machine.memory
-                                             : variable->second.content,
-          variable == frame->variables.end() ? value
-                                             : terms_.Constant(kAddress, 0),
-          static_cast<int>(SizeOf(pointee->second)) * kByte);
+    // Nothing proves what is trusted, so it has to be of the right one.
+    if (std::string_view other = PerhapsToo(function, parameter.name);
+        given.has_value() && !other.empty()) {
+      return InvalidArgumentErrorBuilder()
+             << parameter.name << " for " << predicate.name << " at "
+             << Place(machine) << " may be each of " << named.name << " and "
+             << other << " in " << function.name;
     }
+    TermRef value = HeldBy(machine, named);
     if (value->width != WidthOf(Known(parameter.type))) {
       return InvalidArgumentErrorBuilder()
              << parameter.name << " has another type in " << predicate.name;
@@ -3220,8 +3297,7 @@ absl::Status Runner::Fork(Machine machine, Path path,
     ASSIGN_OR_RETURN(bool never, oracle_.Proves(path, terms_.Bool(false)));
     if (never) return absl::OkStatus();
   }
-  ASSIGN_OR_RETURN(auto ways,
-                   SetWays(machine, std::move(path), instruction));
+  ASSIGN_OR_RETURN(auto ways, SetWays(machine, std::move(path), instruction));
   if (ways.empty()) return absl::OkStatus();
   // Each way that waits keeps what is known on it, so many more would take more
   // memory than there is. Only a predicate, with its far more blocks, can come
@@ -3273,9 +3349,8 @@ absl::StatusOr<std::optional<Event>> Runner::CallOrReturn(
   if (callee != nullptr && !callee->blocks.empty() &&
       (IsPredicate(machine) ||
        program_.IsInlined(
-           event.callee,
-           program_.OldName(machine.version,
-                            machine.frames[0].function->name)))) {
+           event.callee, program_.OldName(machine.version,
+                                          machine.frames[0].function->name)))) {
     RETURN_IF_ERROR(GoIn(machine, path, *callee, event, instruction));
     return std::nullopt;
   }
