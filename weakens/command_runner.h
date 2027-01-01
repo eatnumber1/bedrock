@@ -14,7 +14,8 @@ namespace groundrules {
 
 struct CommandResult {
   int exit_code = 0;
-  std::string output = {};  // standard output and standard error together
+  // Standard output and standard error together; of git see ProcessRunner.
+  std::string output = {};
 };
 
 // Runs `argv` (a program found on PATH, then its arguments) to the end. A
