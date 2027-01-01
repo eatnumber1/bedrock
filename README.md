@@ -152,9 +152,9 @@ clang-tidy with `.clang-tidy` ([which checks are on, and
 why](/docs/clang-tidy.md)), matchers of our own (`tools/style_matchers`) and a
 plugin (`tools/tidy_plugin`) for what a matcher cannot see: a macro that
 `approved_macros.txt` does not list, and a constant with a number in it that no
-comment explains. The plugin also finds [tokens that are kept over a
-`co_await`](tools/tidy_plugin/README.md). They run as Bazel actions. At the end of
-each BUILD file:
+comment explains. The plugin also finds [locks that clang does not check, and
+tokens that are kept over a `co_await`](tools/tidy_plugin/README.md). They run as
+Bazel actions. At the end of each BUILD file:
 
 ```starlark
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
