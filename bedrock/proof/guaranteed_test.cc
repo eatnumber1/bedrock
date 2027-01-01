@@ -13,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "absl/base/nullability.h"
@@ -29,12 +30,22 @@
 
 namespace bedrock {
 
+// A proof has no body of bedrock_has_object. Here a test says what it answers.
+// NOLINTNEXTLINE(misc-use-internal-linkage): guaranteed.h calls it.
+bool IsSaidToBeThere(const void *absl_nullable place,
+                     size_t size) asm("bedrock_has_object");
+
 namespace {
+bool g_is_there = true;
 absl::StatusOr<int> FailsWithErrno() { return ErrnoToStatus(EIO, "to read"); }
 int NumberOf(const absl::StatusOr<int> &value) {
   return value.ok() ? *value : 0;
 }
 }  // namespace
+
+bool IsSaidToBeThere(const void *absl_nullable /*place*/, size_t /*size*/) {
+  return g_is_there;
+}
 
 // crux's: here a stand-in may give any answer, and writes one byte for all.
 void CrucibleAssume(uint8_t /*condition*/, const void *absl_nonnull /*file*/,
@@ -168,14 +179,16 @@ using OfFirst = Guaranteed<&WritesFirst>;
 // proofs of bedrock/equivalence.
 TEST(GuaranteedTest, AClaimIsFalseWhereTheGuaranteeIsBroken) {
   Given keeps;
-  EXPECT_TRUE(OfFirst::KeepsItsGuarantee(keeps, 1));
+  EXPECT_TRUE(OfFirst::KeepsItsGuarantee(&keeps, 1));
   Given none;
-  EXPECT_TRUE(OfFirst::KeepsItsGuarantee(none, 0));
+  EXPECT_TRUE(OfFirst::KeepsItsGuarantee(&none, 0));
   Given answers_more = {.more = 1};
-  EXPECT_FALSE(OfFirst::KeepsItsGuarantee(answers_more, 1));
-  EXPECT_TRUE(Guaranteed<&NumberOf>::KeepsItsGuarantee(7));
+  EXPECT_FALSE(OfFirst::KeepsItsGuarantee(&answers_more, 1));
+  absl::StatusOr<int> value = 1;
+  EXPECT_TRUE(Guaranteed<&NumberOf>::KeepsItsGuarantee(&value));
   // The guarantee says nothing of a call that may not be.
-  EXPECT_TRUE(OfFirst::KeepsItsGuarantee(answers_more, kSize + 1));
+  EXPECT_TRUE(OfFirst::KeepsItsGuarantee(&answers_more, kSize + 1));
+  EXPECT_TRUE(OfFirst::KeepsItsGuarantee(nullptr, 1));
 }
 
 TEST(GuaranteedTest, AnAnswerIsSetAndOneOfTheStandIn) {
@@ -218,15 +231,16 @@ TEST(GuaranteedTest, AClaimIsFalseWhereAnotherByteHasChanged) {
       return std::as_bytes(std::span(given.bytes)).subspan(place).data();
     };
     Given keeps;
-    EXPECT_TRUE(OfFirst::ChangesNoMore(keeps, 1, at(keeps)));
+    EXPECT_TRUE(OfFirst::ChangesNoMore(&keeps, 1, at(keeps)));
     Given sets;
-    EXPECT_TRUE(OfFirst::SetsWhatItChanges(sets, 1, at(sets)));
+    EXPECT_TRUE(OfFirst::SetsWhatItChanges(&sets, 1, at(sets)));
     Given writes_all = {.written = kSize};
-    EXPECT_EQ(OfFirst::ChangesNoMore(writes_all, 1, at(writes_all)), place < 2);
+    EXPECT_EQ(OfFirst::ChangesNoMore(&writes_all, 1, at(writes_all)),
+              place < 2);
     Given may_not_be = {.written = kSize};
-    EXPECT_TRUE(OfFirst::ChangesNoMore(may_not_be, kSize + 1, at(may_not_be)));
+    EXPECT_TRUE(OfFirst::ChangesNoMore(&may_not_be, kSize + 1, at(may_not_be)));
     EXPECT_TRUE(
-        OfFirst::SetsWhatItChanges(may_not_be, kSize + 1, at(may_not_be)));
+        OfFirst::SetsWhatItChanges(&may_not_be, kSize + 1, at(may_not_be)));
   }
 }
 
@@ -238,7 +252,38 @@ TEST(GuaranteedTest, AStandInChangesWhatTheGuaranteeSays) {
               ElementsAre(HasSubstr("may_be_called")));
 }
 
+// The address of a claim is any, and no function is called with such a one. Of
+// a stand-in the caller has to give a whole object.
+TEST(GuaranteedTest, AnArgumentThatIsNotThereIsNoneOfTheGuarantee) {
+  Given breaks_it = {.written = kSize, .more = 1};
+  const std::byte *last =
+      std::as_bytes(std::span(breaks_it.bytes)).last(1).data();
+  auto are_true_of = [&](Given *absl_nonnull given) {
+    return OfFirst::KeepsItsGuarantee(given, 1) &&
+           OfFirst::ChangesNoMore(given, 1, last) &&
+           OfFirst::SetsWhatItChanges(given, 1, last);
+  };
+  EXPECT_FALSE(are_true_of(&breaks_it));
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): at no multiple
+  // of its alignment.
+  EXPECT_TRUE(are_true_of(reinterpret_cast<Given *>(&breaks_it.bytes[1])));
+  g_is_there = false;
+  EXPECT_TRUE(are_true_of(&breaks_it));
+  EXPECT_THAT(FailuresOf([&] { OfFirst::StandIn(breaks_it, 1); }),
+              ElementsAre(HasSubstr("may_be_called")));
+  g_is_there = true;
+}
+
 }  // namespace
+
+// A member has its object first. //bedrock/equivalence/member_example proves
+// one of each kind.
+static_assert(
+    std::is_same_v<TypeOf<int (Given::*)(char)>::Type, int(Given &, char)>);
+static_assert(std::is_same_v<TypeOf<void (Given::*)(char) const noexcept>::Type,
+                             void(const Given &, char)>);
+static_assert(
+    std::is_same_v<TypeOf<void (Given::*)() &&>::Type, void(Given &)>);
 
 // Guaranteed refuses the first when it is compiled.
 static_assert(CanChange<int &>);

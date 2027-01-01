@@ -1,0 +1,3 @@
+# A claim of each guarantee here.
+# shrink-only: no
+true ChangesNoMore

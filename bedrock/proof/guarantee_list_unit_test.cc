@@ -112,7 +112,7 @@ TEST(GuaranteeListTest, TheProgramListsAllFilesOfALibraryOrSaysWhyNot) {
   ASSERT_THAT(WriteStringToFile(
                   stand_ins,
                   "@_ZN7bedrock10StandInForIXadL_Z1gEEE6kNamesE = constant %n "
-                  "{ ptr @g, ptr @other }, align 8\n"),
+                  "{ %a { [1 x ptr] [ptr @g] }, ptr @other }, align 8\n"),
               IsOk());
   std::vector<std::string> argv = {program,
                                    "--output=" + output,
