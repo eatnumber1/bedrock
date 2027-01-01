@@ -217,7 +217,7 @@ absl::Status ResolveLine(std::vector<std::string> &words, Symbols &before,
   if (kind == "inline" && words.size() > kCaller && words[2] == "in") {
     return ResolveNames(std::span(words).subspan(kCaller), before, now);
   }
-  if (kind == "trusted") {
+  if (kind == "trusted" || kind == "owed") {
     return ResolveNames(std::span(words).subspan(2), before);
   }
   if ((kind == "requires" || kind == "holds" || kind == "ends" ||
@@ -340,15 +340,14 @@ bool ParseInline(std::string_view kind, const std::string &name, Words rest,
   return true;
 }
 
-// What a call takes for granted, or what is taken for granted after it.
-bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
-                  Spec &spec) {
-  if (kind == "requires" && rest.size() == 1) {
-    spec.required[name].push_back(rest[0]);
-    return true;
-  }
-  if (kind == "trusted") {
-    auto &predicates = spec.trusted[name];
+// Where a proof stops: at a call of `name`, which is not followed.
+bool ParseStop(std::string_view kind, const std::string &name, Words rest,
+               Spec &spec) {
+  if (kind == "trusted" || kind == "owed") {
+    auto [said, is_first] = spec.trusted.try_emplace(name);
+    if (!is_first && spec.owed.contains(name) != (kind == "owed")) return false;
+    if (kind == "owed") spec.owed.insert(name);
+    auto &predicates = said->second;
     predicates.insert(predicates.end(), rest.begin(), rest.end());
     return true;
   }
@@ -359,13 +358,28 @@ bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
     spec.trusted.try_emplace(name);
     return true;
   }
+  return false;
+}
+
+// What a call takes for granted, or what is taken for granted after it.
+bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
+                  Spec &spec) {
+  if (kind == "requires" && rest.size() == 1) {
+    spec.required[name].push_back(rest[0]);
+    return true;
+  }
   if (kind == "stand_in" &&
       (rest.empty() || (rest.size() == 2 && rest[0] == "of"))) {
     spec.stand_ins[name] = rest.empty() ? "" : rest[1];
     return true;
   }
-  if (kind != "keeps_none" || !rest.empty()) return false;
-  spec.keeps_none.insert(name);
+  if (!rest.empty()) return false;
+  if (kind == "keeps_none") {
+    spec.keeps_none.insert(name);
+    return true;
+  }
+  if (kind != "frees_none") return false;
+  spec.frees_none.insert(name);
   return true;
 }
 
@@ -403,6 +417,7 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
                        Words rest, Spec &spec) {
   if (ParseEntry(kind, name, rest, spec) ||
       ParseInline(kind, name, rest, spec) ||
+      ParseStop(kind, name, rest, spec) ||
       ParsePromise(kind, name, rest, spec) ||
       ParseTurns(kind, name, rest, spec)) {
     return absl::OkStatus();
@@ -481,6 +496,13 @@ absl::StatusOr<Spec> ReadSpec(std::string_view text,
            << "a `stand_in` may write any bytes, so it can't be beside a "
               "`field`";
   }
+  // The handler is called when there is no memory left, to free some.
+  if (!spec.frees_none.empty() && program.has_value() &&
+      absl::StrContains(*program, "@_ZSt15set_new_handlerPFvvE")) {
+    return InvalidArgumentErrorBuilder()
+           << "a `frees_none` in a program that calls std::set_new_handler: "
+              "what `new` calls then may free anything";
+  }
   return spec;
 }
 
@@ -534,6 +556,8 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
       {"ends", !spec.ending.empty()},
       {"trusted", !spec.trusted.empty()},
       {"keeps_none", !spec.keeps_none.empty()},
+      {"frees_none", !spec.frees_none.empty()},
+      {"owed", !spec.owed.empty()},
       {"changes_only", !spec.changes_only.empty()},
       {"stand_in", !spec.stand_ins.empty()}};
   for (auto [kind, is_there] : kinds) {
