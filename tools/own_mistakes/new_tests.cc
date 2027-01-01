@@ -402,6 +402,13 @@ void Narrow(std::optional<Names> &names, const Names &same) {
                  [&](const std::string &name) { return !same.contains(name); });
 }
 
+// A test and its log, in what Bazel prints of it.
+const RE2 &TestLogPattern() {
+  static const absl::NoDestructor<RE2> kLog(
+      R"((?ms)^=+ Test output for (//[^\n]*):$(.*?)^={80}$)");
+  return *kLog;
+}
+
 constexpr std::string_view kPlanted = "_planted";
 // The checks of the sources read a planted mistake as the author's own: a 0
 // that becomes a 1 is a timeout without a comment. They run as validations.
@@ -980,13 +987,11 @@ class Range {
   // guest says that it stopped one.
   absl::Status ExpectResults(const Names &users,
                              std::string_view output) const {
-    static const absl::NoDestructor<RE2> kLog(
-        R"((?ms)^=+ Test output for (//[^\n]*):$(.*?)^={80}$)");
     Names hung;
     std::string_view rest = output;
     std::string test;
     std::string_view log;
-    while (RE2::FindAndConsume(&rest, *kLog, &test, &log)) {
+    while (RE2::FindAndConsume(&rest, TestLogPattern(), &test, &log)) {
       if (guests_.contains(test) && SaysHang(log)) hung.insert(test);
     }
     absl::btree_map<std::string, std::string> statuses = StatusesIn(output);
@@ -1075,6 +1080,111 @@ class Range {
                  .most = most};
   }
 
+  // The cases that each of `programs` runs and passes as it is, if it ran.
+  absl::StatusOr<absl::btree_map<std::string, Names>> CasesRunBy(
+      const Names &programs) {
+    std::vector<std::string> command = Bazel(
+        {"test", "--noshow_progress", "--keep_going", "--color=no",
+         "--test_output=all", "--test_summary=short",
+         "--skip_incompatible_explicit_targets",
+         "--test_sharding_strategy=disabled",
+         absl::StrCat("--test_timeout=", kHangSeconds),
+         // As in CommandOf.
+         "--nocache_test_results", "--"});
+    for (const std::string &program : programs) {
+      command.push_back(TestOf(program));
+    }
+    ASSIGN_OR_RETURN(groundrules::CommandResult result, runner_->Run(command));
+    if (!absl::c_linear_search(kEndsOfTests, result.exit_code)) {
+      return InternalErrorBuilder()
+             << "cannot run the tests: " << result.output;
+    }
+    absl::btree_map<std::string, std::string_view> logs;
+    std::string_view rest = result.output;
+    std::string test;
+    std::string_view log;
+    while (RE2::FindAndConsume(&rest, TestLogPattern(), &test, &log)) {
+      logs[test] = log;
+    }
+    absl::btree_map<std::string, Names> run_by;
+    for (const std::string &program : programs) {
+      auto found = logs.find(TestOf(program));
+      if (found == logs.end()) continue;
+      CaseResults cases;
+      AddCaseResults(found->second, cases);
+      Names &runs = run_by[program];
+      for (const auto &[name, how] : cases) {
+        if (!how.failed) runs.insert(name);
+      }
+    }
+    return run_by;
+  }
+
+  // As few programs of `run_by` as run all of `tests` that any of them runs,
+  // the one that runs the most first.
+  static std::vector<std::string> FewThatRunAll(
+      const absl::btree_map<std::string, Names> &run_by,
+      const std::vector<std::string> &tests) {
+    Names missing(tests.begin(), tests.end());
+    std::vector<std::string> few;
+    for (;;) {
+      std::string best;
+      std::vector<std::string> most;
+      for (const auto &[program, runs] : run_by) {
+        std::vector<std::string> both;
+        absl::c_set_intersection(runs, missing, std::back_inserter(both));
+        if (both.size() > most.size()) {
+          best = program;
+          most = std::move(both);
+        }
+      }
+      if (most.empty()) return few;
+      for (const std::string &test : most) missing.erase(test);
+      few.push_back(best);
+    }
+  }
+
+  // The order in which to judge `tests` by `programs`. A program may leave
+  // cases out, as one that injects a fault into a single case does, and would
+  // then be planted in vain. So if the first does not run them all, each is
+  // run once as it is: first come as few as run all that any runs, and
+  // `needed` gets how many those are. Then the others that run one, and those
+  // that did not run here. Those that run none of them are left out.
+  absl::StatusOr<std::vector<std::string>> ByWhatTheyRun(
+      const Names &programs, const std::vector<std::string> &tests,
+      size_t &needed) {
+    std::vector<std::string> by_name(programs.begin(), programs.end());
+    if (programs.size() < 2) return by_name;
+    ASSIGN_OR_RETURN(auto first, CasesRunBy({by_name.front()}));
+    const Names &of_first = first[by_name.front()];
+    if (absl::c_all_of(tests, [&](const std::string &test) {
+          return of_first.contains(test);
+        })) {
+      return by_name;
+    }
+    ASSIGN_OR_RETURN(auto run_by, CasesRunBy(programs));
+    std::vector<std::string> ordered = FewThatRunAll(run_by, tests);
+    // Nothing is known then.
+    if (ordered.empty()) return by_name;
+    needed = ordered.size();
+    Names wanted(tests.begin(), tests.end());
+    Names taken(ordered.begin(), ordered.end());
+    std::vector<std::string> not_run;
+    for (const std::string &program : programs) {
+      if (taken.contains(program)) continue;
+      auto found = run_by.find(program);
+      if (found == run_by.end()) {
+        not_run.push_back(program);
+      } else if (absl::c_any_of(found->second, [&](const std::string &name) {
+                   return wanted.contains(name);
+                 })) {
+        ordered.push_back(program);
+      }
+    }
+    ordered.insert(ordered.end(), not_run.begin(), not_run.end());
+    return ordered;
+  }
+
   // Judges the new cases `tests` of `file` by a unit test that has it. Those
   // of which no planted mistake says anything there are tried in the next one,
   // which may run what the first leaves out.
@@ -1087,8 +1197,12 @@ class Range {
         absl::StrCat("not judged, as no unit test has it: ", file);
     std::vector<Pending> unseen;
     size_t judged_by = 0;
-    for (const std::string &program : programs) {
-      if (tests.empty() || judged_by == kMostPrograms) break;
+    size_t needed = 0;
+    ASSIGN_OR_RETURN(std::vector<std::string> ordered,
+                     ByWhatTheyRun(programs, tests, needed));
+    for (size_t at = 0; at < ordered.size(); ++at) {
+      const std::string &program = ordered[at];
+      if (tests.empty() || (at >= needed && judged_by >= kMostPrograms)) break;
       ASSIGN_OR_RETURN(
           std::optional<Trial> trial,
           TrialOf(libraries.empty() ? program : libraries, program,
