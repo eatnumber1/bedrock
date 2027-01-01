@@ -57,10 +57,18 @@ property_test(
 
 ```text
 true largest_is_kept
+of largest_is_kept largest
 requires largest_is_kept fits
 holds largest so_far for.cond
 ```
 
+- `of` says which function a claim is about. The proof has to go into its body,
+  on a way that the solver shows to be possible, or it is a failure. A way that
+  only a predicate or a stand-in takes does not count, and neither does one that
+  the solver has no answer to. After a loop, what is possible is what the lines
+  on the loop leave so, and what rules out a way by its objects alone is not
+  seen. The report has `of: F by CLAIM`, with both symbols.
+  Whether the claim says enough of the function is for people to say.
 - A loop of any length needs an invariant, which `holds` names. It is a C
   function that may ask for the variables of the function with the loop, and of
   those that it was called from.
@@ -430,6 +438,7 @@ Other names in a comparison are looked up in the old program first.
 | --- | --- |
 | `entry F` | Other programs call `F`. It is compared, and all that it may call |
 | `true F` | Only for a `property_test`, which has no `entry`: `F` always returns true |
+| `of CLAIM F` | Only of a `true CLAIM`: it is a claim about `F`. Its proof goes into the body of `F`, which is checked. `F` is not `trusted`, not a stand-in and not the claim |
 | `renamed OLD NEW` | A function or a constant has a new name |
 | `inline F [in G ...]` | `F` is followed into, not compared on its own. With `in`, only in the proofs of these |
 | `field S M [OLD:NEW ...]` | Member `M` of `S` is kept apart from the rest of the memory. Where the old version has the number `OLD`, the new one may have `NEW`. A struct that may have a second name in a program, such as `S.base` or `S.3`, is refused. So is one that has the same members as another struct of the program, but for a line that only keeps the member apart ([why](#structs-with-the-same-members)) |

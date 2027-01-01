@@ -222,6 +222,14 @@ declare void
                                  "declare void @_ZNK2ns1C3endB3tagEv(ptr)"));
   EXPECT_THAT(tagged.never, ElementsAre("_ZNK2ns1C3endB3tagEv"));
 
+  // A constructor has no address that C++ could name.
+  ASSERT_OK_AND_ASSIGN(
+      Spec of, ParseSpec("true ns::Claim(...)\nof ns::Claim(...) ns::C::C()",
+                         "declare i1 @_ZN2ns5ClaimEv()\n"
+                         "declare void @_ZN2ns1CC2Ev(ptr)"));
+  EXPECT_THAT(of.of,
+              ElementsAre(Pair("_ZN2ns5ClaimEv", ElementsAre("_ZN2ns1CC2Ev"))));
+
   ASSERT_OK_AND_ASSIGN(
       Spec pair,
       ParseSpecOfTwo(
@@ -301,9 +309,10 @@ INSTANTIATE_TEST_SUITE_P(
         "allocator struct.a 1", "allocator struct.a 1 x", "case f 0",
         "case f x 1", "case f 0 x", "case f 0 1 2", "requires f",
         "keeps_none f p", "stand_in f p", "stand_in f p q", "stand_in f of",
-        "never f p", "follows f p", "ends f p", "apart f",
-        "changes_only f 0\nchanges_only f 1", "changes_only f p",
-        "trusted f\nfield struct.a 1", "stand_in f\nfield struct.a 1"));
+        "never f p", "true f\nof f", "true f\nof f g h", "follows f p",
+        "ends f p", "apart f", "changes_only f 0\nchanges_only f 1",
+        "changes_only f p", "trusted f\nfield struct.a 1",
+        "stand_in f\nfield struct.a 1"));
 
 }  // namespace
 }  // namespace bedrock

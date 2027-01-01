@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "bedrock/equivalence/ir.h"
@@ -30,6 +31,9 @@ struct FunctionReport {
   absl::btree_set<std::string> granted = {};
   // The same, as what and the innermost function there.
   absl::btree_set<std::pair<std::string, std::string>> granted_in = {};
+  // Of a claim: the functions that it is said to be of, and whether its proof
+  // never comes to them. kFails: the solver has shown a way.
+  absl::btree_map<std::string, Answer> never_in = {};
 };
 
 struct Report {

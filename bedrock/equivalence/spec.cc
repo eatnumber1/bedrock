@@ -223,7 +223,7 @@ absl::Status ResolveLine(std::vector<std::string> &words, Symbols &before,
     return ResolveNames(std::span(words).subspan(2), before);
   }
   if ((kind == "requires" || kind == "holds" || kind == "ends" ||
-       kind == "follows") &&
+       kind == "follows" || kind == "of") &&
       words.size() > 2) {
     return before.Resolve(words[2]);
   }
@@ -322,6 +322,10 @@ absl::StatusOr<Case> ParseCase(Words words) {
 
 bool ParseEntry(std::string_view kind, const std::string &name, Words rest,
                 Spec &spec) {
+  if (kind == "of" && rest.size() == 1) {
+    spec.of[name].insert(rest[0]);
+    return true;
+  }
   if ((kind != "entry" && kind != "true") || !rest.empty()) return false;
   spec.entries.push_back(name);
   if (kind == "true") spec.proved.push_back(name);
@@ -459,6 +463,35 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
          << "an unknown line of the specification: " << kind;
 }
 
+// That each `of` line is of a claim, and of a function that a proof may go
+// into.
+absl::Status CheckOf(const Spec &spec) {
+  // crux has no end of an empty map to compare with.
+  if (spec.of.empty()) return absl::OkStatus();
+  for (const auto &[claim, functions] : spec.of) {
+    if (!absl::c_linear_search(spec.proved, claim)) {
+      return InvalidArgumentErrorBuilder()
+             << "`of " << claim << " ...`: " << claim << " has no `true` line";
+    }
+    for (const std::string &function : functions) {
+      std::string_view why;
+      if (function == claim) {
+        why = "no claim is of itself";
+      } else if (spec.trusted.contains(function)) {
+        why = " is trusted, so no proof goes into it";
+      } else if (spec.stand_ins.contains(function)) {
+        why = " stands in for another, which the claim is not proven of";
+      } else {
+        continue;
+      }
+      return InvalidArgumentErrorBuilder()
+             << "`of " << claim << " " << function
+             << "`: " << (function == claim ? "" : function) << why;
+    }
+  }
+  return absl::OkStatus();
+}
+
 absl::StatusOr<Spec> ReadSpec(std::string_view text,
                               std::optional<std::string_view> program,
                               std::optional<std::string_view> second,
@@ -487,6 +520,7 @@ absl::StatusOr<Spec> ReadSpec(std::string_view text,
            << "a `stand_in` may write any bytes, so it can't be beside a "
               "`field`";
   }
+  RETURN_IF_ERROR(CheckOf(spec));
   return spec;
 }
 
