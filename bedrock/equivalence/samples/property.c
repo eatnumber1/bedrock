@@ -7,6 +7,7 @@
 unsigned largest(const unsigned *numbers, size_t count);
 bool largest_is_kept(const unsigned *numbers, size_t count, size_t any);
 bool largest_is_above(const unsigned *numbers, size_t count, size_t any);
+bool largest_is_least(const unsigned *numbers, size_t count, size_t any);
 bool fits(const unsigned *numbers, size_t count);
 bool so_far(const unsigned *numbers, size_t count, size_t any, size_t i,
             unsigned most);
@@ -28,6 +29,12 @@ bool largest_is_kept(const unsigned *numbers, size_t count, size_t any) {
 bool largest_is_above(const unsigned *numbers, size_t count, size_t any) {
   unsigned most = largest(numbers, count);
   return any >= count || most > numbers[any];
+}
+
+// Wrong, if that number is smaller than another.
+bool largest_is_least(const unsigned *numbers, size_t count, size_t any) {
+  unsigned most = largest(numbers, count);
+  return any >= count || most <= numbers[any];
 }
 
 bool fits(const unsigned *numbers, size_t count) {
