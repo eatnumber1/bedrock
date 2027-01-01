@@ -37,6 +37,50 @@ Not seen: a pause in a plain function, such as SQLite's on a stack of its own; a
 value whose type is erased (`std::any`, `shared_ptr<void>`) or that is kept as
 bytes; and what the token says, copied out of it.
 
+## bedrock-unseen-lock-call
+
+Clang compares a mark (`ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_)`, also of
+`!mutex_`, `ABSL_LOCKS_EXCLUDED` and the others) with the locks that are held
+where the function is called by its name. This check refuses the other ways to
+call it:
+
+- a lambda with a mark, or an object whose call has one, given to a template, as
+  `absl::FunctionRef`, `absl::Cleanup` and `absl::c_all_of` are;
+- the name of a marked function without a call, such as `&Class::Method`. Only
+  outside the class may it need its object's own `!mutex_`: there clang asks
+  nobody for that;
+- a library's template of a class whose call, constructor or destructor has a
+  mark: `std::optional<absl::MutexLock>`, a comparator;
+- an override with a mark that the function of the base lacks. Of the object's
+  own `!mutex_` the base needs to know nothing.
+
+Allowed are:
+
+- a class of the program whose call has the same marks;
+- `absl::Condition` in a call of the mutex that the function needs, or in an
+  `absl::MutexLock` of it;
+- [`bedrock::CallerLocksRef`](/bedrock/caller_locks_ref.h) in a call on an
+  object that is `ABSL_GUARDED_BY` the one lock that the function needs:
+
+```cpp
+co::SqliteConnection db_ ABSL_GUARDED_BY(mutex_);
+...
+db_.Transaction(
+    [&](Connection &sql) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) { ... });
+```
+
+Two names of one lock are the same only if they are written by the same members
+and variables. In doubt the call is refused.
+
+Not seen: what such a class or a method with a `CallerLocksRef` does with the
+function; a class that is only declared where a template gets it; whether
+`absl::Mutex::Await` is called with the mutex held shared, where the condition
+may need it exclusively; that clang takes a shared lock for enough to call a
+method of a guarded object; that it asks for the absence of a member's lock only
+in methods of its class, and so neither in a lambda nor in another class; and a
+mark that only the definition of a function has, in a file that sees the
+declaration.
+
 ## bedrock-constructor-locks
 
 Clang checks no body of a constructor or destructor. So one that calls something
