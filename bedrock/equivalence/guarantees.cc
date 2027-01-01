@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "bedrock/equivalence/guarantees.h"
+
 #include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -20,7 +23,6 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/equivalence/cut.h"
-#include "bedrock/equivalence/guarantees.h"
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/proof/stand_ins.h"
 #include "bedrock/status.h"
@@ -206,6 +208,24 @@ absl::Status IsProven(const std::string &function,
   return IsAllInLists(function, proof);
 }
 
+// The lines of ProvenIn below that of the function of `proof`.
+std::string WhatItSays(const ProofOfGuarantee &proof) {
+  std::string lines;
+  absl::btree_set<std::string_view> left = LeftToProve(proof);
+  if (!left.empty()) absl::StrAppend(&lines, "  assumes ", left.size(), "\n");
+  for (std::string_view pair : left) {
+    absl::StrAppend(&lines, "  left: ", pair, "\n");
+  }
+  std::string by = absl::StrCat(" by ", kClaims[0], ": ");
+  for (std::string_view line : absl::StrSplit(proof.claims[0].report, '\n')) {
+    if (!absl::ConsumePrefix(&line, "of: ")) continue;
+    std::pair<std::string_view, std::string_view> of =
+        absl::StrSplit(line, absl::MaxSplits(by, 1));
+    absl::StrAppend(&lines, "  goes into ", of.first, ": ", of.second, "\n");
+  }
+  return lines;
+}
+
 // Each function of a StandInFor in `program`, with its proof, which is of both
 // as they are there.
 absl::StatusOr<std::vector<OfGuarantee>> GuaranteesIn(
@@ -269,10 +289,8 @@ absl::StatusOr<std::string> ProvenIn(std::string_view program,
                    GuaranteesIn(program, proofs));
   std::string report = "same\n";
   for (const OfGuarantee &guarantee : guarantees) {
-    absl::StrAppend(&report, "proven ", guarantee.function, "\n");
-    for (std::string_view pair : LeftToProve(proofs[guarantee.proof])) {
-      absl::StrAppend(&report, "left: ", pair, "\n");
-    }
+    absl::StrAppend(&report, "proven ", guarantee.function, "\n",
+                    WhatItSays(proofs[guarantee.proof]));
   }
   return report;
 }
