@@ -375,13 +375,14 @@ entry:
   %one = icmp eq i32 %a, 1
   ret i1 %one
 }
-define i1 @f(ptr %p, ptr %g) {
+define i1 @f(ptr %p, ptr %q, ptr %g) {
 entry:
   %v = alloca i32
   call void @takes(ptr %v)
   %a = call i32 @reads(ptr %p)
   call void @llvm.memcpy.p0.p0.i64(ptr %v, ptr %p, i64 4, i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %v, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 4, i1 false)
   call void %g()
   ret i1 true
 }
@@ -674,6 +675,35 @@ INSTANTIATE_TEST_SUITE_P(
              "  ret i1 %c\n}\n",
              "", "Member 1 of struct.s keeps to its limits",
              "field struct.s 1 range 0 5"},
+        Said{"TooSmallAReturnedStruct",
+             "%struct.s = type { i32, i32 }\n"
+             "define void @g(ptr sret(%struct.s) align 4 %r) {\nentry:\n"
+             "  ret void\n}\n"
+             "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+             "  call void @g(ptr sret(%struct.s) align 4 %v)\n"
+             "  ret i1 true\n}\n",
+             "a struct in "},
+        // What a function was given and leaves dead is unset after it.
+        Said{"ReadOfADeadStruct",
+             "define void @g(ptr dead_on_return(4) %p) {\nentry:\n"
+             "  ret void\n}\n"
+             "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+             "  store i32 1, ptr %v, align 4\n"
+             "  call void @g(ptr dead_on_return(4) %v)\n"
+             "  %a = load i32, ptr %v, align 4\n  %c = icmp eq i32 %a, 1\n"
+             "  ret i1 %c\n}\n",
+             "depends on what nothing set"},
+        // Without a number all of the variable is dead, also what is before.
+        Said{"ReadOfADeadStructOfNoSaidSize",
+             "define void @g(ptr dead_on_return %p) {\nentry:\n"
+             "  ret void\n}\n"
+             "define i1 @f() {\nentry:\n  %v = alloca i64, align 8\n"
+             "  store i64 1, ptr %v, align 8\n"
+             "  %p = getelementptr i8, ptr %v, i64 4\n"
+             "  call void @g(ptr dead_on_return %p)\n"
+             "  %a = load i32, ptr %v, align 8\n  %c = icmp eq i32 %a, 1\n"
+             "  ret i1 %c\n}\n",
+             "depends on what nothing set"},
         // What a function has to be given is proven of a variable, by its size.
         Said{"TooSmallAnObject",
              "declare i1 @bedrock_has_object(ptr, i64)\n"
@@ -1260,10 +1290,8 @@ TEST(PropertyTest, AStructWithANameInQuotesIsCopied) {
                 "  %is = icmp eq i64 %n, 1\n  ret i1 %is\n}\n",
                 "true f"));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-  // Without the struct, whose name unrelated code may change (cut.h).
-  EXPECT_THAT(
-      report.assumptions,
-      testing::Contains(testing::HasSubstr("something byval is defined")));
+  // How large it is, is known by its name.
+  EXPECT_THAT(report.pairs, ElementsAreArray({"given f"}));
 }
 
 // Of what has no name in the function each is read, too.
@@ -2070,10 +2098,12 @@ TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
   std::string uses_objects =
       "@kept = global ptr null\n"
       "@global = global [2 x i32] zeroinitializer, align 4\n"
+      "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
       "declare i1 @bedrock_has_object(ptr, i64)\n"
       "define i1 @there(ptr %p) {\nentry:\n"
       "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n  ret i1 %is\n}\n"
       "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
+      "define void @h(ptr align 4 %p) {\nentry:\n  ret void\n}\n"
       "define i1 @f(ptr align 4 dereferenceable(16) %p, i64 %n) {\nentry:\n"
       "  %v = alloca i64, align 8\n  %i = and i64 %n, 1\n"
       "  %in = getelementptr i32, ptr @global, i64 %i\n"
@@ -2081,7 +2111,9 @@ TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
       "  %q = getelementptr i64, ptr %p, i64 %i\n"
       "  %b = load i32, ptr %q, align 4\n"
       "  %w = load i128, ptr %q, align 4\n"
-      "  %c = icmp eq i64 %i, 0\n"
+      "  call void @h(ptr align 4 %q)\n"
+      "  %c = icmp eq i64 %i, 0\n  %m = mul nsw i64 %i, 8\n"
+      "  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 4, i1 false)\n"
       "  %r = select i1 %c, ptr %p, ptr %q\n"
       "  %d = load i32, ptr %r, align 4\n"
       "  call void @g(ptr %q)\n  call void @g(ptr %v)\n"
@@ -2437,6 +2469,199 @@ INSTANTIATE_TEST_SUITE_P(
                "define i1 @f(i64 %a) {\nentry:\n  ret i1 true\n}\n",
                {"requires f few"},
                "requires f few"},
+        // A copy to a part of what it is of is undefined.
+        Paired{"CopyOfWhatMayOverlap",
+               "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+               "define i1 @f(ptr dereferenceable(4) %p, "
+               "ptr dereferenceable(4) %q) {\nentry:\n"
+               "  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 4, "
+               "i1 false)\n  ret i1 true\n}\n",
+               {"given f", "memory f"}},
+        Paired{"CopyOfWhatIsApart",
+               "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+               "define i1 @f(ptr dereferenceable(8) %p) {\nentry:\n"
+               "  %q = getelementptr i8, ptr %p, i64 4\n"
+               "  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 4, "
+               "i1 false)\n  ret i1 true\n}\n",
+               {"given f"}},
+        // What is returned in memory: nobody else has a way to it.
+        Paired{"ReturnedStruct",
+               "%struct.s = type { i32, i32 }\n"
+               "define void @g(ptr dead_on_unwind noalias writable "
+               "sret(%struct.s) align 4 %r) {\nentry:\n  ret void\n}\n"
+               "define i1 @f() {\nentry:\n  %v = alloca %struct.s, align 4\n"
+               "  call void @g(ptr dead_on_unwind writable "
+               "sret(%struct.s) align 4 %v)\n  ret i1 true\n}\n",
+               {}},
+        Paired{"ReturnedStructWithAnotherWay",
+               "%struct.s = type { i32, i32 }\n"
+               "define void @g(ptr noalias sret(%struct.s) align 4 %r, "
+               "ptr %p) {\nentry:\n  ret void\n}\n"
+               "define i1 @f() {\nentry:\n  %v = alloca %struct.s, align 4\n"
+               "  call void @g(ptr sret(%struct.s) align 4 %v, ptr %v)\n"
+               "  ret i1 true\n}\n",
+               {"unset_or_null f"}},
+        Paired{"ReturnedStructWhoseAddressIsKept",
+               "%struct.s = type { i32, i32 }\n"
+               "define void @g(ptr noalias sret(%struct.s) align 4 %r) "
+               "{\nentry:\n  ret void\n}\n"
+               "define i1 @f() {\nentry:\n  %v = alloca %struct.s, align 4\n"
+               "  call void @takes(ptr %v)\n"
+               "  call void @g(ptr sret(%struct.s) align 4 %v)\n"
+               "  ret i1 true\n}\n",
+               {"outside takes", "unset_or_null f"}},
+        // `%other` is no way to `%v`.
+        Paired{"ReturnedStructAndAnother",
+               "%struct.s = type { i32, i32 }\n"
+               "define void @g(ptr noalias sret(%struct.s) align 4 %r, "
+               "ptr %p) {\nentry:\n  ret void\n}\n"
+               "define i1 @f() {\nentry:\n  %v = alloca %struct.s, align 4\n"
+               "  %other = alloca i32, align 4\n"
+               "  call void @g(ptr sret(%struct.s) align 4 %v, ptr %other)\n"
+               "  ret i1 true\n}\n",
+               {}},
+        // What the memory holds may be an address of it.
+        Paired{"ReturnedStructAndAnyNumber",
+               "%struct.s = type { i32, i32 }\n"
+               "define void @g(ptr noalias sret(%struct.s) align 4 %r) "
+               "{\nentry:\n  ret void\n}\n"
+               "define i1 @f(double %a) {\nentry:\n"
+               "  %v = alloca %struct.s, align 4\n"
+               "  %w = alloca double, align 8\n"
+               "  %b = fmul double %a, %a\n  store double %b, ptr %w, align 8\n"
+               "  call void @g(ptr %w)\n"
+               "  call void @g(ptr sret(%struct.s) align 4 %v)\n"
+               "  ret i1 true\n}\n",
+               {"unset_or_null f"}},
+        Paired{"ReturnedStructAndAnyNumberAfterALoop",
+               "%struct.s = type { i32, i32 }\n"
+               "define void @g(ptr noalias sret(%struct.s) align 4 %r) "
+               "{\nentry:\n  ret void\n}\n"
+               "define i1 @f(double %a, i32 %n) {\nentry:\n"
+               "  %v = alloca %struct.s, align 4\n"
+               "  %w = alloca double, align 8\n"
+               "  call void @g(ptr sret(%struct.s) align 4 %v)\n"
+               "  call void @g(ptr %w)\n"
+               "  %b = fmul double %a, %a\n  store double %b, ptr %w, align 8\n"
+               "  br label %loop\nloop:\n"
+               "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+               "  %more = icmp ult i32 %i, %n\n"
+               "  br i1 %more, label %turn, label %end\nturn:\n"
+               "  store double %b, ptr %w, align 8\n"
+               "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
+               "  call void @g(ptr sret(%struct.s) align 4 %v)\n"
+               "  ret i1 true\n}\n",
+               {"unset_or_null f"}},
+        // Of a caller's memory nothing is known, nor of a type without a name.
+        Paired{"StructOfACaller",
+               "define void @g(ptr noalias writable dead_on_return(4) %r) "
+               "{\nentry:\n  ret void\n}\n"
+               "define i1 @f(ptr %p) {\nentry:\n  call void @g(ptr %p)\n"
+               "  ret i1 true\n}\n",
+               {"unset_or_null f"}},
+        Paired{"ReturnedArray",
+               "define void @g(ptr sret([2 x i32]) %r) {\nentry:\n"
+               "  ret void\n}\n"
+               "define i1 @f() {\nentry:\n  %v = alloca [2 x i32], align 4\n"
+               "  call void @g(ptr sret([2 x i32]) %v)\n  ret i1 true\n}\n",
+               {"unset_or_null f"}},
+        Paired{"ReturnedStructOfUnknownSize",
+               "%struct.s = type opaque\n"
+               "define void @g(ptr sret(%struct.s) %r) {\nentry:\n"
+               "  ret void\n}\n"
+               "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  call void @g(ptr sret(%struct.s) %v)\n  ret i1 true\n}\n",
+               {"unset_or_null f"}},
+        Paired{"CopyOfAVariable",
+               "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+               "define void @g(ptr dereferenceable(4) %p) #0 {\nentry:\n"
+               "  %v = alloca i32, align 4\n  store i32 1, ptr %v, align 4\n"
+               "  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %v, i64 4, "
+               "i1 false)\n  ret void\n}\n"
+               "define i1 @f(ptr dereferenceable(4) %p) {\nentry:\n"
+               "  call void @g(ptr %p)\n  ret i1 true\n}\n"
+               "attributes #0 = { memory(none) }\n",
+               {"call g", "given f"}},
+        // `%q` may be the address of `%v`.
+        Paired{"CopyToAVariable",
+               "@kept = global ptr null\n"
+               "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+               "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  call void @takes(ptr %v)\n"
+               "  %q = load ptr, ptr @kept, align 1\n"
+               "  call void @llvm.memcpy.p0.p0.i64(ptr %v, ptr %q, i64 4, "
+               "i1 false)\n  ret i1 true\n}\n",
+               {"memory f", "outside takes"}},
+        // These are seen to on the way through the function.
+        Paired{"DeclaredToUseNoMemory",
+               "define i64 @g(i64 %a) #0 {\nentry:\n"
+               "  %v = alloca i64, align 8\n  store i64 %a, ptr %v, align 8\n"
+               "  %b = load i64, ptr %v, align 8\n  ret i64 %b\n}\n"
+               "define i1 @f(i64 %n) {\nentry:\n"
+               "  %a = call i64 @g(i64 %n)\n  ret i1 true\n}\n"
+               "attributes #0 = { memory(none) willreturn }\n",
+               {}},
+        Paired{"UsesMemoryAllTheSame",
+               "define void @g(ptr %p) #0 {\nentry:\n"
+               "  store i32 1, ptr %p, align 4\n  ret void\n}\n"
+               "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  call void @g(ptr %v)\n  ret i1 true\n}\n"
+               "attributes #0 = { memory(none) }\n",
+               {"call g"}},
+        Paired{"CopiesMemoryAllTheSame",
+               "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+               "define void @g(ptr %p) #0 {\nentry:\n"
+               "  %v = alloca i32, align 4\n"
+               "  call void @llvm.memcpy.p0.p0.i64(ptr %v, ptr %p, i64 4, "
+               "i1 false)\n  ret void\n}\n"
+               "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  store i32 1, ptr %v, align 4\n"
+               "  call void @g(ptr %v)\n  ret i1 true\n}\n"
+               "attributes #0 = { memory(none) }\n",
+               {"call g"}},
+        Paired{"MayNotReturnAllTheSame",
+               "define void @g(i32 %n) #0 {\nentry:\n"
+               "  br label %loop\nloop:\n"
+               "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+               "  %more = icmp ult i32 %i, %n\n"
+               "  br i1 %more, label %turn, label %end\nturn:\n"
+               "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
+               "  ret void\n}\n"
+               "define i1 @f(i32 %n) {\nentry:\n"
+               "  call void @g(i32 %n)\n  ret i1 true\n}\n"
+               "attributes #0 = { willreturn }\n",
+               {"call g"}},
+        Paired{"CallsOutsideAllTheSame",
+               "define void @g() #0 {\nentry:\n"
+               "  call void @takes(ptr null)\n  ret void\n}\n"
+               "define i1 @f() {\nentry:\n"
+               "  call void @g()\n  ret i1 true\n}\n"
+               "attributes #0 = { willreturn }\n",
+               {"call g", "outside takes"}},
+        Paired{"ProductOfASmallNumber",
+               "define i1 @f(i64 %n) {\nentry:\n  %a = and i64 %n, 255\n"
+               "  %b = mul nsw i64 8, %a\n  ret i1 true\n}\n",
+               {}},
+        Paired{"ProductWithANegativeNumber",
+               "define i1 @f(i64 %n) {\nentry:\n  %a = and i64 %n, 255\n"
+               "  %b = mul nsw i64 %a, -8\n  ret i1 true\n}\n",
+               {"product f"}},
+        Paired{"ProductOf48Bits",
+               "define i1 @f(i48 %n) {\nentry:\n  %a = and i48 %n, 255\n"
+               "  %b = mul nsw i48 %a, 8\n  ret i1 true\n}\n",
+               {"product f"}},
+        Paired{"ProductOfAnyNumber",
+               "define i1 @f(i64 %n) {\nentry:\n"
+               "  %b = mul nsw i64 %n, 8\n  ret i1 true\n}\n",
+               {"product f"}},
+        Paired{"WhetherANumberIsConstant",
+               "declare i1 @llvm.is.constant.i64(i64) #0\n"
+               "define i1 @f() {\nentry:\n  %v = alloca i64, align 8\n"
+               "  %n = load i64, ptr %v, align 8\n"
+               "  %b = call i1 @llvm.is.constant.i64(i64 %n)\n"
+               "  ret i1 true\n}\n"
+               "attributes #0 = { memory(none) }\n",
+               {}},
         Paired{"LimitsOfAMember",
                "%struct.s = type { i32 }\n"
                "define i1 @f(ptr %p) {\nentry:\n  ret i1 true\n}\n",

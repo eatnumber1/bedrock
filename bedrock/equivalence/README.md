@@ -113,7 +113,10 @@ holds largest so_far for.cond
   that is one of several, such as null or that of a variable. That it is inside
   of anything is not proven then. So are a call through a pointer, and what may
   be unset on some way, in a part or after a loop. The same is true of a signed
-  product of 64 bits, which is not calculated.
+  product of 64 bits, unless one of the two is a constant.
+- That a function is declared `willreturn` or `memory(none)` is checked on the
+  way through it. What is not seen is a `call` pair of that function: a loop
+  that may not end, a call outside, or a use of memory.
 
 Everything that the function calls in the program is followed into, so no
 function may call itself. What `requires` or `case` says of one of them would be
@@ -153,7 +156,7 @@ its C++ name:
 | `alignment` | what an address is a multiple of |
 | `call` | what a call is declared to do |
 | `pointer` | that a call through a pointer is defined |
-| `product` | a signed product of 64 bits |
+| `product` | a signed product of 64 bits that is not proven to be one |
 | `atomic` | an atomic operation is a plain one |
 | `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing |
 | `other` | anything else, such as of a number of floating point |
