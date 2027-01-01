@@ -5,6 +5,7 @@
 //   equivalence_main Z3 BEFORE.ll NOW.ll SPEC OUT
 //   equivalence_main Z3 PROGRAM.ll SPEC OUT
 // With `--cut` first, PROGRAM.ll and SPEC are a cut (cut.h).
+// With `--over_promises` next, promises_main wrote SPEC.
 // With `--only=NAME` before Z3, of the function NAME (its old name) alone, and
 // until something of it is not proven.
 // It fails only if it cannot tell: that they differ is an answer.
@@ -38,11 +39,13 @@ constexpr size_t kThreads = 4;
 
 absl::StatusOr<bedrock::Report> ReportOn(std::span<const std::string> programs,
                                          std::string_view spec_text,
+                                         bedrock::SpecWriter writer,
                                          const bedrock::CompareOptions &options,
                                          bedrock::Solver &solver) {
   ASSIGN_OR_RETURN(std::string first, bedrock::ReadFileToString(programs[0]));
   if (programs.size() == 1) {
-    ASSIGN_OR_RETURN(bedrock::Spec spec, bedrock::ParseSpec(spec_text, first));
+    ASSIGN_OR_RETURN(bedrock::Spec spec,
+                     bedrock::ParseSpec(spec_text, first, writer));
     return bedrock::Prove(first, std::move(spec), solver, options);
   }
   ASSIGN_OR_RETURN(std::string second, bedrock::ReadFileToString(programs[1]));
@@ -54,14 +57,21 @@ absl::StatusOr<bedrock::Report> ReportOn(std::span<const std::string> programs,
   return bedrock::Compare(before, now, spec, solver, options);
 }
 
+// Whether `flag` is the first of `arguments`, which then begin after it.
+bool TakeFlag(std::span<const std::string> &arguments, std::string_view flag) {
+  if (arguments.empty() || arguments[0] != flag) return false;
+  arguments = arguments.subspan(1);
+  return true;
+}
+
 absl::Status Run(std::span<const std::string> arguments) {
   // source: the lines above that say how to call it.
   constexpr size_t kCount = 5;
   bedrock::CompareOptions options = {.threads = kThreads};
-  if (!arguments.empty() && arguments[0] == "--cut") {
-    options.of_a_cut = true;
-    arguments = arguments.subspan(1);
-  }
+  options.of_a_cut = TakeFlag(arguments, "--cut");
+  auto writer = TakeFlag(arguments, "--over_promises")
+                    ? bedrock::SpecWriter::kPromises
+                    : bedrock::SpecWriter::kAuthor;
   std::string_view first;
   if (!arguments.empty()) first = arguments[0];
   if (absl::ConsumePrefix(&first, "--only=")) {
@@ -79,7 +89,7 @@ absl::Status Run(std::span<const std::string> arguments) {
   bedrock::Solver solver(arguments[0]);
   ASSIGN_OR_RETURN(bedrock::Report report,
                    ReportOn(arguments.subspan(1, arguments.size() - 3),
-                            spec_text, options, solver));
+                            spec_text, writer, options, solver));
   std::string out = report.same() ? "same\n" : "not proven\n";
   for (const auto &function : report.functions) {
     absl::StrAppend(&out, function.failures.empty() ? "same " : "not proven ",

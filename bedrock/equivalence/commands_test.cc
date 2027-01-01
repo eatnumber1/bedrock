@@ -457,6 +457,8 @@ TEST_F(CommandsTest, ACutThatCanNotBeWrittenIsAnError) {
                                    In("cut.txt")};
   ASSERT_OK_AND_ASSIGN(Outcome done, Execute(CUT_PATH, {"a"}));
   EXPECT_THAT(done, Fails("PROGRAM.ll SPEC OUT.ll OUT.txt"));
+  ASSERT_OK_AND_ASSIGN(done, Execute(CUT_PATH, {}));
+  EXPECT_THAT(done, Fails("PROGRAM.ll SPEC OUT.ll OUT.txt"));
   for (const auto &[index, name, why] :
        {std::tuple(0, "missing", "missing"),
         std::tuple(1, "missing", "missing"),
@@ -487,6 +489,45 @@ TEST_F(CommandsTest, ATextIsWrittenOfWhatCanBeRead) {
   ASSERT_OK_AND_ASSIGN(
       done, Execute(TEXT_PATH, {"/missing", LINKED_PATH, In("text"), "a"}));
   EXPECT_THAT(done, Fails("/missing"));
+}
+
+// Else a caller would rest on a promise that nothing proves. The rules give the
+// commands what an author wrote, for a property and for a claim of a promise.
+TEST_F(CommandsTest, AnAuthorCannotSayThatAStandInIsProven) {
+  constexpr std::string_view kOfAClaim =
+      "define i1 @KeepsItsPromise() {\nentry:\n  %r = call i32 @s(i32 1)\n"
+      "  ret i1 true\n}\n"
+      "define i32 @s(i32 %a) {\nentry:\n  ret i32 %a\n}\n";
+  ASSERT_THAT(WriteStringToFile(In("program"), kOfAClaim), IsOk());
+  ASSERT_THAT(
+      WriteStringToFile(In("says"), "true KeepsItsPromise\nstand_in s of h\n"),
+      IsOk());
+  std::vector<std::string> cut = {In("program"), In("says"), In("cut"),
+                                  In("cut_spec")};
+  std::vector<std::string> cut_of_claim = cut;
+  cut_of_claim.emplace_back("KeepsItsPromise");
+  std::vector<std::string> proof = {Z3_PATH, In("program"), In("says"),
+                                    In("out")};
+  std::vector<std::string> mutants = {Z3_PATH, In("program"), In("says"),
+                                      "s",     "1",           In("out")};
+  using Call = std::pair<std::string, std::vector<std::string>>;
+  for (const auto &[command, arguments] :
+       {Call(CUT_PATH, cut), Call(CUT_PATH, cut_of_claim),
+        Call(COMPARE_PATH, proof), Call(MUTANTS_PATH, mutants)}) {
+    SCOPED_TRACE(command);
+    ASSERT_OK_AND_ASSIGN(Outcome done, Execute(command, arguments));
+    EXPECT_THAT(done, Fails("`stand_in s of h`"));
+  }
+  // As the rules run them for what promises_main wrote.
+  cut_of_claim.insert(cut_of_claim.begin(), "--over_promises");
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(CUT_PATH, cut_of_claim));
+  EXPECT_EQ(done.code, 0) << done.output;
+  proof = Paths({"cut", "cut_spec", "out"});
+  proof.insert(proof.begin(), {"--cut", "--over_promises"});
+  ASSERT_OK_AND_ASSIGN(done, Execute(COMPARE_PATH, proof));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("out")),
+              IsOkAndHolds(HasSubstr("pair: rests_on h\n")));
 }
 
 TEST_F(CommandsTest, TooFewArgumentsAreAnError) {
