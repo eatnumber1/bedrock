@@ -1930,6 +1930,86 @@ INSTANTIATE_TEST_SUITE_P(
         Trusted{"true keeps\ntrusted changes", "the results differ"},
         Trusted{"true keeps\ntrusted changes is_one", ""}));
 
+// Assembly may give anything and leave anything in the memory, and where it may
+// go on in several places, each of them is a way.
+struct Assembly {
+  std::string_view name;
+  std::string_view body;
+  bool is_proven = false;
+};
+
+class AssemblyTest : public testing::TestWithParam<Assembly> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(AssemblyTest, MayDoAnything) {
+  std::string program =
+      absl::StrCat("define i1 @f(ptr %p) {\nentry:\n  store i32 1, ptr %p\n",
+                   GetParam().body, "}\n!0 = !{!\"rsp\"}\n");
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(program, "true f"));
+  EXPECT_EQ(report.same(), GetParam().is_proven) << FailuresOf(report);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, AssemblyTest,
+    testing::Values(
+        Assembly{"Memory",
+                 "  call void asm sideeffect \"\", \"~{memory}\"()\n"
+                 "  %a = load i32, ptr %p\n  %c = icmp eq i32 %a, 1\n"
+                 "  ret i1 %c\n"},
+        Assembly{"Result",
+                 "  %a = call i32 asm \"rdtsc\", \"={ax}\"()\n"
+                 "  %c = icmp eq i32 %a, 0\n  ret i1 %c\n"},
+        Assembly{"Register",
+                 "  %a = call i64 @llvm.read_register.i64(metadata !0)\n"
+                 "  %c = icmp eq i64 %a, 0\n  ret i1 %c\n"},
+        Assembly{"ResultOfAJump",
+                 "  %r = callbr i32 asm \"jmp\", \"=r,!i\"() to label %a "
+                 "[label %b]\na:\n  %c = icmp eq i32 %r, 0\n  ret i1 %c\n"
+                 "b:\n  ret i1 true\n"},
+        Assembly{"FirstWay",
+                 "  callbr void asm \"jmp\", \"!i\"() to label %a "
+                 "[label %b]\na:\n  ret i1 false\n"
+                 "b:\n  ret i1 true\n"},
+        Assembly{"OtherWay",
+                 "  callbr void asm \"jmp\", \"!i\"() to label %a "
+                 "[label %b]\na:\n  ret i1 true\n"
+                 "b:\n  ret i1 false\n"},
+        Assembly{"LastOfThree",
+                 "  callbr void asm \"jmp\", \"!i,!i\"() to label %a "
+                 "[label %b, label %c]\na:\n  ret i1 true\n"
+                 "b:\n  ret i1 true\nc:\n  ret i1 false\n"},
+        Assembly{"MemoryOfAJump",
+                 "  callbr void asm \"jmp\", \"!i\"() to label %a "
+                 "[label %b]\na:\n  %x = load i32, ptr %p\n"
+                 "  %c = icmp eq i32 %x, 1\n  ret i1 %c\n"
+                 "b:\n  ret i1 true\n"},
+        Assembly{"EachWay",
+                 "  callbr void asm \"jmp\", \"!i\"() to label %a "
+                 "[label %b]\na:\n  ret i1 true\nb:\n  ret i1 true\n",
+                 true}),
+    [](const auto &named) { return std::string(named.param.name); });
+
+TEST(PropertyTest, TheAssemblyOfAFileIsAssumedToBeNoPartOfTheProof) {
+  constexpr std::string_view kProgram =
+      "module asm \"made: ret\"\n"
+      "declare void @made()\n"
+      "define i1 @f() {\nentry:\n  ret i1 true\n}\n"
+      "define i1 @g() {\nentry:\n  call void @made()\n  ret i1 true\n}\n";
+  ASSERT_OK_AND_ASSIGN(Report report, ProveText(kProgram, "true f"));
+  EXPECT_TRUE(report.same());
+  EXPECT_THAT(report.assumptions, Contains(HasSubstr("The assembly")));
+  ASSERT_OK_AND_ASSIGN(report, ProveText(kProgram, "true g"));
+  EXPECT_FALSE(report.same());
+  EXPECT_THAT(FailuresOf(report), HasSubstr("the assembly of the program"));
+  ASSERT_OK_AND_ASSIGN(report, ProveText(kProgram, "true g\ntrusted made"));
+  EXPECT_TRUE(report.same());
+  ASSERT_OK_AND_ASSIGN(
+      report,
+      ProveText("define i1 @f() {\nentry:\n  ret i1 true\n}\n", "true f"));
+  EXPECT_THAT(report.assumptions, Not(Contains(HasSubstr("The assembly"))));
+}
+
 // Whether anything goes to the call had no answer where the way to it begins.
 TEST(PropertyTest, WhatIsTrustedOfACallThatIsNeverMadeMayBeFalse) {
   ASSERT_OK_AND_ASSIGN(Spec spec,
