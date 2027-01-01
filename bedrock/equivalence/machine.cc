@@ -3046,6 +3046,25 @@ std::pair<const Frame *absl_nonnull, std::string> Runner::NearestOf(
   return {&machine.frames.back(), name};
 }
 
+TermRef Runner::ValueOf(const Machine &machine, const Frame &frame,
+                        const std::pair<const std::string, TermRef> &known,
+                        TypeRef type) {
+  const auto &[name, value] = known;
+  auto pointee = frame.pointees.find(name);
+  bool is_variable = pointee != frame.pointees.end() &&
+                     value->op == Op::kSymbol && value->name.starts_with('&');
+  if (!is_variable || !IsScalar(pointee->second)) return value;
+  auto variable = frame.variables.find(name);
+  bool is_in_memory = variable == frame.variables.end();
+  TermRef held =
+      terms_.Load(is_in_memory ? machine.memory : variable->second.content,
+                  is_in_memory ? value : terms_.Constant(kAddress, 0),
+                  static_cast<int>(SizeOf(pointee->second)) * kByte);
+  if (held->width != kByte || WidthOf(type) != 1) return held;
+  // A bool is a byte in memory. What C makes of any byte is right for it.
+  return terms_.Not(terms_.Equal(held, terms_.Constant(kByte, 0)));
+}
+
 absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
     const Machine &machine, const Function &predicate, size_t first) {
   std::vector<TermRef> arguments;
@@ -3058,19 +3077,7 @@ absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
              << "no " << parameter.name << " for " << predicate.name << " at "
              << Place(machine);
     }
-    TermRef value = found->second;
-    auto pointee = frame->pointees.find(name);
-    bool is_variable = pointee != frame->pointees.end() &&
-                       value->op == Op::kSymbol && value->name.starts_with('&');
-    if (is_variable && IsScalar(pointee->second)) {
-      auto variable = frame->variables.find(name);
-      value = terms_.Load(
-          variable == frame->variables.end() ? machine.memory
-                                             : variable->second.content,
-          variable == frame->variables.end() ? value
-                                             : terms_.Constant(kAddress, 0),
-          static_cast<int>(SizeOf(pointee->second)) * kByte);
-    }
+    TermRef value = ValueOf(machine, *frame, *found, Known(parameter.type));
     if (value->width != WidthOf(Known(parameter.type))) {
       return InvalidArgumentErrorBuilder()
              << parameter.name << " has another type in " << predicate.name;

@@ -625,6 +625,11 @@ class Runner {
   // Sets what a variable in the memory holds when it begins to live: nothing
   // that is known.
   void Renew(Machine &machine, const std::string &name);
+  // What a register of `frame` is to a predicate that takes a `type` of its
+  // name: if it is a variable, what that holds.
+  TermRef ValueOf(const Machine &machine, const Frame &frame,
+                  const std::pair<const std::string, TermRef> &known,
+                  TypeRef type);
   static bool IsPredicate(const Machine &machine);
   // Whether DoHere does all of `call`, and nothing is followed into.
   static bool IsDoneHere(const Machine &machine, const Instruction &call);
