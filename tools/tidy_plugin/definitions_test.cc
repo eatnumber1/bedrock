@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "absl/status/status_macros.h"
-#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
@@ -24,7 +23,6 @@
 namespace bedrock {
 namespace {
 
-using ::absl_testing::IsOkAndHolds;
 using ::testing::StrEq;
 
 struct Source {
@@ -69,19 +67,23 @@ absl::StatusOr<std::string> Written(const Source &source) {
 }
 
 TEST(DefinitionsFormatTest, AFunctionHasItsPlaceAndItsSymbols) {
-  EXPECT_THAT(Written({.text = "#include \"ours.h\"\n"
-                               "#include \"theirs.h\"\n"
-                               "struct S { S(); };\n"
-                               "S::S() {}\n"}),
-              IsOkAndHolds("read source.cc\n"
-                           "read ours.h\n"
-                           "function Ours()\n"
-                           "  at ours.h:1\n"
-                           "  symbol _Z4Oursv\n"
-                           "function S::S()\n"
-                           "  at source.cc:4\n"
-                           "  symbol _ZN1SC2Ev\n"
-                           "  symbol _ZN1SC1Ev\n"));
+  ASSERT_OK_AND_ASSIGN(std::string written,
+                       Written({.text = "#include \"ours.h\"\n"
+                                        "#include \"theirs.h\"\n"
+                                        "struct S { S(); };\n"
+                                        "S::S() {}\n"}));
+  RE2::GlobalReplace(&written, "(?m)^  body [0-9a-f]{16}$", "  body HASH");
+  EXPECT_THAT(written, StrEq("read source.cc\n"
+                             "read ours.h\n"
+                             "function Ours()\n"
+                             "  at ours.h:1\n"
+                             "  body HASH\n"
+                             "  symbol _Z4Oursv\n"
+                             "function S::S()\n"
+                             "  at source.cc:4\n"
+                             "  body HASH\n"
+                             "  symbol _ZN1SC2Ev\n"
+                             "  symbol _ZN1SC1Ev\n"));
 }
 
 class DefinitionsTest : public testing::TestWithParam<NamedInput<Source>> {};
@@ -89,7 +91,7 @@ class DefinitionsTest : public testing::TestWithParam<NamedInput<Source>> {};
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(DefinitionsTest, AreWritten) {
   ASSERT_OK_AND_ASSIGN(std::string written, Written(GetParam().input));
-  RE2::GlobalReplace(&written, "(?m)^(read|  at|  symbol) .*\n", "");
+  RE2::GlobalReplace(&written, "(?m)^(read|  at|  body|  symbol) .*\n", "");
   EXPECT_THAT(written, StrEq(GetParam().input.written));
 }
 
@@ -250,6 +252,12 @@ INSTANTIATE_TEST_SUITE_P(
              "function F()\n"
              "  template\n"
              "refused source.cc:2: another function here has the name F()\n"}},
+        NamedInput<Source>{"AFunctionInTwoFilesIsRefused",
+                           {"void F()\n#include \"ours.h\"\n",
+                            "function F()\n"
+                            "refused source.cc:1: a part of it is in another "
+                            "file\n",
+                            "{}\n"}},
         NamedInput<Source>{"WhatDoesNotCompileIsRefused",
                            {"void F() { G(); }\n",
                             "refused: clang cannot read all of this\n"
@@ -456,6 +464,99 @@ INSTANTIATE_TEST_SUITE_P(
                             "  friend\n"
                             "function G()\n",
                             "static void Ours() {}\n"}}),
+    CaseName());
+
+// A source and another in which the function, the last one, may say the same.
+struct Bodies {
+  std::string_view before;
+  std::string_view after;
+  bool are_same = false;
+};
+
+class BodyTest : public testing::TestWithParam<NamedInput<Bodies>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(BodyTest, IsTheSameIfOnlyTheNameIsNot) {
+  auto body = [](std::string_view text) -> absl::StatusOr<std::string> {
+    ASSIGN_OR_RETURN(std::string written, Written({.text = text}));
+    std::string hash;
+    EXPECT_TRUE(RE2::PartialMatch(written, "(?s).*\n  body (\\w{16})\n", &hash))
+        << written;
+    return hash;
+  };
+  const Bodies &bodies = GetParam().input;
+  ASSERT_OK_AND_ASSIGN(std::string before, body(bodies.before));
+  ASSERT_OK_AND_ASSIGN(std::string after, body(bodies.after));
+  EXPECT_EQ(before == after, bodies.are_same) << before << " " << after;
+}
+
+constexpr std::string_view kF = "int F(int a) { return a; }\n";
+constexpr std::string_view kLambda = "auto l = [](int a) { return a; };\n";
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Functions, BodyTest,
+    testing::Values(
+        NamedInput<Bodies>{"CallsItself",
+                           {"int F(int a) { return a ? F(a - 1) : 0; }\n",
+                            "int\nGo(int a) {  // as before\n"
+                            "  return a ? Go(a - 1) : 0;\n}\n",
+                            true}},
+        NamedInput<Bodies>{
+            "MemberThatCallsItself",
+            {"struct S { int M(int a) { return a ? M(a - 1) : 0; } };\n",
+             "struct S { int N(int a) { return a ? N(a - 1) : 0; } };\n",
+             true}},
+        NamedInput<Bodies>{
+            "TemplateThatCallsItself",
+            {"template <int n> int F(int a) { return F<n>(a); }\n",
+             "template <int n> int G(int a) { return G<n>(a); }\n", true}},
+        NamedInput<Bodies>{"CallsItselfInAMacro",
+                           {"#define ID(x) x\n"
+                            "int F(int a) { return ID(F(a)); }\n",
+                            "#define ID(x) x\n"
+                            "int G(int a) { return ID(G(a)); }\n",
+                            true}},
+        NamedInput<Bodies>{"OfAClass",
+                           {kF,
+                            "struct S {\n"
+                            "  static int M(int a) { return a; }\n};\n",
+                            true}},
+        NamedInput<Bodies>{"OneWordMore",
+                           {kF, "int G(int a) { return -a; }\n"}},
+        NamedInput<Bodies>{"AnotherParameter",
+                           {kF, "int G(long a) { return a; }\n"}},
+        NamedInput<Bodies>{"AnotherResult",
+                           {kF, "long G(int a) { return a; }\n"}},
+        NamedInput<Bodies>{"AnotherOneIsCalled",
+                           {"void A(); void B();\nvoid F() { A(); }\n",
+                            "void A(); void B();\nvoid F() { B(); }\n"}},
+        NamedInput<Bodies>{"AnotherFirstValue",
+                           {"struct S { S() : a(0) {} int a; };\n",
+                            "struct S { S() : a(1) {} int a; };\n"}},
+        NamedInput<Bodies>{"NoLongerConst",
+                           {"struct S { void M() const {} };\n",
+                            "struct S { void M() {} };\n"}},
+        NamedInput<Bodies>{"AnotherTemplate",
+                           {"template <int n = 1> int F() { return n; }\n",
+                            "template <int n = 2> int F() { return n; }\n"}},
+        // It is what the source says. What a macro stands for is not.
+        NamedInput<Bodies>{"AMacroStandsForAnother",
+                           {"#define N 1\nint F() { return N; }\n",
+                            "#define N 2\nint F() { return N; }\n", true}},
+        NamedInput<Bodies>{"MadeByAMacro",
+                           {"#define F(name, n) int name() { return n; }\n"
+                            "F(A, 1)\n",
+                            "#define F(name, n) int name() { return n; }\n"
+                            "F(A, 2)\n"}},
+        NamedInput<Bodies>{
+            "ALambda", {kLambda, "auto m = [](int a) { return a; };\n", true}},
+        NamedInput<Bodies>{"AnotherLambda",
+                           {kLambda, "auto l = [](int a) { return -a; };\n"}},
+        NamedInput<Bodies>{
+            "TheSecondLambdaIsAnother",
+            {"int i = [] { return 1; }() + [] { return 1; }();\n",
+             "int i = [] { return 1; }() + [] { return 2; }();\n"}}),
     CaseName());
 
 }  // namespace
