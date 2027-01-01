@@ -17,4 +17,8 @@ requires AllowsOneError ErrorIsThere
 requires AllowsOneError IsDuration
 requires AllowsOneError IsStatus
 requires AllowsOneNumber IsDuration
+set ALongOneKeepsIt
+set ANegativeOneKeepsIt
+set AShortOneKeepsIt
+set AllowsOneError
 unset_or_null absl::Status::raw_code() const

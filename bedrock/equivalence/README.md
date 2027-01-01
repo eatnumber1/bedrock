@@ -164,8 +164,10 @@ Not covered:
 - what is undefined in a predicate, and that a loop ends for which there is no
   `ends` line
 - that something which nothing set is given to a function, or calculated with,
-  before a way or a result depends on it
-- that a `trusted` function may leave something unset, or may not return
+  before a way or a result depends on it. Of what the program itself did not
+  set, the report says so: a `set` pair
+- that a `trusted` function may leave a variable unset that it is given, or may
+  not return
 - that a member with a `field` line may be unset after a loop
 - that two variables which are never there at the same time may have the same
   address, and that one which is there again may have another. So a property
@@ -277,15 +279,15 @@ property_test(
   is made only if all three claims are proven, of the same code of `F` and of
   its contract as the caller has, and with no line that takes something for
   granted that the contract does not say: no `requires`, nothing `trusted`, and
-  of the pairs [below](#what-is-left-to-prove) only `memory`, `unset_or_null`,
-  `alignment`, `call`, `product` and `rests_on`.
+  of the pairs [below](#what-is-left-to-prove) only `memory`, `set`,
+  `unset_or_null`, `alignment`, `call`, `product` and `rests_on`.
 - Two functions can't rest on each other: Bazel refuses such a cycle of targets.
 - In `contracts_here()` of the library of `F`, `proved_apart` names the proof.
 
 What the proof of `F` takes for granted, no caller is asked for: that the memory
-which the arguments point to is there, and with a loop that what it sets is set
-(`unset_or_null bedrock::IsSetNumber`). It is in the `todo` files of `F`, and
-the caller's has one `rests_on` line.
+which the arguments point to is there (`memory`) and was set (`set`), and with a
+loop that what it sets is set (`unset_or_null bedrock::IsSetNumber`). It is in
+the `todo` files of `F`, and the caller's has one `rests_on` line.
 
 Nothing checks that `AnyOf<T>::Make` (`bedrock/proof/contracted.h`) gives each
 value that `AnyOf<T>::CanMake` lets through. That is trusted of each
@@ -315,6 +317,7 @@ its C++ name:
 | `owed`, alone or with one of these kinds | of a function with an `owed` line: what that line says, or the same as the kind. It is to be proven, and is not trusted |
 | `field` | the limits of a `field` line, of a member and not a function |
 | `given` | of a claim: that who calls it gives what the types of its parameters say, such as a reference to a whole object |
+| `set` | of a claim: that each byte which it reads and the program did not set is set, as by who calls it, by a call outside, or in what `new` gave |
 | `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
 | `rests_on` | what the proof of the contract of the function takes for granted, which its own `todo` files have, and that it returns |
 

@@ -3,5 +3,6 @@
 requires ASetOfOneHasThatCpuAlone IsOfASet
 requires InCommonIsInBoth AreThere
 requires InCommonIsInBoth IsOfASet
+set InCommonIsInBoth
 unset_or_null ASetOfOneHasThatCpuAlone
 unset_or_null bedrock::(anonymous namespace)::Has(cpu_set_t const&, unsigned int)

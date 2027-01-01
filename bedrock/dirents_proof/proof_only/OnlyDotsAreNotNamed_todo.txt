@@ -21,3 +21,4 @@ owed keeps_none bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char,
 owed keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 owed std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 requires OnlyDotsAreNotNamed IsThere
+set OnlyDotsAreNotNamed
