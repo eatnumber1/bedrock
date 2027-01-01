@@ -1,0 +1,166 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The guarantees of a class made for it, one member of each kind, and callers
+# that are proven over them.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load(
+    "//bedrock/equivalence:equivalence.bzl",
+    "guarantee_proof",
+    "program_text",
+    "property_plants",
+    "property_test",
+)
+load("//bedrock/proof:proved_test.bzl", "planted")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+cc_library(
+    name = "sources",
+    textual_hdrs = [
+        "proof_only/tally.cc",
+        "proof_only/tally.h",
+    ],
+    deps = ["//bedrock:guarantee"],
+)
+
+cc_library(
+    name = "tally",
+    srcs = ["proof_only/tally.cc"],
+    deps = [":sources"],
+)
+
+_DEPS = [
+    ":sources",
+    "//bedrock/proof:guaranteed",
+    "//bedrock/proof:proved_test_stubs",
+]
+
+_SPECS = {
+    "ChangesNoMore": "proof_only/changes.txt",
+    "KeepsItsGuarantee": "proof_only/keeps.txt",
+    "SetsWhatItChanges": "proof_only/sets.txt",
+}
+
+[
+    (
+        cc_library(
+            name = member + "_claims",
+            srcs = ["proof_only/%s.cc" % member],
+            deps = _DEPS,
+        ),
+        guarantee_proof(
+            name = member,
+            dep = ":%s_claims" % member,
+            specs = _SPECS,
+            todos = {
+                "ChangesNoMore": "proof_only/place_left.txt",
+                "KeepsItsGuarantee": "proof_only/nothing_left.txt",
+                "SetsWhatItChanges": "proof_only/nothing_left.txt",
+            },
+        ),
+    )
+    for member in [
+        "add",
+        "count",
+        "take",
+    ]
+]
+
+[
+    property_plants(
+        name = member + "_" + claim,
+        claim = claim,
+        of_guarantee = True,
+        plants = [planted(
+            name = name,
+            src = "proof_only/tally.cc",
+            check = "the results differ",
+            new = new,
+            old = old,
+        )],
+        source = "proof_only/%s.cc" % member,
+        spec = _SPECS[claim],
+        deps = _DEPS,
+    )
+    for member, claim, name, old, new in [
+        (
+            "add",
+            "ChangesNoMore",
+            "another_field",
+            "count_ += other.count_;",
+            "count_ += other.count_;\n  adds_ = 1;",
+        ),
+        (
+            "add",
+            "KeepsItsGuarantee",
+            "one_too_many",
+            "count_ += other.count_;",
+            "count_ += other.count_ + 1;",
+        ),
+        # `const` is no proof.
+        (
+            "count",
+            "ChangesNoMore",
+            "a_field_though_const",
+            "return count_;",
+            "const_cast<Tally *>(this)->adds_ = 1;\n  return count_;",
+        ),
+    ]
+]
+
+_GUARANTEES = [
+    ":add",
+    ":count",
+    ":take",
+]
+
+cc_library(
+    name = "callers",
+    srcs = ["proof_only/callers.cc"],
+    deps = _DEPS + [":tally"],
+)
+
+program_text(
+    name = "callers_text",
+    dep = ":callers",
+)
+
+property_test(
+    name = "callers_test",
+    guarantees = _GUARANTEES,
+    program = ":callers_text.ll",
+    spec = "proof_only/callers.txt",
+    todo = "proof_only/calls_todo.txt",
+)
+
+property_plants(
+    name = "callers",
+    claim = "AddedToItselfIsTwice",
+    guarantees = _GUARANTEES,
+    plants = [
+        planted(
+            name = name,
+            src = "proof_only/callers.cc",
+            check = "may be undefined",
+            new = new,
+            old = "tally.Add(tally);",
+        )
+        for name, new in [
+            (
+                "a_smaller_object",
+                "size_t small = 1;\n" +
+                "  tally.Add(reinterpret_cast<const bedrock::Tally &>(small));",
+            ),
+            (
+                "not_at_a_multiple",
+                "alignas(8) char bytes[32] = {};\n" +
+                "  tally.Add(reinterpret_cast<const bedrock::Tally &>(bytes[4]));",
+            ),
+        ]
+    ],
+    source = "proof_only/callers.cc",
+    spec = "proof_only/callers.txt",
+    deps = _DEPS + [":tally"],
+)
+
+style_findings_here()

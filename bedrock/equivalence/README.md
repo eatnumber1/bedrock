@@ -379,6 +379,10 @@ property_test(
   granted that the guarantee does not say: no `requires`, nothing `trusted`, and
   of the pairs [below](#what-is-left-to-prove) only `memory`, `unset_or_null`,
   `alignment`, `call`, `product` and `rests_on`.
+- Of an argument that is a reference, and of the object of a member, each caller
+  is asked without a word of `Requires` whether all of it is there, at a
+  multiple of its alignment. `//bedrock/equivalence/member_example` has a member
+  of each kind.
 - Two functions can't rest on each other: Bazel refuses such a cycle of targets.
 - In `guarantees_here()` of the library of `F`, `proved_apart` names the proof.
 

@@ -22,10 +22,12 @@ namespace bedrock {
 
 namespace {
 
-// The variable StandInFor<...>::kNames, by its mangled name.
+// The variable StandInFor<...>::kNames, by its mangled name. It has the
+// function in an array of one. The pointer to a member is two numbers: its
+// address, and 0. One that is virtual has no address.
 const RE2 &NamesLine() {
   static const absl::NoDestructor<RE2> kNames(
-      R"re((?m)^@"?_ZN7bedrock10StandInForI.*E6kNamesE"? = .*\{ ptr (@"[^"]+"|@[\w.$-]+), ptr (@"[^"]+"|@[\w.$-]+) \}.*\n)re");
+      R"re((?m)^@"?_ZN7bedrock10StandInForI.*E6kNamesE"? = .*\[(?:\{ i64, i64 \} \{ i64 ptrtoint \()?ptr (@"[^"]+"|@[\w.$-]+)(?: to i64\), i64 0 \})?\] \}, ptr (@"[^"]+"|@[\w.$-]+) \}.*\n)re");
   return *kNames;
 }
 

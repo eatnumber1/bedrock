@@ -17,6 +17,8 @@ _FLAGS = [
     "-fno-discard-value-names",
     "-fno-strict-aliasing",
     "-g0",
+    # A check of a stand-in is one of the proof, and not what gtest would do.
+    "-DBEDROCK_PROOF",
     # `bazel coverage` would have clang add its counters to both, and
     # `--config=ubsan` its checks.
     "-fno-profile-instr-generate",

@@ -129,8 +129,9 @@ TEST(MakeCruxModuleTest, TwoTypesThatGetOneNameAreRefused) {
 // (stand_ins_test.cc).
 TEST(MakeCruxModuleTest, AStandInThatNothingUsesIsRefused) {
   constexpr std::string_view kModule =
-      "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant { ptr, ptr } "
-      "{ ptr @_Z1fi, ptr @other }\n"
+      "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant "
+      "{ { [1 x ptr] }, ptr } "
+      "{ { [1 x ptr] } { [1 x ptr] [ptr @_Z1fi] }, ptr @other }\n"
       "declare i32 @_Z1fi(i32)\n"
       "define i32 @other(i32 %0) {\n  ret i32 %0\n}\n";
   EXPECT_THAT(Made("unused", kModule),

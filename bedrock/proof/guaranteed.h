@@ -9,16 +9,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
+#include "bedrock/equivalence/object.h"
 #include "bedrock/guarantee.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/proof/proved_test.h"
@@ -207,19 +210,109 @@ bool IsIn(const std::array<Bytes, n> &changes,
                     changes);
 }
 
+// The type of a function, and of a member with its object as the first
+// argument, which is how x86-64 passes it. No other form has a guarantee: that
+// is an error of the compiler.
+template <typename Function>
+struct TypeOf;
+template <typename Answer, typename... Arguments, bool is_noexcept>
+struct TypeOf<Answer(Arguments...) noexcept(is_noexcept)> {
+  using Type = Answer(Arguments...);
+};
+template <typename Answer, typename Self, typename... Arguments,
+          bool is_noexcept>
+struct TypeOf<Answer (Self::*)(Arguments...) noexcept(is_noexcept)> {
+  using Type = Answer(Self &, Arguments...);
+};
+template <typename Answer, typename Self, typename... Arguments,
+          bool is_noexcept>
+struct TypeOf<Answer (Self::*)(Arguments...) const noexcept(is_noexcept)> {
+  using Type = Answer(const Self &, Arguments...);
+};
+template <typename Answer, typename Self, typename... Arguments,
+          bool is_noexcept>
+struct TypeOf<Answer (Self::*)(Arguments...) && noexcept(is_noexcept)> {
+  using Type = Answer(Self &, Arguments...);
+};
+template <auto function>
+using FunctionType = TypeOf<std::remove_pointer_t<decltype(function)>>::Type;
+
+// What a claim has as its parameter for an argument: for a reference the
+// address, as clang says of a reference that its object is there.
+template <typename Argument>
+using OfClaim =
+    std::conditional_t<std::is_reference_v<Argument>,
+                       std::remove_reference_t<Argument> *, Argument>;
+// The argument itself, by which a claim reads it too.
+template <typename Argument>
+std::remove_reference_t<Argument> &ArgumentOf(OfClaim<Argument> &given) {
+  if constexpr (std::is_reference_v<Argument>) {
+    return *given;
+  } else {
+    return given;
+  }
+}
+// Whether `place` is that of a whole object, if the argument is a reference.
+template <typename Argument>
+bool IsThere(const void *absl_nullable place) {
+  if constexpr (std::is_reference_v<Argument>) {
+    using Object = std::remove_reference_t<Argument>;
+    return place != nullptr && bedrock_has_object(place, sizeof(Object));
+  } else {
+    return true;
+  }
+}
+// The same of the address that a claim was given, which is any. A call has to
+// have the object at a multiple of its alignment too.
+template <typename Argument>
+bool IsGiven(const OfClaim<Argument> &given) {
+  if constexpr (std::is_reference_v<Argument>) {
+    using Object = std::remove_reference_t<Argument>;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): a number of
+    // it.
+    auto number = reinterpret_cast<uintptr_t>(given);
+    return (number & (alignof(Object) - 1)) == 0 && IsThere<Argument>(given);
+  } else {
+    return true;
+  }
+}
+
 template <typename Type, auto function>
 struct GuaranteedOfType;
 template <typename Answer, typename... Arguments, auto function>
 struct GuaranteedOfType<Answer(Arguments...), function> {
+  static constexpr bool kIsMember =
+      std::is_member_function_pointer_v<decltype(function)>;
+  static constexpr bool kAnswers = !std::is_void_v<Answer>;
   static constexpr bool kHasRequires = HasRequires<function, Arguments...>;
   static constexpr bool kHasChanges = HasChanges<function, Arguments...>;
   static constexpr bool kHasBefore = HasBefore<function, Arguments...>;
   // Whether it says more than crux proves.
-  static constexpr bool kSaysMore = kHasRequires || kHasChanges || kHasBefore;
+  static constexpr bool kSaysMore =
+      kHasRequires || kHasChanges || kHasBefore || kIsMember || !kAnswers;
   static_assert(kHasChanges || (!CanChange<Arguments> && ...),
                 "the function can change an argument, which its stand-in does "
                 "not; fix: say what in `Changes`, or have it answer with the "
                 "changed one");
+
+  // Whether each argument that is a reference has its object, at `places`. A
+  // guarantee that crux proves does not ask it: crux can't read the question.
+  template <typename... Places>
+  static bool AreThere(Places... places) {
+    if constexpr (kSaysMore) {
+      return (IsThere<Arguments>(places) && ...);
+    } else {
+      return true;
+    }
+  }
+
+  static bool AreGiven(const OfClaim<Arguments> &...given) {
+    if constexpr (kSaysMore) {
+      return (IsGiven<Arguments>(given) && ...);
+    } else {
+      return true;
+    }
+  }
 
   // The members of the guarantee, or what is so without one.
   static bool MayBeCalled(Arguments &...arguments) {
@@ -245,37 +338,69 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
     }
   }
 
+  template <typename Self, typename... Others>
+  static Answer CallMember(Self &self, Others &...others) {
+    if constexpr (requires { (self.*function)(others...); }) {
+      return (self.*function)(others...);
+    } else {
+      return (std::move(self).*function)(others...);
+    }
+  }
+  static Answer Call(Arguments &...arguments) {
+    if constexpr (kIsMember) {
+      return CallMember(arguments...);
+    } else {
+      return function(arguments...);
+    }
+  }
+
   // The claims of bedrock/equivalence: each is true whatever it is given, and
   // the three say that `function` does no more than StandIn. But nothing says
   // that `function` frees nothing, nor that it ends.
-  static bool KeepsItsGuarantee(Arguments... arguments) {
-    if (!MayBeCalled(arguments...)) return true;
-    auto before = Before(arguments...);
-    Answer answer = function(arguments...);
-    auto allows = [&](const auto &...was) {
-      return Guarantee<function>::Allows(arguments..., answer, was...);
-    };
-    return AnyOf<Answer>::IsSet(answer) && AnyOf<Answer>::CanMake(answer) &&
-           std::apply(allows, before);
+  static bool KeepsItsGuarantee(OfClaim<Arguments>... given) {
+    if (!AreGiven(given...)) return true;
+    return KeepsIt(ArgumentOf<Arguments>(given)...);
   }
-  // `place` is that of any byte there is.
-  static bool ChangesNoMore(Arguments... arguments,
+  // `place` is that of any byte there is. An invariant may name it and `was`.
+  static bool ChangesNoMore(OfClaim<Arguments>... given,
                             const std::byte *absl_nonnull place) {
-    if (!MayBeCalled(arguments...)) return true;
-    if (IsIn(Changes(arguments...), place)) return true;
+    if (!AreGiven(given...)) return true;
+    if (!MayBeCalled(ArgumentOf<Arguments>(given)...)) return true;
+    if (IsIn(Changes(ArgumentOf<Arguments>(given)...), place)) return true;
     std::byte was = *place;
-    static_cast<void>(function(arguments...));
+    static_cast<void>(Call(ArgumentOf<Arguments>(given)...));
     return *place == was;
   }
   // It may leave any of them as it was, so this is that it leaves none unset
   // that was set. Of a byte that was not, the caller's proof knows that it may
   // still be so (GoOnWithAny in bedrock/equivalence/check.cc).
-  static bool SetsWhatItChanges(Arguments... arguments,
+  static bool SetsWhatItChanges(OfClaim<Arguments>... given,
                                 const std::byte *absl_nonnull place) {
-    if (!MayBeCalled(arguments...)) return true;
-    if (!IsIn(Changes(arguments...), place)) return true;
-    static_cast<void>(function(arguments...));
+    if (!AreGiven(given...)) return true;
+    if (!MayBeCalled(ArgumentOf<Arguments>(given)...)) return true;
+    if (!IsIn(Changes(ArgumentOf<Arguments>(given)...), place)) return true;
+    static_cast<void>(Call(ArgumentOf<Arguments>(given)...));
     return IsSetNumber(*place);
+  }
+
+  // The same of arguments that are there.
+  static bool KeepsIt(Arguments &...arguments) {
+    if (!MayBeCalled(arguments...)) return true;
+    auto before = Before(arguments...);
+    if constexpr (kAnswers) {
+      Answer answer = Call(arguments...);
+      auto allows = [&](const auto &...was) {
+        return Guarantee<function>::Allows(arguments..., answer, was...);
+      };
+      return AnyOf<Answer>::IsSet(answer) && AnyOf<Answer>::CanMake(answer) &&
+             std::apply(allows, before);
+    } else {
+      Call(arguments...);
+      auto allows = [&](const auto &...was) {
+        return Guarantee<function>::Allows(arguments..., was...);
+      };
+      return std::apply(allows, before);
+    }
   }
 
   // The body of a PROVED_TEST: `function` keeps its guarantee, whatever it is
@@ -306,7 +431,10 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
   // Any answer that the guarantee allows, and any bytes where it says so.
   static Answer StandIn(Arguments... arguments) {
     if constexpr (kSaysMore) {
-      bool may_be_called = MayBeCalled(arguments...);
+      // Not whether each is at a multiple of its alignment: that clang promises
+      // of every call, and the proof of the caller checks what is promised.
+      bool may_be_called =
+          AreThere(std::addressof(arguments)...) && MayBeCalled(arguments...);
       EXPECT_TRUE(may_be_called);
     } else {
       bool are_arguments_of_the_proof =
@@ -320,37 +448,44 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
           (CrucibleHavocMemory(bytes.first, bytes.size), ...);
         },
         changes);
-    Answer answer = AnyOf<Answer>::Make("answer");
-    auto allows = [&](const auto &...was) {
-      return Guarantee<function>::Allows(arguments..., answer, was...);
+    auto assume = [&](auto &...answer) {
+      auto allows = [&](const auto &...was) {
+        return Guarantee<function>::Allows(arguments..., answer..., was...);
+      };
+      CrucibleAssume(static_cast<uint8_t>(std::apply(allows, before)), __FILE__,
+                     0);
     };
-    CrucibleAssume(static_cast<uint8_t>(std::apply(allows, before)), __FILE__,
-                   0);
-    return answer;
+    if constexpr (kAnswers) {
+      Answer answer = AnyOf<Answer>::Make("answer");
+      assume(answer);
+      return answer;
+    } else {
+      assume();
+    }
   }
 };
 
 template <auto function>
-using Guaranteed =
-    GuaranteedOfType<std::remove_pointer_t<decltype(function)>, function>;
+using Guaranteed = GuaranteedOfType<FunctionType<function>, function>;
 
 // A library of a proof's `stand_ins` has, for each function,
 //
 //   template struct bedrock::StandInFor<&F>;
 //
 // The program that makes crux's module finds the two names in it, and puts the
-// second in place of the first (stand_ins.h).
+// second in place of the first (stand_ins.h). `real` keeps the type of the
+// function: C++ makes no other constant of a member.
 template <auto function>
 struct StandInFor {
   struct Names {
-    const void *absl_nonnull real;
+    std::array<decltype(function), 1> real;
     const void *absl_nonnull stand_in;
   };
   static const Names kNames;
 };
 template <auto function>
 const StandInFor<function>::Names StandInFor<function>::kNames = {
-    .real = reinterpret_cast<const void *>(function),
+    .real = {function},
     .stand_in = reinterpret_cast<const void *>(&Guaranteed<function>::StandIn)};
 
 // The program of a guarantee_proof (bedrock/equivalence/equivalence.bzl) has
@@ -361,7 +496,7 @@ const StandInFor<function>::Names StandInFor<function>::kNames = {
 template <auto function>
 struct ClaimsOf {
   struct Names {
-    const void *absl_nonnull real;
+    std::array<decltype(function), 1> real;
     const void *absl_nonnull stand_in;
     const void *absl_nonnull keeps_its_guarantee;
     const void *absl_nonnull changes_no_more;
@@ -371,7 +506,7 @@ struct ClaimsOf {
 };
 template <auto function>
 const ClaimsOf<function>::Names ClaimsOf<function>::kNames = {
-    .real = reinterpret_cast<const void *>(function),
+    .real = {function},
     .stand_in = reinterpret_cast<const void *>(&Guaranteed<function>::StandIn),
     .keeps_its_guarantee = reinterpret_cast<const void *>(
         &Guaranteed<function>::KeepsItsGuarantee),

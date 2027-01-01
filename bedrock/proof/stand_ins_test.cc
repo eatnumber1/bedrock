@@ -8,6 +8,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -23,7 +24,7 @@ using ::testing::Pair;
 TEST(UseStandInsTest, EachUseIsOfTheStandIn) {
   constexpr std::string_view kModule = R"(%n = type { ptr, ptr }
 
-@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = weak_odr constant %n { ptr @_Z1fi, ptr @"other f" }, align 8
+@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = weak_odr constant %n { %a { [1 x ptr] [ptr @_Z1fi] }, ptr @"other f" }, align 8
 @table = constant [2 x ptr] [ptr @_Z1fi, ptr @_Z1fii]
 
 define i32 @"other f"(i32 %0) {
@@ -60,14 +61,28 @@ define i32 @g(i32 %0) personality ptr @"other f" {
 TEST(StandInsInTest, EachHasItsSymbolWithoutQuotes) {
   EXPECT_THAT(
       StandInsIn("@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n "
-                 "{ ptr @_Z1fi, ptr @\"other f\" }\n"),
+                 "{ %a { [1 x ptr] [ptr @_Z1fi] }, ptr @\"other f\" }\n"),
       IsOkAndHolds(ElementsAre(Pair("_Z1fi", "other f"))));
+}
+
+// As clang writes the pointer to one.
+TEST(StandInsInTest, AMemberHasOneUnlessItIsVirtual) {
+  constexpr std::string_view kNames =
+      "@_ZN7bedrock10StandInForIXadL_ZN1C1fEvEEE6kNamesE = constant %n "
+      "{ %a { [1 x { i64, i64 }] [{ i64, i64 } { i64 ";
+  EXPECT_THAT(
+      StandInsIn(absl::StrCat(
+          kNames, "ptrtoint (ptr @_ZN1C1fEv to i64), i64 0 }] }, ptr @g }\n")),
+      IsOkAndHolds(ElementsAre(Pair("_ZN1C1fEv", "g"))));
+  EXPECT_THAT(StandInsIn(absl::StrCat(kNames, "1, i64 0 }] }, ptr @g }\n")),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("1 StandInFor, of which 0")));
 }
 
 TEST(UseStandInsTest, OneOfWhatNothingUsesIsForAProofThatDoesNotNameIt) {
   constexpr std::string_view kModule =
       "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n "
-      "{ ptr @_Z1fi, ptr @g }\n"
+      "{ %a { [1 x ptr] [ptr @_Z1fi] }, ptr @g }\n"
       "declare i32 @_Z1fi(i32)\n";
   EXPECT_THAT(UseStandIns(kModule, /*may_be_unused=*/true),
               IsOkAndHolds("declare i32 @_Z1fi(i32)\n"));
@@ -91,7 +106,7 @@ TEST(UseStandInsTest, NamesThatItCannotReadAreAnError) {
 TEST(FunctionsWithStandInTest, AreNamedAsTheirSymbols) {
   EXPECT_THAT(FunctionsWithStandIn(
                   "@_ZN7bedrock10StandInForIXadL_Z1fiEEE6kNamesE = constant %n "
-                  "{ ptr @_Z1fi, ptr @g }, align 8\n"),
+                  "{ %a { [1 x ptr] [ptr @_Z1fi] }, ptr @g }, align 8\n"),
               IsOkAndHolds(ElementsAre("_Z1fi")));
 }
 

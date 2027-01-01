@@ -1,0 +1,5 @@
+# Of callers.cc.
+# shrink-only: no
+true AddedToItselfIsTwice
+true AnotherIsAddedAndStays
+true WhatIsTakenIsGone

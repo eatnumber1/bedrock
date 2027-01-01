@@ -21,7 +21,8 @@ namespace bedrock {
 //
 // Three more members are for functions that do more. Only bedrock/equivalence
 // proves a guarantee that has one of them, and crux none:
-//     // What each caller has to keep to, and is proven to.
+//     // What each caller has to keep to, and is proven to. That a whole object
+//     // is where a reference leads to goes without saying.
 //     static bool Requires(ARGUMENTS...);
 //     // All that F may change: everything else is as it was. It may read the
 //     // memory. Without it F changes nothing.
@@ -31,6 +32,12 @@ namespace bedrock {
 //     static BEFORE Before(ARGUMENTS...);
 // All three are asked before F runs, in this order, by the proof of F and by
 // the stand-in alike.
+
+// F may be a member, `Guarantee<&C::F>`. Each of these then has the object as
+// its first argument, `const C &self`, or `C &self` in `Changes`. To name a
+// private field it is a friend: `template <auto> friend struct Guarantee;`.
+// That F is const is no proof that it changes nothing, so crux proves none of
+// one. Nor of one that answers nothing: its `Allows` has no answer.
 
 // F is one that the library with the header defines: of another's, such as
 // Abseil's, the proof may be of a stub. The guarantee is of the answer to the
