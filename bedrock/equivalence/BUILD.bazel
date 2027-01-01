@@ -44,6 +44,30 @@ cc_library(
 )
 
 cc_library(
+    name = "known_bits",
+    srcs = ["known_bits.cc"],
+    hdrs = ["known_bits.h"],
+    deps = [":term"],
+)
+
+cc_library(
+    name = "call_numbers",
+    srcs = ["call_numbers.cc"],
+    hdrs = ["call_numbers.h"],
+    deps = [
+        ":ir",
+        ":term",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
     name = "twins",
     srcs = ["twins.cc"],
     hdrs = ["twins.h"],
@@ -692,6 +716,72 @@ proof(
     deps = [
         ":term",
         "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "known_bits_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["known_bits_test.cc"],
+    deps = [
+        ":bits_named",
+        ":known_bits",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "bits",
+    plants = [
+        planted(
+            name = "kept_of_or",
+            src = "known_bits.cc",
+            check = "IsTrueOf(BitsOfOr(a, b), x | y, old)",
+            library = ":known_bits",
+            new = "(a.kept & b.ones) | (b.kept & a.zeros) |",
+            old = "(a.kept & b.zeros) | (b.kept & a.zeros) |",
+        ),
+        planted(
+            name = "no_empty_bits",
+            src = "known_bits.cc",
+            check = "IsTrueOf(BitsShiftedUp(a, by), x << by, old << by)",
+            library = ":known_bits",
+            new = "uint64_t empty = (uint64_t{2} << by) - 1;",
+            old = "uint64_t empty = (uint64_t{1} << by) - 1;",
+        ),
+    ],
+    sometimes = [
+        "a.kept != 0 && b.zeros != 0",
+        "by > 0",
+    ],
+    source = "known_bits_test.cc",
+    test = "KnownBitsTest.AreThoseOfTheNumber",
+    deps = [
+        ":known_bits",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "call_numbers_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["call_numbers_test.cc"],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":call_numbers",
+        ":ir",
+        ":known_bits",
+        ":term",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
