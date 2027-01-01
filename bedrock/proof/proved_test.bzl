@@ -375,9 +375,9 @@ def proof(
             name = name + "_proves",
             testonly = True,
             mode = mode,
-            output = ":" + name + "_crux.txt",
             over = over,
             proves = proves,
+            run = ":" + name + "_crux",
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
 
