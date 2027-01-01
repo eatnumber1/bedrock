@@ -17,9 +17,9 @@
 #include "checks/comment_text.h"
 #include "checks/confession_comments.h"
 #include "checks/exceptions.h"
+#include "checks/guarantee_checks.h"
 #include "checks/language_checks.h"
 #include "checks/list_checks.h"
-#include "checks/promise_checks.h"
 #include "checks/repository_rule_checks.h"
 #include "checks/source_tree.h"
 #include "checks/test_case_checks.h"
@@ -178,6 +178,9 @@ std::vector<SourceCheck> Checks() {
                   .reads = IsReferencePage},
       SourceCheck{
           .name = kFixedArrays, .run = FixedArrays, .reads = IsProductCode},
+      SourceCheck{.name = kGuaranteesProved,
+                  .run = GuaranteesProved,
+                  .reads = IsBuildOrBzl},
       SourceCheck{.name = kLongCommentBlocks,
                   .run = LongCommentBlocks,
                   .reads = HasKnownComments},
@@ -196,9 +199,6 @@ std::vector<SourceCheck> Checks() {
       SourceCheck{.name = kNodiscardOnStatus,
                   .run = NodiscardOnStatus,
                   .reads = IsReadByChecks},
-      SourceCheck{.name = kPromisesProved,
-                  .run = PromisesProved,
-                  .reads = IsBuildOrBzl},
       SourceCheck{
           .name = kPythonFrozen, .run = PythonFrozen, .reads = MayAddPython},
       SourceCheck{.name = kRepositoryRulesReproducible,

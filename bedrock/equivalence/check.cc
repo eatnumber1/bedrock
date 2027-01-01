@@ -484,12 +484,12 @@ class FunctionCheck : public Oracle {
                           Path path);
   absl::Status GoOnWithAny(const Frame &stand_in, const Event &event,
                            Machine before, Machine now, Path path);
-  // The same where what is promised `holds`.
-  absl::Status GoOnAsPromised(TermRef holds, Machine before, Machine now,
+  // The same where what is assumed `holds`.
+  absl::Status GoOnAsAssumed(TermRef holds, Machine before, Machine now,
                               Path path);
-  // That something can be as promised wherever a stand-in says so, or all after
+  // That something can be as assumed wherever a stand-in says so, or all after
   // it would be proven of nothing.
-  void CheckPromisesCanBe();
+  void CheckAssumedCanBe();
   absl::Status CallBoth(Machine before, const Event &old_event, Machine now,
                         Path path, const Event &event);
   // Whether both call the same, where the rest of the two calls `is_alike` or
@@ -658,9 +658,9 @@ class FunctionCheck : public Oracle {
   std::optional<Machine> begun_;
   absl::flat_hash_map<TermRef, Root> field_roots_;  // by the new memory
   absl::btree_set<std::string> called_;
-  // By the place where a stand-in says what is promised: kFails once something
+  // By the place where a stand-in says what is assumed: kFails once something
   // can be so there.
-  absl::btree_map<std::string, Answer> never_as_promised_;
+  absl::btree_map<std::string, Answer> never_as_assumed_;
   absl::flat_hash_map<const Function *absl_nonnull, std::vector<size_t>> order_;
   absl::flat_hash_map<TermRef, std::vector<TermRef>> one_of_;
   // The loads of PastStores so far, where these facts hold.
@@ -1493,11 +1493,11 @@ absl::Status FunctionCheck::Run() {
     came_from_.clear();
     begun_.reset();
     called_.clear();
-    never_as_promised_.clear();
+    never_as_assumed_.clear();
     RETURN_IF_ERROR(RunOnce());
   } while (restart_);
   CheckTurnsAreWhole();
-  CheckPromisesCanBe();
+  CheckAssumedCanBe();
   report_.places = static_cast<int>(places_.size()) + 1;
   return absl::OkStatus();
 }
@@ -2669,7 +2669,7 @@ absl::Status FunctionCheck::GoOnAsSaid(const Event &event, Machine before,
   TermRef holds =
       terms_.Not(terms_.Equal(said, terms_.Constant(said->width, 0)));
   if (event.callee == kAssume) {
-    return GoOnAsPromised(holds, std::move(before), std::move(now),
+    return GoOnAsAssumed(holds, std::move(before), std::move(now),
                           std::move(path));
   }
   ASSIGN_OR_RETURN(Answer answer, AnswerTo(path, holds));
@@ -2719,21 +2719,21 @@ absl::Status FunctionCheck::GoOnWithAny(const Frame &stand_in,
   return Both(std::move(before), std::move(now), std::move(path));
 }
 
-absl::Status FunctionCheck::GoOnAsPromised(TermRef holds, Machine before,
+absl::Status FunctionCheck::GoOnAsAssumed(TermRef holds, Machine before,
                                            Machine now, Path path) {
   std::string place = Runner::Place(before);
   Path there = path;
   runner_.Assume(path, holds, true);
-  auto found = never_as_promised_.find(place);
-  if (found == never_as_promised_.end() || found->second != Answer::kFails) {
+  auto found = never_as_assumed_.find(place);
+  if (found == never_as_assumed_.end() || found->second != Answer::kFails) {
     ASSIGN_OR_RETURN(Answer never, AskIfNever(path));
     Answer never_comes = Answer::kFails;
     if (never != Answer::kFails) {
       ASSIGN_OR_RETURN(never_comes, AskIfNever(there));
     }
-    // Where nothing comes, nothing is promised.
+    // Where nothing comes, nothing is assumed.
     if (never_comes != Answer::kHolds) {
-      never_as_promised_[place] =
+      never_as_assumed_[place] =
           never_comes == Answer::kFails ? never : Answer::kUnknown;
     }
   }
@@ -2741,10 +2741,10 @@ absl::Status FunctionCheck::GoOnAsPromised(TermRef holds, Machine before,
   return Both(std::move(before), std::move(now), std::move(path));
 }
 
-void FunctionCheck::CheckPromisesCanBe() {
-  for (const auto &[place, never] : never_as_promised_) {
+void FunctionCheck::CheckAssumedCanBe() {
+  for (const auto &[place, never] : never_as_assumed_) {
     if (never == Answer::kFails) continue;
-    FailUnproven(place, "what is promised can't be true",
+    FailUnproven(place, "what a stand-in assumes can't be true",
                  never == Answer::kHolds ? Answer::kFails : Answer::kUnknown);
   }
 }
