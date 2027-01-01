@@ -39,6 +39,13 @@ enum class Library {
 
 Library LibraryKind(llvm::StringRef name);
 
+// The methods that hand out a part of what the object holds and change nothing
+// themselves, also where the object is not const.
+bool IsAccessor(const clang::FunctionDecl &method);
+
+// A map's [] makes the element that it does not find.
+bool MakesElement(const clang::CXXMethodDecl &method);
+
 bool InLibrary(const clang::Decl &decl);
 
 // A struct as C has them, in no namespace: one value, like an integer.
@@ -46,6 +53,9 @@ bool IsOfC(const clang::CXXRecordDecl &record);
 
 // A type that is followed into its fields, which are then what is judged.
 const clang::CXXRecordDecl *_Nullable Opened(clang::QualType type);
+
+// Whether `field` is judged by itself: one of a type that is opened.
+bool HasFacts(const clang::FieldDecl &field);
 
 // What is known of the library's type `type`, or of the elements of an array.
 Library KindOf(clang::QualType type);
@@ -57,6 +67,7 @@ class Facts {
   void Add(std::initializer_list<llvm::StringRef> words) {
     lines_.insert(llvm::join(words, "\t"));
   }
+  void Add(const std::string &line) { lines_.insert(line); }
   // With an end, by which one tells that it has all of them.
   std::string Text() const;
 
@@ -107,6 +118,9 @@ class TypeParts {
   void Pointee(clang::QualType type);
 
   std::string Text() const;
+
+  // The records that are in the object itself.
+  std::vector<std::string> Values() const;
 
  private:
   // What is in an object of a library, or of C's.
