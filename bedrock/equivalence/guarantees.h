@@ -49,6 +49,15 @@ struct ProofOfGuarantee {
 absl::StatusOr<std::string> ProvenIn(std::string_view program,
                                      std::span<const ProofOfGuarantee> proofs);
 
+// The same of what crux proved of a library: `list` is its GuaranteeList
+// (bedrock/proof/guarantee_list.h), `output` what crux wrote, and `replaced`
+// what stubs are there in place of, a symbol a line. Each of those is assumed,
+// and each variable of `list`, whose first value the proof takes. crux does not
+// say which bodies it went into. It is an error if `output` is of no proof.
+absl::StatusOr<std::string> ProvenByCrux(std::string_view list,
+                                         std::string_view output,
+                                         std::string_view replaced);
+
 // `program` with each stand-in of a StandInFor in place of its function, and
 // `spec` with their lines. It is an error if what ProvenIn asks of `proofs` is
 // not so, or if `spec`, which an author wrote, says that a stand-in is proven.
