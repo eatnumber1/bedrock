@@ -38,6 +38,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
+#include "bedrock/equivalence/crux_proofs.h"
 #include "bedrock/equivalence/twins.h"
 #include "bedrock/status.h"
 #include "re2/re2.h"
@@ -2062,6 +2063,7 @@ absl::StatusOr<Module> ParseModule(std::string_view text,
   ASSIGN_OR_RETURN(Module module,
                    Parser(text, entries, /*is_lenient=*/false).Parse());
   module.twins = TwinsIn(text);
+  module.crux_proofs = CruxProofsIn(text);
   module.names_may_be_lost = NamesMayBeLost(text);
   return module;
 }
@@ -2088,6 +2090,7 @@ absl::StatusOr<Module> ParseWhatIsKnown(
       Module module,
       Parser(text, entries, /*is_lenient=*/true, without_body).Parse());
   module.twins = TwinsIn(text);
+  module.crux_proofs = CruxProofsIn(text);
   module.names_may_be_lost = NamesMayBeLost(text);
   return module;
 }

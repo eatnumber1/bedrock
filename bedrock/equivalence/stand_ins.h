@@ -10,10 +10,16 @@
 #ifndef BEDROCK_EQUIVALENCE_STAND_INS_H_
 #define BEDROCK_EQUIVALENCE_STAND_INS_H_
 
+#include <string_view>
+
 #include "absl/status/status.h"
 #include "bedrock/equivalence/ir.h"
 
 namespace bedrock {
+
+// What the names of the two begin with.
+inline constexpr std::string_view kAssemblyOf = "bedrock_assembly_";
+inline constexpr std::string_view kStandInOf = "bedrock_stand_in_";
 
 // Makes calls of the stand-ins of all assembly in `program` that has one: with
 // the same text, and operands and a result of the same types. The rest stays.

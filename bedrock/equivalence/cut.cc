@@ -27,6 +27,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "bedrock/equivalence/crux_proofs.h"
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/equivalence/twins.h"
 #include "bedrock/status.h"
@@ -310,6 +311,9 @@ absl::StatusOr<std::vector<std::string>> Reached(
   }
   // A function of a `never` line has to be there, whatever comes to it.
   roots.insert(spec.never.begin(), spec.never.end());
+  // No name leads to these: what is in their place is found by its text.
+  std::vector<std::string> assembly = AssemblyOf(spec);
+  roots.insert(assembly.begin(), assembly.end());
   std::vector<std::string> order;
   size_t before = 0;
   while (before != roots.size()) {
@@ -485,6 +489,7 @@ absl::StatusOr<Cut> CutOf(std::string_view program, std::string_view spec,
     absl::StrAppend(&cut.program, TwinLines(TwinsIn(program)),
                     NamesMayBeLost(program) ? kLinkedByLlvmLink : "");
   }
+  absl::StrAppend(&cut.program, CruxProofLines(CruxProofsIn(program)));
   ASSIGN_OR_RETURN(cut.spec, CutSpec(lines, items, kept, claim.has_value()));
   return cut;
 }

@@ -21,9 +21,11 @@
 #include "absl/strings/strip.h"
 #include "absl/types/optional_ref.h"
 #include "bedrock/equivalence/check.h"
+#include "bedrock/equivalence/crux_proofs.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/spec.h"
+#include "bedrock/equivalence/stand_ins.h"
 #include "bedrock/status.h"
 
 namespace bedrock {
@@ -170,6 +172,14 @@ absl::Status AreStandInsCalled(const Spec &spec, const Module &program) {
   return absl::OkStatus();
 }
 
+absl::Status IsAssemblyThere(const Spec &spec, const Module &program) {
+  for (const std::string &name : AssemblyOf(spec)) {
+    if (program.functions.contains(name)) continue;
+    return InvalidArgumentErrorBuilder() << "no function " << name;
+  }
+  return absl::OkStatus();
+}
+
 // Whether what is trusted is what a proof comes to. Of a cut (cut.h), which
 // has checked that of all claims, this claim may come to some of it alone.
 absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
@@ -248,6 +258,25 @@ void AddStandIns(const Spec &spec, Report &report) {
   }
 }
 
+// The same of the C that is called in place of `assembly`, by its NAME.
+void AddAssembly(const absl::btree_set<std::string> &assembly,
+                 const CruxProofs &proofs, Report &report) {
+  for (const std::string &name : assembly) {
+    std::string what = absl::StrCat("assembly ", name);
+    absl::btree_set<std::string> rest = RestsOn(proofs, what);
+    report.pairs.insert(rest.begin(), rest.end());
+    if (!rest.contains(what)) {
+      report.assumptions.push_back(absl::StrCat(
+          kStandInOf, name, " is proven to do what its text does, over ",
+          absl::StrJoin(rest, ", ")));
+      continue;
+    }
+    report.assumptions.push_back(absl::StrCat(
+        kStandInOf, name, " does what the text of ", kAssemblyOf, name,
+        " does, and that is one step for other threads if it has `lock`"));
+  }
+}
+
 void AddAssumptions(const Spec &spec, Report &report) {
   for (const auto &[name, predicates] : spec.trusted) {
     if (spec.never.contains(name)) continue;
@@ -304,6 +333,10 @@ absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
   }
   // The types of both stay those of `program`.
   Module real = program;
+  RETURN_IF_ERROR(IsAssemblyThere(spec, real));
+  RETURN_IF_ERROR(UseStandIns(real));
+  // Both have the same C in its place, and the report has each.
+  absl::btree_set<std::string> assembly = std::exchange(real.stand_ins, {});
   for (auto &[name, function] : real.functions) {
     if (!function.blocks.empty()) MakeCopies(program, function);
   }
@@ -323,6 +356,7 @@ absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
   ASSIGN_OR_RETURN(Report report, Compare(real, proved, spec, solver, options));
   AddOwed(spec, real, options.only, report);
   AddAssumptions(spec, report);
+  AddAssembly(assembly, program.crux_proofs, report);
   return report;
 }
 

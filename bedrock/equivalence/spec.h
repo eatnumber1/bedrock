@@ -103,6 +103,9 @@ struct Spec {
   // Each has the function whose promise it is made of, if that is proven
   // (promises.h).
   absl::btree_map<std::string, std::string> stand_ins = {};
+  // Of a property: the texts in assembly in whose place a proof has C, by the
+  // NAME of stand_ins.h.
+  absl::btree_set<std::string> assembly = {};
   // Those that hold whenever the old version comes to a block, by function and
   // block.
   absl::btree_map<std::pair<std::string, std::string>, std::vector<std::string>>
@@ -144,8 +147,11 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
 
 // The predicates that `spec` has a line for, and the numbers of `ends`.
 std::vector<std::string> PredicatesOf(const Spec &spec);
-// What a proof begins with, by the names in both programs: the entries and the
-// predicates. None if `spec` names no entry, as each function is one then.
+// The functions that `assembly` names. No function has to call them.
+std::vector<std::string> AssemblyOf(const Spec &spec);
+// What a proof begins with, by the names in both programs: the entries, the
+// predicates, and AssemblyOf. None if `spec` names no entry, as each function
+// is one then.
 std::vector<std::string> RootsOf(const Spec &spec);
 // The functions whose bodies nothing asks for.
 std::vector<std::string> TrustedOf(const Spec &spec);
