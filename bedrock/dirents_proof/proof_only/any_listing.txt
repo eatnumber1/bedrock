@@ -1,8 +1,8 @@
 # Of any_listing.cc, for any number of records: ForEveryDirent visits each, in
 # order, with what is in it, until the end or the first malformed one, and ends.
 # ForEachDirent and ForEachDirentName leave out "." and "..", and no other.
-# A new `trusted` or `keeps_none` needs a `Grows` line (@bedrock//grows).
-# shrink-only: lines prefix=trusted prefix=keeps_none prefix=changes_ prefix=sets
+# A new `trusted`, `owed` or `keeps_none` needs a `Grows` line (@bedrock//grows).
+# shrink-only: lines prefix=trusted prefix=owed prefix=keeps_none prefix=changes_ prefix=sets
 true DotsAreAsRead
 true EachIsVisited
 true NoDotsAreVisited
@@ -23,32 +23,34 @@ holds "bedrock::ForEveryDirent<absl::Status bedrock::ForEachDirent<absl::Status 
 # A turn that visits nothing would be as right as none, but the walk would not
 # end. What is visited has no part in it, so one of the five walks says it.
 ends bedrock::ForEveryDirent<bedrock::ToEach>(...) BytesLeft while.cond
-# The text of an error is not followed: how it is made is trusted to change only
-# what it is given, and what it returns to be an error. That every error is of
+# The text of an error is not followed. That how it is made changes only what it
+# is given, and returns an error, is owed: a proof over the source of Abseil, of
+# libc++'s strings and of bedrock/status.cc discharges it. That every error is of
 # EIO, and dcfs's own, is proven.
-trusted absl::AlphaNum::AlphaNum(char const*)
+owed absl::AlphaNum::AlphaNum(char const*)
 changes_only absl::AlphaNum::AlphaNum(char const*) 0
-trusted absl::AlphaNum::AlphaNum(unsigned long)
+owed absl::AlphaNum::AlphaNum(unsigned long)
 changes_only absl::AlphaNum::AlphaNum(unsigned long) 0
-trusted absl::StrCat<>(...)
+owed absl::StrCat<>(...)
 changes_only absl::StrCat<>(...) 0
 keeps_none absl::StrCat<>(...)
 sets absl::StrCat<>(...)
-trusted "std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()"
+owed "std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()"
 changes_only "std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()" 0
 keeps_none "std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()"
-trusted bedrock::ProducedErrnoToStatus(...) IsAnError
+owed bedrock::ProducedErrnoToStatus(...) IsAnError
 changes_only bedrock::ProducedErrnoToStatus(...) 0
 keeps_none bedrock::ProducedErrnoToStatus(...)
 sets bedrock::ProducedErrnoToStatus(...)
 requires bedrock::ProducedErrnoToStatus(...) IsOfInputOrOutput
 # That is for what a system call failed with. An error of the walk is dcfs's own.
 never bedrock::ErrnoToStatus(...)
-trusted absl::Status::Unref(unsigned long)
+owed absl::Status::Unref(unsigned long)
 changes_only absl::Status::Unref(unsigned long)
 keeps_none absl::Status::Unref(unsigned long)
-# libc++ finds the NUL by libc's memchr.
-trusted WhereFirst IsFirst
+# libc++ finds the NUL by libc's memchr. What C says of it is owed: a proof over
+# glibc's, whose source can be read, discharges it.
+owed WhereFirst IsFirst
 changes_only WhereFirst
 keeps_none WhereFirst
 # Of the texts that dirents.h has: turn by turn.

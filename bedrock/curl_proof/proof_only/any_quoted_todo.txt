@@ -1,42 +1,43 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
-# The `owed` lines are discharged by a proof over the source of the allocator that
-# is linked, and `new_handler` by one over the text of the whole program.
-changes_only absl::FixedArray<char, 18446744073709551615ul, std::allocator<char>>::~FixedArray()
-changes_only absl::Status::Unref(unsigned long)
-changes_only absl::StatusBuilder::operator<<<char [27]>(char const (&) [27]) &
-changes_only absl::StatusBuilder::~StatusBuilder()
-changes_only absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
-changes_only absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>, 0>(std::basic_string<char, std::char_traits<char>, std::allocator<char>>&&)
-changes_only bedrock::InvalidArgumentErrorBuilder(std::source_location)
-changes_only std::basic_string<char, std::char_traits<char>, std::allocator<char>>::basic_string(char const*, unsigned long, std::allocator<char> const&)
-changes_only std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
-keeps_none absl::FixedArray<char, 18446744073709551615ul, std::allocator<char>>::~FixedArray()
-keeps_none absl::Status::Unref(unsigned long)
-keeps_none absl::StatusBuilder::operator<<<char [27]>(char const (&) [27]) &
-keeps_none absl::StatusBuilder::~StatusBuilder()
-keeps_none absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
-keeps_none absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>, 0>(std::basic_string<char, std::char_traits<char>, std::allocator<char>>&&)
-keeps_none bedrock::InvalidArgumentErrorBuilder(std::source_location)
-keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::basic_string(char const*, unsigned long, std::allocator<char> const&)
-keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
+# The `owed` lines are discharged by a proof over the source of each function: of
+# `new`, that is the allocator that is linked, and for its `new_handler` the text
+# of the whole program.
+owed absl::FixedArray<char, 18446744073709551615ul, std::allocator<char>>::~FixedArray()
+owed absl::Status::Unref(unsigned long)
+owed absl::StatusBuilder::operator<<<char [27]>(char const (&) [27]) &
+owed absl::StatusBuilder::~StatusBuilder()
+owed absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
+owed absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>, 0>(std::basic_string<char, std::char_traits<char>, std::allocator<char>>&&)
 owed allocsize operator new(unsigned long)
+owed bedrock::InvalidArgumentErrorBuilder(std::source_location)
+owed changes_only absl::FixedArray<char, 18446744073709551615ul, std::allocator<char>>::~FixedArray()
+owed changes_only absl::Status::Unref(unsigned long)
+owed changes_only absl::StatusBuilder::operator<<<char [27]>(char const (&) [27]) &
+owed changes_only absl::StatusBuilder::~StatusBuilder()
+owed changes_only absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
+owed changes_only absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>, 0>(std::basic_string<char, std::char_traits<char>, std::allocator<char>>&&)
+owed changes_only bedrock::InvalidArgumentErrorBuilder(std::source_location)
 owed changes_only operator new(unsigned long)
+owed changes_only std::basic_string<char, std::char_traits<char>, std::allocator<char>>::basic_string(char const*, unsigned long, std::allocator<char> const&)
+owed changes_only std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 owed frees_none operator new(unsigned long)
+owed keeps_none absl::FixedArray<char, 18446744073709551615ul, std::allocator<char>>::~FixedArray()
+owed keeps_none absl::Status::Unref(unsigned long)
+owed keeps_none absl::StatusBuilder::operator<<<char [27]>(char const (&) [27]) &
+owed keeps_none absl::StatusBuilder::~StatusBuilder()
+owed keeps_none absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
+owed keeps_none absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>, 0>(std::basic_string<char, std::char_traits<char>, std::allocator<char>>&&)
+owed keeps_none bedrock::InvalidArgumentErrorBuilder(std::source_location)
 owed keeps_none operator new(unsigned long)
+owed keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::basic_string(char const*, unsigned long, std::allocator<char> const&)
+owed keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 owed new_handler operator new(unsigned long)
 owed operator new(unsigned long)
+owed sets absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
+owed sets absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>, 0>(std::basic_string<char, std::char_traits<char>, std::allocator<char>>&&)
+owed std::basic_string<char, std::char_traits<char>, std::allocator<char>>::basic_string(char const*, unsigned long, std::allocator<char> const&)
+owed std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 rests_on bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)
-sets absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
-sets absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>, 0>(std::basic_string<char, std::char_traits<char>, std::allocator<char>>&&)
-trusted absl::FixedArray<char, 18446744073709551615ul, std::allocator<char>>::~FixedArray()
-trusted absl::Status::Unref(unsigned long)
-trusted absl::StatusBuilder::operator<<<char [27]>(char const (&) [27]) &
-trusted absl::StatusBuilder::~StatusBuilder()
-trusted absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
-trusted absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>, 0>(std::basic_string<char, std::char_traits<char>, std::allocator<char>>&&)
-trusted bedrock::InvalidArgumentErrorBuilder(std::source_location)
-trusted std::basic_string<char, std::char_traits<char>, std::allocator<char>>::basic_string(char const*, unsigned long, std::allocator<char> const&)
-trusted std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 unset_or_null absl::StatusBuilder::operator<<<char [27]>(char const (&) [27]) &&
 unset_or_null bedrock::CurlQuoted(std::basic_string_view<char, std::char_traits<char>>)

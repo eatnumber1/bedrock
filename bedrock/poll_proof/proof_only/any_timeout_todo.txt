@@ -1,10 +1,16 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
-keeps_none absl::Status::Unref(unsigned long)
-keeps_none absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
-keeps_none bedrock::RetCheckFailOp<absl::Duration, absl::Duration>(std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, absl::Duration const&, absl::Duration const&, std::source_location)
 memory absl::status_internal::StatusRep::code() const
 outside strlen
+owed absl::Status::Unref(unsigned long)
+owed absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
+owed absl::internal_statusor::Helper::Crash(absl::Status const&)
+owed bedrock::RetCheckFailOp<absl::Duration, absl::Duration>(std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, absl::Duration const&, absl::Duration const&, std::source_location)
+owed keeps_none absl::Status::Unref(unsigned long)
+owed keeps_none absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
+owed keeps_none bedrock::RetCheckFailOp<absl::Duration, absl::Duration>(std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, absl::Duration const&, absl::Duration const&, std::source_location)
+owed sets absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
+owed std::default_delete<absl::StatusBuilder::Rep>::operator()(absl::StatusBuilder::Rep*) const
 requires ALongOneKeepsIt IsDuration
 requires ANegativeOneKeepsIt IsDuration
 requires AShortOneKeepsIt IsDuration
@@ -12,10 +18,4 @@ requires AllowsOneError ErrorIsThere
 requires AllowsOneError IsDuration
 requires AllowsOneError IsStatus
 requires AllowsOneNumber IsDuration
-sets absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
-trusted absl::Status::Unref(unsigned long)
-trusted absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
-trusted absl::internal_statusor::Helper::Crash(absl::Status const&)
-trusted bedrock::RetCheckFailOp<absl::Duration, absl::Duration>(std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, absl::Duration const&, absl::Duration const&, std::source_location)
-trusted std::default_delete<absl::StatusBuilder::Rep>::operator()(absl::StatusBuilder::Rep*) const
 unset_or_null absl::Status::raw_code() const
