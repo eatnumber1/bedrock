@@ -450,7 +450,9 @@ class Runner {
   static absl::StatusOr<Named> NamedAt(const Machine &machine,
                                        const std::string &name,
                                        const Function &predicate);
-  TermRef HeldBy(const Machine &machine, const Named &named);
+  // What it is to a predicate that takes a `type`: if it is a variable, what
+  // that holds.
+  TermRef HeldBy(const Machine &machine, const Named &named, TypeRef type);
   // A memory that has the same at `address` as `memory`: one from before the
   // last calls, if they can't have changed what is there.
   TermRef BeforeCalls(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND,
