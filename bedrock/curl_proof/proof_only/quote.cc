@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What quote_size.txt and quote_frame.txt prove of QuoteForCurl: its promise
+// What quote_size.txt and quote_frame.txt prove of QuoteForCurl: its contract
 // (curl_quote.h), for a text and a buffer of any size. Here is only what its
 // loop keeps.
 #include <cstddef>
@@ -11,7 +11,7 @@
 // NOLINTNEXTLINE(bugprone-suspicious-include): its type is in no header.
 #include "bedrock/curl_quote.cc"
 #include "bedrock/curl_quote.h"
-#include "bedrock/proof/promised.h"
+#include "bedrock/proof/contracted.h"
 
 template struct bedrock::ClaimsOf<&bedrock::QuoteForCurl>;
 
@@ -24,7 +24,7 @@ bool LeavesThePlace(const bedrock::Quoted &quoted, const std::string_view &text,
                     const std::byte *absl_nonnull place, std::byte was);
 }
 
-// `place` and `was` are those of ChangesNoMore (bedrock/proof/promised.h).
+// `place` and `was` are those of ChangesNoMore (bedrock/proof/contracted.h).
 bool LeavesThePlace(const bedrock::Quoted &quoted, const std::string_view &text,
                     const std::span<char> &out,
                     const std::byte *absl_nonnull place, std::byte was) {
@@ -37,5 +37,5 @@ bool StaysInRoom(const bedrock::Quoted &quoted, const std::string_view &text,
   return *reinterpret_cast<const unsigned char *>(&quoted.full) <= 1 &&
          quoted.out.data() == out.data() && quoted.out.size() == out.size() &&
          quoted.size <= out.size() &&
-         bedrock::Promise<&bedrock::QuoteForCurl>::Requires(text, out);
+         bedrock::Contract<&bedrock::QuoteForCurl>::Requires(text, out);
 }

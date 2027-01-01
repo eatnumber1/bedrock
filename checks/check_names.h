@@ -18,6 +18,7 @@ inline constexpr std::string_view kCitedFiles = "cited_files";
 inline constexpr std::string_view kCodeAfterMain = "code_after_main";
 inline constexpr std::string_view kCommentNames = "comment_names";
 inline constexpr std::string_view kConfessionComments = "confession_comments";
+inline constexpr std::string_view kContractsProved = "contracts_proved";
 inline constexpr std::string_view kDebugLogging = "debug_logging";
 inline constexpr std::string_view kDuplicateTests = "duplicate_tests";
 inline constexpr std::string_view kEnvironmentVariables =
@@ -39,7 +40,6 @@ inline constexpr std::string_view kNoTestonlyFriends = "no_testonly_friends";
 inline constexpr std::string_view kNodeHashWithoutReason =
     "node_hash_without_reason";
 inline constexpr std::string_view kNodiscardOnStatus = "nodiscard_on_status";
-inline constexpr std::string_view kPromisesProved = "promises_proved";
 inline constexpr std::string_view kPythonFrozen = "python_frozen";
 inline constexpr std::string_view kRefusalClause = "refusal_clause";
 inline constexpr std::string_view kRepoLineCitations = "repo_line_citations";
@@ -81,6 +81,7 @@ inline std::vector<std::string_view> CheckNames() {
           kCodeAfterMain,
           kCommentNames,
           kConfessionComments,
+          kContractsProved,
           kDebugLogging,
           kDuplicateTests,
           kEnvironmentVariables,
@@ -99,7 +100,6 @@ inline std::vector<std::string_view> CheckNames() {
           kNoTestonlyFriends,
           kNodeHashWithoutReason,
           kNodiscardOnStatus,
-          kPromisesProved,
           kPythonFrozen,
           kRefusalClause,
           kRepoLineCitations,

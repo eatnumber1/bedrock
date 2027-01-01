@@ -16,10 +16,10 @@
 #include "checks/comment_checks.h"
 #include "checks/comment_text.h"
 #include "checks/confession_comments.h"
+#include "checks/contract_checks.h"
 #include "checks/exceptions.h"
 #include "checks/language_checks.h"
 #include "checks/list_checks.h"
-#include "checks/promise_checks.h"
 #include "checks/repository_rule_checks.h"
 #include "checks/source_tree.h"
 #include "checks/test_case_checks.h"
@@ -163,6 +163,9 @@ std::vector<SourceCheck> Checks() {
       SourceCheck{.name = kConfessionComments,
                   .run = ConfessionComments,
                   .reads = IsCode},
+      SourceCheck{.name = kContractsProved,
+                  .run = ContractsProved,
+                  .reads = IsBuildOrBzl},
       SourceCheck{
           .name = kDebugLogging, .run = DebugLogging, .reads = IsReadByChecks},
       SourceCheck{
@@ -196,9 +199,6 @@ std::vector<SourceCheck> Checks() {
       SourceCheck{.name = kNodiscardOnStatus,
                   .run = NodiscardOnStatus,
                   .reads = IsReadByChecks},
-      SourceCheck{.name = kPromisesProved,
-                  .run = PromisesProved,
-                  .reads = IsBuildOrBzl},
       SourceCheck{
           .name = kPythonFrozen, .run = PythonFrozen, .reads = MayAddPython},
       SourceCheck{.name = kRepositoryRulesReproducible,

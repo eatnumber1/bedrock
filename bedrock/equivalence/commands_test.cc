@@ -491,8 +491,8 @@ TEST_F(CommandsTest, ATextIsWrittenOfWhatCanBeRead) {
 }
 
 // A function and its stand-in, with what each of the two kinds of programs of
-// promises.h has beside them.
-constexpr std::string_view kPromised =
+// contracts.h has beside them.
+constexpr std::string_view kContracted =
     "define i32 @h(i32 %a) {\nentry:\n  ret i32 7\n}\n"
     "define i32 @s(i32 %a) {\nentry:\n  ret i32 %a\n}\n";
 constexpr std::string_view kItsClaims =
@@ -506,22 +506,22 @@ constexpr std::string_view kItsCaller =
 
 TEST_F(CommandsTest, AStandInIsUsedOnlyWithItsProofs) {
   ASSERT_THAT(
-      WriteStringToFile(In("claims"), absl::StrCat(kItsClaims, kPromised)),
+      WriteStringToFile(In("claims"), absl::StrCat(kItsClaims, kContracted)),
       IsOk());
   ASSERT_THAT(
-      WriteStringToFile(In("caller"), absl::StrCat(kItsCaller, kPromised)),
+      WriteStringToFile(In("caller"), absl::StrCat(kItsCaller, kContracted)),
       IsOk());
   ASSERT_THAT(WriteStringToFile(In("its_spec"), "true g"), IsOk());
   auto run = [](std::string_view command, std::vector<std::string> names) {
     for (std::string &name : names) name = In(name);
     names.insert(names.begin(), std::string(command));
-    return Execute(PROMISES_PATH, names);
+    return Execute(CONTRACTS_PATH, names);
   };
   ASSERT_OK_AND_ASSIGN(Outcome done, run("claims", {"claims", "named"}));
   EXPECT_EQ(done.code, 0) << done.output;
   std::vector<std::string> proofs = {"named"};
   for (std::string_view claim :
-       {"KeepsItsPromise", "ChangesNoMore", "SetsWhatItChanges"}) {
+       {"KeepsItsContract", "ChangesNoMore", "SetsWhatItChanges"}) {
     std::string spec = absl::StrCat(claim, "_spec");
     std::string report = absl::StrCat(claim, "_report");
     ASSERT_THAT(WriteStringToFile(In(spec), absl::StrCat("true ", claim)),
@@ -556,12 +556,12 @@ TEST_F(CommandsTest, AStandInIsUsedOnlyWithItsProofs) {
       std::vector<std::string> wrong = names;
       wrong[i] = "no_directory/missing";
       ASSERT_OK_AND_ASSIGN(done, run(command, wrong));
-      EXPECT_THAT(done, Fails("promises: "));
+      EXPECT_THAT(done, Fails("contracts: "));
     }
     std::vector<std::string> wrong = names;
     wrong[0] = "wrong";
     ASSERT_OK_AND_ASSIGN(done, run(command, wrong));
-    EXPECT_THAT(done, Fails("promises: INVALID_ARGUMENT"));
+    EXPECT_THAT(done, Fails("contracts: INVALID_ARGUMENT"));
     wrong = names;
     wrong.pop_back();
     ASSERT_OK_AND_ASSIGN(done, run(command, wrong));
@@ -570,25 +570,26 @@ TEST_F(CommandsTest, AStandInIsUsedOnlyWithItsProofs) {
     ASSERT_OK_AND_ASSIGN(done, run(command, {"caller"}));
     EXPECT_THAT(done, Fails("usage: "));
   }
-  ASSERT_OK_AND_ASSIGN(done, Execute(PROMISES_PATH, {}));
+  ASSERT_OK_AND_ASSIGN(done, Execute(CONTRACTS_PATH, {}));
   EXPECT_THAT(done, Fails("usage: "));
 }
 
-// Else a caller would rest on a promise that nothing proves. The rules give the
-// commands what an author wrote, for a property and for a claim of a promise.
+// Else a caller would rest on a contract that nothing proves. The rules give
+// the commands what an author wrote, for a property and for a claim of a
+// contract.
 TEST_F(CommandsTest, AnAuthorCannotSayThatAStandInIsProven) {
   constexpr std::string_view kOfAClaim =
-      "define i1 @KeepsItsPromise() {\nentry:\n  %r = call i32 @s(i32 1)\n"
+      "define i1 @KeepsItsContract() {\nentry:\n  %r = call i32 @s(i32 1)\n"
       "  ret i1 true\n}\n"
       "define i32 @s(i32 %a) {\nentry:\n  ret i32 %a\n}\n";
   ASSERT_THAT(WriteStringToFile(In("program"), kOfAClaim), IsOk());
   ASSERT_THAT(
-      WriteStringToFile(In("says"), "true KeepsItsPromise\nstand_in s of h\n"),
+      WriteStringToFile(In("says"), "true KeepsItsContract\nstand_in s of h\n"),
       IsOk());
   std::vector<std::string> cut = {In("program"), In("says"), In("cut"),
                                   In("cut_spec")};
   std::vector<std::string> cut_of_claim = cut;
-  cut_of_claim.emplace_back("KeepsItsPromise");
+  cut_of_claim.emplace_back("KeepsItsContract");
   std::vector<std::string> proof = {Z3_PATH, In("program"), In("says"),
                                     In("out")};
   std::vector<std::string> mutants = {Z3_PATH, In("program"), In("says"),
@@ -601,12 +602,12 @@ TEST_F(CommandsTest, AnAuthorCannotSayThatAStandInIsProven) {
     ASSERT_OK_AND_ASSIGN(Outcome done, Execute(command, arguments));
     EXPECT_THAT(done, Fails("`stand_in s of h`"));
   }
-  // As the rules run them for what promises_main wrote.
-  cut_of_claim.insert(cut_of_claim.begin(), "--over_promises");
+  // As the rules run them for what contracts_main wrote.
+  cut_of_claim.insert(cut_of_claim.begin(), "--over_contracts");
   ASSERT_OK_AND_ASSIGN(Outcome done, Execute(CUT_PATH, cut_of_claim));
   EXPECT_EQ(done.code, 0) << done.output;
   proof = Paths({"cut", "cut_spec", "out"});
-  proof.insert(proof.begin(), {"--cut", "--over_promises"});
+  proof.insert(proof.begin(), {"--cut", "--over_contracts"});
   ASSERT_OK_AND_ASSIGN(done, Execute(COMPARE_PATH, proof));
   EXPECT_EQ(done.code, 0) << done.output;
   EXPECT_THAT(ReadFileToString(In("out")),
