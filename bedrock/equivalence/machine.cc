@@ -2388,6 +2388,36 @@ uint64_t Runner::AlignmentAt(const Instruction &instruction) {
   return IsScalar(type) ? SizeOf(type) : AlignmentOf(type);
 }
 
+absl::Status Runner::IsInItsRange(Machine &machine, Path &path, TermRef value,
+                                  std::pair<uint64_t, uint64_t> range) {
+  constexpr std::string_view kWhat = "a number of a range";
+  TermRef least = terms_.Constant(value->width, range.first);
+  TermRef end = terms_.Constant(value->width, range.second);
+  auto is_in = [&](TermRef number) {
+    return terms_.Not(
+        terms_.Either(terms_.Less(Op::kUnsignedLess, number, least),
+                      terms_.Not(terms_.Less(Op::kUnsignedLess, number, end))));
+  };
+  if (IsProved(machine) && value->op == Op::kLoad) {
+    ASSIGN_OR_RETURN(bool is_known, oracle_.Proves(path, is_in(value)));
+    if (is_known) return absl::OkStatus();
+    // Whoever stored the number that was there before the program's own stores
+    // keeps to its type. Theirs may still be what is read.
+    TermRef memory = value->arguments[0];
+    while (!memory->arguments.empty()) memory = memory->arguments[0];
+    TermRef given =
+        is_in(terms_.Load(memory, value->arguments[1], value->width));
+    // What is never in the range is not given: everything would follow from it.
+    ASSIGN_OR_RETURN(bool is_never, oracle_.Proves(path, terms_.Not(given)));
+    if (!is_never) {
+      oracle_.TakesForGranted(machine, kWhat);
+      Assume(path, given, true);
+    }
+  }
+  return Defined(machine, path, std::string(kWhat), {value, least, end},
+                 is_in(value));
+}
+
 absl::StatusOr<TermRef> Runner::Loaded(Machine &machine, Path &path,
                                        const Instruction &instruction) {
   TermRef address = Evaluate(machine, instruction.operands[0]);
@@ -2400,13 +2430,7 @@ absl::StatusOr<TermRef> Runner::Loaded(Machine &machine, Path &path,
     value = terms_.Apply(value->width, "volatile", {Known(machine.uses)});
   }
   if (instruction.range.has_value()) {
-    TermRef least = terms_.Constant(value->width, instruction.range->first);
-    TermRef end = terms_.Constant(value->width, instruction.range->second);
-    RETURN_IF_ERROR(
-        Defined(machine, path, "a number of a range", {value, least, end},
-                terms_.Not(terms_.Either(
-                    terms_.Less(Op::kUnsignedLess, value, least),
-                    terms_.Not(terms_.Less(Op::kUnsignedLess, value, end))))));
+    RETURN_IF_ERROR(IsInItsRange(machine, path, value, *instruction.range));
   }
   TermRef zero = terms_.Constant(value->width, 0);
   if (instruction.is_nonnull) {
