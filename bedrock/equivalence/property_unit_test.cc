@@ -2721,6 +2721,63 @@ INSTANTIATE_TEST_SUITE_P(
                     "%more = call i1 @outside()\n  store i64 9, ptr %p",
                     "the results differ"}));
 
+// What is known of the address that a function returns to.
+struct Returns {
+  std::string_view name;
+  std::string_view body;
+  std::string_view failure = {};
+};
+
+class ReturnsTest : public testing::TestWithParam<Returns> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ReturnsTest, TheAddressIsOfTheCallAndOfNoVariable) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("declare ptr @llvm.returnaddress(i32)\n"
+                             "declare void @takes(ptr)\n"
+                             "define ptr @g() {\nentry:\n"
+                             "  %a = call ptr @llvm.returnaddress(i32 0)\n"
+                             "  ret ptr %a\n}\n"
+                             "define i1 @f() {\nentry:\n  ",
+                             GetParam().body, "\n  ret i1 %r\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty())
+      << GetParam().name << ": " << FailuresOf(report);
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, ReturnsTest,
+    testing::Values(
+        Returns{"ReadTwice",
+                "%a = call ptr @llvm.returnaddress(i32 0)\n"
+                "  %b = call ptr @llvm.returnaddress(i32 0)\n"
+                "  %r = icmp eq ptr %a, %b"},
+        Returns{"OfTwoCalls",
+                "%a = call ptr @g()\n  %b = call ptr @g()\n"
+                "  %r = icmp eq ptr %a, %b",
+                "the results differ"},
+        Returns{"OfTwoFunctions",
+                "%a = call ptr @g()\n"
+                "  %b = call ptr @llvm.returnaddress(i32 0)\n"
+                "  %r = icmp eq ptr %a, %b",
+                "the results differ"},
+        Returns{"NotZero", "%a = call ptr @g()\n  %r = icmp ne ptr %a, null",
+                "the results differ"},
+        Returns{"GivenToACall",
+                "%x = alloca i32\n  store i32 1, ptr %x\n"
+                "  call void @takes(ptr null)\n"
+                "  %a = call ptr @g()\n  call void @takes(ptr %a)\n"
+                "  %b = load i32, ptr %x\n  %r = icmp eq i32 %b, 1"},
+        // LLVM gives any number for one that is further out.
+        Returns{"OfTheCaller",
+                "%a = call ptr @llvm.returnaddress(i32 1)\n"
+                "  %r = icmp eq ptr %a, %a",
+                "a call of llvm.returnaddress"}));
+
 // What a function requires that is only declared, so that its parameters have
 // no names.
 struct Required {
