@@ -53,8 +53,8 @@ are UTC on 2026-12-29.
 | R9 | It proves for every size, by induction and loop invariants, not only up to a bound | Added. crux's bounds are the limit we work around most |
 | R10 | It proves threads that share memory, for the real C++ and not only a model of it | Added. ringwork's pool and queues need it |
 | R11 | It proves that the C++ follows the protocol model (R4), so the two can't drift apart | Added. Today only trace tests connect them |
-| R30 | It proves code built for other targets than x86-64, such as 32-bit mips | Added 2027-01-01, not yet confirmed by russ. fusewire claims that a request ends at most once, in a kernel with 32-bit numbers |
-| R31 | It proves that no value passes from one request to another but by a field on a list | Added 2027-01-01, not yet confirmed by russ. dcfs's requests share the daemon's objects |
+| R30 | It proves code built for other targets than x86-64, such as 32-bit mips | russ, 2027-01-01: "yes but low-priority", and "as a general-purpose library fusewire should cover it eventually". fusewire claims that a request ends at most once, in a kernel with 32-bit numbers |
+| R31 | It proves that no value passes from one request to another but by a field on a list | russ, 2027-01-01: "yes. central requirement". dcfs's requests share the daemon's objects |
 
 ### How properties are written and shared
 
