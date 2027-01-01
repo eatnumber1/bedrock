@@ -159,7 +159,8 @@ absl::Status RealCpu::Compare(std::span<const Region> regions,
                                        .zero = true,
                                        .sign = true,
                                        .overflow = true});
-  if (cpu.flags.known && flags != Word(cpu.flags)) {
+  if (!cpu.flags.known) flags &= Word({.carry = cpu.flags.carry_known});
+  if ((cpu.flags.known || cpu.flags.carry_known) && flags != Word(cpu.flags)) {
     return InternalErrorBuilder()
            << "the flags are " << flags << ", not " << Word(cpu.flags);
   }

@@ -7,6 +7,7 @@
 #include <signal.h>
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -23,6 +24,7 @@ namespace {
 // The bits of an operand of 8 bytes, and of a byte.
 constexpr uint32_t kWordBits = 2 * kHalfBits;
 constexpr uint32_t kByteBits = kWordBits / kWordBytes;
+constexpr int kWordBitsLog2 = std::countr_zero(kWordBits);
 constexpr size_t kHalfBytes = kHalfBits / kByteBits;
 
 // Parts of a byte.
@@ -46,6 +48,9 @@ constexpr uint8_t kRexW = 0b1000;  // operands of 8 bytes
 constexpr uint8_t kRexR = 0b0100;  // for the middle field of ModRM
 constexpr uint8_t kRexX = 0b0010;
 constexpr uint8_t kRexB = 0b0001;
+// Without one, the number of the first register of a byte that is the second
+// byte of another.
+constexpr uint8_t kSecondBytes = 4;
 // What a bit of REX adds to the number of a register.
 constexpr uint8_t kNewRegisters = 8;
 
@@ -89,15 +94,17 @@ constexpr uint8_t kToOperand = 0b001;
 constexpr uint8_t kToRegister = 0b011;   // the operand is read
 constexpr uint8_t kNumberToRax = 0b101;  // the other is a number
 
-// The second byte after kTwoBytes. Of the last two, the first of 16, whose low
-// four bits are a condition.
+// The second byte after kTwoBytes. Of the last three, the first of 16, whose
+// low four bits are a condition.
 constexpr uint8_t kSyscall = 0x05;     // SYSCALL
 constexpr uint8_t kLongNop = 0x1f;     // NOP with a ModRM
 constexpr uint8_t kControl = 0xae;     // LDMXCSR and STMXCSR
 constexpr uint8_t kEndbr = 0x1e;       // ENDBR64
 constexpr uint8_t kEndbr64 = 0xfa;     // the third byte
+constexpr uint8_t kBitTest = 0xa3;     // BT of a bit in a register
 constexpr uint8_t kMoveIf = 0x40;      // CMOVcc
 constexpr uint8_t kLongJumpIf = 0x80;  // Jcc
+constexpr uint8_t kSetIf = 0x90;       // SETcc
 
 // The bits 3 to 5 of an opcode, or the middle field of ModRM.
 enum class Operation : uint8_t {
@@ -447,9 +454,12 @@ class Instruction {
   // `opcode`.
   bool Holds(uint8_t opcode) {
     const Flags &flags = cpu_.flags;
-    if (!flags.known) Fail(Outcome::kUnknownFlags);
+    auto condition = static_cast<Condition>(opcode >> 1 & kThreeBits);
+    bool known =
+        flags.known || (condition == Condition::kBelow && flags.carry_known);
+    if (!known) Fail(Outcome::kUnknownFlags);
     bool holds = false;
-    switch (static_cast<Condition>(opcode >> 1 & kThreeBits)) {
+    switch (condition) {
       case Condition::kOverflow:
         holds = flags.overflow;
         break;
@@ -798,6 +808,35 @@ class Instruction {
     Reg() = Holds(opcode) ? value : Low(Reg(), prefixes_.width());
   }
 
+  // To the low byte of a register, which keeps the others.
+  void SetIf(uint8_t opcode) {
+    ReadModRm();
+    // Without a REX prefix, some numbers are the second byte of a register.
+    if (operand_.in_memory ||
+        (prefixes_.rex == 0 && operand_.place >= kSecondBytes)) {
+      Unknown();
+      return;
+    }
+    uint64_t &reg = cpu_.registers.at(operand_.place);
+    reg = reg >> kByteBits << kByteBits | uint64_t{Holds(opcode)};
+  }
+
+  // A bit of memory is counted from the operand on, also over its end and, as
+  // the number has a sign, before it.
+  void BitTest() {
+    ReadModRm();
+    if (prefixes_.width() != Width::kWord) Unknown();
+    uint64_t bit = Reg();
+    if (operand_.in_memory) {
+      // Down to the word that has it, also of a number below 0.
+      int64_t words = static_cast<int64_t>(bit) >> kWordBitsLog2;
+      operand_.place += static_cast<uint64_t>(words) * kWordBytes;
+    }
+    uint64_t word = Get(Width::kWord);
+    cpu_.flags = {.carry_known = true,
+                  .carry = (word >> (bit % kWordBits) & 1) != 0};
+  }
+
   void TwoBytes(uint8_t opcode) {
     if (prefixes_.repeat && opcode == kEndbr && reader_.Byte() == kEndbr64) {
       return;
@@ -806,15 +845,32 @@ class Instruction {
       ReadModRm();
       return;
     }
-    bool here = !prefixes_.repeat && !prefixes_.operand_size;
-    if (here && opcode == kSyscall) {
+    if (prefixes_.repeat || prefixes_.operand_size) {
+      Unknown();
+      return;
+    }
+    switch (opcode & ~kFourBits) {
+      case kMoveIf:
+        MoveIf(opcode);
+        return;
+      case kLongJumpIf:
+        JumpByIf(reader_.Signed32(), opcode);
+        return;
+      case kSetIf:
+        SetIf(opcode);
+        return;
+      default:
+        OtherOfTwoBytes(opcode);
+    }
+  }
+
+  void OtherOfTwoBytes(uint8_t opcode) {
+    if (opcode == kSyscall) {
       Syscall();
-    } else if (here && opcode == kControl) {
+    } else if (opcode == kControl) {
       Control();
-    } else if (here && (opcode & ~kFourBits) == kMoveIf) {
-      MoveIf(opcode);
-    } else if (here && (opcode & ~kFourBits) == kLongJumpIf) {
-      JumpByIf(reader_.Signed32(), opcode);
+    } else if (opcode == kBitTest) {
+      BitTest();
     } else {
       Unknown();
     }
