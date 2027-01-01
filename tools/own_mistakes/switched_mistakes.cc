@@ -466,6 +466,7 @@ inline bool IsPlanted_(int number) { return PlantedInProof_(number) != 0; }
 #else
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -527,6 +528,7 @@ inline long KernelPlanted_() {
   return line == nullptr ? 0 : atol(line + 11);
 }
 inline long at_start_planted_ = 0;
+inline rlimit data_before_planted_ = {};
 inline void WorkedPlanted_(int) {
   int error = errno;
   timespec worked = {};
@@ -571,8 +573,21 @@ inline int StartPlanted_() {
   std::ifstream line("/proc/cmdline");
   std::string words{std::istreambuf_iterator<char>(line), {}};
   if (words.find(" TEST_RUN_NUMBER=") == std::string::npos) {
-    rlimit data = {rlim_t{1} << 28, rlim_t{1} << 28};
+    getrlimit(RLIMIT_DATA, &data_before_planted_);
+    rlimit data = {rlim_t{1} << 28, data_before_planted_.rlim_max};
     setrlimit(RLIMIT_DATA, &data);
+    // The programs that it starts get back what they had: they may be large
+    // ones of others, such as qemu. One with mistakes limits itself.
+    pthread_atfork(nullptr, nullptr,
+                   [] { setrlimit(RLIMIT_DATA, &data_before_planted_); });
+    // The stack of a thread counts towards it, and with 8 MiB each a test
+    // would have some 30 threads and wait for those that it cannot have.
+    // chosen: 1 MiB, which leaves room for some 250.
+    pthread_attr_t small;
+    pthread_attr_init(&small);
+    pthread_attr_setstacksize(&small, size_t{1} << 20);
+    pthread_setattr_default_np(&small);
+    pthread_attr_destroy(&small);
   }
   return planted;
 }
