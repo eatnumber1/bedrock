@@ -21,7 +21,9 @@ common:remote --remote_download_regex=.*/(testlogs|_coverage)/.*
 common:remote --remote_download_regex=.*/bin/(agents|rules_index)\\.md$
 common:remote --remote_cache_compression
 common:remote --remote_executor=grpcs://remote.buildbuddy.io
-common:remote --remote_default_exec_properties=container-image=docker://gcr.io/flame-public/rbe-ubuntu24-04:latest
+# For the tests of what BuildBuddy does (tools/build_settings/on_buildbuddy.bzl).
+build:remote --@bedrock//tools/build_settings:on_buildbuddy=true
+build:local --@bedrock//tools/build_settings:on_buildbuddy=false
 common:remote --jobs=64
 # Else only as many actions as the machine has CPUs may upload at once, and each
 # waits for BuildBuddy's answers: 1,500 small actions took 76 s on 4 CPUs, and
