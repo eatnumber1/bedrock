@@ -1,7 +1,7 @@
 ---
 id: rule-backing-syscalls-only-in-backing
 kind: local
-mechanized: none
+mechanized: style_matcher:change_without_mutation
 audience: [author, style-review, correctness, protocol]
 strength: rule
 section: 1.8
@@ -15,7 +15,8 @@ index_text: Conventions derived from the tree, not ratified rules: these texts h
 
 Only `dcfs/backing.cc`, the lower layers of `dcfs/backing.cc` and the startup
 in `main.cc` may make a backing syscall. `dcfs/backing_syscalls_users.txt`
-must list each target that makes a backing syscall.
+must list each target that makes a backing syscall. A function that changes an
+object on the backing filesystem must take the `Mutation` of the object.
 
 <!-- background -->
 
@@ -65,3 +66,11 @@ read is a listed site) and `fsck` are on it too; `absolute_paths` is not
 Only the three wrapper files call libc
 directly. The cache (`dcfs/metadata_cache.h`) is pure SQLite: it never
 sees a descriptor.
+
+**A function that changes an object takes its `Mutation`.** While a change
+runs, other requests may read the object, and the cache may be asked about it.
+The `Mutation` keeps the cache from answering, and from recording what was read
+before. So the function that makes the syscall takes a `const Mutation &`, which
+the function that began it passes down. The matcher `change_without_mutation`
+refuses one that takes none. It doesn't see of which object the `Mutation` is:
+the proof of the function checks that.
