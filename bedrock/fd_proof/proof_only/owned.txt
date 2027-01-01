@@ -1,0 +1,44 @@
+# Of owned.cc: a FileDescriptor closes what it owns, once.
+# shrink-only: lines prefix=trusted prefix=keeps_none
+true TheDestructorCloses
+true CloseCloses
+true AMoveHasOneOwner
+true AMoveAssignmentClosesWhatWasThere
+true AMoveToItselfDoesNothing
+true ReleaseLeavesItToTheCaller
+true LeakLeavesItOpen
+true ABorrowedOneIsNotClosed
+right close must none i32 -1
+trusted epoll_create1
+makes close epoll_create1
+# Linux has given the number back by then, also where it returns an error
+# (close(2), "Dealing with error returns from close()").
+trusted close
+uses close close 0
+trusted use
+needs close use 0 or_none
+trusted is_left_open
+uses close is_left_open 0 or_none
+# The text of a close that failed, and its log: none of it knows a descriptor.
+trusted __errno_location
+takes_none __errno_location close
+trusted absl::AlphaNum::AlphaNum(int)
+takes_none absl::AlphaNum::AlphaNum(int) close
+trusted "absl::AlphaNum::AlphaNum(char const*)"
+takes_none "absl::AlphaNum::AlphaNum(char const*)" close
+trusted "absl::StrCat(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)"
+takes_none "absl::StrCat(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)" close
+trusted bedrock::ErrnoToStatus(...)
+takes_none bedrock::ErrnoToStatus(...) close
+trusted "std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()"
+takes_none "std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()" close
+trusted absl::Status::Unref(unsigned long)
+takes_none absl::Status::Unref(unsigned long) close
+trusted "absl::log_internal::LogMessage::LogMessage(char const*, int, absl::log_internal::LogMessage::ErrorTag)"
+takes_none "absl::log_internal::LogMessage::LogMessage(char const*, int, absl::log_internal::LogMessage::ErrorTag)" close
+trusted "absl::log_internal::LogMessage::operator<<<absl::Status>(absl::Status const&)" ReturnsItsLog
+takes_none "absl::log_internal::LogMessage::operator<<<absl::Status>(absl::Status const&)" close
+trusted "absl::log_internal::Voidify::operator&&<absl::log_internal::LogMessage&>(absl::log_internal::LogMessage&) const &&"
+takes_none "absl::log_internal::Voidify::operator&&<absl::log_internal::LogMessage&>(absl::log_internal::LogMessage&) const &&" close
+trusted absl::log_internal::LogMessage::~LogMessage()
+takes_none absl::log_internal::LogMessage::~LogMessage() close
