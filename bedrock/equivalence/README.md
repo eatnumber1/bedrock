@@ -151,8 +151,9 @@ holds largest so_far for.cond
   predicate says that `place` has it ([object.h](object.h)), which `holds` has
   to say for what is used after a loop. Where a right may be had, a call that is
   not followed into and has no line for `R` is a failure. Its line may be
-  `takes_none`, which is `assumed`, as the others are. That each right is used
-  at all is not asked.
+  `takes_none`, which is `assumed`, as the others are. With `right R must` each
+  one has to be used before the claim returns, so that a lost block is a failure
+  too. What `holds` says at a loop has to ask for each that is had there.
 - What is undefined is a failure: an overflow, a division by zero, a use past
   the end of a variable or after it has ended, a way, an address or a result
   that depends on what nothing set, and so on.
@@ -573,7 +574,7 @@ Other names in a comparison are looked up in the old program first.
 | `changes_only F P ...` | Only of a `trusted F` or an `owed F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0. What a variable only holds the address of is not in it |
 | `changes_nothing F` | Only of a `trusted F` or an `owed F`: no byte of the memory is another one after it. Not so of what lowers a count that others can see, or writes to what it holds by an address. What it frees is not there any more, so it may change that |
 | `sets F` | Only of a `trusted F` or an `owed F`: it leaves no byte unset of the variables that it may change, also where it fails. Without the line, each byte that was unset before the call is so after it, and to read it is refused. Write it only where a proof fails without it |
-| `right R` | Only for a `property_test`: there is a kind of right `R` that exists once |
+| `right R [must]` | Only for a `property_test`: there is a kind of right `R` that exists once. With `must`, none may be left when a claim returns |
 | `makes R F [P]` | Only of a `trusted F` or an `owed F`: what it returns has a new `R`, or its parameter `P` has one, if that is not null |
 | `uses R F P ... [or_null]` | Only of a `trusted F` or an `owed F`: its parameters `P` have an `R` at each call, which is checked, and not after it. It takes no other. With `or_null` they may be null |
 | `takes_none F R` | Only of a `trusted F` or an `owed F`: it leaves each `R` as it is |
