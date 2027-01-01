@@ -20,8 +20,12 @@ cc_library(
     srcs = [
         "shared_state.cc",
         "shared_state_types.cc",
+        "shared_state_uses.cc",
     ],
-    hdrs = ["shared_state_types.h"],
+    hdrs = [
+        "shared_state_types.h",
+        "shared_state_uses.h",
+    ],
     copts = PLUGIN_COPTS,
     deps = ["@llvm_release//:plugin_api"],
     alwayslink = True,
