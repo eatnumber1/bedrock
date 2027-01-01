@@ -349,6 +349,30 @@ cc_test(
     ],
 )
 
+# LIBRARY_functions.txt of each library of //bedrock.
+filegroup(
+    name = "bedrock_functions",
+    testonly = True,
+    srcs = ["//bedrock:style_findings"],
+    output_group = "functions",
+)
+
+cc_test(
+    name = "library_lists_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["library_lists_test.cc"],
+    args = ["--functions=bedrock/poll_timeout_functions.txt"],
+    data = [":bedrock_functions"],
+    deps = [
+        "//bedrock:whole_file",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "query_files_test",
     size = "small",

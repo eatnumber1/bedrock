@@ -2,9 +2,10 @@
 
 A plugin that the lint's clang-tidy loads (`//tools:style_checks.bzl`), so each
 project that runs the lint runs these. `bedrock-macro-definition` and
-`bedrock-constant-comment` are described in [checks.cc](checks.cc). The others
-close gaps of clang's thread safety analysis, and are for programs whose
-requests overlap.
+`bedrock-constant-comment` are described in [checks.cc](checks.cc).
+`bedrock-definitions` finds nothing wrong: it writes the [functions of a
+library](/tools/style/library_functions.md). The others close gaps of clang's
+thread safety analysis, and are for programs whose requests overlap.
 
 ## bedrock-ends-at-pause
 
