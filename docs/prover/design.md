@@ -35,7 +35,8 @@ one (part of R6). A remote NFS server will always stay an assumption.
 There are 24 requirements: 18 that russ stated on 2026-12-28 and 29, and 6
 (marked "added") that follow from them or from our own proofs. russ agreed to
 those at 02:47: "Yes I agree with the additional requirements". R25 to R28 came
-later that day. Quotes are russ's words, times are UTC on 2026-12-29.
+later that day, and R30 and R31 on 2027-01-01. Quotes are russ's words, times
+are UTC on 2026-12-29.
 
 ### What it proves
 
@@ -52,6 +53,8 @@ later that day. Quotes are russ's words, times are UTC on 2026-12-29.
 | R9 | It proves for every size, by induction and loop invariants, not only up to a bound | Added. crux's bounds are the limit we work around most |
 | R10 | It proves threads that share memory, for the real C++ and not only a model of it | Added. ringwork's pool and queues need it |
 | R11 | It proves that the C++ follows the protocol model (R4), so the two can't drift apart | Added. Today only trace tests connect them |
+| R30 | It proves code built for other targets than x86-64, such as 32-bit mips | Added 2027-01-01, not yet confirmed by russ. fusewire claims that a request ends at most once, in a kernel with 32-bit numbers |
+| R31 | It proves that no value passes from one request to another but by a field on a list | Added 2027-01-01, not yet confirmed by russ. dcfs's requests share the daemon's objects |
 
 ### How properties are written and shared
 
@@ -484,6 +487,8 @@ Behind it, today's engines keep working until ours can replace them.
 4. **Our own engine on LLVM IR** (tried, see below), with invariants for any
    size and proofs that Lean checks. Threads are part of its design from the
    start.
+   [What it must be able to do](#what-the-engine-must-be-able-to-do) has an
+   order of its own.
 5. **The big claims:** the lifter, liveness of the real code, dcfs against the
    native file system, and the bridge to the seed. How a file system must
    behave is stated once, in C++, in fsgauntlet: for example, after a rename the
@@ -503,6 +508,42 @@ out differently. Step 4 is the uncertain one. xv6iris needed 1.6 million lines
 of proof for 6,657 lines of C, so we can't prove everything at that depth by the
 same method. So step 4 began with [a trial](#what-the-trial-of-our-own-engine-shows)
 on a small version of the engine.
+
+### What the engine must be able to do
+
+The claims that projects wait for need seven abilities of step 4's engine,
+`bedrock/equivalence`, which is the one prover for all of them (R12, R22). The
+states are of 2027-01-01, from reading the engine: nothing of the kernel or of
+the whole daemon has been tried.
+
+| | Ability | Requirement | State |
+| --- | --- | --- | --- |
+| A | The IR of a whole program, also of the kernel's C | R1, R17, U3 | A library of Bazel with all that it depends on. Inline assembly is a call outside. Kernel code not tried |
+| B | An invariant of shared memory: it holds when a lock is taken, and is proved when the lock is given back | R10 | None. The engine has one thread, and lists each atomic operation as an assumption |
+| C | Every store of a field, in the whole program | R10, R26, R31 ([any number of threads](#what-linux-guarantees-from-its-source)) | Only for a member that a specification names, and that is used by its name |
+| D | The targets of a call through a pointer | R26, R31 ([function pointers](#what-linux-guarantees-from-its-source)) | Only allocators and what takes their memory back. Any other target may do anything, and that the call is defined is an assumption |
+| E | A 32-bit target | R30 | None. An address has 64 bits |
+| F | The object that a pointer leads to is there, and until when | R2 | In work |
+| G | Stand-ins made from promises | R14, and piece 11 of the front | In work |
+
+| Who waits | Claim | Needs |
+| --- | --- | --- |
+| dcfs | No value passes from one request to the next but by a field on a list (R31) | A, C, D |
+| fusewire | The daemon never reads a request that was given up | A, B, D, F |
+| fusewire | INTERRUPT is only sent for a request that was sent and not answered | A, B, C, D, F |
+| fusewire | The bytes of a request do not change while they are read | A, B, C, D, F |
+| fusewire | A request ends at most once, with 32-bit numbers (R30) | A, B, D, E, F |
+| dcfs | What the handlers answer, which 103 crux harnesses prove today | G |
+
+The order: F, G, A with one function of `fs/fuse` as its trial, then the design
+of B, then C with D, then the code of B, then E.
+
+- F is first because most of what today's proofs assume is that a pointer leads
+  to something.
+- B's design comes before C and D are built, since threads are part of the
+  engine's design from the start. Its code comes after them: an invariant under
+  a lock is sound only if every store of its fields is known.
+- E is last. One claim needs it, and it touches every address.
 
 ### What the trial of our own engine shows
 
