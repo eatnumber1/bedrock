@@ -11,6 +11,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -90,6 +91,12 @@ class Tokens {
   absl::Status Expect(std::string_view token) {
     if (TakeIf(token)) return absl::OkStatus();
     return Unknown(absl::StrCat("no ", token));
+  }
+  // Takes the comma before an operand, not that before a hint (`!tbaa !5`).
+  bool TakeCommaOfOperand() {
+    return !absl::StripLeadingAsciiWhitespace(text_.substr(at_))
+                .starts_with('!') &&
+           TakeIf(",");
   }
   // To the end of the function that begins here.
   void SkipFunction() {
@@ -204,6 +211,57 @@ uint32_t BitsOfFloat(double number) {
 
 // How a read of a register is named, as assembly is by its text.
 constexpr std::string_view kReadRegister = "the register";
+
+// Whether something in `function` may go to `block`. Clang writes `br i1
+// false`.
+bool IsReached(const Function &function, std::string_view block) {
+  auto goes_there = [&](const Block &from) {
+    if (from.instructions.empty()) return true;
+    const Instruction &last = from.instructions.back();
+    bool is_known = last.code == Code::kBranch && !last.operands.empty() &&
+                    last.operands[0].kind == Value::Kind::kNumber;
+    if (is_known) {
+      return last.labels[last.operands[0].number == 0 ? 1 : 0] == block;
+    }
+    return absl::c_linear_search(last.labels, block);
+  };
+  return function.blocks.front().name == block ||
+         absl::c_any_of(function.blocks, goes_there);
+}
+
+// The one value that a phi of `block` can give to the register `name`, or
+// nothing.
+std::optional<Value> OnlyValue(const Function &function, const Block &block,
+                               std::string_view name) {
+  auto phi = absl::c_find_if(block.instructions, [&](const auto &made) {
+    return made.code == Code::kPhi && made.result == name;
+  });
+  if (phi == block.instructions.end()) return std::nullopt;
+  std::vector<Value> values;
+  for (size_t i = 0; i < phi->labels.size(); ++i) {
+    if (!IsReached(function, phi->labels[i])) continue;
+    values.push_back(phi->operands[i]);
+  }
+  if (values.size() != 1) return std::nullopt;
+  return values[0];
+}
+
+// A call through a constant pointer to a member is one of that member. Clang
+// writes both ways of calling one, and never goes to that of a virtual one.
+void NameMembers(Function &function) {
+  for (Block &block : function.blocks) {
+    for (Instruction &call : block.instructions) {
+      if (call.code != Code::kCall) continue;
+      if (call.callee.kind != Value::Kind::kRegister) continue;
+      std::optional<Value> callee =
+          OnlyValue(function, block, call.callee.name);
+      if (callee.has_value() && callee->kind == Value::Kind::kGlobal &&
+          callee->number == 0) {
+        call.callee = *std::move(callee);
+      }
+    }
+  }
+}
 
 class Parser {
  public:
@@ -705,6 +763,7 @@ class Parser {
     }
     if (token == "getelementptr") return ParseConstantAddress();
     if (token == "ptrtoint" || token == "inttoptr") return ParseSameBits();
+    if (token == "sub") return ParseBefore();
     if (type->kind == Type::Kind::kVector ||
         type->kind == Type::Kind::kStruct) {
       return ParseElements(type, token);
@@ -782,6 +841,23 @@ class Parser {
       return tokens_.Unknown("a part of an address");
     }
     value.type = made;
+    return value;
+  }
+
+  // The rest of `sub (i64 ptrtoint (ptr @a to i64), i64 1)`: clang has it in
+  // each call by a pointer to a member, for one that is virtual.
+  // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as the text nests.
+  absl::StatusOr<Value> ParseBefore() {
+    RETURN_IF_ERROR(tokens_.Expect("("));
+    ASSIGN_OR_RETURN(Value value, ParseTypedValue());
+    RETURN_IF_ERROR(tokens_.Expect(","));
+    ASSIGN_OR_RETURN(Value distance, ParseTypedValue());
+    RETURN_IF_ERROR(tokens_.Expect(")"));
+    if (value.kind != Value::Kind::kGlobal ||
+        distance.kind != Value::Kind::kNumber) {
+      return tokens_.Unknown("an unknown address");
+    }
+    value.number -= distance.number;
     return value;
   }
 
@@ -1240,6 +1316,7 @@ class Parser {
       RETURN_IF_ERROR(ParseHints(instruction, function));
       AddInstruction(std::move(instruction), function);
     }
+    NameMembers(function);
     return absl::OkStatus();
   }
 
@@ -1325,7 +1402,7 @@ class Parser {
     // no error yet, but is never the same as one of the old program.
     static const absl::NoDestructor<absl::btree_set<std::string_view>> kKnown(
         {"!tbaa.struct", "!llvm.loop", "!srcloc", "!prof", "!dbg", "!noundef",
-         "!annotation"});
+         "!annotation", "!nosanitize"});
     std::string_view hint = tokens_.token();
     if (!hint.starts_with('!')) return tokens_.Unknown("no hint");
     tokens_.Take();
@@ -1555,7 +1632,9 @@ class Parser {
         return tokens_.Unknown("nuw without inbounds");
       }
       ASSIGN_OR_RETURN(instruction.type, ParseType());
-      while (tokens_.TakeIf(",")) RETURN_IF_ERROR(ParseOperand(instruction));
+      while (tokens_.TakeCommaOfOperand()) {
+        RETURN_IF_ERROR(ParseOperand(instruction));
+      }
       if (absl::c_any_of(instruction.operands, [](const Value &operand) {
             return Known(operand.type)->kind == Type::Kind::kVector;
           })) {
