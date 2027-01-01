@@ -107,7 +107,8 @@ std::string_view WithoutComment(std::string_view line) {
 // has numbers of other things, such as of a line of a source file.
 std::string_view WithoutHints(std::string_view line) {
   static constexpr std::string_view kHints[] = {
-      "tbaa", "tbaa.struct", "llvm.loop", "srcloc", "prof", "dbg"};
+      "tbaa", "tbaa.struct", "llvm.loop", "srcloc",
+      "prof", "dbg",         "annotation"};
   constexpr std::string_view kBegin = ", !";
   for (size_t at = line.rfind(kBegin); at != std::string_view::npos;
        at = line.rfind(kBegin)) {
@@ -154,7 +155,23 @@ absl::StatusOr<std::string> KeyOf(std::string_view line) {
   return UnimplementedErrorBuilder() << "an unknown line: " << line;
 }
 
-absl::StatusOr<Items> ItemsOf(std::string_view program) {
+// Whether `line` is one of the assembly outside of all functions: its first, or
+// one more text of it.
+bool IsOfAssembly(std::string_view line) {
+  return line.starts_with("module asm \"") || line.starts_with("module asm(") ||
+         absl::StripLeadingAsciiWhitespace(line).starts_with('"');
+}
+
+// Adds `line` to `body`, and that to `items` with its last line.
+absl::Status AddLine(const std::string &key, std::string_view line,
+                     std::string &body, Items &items) {
+  absl::StrAppend(&body, "\n", WithoutHints(line));
+  if (line != "}") return absl::OkStatus();
+  return Add(key, std::exchange(body, {}), items);
+}
+
+// What is in `program`. That assembly has no name, and goes to `assembly`.
+absl::StatusOr<Items> ItemsOf(std::string_view program, std::string &assembly) {
   Items items;
   // Of the function whose lines these are.
   std::string key;
@@ -163,9 +180,11 @@ absl::StatusOr<Items> ItemsOf(std::string_view program) {
     line = WithoutComment(line);
     if (line.empty()) continue;
     if (!body.empty()) {
-      absl::StrAppend(&body, "\n", WithoutHints(line));
-      if (line != "}") continue;
-      RETURN_IF_ERROR(Add(key, std::exchange(body, {}), items));
+      RETURN_IF_ERROR(AddLine(key, line, body, items));
+      continue;
+    }
+    if (IsOfAssembly(line)) {
+      absl::StrAppend(&assembly, line, "\n");
       continue;
     }
     ASSIGN_OR_RETURN(key, KeyOf(line));
@@ -429,7 +448,8 @@ absl::StatusOr<Cut> CutOf(std::string_view program, std::string_view spec,
   ASSIGN_OR_RETURN(std::vector<std::vector<std::string>> lines,
                    SpecLines(spec, program));
   ASSIGN_OR_RETURN(Spec parsed, ParseSpec(spec, program));
-  ASSIGN_OR_RETURN(Items items, ItemsOf(program));
+  Cut cut;
+  ASSIGN_OR_RETURN(Items items, ItemsOf(program, cut.program));
   Declare(parsed, items);
   ASSIGN_OR_RETURN(std::vector<std::string> order,
                    Reached(items, parsed, claim));
@@ -451,7 +471,6 @@ absl::StatusOr<Cut> CutOf(std::string_view program, std::string_view spec,
   absl::c_stable_sort(order, [&](const auto &a, const auto &b) {
     return RankOf(items.at(a)) < RankOf(items.at(b));
   });
-  Cut cut;
   for (const std::string &key : order) {
     absl::StrAppend(&cut.program, Rewrite(items.at(key), names), "\n");
   }

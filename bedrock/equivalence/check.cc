@@ -2945,9 +2945,10 @@ std::vector<std::string> DifferencesOf(const Program &program) {
   return differences;
 }
 
-std::vector<std::string> AssumptionsOf(const Spec &spec,
+std::vector<std::string> AssumptionsOf(const Program &program,
                                        const std::vector<std::string> &entries,
                                        const Reached &reached) {
+  const Spec &spec = program.spec();
   std::vector<std::string> assumptions;
   for (const std::string &entry : entries) {
     if (auto found = spec.required.find(entry); found != spec.required.end()) {
@@ -2980,6 +2981,13 @@ std::vector<std::string> AssumptionsOf(const Spec &spec,
     assumptions.emplace_back(
         "The releasers read no field that is kept apart, and call nothing of "
         "the programs");
+  }
+  if (absl::c_any_of(kVersions, [&](Version version) {
+        return !program.ModuleOf(version).assembly.empty();
+      })) {
+    assumptions.emplace_back(
+        "The assembly that stands outside of all functions, which is not read, "
+        "changes nothing of them or of what they use");
   }
   assumptions.push_back(
       absl::StrCat("These functions are not part of the programs, and do the "
@@ -3171,7 +3179,7 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
   // Of one function alone, the others' lines are not to be judged.
   if (!options.only.has_value()) AddUnused(spec, report);
   report.differences = DifferencesOf(program);
-  report.assumptions = AssumptionsOf(spec, entries, reached);
+  report.assumptions = AssumptionsOf(program, entries, reached);
   AddGranted(report);
   return report;
 }

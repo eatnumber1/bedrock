@@ -47,6 +47,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@re2",
     ],
 )
 
@@ -567,7 +568,9 @@ cc_test(
     deps = [
         ":ir",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",

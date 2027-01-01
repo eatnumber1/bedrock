@@ -294,7 +294,11 @@ do the same: whether that matters is for people to say.
 - **More than one thread.** An atomic operation is taken for a plain one, and
   its order for nothing.
 - **What assembly does**, in the text of a function or in a file of its own. In
-  a function it is taken for a call: the same text has to be given the same.
+  a function it is taken for a call: the same text has to be given the same. It
+  may give anything, change all memory, and go on at any of its labels. Of what
+  a file has of it outside of all functions (`module asm`), as the kernel's
+  have, the report says that it was not read. A function or a variable that it
+  may define is not known, so a proof that needs one fails.
 - **How numbers of floating point are rounded**, if a program changes that.
 - **How clang optimizes**, and the machine. Both versions go through the same
   compiler, and neither goes through a proven one.

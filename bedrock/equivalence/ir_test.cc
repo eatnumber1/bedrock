@@ -16,7 +16,9 @@
 #include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -27,8 +29,10 @@
 namespace bedrock {
 namespace {
 
+using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Key;
 using ::testing::Pair;
 
@@ -292,6 +296,102 @@ TEST(ParseModuleTest, ReadsWhatVariablesHave) {
                   "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr "
                   "}] [{ i32, ptr, ptr } { i32 1, ptr @other, ptr null }]"));
   EXPECT_EQ(other.constructors[0].function, "first");
+}
+
+// What clang makes of the kernel's C, and of no other program of ours.
+constexpr std::string_view kKernel = R"(
+module asm(target_features: "+cx8", target_cpu: "x86-64")
+    ".globl made ; made: ret ; .quad kept"
+    "\09.set other, kept"
+declare void @made()
+@other = external global i32
+declare void @mad()
+declare i64 @llvm.read_register.i64(metadata)
+define void @kept() align 16 prefalign(16) {
+entry:
+  %x = alloca i32, align 4
+  store i32 0, ptr %x, align 4, !annotation !1
+  ret void
+}
+define i1 @static_branch(ptr %key) {
+entry:
+  callbr void asm sideeffect "jmp ${1:l}", "i,!i"(ptr %key) #2
+          to label %no [label %yes], !srcloc !1
+
+no:
+  ret i1 false
+
+yes:
+  ret i1 true
+}
+define i64 @stack() {
+entry:
+  %a = call i64 @llvm.read_register.i64(metadata !0)
+  ret i64 %a
+}
+define void @calls() {
+entry:
+  call void @made()
+  ret void
+}
+define i32 @reads() {
+entry:
+  %a = load i32, ptr @other
+  ret i32 %a
+}
+define void @calls_mad() {
+entry:
+  call void @mad()
+  call void @kept()
+  ret void
+}
+!0 = !{!"rsp"}
+!1 = !{!"auto-init"}
+)";
+
+TEST(ParseModuleTest, ReadsWhatOnlyAKernelHas) {
+  std::vector<std::string> entries = {"static_branch", "stack", "calls_mad"};
+  ASSERT_OK_AND_ASSIGN(Module module, ParseModule(kKernel, entries));
+  EXPECT_EQ(module.assembly,
+            ".globl made ; made: ret ; .quad kept\n\t.set other, kept\n");
+  // The assembly, which way it goes, and the two ways.
+  const std::vector<Instruction> &way =
+      module.functions.at("static_branch").blocks[0].instructions;
+  ASSERT_EQ(way.size(), 3);
+  EXPECT_THAT(way[0].callee.name, HasSubstr("jmp"));
+  EXPECT_EQ(way[0].type->kind, Type::Kind::kVoid);
+  EXPECT_THAT(way[1].callee.name, HasSubstr("jmp"));
+  EXPECT_NE(way[1].callee.name, way[0].callee.name);
+  EXPECT_EQ(way[1].operands.size(), 1);
+  EXPECT_EQ(way[2].code, Code::kSwitch);
+  EXPECT_EQ(way[2].operands[0].name, way[1].result);
+  EXPECT_THAT(way[2].labels, ElementsAre("no", "yes"));
+  const Instruction &read =
+      module.functions.at("stack").blocks[0].instructions[0];
+  EXPECT_EQ(read.callee.kind, Value::Kind::kAssembly);
+  EXPECT_THAT(read.callee.name, HasSubstr("rsp"));
+  EXPECT_THAT(read.operands, IsEmpty());
+}
+
+// What the assembly of a file defines is not read, so a proof that comes to it
+// would not know what it does. A name that it only has in another is none.
+TEST(ParseModuleTest, KnowsNotWhatAssemblyMayDefine) {
+  for (std::string entry : {"calls", "reads"}) {
+    std::vector<std::string> entries = {entry};
+    EXPECT_THAT(ParseModule(kKernel, entries),
+                StatusIs(absl::StatusCode::kUnimplemented,
+                         HasSubstr("the assembly of the program")))
+        << entry;
+  }
+  EXPECT_THAT(ParseModule(kKernel),
+              StatusIs(absl::StatusCode::kUnimplemented, HasSubstr("made")));
+  std::vector<std::string> calls = {"calls"};
+  ASSERT_OK_AND_ASSIGN(Module known, ParseWhatIsKnown(kKernel, calls));
+  EXPECT_TRUE(known.unread.contains("made"));
+  // Of what is trusted nobody asks for the body.
+  std::vector<std::string> made = {"made"};
+  ASSERT_OK_AND_ASSIGN(known, ParseWhatIsKnown(kKernel, calls, made));
+  EXPECT_THAT(known.unread, IsEmpty());
 }
 
 constexpr std::string_view kMuch = R"(
@@ -578,7 +678,20 @@ INSTANTIATE_TEST_SUITE_P(
         "define void @f() {\nentry:\n  call void @b()\n  ret void\n}",
         "define void @f() {\nentry:\n  br label %next\n}",
         "define void @f() {\nentry:\n  ret void, more\n}",
-        "define void @f() {\nentry:\n  ret void more\n}"));
+        "define void @f() {\nentry:\n  callbr void @g() to label %a []\na:\n"
+        "  ret void\n}\ndeclare void @g()",
+        "define void @f() {\nentry:\n  callbr void asm \"\", \"\"() label %a "
+        "[]\na:\n  ret void\n}",
+        "define void @f() {\nentry:\n  callbr void asm \"\", \"\"() to "
+        "label %a [%a]\na:\n  ret void\n}",
+        "define void @f() {\nentry:\n  callbr void asm \"\", \"\"() to "
+        "label %b []\n}",
+        "define i64 @f() {\nentry:\n  %a = call i64 "
+        "@llvm.read_register.i64(metadata !0)\n  ret i64 %a\n}",
+        "define i64 @f() {\nentry:\n  %a = call i64 "
+        "@llvm.read_register.i64(i64 0)\n  ret i64 %a\n}",
+        "module asm", "module asm x", "module asm \"\\z\"", "module \"nop\"",
+        "module asm(a", "define void @f() {\nentry:\n  ret void more\n}"));
 
 }  // namespace
 }  // namespace bedrock

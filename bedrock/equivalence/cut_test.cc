@@ -28,6 +28,7 @@ using ::absl_testing::StatusIs;
 using ::testing::Contains;
 using ::testing::HasSubstr;
 using ::testing::Not;
+using ::testing::StartsWith;
 
 // `Claim` calls `callee`, which reads a variable with a number in its name and
 // calls `log`, which is trusted. `Other` is a claim of its own.
@@ -292,6 +293,21 @@ TEST(CutTest, RefusesWhatItWouldLose) {
     EXPECT_THAT(CutOf(refused.program, refused.spec, refused.claim),
                 StatusIs(testing::_, HasSubstr(refused.why)))
         << refused.why;
+  }
+}
+
+// It has no name that a proof comes to, and the proof has to say that it is
+// there.
+TEST(CutTest, KeepsTheAssemblyOfTheFile) {
+  constexpr std::string_view kOne = "module asm \"a: ret ; b\"\n";
+  constexpr std::string_view kLines =
+      "module asm(target_cpu: \"x86-64\")\n    \"a: ret\"\n    \"b: ret\"\n";
+  for (std::string_view assembly : {kOne, kLines}) {
+    ASSERT_OK_AND_ASSIGN(
+        Cut cut, CutOf(absl::StrCat(assembly, Program()), kSpec, "Claim"));
+    EXPECT_THAT(cut.program, StartsWith(assembly));
+    ASSERT_OK_AND_ASSIGN(Cut without, CutOf(Program(), kSpec, "Claim"));
+    EXPECT_EQ(cut.program, absl::StrCat(assembly, without.program));
   }
 }
 
