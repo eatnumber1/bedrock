@@ -224,6 +224,7 @@ class Parser {
     while (!tokens_.at_end()) RETURN_IF_ERROR(ParseLine());
     RETURN_IF_ERROR(names_);
     OpenAliased();
+    NameTypes();
     ReplaceAliases();
     RETURN_IF_ERROR(LeaveOutWhatAssemblyMayDefine());
     RETURN_IF_ERROR(entries_.empty() ? CheckTypes() : KeepNeeded());
@@ -1301,36 +1302,41 @@ class Parser {
   // What may stand behind an instruction of `function`, and says how to
   // optimize.
   absl::Status ParseHints(Instruction &instruction, const Function &function) {
-    // They promise nothing, but for !noundef. There a number that nobody set is
-    // no error yet, but is never the same as one of the old program.
-    static const absl::NoDestructor<absl::btree_set<std::string_view>> kKnown(
-        {"!tbaa", "!tbaa.struct", "!llvm.loop", "!srcloc", "!prof", "!dbg",
-         "!noundef", "!annotation"});
     while (!tokens_.begins_line() && tokens_.token() != "}") {
       if (tokens_.token().starts_with('#')) {
         instruction.attributes.emplace_back(tokens_.Take());
         continue;
       }
       RETURN_IF_ERROR(tokens_.Expect(","));
-      if (tokens_.TakeIf("align")) {
-        if (!absl::SimpleAtoi(tokens_.token(), &instruction.alignment)) {
-          return tokens_.Unknown("no alignment");
-        }
-        tokens_.Take();
-        continue;
-      }
-      std::string_view hint = tokens_.token();
-      if (!hint.starts_with('!')) return tokens_.Unknown("no hint");
-      tokens_.Take();
-      bool is_load = instruction.code == Code::kLoad;
-      if (is_load && hint == "!nonnull") {
-        instruction.is_nonnull = true;
-      } else if (is_load && (hint == "!range" || hint == "!align")) {
-        Promise(KindOf(hint), std::string(tokens_.token()), function);
-      } else if (!kKnown->contains(hint)) {
-        return tokens_.Unknown("more than the instruction");
+      if (!tokens_.TakeIf("align")) {
+        RETURN_IF_ERROR(ParseHint(instruction, function));
+      } else if (!absl::SimpleAtoi(tokens_.token(), &instruction.alignment)) {
+        return tokens_.Unknown("no alignment");
       }
       tokens_.Take();
+    }
+    return absl::OkStatus();
+  }
+
+  // A hint such as `!range !7`, but for its last token.
+  absl::Status ParseHint(Instruction &instruction, const Function &function) {
+    // They promise nothing, but for !noundef. There a number that nobody set is
+    // no error yet, but is never the same as one of the old program.
+    static const absl::NoDestructor<absl::btree_set<std::string_view>> kKnown(
+        {"!tbaa.struct", "!llvm.loop", "!srcloc", "!prof", "!dbg", "!noundef",
+         "!annotation"});
+    std::string_view hint = tokens_.token();
+    if (!hint.starts_with('!')) return tokens_.Unknown("no hint");
+    tokens_.Take();
+    bool is_load = instruction.code == Code::kLoad;
+    if (is_load && hint == "!nonnull") {
+      instruction.is_nonnull = true;
+    } else if (is_load && (hint == "!range" || hint == "!align")) {
+      Promise(KindOf(hint), std::string(tokens_.token()), function);
+    } else if (hint == "!tbaa") {
+      instruction.lies_there = TypeNamedBy(tokens_.token());
+    } else if (!kKnown->contains(hint)) {
+      return tokens_.Unknown("more than the instruction");
     }
     return absl::OkStatus();
   }
@@ -1387,6 +1393,29 @@ class Parser {
     attributes = std::move(named);
   }
 
+  // The name of the type that the metadata `tag` is about, which comes later.
+  const std::string *absl_nonnull TypeNamedBy(std::string_view tag)
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    std::string *&name = tags_[std::string(tag)];
+    if (name == nullptr) {
+      module_.type_names.emplace_back();
+      name = &module_.type_names.back();
+    }
+    return name;
+  }
+
+  // source: LLVM's language, "tbaa": a tag such as `!{!5, !7, i64 8}` is of a
+  // member of !5 that has the type !7, and a type begins with its name.
+  void NameTypes() {
+    for (auto &[tag, name] : tags_) {
+      auto type = second_.find(tag);
+      if (type == second_.end()) continue;
+      auto text = texts_.find(type->second);
+      if (text == texts_.end()) continue;
+      *name = absl::StripSuffix(absl::StripPrefix(text->second, "!\""), "\"");
+    }
+  }
+
   // A line such as `!7 = !{i8 0, i8 2}`.
   absl::Status ParseMetadata() {
     std::string name(tokens_.Take());
@@ -1402,6 +1431,10 @@ class Parser {
       numbers_[name] = std::move(numbers);
       if (tokens_.token().starts_with("!\"")) {
         texts_[name] = std::string(tokens_.token());
+      } else if (tokens_.token().starts_with('!')) {
+        tokens_.Take();
+        tokens_.TakeIf(",");
+        second_[name] = std::string(tokens_.token());
       }
     }
     tokens_.SkipLineRest();
@@ -1864,7 +1897,11 @@ class Parser {
   std::vector<Promised> promised_;
   absl::flat_hash_map<std::string, std::vector<std::string>> groups_;
   absl::flat_hash_map<std::string, std::vector<uint64_t>> numbers_;
-  absl::flat_hash_map<std::string, std::string> texts_;  // the same, of one
+  // The same: a text that it begins with, and what it names after something.
+  absl::flat_hash_map<std::string, std::string> texts_;
+  absl::flat_hash_map<std::string, std::string> second_;
+  // The tags of what is loaded and stored.
+  absl::btree_map<std::string, std::string *absl_nullable> tags_;
   absl::Status names_;  // the first token that is no name, but had to be
   const Type *absl_nullable void_ = nullptr;
   const Type *absl_nullable pointer_ = nullptr;
