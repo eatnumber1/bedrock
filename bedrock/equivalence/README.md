@@ -163,6 +163,7 @@ its C++ name:
 | `pointer` | that a call through a pointer is defined |
 | `product` | a signed product of 64 bits that is not proven to be one |
 | `atomic` | an atomic operation is a plain one |
+| `range` | that a number which was in memory before is one of its type, such as 0 or 1 of a `bool` |
 | `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing |
 | `other` | anything else, such as of a number of floating point |
 | `trusted`, `keeps_none`, `changes_only` | the line of the specification about it |

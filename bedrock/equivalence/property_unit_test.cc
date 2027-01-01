@@ -748,6 +748,44 @@ INSTANTIATE_TEST_SUITE_P(
              "  call void @g(ptr %v)\n  ret i1 true\n}\n",
              "g is not called as the specification says", "",
              "trusted g\nrequires g there"},
+        // What the program itself has stored is not given.
+        Said{"ANumberThatIsNotInItsRange",
+             "define i1 @f(i8 %n) {\n"
+             "entry:\n"
+             "  %v = alloca i8, align 1\n"
+             "  %few = and i8 %n, 3\n"
+             "  store i8 %few, ptr %v, align 1\n"
+             "  %a = load i8, ptr %v, align 1, !range !0\n"
+             "  ret i1 true\n"
+             "}\n"
+             "!0 = !{i8 0, i8 2}\n",
+             "may be undefined: a number of a range"},
+        Said{"AStoreThatMayBeOfTheNumber",
+             "define i1 @f(ptr dereferenceable(8) %p, ptr dereferenceable(8) "
+             "%q) {\n"
+             "entry:\n"
+             "  store i8 2, ptr %q, align 1\n"
+             "  %a = load i8, ptr %p, align 1, !range !0\n"
+             "  %c = icmp ult i8 %a, 2\n"
+             "  ret i1 %c\n"
+             "}\n"
+             "!0 = !{i8 0, i8 2}\n",
+             "may be undefined: a number of a range"},
+        // Nor is what can't be: everything would follow from it.
+        Said{"AGivenNumberThatIsNeverInItsRange",
+             "define i1 @is_five(ptr %p) {\n"
+             "entry:\n"
+             "  %a = load i8, ptr %p, align 1\n"
+             "  %c = icmp eq i8 %a, 5\n"
+             "  ret i1 %c\n"
+             "}\n"
+             "define i1 @f(ptr %p) {\n"
+             "entry:\n"
+             "  %a = load i8, ptr %p, align 1, !range !0\n"
+             "  ret i1 true\n"
+             "}\n"
+             "!0 = !{i8 0, i8 2}\n",
+             "may be undefined: a number of a range", "", "requires f is_five"},
         Said{"AFunctionIsNoObject",
              "declare i1 @bedrock_has_object(ptr, i64)\n"
              "define i1 @there(ptr %p) {\nentry:\n"
@@ -2131,7 +2169,8 @@ TEST(PropertyTest, NoProofGoesOnWithoutAnAnswer) {
       "  br i1 %is, label %yes, label %no\nyes:\n"
       "  %at = getelementptr i8, ptr %k, i64 %i\n"
       "  %e = load i32, ptr %at, align 4\n  ret i1 true\nno:\n"
-      "  ret i1 true\n}\n";
+      "  %t = load i8, ptr %p, align 1, !range !0\n"
+      "  ret i1 true\n}\n!0 = !{i8 0, i8 2}\n";
   for (const std::string &program :
        {Program("  %b = add nsw i64 %a, 9\n"), CopiesAString(), may_be_false,
         std::string(kTrusts), leaves_most, counts, uses_objects}) {
@@ -2478,6 +2517,71 @@ INSTANTIATE_TEST_SUITE_P(
                "other:\n  ret i1 true\n}\n",
                {"memory f", kThere},
                kThere},
+        // What the type says of a number that is not ours is given, as of a
+        // bool.
+        Paired{"ANumberOfARangeThatIsGiven",
+               "define i1 @f(ptr %p) {\n"
+               "entry:\n"
+               "  %a = load i8, ptr %p, align 1, !range !0\n"
+               "  %c = icmp ult i8 %a, 2\n"
+               "  ret i1 %c\n"
+               "}\n"
+               "!0 = !{i8 0, i8 2}\n",
+               {"range f", kThere},
+               kThere},
+        // Of what the program stores, only what was there before is given.
+        Paired{"AStoreOfAnotherNumber",
+               "define i1 @f(ptr dereferenceable(8) %p, ptr dereferenceable(8) "
+               "%q) {\n"
+               "entry:\n"
+               "  %same = icmp eq ptr %p, %q\n"
+               "  br i1 %same, label %one, label %two\n"
+               "one:\n"
+               "  ret i1 true\n"
+               "two:\n"
+               "  store i8 2, ptr %q, align 1\n"
+               "  %a = load i8, ptr %p, align 1, !range !0\n"
+               "  %c = icmp ult i8 %a, 2\n"
+               "  ret i1 %c\n"
+               "}\n"
+               "!0 = !{i8 0, i8 2}\n",
+               {"given f", "range f"}},
+        Paired{"AStoreOfANumberInTheRange",
+               "define i1 @f(ptr dereferenceable(8) %p, ptr dereferenceable(8) "
+               "%q) {\n"
+               "entry:\n"
+               "  store i8 1, ptr %q, align 1\n"
+               "  %a = load i8, ptr %p, align 1, !range !0\n"
+               "  %c = icmp ult i8 %a, 2\n"
+               "  ret i1 %c\n"
+               "}\n"
+               "!0 = !{i8 0, i8 2}\n",
+               {"given f", "range f"}},
+        Paired{"AGivenNumberThatIsInItsRange",
+               "define i1 @is_one(ptr %p) {\n"
+               "entry:\n"
+               "  %a = load i8, ptr %p, align 1\n"
+               "  %c = icmp eq i8 %a, 1\n"
+               "  ret i1 %c\n"
+               "}\n"
+               "define i1 @f(ptr dereferenceable(8) %p) {\n"
+               "entry:\n"
+               "  %a = load i8, ptr %p, align 1, !range !0\n"
+               "  ret i1 true\n"
+               "}\n"
+               "!0 = !{i8 0, i8 2}\n",
+               {"given f", "requires f is_one"},
+               "requires f is_one"},
+        Paired{"ANumberThatIsInItsRange",
+               "define i1 @f() {\n"
+               "entry:\n"
+               "  %v = alloca i8, align 1\n"
+               "  store i8 1, ptr %v, align 1\n"
+               "  %a = load i8, ptr %v, align 1, !range !0\n"
+               "  ret i1 true\n"
+               "}\n"
+               "!0 = !{i8 0, i8 2}\n",
+               {}},
         Paired{"TwoGlobals",
                "@one = global i32 0, align 4\n@two = global i32 0, align 4\n"
                "define i1 @f() {\nentry:\n"
