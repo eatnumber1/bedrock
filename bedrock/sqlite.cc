@@ -407,16 +407,15 @@ sqlite3_stmt *absl_nullable Statement::Get() const { return stmt_; }
 
 namespace {
 
-// Puts the database in WAL mode, or, for `only_look`, asks for its mode. The
-// look is through the PRAGMA's table: SQLite calls PRAGMA journal_mode a write
+// Puts the database in WAL mode, or, if `only_ask`, asks for its mode. That
+// is through the PRAGMA's table: SQLite calls PRAGMA journal_mode a write
 // (sqlite3_stmt_readonly) even when it only asks, and this asks of "main" only.
-absl::StatusOr<std::string> JournalMode(Connection &conn, bool only_look) {
+absl::StatusOr<std::string> JournalMode(Connection &conn, bool only_ask) {
   ASSIGN_OR_RETURN(
       Statement mode,
-      Statement::Prepare(conn,
-                         only_look
-                             ? "SELECT journal_mode FROM pragma_journal_mode"
-                             : "PRAGMA journal_mode=WAL"));
+      Statement::Prepare(
+          conn, only_ask ? "SELECT journal_mode FROM pragma_journal_mode"
+                         : "PRAGMA journal_mode=WAL"));
   ASSIGN_OR_RETURN(bool has_row, mode.Step());
   RET_CHECK(has_row) << "PRAGMA journal_mode returned no row";
   return mode.Column<std::string>(0);
@@ -436,6 +435,8 @@ struct WalState {
   // Whether a commit has written frames to the main database's WAL since the
   // last outermost kSync Transaction() began.
   bool wrote_frames = false;
+  // ConnectionFactory::only_reads.
+  bool only_reads = false;
 };
 
 // Out of line: ConnectionState and WalState are complete only here.
@@ -507,7 +508,7 @@ absl::Status Connection::Close() {
 absl::Status Connection::Checkpoint() {
   RETURN_IF_ERROR(EnsureReady());
   // As after a commit (CheckpointAfterCommit).
-  RETURN_IF_ERROR(StorageFailure());
+  RETURN_IF_ERROR(EnsureMaySync());
   if (sqlite3_wal_checkpoint_v2(db_, /*zDb=*/nullptr,
                                 SQLITE_CHECKPOINT_TRUNCATE,
                                 /*pnLog=*/nullptr,
@@ -525,6 +526,8 @@ absl::Status Connection::Checkpoint() {
 }
 
 absl::Status Connection::LeaveWalAsFound() {
+  // It leaves any log, also one that is empty yet.
+  if (wal_ != nullptr && wal_->only_reads) return absl::OkStatus();
   sqlite3_file *wal = nullptr;
   RET_CHECK_EQ(sqlite3_file_control(db_, "main", SQLITE_FCNTL_JOURNAL_POINTER,
                                     static_cast<void *>(&wal)),
@@ -546,6 +549,14 @@ absl::Status Connection::StorageFailure() const {
   return wal_ == nullptr ? absl::OkStatus() : wal_->failure;
 }
 
+absl::Status Connection::EnsureMaySync() const {
+  if (wal_->only_reads) {
+    return FailedPreconditionErrorBuilder()
+           << "this connection only reads: the one that writes syncs the log";
+  }
+  return StorageFailure();
+}
+
 absl::Status Connection::MakeDurable() {
   // sqlite3_db_filename is "" for an in-memory or temporary database;
   // ConnectionFactory::Open puts every other one in WAL mode.
@@ -565,7 +576,7 @@ absl::Status Connection::MakeDurable() {
   // An earlier failure, this function's or a checkpoint's, cannot be
   // repaired by fsyncing again (below), so it is every durable point's
   // from then on.
-  RETURN_IF_ERROR(wal_->failure);
+  RETURN_IF_ERROR(EnsureMaySync());
   // Why this fsync is enough: COMMIT has written its frames to the WAL, and
   // recovery keeps every frame up to the last commit frame whose checksum chain
   // is intact (https://sqlite.org/fileformat2.html#walformat). The header of a
@@ -682,7 +693,7 @@ absl::Status Connection::Transaction(absl::FunctionRef<absl::Status()> body,
   }
   // Its COMMIT's fsync of the WAL would return 0 whether or
   // not the frames before it reached the disk (MakeDurable).
-  RETURN_IF_ERROR(StorageFailure());
+  RETURN_IF_ERROR(EnsureMaySync());
   // The safety level can only change outside a transaction (sqlite3.c:
   // "Safety level may not be changed inside a transaction").
   RETURN_IF_ERROR(Exec("PRAGMA synchronous=FULL"));
@@ -695,7 +706,7 @@ absl::Status Connection::Transaction(absl::FunctionRef<absl::Status()> body,
   if (!status.ok() || wal_->wrote_frames) return status;
   // A COMMIT that writes no frame syncs nothing (sqlite3PagerCommitPhaseOne in
   // pager.c, SQLite 3.53.4), so the commits before it are not yet durable.
-  ASSIGN_OR_RETURN(std::string mode, JournalMode(*this, /*only_look=*/true));
+  ASSIGN_OR_RETURN(std::string mode, JournalMode(*this, /*only_ask=*/true));
   // Not for a database in memory, or one that the caller took out of WAL mode.
   if (mode != "wal") return absl::OkStatus();
   return MakeDurable();
@@ -837,7 +848,8 @@ absl::Status ApplyOpenPragmas(Connection &conn,
   if (factory.only_user || factory.only_look) {
     RETURN_IF_ERROR(conn.Exec("PRAGMA locking_mode=EXCLUSIVE"));
   }
-  if (factory.only_look) {
+  bool changes_nothing = factory.only_look || factory.only_reads;
+  if (changes_nothing) {
     RETURN_IF_ERROR(conn.Exec("PRAGMA query_only=ON"));
   }
   // SQLite answers journal_mode=WAL with the journal mode it ended up in,
@@ -847,7 +859,7 @@ absl::Status ApplyOpenPragmas(Connection &conn,
   // shared memory. A file-backed database must not run like that:
   // Durability and MakeDurable assume WAL.
   ASSIGN_OR_RETURN(std::string journal_mode,
-                   JournalMode(conn, factory.only_look));
+                   JournalMode(conn, changes_nothing));
   // sqlite3_db_filename is "" for an in-memory or temporary database.
   std::string_view filename =
       absl::NullSafeStringView(sqlite3_db_filename(conn.Get(), "main"));
@@ -932,10 +944,10 @@ absl::StatusOr<Connection> ConnectionFactory::Open() const {
   Connection conn(*db);
   if (rc != SQLITE_OK) return conn.LastErrorStatus();
 
-  // Before anything reads the log, or the close of a look whose reading it
-  // failed would still copy it into the database. LeaveWalAsFound has the last
-  // word below.
-  if (only_look) {
+  // Before anything reads the log, or the close of a connection whose reading
+  // it failed would still copy it into the database. For a look,
+  // LeaveWalAsFound has the last word below.
+  if (only_look || only_reads) {
     RET_CHECK_EQ(sqlite3_db_config(db, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1,
                                    static_cast<int *>(nullptr)),
                  SQLITE_OK);
@@ -949,8 +961,8 @@ absl::StatusOr<Connection> ConnectionFactory::Open() const {
   RETURN_IF_ERROR(ApplyOpenPragmas(conn, *this));
   if (only_look) RETURN_IF_ERROR(conn.LeaveWalAsFound());
   ASSIGN_OR_RETURN(int frames, AutocheckpointFrames(conn));
-  conn.wal_ =
-      std::make_unique<WalState>(WalState{.autocheckpoint_frames = frames});
+  conn.wal_ = std::make_unique<WalState>(
+      WalState{.autocheckpoint_frames = frames, .only_reads = only_reads});
   // Replaces SQLite's own hook (sqlite3_wal_autocheckpoint installs it with
   // sqlite3_wal_hook; each replaces the other: main.c, SQLite 3.53.4).
   sqlite3_wal_hook(db, &CheckpointAfterCommit, conn.wal_.get());
