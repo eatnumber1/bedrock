@@ -83,6 +83,7 @@ def _toolchain_impl(module_ctx):
         name = "llvm_toolchain",
         cxx_standard = {"": "c++20"},
         extra_enabled_features = [Label("//third_party/llvm/features:quiet_lto_backend")],
+        extra_known_features = [Label("//third_party/llvm/features:omit_frame_pointer")],
         llvm_versions = {"": "23.1.8"},
         stdlib = {"": "builtin-libc++"},
         sysroot = {"linux-x86_64": _SYSROOT},
