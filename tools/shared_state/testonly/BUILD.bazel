@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# A program of three files for shared_state_test itself: that what each does is
+# read, however the program depends on it.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/shared_state:shared_state.bzl", "shared_state_test")
+
+cc_library(
+    name = "counter",
+    testonly = True,
+    srcs = ["counter.cc"],
+    hdrs = ["counter.h"],
+)
+
+cc_library(
+    name = "service",
+    testonly = True,
+    srcs = ["service.cc"],
+    hdrs = ["service.h"],
+    deps = [":counter"],
+)
+
+cc_binary(
+    name = "example",
+    testonly = True,
+    srcs = ["example_main.cc"],
+    deps = [":service"],
+)
+
+# The program of a shared_state_test, for what it says when it fails.
+cc_binary(
+    name = "judge",
+    testonly = True,
+    visibility = ["//tools/shared_state:__pkg__"],
+    deps = ["//tools/shared_state:shared_state_test_main"],
+)
+
+shared_state_test(
+    name = "example_test",
+    size = "small",
+    timeout = "short",
+    program = ":example",
+    roots = ["bedrock::Service"],
+    serving = "bedrock::Serve",
+    unguarded = "example_unguarded.txt",
+)
+
+style_findings_here()
