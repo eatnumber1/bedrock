@@ -328,6 +328,14 @@ struct KeptWord {
   TermRef value;
 };
 
+// The variables whose addresses may be somewhere, or nothing if it may be any.
+using Held = std::optional<absl::btree_set<TermRef>>;
+
+void HasOnly(Terms &terms, TermRef term,
+             absl::optional_ref<const absl::btree_set<TermRef>> held) {
+  if (held.has_value()) terms.KnowsOnly(term, *held);
+}
+
 // A place in both versions, and what is known whenever they are there.
 struct Place {
   std::array<std::vector<Frame>, 2> frames = {};  // of the first time
@@ -351,9 +359,10 @@ struct Place {
   bool memory_may_be_unset = false;
   absl::btree_set<TermRef> gone = {};
   bool may_have_freed = false;
-  // The variables whose addresses may be in the memory, or nothing if it may be
-  // any.
-  std::optional<absl::btree_set<TermRef>> held = absl::btree_set<TermRef>();
+  // The variables whose addresses may be in the memory.
+  Held held = absl::btree_set<TermRef>();
+  // The same of what each slot has.
+  absl::btree_map<Slot, Held> held_by = {};
 };
 
 // A predicate that is taken to hold where a way begins.
@@ -449,9 +458,11 @@ class FunctionCheck : public Oracle {
   // How the value of `slot` is called where a proof goes on from `place`.
   static std::string HintOf(const Place &place, const Slot &slot,
                             Version version);
-  // Adds the variables whose addresses are in the memory of `machine` to those
-  // of `place`, and whether that was more.
-  bool AddHeld(Place &place, const Machine &machine);
+  // What `slot` may have whenever a way comes to `place`.
+  TermRef AnyAt(const Place &place, const Slot &slot, Version version);
+  // Adds the variables whose addresses `machine` has in its memory and in each
+  // slot to those of `place`, and whether that was more.
+  bool AddHeldAt(Place &place, const Machine &machine);
   // Adds what `machine` has not set at `place`, and whether that was more.
   bool AddUnset(Place &place, const Machine &machine);
   bool AddUnsetBytes(Place &place, const Machine &machine);
@@ -1688,7 +1699,7 @@ TermRef FunctionCheck::MemoryAt(const Place &place) {
   if (!runner_.HasProperties()) return terms_.FreshMemory("memory");
   auto any_memory = [&](std::string_view name) {
     TermRef any = terms_.FreshMemory(name);
-    if (place.held.has_value()) terms_.KnowsOnly(any, *place.held);
+    HasOnly(terms_, any, place.held);
     return any;
   };
   TermRef memory = place.keeps_memory ? Known(memory_at_entry_)
@@ -1971,17 +1982,26 @@ bool FunctionCheck::AddUnsetBytes(Place &place, const Machine &machine) {
   return is_more;
 }
 
-bool FunctionCheck::AddHeld(Place &place, const Machine &machine) {
-  if (!place.held.has_value()) return false;
-  std::optional<absl::btree_set<TermRef>> held =
-      terms_.VariablesIn(std::span(&machine.memory, 1));
-  if (!held.has_value()) {
-    place.held.reset();
+// Whether `held` is more, with those in `value`.
+bool AddHeld(const Terms &terms, Held &held, TermRef value) {
+  if (!held.has_value()) return false;
+  Held more = terms.VariablesIn(std::span(&value, 1));
+  if (!more.has_value()) {
+    held.reset();
     return true;
   }
-  size_t count = place.held->size();
-  place.held->insert(held->begin(), held->end());
-  return place.held->size() > count;
+  size_t count = held->size();
+  held->insert(more->begin(), more->end());
+  return held->size() > count;
+}
+
+bool FunctionCheck::AddHeldAt(Place &place, const Machine &machine) {
+  bool is_more = AddHeld(terms_, place.held, machine.memory);
+  for (const Slot &slot : Slots(machine)) {
+    Held &held = place.held_by.try_emplace(slot, std::in_place).first->second;
+    if (AddHeld(terms_, held, Read(machine, slot))) is_more = true;
+  }
+  return is_more;
 }
 
 bool FunctionCheck::AddUnset(Place &place, const Machine &machine) {
@@ -1997,7 +2017,7 @@ bool FunctionCheck::AddUnset(Place &place, const Machine &machine) {
     place.memory_may_be_unset = is_more = true;
   }
   if (AddUnsetBytes(place, machine)) is_more = true;
-  if (AddHeld(place, machine)) is_more = true;
+  if (AddHeldAt(place, machine)) is_more = true;
   if (machine.may_have_freed && !place.may_have_freed) {
     place.may_have_freed = is_more = true;
   }
@@ -2212,6 +2232,17 @@ std::string FunctionCheck::HintOf(const Place &place, const Slot &slot,
   return absl::StrCat(slot.name, "@", version == kBefore ? "old" : "new");
 }
 
+TermRef FunctionCheck::AnyAt(const Place &place, const Slot &slot,
+                             Version version) {
+  std::string hint = HintOf(place, slot, version);
+  TermRef value = slot.width == 0 ? terms_.FreshMemory(hint)
+                                  : terms_.FreshSymbol(slot.width, hint);
+  if (auto held = place.held_by.find(slot); held != place.held_by.end()) {
+    HasOnly(terms_, value, held->second);
+  }
+  return value;
+}
+
 absl::Status FunctionCheck::From(const std::string &name) {
   at_ = name;
   const Place &place = places_.at(name);
@@ -2279,9 +2310,7 @@ absl::Status FunctionCheck::From(const std::string &name) {
           return UnimplementedErrorBuilder()
                  << "the address of a part of a variable goes further";
         }
-        std::string hint = HintOf(place, slot, machine.version);
-        value = slot.width == 0 ? terms_.FreshMemory(hint)
-                                : terms_.FreshSymbol(slot.width, hint);
+        value = AnyAt(place, slot, machine.version);
       }
       write(machine, slot, value);
     }

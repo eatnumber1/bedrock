@@ -2415,10 +2415,87 @@ INSTANTIATE_TEST_SUITE_P(
         Left{"VariableInMemory", "%v", "the results differ",
              "  store ptr %v, ptr %p\n  call void @outside()\n"},
         Left{"VariableWhereAnyIsGiven", "%v", "the results differ",
+             "  %d = sitofp i64 %i to double\n"
+             "  %n = bitcast double %d to i64\n"
+             "  %q = inttoptr i64 %n to ptr\n"
+             "  call void @takes(ptr %q)\n"},
+        Left{"VariableWhereAVolatileIsGiven", "%v", "",
+             "  %q = load volatile ptr, ptr %p\n"
+             "  call void @takes(ptr %q)\n"},
+        // Another thread may have read it before it was written over.
+        Left{"VariableThatAVolatileMayHave", "%v", "the results differ",
+             "  store ptr %v, ptr %p\n  store ptr null, ptr %p\n"
+             "  %q = load volatile ptr, ptr %p\n"
+             "  call void @takes(ptr %q)\n"},
+        // An address of any kind was there, and was written over.
+        Left{"VariableThatAVolatileMayHaveOfAny", "%v", "the results differ",
+             "  %d = sitofp i64 %i to double\n"
+             "  %n = bitcast double %d to i64\n"
+             "  store i64 %n, ptr %p\n  store i64 0, ptr %p\n"
              "  %q = load volatile ptr, ptr %p\n"
              "  call void @takes(ptr %q)\n"},
         Left{"GlobalVariable", "@count", "the results differ"},
         Left{"OfACaller", "%p", "the results differ"}));
+
+// A variable whose address a volatile load may give on one way or turn, and not
+// on another that has loaded as often.
+struct Volatile {
+  std::string_view name;
+  std::string_view body;  // with a variable %x that has 1
+  std::string_view failure = "the results differ";
+};
+
+class VolatileTest : public testing::TestWithParam<Volatile> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(VolatileTest, MayGiveWhatIsInTheMemoryByThen) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("define i1 @f(ptr %p, ptr %c, i1 %one) {\nentry:\n"
+                             "  %x = alloca i64\n  store i64 1, ptr %x\n",
+                             GetParam().body,
+                             "end:\n  %a = load i64, ptr %x\n"
+                             "  %r = icmp eq i64 %a, 1\n  ret i1 %r\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty())
+      << GetParam().name << ": " << FailuresOf(report);
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, VolatileTest,
+    testing::Values(
+        Volatile{"OnALaterTurn",
+                 "  br label %loop\nloop:\n"
+                 "  %q = load volatile ptr, ptr %p\n  store i64 2, ptr %q\n"
+                 "  store ptr %x, ptr %p\n"
+                 "  %m = load volatile i8, ptr %c\n"
+                 "  %more = trunc i8 %m to i1\n"
+                 "  br i1 %more, label %loop, label %end\n"},
+        Volatile{"OnTheFirstWay",
+                 "  br i1 %one, label %has, label %not\n"
+                 "has:\n  store ptr %x, ptr %p\n"
+                 "  %q = load volatile ptr, ptr %p\n  store i64 2, ptr %q\n"
+                 "  br label %end\n"
+                 "not:\n  %s = load volatile ptr, ptr %p\n"
+                 "  store i64 2, ptr %s\n  br label %end\n"},
+        Volatile{"OnTheSecondWay",
+                 "  br i1 %one, label %not, label %has\n"
+                 "has:\n  store ptr %x, ptr %p\n"
+                 "  %q = load volatile ptr, ptr %p\n  store i64 2, ptr %q\n"
+                 "  br label %end\n"
+                 "not:\n  %s = load volatile ptr, ptr %p\n"
+                 "  store i64 2, ptr %s\n  br label %end\n"},
+        Volatile{"OnNone",
+                 "  br i1 %one, label %other, label %not\n"
+                 "other:\n  store ptr null, ptr %p\n"
+                 "  %q = load volatile ptr, ptr %p\n  store i64 2, ptr %q\n"
+                 "  br label %end\n"
+                 "not:\n  %s = load volatile ptr, ptr %p\n"
+                 "  store i64 2, ptr %s\n  br label %end\n",
+                 ""}));
 
 // A way that ends with a call, after which the program says that there is none.
 struct Ends {
@@ -2595,6 +2672,7 @@ TEST_P(KeptInALoopTest, ACopyThatNothingWritesIsAsBefore) {
               "declare i1 @outside()\n"
               "declare i64 @index()\n"
               "declare i1 @takes(ptr)\n"
+              "declare ptr @another()\n"
               "define i1 @is_eight(ptr byval(%struct.pair) align 8 %p) {\n"
               "entry:\n  %a = load i64, ptr %p\n  %b = icmp eq i64 %a, 8\n"
               "  ret i1 %b\n}\n"
@@ -2628,6 +2706,15 @@ INSTANTIATE_TEST_SUITE_P(
                     "  %at = getelementptr i64, ptr @pair, i64 %one\n"
                     "  %e = load i64, ptr %at\n"
                     "  store i64 %e, ptr %p\n"},
+        KeptInALoop{"GivenWhatAVariableHas",
+                    "%at = phi ptr [ null, %entry ], [ %next, %loop ]\n"
+                    "  %more = call i1 @takes(ptr %at)\n"
+                    "  %next = call ptr @another()"},
+        KeptInALoop{"GivenOnceByAVariable",
+                    "%at = phi ptr [ %p, %entry ], [ %next, %loop ]\n"
+                    "  %more = call i1 @takes(ptr %at)\n"
+                    "  %next = call ptr @another()",
+                    "the results differ"},
         KeptInALoop{"Given", "%more = call i1 @takes(ptr %p)",
                     "the results differ"},
         KeptInALoop{"Written",

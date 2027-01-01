@@ -825,7 +825,11 @@ void Terms::Begin(uint64_t depth) {
 }
 
 void Terms::KnowsOnly(TermRef term, const absl::btree_set<TermRef> &variables) {
-  known_to_.emplace(term, variables);
+  auto [known, is_new] = known_to_.emplace(term, variables);
+  if (is_new || known->second == variables) return;
+  // It may have any of both, and what was found out by fewer may be wrong.
+  known->second.insert(variables.begin(), variables.end());
+  is_older_.clear();
 }
 
 namespace {
@@ -870,6 +874,28 @@ std::optional<absl::btree_set<TermRef>> Terms::VariablesIn(
     }
   }
   return variables;
+}
+
+TermRef Terms::ApplyInside(int width, std::string_view name,
+                           std::vector<TermRef> arguments, TermRef memory) {
+  if (given_.empty()) return Apply(width, name, std::move(arguments));
+  auto variables = VariablesIn(std::span(&memory, 1));
+  if (!variables.has_value()) {
+    return Apply(width, absl::StrCat(name, " of any"), std::move(arguments));
+  }
+  std::string of_these = absl::StrCat(name, " of");
+  for (TermRef variable : *variables) {
+    absl::StrAppend(&of_these, " ", variable->id);
+  }
+  TermRef term = Apply(width, of_these, std::move(arguments));
+  KnowsOnly(term, *variables);
+  return term;
+}
+
+bool Terms::KnowsNone(TermRef value) const {
+  if (given_.empty()) return true;
+  auto variables = VariablesIn(std::span(&value, 1));
+  return variables.has_value() && variables->empty();
 }
 
 void Terms::Derive(TermRef address, TermRef base) {
@@ -1046,8 +1072,10 @@ TermRef Terms::Load(TermRef memory, TermRef address, int width) {
 }
 
 TermRef Terms::Store(TermRef memory, TermRef address, TermRef value) {
+  // Another thread may have read an address before it is written over.
   if (memory->op == Op::kStore && memory->arguments[1] == address &&
-      memory->arguments[2]->width == value->width) {
+      memory->arguments[2]->width == value->width &&
+      KnowsNone(memory->arguments[2])) {
     memory = memory->arguments[0];
   }
   return Make(Op::kStore, 0, {memory, address, value}, memory->value);
