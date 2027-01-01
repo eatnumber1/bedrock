@@ -238,6 +238,15 @@ TEST(CutTest, HasWhatTheLinesAboutItName) {
                  "true Claim\ntrue Other\nstand_in callee\nstand_in Other\n",
                  "Claim"));
   EXPECT_EQ(cut.spec, "true Claim\nstand_in callee\n");
+  // Nothing names what stands in for assembly.
+  ASSERT_OK_AND_ASSIGN(
+      cut, CutOf(absl::StrCat(Program(),
+                              "\ndefine void @bedrock_assembly_t() {\n}\n"
+                              "define void @bedrock_stand_in_t() {\n}\n"),
+                 "true Claim\nassembly t\n", "Claim"));
+  EXPECT_THAT(cut.program, HasSubstr("@bedrock_assembly_t("));
+  EXPECT_THAT(cut.program, HasSubstr("@bedrock_stand_in_t("));
+  EXPECT_EQ(cut.spec, "true Claim\nassembly t\n");
   ASSERT_OK_AND_ASSIGN(
       Cut named, CutOf(kNamed,
                        "true a::Claim\ntrue a::Other\n"
