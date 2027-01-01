@@ -204,6 +204,24 @@ TEST_F(BannedSymbolsTest, SeesATimedWaitThatAHeaderDefines) {
                                   "tools/banned_symbols/_objs/timed_wait/"))));
 }
 
+// No proof, and none tried: it starts nm on object files.
+TEST_F(BannedSymbolsTest, AProgramThatSetsAHandlerOfNewIsSeen) {
+  ASSERT_OK_AND_ASSIGN(std::string text,
+                       ReadFileToString(TestArgument("no_new_handler")));
+  ASSERT_OK_AND_ASSIGN(
+      std::string objects,
+      ReadFileToString(TestArgument("new_handler_fixture_objects")));
+  ASSERT_OK_AND_ASSIGN(DenyList list, Parsed(text));
+  ASSERT_OK_AND_ASSIGN(
+      SymbolReport report,
+      CheckBannedSymbols(runner_, tools_, TestArgument("new_handler_fixture"),
+                         SplitList(objects, '\n'), list));
+  EXPECT_THAT(
+      report.problems,
+      ElementsAre(AllOf(StartsWith("banned symbol _ZSt15set_new_handlerPFvvE "),
+                        HasSubstr("/new_handler_fixture"))));
+}
+
 // Runs the programs of another runner, but not the one after `left` others.
 class FailingRunner : public groundrules::CommandRunner {
  public:

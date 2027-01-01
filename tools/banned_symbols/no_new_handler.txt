@@ -1,0 +1,11 @@
+# The symbols that set the handler which `new` calls when no memory is left: a
+# shared list of banned_symbols_test. A handler may end any object, and a proof
+# with a `frees_none` line for `new` (bedrock/equivalence/README.md) takes it
+# that `new` ends none. So a program that links what is proven so sets none.
+# shrink-only: bars:1 prefix=allow
+ban _ZSt15set_new_handlerPFvvE | no handler of `new`: give what fails a way to say so, and free memory where it is not needed
+ban __cxa_new_handler | no handler of `new`: the variable of libc++abi that has it
+
+# libc++abi defines both, in each program, and only reads the variable.
+allow <runtime> _ZSt15set_new_handlerPFvvE | defined by libc++abi; no object of the program calls it
+allow <runtime> __cxa_new_handler | the same: std::get_new_handler reads it

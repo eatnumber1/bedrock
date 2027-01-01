@@ -4,6 +4,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load(
     ":banned_symbols_test.bzl",
+    "NO_NEW_HANDLER",
     "NO_TIMERS",
     "SYMBOL_TOOLS_ARGS",
     "SYMBOL_TOOLS_DATA",
@@ -66,6 +67,18 @@ linked_objects(
     binaries = [":fixture"],
 )
 
+cc_binary(
+    name = "new_handler_fixture",
+    testonly = True,
+    srcs = ["testonly/new_handler_fixture.cc"],
+)
+
+linked_objects(
+    name = "new_handler_fixture_objects",
+    testonly = True,
+    binaries = [":new_handler_fixture"],
+)
+
 # A program that only links a library that waits by the clock, as
 # banned_symbols_in_libraries_test makes one.
 cc_library(
@@ -102,6 +115,9 @@ cc_test(
     args = SYMBOL_TOOLS_ARGS + [
         "--fixture=$(rootpath :fixture)",
         "--fixture_objects=$(rootpath :fixture_objects)",
+        "--new_handler_fixture=$(rootpath :new_handler_fixture)",
+        "--new_handler_fixture_objects=$(rootpath :new_handler_fixture_objects)",
+        "--no_new_handler=$(rootpath :no_new_handler.txt)",
         "--no_timers=$(rootpath :no_timers.txt)",
         "--timed_wait=$(rootpath :timed_wait_program)",
         "--timed_wait_objects=$(rootpath :timed_wait_objects)",
@@ -109,6 +125,9 @@ cc_test(
     data = [
         ":fixture",
         ":fixture_objects",
+        ":new_handler_fixture",
+        ":new_handler_fixture_objects",
+        ":no_new_handler.txt",
         ":no_timers.txt",
         ":timed_wait_objects",
         ":timed_wait_program",
@@ -145,6 +164,7 @@ banned_symbols_test(
 )
 
 exports_files([
+    "no_new_handler.txt",
     "no_timers.txt",
     "usual_inputs.txt",
 ])
@@ -171,6 +191,13 @@ banned_symbols_in_libraries_test(
         "//bedrock:whole_file",
     ],
     shared_lists = [NO_TIMERS],
+)
+
+# bedrock/curl_proof takes `new` to end no object.
+banned_symbols_in_libraries_test(
+    name = "no_new_handler_test",
+    libraries = ["//bedrock:curl"],
+    shared_lists = [NO_NEW_HANDLER],
 )
 
 cc_binary(
