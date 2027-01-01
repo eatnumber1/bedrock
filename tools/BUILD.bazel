@@ -253,6 +253,7 @@ style_checks_test(
         "//tools/copy_file:style_findings",
         "//tools/coverage:style_findings",
         "//tools/coverage/only_closes:style_findings",
+        "//tools/own_mistakes/workers:style_findings",
         "//tools/own_mistakes:style_findings",
         "//tools/shared_state:style_findings",
         "//tools/shared_state/testonly:style_findings",

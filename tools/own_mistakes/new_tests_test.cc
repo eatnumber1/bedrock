@@ -4,6 +4,7 @@
 #include "tools/own_mistakes/new_tests.h"
 
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
@@ -28,9 +30,11 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/own_mistakes/checkouts.h"
 #include "weakens/command_runner.h"
 
 namespace bedrock {
@@ -38,6 +42,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
@@ -54,6 +59,8 @@ constexpr int kRemoteError = 34;
 constexpr int kOtherError = 38;
 // What git ends with when it cannot do what is asked.
 constexpr int kGitFailed = 128;
+// How a program ends that a signal 9 ended.
+constexpr int kKilled = 137;
 
 // What Bazel says of a run whose log BuildBuddy did not send.
 std::string Lost(std::string_view target, int run) {
@@ -82,7 +89,13 @@ class FakeTools : public groundrules::CommandRunner {
       return is_first ? FirstTest(argv) : Test(argv);
     }
     for (const auto &[part, result] : answers) {
-      if (absl::StrContains(command, part)) return result;
+      if (!absl::StrContains(command, part)) continue;
+      // argv: git worktree remove --force DIRECTORY, which takes it away.
+      constexpr size_t kDirectory = 4;
+      if (absl::StartsWith(command, "git worktree remove ")) {
+        RemoveAll(argv[kDirectory]);
+      }
+      return result;
     }
     return groundrules::CommandResult{.exit_code = 1, .output = "what?"};
   }
@@ -116,6 +129,7 @@ class FakeTools : public groundrules::CommandRunner {
   std::string left_out;
   std::vector<std::string> commands;
   std::vector<std::string> built;
+  const std::string &tree() const { return tree_; }
   // The command that cannot be run, by its place from 1.
   size_t fails_at = 0;
 
@@ -405,6 +419,226 @@ class FindUnprovenTest : public ::testing::Test {
   std::vector<std::string> said_;
   std::vector<std::string> unjudged_;
 };
+
+// No proof of this: RE2 and absl's reading of a number are other programs'
+// code. What follows from the numbers is proved (workers/workers_test.cc).
+TEST(WorkersOnTest, ReadsTheLoadAndTheMemoryThatIsLeft) {
+  constexpr std::string_view kMemory =
+      "MemTotal:       32000000 kB\nMemAvailable:   20000000 kB\n";
+  // Eight CPUs, of which six and a part are taken.
+  EXPECT_EQ(WorkersOn(8, "6.93 3.00 2.00 1/200 7\n", kMemory), 2);
+  EXPECT_EQ(WorkersOn(8, "0.93 3.00 2.00 1/200 7\n", kMemory), 4);
+  EXPECT_EQ(WorkersOn(8, "0.93", "MemAvailable:   5000000 kB\n"), 2);
+  // What does not say leaves one.
+  EXPECT_EQ(WorkersOn(8, "", kMemory), 1);
+  EXPECT_EQ(WorkersOn(8, "0.93", ""), 1);
+}
+
+// A second test file, a/d_test.cc of //a:d_test, and what Find() needs to judge
+// two at once. The other checkout is a copy of the first, as git would make it.
+class FindUnprovenWorkersTest : public FindUnprovenTest {
+ protected:
+  void SetUp() override {
+    FindUnprovenTest::SetUp();
+    Write("a/d_test.cc", "TEST(T, New) { New(); }\n");
+    Write("user.bazelrc", "common --x\n");
+    ASSERT_THAT(MakeDirectory(absl::StrCat(tree_, "/logs/a/d_test")), IsOk());
+    ASSERT_THAT(MakeDirectory(scratch_), IsOk());
+    Answer("git diff --name-only",
+           {.output = "a/b.cc\na/b_test.cc\na/d_test.cc\na/gone_test.cc\n"});
+    Answer("git show f00d:a/d_test.cc", {.exit_code = kGitFailed});
+    Answer("tests(//...)", {.output = "//a:b_test\n//a:d_test\n"});
+    Answer("same_pkg_direct_rdeps(a/d_test.cc)", {.output = "//a:d_test\n"});
+    Answer("kind('source file', deps(//a:d_test, 2))",
+           {.output = "//a:b.cc\n//a:d_test.cc\n"});
+    Answer("git ls-files --others --ignored",
+           {.output = "bazel-bin\nlogs/\nuser.bazelrc\n"});
+    Answer("git worktree", {});
+    tools_.ends = Ends();
+  }
+
+  // Each file's new case catches what its old one does, or nothing.
+  static decltype(FakeTools::ends) Ends() {
+    return [](std::string_view target, int run, std::string_view) {
+      std::string end = run == 1 ? "FAILED" : "OK";
+      if (target == "//a:d_test") return Cases{{"T.New", "OK"}};
+      return Cases{{"S.Old", end}, {"S.Moved", "OK"}, {"S.New", end}};
+    };
+  }
+
+  // The runner of the checkout at `tree`, which is a copy of the first.
+  absl_nonnull std::unique_ptr<groundrules::CommandRunner> RunnerAt(
+      const std::string &tree) {
+    for (std::string_view directory : {"", "/a", "/logs", "/logs/a",
+                                       "/logs/a/b_test", "/logs/a/d_test"}) {
+      EXPECT_THAT(MakeDirectory(absl::StrCat(tree, directory)), IsOk());
+    }
+    for (std::string_view file : {"a/b.cc", "a/b.h", "a/b_test.cc",
+                                  "a/d_test.cc"}) {
+      absl::StatusOr<std::string> text =
+          ReadFileToString(absl::StrCat(tree_, "/", file));
+      EXPECT_THAT(text, IsOk());
+      EXPECT_THAT(WriteStringToFile(absl::StrCat(tree, "/", file), *text),
+                  IsOk());
+    }
+    auto other = std::make_unique<OtherCheckout>(tree, this);
+    other->tools.answers = tools_.answers;
+    other->tools.answers.insert(
+        other->tools.answers.begin(),
+        {"bazel info", {.output = absl::StrCat(tree, "/logs\n")}});
+    other->tools.ends = Ends();
+    other->tools.tested = tools_.tested;
+    return other;
+  }
+
+  // Takes the startup option out of a command, which the fake does not read,
+  // and keeps what was run here for after the checkout is gone.
+  struct OtherCheckout : groundrules::CommandRunner {
+    OtherCheckout(std::string tree, FindUnprovenWorkersTest *absl_nonnull test)
+        : tools(std::move(tree)), fixture(test) {}
+    absl::StatusOr<groundrules::CommandResult> Run(
+        std::span<const std::string> argv) override {
+      fixture->others_.push_back(absl::StrJoin(argv, " "));
+      std::vector<std::string> words;
+      std::string base;
+      for (const std::string &word : argv) {
+        std::string_view rest = word;
+        if (absl::ConsumePrefix(&rest, "--output_base=")) {
+          base = rest;
+        } else {
+          words.push_back(word);
+        }
+      }
+      if (fixture->others_.size() == fixture->kills_at_) {
+        return groundrules::CommandResult{.exit_code = kKilled};
+      }
+      if (words[1] == "clean") {
+        // As one that leaves something of it behind.
+        if (fixture->leaves_) {
+          EXPECT_THAT(MakeDirectory(base), IsOk());
+          EXPECT_THAT(MakeDirectory(absl::StrCat(base, "/left")), IsOk());
+        }
+        return groundrules::CommandResult{};
+      }
+      // What git does not track and Bazel reads is there too.
+      EXPECT_THAT(ReadFileToString(absl::StrCat(tools.tree(), "/user.bazelrc")),
+                  IsOk());
+      return tools.Run(words);
+    }
+    FakeTools tools;
+    FindUnprovenWorkersTest *absl_nonnull fixture;
+  };
+
+  absl::StatusOr<std::vector<Unproven>> FindWith(int workers) {
+    unjudged_.clear();
+    tools_.commands.clear();
+    others_.clear();
+    // Ten, of which two workers ask for five each.
+    constexpr int kTen = 10;
+    return FindUnproven(
+        tools_,
+        {.tree = tree_,
+         .base = "main",
+         .workers = workers,
+         .jobs = kTen,
+         .scratch = scratch_,
+         .runner_in =
+             [this](const std::string &tree) { return RunnerAt(tree); }},
+        [&](std::string_view line) { said_.emplace_back(line); }, &unjudged_);
+  }
+
+  std::string scratch_ = absl::StrCat(tree_, ".scratch");
+  std::vector<std::string> others_;
+  size_t kills_at_ = 0;  // the command of the other checkout, from 1
+  bool leaves_ = false;
+};
+
+// "S.New //a:b_test" of each, in its order.
+std::vector<std::string> Named(const std::vector<Unproven> &unproven) {
+  std::vector<std::string> names;
+  names.reserve(unproven.size());
+  for (const Unproven &each : unproven) {
+    names.push_back(absl::StrCat(each.test, " ", each.target));
+  }
+  return names;
+}
+
+TEST_F(FindUnprovenWorkersTest, JudgesEachFileInACheckoutAsOneByOne) {
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> one, FindWith(1));
+  EXPECT_THAT(Named(one),
+              ElementsAre("S.New //a:b_test", "T.New //a:d_test"));
+  EXPECT_THAT(others_, IsEmpty());
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> two, FindWith(2));
+  EXPECT_EQ(Named(two), Named(one));
+
+  // The second file was judged in the other checkout, with its output base and
+  // half of the jobs, as the first one was.
+  EXPECT_THAT(others_, Contains(AllOf(HasSubstr("--output_base="),
+                                      HasSubstr(" test --jobs=5 "),
+                                      HasSubstr("//a:d_test"))));
+  EXPECT_THAT(tools_.commands,
+              Contains(AllOf(HasSubstr("bazel test --jobs=5 "),
+                             HasSubstr("//a:b_test"))));
+  // Bazel removes its output base, and git takes the checkout away.
+  EXPECT_THAT(others_, Contains(HasSubstr(" clean --expunge")));
+  EXPECT_THAT(tools_.commands,
+              Contains(HasSubstr(absl::StrCat("git worktree add --detach ",
+                                              scratch_, "/"))));
+  EXPECT_THAT(tools_.commands,
+              Contains(HasSubstr(absl::StrCat("git worktree remove --force ",
+                                              scratch_, "/"))));
+  EXPECT_THAT(ListDirectory(scratch_),
+              ::absl_testing::IsOkAndHolds(IsEmpty()));
+}
+
+// A command that is killed, as by a machine without memory, judged nothing, so
+// nothing passes, and what was made is gone all the same.
+TEST_F(FindUnprovenWorkersTest, AKilledCommandOfAWorkerIsAnErrorOfTheRun) {
+  ASSERT_THAT(FindWith(2), IsOk());
+  size_t commands = others_.size();
+  // The last one removes its output base, which judges nothing.
+  ASSERT_THAT(others_.back(), HasSubstr(" clean --expunge"));
+  for (size_t at = 1; at < commands; ++at) {
+    kills_at_ = at;
+    EXPECT_THAT(FindWith(2), Not(IsOk())) << others_[at - 1];
+    EXPECT_THAT(tools_.commands, Contains(HasSubstr("git worktree remove")));
+    EXPECT_THAT(ListDirectory(scratch_),
+                ::absl_testing::IsOkAndHolds(IsEmpty()))
+        << at;
+  }
+}
+
+// Without its checkouts there is no verdict, and a verdict is not lost when one
+// cannot be removed, which is said.
+TEST_F(FindUnprovenWorkersTest, SaysWhatItCannotMakeOrRemove) {
+  leaves_ = true;
+  EXPECT_THAT(FindWith(2), IsOk());
+  EXPECT_THAT(said_, Contains(HasSubstr("left behind: ")));
+  leaves_ = false;
+
+  // One that cannot be started fails the run too.
+  ASSERT_THAT(FindWith(2), IsOk());
+  auto added = absl::c_find_if(tools_.commands, [](std::string_view command) {
+    return absl::StartsWith(command, "git worktree add");
+  });
+  tools_.fails_at = static_cast<size_t>(added - tools_.commands.begin()) + 1;
+  EXPECT_THAT(FindWith(2), StatusIs(absl::StatusCode::kAborted,
+                                    HasSubstr("git worktree add")));
+  tools_.fails_at = 0;
+
+  Answer("git ls-files --others --ignored", {.output = "gone.bazelrc\n"});
+  EXPECT_THAT(FindWith(2), StatusIs(absl::StatusCode::kNotFound,
+                                    HasSubstr("gone.bazelrc")));
+  Answer("git ls-files", {.exit_code = kGitFailed});
+  EXPECT_THAT(FindWith(2), StatusIs(absl::StatusCode::kInternal,
+                                    HasSubstr("git ls-files")));
+  Answer("git worktree add", {.exit_code = kGitFailed});
+  EXPECT_THAT(FindWith(2), StatusIs(absl::StatusCode::kInternal,
+                                    HasSubstr("git worktree add")));
+
+  scratch_ = absl::StrCat(tree_, "/none/there");
+  EXPECT_THAT(FindWith(2), StatusIs(absl::StatusCode::kNotFound));
+}
 
 TEST_F(FindUnprovenTest, NamesTheNewCaseThatAnotherSubsumes) {
   // Bazel says that none failed.

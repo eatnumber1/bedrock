@@ -5,17 +5,21 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
+#include "absl/container/fixed_array.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
@@ -29,6 +33,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "absl/synchronization/mutex.h"
 #include "bedrock/status.h"
 #include "bedrock/whole_file.h"
 #include "checks/starlark.h"
@@ -37,6 +42,7 @@
 #include "tools/coverage/diff_coverage.h"
 #include "tools/own_mistakes/case_outcomes.h"
 #include "tools/own_mistakes/catches_lines.h"
+#include "tools/own_mistakes/checkouts.h"
 #include "tools/own_mistakes/switched_mistakes.h"
 #include "weakens/command_runner.h"
 
@@ -447,13 +453,18 @@ class Range {
   Range(groundrules::CommandRunner &runner, const NewTestsOptions &options,
         absl::FunctionRef<void(std::string_view)> say,
         std::vector<std::string> *absl_nonnull unjudged)
-      : runner_(&runner), options_(&options), say_(say), unjudged_(unjudged) {}
+      : runner_(&runner),
+        options_(&options),
+        tree_(options.tree),
+        bazel_(&options.bazel),
+        say_(say),
+        unjudged_(unjudged) {}
 
   absl::StatusOr<std::vector<Unproven>> Judge() {
     ASSIGN_OR_RETURN(std::string status, Ask({"git", "status", "--porcelain"}));
     if (!status.empty()) {
       return FailedPreconditionErrorBuilder()
-             << options_->tree << " is not a clean checkout: " << status;
+             << tree_ << " is not a clean checkout: " << status;
     }
     // The base may have commits that the range does not follow.
     ASSIGN_OR_RETURN(base_, Ask({"git", "merge-base", options_->base, "HEAD"}));
@@ -485,9 +496,7 @@ class Range {
                                             "--no-renames", base_, "HEAD"}));
     ASSIGN_OR_RETURN(added_, ParseChangedLines(diff));
     ASSIGN_OR_RETURN(tests_, Query("tests(//...)"));
-    for (const auto &[file, tests] : by_file) {
-      RETURN_IF_ERROR(JudgeFile(file, tests, unproven));
-    }
+    RETURN_IF_ERROR(JudgeFiles(by_file, unproven));
     return WithKernelFacts(facts, std::move(unproven));
   }
 
@@ -520,10 +529,110 @@ class Range {
   }
 
   std::vector<std::string> Bazel(std::vector<std::string> words) const {
-    std::vector<std::string> command = options_->bazel;
+    // A build takes its part of the jobs, as others run beside it.
+    if (!jobs_.empty() && (words.front() == "build" || words.front() == "test")) {
+      words.insert(words.begin() + 1, jobs_);
+    }
+    std::vector<std::string> command = *bazel_;
     command.insert(command.end(), std::make_move_iterator(words.begin()),
                    std::make_move_iterator(words.end()));
     return command;
+  }
+
+  // What the judging of one test file comes to.
+  struct Verdict {
+    absl::Status status;
+    std::vector<Unproven> unproven;
+    std::vector<std::string> unjudged;
+  };
+  // A test file and its new cases.
+  using File = std::pair<std::string, std::vector<std::string>>;
+  // Which file is next, for workers that run at once.
+  struct Queue {
+    absl::Mutex mutex;  // of what follows, and of what is said
+    size_t next ABSL_GUARDED_BY(mutex) = 0;
+    bool failed ABSL_GUARDED_BY(mutex) = false;
+  };
+
+  // Judges the cases of each file of `by_file`, as many files at once as
+  // there are workers. What is returned is in the order of the files and the
+  // same for any number. A file that cannot be judged is the error of the run.
+  absl::Status JudgeFiles(
+      const absl::btree_map<std::string, std::vector<std::string>> &by_file,
+      std::vector<Unproven> &unproven) {
+    std::vector<File> files(by_file.begin(), by_file.end());
+    size_t workers = std::min(
+        files.size(), static_cast<size_t>(std::max(options_->workers, 1)));
+    if (workers == 1) {
+      for (const auto &[file, tests] : files) {
+        RETURN_IF_ERROR(JudgeFile(file, tests, unproven));
+      }
+      return absl::OkStatus();
+    }
+    Queue queue;
+    auto say = [&](std::string_view line) {
+      absl::MutexLock lock(queue.mutex);
+      say_(line);
+    };
+    Checkouts checkouts(*runner_, tree_, *bazel_, options_->scratch, say);
+    RETURN_IF_ERROR(checkouts.Make(static_cast<int>(workers) - 1,
+                                   options_->runner_in));
+    Range first = *this;
+    first.say_ = say;
+    first.jobs_ = absl::StrCat(
+        "--jobs=", std::max(options_->jobs / static_cast<int>(workers), 1));
+    // One more for each checkout, which works there.
+    std::vector<Range> others(checkouts.all().size(), first);
+    for (size_t at = 0; at < others.size(); ++at) {
+      const Checkout &checkout = checkouts.all()[at];
+      others[at].runner_ = checkout.runner.get();
+      others[at].tree_ = checkout.tree;
+      others[at].bazel_ = &checkout.bazel;
+    }
+    absl::FixedArray<Verdict> verdicts(files.size());
+    {
+      absl::MutexLock lock(queue.mutex);
+      queue.next = workers;
+    }
+    {
+      std::vector<std::jthread> threads;
+      threads.reserve(others.size());
+      for (size_t at = 0; at < others.size(); ++at) {
+        threads.emplace_back(Work, std::cref(others[at]), at + 1,
+                             std::ref(queue), std::cref(files),
+                             std::span<Verdict>(verdicts));
+      }
+      Work(first, 0, queue, files, verdicts);
+    }
+    // The first file in order that failed, as one by one.
+    for (Verdict &verdict : verdicts) {
+      RETURN_IF_ERROR(verdict.status);
+      absl::c_move(verdict.unjudged, std::back_inserter(*unjudged_));
+      absl::c_move(verdict.unproven, std::back_inserter(unproven));
+    }
+    return absl::OkStatus();
+  }
+
+  // Judges the file at `at`, so that each worker has one, and then the next
+  // that none has taken, until one cannot be judged. Each file by its own copy
+  // of `worker`, and so of all that a trial leaves behind.
+  static void Work(const Range &worker, size_t at, Queue &queue,
+                   const std::vector<File> &files,
+                   std::span<Verdict> verdicts) {
+    while (at < files.size()) {
+      const auto &[file, tests] = files[at];
+      auto say_of_file = [&](std::string_view line) {
+        worker.say_(absl::StrCat("[", file, "] ", line));
+      };
+      Range range = worker;
+      range.say_ = say_of_file;
+      range.unjudged_ = &verdicts[at].unjudged;
+      verdicts[at].status =
+          range.JudgeFile(file, tests, verdicts[at].unproven);
+      absl::MutexLock lock(queue.mutex);
+      queue.failed = queue.failed || !verdicts[at].status.ok();
+      at = queue.failed ? files.size() : queue.next++;
+    }
   }
 
   absl::StatusOr<Names> Query(const std::string &query) {
@@ -569,7 +678,7 @@ class Range {
   }
 
   std::string InTree(std::string_view path) const {
-    return absl::StrCat(options_->tree, "/", path);
+    return absl::StrCat(tree_, "/", path);
   }
 
   // What is not judged for what the tree says: it is said, and said again at
@@ -2094,6 +2203,9 @@ class Range {
 
   groundrules::CommandRunner *absl_nonnull runner_;
   const NewTestsOptions *absl_nonnull options_;
+  std::string tree_;  // the checkout that this one works in
+  const std::vector<std::string> *absl_nonnull bazel_;
+  std::string jobs_;  // --jobs=N, or nothing if one file is judged at a time
   absl::FunctionRef<void(std::string_view)> say_;
   std::vector<std::string> *absl_nonnull unjudged_;
   std::string base_;

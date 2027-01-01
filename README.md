@@ -623,6 +623,15 @@ mistakes into the checkout and takes them out again**, so the checkout must have
 no change that is not committed, and nobody else may use it meanwhile. If it is
 killed, `git checkout .` takes them out.
 
+It judges up to four test files at once (`--workers`), as many as the machine
+has idle CPUs and memory for ([workers.h](tools/own_mistakes/workers/workers.h)):
+one in the checkout and each other in a checkout of its own with its own output
+base, which it makes
+in `TMPDIR` with `git worktree` and removes again, with their Bazel servers.
+Together they ask for the `--jobs` that own_mistakes is given (64). The result
+is that of judging one file after the other, and a file that cannot be judged
+is an error of the run.
+
 The cases of a file that only a `cc_library` holds are judged by a unit test
 that links it. A file may be in many tests, of which some leave cases out,
 such as those that inject a fault into a single one: if the first of them does

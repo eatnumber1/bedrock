@@ -18,9 +18,13 @@
 #include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
+#include "tools/own_mistakes/checkouts.h"
 #include "weakens/command_runner.h"
 
 namespace bedrock {
+
+// What --config=remote of .bazelrc asks for with --jobs.
+inline constexpr int kJobs = 64;
 
 struct NewTestsOptions {
   // The checkout. It has no change that is not committed, and nobody else uses
@@ -30,6 +34,16 @@ struct NewTestsOptions {
   std::string base = {};
   // Bazel, with its startup options.
   std::vector<std::string> bazel = {"bazel"};
+  // How many test files are judged at once, each in a checkout with an output
+  // base of its own: `tree` and, beside it, those that are made in `scratch`
+  // and removed again. The result is the same for every number.
+  int workers = 1;
+  // What all of them together ask of Bazel with --jobs, if more than one
+  // judges.
+  int jobs = kJobs;
+  std::string scratch = "/tmp";
+  // For each checkout that is made. Needed if `workers` is more than 1.
+  RunnerIn runner_in = {};
 };
 
 // A new case that may repeat `others`.

@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# How many test files own_mistakes judges at once, with its proof.
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+cc_library(
+    name = "workers",
+    testonly = False,  # own_mistakes uses it
+    hdrs = ["workers.h"],
+    visibility = ["//tools/own_mistakes:__pkg__"],
+)
+
+proof(
+    name = "every_machine",
+    plants = [
+        planted(
+            name = "more_than_the_most",
+            src = "workers.h",
+            check = "workers == 1 || has_room(workers)",
+            new = "uint32_t workers = idle;",
+            old = "uint32_t workers = std::min(kMostWorkers, idle);",
+        ),
+        planted(
+            name = "the_busy_ones_too",
+            src = "workers.h",
+            check = "workers == 1 || has_room(workers)",
+            new = "cpus > busy ? cpus : 0",
+            old = "cpus > busy ? cpus - busy : 0",
+        ),
+        planted(
+            name = "one_server_less",
+            src = "workers.h",
+            check = "!has_room(uint64_t{workers} + 1)",
+            new = "fit = (available_kb / kWorkerKb)",
+            old = "fit = 1 + (available_kb / kWorkerKb)",
+        ),
+    ],
+    sometimes = [
+        "workers == 1 && busy < cpus",
+        "workers == kMostWorkers",
+        "workers == 2 && cpus - busy > 2",
+    ],
+    source = "workers_test.cc",
+    test = "WorkersForTest.AskedOfEveryMachine",
+    deps = [
+        ":workers",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "workers_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["workers_test.cc"],
+    deps = [
+        ":every_machine_named",
+        ":workers",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# For //bedrock/proof:proof_libraries_test.
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//bedrock/proof:__pkg__"],
+)
+
+style_findings_here()

@@ -85,16 +85,20 @@ class OwnMistakesTest : public ::testing::Test {
     Write(absl::StrCat("logs/a/b_test/run_", run, "_of_2/test.log"), log);
   }
 
-  absl::StatusOr<Ended> RunTool(
-      const std::vector<std::string> &words = {}) const {
+  using Environment = std::vector<std::pair<std::string, std::string>>;
+
+  // Runs the tool as `bazel run` does, with `more` in its environment.
+  absl::StatusOr<Ended> RunTool(const std::vector<std::string> &words = {},
+                                const Environment &more = {}) const {
     ASSIGN_OR_RETURN(std::string start, syscalls::getcwd());
     std::string here = absl::StrCat(start, "/tools/own_mistakes");
     std::string program = absl::StrCat(here, "/own_mistakes");
     std::vector<std::string> arguments = {program, "--base=main"};
     arguments.insert(arguments.end(), words.begin(), words.end());
     // The tree is where `bazel run` says that it was started.
-    std::vector<std::pair<std::string, std::string>> environment = {
-        {"PATH", here}, {"BUILD_WORKSPACE_DIRECTORY", tree_}};
+    Environment environment = {{"PATH", here},
+                               {"BUILD_WORKSPACE_DIRECTORY", tree_}};
+    environment.insert(environment.end(), more.begin(), more.end());
     ASSIGN_OR_RETURN(ProgramRun run,
                      RunProgram(program, arguments, Capture::kOutput,
                                 {.environment = environment}));
@@ -176,6 +180,20 @@ TEST_F(OwnMistakesTest, ACaseThatCatchesNothingIsRefused) {
                       "vVERSION)` instead")));
 }
 
+// What else the environment holds, and so how it lies in memory, changes
+// nothing: the program once read its tree from where it had been.
+TEST_F(OwnMistakesTest, TheVerdictIsTheSameInAnyEnvironment) {
+  WriteLog(1, "FAILED", "OK");
+  // chosen: more names than one table of them starts with.
+  constexpr int kMostNames = 32;
+  Environment more;
+  for (int names = 0; names < kMostNames; ++names) {
+    ASSERT_OK_AND_ASSIGN(Ended ended, RunTool({}, more));
+    ASSERT_EQ(ended.code, 3) << names << " more names: " << ended.output;
+    more.emplace_back(absl::StrCat("NAME_", names), "value");
+  }
+}
+
 TEST_F(OwnMistakesTest, WithoutAnAnswerThereIsNoVerdict) {
   // Of a test that a guard stopped there is none.
   Write("passed", "//a:b_test   TIMEOUT in 3600.1s\n");
@@ -192,6 +210,29 @@ TEST_F(OwnMistakesTest, WithoutAnAnswerThereIsNoVerdict) {
   ASSERT_OK_AND_ASSIGN(ended, RunTool());
   EXPECT_EQ(ended.code, 2);
   EXPECT_THAT(ended.output, HasSubstr("NOT_FOUND"));
+  // Not started by `bazel run`: no file of the range would be there to read.
+  tree_.clear();
+  ASSERT_OK_AND_ASSIGN(ended, RunTool());
+  EXPECT_EQ(ended.code, 2);
+  EXPECT_THAT(ended.output, HasSubstr("BUILD_WORKSPACE_DIRECTORY"));
+}
+
+// Two files are judged at once, the second in a checkout of its own. There the
+// fake Bazel has no answers, so that it fails, and with it the run.
+TEST_F(OwnMistakesTest, ACheckoutThatCannotJudgeFailsTheRun) {
+  Write("a/c_test.cc", "TEST(T, New) { New(); }\n");
+  Write("changed", "a/b_test.cc\na/c_test.cc\n");
+  ASSERT_OK_AND_ASSIGN(std::string answers,
+                       ReadFileToString(absl::StrCat(tree_, "/answers")));
+  Write("answers", absl::StrCat("git worktree\t0\tnothing\n"
+                                "git ls-files\t0\tnothing\n",
+                                answers));
+  WriteLog(1, "OK", "FAILED");
+  ASSERT_OK_AND_ASSIGN(Ended ended,
+                       RunTool({"--workers=2", "--jobs=8"},
+                               {{"TMPDIR", ::testing::TempDir()}}));
+  EXPECT_EQ(ended.code, 2) << ended.output;
+  EXPECT_THAT(ended.output, HasSubstr("own_mistakes: "));
 }
 
 }  // namespace

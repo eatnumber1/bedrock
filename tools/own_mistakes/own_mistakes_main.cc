@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,21 +23,47 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/environment.h"
+#include "bedrock/status.h"
+#include "tools/own_mistakes/checkouts.h"
 #include "tools/own_mistakes/new_tests.h"
 #include "weakens/process_runner.h"
 
 namespace {
 
 absl::StatusOr<int> Judge(const std::string &base,
-                          std::vector<std::string> bazel) {
+                          std::vector<std::string> bazel, int workers,
+                          int jobs) {
   auto environment = bedrock::ReadEnvironment();
-  const std::string &tree = environment["BUILD_WORKSPACE_DIRECTORY"];
+  // Copies: looking up a name that is not there adds it, which may move the
+  // others.
+  std::string tree = environment["BUILD_WORKSPACE_DIRECTORY"];
+  std::string path = environment["PATH"];
+  std::string scratch = environment["TMPDIR"];
+  // With none, every file of the range would be gone, and no case new.
+  if (tree.empty()) {
+    return bedrock::FailedPreconditionErrorBuilder()
+           << "BUILD_WORKSPACE_DIRECTORY is not set: start it with `bazel run`";
+  }
   if (bazel.empty()) bazel = {"bazel"};
-  groundrules::ProcessRunner runner(environment["PATH"], tree);
+  groundrules::ProcessRunner runner(path, tree);
+  if (workers == 0) {
+    workers = bedrock::WorkersHere();
+    absl::PrintF("judging up to %d test files at once\n", workers);
+  }
   std::vector<std::string> unjudged;
+  bedrock::NewTestsOptions options = {
+      .tree = tree,
+      .base = base,
+      .bazel = bazel,
+      .workers = workers,
+      .jobs = jobs,
+      .runner_in = [&](const std::string &other) {
+        return std::make_unique<groundrules::ProcessRunner>(path, other);
+      }};
+  if (!scratch.empty()) options.scratch = scratch;
   ASSIGN_OR_RETURN(std::vector<bedrock::Unproven> unproven,
                    bedrock::FindUnproven(
-                       runner, {.tree = tree, .base = base, .bazel = bazel},
+                       runner, options,
                        [](std::string_view line) {
                          absl::PrintF("%s\n", line);
                          static_cast<void>(std::fflush(stdout));
@@ -89,25 +116,37 @@ absl::StatusOr<int> Judge(const std::string &base,
   return unproven.empty() ? 0 : kRefused;
 }
 
+constexpr std::string_view kWorkersHelp =
+    "How many test files are judged at once, each by a Bazel server of its own; "
+    "0 for as many as the machine has room for (workers/workers.h).";
+constexpr std::string_view kJobsHelp =
+    "The --jobs that the workers ask for together, if there is more than one: "
+    "64 is what --config=remote asks for alone.";
+
 }  // namespace
 
 // NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
 // are looked up by name from other translation units
 // (absl::FindCommandLineFlag).
 ABSL_FLAG(std::string, base, "origin/main", "The commit before the range.");
+ABSL_FLAG(int, workers, 0, kWorkersHelp);
+ABSL_FLAG(int, jobs, bedrock::kJobs, kJobsHelp);
 // NOLINTEND(misc-use-internal-linkage)
 
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   absl::SetProgramUsageMessage(
-      "usage: own_mistakes [--base=COMMIT] [-- BAZEL...]\n");
+      "usage: own_mistakes [--base=COMMIT] [--workers=N] [--jobs=N] "
+      "[-- BAZEL...]\n");
   std::vector<std::string> bazel;
   for (std::string_view word : absl::ParseCommandLine(argc, argv)) {
     bazel.emplace_back(word);
   }
   // The first is the program's own name.
   bazel.erase(bazel.begin());
-  absl::StatusOr<int> code = Judge(absl::GetFlag(FLAGS_base), std::move(bazel));
+  absl::StatusOr<int> code =
+      Judge(absl::GetFlag(FLAGS_base), std::move(bazel),
+            absl::GetFlag(FLAGS_workers), absl::GetFlag(FLAGS_jobs));
   if (!code.ok()) {
     absl::FPrintF(stderr, "own_mistakes: %s\n", code.status().ToString());
     return 2;
