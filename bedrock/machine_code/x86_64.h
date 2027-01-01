@@ -3,8 +3,9 @@
 // x86-64 machine code, one instruction at a time, as a C++ program that
 // crux-llvm can run for every value of the registers and the memory
 // (README.md). It has the instructions, and the system call, that glibc's
-// setjmp, longjmp, getcontext, makecontext and setcontext use, and stops at any
-// other.
+// setjmp, longjmp, getcontext, makecontext and setcontext use, and those that
+// Linux writes in assembly for bits and counters
+// (//bedrock/equivalence/stand_ins). It stops at any other.
 //
 // AMD64 Architecture Programmer's Manual, volume 3, says what each does.
 #ifndef BEDROCK_MACHINE_CODE_X86_64_H_
@@ -48,11 +49,11 @@ inline constexpr size_t kWordBytes = sizeof(uint64_t);
 inline constexpr uint32_t kHalfBits = 32;
 
 struct Flags {
-  // False after an instruction that leaves one of these undefined, or whose
-  // flags are not modelled. Nothing may read them then.
-  bool known = false;
-  // Of these, whether the first is known all the same.
+  // False after an instruction that leaves the carry undefined, or whose flags
+  // are not modelled. Nothing may read it then.
   bool carry_known = false;
+  // The same of the others. An INC leaves the carry as it was.
+  bool others_known = false;
   bool carry = false;
   bool zero = false;
   bool sign = false;

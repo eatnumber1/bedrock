@@ -154,15 +154,14 @@ absl::Status RealCpu::Compare(std::span<const Region> regions,
            << "register " << i << " is " << *Numbered(real).at(i) << ", not "
            << cpu.registers.at(i);
   }
-  uint64_t flags = real.eflags & Word({.known = true,
-                                       .carry = true,
-                                       .zero = true,
-                                       .sign = true,
-                                       .overflow = true});
-  if (!cpu.flags.known) flags &= Word({.carry = cpu.flags.carry_known});
-  if ((cpu.flags.known || cpu.flags.carry_known) && flags != Word(cpu.flags)) {
+  uint64_t known = Word({.carry = cpu.flags.carry_known,
+                         .zero = cpu.flags.others_known,
+                         .sign = cpu.flags.others_known,
+                         .overflow = cpu.flags.others_known});
+  uint64_t flags = Word(cpu.flags) & known;
+  if ((real.eflags & known) != flags) {
     return InternalErrorBuilder()
-           << "the flags are " << flags << ", not " << Word(cpu.flags);
+           << "the flags are " << (real.eflags & known) << ", not " << flags;
   }
   for (const Region &region : regions) {
     auto [real_word, word] =

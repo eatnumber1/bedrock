@@ -60,9 +60,11 @@ constexpr uint8_t kTwoBytes = 0x0f;
 
 enum class Opcode : uint8_t {
   kMoveSigned = 0x63,
+  kByteArithmeticWithByte = 0x80,
   kArithmeticWithNumber = 0x81,
   kArithmeticWithByte = 0x83,
   kTest = 0x85,
+  kExchange = 0x87,
   kStore = 0x89,
   kLoad = 0x8b,
   kLea = 0x8d,
@@ -91,23 +93,26 @@ enum class FirstOfEight : uint8_t {
 };
 // Below this, an opcode is an Operation and, in the low three bits, a form.
 constexpr uint8_t kAfterArithmetic = 0x40;
+constexpr uint8_t kByteToOperand = 0b000;
 constexpr uint8_t kToOperand = 0b001;
 constexpr uint8_t kToRegister = 0b011;   // the operand is read
 constexpr uint8_t kNumberToRax = 0b101;  // the other is a number
 
 // The second byte after kTwoBytes. Of the last three, the first of 16, whose
 // low four bits are a condition.
-constexpr uint8_t kSyscall = 0x05;         // SYSCALL
-constexpr uint8_t kLongNop = 0x1f;         // NOP with a ModRM
-constexpr uint8_t kControl = 0xae;         // LDMXCSR and STMXCSR
-constexpr uint8_t kEndbr = 0x1e;           // ENDBR64
-constexpr uint8_t kEndbr64 = 0xfa;         // the third byte
-constexpr uint8_t kBitInRegister = 0xa3;   // and, in the bits 3 and 4, which:
-constexpr uint8_t kWhichOfBit = 0b1'1000;  // those two
-constexpr uint8_t kBitOfNumber = 0xba;     // which, ModRM says
-constexpr uint8_t kMoveIf = 0x40;          // CMOVcc
-constexpr uint8_t kLongJumpIf = 0x80;      // Jcc
-constexpr uint8_t kSetIf = 0x90;           // SETcc
+constexpr uint8_t kSyscall = 0x05;          // SYSCALL
+constexpr uint8_t kLongNop = 0x1f;          // NOP with a ModRM
+constexpr uint8_t kControl = 0xae;          // LDMXCSR and STMXCSR
+constexpr uint8_t kEndbr = 0x1e;            // ENDBR64
+constexpr uint8_t kEndbr64 = 0xfa;          // the third byte
+constexpr uint8_t kBitInRegister = 0xa3;    // and, in the bits 3 and 4, which:
+constexpr uint8_t kWhichOfBit = 0b1'1000;   // those two
+constexpr uint8_t kBitOfNumber = 0xba;      // which, ModRM says
+constexpr uint8_t kCompareExchange = 0xb1;  // CMPXCHG
+constexpr uint8_t kExchangeAdd = 0xc1;      // XADD
+constexpr uint8_t kMoveIf = 0x40;           // CMOVcc
+constexpr uint8_t kLongJumpIf = 0x80;       // Jcc
+constexpr uint8_t kSetIf = 0x90;            // SETcc
 
 // What is done to a bit, by the bits 3 to 5 of the opcode, or the middle field
 // of ModRM.
@@ -136,6 +141,8 @@ constexpr uint8_t kLoadEnvironment = 4;   // FLDENV
 constexpr uint8_t kStoreEnvironment = 6;  // FNSTENV
 constexpr uint8_t kLoadMxcsr = 2;         // LDMXCSR
 constexpr uint8_t kStoreMxcsr = 3;        // STMXCSR
+constexpr uint8_t kIncrement = 0;
+constexpr uint8_t kDecrement = 1;
 constexpr uint8_t kCallOperand = 2;
 constexpr uint8_t kJumpToOperand = 4;  // of a kGroup5
 
@@ -292,7 +299,7 @@ class Instruction {
     }
     // The CPU refuses it where nothing in memory is changed, and so is all else
     // here that does not know of it.
-    bool takes_lock = changes_a_bit_ && operand_.in_memory;
+    bool takes_lock = may_lock_ && operand_.in_memory;
     if (!reader_.valid() || (prefixes_.lock && !takes_lock)) {
       return Outcome::kUnknownInstruction;
     }
@@ -405,13 +412,15 @@ class Instruction {
     return Low(shift_ == 0 ? *word : *word >> shift_, width);
   }
 
-  // `width` is no byte.
   void Store(uint64_t address, uint64_t value, Width width) {
     uint64_t *word = WordAt(address, width);
     if (word == nullptr) {
       Fail(Outcome::kNoSuchMemory);
     } else if (width == Width::kWord) {
       *word = value;
+    } else if (width == Width::kByte) {
+      *word = (*word & ~(Low(~uint64_t{0}, width) << shift_)) |
+              Low(value, width) << shift_;
     } else if (shift_ != 0) {
       *word = Low(*word, width) | value << kHalfBits;
     } else {
@@ -422,14 +431,23 @@ class Instruction {
   uint64_t EffectiveAddress() const {
     return operand_.place + (prefixes_.fs ? cpu_.fs_base : 0);
   }
+  // Whether `number` is no low byte: without a REX prefix, some numbers are the
+  // second byte of a register.
+  bool IsSecondByte(uint64_t number) const {
+    return prefixes_.rex == 0 && number >= kSecondBytes;
+  }
   uint64_t Get(Width width) {
     if (operand_.in_memory) return Load(EffectiveAddress(), width);
+    if (width == Width::kByte && IsSecondByte(operand_.place)) Unknown();
     return Low(cpu_.registers.at(operand_.place), width);
   }
-  // A half that goes to a register clears the other half.
+  // A half that goes to a register clears the other half. A byte would leave
+  // the rest, and of some numbers be the second byte of another register.
   void Set(uint64_t value, Width width) {
     if (operand_.in_memory) {
       Store(EffectiveAddress(), value, width);
+    } else if (width == Width::kByte) {
+      Unknown();
     } else {
       cpu_.registers.at(operand_.place) = Low(value, width);
     }
@@ -463,7 +481,8 @@ class Instruction {
     return low;
   }
   void SetFlags(uint64_t result, Width width, bool carry, bool overflow) {
-    cpu_.flags = {.known = true,
+    cpu_.flags = {.carry_known = true,
+                  .others_known = true,
                   .carry = carry,
                   .zero = result == 0,
                   .sign = SignOf(result, width),
@@ -475,8 +494,10 @@ class Instruction {
   bool Holds(uint8_t opcode) {
     const Flags &flags = cpu_.flags;
     auto condition = static_cast<Condition>(opcode >> 1 & kThreeBits);
-    bool known =
-        flags.known || (condition == Condition::kBelow && flags.carry_known);
+    bool reads_carry =
+        condition == Condition::kBelow || condition == Condition::kBelowOrEqual;
+    bool known = (flags.carry_known || !reads_carry) &&
+                 (flags.others_known || condition == Condition::kBelow);
     if (!known) Fail(Outcome::kUnknownFlags);
     bool holds = false;
     switch (condition) {
@@ -508,9 +529,8 @@ class Instruction {
     return holds != ((opcode & 1) != 0);
   }
 
-  void Arithmetic(Operation operation, uint64_t a, uint64_t b,
-                  bool to_operand) {
-    Width width = prefixes_.width();
+  void Arithmetic(Operation operation, uint64_t a, uint64_t b, bool to_operand,
+                  Width width) {
     uint64_t result = 0;
     switch (operation) {
       case Operation::kAdd:
@@ -536,6 +556,7 @@ class Instruction {
     }
     if (operation == Operation::kCompare) return;
     if (to_operand) {
+      may_lock_ = true;
       Set(result, width);
     } else {
       Reg() = result;
@@ -546,27 +567,73 @@ class Instruction {
   }
   void ArithmeticWithRegister(uint8_t opcode) {
     ReadModRm();
-    uint64_t operand = Get(prefixes_.width());
-    uint64_t reg = Low(Reg(), prefixes_.width());
+    Width width = prefixes_.width();
+    uint64_t operand = Get(width);
+    uint64_t reg = Low(Reg(), width);
     Operation operation = OperationOf(opcode);
     if ((opcode & kThreeBits) == kToOperand) {
-      Arithmetic(operation, operand, reg, /*to_operand=*/true);
+      Arithmetic(operation, operand, reg, /*to_operand=*/true, width);
     } else {
-      Arithmetic(operation, reg, operand, /*to_operand=*/false);
+      Arithmetic(operation, reg, operand, /*to_operand=*/false, width);
     }
+  }
+  void ByteArithmeticWithRegister(uint8_t opcode) {
+    ReadModRm();
+    if (IsSecondByte(field_)) Unknown();
+    Arithmetic(OperationOf(opcode), Get(Width::kByte), Low(Reg(), Width::kByte),
+               /*to_operand=*/true, Width::kByte);
   }
   void ArithmeticWithRax(uint8_t opcode) {
     operand_ = {};
     uint64_t number = reader_.Signed32();
     Arithmetic(OperationOf(opcode), Get(prefixes_.width()), number,
-               /*to_operand=*/true);
+               /*to_operand=*/true, prefixes_.width());
   }
-  void ArithmeticWithNumber(bool is_byte) {
+  void ArithmeticWithNumber(bool is_byte, Width width) {
     ReadModRm(is_byte ? 1 : kNumberBytes);
-    uint64_t operand = Get(prefixes_.width());
+    uint64_t operand = Get(width);
     uint64_t number = is_byte ? reader_.Signed8() : reader_.Signed32();
     Arithmetic(static_cast<Operation>(field_), operand, number,
-               /*to_operand=*/true);
+               /*to_operand=*/true, width);
+  }
+  // INC and DEC, which leave the carry as it was.
+  void Count(Width width) {
+    Flags before = cpu_.flags;
+    Arithmetic(field_ == kIncrement ? Operation::kAdd : Operation::kSubtract,
+               Get(width), 1, /*to_operand=*/true, width);
+    cpu_.flags.carry_known = before.carry_known;
+    cpu_.flags.carry = before.carry;
+  }
+
+  void Exchange() {
+    ReadModRm();
+    may_lock_ = true;
+    Width width = prefixes_.width();
+    uint64_t operand = Get(width);
+    uint64_t reg = Reg();
+    Reg() = operand;
+    Set(reg, width);
+  }
+  void ExchangeAdd() {
+    ReadModRm();
+    Width width = prefixes_.width();
+    uint64_t operand = Get(width);
+    uint64_t reg = Low(Reg(), width);
+    Reg() = operand;
+    Arithmetic(Operation::kAdd, operand, reg, /*to_operand=*/true, width);
+  }
+  // Whether it is equal or not, the CPU writes to the operand. Of a register
+  // that would clear a half.
+  void CompareExchange() {
+    ReadModRm();
+    if (!operand_.in_memory) Unknown();
+    may_lock_ = true;
+    Width width = prefixes_.width();
+    uint64_t operand = Get(width);
+    uint64_t &rax = cpu_.At(Register::kRax);
+    bool is_equal = Subtract(Low(rax, width), operand, width) == 0;
+    Set(is_equal ? Reg() : operand, width);
+    rax = is_equal ? rax : operand;
   }
 
   void Shift() {
@@ -607,8 +674,7 @@ class Instruction {
   }
   void TestByte() {
     ReadModRm(1);
-    // Without a REX prefix, some numbers are the second byte of a register.
-    if (field_ != 0 || !operand_.in_memory) Unknown();
+    if (field_ != 0) Unknown();
     uint64_t operand = Get(Width::kByte);
     Logic(operand & reader_.Byte(), Width::kByte);
   }
@@ -703,8 +769,15 @@ class Instruction {
     Push(Next());
     JumpBy(distance);
   }
-  void CallOrJump() {
+  void Group5() {
     ReadModRm();
+    if (field_ == kIncrement || field_ == kDecrement) {
+      Count(prefixes_.width());
+    } else {
+      CallOrJump();
+    }
+  }
+  void CallOrJump() {
     uint64_t target = Get(Width::kWord);
     if (field_ != kCallOperand && field_ != kJumpToOperand) Unknown();
     if (field_ == kCallOperand) Push(Next());
@@ -722,6 +795,10 @@ class Instruction {
     if (opcode < kAfterArithmetic &&
         (form == kToOperand || form == kToRegister)) {
       ArithmeticWithRegister(opcode);
+      return;
+    }
+    if (opcode < kAfterArithmetic && form == kByteToOperand) {
+      ByteArithmeticWithRegister(opcode);
       return;
     }
     if (opcode < kAfterArithmetic && form == kNumberToRax) {
@@ -754,10 +831,16 @@ class Instruction {
     Width width = prefixes_.width();
     switch (opcode) {
       case Opcode::kArithmeticWithNumber:
-        ArithmeticWithNumber(/*is_byte=*/false);
+        ArithmeticWithNumber(/*is_byte=*/false, width);
         return;
       case Opcode::kArithmeticWithByte:
-        ArithmeticWithNumber(/*is_byte=*/true);
+        ArithmeticWithNumber(/*is_byte=*/true, width);
+        return;
+      case Opcode::kByteArithmeticWithByte:
+        ArithmeticWithNumber(/*is_byte=*/true, Width::kByte);
+        return;
+      case Opcode::kExchange:
+        Exchange();
         return;
       case Opcode::kTest:
         ReadModRm();
@@ -815,7 +898,7 @@ class Instruction {
         JumpBy(reader_.Signed8());
         return;
       case Opcode::kGroup5:
-        CallOrJump();
+        Group5();
         return;
     }
     Unknown();
@@ -831,9 +914,7 @@ class Instruction {
   // To the low byte of a register, which keeps the others.
   void SetIf(uint8_t opcode) {
     ReadModRm();
-    // Without a REX prefix, some numbers are the second byte of a register.
-    if (operand_.in_memory ||
-        (prefixes_.rex == 0 && operand_.place >= kSecondBytes)) {
+    if (operand_.in_memory || IsSecondByte(operand_.place)) {
       Unknown();
       return;
     }
@@ -864,7 +945,7 @@ class Instruction {
     uint64_t word = Get(Width::kWord);
     uint64_t bit = uint64_t{1} << (number % kWordBits);
     cpu_.flags = {.carry_known = true, .carry = (word & bit) != 0};
-    changes_a_bit_ = operation != BitOperation::kTest;
+    may_lock_ = operation != BitOperation::kTest;
     switch (operation) {
       case BitOperation::kTest:
         return;
@@ -914,6 +995,10 @@ class Instruction {
       BitInRegister(opcode);
     } else if (opcode == kBitOfNumber) {
       BitOfNumber();
+    } else if (opcode == kExchangeAdd) {
+      ExchangeAdd();
+    } else if (opcode == kCompareExchange) {
+      CompareExchange();
     } else {
       Unknown();
     }
@@ -927,7 +1012,8 @@ class Instruction {
   // The middle field of ModRM: a register, or more of the opcode.
   uint8_t field_ = 0;
   Operand operand_;
-  bool changes_a_bit_ = false;
+  // Whether it may have the prefix `lock`, if its operand is in memory.
+  bool may_lock_ = false;
   // Where in its word what was asked for begins, in bits.
   uint32_t shift_ = 0;
   // Whether it has set `rip` itself.
