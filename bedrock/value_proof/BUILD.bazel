@@ -29,6 +29,11 @@ _OF = {
         "_ZN7bedrock13CapabilitySet10FromKernelEm",
         [],
     ),
+    "ignored_by_default": (
+        "//bedrock:termination_signals",
+        "_ZN7bedrock22SignalIgnoredByDefaultEv",
+        [],
+    ),
     "mode_of_dirent_type": (
         "//bedrock:dirents",
         "_ZN7bedrock16ModeOfDirentTypeEh",
