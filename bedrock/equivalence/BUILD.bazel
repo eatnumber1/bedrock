@@ -18,8 +18,10 @@ package(default_testonly = True)
 
 LLVM_DIS = "@llvm_release//:bin/llvm-dis"
 
+# A guarantee of a product library asks it (bedrock/guarantee.h).
 cc_library(
     name = "object",
+    testonly = False,
     hdrs = ["object.h"],
     visibility = ["//visibility:public"],
     deps = ["@absl//absl/base:nullability"],
