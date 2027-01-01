@@ -1,12 +1,7 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
-memory InCommonIsInBoth
-memory std::bit_cast<std::array<unsigned long, 16ul>, cpu_set_t>(T0 const&)
 requires ASetOfOneHasThatCpuAlone IsOfASet
 requires InCommonIsInBoth AreThere
 requires InCommonIsInBoth IsOfASet
 unset_or_null ASetOfOneHasThatCpuAlone
-unset_or_null InCommonIsInBoth
 unset_or_null bedrock::(anonymous namespace)::Has(cpu_set_t const&, unsigned int)
-unset_or_null bedrock::CpuSetOf(int)
-unset_or_null bedrock::HaveACpuInCommon(cpu_set_t const&, cpu_set_t const&)

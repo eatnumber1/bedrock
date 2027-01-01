@@ -1,7 +1,5 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
-memory bedrock::ComputeLine::ComputeLine(std::array<bedrock::ComputeLimit, 3ul> const&)
-memory bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>::Add(bedrock::ComputeLine::Entry&)
 requires ANewLineIsEmpty LimitsAreThere
 requires AddKeepsLimitsAndEntry AheadHasFirst
 requires AddKeepsLimitsAndEntry AwaitedHasFirst
@@ -51,87 +49,3 @@ requires StartTakesAwaited XIsThere
 requires StartTakesBackground BackgroundHasFirst
 requires StartTakesBackground IsThere
 requires StartTakesBackground XIsThere
-unset_or_null ANewLineIsEmpty
-unset_or_null AddKeepsLimitsAndEntry
-unset_or_null AddLeavesTheOthers
-unset_or_null AddPutsItLast
-unset_or_null FinishGivesItsMemoryBack
-unset_or_null FinishKeepsLimitsAndLists
-unset_or_null NoLessUrgentPassesAhead
-unset_or_null NoLessUrgentPassesAwaited
-unset_or_null RemoveKeepsLimitsAndOthers
-unset_or_null RemoveTakesItBack
-unset_or_null StartOfAheadKeepsTheRest
-unset_or_null StartOfAwaitedKeepsTheRest
-unset_or_null StartOfBackgroundKeepsTheRest
-unset_or_null StartOfNoneTakesNone
-unset_or_null StartTakesAhead
-unset_or_null StartTakesAwaited
-unset_or_null StartTakesBackground
-unset_or_null bedrock::(anonymous namespace)::AddKeepsTheRest<(bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::AddKeepsTheRest<(bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::AddKeepsTheRest<(bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::AddLeaves<(bedrock::Urgency)0, (bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::AddLeaves<(bedrock::Urgency)0, (bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::AddLeaves<(bedrock::Urgency)1, (bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::AddLeaves<(bedrock::Urgency)1, (bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::AddLeaves<(bedrock::Urgency)2, (bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::AddLeaves<(bedrock::Urgency)2, (bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::AddPutsItLastOf<(bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::AddPutsItLastOf<(bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::AddPutsItLastOf<(bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::FinishKeepsTheRest<(bedrock::Urgency)0>(bedrock::Line&, unsigned long)
-unset_or_null bedrock::(anonymous namespace)::FinishKeepsTheRest<(bedrock::Urgency)1>(bedrock::Line&, unsigned long)
-unset_or_null bedrock::(anonymous namespace)::FinishKeepsTheRest<(bedrock::Urgency)2>(bedrock::Line&, unsigned long)
-unset_or_null bedrock::(anonymous namespace)::IsEmpty(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::Kept::IsIn(bedrock::Line const&) const
-unset_or_null bedrock::(anonymous namespace)::Kept::Kept(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::Kept::LimitOf<(bedrock::Urgency)0>(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::Kept::LimitOf<(bedrock::Urgency)1>(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::Kept::LimitOf<(bedrock::Urgency)2>(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::LimitsOf(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::RemoveKeepsTheRest<(bedrock::Urgency)0, (bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::RemoveKeepsTheRest<(bedrock::Urgency)0, (bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::RemoveKeepsTheRest<(bedrock::Urgency)1, (bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::RemoveKeepsTheRest<(bedrock::Urgency)1, (bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::RemoveKeepsTheRest<(bedrock::Urgency)2, (bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::RemoveKeepsTheRest<(bedrock::Urgency)2, (bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::RemoveTakesItFrom<(bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::RemoveTakesItFrom<(bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::RemoveTakesItFrom<(bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::(anonymous namespace)::Run(bedrock::Line const&, unsigned long, unsigned long)
-unset_or_null bedrock::(anonymous namespace)::RunningOf(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::ShouldStart<(bedrock::Urgency)0>(bedrock::Line const&, bedrock::ComputeLine::Entry const&)
-unset_or_null bedrock::(anonymous namespace)::ShouldStart<(bedrock::Urgency)1>(bedrock::Line const&, bedrock::ComputeLine::Entry const&)
-unset_or_null bedrock::(anonymous namespace)::ShouldStart<(bedrock::Urgency)2>(bedrock::Line const&, bedrock::ComputeLine::Entry const&)
-unset_or_null bedrock::(anonymous namespace)::StartKeepsTheRest<(bedrock::Urgency)0, (bedrock::Urgency)1>(bedrock::Line&)
-unset_or_null bedrock::(anonymous namespace)::StartKeepsTheRest<(bedrock::Urgency)0, (bedrock::Urgency)2>(bedrock::Line&)
-unset_or_null bedrock::(anonymous namespace)::StartKeepsTheRest<(bedrock::Urgency)1, (bedrock::Urgency)0>(bedrock::Line&)
-unset_or_null bedrock::(anonymous namespace)::StartKeepsTheRest<(bedrock::Urgency)1, (bedrock::Urgency)2>(bedrock::Line&)
-unset_or_null bedrock::(anonymous namespace)::StartKeepsTheRest<(bedrock::Urgency)2, (bedrock::Urgency)0>(bedrock::Line&)
-unset_or_null bedrock::(anonymous namespace)::StartKeepsTheRest<(bedrock::Urgency)2, (bedrock::Urgency)1>(bedrock::Line&)
-unset_or_null bedrock::(anonymous namespace)::StartTakesFirstOf<(bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry const&)
-unset_or_null bedrock::(anonymous namespace)::StartTakesFirstOf<(bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry const&)
-unset_or_null bedrock::(anonymous namespace)::StartTakesFirstOf<(bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry const&)
-unset_or_null bedrock::(anonymous namespace)::WaitingLike<(bedrock::Urgency)0>(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::WaitingLike<(bedrock::Urgency)1>(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::WaitingLike<(bedrock::Urgency)2>(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::WaitingOf(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::Waits<(bedrock::Urgency)0>(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::Waits<(bedrock::Urgency)1>(bedrock::Line const&)
-unset_or_null bedrock::(anonymous namespace)::Waits<(bedrock::Urgency)2>(bedrock::Line const&)
-unset_or_null bedrock::ComputeLine::Add(bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::ComputeLine::HasRoomFor(bedrock::ComputeLine::Entry const&) const
-unset_or_null bedrock::ComputeLine::Remove(bedrock::ComputeLine::Entry&)
-unset_or_null bedrock::ComputeLine::Start()
-unset_or_null bedrock::ComputeLine::WaitingLike(bedrock::ComputeLine::Entry const&)
-unset_or_null std::array<bedrock::ComputeLimit, 3ul>::at(unsigned long) const
-unset_or_null std::array<bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul>::at(unsigned long)
-unset_or_null std::array<bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul>::begin()
-unset_or_null std::array<bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul>::end()
-unset_or_null std::get<0ul, bedrock::ComputeLimit, 3ul>(std::array<bedrock::ComputeLimit, 3ul> const&)
-unset_or_null std::get<0ul, bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul>(std::array<bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul> const&)
-unset_or_null std::get<1ul, bedrock::ComputeLimit, 3ul>(std::array<bedrock::ComputeLimit, 3ul> const&)
-unset_or_null std::get<1ul, bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul>(std::array<bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul> const&)
-unset_or_null std::get<2ul, bedrock::ComputeLimit, 3ul>(std::array<bedrock::ComputeLimit, 3ul> const&)
-unset_or_null std::get<2ul, bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul>(std::array<bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul> const&)
