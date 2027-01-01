@@ -259,7 +259,8 @@ class FindUnprovenTest : public ::testing::Test {
     Write("a/b.h", "int F(bool a);\n");
     Write("a/b_test.cc",
           "TEST(S, Old) { Old(); }\nTEST(S, Moved) { Moved(); }\n"
-          "TEST(S, New) { New(); }\nTEST(S, DISABLED_New) { Off(); }\n");
+          "TEST(S, New) { New(); }\nTEST(S, DISABLED_New) { Off(); }\n"
+          "TEST(DISABLED_T, Off) { Off(); }\n");
     tools_.answers = {
         {"git status", {}},
         {"git merge-base main HEAD", {.output = "f00d\n"}},
@@ -283,6 +284,7 @@ class FindUnprovenTest : public ::testing::Test {
         {"attr(testonly, 1, $libs)", {}},
         // All that are compared are small and have no shards.
         {"attr(size, ", {}},
+        {"attr(tags, ", {}},
         {" rdeps(deps(set(", {}},
         {" --notool_deps let proofs = kind(planted_proof_test, rdeps(//..., "
          "set(//a:b.cc), ",
@@ -915,18 +917,74 @@ TEST_F(FindUnprovenTest, TheLogsOfATestThatDidNotBuildAreOld) {
                                HasSubstr("the tests did not run: ")));
 }
 
-TEST_F(FindUnprovenTest, ACaseThatDoesNotRunIsNotJudged) {
-  // It runs only with a mistake.
-  tools_.ends = [](std::string_view, int run, std::string_view) {
-    return run == 0 ? Cases{{"S.Old", "OK"}} : Cases{{"S.New", "FAILED"}};
+// A case that with no mistake planted fails, is skipped or is not there.
+auto WithoutAVerdict(const Cases &without) {
+  return [=](std::string_view target, int run, std::string_view code) {
+    if (absl::StrContains(code, "F(bool)")) {
+      return Cases{{"S.New", "FAILED"}, {"S.Old", "OK"}, {"S.Moved", "OK"}};
+    }
+    if (target != "//a:b_test") return Cases{{"S.Old", "OK"}};
+    return run == 0 ? without : Cases{{"S.Old", "OK"}, {"S.New", "FAILED"}};
   };
-  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(said_, Contains("not judged, as it does not pass: S.New"));
-  EXPECT_THAT(unjudged_, IsEmpty());
-  // One that a Catches line names is given back too.
+}
+
+TEST_F(FindUnprovenTest, ACaseThatNoPlantedMistakeSaysAnythingOfIsRefused) {
+  // There is no other test, whose cases could have missed what it catches.
+  Answer("rdeps(//..., kind('cc_library'", {.output = "//a:b_test\n"});
+  for (const Cases &without :
+       {Cases{{"S.Old", "OK"}}, Cases{{"S.Old", "OK"}, {"S.New", "FAILED"}}}) {
+    tools_.ends = WithoutAVerdict(without);
+    tools_.built.clear();
+    ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+    ASSERT_THAT(unproven, SizeIs(1));
+    EXPECT_EQ(unproven[0].test, "S.New");
+    EXPECT_TRUE(unproven[0].unseen);
+    EXPECT_THAT(tools_.built, SizeIs(1));
+  }
+}
+
+TEST_F(FindUnprovenTest, ANamedMistakeDecidesOfACaseThatNoPlantedOneCan) {
+  tools_.ends = WithoutAVerdict({{"S.Old", "OK"}, {"S.New", "FAILED"}});
   Name("S.New");
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(unjudged_, ElementsAre("S.New"));
+}
+
+// Such as a test whose target leaves the case out by a filter of its own.
+TEST_F(FindUnprovenTest, AnotherTestOfTheFileMayRunTheCase) {
+  Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)",
+         {.output = "//a:b_test\n//a:d_test\n"});
+  Answer("tests(//...)", {.output = "//a:b_test\n//a:c_test\n//a:d_test\n"});
+  Answer("kind('source file', deps(//a:d_test, 2))", {.output = "//a:b.cc\n"});
+  ASSERT_THAT(MakeDirectory(absl::StrCat(tree_, "/logs/a/d_test")), IsOk());
+  tools_.ends = [](std::string_view target, int run, std::string_view) {
+    if (target == "//a:d_test") {
+      return Cases{{"S.New", run == 1 ? "FAILED" : "OK"}, {"S.Old", "OK"}};
+    }
+    return Cases{{"S.Old", "OK"}};
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(unjudged_, IsEmpty());
+
+  // The next one is not asked once the first has judged all.
+  tools_.ends = [](std::string_view, int run, std::string_view) {
+    return Cases{{"S.New", run == 1 ? "FAILED" : "OK"}, {"S.Old", "OK"}};
+  };
+  tools_.commands.clear();
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(tools_.commands,
+              Not(Contains(AllOf(HasSubstr("bazel test "),
+                                 HasSubstr("//a:d_test")))));
+}
+
+// A name that is gone from where it was has moved. One that is still there has
+// not, and the new case of that name may be a copy of it.
+TEST_F(FindUnprovenTest, ACaseWhoseNameIsStillElsewhereIsNew) {
+  Answer("git show f00d:a/gone_test.cc",
+         {.output = "TEST(S, Moved) {}\nTEST(S, New) {}\n"});
+  Write("a/gone_test.cc", "TEST(S, New) {}\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_EQ(unproven[0].test, "S.New");
 }
 
 TEST_F(FindUnprovenTest, EveryCaseOfAFileWithoutABaseIsNew) {
@@ -960,8 +1018,8 @@ TEST_F(FindUnprovenTest, AFileOfNoUnitTestIsNotJudged) {
   Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)",
          {.output = "//a:tool_bin\n"});
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(said_, ElementsAre("not judged, as no unit test has it: "
-                                 "a/b_test.cc"));
+  EXPECT_THAT(unjudged_, ElementsAre("not judged, as no unit test has it: "
+                                     "a/b_test.cc"));
 }
 
 // a/guest_test.cc is in a guest, and //a:b_test uses the same code outside.
@@ -1038,15 +1096,15 @@ TEST_F(FindUnprovenInGuestTest, AGuestThatItsOwnGuardStoppedIsNoVerdict) {
   tools_.first_output = output_of("//a:guest_test", kStopped);
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
                                HasSubstr("//a:guest_test (HANG-SUSPECTED)")));
-  // One that only fails has a verdict, and so has a test outside a guest that
+  // One that only fails is said to fail, and so is a test outside a guest that
   // says the same.
   tools_.passes["//a:c_test"] = "FAILED in 0.1s";
   tools_.first_output =
       absl::StrCat(output_of("//a:guest_test", "== RESULT: FAIL (x) =="),
                    output_of("//a:c_test", kStopped));
-  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(said_,
-              Contains("not judged, as it does not pass here: //a:guest_test"));
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("fail as they are: //a:c_test, "
+                                         "//a:guest_test")));
   // Nor has a run of the planted mistakes without one, if the guard stopped it.
   tools_.passes.clear();
   tools_.first_output = "";
@@ -1087,14 +1145,33 @@ TEST_F(FindUnprovenInGuestTest, IsComparedWithTheNearestFew) {
                                               HasSubstr(" //0:g"))));
 }
 
-TEST_F(FindUnprovenTest, LeavesOutWhatDoesNotPassAsItIs) {
+TEST_F(FindUnprovenTest, LeavesOutWhatThisMachineDoesNotRun) {
   tools_.passes["//a:c_test"] = "SKIPPED";
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
   EXPECT_THAT(said_, Contains(HasSubstr("beside 0 other tests")));
-  tools_.passes["//a:b_test"] = "FAILED in 0.1s";
+  tools_.passes["//a:b_test"] = "SKIPPED";
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(said_,
-              Contains("not judged, as it does not pass here: //a:b_test"));
+  EXPECT_THAT(unjudged_, ElementsAre("not judged, as it does not run on this "
+                                     "machine: //a:b_test"));
+}
+
+// A flaky test, or one that fails only in one piece, or for want of something
+// on this machine: nobody can say what the case catches, or what misses it.
+TEST_F(FindUnprovenTest, ATestThatFailsAsItIsIsNoVerdict) {
+  for (std::string_view test : {"//a:b_test", "//a:c_test"}) {
+    tools_.passes = {{std::string(test), "FAILED in 0.1s"}};
+    EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                 HasSubstr(absl::StrCat(
+                                     "fail as they are: ", test, ";"))));
+  }
+  // A manual one is not run with the others, and may well fail so.
+  Answer("attr(tags, '\\bmanual\\b', set(//a:b_test))",
+         {.output = "//a:b_test\n"});
+  tools_.passes = {{"//a:b_test", "FAILED in 0.1s"}};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(unjudged_, ElementsAre("not judged, as it is manual and fails "
+                                     "here: //a:b_test"));
+  ExpectEachFailureIsTheResult();
 }
 
 // Such as a kernel for a guest, which a program with that code builds.

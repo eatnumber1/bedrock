@@ -40,13 +40,17 @@ struct Unproven {
   // How many mistakes it caught, of how many.
   int caught = 0;
   int planted = 0;
+  // With no mistake planted it fails, is skipped or does not run, so that none
+  // says what it catches, and no Catches line names one that shows it.
+  bool unseen = false;
 };
 
 // `runner` starts its programs in the tree. `say` gets a line of text for each
-// step, and for what is not judged. `unjudged` gets each new case that a
-// `Catches` line names and that is not judged, as it does not pass. An error
-// if it cannot say, such as when a test gave no result: what a machine or a
-// time stands in the way of is never taken as passed.
+// step. `unjudged` gets a line, which `say` got too, for each file or test
+// whose new cases are not judged for what the tree says of them. A case that a
+// run gives no verdict of is among what is returned. An error if it cannot
+// say, such as when a test fails or gave no result: what a machine or a time
+// stands in the way of is never taken as passed.
 absl::StatusOr<std::vector<Unproven>> FindUnproven(
     groundrules::CommandRunner &runner, const NewTestsOptions &options,
     absl::FunctionRef<void(std::string_view)> say,

@@ -617,15 +617,22 @@ that it compares runs in a virtual machine, has shards or is not
 does it compare with a test that needs something, such as a kernel, which a
 program with the changed code builds: that would be built again. Before the
 program refuses a case, it tries what did not fit in one build too, in up to
-three more. It does not judge the new cases of a file that has lost as many:
-they are likely the old ones renamed or merged. A new case that a `Catches` line
-names and that does not pass is not judged either: the program names these last,
-with their number, and does not refuse them.
+three more.
+
+A new case goes without a verdict only for what the tree says of it: its file
+has lost as many cases, which are likely the old ones renamed or merged; no unit
+test has the file, or the test uses no code directly; the test does not run on
+this machine, or is manual and fails; or the case is disabled. The program names
+these last, with their number. What a run does instead refuses. A case that with
+no mistake planted fails, is skipped or does not run is tried in the other tests
+that have its file, and then refused, unless a `Catches` line names a mistake
+that it alone catches: that run has no switches in it.
 
 The program ends with 0 if it refuses no case, with 3 if it refuses one, and
-with 2 if it could not say: when a test gave no result, as a guard or a limit
-stopped it, or did not build; and when the run without a mistake did not come to
-its end. It never takes what a busy machine stands in the way of for a pass.
+with 2 if it could not say: when a test that it compares, or the new one itself,
+fails as it is, or gave no result, as a guard or a limit stopped it or it did
+not build; and when the run without a mistake did not come to its end. It never
+takes what a busy machine stands in the way of for a pass.
 
 A new case is also compared with the proofs of the same code (`proof` in
 `bedrock/proof/proved_test.bzl`): one that finds every mistake that the case

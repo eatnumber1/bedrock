@@ -238,6 +238,8 @@ absl::Status NoResult(const std::vector<std::string> &tests) {
 // A new case that still may repeat another check.
 struct Pending {
   Unproven found = {};
+  // No planted mistake says what it catches: one that a commit names may.
+  bool unseen = false;
   // The cases beside it in its file that have caught all that it has so far,
   // those of other tests, and the proofs. No value: all, as none has run.
   std::optional<Names> own = std::nullopt;
@@ -250,6 +252,7 @@ struct Pending {
 // Whether no other check may make its claims. Of one that catches nothing, any
 // other is as good, if there is one. Proofs that did not run say nothing of it.
 bool IsAlone(const Pending &pending, bool has_others) {
+  if (pending.unseen) return false;
   bool has_other = !pending.others && has_others;
   for (const auto &names : {pending.own, pending.others, pending.proofs}) {
     has_other |= names && !names->empty();
@@ -265,6 +268,7 @@ Unproven VerdictOf(Pending pending) {
     if (names) same.insert(names->begin(), names->end());
   }
   pending.found.others.assign(same.begin(), same.end());
+  pending.found.unseen = pending.unseen;
   return std::move(pending.found);
 }
 
@@ -407,11 +411,19 @@ class Range {
     return absl::StrCat(options_->tree, "/", path);
   }
 
+  // What is not judged for what the tree says: it is said, and said again at
+  // the end. What a run does instead of a verdict refuses.
+  void NotJudged(std::string why) {
+    say_(why);
+    unjudged_->push_back(std::move(why));
+  }
+
   // The cases that the head has and the base has not, by their names: one that
-  // moved to another file is not new. Not those of a file that has lost as many
-  // or more, which may be their old names, or cases that were merged.
+  // moved to another file is not new, and moved only if it is gone from where
+  // it was. Not those of a file that has lost as many or more, which may be
+  // their old names, or cases that were merged.
   absl::StatusOr<std::vector<NewCase>> NewCases() {
-    Names old;
+    Names gone;
     Names now;
     struct File {
       Names old;
@@ -432,21 +444,25 @@ class Range {
         RETURN_IF_ERROR(after.status());
         file.now = CasesOf(*after);
       }
-      old.insert(file.old.begin(), file.old.end());
+      absl::c_set_difference(file.old, file.now,
+                             std::inserter(gone, gone.end()));
       now.insert(file.now.begin(), file.now.end());
     }
     std::vector<NewCase> cases;
     for (auto &[path, file] : files) {
       absl::erase_if(file.now, [&](const std::string &test) {
-        return old.contains(test) || absl::StrContains(test, ".DISABLED_");
+        // gtest runs neither such a case nor one of such a suite.
+        return file.old.contains(test) || gone.contains(test) ||
+               absl::StartsWith(test, "DISABLED_") ||
+               absl::StrContains(test, ".DISABLED_");
       });
       absl::erase_if(file.old, [&](const std::string &test) {
         return now.contains(test);
       });
       if (file.now.empty()) continue;
       if (file.old.size() >= file.now.size()) {
-        say_(absl::StrCat("not judged, as ", file.old.size(),
-                          " other cases are gone: ", path));
+        NotJudged(absl::StrCat("not judged, as ", file.old.size(),
+                               " other cases are gone: ", path));
         continue;
       }
       for (const std::string &test : file.now) {
@@ -670,8 +686,10 @@ class Range {
     return chosen;
   }
 
-  // Takes out of `users` those that do not pass as they are, or not in this
-  // build. An error if one gave no result.
+  // Takes out of `users` those that this machine does not run, and the manual
+  // ones that fail, which nothing runs with the others. An error if another one
+  // fails or gave no result, as nobody can say what it would catch. The last
+  // status of each is in `statuses_`.
   absl::Status KeepWhatPasses(Names &users) {
     std::vector<std::string> command =
         Bazel({"test", "--noshow_progress", "--keep_going", "--color=no",
@@ -691,6 +709,8 @@ class Range {
              << "cannot run the tests: " << result.output;
     }
     RETURN_IF_ERROR(ExpectResults(users, result.output));
+    statuses_ = StatusesIn(result.output);
+    RETURN_IF_ERROR(ExpectNoFailure(users));
     static const absl::NoDestructor<RE2> kPassed(
         R"((?m)^(//\S+) +(?:\(cached\) )?PASSED in ([\d.]+)s)");
     std::string_view output = result.output;
@@ -754,6 +774,27 @@ class Range {
     return without.empty() ? absl::OkStatus() : NoResult(without);
   }
 
+  // An error if one of `users` that is not manual fails as it is.
+  absl::Status ExpectNoFailure(const Names &users) {
+    Names failing;
+    absl::c_copy_if(users, std::inserter(failing, failing.end()),
+                    [&](const std::string &user) {
+                      return statuses_[user] == "FAILED";
+                    });
+    if (failing.empty()) return absl::OkStatus();
+    ASSIGN_OR_RETURN(Names manual,
+                     Query(absl::StrCat("attr(tags, '\\bmanual\\b', ",
+                                        SetOf(failing), ")")));
+    absl::erase_if(failing, [&](const std::string &user) {
+      return manual.contains(user);
+    });
+    if (failing.empty()) return absl::OkStatus();
+    return FailedPreconditionErrorBuilder()
+           << "could not say, as these tests fail as they are: "
+           << absl::StrJoin(failing, ", ")
+           << "; mend them, or run it again if one is flaky";
+  }
+
   // What the new cases of a file are judged by.
   struct Trial {
     std::string target;  // the unit test that has the file
@@ -763,32 +804,26 @@ class Range {
     size_t most = 0;  // mistakes in one build
   };
 
-  // No value, once it has said why, for a file that is not judged. An error if
-  // it could be, but not now.
-  absl::StatusOr<std::optional<Trial>> TrialOf(const std::string &file,
-                                               size_t cases) {
-    ASSIGN_OR_RETURN(
-        Names programs,
-        Query(ProgramsIn(absl::StrCat("same_pkg_direct_rdeps(", file, ")"))));
-    auto program = absl::c_find_if(programs, [&](const std::string &each) {
-      return tests_.contains(TestOf(each));
-    });
-    if (program == programs.end()) {
-      say_(absl::StrCat("not judged, as no unit test has it: ", file));
-      return std::nullopt;
-    }
-    std::string target = TestOf(*program);
-    ASSIGN_OR_RETURN(Names files, ProductFiles(*program, target));
+  // Judges by the unit test of `program`, or by nothing, and then `why` says
+  // why. An error if it could be, but not now.
+  absl::StatusOr<std::optional<Trial>> TrialOf(const std::string &program,
+                                               size_t cases,
+                                               std::string &why) {
+    std::string target = TestOf(program);
+    ASSIGN_OR_RETURN(Names files, ProductFiles(program, target));
     if (files.empty()) {
-      say_(absl::StrCat("not judged, as it uses no code directly: ", target));
+      why = absl::StrCat("not judged, as it uses no code directly: ", target);
       return std::nullopt;
     }
     guests_.clear();
-    if (RunsInAGuest(*program)) guests_.insert(target);
+    if (RunsInAGuest(program)) guests_.insert(target);
     ASSIGN_OR_RETURN(Names users, TestsOf(files, target));
     RETURN_IF_ERROR(KeepWhatPasses(users));
     if (!users.contains(target)) {
-      say_(absl::StrCat("not judged, as it does not pass here: ", target));
+      why = absl::StrCat(statuses_[target] == "SKIPPED"
+                             ? "not judged, as it does not run on this machine: "
+                             : "not judged, as it is manual and fails here: ",
+                         target);
       return std::nullopt;
     }
     ASSIGN_OR_RETURN(size_t most, MostMistakes(users));
@@ -805,24 +840,61 @@ class Range {
                  .most = most};
   }
 
+  // Judges the new cases `tests` of `file` by a unit test that has it. Those
+  // of which no planted mistake says anything there are tried in the next one,
+  // which may run what the first leaves out.
   absl::Status JudgeFile(const std::string &file,
-                         const std::vector<std::string> &tests,
+                         std::vector<std::string> tests,
                          std::vector<Unproven> &unproven) {
-    ASSIGN_OR_RETURN(std::optional<Trial> trial, TrialOf(file, tests.size()));
-    if (!trial) return absl::OkStatus();
+    ASSIGN_OR_RETURN(
+        Names programs,
+        Query(ProgramsIn(absl::StrCat("same_pkg_direct_rdeps(", file, ")"))));
+    std::string why =
+        absl::StrCat("not judged, as no unit test has it: ", file);
+    std::vector<Pending> unseen;
+    bool is_judged = false;
+    for (const std::string &program : programs) {
+      if (tests.empty()) break;
+      if (!tests_.contains(TestOf(program))) continue;
+      ASSIGN_OR_RETURN(std::optional<Trial> trial,
+                       TrialOf(program, tests.size(), why));
+      if (!trial) continue;
+      is_judged = true;
+      ASSIGN_OR_RETURN(std::vector<Pending> pending, JudgeBy(*trial, tests));
+      tests.clear();
+      unseen.clear();
+      for (Pending &each : pending) {
+        if (each.unseen) {
+          tests.push_back(each.found.test);
+          unseen.push_back(std::move(each));
+        } else {
+          unproven.push_back(VerdictOf(std::move(each)));
+        }
+      }
+    }
+    if (!is_judged) NotJudged(std::move(why));
+    for (Pending &each : unseen) {
+      unproven.push_back(VerdictOf(std::move(each)));
+    }
+    return absl::OkStatus();
+  }
+
+  // Those of `tests` that may repeat another check, by `trial`.
+  absl::StatusOr<std::vector<Pending>> JudgeBy(
+      Trial &trial, const std::vector<std::string> &tests) {
     std::vector<Pending> pending;
     pending.reserve(tests.size());
     for (const std::string &test : tests) {
       pending.emplace_back();
       pending.back().found.test = test;
-      pending.back().found.target = trial->target;
+      pending.back().found.target = trial.target;
     }
-    auto is_alone = [has_others = !trial->others.empty()](const Pending &each) {
+    auto is_alone = [has_others = !trial.others.empty()](const Pending &each) {
       return IsAlone(each, has_others);
     };
     bool is_first = true;
-    for (PlantedFiles &part : Parts(trial->planted, trial->most)) {
-      absl::Status judged = JudgePart(part, *trial, pending);
+    for (PlantedFiles &part : Parts(trial.planted, trial.most)) {
+      absl::Status judged = JudgePart(part, trial, pending);
       // What comes next would judge the mistakes of a file that keeps them.
       for (const auto &[path, planted] : part) {
         judged.Update(WriteStringToFile(InTree(path), planted.text));
@@ -830,16 +902,17 @@ class Range {
       RETURN_IF_ERROR(judged);
       std::erase_if(pending, is_alone);
       if (is_first) {
-        RETURN_IF_ERROR(TryNamed(*trial, pending));
+        RETURN_IF_ERROR(TryNamed(trial, pending));
         std::erase_if(pending, is_alone);
       }
       is_first = false;
-      if (pending.empty()) break;
+      // More mistakes say nothing of one that no mistake is seen by.
+      if (absl::c_all_of(pending,
+                         [](const Pending &each) { return each.unseen; })) {
+        break;
+      }
     }
-    for (Pending &each : pending) {
-      unproven.push_back(VerdictOf(std::move(each)));
-    }
-    return absl::OkStatus();
+    return pending;
   }
 
   // Plants the mistakes of `part`, and leaves for each new case the checks that
@@ -854,25 +927,20 @@ class Range {
     ASSIGN_OR_RETURN(CaseRecords own,
                      RunAll({trial.target}, all, Kind::kTests));
     say_(absl::StrCat("mistakes planted: ", planted_));
-    std::erase_if(pending, [&](Pending &each) {
+    for (Pending &each : pending) {
       const std::string &test = each.found.test;
       auto record = own.find(test);
+      // With none planted, it fails, is skipped or does not run.
       if (record == own.end()) {
-        say_(absl::StrCat("not judged, as it does not pass: ", test));
-        if (absl::c_any_of(named_, [&](const NamedMistake &mistake) {
-              return mistake.test == test;
-            })) {
-          unjudged_->push_back(test);
-        }
-        return true;
+        each.unseen = true;
+        continue;
       }
       each.caught = record->second.caught;
       each.found.caught += static_cast<int>(each.caught.size());
       each.found.planted += planted_;
       std::vector<std::string> same = MayRepeat(own, test);
       Narrow(each.own, Names(same.begin(), same.end()));
-      return false;
-    });
+    }
     RETURN_IF_ERROR(
         NarrowBy(trial.others, Kind::kTests, &Pending::others, pending));
 
@@ -1478,6 +1546,7 @@ class Range {
       // Both have the mistake here too.
       cases.merge(of_proofs.results[1]);
     }
+    pending.unseen = false;
     LeaveWhatFails(cases, pending);
     return absl::OkStatus();
   }
@@ -1509,6 +1578,8 @@ class Range {
   Names changed_;
   ChangedLines added_;
   Names tests_;  // all of the project
+  // How the tests of the last first run ended, by Bazel.
+  absl::btree_map<std::string, std::string> statuses_;
   bool is_part_said_ = false;
   std::vector<NamedMistake> named_;
   int cpu_seconds_ = 0;  // that a program may work for
