@@ -304,7 +304,7 @@ does so for each text that has a line `assembly NAME`.
 
 `x86_64_stand_ins_test.cc` proves that the two do the same: crux-llvm runs the
 machine code of the text with the [model of a CPU](/bedrock/machine_code), for
-every value of the registers and the memory. Of `test_bit` that is done.
+every value of the registers and the memory. That is done of all.
 Give the library to the program's text as `program_text(stand_ins = ...)`: it
 links it, and asks the build for what is proven. A report has `assembly NAME`
 for what it uses without a proof, and `cpu x86_64` for what has one. If a proof

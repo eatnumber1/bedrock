@@ -18,8 +18,15 @@
 #include "bedrock/machine_code/x86_64.h"
 #include "bedrock/proof/proved_test.h"
 
-extern "C" uint8_t bedrock_stand_in_test_bit(const uint64_t *absl_nonnull words,
-                                             int64_t bit);
+extern "C" {
+uint8_t bedrock_stand_in_test_bit(const uint64_t *absl_nonnull words,
+                                  int64_t bit);
+void bedrock_stand_in_set_bit(uint64_t *absl_nonnull words, int64_t bit);
+void bedrock_stand_in_set_bit_alone(uint64_t *absl_nonnull words, int64_t bit);
+void bedrock_stand_in_clear_bit(uint64_t *absl_nonnull words, int64_t bit);
+void bedrock_stand_in_clear_bit_alone(uint64_t *absl_nonnull words,
+                                      int64_t bit);
+}
 
 namespace bedrock {
 namespace {
@@ -33,6 +40,7 @@ struct Ran {
   size_t word = 0;   // of the memory: the one that has the bit
   size_t first = 0;  // that `words` is, if it is in the memory at all
   uint64_t rax = 0;
+  bool keeps_rax = false;
   Memory before;
   Memory after;
 };
@@ -68,6 +76,7 @@ Ran Run(std::span<const uint8_t> code, uint64_t bit) {
   Ran ran = {.word = word,
              .first = word - distance,
              .rax = cpu.At(Register::kRax),
+             .keeps_rax = cpu.At(Register::kRax) == called.At(Register::kRax),
              .before = before,
              .after = memory};
   uint64_t returned = called.At(Register::kRsp) + kWordBytes;
@@ -95,6 +104,44 @@ void CheckTestsBit(std::span<const uint8_t> code, uint64_t bit) {
   EXPECT_TRUE(is_set == of_array);
 }
 
+constexpr auto kSetsBit = [](uint64_t *absl_nonnull words, int64_t bit) {
+  bedrock_stand_in_set_bit(words, bit);
+};
+constexpr auto kSetsBitAlone = [](uint64_t *absl_nonnull words, int64_t bit) {
+  bedrock_stand_in_set_bit_alone(words, bit);
+};
+constexpr auto kClearsBit = [](uint64_t *absl_nonnull words, int64_t bit) {
+  bedrock_stand_in_clear_bit(words, bit);
+};
+constexpr auto kClearsBitAlone = [](uint64_t *absl_nonnull words, int64_t bit) {
+  bedrock_stand_in_clear_bit_alone(words, bit);
+};
+
+// The same of a text that changes the bit, and gives back nothing.
+template <typename StandIn>
+void CheckChangesBit(std::span<const uint8_t> code, uint64_t bit,
+                     StandIn stand_in) {
+  Ran ran = Run(code, bit);
+  EXPECT_TRUE(ran.keeps_rax);
+  Memory by_c = ran.before;
+  stand_in(&by_c.buffer.at(ran.word), static_cast<int64_t>(bit % kWordBits));
+  EXPECT_TRUE(Same(ran.after.buffer, by_c.buffer));
+  SOMETIMES(!Same(ran.after.buffer, ran.before.buffer));
+
+  Assume(ran.first < ran.before.buffer.size());
+  Memory of_array = ran.before;
+  stand_in(&of_array.buffer.at(ran.first), static_cast<int64_t>(bit));
+  EXPECT_TRUE(Same(ran.after.buffer, of_array.buffer));
+}
+
+// The form with a number in the code, which has it in `constant`.
+template <typename Constant, typename StandIn>
+void CheckChangesConstantBit(Constant constant, size_t lock, StandIn stand_in) {
+  uint32_t bit = Any32UpTo("bit", kMostConstant);
+  constant.at(kConstantOfChange) = static_cast<uint8_t>(bit);
+  CheckChangesBit(std::span(constant).subspan(lock), bit, stand_in);
+}
+
 PROOF(X8664StandInsTest, TestsABitInARegister) {
   uint64_t bit = Any64("bit");
   CheckTestsBit(kTestBit, bit);
@@ -106,6 +153,40 @@ PROOF(X8664StandInsTest, TestsAConstantBit) {
   uint32_t bit = Any32UpTo("bit", kMostConstant);
   code.at(kConstantOfTest) = static_cast<uint8_t>(bit);
   CheckTestsBit(code, bit);
+}
+
+PROOF(X8664StandInsTest, SetsABit) {
+  CheckChangesBit(kSetBit, Any64("bit"), kSetsBit);
+}
+
+PROOF(X8664StandInsTest, SetsAConstantBit) {
+  CheckChangesConstantBit(kSetConstantBit, 0, kSetsBit);
+}
+
+PROOF(X8664StandInsTest, SetsABitAlone) {
+  CheckChangesBit(std::span(kSetBit).subspan(kLockBytes), Any64("bit"),
+                  kSetsBitAlone);
+}
+
+PROOF(X8664StandInsTest, SetsAConstantBitAlone) {
+  CheckChangesConstantBit(kSetConstantBit, kLockBytes, kSetsBitAlone);
+}
+
+PROOF(X8664StandInsTest, ClearsABit) {
+  CheckChangesBit(kClearBit, Any64("bit"), kClearsBit);
+}
+
+PROOF(X8664StandInsTest, ClearsAConstantBit) {
+  CheckChangesConstantBit(kClearConstantBit, 0, kClearsBit);
+}
+
+PROOF(X8664StandInsTest, ClearsABitAlone) {
+  CheckChangesBit(std::span(kClearBit).subspan(kLockBytes), Any64("bit"),
+                  kClearsBitAlone);
+}
+
+PROOF(X8664StandInsTest, ClearsAConstantBitAlone) {
+  CheckChangesConstantBit(kClearConstantBit, kLockBytes, kClearsBitAlone);
 }
 
 }  // namespace
