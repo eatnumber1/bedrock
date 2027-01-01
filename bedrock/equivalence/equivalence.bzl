@@ -4,6 +4,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load("//bedrock/proof:crux.bzl", "TARGETS", "Z3")
+load("//bedrock/proof:crux_proven.bzl", "CruxProvenInfo", "crux_proven")
 load("//bedrock/proof:proved_test.bzl", "planted_copy")
 load("//tools:remote_cpus.bzl", "remote_cpus")
 load("//tools:run_program.bzl", "run_program")
@@ -31,14 +32,82 @@ _MEMORY_MB = 8000
 def _label(name):
     return str(Label(name))
 
-def program_text(name, dep, flags = [], assembly = []):
+def _proven_file_impl(ctx):
+    return [DefaultInfo(
+        files = depset([ctx.attr.proven[CruxProvenInfo].file]),
+    )]
+
+# So that no other file is taken for one of crux_proven.
+_proven_file = rule(
+    implementation = _proven_file_impl,
+    attrs = {
+        "proven": attr.label(mandatory = True, providers = [CruxProvenInfo]),
+    },
+)
+
+def assembly_stand_ins(name, srcs, hdrs, constants, proofs):
+    """C that does what texts in assembly do (README.md), for `program_text`.
+
+    `srcs` have both of each text, and `NAME_code` is the native code of them
+    and of `constants`, the same texts where clang knows an operand: a test
+    compares it with the bytes in `hdrs`, which the `proofs` run. Each of these
+    is a `proof` that `proves` a text and links `NAME_code`, so it is about the
+    same C. A text with more than one proof needs all of them here.
+    """
+    cc_library(
+        name = name,
+        srcs = srcs,
+        tags = NOT_BUILT_NATIVELY,
+    )
+
+    # However the rest is built.
+    cc_library(
+        name = name + "_code",
+        srcs = srcs + constants,
+        hdrs = hdrs,
+        copts = [
+            "-O2",
+            "-fomit-frame-pointer",
+            "-fno-profile-instr-generate",
+            "-fno-coverage-mapping",
+            "-fno-sanitize=all",
+        ],
+    )
+    crux_proven(
+        name = name + "_proven",
+        testonly = True,
+        runs = [proof + "_proves" for proof in proofs],
+        target_compatible_with = TARGETS,
+    )
+
+def program_text(name, dep, flags = [], assembly = [], stand_ins = None):
     """The whole of `dep`, a C or C++ library, as text for the comparison.
 
     `assembly` are its sources in assembly, by their names without an ending.
     They are left out, so the report lists what they define with the functions
     that are not part of the programs: whether they do the same is for people
     to say, or for a comparison of the files.
+
+    `stand_ins` is an assembly_stand_ins, which is linked to `dep`. The text
+    then says which of them are proven. If `dep` has a function of the same
+    name, they do not link, so the proof is of what is called.
     """
+    proven = []
+    if stand_ins:
+        cc_library(
+            name = name + "_linked",
+            testonly = True,
+            tags = NOT_BUILT_NATIVELY,
+            deps = [dep, stand_ins],
+        )
+        dep = ":" + name + "_linked"
+        _proven_file(
+            name = name + "_proven",
+            testonly = True,
+            proven = stand_ins + "_proven",
+            target_compatible_with = TARGETS,
+        )
+        proven = [":" + name + "_proven"]
     bitcode(
         name = name + "_bc",
         dep = dep,
@@ -58,9 +127,9 @@ def program_text(name, dep, flags = [], assembly = []):
     run_program(
         name = name,
         testonly = True,
-        srcs = [":" + name + "_bc", ":" + name + "_objects"],
+        srcs = [":" + name + "_bc", ":" + name + "_objects"] + proven,
         outs = [name + ".ll"],
-        arguments = [
+        arguments = ["--proven=$(execpath %s)" % file for file in proven] + [
             "$(execpath %s)" % dis,
             "$(execpath :%s_bc)" % name,
             "$(execpath :%s.ll)" % name,

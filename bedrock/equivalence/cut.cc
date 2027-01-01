@@ -27,6 +27,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "bedrock/equivalence/crux_proofs.h"
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/equivalence/twins.h"
 #include "bedrock/status.h"
@@ -488,6 +489,7 @@ absl::StatusOr<Cut> CutOf(std::string_view program, std::string_view spec,
     absl::StrAppend(&cut.program, TwinLines(TwinsIn(program)),
                     NamesMayBeLost(program) ? kLinkedByLlvmLink : "");
   }
+  absl::StrAppend(&cut.program, CruxProofLines(CruxProofsIn(program)));
   ASSIGN_OR_RETURN(cut.spec, CutSpec(lines, items, kept, claim.has_value()));
   return cut;
 }
