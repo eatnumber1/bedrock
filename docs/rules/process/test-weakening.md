@@ -283,9 +283,10 @@ in a file whose language has no reader, a BUILD file and a file whose
 contents are absent; the expectation files are judged by their own rules
 (`weakens/weakens_build.cc`, and what a project adds in C++ as a `FileJudge`,
 `weakens/weakens.h`). The texts of a plant in a BUILD file are no finding
-when they follow moved code to the same break (russ, 2026-12-31: "yes,
-although if you can strengthen the check to not break in this case that's
-even better"; `weakens/weakens_plants.cc` has the conditions).
+when they change with the code they plant and the plant keeps its target, name
+and check, whose catch the build of the proof proves (russ, 2026-12-31: "fix
+the weakening tool to not require one for that change"; the conditions are in
+`weakens/weakens_plants.cc`).
 
 **Who judges.** The reviewer of the change judges its `Weakens:` and `Grows:`
 reasons, never the author (russ, 2026-12-26, chose "Reviewer, plus your quoted

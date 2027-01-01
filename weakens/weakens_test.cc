@@ -7969,6 +7969,14 @@ INSTANTIATE_TEST_SUITE_P(
                            c.before.top = c.after.top = PlantBuild(
                                {.find = "NONE", .put = "NONE"});
                          })},
+        NamedPlantChange{"BesideAComparison", MovedBut([](PlantChange &c) {
+                           c.before.more = c.after.more =
+                               "    of = [x for x in ALL if x == \"z\"],\n";
+                         })},
+        NamedPlantChange{"BesideABracketTooMany",
+                         MovedBut([](PlantChange &c) {
+                           c.before.top = c.after.top = "plants)\n";
+                         })},
         NamedPlantChange{"BesideASourceWithoutTheText",
                          MovedBut([](PlantChange &c) { c.other = "y\n"; })},
         NamedPlantChange{"AConstantBesideAnotherProof", [] {
@@ -7987,7 +7995,24 @@ INSTANTIATE_TEST_SUITE_P(
              .after = {.find = R"(("// it's\n" + "\t_g(1);"))",
                        .put = R"("// it's\n\t_g(2);")"},
              .source_before = "// it's\n\t_f(1);\n",
-             .source_after = "// it's\n\t_g(1);\n"}}),
+             .source_after = "// it's\n\t_g(1);\n"}},
+        // dircachefs 708: the loop it breaks is written in another way.
+        NamedPlantChange{
+            "AnotherTextToFindAndAnotherBreak",
+            {.before = {.find = R"("if (Gone(row)) continue;\n" +
+            "// Unknown")",
+                        .put = R"("// Unknown")"},
+             .after = {.find = R"("} else if (!Gone(row)) {\n")",
+                       .put = R"("} else {\n")"},
+             .source_before = "if (Gone(row)) continue;\n// Unknown\n",
+             .source_after = "} else if (!Gone(row)) {\n"}},
+        // Also of 708: the text to put there calls a renamed function.
+        NamedPlantChange{"AnotherTextPutBesideChangedCode",
+                         MovedBut([](PlantChange &c) {
+                           c.after.find = c.before.find;
+                           c.after.put = R"("Settled(mark, id);")";
+                           c.source_after = absl::StrCat(kSource, "more\n");
+                         })}),
     bedrock::CaseName());
 
 class WeakensPlantThatChanges
@@ -8003,25 +8028,9 @@ TEST_P(WeakensPlantThatChanges, KeepsItsFinding) {
 INSTANTIATE_TEST_SUITE_P(
     Cases, WeakensPlantThatChanges,
     testing::Values(
-        NamedPlantChange{"AnotherBreak", MovedBut([](PlantChange &c) {
-                           c.after.put =
-                               R"("if (r == 0) v = Fail(\"stat\");")";
-                         })},
-        NamedPlantChange{"ABreakOfMoreTokens", MovedBut([](PlantChange &c) {
-                           c.after.put =
-                               R"("if (r == -2) v = Keep(\"stat\");")";
-                         })},
         NamedPlantChange{"NoBreak", MovedBut([](PlantChange &c) {
                            c.after.put = c.after.find;
                          })},
-        NamedPlantChange{
-            "TheSameChangeAtAnotherPlace",
-            {.before = {.find = R"("a == 1 && b == 1")",
-                        .put = R"("a == 2 && b == 1")"},
-             .after = {.find = R"("x == 1 && y == 1")",
-                       .put = R"("x == 1 && y == 2")"},
-             .source_before = "a == 1 && b == 1\n",
-             .source_after = "x == 1 && y == 1\n"}},
         NamedPlantChange{"AnotherCheck", MovedBut([](PlantChange &c) {
                            c.after.check = R"("status == other")";
                          })},
@@ -8035,20 +8044,25 @@ INSTANTIATE_TEST_SUITE_P(
         NamedPlantChange{"ATupleThatIsNoPlant", MovedBut([](PlantChange &c) {
                            c.before.list = c.after.list = "cases";
                          })},
-        NamedPlantChange{"ASourceThatIsAsItWas", MovedBut([](PlantChange &c) {
-                           c.source_after = c.source_before =
-                               absl::StrCat(kSource, kMoved);
-                         })},
-        NamedPlantChange{"AnOldTextThatStillStands",
+        NamedPlantChange{"ATupleOfAnotherArgument",
                          MovedBut([](PlantChange &c) {
-                           c.source_after = absl::StrCat(kSource, kMoved);
+                           c.before.list = c.after.list = "cases";
+                           c.before.more = c.after.more = "    plants = [],\n";
                          })},
-        NamedPlantChange{"ANewTextThatStoodBefore",
+        NamedPlantChange{"AConstantOfAnotherArgument",
                          MovedBut([](PlantChange &c) {
-                           c.source_before = absl::StrCat(kSource, kMoved);
+                           c.before.top = "C = [(\n\"c\",\n\"m\",\n"
+                                          "\"if\",\n\"x\",\n)]\n";
+                           c.after.top = "C = [(\n\"c\",\n\"m\",\n"
+                                         "\"Fail\",\n\"x\",\n)]\n";
+                           c.before.more = c.after.more =
+                               "    cases = C,\n";
+                         })},
+        NamedPlantChange{"ATextThatNoSourceHas", MovedBut([](PlantChange &c) {
+                           c.source_after = "other\n";
                          })},
         NamedPlantChange{"ASecondSourceThatHasTheText",
-                         MovedBut([](PlantChange &c) { c.other = kSource; })},
+                         MovedBut([](PlantChange &c) { c.other = kMoved; })},
         NamedPlantChange{"AnotherTextPutAtTheSamePlace",
                          MovedBut([](PlantChange &c) {
                            c.after.find = c.before.find;
@@ -8084,14 +8098,6 @@ INSTANTIATE_TEST_SUITE_P(
                          MovedBut([](PlantChange &c) {
                            c.before.top = PlantBuild({});
                          })},
-        NamedPlantChange{"AnOldTextThatNeverStood",
-                         MovedBut([](PlantChange &c) {
-                           c.source_before = "other\n";
-                         })},
-        NamedPlantChange{"ANewTextThatStandsTwice",
-                         MovedBut([](PlantChange &c) {
-                           c.source_after = absl::StrCat(kMoved, kMoved);
-                         })},
         NamedPlantChange{"ANameThatIsNowAnother", MovedBut([](PlantChange &c) {
                            c.before.top = "N = \"one\"\n";
                            c.after.top = "N = \"two\"\n";
@@ -8105,10 +8111,6 @@ INSTANTIATE_TEST_SUITE_P(
                          })},
         NamedPlantChange{"AnUnresolvedName", MovedBut([](PlantChange &c) {
                            c.before.name = c.after.name = "NAME";
-                         })},
-        NamedPlantChange{"NoBreakOnEitherSide", MovedBut([](PlantChange &c) {
-                           c.before.put = c.before.find;
-                           c.after.put = c.after.find;
                          })},
         NamedPlantChange{"AnEscapeThatIsNotRead",
                          MovedBut([](PlantChange &c) {
