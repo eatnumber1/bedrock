@@ -9,11 +9,13 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/equivalence/ir.h"
+#include "bedrock/equivalence/member_changes.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -138,11 +140,28 @@ std::string StoresIn(std::string_view program,
   EXPECT_EQ(stores->assumed.erase("names"), 1);
   EXPECT_EQ(stores->assumed.erase("objects"), 1);
   std::vector<std::string> by;
-  for (const auto &[function, where] : stores->by) {
+  for (const auto &[function, changes] : stores->by) {
+    absl::btree_set<std::string> where;
+    for (const MemberChange &change : changes) where.insert(change.where);
     by.push_back(absl::StrCat(function, ":", absl::StrJoin(where, "+")));
   }
   return absl::StrCat(absl::StrJoin(by, " "), "; ",
                       absl::StrJoin(stores->assumed, ", "));
+}
+
+// What is stored in the member in `program`, each change with its function.
+std::string ChangesIn(std::string_view program, size_t member = 1) {
+  absl::StatusOr<Module> module = ParseModule(program);
+  if (!module.ok()) return absl::StrCat(module.status());
+  absl::StatusOr<MemberStores> stores = StoresOf(*module, "struct.s", member);
+  if (!stores.ok()) return absl::StrCat(stores.status());
+  std::vector<std::string> all;
+  for (const auto &[function, changes] : stores->by) {
+    for (const MemberChange &change : changes) {
+      all.push_back(absl::StrCat(function, " ", Text(change)));
+    }
+  }
+  return absl::StrJoin(all, "; ");
 }
 
 constexpr std::string_view kMember =
@@ -152,6 +171,11 @@ constexpr std::string_view kEnd = "\nret void\n}\n";
 // Of @f with this body, in which %m is the address of the member.
 std::string Stores(std::string_view body) {
   return StoresIn(absl::StrCat(kProgram, kMember, body, kEnd));
+}
+
+// What @f with this body stores in the member, whose address is %m.
+std::string Changes(std::string_view body) {
+  return ChangesIn(absl::StrCat(kProgram, kMember, body, kEnd));
 }
 
 TEST(StoresTest, AreThoseOfWhoNamesTheMember) {
@@ -605,6 +629,175 @@ entry:
 }
 )")),
             "also:set f:set; ");
+}
+
+TEST(StoresTest, SaysWhichBitsAreStored) {
+  EXPECT_EQ(Changes("store i64 5, ptr %m"),
+            "f f: store at 0 ones 5 zeros fffffffffffffffa");
+  EXPECT_EQ(Changes("store i64 %n, ptr %m"),
+            "f f: store at 0 others ffffffffffffffff");
+  EXPECT_EQ(Changes("store i1 %c, ptr %m"),
+            "f f: store at 0 zeros fe others 1");
+  // As clang stores in a bit-field, here in one of the upper half.
+  EXPECT_EQ(Changes(R"(
+      %r = getelementptr i8, ptr %m, i64 4
+      %r1 = load i32, ptr %r
+      %r2 = and i32 %r1, -13
+      %r3 = or i32 %r2, 4
+      store i32 %r3, ptr %r)"),
+            "f f: store at 0 ones 400000000 zeros 800000000 kept "
+            "fffffff300000000");
+  // What was loaded from another struct is not kept.
+  EXPECT_EQ(Changes(R"(
+      %r = getelementptr %struct.s, ptr %q, i32 0, i32 1
+      %r1 = load i64, ptr %r
+      %r2 = or i64 %r1, 4
+      store i64 %r2, ptr %m)"),
+            "f f: store at 0 ones 4 others fffffffffffffffb");
+  // Of a member of more than 8 bytes, those that are stored to.
+  EXPECT_EQ(ChangesIn(absl::StrCat(kProgram, R"(
+      %r = getelementptr %struct.s, ptr %p, i32 0, i32 2, i64 1
+      store i64 5, ptr %r)",
+                                   kEnd),
+                      2),
+            "f f: store at 8 ones 5 zeros fffffffffffffffa");
+}
+
+TEST(StoresTest, SaysWhatAnAtomicOperationStores) {
+  EXPECT_EQ(Changes("%r = atomicrmw or ptr %m, i64 4 seq_cst"),
+            "f f: atomic at 0 ones 4");
+  EXPECT_EQ(Changes("%r = atomicrmw and ptr %m, i64 -5 seq_cst"),
+            "f f: atomic at 0 zeros 4");
+  EXPECT_EQ(Changes("%r = atomicrmw xor ptr %m, i64 4 seq_cst"),
+            "f f: atomic at 0 others 4");
+  EXPECT_EQ(Changes("%r = atomicrmw add ptr %m, i32 4 seq_cst"),
+            "f f: atomic at 0 others ffffffff");
+  EXPECT_EQ(Changes("%r = atomicrmw xchg ptr %m, i32 4 seq_cst"),
+            "f f: atomic at 0 ones 4 zeros fffffffb");
+  EXPECT_EQ(Changes("%r = cmpxchg ptr %m, i32 1, i32 4 seq_cst seq_cst"),
+            "f f: atomic at 0 ones 4 zeros fffffffb");
+}
+
+TEST(StoresTest, SaysWhatAHelperStoresForItsCaller) {
+  EXPECT_EQ(Changes("call void @set(i64 4, ptr %m)"),
+            "f set: atomic at 0 ones 4");
+  // As set_bit of Linux does.
+  EXPECT_EQ(
+      ChangesIn(absl::StrCat(R"(
+define void @set_bit(i64 %bit, ptr %flags) {
+entry:
+  %0 = ashr i64 %bit, 3
+  %1 = getelementptr i8, ptr %flags, i64 %0
+  %2 = and i64 %bit, 7
+  %3 = trunc i64 %2 to i32
+  %4 = shl i32 1, %3
+  call void asm "lock orb ${1:b},$0", "=*m,iq,*m"(ptr elementtype(i8) %1, i32 %4, ptr elementtype(i8) %1)
+  ret void
+}
+)",
+                             kProgram, kMember, R"(
+      call void @set_bit(i64 10, ptr %m)
+      call void @set_bit(i64 %n, ptr %m))",
+                             kEnd)),
+      R"(f set_bit: assembly "lock orb ${1:b},$0" , "=*m,iq,*m" (&1, 4, &1) at 0 others ffffffffffffffff; f set_bit: assembly "lock orb ${1:b},$0" , "=*m,iq,*m" (?, ?, ?) others ffffffffffffffff)");
+  // Of a bitmap, assembly may change another word than its operand points to.
+  EXPECT_EQ(
+      ChangesIn(absl::StrCat(kProgram, R"(
+      %r = getelementptr %struct.s, ptr %p, i32 0, i32 2
+      call void asm "btsq $1,$0", "*m,r"(ptr elementtype(i64) %r, i64 %n))",
+                             kEnd),
+                2),
+      R"(f f: assembly "btsq $1,$0" , "*m,r" (&0, ?) others ffffffffffffffff)");
+  // Each time that it calls itself it may set another bit.
+  EXPECT_EQ(ChangesIn(absl::StrCat(R"(
+define void @set_all(i64 %bit, ptr %flags) {
+entry:
+  %0 = atomicrmw or ptr %flags, i64 %bit seq_cst
+  %1 = add i64 %bit, 1
+  call void @set_all(i64 %1, ptr %flags)
+  ret void
+}
+)",
+                                   kProgram, kMember,
+                                   "call void @set_all(i64 4, ptr %m)", kEnd)),
+            "f set_all: atomic others ffffffffffffffff; f set_all: atomic at 0 "
+            "ones 4");
+}
+
+// Another file may have declared the function otherwise.
+TEST(StoresTest, AnyBitMayBeStoredByAHelperThatIsCalledAsAnother) {
+  constexpr std::string_view kAny = "f set: atomic others ffffffffffffffff";
+  EXPECT_EQ(Changes("call void @set(i32 4, ptr %m)"), kAny);
+  EXPECT_EQ(Changes("call void @set(i64 4, ptr %m, i64 5)"), kAny);
+  EXPECT_EQ(ChangesIn(absl::StrCat(R"(
+define void @set_first(ptr %flags, i64 %bits) {
+entry:
+  %0 = atomicrmw or ptr %flags, i64 %bits seq_cst
+  ret void
+}
+)",
+                                   kProgram, kMember,
+                                   "call void @set_first(ptr %m)", kEnd)),
+            "f set_first: atomic others ffffffffffffffff");
+}
+
+TEST(StoresTest, AnyBitMayBeStoredWhereItIsNotKnown) {
+  constexpr std::string_view kAny = " others ffffffffffffffff";
+  EXPECT_EQ(Changes(R"(
+      %r = select i1 %c, ptr %m, ptr %q
+      store i64 1, ptr %r)"),
+            absl::StrCat("f f: store", kAny));
+  EXPECT_EQ(Changes(R"(
+      %r = getelementptr i8, ptr %m, i64 6
+      store i32 1, ptr %r)"),
+            absl::StrCat("f f: store", kAny));
+  EXPECT_EQ(Changes("store <2 x i32> zeroinitializer, ptr %m"),
+            absl::StrCat("f f: store", kAny));
+  EXPECT_EQ(Changes("%r = call ptr @memset(ptr %m, i32 0, i64 8)"),
+            absl::StrCat("f f: clear", kAny));
+  EXPECT_EQ(Changes("%r = call ptr @memcpy(ptr %s, ptr %q, i64 32)"),
+            absl::StrCat("f f: copy", kAny));
+  EXPECT_EQ(Changes(R"(
+      %r = load %struct.s, ptr %q
+      store %struct.s %r, ptr %s
+      store %struct.s %r, ptr @one)"),
+            absl::StrCat("f f: store", kAny));
+  // A memset of the program is one, whatever is in it.
+  EXPECT_EQ(
+      ChangesIn(absl::StrCat(R"(
+%struct.s = type { ptr, i64, [2 x i64] }
+define ptr @memset(ptr %to, i32 %byte, i64 %size) {
+entry:
+  %0 = alloca %struct.s
+  %1 = getelementptr %struct.s, ptr %0, i32 0, i32 1
+  store i64 %size, ptr %1
+  ret ptr %to
+}
+define void @f(ptr %p) {
+entry:
+)",
+                             kMember,
+                             "%r = call ptr @memset(ptr %m, i32 0, i64 "
+                             "8)",
+                             kEnd)),
+      absl::StrCat("f f: clear", kAny, "; memset memset: store at 0", kAny));
+  // The copy that a function is given is made before it stores there.
+  EXPECT_EQ(ChangesIn(absl::StrCat(R"(
+define void @sets_copy(ptr byval(%struct.s) %x) {
+entry:
+  %0 = getelementptr %struct.s, ptr %x, i32 0, i32 1
+  store i64 1, ptr %0
+  store ptr null, ptr %x
+  ret void
+}
+)",
+                                   kProgram, kMember,
+                                   "call void @sets_copy(ptr byval(%struct.s) "
+                                   "%s)",
+                                   kEnd)),
+            absl::StrCat("f f: copy", kAny,
+                         "; sets_copy sets_copy: store at 0 ones 1 zeros "
+                         "fffffffffffffffe"));
 }
 
 TEST(StoresTest, AVariableMayBeginWithTheAddress) {

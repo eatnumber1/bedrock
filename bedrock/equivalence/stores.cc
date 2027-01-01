@@ -21,6 +21,7 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/equivalence/intrinsics.h"
 #include "bedrock/equivalence/ir.h"
+#include "bedrock/equivalence/member_changes.h"
 #include "bedrock/equivalence/places.h"
 #include "bedrock/status.h"
 
@@ -117,6 +118,13 @@ class Reader {
         if (!function.blocks.empty()) ReadFunction(function);
       }
     }
+    is_noted_ = true;
+    for (const auto &[name, function] : module_.functions) {
+      if (!Stores(name)) continue;
+      found_ = {.function = &function};
+      ReadFunction(function);
+      sites_.emplace(name, found_);
+    }
     for (const auto &[function, uses] : uses_) {
       AddResult(function, uses);
     }
@@ -150,11 +158,22 @@ class Reader {
       Take(value.elements);
     }
   }
+  // Whether the function changes the member, that of its own name or by an
+  // address that it is given.
+  bool Stores(std::string_view function) const {
+    auto found = uses_.find(function);
+    return found != uses_.end() &&
+           absl::c_any_of(found->second, [](const auto &uses) {
+             return !uses.second.stores.empty();
+           });
+  }
   void AddResult(std::string_view function,
                  const absl::btree_map<Origin, Uses> &uses) {
     if (auto found = uses.find(kMember); found != uses.end()) {
       const Uses &member = found->second;
-      if (!member.stores.empty()) stores_.by[function] = member.stores;
+      if (!member.stores.empty()) {
+        stores_.by[function] = ChangesBy(sites_, function, SizeOf(member_));
+      }
       stores_.assumed.insert(member.left.begin(), member.left.end());
       if (member.is_renamed) Assume("names ", function);
     }
@@ -194,17 +213,20 @@ class Reader {
   struct Step {
     bool is_named = false;      // by a member
     bool is_to_member = false;  // through the one that is asked for
+    size_t start = 0;           // how many operands say where that begins
     TypeRef type;               // what is there
   };
   Step StepOf(const Instruction &step) {
     Step result = {.type = Known(step.type)};
-    for (const Value &index :
-         std::span(step.operands).subspan(kFirstIndex + 1)) {
+    for (size_t i = kFirstIndex + 1; i < step.operands.size(); ++i) {
       size_t member = 0;
       if (result.type->kind == Type::Kind::kStruct) {
-        member = index.number;
+        member = step.operands[i].number;
         result.is_named = true;
-        if (Member(result.type, member) == cell_) result.is_to_member = true;
+        if (Member(result.type, member) == cell_) {
+          result.is_to_member = true;
+          result.start = i + 1;
+        }
       }
       result.type = result.type->members[member];
     }
@@ -352,8 +374,21 @@ class Reader {
       if (origin < first_variable_) use(uses_[function_->name][origin]);
     }
   }
-  void NoteStores(const Origins &origins, const std::string &where) {
+  // What is at `origins` changes in `where`, by the operand `operand` of the
+  // instruction that is being read.
+  void NoteStores(const Origins &origins, const std::string &where,
+                  std::optional<size_t> operand) {
     ForEachUse(origins, [&](Uses &uses) { Note(uses.stores, where); });
+    if (!is_noted_) return;
+    for (Origin origin : origins) {
+      if (origin >= first_variable_ || origin == kBytes ||
+          origin == kElsewhere) {
+        continue;
+      }
+      std::optional<size_t> parameter;
+      if (origin != kMember) parameter = origin - kFirstParameter;
+      found_.sites[parameter].emplace(Known(instruction_), operand);
+    }
   }
   void NoteRenamed(const Origins &origins) {
     ForEachUse(origins, [&](Uses &uses) { Set(uses.is_renamed); });
@@ -378,6 +413,7 @@ class Reader {
   }
 
   void ReadInstruction(const Instruction &instruction) {
+    instruction_ = &instruction;
     const std::vector<Value> &operands = instruction.operands;
     switch (instruction.code) {
       case Code::kAlloca:
@@ -387,12 +423,12 @@ class Reader {
         Result(instruction, LoadedFrom(OriginsOf(operands[0])));
         return;
       case Code::kStore:
-        Store(operands[1], operands[0]);
+        Store(1, operands[0]);
         return;
       case Code::kAtomic:
       case Code::kExchange:
         Result(instruction, LoadedFrom(OriginsOf(operands[0])));
-        Store(operands[0], operands.back());
+        Store(0, operands.back());
         return;
       case Code::kAddress:
         ReadStep(instruction);
@@ -466,7 +502,10 @@ class Reader {
         origins.insert(kElsewhere);
       }
     }
-    if (step.is_to_member) origins.insert(kMember);
+    if (step.is_to_member) {
+      origins.insert(kMember);
+      AddStart(instruction, step.start);
+    }
     bool is_there = absl::c_all_of(
         std::span(instruction.operands).subspan(kFirstIndex), IsZero);
     if (IsByte(Known(instruction.type)) && !is_there && !is_in_variable) {
@@ -475,9 +514,17 @@ class Reader {
     Result(instruction, origins);
   }
 
-  void Store(const Value &address, const Value &value) {
+  void AddStart(const Instruction &step, size_t operands) {
+    if (!is_noted_) return;
+    found_.starts.push_back(step);
+    found_.starts.back().operands.resize(operands);
+  }
+
+  // `value` is stored at the operand `where` of the instruction.
+  void Store(size_t where, const Value &value) {
+    const Value &address = Known(instruction_)->operands[where];
     Origins to = OriginsOf(address);
-    NoteStores(to, function_->name);
+    NoteStores(to, function_->name, where);
     TypeRef type = Known(value.type);
     // A number goes to what has its type there, and who has that address got it
     // by a name. It may be more than what is named.
@@ -499,7 +546,7 @@ class Reader {
   }
   void NoteChange(std::optional<bool> meets, bool is_fine,
                   std::string_view what) {
-    if (meets == true) NoteStores({kMember}, function_->name);
+    if (meets == true) NoteStores({kMember}, function_->name, std::nullopt);
     if (!meets.has_value() && !is_fine) Assume(what, function_->name);
   }
   // `values` are stored at `to`.
@@ -559,7 +606,7 @@ class Reader {
     if (!is_copy && !is_fill) return false;
     const std::vector<Value> &operands = call.operands;
     Origins to = OriginsOf(operands[0]);
-    NoteStores(to, function_->name);
+    NoteStores(to, function_->name, 0);
     std::optional<uint64_t> size;
     if (operands[2].kind == Value::Kind::kNumber) size = operands[2].number;
     Change(operands[0], size, false, is_copy ? "copy " : "clear ");
@@ -606,12 +653,13 @@ class Reader {
   }
   void ReadAssembly(const Instruction &call) {
     stores_.assumed.insert("assembly");
-    for (const Value &operand : call.operands) {
+    for (size_t i = 0; i < call.operands.size(); ++i) {
+      const Value &operand = call.operands[i];
       Origins origins = OriginsOf(operand);
       if (IsPromised(operand, "elementtype(")) {
         Open(origins);
         Result(call, LoadedFrom(origins));
-        NoteStores(origins, function_->name);
+        NoteStores(origins, function_->name, i);
         bool is_struct = IsPromised(operand, "elementtype(%") ||
                          IsPromised(operand, "elementtype({");
         NoteChange(MeetsAt(operand, {}), !is_struct, "copy ");
@@ -631,7 +679,9 @@ class Reader {
     }
     // A copy, as what follows may move it.
     Uses there = uses_[call.callee.name][kFirstParameter + i];
-    for (const std::string &where : there.stores) NoteStores(origins, where);
+    for (const std::string &where : there.stores) {
+      NoteStores(origins, where, i);
+    }
     for (const std::string &what : there.left) NoteLeft(origins, what);
     if (there.is_returned) Result(call, origins);
     if (there.is_renamed) NoteRenamed(origins);
@@ -661,7 +711,12 @@ class Reader {
   // By function.
   absl::btree_map<std::string, absl::btree_map<Origin, Uses>> uses_;
   bool is_changed_ = true;  // something in `uses_`
+  // What changes the member, by function. It is noted when `uses_` is known.
+  bool is_noted_ = false;
+  absl::btree_map<std::string, FunctionStores> sites_;
   // Of the function that is being read.
+  FunctionStores found_;  // if `is_noted_`
+  const Instruction *absl_nullable instruction_ = nullptr;
   const Function *absl_nullable function_ = nullptr;
   absl::flat_hash_map<std::string_view, Origins> registers_;
   absl::flat_hash_map<std::string_view, Step> makers_;

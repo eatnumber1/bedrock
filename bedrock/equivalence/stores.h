@@ -17,15 +17,16 @@
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "bedrock/equivalence/ir.h"
+#include "bedrock/equivalence/member_changes.h"
 
 namespace bedrock {
 
 struct MemberStores {
   // For each function that names the member or changes its whole struct, where
   // the instructions are that may change it: in that function or in what it
-  // calls. Assembly may if it is given the address. What a variable begins with
-  // is no change.
-  absl::btree_map<std::string, absl::btree_set<std::string>> by = {};
+  // calls, and what they store. Assembly may if it is given the address. What a
+  // variable begins with is no change.
+  absl::btree_map<std::string, absl::btree_set<MemberChange>> by = {};
   // What is left to prove for `by` to have all of them, such as "bytes F".
   // README.md says what each means.
   absl::btree_set<std::string> assumed = {};

@@ -203,12 +203,29 @@ cc_library(
 )
 
 cc_library(
+    name = "member_changes",
+    srcs = ["member_changes.cc"],
+    hdrs = ["member_changes.h"],
+    deps = [
+        ":call_numbers",
+        ":ir",
+        ":known_bits",
+        ":term",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
     name = "stores",
     srcs = ["stores.cc"],
     hdrs = ["stores.h"],
     deps = [
         ":intrinsics",
         ":ir",
+        ":member_changes",
         ":places",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
@@ -228,8 +245,10 @@ cc_test(
     srcs = ["stores_test.cc"],
     deps = [
         ":ir",
+        ":member_changes",
         ":stores",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
