@@ -1790,10 +1790,14 @@ TEST_F(FindUnprovenTest, ARunThatAHangGuardStoppedIsNoCatch) {
 
   Cases timed_out = {{"-- Test timed out at noon --", ""}};
   tools_.ends = stuck(timed_out, "");
-  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
-                               HasSubstr("a hang guard stopped runs with "
-                                         "planted mistakes, and without them "
-                                         "these may repeat a check: S.Stuck")));
+  EXPECT_THAT(
+      Find(),
+      StatusIs(
+          absl::StatusCode::kFailedPrecondition,
+          AllOf(HasSubstr("a hang guard stopped runs with planted mistakes ("
+                          "S.Stuck of //a:b_test with a/b.cc:"),
+                HasSubstr("), and without them these may repeat a check: "
+                          "S.Stuck"))));
   EXPECT_THAT(ReadFileToString(absl::StrCat(tree_, "/a/b.cc")),
               ::absl_testing::IsOkAndHolds(kCode));
 
@@ -2027,6 +2031,16 @@ TEST_F(FindHangTest, AHangThatTheLineDoesNotNameIsNoCatch) {
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
                                HasSubstr("could not say, as a hang guard")));
   EXPECT_THAT(tools_.commands, Not(Contains(HasSubstr(" --test_filter="))));
+  // Another test hangs with it, and what S.Old does may be all that it does.
+  Cases both_fail = {{"S.Old", "FAILED"}, {"S.Stuck", "FAILED"}};
+  Cases other_hangs = {{"-- Test timed out at noon --", ""},
+                       {"C.Other", "RUN"}};
+  with_it_ = {.first = both_fail, .second = both_fail};
+  others_with_it_ = {.first = other_hangs, .second = other_hangs};
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("(C.Other of //a:c_test with the "
+                                         "mistake that the Catches line of "
+                                         "S.Stuck names in a/b.cc), and")));
 }
 
 TEST_F(FindUnprovenTest, WhatTheTestsDeclareSaysHowManyMistakesThereAre) {

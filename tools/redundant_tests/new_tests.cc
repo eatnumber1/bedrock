@@ -494,6 +494,25 @@ std::string CaseOfProof(std::string_view target) {
   return absl::StrCat("Proof.", absl::StripSuffix(target, kPlanted));
 }
 
+// What each MistakeKind does, in the order of the enum.
+constexpr std::array<std::string_view, 13> kDoes = {
+    "a condition is false",
+    "a condition is true",
+    "what is returned is the opposite",
+    "a statement does not run",
+    "a number is one more",
+    "a boundary is off by one",
+    "a default is returned",
+    "a string is empty",
+    "a character is another",
+    "an alternative of a pattern is gone",
+    "a flag is gone",
+    "a loop stops after one turn",
+    "a loop leaves out its first turn",
+};
+static_assert(kDoes.size() ==
+              static_cast<size_t>(MistakeKind::kNotFirst) + 1);
+
 // What a run is of. A proof may not end with a mistake.
 enum class Kind { kTests, kProofs };
 
@@ -1351,7 +1370,7 @@ class Range {
       return IsAlone(each, has_others);
     };
     bool is_first = true;
-    is_guarded_ = false;
+    guarded_.clear();
     for (PlantedFiles &part : Parts(trial.planted, trial.most)) {
       absl::Status judged = JudgePart(part, trial, pending);
       // What comes next would judge the mistakes of a file that keeps them.
@@ -1381,10 +1400,12 @@ class Range {
       // One with an untrue line is refused whatever the run would have said.
       if (IsOpen(each)) cases.push_back(each.found.test);
     }
-    if (!is_guarded_ || cases.empty()) return absl::OkStatus();
+    if (guarded_.empty() || cases.empty()) return absl::OkStatus();
     return FailedPreconditionErrorBuilder()
            << "could not say, as a hang guard stopped runs with planted "
-              "mistakes, and without them these may repeat a check: "
+              "mistakes ("
+           << absl::StrJoin(guarded_, "; ")
+           << "), and without them these may repeat a check: "
            << absl::StrJoin(cases, ", ")
            << "; run it again, or name a mistake that it alone catches in a "
               "Catches line";
@@ -1615,9 +1636,13 @@ class Range {
   absl::Status BuildPlanted(PlantedFiles &planted, const Names &users) {
     for (int build = 0; build < kMostBuilds; ++build) {
       planted_ = 0;
+      planted_names_.clear();
       for (auto &[path, file] : planted) {
         for (SwitchedMistake &mistake : file.mistakes) {
           mistake.number = ++planted_;
+          planted_names_.push_back(
+              absl::StrCat(path, ":", mistake.first_line, ": ",
+                           kDoes[static_cast<size_t>(mistake.kind)]));
         }
         RETURN_IF_ERROR(WriteStringToFile(
             InTree(path), WithSwitches(file.text, file.mistakes,
@@ -1927,7 +1952,21 @@ class Range {
       }
     }
     if (kind == Kind::kProofs) TakeLostAsMissed(users, runs, all);
+    for (const auto &[stopped, test] : all.hung) {
+      guarded_.insert(absl::StrCat(test, " of ", stopped.first, " with ",
+                                   WhatWasOn(mistakes, stopped.second)));
+    }
     return all;
+  }
+
+  // The mistake that was on in the run `run` of a run of `mistakes`.
+  std::string WhatWasOn(const std::vector<int> &mistakes, int run) const {
+    // A run of no numbers is of the mistake that a commit names.
+    if (mistakes.empty()) return named_now_;
+    auto at = static_cast<size_t>(run) - 1;
+    // The last run has none, and RunAll says of it in words of its own.
+    if (at >= mistakes.size()) return "no mistake";
+    return planted_names_[static_cast<size_t>(mistakes[at]) - 1];
   }
 
   // Takes into `all` what the log in `file` says of the run of `user`.
@@ -1956,7 +1995,6 @@ class Range {
     if (is_guarded) {
       // It says nothing of the case that it stopped.
       all.results[run].erase(ended_in);
-      is_guarded_ = true;
       all.hung.emplace(std::pair(user, run), std::move(ended_in));
     }
     return absl::OkStatus();
@@ -2046,9 +2084,11 @@ class Range {
     ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
     ASSIGN_OR_RETURN(std::string with, WithNamedMistake(text, mistake));
     RETURN_IF_ERROR(WriteStringToFile(path, with));
-    bool was_guarded = is_guarded_;
+    named_now_ = absl::StrCat("the mistake that the Catches line of ",
+                              mistake.test, " names in ", mistake.file);
+    Names guarded = guarded_;
     absl::Status tried = TryPlanted(trial, mistake, holders, pending);
-    if (was_alone) is_guarded_ = was_guarded;
+    if (was_alone) guarded_ = std::move(guarded);
     tried.Update(WriteStringToFile(path, text));
     return tried;
   }
@@ -2057,9 +2097,9 @@ class Range {
   // have now.
   absl::StatusOr<Runs> RunAlone(const Names &targets, const std::string &test) {
     // A guard that stops it here hides no catch of another.
-    bool was_guarded = is_guarded_;
+    Names guarded = guarded_;
     absl::StatusOr<Runs> runs = Run(targets, {}, Kind::kTests, FilterOf(test));
-    is_guarded_ = was_guarded;
+    guarded_ = std::move(guarded);
     return runs;
   }
 
@@ -2260,6 +2300,7 @@ class Range {
       // LeaveWhatFails would not know of a case that a hang hides.
       return FailedPreconditionErrorBuilder()
              << "could not say, as a hang guard stopped "
+             << runs.hung.begin()->second << " of "
              << runs.hung.begin()->first.first
              << " with the mistake that the Catches line of " << test
              << " names, which it may catch too";
@@ -2303,8 +2344,14 @@ class Range {
   absl::btree_map<std::string, double> seconds_of_;  // that a test took
   int planted_ = 0;                                  // in the last build
   Names guests_;  // of the tests that are compared, those that run in one
-  // Whether a guard of the clock stopped a run of the trial that is judged.
-  bool is_guarded_ = false;
+  // The mistakes of the last build, by their numbers from 1: where each is and
+  // what it does.
+  std::vector<std::string> planted_names_;
+  // What is on in a run of no numbers, if a commit names it.
+  std::string named_now_;
+  // The case, the test and the mistake of each run of the trial that is judged
+  // that a guard of the clock stopped.
+  Names guarded_;
 };
 
 }  // namespace
