@@ -71,6 +71,11 @@ struct Frame {
   absl::btree_map<std::string, const Type *absl_nonnull> pointees = {};
   // Whether it is a predicate, whose result is wanted.
   bool is_predicate = false;
+  // Where a property is proven: the addresses and sizes of what nobody reads
+  // after its return.
+  std::vector<std::pair<TermRef, uint64_t>> dead = {};
+  // There, too: what it is declared to be, and is checked on the way.
+  absl::btree_set<std::string> declared = {};
 };
 
 struct Machine {
@@ -279,7 +284,7 @@ class Runner {
     uint64_t size = 0;
     uint64_t alignment = 0;
   };
-  std::optional<InVariable> VariableOf(TermRef address);
+  std::optional<InVariable> FindVariable(TermRef address);
   // Whether it is the program of a property (property.h), and not a predicate
   // or the program that it is compared with. There, all that `Defined` is told
   // has to be proven.
@@ -343,7 +348,8 @@ class Runner {
   absl::Status CallsPointer(const Machine &machine, Path &path,
                             const Event &event);
   // That a function that is not of the program does what is defined, and leaves
-  // what is set, if no line of the specification is about it.
+  // what is set, if no line of the specification is about it. Of what called
+  // it, that it returns and uses no memory, where that is declared.
   absl::Status GoesOutside(const Machine &machine, Path &path,
                            const Event &event);
   // That what the outermost function returns was set.
@@ -410,6 +416,11 @@ class Runner {
   absl::StatusOr<TermRef> Calculated(Machine &machine, Path &path,
                                      const Instruction &instruction,
                                      std::span<const TermRef> operands);
+  // That the product of two signed numbers fits its width. Of 64 bits it is
+  // there only if it is proven.
+  absl::StatusOr<const Term *absl_nullable> FitsSigned(const Machine &machine,
+                                                       const Path &path,
+                                                       TermRef a, TermRef b);
   absl::StatusOr<TermRef> Arithmetic(Machine &machine, Path &path,
                                      const Instruction &instruction,
                                      std::span<const TermRef> operands);
@@ -432,7 +443,31 @@ class Runner {
                    uint64_t size, bool writes, uint64_t alignment);
   // That `value` is as `promises`, of a parameter or a result, say.
   absl::Status Promised(Machine &machine, Path &path, TermRef value,
-                        std::span<const std::string> promises);
+                        std::span<const std::string> promises,
+                        std::span<const TermRef> arguments = {});
+  // Whether `promise` of `value` is kept, or is checked elsewhere.
+  bool IsChecked(const Machine &machine, TermRef value,
+                 std::string_view promise, std::span<const TermRef> arguments);
+  // Notes in `frame` what of `argument` is dead after its return, by what is
+  // promised of it.
+  static void AddDead(Frame &frame, TermRef argument,
+                      std::span<const std::string> promises);
+  // Whether a function that is given `arguments` has no other way to the
+  // variable that `address` is in.
+  bool IsReachedAlone(const Machine &machine, TermRef address,
+                      std::span<const TermRef> arguments);
+  // The size of the struct that `promise` names, where a property is proven:
+  // that of `sret(%struct.a)` or `byval(%struct.a)`.
+  std::optional<uint64_t> SizeOfNamed(const Machine &machine,
+                                      std::string_view promise) const;
+  // Makes unset what the last frame was given and is dead after it.
+  void Renounce(Machine &machine);
+  // Notes that `attribute` is not proven of those of the frames from `first` on
+  // that are declared so.
+  absl::Status Breaks(const Machine &machine, Path &path,
+                      std::string_view attribute, size_t first);
+  // That a function that is declared to use no memory of others uses `address`.
+  absl::Status UsesMemory(const Machine &machine, Path &path, TermRef address);
   // What the attributes of a function, or of a call of it, say.
   absl::Status PromisedOfCall(Machine &machine, Path &path, const Event &event,
                               std::span<const std::string> attributes);
