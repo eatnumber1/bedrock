@@ -523,6 +523,8 @@ The last point is what `mutants_test` is for. It makes small wrong changes of
 the new version, such as `<` for `<=` or a store less, and each has to be found.
 `property_mutants_test` does so for a property, in any function that its proof
 comes to.
+It rests on the report of that proof: neither the program as it is nor a claim
+that does not come to the changed function is proven again.
 `property_plants` takes mistakes that someone wrote, each for one claim, and
 asks for more than that it is not proven: the solver must have a case in which
 that claim fails, by what the mistake is said to break.
