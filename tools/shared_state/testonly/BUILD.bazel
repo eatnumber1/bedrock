@@ -19,7 +19,10 @@ cc_library(
     testonly = True,
     srcs = ["service.cc"],
     hdrs = ["service.h"],
-    deps = [":counter"],
+    deps = [
+        ":counter",
+        "@absl//absl/base:core_headers",
+    ],
 )
 
 cc_binary(
@@ -41,6 +44,7 @@ shared_state_test(
     name = "example_test",
     size = "small",
     timeout = "short",
+    locks = {"bedrock::Turn": "it's one caller's until given back ($0)"},
     program = ":example",
     roots = ["bedrock::Service"],
     serving = "bedrock::Serve",

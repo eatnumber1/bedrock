@@ -125,6 +125,8 @@ class Indexer {
       index_.writers[operands[1]].insert(operands[0]);
     } else if (operands.size() == 2 && kind == "unchecked") {
       index_.unchecked[operands[1]].insert(operands[0]);
+    } else if (operands.size() == 2 && kind == "guard") {
+      index_.guards[operands[0]].insert(operands[1]);
     } else if (operands.size() == 2 && kind == "unconst") {
       index_.casts[operands[0]].insert(operands[1]);
     } else if (operands.size() == kOfWholes && kind == "whole") {
@@ -182,6 +184,25 @@ const NameSet &NamesOf(const NameRelation &relation, std::string_view name) {
   static const absl::NoDestructor<NameSet> kNone;
   auto found = relation.find(name);
   return found == relation.end() ? *kNone : found->second;
+}
+
+void ProgramIndex::Trust(const std::vector<std::string> &locks) {
+  auto trust = [this, &locks](Declaration &declared) {
+    const NameSet &by = NamesOf(guards, declared.name);
+    bool trusted = absl::c_all_of(by, [&locks](const std::string &type) {
+      return absl::c_linear_search(locks, type);
+    });
+    if (by.empty() || !trusted) return;
+    for (std::string *guard : {&declared.guard, &declared.pointee_guard}) {
+      if (*guard == "misguarded") *guard = "guarded";
+    }
+  };
+  absl::c_for_each(variables, trust);
+  for (auto &[record, declared] : fields) absl::c_for_each(declared, trust);
+  for (const std::string &lock : locks) {
+    fields.erase(lock);
+    bases.erase(lock);
+  }
 }
 
 std::string ProgramIndex::Readable(std::string_view function) const {

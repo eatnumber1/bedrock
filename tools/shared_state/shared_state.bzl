@@ -226,6 +226,10 @@ _shared_state_facts = rule(
     doc = "The facts of each C++ file that `program`, a cc_binary, links.",
 )
 
+def _word(text):
+    """`text` as one argument of a test, whose shell and variables leave it."""
+    return "'%s'" % text.replace("'", "'\\''").replace("$", "$$")
+
 def shared_state_test(
         name,
         program,
@@ -233,6 +237,7 @@ def shared_state_test(
         roots,
         unguarded,
         not_read = [],
+        locks = {},
         **kwargs):
     """Fails for what the requests of a program share and nothing guards.
 
@@ -247,6 +252,8 @@ def shared_state_test(
       not_read: the labels of what the program links and has no C++ source: a
         library of C or assembly, or one without source. Anything else that is
         linked and not read fails the build.
+      locks: the project's own types of locks, qualified, each with the reason
+        why it is one. Those of std:: and absl:: are known.
       **kwargs: the test's, its size and timeout among them.
     """
     facts = name + "_facts"
@@ -266,6 +273,9 @@ def shared_state_test(
             "$(rootpath %s)" % unguarded,
             "'%s'" % serving,
         ] + ["'%s'" % root for root in roots] + [
+            _word("--lock=%s|%s" % lock)
+            for lock in locks.items()
+        ] + [
             "--",
             "$(rootpaths :%s)" % facts,
         ],
