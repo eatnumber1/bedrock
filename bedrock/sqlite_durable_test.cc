@@ -8,6 +8,7 @@
 //
 // There is no proof, and none was tried: which fsyncs SQLite makes, and on what
 // file, is in its VFS, and the claim is about the two together.
+// What Transaction() makes of them is proved in sqlite_proof.
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -19,9 +20,11 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
@@ -81,6 +84,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::_;
+using ::testing::Contains;
 using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
@@ -184,6 +188,129 @@ TEST_F(MakeDurableTest, FailedSyncCommitFailsEveryLaterDurablePoint) {
     EXPECT_EQ(StatusToErrno(status), EIO) << i;
     EXPECT_THAT(conn_->CommittedSinceDurable(), IsOkAndHolds(true)) << i;
   }
+}
+
+// A kSync transaction's promise is about the commits before it too. SQLite
+// syncs the WAL only for a commit that writes frames, and an UPDATE that
+// changes no byte writes none.
+TEST_F(MakeDurableTest, ASyncCommitThatChangesNothingSyncsTheOnesBeforeIt) {
+  ASSERT_THAT(conn_->ExecScript("CREATE TABLE v (x); INSERT INTO v VALUES (7)"),
+              IsOk());
+  ASSERT_THAT(Fsyncs(), IsEmpty());
+
+  ASSERT_THAT(
+      conn_->Transaction([&] { return conn_->Exec("UPDATE v SET x = 7"); },
+                         Durability::kSync),
+      IsOk());
+
+  EXPECT_THAT(FsyncedInodes(), ElementsAre(WalInode()));
+  EXPECT_THAT(conn_->CommittedSinceDurable(), IsOkAndHolds(false));
+}
+
+// The fsync of such a transaction fails: the caller gets the error, and it is
+// held as MakeDurable's is. The commits before it are still to be read.
+TEST_F(MakeDurableTest, ASyncCommitThatChangesNothingReportsAFailedFsync) {
+  ASSERT_THAT(conn_->Exec("INSERT INTO t VALUES (1)"), IsOk());
+  FsyncFailure() = EIO;
+
+  absl::Status commit =
+      conn_->Transaction([] { return absl::OkStatus(); }, Durability::kSync);
+
+  EXPECT_THAT(GetSqliteCodeFromStatus(commit),
+              IsOkAndHolds(SQLITE_IOERR_FSYNC));
+  EXPECT_EQ(conn_->StorageFailure(), commit);
+  EXPECT_FALSE(conn_->InTransaction());
+  ASSERT_OK_AND_ASSIGN(Statement * row, conn_->Prepared("SELECT id FROM t"));
+  EXPECT_THAT(row->Step(), IsOkAndHolds(true));
+}
+
+// Only the outermost transaction syncs, once.
+TEST_F(MakeDurableTest, ANestedSyncTransactionThatChangesNothingSyncsNothing) {
+  ASSERT_THAT(conn_->Transaction(
+                  [&] {
+                    absl::Status nested = conn_->Transaction(
+                        [] { return absl::OkStatus(); }, Durability::kSync);
+                    EXPECT_THAT(Fsyncs(), IsEmpty());
+                    return nested;
+                  },
+                  Durability::kSync),
+              IsOk());
+
+  EXPECT_THAT(FsyncedInodes(), ElementsAre(WalInode()));
+}
+
+// An attached database has a WAL of its own, whose frames say nothing of the
+// main one's.
+TEST_F(MakeDurableTest, ASyncCommitToAnAttachedDatabaseSyncsTheMainOneToo) {
+  ASSERT_THAT(conn_->Exec(absl::StrCat("ATTACH '", path_, "2' AS other")),
+              IsOk());
+  ASSERT_THAT(conn_->ExecScript("PRAGMA other.journal_mode=WAL;"
+                                "CREATE TABLE other.o (x)"),
+              IsOk());
+  ASSERT_THAT(conn_->Exec("INSERT INTO t VALUES (1)"), IsOk());
+  Fsyncs().clear();
+
+  ASSERT_THAT(conn_->Transaction(
+                  [&] { return conn_->Exec("INSERT INTO other.o VALUES (1)"); },
+                  Durability::kSync),
+              IsOk());
+
+  EXPECT_THAT(FsyncedInodes(), Contains(WalInode()));
+}
+
+TEST_F(MakeDurableTest, ARolledBackSyncTransactionSyncsNothing) {
+  EXPECT_THAT(conn_->Transaction(
+                  [&]() -> absl::Status {
+                    RETURN_IF_ERROR(conn_->Exec("INSERT INTO t VALUES (1)"));
+                    return AbortedErrorBuilder() << "the body's";
+                  },
+                  Durability::kSync),
+              StatusIs(absl::StatusCode::kAborted));
+
+  EXPECT_THAT(Fsyncs(), IsEmpty());
+}
+
+// A database in memory, or one that was taken out of WAL mode, has no WAL.
+TEST_F(MakeDurableTest, ASyncCommitThatChangesNothingNeedsNoWal) {
+  auto nothing = [] { return absl::OkStatus(); };
+  ASSERT_OK_AND_ASSIGN(Connection memory,
+                       ConnectionFactory{.path = ":memory:"}.Open());
+  ASSERT_THAT(conn_->Exec("PRAGMA journal_mode=DELETE"), IsOk());
+  Fsyncs().clear();
+
+  EXPECT_THAT(memory.Transaction(nothing, Durability::kSync), IsOk());
+  EXPECT_THAT(conn_->Transaction(nothing, Durability::kSync), IsOk());
+
+  EXPECT_THAT(Fsyncs(), IsEmpty());
+}
+
+// Nor is one OK if SQLite does not say whether there is a WAL.
+TEST_F(MakeDurableTest, ASyncCommitThatCannotAskForTheWalFails) {
+  sqlite3_set_authorizer(
+      conn_->Get(),
+      [](auto /*arg*/, int action, auto pragma, auto, auto, auto) {
+        return action == SQLITE_PRAGMA &&
+                       absl::NullSafeStringView(pragma) == "journal_mode"
+                   ? SQLITE_DENY
+                   : SQLITE_OK;
+      },
+      nullptr);
+
+  absl::Status commit =
+      conn_->Transaction([] { return absl::OkStatus(); }, Durability::kSync);
+
+  EXPECT_THAT(GetSqliteCodeFromStatus(commit), IsOkAndHolds(SQLITE_AUTH));
+}
+
+// One that writes frames is synced by its COMMIT, and not once more: SQLite
+// calls the WAL hook for it (doWalCallbacks in vdbeapi.c, SQLite 3.53.4).
+TEST_F(MakeDurableTest, ASyncCommitThatWritesSyncsOnce) {
+  ASSERT_THAT(conn_->Transaction(
+                  [&] { return conn_->Exec("INSERT INTO t VALUES (1)"); },
+                  Durability::kSync),
+              IsOk());
+
+  EXPECT_THAT(FsyncedInodes(), ElementsAre(WalInode()));
 }
 
 // The failure the connection holds is OK until an fsync of the WAL

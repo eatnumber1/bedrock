@@ -55,6 +55,10 @@ struct FakeSqlite {
   std::array<uint32_t, kMaxSavepoints> sp_writes = {};
   uint32_t committed_writes = 0;
   bool sync_full = false;
+  // Whether the log has frames that no sync has followed.
+  bool unsynced = false;
+  // The syncs of the log that were asked for outside a COMMIT.
+  int log_syncs = 0;
   int last_rc = 0;
   uint32_t data_version = 1;
 
@@ -65,6 +69,8 @@ struct FakeSqlite {
   bool allow_commit_fail = false;
   bool allow_auto_rollback = false;
   bool allow_pragma_fail = false;
+  bool allow_log_sync_fail = false;
+  bool allow_unchanged_commit = false;
   bool force_rollback_fail = false;
   bool force_auto_rollback = false;
 
