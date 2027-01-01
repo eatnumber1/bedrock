@@ -236,6 +236,13 @@ absl::Status SqliteFilesAt::Reaches(const sqlite3::Connection &db) {
          << g_held->dir_path << ": its calls on it would go by path";
 }
 
+SqliteFilesAt::Place SqliteFilesAt::PlaceOf(std::string_view path) {
+  std::optional<std::string_view> name =
+      g_held == nullptr ? std::nullopt : NameInDir(path);
+  if (!name.has_value()) return {.dir = DirFd::kCwd, .name = path};
+  return {.dir = g_held->dir, .name = *name};
+}
+
 SqliteFilesAt::~SqliteFilesAt() { Uninstall(sqlite3_vfs_find("unix")); }
 
 }  // namespace bedrock
