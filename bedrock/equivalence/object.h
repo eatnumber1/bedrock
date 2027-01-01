@@ -16,6 +16,10 @@ bool bedrock_has_object(const void *absl_nullable place, size_t size);
 // byte in common, unless they are one. So this is not to be said of a member,
 // of an element or of a base class.
 bool bedrock_is_object(const void *absl_nullable place, size_t size);
+// Whether `place`, which may be any number, has the right that a line `right
+// NAME` of the specification is of. `name` is a string literal of it.
+bool bedrock_has_right(const void *absl_nonnull name,
+                       const void *absl_nullable place);
 }
 
 namespace bedrock {
