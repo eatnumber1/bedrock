@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The proof that a FileDescriptor of //bedrock:syscalls closes what it owns,
+# once. A package apart, because all that a proof builds is testonly.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load(
+    "//bedrock/equivalence:equivalence.bzl",
+    "program_text",
+    "property_mutants_test",
+    "property_plants",
+    "property_test",
+)
+load("//bedrock/proof:proved_test.bzl", "planted")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+OWNED_DEPS = [
+    "//bedrock:fd_raw",
+    "//bedrock:syscalls",
+    "@absl//absl/base:nullability",
+]
+
+cc_library(
+    name = "owned",
+    srcs = ["proof_only/owned.cc"],
+    deps = OWNED_DEPS,
+)
+
+program_text(
+    name = "owned_text",
+    dep = ":owned",
+)
+
+property_test(
+    name = "owned_test",
+    program = ":owned_text.ll",
+    spec = "proof_only/owned.txt",
+    todo = "proof_only/owned_todo.txt",
+)
+
+# Each small wrong change of a function of fd.cc leaves a descriptor open, or
+# closes one twice.
+[
+    property_mutants_test(
+        name = "%s_mutants_test" % name,
+        function = function,
+        not_found = not_found,
+        program = ":owned_text.ll",
+        spec = "proof_only/owned.txt",
+    )
+    for name, function, not_found in [
+        (
+            "destructor",
+            "_ZN7bedrock14FileDescriptorD2Ev",
+            # Whether the failure of a close is logged, and with which line.
+            [
+                "if.end 3: the branch goes the other way",
+                "if.then2 2: 108 is one more",
+            ],
+        ),
+        (
+            "close",
+            "_ZN7bedrock14FileDescriptor5CloseEv",
+            # What clang writes for a debugger.
+            ["entry 3: the store is left out"],
+        ),
+        ("move", "_ZN7bedrock14FileDescriptorC2EOS0_", []),
+        ("move_assignment", "_ZN7bedrock14FileDescriptoraSEOS0_", []),
+        ("release", "_ZNO7bedrock14FileDescriptor7ReleaseENS_5FdKeyE", []),
+        ("leak", "_ZNO7bedrock14FileDescriptor4LeakEv", []),
+        ("borrowed_destructor", "_ZN7bedrock10BorrowedFdD2Ev", []),
+    ]
+]
+
+_CLOSED = "close uses the right close of its parameter 0"
+
+_LOST = "the right close of epoll_create1"
+
+# And what a caller can do wrong.
+[
+    property_plants(
+        name = claim,
+        claim = claim,
+        plants = [
+            planted(
+                name = plant,
+                src = "proof_only/owned.cc",
+                check = check,
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in plants
+        ],
+        source = "proof_only/owned.cc",
+        spec = "proof_only/owned.txt",
+        deps = OWNED_DEPS,
+    )
+    for claim, plants in [
+        (
+            "ReleaseLeavesItToTheCaller",
+            [
+                (
+                    "closed_twice",
+                    _CLOSED,
+                    "Use(owned_again);",
+                    "FileDescriptor owned_twice = FdAccess::Wrap(number);",
+                ),
+                (
+                    "forgotten",
+                    _LOST,
+                    "FileDescriptor owned_again = FdAccess::Wrap(number);\n  Use(owned_again);",
+                    "if (number == -1) FdAccess::Wrap(number);",
+                ),
+            ],
+        ),
+        (
+            "LeakLeavesItOpen",
+            [(
+                "not_on_purpose",
+                _LOST,
+                "\n  is_left_open(number);",
+                "\n  if (number == -1) is_left_open(number);",
+            )],
+        ),
+        (
+            "ABorrowedOneIsNotClosed",
+            [(
+                "owned_by_two",
+                "use uses the right close of its parameter 0",
+                "BorrowedFd borrowed(FdAccess::Get(fd));\n    Use(borrowed.get());",
+                "FileDescriptor borrowed = FdAccess::Wrap(FdAccess::Get(fd));\n    Use(borrowed);",
+            )],
+        ),
+        (
+            "TheDestructorCloses",
+            [(
+                "used_after_its_close",
+                "use uses the right close of its parameter 0",
+                "FileDescriptor fd = Opened();\n  Use(fd);\n  return true;",
+                "int number = epoll_create1(0);\n  { FileDescriptor fd = FdAccess::Wrap(number); }\n  use(number);\n  return true;",
+            )],
+        ),
+    ]
+]
+
+style_findings_here()
