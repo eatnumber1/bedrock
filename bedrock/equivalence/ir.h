@@ -213,6 +213,9 @@ absl::StatusOr<Module> ParseWhatIsKnown(
     std::string_view text, std::span<const std::string> entries,
     std::span<const std::string> without_body = {});
 
+// Names at function definitions and declarations, before any bodies are read.
+std::vector<std::string> FunctionSymbols(std::string_view text);
+
 // `names` and what they name, by a call or an address, and so on.
 absl::btree_set<std::string> NeededBy(const Module &module,
                                       std::span<const std::string> names);

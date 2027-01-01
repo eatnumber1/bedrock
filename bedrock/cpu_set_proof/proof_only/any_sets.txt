@@ -5,4 +5,4 @@ requires ASetOfOneHasThatCpuAlone IsOfASet
 true InCommonIsInBoth
 requires InCommonIsInBoth AreThere
 requires InCommonIsInBoth IsOfASet
-holds _ZN7bedrock16HaveACpuInCommonERK9cpu_set_tS2_ SoFar for.cond
+holds bedrock::HaveACpuInCommon(cpu_set_t const&, cpu_set_t const&) SoFar for.cond

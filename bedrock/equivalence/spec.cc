@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "bedrock/equivalence/spec.h"
 
+#include <cxxabi.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -11,18 +16,210 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
+#include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "bedrock/equivalence/ir.h"
 #include "bedrock/status.h"
+#include "re2/re2.h"
 
 namespace bedrock {
 
 namespace {
 
 using Words = std::span<const std::string>;
+
+// Spaces inside a parameter list belong to its name. Quotes also allow
+// spaces in a template argument, an operator name or a trailing qualifier.
+absl::StatusOr<std::vector<std::string>> SpecWords(std::string_view line) {
+  std::vector<std::string> words;
+  while (!(line = absl::StripLeadingAsciiWhitespace(line)).empty()) {
+    if (line.starts_with('#')) break;
+    if (absl::ConsumePrefix(&line, "\"")) {
+      size_t end = line.find('"');
+      if (end == std::string_view::npos) {
+        return InvalidArgumentErrorBuilder() << "an unclosed quoted name";
+      }
+      words.emplace_back(line.substr(0, end));
+      line.remove_prefix(end + 1);
+      continue;
+    }
+    size_t end = 0;
+    int depth = 0;
+    for (; end < line.size() && line[end] != '#'; ++end) {
+      char c = line[end];
+      if (depth == 0 && absl::ascii_isspace(static_cast<unsigned char>(c))) {
+        break;
+      }
+      depth += static_cast<int>(c == '(') - static_cast<int>(c == ')');
+    }
+    words.emplace_back(line.substr(0, end));
+    line.remove_prefix(end);
+  }
+  return words;
+}
+
+struct Free {
+  void operator()(void *absl_nullable memory) const { std::free(memory); }
+};
+
+void StripInlineNamespaces(std::string &name) {
+  static const absl::NoDestructor<RE2> kInline(R"(\b(?:__1|lts_[0-9]{8})::)");
+  RE2::GlobalReplace(&name, *kInline, "");
+}
+
+// Drop the result that the demangler writes before a function template.
+// A space inside a template or an unnamed namespace is part of the name.
+std::string_view WithoutResult(std::string_view name) {
+  size_t start = 0;
+  int angles = 0;
+  for (size_t i = 0; i < name.size(); ++i) {
+    if (angles == 0 && name.substr(i).starts_with("operator")) break;
+    if (name.substr(i).starts_with("(anonymous namespace)")) {
+      i += std::string_view("(anonymous namespace)").size() - 1;
+      continue;
+    }
+    char c = name[i];
+    if (angles == 0 && c == '(') break;
+    if (angles == 0 && c == ' ') start = i + 1;
+    angles += static_cast<int>(c == '<') - static_cast<int>(c == '>');
+  }
+  return name.substr(start);
+}
+
+bool TakeGroup(std::string_view &text, char open, char close) {
+  if (text.empty() || text.front() != open) return false;
+  int depth = 0;
+  for (size_t i = 0; i < text.size(); ++i) {
+    depth += static_cast<int>(text[i] == open);
+    depth -= static_cast<int>(text[i] == close);
+    if (depth == 0) {
+      text.remove_prefix(i + 1);
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Matches(std::string_view name, std::string_view signature) {
+  if (name == signature) return true;
+  if (!absl::ConsumeSuffix(&name, "(...)") && absl::StrContains(name, '(')) {
+    return false;
+  }
+  if (!absl::ConsumePrefix(&signature, name)) return false;
+  static const absl::NoDestructor<RE2> kTags(R"((?:\[abi:[^\]]+\])+)");
+  static const absl::NoDestructor<RE2> kTail(
+      R"((?: (?:const|volatile|&&|&))*(?: \[clone [^\]]+\]| \(\.[^()]+\))?)");
+  RE2::Consume(&signature, *kTags);
+  if (signature.starts_with('<') && !TakeGroup(signature, '<', '>')) {
+    return false;
+  }
+  // A scope after a group is part of another name, even if that scope was
+  // made by a function with the requested name.
+  return TakeGroup(signature, '(', ')') && RE2::FullMatch(signature, *kTail);
+}
+
+class Symbols {
+ public:
+  explicit Symbols(std::string_view program) : program_(program) {}
+
+  absl::Status Resolve(std::string &name,
+                       Symbols *absl_nullable other = nullptr) {
+    if (!absl::StrContains(name, "::") &&
+        name.find_first_of("(<") == std::string::npos) {
+      return absl::OkStatus();  // An LLVM symbol.
+    }
+    std::string plain = name;
+    absl::RemoveExtraAsciiWhitespace(&plain);
+    StripInlineNamespaces(plain);
+    absl::btree_map<std::string, std::string> matches;
+    Find(plain, matches);
+    if (matches.empty() && other != nullptr) other->Find(plain, matches);
+    if (matches.size() == 1) {
+      name = matches.begin()->first;
+      return absl::OkStatus();
+    }
+    if (matches.empty()) {
+      return InvalidArgumentErrorBuilder() << "no function " << name;
+    }
+    auto error = InvalidArgumentErrorBuilder();
+    error << "ambiguous function " << name << ":";
+    for (const auto &[symbol, signature] : matches) {
+      error << "\n  " << signature << " (" << symbol << ")";
+    }
+    return std::move(error);
+  }
+
+ private:
+  void Find(std::string_view name,
+            absl::btree_map<std::string, std::string> &matches) {
+    if (!names_.has_value()) names_ = ReadNames();
+    for (const auto &[symbol, signature] : *names_) {
+      if (Matches(name, signature)) matches.emplace(symbol, signature);
+    }
+  }
+
+  std::vector<std::pair<std::string, std::string>> ReadNames() const {
+    std::vector<std::pair<std::string, std::string>> names;
+    for (std::string &symbol : FunctionSymbols(program_)) {
+      if (!symbol.starts_with("_Z")) continue;
+      std::unique_ptr<char, Free> text(
+          abi::__cxa_demangle(symbol.c_str(), nullptr, nullptr, nullptr));
+      if (text == nullptr) continue;
+      std::string name(text.get());
+      StripInlineNamespaces(name);
+      // "non-virtual thunk to F()" and its like are not F: they stay whole.
+      bool is_special = symbol.starts_with("_ZT");
+      names.emplace_back(std::move(symbol), is_special ? std::string_view(name)
+                                                       : WithoutResult(name));
+    }
+    return names;
+  }
+
+  std::string_view program_;
+  std::optional<std::vector<std::pair<std::string, std::string>>> names_;
+};
+
+absl::Status ResolveNames(std::span<std::string> names, Symbols &before,
+                          Symbols *absl_nullable now = nullptr) {
+  for (std::string &name : names) RETURN_IF_ERROR(before.Resolve(name, now));
+  return absl::OkStatus();
+}
+
+absl::Status ResolveLine(std::vector<std::string> &words, Symbols &before,
+                         Symbols *absl_nullable now) {
+  std::string_view kind = words[0];
+  if (kind == "field" || kind == "new_member" || kind == "allocator" ||
+      kind == "releaser") {
+    return absl::OkStatus();
+  }
+  RETURN_IF_ERROR(before.Resolve(words[1], kind == "renamed" ? nullptr : now));
+  if (kind == "renamed" && words.size() > 2) {
+    return (now == nullptr ? before : *now).Resolve(words[2]);
+  }
+  // source: the first three words are `inline F in`.
+  constexpr size_t kCaller = 3;
+  if (kind == "inline" && words.size() > kCaller && words[2] == "in") {
+    return ResolveNames(std::span(words).subspan(kCaller), before, now);
+  }
+  if (kind == "trusted") {
+    return ResolveNames(std::span(words).subspan(2), before);
+  }
+  if ((kind == "requires" || kind == "holds" || kind == "ends" ||
+       kind == "follows") &&
+      words.size() > 2) {
+    return before.Resolve(words[2]);
+  }
+  return absl::OkStatus();
+}
 
 absl::StatusOr<uint64_t> Number(std::string_view word) {
   int64_t negative = 0;
@@ -244,17 +441,28 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
          << "an unknown line of the specification: " << kind;
 }
 
-}  // namespace
-
-absl::StatusOr<Spec> ParseSpec(std::string_view text) {
+absl::StatusOr<Spec> ReadSpec(std::string_view text,
+                              std::optional<std::string_view> program,
+                              std::optional<std::string_view> second) {
   Spec spec;
+  Symbols before(program.value_or(""));
+  Symbols now(second.value_or(""));
+  bool has_program = program.has_value() || second.has_value();
   for (std::string_view line : absl::StrSplit(text, '\n')) {
-    line = line.substr(0, line.find('#'));
-    std::vector<std::string> words =
-        absl::StrSplit(line, ' ', absl::SkipWhitespace());
+    std::vector<std::string> words;
+    if (has_program) {
+      ASSIGN_OR_RETURN(words, SpecWords(line));
+    } else {
+      words = absl::StrSplit(line.substr(0, line.find('#')), ' ',
+                             absl::SkipWhitespace());
+    }
     if (words.empty()) continue;
     if (words.size() == 1) {
       return InvalidArgumentErrorBuilder() << "a word alone: " << words[0];
+    }
+    if (has_program) {
+      RETURN_IF_ERROR(
+          ResolveLine(words, before, second.has_value() ? &now : nullptr));
     }
     RETURN_IF_ERROR(
         ParseLine(words[0], words[1], Words(words).subspan(2), spec));
@@ -267,8 +475,17 @@ absl::StatusOr<Spec> ParseSpec(std::string_view text) {
   return spec;
 }
 
-absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text) {
-  ASSIGN_OR_RETURN(Spec spec, ParseSpec(text));
+}  // namespace
+
+absl::StatusOr<Spec> ParseSpec(std::string_view text,
+                               std::optional<std::string_view> program) {
+  return ReadSpec(text, program, std::nullopt);
+}
+
+absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
+                                    std::optional<std::string_view> before,
+                                    std::optional<std::string_view> now) {
+  ASSIGN_OR_RETURN(Spec spec, ReadSpec(text, before, now));
   std::vector<std::pair<std::string_view, bool>> kinds = {
       {"true", !spec.proved.empty()},
       {"never", !spec.never.empty()},
