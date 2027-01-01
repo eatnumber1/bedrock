@@ -71,6 +71,14 @@ constexpr MatcherFix kMatcherFixes[] = {
      .fix = "return the value or pass the state as a parameter, instead of "
             "changing a captured variable from a lambda",
      .rule_file = "structural-style-checks.md"},
+    {.rule = "change_without_mutation",
+     .fix = "take the dcfs::Mutation that names the object, as `const "
+            "Mutation &`, from the function that began it, and have the proof "
+            "of this function check that it owns the object. An ioctl that "
+            "changes nothing is a line of the project's list. A new wrapper "
+            "that changes nothing is named in "
+            "tools/style_matchers/change_without_mutation.query",
+     .rule_file = "backing-syscalls-only-in-backing.md"},
     {.rule = "char_pointer_string",
      .fix = "use std::string for an owned string and std::string_view for an "
             "unowned one; convert from char * at once at an entry point and "
