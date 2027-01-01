@@ -103,6 +103,7 @@ program links. Write a `|` in a cell as `\|`.
 | `tools/claude_credit/claude_credit_main.cc` | `}` | the URL is of constants and a UUID, and MakeCookieHeader refuses a NUL with every control byte (`ACookieWithAControlByte`) |
 | `tools/claude_credit/claude_credit_main.cc` | `if (!reply.ok() \|\| reply->exit_status != 0) {` | a curl that is no program ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/tidy_plugin/shared_state_types.cc` | `switch (LibraryKind(` | the switch names every Library, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
+| `tools/tidy_plugin/shared_state_uses.cc` | `bool own = local != nullptr && local->hasLocalStorage() &&` | what has fields and is named is a variable; the check is there for what C++ may let be named else |
 | `tools/claude_credit/credit.cc` | `if (i + 1 == line.size() && line[i] == '\r') size = i;` | proved, and so tested by nothing else: `ClaudeCreditProof.AFileWithoutATabGivesOneOfItsLines` |
 | `tools/claude_credit/credit.cc` | `clean && byte >= kFirstPrintable` | proved, and so tested by nothing else: `ClaudeCreditProof.AFileWithoutATabGivesOneOfItsLines` |
 | `tools/claude_credit/credit.cc` | `bool blank = text[i] == ' '` | proved, and so tested by nothing else: `ClaudeCreditProof.AFileWithoutATabGivesOneOfItsLines` |

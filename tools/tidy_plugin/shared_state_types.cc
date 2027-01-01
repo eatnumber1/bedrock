@@ -15,6 +15,7 @@
 #include "clang/AST/TemplateBase.h"
 #include "clang/AST/Type.h"
 #include "clang/AST/TypeBase.h"
+#include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "llvm/ADT/STLExtras.h"
@@ -81,6 +82,22 @@ Library LibraryKind(llvm::StringRef name) {
       .Default(Library::kUnknown);
 }
 
+bool IsAccessor(const clang::FunctionDecl &method) {
+  if (method.isOverloadedOperator()) {
+    return method.getOverloadedOperator() == clang::OO_Star ||
+           method.getOverloadedOperator() == clang::OO_Arrow ||
+           method.getOverloadedOperator() == clang::OO_Subscript;
+  }
+  return llvm::StringSwitch<bool>(method.getNameAsString())
+      .Cases({"value", "at", "front", "back", "data", "get"}, true)
+      .Default(false);
+}
+
+bool MakesElement(const clang::CXXMethodDecl &method) {
+  return method.getOverloadedOperator() == clang::OO_Subscript &&
+         method.getParent()->getName().contains("map");
+}
+
 bool InLibrary(const clang::Decl &decl) {
   const clang::DeclContext *context = decl.getDeclContext();
   const clang::NamespaceDecl *outermost = nullptr;
@@ -103,6 +120,11 @@ const clang::CXXRecordDecl *_Nullable Opened(QualType type) {
       type.getNonReferenceType()->getAsCXXRecordDecl();
   bool opens = record != nullptr && !InLibrary(*record) && !IsOfC(*record);
   return opens ? record : nullptr;
+}
+
+bool HasFacts(const clang::FieldDecl &field) {
+  const auto &record = llvm::cast<clang::CXXRecordDecl>(*field.getParent());
+  return !InLibrary(record) && !IsOfC(record);
 }
 
 Library KindOf(QualType type) {
@@ -288,6 +310,14 @@ void TypeParts::Argument(const clang::TemplateArgument &argument, bool points) {
 // NOLINTEND(misc-no-recursion)
 
 std::string TypeParts::Text() const { return llvm::join(words_, "\t"); }
+
+std::vector<std::string> TypeParts::Values() const {
+  std::vector<std::string> values;
+  for (llvm::StringRef word : words_) {
+    if (word.consume_front("value\t")) values.push_back(word.str());
+  }
+  return values;
+}
 
 bool TypeParts::IsPolicy(QualType type) {
   const clang::CXXRecordDecl *record = type->getAsCXXRecordDecl();
