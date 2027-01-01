@@ -2739,6 +2739,16 @@ entry:
   ASSERT_OK_AND_ASSIGN(Report five,
                        ProveText(kProgram, "true five\nassembly get"));
   EXPECT_FALSE(five.same());
+  // Proven twice, each over its own.
+  ASSERT_OK_AND_ASSIGN(
+      Report proven,
+      ProveText(absl::StrCat(kProgram, "\n; by crux: assembly get over cpu x",
+                             "\n; by crux: assembly get over cpu y\n"),
+                "true four\nassembly get"));
+  EXPECT_TRUE(proven.same());
+  EXPECT_THAT(proven.pairs, testing::ElementsAre("cpu x", "cpu y"));
+  EXPECT_THAT(proven.assumptions,
+              Contains(HasSubstr("its text does, over cpu x, cpu y")));
   // Without the line nothing is known of what the text gives back.
   ASSERT_OK_AND_ASSIGN(Report unknown, ProveText(kProgram, "true four"));
   EXPECT_FALSE(unknown.same());

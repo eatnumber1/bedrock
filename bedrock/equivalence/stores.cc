@@ -19,6 +19,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/equivalence/crux_proofs.h"
 #include "bedrock/equivalence/intrinsics.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/member_changes.h"
@@ -103,7 +104,8 @@ class Reader {
   MemberStores Read() {
     stores_.assumed = {"names", "objects"};
     for (const std::string &name : module_.stand_ins) {
-      stores_.assumed.insert(absl::StrCat("assembly ", name));
+      stores_.assumed.merge(
+          RestsOn(module_.crux_proofs, absl::StrCat("assembly ", name)));
     }
     TakeAll();
     for (const auto &[name, global] : module_.globals) {
