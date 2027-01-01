@@ -406,6 +406,10 @@ class Runner {
   // The same of a fill, if it is volatile.
   absl::Status WatchFill(Machine &machine, const Instruction &instruction);
   static uint64_t AlignmentAt(const Instruction &instruction);
+  // That a loaded `value` is at least the first number of `range`, and less
+  // than the other.
+  absl::Status IsInItsRange(Machine &machine, Path &path, TermRef value,
+                            std::pair<uint64_t, uint64_t> range);
   // What a load, and what an operation on numbers, gives.
   absl::StatusOr<TermRef> Loaded(Machine &machine, Path &path,
                                  const Instruction &instruction);
