@@ -915,6 +915,34 @@ TEST_F(FormsTest, WhatIsMadeOfAnAddressMayBeOne) {
   EXPECT_FALSE(is_elsewhere(terms_.Apply(kAddress, "f", {at_})));
 }
 
+// No proof: tried none, as this makes terms of any memory, on the heap, which
+// Crux cannot run.
+TEST_F(FormsTest, AGlobalIsApartFromVariablesAndFromThoseThatAreAlone) {
+  TermRef v = terms_.Variable("v", {.size = 1});
+  TermRef one = terms_.Symbol(kAddress, "@one");
+  TermRef two = terms_.Symbol(kAddress, "@two");
+  TermRef shared = terms_.Symbol(kAddress, "@shared");
+  terms_.PlaceGlobal(one, /*is_alone=*/true);
+  terms_.PlaceGlobal(two, /*is_alone=*/true);
+  terms_.PlaceGlobal(shared, /*is_alone=*/false);
+  TermRef in_one = terms_.Add(one, x_);
+  EXPECT_EQ(terms_.GlobalOf(in_one), one);
+  // In none: two of them, the distance of two, one with a variable, a variable.
+  EXPECT_EQ(terms_.GlobalOf(terms_.Add(one, two)), nullptr);
+  EXPECT_EQ(terms_.GlobalOf(terms_.Subtract(x_, two)), nullptr);
+  EXPECT_EQ(terms_.GlobalOf(terms_.Add(one, v)), nullptr);
+  EXPECT_EQ(terms_.GlobalOf(terms_.Add(v, x_)), nullptr);
+  EXPECT_EQ(terms_.GlobalOf(terms_.Add(at_, x_)), nullptr);
+  EXPECT_TRUE(terms_.IsElsewhere(in_one, two));
+  EXPECT_TRUE(terms_.IsElsewhere(in_one, v));
+  EXPECT_TRUE(terms_.IsElsewhere(v, shared));
+  EXPECT_FALSE(terms_.IsElsewhere(in_one, one));
+  EXPECT_FALSE(terms_.IsElsewhere(one, shared));
+  EXPECT_FALSE(terms_.IsElsewhere(shared, one));
+  EXPECT_FALSE(terms_.IsElsewhere(one, x_));
+  EXPECT_FALSE(terms_.IsElsewhere(x_, one));
+}
+
 TEST_F(FormsTest, WhatACallLeavesHasOnlyTheAddressesItKnew) {
   TermRef v = terms_.Variable("v", {.size = 1});
   TermRef w = terms_.Variable("w", {.size = 1});
