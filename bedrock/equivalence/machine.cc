@@ -39,6 +39,7 @@
 #include "absl/strings/strip.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/program.h"
+#include "bedrock/equivalence/rights.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/term.h"
 #include "bedrock/status.h"
@@ -3771,23 +3772,44 @@ bool Runner::IsDoneHere(const Instruction &call) const {
   if (call.callee.kind != Value::Kind::kGlobal) return false;
   return IsIntrinsic(call.callee.name) ||
          (HasProperties() &&
-          (call.callee.name == kHasObject || call.callee.name == kIsObject));
+          (call.callee.name == kHasObject || call.callee.name == kIsObject ||
+           call.callee.name == kHasRight));
+}
+
+absl::StatusOr<TermRef> Runner::HasRight(const Machine &machine, TermRef name,
+                                         TermRef address) {
+  const GlobalPlace *place =
+      name->op == Op::kSymbol
+          ? program_.FindAddress(machine.version, name->name)
+          : nullptr;
+  if (place == nullptr || !Known(place->global)->is_constant ||
+      !Known(place->global)->is_defined) {
+    return InvalidArgumentErrorBuilder()
+           << Place(machine) << " asks for a right without a name";
+  }
+  const std::vector<uint8_t> &bytes = place->global->bytes;
+  std::string right(bytes.begin(), absl::c_find(bytes, 0));
+  auto found = machine.rights.find(right);
+  if (found == machine.rights.end()) {
+    return InvalidArgumentErrorBuilder() << "no line `right " << right << "`";
+  }
+  return found->second.Has(terms_, address);
 }
 
 absl::Status Runner::DoHere(Machine &machine, Path &path,
                             const Instruction &call) {
-  bool is_whole = call.callee.name == kIsObject;
-  if (!is_whole && call.callee.name != kHasObject) {
-    return Intrinsic(machine, path, call);
-  }
+  const std::string &name = call.callee.name;
+  if (IsIntrinsic(name)) return Intrinsic(machine, path, call);
   std::vector<TermRef> given = EvaluateAll(machine, call.operands);
-  TermRef is_there = terms_.Bool(false);
-  if (is_whole) {
-    is_there = IsObject(machine, given[0], given[1]);
+  TermRef answer = terms_.Bool(false);
+  if (name == kIsObject) {
+    answer = IsObject(machine, given[0], given[1]);
+  } else if (name == kHasRight) {
+    ASSIGN_OR_RETURN(answer, HasRight(machine, given[0], given[1]));
   } else {
-    ASSIGN_OR_RETURN(is_there, HasObject(machine, path, given[0], given[1]));
+    ASSIGN_OR_RETURN(answer, HasObject(machine, path, given[0], given[1]));
   }
-  machine.frames.back().registers.insert_or_assign(call.result, is_there);
+  machine.frames.back().registers.insert_or_assign(call.result, answer);
   return absl::OkStatus();
 }
 
