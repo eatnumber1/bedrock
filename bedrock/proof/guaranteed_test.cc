@@ -194,6 +194,14 @@ TEST(GuaranteedTest, AnyOptionalMayBeNone) {
   EXPECT_TRUE(is_none && is_some);
 }
 
+TEST(GuaranteedTest, AnySmallNumberIsOneOfItsType) {
+  bool is_false = false;
+  bool is_true = false;
+  RunOnManyValues(
+      [&] { (AnyOf<bool>::Make("value") ? is_true : is_false) = true; });
+  EXPECT_TRUE(is_false && is_true);
+}
+
 TEST(GuaranteedTest, AnAnswerMayHaveAnyBytes) {
   auto bytes_of = []<typename T>(const T &answer) {
     EXPECT_TRUE(AnyOf<T>::CanMake(answer) && AnyOf<T>::IsSet(answer));

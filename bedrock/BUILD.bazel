@@ -222,6 +222,7 @@ cc_library(
     hdrs = ["dirents.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":guarantee",
         ":span_of",
         ":status",
         ":syscalls",
@@ -1759,6 +1760,7 @@ guarantees_here(
         "capability_set": ["//bedrock/value_proof:from_kernel"],
         "clock_reading": ["//bedrock/value_proof:failed"],
         "curl_quote": ["//bedrock/curl_proof:quote"],
+        "dirents": ["//bedrock/value_proof:mode_of_dirent_type"],
     },
     replaced = {
         # For the text of an error.

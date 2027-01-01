@@ -8,6 +8,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <tuple>
 #include <type_traits>
@@ -96,11 +97,18 @@ struct AnyOf<T> {
   }
 };
 
-template <>
-struct AnyOf<size_t> {
-  static size_t Make(const void *absl_nonnull name) { return Any64(name); }
-  static bool CanMake(size_t) { return true; }
-  static bool IsSet(size_t value) { return IsSetNumber(value); }
+// Also a bool.
+template <std::unsigned_integral T>
+struct AnyOf<T> {
+  static T Make(const void *absl_nonnull name) {
+    if constexpr (sizeof(T) > sizeof(uint32_t)) {
+      return Any64(name);
+    } else {
+      return static_cast<T>(Any32UpTo(name, std::numeric_limits<T>::max()));
+    }
+  }
+  static bool CanMake(T) { return true; }
+  static bool IsSet(T value) { return IsSetNumber(value); }
 };
 
 template <typename T>
