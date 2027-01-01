@@ -361,6 +361,24 @@ class Runner {
   // The same as Ways, of what was set.
   absl::StatusOr<std::vector<std::pair<std::string, Path>>> SetWays(
       const Machine &machine, Path path, const Instruction &instruction);
+  // A way at a branch that is yet to be gone: to the block `label`.
+  struct Way {
+    Machine machine;
+    std::string label;
+    Path path;
+    int choices;  // branches with more than one way on the way to here
+  };
+  // Goes on to where a way ends, which `next` is told of, or branches: then its
+  // ways are added to `waiting`, the first one last.
+  absl::Status GoStraight(Machine machine, Path path, int choices, Next next,
+                          std::vector<Way> &waiting);
+  // At a branch or a switch: its ways are added to `waiting`, the first one
+  // last.
+  absl::Status Fork(Machine machine, Path path, const Instruction &instruction,
+                    int choices, std::vector<Way> &waiting);
+  // Does a call or a return. What it tells of it, if anything goes out.
+  absl::StatusOr<std::optional<Event>> CallOrReturn(
+      Machine &machine, Path &path, const Instruction &instruction);
   // Where the code says that it never comes to.
   absl::Status ComesToNone(Machine machine, Path path, Next next);
   static std::pair<const Frame *absl_nonnull, std::string> NearestOf(

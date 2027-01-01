@@ -3095,8 +3095,35 @@ absl::Status Runner::DoHere(Machine &machine, Path &path,
   return absl::OkStatus();
 }
 
-// NOLINTBEGIN(misc-no-recursion): each level is one more way at a branch.
 absl::Status Runner::Run(Machine machine, Path path, Next next) {
+  // The ways are not calls of this function into itself: a loop that the
+  // versions do not share has one for each of its turns, of which there may be
+  // more than a stack holds.
+  std::vector<Way> waiting;
+  RETURN_IF_ERROR(
+      GoStraight(std::move(machine), std::move(path), 0, next, waiting));
+  while (!waiting.empty()) {
+    Way way = std::move(waiting.back());
+    waiting.pop_back();
+    RETURN_IF_ERROR(Go(way.machine, way.label));
+    const Frame &at = way.machine.frames.back();
+    if (!IsPredicate(way.machine) &&
+        oracle_.IsPlace(way.machine.version, *at.function, at.block)) {
+      RETURN_IF_ERROR(Breaks(way.machine, way.path, "willreturn", 0));
+      std::string place = Place(way.machine);
+      RETURN_IF_ERROR(
+          next(std::move(way.machine), std::move(way.path),
+               {.kind = Event::Kind::kPlace, .place = std::move(place)}));
+    } else {
+      RETURN_IF_ERROR(GoStraight(std::move(way.machine), std::move(way.path),
+                                 way.choices, next, waiting));
+    }
+  }
+  return absl::OkStatus();
+}
+
+absl::Status Runner::GoStraight(Machine machine, Path path, int choices,
+                                Next next, std::vector<Way> &waiting) {
   for (;;) {
     Frame &frame = machine.frames.back();
     const Instruction &instruction =
@@ -3104,80 +3131,89 @@ absl::Status Runner::Run(Machine machine, Path path, Next next) {
     RETURN_IF_ERROR(KeepsFields(machine, instruction));
     if (instruction.code == Code::kBranch ||
         instruction.code == Code::kSwitch) {
-      if (machine.blocks % kBlocksUntilAsked == 0 && !IsPredicate(machine)) {
-        ASSIGN_OR_RETURN(bool never, oracle_.Proves(path, terms_.Bool(false)));
-        if (never) return absl::OkStatus();
-      }
-      ASSIGN_OR_RETURN(auto ways,
-                       SetWays(machine, std::exchange(path, {}), instruction));
-      bool goes_on = false;
-      for (size_t i = 0; i < ways.size(); ++i) {
-        bool is_last = i + 1 == ways.size();
-        Machine there =
-            is_last ? std::exchange(machine, Machine{.version = machine.version,
-                                                     .memory = machine.memory})
-                    : machine;
-        RETURN_IF_ERROR(Go(there, ways[i].first));
-        const Frame &at = there.frames.back();
-        if (!IsPredicate(there) &&
-            oracle_.IsPlace(there.version, *at.function, at.block)) {
-          RETURN_IF_ERROR(Breaks(there, ways[i].second, "willreturn", 0));
-          std::string place = Place(there);
-          RETURN_IF_ERROR(
-              next(std::move(there), std::move(ways[i].second),
-                   {.kind = Event::Kind::kPlace, .place = std::move(place)}));
-        } else if (is_last) {
-          machine = std::move(there);
-          path = std::move(ways[i].second);
-          goes_on = true;
-        } else {
-          RETURN_IF_ERROR(
-              Run(std::move(there), std::move(ways[i].second), next));
-        }
-      }
-      if (!goes_on) return absl::OkStatus();
-      continue;
+      return Fork(std::move(machine), std::move(path), instruction, choices,
+                  waiting);
     }
     if (instruction.code == Code::kUnreachable) {
       return ComesToNone(std::move(machine), std::move(path), next);
     }
-    if (instruction.code == Code::kReturn) {
-      const Term *value = Leave(machine, instruction);
-      if (machine.frames.size() == 1 || frame.is_predicate) {
-        RETURN_IF_ERROR(IsResult(machine, path, value));
-        return next(std::move(machine), std::move(path),
-                    {.kind = Event::Kind::kReturn, .value = value});
-      }
-      RETURN_IF_ERROR(GoBack(machine, path, value));
-      continue;
-    }
-    if (instruction.code == Code::kCall) {
-      if (IsDoneHere(machine, instruction)) {
-        RETURN_IF_ERROR(DoHere(machine, path, instruction));
-        continue;
-      }
-      Event event = Call(machine, instruction);
-      RETURN_IF_ERROR(CallsPointer(machine, path, event));
-      const Function *callee =
-          event.callee.empty()
-              ? nullptr
-              : program_.FindFunction(machine.version, event.callee);
-      RETURN_IF_ERROR(IsRead(machine, event.callee));
-      if (callee != nullptr && !callee->blocks.empty() &&
-          (IsPredicate(machine) ||
-           program_.IsInlined(
-               event.callee,
-               program_.OldName(machine.version,
-                                machine.frames[0].function->name)))) {
-        RETURN_IF_ERROR(GoIn(machine, path, *callee, event, instruction));
-        continue;
-      }
-      RETURN_IF_ERROR(GoesOutside(machine, path, event));
-      return next(std::move(machine), std::move(path), std::move(event));
+    if (instruction.code == Code::kReturn || instruction.code == Code::kCall) {
+      ASSIGN_OR_RETURN(std::optional<Event> event,
+                       CallOrReturn(machine, path, instruction));
+      if (!event.has_value()) continue;
+      return next(std::move(machine), std::move(path), *std::move(event));
     }
     RETURN_IF_ERROR(Step(machine, path, instruction));
   }
 }
-// NOLINTEND(misc-no-recursion)
+
+absl::Status Runner::Fork(Machine machine, Path path,
+                          const Instruction &instruction, int choices,
+                          std::vector<Way> &waiting) {
+  if (machine.blocks % kBlocksUntilAsked == 0 && !IsPredicate(machine)) {
+    ASSIGN_OR_RETURN(bool never, oracle_.Proves(path, terms_.Bool(false)));
+    if (never) return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(auto ways,
+                   SetWays(machine, std::move(path), instruction));
+  if (ways.empty()) return absl::OkStatus();
+  // Each way that waits keeps what is known on it, so many more would take more
+  // memory than there is. Only a predicate, with its far more blocks, can come
+  // to so many.
+  if (ways.size() > 1 && ++choices > kMostBlocks) {
+    return OutOfRangeErrorBuilder()
+           << "too many choices on one way, as a loop that is not counted has, "
+              "at "
+           << Place(machine);
+  }
+  // The first one is gone first, with all that comes of it.
+  for (size_t i = ways.size() - 1; i > 0; --i) {
+    waiting.push_back({.machine = machine,
+                       .label = std::move(ways[i].first),
+                       .path = std::move(ways[i].second),
+                       .choices = choices});
+  }
+  waiting.push_back({.machine = std::move(machine),
+                     .label = std::move(ways.front().first),
+                     .path = std::move(ways.front().second),
+                     .choices = choices});
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::optional<Event>> Runner::CallOrReturn(
+    Machine &machine, Path &path, const Instruction &instruction) {
+  if (instruction.code == Code::kReturn) {
+    bool is_of_predicate = machine.frames.back().is_predicate;
+    const Term *value = Leave(machine, instruction);
+    if (machine.frames.size() > 1 && !is_of_predicate) {
+      RETURN_IF_ERROR(GoBack(machine, path, value));
+      return std::nullopt;
+    }
+    RETURN_IF_ERROR(IsResult(machine, path, value));
+    return Event{.kind = Event::Kind::kReturn, .value = value};
+  }
+  if (IsDoneHere(machine, instruction)) {
+    RETURN_IF_ERROR(DoHere(machine, path, instruction));
+    return std::nullopt;
+  }
+  Event event = Call(machine, instruction);
+  RETURN_IF_ERROR(CallsPointer(machine, path, event));
+  const Function *callee =
+      event.callee.empty()
+          ? nullptr
+          : program_.FindFunction(machine.version, event.callee);
+  RETURN_IF_ERROR(IsRead(machine, event.callee));
+  if (callee != nullptr && !callee->blocks.empty() &&
+      (IsPredicate(machine) ||
+       program_.IsInlined(
+           event.callee,
+           program_.OldName(machine.version,
+                            machine.frames[0].function->name)))) {
+    RETURN_IF_ERROR(GoIn(machine, path, *callee, event, instruction));
+    return std::nullopt;
+  }
+  RETURN_IF_ERROR(GoesOutside(machine, path, event));
+  return event;
+}
 
 }  // namespace bedrock
