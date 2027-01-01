@@ -114,6 +114,12 @@ struct Spec {
   absl::btree_set<std::pair<std::string, std::string>> apart = {};
 };
 
+// The words of each line that has some, without comments. A name of a C++
+// function that `before` or `now`, a program's text, has is its symbol.
+absl::StatusOr<std::vector<std::vector<std::string>>> SpecLines(
+    std::string_view text, std::optional<std::string_view> before = {},
+    std::optional<std::string_view> now = {});
+
 // One line for each thing, as in README.md, "The specification".
 absl::StatusOr<Spec> ParseSpec(std::string_view text,
                                std::optional<std::string_view> program = {});

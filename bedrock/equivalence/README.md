@@ -128,6 +128,10 @@ Not covered:
 - each point of [what a proof does not cover](#what-a-proof-does-not-cover) but
   the second.
 
+A proof reads only a cut of the program and its specification: what the claim,
+or all of them, comes to, with numbers that depend on that alone (`cut.h`). So
+a change elsewhere in the library runs no proof again.
+
 ## What it does
 
 Clang turns both versions into LLVM's intermediate language, and does not

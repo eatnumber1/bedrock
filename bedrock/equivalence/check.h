@@ -46,6 +46,9 @@ struct CompareOptions {
   std::optional<std::string> only = std::nullopt;
   // Whether to go on after a failure, for the others.
   bool all_failures = true;
+  // The program of a property is a cut (cut.h): what is trusted and no proof
+  // of this claim comes to is not in it. The cut has checked that one does.
+  bool of_a_cut = false;
 };
 
 // Compares the entries of `spec` and all that they may call.

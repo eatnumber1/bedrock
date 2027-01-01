@@ -156,10 +156,12 @@ void MakeCopies(const Module &program, Function &function) {
                std::make_move_iterator(copies.end()));
 }
 
-// Whether what is trusted is what a proof comes to.
-absl::Status AreCalled(const Spec &spec, const Module &program) {
+// Whether what is trusted is what a proof comes to. Of a cut (cut.h), which
+// has checked that of all claims, this claim may come to some of it alone.
+absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
   for (const auto &[name, predicates] : spec.trusted) {
-    if (!program.functions.contains(name) && !spec.never.contains(name)) {
+    if (!of_a_cut && !program.functions.contains(name) &&
+        !spec.never.contains(name)) {
       return InvalidArgumentErrorBuilder()
              << "no proof comes to " << name << ", which is trusted";
     }
@@ -174,8 +176,11 @@ absl::Status AreCalled(const Spec &spec, const Module &program) {
     return InvalidArgumentErrorBuilder() << name << " is not trusted";
   }
   for (const auto &[name, parameters] : spec.changes_only) {
-    size_t count = program.functions.at(name).parameters.size();
-    if (parameters.empty() || *parameters.rbegin() < count) continue;
+    auto found = program.functions.find(name);
+    if (found == program.functions.end() || parameters.empty() ||
+        *parameters.rbegin() < found->second.parameters.size()) {
+      continue;
+    }
     return InvalidArgumentErrorBuilder()
            << name << " has no parameter " << *parameters.rbegin();
   }
@@ -246,7 +251,7 @@ absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
     }
     RETURN_IF_ERROR(ReturnTrue(found->second));
   }
-  RETURN_IF_ERROR(AreCalled(spec, real));
+  RETURN_IF_ERROR(AreCalled(spec, real, options.of_a_cut));
   RETURN_IF_ERROR(FollowAll(real, spec));
   ASSIGN_OR_RETURN(Report report, Compare(real, proved, spec, solver, options));
   AddAssumptions(spec, report);

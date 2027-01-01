@@ -445,9 +445,29 @@ absl::StatusOr<Spec> ReadSpec(std::string_view text,
                               std::optional<std::string_view> program,
                               std::optional<std::string_view> second) {
   Spec spec;
-  Symbols before(program.value_or(""));
-  Symbols now(second.value_or(""));
-  bool has_program = program.has_value() || second.has_value();
+  ASSIGN_OR_RETURN(std::vector<std::vector<std::string>> lines,
+                   SpecLines(text, program, second));
+  for (const std::vector<std::string> &words : lines) {
+    RETURN_IF_ERROR(
+        ParseLine(words[0], words[1], Words(words).subspan(2), spec));
+  }
+  if (!spec.trusted.empty() && !spec.fields.empty()) {
+    return InvalidArgumentErrorBuilder()
+           << "what a `trusted` function writes is not known, so it can't be "
+              "beside a `field`";
+  }
+  return spec;
+}
+
+}  // namespace
+
+absl::StatusOr<std::vector<std::vector<std::string>>> SpecLines(
+    std::string_view text, std::optional<std::string_view> before,
+    std::optional<std::string_view> now) {
+  std::vector<std::vector<std::string>> lines;
+  Symbols old_symbols(before.value_or(""));
+  Symbols new_symbols(now.value_or(""));
+  bool has_program = before.has_value() || now.has_value();
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     std::vector<std::string> words;
     if (has_program) {
@@ -461,21 +481,13 @@ absl::StatusOr<Spec> ReadSpec(std::string_view text,
       return InvalidArgumentErrorBuilder() << "a word alone: " << words[0];
     }
     if (has_program) {
-      RETURN_IF_ERROR(
-          ResolveLine(words, before, second.has_value() ? &now : nullptr));
+      RETURN_IF_ERROR(ResolveLine(words, old_symbols,
+                                  now.has_value() ? &new_symbols : nullptr));
     }
-    RETURN_IF_ERROR(
-        ParseLine(words[0], words[1], Words(words).subspan(2), spec));
+    lines.push_back(std::move(words));
   }
-  if (!spec.trusted.empty() && !spec.fields.empty()) {
-    return InvalidArgumentErrorBuilder()
-           << "what a `trusted` function writes is not known, so it can't be "
-              "beside a `field`";
-  }
-  return spec;
+  return lines;
 }
-
-}  // namespace
 
 absl::StatusOr<Spec> ParseSpec(std::string_view text,
                                std::optional<std::string_view> program) {

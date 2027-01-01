@@ -107,6 +107,40 @@ cc_library(
 )
 
 cc_library(
+    name = "cut",
+    srcs = ["cut.cc"],
+    hdrs = ["cut.h"],
+    deps = [
+        ":spec",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "cut_main",
+    srcs = ["cut_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":cut",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_library(
     name = "check",
     srcs = [
         "check.cc",
@@ -184,6 +218,32 @@ cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "cut_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cut_test.cc"],
+    data = [
+        Z3,
+        "@z3_prebuilt//:all",
+    ],
+    local_defines = ['Z3_PATH=\\"$(rootpath %s)\\"' % Z3],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":check",
+        ":cut",
+        ":property",
+        ":solver",
+        ":spec",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -521,6 +581,7 @@ cc_test(
     timeout = "short",
     srcs = ["commands_test.cc"],
     data = [
+        ":cut_main",
         ":equivalence_main",
         ":mutants_main",
         ":report_main",
@@ -529,6 +590,7 @@ cc_test(
     ],
     local_defines = [
         'COMPARE_PATH=\\"$(rootpath :equivalence_main)\\"',
+        'CUT_PATH=\\"$(rootpath :cut_main)\\"',
         'MUTANTS_PATH=\\"$(rootpath :mutants_main)\\"',
         'REPORT_PATH=\\"$(rootpath :report_main)\\"',
         'Z3_PATH=\\"$(rootpath %s)\\"' % Z3,

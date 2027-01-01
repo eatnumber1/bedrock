@@ -2340,7 +2340,11 @@ absl::Status Runner::Promised(Machine &machine, Path &path, TermRef value,
                           terms_.Constant(kAddress, NumberIn(promise))));
       continue;
     }
-    RETURN_IF_ERROR(Defined(machine, path, absl::StrCat("something ", promise),
+    // Without what is in parentheses, such as the struct of `byval`: its name
+    // is one that unrelated code may change (cut.h).
+    std::string_view said = promise;
+    said = said.substr(0, said.find('('));
+    RETURN_IF_ERROR(Defined(machine, path, absl::StrCat("something ", said),
                             {value}, condition));
   }
   return absl::OkStatus();
