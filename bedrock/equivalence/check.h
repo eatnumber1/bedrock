@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "bedrock/equivalence/ir.h"
@@ -28,8 +29,11 @@ struct FunctionReport {
   // Of a property (property.h): what may be undefined for all that is known,
   // and where.
   absl::btree_set<std::string> granted = {};
-  // The same, as what and the innermost function there.
-  absl::btree_set<std::pair<std::string, std::string>> granted_in = {};
+  // The same, as what and the innermost function there, with the blocks and
+  // instructions of it.
+  absl::btree_map<std::pair<std::string, std::string>,
+                  absl::btree_set<std::pair<size_t, size_t>>>
+      granted_in = {};
   // The functions that are taken to give what LLVM's `allocsize` says.
   absl::btree_set<std::string> sized = {};
 };
