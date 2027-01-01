@@ -24,6 +24,7 @@ load(":kernel_facts.bzl", "kernel_facts_test")
 load(":kernel_variants_test.bzl", "kernel_variants_test_suite")
 load(":memory_test.bzl", "memory_test")
 load(":optimized.bzl", "optimized_binary")
+load(":optimized_test.bzl", "optimized_binary_released_test")
 load(":qemu_cc_test.bzl", "qemu_cc_test")
 load(":qemu_test.bzl", "qemu_test", "uml_test_target")
 load(":refusals_test.bzl", "refusals_test_suite")
@@ -6296,6 +6297,21 @@ guest_daemon_optimized_test(
         "//conditions:default": [],
     }),
     target_under_test = ":programs_test_greeting",
+)
+
+# What `qemu_cc_test(optimized = True)` runs in the guest.
+optimized_binary(
+    name = "optimized_greeting",
+    testonly = 1,
+    binary = ":greeting",
+    tags = ["manual"],
+)
+
+optimized_binary_released_test(
+    name = "optimized_binary_released_test",
+    size = "small",
+    timeout = "short",
+    target_under_test = ":optimized_greeting",
 )
 
 guest_daemon_untransitioned_test(
