@@ -86,6 +86,9 @@ class Names {
 
   std::string Variable(const clang::VarDecl &variable);
 
+  // What the linker calls it.
+  std::string Symbol(const clang::VarDecl &variable);
+
   // By its mangled name, which tells overloads apart.
   std::string Function(const clang::FunctionDecl &function);
 
