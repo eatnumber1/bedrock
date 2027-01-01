@@ -238,8 +238,10 @@ void GuestInit::ExportSettings() {
   tools_.ExportDefault("TSAN_OPTIONS", "halt_on_error=1:symbolize=0");
   // A leak check needs ptrace, which the guest does not have. handle_sigill:
   // libc++'s bounds checks (_LIBCPP_HARDENING_MODE) trap, and the sanitizer
-  // then prints the stack of the trap.
-  tools_.ExportDefault("ASAN_OPTIONS", "detect_leaks=0:handle_sigill=1");
+  // then prints the stack of the trap. handle_ioctl: an ioctl(2) that the
+  // kernel writes past its buffer is reported (off by default).
+  tools_.ExportDefault("ASAN_OPTIONS",
+                       "detect_leaks=0:handle_sigill=1:handle_ioctl=1");
   // An exit status that cannot be taken for the test's own.
   tools_.ExportDefault("UBSAN_OPTIONS",
                        "print_stacktrace=1:halt_on_error=1:handle_sigill=1");

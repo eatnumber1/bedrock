@@ -84,6 +84,9 @@ build:asan --copt -fno-omit-frame-pointer
 build:asan --linkopt -fsanitize=address
 build:asan --linkopt -fsanitize-link-c++-runtime
 build:asan --//tools/build_settings:sanitizer=asan
+# An ioctl(2) that the kernel writes past its buffer (off by default). A guest's
+# test takes its options from test/qemu/guest/init_main.cc instead.
+test:asan --test_env=ASAN_OPTIONS=handle_ioctl=1
 build:ubsan --strip=never
 build:ubsan --copt -fsanitize=undefined
 build:ubsan --copt -fsanitize=vptr
