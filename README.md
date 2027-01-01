@@ -674,7 +674,9 @@ shown to be alone without that run is then "could not say".
 
 A mistake that crashes a test can look to BuildBuddy like a failure of its
 machine, and Bazel then stops all other runs. The program runs them again, and
-leaves that mistake out for that test.
+leaves that mistake out for that test. A test that crashes with no mistake on
+cannot be judged, and the program says so, with what Bazel says of the crash. A
+thread of a planted program on a host has 1 MiB of stack.
 
 A mistake is a small change of the text: a condition that is always true, a
 statement or a turn of a loop that is left out, a number that is one more, an

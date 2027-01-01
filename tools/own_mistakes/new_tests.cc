@@ -26,6 +26,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/status.h"
@@ -300,6 +301,10 @@ struct Runs {
   absl::btree_set<std::pair<std::string, int>> lost;
   // The runs of tests that did not come to their end, with their numbers.
   absl::btree_set<std::pair<std::string, int>> stopped;
+  // What Bazel says of the failure, of those lost runs that it names.
+  absl::btree_map<std::pair<std::string, int>, std::string> failures;
+  // The same, by the test, of one that crashed with no mistake on.
+  absl::btree_map<std::string, std::string> crashed;
 };
 
 // One command that runs tests.
@@ -1432,31 +1437,43 @@ class Range {
     return lines;
   }
 
+  // Whether the run without a mistake of `user`, which has the number `last`,
+  // is one to compare the others with. An error if nothing can be said of it.
+  absl::Status SaysWithoutAMistake(const Runs &said, const std::string &user,
+                                   int last, Kind kind) {
+    // Without it, a case that did not run would look like one that fails.
+    if (said.stopped.contains({user, last})) {
+      return FailedPreconditionErrorBuilder()
+             << "could not say: the run without a mistake of " << user
+             << " did not come to its end, as a limit of time or memory "
+                "stopped it, or it crashed; run it again";
+    }
+    if (!said.lost.contains({user, last})) return absl::OkStatus();
+    if (kind == Kind::kProofs) {
+      say_(absl::StrCat("not compared, as it does not end: ", user));
+      return absl::OkStatus();
+    }
+    if (auto at = said.crashed.find(user); at != said.crashed.end()) {
+      return FailedPreconditionErrorBuilder()
+             << "could not say: " << user
+             << " crashed with no mistake on: " << at->second;
+    }
+    return InternalErrorBuilder()
+           << "the run without a mistake left no log of " << user;
+  }
+
   // Runs `users` once for each of `mistakes`, and once without one, which says
   // which cases fail anyway.
   absl::StatusOr<CaseRecords> RunAll(const Names &users,
                                      const std::vector<int> &mistakes,
                                      Kind kind) {
     ASSIGN_OR_RETURN(auto said, Run(users, mistakes, kind));
-    auto &[results, lost, stopped] = said;
     int last = LastRun(mistakes);
     for (const std::string &user : users) {
-      // Without it, a case that did not run would look like one that fails.
-      if (stopped.contains({user, last})) {
-        return FailedPreconditionErrorBuilder()
-               << "could not say: the run without a mistake of " << user
-               << " did not come to its end, as a limit of time or memory "
-                  "stopped it, or it crashed; run it again";
-      }
-      if (!lost.contains({user, last})) continue;
-      if (kind == Kind::kTests) {
-        return InternalErrorBuilder()
-               << "the run without a mistake left no log of " << user;
-      }
-      say_(absl::StrCat("not compared, as it does not end: ", user));
+      RETURN_IF_ERROR(SaysWithoutAMistake(said, user, last, kind));
     }
     CaseRecords records;
-    const CaseResults &without = results[last];
+    const CaseResults &without = said.results[last];
     for (const auto &[test, result] : without) {
       if (result.failed) {
         say_(absl::StrCat("not compared, as it fails without a mistake: ",
@@ -1464,7 +1481,7 @@ class Range {
       }
     }
     for (size_t at = 0; at < mistakes.size(); ++at) {
-      CaseResults &cases = results[static_cast<int>(at) + 1];
+      CaseResults &cases = said.results[static_cast<int>(at) + 1];
       absl::erase_if(cases, [&](const auto &each) {
         auto found = without.find(each.first);
         return found == without.end() || found->second.failed;
@@ -1545,19 +1562,23 @@ class Range {
     // A machine of BuildBuddy may take a crash of the test for one of its own
     // and send no log. The log of an earlier run is then still there.
     // It is also there if the test did not build.
+    // What follows a line that ends with a colon says why.
     static const absl::NoDestructor<RE2> kFailure(
-        R"((?m)^ERROR: ([^\n]*) failed: )");
+        R"((?m)^ERROR: ([^\n]*) failed: ([^\n]*:\n[^\n]*|[^\n]*))");
     static const absl::NoDestructor<RE2> kNoLog(
         R"(Testing (\S+) \(run (\d+) of \d+\)$)");
     Runs all;
     bool did_run = true;
     std::string_view output = result.output;
     std::string_view what;
-    while (RE2::FindAndConsume(&output, *kFailure, &what)) {
+    std::string_view why;
+    while (RE2::FindAndConsume(&output, *kFailure, &what, &why)) {
       std::string label;
       int number = 0;
       if (RE2::PartialMatch(what, *kNoLog, &label, &number)) {
         all.lost.emplace(label, number);
+        all.failures.emplace(std::pair(label, number),
+                             absl::StrReplaceAll(why, {{"\n", " "}}));
       } else {
         did_run = false;
       }
@@ -1616,6 +1637,7 @@ class Range {
       } else {
         // It was no mistake that crashed it.
         all.lost.emplace(user, last);
+        all.crashed.emplace(user, stopped.failures.at({user, run}));
       }
     }
     for (auto &[user, left] : alone) {
