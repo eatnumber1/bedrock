@@ -129,6 +129,7 @@ cc_library(
     hdrs = ["spec.h"],
     deps = [
         ":ir",
+        ":stand_ins",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
@@ -540,6 +541,7 @@ cc_library(
         ":ir",
         ":solver",
         ":spec",
+        ":stand_ins",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",

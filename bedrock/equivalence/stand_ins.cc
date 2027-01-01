@@ -20,10 +20,6 @@
 namespace bedrock {
 namespace {
 
-// source: stand_ins.h.
-constexpr std::string_view kAssembly = "bedrock_assembly_";
-constexpr std::string_view kStandIn = "bedrock_stand_in_";
-
 struct StandIn {
   std::string name;
   Instruction assembly;
@@ -61,12 +57,12 @@ absl::StatusOr<StandIn> StandInOf(const Module &program, std::string_view name,
            << function.name << " has " << all.size() << " texts in assembly";
   }
   const Instruction &assembly = *all.front();
-  auto found = program.functions.find(absl::StrCat(kStandIn, name));
+  auto found = program.functions.find(absl::StrCat(kStandInOf, name));
   if (found == program.functions.end() || found->second.blocks.empty() ||
       !ArePassedAlike(Known(found->second.result), Known(assembly.type)) ||
       !absl::c_equal(assembly.operands, found->second.parameters, AreAlike)) {
     return InvalidArgumentErrorBuilder()
-           << "no " << kStandIn << name
+           << "no " << kStandInOf << name
            << " that is given and gives back what its assembly is and does";
   }
   return StandIn{.name = std::string(name), .assembly = assembly};
@@ -81,7 +77,7 @@ void UseIn(Function &function, const std::vector<StandIn> &stand_ins,
     });
     if (found == stand_ins.end()) return;
     instruction.callee = {.kind = Value::Kind::kGlobal,
-                          .name = absl::StrCat(kStandIn, found->name)};
+                          .name = absl::StrCat(kStandInOf, found->name)};
     for (Value &operand : instruction.operands) operand.promises.clear();
     used.insert(found->name);
   };
@@ -96,19 +92,19 @@ absl::Status UseStandIns(Module &program) {
   std::vector<StandIn> stand_ins;
   for (const auto &[symbol, function] : program.functions) {
     std::string_view name = symbol;
-    if (!absl::ConsumePrefix(&name, kAssembly)) continue;
+    if (!absl::ConsumePrefix(&name, kAssemblyOf)) continue;
     ASSIGN_OR_RETURN(StandIn each, StandInOf(program, name, function));
     stand_ins.push_back(std::move(each));
   }
   for (const StandIn &each : stand_ins) {
-    program.functions.erase(absl::StrCat(kAssembly, each.name));
+    program.functions.erase(absl::StrCat(kAssemblyOf, each.name));
   }
   for (auto &[name, function] : program.functions) {
     UseIn(function, stand_ins, program.stand_ins);
   }
   for (const StandIn &each : stand_ins) {
     if (!program.stand_ins.contains(each.name)) {
-      program.functions.erase(absl::StrCat(kStandIn, each.name));
+      program.functions.erase(absl::StrCat(kStandInOf, each.name));
     }
   }
   return absl::OkStatus();
