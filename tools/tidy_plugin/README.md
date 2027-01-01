@@ -45,7 +45,8 @@ where the function is called by its name. This check refuses the other ways to
 call it:
 
 - a lambda with a mark, or an object whose call has one, given to a template, as
-  `absl::FunctionRef`, `absl::Cleanup` and `absl::c_all_of` are;
+  `absl::FunctionRef`, `absl::Cleanup` and `absl::c_all_of` are, also inside a
+  template that got it;
 - the name of a marked function without a call, such as `&Class::Method`. Only
   outside the class may it need its object's own `!mutex_`: there clang asks
   nobody for that;
@@ -56,6 +57,13 @@ call it:
 
 Allowed are:
 
+- a function template that clang reads, for a function that needs a lock which
+  is a variable of the program, not a member: clang then says by
+  `-Wthread-safety-analysis` where the template calls it without the lock, and
+  this check where the template passes it on. Clang reads none that is only
+  declared, `extern`, of a library or another project, or compiled without the
+  warning, and none that is or has in it a constructor, a destructor or a
+  function with `ABSL_NO_THREAD_SAFETY_ANALYSIS`;
 - a class of the program whose call has the same marks;
 - `absl::Condition` in a call of the mutex that the function needs, or in an
   `absl::MutexLock` of it;

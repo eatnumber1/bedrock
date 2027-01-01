@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What bedrock-unseen-lock-call refuses, each line marked, and what it accepts.
+// What bedrock-unseen-lock-call and clang together refuse, each line marked,
+// and what they accept.
 //
 // No proof, and none tried: clang says what a program is made of.
+#include <string>
 #include <string_view>
+#include <vector>
 
-#include "absl/status/status_matchers.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -13,7 +16,6 @@
 namespace bedrock {
 namespace {
 
-using ::absl_testing::IsOkAndHolds;
 using ::testing::IsEmpty;
 
 // Abseil's annotations, and stand-ins for what calls a function for another.
@@ -22,6 +24,8 @@ constexpr std::string_view kLibrary = R"(
 #define NEEDS_SHARED(...) __attribute__((shared_locks_required(__VA_ARGS__)))
 #define EXCLUDES(...) __attribute__((locks_excluded(__VA_ARGS__)))
 #define GUARDED_BY(...) __attribute__((guarded_by(__VA_ARGS__)))
+#define SAYS(...) __attribute__((assert_exclusive_lock(__VA_ARGS__)))
+#define UNCHECKED __attribute__((no_thread_safety_analysis))
   namespace std {
   template <typename T>
   T &&move(T &t) noexcept;
@@ -99,19 +103,30 @@ constexpr std::string_view kLibrary = R"(
   using absl::MutexLock;
 )";
 
+// A header of another project.
+constexpr std::string_view kAnother = R"(
+  template <typename F>
+  void AnotherCalls(F f) {
+    f();
+  }
+)";
+
 using UnseenLockCallTest = testing::TestWithParam<NamedInput<std::string_view>>;
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(UnseenLockCallTest, FindsJustTheMarkedLines) {
-  EXPECT_THAT(
-      UnlikeMarks("bedrock-unseen-lock-call", kLibrary, GetParam().input),
-      IsOkAndHolds(IsEmpty()));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> unlike,
+                       UnlikeMarks("bedrock-unseen-lock-call,"
+                                   "clang-diagnostic-thread-safety-analysis",
+                                   kLibrary, GetParam().input, kAnother));
+  EXPECT_THAT(unlike, IsEmpty());
 }
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Cases, UnseenLockCallTest,
-    testing::Values(NamedInput<std::string_view>{"WhatClangChecks", R"(
+    testing::Values(
+        NamedInput<std::string_view>{"WhatClangChecks", R"(
 class C {
   void Needs() NEEDS(mutex_);
   void F() {
@@ -139,7 +154,7 @@ struct Converts {
 };
 int converted = Converts();
 )"},
-                    NamedInput<std::string_view>{"ALambdaThatIsPassedOn", R"(
+        NamedInput<std::string_view>{"ALambdaThatIsPassedOn", R"(
 void Takes(absl::FunctionRef);
 template <typename F>
 void Calls(F f) {
@@ -165,7 +180,221 @@ class C {
 Mutex global;
 void (*pointer)() = []() NEEDS(global) {};  // HIT
 )"},
-                    NamedInput<std::string_view>{"AConditionOfTheMutex", R"(
+        NamedInput<std::string_view>{"ATemplateThatClangReads", R"(
+Mutex global;
+void Says() SAYS(global);
+template <typename F>
+void Calls(F &&f) {
+  Says();
+  f();
+}
+template <typename F>
+void PassesOn(int, F f) {
+  Calls(f);
+}
+struct Marked {
+  void operator()() const NEEDS(global);
+};
+template <typename... F>
+void CallsAll(F... f) {
+  Says();
+  (f(), ...);
+}
+template <int kTimes, typename F>
+void Repeats(F f) {
+  Calls(f);
+}
+struct NeverMade {
+  void operator()() const NEEDS(global);
+};
+void Gives(const NeverMade &never_made) {
+  auto marked = []() NEEDS(global) {};
+  Calls(marked);
+  Calls(never_made);
+  CallsAll(marked, Marked());
+  Repeats<2>(marked);
+  Calls([]() NEEDS_SHARED(global) {});
+  Calls(Marked());
+  PassesOn(1, marked);
+  auto calls = [](auto f) {
+    Says();
+    f();
+  };
+  calls(marked);
+}
+)"},
+        NamedInput<std::string_view>{"ATemplateThatClangDoesNotRead",
+                                     R"(
+Mutex global;
+struct Marked {
+  void operator()() const NEEDS(global);
+};
+template <typename F>
+void OnlyDeclared(F f);
+template <typename F>
+void MadeElsewhere(F f) {
+  f();
+}
+extern template void MadeElsewhere(Marked);
+template <typename F>
+void Unchecked(F f) UNCHECKED {
+  f();
+}
+template <typename F>
+void UncheckedWithin(F f) {
+  [&]() UNCHECKED { f(); }();
+}
+template <typename F>
+void UncheckedGenericWithin(F f) {
+  [&](auto) UNCHECKED { f(); }(1);
+}
+template <typename F>
+void CallsAsItMakes(F f) {
+  struct Made {
+    explicit Made(F &f) { f(); }
+  } made(f);
+}
+template <typename F>
+void CallsAsItEnds(F f) {
+  struct Ends {
+    ~Ends() { f(); }
+    F &f;
+  } ends{f};
+}
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wthread-safety-analysis"
+template <typename F>
+void WithoutTheWarning(F f) {
+  f();
+}
+#pragma clang diagnostic pop
+template <typename F>
+struct Keeps {  // HIT
+  explicit Keeps(F f);
+  F f;
+};
+struct TakesAny {
+  template <typename F>
+  explicit TakesAny(F f) {
+    f();
+  }
+};
+template <typename F>
+void Ignores(F &&) {}  // HIT
+template <typename... F>
+void IgnoresAll(F...) {}
+template <typename T>
+struct Undefined;
+struct Ends {
+  void operator()() const NEEDS(global);
+  ~Ends() NEEDS(global);
+};
+void GivesUndefined(Undefined<Marked> &undefined) {  // HIT
+  Ignores(undefined);  // HIT
+}
+void Gives(const Ends &ends, Mutex &mine) {
+  auto marked = []() NEEDS(global) {};
+  OnlyDeclared(Marked());  // HIT
+  MadeElsewhere(Marked());  // HIT
+  Unchecked(marked);  // HIT
+  UncheckedWithin(marked);  // HIT
+  UncheckedGenericWithin(marked);  // HIT
+  CallsAsItMakes(marked);  // HIT
+  CallsAsItEnds(marked);  // HIT
+  WithoutTheWarning(marked);  // HIT
+  AnotherCalls(marked);  // HIT
+  Keeps<Marked> keeps{Marked()};  // HIT
+  TakesAny any{marked};  // HIT
+  Ignores(&marked);  // HIT
+  Ignores([]() NEEDS(!global) {});  // HIT
+  Ignores([]() EXCLUDES(global) {});  // HIT
+  Ignores([&]() NEEDS(mine) {});  // HIT
+  Ignores(ends);  // HIT
+  Ignores(std::optional<Marked>());  // HIT
+  IgnoresAll(1, [&]() NEEDS(mine) {});  // HIT
+}
+)"},
+        // What the check leaves to clang, clang refuses.
+        NamedInput<std::string_view>{"ATemplateWithoutTheLock", R"(
+Mutex global;
+template <typename F>
+void Calls(F f) {
+  f();  // HIT
+}
+template <typename F>
+void ByReference(F &&f) {
+  f();  // HIT
+}
+template <typename F>
+void CallsWithin(F f) {
+  [&] { f(); }();  // HIT
+}
+template <typename F>
+void CallsInAGeneric(F f) {
+  [&](auto) { f(); }(1);  // HIT
+}
+template <typename F>
+auto Returns(F f) {
+  return f();  // HIT
+}
+void Gives() {
+  auto marked = []() NEEDS(global) {};
+  Calls(marked);
+  ByReference(marked);
+  CallsWithin(marked);
+  CallsInAGeneric(marked);
+  Returns(marked);
+  [](auto f) { f(); }(marked);  // HIT
+}
+)"},
+        NamedInput<std::string_view>{"AFunctionThatATemplatePassesOn",
+                                     R"(
+Mutex global;
+struct Holds {
+  absl::FunctionRef function;
+};
+template <typename F>
+void Invokes(F f) {
+  std::invoke(f);  // HIT
+}
+template <typename F>
+void Forwards(F &&f) {
+  [&] { std::invoke(std::move(f)); }();  // HIT
+}
+template <typename F>
+void GivesToAnAlgorithm(F f) {
+  absl::c_all_of(1, f);  // HIT
+}
+template <typename F>
+void Erases(F f) {
+  absl::FunctionRef kept = f;  // HIT
+  Holds holds{f};  // HIT
+  void (*pointer)() = f;  // HIT
+}
+template <typename F>
+void Contains(F f) {
+  std::optional<F> kept;  // HIT
+}
+template <typename F>
+void GivesToAnother(F f) {
+  AnotherCalls(f);  // HIT
+}
+template <typename F>
+void Calls(F f) {
+  Invokes(f);
+}
+void Gives() {
+  auto marked = []() NEEDS(global) {};
+  Invokes(marked);
+  Forwards(marked);
+  GivesToAnAlgorithm(marked);
+  Erases(marked);
+  Contains(marked);
+  GivesToAnother(marked);
+  Calls(marked);
+}
+)"},
+        NamedInput<std::string_view>{"AConditionOfTheMutex", R"(
 class C {
   void F(C &other) {
     auto marked = [this]() NEEDS(mutex_) { return count_ > 0; };
@@ -181,9 +410,7 @@ class C {
     mutex_.Await(kept);
     mutex_.Await(absl::Condition(&IsGood, &other));
     mutex_.Await(absl::Condition(&IsGood, this));
-    mutex_.ReaderLockWhen(absl::Condition(&reads));
     mutex_.ReaderLockWhen(absl::Condition(&marked));  // HIT
-    absl::ReaderMutexLock shared(mutex_, absl::Condition(&reads));
     absl::ReaderMutexLock third(mutex_, absl::Condition(&marked));  // HIT
     mutex_.Await(absl::Condition(this, &C::Positive));
     other_.Await(absl::Condition(this, &C::Positive));  // HIT
@@ -193,6 +420,12 @@ class C {
     auto both = [this]() NEEDS(mutex_, other_) { return true; };
     mutex_.Await(absl::Condition(&both));  // HIT
   }
+  void Shares() {
+    auto reads = [this]() NEEDS_SHARED(mutex_) { return count_ > 0; };
+    mutex_.ReaderLockWhen(absl::Condition(&reads));
+    mutex_.Unlock();
+    absl::ReaderMutexLock shared(mutex_, absl::Condition(&reads));
+  }
   static bool IsGood(C *);
   bool Positive() const NEEDS(mutex_);
   Mutex mutex_;
@@ -200,8 +433,8 @@ class C {
   int count_ GUARDED_BY(mutex_);
 };
 )"},
-                    NamedInput<std::string_view>{"ATypeWhoseCallHasTheSameMark",
-                                                 R"(
+        NamedInput<std::string_view>{"ATypeWhoseCallHasTheSameMark",
+                                     R"(
 Mutex may_wait;
 Mutex another;
 class DiskRef {
@@ -243,7 +476,7 @@ void F() NEEDS(!may_wait) {
   TakesAny(call);  // HIT
 }
 )"},
-                    NamedInput<std::string_view>{"ByWhatGuardsTheObject", R"(
+        NamedInput<std::string_view>{"ByWhatGuardsTheObject", R"(
 struct Database {
   void Transaction(bedrock::CallerLocksRef);
   void Read(absl::FunctionRef);
@@ -270,7 +503,7 @@ class C {
   int count_ GUARDED_BY(mutex_);
 };
 )"},
-                    NamedInput<std::string_view>{"AFunctionByItsName", R"(
+        NamedInput<std::string_view>{"AFunctionByItsName", R"(
 Mutex global;
 void Marked() NEEDS(global);
 void Plain();
@@ -302,7 +535,7 @@ struct Another {
   }
 };
 )"},
-                    NamedInput<std::string_view>{"AClassThatALibraryUses", R"(
+        NamedInput<std::string_view>{"AClassThatALibraryUses", R"(
 Mutex global;
 struct Less {
   bool operator()(int, int) const NEEDS(global);
@@ -324,7 +557,7 @@ struct C {
 };
 std::optional<MutexLock> lock;  // HIT
 )"},
-                    NamedInput<std::string_view>{"AnOverride", R"(
+        NamedInput<std::string_view>{"AnOverride", R"(
 Mutex global;
 struct Base {
   virtual void Unmarked();

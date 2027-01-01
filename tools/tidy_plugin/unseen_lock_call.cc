@@ -16,6 +16,7 @@
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclTemplate.h"
+#include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/OperationKinds.h"
@@ -24,14 +25,17 @@
 #include "clang/AST/Type.h"
 #include "clang/ASTMatchers/ASTMatchFinder.h"
 #include "clang/ASTMatchers/ASTMatchers.h"
+#include "clang/Basic/DiagnosticSema.h"
 #include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/SourceLocation.h"
+#include "clang/Basic/SourceManager.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/Casting.h"
+#include "llvm/Support/Regex.h"
 #include "tools/tidy_plugin/lock_marks.h"
 #include "tools/tidy_plugin/types_within.h"
 
@@ -143,10 +147,58 @@ bool IsWithin(const clang::Expr &expression, const clang::CXXRecordDecl &record,
   return false;
 }
 
+// Clang looks at no lock in a constructor or a destructor.
+bool ClangPasses(const clang::FunctionDecl &function) {
+  return function.hasAttr<clang::NoThreadSafetyAnalysisAttr>() ||
+         (llvm::isa<clang::CXXConstructorDecl, clang::CXXDestructorDecl>(
+              function) &&
+          !function.isImplicit());
+}
+
+// Looks for a function that clang passes in a function: a lambda's, or one of a
+// class.
+class PassedWithin : public clang::ConstDynamicRecursiveASTVisitor {
+ public:
+  static bool IsIn(const clang::FunctionDecl &function) {
+    PassedWithin within;
+    // It goes on until something is found.
+    return !within.TraverseDecl(&function);
+  }
+
+  // A lambda's class is implicit, and its call has its marks.
+  PassedWithin() { ShouldVisitImplicitCode = true; }
+
+  bool VisitFunctionDecl(
+      const clang::FunctionDecl *_Nonnull function) override {
+    return !ClangPasses(*function);
+  }
+};
+
+// Whether clang compares all the marks of a call of an object of `type` in any
+// function: that a lock is held which has a name everywhere. What a mark says
+// of `this` it takes for the object of the function that it is in, and it asks
+// for no absence there.
+bool IsComparedAnywhere(QualType type) {
+  const clang::CXXRecordDecl *record =
+      type.getNonReferenceType()->getAsCXXRecordDecl();
+  if (record == nullptr || !record->hasDefinition()) return false;
+  const clang::CXXDestructorDecl *end = record->getDestructor();
+  if (end != nullptr && !MarksOf(*end).empty()) return false;
+  Marks marks = CallMarks(*record);
+  return !marks.empty() && llvm::all_of(marks, [](const LockMark &mark) {
+    const auto *variable =
+        llvm::dyn_cast_or_null<clang::VarDecl>(mark.lock.last);
+    return (mark.asks == Asks::kHeld || mark.asks == Asks::kHeldShared) &&
+           variable != nullptr && variable->hasGlobalStorage();
+  });
+}
+
 class UnseenLockCallCheck : public ClangTidyCheck {
  public:
   UnseenLockCallCheck(llvm::StringRef name, ClangTidyContext *_Nonnull context)
-      : ClangTidyCheck(name, context) {}
+      : ClangTidyCheck(name, context),
+        left_out_(context->getOptions().ExcludeHeaderFilterRegex.value_or("")) {
+  }
 
   void registerMatchers(MatchFinder *_Nonnull finder) override {
     finder->addMatcher(matchers::callExpr().bind("call"), this);
@@ -222,6 +274,27 @@ class UnseenLockCallCheck : public ClangTidyCheck {
     CheckCallee(call, *callee);
   }
 
+  // Whether what is found in the file of `location` is reported.
+  bool IsReported(clang::SourceLocation location,
+                  const clang::SourceManager &sources) const {
+    clang::SourceLocation place = sources.getExpansionLoc(location);
+    if (sources.isInMainFile(place)) return true;
+    llvm::StringRef file = sources.getFilename(place);
+    return !llvm::Regex(left_out_).match(file);
+  }
+
+  // Whether clang looks at the locks in all of `callee`, made of a template,
+  // and this check at what it passes on.
+  bool IsReadByClang(const clang::FunctionDecl &callee) const {
+    const clang::FunctionDecl *body = nullptr;
+    if (!callee.isDefined(body)) return false;
+    clang::ASTContext &context = callee.getASTContext();
+    return IsReported(body->getLocation(), context.getSourceManager()) &&
+           !context.getDiagnostics().isIgnored(
+               clang::diag::warn_fun_requires_lock, body->getLocation()) &&
+           !PassedWithin::IsIn(*body);
+  }
+
   // A template is compiled for the function that it is given, and clang says
   // nothing of what one of a library does.
   void CheckCallee(const clang::Expr &call, const clang::FunctionDecl &callee) {
@@ -230,7 +303,8 @@ class UnseenLockCallCheck : public ClangTidyCheck {
         callee.getTemplateSpecializationArgs();
     const auto *made = dyn_cast<clang::ClassTemplateSpecializationDecl>(
         callee.getDeclContext());
-    if ((own != nullptr && HasMarked(own->asArray())) ||
+    if ((own != nullptr && HasMarked(own->asArray()) &&
+         !(AreComparedAnywhere(own->asArray()) && IsReadByClang(callee))) ||
         (made != nullptr && HasMarked(made->getTemplateArgs().asArray()))) {
       Report(call.getExprLoc(), callee);
     }
@@ -273,6 +347,21 @@ class UnseenLockCallCheck : public ClangTidyCheck {
       if (marked_.IsIn(type)) return true;
     }
     return false;
+  }
+
+  // Whether clang compares the marks of all in `arguments` that have any.
+  // NOLINTNEXTLINE(misc-no-recursion): only a pack has arguments in it.
+  bool AreComparedAnywhere(llvm::ArrayRef<clang::TemplateArgument> arguments) {
+    return llvm::all_of(
+        arguments,
+        // NOLINTNEXTLINE(misc-no-recursion): only a pack has arguments in it.
+        [this](const clang::TemplateArgument &argument) {
+          if (argument.getKind() == clang::TemplateArgument::Pack) {
+            return AreComparedAnywhere(argument.getPackAsArray());
+          }
+          return !HasMarked(argument) ||
+                 IsComparedAnywhere(argument.getAsType());
+        });
   }
 
   // absl::Condition(object, &Class::Method).
@@ -389,6 +478,10 @@ class UnseenLockCallCheck : public ClangTidyCheck {
   // Calls that are known to be checked, and the names of functions in them.
   llvm::DenseSet<const clang::Expr *> seen_;
   MarkedWithin marked_;
+  // The configuration's: of which headers no finding is reported. Of all others
+  // they are (CheckHeaderFilter, tools/style/query_files.h). Without it, of
+  // all.
+  std::string left_out_;
 };
 
 class UnseenLockCallModule : public clang::tidy::ClangTidyModule {
