@@ -504,6 +504,14 @@ struct ConnectionFactory {
   // nothing, also as the last one. The kernel tells of a failed fsync once, so
   // only the connection that made it holds the failure (StorageFailure).
   bool only_reads = false;
+  // For the one of several connections that writes: until its close it keeps
+  // the log's two locks for a write and for a checkpoint. Others read, and
+  // their writes and checkpoints are SQLITE_BUSY, in another program too.
+  // Open() is Unavailable if another connection has one of the locks. As for
+  // only_user, nothing in this process may close a descriptor of the -shm file:
+  // Linux would drop the locks. With only_user, which has no such file, Open()
+  // is FailedPrecondition.
+  bool only_writer = false;
 
   // Opens `path` via sqlite3_open_v2 (always OR'd with SQLITE_OPEN_NOMUTEX
   // and SQLITE_OPEN_EXRESCODE) and applies these pragmas:

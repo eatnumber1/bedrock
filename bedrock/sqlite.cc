@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "bedrock/sqlite.h"
 
+#include <algorithm>
 #include <bit>
 #include <cerrno>
 #include <cstdint>
@@ -421,6 +422,42 @@ absl::StatusOr<std::string> JournalMode(Connection &conn, bool only_ask) {
   return mode.Column<std::string>(0);
 }
 
+// The methods of a database's file whose connection keeps the log's locks for a
+// write and for a checkpoint (ConnectionFactory::only_writer). SQLite asks for
+// them around each write and each checkpoint, and here they are left out of
+// what it asks for: the connection has them from KeepLocks() on.
+struct KeptLocks : sqlite3_io_methods {
+  const sqlite3_io_methods *absl_nullable of_file = nullptr;
+};
+
+// WAL_WRITE_LOCK and WAL_CKPT_LOCK, the first two of the locks (wal.c, SQLite
+// 3.53.4; https://sqlite.org/walformat.html#wal_locks).
+constexpr int kKeptLocks = 2;
+
+const sqlite3_io_methods &MethodsOfFile(sqlite3_file &file) {
+  return *static_cast<const KeptLocks *>(file.pMethods)->of_file;
+}
+
+// Recovery asks for the checkpoint's lock and the next in one call
+// (walIndexRecover), so a range is cut and not dropped.
+int LockButKept(sqlite3_file *absl_nonnull file, int offset, int count,
+                int flags) {
+  int kept = std::clamp(kKeptLocks - offset, 0, count);
+  if (kept == count) return SQLITE_OK;
+  return MethodsOfFile(*file).xShmLock(file, offset + kept, count - kept,
+                                       flags);
+}
+
+// Gives the locks back first. unixShmUnmap does not: they would stay until the
+// last connection of the process closes the file. As SQLite's own unlocking
+// (walUnlockExclusive), it has no use for the result.
+int UnmapAndGiveBack(sqlite3_file *absl_nonnull file, int delete_file) {
+  file->pMethods = &MethodsOfFile(*file);
+  (void)file->pMethods->xShmLock(file, 0, kKeptLocks,
+                                 SQLITE_SHM_UNLOCK | SQLITE_SHM_EXCLUSIVE);
+  return file->pMethods->xShmUnmap(file, delete_file);
+}
+
 }  // namespace
 
 // The wal hook's state (CheckpointAfterCommit's argument).
@@ -437,6 +474,8 @@ struct WalState {
   bool wrote_frames = false;
   // ConnectionFactory::only_reads.
   bool only_reads = false;
+  // ConnectionFactory::only_writer: the methods of the database's file.
+  KeptLocks kept_locks = {};
 };
 
 // Out of line: ConnectionState and WalState are complete only here.
@@ -925,9 +964,36 @@ absl::StatusOr<int> AutocheckpointFrames(Connection &conn) {
   return pragma.Column<int>(0);
 }
 
+// Takes the locks that `kept` is about until `conn` closes its file, which uses
+// `kept` till then.
+absl::Status KeepLocks(Connection &conn, KeptLocks &kept) {
+  // The locks are in the -shm file, which the first read opens.
+  RETURN_IF_ERROR(conn.Exec("PRAGMA schema_version"));
+  sqlite3_file *file = nullptr;
+  int rc = sqlite3_file_control(conn.Get(), "main", SQLITE_FCNTL_FILE_POINTER,
+                                static_cast<void *>(&file));
+  RET_CHECK_EQ(rc, SQLITE_OK) << "every connection has a main database";
+  // A database in memory has no file, and nobody else can open it.
+  if (file->pMethods == nullptr) return absl::OkStatus();
+  rc = file->pMethods->xShmLock(file, 0, kKeptLocks,
+                                SQLITE_SHM_LOCK | SQLITE_SHM_EXCLUSIVE);
+  if (rc != SQLITE_OK) return Sqlite3ErrorCodeToStatus(rc);
+  kept = KeptLocks{*file->pMethods, file->pMethods};
+  kept.xShmLock = LockButKept;
+  kept.xShmUnmap = UnmapAndGiveBack;
+  file->pMethods = &kept;
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 absl::StatusOr<Connection> ConnectionFactory::Open() const {
+  if (only_user && only_writer) {
+    return FailedPreconditionErrorBuilder()
+           << path
+           << ": only_user and only_writer are both set, but the only user has "
+              "no -shm file for the writer's locks";
+  }
   ::sqlite3 *db = nullptr;
   int rc = sqlite3_open_v2(path.c_str(), &db,
                            flags | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_EXRESCODE,
@@ -966,6 +1032,9 @@ absl::StatusOr<Connection> ConnectionFactory::Open() const {
   // Replaces SQLite's own hook (sqlite3_wal_autocheckpoint installs it with
   // sqlite3_wal_hook; each replaces the other: main.c, SQLite 3.53.4).
   sqlite3_wal_hook(db, &CheckpointAfterCommit, conn.wal_.get());
+  if (only_writer) {
+    RETURN_IF_ERROR(KeepLocks(conn, conn.wal_->kept_locks));
+  }
   ASSIGN_OR_RETURN(conn.durable_version_, conn.DataVersion());
   return conn;
 }
