@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What each call through a pointer may run.
 //
-// The addresses of functions are followed through registers and the cells of
-// places.h. A cell is known if its own address is used only to load and to
-// store. What is loaded from another place, or from one that nothing names, may
-// be each function that has its address taken anywhere. So may a parameter and
-// what a call gives back: no call is followed yet.
+// The addresses of functions are followed through registers, the cells of
+// places.h, and calls by name. A cell is known if its own address is used only
+// to load and to store, and a parameter if its function is called by name only.
+// What is loaded from another place, or from one that nothing names, may
+// be each function that has its address taken anywhere. So may what a call
+// through a pointer gives back.
 #ifndef BEDROCK_EQUIVALENCE_TARGETS_H_
 #define BEDROCK_EQUIVALENCE_TARGETS_H_
 
@@ -41,6 +42,8 @@ struct ProgramTargets {
   //   program, assembly in F, or what F calls through a pointer, stores none in
   //   memory that it is given, but where the call names that.
   // - "arguments F": F calls through a pointer only what takes such arguments.
+  // - "callers F", "variable V": nobody outside of the program calls F by its
+  //   name, and nobody there stores the address of a function in V by its name.
   absl::btree_set<std::string> assumed = {};
 };
 

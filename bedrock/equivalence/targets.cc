@@ -12,8 +12,10 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/places.h"
@@ -120,10 +122,25 @@ class Flow {
         is_whole_(is_whole && module.unread.empty()),
         places_(module) {
     Add(unnamed_, kUnnamed);
+    for (const auto &[name, function] : module.functions) {
+      result_of_.emplace(&function, New());
+      for (size_t i = 0; i < function.parameters.size(); ++i) New();
+    }
     AddGlobals();
     for (const auto &[name, function] : module.functions) {
       AddFunction(function);
     }
+    for (const auto &[name, function] : module.functions) {
+      bool is_followed = is_whole_ && called_.contains(&function) &&
+                         !items_.contains(&function);
+      if (!is_followed) {
+        AddUnknownCaller(function);
+      } else if (!function.is_internal || IsInAssembly(name)) {
+        named_.emplace_back(absl::StrCat("callers ", name),
+                            ParametersOf(function));
+      }
+    }
+    AddNamedVariables();
   }
 
   ProgramTargets Follow() {
@@ -133,6 +150,7 @@ class Flow {
       Numbers fresh = std::exchange(nodes_[node].fresh, {});
       for (Node to : nodes_[node].to) Add(to, fresh);
     }
+    AssumeNobodyNames();
     for (const Call &call : calls_) {
       targets_.calls[call.instruction] = TargetsOf(call);
     }
@@ -143,7 +161,8 @@ class Flow {
   }
 
  private:
-  // Something that has a value: a register or a cell.
+  // Something that has a value: a register, a cell, or what a function gives
+  // back.
   using Node = size_t;
   // What may come to a node: a function with its address taken, or one of
   // these.
@@ -180,6 +199,17 @@ class Flow {
     auto [found, is_new] = registers_.try_emplace(name, 0);
     if (is_new) found->second = New();
     return found->second;
+  }
+  Node ParameterOf(const Function &function, size_t i) const {
+    return result_of_.at(&function) + 1 + i;
+  }
+  std::vector<Node> ParametersOf(const Function &function) const {
+    std::vector<Node> nodes;
+    nodes.reserve(function.parameters.size());
+    for (size_t i = 0; i < function.parameters.size(); ++i) {
+      nodes.push_back(ParameterOf(function, i));
+    }
+    return nodes;
   }
   Item ItemOf(const Function &function) {
     auto [found, is_new] =
@@ -243,9 +273,12 @@ class Flow {
       AddGlobal(places, global);
     }
   }
-  void AddGlobal(FunctionPlaces &places, const Global &global) {
-    Value place = {
+  static Value PlaceOf(const Global &global) {
+    return {
         .kind = Value::Kind::kGlobal, .type = global.type, .name = global.name};
+  }
+  void AddGlobal(FunctionPlaces &places, const Global &global) {
+    Value place = PlaceOf(global);
     if (!global.is_defined) GiveMemory(places, place);
     // source: Itanium C++ ABI, 5.1.4: tables of virtual functions. What is
     // loaded from one is not known, as an object has only its address.
@@ -274,8 +307,8 @@ class Flow {
     Edge(stored_.back().second, unnamed_);
     registers_.clear();
     variables_.clear();
-    for (const Value &parameter : function.parameters) {
-      AddUnknown(Register(parameter.name));
+    for (size_t i = 0; i < function.parameters.size(); ++i) {
+      registers_.emplace(function.parameters[i].name, ParameterOf(function, i));
     }
     FunctionPlaces places(places_, function);
     for (const Block &block : function.blocks) {
@@ -317,7 +350,8 @@ class Flow {
       return;
     }
     if (code == Code::kCompare) return;
-    Node to = Register(instruction.result);
+    Node to = code == Code::kReturn ? result_of_.at(stored_.back().first)
+                                    : Register(instruction.result);
     for (const Value &operand : operands) {
       Open(places, operand);
       Carry(operand, to);
@@ -349,11 +383,15 @@ class Flow {
     const std::string &name = call.callee.name;
     if (KeepsNothing(name)) return;
     for (const Value &operand : call.operands) Open(places, operand);
-    AddUnknown(Register(call.result));
     auto function = module_.functions.find(name);
     bool is_read =
         function != module_.functions.end() && !function->second.blocks.empty();
-    if (is_read) return;
+    if (is_read) {
+      AddArguments(call, function->second);
+      return;
+    }
+    if (call.callee.kind == Value::Kind::kAssembly) assemblies_.insert(name);
+    AddUnknown(Register(call.result));
     // One outside of the program may store there, and so may LLVM.
     for (const Value &operand : call.operands) GiveMemory(places, operand);
     if (call.callee.kind == Value::Kind::kRegister) {
@@ -365,6 +403,76 @@ class Flow {
     } else if (GivesMemory(call)) {
       bool is_named = call.callee.kind == Value::Kind::kGlobal;
       Assume(is_named ? "outside " : "assembly ", is_named ? name : Reading());
+    }
+  }
+  void AddArguments(const Instruction &call, const Function &function) {
+    called_.insert(&function);
+    Edge(result_of_.at(&function), Register(call.result));
+    // What is more than the parameters is read from memory that nothing names.
+    for (size_t i = 0; i < call.operands.size(); ++i) {
+      bool is_parameter = i < function.parameters.size();
+      Carry(call.operands[i],
+            is_parameter ? ParameterOf(function, i) : stored_.back().second);
+    }
+  }
+  void AddUnknownCaller(const Function &function) {
+    for (Node node : ParametersOf(function)) AddUnknown(node);
+  }
+  // Whether it changes nothing if what nobody knows comes to `node`.
+  bool IsUnknown(Node node) const {
+    const Numbers &items = nodes_[node].items;
+    return items.Has(kUnnamed) && items.Has(kOutside);
+  }
+  // The nodes that matter to what is said of a call, or to where an address of
+  // a function is stored: something unknown there would change it.
+  absl::flat_hash_set<Node> NodesThatMatter() const {
+    absl::flat_hash_map<Node, std::vector<Node>> from;
+    for (Node node = 0; node < nodes_.size(); ++node) {
+      for (Node to : nodes_[node].to) from[to].push_back(node);
+    }
+    absl::flat_hash_set<Node> matters;
+    std::vector<Node> open;
+    auto add = [&](Node node) {
+      if (!IsUnknown(node) && matters.insert(node).second) open.push_back(node);
+    };
+    for (const Call &call : calls_) add(call.callee);
+    for (const auto &[function, stored] : stored_) {
+      if (nodes_[stored].items.IsEmpty()) add(stored);
+    }
+    while (!open.empty()) {
+      Node node = open.back();
+      open.pop_back();
+      absl::c_for_each(from[node], add);
+    }
+    return matters;
+  }
+  // Names what someone outside of the program may give something by its name.
+  void AssumeNobodyNames() {
+    absl::flat_hash_set<Node> matters = NodesThatMatter();
+    for (const auto &[name, nodes] : named_) {
+      if (absl::c_any_of(nodes,
+                         [&](Node node) { return matters.contains(node); })) {
+        targets_.assumed.insert(name);
+      }
+    }
+  }
+  // Whether an assembly may name it: other words with that in them count, too.
+  bool IsInAssembly(std::string_view name) const {
+    return absl::c_any_of(assemblies_, [&](std::string_view text) {
+      return absl::StrContains(text, name);
+    });
+  }
+  void AddNamedVariables() {
+    Function none;
+    FunctionPlaces places(places_, none);
+    for (const auto &[name, global] : module_.globals) {
+      bool is_named = !global.is_internal || IsInAssembly(name);
+      if (!global.is_defined || global.is_constant || !is_named) continue;
+      std::vector<Node> nodes;
+      for (size_t cell : places.CellsFrom(PlaceOf(global))) {
+        nodes.push_back(CellNode(cell));
+      }
+      named_.emplace_back(absl::StrCat("variable ", name), std::move(nodes));
     }
   }
   void AddCopy(FunctionPlaces &places, const Instruction &call) {
@@ -431,6 +539,13 @@ class Flow {
   std::vector<NodeData> nodes_;
   std::vector<Node> open_;  // those with something fresh
   Node unnamed_ = New();    // what is at places that nothing names
+  // The nodes of the parameters are behind it.
+  absl::flat_hash_map<const Function *absl_nonnull, Node> result_of_;
+  absl::flat_hash_set<const Function *absl_nonnull> called_;  // by their names
+  // What someone outside of the program can name, as `assumed` has it, and
+  // where comes what they may give it.
+  std::vector<std::pair<std::string, std::vector<Node>>> named_;
+  absl::btree_set<std::string_view> assemblies_;
   absl::flat_hash_map<size_t, Node> cells_;
   // Of the function that is being read.
   absl::flat_hash_map<std::string_view, Node> registers_;
