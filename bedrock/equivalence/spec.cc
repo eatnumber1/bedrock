@@ -408,11 +408,37 @@ absl::Status UnknownLine(std::string_view kind) {
          << "an unknown line of the specification: " << kind;
 }
 
+// `rest` is `none iBITS VALUE`, as LLVM writes a number.
+absl::StatusOr<NoneOfRight> ParseNone(Words rest) {
+  constexpr size_t kWords = 3;   // source: the line above
+  constexpr int kMostBits = 64;  // source: an address of x86-64
+  NoneOfRight none;
+  if (rest.size() != kWords || rest[0] != "none" || !rest[1].starts_with('i') ||
+      !absl::SimpleAtoi(rest[1].substr(1), &none.bits) || none.bits < 1 ||
+      none.bits > kMostBits) {
+    return UnknownLine("right");
+  }
+  ASSIGN_OR_RETURN(none.value, Number(rest[2]));
+  // What is above the number has to be that of its sign.
+  uint64_t most = UINT64_MAX >> static_cast<unsigned>(kMostBits - none.bits);
+  bool is_negative = rest[2].starts_with('-');
+  bool fits = is_negative ? none.value >= ~(most >> 1U) : none.value <= most;
+  if (!fits) {
+    return InvalidArgumentErrorBuilder() << rest[2] << " is no " << rest[1];
+  }
+  none.value &= most;
+  return none;
+}
+
 absl::Status ParseRight(const std::string &name, Words rest, Spec &spec) {
-  bool must = rest.size() == 1 && rest[0] == "must";
-  if (!rest.empty() && !must) return UnknownLine("right");
+  bool must = !rest.empty() && rest[0] == "must";
+  if (must) rest = rest.subspan(1);
+  NoneOfRight none;
+  if (!rest.empty()) {
+    ASSIGN_OR_RETURN(none, ParseNone(rest));
+  }
   if (must) spec.must_use.insert(name);
-  if (spec.rights.insert(name).second) return absl::OkStatus();
+  if (spec.rights.emplace(name, none).second) return absl::OkStatus();
   return InvalidArgumentErrorBuilder() << "two lines `right " << name << "`";
 }
 
@@ -432,8 +458,8 @@ absl::Status ParseMakes(const std::string &name, Words rest, Spec &spec) {
 absl::Status ParseUses(RightLine line, Words rest, Spec &spec) {
   std::string_view kind =
       line.kind == RightLine::Kind::kNeeds ? "needs" : "uses";
-  line.or_null = !rest.empty() && rest.back() == "or_null";
-  if (line.or_null) rest = rest.first(rest.size() - 1);
+  line.or_none = !rest.empty() && rest.back() == "or_none";
+  if (line.or_none) rest = rest.first(rest.size() - 1);
   if (rest.size() < 2) return UnknownLine(kind);
   ASSIGN_OR_RETURN(std::vector<uint64_t> parameters, Numbers(rest.subspan(1)));
   for (uint64_t parameter : parameters) {
@@ -443,12 +469,12 @@ absl::Status ParseUses(RightLine line, Words rest, Spec &spec) {
   return absl::OkStatus();
 }
 
-// `rest` is `F P [or_null] unless PREDICATE`.
+// `rest` is `F P [or_none] unless PREDICATE`.
 absl::Status ParsePasses(const std::string &name, Words rest, Spec &spec) {
-  // source: the words of the line above without `[or_null]`.
+  // source: the words of the line above without `[or_none]`.
   constexpr size_t kFewest = 4;
-  bool or_null = rest.size() == kFewest + 1 && rest[2] == "or_null";
-  if (rest.size() != kFewest + (or_null ? 1 : 0) ||
+  bool or_none = rest.size() == kFewest + 1 && rest[2] == "or_none";
+  if (rest.size() != kFewest + (or_none ? 1 : 0) ||
       rest[rest.size() - 2] != "unless") {
     return UnknownLine("passes");
   }
@@ -456,7 +482,7 @@ absl::Status ParsePasses(const std::string &name, Words rest, Spec &spec) {
   spec.right_lines[rest[0]].push_back({.kind = RightLine::Kind::kPasses,
                                        .right = name,
                                        .parameter = parameter,
-                                       .or_null = or_null,
+                                       .or_none = or_none,
                                        .unless = rest.back()});
   return absl::OkStatus();
 }

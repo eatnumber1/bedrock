@@ -37,6 +37,7 @@ constexpr std::string_view kProgram = R"ll(
 @changed = global [5 x i8] c"free\00", align 1
 @elsewhere = external constant [5 x i8], align 1
 @.str.2 = private unnamed_addr constant [4 x i8] c"odd\00", align 1
+@.str.3 = private unnamed_addr constant [6 x i8] c"close\00", align 1
 declare ptr @make()
 declare i64 @number()
 declare void @begin(ptr)
@@ -49,12 +50,23 @@ declare void @look(ptr %given)
 declare ptr @again(ptr)
 declare ptr @renew(ptr)
 declare void @remake(ptr)
+declare i32 @open_one()
+declare i32 @open_same(i32)
+declare void @close_one(i32)
+declare void @close_any(i32)
+declare void @read_one(i32)
+declare i32 @give_one(i32 %given)
 declare i32 @send(ptr %given)
 declare i32 @send_any(ptr %given)
 declare i32 @send_both(ptr %given, ptr %other)
 declare i32 @swap(ptr %given, ptr %other)
 declare void @fill(ptr %given)
 define zeroext i1 @failed(ptr %given, i32 %result) {
+entry:
+  %is = icmp ne i32 %result, 0
+  ret i1 %is
+}
+define zeroext i1 @was_kept(i32 %given, i32 %result) {
 entry:
   %is = icmp ne i32 %result, 0
   ret i1 %is
@@ -82,6 +94,13 @@ declare zeroext i1 @bedrock_has_right(ptr, ptr)
 define zeroext i1 @has_p(ptr %p) {
 entry:
   %has = call zeroext i1 @bedrock_has_right(ptr @.str, ptr %p)
+  ret i1 %has
+}
+define zeroext i1 @has_d(i32 %d) {
+entry:
+  %wide = zext i32 %d to i64
+  %place = inttoptr i64 %wide to ptr
+  %has = call zeroext i1 @bedrock_has_right(ptr @.str.3, ptr %place)
   ret i1 %has
 }
 define zeroext i1 @has_end(ptr %p) {
@@ -174,14 +193,14 @@ constexpr Outside kOutside[] = {
     {.name = "begin", .lines = "makes end begin 0"},
     {.name = "begin_both",
      .lines = "makes end begin_both 0\nmakes end begin_both 1"},
-    {.name = "put", .lines = "uses free put 0 or_null\ntakes_none put end"},
+    {.name = "put", .lines = "uses free put 0 or_none\ntakes_none put end"},
     {.name = "put_number", .lines = "uses free put_number 0"},
     {.name = "put_both", .lines = "uses free put_both 0 1"},
     {.name = "stop", .lines = "uses end stop 0\ntakes_none stop free"},
     {.name = "look", .lines = ""},
     {.name = "send", .lines = "passes free send 0 unless failed"},
     {.name = "send_any",
-     .lines = "passes free send_any 0 or_null unless failed_on_two_ways"},
+     .lines = "passes free send_any 0 or_none unless failed_on_two_ways"},
     {.name = "send_both",
      .lines = "passes free send_both 0 unless both_failed\n"
               "passes free send_both 1 unless both_failed"},
@@ -189,7 +208,13 @@ constexpr Outside kOutside[] = {
      .lines = "passes free swap 0 unless both_failed\nmakes free swap 1"},
     {.name = "fill", .lines = "needs free fill 0"},
     {.name = "remake", .lines = "uses free remake 0\nmakes free remake 0"},
-    {.name = "again", .lines = "uses free again 0 or_null\nmakes free again"}};
+    {.name = "open_one", .lines = "makes close open_one"},
+    {.name = "open_same", .lines = "makes close open_same 0"},
+    {.name = "close_one", .lines = "uses close close_one 0"},
+    {.name = "close_any", .lines = "uses close close_any 0 or_none"},
+    {.name = "read_one", .lines = "needs close read_one 0"},
+    {.name = "give_one", .lines = "passes close give_one 0 unless was_kept"},
+    {.name = "again", .lines = "uses free again 0 or_none\nmakes free again"}};
 
 // Answers `left` questions and no more.
 class FailingSolver : public Solver {
@@ -221,6 +246,9 @@ struct Code {
 absl::StatusOr<Report> ProveWith(Solver &solver, const Code &code) {
   std::string spec = absl::StrCat("true f\nright free ", code.must,
                                   "\nright end ", code.must, "\n");
+  if (absl::StrContains(code.body, "(i32 ")) {
+    absl::StrAppend(&spec, "right close ", code.must, " none i32 -1\n");
+  }
   for (const Outside &outside : kOutside) {
     if (!absl::StrContains(code.body, absl::StrCat("@", outside.name, "("))) {
       continue;
@@ -324,7 +352,7 @@ INSTANTIATE_TEST_SUITE_P(
              "  %p = call i64 @number()\n  %any = icmp ne i64 %p, 0\n"
              "  br i1 %any, label %use, label %end\n"
              "use:\n  call void @put_number(i64 %p)\n  br label %end\nend:\n"},
-        // Only `or_null` lets a null pass.
+        // Only `or_none` lets a null pass.
         Code{"OfANumberThatMayBeNull",
              "  %p = call i64 @number()\n  call void @put_number(i64 %p)\n",
              "put_number uses the right free of its parameter 0"},
@@ -456,6 +484,80 @@ INSTANTIATE_TEST_SUITE_P(
              kMayTake, "takes_none look end\n"}),
     CaseName());
 
+// After a loop the other rights may be had.
+constexpr std::string_view kAfterALoop =
+    "holds f has_d loop\n"
+    "takes_none close_one free\ntakes_none close_one end\n";
+
+// A descriptor is no address: 0 may be one, and -1 is none.
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Descriptors, RightsTest,
+    testing::Values(
+        Code{"Closed",
+             "  %d = call i32 @open_one()\n  %no = icmp eq i32 %d, -1\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  call void @read_one(i32 %d)\n"
+             "  call void @close_one(i32 %d)\n  br label %end\nend:\n"},
+        Code{"ClosedThoughItMayBeNone",
+             "  %d = call i32 @open_one()\n  call void @close_one(i32 %d)\n",
+             "close_one uses the right close of its parameter 0"},
+        Code{"ClosedByWhatTakesNone",
+             "  %d = call i32 @open_one()\n  call void @close_any(i32 %d)\n"},
+        Code{"ZeroIsNotNone", "  call void @close_any(i32 0)\n",
+             "close_any uses the right close of its parameter 0"},
+        Code{"ClosedTwice",
+             "  %d = call i32 @open_one()\n  %no = icmp eq i32 %d, -1\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  call void @close_one(i32 %d)\n"
+             "  call void @close_one(i32 %d)\n  br label %end\nend:\n",
+             "close_one uses the right close of its parameter 0"},
+        // The number may be that of the second, and may be not.
+        Code{"ReadAfterItsCloseAndAnotherOpen",
+             "  %d = call i32 @open_one()\n  %no = icmp eq i32 %d, -1\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  call void @close_one(i32 %d)\n"
+             "  %e = call i32 @open_one()\n"
+             "  call void @read_one(i32 %d)\n  br label %end\nend:\n",
+             "read_one uses the right close of its parameter 0"},
+        Code{"NoneIsGivenNone",
+             "  call void @open_same(i32 -1)\n"
+             "  call void @close_one(i32 -1)\n",
+             "close_one uses the right close of its parameter 0"},
+        Code{"ClosedAfterALoop",
+             "  %d = call i32 @open_one()\n  %no = icmp eq i32 %d, -1\n"
+             "  br i1 %no, label %end, label %loop\n"
+             "loop:\n  br i1 %b, label %loop, label %after\n"
+             "after:\n  call void @close_one(i32 %d)\n"
+             "  br label %end\nend:\n",
+             "", kAfterALoop},
+        // What `holds` says has a right is not -1, and may be 0.
+        Code{"IsNotNoneAfterALoop",
+             "  %d = call i32 @open_one()\n  %no = icmp eq i32 %d, -1\n"
+             "  br i1 %no, label %end, label %loop\n"
+             "loop:\n  br i1 %b, label %loop, label %after\n"
+             "after:\n  %is = icmp eq i32 %d, -1\n"
+             "  br i1 %is, label %none, label %end\n"
+             "none:\n  call void @close_one(i32 1)\n  br label %end\nend:\n",
+             "", kAfterALoop},
+        Code{"MayBeZeroAfterALoop",
+             "  %d = call i32 @open_one()\n  %no = icmp eq i32 %d, -1\n"
+             "  br i1 %no, label %end, label %loop\n"
+             "loop:\n  br i1 %b, label %loop, label %after\n"
+             "after:\n  %is = icmp eq i32 %d, 0\n"
+             "  br i1 %is, label %zero, label %end\n"
+             "zero:\n  call void @close_one(i32 1)\n  br label %end\nend:\n",
+             "close_one uses the right close of its parameter 0", kAfterALoop},
+        Code{"GivenAndClosedIfThatFails",
+             "  %d = call i32 @open_one()\n  %no = icmp eq i32 %d, -1\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  %e = call i32 @give_one(i32 %d)\n"
+             "  %bad = icmp ne i32 %e, 0\n"
+             "  br i1 %bad, label %failed, label %end\n"
+             "failed:\n  call void @close_one(i32 %d)\n"
+             "  br label %end\nend:\n"}),
+    CaseName());
+
 // Sends it, and puts it if that fails.
 constexpr std::string_view kSent =
     "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
@@ -566,6 +668,15 @@ INSTANTIATE_TEST_SUITE_P(
         Code{"MadeAndPut",
              "  %p = call ptr @make()\n  call void @put(ptr %p)\n"},
         Code{"MadeAndLost", "  %p = call ptr @make()\n", kLost},
+        Code{"OpenedAndLost",
+             "  %d = call i32 @open_one()\n  %is = icmp eq i32 %d, 0\n"
+             "  br i1 %is, label %end, label %use\n"
+             "use:\n  call void @close_any(i32 %d)\n  br label %end\nend:\n",
+             "the right close of open_one at f/entry"},
+        Code{"NoneOpened",
+             "  %d = call i32 @open_one()\n  %no = icmp eq i32 %d, -1\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  call void @close_one(i32 %d)\n  br label %end\nend:\n"},
         Code{"NoneMade",
              "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
              "  br i1 %no, label %end, label %use\n"
@@ -794,11 +905,25 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"right free", "two lines `right free`"},
         Wrong{"right other may", "an unknown line"},
         Wrong{"right other must 1", "an unknown line"},
+        Wrong{"right other none", "an unknown line"},
+        Wrong{"right other none -1", "an unknown line"},
+        Wrong{"right other none i32", "an unknown line"},
+        Wrong{"right other none i32 1 must", "an unknown line"},
+        Wrong{"right other some i32 1", "an unknown line"},
+        Wrong{"right other none u32 1", "an unknown line"},
+        Wrong{"right other none i 1", "an unknown line"},
+        Wrong{"right other none i0 0", "an unknown line"},
+        Wrong{"right other none i65 0", "an unknown line"},
+        Wrong{"right other none i32 x", "no number: x"},
+        Wrong{"right other none i32 4294967296", "4294967296 is no i32"},
+        Wrong{"right other none i32 -2147483649", "-2147483649 is no i32"},
+        Wrong{"right other must none i32 -1\nuses other look 0",
+              "parameter 0 of look is no i32"},
         Wrong{"uses other look 0", "no line `right other`"},
         Wrong{"takes_none look other", "no line `right other`"},
         Wrong{"takes_none look", "an unknown line"},
         Wrong{"uses free look", "an unknown line"},
-        Wrong{"uses free look or_null", "an unknown line"},
+        Wrong{"uses free look or_none", "an unknown line"},
         Wrong{"uses free look x", "no number: x"},
         Wrong{"makes free look 0 1", "an unknown line"},
         Wrong{"makes free look x", "no number: x"},
@@ -811,11 +936,11 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"passes free look 0 or_not unless has_p", "an unknown line"},
         Wrong{"passes free look 0 if has_p", "an unknown line"},
         Wrong{"passes free look x unless has_p", "no number: x"},
-        Wrong{"passes free look 0 or_null unless nothing",
+        Wrong{"passes free look 0 or_none unless nothing",
               "no predicate nothing"},
-        Wrong{"passes free look 0 or_null unless is_odd",
+        Wrong{"passes free look 0 or_none unless is_odd",
               "is_odd takes other than what look is given and returns"},
-        Wrong{"passes free look 0 or_null unless part_is_had",
+        Wrong{"passes free look 0 or_none unless part_is_had",
               "a right without a name"},
         Wrong{"passes free look 0 unless has_p\nmakes free look 0",
               "two lines say of the right free what look does"},
@@ -830,7 +955,7 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"takes_none has_p free", "has_p is not trusted"},
         Wrong{"uses free look 1", "look has no parameter 1"},
         Wrong{"makes free look", "what look returns is no address"},
-        Wrong{"uses free look 0\nuses free look 0 or_null",
+        Wrong{"uses free look 0\nuses free look 0 or_none",
               "two lines say of the right free what look does"},
         Wrong{"uses free look 0\ntakes_none look free",
               "look takes the right free, and a line says that it takes none"},

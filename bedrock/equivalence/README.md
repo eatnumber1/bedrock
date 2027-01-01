@@ -115,7 +115,8 @@ holds largest so_far for.cond
   the block is called. One that `needs` it leaves it, so a use after the free is
   a failure. One that `passes` it takes it unless it fails.
   A right is of an address or of any other number of at most 64 bits, and a null
-  has none. `bedrock_has_right("R", place)` in a predicate says that `place` has
+  has none, or what the line names: `right close must none i32 -1`, where 0 may
+  have one. `bedrock_has_right("R", place)` in a predicate says that `place` has
   it ([object.h](object.h)), which `holds` has to say for what is used after a
   loop. A claim begins with none but what its `requires` lines say, which
   whoever calls it owes.
@@ -303,11 +304,11 @@ Other names in a comparison are looked up in the old program first.
 | `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it. A call that is proven to be on no way is none |
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
 | `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
-| `right R [must]` | Only for a `property_test`: there is a kind of right `R` that exists once. With `must`, none may be left when a claim returns |
-| `makes R F [P]` | Only of a `trusted F`: what it returns has a new `R`, or its parameter `P` has one, if that is not null |
-| `uses R F P ... [or_null]` | Only of a `trusted F`: its parameters `P` have an `R` at each call, which is checked, and not after it. It takes no other. With `or_null` they may be null |
-| `needs R F P ... [or_null]` | Only of a `trusted F`: the same, but they have it after the call too |
-| `passes R F P [or_null] unless PREDICATE` | Only of a `trusted F`: as `uses`, but its parameter `P` has the `R` again where the predicate holds. That takes what `F` is given, and then what it returns |
+| `right R [must] [none iBITS VALUE]` | Only for a `property_test`: there is a kind of right `R` that exists once. With `must`, none may be left when a claim returns. `VALUE` has none, as -1 is no descriptor, and what has one is as wide as that. Without it, null has none |
+| `makes R F [P]` | Only of a `trusted F`: what it returns has a new `R`, or its parameter `P` has one, unless that is what has none |
+| `uses R F P ... [or_none]` | Only of a `trusted F`: its parameters `P` have an `R` at each call, which is checked, and not after it. It takes no other. With `or_none` they may be what has none |
+| `needs R F P ... [or_none]` | Only of a `trusted F`: the same, but they have it after the call too |
+| `passes R F P [or_none] unless PREDICATE` | Only of a `trusted F`: as `uses`, but its parameter `P` has the `R` again where the predicate holds. That takes what `F` is given, and then what it returns |
 | `takes_none F R` | Only of a `trusted F`: it leaves each `R` as it is |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
 
