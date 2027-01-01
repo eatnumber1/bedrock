@@ -6,6 +6,7 @@
 // these tests come from, proves the transactions so (tools/sqlite_proof).
 #include "bedrock/sqlite.h"
 
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -38,6 +39,8 @@
 #include "bedrock/fd.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
@@ -540,6 +543,146 @@ TEST(ConnectionTest, OneThatOnlyReadsLeavesTheLogToTheWriter) {
   ASSERT_THAT(before, Not(IsEmpty()));
   ASSERT_THAT(reader.Close(), IsOk());
   EXPECT_THAT(ReadFileToString(log), IsOkAndHolds(before));
+}
+
+// What another program sees that reads, writes and checkpoints the database at
+// `path`: the rows of its table t, and SQLite's results of the other two. The
+// checkpoint is a passive one, which asks for no other lock than its own.
+absl::StatusOr<std::string> UseAsAnotherProgram(const std::string &path) {
+  ASSIGN_OR_RETURN(Connection conn, ConnectionFactory{.path = path}.Open());
+  ASSIGN_OR_RETURN(int64_t rows, CountRows(conn));
+  int write = sqlite3_exec(conn.Get(), "INSERT INTO t VALUES (9)",
+                           /*callback=*/nullptr, /*arg=*/nullptr,
+                           /*errmsg=*/nullptr);
+  int checkpoint = sqlite3_wal_checkpoint_v2(
+      conn.Get(), /*zDb=*/nullptr, SQLITE_CHECKPOINT_PASSIVE,
+      /*pnLog=*/nullptr, /*pnCkpt=*/nullptr);
+  return absl::StrCat("rows ", rows, ", write ", write, ", checkpoint ",
+                      checkpoint);
+}
+
+// The locks are a process's own, so the other program is a real one. It is
+// forked before this one opens the database: SQLite's table of the open files
+// would go with the fork.
+TEST(ConnectionTest, TheOnlyWriterShutsOutTheWritesOfAnotherProgram) {
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("only_writer.sqlite");
+  std::string seen = tmp.Child("seen");
+  ASSERT_OK_AND_ASSIGN(auto ends,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  auto &[from, to] = ends;
+  ASSERT_OK_AND_ASSIGN(pid_t other, syscalls::fork());
+  if (other == 0) {
+    to = FileDescriptor();
+    char byte = 0;
+    bool told = BackingRead(from, &byte, 1).ok();
+    absl::StatusOr<std::string> use = UseAsAnotherProgram(path);
+    std::string text = use.ok() ? *use : use.status().ToString();
+    bool wrote = WriteStringToFile(seen, text).ok();
+    syscalls::_exit(told && wrote ? 0 : 1);
+  }
+  absl::StatusOr<Connection> writer =
+      ConnectionFactory{.path = path, .only_writer = true}.Open();
+  if (writer.ok()) {
+    EXPECT_THAT(writer->Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+    EXPECT_THAT(writer->Exec("INSERT INTO t VALUES (1)"), IsOk());
+  }
+  to = FileDescriptor();
+  int status = 0;
+  ASSERT_THAT(syscalls::waitpid(other, &status, 0), IsOkAndHolds(other));
+  ASSERT_THAT(writer, IsOk());
+  EXPECT_EQ(status, 0);
+  EXPECT_THAT(ReadFileToString(seen),
+              IsOkAndHolds(absl::StrCat("rows 1, write ", SQLITE_BUSY,
+                                        ", checkpoint ", SQLITE_BUSY)));
+  EXPECT_THAT(writer->Exec("INSERT INTO t VALUES (2)"), IsOk());
+  EXPECT_THAT(writer->Checkpoint(), IsOk());
+}
+
+// The file of `conn`'s database, as SQLite uses it.
+sqlite3_file *absl_nullable FileOf(Connection &conn) {
+  sqlite3_file *file = nullptr;
+  EXPECT_EQ(sqlite3_file_control(conn.Get(), "main", SQLITE_FCNTL_FILE_POINTER,
+                                 static_cast<void *>(&file)),
+            SQLITE_OK);
+  return file;
+}
+
+// Recovery asks for the checkpoint's lock and for its own in one call: the
+// writer has the first, and takes the second, which readers ask for.
+TEST(ConnectionTest, TheOnlyWriterRecoversTheIndexOfItsLog) {
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("only_writer_recovers.sqlite");
+  ASSERT_OK_AND_ASSIGN(
+      Connection writer,
+      ConnectionFactory({.path = path, .only_writer = true}).Open());
+  ASSERT_THAT(writer.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+  sqlite3_file *file = FileOf(writer);
+  void volatile *index = nullptr;
+  ASSERT_EQ(file->pMethods->xShmMap(file, 0, 32768, 0, &index), SQLITE_OK);
+  // The first of the two copies of its header.
+  *static_cast<volatile uint32_t *>(index) = 0;
+  EXPECT_THAT(writer.Exec("INSERT INTO t VALUES (1)"), IsOk());
+  EXPECT_THAT(CountRows(writer), IsOkAndHolds(1));
+
+  ASSERT_OK_AND_ASSIGN(
+      Connection reader,
+      ConnectionFactory({.path = path, .only_reads = true}).Open());
+  ASSERT_THAT(CountRows(reader), IsOkAndHolds(1));
+  sqlite3_file *read = FileOf(reader);
+  constexpr int kRecover = 2;  // WAL_RECOVER_LOCK (wal.c).
+  ASSERT_EQ(file->pMethods->xShmLock(file, kRecover - 1, 2,
+                                     SQLITE_SHM_LOCK | SQLITE_SHM_EXCLUSIVE),
+            SQLITE_OK);
+  EXPECT_EQ(read->pMethods->xShmLock(read, kRecover, 1,
+                                     SQLITE_SHM_LOCK | SQLITE_SHM_SHARED),
+            SQLITE_BUSY);
+  ASSERT_EQ(file->pMethods->xShmLock(file, kRecover - 1, 2,
+                                     SQLITE_SHM_UNLOCK | SQLITE_SHM_EXCLUSIVE),
+            SQLITE_OK);
+}
+
+// SQLite gives back no lock of a connection that it closes while another of
+// the process has the file open.
+TEST(ConnectionTest, TheOnlyWriterGivesItsLocksBackAtTheClose) {
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  ConnectionFactory writes = {.path = tmp.Child("only_writer_closes.sqlite"),
+                              .only_writer = true};
+  ASSERT_OK_AND_ASSIGN(Connection writer, writes.Open());
+  ASSERT_THAT(writer.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      Connection reader,
+      ConnectionFactory({.path = writes.path, .only_reads = true}).Open());
+  ASSERT_THAT(CountRows(reader), IsOkAndHolds(0));
+  EXPECT_THAT(writes.Open(), StatusIs(absl::StatusCode::kUnavailable,
+                                      HasSubstr("database is locked")));
+  ASSERT_THAT(writer.Close(), IsOk());
+  ASSERT_OK_AND_ASSIGN(Connection next, writes.Open());
+  EXPECT_THAT(next.Exec("INSERT INTO t VALUES (1)"), IsOk());
+  EXPECT_THAT(CountRows(reader), IsOkAndHolds(1));
+}
+
+// The only user has no -shm file, which the locks are in.
+TEST(ConnectionTest, TheOnlyUserIsNotTheOnlyWriter) {
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("only_user_and_writer.sqlite");
+  EXPECT_THAT(
+      ConnectionFactory({.path = path, .only_user = true, .only_writer = true})
+          .Open(),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("only_user")));
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, path),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A database in memory has no lock to keep.
+TEST(ConnectionTest, TheOnlyWriterOfADatabaseInMemory) {
+  EXPECT_THAT(
+      ConnectionFactory({.path = ":memory:", .only_writer = true}).Open(),
+      IsOk());
 }
 
 TEST(ConnectionTest, CheckpointWithReaderIsUnavailable) {

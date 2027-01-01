@@ -1409,6 +1409,7 @@ cc_test(
         ":sqlite",
         ":status",
         ":syscalls",
+        ":syscalls_process",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/base:core_headers",
