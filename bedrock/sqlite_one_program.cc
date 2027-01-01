@@ -26,11 +26,13 @@
 #include "absl/base/nullability.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/container/fixed_array.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "absl/strings/strip.h"
 #include "absl/synchronization/mutex.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
@@ -39,6 +41,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/sqlite_files_at.h"
 #include "bedrock/sqlite_index_locks.h"
+#include "bedrock/sqlite_log_syncs.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 
@@ -155,7 +158,7 @@ ShmLocks &TheShmLocks() {
   return *locks;
 }
 
-// The index of the log, for all connections.
+// The index of the log and its syncs, for all connections.
 class Index {
  public:
   // `path` is the database's, as SQLite names it.
@@ -170,6 +173,15 @@ class Index {
     return path_;
   }
   SqliteIndexLocks &locks() ABSL_ATTRIBUTE_LIFETIME_BOUND { return locks_; }
+
+  // What `sync`, a sync of the log, says, unless an earlier one failed.
+  int SyncLog(absl::FunctionRef<int()> sync)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!sync_mutex_) {
+    // Else one could open the log and sync it between a failure and its note.
+    // In WAL mode only a checkpoint's sync can meet a commit's here.
+    absl::MutexLock lock(sync_mutex_);
+    return log_syncs_.Sync(sync);
+  }
 
   // A connection begins to use it. SQLite's code.
   int Join() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
@@ -233,6 +245,8 @@ class Index {
 
   std::string path_;
   SqliteIndexLocks locks_;
+  absl::Mutex sync_mutex_;
+  SqliteLogSyncs log_syncs_ ABSL_GUARDED_BY(sync_mutex_);
   absl::Mutex mutex_;
   int users_ ABSL_GUARDED_BY(mutex_) = 0;
   // While there are users.
@@ -242,14 +256,16 @@ class Index {
   std::deque<std::vector<uint64_t>> regions_ ABSL_GUARDED_BY(mutex_);
 };
 
-// What a connection's file of the database has behind SQLite's own part. The
-// file's methods are this, so that each of them finds it.
+// What a connection's file of the database, and of its log, has behind SQLite's
+// own part. The file's methods are this, so that each of them finds it.
 struct File : sqlite3_io_methods {
   File(const sqlite3_io_methods &methods,
        Index &index_of_all ABSL_ATTRIBUTE_LIFETIME_BOUND)
-      : sqlite3_io_methods(methods), index(&index_of_all) {}
+      : sqlite3_io_methods(methods), of_unix(&methods), index(&index_of_all) {}
 
+  const sqlite3_io_methods *absl_nonnull of_unix;
   Index *absl_nonnull index;
+  // The rest is the database's alone.
   SqliteIndexLocks::Held held;
   bool has_joined = false;
 };
@@ -259,6 +275,11 @@ static_assert(std::is_trivially_destructible_v<File>);
 File &Of(sqlite3_file *absl_nonnull file) {
   // Vfs::Open made it, and nothing there is const.
   return *const_cast<File *>(static_cast<const File *>(file->pMethods));
+}
+
+int SyncLog(sqlite3_file *absl_nonnull file, int flags) {
+  File &own = Of(file);
+  return own.index->SyncLog([&] { return own.of_unix->xSync(file, flags); });
 }
 
 int Map(sqlite3_file *absl_nonnull file, int region, int size, int extend,
@@ -336,19 +357,25 @@ class OneProgramDatabase::Vfs {
     std::string_view path = absl::NullSafeStringView(name);
     Vfs &self = *static_cast<Vfs *>(vfs->pAppData);
     int code = self.unix_.xOpen(&self.unix_, name, file, flags, out_flags);
-    // Another database that is attached has an index of its own.
+    // Another database that is attached has an index and a log of its own.
     bool is_ours =
         (flags & SQLITE_OPEN_MAIN_DB) != 0 && path == self.index_.path();
-    if (code != SQLITE_OK || !is_ours) return code;
+    bool is_log = (flags & SQLITE_OPEN_WAL) != 0 &&
+                  absl::StripSuffix(path, "-wal") == self.index_.path();
+    if (code != SQLITE_OK || !(is_ours || is_log)) return code;
     std::span<std::byte> whole =
         SpanOf(reinterpret_cast<std::byte *>(file),
                static_cast<size_t>(self.vfs_.szOsFile));
     File *own = new (whole.subspan(self.OwnPart()).data())
         File(*file->pMethods, self.index_);
-    own->xShmMap = Map;
-    own->xShmLock = Lock;
-    own->xShmBarrier = Barrier;
-    own->xShmUnmap = Unmap;
+    if (is_log) {
+      own->xSync = SyncLog;
+    } else {
+      own->xShmMap = Map;
+      own->xShmLock = Lock;
+      own->xShmBarrier = Barrier;
+      own->xShmUnmap = Unmap;
+    }
     file->pMethods = own;
     return SQLITE_OK;
   }

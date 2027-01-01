@@ -33,6 +33,11 @@ class OneProgramDatabase {
   // Its connections are closed by then.
   ~OneProgramDatabase();
 
+  // After a sync of the log that failed, each later one fails with the same
+  // code, for every connection, also one made later, as long as this lives: no
+  // commit is said to be durable, and no checkpoint copies what the disk may
+  // lack (sqlite_log_syncs.h). Still open: a program that starts again without
+  // a reboot is not told.
   absl::StatusOr<Connection> Connect();
 
  private:
