@@ -76,7 +76,7 @@ bedrock/equivalence/check.cc|FunctionCheck::Arrive|readability-function-cognitiv
 bedrock/equivalence/check.cc|FunctionCheck::Begin|readability-function-cognitive-complexity|20
 bedrock/equivalence/check.cc|FunctionCheck::CallBoth|readability-function-cognitive-complexity|43
 bedrock/equivalence/check.cc|FunctionCheck::FindFieldFacts|readability-function-cognitive-complexity|25
-bedrock/equivalence/check.cc|FunctionCheck::From|readability-function-cognitive-complexity|62
+bedrock/equivalence/check.cc|FunctionCheck::From|readability-function-cognitive-complexity|58
 bedrock/equivalence/check.cc|FunctionCheck::HoldsInEachCase|readability-function-cognitive-complexity|21
 bedrock/equivalence/check.cc|FunctionCheck::Meet|readability-function-cognitive-complexity|17
 bedrock/equivalence/check.cc|FunctionCheck::PassFields|readability-function-cognitive-complexity|20

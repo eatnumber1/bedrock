@@ -2636,7 +2636,9 @@ absl::StatusOr<TermRef> Runner::Loaded(Machine &machine, Path &path,
   if (instruction.is_volatile) {
     Watch(machine, absl::StrCat("load", value->width), {address});
     // Whatever there is may have changed it.
-    value = terms_.Apply(value->width, "volatile", {Known(machine.uses)});
+    // Whoever did knows no address that was not in the memory.
+    value = terms_.ApplyInside(value->width, "volatile", {Known(machine.uses)},
+                               machine.memory);
   }
   if (instruction.range.has_value()) {
     RETURN_IF_ERROR(IsInItsRange(machine, path, value, *instruction.range));

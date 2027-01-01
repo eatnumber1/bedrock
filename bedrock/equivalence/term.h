@@ -184,6 +184,12 @@ class Terms {
   // That `term`, a memory or a number that a call left, has no address of
   // another variable than these: the others were not there.
   void KnowsOnly(TermRef term, const absl::btree_set<TermRef> &variables);
+  // What `name` makes of numbers and of what is in `memory`: where a property
+  // is proven it has no address of a variable that is not there. Where others
+  // are, it is another term, as what is known of a term holds wherever it is.
+  TermRef ApplyInside(int width, std::string_view name,
+                      std::vector<TermRef> arguments,
+                      TermRef memory) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // The variables whose addresses may be in `terms`: in a number, or in what is
   // written to a memory. Nothing if it may be any.
   std::optional<absl::btree_set<TermRef>> VariablesIn(
@@ -292,6 +298,9 @@ class Terms {
                  Parts parts) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   static void Split(TermRef term, uint64_t factor, uint64_t &constant,
                     Parts &parts);
+
+  // Whether `value` has no address of a variable, where a property is proven.
+  bool KnowsNone(TermRef value) const;
 
   std::deque<Term> terms_;
   absl::flat_hash_set<TermRef, Hash, Same> known_;
