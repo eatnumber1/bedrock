@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Writes to OUT whether the two programs do the same (check.h), or whether one
-// has its properties (property.h):
+// has its properties (property.h), and fails only if it cannot tell:
 //   equivalence_main Z3 BEFORE.ll NOW.ll SPEC OUT
 //   equivalence_main Z3 PROGRAM.ll SPEC OUT
-// With `--cut` first, PROGRAM.ll and SPEC are a cut (cut.h).
-// With `--over_promises` next, promises_main wrote SPEC.
-// With `--only=NAME` before Z3, of the function NAME (its old name) alone, and
-// until something of it is not proven.
-// It fails only if it cannot tell: that they differ is an answer.
+// With `--cut`, PROGRAM.ll and SPEC are a cut (cut.h), and with
+// `--over_promises` next, promises_main wrote SPEC. `--only=NAME` is of the
+// function NAME (its old name) alone, until something of it is not proven, and
+// `--until=FAILURE` after it until a case fails by FAILURE, a part of its text.
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -57,28 +57,34 @@ absl::StatusOr<bedrock::Report> ReportOn(std::span<const std::string> programs,
   return bedrock::Compare(before, now, spec, solver, options);
 }
 
-// Whether `flag` is the first of `arguments`, which then begin after it.
-bool TakeFlag(std::span<const std::string> &arguments, std::string_view flag) {
-  if (arguments.empty() || arguments[0] != flag) return false;
+// What `option` is given, if `arguments` begin with it. Takes it away then.
+std::optional<std::string> Take(std::string_view option,
+                                std::span<const std::string> &arguments) {
+  if (arguments.empty()) return std::nullopt;
+  std::string_view value = arguments[0];
+  if (!absl::ConsumePrefix(&value, option)) return std::nullopt;
   arguments = arguments.subspan(1);
-  return true;
+  return std::string(value);
+}
+
+// The same of the options that say how much to look at.
+void TakeUntil(std::span<const std::string> &arguments,
+               bedrock::CompareOptions &options) {
+  options.only = Take("--only=", arguments);
+  if (!options.only.has_value()) return;
+  options.all_failures = false;
+  options.until = Take("--until=", arguments).value_or("");
 }
 
 absl::Status Run(std::span<const std::string> arguments) {
   // source: the lines above that say how to call it.
   constexpr size_t kCount = 5;
   bedrock::CompareOptions options = {.threads = kThreads};
-  options.of_a_cut = TakeFlag(arguments, "--cut");
-  auto writer = TakeFlag(arguments, "--over_promises")
+  options.of_a_cut = Take("--cut", arguments).has_value();
+  auto writer = Take("--over_promises", arguments).has_value()
                     ? bedrock::SpecWriter::kPromises
                     : bedrock::SpecWriter::kAuthor;
-  std::string_view first;
-  if (!arguments.empty()) first = arguments[0];
-  if (absl::ConsumePrefix(&first, "--only=")) {
-    options.only = std::string(first);
-    options.all_failures = false;
-    arguments = arguments.subspan(1);
-  }
+  TakeUntil(arguments, options);
   if (arguments.size() != kCount && arguments.size() + 1 != kCount) {
     return bedrock::InvalidArgumentErrorBuilder()
            << "Z3 BEFORE.ll NOW.ll SPEC OUT, or Z3 PROGRAM.ll SPEC OUT, both "
