@@ -169,6 +169,8 @@ struct Function {
   std::vector<Value> parameters = {};
   std::vector<Block> blocks = {};  // none of one that is only declared
   absl::flat_hash_map<std::string, size_t> block_index = {};
+  // Whether no other object can name it.
+  bool is_internal = false;
 };
 
 // A constant or a variable of the whole program.
@@ -179,6 +181,8 @@ struct Global {
   bool is_defined = false;
   // Whether nothing depends on where it is.
   bool is_unnamed = false;
+  // Whether no other object can name it.
+  bool is_internal = false;
   std::vector<uint8_t> bytes = {};
   // What nothing is said of, which is 0 above: where it begins, and its size.
   std::vector<std::pair<uint64_t, uint64_t>> undefined = {};

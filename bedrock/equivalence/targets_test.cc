@@ -281,6 +281,66 @@ INSTANTIATE_TEST_SUITE_P(
   %p = load ptr, ptr %variable)",
             .targets = "f: a by signature outside"}));
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Calls, TargetsTest,
+    testing::Values(
+        // What the callers give, if each calls it by its name.
+        Program{.body = "  call void @g(ptr @b)",
+                .targets = "g: b",
+                .more = R"(define void @g(ptr %p) {
+entry:
+  call void %p(ptr null)
+  ret void
+})",
+                .call = ""},
+        // Not if its address is taken, if nobody is known to call it, or if
+        // someone outside may.
+        Program{.body = "  call void @g(ptr @b)",
+                .targets = "g: a b g by signature outside",
+                .more = R"(@v = global ptr @g
+define void @g(ptr %p) {
+entry:
+  call void %p(ptr null)
+  ret void
+})",
+                .call = ""},
+        Program{.body = "  ",
+                .targets = "g: a by signature outside",
+                .more = R"(define void @g(ptr %p) {
+entry:
+  call void %p(ptr null)
+  ret void
+})",
+                .call = ""},
+        Program{.body = "  call void @g(ptr @b)",
+                .targets = "g: a b by signature outside",
+                .more = R"(define void @g(ptr %p) {
+entry:
+  call void %p(ptr null)
+  ret void
+})",
+                .is_whole = false,
+                .call = ""},
+        // What it gives back.
+        Program{.body = "  %p = call ptr @choose(ptr @b)",
+                .targets = "f: b",
+                .more = R"(define ptr @choose(ptr %x) {
+entry:
+  ret ptr %x
+})"},
+        // Not through a pointer, or by someone outside.
+        Program{.body = R"(  %q = select i1 %i, ptr @choose, ptr @choose
+  %p = call ptr %q())",
+                .targets = "f: choose; f: a b choose by signature outside",
+                .more = R"(define ptr @choose() {
+entry:
+  ret ptr @b
+})"},
+        Program{.body = "  %p = call ptr @signal(ptr null)",
+                .targets = "f: a by signature outside",
+                .more = "declare ptr @signal(ptr)"}));
+
 struct Granted {
   std::string_view body;
   std::string_view assumed;
@@ -309,6 +369,99 @@ INSTANTIATE_TEST_SUITE_P(
         Granted{.body = R"(  store ptr @b, ptr %slot
   store ptr null, ptr %o)",
                 .assumed = ""},
+        // What a function with any number of them gets besides its parameters
+        // is in memory.
+        Granted{.body = "  call void (ptr, ...) @any(ptr @b, ptr null)",
+                .assumed = "",
+                .more = R"(define void @any(ptr %x, ...) {
+entry:
+  ret void
+})"},
+        Granted{.body = "  call void (ptr, ...) @any(ptr null, ptr @b)",
+                .assumed = "address f",
+                .more = R"(define void @any(ptr %x, ...) {
+entry:
+  ret void
+})"},
+        // Someone outside may call @g by its name too, and give it another one.
+        // That matters if it is called, or stored where nothing names it.
+        Granted{.body = "  call void @g(ptr @b)",
+                .assumed = "callers g",
+                .more = R"(define void @g(ptr %p) {
+entry:
+  call void %p(ptr null)
+  ret void
+})"},
+        Granted{.body = "  call void @g(ptr null)",
+                .assumed = "callers g",
+                .more = R"(define void @g(ptr %p) {
+entry:
+  store ptr %p, ptr %p
+  ret void
+})"},
+        Granted{.body = "  call void @g(ptr @b)",
+                .assumed = "",
+                .more = R"(define void @g(ptr %p) {
+entry:
+  %c = icmp eq ptr %p, null
+  ret void
+})"},
+        // Not if what it is given is not known anyway.
+        Granted{.body = "  %q = call ptr @signal()\n  call void @g(ptr %q)",
+                .assumed = "",
+                .more = R"(declare ptr @signal()
+define void @g(ptr %p) {
+entry:
+  call void %p(ptr null, i32 0)
+  ret void
+})"},
+        // Nobody can name this one, but by another name or in assembly.
+        Granted{.body = "  call void @g(ptr @b)",
+                .assumed = "",
+                .more = R"(define internal void @g(ptr %p) {
+entry:
+  call void %p(ptr null)
+  ret void
+})"},
+        Granted{.body = "  call void @g(ptr @b)",
+                .assumed = "callers g",
+                .more = R"(@other = alias void (ptr), ptr @g
+define internal void @g(ptr %p) {
+entry:
+  call void %p(ptr null)
+  ret void
+})"},
+        Granted{.body = "  call void @g(ptr @b)",
+                .assumed = "callers g",
+                .more = R"(define internal void @g(ptr %p) {
+entry:
+  call void asm sideeffect "call g\0A", ""()
+  call void %p(ptr null)
+  ret void
+})"},
+        // The same for a variable.
+        Granted{.body = "  %p = load ptr, ptr @v",
+                .assumed = "variable v",
+                .more = "@v = global ptr @b",
+                .call = "call void %p(ptr null, i32 0)"},
+        Granted{.body = "  %p = load ptr, ptr @v",
+                .assumed = "",
+                .more = "@v = private global ptr @b",
+                .call = "call void %p(ptr null, i32 0)"},
+        Granted{.body = "  %p = load ptr, ptr @v",
+                .assumed = "",
+                .more = "@v = constant ptr @b",
+                .call = "call void %p(ptr null, i32 0)"},
+        Granted{.body = R"(  call void asm sideeffect "incq v", ""()
+  %p = load ptr, ptr @v)",
+                .assumed = "variable v",
+                .more = "@v = internal global ptr @b",
+                .call = "call void %p(ptr null, i32 0)"},
+        Granted{.body = "  %p = load ptr, ptr @v",
+                .assumed = "variable v",
+                .more = R"(@v = internal global ptr @b
+@other = alias ptr, ptr @v)",
+                .call = "call void %p(ptr null, i32 0)"},
         // A copy goes there. What has no address of a function may.
         Granted{
             .body = "  call void @llvm.memcpy.p0.p0.i64(ptr %o, ptr %struct, "
