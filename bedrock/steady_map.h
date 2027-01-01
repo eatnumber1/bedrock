@@ -61,9 +61,10 @@ class SteadyMap {
     for (const auto &[key, value] : old_) visit(key, value);
   }
 
-  // The value of `key`, a Value() if it had none. It and Renew have loops in
-  // Abseil that a user's proof of bounded work (tools/bounded) has to accept by
-  // the function's name, so neither is ever part of its caller.
+  // The value of `key`, a Value() if it had none. It may move with the next
+  // change. This function and Renew have loops in Abseil that a user's proof of
+  // bounded work (tools/bounded) has to accept by the function's name, so
+  // neither is ever part of its caller.
   ABSL_ATTRIBUTE_NOINLINE Value &operator[](const Key &key)
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
     if (Value *found = Find(key)) return *found;

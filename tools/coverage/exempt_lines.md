@@ -127,3 +127,4 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/curl.cc` | `ASSIGN_OR_RETURN(ProgramRun run,` | a curl that is no program ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/tidy_plugin/unseen_lock_call.cc` | `while (!parents.empty() && parents[0]` | clang gives every expression that a matcher finds a declaration above it; the line refuses if it ever does not |
 | `tools/tidy_plugin/unseen_lock_call.cc` | `if (parents.empty()) return true;` | as the row above |
+| `tools/tidy_plugin/unstable_element.cc` | `switch (LibraryOf(*record)) {` | the switch names every Library, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
