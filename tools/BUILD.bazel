@@ -290,6 +290,7 @@ BUILD_PROGRAMS = [
     "//tools/blocking",
     "//tools/capture",
     "//tools/copy_file",
+    "//tools/style:library_functions",
     "//tools/style:tidy_config_maker",
     "//tools/type_names",
     "//weakens:weakens_tool",
