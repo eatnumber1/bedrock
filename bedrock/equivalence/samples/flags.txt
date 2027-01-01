@@ -1,0 +1,9 @@
+# Of flags.c: who stores each of the bits of `flags`.
+# shrink-only: no
+stores struct.node 0
+stores struct.node 1 see spoil set_mode
+stores struct.node 1:0 see
+keeps struct.node 1:0 set_mode
+stores struct.node 1:1 spoil
+keeps struct.node 1:1 set_mode
+stores struct.node 1:2 set_mode

@@ -249,6 +249,32 @@ these, which nothing has proven yet:
 
 A program of which some part was not read is refused.
 
+A `who_stores_test` proves that a specification has all of them:
+
+```starlark
+who_stores_test(
+    name = "flags_test",
+    program = ":flags_text.ll",
+    spec = "samples/flags.txt",
+    todo = "samples/flags_todo.txt",
+)
+```
+
+It reads the whole program, never a cut. Its specification has only these lines:
+
+| Line | What it says |
+| --- | --- |
+| `stores S M [F ...]` | Only the functions `F` change member `M` of the struct `S`, and each of them does. Without one, nobody does |
+| `stores S M:BIT [F ...]` | The same of one bit of the member, counted from its lowest |
+| `keeps S M:BIT F ...` | `F` changes other bits of the member by a plain store, which has this one as `F` has read it |
+
+`F` is the function that names the member, not a helper that is given its
+address. Who is in no line fails the test, and so does one who should not be.
+If it is not known where in the member a change is, or what it stores in a bit,
+it is one of each bit. What `keeps` a bit loses what another thread stored
+there, unless both have a lock. So each has a line `keeps S M:BIT F` in the
+`todo` file until somebody proves the lock.
+
 ## A caller over a guarantee
 
 A function with a loop is often too much for the proof of each of its callers.
@@ -340,6 +366,7 @@ its C++ name:
 | `field` | the limits of a `field` line, of a member and not a function |
 | `given` | of a claim: that who calls it gives what the types of its parameters say, such as a reference to a whole object |
 | `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
+| `keeps` | of a bit of a member, in a [`who_stores_test`](#who-changes-a-member): that the function has a lock while it puts the bit back as it was |
 | `rests_on` | what the proof of the guarantee of the function takes for granted, which its own `todo` files have, and that it returns |
 
 The `todo` file of a `property_test` has these lines, and the test fails unless

@@ -398,6 +398,28 @@ def property_test(name, program, spec, todo, claim = None, guarantees = []):
     """
     _prove_property(name, program, spec, todo, claim, guarantees)
 
+def who_stores_test(name, program, spec, todo):
+    """Passes if `spec` lists just who changes the members that it names.
+
+    `program` is a program_text: all of it is read, as nothing else tells that
+    nobody else does. `spec` has only `stores` and `keeps` lines. The report is
+    NAME_report.txt, and `todo` is as of a property_test.
+    """
+    run_program(
+        name = name + "_report",
+        testonly = True,
+        srcs = [program, spec],
+        outs = [name + "_report.txt"],
+        arguments = [
+            "$(execpath %s)" % program,
+            "$(execpath %s)" % spec,
+            "$(execpath :%s_report.txt)" % name,
+        ],
+        program = _label("//bedrock/equivalence:who_stores_main"),
+        target_compatible_with = TARGETS,
+    )
+    _judge(name, "property", ["$(rootpath %s)" % todo], [todo])
+
 def property_canary_test(name, program, spec, check, claim = None):
     """Passes if `claim` of `spec` is disproved of a program_text.
 
