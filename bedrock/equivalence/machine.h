@@ -35,6 +35,10 @@ inline constexpr std::string_view kUndefined = "?undefined";
 // The same, if it is only so on some ways, or of a part.
 inline constexpr std::string_view kPerhapsUndefined = "?perhaps undefined";
 
+// What an assumption about a function outside of the program begins with. The
+// symbol of the function is the rest.
+inline constexpr std::string_view kOutside = "a call outside, of ";
+
 // Whether a value depends on what nothing has set.
 enum class Unset : uint8_t { kNo, kPerhaps, kYes };
 Unset FindUnset(Terms &terms, TermRef term);
@@ -301,6 +305,10 @@ class Runner {
   // That the address is one that may be called, if it is of an address.
   absl::Status CallsPointer(const Machine &machine, Path &path,
                             const Event &event);
+  // That a function that is not of the program does what is defined, and leaves
+  // what is set, if no line of the specification is about it.
+  absl::Status GoesOutside(const Machine &machine, Path &path,
+                           const Event &event);
   // That what the outermost function returns was set.
   absl::Status IsResult(const Machine &machine, Path &path,
                         const Term *absl_nullable value);

@@ -1,5 +1,16 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
+alignment RemoveTakesOne
+alignment bedrock::(anonymous namespace)::FirstOf(bedrock::Listed const&)
+alignment bedrock::(anonymous namespace)::LastOf(bedrock::Listed const&)
+alignment bedrock::(anonymous namespace)::Removed(bedrock::Listed const&, bedrock::Object const*, bedrock::Object const&)
+alignment bedrock::(anonymous namespace)::StateOf(bedrock::Listed const&, bedrock::Object const&)
+alignment bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::Add(bedrock::Object&)
+alignment bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::First()
+alignment bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::Remove(bedrock::Object&)
+alignment bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::Take()
+alignment bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::TakeLast()
+alignment bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::empty() const
 memory RemoveTakesOne
 memory bedrock::(anonymous namespace)::Added(bedrock::Listed const&, bedrock::Object&, bedrock::Object const&)
 memory bedrock::(anonymous namespace)::FirstOf(bedrock::Listed const&)
@@ -12,6 +23,24 @@ memory bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::Remove(
 memory bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::Take()
 memory bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::TakeLast()
 memory bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::empty() const
+requires AddPutsOneIn AreThere
+requires AddPutsOneIn IsNew
+requires AddPutsOneIn LastHasBool
+requires AddPutsOneIn ObjectHasBool
+requires AddPutsOneIn XHasBool
+requires RemoveTakesOne AreThere
+requires RemoveTakesOne ObjectHasBool
+requires RemoveTakesOne XHasBool
+requires TakeLastTakesTheLast AreEndsLinked
+requires TakeLastTakesTheLast IsXThere
+requires TakeLastTakesTheLast LastHasBool
+requires TakeLastTakesTheLast ListHasEnds
+requires TakeLastTakesTheLast XHasBool
+requires TakeTakesTheFirst AreEndsLinked
+requires TakeTakesTheFirst FirstHasBool
+requires TakeTakesTheFirst IsXThere
+requires TakeTakesTheFirst ListHasEnds
+requires TakeTakesTheFirst XHasBool
 unset_or_null AddPutsOneIn
 unset_or_null RemoveTakesOne
 unset_or_null TakeLastTakesTheLast

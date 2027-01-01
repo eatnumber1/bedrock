@@ -1,5 +1,17 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
+alignment AddKeepsNext
+alignment AddKeepsPrevious
+alignment AddPutsItBehind
+alignment bedrock::(anonymous namespace)::AreInOrder(bedrock::Object const&, bedrock::Object const&)
+alignment bedrock::(anonymous namespace)::FirstOf(bedrock::Listed const&)
+alignment bedrock::(anonymous namespace)::HasEnds(bedrock::Listed const&)
+alignment bedrock::(anonymous namespace)::IsAfter(bedrock::Object const*, bedrock::Object const&, bedrock::Object const*)
+alignment bedrock::(anonymous namespace)::IsBefore(bedrock::Object const*, bedrock::Object const&, bedrock::Object const*)
+alignment bedrock::(anonymous namespace)::IsBetweenEnds(bedrock::Listed const&, bedrock::Object const&)
+alignment bedrock::(anonymous namespace)::IsLinked(bedrock::Listed const&, bedrock::Object const&)
+alignment bedrock::(anonymous namespace)::LastOf(bedrock::Listed const&)
+alignment bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::Add(bedrock::Object&)
 memory AddKeepsNext
 memory AddKeepsPrevious
 memory AddPutsItBehind
@@ -12,6 +24,57 @@ memory bedrock::(anonymous namespace)::IsBetweenEnds(bedrock::Listed const&, bed
 memory bedrock::(anonymous namespace)::IsLinked(bedrock::Listed const&, bedrock::Object const&)
 memory bedrock::(anonymous namespace)::LastOf(bedrock::Listed const&)
 memory bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::Add(bedrock::Object&)
+requires AddKeepsBetween AreThere
+requires AddKeepsBetween IsNew
+requires AddKeepsBetween ObjectHasBool
+requires AddKeepsBetween XHasBool
+requires AddKeepsBetween XIsBetweenEnds
+requires AddKeepsBetween XIsOther
+requires AddKeepsEnds AreThereOne
+requires AddKeepsEnds FirstHasBool
+requires AddKeepsEnds IsNew
+requires AddKeepsEnds LastHasBool
+requires AddKeepsEnds ListHasEnds
+requires AddKeepsEnds ObjectHasBool
+requires AddKeepsNext AreThere
+requires AddKeepsNext IsNew
+requires AddKeepsNext NextOfXHasBool
+requires AddKeepsNext ObjectHasBool
+requires AddKeepsNext XHasBool
+requires AddKeepsNext XIsBefore
+requires AddKeepsNext XIsOther
+requires AddKeepsOrder AreThere
+requires AddKeepsOrder AreXAndYInOrder
+requires AddKeepsOrder IsNew
+requires AddKeepsOrder ObjectHasBool
+requires AddKeepsOrder XHasBool
+requires AddKeepsOrder XIsOther
+requires AddKeepsOrder YHasBool
+requires AddKeepsOrder YIsBetweenEnds
+requires AddKeepsOrder YIsThere
+requires AddKeepsPrevious AreThere
+requires AddKeepsPrevious IsNew
+requires AddKeepsPrevious ObjectHasBool
+requires AddKeepsPrevious PreviousOfXHasBool
+requires AddKeepsPrevious XHasBool
+requires AddKeepsPrevious XIsAfter
+requires AddKeepsPrevious XIsBetweenEnds
+requires AddKeepsPrevious XIsOther
+requires AddLinksIt AreFirstAndLast
+requires AddLinksIt AreThereOne
+requires AddLinksIt FirstHasBool
+requires AddLinksIt IsNew
+requires AddLinksIt LastHasBool
+requires AddLinksIt ListHasEnds
+requires AddLinksIt ObjectHasBool
+requires AddPutsItBehind AreThere
+requires AddPutsItBehind IsNew
+requires AddPutsItBehind NextOfXIsBetweenEnds
+requires AddPutsItBehind ObjectHasBool
+requires AddPutsItBehind XHasBool
+requires AddPutsItBehind XIsBefore
+requires AddPutsItBehind XIsBetweenEnds
+requires AddPutsItBehind XIsOther
 unset_or_null AddKeepsBetween
 unset_or_null AddKeepsEnds
 unset_or_null AddKeepsNext

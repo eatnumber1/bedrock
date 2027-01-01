@@ -1,5 +1,58 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
+alignment AddKeepsLimitsAndEntry
+alignment AddLeavesTheOthers
+alignment AddPutsItLast
+alignment FinishGivesItsMemoryBack
+alignment RemoveKeepsLimitsAndOthers
+alignment RemoveTakesItBack
+alignment StartOfNoneTakesNone
+alignment bedrock::(anonymous namespace)::AddKeepsTheRest<(bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::AddKeepsTheRest<(bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::AddKeepsTheRest<(bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::AddLeaves<(bedrock::Urgency)0, (bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::AddLeaves<(bedrock::Urgency)0, (bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::AddLeaves<(bedrock::Urgency)1, (bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::AddLeaves<(bedrock::Urgency)1, (bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::AddLeaves<(bedrock::Urgency)2, (bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::AddLeaves<(bedrock::Urgency)2, (bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::AddPutsItLastOf<(bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::AddPutsItLastOf<(bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::AddPutsItLastOf<(bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::FirstOf(bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links> const&)
+alignment bedrock::(anonymous namespace)::Kept::IsSame(bedrock::ComputeLimit const&, bedrock::ComputeLimit const&)
+alignment bedrock::(anonymous namespace)::LastOf(bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links> const&)
+alignment bedrock::(anonymous namespace)::RemoveKeepsTheRest<(bedrock::Urgency)0, (bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::RemoveKeepsTheRest<(bedrock::Urgency)0, (bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::RemoveKeepsTheRest<(bedrock::Urgency)1, (bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::RemoveKeepsTheRest<(bedrock::Urgency)1, (bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::RemoveKeepsTheRest<(bedrock::Urgency)2, (bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::RemoveKeepsTheRest<(bedrock::Urgency)2, (bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::RemoveTakesItFrom<(bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::RemoveTakesItFrom<(bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::RemoveTakesItFrom<(bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry&)
+alignment bedrock::(anonymous namespace)::Run(bedrock::Line const&, unsigned long, unsigned long)
+alignment bedrock::(anonymous namespace)::ShouldStart<(bedrock::Urgency)0>(bedrock::Line const&, bedrock::ComputeLine::Entry const&)
+alignment bedrock::(anonymous namespace)::ShouldStart<(bedrock::Urgency)1>(bedrock::Line const&, bedrock::ComputeLine::Entry const&)
+alignment bedrock::(anonymous namespace)::ShouldStart<(bedrock::Urgency)2>(bedrock::Line const&, bedrock::ComputeLine::Entry const&)
+alignment bedrock::(anonymous namespace)::StartKeepsTheRest<(bedrock::Urgency)0, (bedrock::Urgency)1>(bedrock::Line&)
+alignment bedrock::(anonymous namespace)::StartKeepsTheRest<(bedrock::Urgency)0, (bedrock::Urgency)2>(bedrock::Line&)
+alignment bedrock::(anonymous namespace)::StartKeepsTheRest<(bedrock::Urgency)1, (bedrock::Urgency)0>(bedrock::Line&)
+alignment bedrock::(anonymous namespace)::StartKeepsTheRest<(bedrock::Urgency)1, (bedrock::Urgency)2>(bedrock::Line&)
+alignment bedrock::(anonymous namespace)::StartKeepsTheRest<(bedrock::Urgency)2, (bedrock::Urgency)0>(bedrock::Line&)
+alignment bedrock::(anonymous namespace)::StartKeepsTheRest<(bedrock::Urgency)2, (bedrock::Urgency)1>(bedrock::Line&)
+alignment bedrock::(anonymous namespace)::StartTakesFirstOf<(bedrock::Urgency)0>(bedrock::Line&, bedrock::ComputeLine::Entry const&)
+alignment bedrock::(anonymous namespace)::StartTakesFirstOf<(bedrock::Urgency)1>(bedrock::Line&, bedrock::ComputeLine::Entry const&)
+alignment bedrock::(anonymous namespace)::StartTakesFirstOf<(bedrock::Urgency)2>(bedrock::Line&, bedrock::ComputeLine::Entry const&)
+alignment bedrock::ComputeLine::Finish(unsigned long)
+alignment bedrock::ComputeLine::HasMemoryFor(unsigned long, unsigned long) const
+alignment bedrock::ComputeLine::HasRoomFor(bedrock::ComputeLine::Entry const&) const
+alignment bedrock::ComputeLine::Start()
+alignment bedrock::ComputeLine::WaitingLike(bedrock::ComputeLine::Entry const&)
+alignment bedrock::ComputeLine::running() const
+alignment bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>::Add(bedrock::ComputeLine::Entry&)
+alignment bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>::First()
+alignment bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>::Remove(bedrock::ComputeLine::Entry&)
 memory AddKeepsLimitsAndEntry
 memory AddLeavesTheOthers
 memory AddPutsItLast
@@ -64,6 +117,55 @@ memory std::get<1ul, bedrock::ComputeLimit, 3ul>(std::array<bedrock::ComputeLimi
 memory std::get<1ul, bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul>(std::array<bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul> const&)
 memory std::get<2ul, bedrock::ComputeLimit, 3ul>(std::array<bedrock::ComputeLimit, 3ul> const&)
 memory std::get<2ul, bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul>(std::array<bedrock::IntrusiveList<bedrock::ComputeLine::Entry, &bedrock::ComputeLine::Entry::links>, 3ul> const&)
+requires ANewLineIsEmpty LimitsAreThere
+requires AddKeepsLimitsAndEntry AheadHasFirst
+requires AddKeepsLimitsAndEntry AwaitedHasFirst
+requires AddKeepsLimitsAndEntry BackgroundHasFirst
+requires AddKeepsLimitsAndEntry EntryIsNew
+requires AddKeepsLimitsAndEntry EntryIsThere
+requires AddKeepsLimitsAndEntry IsThere
+requires AddLeavesTheOthers AheadHasFirst
+requires AddLeavesTheOthers AwaitedHasFirst
+requires AddLeavesTheOthers BackgroundHasFirst
+requires AddLeavesTheOthers EntryIsNew
+requires AddLeavesTheOthers EntryIsThere
+requires AddLeavesTheOthers IsThere
+requires AddPutsItLast AheadHasFirst
+requires AddPutsItLast AwaitedHasFirst
+requires AddPutsItLast BackgroundHasFirst
+requires AddPutsItLast EntryIsNew
+requires AddPutsItLast EntryIsThere
+requires AddPutsItLast IsThere
+requires FinishGivesItsMemoryBack IsThere
+requires FinishKeepsLimitsAndLists IsThere
+requires NoLessUrgentPassesAhead AheadHasFirst
+requires NoLessUrgentPassesAhead AwaitedHasFirst
+requires NoLessUrgentPassesAhead BackgroundHasFirst
+requires NoLessUrgentPassesAhead IsThere
+requires NoLessUrgentPassesAwaited AheadHasFirst
+requires NoLessUrgentPassesAwaited AwaitedHasFirst
+requires NoLessUrgentPassesAwaited BackgroundHasFirst
+requires NoLessUrgentPassesAwaited IsThere
+requires RemoveKeepsLimitsAndOthers EntryIsThere
+requires RemoveKeepsLimitsAndOthers IsThere
+requires RemoveTakesItBack EntryIsThere
+requires RemoveTakesItBack IsThere
+requires StartOfAheadKeepsTheRest AheadHasFirst
+requires StartOfAheadKeepsTheRest IsThere
+requires StartOfAwaitedKeepsTheRest AwaitedHasFirst
+requires StartOfAwaitedKeepsTheRest IsThere
+requires StartOfBackgroundKeepsTheRest BackgroundHasFirst
+requires StartOfBackgroundKeepsTheRest IsThere
+requires StartOfNoneTakesNone IsThere
+requires StartTakesAhead AheadHasFirst
+requires StartTakesAhead IsThere
+requires StartTakesAhead XIsThere
+requires StartTakesAwaited AwaitedHasFirst
+requires StartTakesAwaited IsThere
+requires StartTakesAwaited XIsThere
+requires StartTakesBackground BackgroundHasFirst
+requires StartTakesBackground IsThere
+requires StartTakesBackground XIsThere
 unset_or_null ANewLineIsEmpty
 unset_or_null AddKeepsLimitsAndEntry
 unset_or_null AddLeavesTheOthers
