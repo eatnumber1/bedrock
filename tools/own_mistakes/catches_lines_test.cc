@@ -19,8 +19,11 @@ namespace {
 
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::ElementsAre;
+using ::testing::FieldsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::SizeIs;
 
 TEST(ParseCatchesLinesTest, ReadsEachLineAndWhatItGoesOnIn) {
   ASSERT_OK_AND_ASSIGN(
@@ -45,6 +48,32 @@ TEST(ParseCatchesLinesTest, NamesALineOfAnotherForm) {
   EXPECT_THAT(ParseCatchesLines("Catches: A.B a typo\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("'Catches: A.B a typo' is not")));
+}
+
+TEST(ParseKernelFactsTest, ReadsEachLineThatPinsAFunction) {
+  constexpr std::string_view kMessages =
+      "Title\n\nCatches: A.B pins the kernel's `fs/open.c:filp_close`\n"
+      "  (Linux v6.18.5)\n"
+      "Catches: A.C in a/c.cc: `z();` becomes ``; kind: none: it is z\n";
+  EXPECT_THAT(ParseKernelFacts(kMessages),
+              ElementsAre(FieldsAre(
+                  "A.B", "`fs/open.c:filp_close` (Linux v6.18.5)")));
+  EXPECT_THAT(ParseCatchesLines(kMessages), IsOkAndHolds(SizeIs(1)));
+}
+
+// No reason of the author's own stands in for the function.
+TEST(ParseKernelFactsTest, ALineOfAnotherFormIsAnError) {
+  for (std::string_view rest :
+       {"pins the kernel", "pins the kernel's `filp_close` (Linux v6.18)",
+        "pins the kernel's `FILE:FUNCTION` (Linux vVERSION)",
+        "pins the kernel's `fs/open.c:filp_close`",
+        "pins the kernel's `fs/open.c:filp_close` (Linux v6.18), as it must"}) {
+    std::string line = absl::StrCat("Catches: A.B ", rest, "\n");
+    EXPECT_THAT(ParseKernelFacts(line), IsEmpty()) << rest;
+    EXPECT_THAT(ParseCatchesLines(line),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << rest;
+  }
 }
 
 // Else nobody hears that the program should learn the kind.

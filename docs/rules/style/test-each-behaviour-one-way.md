@@ -19,8 +19,10 @@ index_text: A behaviour is tested one way: two tests that cover the same behavio
 A test that lacks an own claim is a duplicate test. An author must not write a
 duplicate test. When a new test lacks an own planted mistake, the commit must
 carry a `Catches` line. When `own_mistakes` lacks the kind of a named mistake,
-the author must add the kind to `own_mistakes`. A `Catches` line must name the
-kind or the reason. Only the cheapest check may make a claim. A single
+the author must add the kind to `own_mistakes`. A `Catches` line of a named
+mistake must name the kind or the reason. A `Catches` line of a kernel fact must name
+the function of the kernel fact. A reviewer must judge each `Catches` line of a
+kernel fact. Only the cheapest check may make a claim. A single
 parameterized test must cover the variants of a test. When an upstream test
 duplicates a dcfs test, the author must delete the dcfs test. When a dcfs test
 subsumes an upstream test, an author must not run the upstream test.
@@ -94,6 +96,20 @@ to `tools/own_mistakes/switched_mistakes.h` of bedrock, with that mistake as its
 test, and name it as KIND. Any other project names bedrock's pull request too.
 If the mistake is too special to be a kind, KIND is `none: ` and the reason. The
 program refuses a line without it.
+
+A test of a kernel fact has no mistake of ours to name. Its line names the
+function of the kernel that the case pins, [cited](kernel-citation-form.md) with
+the version:
+
+```text
+Catches: SUITE.CASE pins the kernel's `FILE:FUNCTION` (Linux vVERSION)
+```
+
+The program lets such a case pass only if it caught none of the planted
+mistakes, and prints each such line. It cannot check what the line says, so the
+reviewer reads the case and the function, and judges whether the one pins what
+the other does. russ asks for a test of each kernel fact that we rest on, so the
+program needs this way for them.
 
 It compares a new test with the proofs of the same code too. If one finds all
 that the test catches, delete the test.
