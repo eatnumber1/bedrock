@@ -237,14 +237,14 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
     if (!MayBeCalled(arguments...)) return true;
     if (IsIn(Changes(arguments...), place)) return true;
     std::byte was = *place;
-    function(arguments...);
+    static_cast<void>(function(arguments...));
     return *place == was;
   }
   static bool SetsWhatItChanges(Arguments... arguments,
                                 const std::byte *absl_nonnull place) {
     if (!MayBeCalled(arguments...)) return true;
     if (!IsIn(Changes(arguments...), place)) return true;
-    function(arguments...);
+    static_cast<void>(function(arguments...));
     return IsSetNumber(*place);
   }
 

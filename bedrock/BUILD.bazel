@@ -194,6 +194,7 @@ cc_library(
     hdrs = ["clock_reading.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":guarantee",
         ":status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
@@ -1756,6 +1757,7 @@ instruction_counts_test(
 guarantees_here(
     proved_apart = {
         "capability_set": ["//bedrock/value_proof:from_kernel"],
+        "clock_reading": ["//bedrock/value_proof:failed"],
         "curl_quote": ["//bedrock/curl_proof:quote"],
     },
     replaced = {
