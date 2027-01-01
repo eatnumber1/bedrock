@@ -486,7 +486,23 @@ class FunctionCheck : public Oracle {
   // failure calls the function.
   absl::StatusOr<bool> UseRights(Machine &machine, const Path &path,
                                  const Event &event, std::string_view callee);
-  // Gives it those that the call made, which are of what had none before.
+  // Gives the parameters those that the call makes, one after the other.
+  // Whether none that has to be used is lost by that, since what it is of may
+  // have one. If one is, that is a failure.
+  absl::StatusOr<bool> GiveToParameters(Machine &machine, const Path &path,
+                                        const Event &event,
+                                        std::string_view callee);
+  // Whether `said` asks for the `right` of `address`.
+  TermRef IsSaid(const std::string &right, TermRef address,
+                 std::span<const AskedRight> said);
+  // Has `machine`, which begins at a place, know whose rights have to be used:
+  // those that the `holds` lines asked for since BeginToAsk().
+  void KeepRights(Machine &machine, Path &path);
+  // That no right that has to be used is had, but for what is `said`.
+  absl::Status AreUsed(const Machine &machine, const Path &path,
+                       std::span<const AskedRight> said,
+                       std::string_view place);
+  // Gives the result those that the call made, which is what had none before.
   void MakeRights(const Event &event, const Term *absl_nullable result,
                   Machine &machine, Path &path);
   absl::Status CallBoth(Machine before, const Event &old_event, Machine now,
@@ -538,6 +554,10 @@ class FunctionCheck : public Oracle {
                 const std::array<Machine, 2> &machines);
   std::vector<FieldFact> FindFieldFacts(const Machine &machine,
                                         const Path &path);
+  // Whether `value`, of a `predicate` that has to follow from `path`, does. If
+  // not that is a failure.
+  absl::StatusOr<bool> FollowsIfSaid(const Path &path, const Assumed &predicate,
+                                     TermRef value);
   // Both, for all that the old version may be given where `predicates` hold.
   absl::Status BothWhere(std::span<const Assumed> predicates, Machine before,
                          Machine now, Path path);
@@ -1350,9 +1370,21 @@ absl::Status FunctionCheck::AssumeHolds(const Machine &before,
   return absl::OkStatus();
 }
 
+absl::StatusOr<bool> FunctionCheck::FollowsIfSaid(const Path &path,
+                                                  const Assumed &predicate,
+                                                  TermRef value) {
+  if (!predicate.follows) return true;
+  ASSIGN_OR_RETURN(Answer holds, ProvesAll(path, value));
+  if (holds == Answer::kHolds) return true;
+  FailUnproven(at_, absl::StrCat(predicate.name, " does not follow"), holds);
+  return false;
+}
+
 // NOLINTNEXTLINE(misc-no-recursion): a level for each of `predicates`.
 absl::Status FunctionCheck::BothWhere(std::span<const Assumed> predicates,
                                       Machine before, Machine now, Path path) {
+  // What only follows has no say in which rights may be left.
+  if (predicates.empty() || predicates[0].follows) KeepRights(before, path);
   if (predicates.empty()) {
     return Both(std::move(before), std::move(now), std::move(path));
   }
@@ -1371,15 +1403,8 @@ absl::Status FunctionCheck::BothWhere(std::span<const Assumed> predicates,
   return runner_.Ask(
       before, std::move(path), *function, std::move(given),
       [&](Path after, TermRef value) -> absl::Status {
-        if (predicate.follows) {
-          ASSIGN_OR_RETURN(Answer holds, ProvesAll(after, value));
-          if (holds != Answer::kHolds) {
-            FailUnproven(at_, absl::StrCat(predicate.name, " does not follow"),
-                         holds);
-            return absl::OkStatus();
-          }
-        }
-        if (IsFalse(value)) return absl::OkStatus();
+        ASSIGN_OR_RETURN(bool follows, FollowsIfSaid(after, predicate, value));
+        if (!follows || IsFalse(value)) return absl::OkStatus();
         runner_.Assume(after, value, true);
         return BothWhere(predicates.subspan(1), before, now, std::move(after));
       });
@@ -1571,6 +1596,8 @@ absl::Status FunctionCheck::Begin() {
   Machine entered = Runner::Enter(kBefore, before, arguments, memory,
                                   std::move(fields[kBefore]));
   entered.rights = EachRight(Rights());
+  // What a place asked for before is not asked for here.
+  runner_.EndAsking();
   std::vector<Assumed> required;
   if (auto found = program_.spec().required.find(before.name);
       found != program_.spec().required.end()) {
@@ -2062,6 +2089,7 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
                         last.function->blocks[last.block].name);
   // As the proof goes on from here with what is left in them.
   const Machine &left = machines[kBefore];
+  runner_.BeginToAsk(path);
   for (const Assumed &predicate : AssumedAt(left)) {
     if (predicate.follows) continue;
     ASSIGN_OR_RETURN(const Function *function, FindPredicate(predicate.name));
@@ -2076,6 +2104,7 @@ absl::Status FunctionCheck::Arrive(const Machine &before, const Machine &now,
       return absl::OkStatus();
     }
   }
+  RETURN_IF_ERROR(AreUsed(left, path, runner_.EndAsking(), name));
   came_from_[name].insert(at_);
   RETURN_IF_ERROR(CheckTurn(left, path, name));
   auto [found, is_new] = places_.try_emplace(name);
@@ -2352,6 +2381,7 @@ absl::Status FunctionCheck::From(const std::string &name) {
   }
   std::vector<Assumed> assumed = AssumedAt(machines[kBefore]);
   begun_ = machines[kBefore];
+  runner_.BeginToAsk(path);
   return BothWhere(assumed, std::move(machines[kBefore]),
                    std::move(machines[kNow]), std::move(path));
 }
@@ -2700,29 +2730,99 @@ absl::StatusOr<bool> FunctionCheck::UseRights(Machine &machine,
     }
     rights.Take(terms_, address);
   }
+  return GiveToParameters(machine, path, event, callee);
+}
+
+absl::StatusOr<bool> FunctionCheck::GiveToParameters(Machine &machine,
+                                                     const Path &path,
+                                                     const Event &event,
+                                                     std::string_view callee) {
+  std::string by = absl::StrCat(event.callee, " at ", Runner::Place(machine));
+  for (const RightLine &line : RightLinesOf(event)) {
+    if (line.kind != RightLine::Kind::kMakes) continue;
+    Rights &rights = machine.rights.at(line.right);
+    TermRef address =
+        terms_.ZeroExtend(event.arguments[line.parameter], kAddress);
+    Answer has_none = Answer::kHolds;
+    if (program_.spec().must_use.contains(line.right)) {
+      ASSIGN_OR_RETURN(has_none,
+                       AnswerTo(path, terms_.Not(rights.Has(terms_, address))));
+    }
+    if (has_none != Answer::kHolds) {
+      FailUnproven(
+          Runner::Place(machine),
+          absl::StrCat(callee, " makes the right ", line.right,
+                       " of its parameter ", line.parameter,
+                       ", which may have it: one of the two would be lost"),
+          has_none);
+      return false;
+    }
+    TermRef is_any =
+        terms_.Not(terms_.Equal(address, terms_.Constant(kAddress, 0)));
+    rights.Give(address, is_any, by);
+  }
   return true;
+}
+
+TermRef FunctionCheck::IsSaid(const std::string &right, TermRef address,
+                              std::span<const AskedRight> said) {
+  TermRef is_said = terms_.Bool(false);
+  for (const AskedRight &one : said) {
+    if (one.right != right) continue;
+    is_said = terms_.Either(
+        is_said, terms_.Both(one.where, terms_.Equal(address, one.address)));
+  }
+  return is_said;
+}
+
+void FunctionCheck::KeepRights(Machine &machine, Path &path) {
+  std::vector<AskedRight> said = runner_.EndAsking();
+  for (const AskedRight &one : said) {
+    if (!program_.spec().must_use.contains(one.right)) continue;
+    Rights &rights = machine.rights.at(one.right);
+    rights.Keep(one.address, at_);
+    // AreUsed() has shown it on each way to here.
+    runner_.Assume(path,
+                   terms_.Either(terms_.Not(rights.Has(terms_, one.address)),
+                                 IsSaid(one.right, one.address, said)),
+                   true);
+  }
+}
+
+absl::Status FunctionCheck::AreUsed(const Machine &machine, const Path &path,
+                                    std::span<const AskedRight> said,
+                                    std::string_view place) {
+  for (const std::string &name : program_.spec().must_use) {
+    const Rights &rights = machine.rights.at(name);
+    for (const auto &[address, by] : rights.given()) {
+      ASSIGN_OR_RETURN(
+          Answer answer,
+          AnswerTo(path, terms_.Either(terms_.Not(rights.Has(terms_, address)),
+                                       IsSaid(name, address, said))));
+      if (answer == Answer::kHolds) continue;
+      FailUnproven(place,
+                   absl::StrCat("the right ", name, " of ", by,
+                                " may still be had, and is not used"),
+                   answer);
+    }
+  }
+  return absl::OkStatus();
 }
 
 void FunctionCheck::MakeRights(const Event &event,
                                const Term *absl_nullable result,
                                Machine &machine, Path &path) {
+  std::string by = absl::StrCat(event.callee, " at ", Runner::Place(machine));
   for (const RightLine &line : RightLinesOf(event)) {
-    Rights &rights = machine.rights.at(line.right);
-    if (line.kind == RightLine::Kind::kMakes) {
-      TermRef address =
-          terms_.ZeroExtend(event.arguments[line.parameter], kAddress);
-      rights.Give(address, terms_.Not(terms_.Equal(
-                               address, terms_.Constant(kAddress, 0))));
-      continue;
-    }
     if (line.kind != RightLine::Kind::kMakesResult) continue;
+    Rights &rights = machine.rights.at(line.right);
     TermRef address = terms_.ZeroExtend(Known(result), kAddress);
     TermRef is_null = terms_.Equal(address, terms_.Constant(kAddress, 0));
     // No two are of one address.
     runner_.Assume(
         path, terms_.Either(is_null, terms_.Not(rights.Has(terms_, address))),
         true);
-    rights.Give(address, terms_.Not(is_null));
+    rights.Give(address, terms_.Not(is_null), by);
   }
 }
 
@@ -2881,6 +2981,7 @@ absl::Status FunctionCheck::ReturnBoth(const Machine &before,
                                        const Event &event) {
   std::string place = Runner::Place(before);
   absl::flat_hash_map<TermRef, TermRef> chosen;
+  RETURN_IF_ERROR(AreUsed(before, path, {}, place));
   if ((event.value == nullptr) != (old_event.value == nullptr)) {
     Fail(place, "only one has a result");
     return absl::OkStatus();

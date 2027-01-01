@@ -253,7 +253,7 @@ cc_library(
     hdrs = ["rights.h"],
     deps = [
         ":term",
-        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/base:core_headers",
     ],
 )
 
