@@ -2251,8 +2251,7 @@ absl::Status Runner::Step(Machine &machine, Path &path,
   };
   // There is one thread: an atomic is taken for a plain one.
   if (instruction.is_atomic) {
-    RETURN_IF_ERROR(
-        MustBe(machine, path, "an atomic as a plain one", nullptr));
+    RETURN_IF_ERROR(MustBe(machine, path, "an atomic as a plain one", nullptr));
   }
   if (instruction.code == Code::kAlloca) {
     return set(Allocate(machine, instruction));
@@ -2460,6 +2459,16 @@ absl::Status Runner::CallsPointer(const Machine &machine, Path &path,
   RETURN_IF_ERROR(AreSet(machine, path, "a call", std::span(&address, 1)));
   return MustBe(machine, path, "a call of a pointer",
                 IsConstant(address) ? &*terms_.Bool(false) : nullptr);
+}
+
+absl::Status Runner::GoesOutside(const Machine &machine, Path &path,
+                                 const Event &event) {
+  const Spec &spec = program_.spec();
+  // A call through a pointer has an assumption of its own.
+  if (event.callee.empty() || spec.trusted.contains(event.callee)) {
+    return absl::OkStatus();
+  }
+  return MustBe(machine, path, absl::StrCat(kOutside, event.callee), nullptr);
 }
 
 absl::Status Runner::ComesToNone(Machine machine, Path path, Next next) {
@@ -2808,6 +2817,7 @@ absl::Status Runner::Run(Machine machine, Path path, Next next) {
         RETURN_IF_ERROR(GoIn(machine, path, *callee, event, instruction));
         continue;
       }
+      RETURN_IF_ERROR(GoesOutside(machine, path, event));
       return next(std::move(machine), std::move(path), std::move(event));
     }
     RETURN_IF_ERROR(Step(machine, path, instruction));

@@ -19,6 +19,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
+#include "absl/types/optional_ref.h"
 #include "bedrock/equivalence/check.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/solver.h"
@@ -187,6 +188,20 @@ absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
   return absl::OkStatus();
 }
 
+// What whoever calls a claim owes: no caller is proven to keep it yet.
+void AddOwed(const Spec &spec, absl::optional_ref<const std::string> only,
+             Report &report) {
+  for (const std::string &claim : spec.proved) {
+    if (only.has_value() && claim != *only) continue;
+    auto found = spec.required.find(claim);
+    if (found == spec.required.end()) continue;
+    for (const std::string &predicate : found->second) {
+      report.pairs.insert(
+          absl::StrCat("requires ", CxxName(claim), " ", CxxName(predicate)));
+    }
+  }
+}
+
 void AddAssumptions(const Spec &spec, Report &report) {
   for (const auto &[name, predicates] : spec.trusted) {
     if (spec.never.contains(name)) continue;
@@ -259,6 +274,7 @@ absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
   RETURN_IF_ERROR(AreCalled(spec, real, options.of_a_cut));
   RETURN_IF_ERROR(FollowAll(real, spec));
   ASSIGN_OR_RETURN(Report report, Compare(real, proved, spec, solver, options));
+  AddOwed(spec, options.only, report);
   AddAssumptions(spec, report);
   return report;
 }

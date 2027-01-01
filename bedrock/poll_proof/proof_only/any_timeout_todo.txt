@@ -7,8 +7,11 @@ alignment AllowsOneError
 alignment AllowsOneNumber
 alignment absl::InfiniteDuration()
 alignment absl::Milliseconds<int, 0>(int)
+alignment absl::Status::ok() const
+alignment absl::Status::raw_code() const
 alignment absl::ZeroDuration()
 alignment absl::operator-(absl::Duration, absl::Duration)
+alignment absl::status_internal::StatusRep::code() const
 alignment absl::time_internal::FromInt64<1000l>(long, std::ratio<1l, 1000l>)
 alignment absl::time_internal::MakeDuration(long, long)
 alignment absl::time_internal::MakeDuration(long, unsigned int)
@@ -46,9 +49,16 @@ memory absl::operator-(absl::Duration, absl::Duration)
 memory absl::status_internal::StatusRep::code() const
 memory absl::time_internal::GetRepHi(absl::Duration)
 memory bedrock::syscalls::PollMilliseconds(absl::Duration)
+outside strlen
 product (anonymous namespace)::NumberOf(long, unsigned int)
 product absl::ToInt64Milliseconds(absl::Duration)
 product absl::time_internal::FromInt64<1000l>(long, std::ratio<1l, 1000l>)
+requires ALongOneKeepsIt IsDuration
+requires ANegativeOneKeepsIt IsDuration
+requires AShortOneKeepsIt IsDuration
+requires AllowsOneError IsDuration
+requires AllowsOneError IsStatus
+requires AllowsOneNumber IsDuration
 trusted absl::Status::Unref(unsigned long)
 trusted absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
 trusted absl::internal_statusor::Helper::Crash(absl::Status const&)

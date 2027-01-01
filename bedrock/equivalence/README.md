@@ -150,9 +150,11 @@ its C++ name:
 | `pointer` | that a call through a pointer is defined |
 | `product` | a signed product of 64 bits |
 | `atomic` | an atomic operation is a plain one |
+| `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing |
 | `other` | anything else, such as of a number of floating point |
 | `trusted`, `keeps_none`, `changes_only` | the line of the specification about it |
 | `field` | the limits of a `field` line, of a member and not a function |
+| `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
 
 The `todo` file of a `property_test` has these lines, and the test fails unless
 the two are the same: it names a pair that the file lacks, and a line that no
@@ -162,7 +164,11 @@ line, which a reviewer judges ([lists that only
 shrink](/docs/rules/process/test-weakening.md)).
 
 A pair says nothing of how often: a second such use in a function that has one
-is no new pair. What a claim `requires` is what it proves, and no pair.
+is no new pair.
+
+Nothing else is taken for granted of a call outside: the memory may be any
+after it, and the result is any number. It can only not be the address of a
+variable that the function was not given and that is not in the memory.
 
 ## What it does
 

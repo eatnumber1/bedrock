@@ -1,5 +1,15 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
+alignment RemoveKeepsNext
+alignment RemoveKeepsPrevious
+alignment bedrock::(anonymous namespace)::AreInOrder(bedrock::Object const&, bedrock::Object const&)
+alignment bedrock::(anonymous namespace)::FirstOf(bedrock::Listed const&)
+alignment bedrock::(anonymous namespace)::HasEnds(bedrock::Listed const&)
+alignment bedrock::(anonymous namespace)::IsAfter(bedrock::Object const*, bedrock::Object const&, bedrock::Object const*)
+alignment bedrock::(anonymous namespace)::IsBefore(bedrock::Object const*, bedrock::Object const&, bedrock::Object const*)
+alignment bedrock::(anonymous namespace)::IsBetweenEnds(bedrock::Listed const&, bedrock::Object const&)
+alignment bedrock::(anonymous namespace)::LastOf(bedrock::Listed const&)
+alignment bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::Remove(bedrock::Object&)
 memory RemoveKeepsNext
 memory RemoveKeepsPrevious
 memory bedrock::(anonymous namespace)::AreInOrder(bedrock::Object const&, bedrock::Object const&)
@@ -10,6 +20,52 @@ memory bedrock::(anonymous namespace)::IsBefore(bedrock::Object const*, bedrock:
 memory bedrock::(anonymous namespace)::IsBetweenEnds(bedrock::Listed const&, bedrock::Object const&)
 memory bedrock::(anonymous namespace)::LastOf(bedrock::Listed const&)
 memory bedrock::IntrusiveList<bedrock::Object, &bedrock::Object::links>::Remove(bedrock::Object&)
+requires RemoveKeepsBetween AreThere
+requires RemoveKeepsBetween AreTwo
+requires RemoveKeepsBetween AreXAndObjectInOrder
+requires RemoveKeepsBetween ObjectHasBool
+requires RemoveKeepsBetween ObjectIsLinked
+requires RemoveKeepsBetween XHasBool
+requires RemoveKeepsBetween XIsLinked
+requires RemoveKeepsEnds AreThereOne
+requires RemoveKeepsEnds FirstHasBool
+requires RemoveKeepsEnds LastHasBool
+requires RemoveKeepsEnds ListHasEnds
+requires RemoveKeepsEnds NextHasBool
+requires RemoveKeepsEnds ObjectHasBool
+requires RemoveKeepsEnds ObjectIsLinked
+requires RemoveKeepsEnds PreviousHasBool
+requires RemoveKeepsNext AreThere
+requires RemoveKeepsNext AreTwo
+requires RemoveKeepsNext NextHasBool
+requires RemoveKeepsNext NextOfXHasBool
+requires RemoveKeepsNext ObjectHasBool
+requires RemoveKeepsNext ObjectIsAfter
+requires RemoveKeepsNext ObjectIsBefore
+requires RemoveKeepsNext XHasBool
+requires RemoveKeepsNext XIsBefore
+requires RemoveKeepsOrder AreObjectAndXInOrder
+requires RemoveKeepsOrder AreObjectAndYInOrder
+requires RemoveKeepsOrder AreThere
+requires RemoveKeepsOrder AreTwo
+requires RemoveKeepsOrder AreXAndYInOrder
+requires RemoveKeepsOrder ObjectHasBool
+requires RemoveKeepsOrder ObjectIsAfter
+requires RemoveKeepsOrder ObjectIsBefore
+requires RemoveKeepsOrder XHasBool
+requires RemoveKeepsOrder XIsBefore
+requires RemoveKeepsOrder YHasBool
+requires RemoveKeepsOrder YIsAfter
+requires RemoveKeepsOrder YIsThere
+requires RemoveKeepsPrevious AreThere
+requires RemoveKeepsPrevious AreTwo
+requires RemoveKeepsPrevious ObjectHasBool
+requires RemoveKeepsPrevious ObjectIsAfter
+requires RemoveKeepsPrevious ObjectIsBefore
+requires RemoveKeepsPrevious PreviousHasBool
+requires RemoveKeepsPrevious PreviousOfXHasBool
+requires RemoveKeepsPrevious XHasBool
+requires RemoveKeepsPrevious XIsAfter
 unset_or_null RemoveKeepsBetween
 unset_or_null RemoveKeepsEnds
 unset_or_null RemoveKeepsNext

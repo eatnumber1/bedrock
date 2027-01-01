@@ -27,6 +27,7 @@ memory std::span<char const, 18446744073709551615ul>::end() const
 memory std::span<char const, 18446744073709551615ul>::subspan(unsigned long, unsigned long) const
 memory std::span<unsigned char const, 18446744073709551615ul>::operator[](unsigned long) const
 memory std::span<unsigned char const, 18446744073709551615ul>::subspan(unsigned long, unsigned long) const
+requires OnlyDotsAreLeftOut IsThere
 trusted WhereFirst
 trusted absl::AlphaNum::AlphaNum(char const*)
 trusted absl::AlphaNum::AlphaNum(unsigned long)

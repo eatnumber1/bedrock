@@ -32,6 +32,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/strip.h"
 #include "absl/types/optional_ref.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/machine.h"
@@ -3002,11 +3003,10 @@ namespace {
 // The kind of what MustBe (machine.h) takes for granted, by how it says it.
 std::string_view KindOf(std::string_view what) {
   if (absl::StrContains(what, " that depends on ")) return "unset_or_null";
-  static constexpr std::array<std::pair<std::string_view, std::string_view>,
-                              12>
+  if (absl::StrContains(what, " at a multiple of ")) return "alignment";
+  static constexpr std::array<std::pair<std::string_view, std::string_view>, 11>
       kKinds = {{{"something ", "unset_or_null"},
                  {"a reference", "unset_or_null"},
-                 {"a use at a multiple", "alignment"},
                  {"an assumption of align", "alignment"},
                  // Before the other calls.
                  {"a call of a pointer", "pointer"},
@@ -3029,6 +3029,11 @@ void AddGranted(Report &report) {
       report.assumptions.push_back(absl::StrCat(granted, " is defined"));
     }
     for (const auto &[what, in] : function.granted_in) {
+      std::string_view outside = what;
+      if (absl::ConsumePrefix(&outside, kOutside)) {
+        report.pairs.insert(absl::StrCat("outside ", CxxName(outside)));
+        continue;
+      }
       report.pairs.insert(absl::StrCat(KindOf(what), " ", CxxName(in)));
     }
   }
