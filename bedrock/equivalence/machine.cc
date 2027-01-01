@@ -3135,12 +3135,13 @@ absl::Status Runner::Run(Machine machine, Path path, Next next) {
         oracle_.IsPlace(way.machine.version, *at.function, at.block)) {
       RETURN_IF_ERROR(Breaks(way.machine, way.path, "willreturn", 0));
       std::string place = Place(way.machine);
-      RETURN_IF_ERROR(
+      RETURN_IF_ERROR(oracle_.EndsWay(
           next(std::move(way.machine), std::move(way.path),
-               {.kind = Event::Kind::kPlace, .place = std::move(place)}));
+               {.kind = Event::Kind::kPlace, .place = std::move(place)})));
     } else {
-      RETURN_IF_ERROR(GoStraight(std::move(way.machine), std::move(way.path),
-                                 way.choices, next, waiting));
+      RETURN_IF_ERROR(oracle_.EndsWay(GoStraight(std::move(way.machine),
+                                                 std::move(way.path),
+                                                 way.choices, next, waiting)));
     }
   }
   return absl::OkStatus();

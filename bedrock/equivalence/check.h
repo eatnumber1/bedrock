@@ -52,6 +52,12 @@ struct CompareOptions {
   std::optional<std::string> only = std::nullopt;
   // Whether to go on after a failure, for the others.
   bool all_failures = true;
+  // If not, goes on until there is a case of a failure that has this in it.
+  // What is undefined on a way is a failure, and after it the way goes on for
+  // what is defined there. So each other case is one of a program that did
+  // nothing of the kind before. A way ends where the
+  // prover does not know what it does.
+  std::string until = {};
   // The program of a property is a cut (cut.h): what is trusted and no proof
   // of this claim comes to is not in it. The cut has checked that one does.
   bool of_a_cut = false;
