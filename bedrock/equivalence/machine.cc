@@ -3239,7 +3239,18 @@ bool Runner::IsDoneHere(const Machine &machine, const Instruction &call) {
            call.callee.name == kHasRight));
 }
 
-absl::StatusOr<TermRef> Runner::HasRight(const Machine &machine, TermRef name,
+absl::StatusOr<std::vector<AskedRight>> Runner::RightsAskedBy(
+    const Machine &machine, const Path &path, const Function &predicate,
+    std::vector<TermRef> arguments) {
+  asked_rights_.clear();
+  facts_before_asking_ = path.facts.size();
+  RETURN_IF_ERROR(Ask(machine, path, predicate, std::move(arguments),
+                      [](const Path &, TermRef) { return absl::OkStatus(); }));
+  return std::exchange(asked_rights_, {});
+}
+
+absl::StatusOr<TermRef> Runner::HasRight(const Machine &machine,
+                                         const Path &path, TermRef name,
                                          TermRef address) {
   const GlobalPlace *place =
       name->op == Op::kSymbol
@@ -3256,6 +3267,12 @@ absl::StatusOr<TermRef> Runner::HasRight(const Machine &machine, TermRef name,
   if (found == machine.rights.end()) {
     return InvalidArgumentErrorBuilder() << "no line `right " << right << "`";
   }
+  TermRef where = terms_.Bool(true);
+  size_t before = std::min(facts_before_asking_, path.facts.size());
+  for (TermRef fact : std::span(path.facts).subspan(before)) {
+    where = terms_.Both(where, fact);
+  }
+  asked_rights_.push_back({.right = right, .address = address, .where = where});
   return found->second.Has(terms_, address);
 }
 
@@ -3268,7 +3285,7 @@ absl::Status Runner::DoHere(Machine &machine, Path &path,
   if (name == kIsObject) {
     answer = IsObject(machine, given[0], given[1]);
   } else if (name == kHasRight) {
-    ASSIGN_OR_RETURN(answer, HasRight(machine, given[0], given[1]));
+    ASSIGN_OR_RETURN(answer, HasRight(machine, path, given[0], given[1]));
   } else {
     ASSIGN_OR_RETURN(answer, HasObject(machine, path, given[0], given[1]));
   }
