@@ -11,6 +11,16 @@
 // No header has them, as nothing calls them in C.
 unsigned char bedrock_assembly_test_bit(const unsigned long *words, long bit);
 unsigned char bedrock_stand_in_test_bit(const unsigned long *words, long bit);
+// Linux's set_bit() and clear_bit(), and those that are not one step for
+// others, which begin with two underscores there.
+void bedrock_assembly_set_bit(unsigned long *words, long bit);
+void bedrock_stand_in_set_bit(unsigned long *words, long bit);
+void bedrock_assembly_clear_bit(unsigned long *words, long bit);
+void bedrock_stand_in_clear_bit(unsigned long *words, long bit);
+void bedrock_assembly_set_bit_alone(unsigned long *words, long bit);
+void bedrock_stand_in_set_bit_alone(unsigned long *words, long bit);
+void bedrock_assembly_clear_bit_alone(unsigned long *words, long bit);
+void bedrock_stand_in_clear_bit_alone(unsigned long *words, long bit);
 
 enum { kBitsLog2 = 6, kBitMask = 63 };  // of the bits of a word
 
@@ -24,4 +34,34 @@ unsigned char bedrock_assembly_test_bit(const unsigned long *words, long bit) {
 }
 unsigned char bedrock_stand_in_test_bit(const unsigned long *words, long bit) {
   return (words[bit >> kBitsLog2] >> (bit & kBitMask)) & 1;
+}
+
+void bedrock_assembly_set_bit(unsigned long *words, long bit) {
+  __asm__ volatile("lock  btsq  %1,%0" : : "m"(*words), "Ir"(bit) : "memory");
+}
+void bedrock_stand_in_set_bit(unsigned long *words, long bit) {
+  __atomic_fetch_or(&words[bit >> kBitsLog2], 1UL << (bit & kBitMask),
+                    __ATOMIC_SEQ_CST);
+}
+
+void bedrock_assembly_clear_bit(unsigned long *words, long bit) {
+  __asm__ volatile("lock  btrq  %1,%0" : : "m"(*words), "Ir"(bit) : "memory");
+}
+void bedrock_stand_in_clear_bit(unsigned long *words, long bit) {
+  __atomic_fetch_and(&words[bit >> kBitsLog2], ~(1UL << (bit & kBitMask)),
+                     __ATOMIC_SEQ_CST);
+}
+
+void bedrock_assembly_set_bit_alone(unsigned long *words, long bit) {
+  __asm__ volatile(" btsq  %1,%0" : : "m"(*words), "Ir"(bit) : "memory");
+}
+void bedrock_stand_in_set_bit_alone(unsigned long *words, long bit) {
+  words[bit >> kBitsLog2] |= 1UL << (bit & kBitMask);
+}
+
+void bedrock_assembly_clear_bit_alone(unsigned long *words, long bit) {
+  __asm__ volatile(" btrq  %1,%0" : : "m"(*words), "Ir"(bit) : "memory");
+}
+void bedrock_stand_in_clear_bit_alone(unsigned long *words, long bit) {
+  words[bit >> kBitsLog2] &= ~(1UL << (bit & kBitMask));
 }
