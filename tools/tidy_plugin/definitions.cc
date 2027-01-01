@@ -16,6 +16,7 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
+#include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/PrettyPrinter.h"
@@ -53,6 +54,23 @@ bool HasName(llvm::StringRef name) {
   return true;
 }
 
+// Whether `declaration` is in a `Guarantee` (bedrock/guarantee.h), which says
+// what is to be proven of a function.
+bool IsOfGuarantee(const clang::Decl *_Nullable declaration) {
+  if (declaration == nullptr) return false;
+  for (const clang::DeclContext *in = declaration->getDeclContext();
+       in != nullptr; in = in->getParent()) {
+    const auto *guarantee =
+        llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(in);
+    if (guarantee != nullptr &&
+        guarantee->getSpecializedTemplate()->getQualifiedNameAsString() ==
+            "bedrock::Guarantee") {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Who uses the functions that no other file can see: in all that clang made of
 // the source, also of its templates, and in what clang writes itself.
 class Uses : public OwnedCode {
@@ -62,6 +80,10 @@ class Uses : public OwnedCode {
     llvm::SetVector<const clang::FunctionDecl *> callers;
     bool has_address_taken = false;
   };
+  struct UseOfGuarantee {
+    clang::SourceLocation at;
+    const clang::FunctionDecl *_Nonnull function;
+  };
 
   Uses() {
     ShouldVisitTemplateInstantiations = true;
@@ -70,6 +92,11 @@ class Uses : public OwnedCode {
 
   Use Of(const clang::FunctionDecl &function) const {
     return uses_.lookup(function.getCanonicalDecl());
+  }
+
+  // Where something else than a guarantee uses a function of one.
+  const std::vector<UseOfGuarantee> &OfGuarantees() const {
+    return of_guarantees_;
   }
 
   // Whether another function is an alias of `symbol`.
@@ -83,30 +110,32 @@ class Uses : public OwnedCode {
   }
 
   bool VisitDeclRefExpr(const clang::DeclRefExpr *_Nonnull name) override {
-    Add(name->getDecl(), called_.contains(name));
+    Add(name->getDecl(), called_.contains(name), name->getLocation());
     return true;
   }
 
   bool VisitMemberExpr(const clang::MemberExpr *_Nonnull member) override {
-    Add(member->getMemberDecl(), called_.contains(member));
+    Add(member->getMemberDecl(), called_.contains(member),
+        member->getMemberLoc());
     return true;
   }
 
   bool VisitCXXConstructExpr(
       const clang::CXXConstructExpr *_Nonnull made) override {
-    Add(made->getConstructor(), /*is_call=*/true);
+    Add(made->getConstructor(), /*is_call=*/true, made->getLocation());
     return true;
   }
 
   bool VisitCXXInheritedCtorInitExpr(
       const clang::CXXInheritedCtorInitExpr *_Nonnull made) override {
-    Add(made->getConstructor(), /*is_call=*/true);
+    Add(made->getConstructor(), /*is_call=*/true, made->getLocation());
     return true;
   }
 
   bool VisitVarDecl(const clang::VarDecl *_Nonnull variable) override {
     if (const auto *cleanup = variable->getAttr<clang::CleanupAttr>()) {
-      Add(cleanup->getFunctionDecl(), /*is_call=*/false);
+      Add(cleanup->getFunctionDecl(), /*is_call=*/false,
+          variable->getLocation());
     }
     return true;
   }
@@ -123,9 +152,13 @@ class Uses : public OwnedCode {
   }
 
  private:
-  void Add(const clang::Decl *_Nonnull used, bool is_call) {
+  void Add(const clang::Decl *_Nonnull used, bool is_call,
+           clang::SourceLocation at) {
     const auto *function = llvm::dyn_cast<clang::FunctionDecl>(used);
     if (function == nullptr) return;
+    if (IsOfGuarantee(function) && !IsOfGuarantee(owner())) {
+      of_guarantees_.push_back({at, function});
+    }
     const clang::FunctionDecl &source = SourceOf(*function);
     if (source.isExternallyVisible()) return;
     Use &use = uses_[source.getCanonicalDecl()];
@@ -140,6 +173,7 @@ class Uses : public OwnedCode {
   llvm::DenseSet<const clang::Expr *> called_;
   llvm::DenseMap<const clang::FunctionDecl *, Use> uses_;
   llvm::StringSet<> aliased_;
+  std::vector<UseOfGuarantee> of_guarantees_;
 };
 
 // Why `function`, which no other file can see, may be called by more than what
@@ -184,6 +218,15 @@ class Definitions : public OwnedCode {
       if (sources_.translateFile(*file).isValid()) {
         out_ << "read " << path << "\n";
       }
+    }
+  }
+
+  // Nothing asks for a proof of what a guarantee has, so no more may need one.
+  void RefuseUsesOfGuarantees() {
+    for (const Uses::UseOfGuarantee &use : uses_.OfGuarantees()) {
+      Refuse(use.at, "nothing proves " + NameHere(*use.function) +
+                         ", which only a Guarantee may use; fix: move the code "
+                         "into a function of its own");
     }
   }
 
@@ -336,6 +379,7 @@ class DefinitionsCheck : public clang::tidy::ClangTidyCheck {
       out << "refused: clang cannot read all of this\n";
     }
     definitions.TraverseDecl(program);
+    definitions.RefuseUsesOfGuarantees();
   }
 
  private:

@@ -46,7 +46,11 @@ One that other files can't see has these, too:
 
 Nothing is left out without a word. The build of the list fails for a function
 that has no name of its own, such as one of an unnamed class, for a file of the
-library that clang does not read, and for one that does not compile.
+library that clang does not read, and for one that does not compile. So it does
+for code that uses a function of a `Guarantee` (`bedrock/guarantee.h`) and is in
+none itself, since nothing asks for a proof of such a function. Not seen is a
+use in a template that the library never makes anything of, and one in a
+`cc_binary`, which has no list.
 
 What an `#if` leaves out of this build is not in the list. Neither is what a
 variable begins with, unless a lambda has it.
