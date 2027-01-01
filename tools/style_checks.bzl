@@ -76,11 +76,11 @@ def compile_flags(ctx, target, cc_toolchain, feature_configuration):
     )
     return flags
 
-def _tidy_action(ctx, source, flags, inputs, tools, output, config, mnemonic, message, outputs = []):
+def _tidy_action(ctx, source, flags, inputs, tools, output, config, mnemonic, message, outputs = [], largest = 1):
     """clang-tidy over `source` into `output`: it exits 1 for a finding and
     for a file it cannot parse (tools/style/tidy_output.h tells the two apart in the
-    output); any other status is a crash. `outputs` are what a check writes
-    beside it."""
+    output); any other status is a crash. A status over `largest` fails.
+    `outputs` are what a check writes beside it."""
     ctx.actions.run(
         outputs = [output] + outputs,
         inputs = inputs,
@@ -88,7 +88,7 @@ def _tidy_action(ctx, source, flags, inputs, tools, output, config, mnemonic, me
         executable = ctx.executable._capture,
         arguments = [ctx.actions.args()
             .add(output)
-            .add("1")
+            .add(str(largest))
             .add(ctx.file._tidy)
             .add("--quiet")
             .add(ctx.file._plugin, format = "--load=%s")
@@ -103,7 +103,16 @@ def _tidy_action(ctx, source, flags, inputs, tools, output, config, mnemonic, me
 def _headers_of(files):
     return [f for f in files if f.extension == "h"]
 
-def plugin_facts(ctx, source, flags, inputs, tools, check, options, stem):
+def plugin_facts(
+        ctx,
+        source,
+        flags,
+        inputs,
+        tools,
+        check,
+        options,
+        stem,
+        largest = 1):
     """The file STEM.txt that a check of the plugin writes of `source`
     (tools/style/plugin_facts.h), for an aspect with the attributes of
     `style_aspect`.
@@ -121,6 +130,8 @@ def plugin_facts(ctx, source, flags, inputs, tools, check, options, stem):
       check: the check's name.
       options: more options of the check.
       stem: the file's name, without .txt.
+      largest: 0 if a file that clang cannot parse fails the build, for a
+        check that does not write `refused` of it.
     """
     out = ctx.actions.declare_file(stem + ".txt")
     options = {
@@ -141,6 +152,7 @@ def plugin_facts(ctx, source, flags, inputs, tools, check, options, stem):
         "PluginFacts",
         check,
         outputs = [out],
+        largest = largest,
     )
     return out
 
