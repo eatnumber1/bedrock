@@ -599,6 +599,14 @@ class Runner {
       const Machine &machine, Path path, const Instruction &instruction);
   // To the block `label`, past its phis.
   absl::Status Go(Machine &machine, const std::string &label);
+  // The function at `address`, if it is known which one that is and `call` may
+  // call it so. None that the proof is in: it goes into none twice.
+  const Function *absl_nullable FunctionAt(const Machine &machine,
+                                           TermRef address,
+                                           const Instruction &call) const;
+  // Notes in `event` what `instruction` calls, by its name if that is known.
+  void SetCallee(const Machine &machine, const Instruction &instruction,
+                 Event &event);
   Event Call(Machine &machine, const Instruction &instruction);
   void Begin(Machine &machine, const std::string &name);
   // What `variable` holds when it begins to live for the `life`-th time.
