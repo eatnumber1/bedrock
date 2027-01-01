@@ -1,0 +1,6 @@
+# What the requests of :example share and nothing guards, all on purpose: a
+# field that service.cc writes, and a variable of counter.cc, which service.cc
+# alone knows.
+# shrink-only: bars:2
+bedrock::Count()::count|written|on purpose
+bedrock::Service::last_|written|on purpose
