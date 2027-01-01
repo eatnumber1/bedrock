@@ -51,9 +51,9 @@ actions:
       # GIT_COMMIT empty; HEAD is already main's commit.
       - run: git diff --exit-code --stat "${GIT_COMMIT:-HEAD}" HEAD
       # What boots no guest, and then the virtual machines, their kernels and
-      # what they run (test/qemu). own_user_test is named so that it can't drop out
-      # (tools/build_settings/on_buildbuddy.bzl).
-      - run: bazel test --keep_going //... //tools/own_user:own_user_test //test/bedrock:other_kernels //test/qemu:other_kernels || echo "FAILED tests" | tee -a /tmp/failed
+      # what they run (test/qemu). own_user_test and user_namespace_test are named so
+      # that they can't drop out (tools/build_settings/on_buildbuddy.bzl).
+      - run: bazel test --keep_going //... //tools/own_user:own_user_test //tools:user_namespace_test //test/bedrock:other_kernels //test/qemu:other_kernels || echo "FAILED tests" | tee -a /tmp/failed
       # A project that has bedrock as a dependency, and one that follows the shared
       # rules (groundrules/README.md).
       - run: (cd test/other_module && bazel test --keep_going //...) || echo "FAILED test/other_module" | tee -a /tmp/failed
