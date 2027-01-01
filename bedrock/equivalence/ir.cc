@@ -38,6 +38,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
+#include "bedrock/equivalence/twins.h"
 #include "bedrock/status.h"
 
 namespace bedrock {
@@ -1830,7 +1831,11 @@ uint64_t SizeOf(TypeRef type) {
 
 absl::StatusOr<Module> ParseModule(std::string_view text,
                                    std::span<const std::string> entries) {
-  return Parser(text, entries, /*is_lenient=*/false).Parse();
+  ASSIGN_OR_RETURN(Module module,
+                   Parser(text, entries, /*is_lenient=*/false).Parse());
+  module.twins = TwinsIn(text);
+  module.names_may_be_lost = NamesMayBeLost(text);
+  return module;
 }
 
 std::vector<std::string> FunctionSymbols(std::string_view text) {
@@ -1851,7 +1856,12 @@ std::vector<std::string> FunctionSymbols(std::string_view text) {
 absl::StatusOr<Module> ParseWhatIsKnown(
     std::string_view text, std::span<const std::string> entries,
     std::span<const std::string> without_body) {
-  return Parser(text, entries, /*is_lenient=*/true, without_body).Parse();
+  ASSIGN_OR_RETURN(
+      Module module,
+      Parser(text, entries, /*is_lenient=*/true, without_body).Parse());
+  module.twins = TwinsIn(text);
+  module.names_may_be_lost = NamesMayBeLost(text);
+  return module;
 }
 
 absl::btree_set<std::string> NeededBy(const Module &module,

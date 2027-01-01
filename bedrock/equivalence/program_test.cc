@@ -76,6 +76,10 @@ TEST_P(WrongProgramTest, IsAnError) {
 }
 
 constexpr std::string_view kTwo = "%struct.a = type { i32, i32 }\n";
+constexpr std::string_view kTwin =
+    "%struct.a = type { i32, i32 }\n; twin \"struct.a\" \"struct.lost\"\n";
+constexpr std::string_view kLinked =
+    "source_filename = \"llvm-link\"\n%struct.a = type { i32, i32 }\n";
 constexpr std::string_view kThree = "%struct.a = type { i32, i32, i32 }\n";
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
@@ -126,7 +130,28 @@ INSTANTIATE_TEST_SUITE_P(
               "field struct.a 0", "struct.a may be struct.a.base.3, too"},
         Wrong{kTwo,
               "%struct.a = type { i32, i64 }\n%struct.a.base = type { i32 }",
-              "field struct.a.base 0", "struct.a.base may be struct.a, too"}));
+              "field struct.a.base 0", "struct.a.base may be struct.a, too"},
+        // What is said of one would be said of the other, which the linked
+        // program has by the same name.
+        Wrong{kTwin, kTwo, "field struct.a 0 5:6",
+              "struct.a may be struct.lost, too"},
+        Wrong{kTwo, kTwin, "field struct.a 1\nfield struct.a 0 unless 1 5",
+              "struct.a may be struct.lost, too"},
+        Wrong{kTwin, kTwin, "field struct.a 0 range 0 1",
+              "struct.a may be struct.lost, too"},
+        Wrong{kTwin, kTwin, "field struct.a 0 extent 8",
+              "struct.a may be struct.lost, too"},
+        Wrong{kTwin, kTwin, "field struct.a 0\ndiffers f struct.a 0",
+              "struct.a may be struct.lost, too"},
+        Wrong{kTwin, kTwin, "allocator struct.a 0 0",
+              "struct.a may be struct.lost, too"},
+        Wrong{kTwin, kTwin, "releaser struct.a 0",
+              "struct.a may be struct.lost, too"},
+        // A linked program in which nobody looked for the names.
+        Wrong{kTwo, kLinked, "field struct.a 0 5:6",
+              "struct.a may be another, too"},
+        Wrong{kLinked, kTwo, "field struct.a 0 5:6",
+              "struct.a may be another, too"}));
 
 // Names that are alike and mean two structs.
 TEST(ProgramTest, AFieldMayBeOfAStructThatSharesAName) {
@@ -141,6 +166,15 @@ TEST(ProgramTest, AFieldMayBeOfAStructThatSharesAName) {
   EXPECT_THAT(ProgramOf(*made).fields(),
               ElementsAre(Field(&FieldMemory::name, "struct.a.1"),
                           Field(&FieldMemory::name, "struct.a7.1")));
+}
+
+// The uses of the other are then uses of a member that is kept apart, too.
+TEST(ProgramTest, AMemberIsKeptApartInTwoStructsWithOneName) {
+  for (std::string_view text : {kTwin, kLinked}) {
+    ASSERT_OK_AND_ASSIGN(auto made, Make(text, text, "field struct.a 1"));
+    EXPECT_THAT(ProgramOf(*made).fields(),
+                ElementsAre(Field(&FieldMemory::name, "struct.a.1")));
+  }
 }
 
 TEST(ProgramTest, AMemberThatMovedHasAMemoryOfItsOwn) {

@@ -17,6 +17,7 @@
 #include "bedrock/equivalence/property.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/spec.h"
+#include "bedrock/equivalence/twins.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -148,7 +149,8 @@ TEST(CutTest, HasWhatTheClaimComesToAlone) {
             "keeps_none unused_log\n");
   // A field may be cleared with a struct that nothing of the claim names.
   std::string program =
-      absl::StrCat("%struct.lone = type { i32 }\n", Program());
+      absl::StrCat("%struct.lone = type { i32 }\n", Program(),
+                   "\n; twin \"struct.lone\" \"struct.lost\"\n");
   for (std::string_view line :
        {"field struct.far.2 0", "new_member struct.far.2 0",
         "allocator struct.far.2 0 0", "releaser struct.far.2 0",
@@ -158,6 +160,12 @@ TEST(CutTest, HasWhatTheClaimComesToAlone) {
         CutOf(program, absl::StrCat("true Claim\n", line, "\n"), "Claim"));
     EXPECT_THAT(apart.program, HasSubstr("%struct.lone =")) << line;
     EXPECT_THAT(apart.program, HasSubstr("%struct.pair.3 =")) << line;
+    EXPECT_THAT(apart.program, HasSubstr("; twin \"struct.lone\"")) << line;
+    EXPECT_TRUE(NamesMayBeLost(apart.program)) << line;
+    ASSERT_OK_AND_ASSIGN(
+        apart, CutOf(absl::StrCat(program, kNamesWereRead),
+                     absl::StrCat("true Claim\n", line, "\n"), "Claim"));
+    EXPECT_FALSE(NamesMayBeLost(apart.program)) << line;
     EXPECT_THAT(apart.spec, HasSubstr(line)) << line;
   }
 }
