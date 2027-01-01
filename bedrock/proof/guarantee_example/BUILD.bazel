@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # What //bedrock/proof:guarantees.bzl has to find, in functions made for it.
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//bedrock/proof:guarantees.bzl", "guarantees_here", "guarantees_run")
+load("//bedrock/proof:proof_list.bzl", "libraries_of", "proof_list")
 load("//bedrock/proof:rests_on_check.bzl", "rests_on_check")
 load("//bedrock/proof:verdict_test.bzl", "verdict_test")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 package(default_testonly = True)
 
@@ -42,6 +45,73 @@ rests_on_check(
         "halved_guarantees_test",
     ],
     list = ":nearer_guarantees_rests_on",
+)
+
+proof_list("nearer")
+
+# As native.existing_rules() prints one.
+_ONLY_IN_TSAN = (
+    "select({Label(\"//tools/build_settings:tsan_build\"): (), " +
+    "\"//conditions:default\": (\"@platforms//:incompatible\",)})"
+)
+
+write_file(
+    name = "libraries",
+    out = "libraries.json",
+    content = [
+        json.encode(libraries_of({
+            "a_binary": {"kind": "cc_binary"},
+            "for_tests": {
+                "kind": "cc_library",
+                "testonly": True,
+            },
+            "headers_alone": {
+                "hdrs": [":a.h"],
+                "kind": "cc_library",
+            },
+            "no_guarantee": {
+                "kind": "cc_library",
+                "target_compatible_with": (),
+                "testonly": False,
+            },
+            "only_in_tsan": {
+                "kind": "cc_library",
+                "target_compatible_with": _ONLY_IN_TSAN,
+            },
+            "only_in_tsan_style_shadow": {
+                "kind": "cc_library",
+                "testonly": True,
+            },
+            "unread": {
+                "kind": "cc_library",
+                "target_compatible_with": _ONLY_IN_TSAN,
+            },
+        })),
+        "",
+    ],
+)
+
+cc_test(
+    name = "proof_list_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["proof_list_test.cc"],
+    args = [
+        "--libraries=$(rootpath :libraries.json)",
+        "--list=$(rootpath :nearer_proofs_report.txt)",
+    ],
+    data = [
+        ":libraries.json",
+        ":nearer_proofs_report.txt",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 cc_library(

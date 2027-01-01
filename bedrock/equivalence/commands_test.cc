@@ -812,6 +812,42 @@ TEST_F(CommandsTest, WhatAPropertyAssumesIsInItsFile) {
   EXPECT_THAT(done, Fails("usage: "));
 }
 
+TEST_F(CommandsTest, WhatIsNotProvenOfALibraryIsInItsFile) {
+  ASSERT_THAT(WriteStringToFile(In("list"),
+                                "proven ns::A()\n  by x: values all\n"
+                                "assumes ns::B()\n  its proof assumes 2\n"
+                                "guarantee bedrock::Guarantee<&A>::Allows()\n"
+                                "in part ns::C() in a.cc\nowed ns::D()\n"),
+              IsOk());
+  auto judge = [](std::string_view file) -> absl::StatusOr<Outcome> {
+    RETURN_IF_ERROR(WriteStringToFile(
+        In("left"),
+        absl::StrCat("# shrink-only: lines approval=russ\n", file)));
+    return Execute(REPORT_PATH, {"list", In("list"), In("left")});
+  };
+  constexpr std::string_view kFile = "ns::B()\nns::C() in a.cc\nns::D()\n";
+  ASSERT_OK_AND_ASSIGN(Outcome done, judge(kFile));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(done, judge("ns::C() in a.cc\nns::D()\n"));
+  EXPECT_THAT(done, Fails("\nnot in the file: ns::B()\n"));
+  ASSERT_OK_AND_ASSIGN(done, judge(absl::StrCat(kFile, "ns::A()\n")));
+  EXPECT_THAT(done,
+              Fails("\nproven or gone, delete it from the file: ns::A()\n"));
+  // Nothing would stop a new line of this one.
+  ASSERT_THAT(WriteStringToFile(In("left"), kFile), IsOk());
+  ASSERT_OK_AND_ASSIGN(done,
+                       Execute(REPORT_PATH, {"list", In("list"), In("left")}));
+  EXPECT_THAT(done, Fails("\nthe file has to begin with: # shrink-only: "));
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"list", In("list")}));
+  EXPECT_THAT(done, Fails("\nnot in the file: ns::D()\n"));
+  ASSERT_THAT(WriteStringToFile(In("list"), "proven ns::A()\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"list", In("list")}));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_THAT(WriteStringToFile(In("list"), "same\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(done, judge(""));
+  EXPECT_THAT(done, Fails("not a line of a list: same\n"));
+}
+
 TEST_F(CommandsTest, ACutIsWrittenAndProven) {
   ASSERT_THAT(WriteStringToFile(In("is_true"), "true g"), IsOk());
   ASSERT_THAT(WriteStringToFile(In("program"),

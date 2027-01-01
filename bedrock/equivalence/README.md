@@ -471,6 +471,7 @@ function has one of these:
 | `assumes F` | The same, but one of those proofs still assumes something |
 | `in part F` | It is private. The proofs of its callers go into it, but the level of at least one is not `values all` ([below](#how-much-a-claim-says)) |
 | `owed F` | It needs a guarantee. The lines below it say why |
+| `guarantee F` | It is a part of a `Guarantee`, so it says what is to be proven of another. The lint refuses the list of a library whose own code uses one |
 
 `claimed by TARGET, CLAIM: LEVEL` is what a claim proves of `F`. That is not all
 of `F`, as a claim may give it one number alone.
@@ -486,6 +487,15 @@ and so is one with no symbol, as a template, or with several, as a constructor.
 Of two private functions in two files that have one symbol, both are `owed`. One
 of another library may have it too, so give the command only the reports of this
 library's guarantees.
+
+`proof_list_here()` (`//bedrock/proof:proof_list.bzl`) at the end of a BUILD file
+makes that list for each `cc_library` above it, and a test `LIBRARY_proofs_test`.
+It passes if `proofs/LIBRARY.txt` has the functions that are not `proven`, by
+their names alone. So one that goes from `owed` to `assumes` changes no file.
+The test says which line to add or to delete. A library whose functions are all
+proven has no file. The first line of each file is
+`# shrink-only: lines approval=russ`, so only russ can admit a new function that
+is not proven.
 
 What crux proves assumes each stub that is there in place of real code, and that
 each variable which the function may read has its first value.
