@@ -43,7 +43,7 @@ constexpr int kSlotReleaseBase = 7;  // RELEASE SAVEPOINT sp_0..2
 constexpr int kSlotRollbackToBase = 10;  // ROLLBACK TO SAVEPOINT sp_0..2
 constexpr int kSlotPragmaSyncFull = 13;  // PRAGMA synchronous=FULL
 constexpr int kSlotPragmaSyncNormal = 14;  // PRAGMA synchronous=NORMAL
-constexpr int kSlotPragmaJournalMode = 15;  // PRAGMA journal_mode
+constexpr int kSlotPragmaJournalMode = 15;  // journal_mode, set or asked
 constexpr int kSlotPragmaAutocheckpoint = 16;  // PRAGMA wal_autocheckpoint
 constexpr int kSlotPragmaOther = 17;  // other open-time PRAGMAs
 constexpr int kSlotRead = 18;  // caller read R0
@@ -120,7 +120,7 @@ StmtKind ClassifyPragma(std::string_view sql) {
     return StmtKind::kPragmaSyncNormal;
   }
   if (Equals(sql, "PRAGMA journal_mode=WAL") ||
-      Equals(sql, "PRAGMA journal_mode")) {
+      Equals(sql, "SELECT journal_mode FROM pragma_journal_mode")) {
     return StmtKind::kPragmaJournalMode;
   }
   if (Equals(sql, "PRAGMA wal_autocheckpoint")) {
