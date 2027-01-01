@@ -29,3 +29,15 @@ trace: the tables have no row for it.
 
 Nothing checks that the stack can be read, so a trace of a stack that was
 overwritten may itself fault.
+
+## The names of a stripped program
+
+The trace of a program without symbols has addresses only. The program as it was
+before `llvm-strip` has the names:
+
+    llvm-symbolizer --obj=PROGRAM 0xADDRESS
+
+A position-independent program lies somewhere else in each run, and that must be
+taken off each address first. The last address of a trace is in `_start`.
+`llvm-nm PROGRAM` says where `_start` is in the file. The difference, rounded
+down to a multiple of 4096, is where the program lay.
