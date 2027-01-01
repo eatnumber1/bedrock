@@ -1364,6 +1364,28 @@ cc_library(
     visibility = ["//bedrock/log_proof:__pkg__"],
 )
 
+cc_library(
+    name = "caller_locks_ref",
+    hdrs = ["caller_locks_ref.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/base:core_headers",
+        "@absl//absl/functional:function_ref",
+    ],
+)
+
+cc_test(
+    name = "caller_locks_ref_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["caller_locks_ref_test.cc"],
+    deps = [
+        ":caller_locks_ref",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # `!mutex` in an annotation (not_held.h).
 cc_library(
     name = "not_held",
