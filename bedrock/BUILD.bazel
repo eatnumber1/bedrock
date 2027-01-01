@@ -367,6 +367,7 @@ cc_library(
     name = "promise",
     hdrs = ["promise.h"],
     visibility = ["//visibility:public"],
+    deps = ["@absl//absl/base:nullability"],
 )
 
 # The timeout syscalls::poll gives poll(2).
