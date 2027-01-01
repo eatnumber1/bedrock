@@ -197,5 +197,64 @@ INSTANTIATE_TEST_SUITE_P(
                             "function I()\n"}}),
     CaseName());
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Names, DefinitionsTest,
+    testing::Values(
+        NamedInput<Source>{
+            "TemplatesThatDifferInWhatTheyAskAlone",
+            {"template <typename T> void F(T) requires(sizeof(T) > 4) {}\n"
+             "template <typename T> requires requires(T t) {\n"
+             "  t.M();\n"
+             "} void F(T) {}\n"
+             "template <typename T, typename = T::A> void F(T) {}\n"
+             "template <int kNumber> void G() {}\n"
+             "template <int kNumber> requires(kNumber > 1) void G() "
+             "requires(kNumber < 9) {}\n",
+             "function F(T) requires (sizeof(T) > 4)\n"
+             "  template\n"
+             "function F(T) requires requires (T t) { t.M(); }\n"
+             "  template\n"
+             "function F(T) of template <typename T, typename = T::A>\n"
+             "  template\n"
+             "function G() of template <int kNumber>\n"
+             "  template\n"
+             "function G() of template <int kNumber> requires (kNumber > 1) "
+             "requires (kNumber < 9)\n"
+             "  template\n"}},
+        NamedInput<Source>{
+            "ALambdaOfAVariable",
+            {"int variable = [] { return 1; }();\n"
+             "int two = [] { return 1; }() + [] { return 2; }();\n"
+             "struct S { int member = [] { return 1; }(); };\n",
+             "function a lambda of variable\n"
+             "function a lambda of two\n"
+             "function a lambda of S::member\n"}},
+        NamedInput<Source>{"AFunctionWithoutANameIsRefused",
+                           {"struct { void F() {} } unnamed;\n"
+                            "void G(int (*f)() = [] { return 1; });\n"
+                            "using Type = decltype([] {});\n"
+                            "consteval auto H() { return [] {}; }\n",
+                            "refused source.cc:1: a class without a name is in "
+                            "that of (unnamed struct)::F() in source.cc\n"
+                            "refused source.cc:2: neither a function of the "
+                            "list nor a variable has this lambda\n"
+                            "refused source.cc:3: neither a function of the "
+                            "list nor a variable has this lambda\n"
+                            "refused source.cc:4: neither a function of the "
+                            "list nor a variable has this lambda\n"}},
+        NamedInput<Source>{
+            "TheSecondOfANameIsRefused",
+            {"template <typename T> int F() { return 1; }\n"
+             "template <typename T> long F() { return 1; }\n",
+             "function F()\n"
+             "  template\n"
+             "refused source.cc:2: another function here has the name F()\n"}},
+        NamedInput<Source>{"WhatDoesNotCompileIsRefused",
+                           {"void F() { G(); }\n",
+                            "refused: clang cannot read all of this\n"
+                            "function F()\n"}}),
+    CaseName());
+
 }  // namespace
 }  // namespace bedrock
