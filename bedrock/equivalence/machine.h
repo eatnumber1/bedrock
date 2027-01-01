@@ -466,6 +466,12 @@ class Runner {
   absl::StatusOr<TermRef> Arithmetic(Machine &machine, Path &path,
                                      const Instruction &instruction,
                                      std::span<const TermRef> operands);
+  // The sum or the difference, of any width.
+  TermRef SumOf(TermRef a, TermRef b, bool subtracts);
+  // What the intrinsic `name` gives if it adds or subtracts: the number, and
+  // whether it has wrapped.
+  std::optional<TermRef> WithOverflow(std::string_view name,
+                                      std::span<const TermRef> operands);
   // Of WideArithmetic. WideShift has a number
   // for a constant that it knows, and otherwise what is only always the same.
   TermRef WideProduct(TermRef a, TermRef b);

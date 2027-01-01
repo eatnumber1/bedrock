@@ -226,7 +226,8 @@ TEST(ParseModuleTest, ReadsNumbersOfEachKind) {
                .high = 1},
         Number{.body = "%b = add i128 -2, 0",
                .low = ~uint64_t{1},
-               .high = ~uint64_t{0}}}) {
+               .high = ~uint64_t{0}},
+        Number{.body = "%b = add i65 -2, 0", .low = ~uint64_t{1}, .high = 1}}) {
     ASSERT_OK_AND_ASSIGN(Value value, first(number.body));
     EXPECT_EQ(value.number, number.low) << number.body;
     EXPECT_EQ(value.high, number.high) << number.body;
