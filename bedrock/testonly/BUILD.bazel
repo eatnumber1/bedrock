@@ -6,7 +6,9 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//bedrock/testonly:work_count_test.bzl", "work_count_test")
+load("//third_party/llvm:stripped_program.bzl", "stripped_program")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:host_only.bzl", "NOT_SANITIZER_COMPATIBLE")
 
 package(default_testonly = 1)
 
@@ -668,6 +670,56 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
+)
+
+# What stack_unwinder_stripped_test runs: a position-independent program, which
+# the kernel puts somewhere else each time, and a static one, which is none.
+cc_binary(
+    name = "stack_trace_probe",
+    testonly = True,
+    srcs = ["stack_trace_probe_main.cc"],
+    # As a release has it.
+    copts = ["-fomit-frame-pointer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//bedrock:__pkg__"],
+    deps = [
+        "//bedrock:stack_unwinder",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/debugging:stacktrace",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "static_stack_trace_probe",
+    testonly = True,
+    srcs = ["stack_trace_probe_main.cc"],
+    # As a release has it.
+    copts = ["-fomit-frame-pointer"],
+    features = ["fully_static_link"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//bedrock:__pkg__"],
+    deps = [
+        "//bedrock:stack_unwinder",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/debugging:stacktrace",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Without their symbols, as dcfs is released.
+stripped_program(
+    name = "stack_trace_probe_stripped",
+    program = ":stack_trace_probe",
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//bedrock:__pkg__"],
+)
+
+stripped_program(
+    name = "static_stack_trace_probe_stripped",
+    program = ":static_stack_trace_probe",
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//bedrock:__pkg__"],
 )
 
 style_findings_here()
