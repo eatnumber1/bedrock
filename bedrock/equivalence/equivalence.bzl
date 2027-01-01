@@ -207,15 +207,30 @@ def property_test(name, program, spec, todo, claim = None):
         data = [todo],
     )
 
+def property_canary_test(name, program, spec, claim, check):
+    """Passes if `claim` of `spec` is disproved of a program_text.
+
+    `claim` is a wrong one, or `program` has a mistake. The solver must have a
+    case in which the claim fails by `check`, a part of the line that the report
+    has of that: that the solver came to a limit does not pass, nor that the
+    prover does not follow something, or that something else fails.
+    """
+    _proof(
+        name,
+        [program],
+        spec,
+        only = claim,
+        judge = "disproved",
+        names = [claim, check],
+    )
+
 def property_plants(name, source, spec, claim, plants, deps):
     """Tests that `claim`, a function that a property_test proves, can fail.
 
     For each of `plants` (`planted` of //bedrock/proof:proved_test.bzl), a
     mistake in a header that `source` includes, or in `source` itself, there is
-    NAME_plant_X_canary_test. It passes if `claim` is then disproved: the solver
-    has a case in which it fails by `check`, a part of the line that the report
-    has of that. That the solver came to a limit does not pass, nor that the
-    prover does not follow something, or that something else fails.
+    NAME_plant_X_canary_test. It passes if `claim` is then disproved by `check`
+    (property_canary_test).
 
     `source` is the only file of the program, and `deps` are its deps.
     """
