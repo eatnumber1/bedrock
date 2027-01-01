@@ -179,6 +179,24 @@ cc_test(
     ],
 )
 
+cc_binary(
+    name = "promises_main",
+    srcs = ["promises_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":cut",
+        ":promises",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 cc_library(
     name = "check",
     srcs = [
@@ -624,6 +642,7 @@ cc_test(
         ":cut_main",
         ":equivalence_main",
         ":mutants_main",
+        ":promises_main",
         ":report_main",
         Z3,
         "@z3_prebuilt//:all",
@@ -632,6 +651,7 @@ cc_test(
         'COMPARE_PATH=\\"$(rootpath :equivalence_main)\\"',
         'CUT_PATH=\\"$(rootpath :cut_main)\\"',
         'MUTANTS_PATH=\\"$(rootpath :mutants_main)\\"',
+        'PROMISES_PATH=\\"$(rootpath :promises_main)\\"',
         'REPORT_PATH=\\"$(rootpath :report_main)\\"',
         'Z3_PATH=\\"$(rootpath %s)\\"' % Z3,
     ],

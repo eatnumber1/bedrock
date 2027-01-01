@@ -410,16 +410,15 @@ TEST_F(CommandsTest, WhatAPropertyAssumesIsInItsFile) {
   EXPECT_THAT(done, Fails("delete it from the file: memory g\n"));
   // A line twice is one too many.
   ASSERT_OK_AND_ASSIGN(
-      done,
-      judge("assumes", absl::StrCat(kFile, "memory std::get(int*)\n")));
+      done, judge("assumes", absl::StrCat(kFile, "memory std::get(int*)\n")));
   EXPECT_THAT(done, Fails("delete it from the file: memory std::get(int*)\n"));
   ASSERT_OK_AND_ASSIGN(
       done, Execute(REPORT_PATH, {"property", In("out"), In("missing")}));
   EXPECT_THAT(done, Fails("missing"));
   // The proof itself has to hold.
   ASSERT_THAT(WriteStringToFile(In("out"), "not proven\n"), IsOk());
-  ASSERT_OK_AND_ASSIGN(done,
-                       Execute(REPORT_PATH, {"property", In("out"), In("left")}));
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(REPORT_PATH, {"property", In("out"), In("left")}));
   EXPECT_THAT(done, Fails("This is not as the test says."));
   ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"property", In("out")}));
   EXPECT_THAT(done, Fails("usage: "));
@@ -469,6 +468,90 @@ TEST_F(CommandsTest, ACutThatCanNotBeWrittenIsAnError) {
     ASSERT_OK_AND_ASSIGN(done, Execute(CUT_PATH, bad));
     EXPECT_THAT(done, Fails(why));
   }
+}
+
+// A function and its stand-in, with what each of the two kinds of programs of
+// promises.h has beside them.
+constexpr std::string_view kPromised =
+    "define i32 @h(i32 %a) {\nentry:\n  ret i32 7\n}\n"
+    "define i32 @s(i32 %a) {\nentry:\n  ret i32 %a\n}\n";
+constexpr std::string_view kItsClaims =
+    "@_ZN7bedrock8ClaimsOfIXadL_Z1hEEE6kNamesE = constant %n "
+    "{ ptr @h, ptr @s, ptr @k, ptr @c, ptr @w }\n";
+constexpr std::string_view kItsCaller =
+    "@_ZN7bedrock10StandInForIXadL_Z1hEEE6kNamesE = constant %n "
+    "{ ptr @h, ptr @s }\n"
+    "define i1 @g() {\nentry:\n  %r = call i32 @h(i32 1)\n"
+    "  ret i1 true\n}\n";
+
+TEST_F(CommandsTest, AStandInIsUsedOnlyWithItsProofs) {
+  ASSERT_THAT(
+      WriteStringToFile(In("claims"), absl::StrCat(kItsClaims, kPromised)),
+      IsOk());
+  ASSERT_THAT(
+      WriteStringToFile(In("caller"), absl::StrCat(kItsCaller, kPromised)),
+      IsOk());
+  ASSERT_THAT(WriteStringToFile(In("its_spec"), "true g"), IsOk());
+  auto run = [](std::string_view command, std::vector<std::string> names) {
+    for (std::string &name : names) name = In(name);
+    names.insert(names.begin(), std::string(command));
+    return Execute(PROMISES_PATH, names);
+  };
+  ASSERT_OK_AND_ASSIGN(Outcome done, run("claims", {"claims", "named"}));
+  EXPECT_EQ(done.code, 0) << done.output;
+  std::vector<std::string> proofs = {"named"};
+  for (std::string_view claim :
+       {"KeepsItsPromise", "ChangesNoMore", "SetsWhatItChanges"}) {
+    std::string spec = absl::StrCat(claim, "_spec");
+    std::string report = absl::StrCat(claim, "_report");
+    ASSERT_THAT(WriteStringToFile(In(spec), absl::StrCat("true ", claim)),
+                IsOk());
+    ASSERT_THAT(WriteStringToFile(In(report), absl::StrCat("same\nsame ", claim,
+                                                           ": 1 places\n")),
+                IsOk());
+    proofs.insert(proofs.end(), {spec, report});
+  }
+  // How each command is called, and where its proofs begin.
+  std::vector<std::string> proven = {"caller", "is_proven"};
+  std::vector<std::string> use = {"caller", "its_spec", "over", "over_spec"};
+  proven.insert(proven.end(), proofs.begin(), proofs.end());
+  use.insert(use.end(), proofs.begin(), proofs.end());
+  ASSERT_OK_AND_ASSIGN(done, run("proven", proven));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("is_proven")),
+              IsOkAndHolds("same\nproven h\n"));
+  ASSERT_OK_AND_ASSIGN(done, run("use", use));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("over")),
+              IsOkAndHolds(HasSubstr("call i32 @s(i32 1)")));
+  EXPECT_THAT(ReadFileToString(In("over_spec")),
+              IsOkAndHolds("true g\nstand_in s of h\n"));
+
+  // Each file in turn, once where there is none and once with what is none.
+  std::vector<std::pair<std::string_view, std::vector<std::string>>> calls = {
+      {"claims", {"claims", "named_again"}}, {"proven", proven}, {"use", use}};
+  for (const auto &[command, names] : calls) {
+    for (size_t i = 0; i < names.size(); ++i) {
+      SCOPED_TRACE(absl::StrCat(command, " ", i));
+      std::vector<std::string> wrong = names;
+      wrong[i] = "no_directory/missing";
+      ASSERT_OK_AND_ASSIGN(done, run(command, wrong));
+      EXPECT_THAT(done, Fails("promises: "));
+    }
+    std::vector<std::string> wrong = names;
+    wrong[0] = "wrong";
+    ASSERT_OK_AND_ASSIGN(done, run(command, wrong));
+    EXPECT_THAT(done, Fails("promises: INVALID_ARGUMENT"));
+    wrong = names;
+    wrong.pop_back();
+    ASSERT_OK_AND_ASSIGN(done, run(command, wrong));
+    EXPECT_THAT(done,
+                Fails(command == "claims" ? "usage: " : "files of proofs"));
+    ASSERT_OK_AND_ASSIGN(done, run(command, {"caller"}));
+    EXPECT_THAT(done, Fails("usage: "));
+  }
+  ASSERT_OK_AND_ASSIGN(done, Execute(PROMISES_PATH, {}));
+  EXPECT_THAT(done, Fails("usage: "));
 }
 
 // Else a caller would rest on a promise that nothing proves. The rules give the
