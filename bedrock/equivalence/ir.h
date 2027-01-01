@@ -209,6 +209,9 @@ struct Module {
   // What stands outside of all functions, a line for each text, and is not
   // read. What it may define is not known.
   std::string assembly = {};
+  // What is called in place of assembly in the functions (stand_ins.h). That it
+  // does the same is left to prove.
+  absl::btree_set<std::string> stand_ins = {};
   // Declared so that they may be nowhere: their address is then null.
   absl::btree_set<std::string> weak = {};
   // What is needed and not known, and why, if that is no error.

@@ -259,6 +259,70 @@ cc_test(
 )
 
 cc_library(
+    name = "stand_ins",
+    srcs = ["stand_ins.cc"],
+    hdrs = ["stand_ins.h"],
+    deps = [
+        ":ir",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# To link to a program that has such assembly (README.md).
+cc_library(
+    name = "x86_64_stand_ins",
+    srcs = ["stand_ins/x86_64.c"],
+    tags = NOT_BUILT_NATIVELY,
+)
+
+program_text(
+    name = "x86_64_stand_ins_text",
+    dep = ":x86_64_stand_ins",
+)
+
+cc_test(
+    name = "stand_ins_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stand_ins_test.cc"],
+    data = [
+        ":x86_64_stand_ins_text.ll",
+        Z3,
+        "@z3_prebuilt//:all",
+    ],
+    local_defines = [
+        'PROGRAM_PATH=\\"$(rootpath :x86_64_stand_ins_text.ll)\\"',
+        'Z3_PATH=\\"$(rootpath %s)\\"' % Z3,
+    ],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":check",
+        ":ir",
+        ":member_changes",
+        ":solver",
+        ":spec",
+        ":stand_ins",
+        ":stores",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "targets",
     srcs = ["targets.cc"],
     hdrs = ["targets.h"],

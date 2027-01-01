@@ -102,6 +102,9 @@ class Reader {
   bool IsUnknown() const { return !cell_.has_value(); }
   MemberStores Read() {
     stores_.assumed = {"names", "objects"};
+    for (const std::string &name : module_.stand_ins) {
+      stores_.assumed.insert(absl::StrCat("assembly ", name));
+    }
     TakeAll();
     for (const auto &[name, global] : module_.globals) {
       bool has = absl::c_any_of(global.addresses, [&](const auto &address) {
