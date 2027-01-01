@@ -33,6 +33,15 @@ namespace bedrock {
 // All three are asked before F runs, in this order, by the proof of F and by
 // the stand-in alike.
 
+// Three are for a call of the C library, which has no proof:
+//     // What it reads, which its caller has set.
+//     static std::span<const char> Reads(ARGUMENTS...);
+//     // What it may change beside `Changes`.
+//     static std::span<char> Fills(ARGUMENTS...);
+//     // How many of the first of these are set after `answer`. Nobody knows
+//     // whether it changed the others.
+//     static size_t Filled(ARGUMENTS..., ANSWER answer);
+
 // F may be a member, `Guarantee<&C::F>`. Each of these then has the object as
 // its first argument, `const C &self`, or `C &self` in `Changes`. To name a
 // private field it is a friend: `template <auto> friend struct Guarantee;`.

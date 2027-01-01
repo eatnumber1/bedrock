@@ -7,6 +7,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -15,6 +17,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
+#include "bedrock/proof/crucible.h"  // IWYU pragma: keep (a proof's build)
 #include "bedrock/proof/proved_test.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
@@ -42,6 +45,22 @@ class AnyName {
  private:
   static constexpr uint32_t kMostByte = 255;
   std::array<char, 2> bytes_;
+};
+
+// Any number of bytes, each any and set, which a call may read or fill.
+struct AnyRoom {
+  explicit AnyRoom(const void *absl_nonnull name)
+      : count(Any64(name)), bytes(::malloc(count)) {
+#ifdef BEDROCK_PROOF  // no other build runs the body of a PROOF
+    if (count != 0) CrucibleHavocMemory(bytes, count);
+#endif
+  }
+  // The same for a call that takes characters.
+  std::span<char> all() const {
+    return SpanOf(static_cast<char *>(bytes), count);
+  }
+  size_t count;
+  void *absl_nonnull bytes;
 };
 
 // Any descriptor, which the test does not own.

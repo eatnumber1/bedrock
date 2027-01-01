@@ -11,9 +11,11 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <type_traits>
 
 #include "absl/base/nullability.h"
+#include "bedrock/span_of.h"
 
 namespace bedrock {
 
@@ -152,6 +154,31 @@ uint64_t AsNumber(T argument) {
   } else {
     return static_cast<uint64_t>(
         static_cast<std::make_unsigned_t<T>>(argument));
+  }
+}
+
+// A text as one number: its first byte and the one after. 0 for none.
+inline uint64_t Text(const void *absl_nullable text) {
+  if (text == nullptr) return 0;
+  std::span<const unsigned char> bytes =
+      SpanOf(static_cast<const unsigned char *>(text), 2);
+  constexpr int kByte = 8;  // as many bits as a byte has
+  return uint64_t{bytes[0]} | uint64_t{bytes[1]} << kByte;
+}
+
+// A text that a call is given: where its first byte is, or a null pointer. The
+// C library has a `const char *`. So a guarantee can tell it from other memory.
+struct CText {
+  const void *absl_nullable start;
+};
+
+// What the record of a call has of an argument.
+template <typename T>
+auto AsKept(T argument) {
+  if constexpr (std::is_same_v<T, CText>) {
+    return Text(argument.start);
+  } else {
+    return argument;
   }
 }
 

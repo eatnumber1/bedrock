@@ -4,6 +4,8 @@
 // runs of crux.
 #include "bedrock/proof/guaranteed.h"
 
+#include <sys/types.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -14,9 +16,11 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "bedrock/guarantee.h"
@@ -130,6 +134,30 @@ struct Guarantee<&WritesFirst> {
   static void Keep(Given &given, size_t /*room*/,
                    std::optional<size_t> /*answer*/) {
     given.is_kept = true;
+  }
+};
+
+namespace {
+// As read(2) is declared. Nothing calls it: its stand-in is what is looked at.
+ssize_t FillsSome(void *absl_nullable /*room*/, size_t /*size*/) { return 0; }
+}  // namespace
+template <>
+struct Guarantee<&FillsSome> {
+  static std::span<const char> Reads(const void *absl_nullable room,
+                                     size_t size) {
+    return SpanOf(static_cast<const char *>(room), size);
+  }
+  static std::span<char> Fills(void *absl_nullable room, size_t size) {
+    return SpanOf(static_cast<char *>(room), size);
+  }
+  // Whatever the answer: here a stand-in may give one that is not allowed.
+  static size_t Filled(const void *absl_nullable /*room*/, size_t size,
+                       ssize_t /*answer*/) {
+    return std::min<size_t>(size, 1);
+  }
+  static bool Allows(const void *absl_nullable /*room*/, size_t size,
+                     ssize_t answer) {
+    return std::cmp_less_equal(answer, size);
   }
 };
 
@@ -286,6 +314,18 @@ TEST(GuaranteedTest, AnArgumentThatIsNotThereIsNoneOfTheGuarantee) {
   EXPECT_THAT(FailuresOf([&] { OfFirst::StandIn(breaks_it, 1); }),
               ElementsAre(HasSubstr("may_be_called")));
   g_is_there = true;
+}
+
+// Of those that it has not filled nobody knows whether they are as before.
+TEST(GuaranteedTest, AStandInMayChangeMoreThanItFills) {
+  absl::btree_set<std::string> rooms;
+  RunOnManyValues([&] {
+    std::string room = "abcd";
+    Guaranteed<&FillsSome>::StandIn(room.data(), room.size() - 1);
+    rooms.insert(room);
+    Guaranteed<&FillsSome>::StandIn(nullptr, 0);
+  });
+  EXPECT_THAT(rooms, ElementsAre("?\?\?d", "?bcd"));
 }
 
 }  // namespace
