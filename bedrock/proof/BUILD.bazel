@@ -1118,6 +1118,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
         "@googletest//:gtest",
     ],
 )
@@ -1133,6 +1134,7 @@ cc_test(
         ":proved_test",
         ":proved_test_native",
         "//bedrock:promise",
+        "//bedrock:span_of",
         "//bedrock:status",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
