@@ -11,8 +11,10 @@ package(default_testonly = True)
 
 LLVM_DIS = "@llvm_release//:bin/llvm-dis"
 
+# A contract of a product library asks it (bedrock/contract.h).
 cc_library(
     name = "object",
+    testonly = False,
     hdrs = ["object.h"],
     visibility = ["//visibility:public"],
     deps = ["@absl//absl/base:nullability"],
