@@ -313,6 +313,8 @@ asks for more than that it is not proven: the solver must have a case in which
 that claim fails, by what the mistake is said to break.
 `//bedrock/dirents_proof` has an example. One of the mistakes should be in the
 claim itself, such that only a way that comes to its end shows it.
+`property_canary_test` asks the same of one wrong claim about a program that is
+as it should be.
 A change that does nothing is named in the test, and whoever adds it says why.
 `term_test` compares what this program simplifies with plain arithmetic and with
 Z3.
