@@ -249,7 +249,11 @@ is no new pair.
 
 Nothing else is taken for granted of a call outside: the memory may be any
 after it, and the result is any number. It can only not be the address of a
-variable that the function was not given and that is not in the memory.
+variable that the function was not given and that is not in the memory. Such a
+variable is as before, and so is a `const` variable of the whole program: a call
+that changes one of them is not defined. So declare `extern const` what only the
+specification reads. Where the program itself may have written to it since, a
+constant is not known to be as before.
 
 ## What it does
 

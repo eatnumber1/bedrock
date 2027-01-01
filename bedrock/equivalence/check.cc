@@ -2598,6 +2598,7 @@ absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
   if (!program_.spec().keeps_none.contains(event.callee)) kept = given.size();
   TermRef any = terms_.FreshMemory("memory");
   KnowsOnly(any, std::span(given).first(kept));
+  runner_.Left(any, before.memory, terms_.VariablesIn(given));
   auto changes = program_.spec().changes_only.find(event.callee);
   if (changes == program_.spec().changes_only.end()) {
     before.memory = now.memory = any;

@@ -22,6 +22,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/types/optional_ref.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/program.h"
 #include "bedrock/equivalence/solver.h"
@@ -275,6 +276,13 @@ class Runner {
   absl::Status KeepsLimits(const Machine &machine, Path &path);
   // That `memory`, of a field, has kept to them so far.
   void Keeps(TermRef memory) { kept_.insert(memory); }
+  // That a call outside left `memory` where `before` was, and that it has found
+  // the addresses of these variables alone, or of any. It can't have changed
+  // the others, nor a constant: a call that does is undefined.
+  void Left(TermRef memory, TermRef before,
+            absl::optional_ref<const absl::btree_set<TermRef>> variables) {
+    left_.try_emplace(memory, before, variables.as_optional());
+  }
   // After a call that may free memory.
   static void Forget(Path &path);
   // What the parameters of `predicate` name at `machine` (NamedAt). Of what is
@@ -442,7 +450,13 @@ class Runner {
                                        const std::string &name,
                                        const Function &predicate);
   TermRef HeldBy(const Machine &machine, const Named &named);
-  // What it loads, as simple as `path` lets it be.
+  // A memory that has the same at `address` as `memory`: one from before the
+  // last calls, if they can't have changed what is there.
+  TermRef BeforeCalls(TermRef memory ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                      TermRef address);
+  // What it loads, past all calls that can't have changed it.
+  TermRef LoadBeforeCalls(TermRef memory, TermRef address, int width);
+  // The same, as simple as `path` lets it be.
   absl::StatusOr<TermRef> LoadPast(const Path &path, TermRef memory,
                                    TermRef address, int width);
   // Makes a variable, and returns its address.
@@ -658,6 +672,10 @@ class Runner {
   // To how many bytes at most a value of a field with an extent points.
   absl::flat_hash_map<TermRef, uint64_t> extents_;
   absl::flat_hash_set<TermRef> kept_;
+  // By the memory that a call left, what Left() says of it.
+  absl::flat_hash_map<
+      TermRef, std::pair<TermRef, std::optional<absl::btree_set<TermRef>>>>
+      left_;
   absl::flat_hash_map<TermRef, bool> tells_of_object_;
 };
 
