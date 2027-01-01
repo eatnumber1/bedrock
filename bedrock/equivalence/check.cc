@@ -3059,7 +3059,7 @@ namespace {
 std::string_view KindOf(std::string_view what) {
   if (absl::StrContains(what, " that depends on ")) return "unset_or_null";
   if (absl::StrContains(what, " at a multiple of ")) return "alignment";
-  static constexpr std::array<std::pair<std::string_view, std::string_view>, 11>
+  static constexpr std::array<std::pair<std::string_view, std::string_view>, 12>
       kKinds = {{{"something ", "unset_or_null"},
                  {"a reference", "unset_or_null"},
                  {"an assumption of align", "alignment"},
@@ -3068,6 +3068,7 @@ std::string_view KindOf(std::string_view what) {
                  {"a call of ", "call"},
                  {"mul ", "product"},
                  {"an atomic", "atomic"},
+                 {"a number of a range", "range"},
                  {"a read", "memory"},
                  {"a write", "memory"},
                  {"an address", "memory"},
