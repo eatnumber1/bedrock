@@ -609,9 +609,9 @@ cc_binary(
 )
 
 cc_library(
-    name = "private_functions",
-    srcs = ["private_functions.cc"],
-    hdrs = ["private_functions.h"],
+    name = "library_proofs",
+    srcs = ["library_proofs.cc"],
+    hdrs = ["library_proofs.h"],
     deps = [
         "//bedrock:status",
         "//tools/style:plugin_facts",
@@ -624,12 +624,12 @@ cc_library(
 )
 
 cc_test(
-    name = "private_functions_test",
+    name = "library_proofs_test",
     size = "small",
     timeout = "short",
-    srcs = ["private_functions_test.cc"],
+    srcs = ["library_proofs_test.cc"],
     deps = [
-        ":private_functions",
+        ":library_proofs",
         "//bedrock/testonly:case_name",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -648,6 +648,7 @@ cc_library(
         ":spec",
         "//bedrock:status",
         "//bedrock/proof:stand_ins",
+        "//bedrock/proof:verdict",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
@@ -684,7 +685,7 @@ cc_binary(
     deps = [
         ":cut",
         ":guarantees",
-        ":private_functions",
+        ":library_proofs",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock/testonly:files",

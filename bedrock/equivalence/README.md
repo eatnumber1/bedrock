@@ -325,36 +325,44 @@ Two versions of a program are always compared with their assembly, and a
 comparison refuses a program in which stand-ins are used: where `inline` follows
 into one, a version that leaves it out, or does it twice, could be the same.
 
-## A private function
+## What is proven of a library
 
-One that no other file can call needs no guarantee if the proofs of all that call
-it go into its body. `guarantees_main` says whether they do:
+`guarantees_main` says what is proven of each function of a library:
 
 ```sh
-guarantees_main private LIBRARY_functions.txt OUT.txt REPORT...
+guarantees_main list LIBRARY_functions.txt OUT.txt REPORT... TARGET=REPORT...
 ```
 
 `LIBRARY_functions.txt` is the lint's
-([library_functions.md](/tools/style/library_functions.md)), and a `REPORT` is
-that of a `guarantees_proven_test`. A guarantee says with `of KeepsItsGuarantee G` in
-its specification that its proof goes into `G`. Each private function without a
-guarantee of its own has one of these:
+([library_functions.md](/tools/style/library_functions.md)). A `REPORT` is that
+of a `guarantees_proven_test`, or what `guarantees_main crux` writes of a guarantee
+that crux proved. One behind a `TARGET=` is that of a `property_test`. Each
+function has one of these:
 
 | Line | Meaning |
 | --- | --- |
-| `carried F` | The proofs of its callers prove it, for all that they give it |
-| `in part F` | They go into it, but the level of at least one is not `values all` ([below](#how-much-a-claim-says)) |
-| `owed F` | It needs a guarantee of its own. The lines below it say why |
+| `proven F` | Its guarantee is proven, and nothing is assumed. Or it is private, and the proofs of its callers prove it, for all that they give it |
+| `assumes F` | The same, but one of those proofs still assumes something |
+| `in part F` | It is private. The proofs of its callers go into it, but the level of at least one is not `values all` ([below](#how-much-a-claim-says)) |
+| `owed F` | It needs a guarantee. The lines below it say why |
 
-Below the first two is what the proof of each guarantee says of `F`. The callers
-are followed through other private functions, up to the guarantees. So `F` is
-`owed` if anything takes its address or may call it unseen, if nothing calls it,
-or if a caller has no proof, one that still assumes something, or one that does
-not say that it goes into `F`. Functions that only call each other are, too, and
-so is one with no symbol, as a template, or with several, as a constructor. Of
-two private functions in two files that have one symbol, both are `owed`. One of
-another library may have it too, so give the command only the reports of this
+`claimed by TARGET, CLAIM: LEVEL` is what a claim proves of `F`. That is not all
+of `F`, as a claim may give it one number alone.
+
+A private function, one that no other file can call, needs no guarantee of its own
+if the proofs of all that call it go into its body. A guarantee says with
+`of KeepsItsGuarantee G` in its specification that its proof goes into `G`. The
+callers are followed through other private functions, up to the guarantees. So `F`
+is `owed` if anything takes its address or may call it unseen, if nothing calls
+it, or if a caller has no proof, or one that does not say that it goes into `F`.
+No proof of crux says so. Functions that only call each other are `owed`, too,
+and so is one with no symbol, as a template, or with several, as a constructor.
+Of two private functions in two files that have one symbol, both are `owed`. One
+of another library may have it too, so give the command only the reports of this
 library's guarantees.
+
+What crux proves assumes each stub that is there in place of real code, and that
+each variable which the function may read has its first value.
 
 ## What is left to prove
 

@@ -94,6 +94,7 @@ cc_library(
     name = "verdict",
     srcs = ["verdict.cc"],
     hdrs = ["verdict.h"],
+    visibility = ["//bedrock/equivalence:__pkg__"],
     deps = [
         "@absl//absl/strings",
     ],

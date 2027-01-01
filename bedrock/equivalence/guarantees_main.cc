@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
-// Writes the programs of guarantees.h:
+// Writes what guarantees.h and library_proofs.h (`list`) say:
 //   guarantees_main claims PROGRAM.ll OUT.ll
 //   guarantees_main proven PROGRAM.ll OUT.txt PROOF...
 //   guarantees_main use PROGRAM.ll SPEC OUT.ll OUT.txt PROOF...
-//   guarantees_main private FUNCTIONS OUT.txt REPORT...
-// where a PROOF is its program, and the specification and the report of each
-// claim, FUNCTIONS is a LIBRARY_functions.txt of the lint, and a REPORT is what
-// `proven` wrote (private_functions.h).
+//   guarantees_main crux LIST CRUX_OUTPUT REPLACED OUT.txt
+//   guarantees_main list FUNCTIONS OUT.txt REPORT... TARGET=REPORT...
+// A PROOF is its program, and the specification and the report of each claim.
 #include <cstddef>
 #include <span>
 #include <string>
@@ -21,7 +20,7 @@
 #include "absl/strings/str_format.h"
 #include "bedrock/equivalence/cut.h"
 #include "bedrock/equivalence/guarantees.h"
-#include "bedrock/equivalence/private_functions.h"
+#include "bedrock/equivalence/library_proofs.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/files.h"
@@ -51,11 +50,29 @@ absl::StatusOr<std::vector<ProofOfGuarantee>> ReadProofs(
   return proofs;
 }
 
-// source: how all but `use` are called, above, without what there may be many
-// of.
+// source: how `claims`, `proven` and `list` are called, above, without what
+// there may be many of.
 constexpr size_t kTwoFiles = 2;
-// source: the same of `use`.
-constexpr size_t kOfUse = 4;
+// source: the same of `use` and `crux`.
+constexpr size_t kFourFiles = 4;
+
+absl::StatusOr<std::string> List(const std::string &functions,
+                                 std::span<const std::string> reports) {
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString(functions));
+  std::vector<std::string> guarantees;
+  std::vector<ClaimReport> claims;
+  for (const std::string &report : reports) {
+    size_t equals = report.find('=');
+    if (equals == std::string::npos) {
+      ASSIGN_OR_RETURN(guarantees.emplace_back(), ReadFileToString(report));
+      continue;
+    }
+    ClaimReport &claim = claims.emplace_back();
+    claim.target = report.substr(0, equals);
+    ASSIGN_OR_RETURN(claim.report, ReadFileToString(report.substr(equals + 1)));
+  }
+  return LibraryProofs(text, guarantees, claims);
+}
 
 absl::Status Run(std::string_view command, std::span<const std::string> files) {
   if (command == "claims" && files.size() == kTwoFiles) {
@@ -69,19 +86,22 @@ absl::Status Run(std::string_view command, std::span<const std::string> files) {
     ASSIGN_OR_RETURN(std::string report, ProvenIn(program, proofs));
     return WriteStringToFile(files[1], report);
   }
-  if (command == "private" && files.size() >= kTwoFiles) {
-    ASSIGN_OR_RETURN(std::string functions, ReadFileToString(files[0]));
-    std::vector<std::string> reports;
-    for (const std::string &file : files.subspan(kTwoFiles)) {
-      ASSIGN_OR_RETURN(reports.emplace_back(), ReadFileToString(file));
-    }
-    ASSIGN_OR_RETURN(std::string carried, CarriedBy(functions, reports));
-    return WriteStringToFile(files[1], carried);
+  if (command == "list" && files.size() >= kTwoFiles) {
+    ASSIGN_OR_RETURN(std::string list,
+                     List(files[0], files.subspan(kTwoFiles)));
+    return WriteStringToFile(files[1], list);
   }
-  if (command == "use" && files.size() >= kOfUse) {
+  if (command == "crux" && files.size() == kFourFiles) {
+    ASSIGN_OR_RETURN(std::string list, ReadFileToString(files[0]));
+    ASSIGN_OR_RETURN(std::string output, ReadFileToString(files[1]));
+    ASSIGN_OR_RETURN(std::string replaced, ReadFileToString(files[2]));
+    ASSIGN_OR_RETURN(std::string report, ProvenByCrux(list, output, replaced));
+    return WriteStringToFile(files.back(), report);
+  }
+  if (command == "use" && files.size() >= kFourFiles) {
     ASSIGN_OR_RETURN(std::string program, ReadFileToString(files[0]));
     ASSIGN_OR_RETURN(std::string spec, ReadFileToString(files[1]));
-    ASSIGN_OR_RETURN(auto proofs, ReadProofs(files.subspan(kOfUse)));
+    ASSIGN_OR_RETURN(auto proofs, ReadProofs(files.subspan(kFourFiles)));
     ASSIGN_OR_RETURN(Cut over, UseGuarantees(program, spec, proofs));
     std::span<const std::string> outputs = files.subspan(kTwoFiles);
     RETURN_IF_ERROR(WriteStringToFile(outputs[0], over.program));
@@ -90,7 +110,8 @@ absl::Status Run(std::string_view command, std::span<const std::string> files) {
   return InvalidArgumentErrorBuilder()
          << "usage: claims PROGRAM.ll OUT.ll, or proven PROGRAM.ll OUT.txt "
             "PROOF..., or use PROGRAM.ll SPEC OUT.ll OUT.txt PROOF..., or "
-            "private FUNCTIONS OUT.txt REPORT...";
+            "crux LIST CRUX_OUTPUT REPLACED OUT.txt, or list FUNCTIONS OUT.txt "
+            "REPORT... TARGET=REPORT...";
 }
 
 }  // namespace

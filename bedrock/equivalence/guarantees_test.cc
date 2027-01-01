@@ -265,5 +265,23 @@ TEST(ProvenInTest, EachFunctionHasAProof) {
                        HasSubstr("no proof of the guarantee of f")));
 }
 
+TEST(ProvenByCruxTest, WhatIsReplacedIsAssumed) {
+  constexpr std::string_view kProof =
+      "[Crux]   Total: 2\n[Crux]   Proved: 2\n[Crux]   Disproved: 0\n"
+      "[Crux]   Incomplete: 0\n[Crux]   Unknown: 0\n"
+      "[Crux] Overall status: Valid.\nexit 0\n";
+  constexpr std::string_view kList = "proved f\nproved g\nno guarantee h\n";
+  EXPECT_THAT(ProvenByCrux(kList, kProof, ""),
+              IsOkAndHolds("same\nproven f\nproven g\n"));
+  EXPECT_THAT(
+      ProvenByCrux(absl::StrCat(kList, "global v\n"), kProof, "x\ny\n"),
+      IsOkAndHolds("same\nproven f\n  assumes 3\nproven g\n  assumes 3\n"));
+  std::string disproved =
+      absl::StrReplaceAll(kProof, {{"Proved: 2", "Proved: 1"}});
+  EXPECT_THAT(ProvenByCrux(kList, disproved, ""),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("crux has not proven the guarantees")));
+}
+
 }  // namespace
 }  // namespace bedrock
