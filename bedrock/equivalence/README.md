@@ -281,7 +281,7 @@ Other names in a comparison are looked up in the old program first.
 | `allocator S M P ...` | The member points to a function that gives memory of zeros: as many bytes as the product of its parameters `P` |
 | `releaser S M` | The member points to a function that takes memory back. It uses no member that is kept apart, and calls nothing of the programs |
 | `case F P VALUE ... [each VARIABLE ...]` | `F` is only called with such parameters, which is checked, and is compared for each case. A loop that counts with a variable after `each` is followed turn by turn |
-| `requires F PREDICATE` | The predicate holds at each call of `F`, which is checked |
+| `requires F PREDICATE` | The predicate holds at each call of `F`, which is checked. It takes the parameters of `F` of those names. If `F` is only declared, they have no names, and it takes what `F` takes, in order |
 | `holds F PREDICATE BLOCK ...` | It holds whenever the old `F` comes to a block, which is checked. The block is one where a proof stops, such as the start of a loop. If none does, the report says so, and nothing is proven |
 | `ends F NUMBER BLOCK ...` | Only for a `property_test`: a loop of `F` begins at the block, and what the function `NUMBER` returns there is less after each turn, as a number without a sign. So the loop ends. It is checked |
 | `follows F PREDICATE BLOCK ...` | The same, but it is proven from the `holds` lines of the block. The solver is quicker when it is told once what it would find again and again |

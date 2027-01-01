@@ -3090,6 +3090,20 @@ absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
 absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
     const Function &function, const std::vector<TermRef> &arguments,
     const Function &predicate) {
+  // LLVM keeps no names of what is only declared.
+  if (absl::c_all_of(function.parameters, [](const Value &parameter) {
+        return parameter.name.empty();
+      })) {
+    bool fits =
+        absl::c_equal(arguments, predicate.parameters,
+                      [](TermRef value, const Value &parameter) {
+                        return value->width == WidthOf(Known(parameter.type));
+                      });
+    if (fits) return arguments;
+    return InvalidArgumentErrorBuilder()
+           << predicate.name << " takes other than what " << function.name
+           << " is given";
+  }
   std::vector<TermRef> given;
   for (const Value &parameter : predicate.parameters) {
     auto named = absl::c_find_if(function.parameters, [&](const Value &other) {
