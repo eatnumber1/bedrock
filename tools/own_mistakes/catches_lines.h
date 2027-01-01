@@ -4,7 +4,10 @@
 //
 //   Catches: SUITE.CASE in FILE: `OLD` becomes `NEW`; kind: KIND
 //
-// It may go on in lines that are indented.
+// A test of the kernel catches no mistake of ours. Its line names the function
+// that it pins:
+//   Catches: SUITE.CASE pins the kernel's `FILE:FUNCTION` (Linux vVERSION)
+// Either line may go on in indented ones.
 #ifndef BEDROCK_TOOLS_OWN_MISTAKES_CATCHES_LINES_H_
 #define BEDROCK_TOOLS_OWN_MISTAKES_CATCHES_LINES_H_
 
@@ -25,9 +28,19 @@ struct NamedMistake {
   std::string after = {};
 };
 
-// The lines in `messages`. An error names one that is not of the form above.
+struct KernelFact {
+  std::string test = {};
+  // The citation, such as "`fs/open.c:filp_close` (Linux v6.18)".
+  std::string function = {};
+};
+
+// The mistakes that the lines in `messages` name. An error names a line that is
+// of neither form above.
 absl::StatusOr<std::vector<NamedMistake>> ParseCatchesLines(
     std::string_view messages);
+
+// The lines in `messages` of the second form.
+std::vector<KernelFact> ParseKernelFacts(std::string_view messages);
 
 // `text`, a file, with the mistake in it. An error if the file does not have
 // the text once, whatever white space is in it.

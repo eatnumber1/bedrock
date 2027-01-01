@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/base/no_destructor.h"
@@ -27,26 +28,60 @@ bool SaysTheKind(std::string_view end) {
   return !absl::ConsumePrefix(&end, "none") || absl::StartsWith(end, ": ");
 }
 
+// Each part of `messages` that starts with "Catches:", with the indented lines
+// that it goes on in, as one line.
+std::vector<std::string> LinesOf(std::string_view messages) {
+  static const absl::NoDestructor<RE2> kLine(
+      R"((?m)(^Catches:[^\n]*(?:\n[ \t]+[^\n]*)*))");
+  std::vector<std::string> lines;
+  std::string line;
+  while (RE2::FindAndConsume(&messages, *kLine, &line)) {
+    absl::RemoveExtraAsciiWhitespace(&line);
+    lines.push_back(line);
+  }
+  return lines;
+}
+
+// The line of a kernel fact, as a citation has it
+// (docs/rules/style/kernel-citation-form.md). No words of the author's own may
+// follow: nothing could check them.
+const RE2 &KernelForm() {
+  static const absl::NoDestructor<RE2> kForm(
+      R"(Catches: (\w+\.\w+) pins the kernel's )"
+      R"((`(?:\w[\w.-]*/)+[\w.-]+\.[ch]:[A-Za-z_]\w*` )"
+      R"(\(Linux v\d+(?:\.\d+)+(?:-rc\d+)?\)))");
+  return *kForm;
+}
+
 }  // namespace
+
+std::vector<KernelFact> ParseKernelFacts(std::string_view messages) {
+  std::vector<KernelFact> facts;
+  for (const std::string &line : LinesOf(messages)) {
+    KernelFact fact;
+    if (RE2::FullMatch(line, KernelForm(), &fact.test, &fact.function)) {
+      facts.push_back(std::move(fact));
+    }
+  }
+  return facts;
+}
 
 absl::StatusOr<std::vector<NamedMistake>> ParseCatchesLines(
     std::string_view messages) {
-  static const absl::NoDestructor<RE2> kLine(
-      R"((?m)^Catches:[^\n]*(?:\n[ \t]+[^\n]*)*)");
   static const absl::NoDestructor<RE2> kForm(
       R"(Catches: (\w+\.\w+) in ([^\s:]+): `([^`]+)` becomes `([^`]*)`(.*))");
   std::vector<NamedMistake> mistakes;
-  std::string line;
-  while (RE2::FindAndConsume(&messages,
-                             absl::StrCat("(", kLine->pattern(), ")"), &line)) {
-    absl::RemoveExtraAsciiWhitespace(&line);
+  for (const std::string &line : LinesOf(messages)) {
+    if (RE2::FullMatch(line, KernelForm())) continue;
     NamedMistake mistake;
     std::string end;
     if (!RE2::FullMatch(line, *kForm, &mistake.test, &mistake.file,
                         &mistake.before, &mistake.after, &end)) {
       return InvalidArgumentErrorBuilder()
              << "'" << line
-             << "' is not `Catches: SUITE.CASE in FILE: `OLD` becomes `NEW``";
+             << "' is not `Catches: SUITE.CASE in FILE: `OLD` becomes `NEW``"
+             << " or `Catches: SUITE.CASE pins the kernel's `FILE:FUNCTION`"
+             << " (Linux vVERSION)`";
     }
     if (!SaysTheKind(end)) {
       return InvalidArgumentErrorBuilder()
