@@ -11,7 +11,7 @@
 
 namespace bedrock {
 
-void AddCaseResults(std::string_view log, CaseResults &results) {
+std::string AddCaseResults(std::string_view log, CaseResults &results) {
   // `[ RUN      ] Points/Suite.Case/3`, with colours or without. A line that
   // sums up at the end names a failed case again.
   static const absl::NoDestructor<RE2> kLine(
@@ -32,6 +32,7 @@ void AddCaseResults(std::string_view log, CaseResults &results) {
     results[test].failed |= what == "FAILED";
   }
   if (!running.empty()) results[running].failed = true;
+  return running;
 }
 
 void AddResults(int mistake, const CaseResults &results, CaseRecords &records) {
