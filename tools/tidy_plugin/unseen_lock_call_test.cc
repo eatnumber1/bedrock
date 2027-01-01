@@ -29,6 +29,8 @@ constexpr std::string_view kLibrary = R"(
   namespace std {
   template <typename T>
   T &&move(T &t) noexcept;
+  template <typename T>
+  T &&forward(T &t) noexcept;
   template <typename F>
   void invoke(F &&) {}
   template <typename T>
@@ -105,6 +107,13 @@ constexpr std::string_view kLibrary = R"(
 
 // A header of another project.
 constexpr std::string_view kAnother = R"(
+  template <typename T>
+  struct AnotherRef {
+    template <typename F>
+    AnotherRef(const F &f) : call(f) {}
+    void operator()() const __attribute__((exclusive_locks_required(T::lock)));
+    absl::FunctionRef call;
+  };
   template <typename F>
   void AnotherCalls(F f) {
     f();
@@ -474,6 +483,104 @@ void F() NEEDS(!may_wait) {
   Takes(DiskRef([]() NEEDS(!another) {}));  // HIT
   DiskRef call([] {});
   TakesAny(call);  // HIT
+}
+)"},
+        NamedInput<std::string_view>{"ATypeThatKeepsWhatATemplateGets",
+                                     R"(
+Mutex global;
+Mutex another;
+struct Named {
+  static Mutex lock;
+};
+template <typename R>
+class Ref {
+ public:
+  template <typename F>
+  Ref(const F &call) : call_(call), calls_(0) {}
+  template <typename F>
+  Ref(int calls, F &&call) : call_(std::forward<F>(call)), calls_(calls) {}
+  R operator()() const NEEDS(global) { return call_(); }
+
+ private:
+  absl::FunctionRef call_;
+  int calls_;
+};
+void Takes(Ref<void> call) NEEDS(global) { call(); }
+struct Marked {
+  void operator()() const NEEDS(global);
+};
+struct Ends {
+  void operator()() const NEEDS(global);
+  ~Ends() NEEDS(global);
+};
+struct OfAnotherLock {
+  template <typename F>
+  explicit OfAnotherLock(const F &call) : call_(call) {}  // HIT
+  void operator()() const NEEDS(another);
+  absl::FunctionRef call_;
+};
+struct OnlyDeclared {
+  template <typename F>
+  explicit OnlyDeclared(const F &call);
+  void operator()() const NEEDS(global);
+};
+struct Runs {
+  template <typename F>
+  explicit Runs(const F &call) {
+    std::invoke(call);  // HIT
+  }
+  void operator()() const NEEDS(global);
+};
+struct RunsUnchecked {
+  template <typename F>
+  explicit RunsUnchecked(const F &call) UNCHECKED : call_(call) {
+    call();
+  }
+  void operator()() const NEEDS(global);
+  absl::FunctionRef call_;
+};
+struct RunsUncheckedWithin {
+  template <typename F>
+  explicit RunsUncheckedWithin(const F &call) : call_(call) {
+    [&]() UNCHECKED { call(); }();
+  }
+  void operator()() const NEEDS(global);
+  absl::FunctionRef call_;
+};
+struct RunsInAMember {
+  struct Runner {
+    template <typename F>
+    explicit Runner(const F &) {}
+  };
+  template <typename F>
+  explicit RunsInAMember(const F &call) : runner_(call) {}  // HIT
+  void operator()() const NEEDS(global);
+  Runner runner_;
+};
+struct RunsInItsBase : RunsInAMember::Runner {
+  template <typename F>
+  explicit RunsInItsBase(const F &call) : Runner(call) {}  // HIT
+  void operator()() const NEEDS(global);
+};
+Marked Make();
+void Gives(const Ends &ends, Marked (*make)()) NEEDS(global) {
+  auto marked = []() NEEDS(global) {};
+  Takes(marked);
+  Takes(Marked());
+  Takes(Make());
+  Takes(make());
+  Takes([]() NEEDS(global) {});
+  Takes({1, marked});
+  Takes({1, Marked()});
+  Takes(ends);  // HIT
+  OfAnotherLock other(marked);  // HIT
+  OnlyDeclared declared((Marked()));  // HIT
+  Runs runs(marked);
+  RunsInAMember runner(marked);
+  RunsInItsBase base(marked);
+  RunsUnchecked unchecked(marked);  // HIT
+  RunsUncheckedWithin within(marked);  // HIT
+  AnotherRef<Named> of_another([]() NEEDS(Named::lock) {});  // HIT
 }
 )"},
         NamedInput<std::string_view>{"ByWhatGuardsTheObject", R"(

@@ -64,7 +64,11 @@ Allowed are:
   declared, `extern`, of a library or another project, or compiled without the
   warning, and none that is or has in it a constructor, a destructor or a
   function with `ABSL_NO_THREAD_SAFETY_ANALYSIS`;
-- a class of the program whose call has the same marks;
+- a class of the program whose call has the same marks. A template of its
+  constructor may only keep the function, in a member that is an
+  `absl::FunctionRef`: here clang does not look, so this check and
+  bedrock-constructor-locks refuse the rest inside it. As above, nothing in it
+  may be without the analysis;
 - `absl::Condition` in a call of the mutex that the function needs, or in an
   `absl::MutexLock` of it;
 - [`bedrock::CallerLocksRef`](/bedrock/caller_locks_ref.h) in a call on an

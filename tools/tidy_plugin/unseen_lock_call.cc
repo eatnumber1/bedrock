@@ -32,6 +32,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/Casting.h"
@@ -126,6 +127,11 @@ const clang::Expr *_Nullable Wrapped(const clang::Expr &expression) {
           expression) ||
       (unary != nullptr && unary->getOpcode() == clang::UO_AddrOf);
   if (wraps) return llvm::cast<clang::Expr>(*expression.child_begin());
+  const auto *call = dyn_cast<clang::CallExpr>(&expression);
+  if (call != nullptr && call->getDirectCallee() != nullptr &&
+      OnlyCasts(*call->getDirectCallee())) {
+    return call->getArg(0);
+  }
   const auto *made = dyn_cast<clang::CXXConstructExpr>(&expression);
   return made != nullptr && made->getNumArgs() > 0 ? made->getArg(0) : nullptr;
 }
@@ -156,41 +162,62 @@ bool ClangPasses(const clang::FunctionDecl &function) {
 }
 
 // Looks for a function that clang passes in a function: a lambda's, or one of a
-// class.
+// class. Of the function itself only the attribute counts.
 class PassedWithin : public clang::ConstDynamicRecursiveASTVisitor {
  public:
   static bool IsIn(const clang::FunctionDecl &function) {
-    PassedWithin within;
+    PassedWithin within(function);
     // It goes on until something is found.
     return !within.TraverseDecl(&function);
   }
 
   // A lambda's class is implicit, and its call has its marks.
-  PassedWithin() { ShouldVisitImplicitCode = true; }
+  explicit PassedWithin(const clang::FunctionDecl &function)
+      : function_(function) {
+    ShouldVisitImplicitCode = true;
+  }
 
   bool VisitFunctionDecl(
       const clang::FunctionDecl *_Nonnull function) override {
-    return !ClangPasses(*function);
+    return function == &function_
+               ? !function->hasAttr<clang::NoThreadSafetyAnalysisAttr>()
+               : !ClangPasses(*function);
   }
+
+ private:
+  const clang::FunctionDecl &function_;
 };
 
-// Whether clang compares all the marks of a call of an object of `type` in any
-// function: that a lock is held which has a name everywhere. What a mark says
-// of `this` it takes for the object of the function that it is in, and it asks
-// for no absence there.
-bool IsComparedAnywhere(QualType type) {
+// What calling an object of `type` asks for, if nothing else of it asks for
+// anything. Otherwise empty.
+Marks MarksOfCallAlone(QualType type) {
   const clang::CXXRecordDecl *record =
       type.getNonReferenceType()->getAsCXXRecordDecl();
-  if (record == nullptr || !record->hasDefinition()) return false;
+  if (record == nullptr || !record->hasDefinition()) return {};
   const clang::CXXDestructorDecl *end = record->getDestructor();
-  if (end != nullptr && !MarksOf(*end).empty()) return false;
-  Marks marks = CallMarks(*record);
-  return !marks.empty() && llvm::all_of(marks, [](const LockMark &mark) {
+  if (end != nullptr && !MarksOf(*end).empty()) return {};
+  return CallMarks(*record);
+}
+
+// Whether clang compares all `marks` in any function: that a lock is held which
+// has a name everywhere. What a mark says of `this` it takes for the object of
+// the function that it is in, and it asks for no absence there.
+bool AreComparedAnywhere(const Marks &marks) {
+  return llvm::all_of(marks, [](const LockMark &mark) {
     const auto *variable =
         llvm::dyn_cast_or_null<clang::VarDecl>(mark.lock.last);
     return (mark.asks == Asks::kHeld || mark.asks == Asks::kHeldShared) &&
            variable != nullptr && variable->hasGlobalStorage();
   });
+}
+
+// The marks of a call of an object of `type`, a type of the program. Its own
+// locks are not those of the one that makes it.
+Marks KeptBy(const clang::CXXRecordDecl &type) {
+  if (type.isLambda()) return {};
+  Marks kept = CallMarks(type);
+  llvm::erase_if(kept, [](const LockMark &mark) { return mark.lock.own; });
+  return kept;
 }
 
 class UnseenLockCallCheck : public ClangTidyCheck {
@@ -218,6 +245,8 @@ class UnseenLockCallCheck : public ClangTidyCheck {
         this);
     finder->addMatcher(
         matchers::cxxMethodDecl(matchers::isOverride()).bind("override"), this);
+    finder->addMatcher(matchers::cxxConstructorDecl().bind("constructor"),
+                       this);
   }
 
   // The finder comes to a call before what is in it.
@@ -236,6 +265,9 @@ class UnseenLockCallCheck : public ClangTidyCheck {
     } else if (const auto *declared =
                    nodes.getNodeAs<clang::DeclaratorDecl>("declared")) {
       CheckType(*declared);
+    } else if (const auto *constructor =
+                   nodes.getNodeAs<clang::CXXConstructorDecl>("constructor")) {
+      AcceptInMembers(*constructor);
     } else {
       CheckOverride(*nodes.getNodeAs<clang::CXXMethodDecl>("override"));
     }
@@ -284,7 +316,8 @@ class UnseenLockCallCheck : public ClangTidyCheck {
   }
 
   // Whether clang looks at the locks in all of `callee`, made of a template,
-  // and this check at what it passes on.
+  // and this check at what it passes on. In a constructor itself
+  // bedrock-constructor-locks does, for clang.
   bool IsReadByClang(const clang::FunctionDecl &callee) const {
     const clang::FunctionDecl *body = nullptr;
     if (!callee.isDefined(body)) return false;
@@ -304,7 +337,7 @@ class UnseenLockCallCheck : public ClangTidyCheck {
     const auto *made = dyn_cast<clang::ClassTemplateSpecializationDecl>(
         callee.getDeclContext());
     if ((own != nullptr && HasMarked(own->asArray()) &&
-         !(AreComparedAnywhere(own->asArray()) && IsReadByClang(callee))) ||
+         !IsCheckedWithin(callee, own->asArray())) ||
         (made != nullptr && HasMarked(made->getTemplateArgs().asArray()))) {
       Report(call.getExprLoc(), callee);
     }
@@ -349,19 +382,39 @@ class UnseenLockCallCheck : public ClangTidyCheck {
     return false;
   }
 
-  // Whether clang compares the marks of all in `arguments` that have any.
+  // Whether `holds` is true of the marks of each of `arguments` that has any.
   // NOLINTNEXTLINE(misc-no-recursion): only a pack has arguments in it.
-  bool AreComparedAnywhere(llvm::ArrayRef<clang::TemplateArgument> arguments) {
+  bool OfAllMarked(llvm::ArrayRef<clang::TemplateArgument> arguments,
+                   llvm::function_ref<bool(const Marks &)> holds) {
     return llvm::all_of(
         arguments,
         // NOLINTNEXTLINE(misc-no-recursion): only a pack has arguments in it.
-        [this](const clang::TemplateArgument &argument) {
+        [&](const clang::TemplateArgument &argument) {
           if (argument.getKind() == clang::TemplateArgument::Pack) {
-            return AreComparedAnywhere(argument.getPackAsArray());
+            return OfAllMarked(argument.getPackAsArray(), holds);
           }
-          return !HasMarked(argument) ||
-                 IsComparedAnywhere(argument.getAsType());
+          if (!HasMarked(argument)) return true;
+          Marks marks = MarksOfCallAlone(argument.getAsType());
+          return !marks.empty() && holds(marks);
         });
+  }
+
+  // Whether the template that `callee` is made of, for `arguments`, may have
+  // them.
+  bool IsCheckedWithin(const clang::FunctionDecl &callee,
+                       llvm::ArrayRef<clang::TemplateArgument> arguments) {
+    // What a constructor does but to keep them (AcceptInMembers), this check
+    // and bedrock-constructor-locks refuse there.
+    const auto *constructor = dyn_cast<clang::CXXConstructorDecl>(&callee);
+    Marks kept;
+    if (constructor != nullptr) kept = KeptBy(*constructor->getParent());
+    return OfAllMarked(arguments,
+                       [&](const Marks &marks) {
+                         return constructor != nullptr
+                                    ? Cover(kept, marks)
+                                    : AreComparedAnywhere(marks);
+                       }) &&
+           IsReadByClang(callee);
   }
 
   // absl::Condition(object, &Class::Method).
@@ -398,14 +451,26 @@ class UnseenLockCallCheck : public ClangTidyCheck {
 
   // A type of the program whose call has the same marks.
   void AcceptInOwnType(const clang::CXXConstructExpr &made) {
-    const clang::CXXRecordDecl &type = *made.getConstructor()->getParent();
-    if (type.isLambda()) return;
-    Marks kept = CallMarks(type);
-    // Its own locks are not those of the one that makes it.
-    llvm::erase_if(kept, [](const LockMark &mark) { return mark.lock.own; });
+    Marks kept = KeptBy(*made.getConstructor()->getParent());
     if (kept.empty()) return;
     for (const clang::Expr *argument : made.arguments()) {
       Accept(*argument, kept);
+    }
+  }
+
+  // The same type, where a template of its constructor keeps the function.
+  void AcceptInMembers(const clang::CXXConstructorDecl &constructor) {
+    if (constructor.isDependentContext()) return;
+    Marks kept = KeptBy(*constructor.getParent());
+    if (kept.empty()) return;
+    for (const clang::CXXCtorInitializer *initializer : constructor.inits()) {
+      const clang::FieldDecl *member = initializer->getAnyMember();
+      if (member == nullptr) continue;
+      const clang::CXXRecordDecl *type =
+          member->getType()->getAsCXXRecordDecl();
+      if (type != nullptr && IsNamed(*type, "absl::FunctionRef")) {
+        Accept(*initializer->getInit(), kept);
+      }
     }
   }
 
