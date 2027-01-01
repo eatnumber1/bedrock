@@ -452,13 +452,13 @@ cc_test(
     ],
 )
 
-# What proves the promises of a library (promises.bzl). The aspect there is of
+# What proves the contracts of a library (contracts.bzl). The aspect there is of
 # product libraries too, so what it needs is not `testonly`.
 cc_library(
-    name = "promise_code_lib",
+    name = "contract_code_lib",
     testonly = False,
-    srcs = ["promise_code.cc"],
-    hdrs = ["promise_code.h"],
+    srcs = ["contract_code.cc"],
+    hdrs = ["contract_code.h"],
     deps = [
         "//bedrock:status",
         "@absl//absl/base:no_destructor",
@@ -469,14 +469,14 @@ cc_library(
 )
 
 cc_binary(
-    name = "promise_code",
+    name = "contract_code",
     testonly = False,
-    srcs = ["promise_code_main.cc"],
+    srcs = ["contract_code_main.cc"],
     features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
+        ":contract_code_lib",
         ":named_arguments",
-        ":promise_code_lib",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:whole_file",
@@ -489,16 +489,16 @@ cc_binary(
 )
 
 cc_test(
-    name = "promise_code_test",
+    name = "contract_code_test",
     size = "small",
     timeout = "short",
-    srcs = ["promise_code_test.cc"],
+    srcs = ["contract_code_test.cc"],
     args = [
-        "--promise_code=$(rootpath :promise_code)",
+        "--contract_code=$(rootpath :contract_code)",
     ],
-    data = [":promise_code"],
+    data = [":contract_code"],
     deps = [
-        ":promise_code_lib",
+        ":contract_code_lib",
         "//bedrock:subprocess",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
@@ -512,9 +512,9 @@ cc_test(
 )
 
 cc_library(
-    name = "promise_list_lib",
-    srcs = ["promise_list.cc"],
-    hdrs = ["promise_list.h"],
+    name = "contract_list_lib",
+    srcs = ["contract_list.cc"],
+    hdrs = ["contract_list.h"],
     deps = [
         "//bedrock:status",
         "@absl//absl/base:no_destructor",
@@ -526,13 +526,13 @@ cc_library(
 )
 
 cc_binary(
-    name = "promise_list",
-    srcs = ["promise_list_main.cc"],
+    name = "contract_list",
+    srcs = ["contract_list_main.cc"],
     features = STATIC_PROGRAM,
     visibility = ["//visibility:public"],
     deps = [
+        ":contract_list_lib",
         ":named_arguments",
-        ":promise_list_lib",
         ":stand_ins",
         "//bedrock:span_of",
         "//bedrock:status",
@@ -546,16 +546,16 @@ cc_binary(
 )
 
 cc_test(
-    name = "promise_list_unit_test",
+    name = "contract_list_unit_test",
     size = "small",
     timeout = "short",
-    srcs = ["promise_list_unit_test.cc"],
+    srcs = ["contract_list_unit_test.cc"],
     args = [
-        "--promise_list=$(rootpath :promise_list)",
+        "--contract_list=$(rootpath :contract_list)",
     ],
-    data = [":promise_list"],
+    data = [":contract_list"],
     deps = [
-        ":promise_list_lib",
+        ":contract_list_lib",
         "//bedrock:subprocess",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
@@ -568,10 +568,10 @@ cc_test(
     ],
 )
 
-# Which functions of a library promise nothing (promises.bzl).
+# Which functions of a library have no contract (contracts.bzl).
 cc_library(
-    name = "promise_list_test_lib",
-    srcs = ["promise_list_test.cc"],
+    name = "contract_list_test_lib",
+    srcs = ["contract_list_test.cc"],
     visibility = ["//visibility:public"],
     deps = [
         "//bedrock/testonly:assert_ok_and_assign",
@@ -1104,16 +1104,16 @@ cc_library(
     ],
 )
 
-# A function's promise (bedrock/promise.h), as its proof and its stand-in.
+# A function's contract (bedrock/contract.h), as its proof and its stand-in.
 cc_library(
-    name = "promised",
+    name = "contracted",
     testonly = False,
-    hdrs = ["promised.h"],
+    hdrs = ["contracted.h"],
     visibility = ["//visibility:public"],
     deps = [
         ":crucible",
         ":proved_test",
-        "//bedrock:promise",
+        "//bedrock:contract",
         "//bedrock:status",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
@@ -1125,16 +1125,16 @@ cc_library(
 )
 
 cc_test(
-    name = "promised_test",
+    name = "contracted_test",
     size = "small",
     timeout = "short",
-    srcs = ["promised_test.cc"],
+    srcs = ["contracted_test.cc"],
     deps = [
+        ":contracted",
         ":crucible",
-        ":promised",
         ":proved_test",
         ":proved_test_native",
-        "//bedrock:promise",
+        "//bedrock:contract",
         "//bedrock:span_of",
         "//bedrock:status",
         "@absl//absl/base:nullability",

@@ -142,9 +142,9 @@ cc_binary(
 )
 
 cc_library(
-    name = "promises",
-    srcs = ["promises.cc"],
-    hdrs = ["promises.h"],
+    name = "contracts",
+    srcs = ["contracts.cc"],
+    hdrs = ["contracts.h"],
     deps = [
         ":cut",
         ":spec",
@@ -163,13 +163,13 @@ cc_library(
 )
 
 cc_test(
-    name = "promises_test",
+    name = "contracts_test",
     size = "small",
     timeout = "short",
-    srcs = ["promises_test.cc"],
+    srcs = ["contracts_test.cc"],
     deps = [
+        ":contracts",
         ":cut",
-        ":promises",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -180,12 +180,12 @@ cc_test(
 )
 
 cc_binary(
-    name = "promises_main",
-    srcs = ["promises_main.cc"],
+    name = "contracts_main",
+    srcs = ["contracts_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
+        ":contracts",
         ":cut",
-        ":promises",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock/testonly:files",
@@ -639,10 +639,10 @@ cc_test(
     timeout = "short",
     srcs = ["commands_test.cc"],
     data = [
+        ":contracts_main",
         ":cut_main",
         ":equivalence_main",
         ":mutants_main",
-        ":promises_main",
         ":report_main",
         Z3,
         "@z3_prebuilt//:all",
@@ -651,7 +651,7 @@ cc_test(
         'COMPARE_PATH=\\"$(rootpath :equivalence_main)\\"',
         'CUT_PATH=\\"$(rootpath :cut_main)\\"',
         'MUTANTS_PATH=\\"$(rootpath :mutants_main)\\"',
-        'PROMISES_PATH=\\"$(rootpath :promises_main)\\"',
+        'CONTRACTS_PATH=\\"$(rootpath :contracts_main)\\"',
         'REPORT_PATH=\\"$(rootpath :report_main)\\"',
         'Z3_PATH=\\"$(rootpath %s)\\"' % Z3,
     ],

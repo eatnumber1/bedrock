@@ -5,7 +5,7 @@
 //   equivalence_main Z3 BEFORE.ll NOW.ll SPEC OUT
 //   equivalence_main Z3 PROGRAM.ll SPEC OUT
 // With `--cut` first, PROGRAM.ll and SPEC are a cut (cut.h).
-// With `--over_promises` next, promises_main wrote SPEC.
+// With `--over_contracts` next, contracts_main wrote SPEC.
 // With `--only=NAME` before Z3, of the function NAME (its old name) alone, and
 // until something of it is not proven.
 // It fails only if it cannot tell: that they differ is an answer.
@@ -69,8 +69,8 @@ absl::Status Run(std::span<const std::string> arguments) {
   constexpr size_t kCount = 5;
   bedrock::CompareOptions options = {.threads = kThreads};
   options.of_a_cut = TakeFlag(arguments, "--cut");
-  auto writer = TakeFlag(arguments, "--over_promises")
-                    ? bedrock::SpecWriter::kPromises
+  auto writer = TakeFlag(arguments, "--over_contracts")
+                    ? bedrock::SpecWriter::kContracts
                     : bedrock::SpecWriter::kAuthor;
   std::string_view first;
   if (!arguments.empty()) first = arguments[0];

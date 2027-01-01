@@ -13,7 +13,7 @@ alignment absl::time_internal::FromInt64<1000l>(long, std::ratio<1l, 1000l>)
 alignment absl::time_internal::MakeDuration(long, long)
 alignment absl::time_internal::MakeDuration(long, unsigned int)
 alignment absl::time_internal::MakeNormalizedDuration(long, long)
-alignment bedrock::Promise<&bedrock::syscalls::PollMilliseconds(absl::Duration)>::Allows(absl::Duration, absl::StatusOr<int> const&)
+alignment bedrock::Contract<&bedrock::syscalls::PollMilliseconds(absl::Duration)>::Allows(absl::Duration, absl::StatusOr<int> const&)
 alignment bedrock::syscalls::PollMilliseconds(absl::Duration)
 call ALongOneKeepsIt
 call ANegativeOneKeepsIt
@@ -34,7 +34,7 @@ call absl::time_internal::FromInt64<1000l>(long, std::ratio<1l, 1000l>)
 call absl::time_internal::IsInfiniteDuration(absl::Duration)
 call absl::time_internal::MakeDuration(long, long)
 call absl::time_internal::MakeNormalizedDuration(long, long)
-call bedrock::Promise<&bedrock::syscalls::PollMilliseconds(absl::Duration)>::Allows(absl::Duration, absl::StatusOr<int> const&)
+call bedrock::Contract<&bedrock::syscalls::PollMilliseconds(absl::Duration)>::Allows(absl::Duration, absl::StatusOr<int> const&)
 call bedrock::syscalls::PollMilliseconds(absl::Duration)
 keeps_none absl::Status::Unref(unsigned long)
 keeps_none absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
@@ -54,7 +54,7 @@ trusted absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilde
 trusted absl::internal_statusor::Helper::Crash(absl::Status const&)
 trusted bedrock::RetCheckFailOp<absl::Duration, absl::Duration>(std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, absl::Duration const&, absl::Duration const&, std::source_location)
 trusted std::default_delete<absl::StatusBuilder::Rep>::operator()(absl::StatusBuilder::Rep*) const
-unset_or_null (anonymous namespace)::KeepsItsPromise(absl::Duration)
+unset_or_null (anonymous namespace)::KeepsItsContract(absl::Duration)
 unset_or_null AllowsOneError
 unset_or_null AllowsOneNumber
 unset_or_null absl::IsInternal(absl::Status const&)
@@ -64,5 +64,5 @@ unset_or_null absl::StatusBuilder::~StatusBuilder()
 unset_or_null absl::StatusOr<int>::ok() const
 unset_or_null absl::StatusOr<int>::status() const &
 unset_or_null absl::internal_statusor::StatusOrData<int>::~StatusOrData()
-unset_or_null bedrock::Promise<&bedrock::syscalls::PollMilliseconds(absl::Duration)>::Allows(absl::Duration, absl::StatusOr<int> const&)
+unset_or_null bedrock::Contract<&bedrock::syscalls::PollMilliseconds(absl::Duration)>::Allows(absl::Duration, absl::StatusOr<int> const&)
 unset_or_null bedrock::syscalls::PollMilliseconds(absl::Duration)

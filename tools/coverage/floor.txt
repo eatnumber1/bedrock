@@ -19,7 +19,7 @@ unmeasured bedrock/list_proof/proof_only/
 unmeasured bedrock/log_proof/proof_only/
 unmeasured bedrock/machine_code/proof_only/
 unmeasured bedrock/poll_proof/proof_only/
-unmeasured bedrock/proof/promise_example/proof_only/
+unmeasured bedrock/proof/contract_example/proof_only/
 unmeasured bedrock/proof/proof_only/
 unmeasured bedrock/sqlite_proof/proof_only/
 unmeasured bedrock/syscalls_proof/

@@ -1,7 +1,7 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
-alignment bedrock::Promise<&bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)>::Changes(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)
-alignment bedrock::PromisedOfType<std::optional<unsigned long> (std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>), &bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)>::Changes(std::basic_string_view<char, std::char_traits<char>>&, std::span<char, 18446744073709551615ul>&)
+alignment bedrock::Contract<&bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)>::Changes(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)
+alignment bedrock::ContractedOfType<std::optional<unsigned long> (std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>), &bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)>::Changes(std::basic_string_view<char, std::char_traits<char>>&, std::span<char, 18446744073709551615ul>&)
 memory ChangesNoMore
 memory bedrock::(anonymous namespace)::Quoted::Add(char)
 memory bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)

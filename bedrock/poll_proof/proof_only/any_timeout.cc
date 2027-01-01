@@ -8,11 +8,11 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "bedrock/contract.h"
 #include "bedrock/poll_timeout.h"
-#include "bedrock/promise.h"
 
 using absl::time_internal::MakeDuration;
-using bedrock::Promise;
+using bedrock::Contract;
 using bedrock::syscalls::PollMilliseconds;
 
 // An absl::StatusBuilder, whose members are private.
@@ -26,8 +26,9 @@ struct BuilderParts {
 
 namespace {
 
-bool KeepsItsPromise(absl::Duration timeout) {
-  return Promise<&PollMilliseconds>::Allows(timeout, PollMilliseconds(timeout));
+bool KeepsItsContract(absl::Duration timeout) {
+  return Contract<&PollMilliseconds>::Allows(timeout,
+                                             PollMilliseconds(timeout));
 }
 
 // source: absl's status.h. The raw code is the same as the code, without the
@@ -92,27 +93,27 @@ bool IsDuration(int64_t seconds, uint32_t ticks) {
 
 bool ANegativeOneKeepsIt(int64_t seconds, uint32_t ticks) {
   if (seconds >= 0) return true;
-  return KeepsItsPromise(MakeDuration(seconds, ticks));
+  return KeepsItsContract(MakeDuration(seconds, ticks));
 }
 
 bool AShortOneKeepsIt(int64_t seconds, uint32_t ticks) {
   if (seconds < 0 || seconds > kMostSeconds) return true;
-  return KeepsItsPromise(MakeDuration(seconds, ticks));
+  return KeepsItsContract(MakeDuration(seconds, ticks));
 }
 
 bool ALongOneKeepsIt(int64_t seconds, uint32_t ticks) {
   if (seconds <= kMostSeconds) return true;
-  return KeepsItsPromise(MakeDuration(seconds, ticks));
+  return KeepsItsContract(MakeDuration(seconds, ticks));
 }
 
-// That the promise leaves no choice, so one that would allow too much is seen
+// That the contract leaves no choice, so one that would allow too much is seen
 // here, not by a caller: a number is only allowed where there is one, and is
 // this one; an error only where there is no number, and is an internal one.
 bool AllowsOneNumber(int64_t seconds, uint32_t ticks, int number) {
   bool is_the_one =
       HasNumber(seconds, ticks) && number == NumberOf(seconds, ticks);
   absl::Duration timeout = MakeDuration(seconds, ticks);
-  return !Promise<&PollMilliseconds>::Allows(timeout, number) || is_the_one;
+  return !Contract<&PollMilliseconds>::Allows(timeout, number) || is_the_one;
 }
 
 bool AllowsOneError(int64_t seconds, uint32_t ticks,
@@ -121,7 +122,7 @@ bool AllowsOneError(int64_t seconds, uint32_t ticks,
   bool is_the_one =
       !HasNumber(seconds, ticks) && error->status().raw_code() == kInternal;
   absl::Duration timeout = MakeDuration(seconds, ticks);
-  return !Promise<&PollMilliseconds>::Allows(timeout, *error) || is_the_one;
+  return !Contract<&PollMilliseconds>::Allows(timeout, *error) || is_the_one;
 }
 
 // Of what ends the program where a value is asked of an error: a call of it is
