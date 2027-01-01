@@ -3012,8 +3012,9 @@ absl::Status ElideSameTarget(CommandRunner &runner, const Change &change,
 }
 
 // The old lines of the BUILD file `file` whose findings are of plants that
-// moved with the code they plant (weakens_plants.h): for each, one file of the
-// tree that the BUILD file names has the text, and it moved there.
+// changed with the code they plant (weakens_plants.h): for each, one
+// file that the BUILD file names has the text to find, and the commit changes
+// it.
 absl::StatusOr<absl::flat_hash_set<int>> MovedPlantLines(CommandRunner &runner,
                                                          const Change &change,
                                                          const FileDiff &file) {
@@ -3035,16 +3036,13 @@ absl::StatusOr<absl::flat_hash_set<int>> MovedPlantLines(CommandRunner &runner,
   absl::flat_hash_set<size_t> proved;
   for (const PlantMove &move : plants.moves) {
     int with_the_text = 0;
-    bool follows = false;
+    bool changed = false;
     for (const auto &[before, after] : sources) {
-      if (!absl::StrContains(before, move.old_find) &&
-          !absl::StrContains(after, move.new_find)) {
-        continue;
-      }
+      if (!absl::StrContains(after, move.find)) continue;
       ++with_the_text;
-      follows = Follows(move, before, after);
+      changed = before != after;
     }
-    if (with_the_text == 1 && follows) proved.insert(move.plant);
+    if (with_the_text == 1 && changed) proved.insert(move.plant);
   }
   return PlantLines(file.old_contents, file.new_contents, proved);
 }

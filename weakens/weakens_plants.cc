@@ -211,14 +211,49 @@ bool Has(const Tokens &statement, std::string_view word) {
                         [&](const Token &t) { return t.text == word; });
 }
 
+// The argument `NAME = ...` of a call that holds each token of the statement,
+// the innermost one, or "" for a token in none.
+std::vector<std::string_view> Arguments(const Tokens &statement) {
+  std::vector<std::string_view> arguments;
+  // By open bracket: the argument at it, and the one now.
+  std::vector<std::pair<std::string_view, std::string_view>> open = {{"", ""}};
+  for (size_t i = 0; i < statement.size(); ++i) {
+    std::string_view text = statement[i].text;
+    if (Closes(text) && open.size() > 1) open.pop_back();
+    if (text == ",") open.back().second = open.back().first;
+    if (open.size() > 1 && i + 2 < statement.size() &&
+        statement[i + 1].text == "=" && statement[i + 2].text != "=" &&
+        absl::ascii_isalpha(static_cast<unsigned char>(text.front()))) {
+      open.back().second = text;
+    }
+    std::string_view argument = open.back().second;
+    arguments.push_back(argument);
+    if (Opens(text)) open.emplace_back(argument, argument);
+  }
+  return arguments;
+}
+
+// Whether what stands in `argument` may be a plant: the argument is `plants`,
+// or there is none, as in a comprehension that names `plants`.
+bool MayHoldPlants(std::string_view argument) {
+  return argument.empty() || argument == "plants";
+}
+
 // Whether the statement `k` has to do with `plants`: it says the word, or it
-// makes a constant that a statement that says it uses.
+// makes a constant that a statement that says it uses for them.
 bool IsAboutPlants(const BuildFile &file, size_t k) {
   const Tokens &statement = file.statements()[k];
   if (Has(statement, "plants")) return true;
   if (statement.size() < 2 || statement[1].text != "=") return false;
   return absl::c_any_of(file.statements(), [&](const Tokens &other) {
-    return Has(other, "plants") && Has(other, statement[0].text);
+    if (!Has(other, "plants") || !Has(other, statement[0].text)) return false;
+    std::vector<std::string_view> arguments = Arguments(other);
+    for (size_t i = 0; i < other.size(); ++i) {
+      if (other[i].text == statement[0].text && MayHoldPlants(arguments[i])) {
+        return true;
+      }
+    }
+    return false;
   });
 }
 
@@ -260,7 +295,9 @@ std::vector<Plant> ReadPlants(const BuildFile &file) {
   std::vector<Plant> plants;
   for (size_t k = 0; k < file.statements().size(); ++k) {
     if (!IsAboutPlants(file, k)) continue;
+    std::vector<std::string_view> arguments = Arguments(file.statements()[k]);
     for (size_t i = 1; i < file.statements()[k].size(); ++i) {
+      if (!MayHoldPlants(arguments[i])) continue;
       std::optional<Plant> plant = PlantAt(file, k, i);
       if (!plant) continue;
       i = plant->tuple.end - 1;
@@ -305,60 +342,6 @@ absl::flat_hash_map<std::string, std::vector<std::vector<size_t>>> BySkeleton(
   return by;
 }
 
-// What a text that is put in place of another changes: the tokens it takes
-// away and adds, and the token at each side of them.
-struct Break {
-  std::string removed = {};
-  std::string added = {};
-  std::string left = {};
-  std::string right = {};
-
-  bool operator==(const Break &) const = default;
-};
-
-// The tokens of a C++ text. A comment of one line is one.
-std::vector<std::string_view> Words(std::string_view text) {
-  std::vector<std::string_view> words;
-  for (size_t i = 0; i < text.size();) {
-    size_t end = i + 1;
-    if (!absl::ascii_isspace(static_cast<unsigned char>(text[i]))) {
-      end = text.substr(i).starts_with("//")
-                ? std::min(text.find('\n', i), text.size())
-                : WordEnd(text, i);
-      words.push_back(text.substr(i, end - i));
-    }
-    i = end;
-  }
-  return words;
-}
-
-std::string Join(const std::vector<std::string_view> &words, size_t begin,
-                 size_t end) {
-  std::string joined;
-  for (size_t i = begin; i < end; ++i) {
-    absl::StrAppend(&joined, words[i], "\x1f");
-  }
-  return joined;
-}
-
-Break BreakOf(std::string_view find, std::string_view put) {
-  std::vector<std::string_view> from = Words(find);
-  std::vector<std::string_view> to = Words(put);
-  size_t shorter = std::min(from.size(), to.size());
-  size_t head = 0;
-  while (head < shorter && from[head] == to[head]) ++head;
-  size_t tail = 0;
-  while (head + tail < shorter &&
-         from[from.size() - 1 - tail] == to[to.size() - 1 - tail]) {
-    ++tail;
-  }
-  Break made = {.removed = Join(from, head, from.size() - tail),
-                .added = Join(to, head, to.size() - tail)};
-  if (head > 0) made.left = std::string(from[head - 1]);
-  if (tail > 0) made.right = std::string(from[from.size() - tail]);
-  return made;
-}
-
 // The plants of both sides, paired: an old plant and the new one that is it.
 struct Paired {
   BuildFile before;
@@ -396,21 +379,15 @@ bool Unchanged(const Plant &was, const Plant &is) {
   return SamePlant(was, is) && was.texts == is.texts;
 }
 
-// The move of the old plant `at` to `is`, or none: its texts changed, and to
-// the same break.
+// The change of the old plant `at` to `is`, or none: its texts changed, and
+// it still finds a text and puts another there.
 std::optional<PlantMove> MoveOf(const Plant &was, const Plant &is, size_t at) {
   if (!SamePlant(was, is) || Unchanged(was, is)) return std::nullopt;
-  // Both have texts (SamePlant).
-  auto [old_find, old_put] = was.texts.value_or(Texts());
-  auto [new_find, new_put] = is.texts.value_or(Texts());
-  Break broke = BreakOf(old_find, old_put);
+  // It has texts (SamePlant).
+  auto [find, put] = is.texts.value_or(Texts());
   // An empty text to find is in every file.
-  if (std::min(old_find.size(), new_find.size()) == 0 ||
-      broke.removed.size() + broke.added.size() == 0 ||
-      broke != BreakOf(new_find, new_put)) {
-    return std::nullopt;
-  }
-  return PlantMove{.old_find = old_find, .new_find = new_find, .plant = at};
+  if (find.empty() || find == put) return std::nullopt;
+  return PlantMove{.find = find, .plant = at};
 }
 
 // The base name of the C++ file that the literal `value` names, or none.
@@ -435,15 +412,6 @@ void AddSources(const BuildFile &file,
   }
 }
 
-size_t Count(std::string_view text, std::string_view part) {
-  size_t count = 0;
-  for (size_t at = text.find(part); at != std::string_view::npos;
-       at = text.find(part, at + part.size())) {
-    ++count;
-  }
-  return count;
-}
-
 // Whether every use of the constant `name` in `file` is in a text of one of
 // the plants `explained`.
 bool OnlyInPlants(const BuildFile &file, std::string_view name,
@@ -466,12 +434,12 @@ bool OnlyInPlants(const BuildFile &file, std::string_view name,
 }
 
 // What explains a token of the old file: nothing, a plant that says what it
-// said, or the move of a plant.
+// said, or a plant that changed with its code.
 enum class Mark { kNone, kSame, kMoved };
 
 using Marks = std::vector<std::vector<Mark>>;
 
-// The plants that say what they said, or that moved as their code did.
+// The plants that say what they said, or whose texts changed with their code.
 struct Explained {
   absl::flat_hash_set<size_t> before;
   absl::flat_hash_set<size_t> after;
@@ -564,16 +532,15 @@ absl::flat_hash_set<int> MarkedLines(const BuildFile &file,
 
 }  // namespace
 
-// The rule (russ, 2026-12-31): a changed text of a plant is no changed
-// expected value when
-//  - the statement that holds it differs in texts of plants alone, so the
-//    target, the names, the checks and the number of plants are as before;
-//  - the text to put there differs from the text to find in the same tokens,
-//    between the same neighbours, before and after (BreakOf);
-//  - one C++ file that the BUILD file names shows the move: the new text to
-//    find came and the old one went, as often (Follows; the caller reads the
-//    files, and asks that no other of them has either text).
-// Whatever is not read this way keeps its finding.
+// The rule (russ, 2026-12-31): a changed text of a plant is no changed expected
+// value when
+//  - its statement differs in texts of plants alone, so the target, the names,
+//    the checks and the number of plants are as before;
+//  - the plant still finds a text and puts another there;
+//  - one C++ file that the BUILD file names has the text to find, and the
+//    commit changes it (the caller reads the files).
+// A plant claims that its check catches it, and the build of the proof fails
+// when the check does not. Whatever is not read this way keeps its finding.
 Plants PlantsOf(std::string_view before, std::string_view after) {
   Paired paired(before, after);
   Plants plants;
@@ -586,14 +553,6 @@ Plants PlantsOf(std::string_view before, std::string_view after) {
   AddSources(paired.before, plants.sources);
   AddSources(paired.after, plants.sources);
   return plants;
-}
-
-bool Follows(const PlantMove &move, std::string_view before,
-             std::string_view after) {
-  size_t stood = Count(before, move.old_find);
-  return stood > 0 && Count(after, move.old_find) == 0 &&
-         Count(before, move.new_find) == 0 &&
-         Count(after, move.new_find) == stood;
 }
 
 absl::flat_hash_set<int> PlantLines(
