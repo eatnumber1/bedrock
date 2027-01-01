@@ -253,7 +253,7 @@ class Runner {
   };
   std::optional<Local> FindLocal(TermRef address) const;
   // Only of addresses of the program and its stack, of constants, and of what a
-  // property is given.
+  // property is given. For a property, also what is made of them.
   bool IsClosed(TermRef term) const;
   bool HasProperties() const;
   // Which frame is that of the stand-in, if `event` is a call that only one may
