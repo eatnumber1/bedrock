@@ -40,6 +40,7 @@
 #include "absl/strings/strip.h"
 #include "bedrock/equivalence/twins.h"
 #include "bedrock/status.h"
+#include "re2/re2.h"
 
 namespace bedrock {
 
@@ -175,6 +176,16 @@ std::string NameOf(std::string_view token) {
   return std::string(token);
 }
 
+// Whether the symbol of `name` stands in `assembly`, not as a part of another.
+bool Names(std::string_view assembly, std::string_view name) {
+  // Before a name that is a symbol as it is.
+  absl::ConsumePrefix(&name, "\\01");
+  return absl::StrContains(assembly, name) &&
+         RE2::PartialMatch(assembly,
+                           absl::StrCat(R"((^|[^\w.$]))", RE2::QuoteMeta(name),
+                                        R"(($|[^\w.$]))"));
+}
+
 // Of the float that `number` is. A cast would change what is no number.
 uint32_t BitsOfFloat(double number) {
   if (!std::isnan(number)) {
@@ -190,6 +201,9 @@ uint32_t BitsOfFloat(double number) {
   return std::bit_cast<uint32_t>(infinity) |
          static_cast<uint32_t>(fraction & ((uint64_t{1} << kFraction) - 1));
 }
+
+// How a read of a register is named, as assembly is by its text.
+constexpr std::string_view kReadRegister = "the register";
 
 class Parser {
  public:
@@ -212,6 +226,7 @@ class Parser {
     RETURN_IF_ERROR(names_);
     OpenAliased();
     ReplaceAliases();
+    RETURN_IF_ERROR(LeaveOutWhatAssemblyMayDefine());
     RETURN_IF_ERROR(entries_.empty() ? CheckTypes() : KeepNeeded());
     for (auto &[name, function] : module_.functions) {
       RETURN_IF_ERROR(CheckNames(function));
@@ -234,6 +249,7 @@ class Parser {
       tokens_.SkipLine();
       return absl::OkStatus();
     }
+    if (token == "module") return ParseAssembly();
     if (token == "attributes") {
       ParseGroup();
       return absl::OkStatus();
@@ -249,6 +265,46 @@ class Parser {
       return ParseOne([this] { return ParseFunction(); });
     }
     return tokens_.Unknown("an unknown line");
+  }
+
+  // The rest of `module asm "nop"`, where what it is compiled for may stand in
+  // parentheses, and more texts behind the first one.
+  absl::Status ParseAssembly() {
+    tokens_.Take();
+    RETURN_IF_ERROR(tokens_.Expect("asm"));
+    if (tokens_.token() == "(") TakeParentheses();
+    if (!tokens_.token().starts_with('"')) return tokens_.Unknown("no text");
+    while (tokens_.token().starts_with('"')) {
+      ASSIGN_OR_RETURN(std::string text, TakeText());
+      absl::StrAppend(&module_.assembly, text, "\n");
+    }
+    return absl::OkStatus();
+  }
+
+  // What the program only declares and its assembly names is not known, as it
+  // may be defined there. Nobody asks for the body of what is `without_body_`.
+  absl::Status LeaveOutWhatAssemblyMayDefine() {
+    std::vector<std::string> named;
+    auto add = [&](const std::string &name, bool is_defined) {
+      if (!is_defined && Names(module_.assembly, name) &&
+          !absl::c_linear_search(without_body_, name)) {
+        named.push_back(name);
+      }
+    };
+    for (const auto &[name, function] : module_.functions) {
+      add(name, !function.blocks.empty());
+    }
+    for (const auto &[name, global] : module_.globals) {
+      add(name, global.is_defined);
+    }
+    for (const std::string &name : named) {
+      std::string why = "the assembly of the program may define it";
+      if (entries_.empty()) {
+        return UnimplementedErrorBuilder() << name << ": " << why;
+      }
+      unread_.emplace(name, std::move(why));
+    }
+    return absl::OkStatus();
   }
 
   // That each type that is used has a line.
@@ -428,13 +484,15 @@ class Parser {
     return "";
   }
 
-  // A load whose number is in the range that the metadata `name` has, or a
-  // multiple of the number there.
+  // What is said of an instruction by the metadata `name`, which comes later:
+  // of a load, that its number is in the range there, or a multiple of it, and
+  // of a read of a register, which one it is.
   struct Promised {
+    enum class Kind : uint8_t { kRange, kMultiple, kRegister };
     std::string function = {};
     size_t block = 0;
     size_t instruction = 0;
-    bool is_range = false;
+    Kind kind = Kind::kRange;
     std::string name = {};
   };
 
@@ -443,9 +501,18 @@ class Parser {
     Instruction &instruction = module_.functions.at(load.function)
                                    .blocks[load.block]
                                    .instructions[load.instruction];
-    if (load.is_range && numbers.size() == 2 && numbers[0] < numbers[1]) {
+    using enum Promised::Kind;
+    if (load.kind == kRegister) {
+      auto text = texts_.find(load.name);
+      if (text == texts_.end()) {
+        return UnimplementedErrorBuilder() << "an unknown register";
+      }
+      absl::StrAppend(&instruction.callee.name, " ", text->second);
+    } else if (load.kind == kRange && numbers.size() == 2 &&
+               numbers[0] < numbers[1]) {
       instruction.range = std::pair(numbers[0], numbers[1]);
-    } else if (!load.is_range && numbers.size() == 1 && numbers[0] > 0) {
+    } else if (load.kind == kMultiple && numbers.size() == 1 &&
+               numbers[0] > 0) {
       instruction.multiple = numbers[0];
     } else {
       return UnimplementedErrorBuilder() << "an unknown range " << load.name;
@@ -1076,27 +1143,33 @@ class Parser {
   // NOLINTEND(misc-no-recursion)
 
   absl::Status ParseBytes(uint64_t offset, Global &global) {
-    std::string_view text = tokens_.Take();
-    // source: the form c"...".
-    constexpr size_t kAround = std::string_view("c\"\"").size();
-    text = text.substr(2, text.size() - kAround);
-    for (size_t i = 0; i < text.size(); ++i) {
-      char c = text[i];
-      if (text.substr(i).starts_with(R"(\\)")) {
-        ++i;
-      } else if (c == '\\') {
-        std::string byte;
-        if (i + 2 >= text.size() ||
-            !absl::HexStringToBytes(text.substr(i + 1, 2), &byte)) {
-          return tokens_.Unknown("an unknown text");
-        }
-        c = byte[0];
-        i += 2;
-      }
+    ASSIGN_OR_RETURN(std::string text, TakeText());
+    for (char c : text) {
       if (offset >= global.bytes.size()) return tokens_.Unknown("a long text");
       global.bytes[offset++] = static_cast<uint8_t>(c);
     }
     return absl::OkStatus();
+  }
+
+  // What is between the quotation marks of `"..."` or `c"..."`.
+  absl::StatusOr<std::string> TakeText() {
+    std::string_view text = absl::StripPrefix(tokens_.Take(), "c");
+    text = absl::StripSuffix(absl::StripPrefix(text, "\""), "\"");
+    std::string bytes;
+    for (size_t i = 0; i < text.size(); ++i) {
+      std::string byte(1, text[i]);
+      if (text.substr(i).starts_with(R"(\\)")) {
+        ++i;
+      } else if (text[i] == '\\') {
+        if (i + 2 >= text.size() ||
+            !absl::HexStringToBytes(text.substr(i + 1, 2), &byte)) {
+          return tokens_.Unknown("an unknown text");
+        }
+        i += 2;
+      }
+      bytes += byte;
+    }
+    return bytes;
   }
 
   absl::Status ParseFunction() {
@@ -1112,6 +1185,8 @@ class Parser {
     RETURN_IF_ERROR(tokens_.Expect("("));
     while (!tokens_.TakeIf(")")) {
       if (tokens_.TakeIf("...")) continue;
+      // Only an intrinsic is given any, which is then no operand here.
+      if (tokens_.TakeIf("metadata")) continue;
       ASSIGN_OR_RETURN(TypeRef type, ParseType());
       Attributes attributes = TakeAttributes();
       Value parameter = {.kind = Value::Kind::kRegister,
@@ -1132,6 +1207,7 @@ class Parser {
       if (tokens_.TakeIf("section")) tokens_.Take();
       tokens_.TakeIf("comdat");
       TakeAttributes();
+      if (tokens_.TakeIf("prefalign")) TakeParentheses();
       RETURN_IF_ERROR(tokens_.Expect("{"));
       RETURN_IF_ERROR(ParseBlocks(function));
     } else {
@@ -1161,9 +1237,66 @@ class Parser {
       if (function.blocks.empty()) return tokens_.Unknown("no label");
       ASSIGN_OR_RETURN(Instruction instruction, ParseInstruction());
       RETURN_IF_ERROR(ParseHints(instruction, function));
-      function.blocks.back().instructions.push_back(std::move(instruction));
+      AddInstruction(std::move(instruction), function);
     }
     return absl::OkStatus();
+  }
+
+  void AddInstruction(Instruction instruction, Function &function) {
+    Block &block = function.blocks.back();
+    if (instruction.callee.name == kReadRegister) {
+      Promise(Promised::Kind::kRegister, std::exchange(instruction.word, {}),
+              function);
+    }
+    if (instruction.word == "callbr") {
+      AddWays(std::move(instruction), block.name, block.instructions);
+    } else {
+      block.instructions.push_back(std::move(instruction));
+    }
+  }
+
+  // Assembly that goes on at one of its labels is a call of it, and then one
+  // that gives which label: a number that nothing is known of.
+  void AddWays(Instruction jump, std::string_view block,
+               std::vector<Instruction> &to) {
+    Instruction to_labels = {.code = Code::kSwitch,
+                             .labels = std::exchange(jump.labels, {})};
+    Instruction way = jump;
+    // No register has a space in its name.
+    way.result = absl::StrCat("way of ", block);
+    way.type = Integer(kPointerBits);
+    way.extension = Extension::kNone;
+    way.promises.clear();
+    absl::StrAppend(&way.callee.name, " goes to");
+    for (size_t i = 0; i < to_labels.labels.size(); ++i) {
+      // The first is where it goes with any other number.
+      to_labels.operands.push_back(
+          {.kind = i == 0 ? Value::Kind::kRegister : Value::Kind::kNumber,
+           .type = way.type,
+           .name = i == 0 ? way.result : "",
+           .number = i});
+    }
+    to.push_back(std::move(jump));
+    to.push_back(std::move(way));
+    to.push_back(std::move(to_labels));
+  }
+
+  // That `name`, which comes later, says `kind` of the next instruction of
+  // `function`.
+  void Promise(Promised::Kind kind, std::string name,
+               const Function &function) {
+    promised_.push_back(
+        {.function = function.name,
+         .block = function.blocks.size() - 1,
+         .instruction = function.blocks.back().instructions.size(),
+         .kind = kind,
+         .name = std::move(name)});
+  }
+
+  // Of `!range` or `!align`.
+  static Promised::Kind KindOf(std::string_view hint) {
+    return hint == "!range" ? Promised::Kind::kRange
+                            : Promised::Kind::kMultiple;
   }
 
   // What may stand behind an instruction of `function`, and says how to
@@ -1173,7 +1306,7 @@ class Parser {
     // no error yet, but is never the same as one of the old program.
     static const absl::NoDestructor<absl::btree_set<std::string_view>> kKnown(
         {"!tbaa", "!tbaa.struct", "!llvm.loop", "!srcloc", "!prof", "!dbg",
-         "!noundef"});
+         "!noundef", "!annotation"});
     while (!tokens_.begins_line() && tokens_.token() != "}") {
       if (tokens_.token().starts_with('#')) {
         instruction.attributes.emplace_back(tokens_.Take());
@@ -1194,12 +1327,7 @@ class Parser {
       if (is_load && hint == "!nonnull") {
         instruction.is_nonnull = true;
       } else if (is_load && (hint == "!range" || hint == "!align")) {
-        promised_.push_back(
-            {.function = function.name,
-             .block = function.blocks.size() - 1,
-             .instruction = function.blocks.back().instructions.size(),
-             .is_range = hint == "!range",
-             .name = std::string(tokens_.token())});
+        Promise(KindOf(hint), std::string(tokens_.token()), function);
       } else if (!kKnown->contains(hint)) {
         return tokens_.Unknown("more than the instruction");
       }
@@ -1273,6 +1401,9 @@ class Parser {
         tokens_.TakeIf(",");
       }
       numbers_[name] = std::move(numbers);
+      if (tokens_.token().starts_with("!\"")) {
+        texts_[name] = std::string(tokens_.token());
+      }
     }
     tokens_.SkipLineRest();
     return absl::OkStatus();
@@ -1524,6 +1655,10 @@ class Parser {
     } else if (word == "call") {
       instruction.code = Code::kCall;
       RETURN_IF_ERROR(ParseCall(instruction));
+    } else if (word == "callbr") {
+      instruction.code = Code::kCall;
+      RETURN_IF_ERROR(ParseCall(instruction));
+      RETURN_IF_ERROR(ParseLabels(instruction));
     } else if (word == "br") {
       RETURN_IF_ERROR(ParseBranch(instruction));
     } else if (word == "switch") {
@@ -1655,6 +1790,9 @@ class Parser {
       ASSIGN_OR_RETURN(instruction.callee, ParseValue(Known(pointer_)));
     }
     RETURN_IF_ERROR(tokens_.Expect("("));
+    if (instruction.callee.name.starts_with("llvm.read_register.")) {
+      return ParseRegister(instruction);
+    }
     while (!tokens_.TakeIf(")")) {
       RETURN_IF_ERROR(ParseOperand(instruction));
       tokens_.TakeIf(",");
@@ -1665,6 +1803,36 @@ class Parser {
       instruction.attributes.emplace_back(tokens_.Take());
     }
     return tokens_.TakeIf("[") ? ParseBundles(instruction) : absl::OkStatus();
+  }
+
+  // The rest of `(metadata !0)`. What a register has is known as little as what
+  // assembly gives, so it is taken for that. SetPromised adds which one it is.
+  absl::Status ParseRegister(Instruction &instruction) {
+    RETURN_IF_ERROR(tokens_.Expect("metadata"));
+    instruction.callee = {.kind = Value::Kind::kAssembly,
+                          .name = std::string(kReadRegister)};
+    instruction.word = std::string(tokens_.Take());
+    return tokens_.Expect(")");
+  }
+
+  // The rest of `to label %a [label %b, label %c]`, behind some attributes.
+  absl::Status ParseLabels(Instruction &instruction) {
+    if (instruction.callee.kind != Value::Kind::kAssembly) {
+      return tokens_.Unknown("no assembly");
+    }
+    while (tokens_.token().starts_with('#')) {
+      instruction.attributes.emplace_back(tokens_.Take());
+    }
+    RETURN_IF_ERROR(tokens_.Expect("to"));
+    RETURN_IF_ERROR(tokens_.Expect("label"));
+    instruction.labels.push_back(TakeName());
+    RETURN_IF_ERROR(tokens_.Expect("["));
+    while (!tokens_.TakeIf("]")) {
+      RETURN_IF_ERROR(tokens_.Expect("label"));
+      instruction.labels.push_back(TakeName());
+      tokens_.TakeIf(",");
+    }
+    return absl::OkStatus();
   }
 
   absl::Status ParseSwitch(Instruction &instruction) {
@@ -1697,6 +1865,7 @@ class Parser {
   std::vector<Promised> promised_;
   absl::flat_hash_map<std::string, std::vector<std::string>> groups_;
   absl::flat_hash_map<std::string, std::vector<uint64_t>> numbers_;
+  absl::flat_hash_map<std::string, std::string> texts_;  // the same, of one
   absl::Status names_;  // the first token that is no name, but had to be
   const Type *absl_nullable void_ = nullptr;
   const Type *absl_nullable pointer_ = nullptr;
