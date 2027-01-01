@@ -183,6 +183,8 @@ absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
   RETURN_IF_ERROR(AreStandInsCalled(spec, program));
   std::vector<std::string> promising(spec.keeps_none.begin(),
                                      spec.keeps_none.end());
+  promising.insert(promising.end(), spec.frees_none.begin(),
+                   spec.frees_none.end());
   for (const auto &[name, parameters] : spec.changes_only) {
     promising.push_back(name);
   }
@@ -248,30 +250,70 @@ void AddStandIns(const Spec &spec, Report &report) {
   }
 }
 
+// Whether the function is an `operator new` or `operator new[]`.
+bool IsNew(std::string_view name) {
+  return name.starts_with("_Znw") || name.starts_with("_Zna");
+}
+
+// What is said of a function, and not proven: that is `owed` if it has such a
+// line, and `assumed` if not.
+void AddSaid(const Spec &spec, std::string_view kind, const std::string &name,
+             std::string_view what, Report &report) {
+  bool is_owed = spec.owed.contains(name);
+  std::string owed = kind == "trusted" ? "owed" : absl::StrCat("owed ", kind);
+  report.pairs.insert(absl::StrCat(is_owed ? owed : kind, " ", CxxName(name)));
+  (is_owed ? report.owed : report.assumptions)
+      .push_back(absl::StrCat(name, what));
+}
+
+// That what gives memory gives as much as it says.
+void AddSizes(const Spec &spec, Report &report) {
+  absl::btree_set<std::string> sized;
+  for (const FunctionReport &function : report.functions) {
+    sized.insert(function.sized.begin(), function.sized.end());
+  }
+  for (const std::string &name : sized) {
+    AddSaid(spec, "allocsize", name,
+            " gives null, or an object of the size that it is declared to give",
+            report);
+  }
+}
+
+void AddFreesNone(const Spec &spec, Report &report) {
+  for (const std::string &name : spec.frees_none) {
+    AddSaid(spec, "frees_none", name, " ends no object", report);
+    if (!IsNew(name)) continue;
+    AddSaid(spec, "new_handler", name,
+            " calls no handler that may end one: no program that links this "
+            "sets a handler of `new`",
+            report);
+  }
+}
+
 void AddAssumptions(const Spec &spec, Report &report) {
   for (const auto &[name, predicates] : spec.trusted) {
     if (spec.never.contains(name)) continue;
-    report.pairs.insert(absl::StrCat("trusted ", CxxName(name)));
-    report.assumptions.push_back(absl::StrCat(
-        name, " returns",
-        predicates.empty()
-            ? ", and anything may be so then"
-            : absl::StrCat(" where ", absl::StrJoin(predicates, " and "),
-                           " holds")));
+    AddSaid(spec, "trusted", name,
+            predicates.empty()
+                ? " returns, and anything may be so then"
+                : absl::StrCat(" returns where ",
+                               absl::StrJoin(predicates, " and "), " holds"),
+            report);
   }
   for (const std::string &name : spec.keeps_none) {
-    report.pairs.insert(absl::StrCat("keeps_none ", CxxName(name)));
-    report.assumptions.push_back(absl::StrCat(
-        name, " leaves no address that it is given in the memory"));
+    AddSaid(spec, "keeps_none", name,
+            " leaves no address that it is given in the memory", report);
   }
+  AddFreesNone(spec, report);
   for (const auto &[name, parameters] : spec.changes_only) {
-    report.pairs.insert(absl::StrCat("changes_only ", CxxName(name)));
-    report.assumptions.push_back(
-        parameters.empty()
-            ? absl::StrCat(name, " changes no memory")
-            : absl::StrCat(name, " changes only what is at its parameters ",
-                           absl::StrJoin(parameters, ", ")));
+    AddSaid(spec, "changes_only", name,
+            parameters.empty()
+                ? " changes no memory"
+                : absl::StrCat(" changes only what is at its parameters ",
+                               absl::StrJoin(parameters, ", ")),
+            report);
   }
+  AddSizes(spec, report);
   AddStandIns(spec, report);
   for (const Field &field : spec.fields) {
     if (!field.range.has_value() && !field.extent.has_value()) continue;
