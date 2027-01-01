@@ -1,7 +1,7 @@
 ---
 id: rule-build-on-buildbuddy
 kind: local
-mechanized: //checks:remote_cpus.bzl
+mechanized: [//checks:own_user.bzl, //checks:remote_cpus.bzl]
 audience: [author, orchestrator]
 strength: rule
 purpose: Builds cost russ's machines little (russ, 2026-12-26).
@@ -54,3 +54,12 @@ A target that needs many CPUs takes its `exec_properties` from `remote_cpus`
 and sizes the task by a guess, so the aspect of [the
 checks](https://github.com/eatnumber1/bedrock/blob/main/groundrules/README.md)
 refuses that.
+
+An action on BuildBuddy gets hard links to files that later actions get too, so
+each action runs as a user of its own, who can't write over them
+(tools/own_user/own_user.bzl). The platform that bedrock registers does it for
+every project that depends on bedrock. A test that has to be root takes its
+`exec_properties` from `TEST_ROOT` there, and runs in a virtual machine with
+copies. The aspect refuses one that stays root without it. Until 2027-01-01
+every action was root, and a test failed on a file that another had written
+over.

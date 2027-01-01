@@ -308,7 +308,10 @@ flag](/docs/rules/style/flags-in-main-only.md).
 It refuses a target whose `exec_properties` ask [BuildBuddy for
 CPUs](/docs/rules/process/build-on-buildbuddy.md) by `EstimatedCPU` alone, which
 is passed over. `remote_cpus` (`@bedrock//tools:remote_cpus.bzl`) asks for the
-rest.
+rest. It also refuses a target that turns off the [user of its
+own](/docs/rules/process/build-on-buildbuddy.md) that an action has there, unless
+it runs in a virtual machine: `TEST_ROOT`
+(`@bedrock//tools/own_user:own_user.bzl`).
 
 It refuses a program that is linked with `-Wl,--wrap=X` where [the wrapper takes
 the place of nothing](/docs/rules/design/link-time-fault-injection.md): `X` or

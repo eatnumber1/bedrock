@@ -78,3 +78,10 @@ skipped_under_sanitizer_test(
     timeout = "short",
     target_under_test = ":no_timers_test",
 )
+
+# That an action of this module can't change its inputs on BuildBuddy either:
+# bedrock registers the platform that sees to it.
+test_suite(
+    name = "own_user_test",
+    tests = ["@bedrock//tools/own_user:own_user_test"],
+)

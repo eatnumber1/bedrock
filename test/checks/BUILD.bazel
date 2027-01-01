@@ -10,9 +10,11 @@ load("//third_party/debian:debian_packages.bzl", "debian_files")
 load("//tools:exported_headers.bzl", "exported_headers")
 load("//tools:remote_cpus.bzl", "remote_cpus")
 load("//tools:run_program.bzl", "run_program")
+load("//tools/own_user:own_user.bzl", "OWN_USER", "TEST_ROOT")
 load(":compile_flags_test.bzl", "command_line_judged", "flags_refused")
 load(":host_programs_test.bzl", "host_programs_found", "runs", "writes_script")
 load(":linked_licenses_test.bzl", "license_judged", "links_refused")
+load(":own_user_test.bzl", "users_refused")
 load(":remote_cpus_test.bzl", "cpus_refused")
 load(
     ":wraps_test.bzl",
@@ -767,6 +769,44 @@ exported_headers(
         (
             "that_runs_with_cpus_alone",
             ["test.EstimatedCPU"],
+        ),
+    ]
+]
+
+# What own_user.bzl has to find. They are manual, because the aspect refuses
+# those that can change an input.
+[
+    (
+        cc_test(
+            name = "a_test_" + name,
+            size = "small",
+            timeout = "short",
+            srcs = ["does_nothing.cc"],
+            exec_properties = properties,
+            tags = ["manual"],
+        ),
+        users_refused(
+            name = "user_of_a_test_" + name,
+            testonly = True,
+            names = names,
+            target = ":a_test_" + name,
+        ),
+    )
+    for name, properties, names in [
+        ("with_its_own_user", OWN_USER, []),
+        ("that_is_root_in_a_machine", TEST_ROOT, []),
+        (
+            "that_is_root",
+            {"test.run-under": ""},
+            ["test.run-under"],
+        ),
+        (
+            "whose_build_is_in_a_machine",
+            {
+                "test.run-under": "",
+                "workload-isolation-type": "firecracker",
+            },
+            ["test.run-under"],
         ),
     ]
 ]

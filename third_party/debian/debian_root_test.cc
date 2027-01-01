@@ -99,6 +99,8 @@ TEST_F(DebianRootTest, TheRestOfTheMachineIsWhereItWas) {
   EXPECT_EQ(run.wait_status, 0) << run.output;
   std::string file = absl::StrCat(Tree(), "/usr/bin/which");
   ASSERT_OK_AND_ASSIGN(file, syscalls::realpath(file));
+  // The copy is as unwritable as what it is of.
+  ASSERT_THAT(syscalls::unlink(Out()), IsOk());
   ASSERT_OK_AND_ASSIGN(run, Copy(Tree(), file));
   EXPECT_EQ(run.wait_status, 0) << run.output;
   EXPECT_THAT(ReadFileToString(Out()), IsOkAndHolds("bin"));

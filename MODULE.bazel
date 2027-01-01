@@ -55,6 +55,10 @@ use_repo(llvm, "llvm_release", "llvm_toolchain")
 
 register_toolchains("@llvm_toolchain//:all")
 
+# No action can change an input (tools/own_user/own_user.bzl), here and in every
+# module that depends on this one.
+register_execution_platforms("//tools/own_user:platform")
+
 # The source of the C++ library, of the same release, for --config=msan
 # (third_party/libcxx_msan/README.md). No other build fetches it.
 libcxx_source = use_repo_rule("//third_party/libcxx_msan:libcxx_source.bzl", "libcxx_source")

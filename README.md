@@ -500,8 +500,9 @@ the above, the tests in virtual machines included. It starts from a saved
 machine whose Bazel has read the tree already, and `main`'s run once a day keeps
 that machine fresh. A step that fails lets the next ones run, and the last step
 lists those that failed. A pull request from a fork gets no key and fails at
-once. The tests with the tag `requires-root` need root, which they have on
-BuildBuddy. On a machine, run them with
+once. The tests with the tag `requires-root` need root, which `TEST_ROOT`
+(`tools/own_user/own_user.bzl`) gives them on BuildBuddy, where every other
+action runs as a user of its own. On a machine, run them with
 `--strategy=TestRunner=local --run_under="sudo -E"`.
 
 `--config=asan`, `--config=ubsan`, `--config=msan` and `--config=tsan` build

@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:run_program.bzl", "run_program")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:on_buildbuddy.bzl", "ON_BUILDBUDDY_COMPATIBLE")
+load(":own_user.bzl", "OWN_USER")
+
+# Where every action runs, also those of a project that depends on this one:
+# MODULE.bazel registers it. A target's own exec_properties are added to these.
+platform(
+    name = "platform",
+    exec_properties = {
+        "container-image": "docker://gcr.io/flame-public/rbe-ubuntu24-04:latest",
+    } | OWN_USER,
+    parents = ["@platforms//host"],
+    visibility = ["//visibility:public"],
+)
+
+# No other target may have this file: where the test fails, it has changed it
+# for whatever reads it on that machine.
+write_file(
+    name = "own_input",
+    testonly = True,
+    out = "own_input.txt",
+    content = ["what //tools/own_user:own_user_test alone reads"],
+)
+
+cc_binary(
+    name = "write_user",
+    testonly = True,
+    srcs = ["write_user.cc"],
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/strings",
+    ],
+)
+
+run_program(
+    name = "another_actions_user",
+    testonly = True,
+    outs = ["another_actions_user.txt"],
+    arguments = ["$(execpath another_actions_user.txt)"],
+    program = ":write_user",
+)
+
+# The sources are a library's for the lint, which reads none of a test that is
+# not for its build.
+cc_library(
+    name = "own_user_test_cases",
+    testonly = True,
+    srcs = ["own_user_test.cc"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "own_user_test",
+    size = "small",
+    timeout = "short",
+    args = [
+        "--input=$(rootpath own_input.txt)",
+        "--another_user=$(rootpath another_actions_user.txt)",
+        "--write_user=$(rootpath :write_user)",
+    ],
+    data = [
+        "another_actions_user.txt",
+        "own_input.txt",
+        ":write_user",
+    ],
+    target_compatible_with = ON_BUILDBUDDY_COMPATIBLE,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":own_user_test_cases",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()

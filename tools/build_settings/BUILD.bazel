@@ -5,7 +5,7 @@
 # the tree. While they stood in test/qemu/BUILD.bazel, 3,185 of the 7,055
 # targets outside it that //tools:tree_checks reads were analysed anew for any
 # line changed there (2026-12-24).
-load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -82,4 +82,17 @@ config_setting(
     name = "coverage_ubsan_build",
     flag_values = {":sanitizer": "ubsan"},
     values = {"collect_code_coverage": "true"},
+)
+
+# Whether the actions run on BuildBuddy: --config=remote sets it
+# (buildbuddy.bazelrc). on_buildbuddy.bzl reads it.
+bool_flag(
+    name = "on_buildbuddy",
+    build_setting_default = False,
+    scope = "target",
+)
+
+config_setting(
+    name = "on_buildbuddy_build",
+    flag_values = {":on_buildbuddy": "true"},
 )

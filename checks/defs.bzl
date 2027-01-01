@@ -7,7 +7,8 @@ that fails for a file that a check refuses. A target that uses a program of the
 machine (host_programs.bzl), or whose flags let a warning pass
 (compile_flags.bzl), or that links what may not be shipped
 (linked_licenses.bzl), or that asks for CPUs in a way that BuildBuddy passes
-over (remote_cpus.bzl), is refused before that. A program that is linked with
+over (remote_cpus.bzl), or that can change the inputs of other actions there
+(own_user.bzl), is refused before that. A program that is linked with
 `-Wl,--wrap` has a step of its own (wraps.bzl). README.md says what is not read.
 """
 
@@ -20,6 +21,7 @@ load(
 )
 load(":linked_licenses.bzl", "Licenses", "linked_labels", "refused_links")
 load(":names_flag.bzl", "Names")
+load(":own_user.bzl", "refused_users")
 load(":remote_cpus.bzl", "refused_cpus")
 load(":wraps.bzl", "WRAPPING_ATTRIBUTES", "check_wraps", "wrap_flags")
 
@@ -105,6 +107,10 @@ def _source_checks_impl(target, ctx):
         ctx.attr._licenses[Licenses],
         ctx.attr._not_shipped[Names].names,
     ) + refused_cpus(
+        target.label,
+        ctx.rule.attr.tags,
+        getattr(ctx.rule.attr, "exec_properties", {}),
+    ) + refused_users(
         target.label,
         ctx.rule.attr.tags,
         getattr(ctx.rule.attr, "exec_properties", {}),
