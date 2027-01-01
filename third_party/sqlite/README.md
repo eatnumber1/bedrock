@@ -54,8 +54,11 @@ or a release, as the patch has them.
 
 Bazel takes patches from the root project alone. A project that has bedrock, and
 wants this, needs a copy of the patches and of the `single_version_override` in
-`MODULE.bazel`. Without them it has SQLite as it was. In the package of its
-copies, this fails when they are not those of the bedrock that it pins:
+`MODULE.bazel`. Without them it has SQLite as it was, and nothing says so. What
+opens more than one connection to a database should therefore depend on
+`@bedrock//third_party/sqlite:patched`, which then does not compile. In the
+package of the copies, this fails when they are not those of the bedrock that
+the project pins:
 
 ```starlark
 load("@bedrock//third_party/sqlite:patch_copies.bzl", "patch_copies_test")

@@ -21,7 +21,7 @@ let charPointers anyOf(charPointer, pointerType(pointee(hasCanonicalType(charPoi
 let charPointerTemplate recordType(hasDeclaration(classTemplateSpecializationDecl(hasAnyTemplateArgument(refersToType(hasCanonicalType(type(charPointers)))))))
 let charPointerType hasCanonicalType(type(anyOf(charPointers, charPointerTemplate, referenceType(pointee(hasCanonicalType(type(charPointerTemplate)))))))
 let argvSpan hasCanonicalType(recordType(hasDeclaration(classTemplateSpecializationDecl(hasName("::std::span"), hasAnyTemplateArgument(refersToType(hasCanonicalType(charPointer)))))))
-let exitFile isExpansionInFileMatching("(^|/)(bedrock/(syscalls(_environment|_process)?|environment_entries|sqlite|sqlite_files_at|sqlite_one_program)|dcfs/syscalls_flock|fusewire/fuse_request|ringwork/sqlite_vfs)[.]cc$")
+let exitFile isExpansionInFileMatching("(^|/)(bedrock/(syscalls(_environment|_process)?|environment_entries|sqlite|sqlite_files_at)|dcfs/syscalls_flock|fusewire/fuse_request|ringwork/sqlite_vfs)[.]cc$")
 let testutilCaller isExpansionInFileMatching("(^|/)test/qemu/waitexit_test[.]cc$")
 match parmVarDecl(hasType(charPointerType), unless(isInstantiated()), unless(hasDeclContext(functionDecl(anyOf(isMain(), initOfMain)))), unless(anyOf(exitFile, testutilCaller)), ours).bind("char_pointer_string")
 match fieldDecl(hasType(charPointerType), unless(isInstantiated()), unless(anyOf(exitFile, testutilCaller)), ours).bind("char_pointer_string")
