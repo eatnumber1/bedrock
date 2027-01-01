@@ -5,7 +5,7 @@ load("@rules_cc//cc:defs.bzl", "cc_test")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cpp_toolchain", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
-load("//tools:style_checks.bzl", "compile_flags")
+load("//tools:style_checks.bzl", "compile_flags", "plugin_facts")
 
 _Facts = provider(
     "What tools/tidy_plugin's bedrock-shared-state says of C++ files.",
@@ -21,10 +21,6 @@ _Facts = provider(
 _CPP = ("C", "c++", "cc", "cpp", "cxx")
 _NOT_CPP = ("S", "asm", "c", "s")
 _LINKED = ("a", "lo", "o", "so")
-
-_CONFIG = (
-    "--config={CheckOptions: {bedrock-shared-state.Output: '%s'}}"
-)
 
 def _is_known(label):
     """Whether the types of the library are known by their names."""
@@ -100,32 +96,24 @@ def _facts_aspect_impl(target, ctx):
             cc_toolchain.all_files,
         ],
     )
-    outputs = []
-    for source in sources:
-        path = source.short_path.replace("../", "")
-        stem = "_shared_state/%s/%s" % (ctx.label.name, path)
-        output = ctx.actions.declare_file(stem + ".facts.txt")
-        said = ctx.actions.declare_file(stem + ".tidy.txt")
-        ctx.actions.run(
-            outputs = [output, said],
-            inputs = inputs,
-            tools = [ctx.file._tidy, ctx.file._plugin] + ctx.files._runtime,
-            executable = ctx.executable._capture,
-            arguments = [ctx.actions.args()
-                .add(said)
-                .add("0")
-                .add(ctx.file._tidy)
-                .add("--quiet")
-                .add(ctx.file._plugin, format = "--load=%s")
-                .add(output, format = _CONFIG)
-                .add("--checks=-*,bedrock-shared-state")
-                .add(source)
-                .add("--")
-                .add_all(flags)],
-            mnemonic = "SharedStateFacts",
-            progress_message = "What %s shares" % source.short_path,
+    tools = depset([ctx.file._tidy, ctx.file._plugin] + ctx.files._runtime)
+    outputs = [
+        plugin_facts(
+            ctx,
+            source,
+            flags,
+            inputs,
+            tools,
+            "bedrock-shared-state",
+            {},
+            "_shared_state/%s/%s" % (
+                ctx.label.name,
+                source.short_path.replace("../", ""),
+            ),
+            largest = 0,
         )
-        outputs.append(output)
+        for source in sources
+    ]
     return [_Facts(
         files = depset(outputs, transitive = deps),
         linked = linked,
