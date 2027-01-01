@@ -6,19 +6,23 @@ requires AddPutsOneIn ObjectHasBool
 requires AddPutsOneIn XHasBool
 requires AddPutsOneIn LastHasBool
 requires AddPutsOneIn IsNew
+requires AddPutsOneIn AreAllObjects
 true RemoveTakesOne
 requires RemoveTakesOne AreThere
 requires RemoveTakesOne ObjectHasBool
 requires RemoveTakesOne XHasBool
+requires RemoveTakesOne AreAllObjects
 true TakeTakesTheFirst
 requires TakeTakesTheFirst IsXThere
 requires TakeTakesTheFirst XHasBool
 requires TakeTakesTheFirst FirstHasBool
 requires TakeTakesTheFirst ListHasEnds
 requires TakeTakesTheFirst AreEndsLinked
+requires TakeTakesTheFirst IsXAnObject
 true TakeLastTakesTheLast
 requires TakeLastTakesTheLast IsXThere
 requires TakeLastTakesTheLast XHasBool
 requires TakeLastTakesTheLast LastHasBool
 requires TakeLastTakesTheLast ListHasEnds
 requires TakeLastTakesTheLast AreEndsLinked
+requires TakeLastTakesTheLast IsXAnObject

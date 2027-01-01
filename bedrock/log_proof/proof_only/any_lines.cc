@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// LogBuffer for any number of lines, each of any length, and cleared between any
-// two of them.
+// LogBuffer for any number of lines, each of any length, and cleared between
+// any two of them.
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
 
 #include "absl/base/nullability.h"
+#include "bedrock/equivalence/object.h"
 #include "bedrock/log_buffer.h"
 
 namespace bedrock {
@@ -15,8 +16,8 @@ namespace {
 // As BackgroundLog has it.
 using Buffer = LogBuffer<kLogRoom>;
 
-// What the buffer has to hold after the lines since the last Clear(). A claim of
-// its byte `any` is one of each byte.
+// What the buffer has to hold after the lines since the last Clear(). A claim
+// of its byte `any` is one of each byte.
 struct Wanted {
   size_t size = 0;
   uint64_t lost = 0;
@@ -60,7 +61,8 @@ bool AreThere(std::span<const std::string_view> lines) {
   uintptr_t begin = AddressOf(lines.data());
   return begin != 0 && begin % alignof(std::string_view) == 0 &&
          lines.size() <= PTRDIFF_MAX / sizeof(std::string_view) &&
-         lines.size_bytes() <= UINTPTR_MAX - begin;
+         lines.size_bytes() <= UINTPTR_MAX - begin &&
+         bedrock_has_object(lines.data(), lines.size_bytes());
 }
 
 // At the start of each turn of the loop.

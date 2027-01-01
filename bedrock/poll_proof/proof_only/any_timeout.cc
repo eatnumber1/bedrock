@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What any_timeout.txt proves of PollMilliseconds, for any timeout.
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <string>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "bedrock/equivalence/object.h"
 #include "bedrock/poll_timeout.h"
 #include "bedrock/promise.h"
 
@@ -59,6 +62,11 @@ bool HasNumber(int64_t seconds, uint32_t ticks) {
   return seconds == kNeverEnds && ticks == kNoTicks;
 }
 
+// source: absl::status_internal::StatusRep, which is private: two numbers of 32
+// bits, a string and a pointer.
+constexpr size_t kSizeOfStatusRep =
+    (2 * sizeof(int32_t)) + sizeof(std::string) + sizeof(void *);
+
 int64_t NumberOf(int64_t seconds, uint32_t ticks) {
   if (seconds == kNeverEnds) return -1;
   return (seconds * kMilliseconds) + (ticks / kTicksOfAMillisecond);
@@ -75,6 +83,7 @@ bool AShortOneKeepsIt(int64_t seconds, uint32_t ticks);
 bool ALongOneKeepsIt(int64_t seconds, uint32_t ticks);
 bool AllowsOneNumber(int64_t seconds, uint32_t ticks, int number);
 bool IsStatus(const uintptr_t *absl_nullable error);
+bool ErrorIsThere(const uintptr_t *absl_nonnull error);
 bool AllowsOneError(int64_t seconds, uint32_t ticks,
                     const absl::StatusOr<int> *absl_nonnull error);
 bool IsNeverCalled(const void *absl_nonnull error);
@@ -142,6 +151,14 @@ bool IsStatus(const uintptr_t *absl_nullable error) {
   bool is_number = *error % 2 == 1;
   bool is_address = *error != 0 && *error % alignof(uint64_t) == 0;
   return is_number || is_address;
+}
+
+// That all of it is there, and what it is the address of.
+bool ErrorIsThere(const uintptr_t *absl_nonnull error) {
+  if (!bedrock_has_object(error, sizeof(absl::StatusOr<int>))) return false;
+  return *error % 2 == 1 ||
+         bedrock_has_object(std::bit_cast<const void *>(*error),
+                            kSizeOfStatusRep);
 }
 
 // After it, a StatusOr<int> was made of the builder of an internal error, and

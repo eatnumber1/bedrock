@@ -9,6 +9,7 @@ requires RemoveKeepsEnds FirstHasBool
 requires RemoveKeepsEnds LastHasBool
 requires RemoveKeepsEnds ListHasEnds
 requires RemoveKeepsEnds ObjectIsLinked
+requires RemoveKeepsEnds AreAllObjectsOfOne
 true RemoveKeepsBetween
 requires RemoveKeepsBetween AreThere
 requires RemoveKeepsBetween ObjectHasBool
@@ -17,6 +18,7 @@ requires RemoveKeepsBetween AreTwo
 requires RemoveKeepsBetween ObjectIsLinked
 requires RemoveKeepsBetween XIsLinked
 requires RemoveKeepsBetween AreXAndObjectInOrder
+requires RemoveKeepsBetween AreAllObjects
 true RemoveKeepsPrevious
 requires RemoveKeepsPrevious AreThere
 requires RemoveKeepsPrevious ObjectHasBool
@@ -27,6 +29,7 @@ requires RemoveKeepsPrevious AreTwo
 requires RemoveKeepsPrevious ObjectIsAfter
 requires RemoveKeepsPrevious ObjectIsBefore
 requires RemoveKeepsPrevious XIsAfter
+requires RemoveKeepsPrevious AreAllObjects
 true RemoveKeepsNext
 requires RemoveKeepsNext AreThere
 requires RemoveKeepsNext ObjectHasBool
@@ -37,6 +40,7 @@ requires RemoveKeepsNext AreTwo
 requires RemoveKeepsNext ObjectIsAfter
 requires RemoveKeepsNext ObjectIsBefore
 requires RemoveKeepsNext XIsBefore
+requires RemoveKeepsNext AreAllObjects
 true RemoveKeepsOrder
 requires RemoveKeepsOrder AreThere
 requires RemoveKeepsOrder ObjectHasBool
@@ -51,3 +55,4 @@ requires RemoveKeepsOrder YIsAfter
 requires RemoveKeepsOrder AreXAndYInOrder
 requires RemoveKeepsOrder AreObjectAndYInOrder
 requires RemoveKeepsOrder AreObjectAndXInOrder
+requires RemoveKeepsOrder AreAllObjects

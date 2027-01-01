@@ -35,6 +35,10 @@ inline constexpr std::string_view kUndefined = "?undefined";
 // The same, if it is only so on some ways, or of a part.
 inline constexpr std::string_view kPerhapsUndefined = "?perhaps undefined";
 
+// A predicate may ask this function whether so many bytes at an address are of
+// one object that is there (object.h). No program has a body of it.
+inline constexpr std::string_view kHasObject = "bedrock_has_object";
+
 // What an assumption about a function outside of the program begins with. The
 // symbol of the function is the rest.
 inline constexpr std::string_view kOutside = "a call outside, of ";
@@ -80,12 +84,17 @@ struct Machine {
   absl::btree_map<std::string, int> lives = {};
   // The addresses of variables that have ended, where a property is proven.
   absl::btree_set<TermRef> gone = {};
+  // Whether a call may have ended what the facts say is there.
+  bool may_have_freed = false;
   int blocks = 0;  // since both versions were at one place
 };
 
 // What holds on one way through a piece of the program.
 struct Path {
   std::vector<TermRef> facts = {};
+  // The facts that tell of objects (kHasObject). They are of no use to another
+  // question, and would only make it slower.
+  std::vector<TermRef> objects = {};
   absl::flat_hash_map<TermRef, bool> known = {};
   absl::flat_hash_map<TermRef, TermRef> numbers = {};
   // What the old version did that may be undefined: the new one may do it too.
@@ -169,11 +178,18 @@ class Runner {
   // Calls `next` for each event that comes next, on each way there.
   absl::Status Run(Machine machine, Path path, Next next);
 
+  // Adds to `path` what the type of a claim's parameter says of `argument`: how
+  // large the object is whose address it is, and what it is a multiple of.
+  void GiveObject(Path &path, TermRef argument,
+                  std::span<const std::string> promises);
+
   // A machine at the begin of `function`.
   static Machine Enter(Version version, const Function &function,
                        std::span<const TermRef> arguments, TermRef memory,
                        std::vector<TermRef> fields);
 
+  // Whether `condition` has a kHasObject in it. Assume puts it apart then.
+  bool TellsOfObject(TermRef condition);
   // Adds that `condition` is `value`.
   void Assume(Path &path, TermRef condition, bool value);
   // Whether the path says so without a proof.
@@ -271,6 +287,8 @@ class Runner {
   // Whether nothing is left to ask of `condition`.
   static bool IsSettled(const Machine &machine,
                         const Term *absl_nullable condition);
+  // Adds that `condition` is `value` to those of the facts where it belongs.
+  void AddFact(Path &path, TermRef condition, bool value);
   // That `condition` holds, or that what has none is only listed.
   absl::Status MustBe(const Machine &machine, Path &path, std::string_view what,
                       const Term *absl_nullable condition);
@@ -281,6 +299,25 @@ class Runner {
   absl::Status IsAtMultiple(const Machine &machine, Path &path,
                             const Target &target, std::string_view what,
                             uint64_t alignment);
+  // Whether `size` bytes at `address` are proven to be in an object that `path`
+  // tells of, or in a global variable.
+  absl::StatusOr<bool> StaysInObject(const Machine &machine, const Path &path,
+                                     TermRef address, TermRef size);
+  // The same of the objects alone, which are all still there.
+  absl::StatusOr<bool> StaysInKnownObject(const Path &path, TermRef address,
+                                          TermRef size);
+  // That `size` bytes at `address` are in a global variable, if it is in one.
+  const Term *absl_nullable IsInGlobal(TermRef address, TermRef size);
+  // What kHasObject gives of `address` and `size`.
+  absl::StatusOr<TermRef> HasObject(const Machine &machine, const Path &path,
+                                    TermRef address, TermRef size);
+  // That `size` bytes from `offset` on are in what has `all`.
+  TermRef IsInside(TermRef offset, TermRef size, TermRef all);
+  // The same as MultipleOf, but also if only the facts of `path` say so.
+  absl::StatusOr<const Term *absl_nullable> IsMultiple(const Machine &machine,
+                                                       const Path &path,
+                                                       TermRef address,
+                                                       uint64_t number);
   // That `size` bytes at `address` are of one variable, if they are of any.
   absl::Status StaysInVariable(const Machine &machine, Path &path,
                                std::string_view what, TermRef address,
@@ -450,6 +487,8 @@ class Runner {
                           const Instruction &instruction) const;
   absl::Status Intrinsic(Machine &machine, Path &path,
                          const Instruction &instruction);
+  // Does what an intrinsic does, or kHasObject.
+  absl::Status DoHere(Machine &machine, Path &path, const Instruction &call);
   // That the function `name` may be given these.
   absl::Status DefinedAt(Machine &machine, Path &path, std::string_view name,
                          TermRef to, TermRef size, TermRef from);
@@ -487,6 +526,8 @@ class Runner {
   // that is known.
   void Renew(Machine &machine, const std::string &name);
   static bool IsPredicate(const Machine &machine);
+  // Whether DoHere does all of `call`, and nothing is followed into.
+  static bool IsDoneHere(const Machine &machine, const Instruction &call);
   static std::string LocalName(size_t frame, std::string_view name);
 
   const Program &program_;
@@ -501,6 +542,7 @@ class Runner {
   // To how many bytes at most a value of a field with an extent points.
   absl::flat_hash_map<TermRef, uint64_t> extents_;
   absl::flat_hash_set<TermRef> kept_;
+  absl::flat_hash_map<TermRef, bool> tells_of_object_;
 };
 
 }  // namespace bedrock

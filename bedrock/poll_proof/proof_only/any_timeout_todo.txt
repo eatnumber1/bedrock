@@ -1,23 +1,5 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
-alignment ALongOneKeepsIt
-alignment ANegativeOneKeepsIt
-alignment AShortOneKeepsIt
-alignment AllowsOneError
-alignment AllowsOneNumber
-alignment absl::InfiniteDuration()
-alignment absl::Milliseconds<int, 0>(int)
-alignment absl::Status::ok() const
-alignment absl::Status::raw_code() const
-alignment absl::ZeroDuration()
-alignment absl::operator-(absl::Duration, absl::Duration)
-alignment absl::status_internal::StatusRep::code() const
-alignment absl::time_internal::FromInt64<1000l>(long, std::ratio<1l, 1000l>)
-alignment absl::time_internal::MakeDuration(long, long)
-alignment absl::time_internal::MakeDuration(long, unsigned int)
-alignment absl::time_internal::MakeNormalizedDuration(long, long)
-alignment bedrock::Promise<&bedrock::syscalls::PollMilliseconds(absl::Duration)>::Allows(absl::Duration, absl::StatusOr<int> const&)
-alignment bedrock::syscalls::PollMilliseconds(absl::Duration)
 call ALongOneKeepsIt
 call ANegativeOneKeepsIt
 call AShortOneKeepsIt
@@ -43,8 +25,6 @@ keeps_none absl::Status::Unref(unsigned long)
 keeps_none absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
 keeps_none bedrock::RetCheckFailOp<absl::Duration, absl::Duration>(std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, std::basic_string_view<char, std::char_traits<char>>, absl::Duration const&, absl::Duration const&, std::source_location)
 memory absl::Duration::operator-=(absl::Duration)
-memory absl::Status::ok() const
-memory absl::Status::raw_code() const
 memory absl::operator-(absl::Duration, absl::Duration)
 memory absl::status_internal::StatusRep::code() const
 memory absl::time_internal::GetRepHi(absl::Duration)
@@ -56,6 +36,7 @@ product absl::time_internal::FromInt64<1000l>(long, std::ratio<1l, 1000l>)
 requires ALongOneKeepsIt IsDuration
 requires ANegativeOneKeepsIt IsDuration
 requires AShortOneKeepsIt IsDuration
+requires AllowsOneError ErrorIsThere
 requires AllowsOneError IsDuration
 requires AllowsOneError IsStatus
 requires AllowsOneNumber IsDuration

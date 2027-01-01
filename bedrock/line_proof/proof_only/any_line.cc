@@ -16,6 +16,7 @@
 #include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "bedrock/compute_line.h"
+#include "bedrock/equivalence/object.h"
 #include "bedrock/intrusive_list.h"
 
 namespace bedrock {
@@ -128,8 +129,9 @@ bool HasFirst(const Line &line) {
   const List &list = WaitingLike<kUrgency>(line);
   const Entry *first = FirstOf(list);
   if (!All(MayBe(line, first), MayBe(line, LastOf(list)))) return false;
+  if (!All(HasObjectIfAny(first), HasObjectIfAny(LastOf(list)))) return false;
   if (first == nullptr) return true;
-  return HasBool(*first) &&
+  return HasBool(*first) && HasObjectIfAny(first->links.next) &&
          All(first->links.in_list, first->urgency == kUrgency,
              first->links.previous == nullptr, MayBe(line, first->links.next));
 }
@@ -319,7 +321,8 @@ bool FinishKeepsLimitsAndLists(Line *absl_nonnull line, uint64_t bytes,
 }
 
 bool IsThere(const Line *absl_nullable line) {
-  return All(line != nullptr, AddressOf(line) % kAlignment == 0);
+  return All(line != nullptr, AddressOf(line) % kAlignment == 0) &&
+         HasObject(line);
 }
 bool AwaitedHasFirst(const Line *absl_nonnull line) {
   return HasFirst<Urgency::kAwaited>(*line);
@@ -333,10 +336,12 @@ bool BackgroundHasFirst(const Line *absl_nonnull line) {
 bool EntryIsThere(const Line *absl_nonnull line,
                   const Entry *absl_nullable entry) {
   return IsTask(*line, entry) && HasBool(*entry) &&
-         All(NumberOf(*entry) < kUrgencies, AreNextTasks(*line, *entry));
+         All(NumberOf(*entry) < kUrgencies, AreNextTasks(*line, *entry)) &&
+         All(HasObject(entry), HasObjectIfAny(entry->links.previous),
+             HasObjectIfAny(entry->links.next));
 }
 bool XIsThere(const Line *absl_nonnull line, const Entry *absl_nullable x) {
-  return IsTask(*line, x) && HasBool(*x);
+  return IsTask(*line, x) && HasBool(*x) && HasObject(x);
 }
 bool EntryIsNew(const Entry *absl_nonnull entry) {
   return !entry->links.in_list;
@@ -344,7 +349,8 @@ bool EntryIsNew(const Entry *absl_nonnull entry) {
 
 bool LimitsAreThere(const ComputeLimits *absl_nullable limits) {
   return All(limits != nullptr,
-             AddressOf(limits) % alignof(ComputeLimits) == 0);
+             AddressOf(limits) % alignof(ComputeLimits) == 0) &&
+         HasObject(limits);
 }
 bool ANewLineIsEmpty(const ComputeLimits *absl_nonnull limits) {
   Line line = {.line = ComputeLine(*limits)};

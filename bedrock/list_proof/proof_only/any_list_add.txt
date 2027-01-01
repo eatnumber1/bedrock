@@ -10,6 +10,7 @@ requires AddPutsItBehind IsNew
 requires AddPutsItBehind XIsBefore
 requires AddPutsItBehind XIsBetweenEnds
 requires AddPutsItBehind NextOfXIsBetweenEnds
+requires AddPutsItBehind AreAllObjects
 true AddLinksIt
 requires AddLinksIt AreThereOne
 requires AddLinksIt ObjectHasBool
@@ -18,6 +19,7 @@ requires AddLinksIt LastHasBool
 requires AddLinksIt ListHasEnds
 requires AddLinksIt IsNew
 requires AddLinksIt AreFirstAndLast
+requires AddLinksIt AreAllObjectsOfOne
 true AddKeepsEnds
 requires AddKeepsEnds AreThereOne
 requires AddKeepsEnds ObjectHasBool
@@ -25,6 +27,7 @@ requires AddKeepsEnds FirstHasBool
 requires AddKeepsEnds LastHasBool
 requires AddKeepsEnds ListHasEnds
 requires AddKeepsEnds IsNew
+requires AddKeepsEnds AreAllObjectsOfOne
 true AddKeepsBetween
 requires AddKeepsBetween AreThere
 requires AddKeepsBetween ObjectHasBool
@@ -32,6 +35,7 @@ requires AddKeepsBetween XHasBool
 requires AddKeepsBetween XIsOther
 requires AddKeepsBetween IsNew
 requires AddKeepsBetween XIsBetweenEnds
+requires AddKeepsBetween AreAllObjects
 true AddKeepsPrevious
 requires AddKeepsPrevious AreThere
 requires AddKeepsPrevious ObjectHasBool
@@ -41,6 +45,7 @@ requires AddKeepsPrevious XIsOther
 requires AddKeepsPrevious IsNew
 requires AddKeepsPrevious XIsAfter
 requires AddKeepsPrevious XIsBetweenEnds
+requires AddKeepsPrevious AreAllObjects
 true AddKeepsNext
 requires AddKeepsNext AreThere
 requires AddKeepsNext ObjectHasBool
@@ -49,6 +54,7 @@ requires AddKeepsNext NextOfXHasBool
 requires AddKeepsNext XIsOther
 requires AddKeepsNext IsNew
 requires AddKeepsNext XIsBefore
+requires AddKeepsNext AreAllObjects
 true AddKeepsOrder
 requires AddKeepsOrder AreThere
 requires AddKeepsOrder ObjectHasBool
@@ -59,3 +65,4 @@ requires AddKeepsOrder XIsOther
 requires AddKeepsOrder IsNew
 requires AddKeepsOrder YIsBetweenEnds
 requires AddKeepsOrder AreXAndYInOrder
+requires AddKeepsOrder AreAllObjects

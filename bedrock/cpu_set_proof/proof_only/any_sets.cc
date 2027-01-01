@@ -10,6 +10,7 @@
 
 #include "absl/base/nullability.h"
 #include "bedrock/cpu_set.h"
+#include "bedrock/equivalence/object.h"
 
 namespace bedrock {
 namespace {
@@ -30,7 +31,7 @@ bool IsPlace(const cpu_set_t *absl_nullable set) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): as a number.
   auto address = reinterpret_cast<uintptr_t>(set);
   return address != 0 && address % alignof(cpu_set_t) == 0 &&
-         address <= UINTPTR_MAX - sizeof(cpu_set_t);
+         address <= UINTPTR_MAX - sizeof(cpu_set_t) && HasObject(set);
 }
 
 }  // namespace
