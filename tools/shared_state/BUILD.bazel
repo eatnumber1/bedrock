@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The check that what the requests of a program share is const, a lock, guarded
+# by one, or listed.
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+cc_library(
+    name = "facts",
+    srcs = ["facts.cc"],
+    hdrs = ["facts.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "index",
+    srcs = ["index.cc"],
+    hdrs = ["index.h"],
+    deps = [
+        ":facts",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_test(
+    name = "facts_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["facts_test.cc"],
+    deps = [
+        ":facts",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "index_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["index_test.cc"],
+    deps = [
+        ":facts",
+        ":index",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()
