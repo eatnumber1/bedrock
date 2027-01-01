@@ -361,7 +361,7 @@ that claim fails, by what the mistake is said to break.
 `//bedrock/dirents_proof` has an example. One of the mistakes should be in the
 claim itself, such that only a way that comes to its end shows it.
 `property_canary_test` asks the same of one wrong claim about a program that is
-as it should be.
+as it should be, or of each claim of a specification that has only wrong ones.
 For both, the proof goes on until it has a case of the failure that the test
 names. What is undefined, or can't be read, is left out: the other ways are
 looked at, and the same one for what is defined there.

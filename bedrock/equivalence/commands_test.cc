@@ -336,6 +336,58 @@ TEST_F(CommandsTest, AClaimIsDisprovedOnAnotherWayThanWhatIsUndefined) {
               IsOkAndHolds(1));
 }
 
+TEST_F(CommandsTest, EachClaimIsDisprovedByACaseOfItsOwn) {
+  auto judge = [](std::string_view check) -> absl::StatusOr<int> {
+    ASSIGN_OR_RETURN(
+        Outcome done,
+        Execute(REPORT_PATH, {"all_disproved", In("out"), std::string(check)}));
+    return done.code;
+  };
+  ASSERT_THAT(WriteStringToFile(In("claims"), kClaims), IsOk());
+  for (const auto &[spec, code] : {
+           std::pair(std::string_view("true is_small\n"), 0),
+           std::pair(std::string_view("true is_itself\n"), 1),
+           std::pair(std::string_view("true is_small\ntrue is_itself\n"), 1),
+       }) {
+    ASSERT_THAT(WriteStringToFile(In("wrong"), spec), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        Outcome done, Execute(COMPARE_PATH, Paths({"claims", "wrong", "out"})));
+    ASSERT_EQ(done.code, 0) << done.output;
+    EXPECT_THAT(judge("the results differ"), IsOkAndHolds(code)) << spec;
+  }
+
+  constexpr std::string_view kHead = "not proven\n";
+  constexpr std::string_view kOne =
+      "not proven f: 1 places, 1 paths\n  f/b: g does not hold\n";
+  constexpr std::string_view kTwo =
+      "not proven h: 1 places, 1 paths\n  h/a: g does not hold\n";
+  // The second has a case, but not by this check, or none.
+  constexpr std::string_view kByAnother =
+      "not proven h: 1 places, 1 paths\n  h/a: may be undefined\n";
+  constexpr std::string_view kNoAnswer =
+      "not proven h: 1 places, 1 paths\n"
+      "  h/a: g does not hold (the solver has no answer)\n";
+  constexpr std::string_view kNoLine = "not proven h: 1 places, 1 paths\n";
+  for (const auto &[report, code] : {
+           std::pair(absl::StrCat(kHead, kOne, kTwo), 0),
+           // Of a claim that is split into cases, one is enough.
+           std::pair(absl::StrCat(kHead, "same f: 1 places, 1 paths\n", kOne),
+                     0),
+           std::pair(absl::StrCat(kHead, kOne, kByAnother), 1),
+           std::pair(absl::StrCat(kHead, kByAnother, kOne), 1),
+           std::pair(absl::StrCat(kHead, kOne, kNoAnswer), 1),
+           std::pair(absl::StrCat(kHead, kOne, kNoLine), 1),
+           std::pair(absl::StrCat(kHead, kOne, "same h: 1 places, 1 paths\n"),
+                     1),
+           std::pair(std::string(kHead), 1),
+           std::pair(std::string("same\n"), 1),
+           std::pair(std::string(), 1),
+       }) {
+    ASSERT_THAT(WriteStringToFile(In("out"), report), IsOk());
+    EXPECT_THAT(judge("g does not hold"), IsOkAndHolds(code)) << report;
+  }
+}
+
 TEST_F(CommandsTest, WhatIsMissingOrWrongIsAnError) {
   // Each file in turn, once missing and once with what is none.
   std::vector<std::string> good = {"before", "now", "spec"};
