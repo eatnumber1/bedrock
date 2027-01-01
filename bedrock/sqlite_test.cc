@@ -293,6 +293,51 @@ TEST(ConnectionTest, TheObserverHearsTheOutermostTransactions) {
   EXPECT_THAT(log.syncs(), ElementsAre(true, false));
 }
 
+// The statements stepped outside a transaction that SQLite does not call
+// read-only (sqlite3_stmt_readonly), so that each commits by itself. Not a
+// BEGIN, which opens the transaction.
+class WritesOutsideTransactions final : public ConnectionObserver {
+ public:
+  explicit WritesOutsideTransactions(struct sqlite3 *absl_nullable db)
+      : db_(db) {}
+  void SqliteStep(std::string_view sql) override {
+    if (sqlite3_get_autocommit(db_) == 0 || absl::StartsWith(sql, "BEGIN")) {
+      return;
+    }
+    for (sqlite3_stmt *absl_nullable stmt = sqlite3_next_stmt(db_, nullptr);
+         stmt != nullptr; stmt = sqlite3_next_stmt(db_, stmt)) {
+      if (sql == sqlite3_sql(stmt) && sqlite3_stmt_readonly(stmt) == 0) {
+        writes_.emplace_back(sql);
+        return;
+      }
+    }
+  }
+  void SqliteTransaction(bool /*sync*/) override {}
+  const std::vector<std::string> &writes() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return writes_;
+  }
+
+ private:
+  struct sqlite3 *absl_nullable db_;
+  std::vector<std::string> writes_ = {};
+};
+
+// A sync transaction that writes no frame asks for the journal mode after its
+// COMMIT. That is a look, and no write of its own.
+TEST(ConnectionTest, ASyncTransactionThatWritesNothingOnlyLooksOutsideIt) {
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("look.sqlite");
+  ASSERT_OK_AND_ASSIGN(Connection conn, ConnectionFactory{.path = path}.Open());
+  WritesOutsideTransactions log(conn.Get());
+  conn.set_observer(&log);
+  ASSERT_THAT(
+      conn.Transaction([] { return absl::OkStatus(); }, Durability::kSync),
+      IsOk());
+  conn.set_observer(nullptr);
+  EXPECT_THAT(log.writes(), IsEmpty());
+}
+
 // LeaveWalAsFound keeps a log that a crash left through a Close, and ends with
 // the connection's own Checkpoint: what it writes then is copied and the log
 // goes at the close, as for any connection.
