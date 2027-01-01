@@ -940,24 +940,10 @@ TEST_F(CommandsTest, AStandInIsUsedOnlyWithItsProofs) {
               IsOkAndHolds(HasSubstr("call i32 @s(i32 1)")));
   EXPECT_THAT(ReadFileToString(In("over_spec")),
               IsOkAndHolds("true g\nstand_in s of h\n"));
-  ASSERT_THAT(WriteStringToFile(In("functions"),
-                                "function h()\n  symbol h\n"
-                                "function i()\n  called by h()\n  private\n"
-                                "  symbol i\n"),
-              IsOk());
-  std::vector<std::string> in_private = {"functions", "carried", "is_proven"};
-  ASSERT_OK_AND_ASSIGN(done, run("private", in_private));
-  EXPECT_EQ(done.code, 0) << done.output;
-  EXPECT_THAT(ReadFileToString(In("carried")),
-              IsOkAndHolds("owed i()\n  the proof of h() does not say that it "
-                           "goes into it\n"));
 
   // Each file in turn, once where there is none and once with what is none.
   std::vector<std::pair<std::string_view, std::vector<std::string>>> calls = {
-      {"claims", {"claims", "named_again"}},
-      {"proven", proven},
-      {"use", use},
-      {"private", in_private}};
+      {"claims", {"claims", "named_again"}}, {"proven", proven}, {"use", use}};
   for (const auto &[command, names] : calls) {
     for (size_t i = 0; i < names.size(); ++i) {
       SCOPED_TRACE(absl::StrCat(command, " ", i));
@@ -970,18 +956,63 @@ TEST_F(CommandsTest, AStandInIsUsedOnlyWithItsProofs) {
     wrong[0] = "wrong";
     ASSERT_OK_AND_ASSIGN(done, run(command, wrong));
     EXPECT_THAT(done, Fails("guarantees: INVALID_ARGUMENT"));
-    ASSERT_OK_AND_ASSIGN(done, run(command, {"caller"}));
-    EXPECT_THAT(done, Fails("usage: "));
-    // A library may have no guarantee.
-    if (command == "private") continue;
     wrong = names;
     wrong.pop_back();
     ASSERT_OK_AND_ASSIGN(done, run(command, wrong));
     EXPECT_THAT(done,
                 Fails(command == "claims" ? "usage: " : "files of proofs"));
+    ASSERT_OK_AND_ASSIGN(done, run(command, {"caller"}));
+    EXPECT_THAT(done, Fails("usage: "));
   }
   ASSERT_OK_AND_ASSIGN(done, Execute(GUARANTEES_PATH, {}));
   EXPECT_THAT(done, Fails("usage: "));
+}
+
+TEST_F(CommandsTest, AListIsWrittenOfWhatIsProven) {
+  std::vector<std::pair<std::string_view, std::string_view>> files = {
+      {"guarantees", "proved h\n"},
+      {"output",
+       "[Crux]   Total: 1\n[Crux]   Proved: 1\n[Crux]   Disproved: 0\n"
+       "[Crux]   Incomplete: 0\n[Crux]   Unknown: 0\n"
+       "[Crux] Overall status: Valid.\nexit 0\n"},
+      {"replaced", "x\n"},
+      {"functions", "function h()\n  symbol h\nfunction i()\n  symbol i\n"},
+      {"claim", "same\nof: i by c: values all, ends yes\n"}};
+  for (const auto &[name, text] : files) {
+    ASSERT_THAT(WriteStringToFile(In(name), text), IsOk());
+  }
+  std::vector<std::string> crux = {"crux", In("guarantees"), In("output"),
+                                   In("replaced"), In("by_crux")};
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(GUARANTEES_PATH, crux));
+  EXPECT_EQ(done.code, 0) << done.output;
+  std::vector<std::string> list = {"list", In("functions"), In("listed"),
+                                   In("by_crux"),
+                                   absl::StrCat("//x:one=", In("claim"))};
+  ASSERT_OK_AND_ASSIGN(done, Execute(GUARANTEES_PATH, list));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("listed")),
+              IsOkAndHolds("assumes h()\n  its proof assumes 1\n"
+                           "owed i()\n  no proven guarantee\n"
+                           "  claimed by //x:one, c: values all, ends yes\n"));
+
+  for (const std::vector<std::string> &names : {crux, list}) {
+    for (size_t i = 1; i < names.size(); ++i) {
+      SCOPED_TRACE(absl::StrCat(names[0], " ", i));
+      std::vector<std::string> wrong = names;
+      for (std::string_view missing :
+           {"no_directory/missing", "//x:one=no_directory/missing"}) {
+        wrong[i] = missing;
+        ASSERT_OK_AND_ASSIGN(done, Execute(GUARANTEES_PATH, wrong));
+        EXPECT_THAT(done, Fails("guarantees: "));
+      }
+    }
+    ASSERT_OK_AND_ASSIGN(done, Execute(GUARANTEES_PATH, {names[0], names[1]}));
+    EXPECT_THAT(done, Fails("usage: "));
+  }
+  // What crux never wrote.
+  crux[2] = crux[1];
+  ASSERT_OK_AND_ASSIGN(done, Execute(GUARANTEES_PATH, crux));
+  EXPECT_THAT(done, Fails("guarantees: "));
 }
 
 // Else a caller would rest on a guarantee that nothing proves. The rules give

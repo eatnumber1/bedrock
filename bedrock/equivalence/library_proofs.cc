@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "bedrock/equivalence/private_functions.h"
+#include "bedrock/equivalence/library_proofs.h"
 
 #include <optional>
 #include <span>
@@ -15,6 +15,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/status.h"
 #include "tools/style/plugin_facts.h"
@@ -46,8 +47,10 @@ struct Verdict {
 
 class Library {
  public:
-  Library(Functions functions, Functions proven)
-      : functions_(std::move(functions)), proven_(std::move(proven)) {
+  Library(Functions functions, Functions proven, Functions claimed)
+      : functions_(std::move(functions)),
+        proven_(std::move(proven)),
+        claimed_(std::move(claimed)) {
     for (const auto &[name, facts] : functions_) {
       for (std::string_view symbol : Of(facts, "symbol ")) ++have_[symbol];
     }
@@ -69,7 +72,7 @@ class Library {
     }
     std::string report;
     for (const auto &[name, facts] : functions_) {
-      if (IsAsked(facts)) absl::StrAppend(&report, LinesOf(name, facts));
+      absl::StrAppend(&report, LinesOf(name, facts));
     }
     return report;
   }
@@ -82,6 +85,11 @@ class Library {
     std::vector<std::string_view> symbols = Of(facts, "symbol ");
     if (symbols.size() != 1 || have_.at(symbols[0]) != 1) return std::nullopt;
     return std::string(symbols[0]);
+  }
+
+  static std::string_view WhyNoSymbol(const Facts &facts) {
+    return Of(facts, "symbol ").size() == 1 ? "another function has its symbol"
+                                            : "no single symbol";
   }
 
   const Facts *absl_nullable GuaranteeOf(const Facts &facts) const {
@@ -105,11 +113,7 @@ class Library {
     };
     auto found = functions_.find(caller);
     if (found == functions_.end()) return owe("which is not in the list");
-    if (const Facts *absl_nullable guarantee = GuaranteeOf(found->second)) {
-      std::vector<std::string_view> assumes = Of(*guarantee, "assumes ");
-      if (assumes.empty()) return {caller};
-      return owe(absl::StrCat("whose proof assumes ", assumes[0]));
-    }
+    if (GuaranteeOf(found->second) != nullptr) return {caller};
     auto carried = carried_.find(caller);
     if (carried == carried_.end()) return owe("which no guarantee proves");
     std::vector<std::string> roots;
@@ -143,9 +147,7 @@ class Library {
     }
     std::optional<std::string> symbol = SymbolOf(facts);
     if (!symbol.has_value()) {
-      verdict.owed.emplace_back(Of(facts, "symbol ").size() == 1
-                                    ? "another function has its symbol"
-                                    : "no single symbol");
+      verdict.owed.emplace_back(WhyNoSymbol(facts));
       return verdict;
     }
     std::vector<std::string_view> callers = Of(facts, "called by ");
@@ -158,23 +160,62 @@ class Library {
     return verdict;
   }
 
-  std::string LinesOf(const std::string &name, const Facts &facts) const {
+  // The line of a private function without a guarantee, and those below it.
+  std::string LinesOfPrivate(const std::string &name,
+                             const Facts &facts) const {
     auto found = carried_.find(name);
     if (found == carried_.end()) {
       return absl::StrCat("owed ", name, "\n  ",
                           absl::StrJoin(Judge(facts).owed, "\n  "), "\n");
     }
-    std::string_view how = "carried ";
+    bool is_all = true;
+    bool is_assumed = false;
     std::string by;
     for (const auto &[root, level] : found->second.levels) {
-      if (!level.starts_with("values all,")) how = "in part ";
+      is_all &= level.starts_with("values all,");
       absl::StrAppend(&by, "  by ", root, ": ", level, "\n");
+      for (std::string_view count :
+           Of(*GuaranteeOf(functions_.at(root)), "assumes ")) {
+        is_assumed = true;
+        absl::StrAppend(&by, "  the proof of ", root, " assumes ", count, "\n");
+      }
     }
-    return absl::StrCat(how, name, "\n", by);
+    std::string_view state = is_assumed ? "assumes " : "proven ";
+    return absl::StrCat(is_all ? state : "in part ", name, "\n", by);
+  }
+
+  static std::string LinesOfGuarantee(const std::string &name,
+                                      const Facts &guarantee) {
+    std::vector<std::string_view> assumes = Of(guarantee, "assumes ");
+    if (assumes.empty()) return absl::StrCat("proven ", name, "\n");
+    return absl::StrCat("assumes ", name, "\n  its proof assumes ", assumes[0],
+                        "\n");
+  }
+
+  std::string LinesOf(const std::string &name, const Facts &facts) const {
+    std::string lines;
+    std::optional<std::string> symbol = SymbolOf(facts);
+    if (const Facts *absl_nullable guarantee = GuaranteeOf(facts)) {
+      lines = LinesOfGuarantee(name, *guarantee);
+    } else if (facts.contains("private")) {
+      lines = LinesOfPrivate(name, facts);
+    } else {
+      lines = absl::StrCat(
+          "owed ", name, "\n  ",
+          symbol.has_value() ? "no proven guarantee" : WhyNoSymbol(facts),
+          "\n");
+    }
+    if (!symbol.has_value()) return lines;
+    if (auto found = claimed_.find(*symbol); found != claimed_.end()) {
+      absl::StrAppend(&lines, "  claimed by ",
+                      absl::StrJoin(found->second, "\n  claimed by "), "\n");
+    }
+    return lines;
   }
 
   Functions functions_;
-  Functions proven_;  // by the symbol
+  Functions proven_;   // by the symbol
+  Functions claimed_;  // by the symbol: each target and what it proves
   // How many functions have each symbol.
   absl::btree_map<std::string, int> have_ = {};
   absl::btree_map<std::string, Verdict> carried_ = {};
@@ -195,18 +236,39 @@ absl::StatusOr<Functions> Read(std::string_view text, std::string_view kind) {
          << "not a line of `" << kind << "...`: " << all.refused[0];
 }
 
+// The lines of `report`, if all in it is proven.
+absl::StatusOr<std::string_view> LinesIn(std::string_view report) {
+  if (absl::ConsumePrefix(&report, "same\n")) return report;
+  return InvalidArgumentErrorBuilder() << "not a report of a proof: " << report;
+}
+
+// By the symbol of each function that one of `claims` is of.
+absl::StatusOr<Functions> Claimed(std::span<const ClaimReport> claims) {
+  Functions claimed;
+  for (const auto &[target, report] : claims) {
+    ASSIGN_OR_RETURN(std::string_view lines, LinesIn(report));
+    for (std::string_view line : absl::StrSplit(lines, '\n')) {
+      if (!absl::ConsumePrefix(&line, "of: ")) continue;
+      // `F by CLAIM: LEVEL`.
+      std::pair<std::string_view, std::string_view> of =
+          absl::StrSplit(line, absl::MaxSplits(" by ", 1));
+      claimed[of.first].insert(absl::StrCat(target, ", ", of.second));
+    }
+  }
+  return claimed;
+}
+
 }  // namespace
 
-absl::StatusOr<std::string> CarriedBy(std::string_view functions,
-                                      std::span<const std::string> reports) {
+absl::StatusOr<std::string> LibraryProofs(
+    std::string_view functions, std::span<const std::string> guarantees,
+    std::span<const ClaimReport> claims) {
   ASSIGN_OR_RETURN(Functions all, Read(functions, "function "));
+  ASSIGN_OR_RETURN(Functions claimed, Claimed(claims));
   Functions proven;
-  for (std::string_view report : reports) {
-    if (!absl::ConsumePrefix(&report, "same\n")) {
-      return InvalidArgumentErrorBuilder()
-             << "no report of proven guarantees: " << report;
-    }
-    ASSIGN_OR_RETURN(Functions of_report, Read(report, "proven "));
+  for (const std::string &report : guarantees) {
+    ASSIGN_OR_RETURN(std::string_view lines, LinesIn(report));
+    ASSIGN_OR_RETURN(Functions of_report, Read(lines, "proven "));
     for (auto &[symbol, facts] : of_report) {
       auto [at, is_new] = proven.try_emplace(symbol, facts);
       if (is_new || at->second == facts) continue;
@@ -214,7 +276,8 @@ absl::StatusOr<std::string> CarriedBy(std::string_view functions,
              << "two reports say different things of " << symbol;
     }
   }
-  return Library(std::move(all), std::move(proven)).Report();
+  return Library(std::move(all), std::move(proven), std::move(claimed))
+      .Report();
 }
 
 }  // namespace bedrock
