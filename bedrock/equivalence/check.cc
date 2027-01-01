@@ -32,6 +32,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/types/optional_ref.h"
 #include "bedrock/equivalence/ir.h"
@@ -471,6 +472,8 @@ class FunctionCheck : public Oracle {
   // Has a property know that `left`, which a call left, has no address of a
   // variable that isn't in `known`.
   void KnowsOnly(TermRef left, std::span<const TermRef> known);
+  // That each flag in `result`, of an assembly, is 0 or 1.
+  void KnowFlags(Path &path, const Event &event, TermRef result);
   // Any memory, as `event` leaves it in both. Gives what it was given.
   absl::StatusOr<std::vector<TermRef>> LeaveAnyMemory(const Path &path,
                                                       const Event &event,
@@ -2755,6 +2758,37 @@ std::string CalleeOf(const Event &event) {
   return event.callee.empty() ? "a pointer" : event.callee;
 }
 
+void FunctionCheck::KnowFlags(Path &path, const Event &event, TermRef result) {
+  std::string_view constraints = event.callee;
+  if (!absl::ConsumePrefix(&constraints, "assembly ")) return;
+  // They are quoted, after the text of the assembly.
+  absl::ConsumeSuffix(&constraints, "\"");
+  constraints.remove_prefix(constraints.rfind('"') + 1);
+  size_t output = 0;
+  for (std::string_view constraint : absl::StrSplit(constraints, ',')) {
+    // One in memory is no part of the result.
+    if (!constraint.starts_with('=') || absl::StrContains(constraint, '*')) {
+      continue;
+    }
+    size_t member = output++;
+    // source: LLVM's language, of an output that is a flag. It sets a register
+    // to 0 or 1 by it, whatever the assembly is.
+    if (!constraint.starts_with("={@cc")) continue;
+    TypeRef type = Known(event.type);
+    int bit = 0;
+    if (type->kind == Type::Kind::kStruct) {
+      bit = BitOf(type, member);
+      type = Known(type->members[member]);
+    }
+    int width = WidthOf(type);
+    runner_.Assume(
+        path,
+        terms_.Less(Op::kUnsignedLess, terms_.Extract(result, bit, width),
+                    terms_.Constant(width, 2)),
+        true);
+  }
+}
+
 absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
                                      Machine now, Path path,
                                      const Event &event) {
@@ -2877,6 +2911,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
   }
   TermRef result = terms_.FreshSymbol(WidthOf(Known(event.type)), callee);
   KnowsOnly(result, given);
+  KnowFlags(path, event, result);
   if (event.allocator == nullptr) return go_on(std::move(path), result);
   TermRef zero = terms_.Constant(kAddress, 0);
   TermRef failed = terms_.Equal(result, zero);
