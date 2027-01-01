@@ -78,6 +78,11 @@ holds largest so_far for.cond
   `memory` pair. A call outside may end each object, so after it none is known
   to be there. Ask for objects after an `&&` of their own, or in a predicate of
   their own: the other questions are asked without them.
+- `bedrock_is_object(place, size)` says more: those bytes are all of the object.
+  Two whole objects, and one and a global, are the same or have no byte in
+  common. Of two with other sizes, that is known without a word. So each object
+  takes one line, and no pair of them does. A caller has to give all of a
+  variable or of a global for it: a member of a struct is no whole object.
 - A function that this program can't read is a failure if the proof comes to a
   call of it. With `field` lines it is one, too, if the program gives its
   address away, or that of a function that comes to it, and then calls something

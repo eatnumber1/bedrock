@@ -38,6 +38,8 @@ inline constexpr std::string_view kPerhapsUndefined = "?perhaps undefined";
 // A predicate may ask this function whether so many bytes at an address are of
 // one object that is there (object.h). No program has a body of it.
 inline constexpr std::string_view kHasObject = "bedrock_has_object";
+// The same, and whether the object has no other byte.
+inline constexpr std::string_view kIsObject = "bedrock_is_object";
 
 // What an assumption about a function outside of the program begins with. The
 // symbol of the function is the rest.
@@ -196,7 +198,8 @@ class Runner {
                        std::span<const TermRef> arguments, TermRef memory,
                        std::vector<TermRef> fields);
 
-  // Whether `condition` has a kHasObject in it. Assume puts it apart then.
+  // Whether `condition` has a kHasObject or kIsObject in it. Assume puts it
+  // apart then.
   bool TellsOfObject(TermRef condition);
   // Adds that `condition` is `value`.
   void Assume(Path &path, TermRef condition, bool value);
@@ -297,6 +300,22 @@ class Runner {
                         const Term *absl_nullable condition);
   // Adds that `condition` is `value` to those of the facts where it belongs.
   void AddFact(Path &path, TermRef condition, bool value);
+  // A whole object, which is there unless `unless` holds.
+  struct Whole {
+    TermRef address;
+    TermRef size;
+    std::optional<TermRef> unless = {};
+  };
+  // The one that a fact of Path::objects tells of.
+  std::optional<Whole> WholeIn(TermRef fact);
+  // None if the global at `address` may share bytes with another.
+  std::optional<Whole> WholeOfGlobal(TermRef address);
+  // Adds what follows from such a fact: that the object is there, and that it
+  // is apart from the others. With a global, that is added where it is used.
+  void AddWhole(Path &path, TermRef fact);
+  // Adds that `whole` is apart from each that the facts tell of, or is that.
+  void AddPairs(Path &path, const Whole &whole);
+  void AddPair(Path &path, const Whole &one, const Whole &other);
   // That `condition` holds, or that what has none is only listed.
   absl::Status MustBe(const Machine &machine, Path &path, std::string_view what,
                       const Term *absl_nullable condition);
@@ -319,6 +338,8 @@ class Runner {
   // What kHasObject gives of `address` and `size`.
   absl::StatusOr<TermRef> HasObject(const Machine &machine, const Path &path,
                                     TermRef address, TermRef size);
+  // What kIsObject gives of them.
+  TermRef IsObject(const Machine &machine, TermRef address, TermRef size);
   // That `size` bytes from `offset` on are in what has `all`.
   TermRef IsInside(TermRef offset, TermRef size, TermRef all);
   // The same as MultipleOf, but also if only the facts of `path` say so.
@@ -529,7 +550,7 @@ class Runner {
                           const Instruction &instruction) const;
   absl::Status Intrinsic(Machine &machine, Path &path,
                          const Instruction &instruction);
-  // Does what an intrinsic does, or kHasObject.
+  // Does what an intrinsic does, or kHasObject or kIsObject.
   absl::Status DoHere(Machine &machine, Path &path, const Instruction &call);
   // That the function `name` may be given these.
   absl::Status DefinedAt(Machine &machine, Path &path, std::string_view name,
