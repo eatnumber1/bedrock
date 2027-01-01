@@ -52,6 +52,11 @@ absl::StatusOr<StyleLists> ReadLists() {
   }
   ASSIGN_OR_RETURN(lists.walk_allowlist,
                    ArgumentText("/unordered_walk_sites.txt"));
+  static constexpr std::array<std::string_view, 1> kExcepted = {
+      "/unstable_element_directories.txt"};
+  if (!ArgumentsWithSuffix(kExcepted).empty()) {
+    ASSIGN_OR_RETURN(lists.excepted_directories, ArgumentText(kExcepted[0]));
+  }
   ASSIGN_OR_RETURN(lists.tidy_config, ArgumentText(".clang-tidy"));
   ASSIGN_OR_RETURN(lists.macros, ArgumentText("/approved_macros.txt"));
   return lists;
