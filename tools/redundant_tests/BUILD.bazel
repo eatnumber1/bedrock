@@ -1,0 +1,206 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Refuses a new test that catches nothing which another one misses (README.md).
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
+
+cc_library(
+    name = "switched_mistakes",
+    srcs = ["switched_mistakes.cc"],
+    hdrs = ["switched_mistakes.h"],
+    visibility = ["//test/redundant_tests:__pkg__"],
+    deps = [
+        "//tools/style:cxx_text",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "switched_mistakes_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["switched_mistakes_test.cc"],
+    deps = [
+        ":switched_mistakes",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "case_outcomes",
+    srcs = ["case_outcomes.cc"],
+    hdrs = ["case_outcomes.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "case_outcomes_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["case_outcomes_test.cc"],
+    deps = [
+        ":case_outcomes",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "catches_lines",
+    srcs = ["catches_lines.cc"],
+    hdrs = ["catches_lines.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "catches_lines_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["catches_lines_test.cc"],
+    deps = [
+        ":catches_lines",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "new_tests",
+    srcs = ["new_tests.cc"],
+    hdrs = ["new_tests.h"],
+    deps = [
+        ":case_outcomes",
+        ":catches_lines",
+        ":switched_mistakes",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "//checks:starlark",
+        "//checks:test_cases",
+        "//tools/coverage:diff_coverage_lib",
+        "//weakens:command_runner",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_binary(
+    name = "redundant_tests",
+    srcs = ["redundant_tests_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":new_tests",
+        "//bedrock:environment",
+        "//bedrock:status",
+        "//weakens:process_runner",
+        "@absl//absl/base:nullability",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "new_tests_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["new_tests_test.cc"],
+    deps = [
+        ":new_tests",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//weakens:command_runner",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Stand in for the programs of the same names (fake_tools_main.cc).
+[
+    cc_binary(
+        name = name,
+        testonly = True,
+        srcs = ["fake_tools_main.cc"],
+        deps = [
+            "//bedrock:span_of",
+            "//bedrock:whole_file",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@absl//absl/strings:str_format",
+        ],
+    )
+    for name in [
+        "git",
+        "bazel",
+    ]
+]
+
+cc_test(
+    name = "redundant_tests_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["redundant_tests_test.cc"],
+    data = [
+        ":bazel",
+        ":git",
+        ":redundant_tests",
+    ],
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()

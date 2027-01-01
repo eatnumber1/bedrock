@@ -5,7 +5,7 @@
 // proof has nothing of, it says that the proof holds, without a run. With
 // --planted_list it only says which mistakes the proof has.
 // It writes what a googletest program writes of a case, which
-// //tools/own_mistakes reads.
+// //tools/redundant_tests reads.
 #include <cstddef>
 #include <optional>
 #include <span>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // No proof was tried: what is claimed is about commands of git and Bazel, and
 // the files that they leave.
-#include "tools/own_mistakes/new_tests.h"
+#include "tools/redundant_tests/new_tests.h"
 
 #include <cstddef>
 #include <span>

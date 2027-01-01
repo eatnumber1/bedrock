@@ -51,8 +51,8 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/samples/twin_lost.c` | `(no coverage record)` | no program runs it: a test reads its text in LLVM's language |
 | `bedrock/equivalence/samples/types.c` | `(no coverage record)` | no program runs it: a test reads its text in LLVM's language |
 | `bedrock/equivalence/text_main.cc` | `ASSIGN_OR_RETURN(bedrock::ProgramRun run,` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
-| `tools/own_mistakes/own_mistakes_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
-| `tools/own_mistakes/switched_mistakes.cc` | `switch (mistake.kind) {` | the switch names every MistakeKind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside the enum |
+| `tools/redundant_tests/redundant_tests_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
+| `tools/redundant_tests/switched_mistakes.cc` | `switch (mistake.kind) {` | the switch names every MistakeKind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside the enum |
 | `tools/test_similarity/test_similarity_main.cc` | `ABSL_FLAG(` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
 | `tools/test_similarity/case_runs.cc` | `RunProgram(argv[0], argv, Capture::` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/test_similarity/case_runs.cc` | `Thread::Start({.name = "case"}, work)` | pthread_create(3) fails only at the limit on threads |

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests and not proofs: no proof was tried. The output is read by a regular
 // expression, and RE2 is another program's code.
-#include "tools/own_mistakes/case_outcomes.h"
+#include "tools/redundant_tests/case_outcomes.h"
 
 #include <string>
 #include <string_view>

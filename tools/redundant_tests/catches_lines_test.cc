@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests and not proofs: no proof was tried. The lines are read by regular
 // expressions, and RE2 is another program's code.
-#include "tools/own_mistakes/catches_lines.h"
+#include "tools/redundant_tests/catches_lines.h"
 
 #include <string>
 #include <string_view>

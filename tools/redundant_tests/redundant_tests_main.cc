@@ -23,7 +23,7 @@
 #include "absl/strings/str_join.h"
 #include "bedrock/environment.h"
 #include "bedrock/status.h"
-#include "tools/own_mistakes/new_tests.h"
+#include "tools/redundant_tests/new_tests.h"
 #include "weakens/process_runner.h"
 
 namespace {
@@ -116,7 +116,7 @@ ABSL_FLAG(std::string, base, "origin/main", "The commit before the range.");
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   absl::SetProgramUsageMessage(
-      "usage: own_mistakes [--base=COMMIT] [-- BAZEL...]\n");
+      "usage: redundant_tests [--base=COMMIT] [-- BAZEL...]\n");
   std::vector<std::string> bazel;
   for (std::string_view word : absl::ParseCommandLine(argc, argv)) {
     bazel.emplace_back(word);
@@ -125,7 +125,7 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   bazel.erase(bazel.begin());
   absl::StatusOr<int> code = Judge(absl::GetFlag(FLAGS_base), std::move(bazel));
   if (!code.ok()) {
-    absl::FPrintF(stderr, "own_mistakes: %s\n", code.status().ToString());
+    absl::FPrintF(stderr, "redundant_tests: %s\n", code.status().ToString());
     return 2;
   }
   return *code;

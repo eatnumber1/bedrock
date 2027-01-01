@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "tools/own_mistakes/catches_lines.h"
+#include "tools/redundant_tests/catches_lines.h"
 
 #include <cstddef>
 #include <string>
@@ -22,7 +22,7 @@ namespace bedrock {
 namespace {
 
 // Whether `end`, what a line has after the mistake, says which kind it is, or
-// why it is none. WHAT is what own_mistakes_main.cc has in that place.
+// why it is none. WHAT is what redundant_tests_main.cc has in that place.
 bool SaysTheKind(std::string_view end) {
   if (!absl::ConsumePrefix(&end, "; kind: ") || end == "WHAT") return false;
   return !absl::ConsumePrefix(&end, "none") || absl::StartsWith(end, ": ");
@@ -88,8 +88,8 @@ absl::StatusOr<std::vector<NamedMistake>> ParseCatchesLines(
     if (!SaysTheKind(kind)) {
       return InvalidArgumentErrorBuilder()
              << "the Catches line of " << mistake.test
-             << " does not say whether own_mistakes makes such mistakes itself "
-                "now; fix: add the kind to tools/own_mistakes/"
+             << " does not say whether redundant_tests makes such mistakes "
+                "itself now; fix: add the kind to tools/redundant_tests/"
                 "switched_mistakes.h of bedrock, with this mistake as its "
                 "test, and end the line with `; kind: ` and its name, or with "
                 "`; kind: none: ` and why the mistake is of no kind";

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // A proof of code that has mistakes planted in it, each behind a switch
-// (tools/own_mistakes/switched_mistakes.h). In bitcode a switch is a call of
+// (tools/redundant_tests/switched_mistakes.h). In bitcode a switch is a call of
 // PlantedInProof_ with the mistake's number.
 #ifndef BEDROCK_PROOF_PLANTED_PROOF_H_
 #define BEDROCK_PROOF_PLANTED_PROOF_H_

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "test/own_mistakes/at_most_nine.h"
+#include "test/redundant_tests/at_most_nine.h"
 
 #include <cstdint>
 

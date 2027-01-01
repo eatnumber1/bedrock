@@ -14,7 +14,7 @@
 #include "absl/strings/str_format.h"
 #include "bedrock/span_of.h"
 #include "bedrock/whole_file.h"
-#include "tools/own_mistakes/switched_mistakes.h"
+#include "tools/redundant_tests/switched_mistakes.h"
 
 int main(int argc, char *argv[]) {
   auto args = bedrock::SpanOf(argv, static_cast<size_t>(argc));

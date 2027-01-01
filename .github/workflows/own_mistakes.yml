@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The check `//:own_mistakes`: whether each new unit test catches a mistake of
-# its own (README.md, tools/own_mistakes). Mergify's queue asks for it beside
+# its own (README.md, tools/redundant_tests). Mergify's queue asks for it beside
 # `//:presubmit` (.mergify.yml).
 #
 # It runs on a runner of GitHub's, as one run can take more than the hour after
@@ -51,5 +51,6 @@ jobs:
       - run: git diff --exit-code --stat "$HEAD_SHA" HEAD
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      # It plants the mistakes in this checkout.
+      # It plants the mistakes in this checkout. Under the tool's old name, as a
+      # branch from before the rename has no other.
       - run: bazel run //tools/own_mistakes -- --base=origin/main

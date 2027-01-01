@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "tools/own_mistakes/new_tests.h"
+#include "tools/redundant_tests/new_tests.h"
 
 #include <algorithm>
 #include <array>
@@ -35,9 +35,9 @@
 #include "checks/test_cases.h"
 #include "re2/re2.h"
 #include "tools/coverage/diff_coverage.h"
-#include "tools/own_mistakes/case_outcomes.h"
-#include "tools/own_mistakes/catches_lines.h"
-#include "tools/own_mistakes/switched_mistakes.h"
+#include "tools/redundant_tests/case_outcomes.h"
+#include "tools/redundant_tests/catches_lines.h"
+#include "tools/redundant_tests/switched_mistakes.h"
 #include "weakens/command_runner.h"
 
 namespace bedrock {
