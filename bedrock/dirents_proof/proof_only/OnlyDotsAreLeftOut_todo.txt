@@ -1,23 +1,23 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
-changes_only WhereFirst
-changes_only absl::AlphaNum::AlphaNum(char const*)
-changes_only absl::AlphaNum::AlphaNum(unsigned long)
-changes_only absl::Status::Unref(unsigned long)
-changes_only absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
-changes_only bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
-changes_only std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 given OnlyDotsAreLeftOut
-keeps_none WhereFirst
-keeps_none absl::Status::Unref(unsigned long)
-keeps_none absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
-keeps_none bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
-keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
+owed WhereFirst
+owed absl::AlphaNum::AlphaNum(char const*)
+owed absl::AlphaNum::AlphaNum(unsigned long)
+owed absl::Status::Unref(unsigned long)
+owed absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
+owed bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
+owed changes_only WhereFirst
+owed changes_only absl::AlphaNum::AlphaNum(char const*)
+owed changes_only absl::AlphaNum::AlphaNum(unsigned long)
+owed changes_only absl::Status::Unref(unsigned long)
+owed changes_only absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
+owed changes_only bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
+owed changes_only std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
+owed keeps_none WhereFirst
+owed keeps_none absl::Status::Unref(unsigned long)
+owed keeps_none absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
+owed keeps_none bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
+owed keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
+owed std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 requires OnlyDotsAreLeftOut IsThere
-trusted WhereFirst
-trusted absl::AlphaNum::AlphaNum(char const*)
-trusted absl::AlphaNum::AlphaNum(unsigned long)
-trusted absl::Status::Unref(unsigned long)
-trusted absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
-trusted bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
-trusted std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
