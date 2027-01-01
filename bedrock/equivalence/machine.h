@@ -40,6 +40,12 @@ inline constexpr std::string_view kPerhapsUndefined = "?perhaps undefined";
 // of it.
 inline constexpr std::string_view kHasObject = "bedrock_has_object";
 
+// The same of whether so many bytes at an address are of one object that is
+// there, and each was set. The facts that tell of it begin with this name.
+inline constexpr std::string_view kIsSet = "bedrock_is_set";
+// What a memory is called whose bytes a stand-in left: any, but each that was
+// set before still is. No name of a program begins so (ir.cc).
+inline constexpr std::string_view kLeftSet = "?left as set as before";
 // What an assumption about a function outside of the program begins with. The
 // symbol of the function is the rest.
 inline constexpr std::string_view kOutside = "a call outside, of ";
@@ -120,7 +126,7 @@ struct Machine {
 // What holds on one way through a piece of the program.
 struct Path {
   std::vector<TermRef> facts = {};
-  // The facts that tell of objects (kHasObject). They are of no use to another
+  // The facts that tell of objects (kHasObject, kIsSet). They are of no use to another
   // question, and would only make it slower.
   std::vector<TermRef> objects = {};
   absl::flat_hash_map<TermRef, bool> known = {};
@@ -226,7 +232,8 @@ class Runner {
                        std::span<const TermRef> arguments, TermRef memory,
                        std::vector<TermRef> fields);
 
-  // Whether `condition` has a kHasObject in it. Assume puts it apart then.
+  // Whether `condition` has a kHasObject or kIsSet in it. Assume puts it apart
+  // then.
   bool TellsOfObject(TermRef condition);
   // Adds that `condition` is `value`.
   void Assume(Path &path, TermRef condition, bool value);
@@ -353,9 +360,36 @@ class Runner {
   // Whether the bytes there are the program's own: of a variable, of which it is
   // known what was not set, or of a global one, which begins with all set.
   bool IsOfTheProgram(TermRef address);
-  // Says so if some of `read`, which was read just now from `target`, is not
-  // what the program wrote, nor of what is its own.
-  void SetByOthers(const Machine &machine, const Target &target, TermRef read);
+  // Whether some of `read` is not what the program wrote, nor of what is its own.
+  bool IsOfOthers(TermRef read);
+  // Says that `size` bytes at `address`, which the program reads and did not
+  // set, are taken to be set, if that is not known.
+  absl::Status SetByOthers(const Machine &machine, const Path &path,
+                           TermRef address, TermRef size);
+  // The same of `read`, which was loaded just now from `target`, if some of it
+  // is not what the program wrote.
+  absl::Status LoadsWhatIsSet(const Machine &machine, const Path &path,
+                              const Target &target, TermRef read);
+  // What kIsSet gives of `address` and `size`.
+  absl::StatusOr<TermRef> IsSet(const Machine &machine, const Path &path,
+                                TermRef address, TermRef size);
+  // The memory without what a predicate wrote last to variables of its own,
+  // which are gone after it, unless `address` may be in one. So what it says of
+  // the program is known after it.
+  static TermRef ProgramMemory(const Machine &machine, TermRef address);
+  // Whether each of `size` bytes at `place` is known to be set. Nothing is
+  // said of whether they are there.
+  absl::StatusOr<bool> IsKnownSet(const Machine &machine, const Path &path,
+                                  TermRef place, TermRef size);
+  // That the byte at `address` in `memory` is set, if one of `facts`, which
+  // tell of what is, or a write says so. What is not known is false, so this is
+  // only to be proven and not to be assumed. `found` has the answers so far.
+  using SetBytes = absl::flat_hash_map<std::pair<TermRef, TermRef>, TermRef>;
+  TermRef IsByteSet(std::span<const TermRef> facts, TermRef memory,
+                    TermRef address, SetBytes &found);
+  // The same where `write` is the last one: `before` is the answer without it.
+  TermRef IsByteSetBy(std::span<const TermRef> facts, TermRef write,
+                      TermRef address, TermRef before, SetBytes &found);
   // What kHasObject gives of `address` and `size`.
   absl::StatusOr<TermRef> HasObject(const Machine &machine, const Path &path,
                                     TermRef address, TermRef size);
@@ -576,7 +610,7 @@ class Runner {
                           const Instruction &instruction) const;
   absl::Status Intrinsic(Machine &machine, Path &path,
                          const Instruction &instruction);
-  // Does what an intrinsic does, or kHasObject.
+  // Does what an intrinsic does, or kHasObject or kIsSet.
   absl::Status DoHere(Machine &machine, Path &path, const Instruction &call);
   // That the function `name` may be given these.
   absl::Status DefinedAt(Machine &machine, Path &path, std::string_view name,

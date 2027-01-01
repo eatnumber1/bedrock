@@ -2706,8 +2706,8 @@ absl::Status FunctionCheck::GoOnWithAny(const Frame &stand_in,
         variable != nullptr &&
         absl::c_linear_search(
             UnsetBytes(terms_, before.memory, Known(variable)), true);
-    TermRef any = terms_.FreshMemory(may_be_unset ? kPerhapsUndefined
-                                                  : std::string_view("memory"));
+    TermRef any =
+        terms_.FreshMemory(may_be_unset ? kPerhapsUndefined : kLeftSet);
     knows_what_was_given(any);
     before.memory = now.memory =
         may_be_unset ? terms_.Copy(before.memory, to, any, to, size)

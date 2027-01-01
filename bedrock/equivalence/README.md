@@ -75,7 +75,9 @@ holds largest so_far for.cond
 - What a caller has to promise is a `requires` line. That there is an object at
   an address is `bedrock_has_object(place, size)` in its predicate
   ([object.h](object.h)). A use within those bytes is proven then, and no
-  `memory` pair. A call outside may end each object, so after it none is known
+  `memory` pair. `bedrock_is_set(place, size)` says that, and that each byte is
+  set: then a read is no `set` pair. A claim can ask it of what a function
+  wrote. A call outside may end each object, so after it none is known
   to be there, unless it is of a function with a `frees_none` line. Ask for
   objects after an `&&` of their own, or in a predicate of their own: the other
   questions are asked without them.
