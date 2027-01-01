@@ -244,7 +244,7 @@ _PLANT_CHECKPOINT_AFTER_FAILURE = planted(
     library = "//bedrock:sqlite",
     new = "",
     old = "  // As after a commit (CheckpointAfterCommit).\n" +
-          "  RETURN_IF_ERROR(StorageFailure());",
+          "  RETURN_IF_ERROR(EnsureMaySync());",
 )
 
 PROOFS = [

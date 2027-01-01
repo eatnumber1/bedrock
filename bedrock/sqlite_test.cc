@@ -503,6 +503,45 @@ TEST(ConnectionTest, ALookRefusesAnotherJournalMode) {
   EXPECT_THAT(ReadFileToString(path), IsOkAndHolds(before));
 }
 
+// A failed fsync of the log is known to the connection that made it alone, so
+// one that only reads makes none, also as the last one to close.
+TEST(ConnectionTest, OneThatOnlyReadsLeavesTheLogToTheWriter) {
+  ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
+                       ScopedTmpfsDirectory::Create("sqlite_test_"));
+  std::string path = tmp.Child("only_reads.sqlite");
+  ConnectionFactory writes = {.path = path};
+  {
+    ASSERT_OK_AND_ASSIGN(Connection made, writes.Open());
+    ASSERT_THAT(made.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(
+      Connection reader,
+      ConnectionFactory({.path = path, .only_reads = true}).Open());
+  // Of a log that is empty yet.
+  ASSERT_THAT(reader.LeaveWalAsFound(), IsOk());
+  {
+    ASSERT_OK_AND_ASSIGN(Connection writer, writes.Open());
+    ASSERT_THAT(writer.Exec("INSERT INTO t VALUES (1)"), IsOk());
+  }
+  EXPECT_THAT(CountRows(reader), IsOkAndHolds(1));
+  EXPECT_THAT(GetSqliteCodeFromStatus(reader.Exec("INSERT INTO t VALUES (2)")),
+              IsOkAndHolds(SQLITE_READONLY));
+  auto refused =
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("only reads"));
+  EXPECT_THAT(reader.Checkpoint(), refused);
+  EXPECT_THAT(reader.MakeDurable(), refused);
+  EXPECT_THAT(
+      reader.Transaction([] { return absl::OkStatus(); }, Durability::kSync),
+      refused);
+  EXPECT_THAT(reader.StorageFailure(), IsOk());
+
+  std::string log = absl::StrCat(path, "-wal");
+  ASSERT_OK_AND_ASSIGN(std::string before, ReadFileToString(log));
+  ASSERT_THAT(before, Not(IsEmpty()));
+  ASSERT_THAT(reader.Close(), IsOk());
+  EXPECT_THAT(ReadFileToString(log), IsOkAndHolds(before));
+}
+
 TEST(ConnectionTest, CheckpointWithReaderIsUnavailable) {
   ASSERT_OK_AND_ASSIGN(ScopedTmpfsDirectory tmp,
                        ScopedTmpfsDirectory::Create("sqlite_test_"));
