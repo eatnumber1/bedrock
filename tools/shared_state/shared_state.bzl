@@ -6,6 +6,7 @@ load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cpp_toolchain", "use_cc_toolch
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("//tools:style_checks.bzl", "compile_flags", "plugin_facts")
+load("//tools/shared_state:plain_build.bzl", "plain_build")
 
 _Facts = provider(
     "What tools/tidy_plugin's bedrock-shared-state says of C++ files.",
@@ -204,6 +205,7 @@ def _shared_state_facts_impl(ctx):
 
 _shared_state_facts = rule(
     implementation = _shared_state_facts_impl,
+    cfg = plain_build,
     attrs = {
         "not_read": attr.string_list(
             doc = "The canonical labels of what has no C++ source.",

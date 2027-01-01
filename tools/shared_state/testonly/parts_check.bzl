@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The test of what shared_state_test refuses in what a program links."""
 
+load("//tools/shared_state:plain_build.bzl", "plain_build")
 load("//tools/shared_state:shared_state.bzl", "facts_aspect", "refused_parts")
 
 def _impl(ctx):
@@ -22,6 +23,7 @@ def _impl(ctx):
 # script of the host's shell.
 parts_check = rule(
     implementation = _impl,
+    cfg = plain_build,
     attrs = {
         "expected": attr.string_list(doc = "The refusals, but for what all have."),
         "not_read": attr.string_list(doc = "As shared_state_test's."),
