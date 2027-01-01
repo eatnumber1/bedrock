@@ -35,6 +35,47 @@ bool HoldsAddress(TypeRef type) {
   return absl::c_any_of(type->members, HoldsAddress);
 }
 
+// Where addresses may be in a `type` that is `offset` bytes into something:
+// each from the first number to before the second one.
+using Ranges = std::vector<std::pair<uint64_t, uint64_t>>;
+// NOLINTNEXTLINE(misc-no-recursion): it goes as deep as types are in types.
+void AddAddresses(TypeRef type, uint64_t offset, Ranges &ranges) {
+  if (!HoldsAddress(type)) return;
+  if (type->members.empty()) {
+    ranges.emplace_back(offset, offset + SizeOf(type));
+  } else if (type->kind == Type::Kind::kStruct) {
+    for (size_t i = 0; i < type->members.size(); ++i) {
+      AddAddresses(type->members[i], offset + OffsetOf(type, i), ranges);
+    }
+  } else {
+    uint64_t size = SizeOf(type->members[0]);
+    for (uint64_t i = 0; i < type->count; ++i) {
+      AddAddresses(type->members[0], offset + (i * size), ranges);
+    }
+  }
+}
+
+// Those of the parts of a `type` at `address` that may have an address. A part
+// goes on to the next one.
+std::vector<Part> AddressParts(FunctionPlaces &places, const Value &address,
+                               TypeRef type) {
+  Ranges ranges;
+  AddAddresses(type, 0, ranges);
+  std::vector<Part> parts = places.PartsAt(address, SizeOf(type));
+  std::vector<Part> found;
+  for (const Part &part : parts) {
+    auto next = absl::c_find_if(
+        parts, [&](const Part &other) { return other.offset > part.offset; });
+    uint64_t end = next == parts.end() ? SizeOf(type) : next->offset;
+    if (absl::c_any_of(ranges, [&](const auto &range) {
+          return range.first < end && part.offset < range.second;
+        })) {
+      found.push_back(part);
+    }
+  }
+  return found;
+}
+
 bool IsPromised(const std::vector<std::string> &promises,
                 std::string_view what) {
   return absl::c_any_of(promises, [&](const std::string &promise) {
@@ -366,14 +407,14 @@ class Flow {
       Add(to, kInTable);
       if (!is_whole_) AddUnknown(to);
     }
-    for (const Part &part : places.PartsAt(address, SizeOf(type))) {
+    for (const Part &part : AddressParts(places, address, type)) {
       Edge(part.cell.has_value() ? CellNode(*part.cell) : unnamed_, to);
     }
   }
   void Store(FunctionPlaces &places, const Value &address, const Value &value) {
     TypeRef type = Known(value.type);
     if (!HoldsAddress(type)) return;
-    for (const Part &part : places.PartsAt(address, SizeOf(type))) {
+    for (const Part &part : AddressParts(places, address, type)) {
       Carry(value, part.cell.has_value() ? CellNode(*part.cell)
                                          : stored_.back().second);
     }
