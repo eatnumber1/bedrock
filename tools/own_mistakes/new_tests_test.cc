@@ -58,7 +58,8 @@ constexpr int kGitFailed = 128;
 // What Bazel says of a run whose log BuildBuddy did not send.
 std::string Lost(std::string_view target, int run) {
   return absl::StrCat("ERROR: a/BUILD:1:1: Testing ", target, " (run ", run,
-                      " of 6) failed: (Exit 34): Remote Execution Failure:\n");
+                      " of 6) failed: (Exit 34): Remote Execution Failure:\n"
+                      "Unavailable: command was terminated by SIGSEGV\n");
 }
 
 // Stands in for git and Bazel.
@@ -892,8 +893,9 @@ TEST_F(FindUnprovenTest, WithoutALogOfNoMistakeThereIsAnError) {
   tools_.ends = std::move(by_default);
   tools_.tested = {.exit_code = kRemoteError,
                    .output = Lost("//a:b_test", kRuns)};
-  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
-                               HasSubstr("left no log of //a:b_test")));
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("//a:b_test crashed with no mistake "
+                                         "on: (Exit 34)")));
 }
 
 TEST_F(FindUnprovenTest, ACrashThatStopsTheOtherRunsIsLeftOut) {
@@ -907,8 +909,12 @@ TEST_F(FindUnprovenTest, ACrashThatStopsTheOtherRunsIsLeftOut) {
               Contains(HasSubstr(" --test_env=PLANTED_NUMBERS=,1,0,3,4,5, ")));
   // It is no mistake that crashes the first run each time.
   tools_.crashes = [](std::string_view, int run, int) { return run == 1; };
-  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
-                               HasSubstr("left no log of //a:b_test")));
+  EXPECT_THAT(
+      Find(),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               HasSubstr("could not say: //a:b_test crashed with no mistake "
+                         "on: (Exit 34): Remote Execution Failure: "
+                         "Unavailable: command was terminated by SIGSEGV")));
 }
 
 TEST_F(FindUnprovenTest, ACrashOfOneTestLeavesTheMistakeToTheOthers) {
