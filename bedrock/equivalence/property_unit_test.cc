@@ -2095,6 +2095,16 @@ entry:
   %one = icmp eq i64 %n, 1
   ret i1 %one
 }
+define i1 @gives_up(i64 %a) {
+entry:
+  %large = icmp ugt i64 %a, 9
+  br i1 %large, label %gives, label %end
+gives:
+  %b = call i64 @odd(i64 %a)
+  unreachable
+end:
+  ret i1 true
+}
 define i1 @comes_to_none(i64 %a) {
 entry:
   %square = mul i64 %a, %a
@@ -2141,6 +2151,9 @@ INSTANTIATE_TEST_SUITE_P(
         Trusted{"true f\ntrusted odd circular", "which calls itself"},
         Trusted{"true comes_to_none\ntrusted odd never", ""},
         Trusted{"true f\nnever odd",
+                "odd is not called as the specification says"},
+        // So no proof leaves out the numbers that are given up.
+        Trusted{"true gives_up\nnever odd",
                 "odd is not called as the specification says"},
         Trusted{"true comes_to_none\nnever odd", ""},
         // Nor does it have to be anywhere that the proof comes to.
@@ -3281,6 +3294,113 @@ INSTANTIATE_TEST_SUITE_P(
                           "true f\ntrue other\nof f g\nof other g", "g"},
                     Comes{"NotWhatAStandInCalls", kCallsG,
                           "true f\nstand_in g\nof f h", "h"}),
+    [](const auto &each) { return std::string(each.param.name); });
+
+struct Level {
+  std::string_view name;
+  std::string_view body;  // of g(i64 %n), which f(i64 %n) calls
+  std::string_view level;
+  std::string_view spec = {};
+  std::string_view claim = kCallsG;
+};
+
+// Counts from %n down to 0.
+constexpr std::string_view kCountsDown =
+    "  %i = alloca i64, align 8\n  store i64 %n, ptr %i, align 8\n"
+    "  br label %loop\nloop:\n  %now = load i64, ptr %i, align 8\n"
+    "  %done = icmp eq i64 %now, 0\n"
+    "  br i1 %done, label %end, label %turn\nturn:\n"
+    "  %less = sub i64 %now, 1\n  store i64 %less, ptr %i, align 8\n"
+    "  br label %loop\nend:\n";
+
+class LevelTest : public testing::TestWithParam<Level> {};
+
+// No proof: as for TrustedTest.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(LevelTest, AReportSaysHowMuchIsProven) {
+  std::string program = absl::StrCat(
+      "declare void @__assert_fail(ptr, ptr, i32, ptr)\n"
+      "declare void @checks(i64)\n"
+      "declare void @crucible_assume(i8, ptr, i32)\n"
+      "define void @stands(i64 %n) {\nentry:\n"
+      "  %few = icmp ult i64 %n, 9\n  %says = zext i1 %few to i8\n"
+      "  call void @crucible_assume(i8 %says, ptr null, i32 0)\n"
+      "  ret void\n}\n"
+      "define i64 @left(i64 %i) {\nentry:\n  ret i64 %i\n}\n"
+      "define i1 @few(i64 %n) {\nentry:\n  %few = icmp ult i64 %n, 9\n"
+      "  ret i1 %few\n}\n"
+      "define void @g(i64 %n) {\nentry:\n",
+      GetParam().body, "  ret void\n}\ndefine i1 @f(i64 %n) {\nentry:\n",
+      GetParam().claim, "  ret i1 true\n}\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(program, absl::StrCat("true f\nof f g\n", GetParam().spec)));
+  EXPECT_EQ(FailuresOf(report), "\n");
+  EXPECT_THAT(report.functions[0].of,
+              testing::ElementsAre(absl::StrCat("g by f: ", GetParam().level)));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, LevelTest,
+    testing::Values(
+        Level{"AllValues", "",
+              "values all, ends yes, threads one, asserts off"},
+        Level{"WhereWhatIsRequiredHolds", "",
+              "values where few, ends yes, threads one, asserts off",
+              "requires f few"},
+        Level{"WhereACaseIs", "",
+              "values where argument 0 = 3, ends yes, threads one, asserts off",
+              "case f 0 3"},
+        Level{"SomeIfAWayPassesItBy", "",
+              "values some, ends yes, threads one, asserts off", "",
+              "  %few = icmp ult i64 %n, 9\n"
+              "  br i1 %few, label %calls, label %end\ncalls:\n"
+              "  call void @g(i64 %n)\n  br label %end\nend:\n"},
+        // Nothing is proven of the numbers that are not few.
+        Level{"SomeIfWhatIsTrustedBeforeItMayLeaveSomeOut", "",
+              "values some, ends yes, threads one, asserts off",
+              "trusted checks few",
+              "  call void @checks(i64 %n)\n  call void @g(i64 %n)\n"},
+        Level{"SomeIfAStandInBeforeItAssumes", "",
+              "values some, ends yes, threads one, asserts off",
+              "stand_in stands",
+              "  call void @stands(i64 %n)\n  call void @g(i64 %n)\n"},
+        // The way that has been in it is the one that goes on.
+        Level{"SomeIfAStandInEndsTheWayThatPassesItBy", "",
+              "values some, ends yes, threads one, asserts off",
+              "stand_in stands",
+              "  %few = icmp ult i64 %n, 9\n"
+              "  br i1 %few, label %calls, label %passes\ncalls:\n"
+              "  call void @g(i64 %n)\n  br label %meet\npasses:\n"
+              "  br label %meet\nmeet:\n"
+              "  %x = phi i64 [ %n, %calls ], [ 100, %passes ]\n"
+              "  call void @stands(i64 %x)\n"},
+        // Of a way that begins at a loop nobody knows what was before it.
+        Level{"SomeIfItReturnedBeforeALoop", "",
+              "values some, ends not shown, threads one, asserts off", "",
+              "  call void @g(i64 %n)\n  br label %loop\nloop:\n"
+              "  %i = phi i64 [ %n, %entry ], [ %less, %turn ]\n"
+              "  %done = icmp eq i64 %i, 0\n"
+              "  br i1 %done, label %end, label %turn\nturn:\n"
+              "  %less = sub i64 %i, 1\n  br label %loop\nend:\n"},
+        Level{"AllIfTheLoopIsInIt", kCountsDown,
+              "values all, ends not shown, threads one, asserts off"},
+        Level{"EndsIfEachLoopIsSaidTo", kCountsDown,
+              "values all, ends yes, threads one, asserts off",
+              "ends g left loop\n"},
+        Level{"OneThreadIfAnAtomicIsPlain",
+              "  %v = alloca i32, align 4\n"
+              "  store atomic i32 1, ptr %v seq_cst, align 4\n",
+              "values all, ends yes, threads atomic taken as plain, "
+              "asserts off"},
+        Level{
+            "AssertsAreOnIfOneIsThere",
+            "  %big = icmp ugt i64 %n, 9\n  %no = and i1 %big, false\n"
+            "  br i1 %no, label %fails, label %fine\nfails:\n"
+            "  call void @__assert_fail(ptr null, ptr null, i32 0, ptr null)\n"
+            "  br label %fine\nfine:\n",
+            "values all, ends yes, threads one, asserts on"}),
     [](const auto &each) { return std::string(each.param.name); });
 
 // Knows only whether anything comes to where it is asked, as of a branch whose

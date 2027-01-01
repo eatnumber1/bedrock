@@ -68,8 +68,9 @@ holds largest so_far for.cond
   only a predicate or a stand-in takes does not count, and neither does one that
   the solver has no answer to. After a loop, what is possible is what the lines
   on the loop leave so, and what rules out a way by its objects alone is not
-  seen. The report has `of: F by CLAIM`, with both symbols.
-  Whether the claim says enough of the function is for people to say.
+  seen. The report has `of: F by CLAIM: LEVEL`, with both symbols, where the
+  [level](#how-much-a-claim-says) is how much is proven. Whether the claim says
+  enough of the function is for people to say.
 - A loop of any length needs an invariant, which `holds` names. It is a C
   function that may ask for the variables of the function with the loop, and of
   those that it was called from.
@@ -471,6 +472,21 @@ memory. Such a variable is as before, and so is a `const` variable of the whole
 program: a call that changes one of them is not defined. So declare what only
 the specification reads as `extern const`. Where the program itself may have
 written to it since, a constant is not known to be as before.
+
+### How much a claim says
+
+The `of:` line of a report has, for a function `F` and a claim:
+
+| Part | What it says |
+| --- | --- |
+| `values all` | Each way to the end of the claim has been in `F`, and no line says what the claim is given. A way that ends before, in a call of a `never` function or where the code says that nothing comes to, fails the proof. What the types of its parameters say is a `given` pair, and what is said of a number in memory a `range` or a `field` pair |
+| `values where P` | The same, where `P` holds: what the claim `requires`, or its `case` |
+| `values some` | A way to the end of the claim may not have been in `F`. Of a way that comes from a loop outside of `F`, nobody knows. Nor of one with a call before `F` that is `trusted` with a predicate, or of a stand-in that assumes: that may hold for some values alone, and nothing is proven of the others |
+| `ends yes` | Each place where the proof stops has an `ends` line, or it stops at none. Else it is `not shown` |
+| `threads one` | Nothing is proven of what another thread does. `atomic taken as plain` is the same, of a claim that comes to an atomic operation |
+| `asserts off` | The program has no `assert`, as `program_text` leaves them out. Else they are `on` |
+
+That nothing on the way is undefined is proven of each claim, but for its pairs.
 
 ## What it does
 
