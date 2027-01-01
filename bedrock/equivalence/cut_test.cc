@@ -257,6 +257,13 @@ TEST(CutTest, HasWhatTheLinesAboutItName) {
   ASSERT_OK_AND_ASSIGN(
       cut, CutOf(absl::StrCat(Program(), kProven), "true Claim\n", "Claim"));
   EXPECT_THAT(cut.program, HasSubstr(kProven));
+  ASSERT_OK_AND_ASSIGN(Cut passed,
+                       CutOf(Program(),
+                             "true Claim\nright free\nright end\ntrusted log\n"
+                             "uses end log 0\npasses free log 0 unless Fine\n",
+                             "Claim"));
+  EXPECT_THAT(passed.program, HasSubstr("@Fine("));
+  EXPECT_THAT(passed.spec, HasSubstr("passes free log 0 unless Fine\n"));
   ASSERT_OK_AND_ASSIGN(
       Cut named, CutOf(kNamed,
                        "true a::Claim\ntrue a::Other\n"

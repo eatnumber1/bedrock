@@ -25,7 +25,9 @@ TermRef Rights::Has(Terms &terms, TermRef address) const {
   TermRef has = terms.Bool(false);
   if (at_first_.has_value()) {
     TermRef cell = terms.Load(*at_first_, address, kCell);
-    has = terms.Not(terms.Equal(cell, terms.Constant(kCell, 0)));
+    TermRef is_null = terms.Equal(address, terms.Constant(address->width, 0));
+    TermRef has_none = terms.Equal(cell, terms.Constant(kCell, 0));
+    has = terms.Not(terms.Either(is_null, has_none));
   }
   for (const auto &[changed, is_had] : changes_) {
     has = terms.Choose(terms.Equal(address, changed), is_had, has);

@@ -1,0 +1,11 @@
+# What is left to prove (bedrock/equivalence/README.md).
+# shrink-only: lines
+makes block_make put
+passes block_send put
+requires IsTakenFromTheCaller IsHeld
+takes_none block_look put
+trusted block_look
+trusted block_make
+trusted block_put
+trusted block_send
+uses block_put put
