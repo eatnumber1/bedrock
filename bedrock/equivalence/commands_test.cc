@@ -271,6 +271,71 @@ TEST_F(CommandsTest, AClaimIsDisprovedOnlyByACaseOfItsOwn) {
   EXPECT_THAT(done, Fails("usage: "));
 }
 
+// It does what nothing defines on its first way, and is wrong on the other.
+// `is_never` is wrong only where it has done that, and the first way of
+// `is_odd` comes to what can't be read.
+constexpr std::string_view kWrongLater = R"(
+define i1 @is_wrong(i64 %a) {
+entry:
+  %few = icmp ult i64 %a, 9
+  br i1 %few, label %undefined, label %defined
+undefined:
+  %b = udiv i64 9, %a
+  ret i1 true
+defined:
+  %c = icmp ne i64 %a, 77
+  ret i1 %c
+}
+define i1 @is_never(i64 %a) {
+entry:
+  %b = udiv i64 9, %a
+  %c = icmp ne i64 %a, 0
+  ret i1 %c
+}
+define i64 @odd() {
+entry:
+  what
+}
+define i1 @is_odd(i64 %a) {
+entry:
+  %few = icmp ult i64 %a, 9
+  br i1 %few, label %unread, label %read
+unread:
+  %b = call i64 @odd()
+  ret i1 true
+read:
+  %c = icmp ne i64 %a, 77
+  ret i1 %c
+}
+)";
+
+TEST_F(CommandsTest, AClaimIsDisprovedOnAnotherWayThanWhatIsUndefined) {
+  ASSERT_THAT(WriteStringToFile(In("claims"), kWrongLater), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("both"),
+                                "true is_wrong\ntrue is_never\ntrue is_odd\n"),
+              IsOk());
+  auto judge = [&](std::string_view claim,
+                   std::vector<std::string> options) -> absl::StatusOr<int> {
+    options.insert(options.begin(), absl::StrCat("--only=", claim));
+    for (std::string &path : Paths({"claims", "both", "out"})) {
+      options.push_back(std::move(path));
+    }
+    ASSIGN_OR_RETURN(Outcome done, Execute(COMPARE_PATH, options));
+    if (done.code != 0) return done.code;
+    ASSIGN_OR_RETURN(
+        done, Execute(REPORT_PATH, {"disproved", In("out"), std::string(claim),
+                                    "the results differ"}));
+    return done.code;
+  };
+  EXPECT_THAT(judge("is_wrong", {"--until=the results differ"}),
+              IsOkAndHolds(0));
+  EXPECT_THAT(judge("is_wrong", {}), IsOkAndHolds(1));
+  EXPECT_THAT(judge("is_odd", {"--until=the results differ"}), IsOkAndHolds(0));
+  // Of what comes after it, nothing is said where it is undefined.
+  EXPECT_THAT(judge("is_never", {"--until=the results differ"}),
+              IsOkAndHolds(1));
+}
+
 TEST_F(CommandsTest, WhatIsMissingOrWrongIsAnError) {
   // Each file in turn, once missing and once with what is none.
   std::vector<std::string> good = {"before", "now", "spec"};
