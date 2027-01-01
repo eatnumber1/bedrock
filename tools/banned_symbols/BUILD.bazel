@@ -4,6 +4,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load(
     ":banned_symbols_test.bzl",
+    "NO_NEW_HANDLER",
     "NO_TIMERS",
     "SYMBOL_TOOLS_ARGS",
     "SYMBOL_TOOLS_DATA",
@@ -145,6 +146,7 @@ banned_symbols_test(
 )
 
 exports_files([
+    "no_new_handler.txt",
     "no_timers.txt",
     "usual_inputs.txt",
 ])
@@ -172,6 +174,35 @@ banned_symbols_in_libraries_test(
         "//bedrock:whole_file",
     ],
     shared_lists = [NO_TIMERS],
+)
+
+# bedrock/curl_proof takes `new` to end no object.
+banned_symbols_in_libraries_test(
+    name = "no_new_handler_test",
+    size = "small",
+    timeout = "moderate",
+    libraries = ["//bedrock:curl"],
+    shared_lists = [NO_NEW_HANDLER],
+)
+
+# A program that sets a handler: its own list allows that, and such a line must
+# cover what the shared list bans.
+cc_binary(
+    name = "new_handler_fixture",
+    testonly = True,
+    srcs = ["testonly/new_handler_fixture.cc"],
+)
+
+banned_symbols_test(
+    name = "new_handler_is_seen_test",
+    size = "small",
+    timeout = "moderate",
+    binary = ":new_handler_fixture",
+    deny_list = "testonly/new_handler_fixture.txt",
+    shared_lists = [
+        NO_NEW_HANDLER,
+        USUAL_INPUTS,
+    ],
 )
 
 cc_binary(
