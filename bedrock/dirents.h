@@ -8,6 +8,7 @@
 #define BEDROCK_DIRENTS_H_
 
 #include <dirent.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cerrno>
@@ -18,6 +19,7 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/guarantee.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
@@ -36,6 +38,35 @@ struct Dirent {
 constexpr mode_t ModeOfDirentType(uint8_t type) {
   return static_cast<mode_t>(DTTOIF(type));
 }
+
+template <>
+struct Guarantee<&ModeOfDirentType> {
+  static bool Allows(uint8_t type, mode_t answer) {
+    // NOLINTBEGIN(misc-include-cleaner): <fcntl.h>, which others here include,
+    // defines each S_IF* again.
+    switch (type) {
+      case DT_UNKNOWN:
+        return answer == 0;
+      case DT_FIFO:
+        return answer == S_IFIFO;
+      case DT_CHR:
+        return answer == S_IFCHR;
+      case DT_DIR:
+        return answer == S_IFDIR;
+      case DT_BLK:
+        return answer == S_IFBLK;
+      case DT_REG:
+        return answer == S_IFREG;
+      case DT_LNK:
+        return answer == S_IFLNK;
+      case DT_SOCK:
+        return answer == S_IFSOCK;
+      default:  // getdents64(2) gives no other
+        return true;
+    }
+    // NOLINTEND(misc-include-cleaner)
+  }
+};
 
 // Calls `visit(dirent)` for each record of `records` (the bytes getdents64
 // returned), "." and ".." too. EIO, dcfs's own (as fuse_wire.cc's for a

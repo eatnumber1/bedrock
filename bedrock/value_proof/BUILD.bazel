@@ -29,6 +29,11 @@ _OF = {
         "_ZN7bedrock13CapabilitySet10FromKernelEm",
         [],
     ),
+    "mode_of_dirent_type": (
+        "//bedrock:dirents",
+        "_ZN7bedrock16ModeOfDirentTypeEh",
+        [],
+    ),
 }
 
 [
