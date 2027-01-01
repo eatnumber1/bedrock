@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What a predicate of a property (README.md) may say of the memory.
+// What a property (README.md), its predicates and the `Requires` of a contract
+// may say of the memory.
 #ifndef BEDROCK_EQUIVALENCE_OBJECT_H_
 #define BEDROCK_EQUIVALENCE_OBJECT_H_
 
@@ -9,7 +10,7 @@
 
 extern "C" {
 // Whether the `size` bytes at `place` are of one object that is there. It has
-// no body: a proof knows it by its name, and no program may call it.
+// no body: a proof knows it by its name, and no other program may call it.
 bool bedrock_has_object(const void *absl_nullable place, size_t size);
 }
 
