@@ -663,6 +663,17 @@ TEST(StoresTest, SaysWhichBitsAreStored) {
             "f f: store at 8 ones 5 zeros fffffffffffffffa");
 }
 
+TEST(StoresTest, SaysWhatBytesAreFilledWith) {
+  EXPECT_EQ(Changes("%r = call ptr @memset(ptr %m, i32 0, i64 8)"),
+            "f f: clear zeros ffffffffffffffff");
+  // Only the lowest byte of the number counts.
+  EXPECT_EQ(Changes("%r = call ptr @memset(ptr %s, i32 261, i64 32)"),
+            "f f: clear ones 505050505050505 zeros fafafafafafafafa");
+  EXPECT_EQ(Changes("call void @llvm.memset.p0.i64(ptr %m, i8 -1, i64 8, i1 "
+                    "false)"),
+            "f f: clear ones ffffffffffffffff");
+}
+
 TEST(StoresTest, SaysWhatAnAtomicOperationStores) {
   EXPECT_EQ(Changes("%r = atomicrmw or ptr %m, i64 4 seq_cst"),
             "f f: atomic at 0 ones 4");
@@ -753,7 +764,8 @@ TEST(StoresTest, AnyBitMayBeStoredWhereItIsNotKnown) {
             absl::StrCat("f f: store", kAny));
   EXPECT_EQ(Changes("store <2 x i32> zeroinitializer, ptr %m"),
             absl::StrCat("f f: store", kAny));
-  EXPECT_EQ(Changes("%r = call ptr @memset(ptr %m, i32 0, i64 8)"),
+  EXPECT_EQ(Changes("%n32 = trunc i64 %n to i32\n"
+                    "%r = call ptr @memset(ptr %m, i32 %n32, i64 8)"),
             absl::StrCat("f f: clear", kAny));
   EXPECT_EQ(Changes("%r = call ptr @memcpy(ptr %s, ptr %q, i64 32)"),
             absl::StrCat("f f: copy", kAny));
@@ -780,10 +792,13 @@ entry:
                              "%r = call ptr @memset(ptr %m, i32 0, i64 "
                              "8)",
                              kEnd)),
-      absl::StrCat("f f: clear", kAny, "; memset memset: store at 0", kAny));
+      absl::StrCat("f f: clear zeros ffffffffffffffff; memset memset: store at "
+                   "0",
+                   kAny));
   // The copy that a function is given is made before it stores there.
-  EXPECT_EQ(ChangesIn(absl::StrCat(R"(
-define void @sets_copy(ptr byval(%struct.s) %x) {
+  EXPECT_EQ(
+      ChangesIn(absl::StrCat(R"(
+define void @memset_of_copy(ptr byval(%struct.s) %x) {
 entry:
   %0 = getelementptr %struct.s, ptr %x, i32 0, i32 1
   store i64 1, ptr %0
@@ -791,13 +806,13 @@ entry:
   ret void
 }
 )",
-                                   kProgram, kMember,
-                                   "call void @sets_copy(ptr byval(%struct.s) "
-                                   "%s)",
-                                   kEnd)),
-            absl::StrCat("f f: copy", kAny,
-                         "; sets_copy sets_copy: store at 0 ones 1 zeros "
-                         "fffffffffffffffe"));
+                             kProgram, kMember,
+                             "call void @memset_of_copy(ptr byval(%struct.s) "
+                             "%s)",
+                             kEnd)),
+      absl::StrCat("f f: copy", kAny,
+                   "; memset_of_copy memset_of_copy: store at 0 ones 1 zeros "
+                   "fffffffffffffffe"));
 }
 
 TEST(StoresTest, AVariableMayBeginWithTheAddress) {

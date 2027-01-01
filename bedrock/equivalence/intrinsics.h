@@ -26,6 +26,13 @@ inline bool IsCopy(std::string_view intrinsic) {
          intrinsic.starts_with("llvm.memmove.");
 }
 
+// Whether it fills memory with a byte, its second operand: also those of C and
+// of Linux.
+inline bool IsFill(std::string_view name) {
+  return name.starts_with("llvm.memset.") || name == "memset" ||
+         name == "__memset";
+}
+
 }  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_INTRINSICS_H_

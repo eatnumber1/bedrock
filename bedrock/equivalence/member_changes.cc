@@ -14,10 +14,10 @@
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/equivalence/call_numbers.h"
+#include "bedrock/equivalence/intrinsics.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/known_bits.h"
 #include "bedrock/equivalence/term.h"
@@ -30,7 +30,10 @@ constexpr int kByte = 8;
 // source: the bits of the masks of MemberChange, and its bytes.
 constexpr int kWord = 64;
 constexpr uint64_t kWordBytes = kWord / kByte;
+constexpr std::string_view kClear = "clear";
 constexpr uint64_t kAll = ~uint64_t{0};
+constexpr uint64_t kLowByte = (1 << kByte) - 1;
+constexpr uint64_t kEachByte = kAll / kLowByte;  // 1 in each byte
 
 class Describer {
  public:
@@ -123,7 +126,13 @@ class Describer {
     MemberChange change = {.where = function.name,
                            .how = HowOf(instruction, numbers),
                            .others = kAll};
-    if (operand.has_value()) {
+    if (change.how == kClear) {
+      KnownBits byte =
+          KnownBitsOf(numbers.Of(instruction.operands[1]), nothing_);
+      change.zeros = (byte.zeros & kLowByte) * kEachByte;
+      change.ones = (byte.ones & kLowByte) * kEachByte;
+      change.others = ~(change.zeros | change.ones);
+    } else if (operand.has_value()) {
       TermRef address = numbers.Of(instruction.operands[*operand]);
       std::optional<uint64_t> place = PlaceOf(address);
       if (place.has_value() && instruction.code != Code::kCall) {
@@ -153,7 +162,7 @@ class Describer {
               }),
           ")");
     }
-    return absl::StrContains(name, "memset") ? "clear" : "copy";
+    return IsFill(name) ? std::string(kClear) : "copy";
   }
   std::string Given(TermRef term) {
     if (IsConstant(term)) {
@@ -174,7 +183,7 @@ class Describer {
     if (!IsScalar(Known(value.type)) || begin + size > kWordBytes) return;
     change.at = place - begin;
     TermRef number = numbers.Of(value);
-    KnownBits bits = KnownBitsOf(number, terms_.Symbol(1, "nothing"));
+    KnownBits bits = KnownBitsOf(number, nothing_);
     // source: LLVM's language, "store": a number of fewer bits has zeros above.
     uint64_t all = MostOf(static_cast<int>(size) * kByte);
     bits.zeros |= all & ~MostOf(number->width);
@@ -224,6 +233,7 @@ class Describer {
   const absl::btree_map<std::string, FunctionStores> &stores_;
   uint64_t size_;
   Terms terms_;
+  TermRef nothing_ = terms_.Symbol(1, "nothing");  // no number has its bits
   std::vector<TermRef> starts_;
   absl::btree_set<std::string> open_;  // the calls that are being read
   // What calls itself, with the parameter that the address is in.
