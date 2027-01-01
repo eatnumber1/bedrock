@@ -29,7 +29,9 @@ TEST(ProvenStandInsTest, AreLinkedAndNamed) {
   for (std::string_view name :
        {"set_bit", "set_bit_alone", "clear_bit", "clear_bit_alone", "or_byte",
         "and_byte", "increment", "increment_long", "decrement",
-        "decrement_to_0", "add_long", "subtract_long_to_0"}) {
+        "decrement_to_0", "add_long", "subtract_long_to_0", "fetch_add",
+        "fetch_add_long", "exchange", "compare_exchange", "test_and_set_bit",
+        "test_and_clear_bit"}) {
     EXPECT_THAT(CruxProofsIn(program),
                 Contains(Pair(absl::StrCat("assembly ", name),
                               ElementsAre("cpu x86_64"))));

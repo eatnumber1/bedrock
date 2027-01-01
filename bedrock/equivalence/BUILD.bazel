@@ -321,6 +321,12 @@ assembly_stand_ins(
         ":decrement_to_0",
         ":add_long",
         ":subtract_long_to_0",
+        ":fetch_add",
+        ":fetch_add_long",
+        ":exchange",
+        ":compare_exchange",
+        ":test_and_set_bit",
+        ":test_and_clear_bit",
     ],
 )
 
@@ -463,6 +469,150 @@ proof(
         ("set_bit_alone", "SetsABitAlone", "word | bit"),
         ("clear_bit", "ClearsABit", "word & ~bit"),
         ("clear_bit_alone", "ClearsABitAlone", "word & ~bit"),
+    ]
+]
+
+# Those that also tell whether it was set.
+[
+    proof(
+        name = name,
+        over = "cpu x86_64",
+        plants = [
+            planted(
+                name = "bit_as_it_was",
+                src = "//bedrock/machine_code:x86_64.cc",
+                check = "ran.after == by_c",
+                library = "//bedrock/machine_code:x86_64",
+                new = "Set(word, Width::kWord);",
+                old = "Set(%s, Width::kWord);" % changed,
+            ),
+            planted(
+                name = "another_answer",
+                src = "x86_64_stand_ins_test.cc",
+                check = "told == told_of_word",
+                new = "Same(from_first, from_word)); told = 2;",
+                old = "Same(from_first, from_word));",
+            ),
+            planted(
+                name = "no_bit_was_set",
+                src = "//bedrock/machine_code:x86_64.cc",
+                check = "static_cast<uint8_t>(ran.rax) == was_set",
+                library = "//bedrock/machine_code:x86_64",
+                new = ".carry = false}",
+                old = ".carry = (word & bit) != 0}",
+            ),
+        ],
+        proves = "assembly " + name,
+        sometimes = [
+            "ran.after != ran.before",
+            "was_set == 1",
+        ],
+        source = "x86_64_stand_ins_test.cc",
+        test = "X8664StandInsTest." + test,
+        deps = [
+            ":text_scene",
+            ":x86_64_stand_ins_code",
+            "//bedrock/machine_code:proof_scene",
+            "//bedrock/machine_code:x86_64",
+            "@absl//absl/base:nullability",
+        ],
+    )
+    for name, test, changed in [
+        ("test_and_set_bit", "TestsAndSetsABit", "word | bit"),
+        ("test_and_clear_bit", "TestsAndClearsABit", "word & ~bit"),
+    ]
+]
+
+# Those that give back what was there.
+[
+    proof(
+        name = name,
+        over = "cpu x86_64",
+        plants = [
+            planted(
+                name = plant,
+                src = "//bedrock/machine_code:x86_64.cc",
+                check = check,
+                library = "//bedrock/machine_code:x86_64",
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in plants
+        ],
+        proves = "assembly " + name,
+        sometimes = ["ran.after != ran.before"] + more,
+        source = "x86_64_counters_test.cc",
+        test = "X8664CountersTest." + test,
+        deps = [
+            ":text_scene",
+            ":x86_64_stand_ins_code",
+            "//bedrock/machine_code:x86_64",
+            "@absl//absl/base:nullability",
+        ],
+    )
+    for name, test, more, plants in [
+        (
+            name,
+            test,
+            [],
+            [
+                (
+                    "other_sum",
+                    "ran.after == std::bit_cast<uint64_t>(by_c)",
+                    "= Add(a, b, width)",
+                    "= Add(a, a, width)",
+                ),
+                (
+                    "number_kept",
+                    "static_cast<Number>(both.ran.rax) == both.told",
+                    "Arithmetic(Operation::kAdd, operand, reg, ",
+                    "Reg() = reg; Arithmetic(Operation::kAdd, operand, reg, ",
+                ),
+            ],
+        )
+        for name, test in [
+            ("fetch_add", "FetchesAndAdds"),
+            ("fetch_add_long", "FetchesAndAddsALong"),
+        ]
+    ] + [
+        (
+            "exchange",
+            "Exchanges",
+            [],
+            [
+                (
+                    "not_stored",
+                    "ran.after == std::bit_cast<uint64_t>(by_c)",
+                    "Set(reg, width);",
+                    "Set(operand, width); static_cast<void>(reg);",
+                ),
+                (
+                    "number_kept",
+                    "ran.rax == std::bit_cast<uint64_t>(old)",
+                    "uint64_t reg = Reg();",
+                    "uint64_t reg = Reg(); operand = reg;",
+                ),
+            ],
+        ),
+        (
+            "compare_exchange",
+            "ComparesAndExchanges",
+            ["ran.rax != ran.third"],
+            [
+                (
+                    "always_stored",
+                    "ran.after == by_c",
+                    "Set(is_equal ? Reg() : operand, width);",
+                    "Set(Reg(), width);",
+                ),
+                (
+                    "nothing_told",
+                    "ran.rax == std::bit_cast<uint64_t>(old)",
+                    "rax = is_equal ? rax : operand;",
+                    "static_cast<void>(rax);",
+                ),
+            ],
+        ),
     ]
 ]
 

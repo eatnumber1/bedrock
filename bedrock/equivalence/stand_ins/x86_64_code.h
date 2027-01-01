@@ -38,6 +38,19 @@ inline constexpr size_t kLockBytes = 1;
 // source: the same, "BTS": as of BT, and the prefix is ahead of it.
 inline constexpr size_t kConstantOfChange = 5;
 
+// lock bts %rsi, (%rdi); setb %al; ret
+inline constexpr auto kTestAndSetBit = std::to_array<uint8_t>(
+    {0xf0, 0x48, 0x0f, 0xab, 0x37, 0x0f, 0x92, 0xc0, 0xc3});
+// lock bts $0, (%rdi); setb %al; ret
+inline constexpr auto kTestAndSetConstantBit = std::to_array<uint8_t>(
+    {0xf0, 0x48, 0x0f, 0xba, 0x2f, 0x00, 0x0f, 0x92, 0xc0, 0xc3});
+// lock btr %rsi, (%rdi); setb %al; ret
+inline constexpr auto kTestAndClearBit = std::to_array<uint8_t>(
+    {0xf0, 0x48, 0x0f, 0xb3, 0x37, 0x0f, 0x92, 0xc0, 0xc3});
+// lock btr $0, (%rdi); setb %al; ret
+inline constexpr auto kTestAndClearConstantBit = std::to_array<uint8_t>(
+    {0xf0, 0x48, 0x0f, 0xba, 0x37, 0x00, 0x0f, 0x92, 0xc0, 0xc3});
+
 }  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_STAND_INS_X86_64_CODE_H_

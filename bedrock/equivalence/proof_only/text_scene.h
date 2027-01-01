@@ -11,6 +11,8 @@ namespace bedrock {
 
 // What a function with a text in assembly did.
 struct Ran {
+  // What it was given as a third argument, any number.
+  uint64_t third = 0;
   uint64_t rax = 0;
   bool keeps_rax = false;
   // The word that the text reads or changes.
