@@ -163,6 +163,9 @@ declare void
                            "makes free absl::Fun(std::view)\n"
                            "uses free absl::Fun(std::view) 0 or_null\n"
                            "takes_none absl::Fun(std::view) absl::Fun(int)\n"
+                           "needs free absl::Fun(int) 0\n"
+                           "passes free absl::Fun(int) 0 or_null unless "
+                           "foo::Bar(...)\n"
                            "renamed absl::Fun(std::view) absl::Fun(int)\n"
                            "follows foo(...) foo::Tag loop\n"
                            "ends foo(...) plain loop\n"
@@ -178,10 +181,12 @@ declare void
   EXPECT_THAT(spec.changes_only, ElementsAre(Pair(kView, ElementsAre(0))));
   // The name of a right is no function.
   EXPECT_THAT(spec.rights, ElementsAre("absl::Fun(int)"));
-  EXPECT_THAT(spec.right_lines, ElementsAre(Pair(kView, SizeIs(3))));
+  EXPECT_THAT(spec.right_lines, UnorderedElementsAre(Pair(kView, SizeIs(3)),
+                                                     Pair(kInt, SizeIs(2))));
   EXPECT_THAT(spec.old_names, ElementsAre(Pair(kInt, kView)));
   EXPECT_THAT(PredicatesOf(spec),
-              UnorderedElementsAre(kInt, kView, "_ZN3foo3TagB3barEv", "plain"));
+              UnorderedElementsAre(kInt, kView, "_ZN3foo3TagB3barEv", "plain",
+                                   "_ZN3foo3BarIiEEvT_"));
   EXPECT_THAT(spec.never,
               UnorderedElementsAre("_ZN4absl12lts_2026081712_GLOBAL__N_13FunEi",
                                    "_ZN3foo3BarIiEEvT_", "_ZNK2FnclEi",
@@ -189,6 +194,8 @@ declare void
   EXPECT_EQ(
       ParseSpec("trusted Fn::operator(...)", kProgram).status().ToString(),
       "INVALID_ARGUMENT: no function Fn::operator(...)");
+  EXPECT_THAT(ParseSpec("right free\nuses free", kProgram).status().ToString(),
+              HasSubstr("an unknown line"));
   auto ambiguous = ParseSpec("never absl::Fun(...)", kProgram).status();
   EXPECT_EQ(ambiguous.code(), absl::StatusCode::kInvalidArgument);
   EXPECT_THAT(ambiguous.ToString(), HasSubstr("absl::Fun(std::view)"));

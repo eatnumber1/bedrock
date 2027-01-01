@@ -45,6 +45,7 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/samples/now.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/predicates.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/property.c` | `(no coverage record)` | no program runs it: a test proves its text in LLVM's language |
+| `bedrock/equivalence/samples/rights.cc` | `(no coverage record)` | no program runs it: a test proves its text in LLVM's language |
 | `bedrock/equivalence/samples/twin_kept.c` | `(no coverage record)` | no program runs it: a test reads its text in LLVM's language |
 | `bedrock/equivalence/samples/twin_lost.c` | `(no coverage record)` | no program runs it: a test reads its text in LLVM's language |
 | `bedrock/equivalence/text_main.cc` | `ASSIGN_OR_RETURN(bedrock::ProgramRun run,` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
