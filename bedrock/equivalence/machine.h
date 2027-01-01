@@ -35,8 +35,9 @@ inline constexpr std::string_view kUndefined = "?undefined";
 // The same, if it is only so on some ways, or of a part.
 inline constexpr std::string_view kPerhapsUndefined = "?perhaps undefined";
 
-// A predicate may ask this function whether so many bytes at an address are of
-// one object that is there (object.h). No program has a body of it.
+// A property and its predicates may ask this function whether so many bytes at
+// an address are of one object that is there (object.h). No program has a body
+// of it.
 inline constexpr std::string_view kHasObject = "bedrock_has_object";
 
 // What an assumption about a function outside of the program begins with. The
@@ -358,9 +359,10 @@ class Runner {
   absl::Status CopyAlone(const Machine &machine, Path &path,
                          std::string_view name, TermRef to, TermRef size,
                          TermRef from);
-  // That `address`, made from `base`, is of the same object.
+  // That `address`, made from `base`, is of the same object. `by_one` index:
+  // several might lead away from the object and back.
   absl::Status PointsInto(Machine &machine, Path &path, TermRef base,
-                          TermRef address);
+                          TermRef address, bool by_one);
   // That a function that is called could be read.
   absl::Status IsRead(const Machine &machine, const std::string &callee) const;
   // The function that is called, if the call is not through a pointer.
@@ -630,7 +632,7 @@ class Runner {
   void Renew(Machine &machine, const std::string &name);
   static bool IsPredicate(const Machine &machine);
   // Whether DoHere does all of `call`, and nothing is followed into.
-  static bool IsDoneHere(const Machine &machine, const Instruction &call);
+  bool IsDoneHere(const Instruction &call) const;
   static std::string LocalName(size_t frame, std::string_view name);
 
   const Program &program_;
