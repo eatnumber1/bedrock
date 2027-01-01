@@ -5,7 +5,9 @@ load("//tools:exported_headers_test.bzl", "unknown_header_test")
 load("//tools:refusals_test.bzl", "tools_refusals_test_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:style_checks_test.bzl", "style_checks_test")
+load("//tools:user_namespace.bzl", "TEST_USER_NAMESPACE")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
+load("//tools/build_settings:on_buildbuddy.bzl", "ON_BUILDBUDDY_COMPATIBLE")
 
 exports_files([
     "approved_macros.txt",
@@ -83,6 +85,34 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+    ],
+)
+
+# The sources are a library's for the lint, which reads none of a test that is
+# not for its build.
+cc_library(
+    name = "user_namespace_test_cases",
+    testonly = True,
+    srcs = ["user_namespace_test.cc"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "user_namespace_test",
+    size = "small",
+    timeout = "short",
+    exec_properties = TEST_USER_NAMESPACE,
+    target_compatible_with = ON_BUILDBUDDY_COMPATIBLE,
+    deps = [
+        ":user_namespace_test_cases",
+        "@googletest//:gtest_main",
     ],
 )
 

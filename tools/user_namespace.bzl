@@ -12,12 +12,17 @@ in 60 of 60.
 It costs time: the actions that unpack a kernel took twice as long (a .config
 35 s and not 16, a kernel 125 s and not 67). So only the actions that make a
 user namespace ask for it.
+
+BuildBuddy gives a container no network, and a virtual machine one that reaches
+the internet, unless it is told not to. What a build fetches, Bazel fetches, and
+checks the hash of it.
 """
 
 # A virtual machine has little disk unless it is asked for more: 20 GB hold the
 # source of a kernel and its build.
 USER_NAMESPACE = {
     "EstimatedFreeDiskBytes": "20GB",
+    "network": "off",
     "workload-isolation-type": "firecracker",
 }
 
