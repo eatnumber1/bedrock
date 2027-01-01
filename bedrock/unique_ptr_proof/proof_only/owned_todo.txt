@@ -1,0 +1,9 @@
+# What is left to prove (bedrock/equivalence/README.md).
+# shrink-only: lines
+makes operator new(unsigned long) free
+memory std::make_unique<int, int&, 0>(int&)
+needs use free
+trusted operator delete(void*, unsigned long)
+trusted operator new(unsigned long)
+trusted use
+uses operator delete(void*, unsigned long) free
