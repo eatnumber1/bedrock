@@ -1830,6 +1830,21 @@ absl::StatusOr<Module> ParseModule(std::string_view text,
   return Parser(text, entries, /*is_lenient=*/false).Parse();
 }
 
+std::vector<std::string> FunctionSymbols(std::string_view text) {
+  std::vector<std::string> names;
+  for (Tokens tokens(text); !tokens.at_end();) {
+    bool defined = tokens.token() == "define";
+    if (defined || tokens.token() == "declare") {
+      while (!tokens.at_end() && !tokens.token().starts_with('@')) {
+        tokens.Take();
+      }
+      if (!tokens.at_end()) names.push_back(NameOf(tokens.token()));
+    }
+    defined ? tokens.SkipFunction() : tokens.SkipLine();
+  }
+  return names;
+}
+
 absl::StatusOr<Module> ParseWhatIsKnown(
     std::string_view text, std::span<const std::string> entries,
     std::span<const std::string> without_body) {

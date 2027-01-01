@@ -183,6 +183,20 @@ parameters count from 0. Functions, blocks and variables have the names that
 they have in the `.ll` files. There, two structs with the same types of members
 may have become one, with one of the names.
 
+Any function name, including a predicate, can also use its demangled C++
+spelling. Omit the inline namespaces `lts_YYYYMMDD` and `__1`.
+Write `absl::Status::Unref(unsigned long)` to select a signature, or
+`absl::StrCat(...)` when only one function matches. An ambiguous name lists
+the matching signatures and symbols. When signatures are identical, use an
+LLVM symbol. Quote a name with spaces outside the parameter list, such as
+`"bedrock::Widget::ready() const"`. Inside quotes, `#` is part of the name.
+A name without its parameters fits only that function, not a lambda in it
+and not a member of a class of that name. A thunk is another function: write
+the whole of it, as in `"non-virtual thunk to ns::C::f()"`.
+In `renamed OLD NEW`, each C++ name is
+looked up in its own program. Predicates are looked up in the old program.
+Other names in a comparison are looked up in the old program first.
+
 | Line | What it says |
 | --- | --- |
 | `entry F` | Other programs call `F`. It is compared, and all that it may call |

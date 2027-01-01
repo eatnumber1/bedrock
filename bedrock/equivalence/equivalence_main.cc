@@ -41,11 +41,12 @@ absl::StatusOr<bedrock::Report> ReportOn(std::span<const std::string> programs,
                                          bedrock::Solver &solver) {
   ASSIGN_OR_RETURN(std::string first, bedrock::ReadFileToString(programs[0]));
   if (programs.size() == 1) {
-    ASSIGN_OR_RETURN(bedrock::Spec spec, bedrock::ParseSpec(spec_text));
+    ASSIGN_OR_RETURN(bedrock::Spec spec, bedrock::ParseSpec(spec_text, first));
     return bedrock::Prove(first, std::move(spec), solver, options);
   }
   ASSIGN_OR_RETURN(std::string second, bedrock::ReadFileToString(programs[1]));
-  ASSIGN_OR_RETURN(bedrock::Spec spec, bedrock::ParseSpecOfTwo(spec_text));
+  ASSIGN_OR_RETURN(bedrock::Spec spec,
+                   bedrock::ParseSpecOfTwo(spec_text, first, second));
   std::vector<std::string> roots = bedrock::RootsOf(spec);
   ASSIGN_OR_RETURN(bedrock::Module before, bedrock::ParseModule(first, roots));
   ASSIGN_OR_RETURN(bedrock::Module now, bedrock::ParseModule(second, roots));

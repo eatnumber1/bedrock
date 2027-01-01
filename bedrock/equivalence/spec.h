@@ -115,9 +115,12 @@ struct Spec {
 };
 
 // One line for each thing, as in README.md, "The specification".
-absl::StatusOr<Spec> ParseSpec(std::string_view text);
+absl::StatusOr<Spec> ParseSpec(std::string_view text,
+                               std::optional<std::string_view> program = {});
 // The same, of what compares two programs and so has no properties.
-absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text);
+absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
+                                    std::optional<std::string_view> before = {},
+                                    std::optional<std::string_view> now = {});
 
 // The predicates that `spec` has a line for, and the numbers of `ends`.
 std::vector<std::string> PredicatesOf(const Spec &spec);
