@@ -665,6 +665,14 @@ TermRef Runner::Evaluate(const Machine &machine, const Value &value) {
     const GlobalPlace *place = program_.FindGlobal(machine.version, value.name);
     TermRef address = terms_.Symbol(kAddress, Known(place)->address);
     terms_.Give(address);
+    if (HasProperties() && place->global != nullptr) {
+      // Two constants without an address of their own may share bytes. One of
+      // another file may have any address (`jiffies` of Linux has that of
+      // `jiffies_64`).
+      const Global &global = *place->global;
+      terms_.PlaceGlobal(address, global.is_defined && !(global.is_constant &&
+                                                         global.is_unnamed));
+    }
     return terms_.AddConstant(address, value.number);
   }
   return terms_.FreshSymbol(WidthOf(Known(value.type)), kUndefined);
@@ -749,28 +757,21 @@ TermRef Runner::IsInside(TermRef offset, TermRef size, TermRef all) {
 }
 
 const Term *absl_nullable Runner::IsInGlobal(TermRef address, TermRef size) {
-  std::span<const TermRef> parts = address->arguments;
-  if (address->op != Op::kLinear) parts = std::span(&address, 1);
-  for (TermRef part : parts) {
-    if (!part->name.starts_with('@')) continue;
-    const GlobalPlace *place = program_.FindAddress(kBefore, part->name);
-    // A function has no bytes that a program may use.
-    if (place == nullptr) continue;
-    return IsInside(
-        terms_.Subtract(address, part), size,
-        terms_.Constant(kAddress, SizeOf(Known(place->global->type))));
-  }
-  return nullptr;
+  const Term *global = terms_.GlobalOf(address);
+  if (global == nullptr) return nullptr;
+  const GlobalPlace *place = program_.FindAddress(kBefore, global->name);
+  return IsInside(
+      terms_.Subtract(address, global), size,
+      terms_.Constant(kAddress, SizeOf(Known(Known(place)->global->type))));
 }
 
 absl::StatusOr<bool> Runner::StaysInObject(const Machine &machine,
                                            const Path &path, TermRef address,
                                            TermRef size) {
   const Term *in_global = IsInGlobal(address, size);
-  if (in_global != nullptr) {
-    ASSIGN_OR_RETURN(bool is_proven, oracle_.Proves(path, Known(in_global)));
-    if (is_proven) return true;
-  }
+  // It is in no other object then, whatever the facts say of the number:
+  // IsElsewhere (term.h) rests on that.
+  if (in_global != nullptr) return oracle_.Proves(path, Known(in_global));
   // The facts may say that it is an address in a variable.
   if (std::optional<InVariable> variable =
           FindVariable(terms_.Replace(path.facts, address));
