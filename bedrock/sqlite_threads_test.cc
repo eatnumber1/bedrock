@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -19,8 +20,10 @@
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/sqlite.h"
+#include "bedrock/sqlite_one_program.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -59,10 +62,27 @@ absl::Status Write(Connection &db, int round) {
   });
 }
 
-TEST(SqliteThreadsTest, EachReadIsOfOneCommit) {
-  ConnectionFactory factory = {
-      .path = absl::StrCat(::testing::TempDir(), "/threads.db")};
-  ASSERT_OK_AND_ASSIGN(Connection first, factory.Open());
+// By SQLite's own VFS, or with the index in the memory of one program.
+class SqliteThreadsTest : public ::testing::TestWithParam<NamedInput<bool>> {};
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Vfs, SqliteThreadsTest,
+                         ::testing::Values(NamedInput<bool>{"Unix", false},
+                                           NamedInput<bool>{"OneProgram",
+                                                            true}),
+                         CaseName());
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SqliteThreadsTest, EachReadIsOfOneCommit) {
+  ConnectionFactory factory = {.path = absl::StrCat(::testing::TempDir(),
+                                                    "/threads-",
+                                                    GetParam().name, ".db")};
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<OneProgramDatabase> database,
+                       OneProgramDatabase::Make(factory));
+  auto open = [&] {
+    return GetParam().input ? database->Connect() : factory.Open();
+  };
+  ASSERT_OK_AND_ASSIGN(Connection first, open());
   ASSERT_THAT(
       first.ExecScript("CREATE TABLE t (k INTEGER PRIMARY KEY, v, b);"
                        "WITH RECURSIVE n (k) AS (SELECT 1 UNION ALL "
@@ -73,7 +93,7 @@ TEST(SqliteThreadsTest, EachReadIsOfOneCommit) {
   std::vector<Connection> connections;
   std::vector<absl::AnyInvocable<absl::Status(Connection &, int)>> rounds;
   auto add = [&](auto round_of) {
-    ASSERT_OK_AND_ASSIGN(Connection connection, factory.Open());
+    ASSERT_OK_AND_ASSIGN(Connection connection, open());
     ASSERT_THAT(connection.Exec("PRAGMA cache_size = 3"), IsOk());
     connections.push_back(std::move(connection));
     rounds.emplace_back(std::move(round_of));
