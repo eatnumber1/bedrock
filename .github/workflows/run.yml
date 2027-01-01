@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# One Bazel command on a pushed branch, for whoever works here, in place of
+# `bb remote` (README.md, "Working on it"):
+#
+#   gh workflow run run.yml --ref BRANCH -f command='test //tools/...'
+#
+# Bazel runs on a runner of GitHub's, and the builds and tests on BuildBuddy's
+# executors. Only who may push to the repository can start it.
+name: Run
+run-name: bazel ${{ inputs.command }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: What comes after `bazel`, quoted as for a shell, which does not read it.
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    # Only to end a hang. It is the most that GitHub allows.
+    timeout-minutes: 360
+    steps:
+      # The key goes into ~/.bazelrc, where buildbuddy.bazelrc looks for it.
+      - run: printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${KEY:?the repository has no secret BUILDBUDDY_API_KEY}" "common:remote --bes_header=x-buildbuddy-api-key=$KEY" "common --config=remote --noshow_progress --color=no --curses=no" >"$HOME/.bazelrc"
+        env:
+          KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # for the checks that read the commits
+      # xargs reads the quotes, and nothing else of a shell's.
+      - run: xargs bazel <<<"$COMMAND"
+        env:
+          COMMAND: ${{ inputs.command }}

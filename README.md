@@ -479,6 +479,15 @@ cd examples/rules && bazel test //...
 All run on BuildBuddy where `~/.bazelrc` has a key and `common --config=remote`
 ([buildbuddy.bazelrc](buildbuddy.bazelrc)), and on the machine otherwise.
 
+Who can push here needs no key: the workflow `.github/workflows/run.yml` runs
+one Bazel command on a pushed branch. Bazel is then on a runner of GitHub's, and
+the builds and tests are on BuildBuddy.
+
+```bash
+gh workflow run run.yml --ref BRANCH -f command='test //tools/...'
+gh run list --workflow=run.yml --branch=BRANCH
+```
+
 CI is two checks of each pull request. `//:own_mistakes`
 (`.github/workflows/own_mistakes.yml`) judges the new unit tests (below).
 `//:presubmit` (`buildbuddy.yaml`), which
