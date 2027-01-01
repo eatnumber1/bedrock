@@ -40,6 +40,7 @@ enum class Prefix : uint8_t {
   kFs = 0x64,
   kOperandSize = 0x66,
   kAddressSize = 0x67,
+  kLock = 0xf0,
   kRepeat = 0xf3,
 };
 // The high half of a REX prefix; the low one has its four bits.
@@ -96,17 +97,27 @@ constexpr uint8_t kNumberToRax = 0b101;  // the other is a number
 
 // The second byte after kTwoBytes. Of the last three, the first of 16, whose
 // low four bits are a condition.
-constexpr uint8_t kSyscall = 0x05;     // SYSCALL
-constexpr uint8_t kLongNop = 0x1f;     // NOP with a ModRM
-constexpr uint8_t kControl = 0xae;     // LDMXCSR and STMXCSR
-constexpr uint8_t kEndbr = 0x1e;       // ENDBR64
-constexpr uint8_t kEndbr64 = 0xfa;     // the third byte
-constexpr uint8_t kBitTest = 0xa3;     // BT of a bit in a register
-constexpr uint8_t kMoveIf = 0x40;      // CMOVcc
-constexpr uint8_t kLongJumpIf = 0x80;  // Jcc
-constexpr uint8_t kSetIf = 0x90;       // SETcc
+constexpr uint8_t kSyscall = 0x05;         // SYSCALL
+constexpr uint8_t kLongNop = 0x1f;         // NOP with a ModRM
+constexpr uint8_t kControl = 0xae;         // LDMXCSR and STMXCSR
+constexpr uint8_t kEndbr = 0x1e;           // ENDBR64
+constexpr uint8_t kEndbr64 = 0xfa;         // the third byte
+constexpr uint8_t kBitInRegister = 0xa3;   // and, in the bits 3 and 4, which:
+constexpr uint8_t kWhichOfBit = 0b1'1000;  // those two
+constexpr uint8_t kBitOfNumber = 0xba;     // which, ModRM says
+constexpr uint8_t kMoveIf = 0x40;          // CMOVcc
+constexpr uint8_t kLongJumpIf = 0x80;      // Jcc
+constexpr uint8_t kSetIf = 0x90;           // SETcc
 
-// The bits 3 to 5 of an opcode, or the middle field of ModRM.
+// What is done to a bit, by the bits 3 to 5 of the opcode, or the middle field
+// of ModRM.
+enum class BitOperation : uint8_t {
+  kTest = 4,   // BT
+  kSet = 5,    // BTS
+  kReset = 6,  // BTR
+};
+
+// The same of an opcode of arithmetic.
 enum class Operation : uint8_t {
   kAdd = 0,
   kOr = 1,
@@ -240,6 +251,7 @@ struct Prefixes {
   bool operand_size = false;
   bool repeat = false;
   bool address_size = false;
+  bool lock = false;
   uint8_t rex = 0;
 
   Width width() const {
@@ -278,7 +290,12 @@ class Instruction {
     } else {
       OneByte(opcode);
     }
-    if (!reader_.valid()) return Outcome::kUnknownInstruction;
+    // The CPU refuses it where nothing in memory is changed, and so is all else
+    // here that does not know of it.
+    bool takes_lock = changes_a_bit_ && operand_.in_memory;
+    if (!reader_.valid() || (prefixes_.lock && !takes_lock)) {
+      return Outcome::kUnknownInstruction;
+    }
     if (!jumped_) cpu_.rip = Next();
     return outcome_;
   }
@@ -303,6 +320,9 @@ class Instruction {
         return true;
       case Prefix::kAddressSize:
         prefixes_.address_size = true;
+        return true;
+      case Prefix::kLock:
+        prefixes_.lock = true;
         return true;
       case Prefix::kRepeat:
         prefixes_.repeat = true;
@@ -823,7 +843,7 @@ class Instruction {
 
   // A bit of memory is counted from the operand on, also over its end and, as
   // the number has a sign, before it.
-  void BitTest() {
+  void BitInRegister(uint8_t opcode) {
     ReadModRm();
     if (prefixes_.width() != Width::kWord) Unknown();
     uint64_t bit = Reg();
@@ -832,9 +852,30 @@ class Instruction {
       int64_t words = static_cast<int64_t>(bit) >> kWordBitsLog2;
       operand_.place += static_cast<uint64_t>(words) * kWordBytes;
     }
+    ChangeBit(static_cast<BitOperation>(opcode >> kMiddle & kThreeBits), bit);
+  }
+  // Of a number only the low bits count, so it is a bit of the operand.
+  void BitOfNumber() {
+    ReadModRm(/*immediate=*/1);
+    if (prefixes_.width() != Width::kWord) Unknown();
+    ChangeBit(static_cast<BitOperation>(field_), reader_.Byte());
+  }
+  void ChangeBit(BitOperation operation, uint64_t number) {
     uint64_t word = Get(Width::kWord);
-    cpu_.flags = {.carry_known = true,
-                  .carry = (word >> (bit % kWordBits) & 1) != 0};
+    uint64_t bit = uint64_t{1} << (number % kWordBits);
+    cpu_.flags = {.carry_known = true, .carry = (word & bit) != 0};
+    changes_a_bit_ = operation != BitOperation::kTest;
+    switch (operation) {
+      case BitOperation::kTest:
+        return;
+      case BitOperation::kSet:
+        Set(word | bit, Width::kWord);
+        return;
+      case BitOperation::kReset:
+        Set(word & ~bit, Width::kWord);
+        return;
+    }
+    Unknown();
   }
 
   void TwoBytes(uint8_t opcode) {
@@ -869,8 +910,10 @@ class Instruction {
       Syscall();
     } else if (opcode == kControl) {
       Control();
-    } else if (opcode == kBitTest) {
-      BitTest();
+    } else if ((opcode & ~kWhichOfBit) == kBitInRegister) {
+      BitInRegister(opcode);
+    } else if (opcode == kBitOfNumber) {
+      BitOfNumber();
     } else {
       Unknown();
     }
@@ -884,6 +927,7 @@ class Instruction {
   // The middle field of ModRM: a register, or more of the opcode.
   uint8_t field_ = 0;
   Operand operand_;
+  bool changes_a_bit_ = false;
   // Where in its word what was asked for begins, in bits.
   uint32_t shift_ = 0;
   // Whether it has set `rip` itself.

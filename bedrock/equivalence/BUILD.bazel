@@ -7,6 +7,7 @@ load("//bedrock/proof:proved_test.bzl", "planted", "proof")
 load("//tools:style_checks.bzl", "style_findings_here")
 load(
     ":equivalence.bzl",
+    "assembly_stand_ins",
     "equivalence_test",
     "mutants_test",
     "program_text",
@@ -68,6 +69,16 @@ cc_library(
 )
 
 cc_library(
+    name = "crux_proofs",
+    srcs = ["crux_proofs.cc"],
+    hdrs = ["crux_proofs.h"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
     name = "twins",
     srcs = ["twins.cc"],
     hdrs = ["twins.h"],
@@ -83,6 +94,7 @@ cc_binary(
     srcs = ["text_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
+        ":crux_proofs",
         ":twins",
         "//bedrock:span_of",
         "//bedrock:status",
@@ -103,6 +115,7 @@ cc_library(
     srcs = ["ir.cc"],
     hdrs = ["ir.h"],
     deps = [
+        ":crux_proofs",
         ":twins",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
@@ -129,6 +142,7 @@ cc_library(
     hdrs = ["spec.h"],
     deps = [
         ":ir",
+        ":stand_ins",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
@@ -224,6 +238,7 @@ cc_library(
     srcs = ["stores.cc"],
     hdrs = ["stores.h"],
     deps = [
+        ":crux_proofs",
         ":intrinsics",
         ":ir",
         ":member_changes",
@@ -275,16 +290,165 @@ cc_library(
     ],
 )
 
-# To link to a program that has such assembly (README.md).
-cc_library(
+# For a program that has such assembly (README.md).
+assembly_stand_ins(
     name = "x86_64_stand_ins",
     srcs = ["stand_ins/x86_64.c"],
-    tags = NOT_BUILT_NATIVELY,
+    hdrs = ["stand_ins/x86_64_code.h"],
+    constants = ["stand_ins/x86_64_constant.c"],
+    proofs = [
+        ":test_bit",
+        ":set_bit",
+        ":set_bit_alone",
+        ":clear_bit",
+        ":clear_bit_alone",
+    ],
 )
 
+# With nothing that says what is proven, and with it.
 program_text(
     name = "x86_64_stand_ins_text",
     dep = ":x86_64_stand_ins",
+)
+
+program_text(
+    name = "proven_stand_ins_text",
+    dep = ":twins_lib",
+    stand_ins = ":x86_64_stand_ins",
+)
+
+cc_test(
+    name = "x86_64_code_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["x86_64_code_test.cc"],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":x86_64_stand_ins_code",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "test_bit",
+    over = "cpu x86_64",
+    plants = [
+        planted(
+            name = "same_word",
+            src = "//bedrock/machine_code:x86_64.cc",
+            check = "outcome == Outcome::kLeft",
+            library = "//bedrock/machine_code:x86_64",
+            new = "static_cast<void>(words);",
+            old = "operand_.place += " +
+                  "static_cast<uint64_t>(words) * kWordBytes;",
+        ),
+        planted(
+            name = "register_lost",
+            src = "x86_64_stand_ins_test.cc",
+            check = "Same(cpu.registers, called.registers)",
+            new = "EXPECT_TRUE(outcome == Outcome::kLeft); " +
+                  "cpu.At(Register::kRcx) = 0;",
+            old = "EXPECT_TRUE(outcome == Outcome::kLeft);",
+        ),
+        planted(
+            name = "memory_changed",
+            src = "x86_64_stand_ins_test.cc",
+            check = "ran.after == ran.before",
+            new = "EXPECT_TRUE(outcome == Outcome::kLeft); " +
+                  "word.front() = 0;",
+            old = "EXPECT_TRUE(outcome == Outcome::kLeft);",
+        ),
+        planted(
+            name = "other_bit_of_c",
+            src = "x86_64_stand_ins_test.cc",
+            check = "from_first == from_word",
+            new = ".at(any.first), any.bit ^ 1);",
+            old = ".at(any.first), any.bit);",
+        ),
+        planted(
+            name = "other_bit",
+            src = "//bedrock/machine_code:x86_64.cc",
+            check = "is_set == expected",
+            library = "//bedrock/machine_code:x86_64",
+            new = "(field_), reader_.Byte() ^ 1);",
+            old = "(field_), reader_.Byte());",
+        ),
+    ],
+    proves = "assembly test_bit",
+    sometimes = [
+        "is_set == 1",
+        "static_cast<int64_t>(bit) < 0",
+    ],
+    source = "x86_64_stand_ins_test.cc",
+    test = "X8664StandInsTest.TestsABit",
+    deps = [
+        ":x86_64_stand_ins_code",
+        "//bedrock/machine_code:proof_scene",
+        "//bedrock/machine_code:x86_64",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# Those that change a bit.
+[
+    proof(
+        name = name,
+        over = "cpu x86_64",
+        plants = [
+            planted(
+                name = "bit_as_it_was",
+                src = "//bedrock/machine_code:x86_64.cc",
+                check = "ran.after == by_c",
+                library = "//bedrock/machine_code:x86_64",
+                new = "Set(word, Width::kWord);",
+                old = "Set(%s, Width::kWord);" % changed,
+            ),
+            planted(
+                name = "other_bit_of_c",
+                src = "x86_64_stand_ins_test.cc",
+                check = "Same(from_first, from_word)",
+                new = ".at(any.first), any.bit ^ 1);",
+                old = ".at(any.first), any.bit);",
+            ),
+        ],
+        proves = "assembly " + name,
+        sometimes = ["ran.after != ran.before"],
+        source = "x86_64_stand_ins_test.cc",
+        test = "X8664StandInsTest." + test,
+        deps = [
+            ":x86_64_stand_ins_code",
+            "//bedrock/machine_code:proof_scene",
+            "//bedrock/machine_code:x86_64",
+            "@absl//absl/base:nullability",
+        ],
+    )
+    for name, test, changed in [
+        ("set_bit", "SetsABit", "word | bit"),
+        ("set_bit_alone", "SetsABitAlone", "word | bit"),
+        ("clear_bit", "ClearsABit", "word & ~bit"),
+        ("clear_bit_alone", "ClearsABitAlone", "word & ~bit"),
+    ]
+]
+
+cc_test(
+    name = "proven_stand_ins_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["proven_stand_ins_test.cc"],
+    data = [":proven_stand_ins_text.ll"],
+    local_defines = [
+        'PROVEN_PATH=\\"$(rootpath :proven_stand_ins_text.ll)\\"',
+    ],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":crux_proofs",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 cc_test(
@@ -410,6 +574,7 @@ cc_library(
     srcs = ["cut.cc"],
     hdrs = ["cut.h"],
     deps = [
+        ":crux_proofs",
         ":spec",
         ":twins",
         "//bedrock:status",
@@ -537,9 +702,11 @@ cc_library(
     hdrs = ["property.h"],
     deps = [
         ":check",
+        ":crux_proofs",
         ":ir",
         ":solver",
         ":spec",
+        ":stand_ins",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",

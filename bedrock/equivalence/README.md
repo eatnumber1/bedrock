@@ -240,6 +240,7 @@ these, which nothing has proven yet:
 | `objects` | what is not in the program changes no such struct and gives nobody the address of such a member, unless another line names it |
 | `assembly` | assembly changes only what it is given the address of |
 | `assembly NAME` | the text in assembly does what the C does that is called in its place ([stand-ins](#stand-ins-for-assembly)) |
+| `cpu x86_64` | the same of each text of which it is proven: that a CPU does what the [model](/bedrock/machine_code) does, and with `lock` in one step |
 | `address F` | `F` leaves the address of the member in memory, or gives it to what it calls through a pointer, to who calls it through one, or to assembly as a number, and nobody stores there |
 | `outside F` | `F`, which is not in the program, is given the address of the member or its struct. It stores nothing there, and leaves the address nowhere for others: it may give back the one that it was given, which is followed, but none that it made of it |
 | `variable V` | `V` begins with the address of the member, and nobody stores there |
@@ -299,11 +300,17 @@ given, also if it only tests one. `stand_ins/x86_64.c` has for some texts of
 Linux a function with nothing but the text, `bedrock_assembly_NAME`, and one
 that does the same in C, `bedrock_stand_in_NAME`. Link it to the program:
 `UseStandIns` (`stand_ins.h`) then makes a call of the second of each such text
-in the program, if it is given operands of the same types.
+in the program, if it is given operands of the same types. A `property_test`
+does so for each text that has a line `assembly NAME`.
 
-That the two do the same is left to prove, so each `NAME` that is used is in the
-list of what is taken for granted. It is also taken for granted that an
-operation with `lock` is atomic.
+`x86_64_stand_ins_test.cc` proves that the two do the same: crux-llvm runs the
+machine code of the text with the [model of a CPU](/bedrock/machine_code), for
+every value of the registers and the memory. That is done of all.
+Give the library to the program's text as `program_text(stand_ins = ...)`: it
+links it, and asks the build for what is proven. A report has `assembly NAME`
+for what it uses without a proof, and `cpu x86_64` for what has one. If a proof
+fails, the text is not built. Taken for granted in any case is that an operation
+with `lock` is atomic, as the model has one thread.
 
 Two versions of a program are always compared with their assembly, and a
 comparison refuses a program in which stand-ins are used: where `inline` follows
@@ -328,6 +335,8 @@ its C++ name:
 | `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing |
 | `other` | anything else, such as of a number of floating point |
 | `trusted`, `keeps_none`, `changes_only`, `stand_in` | the line of the specification about it |
+| `assembly` | that the C which is in place of a text in assembly does the same, by the `NAME` of both |
+| `cpu` | that the model of this CPU is right, where it is proven over it that the C does the same |
 | `field` | the limits of a `field` line, of a member and not a function |
 | `given` | of a claim: that who calls it gives what the types of its parameters say, such as a reference to a whole object |
 | `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
@@ -441,6 +450,7 @@ Other names in a comparison are looked up in the old program first.
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
 | `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
 | `stand_in G [of F]` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert. With `of`, the promise of `F` is proven: only `promises_main` may write that, and it is an error in a file of an author |
+| `assembly NAME` | Only for a `property_test`: where the program has the text of `bedrock_assembly_NAME`, a proof goes on in `bedrock_stand_in_NAME` ([stand-ins](#stand-ins-for-assembly)) |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
 
 A predicate is a C function, linked with the old version, that returns whether

@@ -127,6 +127,8 @@ TEST(ParseSpecTest, OnlyAPropertyTrusts) {
   EXPECT_FALSE(ParseSpecOfTwo("entry f\ntrusted g\n").ok());
   EXPECT_FALSE(ParseSpecOfTwo("entry f\nnever g\n").ok());
   EXPECT_FALSE(ParseSpecOfTwo("entry f\nstand_in g\n").ok());
+  EXPECT_FALSE(ParseSpecOfTwo("entry f\nassembly g\n").ok());
+  EXPECT_FALSE(ParseSpec("true f\nassembly g h\n").ok());
 }
 
 // No proof: crux cannot run the ABI demangler. These examples include both
@@ -259,6 +261,10 @@ TEST(RootsOfTest, AProofBeginsWithTheEntriesAndThePredicates) {
                       "entry f\nentry h\nrenamed f k\nrenamed a b\n"));
   EXPECT_THAT(RootsOf(spec),
               UnorderedElementsAre("p", "q", "r", "f", "h", "k"));
+  // No call leads to what stands in for assembly.
+  ASSERT_OK_AND_ASSIGN(spec, ParseSpec("true f\nassembly t\n"));
+  EXPECT_THAT(RootsOf(spec),
+              ElementsAre("f", "bedrock_assembly_t", "bedrock_stand_in_t"));
 }
 
 class WrongLineTest : public testing::TestWithParam<std::string_view> {};

@@ -152,6 +152,23 @@ def _check_heap_canaries(name, config):
               "package, call heap_canaries(config = \"%s\")") %
              (name, config, ", ".join(missing), config))
 
+CruxOutputInfo = provider(
+    doc = "What crux-llvm wrote. Only crux_run gives it, so no file that " +
+          "somebody wrote can be taken for it.",
+    fields = {"file": "File, its text, then `exit N` and the clock"},
+)
+
+def _crux_impl(ctx):
+    ctx.super()
+    [text] = [out for out in ctx.outputs.outs if out.extension == "txt"]
+    return [CruxOutputInfo(file = text)]
+
+_crux = rule(
+    implementation = _crux_impl,
+    doc = "A run_program that says that its program is crux-llvm.",
+    parent = run_program,
+)
+
 def crux_run(
         name,
         module,
@@ -201,7 +218,7 @@ def crux_run(
 
     # Not this tree's, as MODULE.bazel says at proof_runner.
     seeded = _tool("@proof_runner//bedrock/proof:seeded_z3")
-    run_program(
+    _crux(
         name = name,
         testonly = True,
         srcs = [module] + ([config] if config else []),
