@@ -3,7 +3,11 @@
 #ifndef BEDROCK_PROOF_PROMISED_H_
 #define BEDROCK_PROOF_PROMISED_H_
 
+#include <array>
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 
@@ -11,6 +15,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
 #include "bedrock/promise.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/proof/proved_test.h"
@@ -19,6 +24,14 @@
 
 namespace bedrock {
 
+// True, by a way that depends on `value`: bedrock/equivalence fails if nothing
+// has set it.
+template <typename T>
+bool IsSetNumber(T value) {
+  if (value == T()) return true;
+  return true;
+}
+
 // AnyOf<T>::Make(name) is any value of T. It must be able to give each one, or
 // say here which not: a proof is of those that it gives, and a stand-in answers
 // with no other. A type that is not here needs a specialization.
@@ -26,6 +39,7 @@ namespace bedrock {
 // an error. A function that answers with another has no proof, or its callers'
 // proofs would not know that answer. Nor has a caller that gives another as an
 // argument: the function's own proof is not of it.
+// AnyOf<T>::IsSet(value) is IsSetNumber of each part of `value` that Make sets.
 template <typename T>
 struct AnyOf;
 
@@ -35,6 +49,7 @@ struct AnyOf<int> {
     return static_cast<int>(Any32(name));
   }
   static bool CanMake(int) { return true; }
+  static bool IsSet(int value) { return IsSetNumber(value); }
 };
 
 // Any, with the quarters of a nanosecond that a Duration counts in.
@@ -57,6 +72,27 @@ struct AnyOf<absl::Duration> {
            (Either("quarter") ? quarter : absl::ZeroDuration());
   }
   static bool CanMake(absl::Duration) { return true; }
+};
+
+template <>
+struct AnyOf<size_t> {
+  static size_t Make(const void *absl_nonnull name) { return Any64(name); }
+  static bool CanMake(size_t) { return true; }
+  static bool IsSet(size_t value) { return IsSetNumber(value); }
+};
+
+template <typename T>
+struct AnyOf<std::optional<T>> {
+  static std::optional<T> Make(const void *absl_nonnull name) {
+    if (Either("none")) return std::nullopt;
+    return AnyOf<T>::Make(name);
+  }
+  static bool CanMake(absl::optional_ref<const T> value) {
+    return !value.has_value() || AnyOf<T>::CanMake(*value);
+  }
+  static bool IsSet(absl::optional_ref<const T> value) {
+    return !value.has_value() || AnyOf<T>::IsSet(*value);
+  }
 };
 
 // An error of any code of Abseil's, never OK. Not one with a text, a payload or
@@ -91,18 +127,112 @@ template <typename Parameter>
 concept CanChange = std::is_lvalue_reference_v<Parameter> &&
                     !std::is_const_v<std::remove_reference_t<Parameter>>;
 
+// The members that a promise need not have (promise.h).
+template <auto function, typename... Arguments>
+concept HasRequires = requires(Arguments &...arguments) {
+  { Promise<function>::Requires(arguments...) } -> std::same_as<bool>;
+};
+template <auto function, typename... Arguments>
+concept HasChanges = requires(Arguments &...arguments) {
+  Promise<function>::Changes(arguments...);
+};
+template <auto function, typename... Arguments>
+concept HasBefore = requires(Arguments &...arguments) {
+  Promise<function>::Before(arguments...);
+};
+
+// Whether `place` is one of `changes`.
+template <size_t n>
+bool IsIn(const std::array<Bytes, n> &changes,
+          const std::byte *absl_nonnull place) {
+  auto is_in = [&](const Bytes &bytes) {
+    // Their numbers: the two may be of different objects.
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): a number of it.
+    auto at = reinterpret_cast<uintptr_t>(place);
+    auto first = reinterpret_cast<uintptr_t>(bytes.first);
+    // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
+    return at - first < bytes.size;
+  };
+  // No loop: a prover would need to be told how often it turns.
+  return std::apply([&](const auto &...bytes) { return (... || is_in(bytes)); },
+                    changes);
+}
+
 template <typename Type, auto function>
 struct PromisedOfType;
 template <typename Answer, typename... Arguments, auto function>
 struct PromisedOfType<Answer(Arguments...), function> {
-  static_assert((!CanChange<Arguments> && ...),
+  static constexpr bool kHasRequires = HasRequires<function, Arguments...>;
+  static constexpr bool kHasChanges = HasChanges<function, Arguments...>;
+  static constexpr bool kHasBefore = HasBefore<function, Arguments...>;
+  // Whether it says more than crux proves.
+  static constexpr bool kSaysMore = kHasRequires || kHasChanges || kHasBefore;
+  static_assert(kHasChanges || (!CanChange<Arguments> && ...),
                 "the function can change an argument, which its stand-in does "
-                "not; fix: have it answer with the changed one");
+                "not; fix: say what in `Changes`, or have it answer with the "
+                "changed one");
+
+  // The members of the promise, or what is so without one.
+  static bool MayBeCalled(Arguments &...arguments) {
+    if constexpr (kHasRequires) {
+      return Promise<function>::Requires(arguments...);
+    } else {
+      return true;
+    }
+  }
+  static auto Changes(Arguments &...arguments) {
+    if constexpr (kHasChanges) {
+      return Promise<function>::Changes(arguments...);
+    } else {
+      return std::array<Bytes, 0>();
+    }
+  }
+  // In a tuple, which is empty without the member.
+  static auto Before(Arguments &...arguments) {
+    if constexpr (kHasBefore) {
+      return std::make_tuple(Promise<function>::Before(arguments...));
+    } else {
+      return std::tuple<>();
+    }
+  }
+
+  // The claims of bedrock/equivalence: each is true whatever it is given, and
+  // the three say that `function` does no more than StandIn. But nothing says
+  // that `function` frees nothing, nor that it ends.
+  static bool KeepsItsPromise(Arguments... arguments) {
+    if (!MayBeCalled(arguments...)) return true;
+    auto before = Before(arguments...);
+    Answer answer = function(arguments...);
+    auto allows = [&](const auto &...was) {
+      return Promise<function>::Allows(arguments..., answer, was...);
+    };
+    return AnyOf<Answer>::IsSet(answer) && AnyOf<Answer>::CanMake(answer) &&
+           std::apply(allows, before);
+  }
+  // `place` is that of any byte there is.
+  static bool ChangesNoMore(Arguments... arguments,
+                            const std::byte *absl_nonnull place) {
+    if (!MayBeCalled(arguments...)) return true;
+    if (IsIn(Changes(arguments...), place)) return true;
+    std::byte was = *place;
+    function(arguments...);
+    return *place == was;
+  }
+  static bool SetsWhatItChanges(Arguments... arguments,
+                                const std::byte *absl_nonnull place) {
+    if (!MayBeCalled(arguments...)) return true;
+    if (!IsIn(Changes(arguments...), place)) return true;
+    function(arguments...);
+    return IsSetNumber(*place);
+  }
 
   // The body of a PROVED_TEST: `function` keeps its promise, whatever it is
   // given, and its stand-in can give the same answer. The answer is what it
   // gave, to look at further.
   static Answer Check(const std::remove_cvref_t<Arguments> &...arguments) {
+    static_assert(!kSaysMore,
+                  "crux proves a promise of the answer alone; fix: prove it by "
+                  "bedrock/equivalence");
     Answer answer = function(arguments...);
     bool kept = Promise<function>::Allows(arguments..., answer);
     EXPECT_TRUE(kept);
@@ -120,15 +250,29 @@ struct PromisedOfType<Answer(Arguments...), function> {
         std::tuple{AnyOf<std::remove_cvref_t<Arguments>>::Make("argument")...});
   }
 
-  // Any answer that the promise allows.
+  // Any answer that the promise allows, and any bytes where it says so.
   static Answer StandIn(Arguments... arguments) {
-    bool are_arguments_of_the_proof =
-        (AnyOf<std::remove_cvref_t<Arguments>>::CanMake(arguments) && ...);
-    EXPECT_TRUE(are_arguments_of_the_proof);
+    if constexpr (kSaysMore) {
+      bool may_be_called = MayBeCalled(arguments...);
+      EXPECT_TRUE(may_be_called);
+    } else {
+      bool are_arguments_of_the_proof =
+          (AnyOf<std::remove_cvref_t<Arguments>>::CanMake(arguments) && ...);
+      EXPECT_TRUE(are_arguments_of_the_proof);
+    }
+    auto changes = Changes(arguments...);
+    auto before = Before(arguments...);
+    std::apply(
+        [](const auto &...bytes) {
+          (CrucibleHavocMemory(bytes.first, bytes.size), ...);
+        },
+        changes);
     Answer answer = AnyOf<Answer>::Make("answer");
-    CrucibleAssume(
-        static_cast<uint8_t>(Promise<function>::Allows(arguments..., answer)),
-        __FILE__, 0);
+    auto allows = [&](const auto &...was) {
+      return Promise<function>::Allows(arguments..., answer, was...);
+    };
+    CrucibleAssume(static_cast<uint8_t>(std::apply(allows, before)), __FILE__,
+                   0);
     return answer;
   }
 };
