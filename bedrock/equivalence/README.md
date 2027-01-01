@@ -114,6 +114,11 @@ holds largest so_far for.cond
   of anything is not proven then. So are a call through a pointer, and what may
   be unset on some way, in a part or after a loop. The same is true of a signed
   product of 64 bits, unless one of the two is a constant.
+- Two globals have no byte in common if the program defines both, and a global
+  has none in common with a variable. So a use at an address of a global has to
+  stay in that global, or is a `memory` pair, whatever else is known of the
+  address. A global of another file may have any address: a linker script can
+  give two names to one place, as Linux does with `jiffies`.
 - That a function is declared `willreturn` or `memory(none)` is checked on the
   way through it. What is not seen is a `call` pair of that function: a loop
   that may not end, a call outside, or a use of memory.

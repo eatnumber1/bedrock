@@ -918,12 +918,33 @@ bool Terms::IsOlder(TermRef term, TermRef variable) {
   return is_older;
 }
 
+const Term *absl_nullable Terms::GlobalOf(TermRef address) const {
+  if (globals_.contains(address)) return address;
+  if (address->op != Op::kLinear) return nullptr;
+  const Term *global = nullptr;
+  for (size_t i = 0; i < address->arguments.size(); ++i) {
+    TermRef part = address->arguments[i];
+    if (!globals_.contains(part) && !ExtentOf(part).has_value()) continue;
+    // The distance of two is in none.
+    if (global != nullptr || address->coefficients[i] != 1) return nullptr;
+    global = part;
+  }
+  // A variable is no global.
+  return global != nullptr && globals_.contains(global) ? global : nullptr;
+}
+
 bool Terms::IsElsewhere(TermRef address, TermRef written) {
   const Term *to = VariableOf(written);
   const Term *from = VariableOf(address);
   if (to != nullptr && from != nullptr) return to != from;
-  if (to == nullptr && from == nullptr) return false;
+  if (to == nullptr && from == nullptr) {
+    to = GlobalOf(written);
+    from = GlobalOf(address);
+    return to != nullptr && from != nullptr && to != from && globals_.at(to) &&
+           globals_.at(from);
+  }
   TermRef other = to == nullptr ? written : address;
+  if (GlobalOf(other) != nullptr) return true;
   if (auto found = bases_.find(other); found != bases_.end()) {
     if (found->second == nullptr) return false;
     other = found->second;
