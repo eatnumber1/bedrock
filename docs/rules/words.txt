@@ -310,6 +310,7 @@ term function pointer
 term FUSE limitation
 term FUSE operation
 term generation
+term general-purpose LLVM pass
 term GitHub
 term glibc
 term Google Markdown style guide
@@ -420,6 +421,7 @@ term line
 term linked label
 term linked library
 term linked worktree
+term LLVM pass
 term list
 term live worktree
 term live worktrees
@@ -526,6 +528,7 @@ term one-off run
 term opcode
 term operation
 term operation selector
+term optimization
 term option
 term optional argument
 term optional read-only argument
@@ -712,6 +715,7 @@ term source
 term source file
 term span
 term SPDX header
+term special-purpose LLVM pass
 term specific filesystem
 term speed
 term spin-up
@@ -876,6 +880,7 @@ verb cite cites
 verb come comes
 verb commit commits
 verb compare compares
+verb complicate complicates
 verb consume consumes
 verb contain contains
 verb convert converts

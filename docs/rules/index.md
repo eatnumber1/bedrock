@@ -410,6 +410,12 @@
 - [How to cite the kernel](/docs/rules/style/kernel-citation-form.md): A kernel
   citation must name the path and the version. A kernel citation should name the
   symbol. A kernel citation must not name a line.
+- [LLVM passes instead of complicated code](/docs/rules/style/llvm-passes.md):
+  An author should write a general-purpose LLVM pass instead of an optimization
+  that complicates code. When a special-purpose LLVM pass replaces an
+  optimization that complicates code, russ must judge the optimization. Only
+  russ may approve a special-purpose LLVM pass. When: You make code faster, and
+  the faster code is harder to read.
 - [Tests are load-agnostic](/docs/rules/style/load-agnostic-tests.md): The
   verdict of a test must not depend on the load or the speed of the host. A test
   must decide from a count of events or an event. A test may use a time only as
