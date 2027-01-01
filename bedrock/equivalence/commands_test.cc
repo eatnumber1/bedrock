@@ -206,6 +206,23 @@ TEST_F(CommandsTest, AChangeIsNotFoundOnlyIfItIsNamed) {
   EXPECT_THAT(judge("", {}), IsOkAndHolds(1));
 }
 
+TEST_F(CommandsTest, WhatIsOwedIsNotCalledAssumed) {
+  constexpr std::string_view kProgram =
+      "declare void @logs()\ndefine i1 @f() {\nentry:\n"
+      "  call void @logs()\n  ret i1 true\n}\n";
+  ASSERT_THAT(WriteStringToFile(In("logs"), kProgram), IsOk());
+  ASSERT_THAT(
+      WriteStringToFile(In("owes"), "true f\nowed logs\n"),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(Outcome done,
+                       Execute(COMPARE_PATH, Paths({"logs", "owes", "out"})));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("out")),
+              IsOkAndHolds(AllOf(HasSubstr("\nowed: logs returns"),
+                                 HasSubstr("\npair: owed logs\n"),
+                                 Not(HasSubstr("assumed: logs returns")))));
+}
+
 // Two claims, of which one is false.
 constexpr std::string_view kClaims = R"(
 define i1 @is_small(i8 %a) {
