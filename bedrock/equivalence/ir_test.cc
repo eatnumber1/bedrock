@@ -21,6 +21,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/substitute.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -202,6 +203,11 @@ INSTANTIATE_TEST_SUITE_P(
         "%b = add i32 ptrtoint (ptr @f to i32), 1",
         "store { ptr, i32 } { ptr @f, i32 1 }, ptr %p",
         "%b = extractvalue { ptr } { ptr @f }, 0",
+        "%b = add i64 sub (i64 5, i64 1), 1",
+        "%b = add i64 sub (ix 5, i64 1), 1",
+        "%b = add i64 sub (i64 ptrtoint (ptr @f to i64), ix 1), 1",
+        "%b = add i64 sub (i64 ptrtoint (ptr @f to i64), i64 ptrtoint (ptr @f "
+        "to i64)), 1",
         "call void @llvm.assume(i1 true) [ \"align\"(ptr %p, x 8) ]"));
 
 // Each kind of value, and what became of it.
@@ -256,6 +262,80 @@ TEST(ParseModuleTest, ReadsNumbersOfEachKind) {
   ASSERT_OK_AND_ASSIGN(Value place,
                        first("%b = add i64 ptrtoint (ptr @f to i64), 0"));
   EXPECT_EQ(place.name, "f");
+  ASSERT_OK_AND_ASSIGN(
+      Value before,
+      first("%b = add i64 sub (i64 ptrtoint (ptr @f to i64), i64 1), 0"));
+  EXPECT_EQ(before.name, "f");
+  EXPECT_EQ(before.number, ~uint64_t{0});
+}
+
+// As clang writes it, for a member that is not virtual. If the other way may be
+// gone, nothing says what is called.
+TEST(ParseModuleTest, ACallByAPointerToAMemberIsOneOfIt) {
+  auto callee = [](std::string_view is_virtual,
+                   std::string_view end) -> absl::StatusOr<Value> {
+    ASSIGN_OR_RETURN(Module module,
+                     ParseModule(absl::Substitute(R"(
+declare void @m(ptr)
+define void @f(ptr %this, i1 %c) {
+entry:
+  br i1 $0, label %virtual, label %nonvirtual
+virtual:
+  %vtable = load ptr, ptr %this, align 8
+  %at = getelementptr i8, ptr %vtable, i64 sub (i64 ptrtoint (ptr @m to i64), i64 1), !nosanitize !5
+  %virtualfn = load ptr, ptr %at, align 8, !nosanitize !5
+  br label %end
+nonvirtual:
+  br label %end
+end:
+  %callee = phi ptr [ %virtualfn, %virtual ], [ @m, %nonvirtual ]
+  call void %callee(ptr %this)
+  $1
+}
+)",
+                                                  is_virtual, end)));
+    return module.functions.at("f").blocks.back().instructions[1].callee;
+  };
+  ASSERT_OK_AND_ASSIGN(Value called, callee("false", "ret void"));
+  EXPECT_EQ(called.kind, Value::Kind::kGlobal);
+  EXPECT_EQ(called.name, "m");
+  using Case = std::pair<std::string_view, std::string_view>;
+  for (auto [is_virtual, end] :
+       {Case("%c", "ret void"), Case("true", "ret void"),
+        Case("false", "br label %virtual")}) {
+    ASSERT_OK_AND_ASSIGN(called, callee(is_virtual, end));
+    EXPECT_EQ(called.kind, Value::Kind::kRegister) << is_virtual << end;
+  }
+
+  // Of two ways to `end`, where one is from a block that nothing goes to.
+  auto at_end = [](std::string_view gone,
+                   std::string_view place) -> absl::StatusOr<Value> {
+    ASSIGN_OR_RETURN(Module module, ParseModule(absl::Substitute(R"(
+declare void @m(ptr)
+define void @f(ptr %g) {
+entry:
+  br label %end
+gone:
+  $0
+end:
+  %other = phi i64 [ 0, %gone ], [ 1, %entry ]
+  %callee = phi ptr [ %g, %gone ], [ $1, %entry ]
+  call void %callee(ptr null)
+  ret void
+}
+)",
+                                                                 gone, place)));
+    return module.functions.at("f").blocks.back().instructions[2].callee;
+  };
+  ASSERT_OK_AND_ASSIGN(called, at_end("br label %end", "@m"));
+  EXPECT_EQ(called.name, "m");
+  // It is not said where a block without an end goes.
+  for (auto [gone, place] :
+       {Case("", "@m"),
+        Case("br label %end", "getelementptr (i8, ptr @m, i64 8)")}) {
+    ASSERT_OK_AND_ASSIGN(called, at_end(gone, place));
+    EXPECT_EQ(called.kind, Value::Kind::kRegister) << gone << place;
+  }
 }
 
 TEST(ParseModuleTest, ReadsWhatVariablesHave) {
