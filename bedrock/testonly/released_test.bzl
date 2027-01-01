@@ -1,17 +1,18 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A test whose program is built as a release is, whatever the invocation.
 
-So without frame pointers (//third_party/llvm/features:omit_frame_pointer).
+So with the features of //third_party/llvm/features:release_features.bzl.
 """
 
 load("//bedrock/testonly:rebuilt_test.bzl", "rebuilt_test", "rebuilt_test_rule")
+load("//third_party/llvm/features:release_features.bzl", "RELEASE_FEATURES")
 
 _FEATURES = "//command_line_option:features"
 
 _opt = transition(
     implementation = lambda settings, _attr: {
         "//command_line_option:compilation_mode": "opt",
-        _FEATURES: settings[_FEATURES] + ["omit_frame_pointer"],
+        _FEATURES: settings[_FEATURES] + RELEASE_FEATURES,
     },
     inputs = [_FEATURES],
     outputs = ["//command_line_option:compilation_mode", _FEATURES],
@@ -20,7 +21,7 @@ _opt = transition(
 _opt_thin_lto = transition(
     implementation = lambda settings, _attr: {
         "//command_line_option:compilation_mode": "opt",
-        _FEATURES: settings[_FEATURES] + ["omit_frame_pointer", "thin_lto"],
+        _FEATURES: settings[_FEATURES] + RELEASE_FEATURES + ["thin_lto"],
     },
     inputs = [_FEATURES],
     outputs = ["//command_line_option:compilation_mode", _FEATURES],
