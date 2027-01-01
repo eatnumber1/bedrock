@@ -23,17 +23,20 @@ namespace bedrock {
 
 absl::StatusOr<std::vector<std::string>> UnlikeMarks(std::string_view check,
                                                      std::string_view library,
-                                                     std::string_view text) {
+                                                     std::string_view text,
+                                                     std::string_view another) {
   std::string directory = testing::TempDir();
   std::string path = absl::StrCat(directory, "/source.cc");
   RETURN_IF_ERROR(WriteStringToFile(path, text));
   RETURN_IF_ERROR(
       WriteStringToFile(absl::StrCat(directory, "/library.h"), library));
+  std::string left_out = absl::StrCat(directory, "/left_out.h");
+  RETURN_IF_ERROR(WriteStringToFile(left_out, another));
   std::string program = TestArgument("clang_tidy");
   std::vector<std::string> argv = {
       program,
       "--quiet",
-      "--config={}",
+      "--config={ExcludeHeaderFilterRegex: 'left_out'}",
       absl::StrCat("--checks=-*,", check),
       absl::StrCat("--load=", TestArgument("plugin")),
       path,
@@ -41,8 +44,10 @@ absl::StatusOr<std::vector<std::string>> UnlikeMarks(std::string_view check,
       "-xc++",
       "-std=c++20",
       "-nostdinc",
+      "-Wthread-safety",
       absl::StrCat("-isystem", directory),
-      "-includelibrary.h"};
+      "-includelibrary.h",
+      absl::StrCat("-include", left_out)};
   ASSIGN_OR_RETURN(ProgramRun run, RunProgram(program, argv, Capture::kStdout));
   RET_CHECK_EQ(run.wait_status, 0) << run.output;
 

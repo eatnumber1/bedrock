@@ -275,8 +275,8 @@ cc_test(
     ],
     deps = [
         ":plugin_findings",
+        "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:case_name",
-        "@absl//absl/status:status_matchers",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
