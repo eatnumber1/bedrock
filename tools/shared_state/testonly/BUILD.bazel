@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # A program of three files for shared_state_test itself: that what each does is
 # read, however the program depends on it.
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//tools:exported_headers.bzl", "exported_headers")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -59,6 +60,26 @@ exported_headers(
     headers = ["service.h"],
 )
 
+write_file(
+    name = "mixed_c",
+    testonly = True,
+    out = "c/counter.c",
+    content = ["int nothing_reads_this;"],
+    tags = ["manual"],
+)
+
+# The objects of its two sources have one name, in two directories.
+cc_library(
+    name = "mixed",
+    testonly = True,
+    srcs = [
+        "c/counter.c",
+        "counter.cc",
+    ],
+    hdrs = ["counter.h"],
+    tags = ["manual"],
+)
+
 # Of each way that code comes into a program. It is looked at and never built.
 cc_binary(
     name = "parts",
@@ -69,6 +90,7 @@ cc_binary(
     ],
     tags = ["manual"],
     deps = [
+        ":mixed",
         ":service_behind",
         "@absl//absl/strings",
         "@zlib//:z",
@@ -82,10 +104,11 @@ parts_check(
     name = "parts_check",
     testonly = True,
     expected = [
-        "%s, which has no C++ source" % _ARCHIVE,
+        "%s, which is not C++ source alone" % _ARCHIVE,
         ":counter, and nothing says what it shares",
+        ":mixed, which is not C++ source alone",
         ":service, and nothing says what it shares",
-        "@@zlib+//:z, which has no C++ source",
+        "@@zlib+//:z, which is not C++ source alone",
     ],
     program = ":parts",
 )
@@ -96,6 +119,7 @@ parts_check(
     testonly = True,
     expected = [
         ":counter, and nothing says what it shares",
+        ":mixed, which is not C++ source alone",
         ":service, and nothing says what it shares",
         "no :service, which not_read has, without C++ source",
         "no @@sqlite3+//:sqlite3, which not_read has, without C++ source",
