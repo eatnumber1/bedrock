@@ -611,6 +611,11 @@ class Runner {
   static bool IsPredicate(const Machine &machine);
   // Whether DoHere does all of `call`, and nothing is followed into.
   static bool IsDoneHere(const Machine &machine, const Instruction &call);
+  // The function `name` if a call of it is followed into, or null.
+  const Function *absl_nullable FollowedInto(const Machine &machine,
+                                             std::string_view name) const;
+  // Whether the last thing done was a call outside that is said not to return.
+  bool HasLeftForGood(const Machine &machine) const;
   static std::string LocalName(size_t frame, std::string_view name);
 
   const Program &program_;

@@ -2487,6 +2487,53 @@ INSTANTIATE_TEST_SUITE_P(
         Left{"GlobalVariable", "@count", "the results differ"},
         Left{"OfACaller", "%p", "the results differ"}));
 
+// A way that ends with a call, after which the program says that there is none.
+struct Ends {
+  std::string_view name;
+  std::string_view stops;  // what is known of the function
+  std::string_view failure = {};
+  std::string_view call = "call void @stops()";
+};
+
+class EndsTest : public testing::TestWithParam<Ends> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(EndsTest, AWayEndsWithACallThatIsSaidNotToReturn) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat(GetParam().stops,
+                             "\nattributes #0 = { noreturn }\n"
+                             "define i1 @f(i64 %a) {\nentry:\n"
+                             "  %four = icmp uge i64 %a, 4\n"
+                             "  br i1 %four, label %none, label %end\n"
+                             "none:\n  ",
+                             GetParam().call,
+                             "\n  unreachable\nend:\n  ret i1 true\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty()) << GetParam().name;
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, EndsTest,
+    testing::Values(Ends{"Declared", "declare void @stops() #0"},
+                    Ends{"SaidAtTheCall", "declare void @stops()", "",
+                         "call void @stops() #0"},
+                    Ends{"MayReturn", "declare void @stops()",
+                         "a way that is said to be none"},
+                    // What is followed into is seen to return.
+                    Ends{"Returns",
+                         "define void @stops() #0 {\nentry:\n  ret void\n}",
+                         "a way that is said to be none"},
+                    Ends{"ByAPointer", "@stop = external global ptr",
+                         "a way that is said to be none",
+                         "%p = load ptr, ptr @stop\n  call void %p()"},
+                    Ends{"IsNoCall", "declare void @stops() #0",
+                         "a way that is said to be none",
+                         "%b = add i64 %a, 1"}));
+
 struct Wrong {
   std::string_view spec;
   std::string_view why;

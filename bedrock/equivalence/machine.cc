@@ -2959,8 +2959,11 @@ absl::Status Runner::GoesOutside(const Machine &machine, Path &path,
 }
 
 absl::Status Runner::ComesToNone(Machine machine, Path path, Next next) {
-  RETURN_IF_ERROR(MustBe(machine, path, "a way that is said to be none",
-                         terms_.Bool(false)));
+  // The call is taken for granted, and so that it does what it is said to.
+  if (!HasLeftForGood(machine)) {
+    RETURN_IF_ERROR(MustBe(machine, path, "a way that is said to be none",
+                           terms_.Bool(false)));
+  }
   return next(std::move(machine), std::move(path),
               {.kind = Event::Kind::kImpossible});
 }
@@ -3285,6 +3288,34 @@ absl::Status Runner::DoHere(Machine &machine, Path &path,
   return absl::OkStatus();
 }
 
+const Function *absl_nullable Runner::FollowedInto(
+    const Machine &machine, std::string_view name) const {
+  const Function *callee = program_.FindFunction(machine.version, name);
+  if (callee == nullptr || callee->blocks.empty()) return nullptr;
+  bool is_followed =
+      IsPredicate(machine) ||
+      program_.IsInlined(
+          name,
+          program_.OldName(machine.version, machine.frames[0].function->name));
+  return is_followed ? callee : nullptr;
+}
+
+bool Runner::HasLeftForGood(const Machine &machine) const {
+  const Frame &frame = machine.frames.back();
+  // The next one is after the one that is being done.
+  constexpr size_t kSinceLast = 2;
+  if (frame.next < kSinceLast) return false;
+  const Instruction &last =
+      frame.function->blocks[frame.block].instructions[frame.next - kSinceLast];
+  if (last.code != Code::kCall) return false;
+  std::string name = program_.OldName(machine.version, last.callee.name);
+  if (FollowedInto(machine, name) != nullptr) return false;
+  if (absl::c_linear_search(last.attributes, "noreturn")) return true;
+  const Function *callee = program_.FindFunction(machine.version, name);
+  return callee != nullptr &&
+         absl::c_linear_search(callee->attributes, "noreturn");
+}
+
 // NOLINTBEGIN(misc-no-recursion): each level is one more way at a branch.
 absl::Status Runner::Run(Machine machine, Path path, Next next) {
   for (;;) {
@@ -3348,17 +3379,9 @@ absl::Status Runner::Run(Machine machine, Path path, Next next) {
       }
       Event event = Call(machine, instruction);
       RETURN_IF_ERROR(CallsPointer(machine, path, event));
-      const Function *callee =
-          event.callee.empty()
-              ? nullptr
-              : program_.FindFunction(machine.version, event.callee);
       RETURN_IF_ERROR(IsRead(machine, event.callee));
-      if (callee != nullptr && !callee->blocks.empty() &&
-          (IsPredicate(machine) ||
-           program_.IsInlined(
-               event.callee,
-               program_.OldName(machine.version,
-                                machine.frames[0].function->name)))) {
+      if (const Function *callee = FollowedInto(machine, event.callee);
+          callee != nullptr) {
         RETURN_IF_ERROR(GoIn(machine, path, *callee, event, instruction));
         continue;
       }
