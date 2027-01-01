@@ -6,8 +6,8 @@
 //   equivalence_main Z3 PROGRAM.ll SPEC OUT
 // With `--cut` first, PROGRAM.ll and SPEC are a cut (cut.h).
 // With `--only=NAME` before Z3, of the function NAME (its old name) alone, and
-// until something of it is not proven. With `--until=FAILURE` after that, until
-// there is a case in which it fails by FAILURE, a part of what is said of it.
+// until something of it is not proven. With `--until=FAILURE` after that, each
+// until there is a case in which it fails by FAILURE, a part of what is said.
 // It fails only if it cannot tell: that they differ is an answer.
 #include <cstddef>
 #include <optional>
@@ -71,10 +71,8 @@ bedrock::CompareOptions TakeOptions(std::span<const std::string> &arguments) {
   bedrock::CompareOptions options = {.threads = kThreads};
   options.of_a_cut = Take("--cut", arguments).has_value();
   options.only = Take("--only=", arguments);
-  if (options.only.has_value()) {
-    options.all_failures = false;
-    options.until = Take("--until=", arguments).value_or("");
-  }
+  options.all_failures = !options.only.has_value();
+  options.until = Take("--until=", arguments).value_or("");
   return options;
 }
 
