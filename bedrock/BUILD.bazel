@@ -498,6 +498,47 @@ cc_library(
 )
 
 cc_library(
+    name = "init",
+    srcs = ["init.cc"],
+    hdrs = ["init.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":span_of",
+        ":stack_unwinder",
+        ":status",
+        ":syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/debugging:failure_signal_handler",
+        "@absl//absl/debugging:symbolize",
+        "@absl//absl/log:initialize",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "init_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["init_test.cc"],
+    args = ["--probe=$(rootpath //bedrock/testonly:init_probe)"],
+    data = ["//bedrock/testonly:init_probe"],
+    # A sanitizer has handlers of its own, and Init leaves them.
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":subprocess",
+        ":syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "stack_unwinder",
     srcs = ["stack_unwinder.cc"],
     hdrs = ["stack_unwinder.h"],

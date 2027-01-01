@@ -28,6 +28,8 @@ ban sqlite3_busy_handler | no timers: a lock that is not free is an immediate, c
 allow *bedrock/_objs/syscalls/* nanosleep | the syscalls::nanosleep wrapper itself, for the tests and the benchmarks
 allow <runtime> _ZN7bedrock8syscalls9nanosleepERK8timespec | the syscalls::nanosleep wrapper is linked with syscalls.o; no object of the program calls it
 allow abseil-cpp+/absl/base/_objs/base/sysinfo* nanosleep | Abseil's own MeasureTscFrequencyWithSleep, which calibrates the CPU's cycle counter against the clock once: a measurement, not a wait for anything
+allow abseil-cpp+/absl/debugging/_objs/failure_signal_handler/* alarm | a hang guard: it ends a program that failed and whose stack trace hangs (bedrock/init.h); russ, 2027-01-01: "no timers *except* as a hang guard"
+allow abseil-cpp+/absl/debugging/_objs/failure_signal_handler/* nanosleep | the same for a second thread that fails meanwhile, which waits for the first to end the program
 allow abseil-cpp+/absl/time/_objs/time/clock* nanosleep | absl::SleepFor itself (AbslInternalSleepFor)
 allow abseil-cpp+/absl/time/_objs/time/clock* AbslInternalSleepFor* | the same
 allow abseil-cpp+/absl/synchronization/_objs/synchronization/* pthread_cond_timedwait | Abseil's own Mutex and CondVar waiters implement their timed waits with it

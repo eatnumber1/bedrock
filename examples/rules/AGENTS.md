@@ -50,7 +50,8 @@ In a rule, "dcfs" is this project.
   Code must wait for an event instead of a time. When an event does not send a
   signal, code may use a timeout. A timeout must carry a comment. Only russ may
   approve a timer of dcfs. The correctness of a design must not depend on a time
-  bound. The efficiency of a design may depend on a time bound.
+  bound. The efficiency of a design may depend on a time bound. A hang guard may
+  use a timer. The correctness of a program must not depend on a hang guard.
 - [Test each behaviour one way](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md):
   A test that lacks an own claim is a duplicate test. An author must not write a
   duplicate test. When a new test lacks an own planted mistake, the commit must

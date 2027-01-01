@@ -22,6 +22,8 @@ index_text: No timers in the codebase (russ, 2026-10-09: "Timers are inherently 
 - Only russ may approve a timer of dcfs.
 - The correctness of a design must not depend on a time bound.
 - The efficiency of a design may depend on a time bound.
+- A hang guard may use a timer.
+- The correctness of a program must not depend on a hang guard.
 
 <!-- background -->
 
@@ -55,6 +57,9 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
   step 25.28f's `"aged"` sync point leaves the clock's test free in the model
   (`FsyncChoices` in `formal/dcfs_sync.tla`), and every invariant of
   `MC_sync_*_aged_free.cfg` holds whatever it decides.
+- **A hang guard may use a timer** (russ, 2027-01-01: "no timers *except* as a
+  hang guard"). It ends what is stuck, such as a failed program whose stack
+  trace hangs (`bedrock::Init`, 3 seconds), and no correct run depends on it.
 - **No watchdog on a wait that can signal.** A worked case, 2026-12-11: a
   proposed limit on how long the history gate waits for a BuildBuddy
   executor was withdrawn under this rule. The remote service can signal, so

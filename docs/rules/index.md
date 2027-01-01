@@ -500,8 +500,9 @@
   instead of a time. When an event does not send a signal, code may use a
   timeout. A timeout must carry a comment. Only russ may approve a timer of
   dcfs. The correctness of a design must not depend on a time bound. The
-  efficiency of a design may depend on a time bound. When: You write a wait, a
-  timeout, a sleep or a retry, or a design that assumes a delay.
+  efficiency of a design may depend on a time bound. A hang guard may use a
+  timer. The correctness of a program must not depend on a hang guard. When: You
+  write a wait, a timeout, a sleep or a retry, or a design that assumes a delay.
 - [Where [[nodiscard]] goes](/docs/rules/style/nodiscard.md): When a caller
   needs the returned value of a function, the function must carry
   `[[nodiscard]]`. A `Status` function must not carry `[[nodiscard]]`.

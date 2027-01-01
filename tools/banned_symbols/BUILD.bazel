@@ -164,6 +164,7 @@ banned_symbols_in_libraries_test(
         "//bedrock:blocking",
         "//bedrock:blocking_pool",
         "//bedrock:context_switches",
+        "//bedrock:init",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock:termination_signals",
@@ -179,8 +180,10 @@ cc_binary(
     srcs = ["testonly/no_timers_fixture.cc"],
     deps = [
         "//bedrock:blocking_pool",
+        "//bedrock:init",
         "//bedrock:syscalls",
         "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
         "@absl//absl/synchronization",
     ],
 )
