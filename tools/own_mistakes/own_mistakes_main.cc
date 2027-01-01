@@ -54,6 +54,13 @@ absl::StatusOr<int> Judge(const std::string &base,
   // chosen: enough to know where to look.
   constexpr size_t kMostNamed = 5;
   for (bedrock::Unproven &each : unproven) {
+    if (!each.untrue.empty()) {
+      absl::PrintF(
+          "%s of %s %s; fix: name a mistake of which that is so, or drop the "
+          "line; see docs/rules/style/test-each-behaviour-one-way.md\n",
+          each.test, each.target, each.untrue);
+      continue;
+    }
     size_t others = each.others.size();
     each.others.resize(std::min(others, kMostNamed));
     std::string what;
