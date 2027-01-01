@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What some of LLVM's own functions do with an address, by their names.
+#ifndef BEDROCK_EQUIVALENCE_INTRINSICS_H_
+#define BEDROCK_EQUIVALENCE_INTRINSICS_H_
+
+#include <array>
+#include <string_view>
+
+#include "absl/algorithm/container.h"
+
+namespace bedrock {
+
+// What LLVM says to itself, or asks, of an address.
+inline bool KeepsNothing(std::string_view intrinsic) {
+  constexpr auto kNames = std::to_array<std::string_view>(
+      {"llvm.lifetime.", "llvm.memset.", "llvm.assume", "llvm.prefetch.",
+       "llvm.invariant.", "llvm.is.constant.", "llvm.va_", "llvm.objectsize."});
+  return absl::c_any_of(kNames, [&](std::string_view name) {
+    return intrinsic.starts_with(name);
+  });
+}
+
+// Whether it copies memory, from its second operand to its first.
+inline bool IsCopy(std::string_view intrinsic) {
+  return intrinsic.starts_with("llvm.memcpy.") ||
+         intrinsic.starts_with("llvm.memmove.");
+}
+
+}  // namespace bedrock
+
+#endif  // BEDROCK_EQUIVALENCE_INTRINSICS_H_
