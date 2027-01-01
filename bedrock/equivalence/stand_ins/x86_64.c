@@ -21,6 +21,18 @@ void bedrock_assembly_set_bit_alone(unsigned long *words, long bit);
 void bedrock_stand_in_set_bit_alone(unsigned long *words, long bit);
 void bedrock_assembly_clear_bit_alone(unsigned long *words, long bit);
 void bedrock_stand_in_clear_bit_alone(unsigned long *words, long bit);
+// Linux's test_and_set_bit() and test_and_clear_bit(). `same` is `words`, which
+// their texts also read.
+unsigned char bedrock_assembly_test_and_set_bit(unsigned long *words, long bit,
+                                                const unsigned long *same);
+unsigned char bedrock_stand_in_test_and_set_bit(unsigned long *words, long bit,
+                                                const unsigned long *same);
+unsigned char bedrock_assembly_test_and_clear_bit(unsigned long *words,
+                                                  long bit,
+                                                  const unsigned long *same);
+unsigned char bedrock_stand_in_test_and_clear_bit(unsigned long *words,
+                                                  long bit,
+                                                  const unsigned long *same);
 
 enum { kBitsLog2 = 6, kBitMask = 63 };  // of the bits of a word
 
@@ -64,4 +76,40 @@ void bedrock_assembly_clear_bit_alone(unsigned long *words, long bit) {
 }
 void bedrock_stand_in_clear_bit_alone(unsigned long *words, long bit) {
   words[bit >> kBitsLog2] &= ~(1UL << (bit & kBitMask));
+}
+
+unsigned char bedrock_assembly_test_and_set_bit(unsigned long *words, long bit,
+                                                const unsigned long *same) {
+  unsigned char was_set;
+  __asm__ volatile("lock  btsq  %2, %0"
+                   : "=m"(*words), "=@ccc"(was_set)
+                   : "Ir"(bit), "m"(*same)
+                   : "memory");
+  return was_set;
+}
+unsigned char bedrock_stand_in_test_and_set_bit(unsigned long *words, long bit,
+                                                const unsigned long *same) {
+  (void)same;
+  unsigned long one = 1UL << (bit & kBitMask);
+  return (__atomic_fetch_or(&words[bit >> kBitsLog2], one, __ATOMIC_SEQ_CST) &
+          one) != 0;
+}
+
+unsigned char bedrock_assembly_test_and_clear_bit(unsigned long *words,
+                                                  long bit,
+                                                  const unsigned long *same) {
+  unsigned char was_set;
+  __asm__ volatile("lock  btrq  %2, %0"
+                   : "=m"(*words), "=@ccc"(was_set)
+                   : "Ir"(bit), "m"(*same)
+                   : "memory");
+  return was_set;
+}
+unsigned char bedrock_stand_in_test_and_clear_bit(unsigned long *words,
+                                                  long bit,
+                                                  const unsigned long *same) {
+  (void)same;
+  unsigned long one = 1UL << (bit & kBitMask);
+  return (__atomic_fetch_and(&words[bit >> kBitsLog2], ~one, __ATOMIC_SEQ_CST) &
+          one) != 0;
 }

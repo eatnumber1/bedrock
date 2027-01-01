@@ -72,6 +72,23 @@ extern const decltype(kSubtractConstantLongTo0)
 extern const decltype(kSubtractWideConstantLongTo0)
     kTextOfSubtractWideConstantLongTo0 __asm__(
         "bedrock_wide_constant_subtract_long_to_0");
+extern const decltype(kFetchAdd) kTextOfFetchAdd __asm__(
+    "bedrock_assembly_fetch_add");
+extern const decltype(kFetchAddLong) kTextOfFetchAddLong __asm__(
+    "bedrock_assembly_fetch_add_long");
+extern const decltype(kExchange) kTextOfExchange __asm__(
+    "bedrock_assembly_exchange");
+extern const decltype(kCompareExchange) kTextOfCompareExchange __asm__(
+    "bedrock_assembly_compare_exchange");
+extern const decltype(kTestAndSetBit) kTextOfTestAndSetBit __asm__(
+    "bedrock_assembly_test_and_set_bit");
+extern const decltype(kTestAndSetConstantBit)
+    kTextOfTestAndSetConstantBit __asm__("bedrock_constant_test_and_set_bit");
+extern const decltype(kTestAndClearBit) kTextOfTestAndClearBit __asm__(
+    "bedrock_assembly_test_and_clear_bit");
+extern const decltype(kTestAndClearConstantBit)
+    kTextOfTestAndClearConstantBit __asm__(
+        "bedrock_constant_test_and_clear_bit");
 
 namespace {
 
@@ -112,6 +129,18 @@ TEST(X8664CodeTest, IsWhatTheTextsAreAssembledTo) {
               testing::ElementsAreArray(kSubtractConstantLongTo0));
   EXPECT_THAT(kTextOfSubtractWideConstantLongTo0,
               testing::ElementsAreArray(kSubtractWideConstantLongTo0));
+  EXPECT_THAT(kTextOfFetchAdd, testing::ElementsAreArray(kFetchAdd));
+  EXPECT_THAT(kTextOfFetchAddLong, testing::ElementsAreArray(kFetchAddLong));
+  EXPECT_THAT(kTextOfExchange, testing::ElementsAreArray(kExchange));
+  EXPECT_THAT(kTextOfCompareExchange,
+              testing::ElementsAreArray(kCompareExchange));
+  EXPECT_THAT(kTextOfTestAndSetBit, testing::ElementsAreArray(kTestAndSetBit));
+  EXPECT_THAT(kTextOfTestAndSetConstantBit,
+              testing::ElementsAreArray(kTestAndSetConstantBit));
+  EXPECT_THAT(kTextOfTestAndClearBit,
+              testing::ElementsAreArray(kTestAndClearBit));
+  EXPECT_THAT(kTextOfTestAndClearConstantBit,
+              testing::ElementsAreArray(kTestAndClearConstantBit));
 }
 
 }  // namespace

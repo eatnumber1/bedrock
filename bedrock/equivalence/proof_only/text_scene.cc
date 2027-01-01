@@ -53,7 +53,8 @@ Ran RunText(std::span<const uint8_t> code, uint64_t offset, uint64_t second) {
   EXPECT_TRUE(cpu.rip == caller);
   EXPECT_TRUE(returns_to.front() == caller);
 
-  Ran ran = {.rax = cpu.At(Register::kRax),
+  Ran ran = {.third = called.At(Register::kRdx),
+             .rax = cpu.At(Register::kRax),
              .keeps_rax = cpu.At(Register::kRax) == called.At(Register::kRax),
              .before = before,
              .after = word.front()};

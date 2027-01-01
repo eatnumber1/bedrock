@@ -60,6 +60,19 @@ inline constexpr auto kSubtractWideConstantLongTo0 = std::to_array<uint8_t>(
 // source: the same, "ADD": there is a REX prefix too.
 inline constexpr size_t kNumberOfLong = 4;
 
+// mov %esi, %eax; lock xadd %eax, (%rdi); ret
+inline constexpr auto kFetchAdd =
+    std::to_array<uint8_t>({0x89, 0xf0, 0xf0, 0x0f, 0xc1, 0x07, 0xc3});
+// mov %rsi, %rax; lock xadd %rax, (%rdi); ret
+inline constexpr auto kFetchAddLong = std::to_array<uint8_t>(
+    {0x48, 0x89, 0xf0, 0xf0, 0x48, 0x0f, 0xc1, 0x07, 0xc3});
+// mov %rsi, %rax; xchg %rax, (%rdi); ret
+inline constexpr auto kExchange =
+    std::to_array<uint8_t>({0x48, 0x89, 0xf0, 0x48, 0x87, 0x07, 0xc3});
+// mov %rdx, %rax; lock cmpxchg %rsi, (%rdi); ret
+inline constexpr auto kCompareExchange = std::to_array<uint8_t>(
+    {0x48, 0x89, 0xd0, 0xf0, 0x48, 0x0f, 0xb1, 0x37, 0xc3});
+
 }  // namespace bedrock
 
 #endif  // BEDROCK_EQUIVALENCE_STAND_INS_X86_64_COUNTERS_CODE_H_

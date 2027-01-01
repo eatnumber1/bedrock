@@ -154,23 +154,34 @@ TEST(StandInsTest, KnowTheTextsOfLinux) {
             " | assembly test_bit");
   using NameAndCall = std::pair<std::string_view, std::string_view>;
   for (
-      auto [name, call] : std::initializer_list<NameAndCall>{
-          {"or_byte",
-           R"(  call void asm sideeffect "lock orb ${1:b},$0", "=*m,iq,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i8) %m, i32 2, ptr elementtype(i8) %m))"},
-          {"and_byte",
-           R"(  call void asm sideeffect "lock andb ${1:b},$0", "=*m,iq,*m,~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i8) %m, i32 -3, ptr elementtype(i8) %m))"},
-          {"increment",
-           R"(  call void asm sideeffect "lock incl $0", "=*m,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i32) %m, ptr elementtype(i32) %m))"},
-          {"increment_long",
-           R"(  call void asm sideeffect "lock incq $0", "=*m,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, ptr elementtype(i64) %m))"},
-          {"decrement",
-           R"(  call void asm sideeffect "lock decl $0", "=*m,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i32) %m, ptr elementtype(i32) %m))"},
-          {"decrement_to_0",
-           R"(  %r = call i8 asm sideeffect "lock decl $0", "=*m,={@cce},*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i32) %m, ptr elementtype(i32) %m))"},
-          {"add_long",
-           R"(  call void asm sideeffect "lock addq $1, $0", "=*m,er,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, i64 %n, ptr elementtype(i64) %m))"},
-          {"subtract_long_to_0",
-           R"(  %r = call i8 asm sideeffect "lock subq $2, $0", "=*m,={@cce},er,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, i64 %n, ptr elementtype(i64) %m))"}}) {
+      auto [name, call] : std::
+          initializer_list<NameAndCall>{{"or_byte",
+                                         R"(  call void asm sideeffect "lock orb ${1:b},$0", "=*m,iq,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i8) %m, i32 2, ptr elementtype(i8) %m))"},
+                                        {"and_byte",
+                                         R"(  call void asm sideeffect "lock andb ${1:b},$0", "=*m,iq,*m,~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i8) %m, i32 -3, ptr elementtype(i8) %m))"},
+                                        {"increment",
+                                         R"(  call void asm sideeffect "lock incl $0", "=*m,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i32) %m, ptr elementtype(i32) %m))"},
+                                        {"increment_long",
+                                         R"(  call void asm sideeffect "lock incq $0", "=*m,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, ptr elementtype(i64) %m))"},
+                                        {"decrement",
+                                         R"(  call void asm sideeffect "lock decl $0", "=*m,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i32) %m, ptr elementtype(i32) %m))"},
+                                        {"decrement_to_0",
+                                         R"(  %r = call i8 asm sideeffect "lock decl $0", "=*m,={@cce},*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i32) %m, ptr elementtype(i32) %m))"},
+                                        {"add_long",
+                                         R"(  call void asm sideeffect "lock addq $1, $0", "=*m,er,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, i64 %n, ptr elementtype(i64) %m))"},
+                                        {"subtract_long_to_0",
+                                         R"(  %r = call i8 asm sideeffect "lock subq $2, $0", "=*m,={@cce},er,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, i64 %n, ptr elementtype(i64) %m))"},
+                                        {"fetch_add",
+                                         R"(  %r = call i32 asm sideeffect "lock xaddl $0, $1", "=r,=*m,0,*m,~{memory},~{cc},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i32) %m, i32 1, ptr elementtype(i32) %m))"},
+                                        {"fetch_add_long",
+                                         R"(  %r = call i64 asm sideeffect "lock xaddq ${0:q}, $1", "=r,=*m,0,*m,~{memory},~{cc},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, i64 %n, ptr elementtype(i64) %m))"},
+                                        {"exchange",
+                                         R"(  %r = call ptr asm sideeffect "xchgq ${0:q}, $1", "=r,=*m,0,*m,~{memory},~{cc},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(ptr) %m, ptr null, ptr elementtype(ptr) %m))"},
+                                        {"compare_exchange", R"(  %r = call ptr asm sideeffect "lock cmpxchgq $2, $1", "={ax},=*m,r,0,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, ptr %s, ptr null, ptr elementtype(i64) %m))"},
+                                        {"test_and_set_bit",
+                                         R"(  %r = call i8 asm sideeffect "lock  btsq  $2, $0", "=*m,={@ccc},Ir,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, i64 %n, ptr elementtype(i64) %m))"},
+                                        {"test_and_clear_bit",
+                                         R"(  %r = call i8 asm sideeffect "lock  btrq  $2, $0", "=*m,={@ccc},Ir,*m,~{memory},~{dirflag},~{fpsr},~{flags}"(ptr elementtype(i64) %m, i64 %n, ptr elementtype(i64) %m))"}}) {
     EXPECT_THAT(StoresIn(absl::StrCat(library, kBegin, call, kEnd)),
                 EndsWith(absl::StrCat(" | assembly ", name)));
   }

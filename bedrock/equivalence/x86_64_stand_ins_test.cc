@@ -25,6 +25,12 @@ void bedrock_stand_in_set_bit_alone(uint64_t *absl_nonnull words, int64_t bit);
 void bedrock_stand_in_clear_bit(uint64_t *absl_nonnull words, int64_t bit);
 void bedrock_stand_in_clear_bit_alone(uint64_t *absl_nonnull words,
                                       int64_t bit);
+uint8_t bedrock_stand_in_test_and_set_bit(uint64_t *absl_nonnull words,
+                                          int64_t bit,
+                                          const uint64_t *absl_nonnull same);
+uint8_t bedrock_stand_in_test_and_clear_bit(uint64_t *absl_nonnull words,
+                                            int64_t bit,
+                                            const uint64_t *absl_nonnull same);
 }
 
 namespace bedrock {
@@ -104,16 +110,26 @@ void CheckChangesBit(std::span<const uint8_t> code, uint64_t bit,
   SOMETIMES(ran.after != ran.before);
 }
 
-// Of a number in a register, so C has to come to another word as the text does.
+// C has to come to another word as a text does with a number in a register, and
+// tell the same of it.
+template <typename StandIn>
+void CheckComesToTheWord(StandIn stand_in) {
+  BitOfArray any = AnyBitOfArray();
+  std::array from_first = any.words;
+  uint8_t told = stand_in(&from_first.at(any.first), any.bit);
+  std::array from_word = any.words;
+  uint8_t told_of_word = stand_in(&from_word.at(any.word), any.within);
+  EXPECT_TRUE(Same(from_first, from_word));
+  EXPECT_TRUE(told == told_of_word);
+}
+
 template <typename StandIn>
 void CheckChangesAnyBit(std::span<const uint8_t> code, StandIn stand_in) {
   CheckChangesBit(code, Any64("bit"), stand_in);
-  BitOfArray any = AnyBitOfArray();
-  std::array from_first = any.words;
-  stand_in(&from_first.at(any.first), any.bit);
-  std::array from_word = any.words;
-  stand_in(&from_word.at(any.word), any.within);
-  EXPECT_TRUE(Same(from_first, from_word));
+  CheckComesToTheWord([=](uint64_t *absl_nonnull words, int64_t bit) {
+    stand_in(words, bit);
+    return uint8_t{0};
+  });
 }
 
 // The form with a number in the code, which has it in `constant`.
@@ -122,6 +138,30 @@ void CheckChangesConstantBit(Constant constant, size_t lock, StandIn stand_in) {
   uint32_t bit = Any32UpTo("number", kMostConstant);
   constant.at(kConstantOfChange) = static_cast<uint8_t>(bit);
   CheckChangesBit(std::span(constant).subspan(lock), bit, stand_in);
+}
+
+// The same of a text that tells whether the bit was set.
+template <typename StandIn>
+void CheckTellsAndChangesBit(std::span<const uint8_t> code, uint64_t bit,
+                             StandIn stand_in) {
+  Ran ran = Run(code, bit);
+  uint64_t by_c = ran.before;
+  uint8_t was_set = stand_in(&by_c, static_cast<int64_t>(bit % kWordBits));
+  EXPECT_TRUE(ran.after == by_c);
+  EXPECT_TRUE(static_cast<uint8_t>(ran.rax) == was_set);
+  SOMETIMES(ran.after != ran.before);
+  SOMETIMES(was_set == 1);
+}
+
+// Both forms of it.
+template <typename Code, typename Constant, typename StandIn>
+void CheckTellsAndChangesAnyBit(const Code &code, Constant constant,
+                                StandIn stand_in) {
+  CheckTellsAndChangesBit(code, Any64("bit"), stand_in);
+  CheckComesToTheWord(stand_in);
+  uint32_t number = Any32UpTo("number", kMostConstant);
+  constant.at(kConstantOfChange) = static_cast<uint8_t>(number);
+  CheckTellsAndChangesBit(constant, number, stand_in);
 }
 
 PROOF(X8664StandInsTest, TestsABit) {
@@ -160,6 +200,22 @@ PROOF(X8664StandInsTest, ClearsABit) {
 PROOF(X8664StandInsTest, ClearsABitAlone) {
   CheckChangesAnyBit(std::span(kClearBit).subspan(kLockBytes), kClearsBitAlone);
   CheckChangesConstantBit(kClearConstantBit, kLockBytes, kClearsBitAlone);
+}
+
+PROOF(X8664StandInsTest, TestsAndSetsABit) {
+  CheckTellsAndChangesAnyBit(kTestAndSetBit, kTestAndSetConstantBit,
+                             [](uint64_t *absl_nonnull words, int64_t bit) {
+                               return bedrock_stand_in_test_and_set_bit(
+                                   words, bit, words);
+                             });
+}
+
+PROOF(X8664StandInsTest, TestsAndClearsABit) {
+  CheckTellsAndChangesAnyBit(kTestAndClearBit, kTestAndClearConstantBit,
+                             [](uint64_t *absl_nonnull words, int64_t bit) {
+                               return bedrock_stand_in_test_and_clear_bit(
+                                   words, bit, words);
+                             });
 }
 
 }  // namespace
