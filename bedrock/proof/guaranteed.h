@@ -77,6 +77,9 @@ struct AnyOf<absl::Duration> {
   static bool CanMake(absl::Duration) { return true; }
 };
 
+template <>
+inline constexpr bool kIsOfAnyBytes<absl::StatusCode> = true;
+
 // Also what the functions of T never make, such as an enum without a name.
 template <typename T>
   requires kIsOfAnyBytes<T>

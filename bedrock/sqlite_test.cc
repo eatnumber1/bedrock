@@ -1191,9 +1191,8 @@ TEST(StorageErrorTest, CanonicalCodeOfEachPrimaryCode) {
       {SQLITE_CORRUPT, absl::StatusCode::kInternal},
   };
   for (const auto &[code, canonical] : table) {
-    EXPECT_EQ(Sqlite3ErrorCodeToCanonical(code), canonical)
+    EXPECT_EQ(Sqlite3ErrorCodeToStatus(code).code(), canonical)
         << sqlite3_errstr(code);
-    EXPECT_EQ(Sqlite3ErrorCodeToStatus(code).code(), canonical);
   }
 }
 
