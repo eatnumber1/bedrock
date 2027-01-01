@@ -217,6 +217,24 @@ TEST_F(VerdictTest, AWalksLineHasAReasonOfItsOwn) {
               Contains(HasSubstr("unordered_walk_sites.txt:3:")));
 }
 
+constexpr std::string_view kLent =
+    "dcfs/a.cc:12:3: error: 'F' returns a reference "
+    "[bedrock-unstable-element]\n";
+
+// No proof, and none tried: the findings are text that clang-tidy printed.
+TEST_F(VerdictTest, AnExceptedDirectoryHasNoUnstableElement) {
+  auto refused =
+      StartsWith("new: dcfs/a.cc|Backing::Open|bedrock-unstable-element|1 ");
+  EXPECT_THAT(TreeProblems(kLent), ElementsAre(refused));
+  lists_.excepted_directories = "# Nothing runs beside this.\ndcfs/\n";
+  EXPECT_THAT(ProblemsIn(kLent), IsEmpty());
+  EXPECT_THAT(TreeProblems(kLent), IsEmpty());
+  // A part of the tree cannot tell whether a line is stale.
+  EXPECT_THAT(ProblemsIn(""), IsEmpty());
+  EXPECT_THAT(TreeProblems(""),
+              ElementsAre(HasSubstr("dcfs/ leaves out no finding")));
+}
+
 TEST_F(VerdictTest, ACallOfTheBackingLayerIsReportedAndNeverFails) {
   std::string call = InOpen("dcfs/a.cc:14:5", "door-twin-call", "    Foo();");
   EXPECT_THAT(ProblemsIn(call), IsEmpty());

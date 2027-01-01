@@ -192,6 +192,11 @@ A project whose calls on a backing filesystem go through `Backing*` functions
 (`bedrock/backing_syscalls.h`) gives `style_checks_test` a fourth list too,
 `thin_syscall_twin_sites`: the calls that need not. Without it no call is asked.
 
+The check `bedrock-unstable-element` asks what another request may do meanwhile.
+Where nothing runs beside the code, as in a build tool, name the directory in
+`unstable_element_directories`, a fifth list, with the reason in the comment
+above it. A directory where the check finds nothing fails.
+
 To approve macros of your own, have a `.clang-tidy` too: the lint asks
 `.clang-tidy` which macro names it may pass. Copy the one here, export it from
 your root package, and name it in your `.bazelrc`:

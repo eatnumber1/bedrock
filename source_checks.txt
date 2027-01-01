@@ -311,7 +311,6 @@ tools/style/function_listing.h | written in dircachefs, which has the file or ha
 tools/style/query_files.h | older than the check | long_comment_blocks | 1
 tools/style/tidy_output.h | written in dircachefs, which has the file or had it | cited_files | 1
 tools/style_checks.bzl | older than the check | long_lines | 6
-tools/style_checks_test.bzl | older than the check | long_lines | 1
 tools/style_matchers/BUILD.bazel | fixtures of what the lint refuses | style_findings_last | 1
 tools/style_matchers/check_in_production_bad.cc | a fixture of what the lint refuses | debug_logging | 2
 tools/style_matchers/errno_in_coroutine_bad.cc | a fixture of what the lint refuses | errno_outside_wrappers | 3
