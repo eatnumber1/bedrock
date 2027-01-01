@@ -21,9 +21,9 @@
 #include "absl/strings/escaping.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/strip.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/spec.h"
+#include "bedrock/equivalence/twins.h"
 #include "bedrock/status.h"
 
 namespace bedrock {
@@ -48,32 +48,14 @@ const Type *absl_nullable FindStruct(const Module &module,
   return found == module.structs.end() ? nullptr : found->second;
 }
 
-// source: clang's name for a class where it is the base of another and has
-// room at its end, which the other uses.
-constexpr std::string_view kBase = ".base";
-
-// Without that, and without the numbers that LLVM gives to all but one of the
-// structs that had one name.
-std::string_view Stem(std::string_view name) {
-  for (;;) {
-    size_t end = name.find_last_not_of("0123456789");
-    if (absl::ConsumeSuffix(&name, kBase)) continue;
-    if (end == std::string_view::npos || end + 1 == name.size() ||
-        name[end] != '.') {
-      return name;
-    }
-    name = name.substr(0, end);
-  }
-}
-
 // Another name that what has the name `type` may have in `module`, or none.
 std::string OtherName(const Module &module, std::string_view type,
                       TypeRef layout) {
   auto is_base = [](std::string_view name) {
-    return absl::StrContains(name.substr(Stem(name).size()), kBase);
+    return absl::StrContains(name.substr(StructStem(name).size()), ".base");
   };
   for (const auto &[name, other] : module.structs) {
-    if (name != type && Stem(name) == Stem(type) &&
+    if (name != type && StructStem(name) == StructStem(type) &&
         (is_base(name) || is_base(type) || ArePassedAlike(other, layout))) {
       return name;
     }
@@ -90,12 +72,54 @@ absl::Status CheckOneName(const Module &module, std::string_view type,
          << type << " may be " << other << ", too";
 }
 
+// The structs of which `spec` says more than that a member is kept apart: what
+// may differ, or what is so without a proof.
+absl::btree_set<std::string> StructsSpokenOf(const Spec &spec) {
+  absl::btree_set<std::string> types;
+  for (const Field &field : spec.fields) {
+    if (!field.values.empty() || field.guard.has_value() ||
+        field.range.has_value() || field.extent.has_value()) {
+      types.insert(field.type);
+    }
+  }
+  for (const auto &[function, differences] : spec.differences) {
+    for (const Difference &difference : differences) {
+      types.insert(difference.type);
+    }
+  }
+  for (const auto *allocators : {&spec.allocators, &spec.releasers}) {
+    for (const Allocator &allocator : *allocators) {
+      types.insert(allocator.type);
+    }
+  }
+  return types;
+}
+
+// What is said of one struct would be said of another that has lost its name.
+absl::Status CheckTwins(const Module &module, const Spec &spec) {
+  for (const std::string &type : StructsSpokenOf(spec)) {
+    if (module.names_may_be_lost) {
+      return InvalidArgumentErrorBuilder()
+             << type << " may be another, too, which the linker gave its name: "
+             << "the text has to come from program_text";
+    }
+    auto twins = module.twins.find(type);
+    if (twins == module.twins.end()) continue;
+    return InvalidArgumentErrorBuilder()
+           << type << " may be " << *twins->second.begin()
+           << ", too, which has the same members";
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 absl::StatusOr<Program> Program::Create(const Module &before, const Module &now,
                                         const Spec &spec) {
   Program program(before, now, spec);
   RETURN_IF_ERROR(program.CheckNames());
+  RETURN_IF_ERROR(CheckTwins(before, spec));
+  RETURN_IF_ERROR(CheckTwins(now, spec));
   RETURN_IF_ERROR(program.AddFields());
   program.PlaceGlobals();
   program.FindEscaping();

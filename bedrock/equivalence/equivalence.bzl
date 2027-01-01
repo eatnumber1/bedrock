@@ -47,20 +47,28 @@ def program_text(name, dep, flags = [], assembly = []):
         flags = _FLAGS + flags,
         target_compatible_with = TARGETS,
     )
+    native.filegroup(
+        name = name + "_objects",
+        testonly = True,
+        srcs = [":" + name + "_bc"],
+        output_group = "objects",
+        target_compatible_with = TARGETS,
+    )
     dis = _label("@llvm_release//:bin/llvm-dis")
     run_program(
         name = name,
         testonly = True,
-        srcs = [":" + name + "_bc"],
+        srcs = [":" + name + "_bc", ":" + name + "_objects"],
         outs = [name + ".ll"],
         arguments = [
+            "$(execpath %s)" % dis,
             "$(execpath :%s_bc)" % name,
-            "-o",
             "$(execpath :%s.ll)" % name,
+            "$(execpaths :%s_objects)" % name,
         ],
-        program = dis,
+        program = _label("//bedrock/equivalence:text_main"),
         target_compatible_with = TARGETS,
-        tools = [_label("@llvm_release//:llvm-dis")],
+        tools = [dis, _label("@llvm_release//:llvm-dis")],
     )
 
 def _run(

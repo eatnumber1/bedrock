@@ -469,6 +469,26 @@ TEST_F(CommandsTest, ACutThatCanNotBeWrittenIsAnError) {
   }
 }
 
+// twins_test.cc reads what it writes of several files.
+TEST_F(CommandsTest, ATextIsWrittenOfWhatCanBeRead) {
+  ASSERT_OK_AND_ASSIGN(
+      Outcome done,
+      Execute(TEXT_PATH, {DIS_PATH, LINKED_PATH, In("text"), LINKED_PATH}));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("text")),
+              IsOkAndHolds(HasSubstr("%struct.kept = type")));
+  ASSERT_OK_AND_ASSIGN(
+      done,
+      Execute(TEXT_PATH, {DIS_PATH, LINKED_PATH, In("text"), In("spec")}));
+  EXPECT_THAT(done, Fails("spec exited with status 1"));
+  ASSERT_OK_AND_ASSIGN(done, Execute(TEXT_PATH, {DIS_PATH, In("spec"),
+                                                 In("text"), LINKED_PATH}));
+  EXPECT_THAT(done, Fails("spec exited with status 1"));
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(TEXT_PATH, {"/missing", LINKED_PATH, In("text"), "a"}));
+  EXPECT_THAT(done, Fails("/missing"));
+}
+
 TEST_F(CommandsTest, TooFewArgumentsAreAnError) {
   ASSERT_OK_AND_ASSIGN(Outcome done, Execute(COMPARE_PATH, {"a"}));
   EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC OUT"));
@@ -476,6 +496,8 @@ TEST_F(CommandsTest, TooFewArgumentsAreAnError) {
   EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC OUT"));
   ASSERT_OK_AND_ASSIGN(done, Execute(MUTANTS_PATH, {"a"}));
   EXPECT_THAT(done, Fails("Z3 BEFORE.ll NOW.ll SPEC"));
+  ASSERT_OK_AND_ASSIGN(done, Execute(TEXT_PATH, {"dis", "linked", "out"}));
+  EXPECT_THAT(done, Fails("LLVM_DIS LINKED.bc OUT.ll FILE..."));
   ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same"}));
   EXPECT_THAT(done, Fails("usage: "));
   ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same", In("missing")}));

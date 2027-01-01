@@ -28,6 +28,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/equivalence/spec.h"
+#include "bedrock/equivalence/twins.h"
 #include "bedrock/status.h"
 
 namespace bedrock {
@@ -454,6 +455,10 @@ absl::StatusOr<Cut> CutOf(std::string_view program, std::string_view spec,
   Cut cut;
   for (const std::string &key : order) {
     absl::StrAppend(&cut.program, Rewrite(items.at(key), names), "\n");
+  }
+  if (keeps_types) {
+    absl::StrAppend(&cut.program, TwinLines(TwinsIn(program)),
+                    NamesMayBeLost(program) ? kLinkedByLlvmLink : "");
   }
   ASSIGN_OR_RETURN(cut.spec, CutSpec(lines, items, kept, claim.has_value()));
   return cut;
