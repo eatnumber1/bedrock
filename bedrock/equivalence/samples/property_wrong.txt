@@ -1,5 +1,8 @@
-# Of property.c: no number is as large as the largest, which is wrong.
+# Of property.c: no number is as large as the largest, and none is smaller.
+# Both are wrong.
 # shrink-only: no
 true largest_is_above
+true largest_is_least
 requires largest_is_above fits
+requires largest_is_least fits
 holds largest so_far for.cond
