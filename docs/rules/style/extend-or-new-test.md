@@ -13,9 +13,9 @@ index_order: 190
 index_with: googletest
 ---
 
-When an unprovable behaviour is new, an author must write a new test. When a
-setup is new, an author must write a new test. When an existing scenario lacks
-a check, an author must extend the existing test.
+When a proof is not possible, an author must write a new test for a new behaviour
+or a new setup. When an existing scenario lacks a check, an author must extend
+the existing test.
 
 <!-- background -->
 

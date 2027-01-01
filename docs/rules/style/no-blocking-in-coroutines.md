@@ -10,10 +10,10 @@ layout: block
 title: No blocking call in a coroutine
 ---
 
-A coroutine must not make a blocking call. When a coroutine needs a syscall, the
-coroutine must await the syscall wrapper of `co::syscalls`. When a coroutine
-needs a blocking call, the coroutine must pass the blocking call to
-`co::Blocking`. When a coroutine makes a blocking call on purpose, the coroutine
+A coroutine must not make a blocking call. A coroutine may make a blocking call
+with `bedrock::BlockOnPurpose`. When a coroutine needs a syscall, the coroutine
+must await the syscall wrapper of `co::syscalls`. When a coroutine needs a
+blocking call, the coroutine must pass the blocking call to `co::Blocking`. When a coroutine makes a blocking call on purpose, the coroutine
 must pass a reason to `bedrock::BlockOnPurpose`.
 
 <!-- background -->

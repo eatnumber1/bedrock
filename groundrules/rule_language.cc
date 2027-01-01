@@ -16,6 +16,7 @@
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/container/inlined_vector.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -66,6 +67,14 @@ bool IsReserved(std::string_view word) {
          Contains(kGrammarWords, word);
 }
 
+// A line of a word list that is of no kind.
+absl::Status Unreadable() {
+  return bedrock::InvalidArgumentErrorBuilder()
+         << "is none of 'term T : KINDS', 'verb BASE FORM [: KINDS]', "
+         << "'verb BASE FORM : not VERB', 'state S [: not STATE]' and "
+         << "'say WORD : INSTEAD OF'";
+}
+
 bool IsCode(std::string_view token) { return absl::StartsWith(token, "`"); }
 
 // The words, names in backticks and commas of `text`. `instead of` is one
@@ -110,6 +119,8 @@ class Parser {
       : tokens_(std::move(tokens)), words_(words) {}
 
   absl::StatusOr<RuleSentence> Sentence();
+  // One clause, and nothing after it.
+  absl::StatusOr<RuleClause> WholeClause();
 
  private:
   std::string_view Peek(size_t ahead = 0) const ABSL_ATTRIBUTE_LIFETIME_BOUND {
@@ -140,10 +151,13 @@ class Parser {
   absl::StatusOr<NounList> Nouns(bool commas);
   // Reads what joins a noun of `list` to the next: whether one follows.
   absl::StatusOr<bool> Joint(NounList &list, bool commas);
-  // A verb that agrees with the noun before it, and then what follows it.
-  absl::Status FiniteVerb();
-  absl::Status FiniteVerbPhrase();
-  absl::Status Clause();
+  // A verb that agrees with the noun before it, and then what follows it. Each
+  // adds what it reads to `clause`.
+  absl::Status FiniteVerb(RuleClause &clause);
+  absl::Status FiniteVerbPhrase(RuleClause &clause);
+  // One object, state or phrase of it: whether it was an object.
+  absl::StatusOr<bool> ClausePart(RuleClause &clause);
+  absl::StatusOr<RuleClause> Clause();
   absl::StatusOr<RulePhrase> Phrase(bool commas);
   bool AtPhrase() const {
     return Contains(kPrepositions, Peek()) || Peek() == "whether" ||
@@ -162,6 +176,9 @@ class Parser {
   std::vector<std::string> tokens_;
   const WordList &words_;
   size_t next_ = 0;
+  // Whether an `or` was read that joins states, or a state or phrase to what
+  // stands before it.
+  bool either_other_ = false;
 };
 
 absl::Status Parser::Unexpected(std::string_view wanted) const {
@@ -184,6 +201,7 @@ absl::StatusOr<RuleNoun> Parser::Noun() {
   RuleNoun noun;
   if (Contains(kDeterminers, Peek())) {
     noun.every = Peek() == "each" || Peek() == "any";
+    noun.none = Peek() == "no";
     ++next_;
   }
 
@@ -194,13 +212,21 @@ absl::StatusOr<RuleNoun> Parser::Noun() {
   noun.term = TextSince(begin);
 
   size_t qualifier = next_;
-  if (Consume("of")) RETURN_IF_ERROR(Noun().status());
+  if (Consume("of")) {
+    ASSIGN_OR_RETURN(RuleNoun of, Noun());
+    noun.of.push_back(std::move(of));
+  }
   if (Consume("that")) {
+    size_t begin_that = next_;
+    RuleClause that;
     if (!AtFiniteVerb()) {
-      Consume("only");
-      RETURN_IF_ERROR(Noun().status());
+      that.only = Consume("only");
+      ASSIGN_OR_RETURN(RuleNoun subject, Noun());
+      that.subjects.push_back(std::move(subject));
     }
-    RETURN_IF_ERROR(FiniteVerbPhrase());
+    RETURN_IF_ERROR(FiniteVerbPhrase(that));
+    that.text = TextSince(begin_that);
+    noun.that.push_back(std::move(that));
   }
   noun.qualifier = TextSince(qualifier);
   return noun;
@@ -239,43 +265,75 @@ absl::StatusOr<NounList> Parser::Nouns(bool commas) {
   return list;
 }
 
-absl::Status Parser::FiniteVerb() {
+absl::Status Parser::FiniteVerb(RuleClause &clause) {
   if (Consume("is")) {
-    Consume("not");
+    clause.negated = Consume("not");
+    clause.verb = "be";
     return absl::OkStatus();
   }
   if (Consume("does")) {
     if (!Consume("not")) return Unexpected("'not'");
+    clause.negated = true;
     if (!words_.IsVerb(Peek())) return Unexpected("a verb of the word list");
+    clause.verb = std::string(Peek());
   } else {
-    Consume("never");
+    clause.negated = Consume("never");
     if (!words_.IsVerbForm(Peek())) {
       return Unexpected("a verb of the word list");
     }
+    clause.verb = words_.VerbBase(Peek());
   }
   ++next_;
   return absl::OkStatus();
 }
 
-absl::Status Parser::FiniteVerbPhrase() {
-  RETURN_IF_ERROR(FiniteVerb());
+absl::StatusOr<bool> Parser::ClausePart(RuleClause &clause) {
+  if (AtPhrase()) {
+    ASSIGN_OR_RETURN(RulePhrase phrase, Phrase(/*commas=*/false));
+    clause.phrases.push_back(std::move(phrase));
+    return false;
+  }
+  if (words_.IsState(Peek())) {
+    clause.states.emplace_back(Peek());
+    ++next_;
+    return false;
+  }
+  ASSIGN_OR_RETURN(RuleNoun object, Noun());
+  clause.objects.push_back(std::move(object));
+  return true;
+}
+
+absl::Status Parser::FiniteVerbPhrase(RuleClause &clause) {
+  RETURN_IF_ERROR(FiniteVerb(clause));
+  // Whether an `or` came since the last part, and whether that is an object.
+  bool after_or = false;
+  bool after_object = false;
   // A comma ends the clause, so its nouns are joined by `and` and `or` alone.
   while (!Peek().empty() && !Contains(kClauseEnds, Peek())) {
-    if (AtPhrase()) {
-      RETURN_IF_ERROR(Phrase(/*commas=*/false).status());
-    } else if (words_.IsState(Peek()) || Peek() == "and" || Peek() == "or") {
+    if (Peek() == "and" || Peek() == "or") {
+      after_or = Peek() == "or";
       ++next_;
-    } else {
-      RETURN_IF_ERROR(Noun().status());
+      continue;
     }
+    ASSIGN_OR_RETURN(bool object, ClausePart(clause));
+    if (after_or) {
+      (object && after_object ? clause.either_object : either_other_) = true;
+    }
+    after_or = false;
+    after_object = object;
   }
   return absl::OkStatus();
 }
 
-absl::Status Parser::Clause() {
-  Consume("only");
-  RETURN_IF_ERROR(Noun().status());
-  return FiniteVerbPhrase();
+absl::StatusOr<RuleClause> Parser::Clause() {
+  size_t begin = next_;
+  RuleClause clause;
+  clause.only = Consume("only");
+  ASSIGN_OR_RETURN(RuleNoun subject, Noun());
+  clause.subjects.push_back(std::move(subject));
+  RETURN_IF_ERROR(FiniteVerbPhrase(clause));
+  clause.text = TextSince(begin);
+  return clause;
 }
 
 absl::StatusOr<RulePhrase> Parser::Phrase(bool commas) {
@@ -289,7 +347,7 @@ absl::StatusOr<RulePhrase> Parser::Phrase(bool commas) {
   RulePhrase phrase;
   phrase.preposition = TextSince(begin);
   if (clause_only) {
-    RETURN_IF_ERROR(Clause());
+    RETURN_IF_ERROR(Clause().status());
   } else if (infinitive) {
     ++next_;
     RuleSentence rest;
@@ -299,7 +357,8 @@ absl::StatusOr<RulePhrase> Parser::Phrase(bool commas) {
     phrase.nouns = std::move(list.nouns);
     phrase.all = list.all;
     if (clause_too && AtFiniteVerb()) {
-      RETURN_IF_ERROR(FiniteVerbPhrase());
+      RuleClause unkept;
+      RETURN_IF_ERROR(FiniteVerbPhrase(unkept));
       phrase.nouns.clear();
     }
   }
@@ -309,12 +368,14 @@ absl::StatusOr<RulePhrase> Parser::Phrase(bool commas) {
 
 void Parser::States(RuleSentence &sentence) {
   size_t end = next_;
+  bool joined = false;
   while (words_.IsState(Peek())) {
+    either_other_ = either_other_ || joined;
     sentence.states.emplace_back(Peek());
     ++next_;
     end = next_;
-    Consume(",");
-    Consume("or");
+    joined = Consume(",");
+    joined = Consume("or") || joined;
   }
   // What was no joint of two states is for the complement to refuse.
   next_ = end;
@@ -354,14 +415,22 @@ absl::StatusOr<RuleModal> Parser::Modal(bool only) {
 }
 
 absl::Status Parser::Condition(RuleSentence &sentence) {
+  std::string_view word = Peek();
   if (Consume("when")) {
-    RETURN_IF_ERROR(Clause());
+    ASSIGN_OR_RETURN(RuleClause clause, Clause());
+    sentence.when.push_back(std::move(clause));
   } else if (Consume("before") || Consume("after")) {
-    RETURN_IF_ERROR(Noun().status());
-    if (AtFiniteVerb()) RETURN_IF_ERROR(FiniteVerbPhrase());
+    size_t begin = next_;
+    RuleClause clause;
+    ASSIGN_OR_RETURN(RuleNoun subject, Noun());
+    clause.subjects.push_back(std::move(subject));
+    if (AtFiniteVerb()) RETURN_IF_ERROR(FiniteVerbPhrase(clause));
+    clause.text = TextSince(begin);
+    sentence.when.push_back(std::move(clause));
   } else {
     return absl::OkStatus();
   }
+  sentence.condition_word = std::string(word);
   sentence.condition = TextSince(0);
   return Consume(",") ? absl::OkStatus() : Unexpected("a comma");
 }
@@ -371,13 +440,16 @@ absl::Status Parser::Subjects(RuleSentence &sentence) {
   sentence.subjects = std::move(list.nouns);
   sentence.either_subject = list.either;
   size_t begin = next_;
+  std::vector<RulePhrase> phrases;
   while (AtPhrase()) {
-    RETURN_IF_ERROR(Phrase(/*commas=*/true).status());
+    ASSIGN_OR_RETURN(RulePhrase phrase, Phrase(/*commas=*/true));
+    phrases.push_back(std::move(phrase));
   }
   if (next_ == begin) return absl::OkStatus();
   for (RuleNoun &subject : sentence.subjects) {
     absl::StrAppend(&subject.qualifier, subject.qualifier.empty() ? "" : " ",
                     TextSince(begin));
+    subject.phrases = phrases;
   }
   return absl::OkStatus();
 }
@@ -410,16 +482,42 @@ absl::StatusOr<RuleSentence> Parser::Sentence() {
   bool only = Consume("only");
   RETURN_IF_ERROR(Subjects(sentence));
   if (!only && Consume("is")) {
-    Consume("not");
+    sentence.negated = Consume("not");
   } else {
     ASSIGN_OR_RETURN(sentence.modal, Modal(only));
     RETURN_IF_ERROR(Verbs(sentence));
   }
   RETURN_IF_ERROR(Complement(sentence));
+  sentence.either_other = either_other_;
   return sentence;
 }
 
+absl::StatusOr<RuleClause> Parser::WholeClause() {
+  ASSIGN_OR_RETURN(RuleClause clause, Clause());
+  if (!Peek().empty()) return Unexpected("the end");
+  clause.either_other = either_other_;
+  return clause;
+}
+
 // NOLINTEND(misc-no-recursion)
+
+// The words of a sentence or a clause, without its full stop.
+absl::StatusOr<std::vector<std::string>> SentenceTokens(std::string_view text,
+                                                        const WordList &words) {
+  if (!absl::ConsumeSuffix(&text, ".")) {
+    return bedrock::InvalidArgumentErrorBuilder()
+           << "does not end with a full stop";
+  }
+  ASSIGN_OR_RETURN(std::vector<std::string> tokens, Tokens(text));
+  // The first word of a sentence has a capital, unless it is a name that has
+  // none, so a word of the grammar or of the list is found without it.
+  if (!tokens.empty() && !IsCode(tokens[0]) &&
+      words.TermLength(absl::MakeSpan(tokens)) == 0) {
+    tokens[0][0] =
+        absl::ascii_tolower(static_cast<unsigned char>(tokens[0][0]));
+  }
+  return tokens;
+}
 
 // One combination of what a sentence rules on.
 struct Act {
@@ -650,12 +748,75 @@ absl::Status WordList::AddTerm(std::string_view term, std::string_view kinds) {
   return absl::OkStatus();
 }
 
-absl::Status WordList::AddLine(std::string_view line) {
-  std::pair<std::string_view, std::string_view> halves =
-      absl::StrSplit(line, absl::MaxSplits(" : ", 1));
-  std::vector<std::string> left =
-      absl::StrSplit(halves.first, ' ', absl::SkipEmpty());
-  absl::Span<const std::string> named = absl::MakeSpan(left).subspan(1);
+namespace {
+
+// What follows the `:` of a verb: the verbs it is a kind of, or `not` and the
+// one it negates.
+absl::Status ReadRelation(std::string_view relation,
+                          std::vector<std::string> &kinds,
+                          std::string_view &negated) {
+  if (relation.empty()) return absl::OkStatus();
+  std::vector<std::string_view> words =
+      absl::StrSplit(relation, ' ', absl::SkipEmpty());
+  // A line ends with no blank, so a relation that is not empty has a word.
+  if (words.front() == "not") {
+    if (words.size() != 2 || absl::StrContains(words[1], ',')) {
+      return Unreadable();
+    }
+    negated = words[1];
+    return absl::OkStatus();
+  }
+  for (std::string_view kind :
+       absl::StrSplit(relation, ',', absl::SkipWhitespace())) {
+    kind = absl::StripAsciiWhitespace(kind);
+    // A negation stands alone, and a verb is one word.
+    if (absl::StrContains(kind, ' ')) return Unreadable();
+    kinds.emplace_back(kind);
+  }
+  return kinds.empty() ? Unreadable() : absl::OkStatus();
+}
+
+}  // namespace
+
+absl::Status WordList::AddVerb(std::string_view base, std::string_view form,
+                               std::string_view relation) {
+  std::vector<std::string> kinds;
+  std::string_view negated;
+  RETURN_IF_ERROR(ReadRelation(relation, kinds, negated));
+  if (!verbs_.emplace(base).second) {
+    return bedrock::AlreadyExistsErrorBuilder() << "the verb is listed";
+  }
+  auto [other, added] = verb_forms_.emplace(form, base);
+  if (!added) {
+    return bedrock::InvalidArgumentErrorBuilder()
+           << "'" << form << "' is the form of both '" << other->second
+           << "' and '" << base << "'";
+  }
+  if (!kinds.empty()) broader_verbs_.emplace(base, std::move(kinds));
+  if (!negated.empty()) negations_.emplace(base, negated);
+  return absl::OkStatus();
+}
+
+absl::Status WordList::AddState(std::string_view state,
+                                std::string_view relation) {
+  if (!relation.empty()) {
+    // A line ends with no blank, so a word follows `not `.
+    if (!absl::ConsumePrefix(&relation, "not ") ||
+        absl::StrContains(relation, ' ')) {
+      return Unreadable();
+    }
+    state_negations_.emplace(state, relation);
+  }
+  if (!states_.insert(std::string(state)).second) {
+    return bedrock::AlreadyExistsErrorBuilder() << "the state is listed";
+  }
+  return absl::OkStatus();
+}
+
+namespace {
+
+// Whether the words that a line lists are free for it to list.
+absl::Status CheckNamed(absl::Span<const std::string> named) {
   if (named.empty()) {
     return bedrock::InvalidArgumentErrorBuilder() << "names no word";
   }
@@ -665,25 +826,77 @@ absl::Status WordList::AddLine(std::string_view line) {
              << "'" << word << "' belongs to the grammar";
     }
   }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::Status WordList::AddLine(std::string_view line) {
+  std::pair<std::string_view, std::string_view> halves =
+      absl::StrSplit(line, absl::MaxSplits(" : ", 1));
+  std::vector<std::string> left =
+      absl::StrSplit(halves.first, ' ', absl::SkipEmpty());
+  absl::Span<const std::string> named = absl::MakeSpan(left).subspan(1);
+  RETURN_IF_ERROR(CheckNamed(named));
 
   std::string word = absl::StrJoin(named, " ");
   bool added = false;
   if (left[0] == "term") return AddTerm(word, halves.second);
   if (left[0] == "verb" && named.size() == 2) {
-    added = verbs_.insert(named[0]).second;
-    verb_forms_.insert(named[1]);
+    absl::Status verb = AddVerb(named[0], named[1], halves.second);
+    if (!absl::IsAlreadyExists(verb)) return verb;
   } else if (left[0] == "state" && named.size() == 1) {
-    added = states_.insert(word).second;
+    absl::Status state = AddState(word, halves.second);
+    if (!absl::IsAlreadyExists(state)) return state;
   } else if (left[0] == "say" && !halves.second.empty()) {
     added = preferred_.emplace(halves.second, word).second;
   } else {
-    return bedrock::InvalidArgumentErrorBuilder()
-           << "is none of 'term T : KINDS', 'verb BASE FORM', 'state S' and "
-           << "'say WORD : INSTEAD OF'";
+    return Unreadable();
   }
   if (!added) {
     return bedrock::InvalidArgumentErrorBuilder()
            << "'" << line << "' says again what an earlier line says";
+  }
+  return absl::OkStatus();
+}
+
+absl::Status WordList::CheckVerbReferences() const {
+  for (const auto &[verb, kinds] : broader_verbs_) {
+    for (const std::string &kind : kinds) {
+      if (!IsVerb(kind)) {
+        return bedrock::InvalidArgumentErrorBuilder()
+               << "'" << kind << "', a kind of which is '" << verb
+               << "', is no verb of the list";
+      }
+    }
+  }
+  for (const auto &[verb, negated] : negations_) {
+    if (!IsVerb(negated)) {
+      return bedrock::InvalidArgumentErrorBuilder()
+             << "'" << negated << "', which '" << verb
+             << "' negates, is no verb of the list";
+    }
+    if (negations_.contains(negated)) {
+      return bedrock::InvalidArgumentErrorBuilder()
+             << "'" << negated << "', which '" << verb
+             << "' negates, negates another verb";
+    }
+  }
+  return absl::OkStatus();
+}
+
+absl::Status WordList::CheckStateReferences() const {
+  for (const auto &[state, negated] : state_negations_) {
+    if (!IsState(negated)) {
+      return bedrock::InvalidArgumentErrorBuilder()
+             << "'" << negated << "', which '" << state
+             << "' negates, is no state of the list";
+    }
+    if (state_negations_.contains(negated)) {
+      return bedrock::InvalidArgumentErrorBuilder()
+             << "'" << negated << "', which '" << state
+             << "' negates, negates another state";
+    }
   }
   return absl::OkStatus();
 }
@@ -698,6 +911,8 @@ absl::Status WordList::CheckReferences() const {
       }
     }
   }
+  RETURN_IF_ERROR(CheckVerbReferences());
+  RETURN_IF_ERROR(CheckStateReferences());
   for (const auto &[instead, word] : preferred_) {
     if (terms_.contains(instead) || verbs_.contains(instead) ||
         states_.contains(instead)) {
@@ -747,30 +962,73 @@ size_t WordList::TermLength(absl::Span<const std::string> tokens) const {
   return longest;
 }
 
+std::optional<std::string> WordList::NegatesState(
+    std::string_view state) const {
+  auto negated = state_negations_.find(state);
+  if (negated == state_negations_.end()) return std::nullopt;
+  return negated->second;
+}
+
+std::string WordList::VerbBase(std::string_view form) const {
+  if (form == "is") return "be";
+  auto base = verb_forms_.find(form);
+  return base == verb_forms_.end() ? std::string(form) : base->second;
+}
+
+bool WordList::IsVerbKindOf(std::string_view narrow,
+                            std::string_view broad) const {
+  absl::btree_set<std::string> seen;
+  std::vector<std::string> left = {std::string(narrow)};
+  while (!left.empty()) {
+    std::string verb = std::move(left.back());
+    left.pop_back();
+    if (verb == broad) return true;
+    if (!seen.insert(verb).second) continue;
+    if (auto entry = broader_verbs_.find(verb); entry != broader_verbs_.end()) {
+      left.insert(left.end(), entry->second.begin(), entry->second.end());
+    }
+  }
+  return false;
+}
+
+std::optional<std::string> WordList::Negates(std::string_view verb) const {
+  auto negated = negations_.find(verb);
+  if (negated == negations_.end()) return std::nullopt;
+  return negated->second;
+}
+
 std::optional<std::string> WordList::Preferred(std::string_view word) const {
   auto preferred = preferred_.find(word);
   if (preferred == preferred_.end()) return std::nullopt;
   return preferred->second;
 }
 
+std::vector<std::string> WordList::Terms() const {
+  std::vector<std::string> terms;
+  terms.reserve(terms_.size());
+  for (const auto &[term, kinds] : terms_) terms.push_back(term);
+  return terms;
+}
+
 bool WordList::IsKindOf(std::string_view narrow, std::string_view broad) const {
-  absl::btree_set<std::string> seen;
-  std::vector<std::string> left = {std::string(narrow)};
-  while (!left.empty()) {
-    std::string term = std::move(left.back());
-    left.pop_back();
+  // Nothing is copied: the questions of rule_logic.h ask this very often.
+  absl::InlinedVector<std::string_view, 8> found = {narrow};
+  auto add = [&](std::string_view term) {
+    if (!absl::c_linear_search(found, term)) found.push_back(term);
+  };
+  size_t next = 0;
+  while (next < found.size()) {
+    std::string_view term = found[next++];
     if (term == broad) return true;
-    if (!seen.insert(term).second) continue;
     if (auto entry = terms_.find(term); entry != terms_.end()) {
-      left.insert(left.end(), entry->second.begin(), entry->second.end());
+      for (const std::string &kind : entry->second) add(kind);
     }
     // The term it ends with. A name in backticks may hold spaces, but no term
     // of the list holds a backtick.
-    for (size_t space = term.find(' '); space != std::string::npos;
+    for (size_t space = term.find(' '); space != std::string_view::npos;
          space = term.find(' ', space + 1)) {
-      std::string end = term.substr(space + 1);
-      if (terms_.contains(end)) {
-        left.push_back(std::move(end));
+      if (terms_.contains(term.substr(space + 1))) {
+        add(term.substr(space + 1));
         break;
       }
     }
@@ -780,23 +1038,19 @@ bool WordList::IsKindOf(std::string_view narrow, std::string_view broad) const {
 
 absl::StatusOr<RuleSentence> ParseRuleSentence(std::string_view text,
                                                const WordList &words) {
-  std::string_view sentence = text;
-  if (!absl::ConsumeSuffix(&sentence, ".")) {
-    return bedrock::InvalidArgumentErrorBuilder()
-           << "does not end with a full stop";
-  }
-  ASSIGN_OR_RETURN(std::vector<std::string> tokens, Tokens(sentence));
-  // The first word of a sentence has a capital, unless it is a name that has
-  // none, so a word of the grammar or of the list is found without it.
-  if (!tokens.empty() && !IsCode(tokens[0]) &&
-      words.TermLength(absl::MakeSpan(tokens)) == 0) {
-    tokens[0][0] =
-        absl::ascii_tolower(static_cast<unsigned char>(tokens[0][0]));
-  }
+  ASSIGN_OR_RETURN(std::vector<std::string> tokens,
+                   SentenceTokens(text, words));
   ASSIGN_OR_RETURN(RuleSentence parsed,
                    Parser(std::move(tokens), words).Sentence());
   parsed.text = std::string(text);
   return parsed;
+}
+
+absl::StatusOr<RuleClause> ParseRuleClause(std::string_view text,
+                                           const WordList &words) {
+  ASSIGN_OR_RETURN(std::vector<std::string> tokens,
+                   SentenceTokens(text, words));
+  return Parser(std::move(tokens), words).WholeClause();
 }
 
 RuleRelation CompareRules(const RuleSentence &first, const RuleSentence &second,
