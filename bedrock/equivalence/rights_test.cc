@@ -48,6 +48,32 @@ declare void @stop(ptr)
 declare void @look(ptr %given)
 declare ptr @again(ptr)
 declare ptr @renew(ptr)
+declare void @remake(ptr)
+declare i32 @send(ptr %given)
+declare i32 @send_any(ptr %given)
+declare i32 @send_both(ptr %given, ptr %other)
+declare i32 @swap(ptr %given, ptr %other)
+declare void @fill(ptr %given)
+define zeroext i1 @failed(ptr %given, i32 %result) {
+entry:
+  %is = icmp ne i32 %result, 0
+  ret i1 %is
+}
+define zeroext i1 @failed_on_two_ways(ptr %given, i32 %result) {
+entry:
+  %is_less = icmp slt i32 %result, 0
+  br i1 %is_less, label %less, label %more
+less:
+  ret i1 true
+more:
+  %is = icmp ne i32 %result, 0
+  ret i1 %is
+}
+define zeroext i1 @both_failed(ptr %given, ptr %other, i32 %result) {
+entry:
+  %is = icmp ne i32 %result, 0
+  ret i1 %is
+}
 declare i128 @wide(i128, i64)
 declare double @real(double)
 declare {i64, i64} @both_of(ptr byval(%struct.two) align 8, {i64, i64})
@@ -124,6 +150,10 @@ ask:
 end:
   ret i1 true
 }
+define zeroext i1 @is_odd(i32 %given) {
+entry:
+  ret i1 true
+}
 define zeroext i1 @is_p(ptr %given, ptr %p) {
 entry:
   %is_p = icmp eq ptr %given, %p
@@ -149,6 +179,16 @@ constexpr Outside kOutside[] = {
     {.name = "put_both", .lines = "uses free put_both 0 1"},
     {.name = "stop", .lines = "uses end stop 0\ntakes_none stop free"},
     {.name = "look", .lines = ""},
+    {.name = "send", .lines = "passes free send 0 unless failed"},
+    {.name = "send_any",
+     .lines = "passes free send_any 0 or_null unless failed_on_two_ways"},
+    {.name = "send_both",
+     .lines = "passes free send_both 0 unless both_failed\n"
+              "passes free send_both 1 unless both_failed"},
+    {.name = "swap",
+     .lines = "passes free swap 0 unless both_failed\nmakes free swap 1"},
+    {.name = "fill", .lines = "needs free fill 0"},
+    {.name = "remake", .lines = "uses free remake 0\nmakes free remake 0"},
     {.name = "again", .lines = "uses free again 0 or_null\nmakes free again"}};
 
 // Answers `left` questions and no more.
@@ -257,9 +297,18 @@ INSTANTIATE_TEST_SUITE_P(
              "end:\n  call void @put(ptr %p)\n",
              kNotHad},
         Code{"OfTheCaller", "  call void @put(ptr %x)\n", kNotHad},
-        // A claim begins with no right, so this can't be.
-        Code{"OfTheCallerWhoHasIt", "  call void @put(ptr %x)\n",
-             "can't all be true", "requires f x_has_it\n"},
+        Code{"OfTheCallerWhoHasIt", "  call void @put(ptr %x)\n", "",
+             "requires f x_has_it\n"},
+        Code{"OfTheCallerWhoHasItTwice",
+             "  call void @put(ptr %x)\n  call void @put(ptr %x)\n", kNotHad,
+             "requires f x_has_it\n"},
+        Code{"OfTheCallerWhoHasAnother", "  call void @stop(ptr %x)\n",
+             "stop uses the right end of its parameter 0",
+             "requires f x_has_it\n"},
+        Code{"OfTheCallerAndNoLine", "  call void @look(ptr %x)\n", kMayTake,
+             "requires f x_has_it\ntakes_none look end\n"},
+        Code{"OfTheCallerAndNoLineOfAnother", "  call void @look(ptr %x)\n", "",
+             "requires f x_has_it\ntakes_none look free\n"},
         Code{"OfMemory",
              "  %p = load ptr, ptr %x, align 8\n  call void @put(ptr %p)\n",
              kNotHad},
@@ -323,6 +372,12 @@ INSTANTIATE_TEST_SUITE_P(
              "  %p = call ptr @make()\n  %q = call ptr @again(ptr %p)\n"
              "  call void @put(ptr %p)\n",
              kNotHad},
+        // The line of each: what it has is used, and then it is given another.
+        Code{"UsedAndMadeOfAParameter",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  call void @remake(ptr %p)\n  call void @put(ptr %p)\n"
+             "  br label %end\nend:\n"},
         Code{"NoLine",
              "  %p = call ptr @make()\n  call void @look(ptr %p)\n"
              "  call void @put(ptr %p)\n",
@@ -377,6 +432,14 @@ INSTANTIATE_TEST_SUITE_P(
     testing::Values(
         Code{"PutAfterALoop", kPutAfterALoop, "", "holds f has_p loop\n"},
         Code{"PutAfterALoopThatSaysNothing", kPutAfterALoop, kNotHad},
+        // What `holds` says has a right is no null, which would get none back.
+        Code{"SentInEachTurnUntilThatWorks",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %loop\n"
+             "loop:\n  %e = call i32 @send(ptr %p)\n"
+             "  %bad = icmp ne i32 %e, 0\n"
+             "  br i1 %bad, label %loop, label %end\nend:\n",
+             "", "holds f has_p loop\ntakes_none send end\n"},
         Code{"PutInALoop",
              "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
              "  br i1 %no, label %end, label %loop\n"
@@ -391,6 +454,76 @@ INSTANTIATE_TEST_SUITE_P(
              "loop:\n  br i1 %b, label %loop, label %after\n"
              "after:\n  call void @look(ptr %x)\n",
              kMayTake, "takes_none look end\n"}),
+    CaseName());
+
+// Sends it, and puts it if that fails.
+constexpr std::string_view kSent =
+    "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+    "  br i1 %no, label %end, label %use\n"
+    "use:\n  %e = call i32 @send(ptr %p)\n  %bad = icmp ne i32 %e, 0\n"
+    "  br i1 %bad, label %failed, label %end\n"
+    "failed:\n  call void @put(ptr %p)\n  br label %end\nend:\n";
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Passed, RightsTest,
+    testing::Values(
+        Code{"SentAndPutIfThatFails", kSent},
+        Code{"SentAndPut",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  %e = call i32 @send(ptr %p)\n"
+             "  call void @put(ptr %p)\n  br label %end\nend:\n",
+             kNotHad},
+        Code{"SentAndPutIfThatWorks",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  %e = call i32 @send(ptr %p)\n  %bad = icmp ne i32 %e, 0\n"
+             "  br i1 %bad, label %end, label %worked\n"
+             "worked:\n  call void @put(ptr %p)\n  br label %end\nend:\n",
+             kNotHad},
+        Code{"SentTwice",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  %e = call i32 @send(ptr %p)\n"
+             "  %again = call i32 @send(ptr %p)\n  br label %end\nend:\n",
+             "send uses the right free of its parameter 0"},
+        Code{"NullSent", "  %e = call i32 @send(ptr null)\n",
+             "send uses the right free of its parameter 0"},
+        // And where that fails, no null has a right.
+        Code{"NullSentWhereItMayBe",
+             "  %e = call i32 @send_any(ptr null)\n"
+             "  call void @fill(ptr null)\n",
+             "fill uses the right free of its parameter 0"},
+        Code{"SentAndPutIfThatFailsOnAnyWay",
+             "  %p = call ptr @make()\n  %e = call i32 @send_any(ptr %p)\n"
+             "  %bad = icmp ne i32 %e, 0\n"
+             "  br i1 %bad, label %failed, label %end\n"
+             "failed:\n  call void @put(ptr %p)\n  br label %end\nend:\n"},
+        // One way of the predicate is always true, but is not always taken.
+        Code{"SentAndPutIfThatWorksOnAnyWay",
+             "  %p = call ptr @make()\n  %e = call i32 @send_any(ptr %p)\n"
+             "  %bad = icmp ne i32 %e, 0\n"
+             "  br i1 %bad, label %end, label %worked\n"
+             "worked:\n  call void @put(ptr %p)\n  br label %end\nend:\n",
+             kNotHad},
+        Code{"OneSentAsBoth",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  %e = call i32 @send_both(ptr %p, ptr %p)\n"
+             "  br label %end\nend:\n",
+             "send_both uses the right free of its parameter 1"},
+        Code{"FilledAndPut",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  call void @fill(ptr %p)\n  call void @fill(ptr %p)\n"
+             "  call void @put(ptr %p)\n  br label %end\nend:\n"},
+        Code{"PutAndFilled",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  call void @put(ptr %p)\n  call void @fill(ptr %p)\n"
+             "  br label %end\nend:\n",
+             "fill uses the right free of its parameter 0"}),
     CaseName());
 
 // The block is put before the loop if not `%b`, and after it if so.
@@ -470,6 +603,23 @@ INSTANTIATE_TEST_SUITE_P(
              "  call void @stop(ptr %v)\n  call void @stop(ptr %w)\n"},
         Code{"GivenToNothingInOneCall",
              "  call void @begin_both(ptr null, ptr null)\n"},
+        Code{"SentAndPutIfThatFails", kSent},
+        // What is passed back may have got one by the same call.
+        Code{"PassedBackAndGivenInOneCall",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  %e = call i32 @swap(ptr %p, ptr %p)\n"
+             "  call void @put(ptr %p)\n  br label %end\nend:\n",
+             "swap makes the right free of its parameter 0, which may have it"},
+        Code{"SentAndForgotten",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  %e = call i32 @send(ptr %p)\n  br label %end\nend:\n",
+             "the right free of send at f/use"},
+        Code{"OfTheCaller", "  call void @put(ptr %x)\n", "",
+             "requires f x_has_it\n"},
+        Code{"OfTheCallerAndLost", "  %is = icmp eq ptr %x, null\n",
+             "the right free of f begins", "requires f x_has_it\n"},
         Code{"GivenToNull", "  call void @begin(ptr null)\n"},
         Code{"PutAfterALoop", kPutAfterALoop, "", "holds f has_p loop\n"},
         Code{"LostAfterALoop",
@@ -528,6 +678,13 @@ TEST(RightsSolverTest, NoProofGoesOnWithoutAnAnswer) {
                     "  br i1 %same, label %use, label %end\n"
                     "use:\n  call void @put(ptr %q)\n  br label %end\nend:\n",
                 .must = "must"},
+           Code{.name = "PassedAndGivenToAnother",
+                .body = "  %p = call ptr @make()\n"
+                        "  %no = icmp eq ptr %p, null\n"
+                        "  br i1 %no, label %end, label %use\n"
+                        "use:\n  %e = call i32 @swap(ptr %p, ptr %x)\n"
+                        "  br label %end\nend:\n",
+                .must = "must"},
            Code{.name = "GivenToTwo",
                 .body = "  %v = alloca i64, align 8\n"
                         "  call void @begin(ptr %v)\n"
@@ -545,6 +702,20 @@ TEST(RightsSolverTest, NoProofGoesOnWithoutAnAnswer) {
       }
     }
   }
+}
+
+TEST(RightsReportTest, HasWhatIsSaidOfAPassedRight) {
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       ProveCode({.name = "Passed",
+                                  .body = "  call void @fill(ptr %x)\n"
+                                          "  %e = call i32 @send(ptr %x)\n"}));
+  EXPECT_THAT(report.pairs, Contains("needs fill free"));
+  EXPECT_THAT(report.pairs, Contains("passes send free"));
+  EXPECT_THAT(report.assumptions,
+              Contains("fill leaves the right free of parameter 0"));
+  EXPECT_THAT(report.assumptions,
+              Contains("send takes the right free of parameter 0, but where "
+                       "failed holds, and no other without a line"));
 }
 
 TEST(RightsReportTest, HasWhatIsSaidOfAFunction) {
@@ -582,7 +753,7 @@ class WrongRightsTest : public testing::TestWithParam<Wrong> {};
 TEST_P(WrongRightsTest, IsAnError) {
   absl::StatusOr<Report> report =
       ProveCode({.name = "Wrong",
-                 .body = "  call void @look(ptr %x)\n"
+                 .body = "  call void @look(ptr null)\n"
                          "  %r = call ptr @renew(ptr %x)\n",
                  .spec = absl::StrCat("trusted renew\n", GetParam().spec)});
   EXPECT_THAT(absl::StrCat(report.status()), HasSubstr(GetParam().why));
@@ -632,6 +803,28 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"makes free look 0 1", "an unknown line"},
         Wrong{"makes free look x", "no number: x"},
         Wrong{"makes free", "an unknown line"},
+        Wrong{"needs free", "an unknown line"},
+        Wrong{"passes free", "an unknown line"},
+        Wrong{"passes free look 0", "an unknown line"},
+        Wrong{"passes free look 0 unless", "an unknown line"},
+        Wrong{"passes free look 0 1 unless has_p", "an unknown line"},
+        Wrong{"passes free look 0 or_not unless has_p", "an unknown line"},
+        Wrong{"passes free look 0 if has_p", "an unknown line"},
+        Wrong{"passes free look x unless has_p", "no number: x"},
+        Wrong{"passes free look 0 or_null unless nothing",
+              "no predicate nothing"},
+        Wrong{"passes free look 0 or_null unless is_odd",
+              "is_odd takes other than what look is given and returns"},
+        Wrong{"passes free look 0 or_null unless part_is_had",
+              "a right without a name"},
+        Wrong{"passes free look 0 unless has_p\nmakes free look 0",
+              "two lines say of the right free what look does"},
+        Wrong{"makes free look 0\npasses free look 0 unless has_p",
+              "two lines say of the right free what look does"},
+        Wrong{"needs free look 0\nuses free look 0",
+              "two lines say of the right free what look does"},
+        Wrong{"uses free look 0\nneeds free look 0",
+              "two lines say of the right free what look does"},
         Wrong{"uses free", "an unknown line"},
         Wrong{"uses free has_p 0", "has_p is not trusted"},
         Wrong{"takes_none has_p free", "has_p is not trusted"},

@@ -68,13 +68,17 @@ struct RightLine {
     kMakesResult,  // what it returns has a right, if it is not null
     kMakes,        // `parameter` has a right after it
     kUses,         // `parameter` has the right before it, and not after it
+    kNeeds,        // `parameter` has the right before it, and after it too
+    kPasses,       // as kUses, but where `unless` holds it has the right again
     kTakesNone,    // it leaves the rights of this name as they are
   };
   Kind kind;
   std::string right = {};
   size_t parameter = 0;
-  // Of kUses: whether `parameter` may be null, and then has none.
+  // Of what has a right before: whether `parameter` may be null, and has none.
   bool or_null = false;
+  // Of kPasses: a predicate of what the function is given and returns.
+  std::string unless = {};
 };
 
 struct Spec {

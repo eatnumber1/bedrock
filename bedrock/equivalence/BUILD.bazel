@@ -5,7 +5,14 @@ load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY")
 load("//bedrock/proof:crux.bzl", "TARGETS", "Z3")
 load("//bedrock/proof:proved_test.bzl", "planted", "proof")
 load("//tools:style_checks.bzl", "style_findings_here")
-load(":equivalence.bzl", "equivalence_test", "mutants_test", "program_text", "property_test")
+load(
+    ":equivalence.bzl",
+    "equivalence_test",
+    "mutants_test",
+    "program_text",
+    "property_plants",
+    "property_test",
+)
 
 package(default_testonly = True)
 
@@ -417,6 +424,133 @@ property_test(
     spec = "samples/property.txt",
     todo = "samples/property_todo.txt",
 )
+
+# Rights that exist once, each claim with its mistakes.
+RIGHTS_DEPS = [
+    ":object",
+    "@absl//absl/base:nullability",
+]
+
+cc_library(
+    name = "samples_rights",
+    srcs = ["samples/rights.cc"],
+    tags = NOT_BUILT_NATIVELY,
+    deps = RIGHTS_DEPS,
+)
+
+program_text(
+    name = "rights_text",
+    dep = ":samples_rights",
+)
+
+property_test(
+    name = "sent_or_put_test",
+    program = ":rights_text.ll",
+    spec = "samples/rights.txt",
+    todo = "samples/rights_todo.txt",
+)
+
+_USED_TWICE = "block_put uses the right put of its parameter 0"
+
+_PUT = "if (error != 0) block_put(block);"
+
+[
+    property_plants(
+        name = claim,
+        claim = claim,
+        plants = [
+            planted(
+                name = plant,
+                src = "samples/rights.cc",
+                check = check,
+                new = new,
+                old = old,
+            )
+            for plant, check, old, new in plants
+        ],
+        source = "samples/rights.cc",
+        spec = "samples/rights.txt",
+        deps = RIGHTS_DEPS,
+    )
+    for claim, plants in [
+        (
+            "IsSentOrPutOnce",
+            [
+                (
+                    "put_though_sent",
+                    _USED_TWICE,
+                    _PUT,
+                    "static_cast<void>(error); block_put(block);",
+                ),
+                (
+                    "put_if_sent",
+                    _USED_TWICE,
+                    _PUT,
+                    "if (error == 0) block_put(block);",
+                ),
+                (
+                    "put_twice",
+                    _USED_TWICE,
+                    _PUT,
+                    _PUT + " " + _PUT,
+                ),
+                (
+                    "forgotten",
+                    "the right put of block_send",
+                    _PUT,
+                    "static_cast<void>(error);",
+                ),
+                # By other ways in which an address that was sent comes back.
+                (
+                    "put_by_its_first_member",
+                    _USED_TWICE,
+                    _PUT,
+                    _PUT + " else block_put(reinterpret_cast<Block *>(&block->size));",
+                ),
+                (
+                    "put_by_where_it_is",
+                    _USED_TWICE,
+                    _PUT,
+                    _PUT + " Block **place = &block; if (error == 0) block_put(*place);",
+                ),
+                (
+                    "put_as_another_type",
+                    _USED_TWICE,
+                    _PUT,
+                    _PUT + " void *any = block; if (error == 0) block_put(static_cast<Block *>(any));",
+                ),
+            ],
+        ),
+        (
+            "IsSentOrPutOnceAfterAnyTries",
+            [
+                (
+                    "sent_again",
+                    "IsHeld does not hold",
+                    "if (SendOnce(block) == 0) return;",
+                    "SendOnce(block);",
+                ),
+                (
+                    "not_put_in_the_end",
+                    "the right put of",
+                    "  }\n  block_put(block);",
+                    "  }",
+                ),
+            ],
+        ),
+        (
+            "IsTakenFromTheCaller",
+            [
+                (
+                    "not_taken",
+                    "the right put of IsTakenFromTheCaller begins",
+                    "{\n  SendOrPut(block, most);",
+                    "{\n  if (most != 0) SendOrPut(block, most);",
+                ),
+            ],
+        ),
+    ]
+]
 
 cc_binary(
     name = "equivalence_main",
