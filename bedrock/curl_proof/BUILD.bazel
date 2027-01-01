@@ -5,8 +5,10 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load(
     "//bedrock/equivalence:equivalence.bzl",
+    "program_text",
     "promise_proof",
     "property_plants",
+    "property_test",
 )
 load("//bedrock/proof:proved_test.bzl", "planted")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -21,6 +23,8 @@ cc_library(
     name = "sources",
     defines = ["BEDROCK_PROOF"],
     textual_hdrs = [
+        "//bedrock:curl.cc",
+        "//bedrock:curl.h",
         "//bedrock:curl_quote.cc",
         "//bedrock:curl_quote.h",
     ],
@@ -102,5 +106,57 @@ promise_proof(
         ),
     ]
 ]
+
+_QUOTED_DEPS = [
+    ":sources",
+    "//bedrock:curl_quote",
+    "//bedrock:status",
+    "//bedrock:subprocess",
+    "//bedrock/proof:promised",
+    "//bedrock/proof:proved_test_stubs",
+    "@absl//absl/base:nullability",
+    "@absl//absl/container:fixed_array",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/status:statusor",
+    "@absl//absl/strings",
+    "@absl//absl/types:span",
+]
+
+cc_library(
+    name = "any_quoted",
+    srcs = ["proof_only/any_quoted.cc"],
+    deps = _QUOTED_DEPS,
+)
+
+program_text(
+    name = "any_quoted_text",
+    dep = ":any_quoted",
+)
+
+property_test(
+    name = "any_quoted_test",
+    program = ":any_quoted_text.ll",
+    promises = ["//bedrock/curl_proof:quote"],
+    spec = "proof_only/any_quoted.txt",
+    todo = "proof_only/any_quoted_todo.txt",
+)
+
+# A caller that gives what the promise of QuoteForCurl requires it not to.
+property_plants(
+    name = "any_quoted",
+    claim = "AShortTextIsQuoted",
+    plants = [planted(
+        name = "more_room_than_there_is",
+        src = "//bedrock:curl.cc",
+        check = "a function is not called as it requires",
+        new = "absl::MakeSpan(out.data(), out.size() + 64)",
+        old = "absl::MakeSpan(out)",
+    )],
+    promises = ["//bedrock/curl_proof:quote"],
+    source = "proof_only/any_quoted.cc",
+    spec = "proof_only/any_quoted.txt",
+    deps = _QUOTED_DEPS,
+)
 
 style_findings_here()
