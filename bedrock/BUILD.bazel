@@ -1474,6 +1474,25 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "sqlite_threads_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["sqlite_threads_test.cc"],
+    deps = [
+        ":sqlite",
+        ":status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # SQLite's files reached from a directory's descriptor (sqlite_files_at.h).
 cc_library(
     name = "sqlite_files_at",

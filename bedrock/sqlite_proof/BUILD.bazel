@@ -463,6 +463,280 @@ cc_test(
     ] + [":" + name + "_named" for name, _, _, _ in PROOFS],
 )
 
+WAL_HEADER = "@sqlite//:sqlite3_wal_header.h"
+
+# Lines of walHdrWrite and walHdrRead. Copy 1 is written first.
+WAL_HEADER_LINES = {
+    "load": "  a[{0}] = walHdrLoad(&aShm[{0}]);\n",
+    "store": "  walHdrStore(&aShm[{0}], a[{0}]);\n",
+    "store copy 1": "  walHdrStore(&aShm[WALHDR_NWORD+{0}], a[{0}]);\n",
+}
+
+# What the proof has for SQLite's atomics and its barrier.
+cc_library(
+    name = "wal_header_stand_ins",
+    defines = [
+        "walHdrLoad=Load",
+        "walHdrStore=Store",
+        "walShmBarrier=Barrier",
+    ],
+    deps = ["@sqlite//:sqlite3"],
+)
+
+WAL_HEADER_PROOFS = [
+    (
+        "wal_header_written",
+        "BothCopiesGetEveryWord",
+        "words[0] != words[1]",
+        [planted(
+            name = "word_not_written",
+            src = WAL_HEADER,
+            check = "same",
+            new = "",
+            old = "  walHdrStore(&aShm[4], a[4]);\n",
+        )],
+    ),
+    (
+        "wal_header_number",
+        "EachWriteHasTheNextNumber",
+        "low == 0",
+        [planted(
+            name = "upper_half_too_late",
+            src = WAL_HEADER,
+            check = "after == before + 1",
+            new = "  if( (++*pLo)==1 ) ++*pHi;",
+            old = "  if( (++*pLo)==0 ) ++*pHi;",
+        )],
+    ),
+    (
+        "wal_header_read",
+        "WhatIsReadIsOneWrite",
+        "whole < write",
+        [planted(
+            name = name,
+            src = WAL_HEADER,
+            check = "one",
+            new = "".join([WAL_HEADER_LINES[k].format(i) for k, i in new]),
+            old = "".join([WAL_HEADER_LINES[k].format(i) for k, i in old]),
+        ) for name, old, new in [
+            (
+                "first_copy_gets_lower_half_first",
+                [
+                    ("store copy 1", 0),
+                    ("store copy 1", 1),
+                ],
+                [
+                    ("store copy 1", 1),
+                    ("store copy 1", 0),
+                ],
+            ),
+            (
+                "number_not_written_last",
+                [
+                    ("store", 5),
+                    ("store", 1),
+                ],
+                [
+                    ("store", 1),
+                    ("store", 5),
+                ],
+            ),
+            (
+                "upper_half_written_before_lower",
+                [
+                    ("store", 1),
+                    ("store", 0),
+                ],
+                [
+                    ("store", 0),
+                    ("store", 1),
+                ],
+            ),
+            (
+                "number_not_read_first",
+                [
+                    ("load", 1),
+                    ("load", 2),
+                ],
+                [
+                    ("load", 2),
+                    ("load", 1),
+                ],
+            ),
+        ]] + [planted(
+            name = "barrier_after_both_copies",
+            src = WAL_HEADER,
+            check = "whole <= write && write <= memory.last_barrier",
+            new = "  walHdrStore(&aShm[0], a[0]);\n  walShmBarrier(pWal);\n",
+            old = "  walHdrStore(&aShm[0], a[0]);\n",
+        )],
+    ),
+    (
+        "wal_header_unchanged",
+        "UnchangedIsTheLastWrite",
+        "mine > UINT32_MAX",
+        [planted(
+            name = "upper_half_read_first",
+            src = WAL_HEADER,
+            check = "mine == memory.last_barrier",
+            new = "  x  = a[0] ^ walHdrLoad(&aShm[WALHDR_NWORD+0]);\n" +
+                  "  x |= a[1] ^ walHdrLoad(&aShm[WALHDR_NWORD+1]);",
+            old = "  x  = a[1] ^ walHdrLoad(&aShm[WALHDR_NWORD+1]);\n" +
+                  "  x |= a[0] ^ walHdrLoad(&aShm[WALHDR_NWORD+0]);",
+        )],
+    ),
+]
+
+[
+    proof(
+        name = name,
+        plants = plants,
+        sometimes = [sometimes],
+        source = "wal_header_proof_test.cc",
+        test = "WalHeaderProofTest." + test,
+        deps = [
+            ":release_acquire",
+            ":wal_header_stand_ins",
+            "@absl//absl/base:nullability",
+            "@sqlite//:sqlite3",
+        ],
+    )
+    for name, test, sometimes, plants in WAL_HEADER_PROOFS
+]
+
+cc_test(
+    name = "wal_header_proof_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["wal_header_proof_test.cc"],
+    deps = [
+        ":release_acquire",
+        ":wal_header_stand_ins",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@absl//absl/base:nullability",
+        "@googletest//:gtest_main",
+        "@sqlite//:sqlite3",
+    ] + [":" + name + "_named" for name, _, _, _ in WAL_HEADER_PROOFS],
+)
+
+cc_library(
+    name = "release_acquire",
+    hdrs = ["proof_only/release_acquire.h"],
+)
+
+# The canary of each: what has to be lost for its verdict to come out wrong.
+LITMUS_MISTAKES = {
+    "barrier": (
+        "release_acquire_test.cc",
+        "      view = Seen(view, run.fence, chosen);\n",
+        "",
+    ),
+    "coherence": (
+        "proof_only/release_acquire.h",
+        "return made && newest_seen_or_later;",
+        "return made || newest_seen_or_later;",
+    ),
+    "synchronizes": (
+        "release_acquire_test.cc",
+        "  run.view[thread] = Seen(run.view[thread], sight.seen_by_store, chosen);\n",
+        "",
+    ),
+    "transitive": (
+        "release_acquire_test.cc",
+        "Seen(run.at_store[thread][index], view, chosen);",
+        "Seen({}, {}, chosen);",
+    ),
+}
+
+# What is allowed, which has to happen, and what is not, with its canary.
+LITMUS_TESTS = [
+    ("coherence", "Coherence", "both", "coherence", "backwards"),
+    (
+        "independent_reads",
+        "IndependentReadsOfIndependentWrites",
+        "two_orders",
+        "barrier",
+        "two_orders_fenced",
+    ),
+    ("load_buffering", "LoadBuffering", "one_new", "coherence", "both_new"),
+    ("message_passing", "MessagePassing", "flag", "synchronizes", "old_data"),
+    (
+        "store_buffering",
+        "StoreBuffering",
+        "both_old",
+        "barrier",
+        "both_old_fenced",
+    ),
+    (
+        "write_to_read_causality",
+        "WriteToReadCausality",
+        "chain",
+        "transitive",
+        "old_data",
+    ),
+]
+
+[
+    proof(
+        name = name,
+        plants = [planted(
+            name = mistake,
+            src = LITMUS_MISTAKES[mistake][0],
+            check = "!" + forbidden,
+            new = LITMUS_MISTAKES[mistake][2],
+            old = LITMUS_MISTAKES[mistake][1],
+        )],
+        sometimes = [sometimes],
+        source = "release_acquire_test.cc",
+        test = "ReleaseAcquireTest." + test,
+        deps = [":release_acquire"],
+    )
+    for name, test, sometimes, mistake, forbidden in LITMUS_TESTS
+]
+
+cc_test(
+    name = "release_acquire_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["release_acquire_test.cc"],
+    deps = [
+        ":release_acquire",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@googletest//:gtest_main",
+    ] + [":" + name + "_named" for name, _, _, _, _ in LITMUS_TESTS],
+)
+
+proof(
+    name = "seeing_more",
+    plants = [planted(
+        name = "forgets",
+        src = "proof_only/release_acquire.h",
+        check = "!is_back",
+        new = "seen = what;",
+        old = "if (seen < what) seen = what;",
+    )],
+    sometimes = ["is_hidden"],
+    source = "seeing_more_test.cc",
+    test = "SeeingMoreTest.AllowsNoMore",
+    deps = [":release_acquire"],
+)
+
+cc_test(
+    name = "seeing_more_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["seeing_more_test.cc"],
+    deps = [
+        ":release_acquire",
+        ":seeing_more_named",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@googletest//:gtest_main",
+    ],
+)
+
 test_suite(
     name = "every_test",
     tags = ["manual"],
