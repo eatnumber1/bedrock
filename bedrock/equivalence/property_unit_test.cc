@@ -2467,6 +2467,51 @@ INSTANTIATE_TEST_SUITE_P(
                          "a way that is said to be none",
                          "%b = add i64 %a, 1"}));
 
+// The result of an assembly of which clang says that it is 0 or 1.
+struct Flag {
+  std::string_view name;
+  std::string_view type;
+  std::string_view constraints;
+  std::string_view result;
+  std::string_view failure = {};
+};
+
+class FlagTest : public testing::TestWithParam<Flag> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FlagTest, AFlagThatAnAssemblyGivesIsZeroOrOne) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("declare void @llvm.assume(i1)\n"
+                             "define i1 @f() {\nentry:\n  %a = call ",
+                             GetParam().type, " asm \"decl %eax\", \"",
+                             GetParam().constraints,
+                             "\"()\n  %b = ", GetParam().result,
+                             "\n  %c = icmp ult i8 %b, 2\n"
+                             "  call void @llvm.assume(i1 %c)\n"
+                             "  ret i1 true\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty()) << GetParam().name;
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, FlagTest,
+    testing::Values(Flag{"Alone", "i8", "={@cce},~{memory}", "add i8 %a, 0"},
+                    Flag{"SecondOfTwo", "{ i8, i8 }", "=&r,={@ccz}",
+                         "extractvalue { i8, i8 } %a, 1"},
+                    Flag{"FirstOfTwo", "{ i8, i8 }", "={@ccz},=r",
+                         "extractvalue { i8, i8 } %a, 0"},
+                    Flag{"TheOtherOfTwo", "{ i8, i8 }", "=r,={@ccz}",
+                         "extractvalue { i8, i8 } %a, 0", "an assumption"},
+                    // What is written to memory is no result.
+                    Flag{"AfterMemory", "{ i8, i8 }", "=*m,=r,={@ccz}",
+                         "extractvalue { i8, i8 } %a, 1"},
+                    Flag{"ARegister", "i8", "={ax},~{cc}", "add i8 %a, 0",
+                         "an assumption"}));
+
 struct Wrong {
   std::string_view spec;
   std::string_view why;
