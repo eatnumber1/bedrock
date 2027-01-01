@@ -40,6 +40,7 @@ constexpr std::string_view kProgram = R"ll(
 declare ptr @make()
 declare i64 @number()
 declare void @begin(ptr)
+declare void @begin_both(ptr, ptr)
 declare void @put(ptr)
 declare void @put_number(i64)
 declare void @put_both(ptr, ptr)
@@ -98,6 +99,31 @@ entry:
   %has = call zeroext i1 @bedrock_has_right(ptr @elsewhere, ptr %given)
   ret i1 %has
 }
+define zeroext i1 @asks_p(ptr %p) {
+entry:
+  %has = call zeroext i1 @bedrock_has_right(ptr @.str, ptr %p)
+  ret i1 true
+}
+define zeroext i1 @asks_end_of_p(ptr %p) {
+entry:
+  %has = call zeroext i1 @bedrock_has_right(ptr @.str.1, ptr %p)
+  ret i1 true
+}
+define zeroext i1 @has_p_as_b(ptr %p, i1 %b) {
+entry:
+  %has = call zeroext i1 @bedrock_has_right(ptr @.str, ptr %p)
+  %is_so = icmp eq i1 %has, %b
+  ret i1 %is_so
+}
+define zeroext i1 @has_p_if_b(ptr %p, i1 %b) {
+entry:
+  br i1 %b, label %ask, label %end
+ask:
+  %has = call zeroext i1 @bedrock_has_right(ptr @.str, ptr %p)
+  ret i1 %has
+end:
+  ret i1 true
+}
 define zeroext i1 @is_p(ptr %given, ptr %p) {
 entry:
   %is_p = icmp eq ptr %given, %p
@@ -113,9 +139,11 @@ struct Outside {
   std::string_view lines;
 };
 constexpr Outside kOutside[] = {
-    {.name = "make", .lines = "makes free make"},
+    {.name = "make", .lines = "makes free make\ntakes_none make end"},
     {.name = "number", .lines = "makes free number"},
     {.name = "begin", .lines = "makes end begin 0"},
+    {.name = "begin_both",
+     .lines = "makes end begin_both 0\nmakes end begin_both 1"},
     {.name = "put", .lines = "uses free put 0 or_null\ntakes_none put end"},
     {.name = "put_number", .lines = "uses free put_number 0"},
     {.name = "put_both", .lines = "uses free put_both 0 1"},
@@ -143,10 +171,12 @@ struct Code {
   // What the failure says, or nothing if it is proven.
   std::string_view why = {};
   std::string_view spec = {};  // more of it
+  std::string_view must = {};  // of both rights
 };
 
 absl::StatusOr<Report> ProveWith(Solver &solver, const Code &code) {
-  std::string spec = "true f\nright free\nright end\n";
+  std::string spec = absl::StrCat("true f\nright free ", code.must,
+                                  "\nright end ", code.must, "\n");
   for (const Outside &outside : kOutside) {
     if (!absl::StrContains(code.body, absl::StrCat("@", outside.name, "("))) {
       continue;
@@ -359,11 +389,146 @@ INSTANTIATE_TEST_SUITE_P(
              kMayTake, "takes_none look end\n"}),
     CaseName());
 
+// The block is put before the loop if not `%b`, and after it if so.
+constexpr std::string_view kPutBeforeOrAfterALoop =
+    "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+    "  br i1 %no, label %end, label %any\n"
+    "any:\n  br i1 %b, label %loop, label %before\n"
+    "before:\n  call void @put(ptr %p)\n  br label %loop\n"
+    "loop:\n  %c = icmp eq i64 %n, 1\n"
+    "  br i1 %c, label %loop, label %after\n"
+    "after:\n  br i1 %b, label %use, label %end\n"
+    "use:\n  call void @put(ptr %p)\n  br label %end\nend:\n";
+
+constexpr std::string_view kLost = "the right free of make at f/entry";
+
+// What a right that has to be used asks for more.
+class MustTest : public testing::TestWithParam<Code> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(MustTest, IsUsed) {
+  Code code = GetParam();
+  ASSERT_OK_AND_ASSIGN(Report may, ProveCode(code));
+  code.must = "must";
+  ASSERT_OK_AND_ASSIGN(Report must, ProveCode(code));
+  std::string failures = FailuresOf(must);
+  EXPECT_THAT(failures, Not(HasSubstr("no answer")));
+  // Without `must` nothing is wrong.
+  EXPECT_THAT(FailuresOf(may), Not(HasSubstr(":")));
+  if (code.why.empty()) {
+    EXPECT_THAT(failures, Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(failures, HasSubstr(code.why));
+  }
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, MustTest,
+    testing::Values(
+        Code{"MadeAndPut",
+             "  %p = call ptr @make()\n  call void @put(ptr %p)\n"},
+        Code{"MadeAndLost", "  %p = call ptr @make()\n", kLost},
+        Code{"NoneMade",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %use\n"
+             "use:\n  call void @put(ptr %p)\n  br label %end\nend:\n"},
+        Code{"LostOnOneWay",
+             "  %p = call ptr @make()\n  br i1 %b, label %use, label %end\n"
+             "use:\n  call void @put(ptr %p)\n  br label %end\nend:\n",
+             kLost},
+        Code{
+            "PutByAnotherName",
+            "  %p = call ptr @make()\n  %q = getelementptr i8, ptr %p, i64 %n\n"
+            "  %same = icmp eq i64 %n, 0\n"
+            "  br i1 %same, label %use, label %other\n"
+            "use:\n  call void @put(ptr %q)\n  br label %end\n"
+            "other:\n  call void @put(ptr %p)\n  br label %end\nend:\n"},
+        Code{"GivenAndUsed",
+             "  %v = alloca i64, align 8\n  call void @begin(ptr %v)\n  call "
+             "void @stop(ptr %v)\n"},
+        Code{"GivenTwice",
+             "  %v = alloca i64, align 8\n  call void @begin(ptr %v)\n  call "
+             "void @begin(ptr %v)\n"
+             "  call void @stop(ptr %v)\n",
+             "begin makes the right end of its parameter 0, which may have it"},
+        // One of the two would be lost.
+        Code{
+            "GivenTwiceInOneCall",
+            "  %v = alloca i64, align 8\n"
+            "  call void @begin_both(ptr %v, ptr %v)\n"
+            "  call void @stop(ptr %v)\n",
+            "begin_both makes the right end of its parameter 1, which may have "
+            "it"},
+        Code{"GivenToTwoInOneCall",
+             "  %v = alloca i64, align 8\n  %w = alloca i64, align 8\n"
+             "  call void @begin_both(ptr %v, ptr %w)\n"
+             "  call void @stop(ptr %v)\n  call void @stop(ptr %w)\n"},
+        Code{"GivenToNothingInOneCall",
+             "  call void @begin_both(ptr null, ptr null)\n"},
+        Code{"GivenToNull", "  call void @begin(ptr null)\n"},
+        Code{"PutAfterALoop", kPutAfterALoop, "", "holds f has_p loop\n"},
+        Code{"LostAfterALoop",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %loop\n"
+             "loop:\n  br i1 %b, label %loop, label %after\n"
+             "after:\n  %read = icmp eq ptr %p, null\n  br label %end\nend:\n",
+             "the right free of f/loop", "holds f has_p loop\n"},
+        // That a predicate asks for it says nothing.
+        Code{"AskedForAndLost",
+             "  %p = call ptr @make()\n  %no = icmp eq ptr %p, null\n"
+             "  br i1 %no, label %end, label %loop\n"
+             "loop:\n  br i1 %b, label %loop, label %after\n"
+             "after:\n  %read = icmp eq ptr %p, null\n  br label %end\nend:\n",
+             "the right free of f/loop", "holds f asks_p loop\n"},
+        Code{"AnotherRightAskedFor",
+             "  %p = call ptr @make()\n  br label %loop\n"
+             "loop:\n  br i1 %b, label %loop, label %after\n"
+             "after:\n  %read = icmp eq ptr %p, null\n",
+             kLost, "holds f asks_end_of_p loop\n"},
+        Code{"LostInALoop",
+             "  %p = call ptr @make()\n  br label %loop\n"
+             "loop:\n  br i1 %b, label %loop, label %end\nend:\n",
+             kLost},
+        Code{"MadeInEachTurn",
+             "  br label %loop\n"
+             "loop:\n  %p = call ptr @make()\n"
+             "  br i1 %b, label %loop, label %end\n"
+             "end:\n  call void @put(ptr %p)\n",
+             "the right free of make at f/loop"},
+        Code{"MadeAndPutInEachTurn",
+             "  br label %loop\n"
+             "loop:\n  %p = call ptr @make()\n  call void @put(ptr %p)\n"
+             "  br i1 %b, label %loop, label %end\nend:\n"},
+        Code{"PutBeforeOrAfterALoop", kPutBeforeOrAfterALoop, "",
+             "holds f has_p_as_b loop\n"},
+        // Where nothing asks for it, it is known to be gone.
+        Code{"PutBeforeOrAfterALoopThatAsksIfSo", kPutBeforeOrAfterALoop, "",
+             "holds f has_p_if_b loop\n"}),
+    CaseName());
+
 TEST(RightsSolverTest, NoProofGoesOnWithoutAnAnswer) {
   for (const Code &code : {
            Code{.name = "TwoPut",
                 .body = "  %p = call ptr @make()\n  %q = call ptr @make()\n"
                         "  call void @put(ptr %p)\n  call void @put(ptr %q)\n"},
+           Code{.name = "PutAfterALoop",
+                .body = kPutAfterALoop,
+                .spec = "holds f has_p loop\n",
+                .must = "must"},
+           Code{.name = "PutByAnotherName",
+                .body =
+                    "  %p = call ptr @make()\n"
+                    "  %q = getelementptr i8, ptr %p, i64 %n\n"
+                    "  %same = icmp eq i64 %n, 0\n"
+                    "  br i1 %same, label %use, label %end\n"
+                    "use:\n  call void @put(ptr %q)\n  br label %end\nend:\n",
+                .must = "must"},
+           Code{.name = "GivenToTwo",
+                .body = "  %v = alloca i64, align 8\n"
+                        "  call void @begin(ptr %v)\n"
+                        "  call void @begin(ptr %x)\n",
+                .must = "must"},
        }) {
     absl::Status status = absl::InternalError("not run");
     for (int left = 0; !status.ok(); ++left) {
@@ -451,9 +616,9 @@ INSTANTIATE_TEST_SUITE_P(
 INSTANTIATE_TEST_SUITE_P(
     All, WrongRightsTest,
     testing::Values(
-        Wrong{"right other must", "`must` is not built yet"},
         Wrong{"right free", "two lines `right free`"},
         Wrong{"right other may", "an unknown line"},
+        Wrong{"right other must 1", "an unknown line"},
         Wrong{"uses other look 0", "no line `right other`"},
         Wrong{"takes_none look other", "no line `right other`"},
         Wrong{"takes_none look", "an unknown line"},
