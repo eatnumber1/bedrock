@@ -90,9 +90,10 @@ def planted(name, check, src, old, new, library = None):
     "a" for EXPECT_TRUE(a) and "!a" for EXPECT_FALSE(a). An `old` that is not in
     the file or no longer matches fails the planted source build.
 
-    `library` is the cc_library of a .cc. A header has none: the test must
-    include it, by the path that is `src` in its package, and before any other
-    header that includes it. Nor has the test itself, for code that is in it.
+    `library` is the cc_library of a .cc. What the test includes has none, such
+    as a header: the test must include it by the path that is `src` in its
+    package, and before any other header that includes it, or the planted source
+    does not build. Nor has the test itself, for code that is in it.
     """
     if library and not src.endswith(".cc"):
         fail("%s: only a .cc has a library" % name)
@@ -255,8 +256,6 @@ def planted_copy(name, plant, source):
     )
     if plant.src == source:
         return struct(source = ":" + name + "_plant", deps = [], last = [])
-    if not plant.library and not plant.src.endswith(".h"):
-        fail("%s: a .cc that is not the test needs its library" % plant.name)
     if plant.library:
         _own_defines(name = name + "_defines", library = plant.library)
     cc_library(
