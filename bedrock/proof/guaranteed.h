@@ -3,6 +3,7 @@
 #ifndef BEDROCK_PROOF_GUARANTEED_H_
 #define BEDROCK_PROOF_GUARANTEED_H_
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <concepts>
@@ -11,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -220,6 +222,26 @@ inline void WriteAny(std::span<char> bytes) {
 inline void Fill(std::span<char> bytes, size_t filled) {
   WriteAny(bytes.first(filled));
   if (Either("the rest is changed")) WriteAny(bytes.subspan(filled));
+}
+// The same of several, one after another.
+template <std::ranges::range Parts>
+  requires(!std::convertible_to<Parts, std::span<const char>>)
+bool AreSet(Parts parts) {
+  return std::ranges::all_of(
+      parts, [](std::span<const char> part) { return AreSet(part); });
+}
+void Fill(std::ranges::range auto parts, size_t filled) {
+  for (std::span<char> part : parts) {
+    // Two ways, as clang writes a subtraction that stops at 0 in a form that
+    // crux does not know (llvm.usub.sat).
+    if (filled > part.size()) {
+      WriteAny(part);
+      filled -= part.size();
+    } else {
+      Fill(part, filled);
+      filled = 0;
+    }
+  }
 }
 
 // Whether `place` is one of `changes`.

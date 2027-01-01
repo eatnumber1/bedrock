@@ -4,6 +4,7 @@
 #ifndef BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 #define BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 
+#include <bits/types/struct_iovec.h>
 #include <linux/stat.h>
 #include <sys/eventfd.h>
 #include <sys/resource.h>
@@ -11,6 +12,7 @@
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <sys/utsname.h>
 
 #include <algorithm>
@@ -19,6 +21,7 @@
 #include <cstdint>
 #include <ctime>
 #include <limits>
+#include <ranges>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -163,6 +166,67 @@ struct FillsRoom<Answer(Arguments...), kCall, kSaysSize>
   static size_t Filled(Arguments... arguments, Answer answer) {
     size_t count = RoomOf(arguments...).size();
     return answer == -1 ? 0 : std::min(static_cast<size_t>(answer), count);
+  }
+};
+
+// The rooms of a call with several. The kernel looks at none of them if there
+// are fewer than 0 or more than UIO_MAXIOV (lib/iov_iter.c:iovec_from_user,
+// Linux v6.18).
+inline std::span<const struct iovec> PartsOf(
+    int /*fd*/, const struct iovec *absl_nullable parts, int count,
+    auto... /*after*/) {
+  if (count < 0 || count > UIO_MAXIOV) return {};
+  return SpanOf(parts, static_cast<size_t>(count));
+}
+inline std::span<char> RoomOfPart(const struct iovec &part) {
+  return SpanOf(static_cast<char *>(part.iov_base), part.iov_len);
+}
+
+// Whether `rooms` have `size` bytes together, which may be more than a size_t.
+bool HaveRoomFor(size_t size, std::ranges::range auto rooms) {
+  for (std::span<char> room : rooms) {
+    if (size <= room.size()) return true;
+    size -= room.size();
+  }
+  return false;
+}
+
+// It answers a number of the bytes of all its rooms together.
+template <typename Type, Libc kCall>
+struct TransfersParts;
+template <typename Answer, typename... Arguments, Libc kCall>
+struct TransfersParts<Answer(Arguments...), kCall>
+    : OfCall<Answer(Arguments...), kCall, std::numeric_limits<Answer>::max()> {
+  static auto Rooms(Arguments... arguments) {
+    return PartsOf(arguments...) | std::views::transform(RoomOfPart);
+  }
+  static bool Allows(Arguments... arguments, Answer answer) {
+    return AnswersUpTo<Answer(Arguments...),
+                       std::numeric_limits<Answer>::max()>::Allows(arguments...,
+                                                                   answer) &&
+           (answer <= 0 ||
+            HaveRoomFor(static_cast<size_t>(answer), Rooms(arguments...)));
+  }
+};
+template <typename Type, Libc kCall>
+struct ReadsParts;
+template <typename Answer, typename... Arguments, Libc kCall>
+struct ReadsParts<Answer(Arguments...), kCall>
+    : TransfersParts<Answer(Arguments...), kCall> {
+  static auto Reads(Arguments... arguments) {
+    return ReadsParts::Rooms(arguments...);
+  }
+};
+template <typename Type, Libc kCall>
+struct FillsParts;
+template <typename Answer, typename... Arguments, Libc kCall>
+struct FillsParts<Answer(Arguments...), kCall>
+    : TransfersParts<Answer(Arguments...), kCall> {
+  static auto Fills(Arguments... arguments) {
+    return FillsParts::Rooms(arguments...);
+  }
+  static size_t Filled(Arguments... /*arguments*/, Answer answer) {
+    return answer == -1 ? 0 : static_cast<size_t>(answer);
   }
 };
 
@@ -328,6 +392,20 @@ int LibcTruncate(CText path, off_t length) __asm__("truncate64");
 int LibcUmount2(CText path, int flags) __asm__("umount2");
 int LibcUnlink(CText path) __asm__("unlink");
 int LibcUnlinkat(int fd, CText path, int flags) __asm__("unlinkat");
+
+// Those that fill several rooms, or read them.
+ssize_t LibcPreadv(int fd, const struct iovec *absl_nullable parts, int count,
+                   off_t offset) __asm__("preadv64");
+ssize_t LibcPreadv2(int fd, const struct iovec *absl_nullable parts, int count,
+                    off_t offset, int flags) __asm__("preadv64v2");
+ssize_t LibcPwritev(int fd, const struct iovec *absl_nullable parts, int count,
+                    off_t offset) __asm__("pwritev64");
+ssize_t LibcPwritev2(int fd, const struct iovec *absl_nullable parts, int count,
+                     off_t offset, int flags) __asm__("pwritev64v2");
+ssize_t LibcReadv(int fd, const struct iovec *absl_nullable parts,
+                  int count) __asm__("readv");
+ssize_t LibcWritev(int fd, const struct iovec *absl_nullable parts,
+                   int count) __asm__("writev");
 
 // Those that fill one struct or number.
 int LibcClockGettime(int clock, struct timespec *absl_nonnull out) __asm__(
@@ -609,6 +687,24 @@ template <>
 struct Guarantee<&LibcStatx> : FillsOne<decltype(LibcStatx), Libc::kStatx> {};
 template <>
 struct Guarantee<&LibcUname> : FillsOne<decltype(LibcUname), Libc::kUname> {};
+
+template <>
+struct Guarantee<&LibcPreadv2>
+    : FillsParts<decltype(LibcPreadv2), Libc::kPreadv2> {};
+template <>
+struct Guarantee<&LibcPreadv>
+    : FillsParts<decltype(LibcPreadv), Libc::kPreadv> {};
+template <>
+struct Guarantee<&LibcPwritev2>
+    : ReadsParts<decltype(LibcPwritev2), Libc::kPwritev2> {};
+template <>
+struct Guarantee<&LibcPwritev>
+    : ReadsParts<decltype(LibcPwritev), Libc::kPwritev> {};
+template <>
+struct Guarantee<&LibcReadv> : FillsParts<decltype(LibcReadv), Libc::kReadv> {};
+template <>
+struct Guarantee<&LibcWritev>
+    : ReadsParts<decltype(LibcWritev), Libc::kWritev> {};
 
 // It answers the error itself, and errno says nothing of it.
 template <>

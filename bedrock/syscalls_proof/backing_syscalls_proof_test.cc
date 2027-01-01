@@ -14,7 +14,6 @@
 // Not covered: what syscalls_proof_test.cc does not cover; the text of
 // ProcFdPath; the templates of ioctl(2), and readlink, whose buffer of 4096
 // bytes comes back from a call that readlinkat's proof has.
-#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/mount.h>
 #include <sys/inotify.h>
@@ -84,23 +83,24 @@ PROOF(BackingSyscallsProofTest, Twins) {
   int flags = AnyInt("flags");
   auto unsigned_flags = static_cast<unsigned int>(flags);
   uint32_t mode = Any32("mode");
-  std::array<struct iovec, 2> iov = {};
+  AnyParts iov;
   ExpectNumber(BackingRead(fd.get(), bytes, count),
                CallOf(Libc::kRead, fd.number, bytes, count));
   ExpectNumber(BackingWrite(fd.get(), bytes, count),
                CallOf(Libc::kWrite, fd.number, bytes, count));
-  ExpectNumber(BackingReadv(fd.get(), iov.data(), flags),
-               CallOf(Libc::kReadv, fd.number, iov.data(), flags));
-  ExpectNumber(BackingWritev(fd.get(), iov.data(), flags),
-               CallOf(Libc::kWritev, fd.number, iov.data(), flags));
+  ExpectNumber(BackingReadv(fd.get(), iov.data(), iov.count),
+               CallOf(Libc::kReadv, fd.number, iov.data(), iov.count));
+  ExpectNumber(BackingWritev(fd.get(), iov.data(), iov.count),
+               CallOf(Libc::kWritev, fd.number, iov.data(), iov.count));
   ExpectNumber(BackingPread(fd.get(), bytes, count, offset),
                CallOf(Libc::kPread, fd.number, bytes, count, offset));
   ExpectNumber(BackingPwrite(fd.get(), bytes, count, offset),
                CallOf(Libc::kPwrite, fd.number, bytes, count, offset));
-  ExpectNumber(BackingPreadv(fd.get(), iov.data(), flags, offset),
-               CallOf(Libc::kPreadv, fd.number, iov.data(), flags, offset));
-  ExpectNumber(BackingPwritev(fd.get(), iov.data(), flags, offset),
-               CallOf(Libc::kPwritev, fd.number, iov.data(), flags, offset));
+  ExpectNumber(BackingPreadv(fd.get(), iov.data(), iov.count, offset),
+               CallOf(Libc::kPreadv, fd.number, iov.data(), iov.count, offset));
+  ExpectNumber(
+      BackingPwritev(fd.get(), iov.data(), iov.count, offset),
+      CallOf(Libc::kPwritev, fd.number, iov.data(), iov.count, offset));
   ExpectNumber(BackingGetdents64(fd.get(), bytes, count),
                CallOf(Libc::kGetdents64, fd.number, bytes, count));
   ExpectNumber(BackingLseek(fd.get(), offset, flags),
@@ -123,7 +123,7 @@ PROOF(BackingSyscallsProofTest, Twins) {
   ExpectFilled(BackingStatx(fd.get(), path.view(), flags, mode),
                CallOf(Libc::kStatx, fd.number, path.text(), flags, mode));
   ExpectNumber(
-      BackingPwritev2(fd.get(), iov, offset, flags),
+      BackingPwritev2(fd.get(), iov.both, offset, flags),
       CallOf(Libc::kPwritev2, fd.number, iov.data(), 2, offset, flags));
   ExpectNumber(BackingGetxattr(path.view(), name.view(), bytes, count),
                CallOf(Libc::kGetxattr, path.text(), name.text(), bytes, count));
@@ -245,23 +245,24 @@ PROOF(BackingSyscallsProofTest, Overloads) {
   int flags = AnyInt("flags");
   auto unsigned_flags = static_cast<unsigned int>(flags);
   uint32_t mode = Any32("mode");
-  std::array<struct iovec, 2> iov = {};
+  AnyParts iov;
   ExpectNumber(syscalls::read(fd.get(), bytes, count),
                CallOf(Libc::kRead, fd.number, bytes, count));
   ExpectNumber(syscalls::write(fd.get(), bytes, count),
                CallOf(Libc::kWrite, fd.number, bytes, count));
-  ExpectNumber(syscalls::readv(fd.get(), iov.data(), flags),
-               CallOf(Libc::kReadv, fd.number, iov.data(), flags));
-  ExpectNumber(syscalls::writev(fd.get(), iov.data(), flags),
-               CallOf(Libc::kWritev, fd.number, iov.data(), flags));
+  ExpectNumber(syscalls::readv(fd.get(), iov.data(), iov.count),
+               CallOf(Libc::kReadv, fd.number, iov.data(), iov.count));
+  ExpectNumber(syscalls::writev(fd.get(), iov.data(), iov.count),
+               CallOf(Libc::kWritev, fd.number, iov.data(), iov.count));
   ExpectNumber(syscalls::pread(fd.get(), bytes, count, offset),
                CallOf(Libc::kPread, fd.number, bytes, count, offset));
   ExpectNumber(syscalls::pwrite(fd.get(), bytes, count, offset),
                CallOf(Libc::kPwrite, fd.number, bytes, count, offset));
-  ExpectNumber(syscalls::preadv(fd.get(), iov.data(), flags, offset),
-               CallOf(Libc::kPreadv, fd.number, iov.data(), flags, offset));
-  ExpectNumber(syscalls::pwritev(fd.get(), iov.data(), flags, offset),
-               CallOf(Libc::kPwritev, fd.number, iov.data(), flags, offset));
+  ExpectNumber(syscalls::preadv(fd.get(), iov.data(), iov.count, offset),
+               CallOf(Libc::kPreadv, fd.number, iov.data(), iov.count, offset));
+  ExpectNumber(
+      syscalls::pwritev(fd.get(), iov.data(), iov.count, offset),
+      CallOf(Libc::kPwritev, fd.number, iov.data(), iov.count, offset));
   ExpectNumber(syscalls::fcntl<F_GETFD>(fd.get()),
                CallOf(Libc::kFcntl, fd.number, F_GETFD, 0));
   ExpectNumber(syscalls::fcntl<F_GETFL>(fd.get()),

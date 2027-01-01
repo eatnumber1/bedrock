@@ -60,9 +60,14 @@ template struct StandInFor<&LibcPidfdOpen>;
 template struct StandInFor<&LibcPosixFadvise>;
 template struct StandInFor<&LibcPrctl>;
 template struct StandInFor<&LibcPread>;
+template struct StandInFor<&LibcPreadv2>;
+template struct StandInFor<&LibcPreadv>;
 template struct StandInFor<&LibcPwrite>;
+template struct StandInFor<&LibcPwritev2>;
+template struct StandInFor<&LibcPwritev>;
 template struct StandInFor<&LibcRead>;
 template struct StandInFor<&LibcReadlinkat>;
+template struct StandInFor<&LibcReadv>;
 template struct StandInFor<&LibcRemovexattr>;
 template struct StandInFor<&LibcRename>;
 template struct StandInFor<&LibcRenameat2>;
@@ -89,5 +94,6 @@ template struct StandInFor<&LibcUnlink>;
 template struct StandInFor<&LibcUnlinkat>;
 template struct StandInFor<&LibcUnshare>;
 template struct StandInFor<&LibcWrite>;
+template struct StandInFor<&LibcWritev>;
 
 }  // namespace bedrock
