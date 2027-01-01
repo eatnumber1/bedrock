@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The programs that check rule files and make a project's AGENTS.md of them.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//bedrock/proof:crux.bzl", "TARGETS", "Z3")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
@@ -285,6 +286,64 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "rule_solver",
+    srcs = ["rule_solver.cc"],
+    hdrs = ["rule_solver.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# Stands in for z3 in the tests of what is refused.
+cc_binary(
+    name = "fake_z3",
+    testonly = True,
+    srcs = ["fake_z3_main.cc"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "rule_solver_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_solver_test.cc"],
+    data = [
+        Z3,
+        ":fake_z3",
+        "@z3_prebuilt//:all",
+    ],
+    local_defines = [
+        'FAKE_Z3_PATH=\\"$(rootpath :fake_z3)\\"',
+        'Z3_PATH=\\"$(rootpath %s)\\"' % Z3,
+    ],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":rule_solver",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
