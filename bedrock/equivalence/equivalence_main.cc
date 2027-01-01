@@ -6,8 +6,9 @@
 //   equivalence_main Z3 PROGRAM.ll SPEC OUT
 // With `--cut`, PROGRAM.ll and SPEC are a cut (cut.h), and with
 // `--over_promises` next, promises_main wrote SPEC. `--only=NAME` is of the
-// function NAME (its old name) alone, until something of it is not proven, and
-// `--until=FAILURE` after it until a case fails by FAILURE, a part of its text.
+// function NAME (its old name) alone, until something of it is not proven. With
+// `--until=FAILURE` after that, each is looked at until there is a case in
+// which it fails by FAILURE, a part of its text.
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -71,8 +72,7 @@ std::optional<std::string> Take(std::string_view option,
 void TakeUntil(std::span<const std::string> &arguments,
                bedrock::CompareOptions &options) {
   options.only = Take("--only=", arguments);
-  if (!options.only.has_value()) return;
-  options.all_failures = false;
+  options.all_failures = !options.only.has_value();
   options.until = Take("--until=", arguments).value_or("");
 }
 
