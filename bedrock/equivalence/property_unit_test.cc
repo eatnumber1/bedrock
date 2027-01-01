@@ -2721,6 +2721,51 @@ INSTANTIATE_TEST_SUITE_P(
                     "%more = call i1 @outside()\n  store i64 9, ptr %p",
                     "the results differ"}));
 
+// What a loop leaves as it is, in a variable: what is made of the parameters.
+struct Made {
+  std::string_view name;
+  std::string_view made;  // of %a and %p, before the loop
+  std::string_view failure = {};
+  std::string_view turn = {};
+};
+
+class MadeTest : public testing::TestWithParam<Made> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(MadeTest, WhatALoopLeavesIsAsBefore) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("declare i1 @outside()\n"
+                             "define i1 @f(i8 %a, ptr %p) {\nentry:\n"
+                             "  %v = alloca i8\n  ",
+                             GetParam().made,
+                             "\n  store i8 %made, ptr %v\n"
+                             "  br label %loop\nloop:\n",
+                             GetParam().turn,
+                             "  %more = call i1 @outside()\n"
+                             "  br i1 %more, label %loop, label %end\nend:\n"
+                             "  %b = load i8, ptr %v\n"
+                             "  %r = icmp ule i8 %b, 1\n  ret i1 %r\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty())
+      << GetParam().name << ": " << FailuresOf(report);
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, MadeTest,
+    testing::Values(
+        Made{"OfAParameter", "%made = and i8 %a, 1"},
+        Made{"OfWhatWasInTheMemory",
+             "%m = load i8, ptr %p\n  %made = and i8 %m, 1",
+             "the results differ"},
+        Made{"OfAnyNumber", "%made = or i8 %a, 1", "the results differ"},
+        Made{"Written", "%made = and i8 %a, 1", "the results differ",
+             "  %n = load i8, ptr %v\n  %next = add i8 %n, 1\n"
+             "  store i8 %next, ptr %v\n"}));
+
 // What is known of the address that a function returns to.
 struct Returns {
   std::string_view name;

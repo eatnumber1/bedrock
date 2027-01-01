@@ -741,22 +741,28 @@ std::optional<Runner::Local> Runner::FindLocal(TermRef address) const {
   return std::nullopt;
 }
 
-// NOLINTBEGIN(misc-no-recursion): it goes as deep as the sum is made.
 bool Runner::IsClosed(TermRef term) const {
-  if (IsConstant(term)) return true;
-  if (term->op == Op::kSymbol) {
-    return term->name.starts_with('&') || term->name.starts_with('@') ||
-           terms_.IsGiven(term);
+  absl::flat_hash_set<TermRef> seen;
+  std::vector<TermRef> open = {term};
+  while (!open.empty()) {
+    TermRef at = open.back();
+    open.pop_back();
+    if (!seen.insert(at).second || IsConstant(at) || at->op == Op::kTable ||
+        at->name.starts_with('&') || at->name.starts_with('@') ||
+        terms_.IsGiven(at)) {
+      continue;
+    }
+    // A volatile load is a kApply, and another number each time. Of what was
+    // in the memory only a constant is known without a question.
+    bool is_any = at->op == Op::kSymbol || at->op == Op::kAnyMemory ||
+                  at->op == Op::kApply ||
+                  (at->op == Op::kLoad && at->arguments[0]->op != Op::kTable);
+    bool is_sum = at->op == Op::kLinear || at->op == Op::kLoad;
+    if (is_any || (!is_sum && !HasProperties())) return false;
+    open.insert(open.end(), at->arguments.begin(), at->arguments.end());
   }
-  // What a constant has at a place that is known.
-  if (term->op == Op::kLoad) {
-    return term->arguments[0]->op == Op::kTable && IsClosed(term->arguments[1]);
-  }
-  return term->op == Op::kLinear &&
-         absl::c_all_of(term->arguments,
-                        [this](TermRef part) { return IsClosed(part); });
+  return true;
 }
-// NOLINTEND(misc-no-recursion)
 
 // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as the value is made.
 TermRef Runner::Evaluate(const Machine &machine, const Value &value) {
