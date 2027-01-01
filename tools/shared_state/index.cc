@@ -85,7 +85,9 @@ class Indexer {
   bool AddNamed(std::string_view kind, Words operands) {
     if (operands.size() < std::size(kOfDeclaration)) return false;
     Declaration read;
-    for (std::string Declaration::*absl_nonnull word : kOfDeclaration) {
+    // Not a copy of each: UBSan's check of nullability takes the pointer to the
+    // first member, whose value is 0, for none.
+    for (const auto &word : kOfDeclaration) {
       read.*word = operands.front();
       operands.remove_prefix(1);
     }
