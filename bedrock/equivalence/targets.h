@@ -30,17 +30,25 @@ struct CallTargets {
   bool is_outside = false;
 };
 
-// By the call, for each in `module` through a pointer. It rests on this:
-// - A member is used by its name, or with its whole struct (README.md).
-// - A call runs the function that its address was computed from, and one that
-//   takes the arguments it is given.
-// - Who is outside of the program reads and stores addresses of functions only
-//   in memory of its own, or in what a call gives it by name.
+struct ProgramTargets {
+  // For each call through a pointer.
+  absl::flat_hash_map<const Instruction *absl_nonnull, CallTargets> calls = {};
+  // What `calls` takes for granted: what rests on it has these left to prove.
+  // - "address F", "copy F": where F stores what may be the address of a
+  //   function, or copies to, nothing names a member or a variable, and it is
+  //   none.
+  // - "outside F", "assembly F", "pointer F": F itself, which is not in the
+  //   program, assembly in F, or what F calls through a pointer, stores none in
+  //   memory that it is given, but where the call names that.
+  // - "arguments F": F calls through a pointer only what takes such arguments.
+  absl::btree_set<std::string> assumed = {};
+};
+
 // The program `is_whole` if nobody else has code for it, as a kernel has for a
 // module. All of the text has to be read, as one function that is not may store
-// anything.
-absl::flat_hash_map<const Instruction *absl_nonnull, CallTargets> TargetsIn(
-    const Module &module, bool is_whole);
+// anything. That a call runs the function that its address was computed from is
+// taken for granted, too.
+ProgramTargets TargetsIn(const Module &module, bool is_whole);
 
 }  // namespace bedrock
 
