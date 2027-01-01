@@ -302,9 +302,12 @@ that does the same in C, `bedrock_stand_in_NAME`. Link it to the program:
 in the program, if it is given operands of the same types. A `property_test`
 does so for each text that has a line `assembly NAME`.
 
-That the two do the same is left to prove, so each `NAME` that is used is in the
-list of what is taken for granted. It is also taken for granted that an
-operation with `lock` is atomic.
+`x86_64_stand_ins_test.cc` proves that the two do the same: crux-llvm runs the
+machine code of the text with the [model of a CPU](/bedrock/machine_code), for
+every value of the registers and the memory. Of `test_bit` that is done. No
+program reads yet which are proven, so each `NAME` that is used is in the list
+of what is taken for granted. Taken for granted in any case is that an operation
+with `lock` is atomic, as the model has one thread.
 
 Two versions of a program are always compared with their assembly, and a
 comparison refuses a program in which stand-ins are used: where `inline` follows

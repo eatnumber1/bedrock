@@ -288,6 +288,113 @@ program_text(
     dep = ":x86_64_stand_ins",
 )
 
+# As native code, however the rest is built.
+cc_library(
+    name = "x86_64_stand_ins_code",
+    srcs = [
+        "stand_ins/x86_64.c",
+        "stand_ins/x86_64_constant.c",
+    ],
+    hdrs = ["stand_ins/x86_64_code.h"],
+    copts = [
+        "-O2",
+        "-fomit-frame-pointer",
+        "-fno-profile-instr-generate",
+        "-fno-coverage-mapping",
+        "-fno-sanitize=all",
+    ],
+)
+
+cc_test(
+    name = "x86_64_code_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["x86_64_code_test.cc"],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":x86_64_stand_ins_code",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+proof(
+    name = "test_bit",
+    plants = [
+        planted(
+            name = "same_word",
+            src = "//bedrock/machine_code:x86_64.cc",
+            check = "outcome == Outcome::kLeft",
+            library = "//bedrock/machine_code:x86_64",
+            new = "static_cast<void>(words);",
+            old = "operand_.place += " +
+                  "static_cast<uint64_t>(words) * kWordBytes;",
+        ),
+        planted(
+            name = "register_lost",
+            src = "x86_64_stand_ins_test.cc",
+            check = "Same(cpu.registers, called.registers)",
+            new = "EXPECT_TRUE(outcome == Outcome::kLeft); " +
+                  "cpu.At(Register::kRcx) = 0;",
+            old = "EXPECT_TRUE(outcome == Outcome::kLeft);",
+        ),
+        planted(
+            name = "memory_changed",
+            src = "x86_64_stand_ins_test.cc",
+            check = "Same(ran.after.buffer, ran.before.buffer)",
+            new = "EXPECT_TRUE(outcome == Outcome::kLeft); " +
+                  "memory.buffer.front() = 0;",
+            old = "EXPECT_TRUE(outcome == Outcome::kLeft);",
+        ),
+        planted(
+            name = "other_bit_of_c",
+            src = "x86_64_stand_ins_test.cc",
+            check = "is_set == of_array",
+            new = "static_cast<int64_t>(bit ^ 1));",
+            old = "static_cast<int64_t>(bit));",
+        ),
+    ],
+    sometimes = [
+        "is_set == 1",
+        "static_cast<int64_t>(bit) < 0",
+    ],
+    source = "x86_64_stand_ins_test.cc",
+    test = "X8664StandInsTest.TestsABitInARegister",
+    deps = [
+        ":x86_64_stand_ins_code",
+        "//bedrock/machine_code:glibc_code",
+        "//bedrock/machine_code:jump_scene",
+        "//bedrock/machine_code:proof_scene",
+        "//bedrock/machine_code:x86_64",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+proof(
+    name = "test_constant_bit",
+    plants = [
+        planted(
+            name = "other_bit",
+            src = "//bedrock/machine_code:x86_64.cc",
+            check = "is_set == expected",
+            library = "//bedrock/machine_code:x86_64",
+            new = "CarryIs(reader_.Byte() ^ 1);",
+            old = "CarryIs(reader_.Byte());",
+        ),
+    ],
+    sometimes = ["is_set == 1"],
+    source = "x86_64_stand_ins_test.cc",
+    test = "X8664StandInsTest.TestsAConstantBit",
+    deps = [
+        ":x86_64_stand_ins_code",
+        "//bedrock/machine_code:glibc_code",
+        "//bedrock/machine_code:jump_scene",
+        "//bedrock/machine_code:proof_scene",
+        "//bedrock/machine_code:x86_64",
+        "@absl//absl/base:nullability",
+    ],
+)
+
 cc_test(
     name = "stand_ins_test",
     size = "small",

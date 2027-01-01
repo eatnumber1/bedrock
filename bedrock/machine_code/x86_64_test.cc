@@ -173,6 +173,10 @@ INSTANTIATE_TEST_SUITE_P(
         {"bt_of_a_register",
          {0x48, 0x0f, 0xa3, 0xc8, 0x0f, 0x92, 0xc0, 0x48, 0x0f, 0xa3, 0xf0}},
         {"bt_of_memory", {0x48, 0x0f, 0xa3, 0x0f, 0x0f, 0x92, 0xc0}},
+        // bt $69, %rax; setb %al; bt $3, (%rdi)
+        {"bt_of_a_number",
+         {0x48, 0x0f, 0xba, 0xe0, 0x45, 0x0f, 0x92, 0xc0, 0x48, 0x0f, 0xba,
+          0x27, 0x03}},
         // mov $200, %esi; bt %rsi, (%rdi); setae %al
         {"bt_behind_the_operand",
          {0xbe, 0xc8, 0x00, 0x00, 0x00, 0x48, 0x0f, 0xa3, 0x37, 0x0f, 0x93,
@@ -285,6 +289,13 @@ INSTANTIATE_TEST_SUITE_P(
         {"push_of_memory", {0xff, 0x37}, Outcome::kUnknownInstruction},
         {"jp", {0x48, 0x39, 0xd1, 0x7a, 0x01}, Outcome::kUnknownInstruction},
         {"flags_that_nothing_set", {0x74, 0x01}, Outcome::kUnknownFlags},
+        // It also flips the bit.
+        {"btc_of_a_number",
+         {0x48, 0x0f, 0xba, 0x3f, 0x03},
+         Outcome::kUnknownInstruction},
+        {"bt_of_a_number_in_a_half",
+         {0x0f, 0xba, 0x27, 0x03},
+         Outcome::kUnknownInstruction},
         {"a_carry_that_nothing_set", {0x72, 0x01}, Outcome::kUnknownFlags},
         // bt %rcx, %rax; sete %al: only the carry is known.
         {"another_flag_after_bt",

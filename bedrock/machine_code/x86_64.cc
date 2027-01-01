@@ -96,15 +96,17 @@ constexpr uint8_t kNumberToRax = 0b101;  // the other is a number
 
 // The second byte after kTwoBytes. Of the last three, the first of 16, whose
 // low four bits are a condition.
-constexpr uint8_t kSyscall = 0x05;     // SYSCALL
-constexpr uint8_t kLongNop = 0x1f;     // NOP with a ModRM
-constexpr uint8_t kControl = 0xae;     // LDMXCSR and STMXCSR
-constexpr uint8_t kEndbr = 0x1e;       // ENDBR64
-constexpr uint8_t kEndbr64 = 0xfa;     // the third byte
-constexpr uint8_t kBitTest = 0xa3;     // BT of a bit in a register
-constexpr uint8_t kMoveIf = 0x40;      // CMOVcc
-constexpr uint8_t kLongJumpIf = 0x80;  // Jcc
-constexpr uint8_t kSetIf = 0x90;       // SETcc
+constexpr uint8_t kSyscall = 0x05;      // SYSCALL
+constexpr uint8_t kLongNop = 0x1f;      // NOP with a ModRM
+constexpr uint8_t kControl = 0xae;      // LDMXCSR and STMXCSR
+constexpr uint8_t kEndbr = 0x1e;        // ENDBR64
+constexpr uint8_t kEndbr64 = 0xfa;      // the third byte
+constexpr uint8_t kBitTest = 0xa3;      // BT of a bit in a register
+constexpr uint8_t kBitOfNumber = 0xba;  // BT of a number, if so says ModRM:
+constexpr uint8_t kOnlyTests = 4;       // its middle field
+constexpr uint8_t kMoveIf = 0x40;       // CMOVcc
+constexpr uint8_t kLongJumpIf = 0x80;   // Jcc
+constexpr uint8_t kSetIf = 0x90;        // SETcc
 
 // The bits 3 to 5 of an opcode, or the middle field of ModRM.
 enum class Operation : uint8_t {
@@ -832,6 +834,15 @@ class Instruction {
       int64_t words = static_cast<int64_t>(bit) >> kWordBitsLog2;
       operand_.place += static_cast<uint64_t>(words) * kWordBytes;
     }
+    CarryIs(bit);
+  }
+  // Of a number only the low bits count, so it is a bit of the operand.
+  void BitTestOfNumber() {
+    ReadModRm(/*immediate=*/1);
+    if (prefixes_.width() != Width::kWord || field_ != kOnlyTests) Unknown();
+    CarryIs(reader_.Byte());
+  }
+  void CarryIs(uint64_t bit) {
     uint64_t word = Get(Width::kWord);
     cpu_.flags = {.carry_known = true,
                   .carry = (word >> (bit % kWordBits) & 1) != 0};
@@ -871,6 +882,8 @@ class Instruction {
       Control();
     } else if (opcode == kBitTest) {
       BitTest();
+    } else if (opcode == kBitOfNumber) {
+      BitTestOfNumber();
     } else {
       Unknown();
     }
