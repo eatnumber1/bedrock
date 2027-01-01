@@ -71,6 +71,11 @@ struct FakeSqlite {
   bool allow_pragma_fail = false;
   bool allow_log_sync_fail = false;
   bool allow_unchanged_commit = false;
+  // A COMMIT's own sync of the log, and a checkpoint's.
+  bool allow_commit_sync_fail = false;
+  bool allow_checkpoint_sync_fail = false;
+  // A commit may leave the log long enough for a checkpoint.
+  bool allow_long_log = false;
   bool force_rollback_fail = false;
   bool force_auto_rollback = false;
 
@@ -81,6 +86,9 @@ struct FakeSqlite {
   bool caller_sql_after_auto_rollback = false;
   bool checkpoint_in_failed_tx = false;
   bool checkpoint_after_auto_rollback = false;
+  // A sync of the log or of the database file has failed.
+  bool sync_failed = false;
+  bool checkpoint_after_failed_sync = false;
   bool saw_auto_rollback = false;
   int rollback_attempts = 0;
   int checkpoints_run = 0;

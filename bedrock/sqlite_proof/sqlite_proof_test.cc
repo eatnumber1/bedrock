@@ -218,6 +218,44 @@ PROOF(SqliteProofTest, AnOkSyncTransactionLeavesNoUnsyncedFrame) {
   SOMETIMES(!tx.ok());
 }
 
+// One of the calls that sync the log: a kSync transaction, a durable point, or
+// a commit, or a Checkpoint(), whose checkpoint syncs it. Each sync may fail.
+absl::Status SyncOnce(Connection &conn) {
+  switch (Any32UpTo("sync_way", kThreeChoices)) {
+    case 0:
+      return conn.Transaction([&] { return conn.Exec("W1"); },
+                              Durability::kSync);
+    case 1:
+      return conn.MakeDurable();
+    case 2:
+      return conn.Exec("W1");
+    default:
+      return conn.Checkpoint();
+  }
+}
+
+// After a failed sync of the log no checkpoint runs: its own sync would return
+// 0, and it would copy frames that the disk may lack into the database file.
+PROOF(SqliteProofTest, NoCheckpointFollowsAFailedSync) {
+  Harness h = OpenHarness();
+  g_sqlite.allow_log_sync_fail = true;
+  g_sqlite.allow_commit_sync_fail = true;
+  g_sqlite.allow_checkpoint_sync_fail = true;
+  g_sqlite.allow_long_log = true;
+  absl::Status first = SyncOnce(h.conn);
+  bool failed = g_sqlite.sync_failed;
+  EXPECT_EQ(h.conn.StorageFailure().ok(), !failed);
+
+  EXPECT_TRUE(h.conn.Exec("W2").ok());
+  absl::Status last = h.conn.Checkpoint();
+
+  EXPECT_FALSE(g_sqlite.checkpoint_after_failed_sync);
+  if (failed) EXPECT_FALSE(last.ok());
+  SOMETIMES(failed && first.ok());
+  SOMETIMES(failed && !first.ok());
+  SOMETIMES(last.ok() && g_sqlite.checkpoints_run == 3);
+}
+
 // Fault (a): ExecScript after a failed ROLLBACK.
 PROOF(SqliteProofTest, AfterFailedRollbackExecScript) {
   absl::Status s = RunAfterFailedRollback(kOpExecScript, false);
