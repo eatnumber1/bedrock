@@ -14,6 +14,7 @@ load("//tools:run_program.bzl", "run_program")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
 load(":crux.bzl", "crux_module", "crux_run")
+load(":crux_proven.bzl", "crux_proof")
 load(":rests_on.bzl", "rests_on")
 load(":verdict_test.bzl", "plant_source", "verdict_test")
 
@@ -298,7 +299,9 @@ def proof(
         asserts = True,
         strategy = "always-merge",
         errnos = False,
-        stand_ins = []):
+        stand_ins = [],
+        proves = None,
+        over = None):
     """The body of `test`, "Suite.Name" in the file `source`, for every value.
 
     Tests: `NAME_proof_test`; `NAME_sometimes_I_test`, green only if some value
@@ -330,7 +333,13 @@ def proof(
     `stand_ins` (`stand_in`) are stubs of functions of ours, each with the proof
     of what it answers, or the reason to trust it. `NAME_rests_on.txt` lists
     them, and the `stubs` and `last`, which nothing here proves.
+
+    `proves` is what the proof shows, for others that rest on it: `NAME_proves`
+    is then one of the `runs` of a crux_proven. `over` is what it takes for
+    granted itself, such as a model.
     """
+    if bool(proves) != bool(over):
+        fail("%s: `proves` and `over` need each other" % name)
     if not sometimes:
         fail("%s: no `sometimes`: nothing says that a check is reached" % name)
     if not plants:
@@ -359,7 +368,18 @@ def proof(
     )
 
     _run(name, source, [], deps, stubs, [], None, entry, options)
-    verdict_test(name + "_proof_test", name, ["merged" if strategy == "always-merge" else "valid"])
+    mode = "merged" if strategy == "always-merge" else "valid"
+    verdict_test(name + "_proof_test", name, [mode])
+    if proves:
+        crux_proof(
+            name = name + "_proves",
+            testonly = True,
+            mode = mode,
+            output = ":" + name + "_crux.txt",
+            over = over,
+            proves = proves,
+            target_compatible_with = HOST_ONLY_COMPATIBLE,
+        )
 
     replaced_names_test(name, replaced, ERRNOS_NOT_INLINED if errnos else [])
 
