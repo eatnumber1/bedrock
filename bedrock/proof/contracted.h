@@ -17,6 +17,7 @@
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "bedrock/contract.h"
+#include "bedrock/equivalence/object.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/proof/proved_test.h"
 #include "bedrock/status.h"
@@ -209,21 +210,25 @@ struct ContractedOfType<Answer(Arguments...), function> {
     return AnyOf<Answer>::IsSet(answer) && AnyOf<Answer>::CanMake(answer) &&
            std::apply(allows, before);
   }
-  // `place` is that of any byte there is.
+  // `place` is that of any byte that is set. Of one that is not, no proof of a
+  // caller says anything.
   static bool ChangesNoMore(Arguments... arguments,
                             const std::byte *absl_nonnull place) {
+    if (!bedrock_is_set(place, 1)) return true;
     if (!MayBeCalled(arguments...)) return true;
     if (IsIn(Changes(arguments...), place)) return true;
     std::byte was = *place;
     function(arguments...);
     return *place == was;
   }
+  // What it need not have written is as set as before.
   static bool SetsWhatItChanges(Arguments... arguments,
                                 const std::byte *absl_nonnull place) {
+    if (!bedrock_is_set(place, 1)) return true;
     if (!MayBeCalled(arguments...)) return true;
     if (!IsIn(Changes(arguments...), place)) return true;
     function(arguments...);
-    return IsSetNumber(*place);
+    return bedrock_is_set(place, 1);
   }
 
   // The body of a PROVED_TEST: `function` keeps its contract, whatever it is

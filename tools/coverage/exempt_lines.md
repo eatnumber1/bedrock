@@ -22,6 +22,12 @@ program links. Write a `|` in a cell as `\|`.
 | `tools/agents/guard_main.cc` | `ASSIGN_OR_RETURN(ProgramRun run, RunProgram(git, argv, Capture::kStdout));` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
 | `tools/agents/guard_main.cc` | `program.ok() ? CheckIsCurrent(*program) : program.status();` | a process can read its own /proc/self/exe |
 | `checks/source_checks_main.cc` | `ABSL_FLAG(std::string, library` | abseil reads a help text and a default that are constants when it compiles, so the functions that it makes to return them never run |
+| `bedrock/curl_quote.h` | `IsSet(` | only a proof asks it: `bedrock_has_object` and `bedrock_is_set` have no body, and `//bedrock/curl_proof` proves the function and its caller with them |
+| `bedrock/curl_quote.h` | `IsThere(std::span<const char> bytes)` | as the row above |
+| `bedrock/curl_quote.h` | `return !answer.has_value() \|\|` | as the row above |
+| `bedrock/curl_quote.h` | `UINTPTR_MAX - begin` | as the row above |
+| `bedrock/curl_quote.h` | `bedrock_has_object(bytes.data()` | as the row above |
+| `bedrock/curl_quote.h` | `bedrock_is_set(bytes.data()` | as the row above |
 | `bedrock/equivalence/check.cc` | `ASSIGN_OR_RETURN(Thread worker,` | pthread_create(3) fails only at the limit on threads |
 | `bedrock/equivalence/check.cc` | `reached.outside.contains(name);` | Reach has every name that a function calls, so all are reached; the line is there for when it does not |
 | `bedrock/equivalence/check.cc` | `is not compared` | Reach has every name that a function calls, so all are reached; the line is there for when it does not |
