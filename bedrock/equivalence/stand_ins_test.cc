@@ -151,6 +151,16 @@ TEST(StandInsTest, KnowTheTextsOfLinux) {
             " | assembly test_bit");
 }
 
+TEST(StandInsTest, RestOnWhatTheProofIsOverIfThereIsOne) {
+  EXPECT_EQ(StoresIn(absl::StrCat(Linked(kOr),
+                                  "\n; by crux: assembly or over cpu x\n")),
+            "bedrock_stand_in_or: atomic at 0 ones 4 | cpu x");
+  // Of another text it says nothing.
+  EXPECT_EQ(StoresIn(absl::StrCat(Linked(kOr),
+                                  "\n; by crux: assembly and over cpu x\n")),
+            "bedrock_stand_in_or: atomic at 0 ones 4 | assembly or");
+}
+
 // One that only reads, but as Linux's `btq` says that it may change all memory.
 // Of its stand-in nothing is left to compare.
 constexpr std::string_view kTest = R"(

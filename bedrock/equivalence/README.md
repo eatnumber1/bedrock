@@ -240,6 +240,7 @@ these, which nothing has proven yet:
 | `objects` | what is not in the program changes no such struct and gives nobody the address of such a member, unless another line names it |
 | `assembly` | assembly changes only what it is given the address of |
 | `assembly NAME` | the text in assembly does what the C does that is called in its place ([stand-ins](#stand-ins-for-assembly)) |
+| `cpu x86_64` | the same of each text of which it is proven: that a CPU does what the [model](/bedrock/machine_code) does, and with `lock` in one step |
 | `address F` | `F` leaves the address of the member in memory, or gives it to what it calls through a pointer, to who calls it through one, or to assembly as a number, and nobody stores there |
 | `outside F` | `F`, which is not in the program, is given the address of the member or its struct. It stores nothing there, and leaves the address nowhere for others: it may give back the one that it was given, which is followed, but none that it made of it |
 | `variable V` | `V` begins with the address of the member, and nobody stores there |
@@ -304,9 +305,11 @@ does so for each text that has a line `assembly NAME`.
 
 `x86_64_stand_ins_test.cc` proves that the two do the same: crux-llvm runs the
 machine code of the text with the [model of a CPU](/bedrock/machine_code), for
-every value of the registers and the memory. Of `test_bit` that is done. No
-program reads yet which are proven, so each `NAME` that is used is in the list
-of what is taken for granted. Taken for granted in any case is that an operation
+every value of the registers and the memory. Of `test_bit` that is done.
+Give the library to the program's text as `program_text(stand_ins = ...)`: it
+links it, and asks the build for what is proven. A report has `assembly NAME`
+for what it uses without a proof, and `cpu x86_64` for what has one. If a proof
+fails, the text is not built. Taken for granted in any case is that an operation
 with `lock` is atomic, as the model has one thread.
 
 Two versions of a program are always compared with their assembly, and a
@@ -333,6 +336,7 @@ its C++ name:
 | `other` | anything else, such as of a number of floating point |
 | `trusted`, `keeps_none`, `changes_only`, `stand_in` | the line of the specification about it |
 | `assembly` | that the C which is in place of a text in assembly does the same, by the `NAME` of both |
+| `cpu` | that the model of this CPU is right, where it is proven over it that the C does the same |
 | `field` | the limits of a `field` line, of a member and not a function |
 | `given` | of a claim: that who calls it gives what the types of its parameters say, such as a reference to a whole object |
 | `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
