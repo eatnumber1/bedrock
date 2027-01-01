@@ -55,8 +55,11 @@ actions:
       - run: bazel test --keep_going //... //test/bedrock:other_kernels //test/qemu:other_kernels || echo "FAILED tests" | tee -a /tmp/failed
       # A project that has bedrock as a dependency, and one that follows the shared
       # rules (groundrules/README.md).
-      - run: (cd test/other_module && bazel test --keep_going //...) || echo "FAILED test/other_module" | tee -a /tmp/failed
-      - run: (cd examples/rules && bazel test --keep_going //... && bazel run @bedrock//checks:tree_checks) || echo "FAILED examples/rules" | tee -a /tmp/failed
+      # Each has an output base of its own. BuildBuddy gives all Bazel runs of a
+      # machine the same one, and a server serves one module: with that one, each
+      # change of the module ended the server and what it had read of the tree.
+      - run: (cd test/other_module && bazel --output_base="$HOME/other_module" test --keep_going //...) || echo "FAILED test/other_module" | tee -a /tmp/failed
+      - run: (cd examples/rules && bazel --output_base="$HOME/examples_rules" test --keep_going //... && bazel --output_base="$HOME/examples_rules" run @bedrock//checks:tree_checks) || echo "FAILED examples/rules" | tee -a /tmp/failed
       # The shared rules' checks, also of what no target has.
       - run: bazel run @bedrock//checks:tree_checks || echo "FAILED tree_checks" | tee -a /tmp/failed
       # The commits as the queue will submit them. On main there are none.
