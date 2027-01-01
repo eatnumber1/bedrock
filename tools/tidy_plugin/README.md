@@ -36,3 +36,20 @@ coroutine that awaits it. That holds for `co::Co`, `co::ShieldedCo` and
 Not seen: a pause in a plain function, such as SQLite's on a stack of its own; a
 value whose type is erased (`std::any`, `shared_ptr<void>`) or that is kept as
 bytes; and what the token says, copied out of it.
+
+## bedrock-constructor-locks
+
+Clang checks no body of a constructor or destructor. So one that calls something
+with a mark, uses what is `ABSL_GUARDED_BY` a lock, or ends a member or a base
+that has a marked destructor, needs the same mark, and then clang checks whoever
+makes the object. What forbids a lock is passed on where clang does so for a
+method: for a variable, and for a member of the same class. It takes no lock of
+another object: that goes into a method.
+
+The object's own locks, and those of its members and its variables by value,
+need no mark, as nobody else has the object yet, or still. It may take one
+itself, but then it calls nothing after that, in its scope or below it, that
+forbids that lock.
+
+Not seen: an object that its constructor has handed to another thread, or that
+one still uses while it is destroyed.
