@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -960,6 +961,27 @@ TermRef Terms::PastElsewhere(TermRef memory, TermRef address) {
   return memory;
 }
 
+TermRef Terms::WithoutElsewhere(TermRef memory, TermRef address) {
+  std::vector<TermRef> kept;
+  bool has_all = true;
+  TermRef left = memory;
+  for (; !left->arguments.empty() && CellOf(left) == 0;
+       left = left->arguments[0]) {
+    if (IsElsewhere(address, left->arguments[1])) {
+      has_all = false;
+    } else {
+      kept.push_back(left);
+    }
+  }
+  if (has_all) return memory;
+  for (TermRef write : std::views::reverse(kept)) {
+    std::vector<TermRef> arguments = write->arguments;
+    arguments[0] = left;
+    left = Make(write->op, write->width, std::move(arguments), write->value);
+  }
+  return left;
+}
+
 namespace {
 
 // Whether numbers of `size` bytes are the same or have no byte in common, where
@@ -1042,7 +1064,7 @@ TermRef Terms::Load(TermRef memory, TermRef address, int width) {
     for (uint64_t i = 0; i < size; ++i) value = value << kByte | last->value;
     return Constant(width, value);
   }
-  return Make(Op::kLoad, width, {memory, address});
+  return Make(Op::kLoad, width, {WithoutElsewhere(memory, address), address});
 }
 
 TermRef Terms::Store(TermRef memory, TermRef address, TermRef value) {
