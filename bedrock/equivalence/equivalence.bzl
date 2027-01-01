@@ -414,7 +414,7 @@ def property_canary_test(name, program, spec, check, claim = None):
         [program],
         spec,
         only = claim,
-        until = check if claim else None,
+        until = check,
         judge = "disproved" if claim else "all_disproved",
         names = [claim, check] if claim else [check],
     )

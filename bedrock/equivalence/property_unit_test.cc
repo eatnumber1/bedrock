@@ -2502,6 +2502,13 @@ TEST(PropertyTest, TheFailureThatIsAskedForIsSaidAfterManyOthers) {
   const std::vector<std::string> &said = report.functions[0].failures;
   EXPECT_THAT(said, SizeIs(21));
   EXPECT_THAT(said.back(), HasSubstr("the results differ"));
+  // The same of each claim, where all are asked for.
+  ASSERT_OK_AND_ASSIGN(
+      report, Prove(program, spec, solver, {.until = "the results differ"}));
+  ASSERT_THAT(report.functions, SizeIs(1));
+  EXPECT_THAT(report.functions[0].failures, SizeIs(21));
+  EXPECT_THAT(report.functions[0].failures.back(),
+              HasSubstr("the results differ"));
   // Without an answer there is no case, so it goes on.
   NoSolver none;
   ASSERT_OK_AND_ASSIGN(report, Prove(program, spec, none, until));
