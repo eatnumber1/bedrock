@@ -17,8 +17,7 @@ op/map_take 251961
 op/dirent 95026
 op/proc_status 6131307
 op/proc_status:allocations 7000
-op/sqlite_row 3821927
-op/sqlite_row:allocations 2000
+op/sqlite_row 3168927
 op/read_file 516031
 op/read_file:close 1000
 op/read_file:openat 1000
@@ -156,22 +155,22 @@ fn/sqlite_row	525000	sqlite3VdbeExec
 fn/sqlite_row	342097	sqlite3BtreeTableMoveto
 fn/sqlite_row	201000	btreeBeginTrans
 fn/sqlite_row	135000	getPageNormal
-fn/sqlite_row	128000	free
-fn/sqlite_row	128000	pthread_mutex_lock
 fn/sqlite_row	118000	vdbeCommit
 fn/sqlite_row	113000	sqlite3VdbeHalt
 fn/sqlite_row	104574	sqlite3GetVarint
-fn/sqlite_row	102000	sqlite3Malloc
 fn/sqlite_row	93000	sqlite3_reset
-fn/sqlite_row	88000	__pthread_mutex_unlock_usercnt
 fn/sqlite_row	86000	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, st...
 fn/sqlite_row	80000	bedrock::(anonymous namespace)::CountSqlite(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_1::operator()(long) const
 fn/sqlite_row	78000	sqlite3_step
-fn/sqlite_row	76000	malloc
 fn/sqlite_row	66000	allocateCursor
 fn/sqlite_row	56000	getAndInitPage
-fn/sqlite_row	56000	sqlite3DbNNFreeNN
 fn/sqlite_row	54000	releaseMemArray
+fn/sqlite_row	54000	sqlite3VdbeMemGrow
+fn/sqlite_row	53000	bedrock::sqlite3::Connection::Cached(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+fn/sqlite_row	52000	bedrock::sqlite3::Statement::StatusFromRc(int) const
+fn/sqlite_row	49000	sqlite3_column_text
+fn/sqlite_row	48000	sqlite3_column_bytes
+fn/sqlite_row	45000	bedrock::sqlite3::Statement::Step()
 fn/read_file	84031	void bedrock::(anonymous namespace)::Counted<bedrock::(anonymous namespace)::CountFiles(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_0>(bedrock::(anonymous namespace)::CountFile...
 fn/read_file	68000	bedrock::syscalls::read(bedrock::FileDescriptor const&, void*, unsigned long)
 fn/read_file	67000	bedrock::syscalls::openat(bedrock::DirFd, std::__1::basic_string_view<char, std::__1::char_traits<char> >, int, unsigned int)

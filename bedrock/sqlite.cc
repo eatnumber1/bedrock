@@ -712,7 +712,11 @@ absl::StatusOr<Statement *> Connection::Cached(std::string_view sql) {
     return &stmt;
   }
 
-  ASSIGN_OR_RETURN(Statement new_stmt, Statement::PrepareUnchecked(*this, sql));
+  // Else the statements kept here fill the memory that SQLite sets aside for a
+  // connection (its lookaside), and each later run of one goes to malloc.
+  ASSIGN_OR_RETURN(Statement new_stmt,
+                   Statement::PrepareUnchecked(*this, sql,
+                                               SQLITE_PREPARE_PERSISTENT));
   auto owned = std::make_unique<Statement>(std::move(new_stmt));
   Statement *raw = owned.get();
   statement_cache_.emplace(std::string(sql), std::move(owned));
