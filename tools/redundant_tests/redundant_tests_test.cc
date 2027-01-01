@@ -88,8 +88,8 @@ class OwnMistakesTest : public ::testing::Test {
   absl::StatusOr<Ended> RunTool(
       const std::vector<std::string> &words = {}) const {
     ASSIGN_OR_RETURN(std::string start, syscalls::getcwd());
-    std::string here = absl::StrCat(start, "/tools/own_mistakes");
-    std::string program = absl::StrCat(here, "/own_mistakes");
+    std::string here = absl::StrCat(start, "/tools/redundant_tests");
+    std::string program = absl::StrCat(here, "/redundant_tests");
     std::vector<std::string> arguments = {program, "--base=main"};
     arguments.insert(arguments.end(), words.begin(), words.end());
     // The tree is where `bazel run` says that it was started.
@@ -214,7 +214,7 @@ TEST_F(OwnMistakesTest, WithoutAnAnswerThereIsNoVerdict) {
   Write("answers", "");
   ASSERT_OK_AND_ASSIGN(ended, RunTool());
   EXPECT_EQ(ended.code, 2);
-  EXPECT_THAT(ended.output, HasSubstr("own_mistakes: INTERNAL: git status"));
+  EXPECT_THAT(ended.output, HasSubstr("redundant_tests: INTERNAL: git status"));
   // The fake git cannot read its answers.
   ASSERT_THAT(syscalls::unlink(absl::StrCat(tree_, "/answers")), IsOk());
   ASSERT_OK_AND_ASSIGN(ended, RunTool());

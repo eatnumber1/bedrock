@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Finds new test cases of a commit range that nothing shows to be no duplicate:
-// mistakes are planted in the code they test, and one that a case catches and
-// another misses shows it does not repeat the other (or catches_lines.h).
+// Finds new test cases of a commit range that nothing shows not to be
+// redundant: mistakes are planted in the code they test, and one that a case
+// catches and another misses shows it does not repeat the other (or
+// catches_lines.h).
 //
 // Compares a case with up to ten unit tests and four virtual-machine tests
 // (qemu_cc_test) that use the same files directly. When no direct file changed
 // and none has the test's name, files held only by testonly libraries are left
 // out; if none is left, or for any other kind of test, its cases are not
 // judged.
-#ifndef BEDROCK_TOOLS_OWN_MISTAKES_NEW_TESTS_H_
-#define BEDROCK_TOOLS_OWN_MISTAKES_NEW_TESTS_H_
+#ifndef BEDROCK_TOOLS_REDUNDANT_TESTS_NEW_TESTS_H_
+#define BEDROCK_TOOLS_REDUNDANT_TESTS_NEW_TESTS_H_
 
 #include <string>
 #include <string_view>
@@ -61,4 +62,4 @@ absl::StatusOr<std::vector<Unproven>> FindUnproven(
 
 }  // namespace bedrock
 
-#endif  // BEDROCK_TOOLS_OWN_MISTAKES_NEW_TESTS_H_
+#endif  // BEDROCK_TOOLS_REDUNDANT_TESTS_NEW_TESTS_H_

@@ -616,11 +616,11 @@ before you merge them: a flaky failure of the second test counts as a catch, so
 a pair can look more alike than it is
 ([the rule](docs/rules/style/test-each-behaviour-one-way.md)).
 
-`tools/own_mistakes` judges the unit tests that a range of commits adds. The
+`tools/redundant_tests` judges the unit tests that a range of commits adds. The
 check `//:own_mistakes` runs it for each pull request, on a runner of GitHub's:
 
 ```bash
-bazel run //tools/own_mistakes -- --base=origin/main
+bazel run //tools/redundant_tests -- --base=origin/main
 ```
 
 It refuses a new test case if another one misses no planted mistake that the
@@ -746,8 +746,8 @@ the named case runs without it, and the report names those. Each such line costs
 the whole guard, two minutes and more. A test that fails at once is better, if
 it can be written.
 
-Another project runs `@bedrock//tools/own_mistakes` the same way, with its own
-Bazel at the end if it has one: `-- tools/bazel`.
+Another project runs `@bedrock//tools/redundant_tests` the same way, with its
+own Bazel at the end if it has one: `-- tools/bazel`.
 
 The tests of the libraries that need root, a disk or a kernel of their own are
 in `test/bedrock` and run in virtual machines. `proc_status_test` is still in

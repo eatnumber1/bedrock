@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "tools/own_mistakes/switched_mistakes.h"
+#include "tools/redundant_tests/switched_mistakes.h"
 
 #include <algorithm>
 #include <cstddef>

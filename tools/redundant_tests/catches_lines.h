@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The line of a commit message by which an author shows that a new test is no
-// duplicate, with a mistake that the program did not think of:
+// The line of a commit message by which an author shows that a new test is not
+// redundant, with a mistake that the program did not think of:
 //
 //   Catches: SUITE.CASE in FILE: `OLD` becomes `NEW`; kind: KIND
 // or `NEW`; hangs; kind: KIND` if it hangs then. A test of the kernel catches
 // no mistake of ours, and names the function that it pins:
 //   Catches: SUITE.CASE pins the kernel's `FILE:FUNCTION` (Linux vVERSION)
 // Either line may go on in indented ones.
-#ifndef BEDROCK_TOOLS_OWN_MISTAKES_CATCHES_LINES_H_
-#define BEDROCK_TOOLS_OWN_MISTAKES_CATCHES_LINES_H_
+#ifndef BEDROCK_TOOLS_REDUNDANT_TESTS_CATCHES_LINES_H_
+#define BEDROCK_TOOLS_REDUNDANT_TESTS_CATCHES_LINES_H_
 
 #include <string>
 #include <string_view>
@@ -50,4 +50,4 @@ absl::StatusOr<std::string> WithNamedMistake(std::string_view text,
 
 }  // namespace bedrock
 
-#endif  // BEDROCK_TOOLS_OWN_MISTAKES_CATCHES_LINES_H_
+#endif  // BEDROCK_TOOLS_REDUNDANT_TESTS_CATCHES_LINES_H_

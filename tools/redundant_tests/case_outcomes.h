@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Which mistakes the cases of googletest programs catch, and which cases that
-// shows to be no duplicate of another
+// shows not to be redundant beside another
 // (docs/rules/style/test-each-behaviour-one-way.md).
-#ifndef BEDROCK_TOOLS_OWN_MISTAKES_CASE_OUTCOMES_H_
-#define BEDROCK_TOOLS_OWN_MISTAKES_CASE_OUTCOMES_H_
+#ifndef BEDROCK_TOOLS_REDUNDANT_TESTS_CASE_OUTCOMES_H_
+#define BEDROCK_TOOLS_REDUNDANT_TESTS_CASE_OUTCOMES_H_
 
 #include <string>
 #include <string_view>
@@ -37,11 +37,11 @@ using CaseRecords = absl::btree_map<std::string, CaseRecord>;
 
 void AddResults(int mistake, const CaseResults &results, CaseRecords &records);
 
-// The cases of `records` that miss nothing which `name` catches: it may be a
-// duplicate of each of them. All others, if it catches nothing.
+// The cases of `records` that miss nothing which `name` catches: it may be
+// redundant beside each of them. All others, if it catches nothing.
 std::vector<std::string> MayRepeat(const CaseRecords &records,
                                    std::string_view name);
 
 }  // namespace bedrock
 
-#endif  // BEDROCK_TOOLS_OWN_MISTAKES_CASE_OUTCOMES_H_
+#endif  // BEDROCK_TOOLS_REDUNDANT_TESTS_CASE_OUTCOMES_H_

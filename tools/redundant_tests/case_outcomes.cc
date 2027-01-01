@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "tools/own_mistakes/case_outcomes.h"
+#include "tools/redundant_tests/case_outcomes.h"
 
 #include <string>
 #include <string_view>

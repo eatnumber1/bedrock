@@ -1,7 +1,7 @@
 ---
 id: rule-test-each-behaviour-one-way
 kind: local
-mechanized: [groundrules:duplicate_tests, groundrules:twin_tests, groundrules:variant_tests, //tools/own_mistakes:own_mistakes]
+mechanized: [groundrules:duplicate_tests, groundrules:twin_tests, groundrules:variant_tests, //tools/redundant_tests:redundant_tests]
 audience: [author, style-review, correctness]
 strength: rule
 purpose: A duplicate costs time and upkeep but adds no protection (russ, 2026-12-22: "Yes to your guess.").
@@ -18,14 +18,14 @@ index_text: A behaviour is tested one way: two tests that cover the same behavio
 
 A test that lacks an own claim is a duplicate test. An author must not write a
 duplicate test. When a new test lacks an own planted mistake, the commit must
-carry a `Catches` line. When `own_mistakes` lacks the kind of a named mistake,
-the author must add the kind to `own_mistakes`. A `Catches` line of a named
-mistake must name the kind or the reason. A `Catches` line of a kernel fact must name
-the function of the kernel fact. A reviewer must judge each `Catches` line of a
-kernel fact. Only the cheapest check may make a claim. A single
-parameterized test must cover the variants of a test. When an upstream test
-duplicates a dcfs test, the author must delete the dcfs test. When a dcfs test
-subsumes an upstream test, an author must not run the upstream test.
+carry a `Catches` line. When `redundant_tests` lacks the kind of a named
+mistake, the author must add the kind to `redundant_tests`. A `Catches` line of
+a named mistake must name the kind or the reason. A `Catches` line of a kernel
+fact must name the function of the kernel fact. A reviewer must judge each
+`Catches` line of a kernel fact. Only the cheapest check may make a claim. A
+single parameterized test must cover the variants of a test. When an upstream
+test duplicates a dcfs test, the author must delete the dcfs test. When a dcfs
+test subsumes an upstream test, an author must not run the upstream test.
 
 <!-- background -->
 
@@ -77,7 +77,7 @@ only in values, unless a value that differs is what a check expects.
 They read the text, so they miss a duplicate that is written in another way or
 is in another file.
 
-`//tools/own_mistakes` judges the unit tests that a change adds, by what they
+`//tools/redundant_tests` judges the unit tests that a change adds, by what they
 catch. It plants mistakes in the code that they test, and refuses a test if
 another one misses none of the mistakes that it catches. Merge the two, or show
 that they differ, with a line in the last paragraph of the commit's message:
@@ -92,8 +92,9 @@ russ, on 2026-12-28, chose "The presubmit refuses them" for new tests that may
 be duplicates, and asked that the program learn from these lines: "every time an
 author names a mistake, we implement support for that mistake in the tool". So
 if the mistake is of a kind that the program could make by itself, add the kind
-to `tools/own_mistakes/switched_mistakes.h` of bedrock, with that mistake as its
-test, and name it as KIND. Any other project names bedrock's pull request too.
+to `tools/redundant_tests/switched_mistakes.h` of bedrock, with that mistake as
+its test, and name it as KIND. Any other project names bedrock's pull request
+too.
 If the mistake is too special to be a kind, KIND is `none: ` and the reason. The
 program refuses a line without it. If the test can only hang with the mistake,
 as it waits for what then never comes, write `; hangs` before `; kind: `: a hang

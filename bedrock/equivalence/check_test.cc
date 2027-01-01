@@ -1734,8 +1734,8 @@ entry:
 // Each turn of such a loop is one more way that waits. The runner called itself
 // for each, up to the million blocks of a predicate, for which no stack does,
 // and what is known on the ways that wait takes more memory than there is. A
-// function gives up after 1000 blocks, and the 1 MiB that own_mistakes gives a
-// planted thread did not hold so many calls either. This program ended with
+// function gives up after 1000 blocks, and the 1 MiB that redundant_tests gives
+// a planted thread did not hold so many calls either. This program ended with
 // SIGSEGV in both.
 TEST(CheckTest, ALoopThatIsNotCountedFillsNeitherStackNorMemory) {
   ASSERT_OK_AND_ASSIGN(

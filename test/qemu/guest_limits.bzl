@@ -50,7 +50,7 @@ GUEST_LIMITS = {
     "//examples/no_daemon:filesystem_test_xfs": ("short", 5, 3.77, 10.5, "2026-12-27", "plain"),
     "//examples/no_daemon:filesystem_test_xfs_6_12": ("short", 5, 3.46, 5.2, "2026-12-27", "plain"),
     "//examples/no_daemon:filesystem_test_xfs_latest": ("short", 5, 3.87, 5.6, "2026-12-27", "plain"),
-    "//test/own_mistakes:planted_threads_test": ("short", 10, 5.9, 9.5, "2026-12-31", "asan"),
+    "//test/redundant_tests:planted_threads_test": ("short", 10, 5.9, 9.5, "2026-12-31", "asan"),
     "//test/bedrock:backing_adopt_test": ("short", 30, 3.5, 8.8, "2026-12-19", "asan"),
     "//test/bedrock:backing_fd_test": ("short", 30, 6.0, 9.2, "2026-12-19", "plain"),
     "//test/bedrock:backing_syscalls_hooks_test": ("short", 29, 4.2, 9.7, "2026-12-19", "asan"),

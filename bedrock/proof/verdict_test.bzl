@@ -66,7 +66,7 @@ _verdict_test = rule(
 )
 
 # The proof of a `verdict_test`, run by the test itself, with one of the
-# mistakes that //tools/own_mistakes has planted in the code
+# mistakes that //tools/redundant_tests has planted in the code
 # (planted_proof_main.cc).
 planted_proof_test = rule(
     implementation = _verdict_test_impl,
@@ -116,7 +116,7 @@ def _planted(name, run, mode):
         data = [_DIS, _AS, _SEEDED_Z3, ":%s_module.bc" % run] +
                [label.replace(":bin/", ":") for label in [_DIS, _AS]] +
                list(crux["srcs"]) + list(crux["tools"]),
-        # Only //tools/own_mistakes runs it.
+        # Only //tools/redundant_tests runs it.
         tags = ["manual"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
@@ -125,7 +125,7 @@ def verdict_test(name, run, args, planted = True, visibility = None):
     """Judges the output of the crux_run of `run` (verdict_main's arguments).
 
     Unless `planted` is false, a proof also gets the test NAME_planted, with
-    which //tools/own_mistakes asks whether it finds a mistake.
+    which //tools/redundant_tests asks whether it finds a mistake.
     """
     _verdict_test(
         name = name,

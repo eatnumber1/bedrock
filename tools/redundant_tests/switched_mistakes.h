@@ -6,8 +6,8 @@
 //
 // The mistakes are found in the text, with no compiler, so some do not compile.
 // The compiler's errors say which to leave out.
-#ifndef BEDROCK_TOOLS_OWN_MISTAKES_SWITCHED_MISTAKES_H_
-#define BEDROCK_TOOLS_OWN_MISTAKES_SWITCHED_MISTAKES_H_
+#ifndef BEDROCK_TOOLS_REDUNDANT_TESTS_SWITCHED_MISTAKES_H_
+#define BEDROCK_TOOLS_REDUNDANT_TESTS_SWITCHED_MISTAKES_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -73,4 +73,4 @@ std::string Describe(std::string_view text, const SwitchedMistake &mistake);
 
 }  // namespace bedrock
 
-#endif  // BEDROCK_TOOLS_OWN_MISTAKES_SWITCHED_MISTAKES_H_
+#endif  // BEDROCK_TOOLS_REDUNDANT_TESTS_SWITCHED_MISTAKES_H_
