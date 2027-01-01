@@ -23,6 +23,7 @@ unmeasured bedrock/proof/promise_example/proof_only/
 unmeasured bedrock/proof/proof_only/
 unmeasured bedrock/sqlite_proof/proof_only/
 unmeasured bedrock/syscalls_proof/
+unmeasured bedrock/unique_ptr_proof/proof_only/
 unmeasured tools/claude_credit/proof/proof_only/
 unmeasured tools/style_matchers/
 # Only a build, a guest or dircachefs runs these:
