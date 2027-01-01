@@ -344,8 +344,12 @@ Other names in a comparison are looked up in the old program first.
 
 A predicate is a C function, linked with the old version, that returns whether
 something holds. Each parameter has the name of a parameter or a variable of the
-function that it speaks of, or of one that this was followed into from; for
-`requires`, of a parameter.
+function that it speaks of. If this has none of the name, it is that of the one
+function that has it among those that this was followed into from: two are an
+error, and so is none. For `requires` it is of a parameter. Other registers of
+the name are no variables, such as the address of a member. Of two variables `x`
+of one function Clang calls the second `x1`. So for `trusted`, which nothing
+proves, `x` is an error where there is an `x1`.
 
 A wrong line makes no wrong proof: all of them are checked, but for what the
 report lists as `assumed`. What it lists as `may differ` is what the two do not

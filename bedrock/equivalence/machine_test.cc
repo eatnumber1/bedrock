@@ -87,13 +87,13 @@ define i32 @holds(i32 %a) {
 entry:
   ret i32 1
 }
-define i32 @no_address(ptr %c) {
+define i32 @no_address(ptr %p) {
 entry:
-  %d = icmp ne ptr %c, null
+  %d = icmp ne ptr %p, null
   %e = zext i1 %d to i32
   ret i32 %e
 }
-define i32 @is_any(ptr %c) {
+define i32 @is_any(ptr %p) {
 entry:
   ret i32 1
 }
@@ -519,7 +519,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %y = icmp eq i32 %a, 0\n"
                "  br i1 %y, label %one, label %two\n"
                "one:\n  br label %two\n"
-               "two:\n  store i32 1, ptr %c\n  ret i32 1",
+               "two:\n  store i32 1, ptr %p\n  ret i32 1",
                "holds f no_address two"},
         Itself{"%x = alloca i32\n  store ptr %x, ptr %p\n  ret i32 1"},
         // A struct with something between its members, to a variable from the
@@ -549,7 +549,8 @@ INSTANTIATE_TEST_SUITE_P(
                "  %y = icmp eq i32 %a, 0\n"
                "  br i1 %y, label %one, label %two\n"
                "one:\n  br label %two\n"
-               "two:\n  store i32 1, ptr %c\n  ret i32 1",
+               "two:\n  store i32 1, ptr %c\n  store i32 1, ptr %p\n"
+               "  ret i32 1",
                "holds f is_any two"},
         // One of a variable whose address is known elsewhere.
         Itself{"%x = alloca i32\n  call void @take(ptr %x)\n"

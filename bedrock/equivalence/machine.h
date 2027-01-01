@@ -271,11 +271,11 @@ class Runner {
   void Keeps(TermRef memory) { kept_.insert(memory); }
   // After a call that may free memory.
   static void Forget(Path &path);
-  // What the parameters of `predicate` from `first` on name in the last frame
-  // of `machine` that has such a name.
-  absl::StatusOr<std::vector<TermRef>> ArgumentsOf(const Machine &machine,
-                                                   const Function &predicate,
-                                                   size_t first = 0);
+  // What the parameters of `predicate` name at `machine` (NamedAt). Of what is
+  // trusted after a call, those after the first `given`, which the call gives.
+  absl::StatusOr<std::vector<TermRef>> ArgumentsOf(
+      const Machine &machine, const Function &predicate,
+      std::optional<size_t> given = std::nullopt);
   // The same of `arguments`, by the names of the parameters of `function`.
   static absl::StatusOr<std::vector<TermRef>> ArgumentsOf(
       const Function &function, const std::vector<TermRef> &arguments,
@@ -407,8 +407,17 @@ class Runner {
       Machine &machine, Path &path, const Instruction &instruction);
   // Where the code says that it never comes to.
   absl::Status ComesToNone(Machine machine, Path path, Next next);
-  static std::pair<const Frame *absl_nonnull, std::string> NearestOf(
-      const Machine &machine, const std::string &name);
+  // A parameter or variable of the source, by what `frame` calls it.
+  struct Named {
+    const Frame *absl_nonnull frame;
+    std::string name;
+  };
+  // What the source calls `name`, which `predicate` asks for: in the last
+  // frame, or in the only other one.
+  static absl::StatusOr<Named> NamedAt(const Machine &machine,
+                                       const std::string &name,
+                                       const Function &predicate);
+  TermRef HeldBy(const Machine &machine, const Named &named);
   // What it loads, as simple as `path` lets it be.
   absl::StatusOr<TermRef> LoadPast(const Path &path, TermRef memory,
                                    TermRef address, int width);
