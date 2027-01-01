@@ -7,12 +7,16 @@
 #include <cstddef>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include "clang-tidy/ClangTidyCheck.h"
 #include "clang-tidy/ClangTidyModule.h"
 #include "clang/AST/ASTContext.h"
+#include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclBase.h"
+#include "clang/AST/DeclCXX.h"
+#include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/PrettyPrinter.h"
 #include "clang/ASTMatchers/ASTMatchFinder.h"
@@ -22,9 +26,13 @@
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/raw_ostream.h"
@@ -45,12 +53,126 @@ bool HasName(llvm::StringRef name) {
   return true;
 }
 
+// Who uses the functions that no other file can see: in all that clang made of
+// the source, also of its templates, and in what clang writes itself.
+class Uses : public OwnedCode {
+ public:
+  struct Use {
+    // With none for what is in no function, such as the value of a variable.
+    llvm::SetVector<const clang::FunctionDecl *> callers;
+    bool has_address_taken = false;
+  };
+
+  Uses() {
+    ShouldVisitTemplateInstantiations = true;
+    ShouldVisitImplicitCode = true;
+  }
+
+  Use Of(const clang::FunctionDecl &function) const {
+    return uses_.lookup(function.getCanonicalDecl());
+  }
+
+  // Whether another function is an alias of `symbol`.
+  bool HasAlias(llvm::StringRef symbol) const {
+    return aliased_.contains(symbol);
+  }
+
+  bool VisitCallExpr(const clang::CallExpr *_Nonnull call) override {
+    called_.insert(call->getCallee()->IgnoreParenImpCasts());
+    return true;
+  }
+
+  bool VisitDeclRefExpr(const clang::DeclRefExpr *_Nonnull name) override {
+    Add(name->getDecl(), called_.contains(name));
+    return true;
+  }
+
+  bool VisitMemberExpr(const clang::MemberExpr *_Nonnull member) override {
+    Add(member->getMemberDecl(), called_.contains(member));
+    return true;
+  }
+
+  bool VisitCXXConstructExpr(
+      const clang::CXXConstructExpr *_Nonnull made) override {
+    Add(made->getConstructor(), /*is_call=*/true);
+    return true;
+  }
+
+  bool VisitCXXInheritedCtorInitExpr(
+      const clang::CXXInheritedCtorInitExpr *_Nonnull made) override {
+    Add(made->getConstructor(), /*is_call=*/true);
+    return true;
+  }
+
+  bool VisitVarDecl(const clang::VarDecl *_Nonnull variable) override {
+    if (const auto *cleanup = variable->getAttr<clang::CleanupAttr>()) {
+      Add(cleanup->getFunctionDecl(), /*is_call=*/false);
+    }
+    return true;
+  }
+
+  bool VisitFunctionDecl(
+      const clang::FunctionDecl *_Nonnull function) override {
+    if (const auto *alias = function->getAttr<clang::AliasAttr>()) {
+      aliased_.insert(alias->getAliasee());
+    }
+    if (const auto *alias = function->getAttr<clang::IFuncAttr>()) {
+      aliased_.insert(alias->getResolver());
+    }
+    return true;
+  }
+
+ private:
+  void Add(const clang::Decl *_Nonnull used, bool is_call) {
+    const auto *function = llvm::dyn_cast<clang::FunctionDecl>(used);
+    if (function == nullptr) return;
+    const clang::FunctionDecl &source = SourceOf(*function);
+    if (source.isExternallyVisible()) return;
+    Use &use = uses_[source.getCanonicalDecl()];
+    if (!is_call) {
+      use.has_address_taken = true;
+      return;
+    }
+    const auto *caller = llvm::dyn_cast_or_null<clang::FunctionDecl>(owner());
+    use.callers.insert(caller == nullptr ? nullptr : &SourceOf(*caller));
+  }
+
+  llvm::DenseSet<const clang::Expr *> called_;
+  llvm::DenseMap<const clang::FunctionDecl *, Use> uses_;
+  llvm::StringSet<> aliased_;
+};
+
+// Why `function`, which no other file can see, may be called by more than what
+// Uses finds, or nothing.
+llvm::StringRef HiddenCallers(const clang::FunctionDecl &function) {
+  const auto *method = llvm::dyn_cast<clang::CXXMethodDecl>(&function);
+  if (method != nullptr && method->isVirtual()) return "it is virtual";
+  if (llvm::isa<clang::CXXDestructorDecl>(function)) {
+    return "it is a destructor";
+  }
+  if (function.getDeclName().isAnyOperatorNewOrDelete()) {
+    return "it is an operator new or delete";
+  }
+  if (function.hasAttr<clang::ConstructorAttr>() ||
+      function.hasAttr<clang::DestructorAttr>() ||
+      function.hasAttr<clang::UsedAttr>()) {
+    return "it has an attribute for it";
+  }
+  const clang::SourceManager &sources =
+      function.getASTContext().getSourceManager();
+  if (!sources.isInMainFile(sources.getExpansionLoc(function.getLocation()))) {
+    return "other files can include it";
+  }
+  return "";
+}
+
 class Definitions : public OwnedCode {
  public:
   Definitions(const clang::ASTContext &context, llvm::StringRef files,
-              llvm::raw_ostream &out)
+              const Uses &uses, llvm::raw_ostream &out)
       : sources_(context.getSourceManager()),
         policy_(PolicyOf(context)),
+        uses_(uses),
         out_(out) {
     llvm::SmallVector<llvm::StringRef> paths;
     files.split(paths, '\n');
@@ -70,14 +192,16 @@ class Definitions : public OwnedCode {
     if (!IsDefinition(*function) || !Begin(*function, NameHere(*function))) {
       return true;
     }
+    std::vector<std::string> symbols;
     if (function->isTemplated()) {
       out_ << "  template\n";
     } else {
-      for (const std::string &symbol : SymbolsOf(*function)) {
-        out_ << "  symbol " << symbol << "\n";
-      }
+      symbols = SymbolsOf(*function);
     }
-    if (!function->isExternallyVisible()) out_ << "  private\n";
+    for (const std::string &symbol : symbols) {
+      out_ << "  symbol " << symbol << "\n";
+    }
+    if (!function->isExternallyVisible()) WriteUses(*function, symbols);
     return true;
   }
 
@@ -147,8 +271,35 @@ class Definitions : public OwnedCode {
     return true;
   }
 
+  void WriteUses(const clang::FunctionDecl &function,
+                 const std::vector<std::string> &symbols) {
+    out_ << "  private\n";
+    if (function.getLocation().isMacroID()) out_ << "  macro\n";
+    if (function.getFriendObjectKind() != clang::Decl::FOK_None) {
+      out_ << "  friend\n";
+    }
+    Uses::Use use = uses_.Of(function);
+    if (use.has_address_taken) out_ << "  address taken\n";
+    llvm::StringRef hidden = HiddenCallers(function);
+    for (const clang::FunctionDecl *caller : use.callers) {
+      if (caller != nullptr && IsDefinition(*caller) &&
+          !FileOf(caller->getLocation()).empty()) {
+        out_ << "  called by " << NameHere(*caller) << "\n";
+      } else if (hidden.empty()) {
+        hidden = "code that is in no function of the library calls it";
+      }
+    }
+    if (llvm::any_of(symbols, [&](const std::string &symbol) {
+          return uses_.HasAlias(symbol);
+        })) {
+      hidden = "it has an alias";
+    }
+    if (!hidden.empty()) out_ << "  callers unknown: " << hidden << "\n";
+  }
+
   const clang::SourceManager &sources_;
   clang::PrintingPolicy policy_;
+  const Uses &uses_;
   llvm::raw_ostream &out_;
   llvm::DenseMap<const clang::FileEntry *, llvm::StringRef> ours_;
   llvm::StringMap<const clang::NamedDecl *> named_;
@@ -177,7 +328,9 @@ class DefinitionsCheck : public clang::tidy::ClangTidyCheck {
     std::error_code error;
     llvm::raw_fd_ostream out(output_, error);
     const clang::Decl *program = result.Context->getTranslationUnitDecl();
-    Definitions definitions(*result.Context, files_, out);
+    Uses uses;
+    uses.TraverseDecl(program);
+    Definitions definitions(*result.Context, files_, uses, out);
     // What clang could not read is not in its tree.
     if (result.Context->getDiagnostics().hasUncompilableErrorOccurred()) {
       out << "refused: clang cannot read all of this\n";

@@ -20,8 +20,20 @@ function bedrock::syscalls::PollMilliseconds(absl::Duration)
 | `at FILE:LINE` | Where the definition is |
 | `symbol SYMBOL` | What the linker calls it. A constructor has several |
 | `template` | It is a template or in one, so each use has a symbol of its own |
-| `private` | No other file can see it |
 
+One that other files can't see has these, too:
+
+| Line | Meaning |
+| --- | --- |
+| `private` | No other file can see it |
+| `called by NAME` | A function of the library that calls it |
+| `address taken` | Something uses it without a call, so anything may call it |
+| `callers unknown: WHY` | More than those may call it: it is virtual, a destructor or in a header, or what calls it is in no function of the library, such as the first value of a variable |
+| `friend`, `macro` | A class declares it as a friend; a macro makes it |
+
+- The calls are those of all that clang makes of the source: of each use of a
+  template, and in what it writes itself. A call in a lambda is one by the
+  function that the lambda is in. What assembly names is not seen.
 - A template is one function, whatever is made of it. A specialization with a
   body of its own is another.
 - What a template asks of its parameters is in its name, since two may differ in
