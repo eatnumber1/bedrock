@@ -51,7 +51,7 @@ code causes unnecessary cognitive overhead in comprehension of the code."
   design so that the "cannot happen" branch is impossible".)
 - **A surviving mutant is unnecessary code or a missing test, and either
   blocks the merge.** The mutation rotation
-  (`.github/workflows/mutation.yml`, 26.5b/26.5d) deletes and flips the
+  (dircachefs's `mutation.yml`, 26.5b/26.5d) deletes and flips the
   code, all of it once a week, and lists each mutant that no test kills.
   The job does not fail for one (russ, 2026-12-28: "drop the mutation testing
   requirement"), so the reviewer holds a change to this.
