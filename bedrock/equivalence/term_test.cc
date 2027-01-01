@@ -975,6 +975,36 @@ TEST_F(FormsTest, WhatACallLeavesHasOnlyTheAddressesItKnew) {
   EXPECT_THAT(variables(told), Optional(Variables({w})));
   EXPECT_TRUE(terms_.IsElsewhere(terms_.Load(told, at_, kAddress), v));
   EXPECT_FALSE(terms_.IsElsewhere(terms_.Load(told, at_, kAddress), w));
+  // Told of others, it may have those too, whatever was found out before.
+  terms_.KnowsOnly(told, {w});
+  EXPECT_THAT(variables(told), Optional(Variables({w})));
+  terms_.KnowsOnly(told, {v});
+  EXPECT_THAT(variables(told), Optional(Variables({v, w})));
+  EXPECT_FALSE(terms_.IsElsewhere(terms_.Load(told, at_, kAddress), v));
+  EXPECT_FALSE(terms_.IsElsewhere(terms_.Load(told, at_, kAddress), w));
+}
+
+// No proof: tried none, as above.
+TEST_F(FormsTest, WhatIsMadeOfAMemoryIsAnotherTermWhereItHasOthers) {
+  TermRef v = terms_.Variable("v", {.size = 1});
+  auto made = [&](TermRef memory) {
+    return terms_.ApplyInside(kAddress, "f", {at_}, memory);
+  };
+  // No property is proven.
+  EXPECT_EQ(made(memory_), terms_.Apply(kAddress, "f", {at_}));
+  terms_.Give(memory_);
+  terms_.Give(at_);
+  TermRef holds_v = terms_.Store(memory_, at_, v);
+  TermRef of_none = made(memory_);
+  TermRef of_v = made(holds_v);
+  TermRef of_any = made(terms_.AnyMemory("any"));
+  EXPECT_EQ(made(memory_), of_none);
+  EXPECT_NE(of_none, of_v);
+  EXPECT_NE(of_none, of_any);
+  EXPECT_NE(of_v, of_any);
+  EXPECT_TRUE(terms_.IsElsewhere(of_none, v));
+  EXPECT_FALSE(terms_.IsElsewhere(of_v, v));
+  EXPECT_FALSE(terms_.IsElsewhere(of_any, v));
 }
 
 // No proof: tried none, as this makes terms of any memory, on the heap, which
