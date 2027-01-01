@@ -47,27 +47,34 @@ absl::StatusOr<int> Judge(const std::string &base,
   for (bedrock::Unproven &each : unproven) {
     size_t others = each.others.size();
     each.others.resize(std::min(others, kMostNamed));
+    std::string what;
+    if (each.unseen) {
+      what =
+          "fails, is skipped or does not run with no mistake planted, so none "
+          "says what it catches; fix: have it run and pass so";
+    } else if (each.caught == 0) {
+      what = absl::StrFormat(
+          "caught none of %d planted mistakes; fix: merge it into another "
+          "case, delete it if a proof catches the same",
+          each.planted);
+    } else {
+      what = absl::StrFormat(
+          "caught %d of %d planted mistakes, and none that these miss (%d): "
+          "%s; fix: merge it into another case, delete it if a proof catches "
+          "the same",
+          each.caught, each.planted, others, absl::StrJoin(each.others, " "));
+    }
     absl::PrintF(
-        "%s of %s %s; fix: merge it into another case, delete it if a proof "
-        "catches the same, or name a mistake that it alone catches, in the "
-        "last paragraph of the commit's message: "
+        "%s of %s %s, or name a mistake that it alone catches, in the last "
+        "paragraph of the commit's message: "
         "`Catches: %s in FILE: `OLD` becomes `NEW`; kind: WHAT`; see "
         "docs/rules/style/test-each-behaviour-one-way.md\n",
-        each.test, each.target,
-        each.caught == 0
-            ? absl::StrFormat("caught none of %d planted mistakes",
-                              each.planted)
-            : absl::StrFormat("caught %d of %d planted mistakes, and none that "
-                              "these miss (%d): %s",
-                              each.caught, each.planted, others,
-                              absl::StrJoin(each.others, " ")),
-        each.test);
+        each.test, each.target, what, each.test);
   }
   // Last, as one among the steps of a run that passes is easy to miss.
   if (!unjudged.empty()) {
     absl::PrintF(
-        "not judged, as they do not pass, cases that a Catches line names: "
-        "%d\n  %s\n",
+        "new cases not judged, for what the tree says of them: %d\n  %s\n",
         unjudged.size(), absl::StrJoin(unjudged, "\n  "));
   }
   // chosen: neither that of a failure, 2, nor that of a crash.
