@@ -126,6 +126,8 @@ class FakeTools : public groundrules::CommandRunner {
     // The mistakes of the runs, if they are not all.
     std::vector<int> numbers = {};
     std::vector<std::string_view> targets = {};
+    // The cases to run, if they are not all.
+    std::string_view filter = {};
   };
 
   static Asked Parse(std::span<const std::string> argv) {
@@ -135,6 +137,7 @@ class FakeTools : public groundrules::CommandRunner {
       if (absl::ConsumePrefix(&word, "--runs_per_test=")) {
         EXPECT_TRUE(absl::SimpleAtoi(word, &asked.runs));
       }
+      if (absl::ConsumePrefix(&word, "--test_filter=")) asked.filter = word;
       if (!absl::ConsumePrefix(&word, "--test_env=PLANTED_NUMBERS=") &&
           !absl::ConsumePrefix(&word, "--test_arg=--planted_numbers=")) {
         continue;
@@ -189,14 +192,40 @@ class FakeTools : public groundrules::CommandRunner {
           return groundrules::CommandResult{.exit_code = kRemoteError,
                                             .output = Lost(target, run)};
         }
-        RETURN_IF_ERROR(WriteLog(target, absl::StrCat(run, "_of_", asked.runs),
-                                 ends(target, mistake, code)));
+        RETURN_IF_ERROR(
+            WriteLog(target, absl::StrCat(run, "_of_", asked.runs),
+                     Filtered(ends(target, mistake, code), asked.filter)));
       }
     }
     // A 0 is of a mistake that is left out now.
     bool is_again = absl::c_linear_search(asked.numbers, 0);
     return is_again ? groundrules::CommandResult{.exit_code = kTestsFailed}
                     : tested;
+  }
+
+  static bool IsStuck(const Cases &cases) {
+    return absl::c_any_of(
+        cases, [](const auto &each) { return each.second == "RUN"; });
+  }
+
+  // Those of `cases` that run with the filter, which has one case first or
+  // leaves it out. If that leaves out the one that has no end, no guard stops
+  // the run.
+  static Cases Filtered(Cases cases, std::string_view filter) {
+    if (filter.empty()) return cases;
+    bool is_out = absl::ConsumePrefix(&filter, "-");
+    std::string_view name = filter.substr(0, filter.find(':'));
+    bool was_stuck = IsStuck(cases);
+    absl::erase_if(cases, [&](const auto &each) {
+      return !each.second.empty() && (each.first == name) == is_out;
+    });
+    if (was_stuck && !IsStuck(cases)) {
+      absl::erase_if(cases,
+                     [](const auto &each) { return each.second.empty(); });
+    }
+    // gtest says it, also when no case is left.
+    cases["Note: Google Test filter"] = "";
+    return cases;
   }
 
   // The log of a program with these cases; none without a case.
@@ -1606,6 +1635,191 @@ TEST_F(FindUnprovenTest, ARunThatAHangGuardStoppedIsNoCatch) {
   // Another mistake still shows it.
   tools_.ends = stuck(timed_out, "2");
   EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+}
+
+// The Catches line of S.Stuck names a mistake that hangs it. S.Old misses none
+// of the planted ones that S.Stuck catches.
+class FindHangTest : public FindUnprovenTest {
+ protected:
+  // How cases end in the first and in the second of two runs.
+  struct Ends {
+    Cases first;
+    Cases second;
+  };
+
+  void SetUp() override {
+    FindUnprovenTest::SetUp();
+    Write("a/b_test.cc",
+          "TEST(S, Old) { Old(); }\nTEST(S, Stuck) { Stuck(); }\n");
+    NameTheHang("; hangs");
+    tools_.ends = [this](std::string_view target, int run,
+                         std::string_view code) {
+      return target == "//a:b_test" ? EndsOfOwn(run, code)
+                                    : EndsOfOther(run, code);
+    };
+  }
+
+  static bool HasTheNamed(std::string_view code) {
+    return absl::StrContains(code, "F(bool)");
+  }
+
+  Cases EndsOfOther(int run, std::string_view code) const {
+    if (!HasTheNamed(code)) return others_without_it_;
+    return run == 1 ? others_with_it_.first : others_with_it_.second;
+  }
+
+  Cases EndsOfOwn(int run, std::string_view code) const {
+    if (HasTheNamed(code)) {
+      return run == 1 ? with_it_.first : with_it_.second;
+    }
+    if (!absl::StrContains(code, "IsPlanted_")) {
+      return run == 1 ? without_it_.first : without_it_.second;
+    }
+    if (run == 1) return {{"S.Old", "FAILED"}, {"S.Stuck", "FAILED"}};
+    return planted_;
+  }
+
+  void NameTheHang(std::string_view how) {
+    Answer("git log",
+           {.output = absl::StrCat("a: b\n\nCatches: S.Stuck in a/b.cc: "
+                                   "`F(bool a)` becomes `F(bool)`",
+                                   how, "; kind: none: x\n")});
+  }
+
+  const Cases passes_ = {{"S.Old", "OK"}, {"S.Stuck", "OK"}};
+  const Cases hangs_ = {{"-- Test timed out at noon --", ""},
+                        {"S.Old", "OK"},
+                        {"S.Stuck", "RUN"}};
+  // With the mistake that is named, and with none.
+  Ends with_it_ = {.first = hangs_, .second = hangs_};
+  Ends others_with_it_ = {.first = {{"C.Other", "OK"}},
+                          .second = {{"C.Other", "OK"}}};
+  Ends without_it_ = {.first = passes_, .second = passes_};
+  Cases others_without_it_ = {{"C.Other", "OK"}};
+  // With the switches, and none of them on.
+  Cases planted_ = passes_;
+};
+
+TEST_F(FindHangTest, AHangThatTheLineNamesIsACatch) {
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, Contains("caught by a hang: the mistake that the Catches "
+                              "line of S.Stuck names in a/b.cc"));
+  // An instance of a case or of its suite is the case too.
+  constexpr std::string_view kEnd =
+      "S.Stuck:S.Stuck/*:*/S.Stuck:*/S.Stuck/*:S/*.Stuck:*/S/*.Stuck "
+      "-- //a:b_test";
+  // Alone, without the mistake and with it, and then all but it.
+  EXPECT_THAT(tools_.commands,
+              Contains(testing::EndsWith(absl::StrCat(" --test_filter=", kEnd)))
+                  .Times(2));
+  EXPECT_THAT(tools_.commands, Contains(testing::EndsWith(absl::StrCat(
+                                   " --test_filter=-", kEnd, " //a:c_test"))));
+  EXPECT_THAT(said_, Not(Contains(HasSubstr("is left out of"))));
+  EXPECT_THAT(ReadFileToString(absl::StrCat(tree_, "/a/b.cc")),
+              ::absl_testing::IsOkAndHolds(kCode));
+  ExpectEachFailureIsTheResult();
+}
+
+// Such as the same program on another kernel. It is no other check there, also
+// if no planted mistake let S.Stuck run.
+TEST_F(FindHangTest, TheCaseIsLeftOutOfEachTestThatHasIt) {
+  Cases hangs = {{"-- Test timed out at noon --", ""},
+                 {"C.Other", "OK"},
+                 {"S.Stuck", "RUN"}};
+  others_without_it_ = {{"C.Other", "OK"}, {"S.Stuck", "OK"}};
+  others_with_it_ = {.first = hangs, .second = hangs};
+  planted_ = {{"S.Old", "OK"}};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  constexpr std::string_view kLeftOut =
+      "with that mistake, S.Stuck is left out of these too, which have it or "
+      "left no log: //a:c_test";
+  EXPECT_THAT(said_, Contains(kLeftOut));
+  // BuildBuddy sends no log that says whether it has the case.
+  others_without_it_ = {{"C.Other", "OK"}};
+  for (int lost : {1, 2}) {
+    tools_.crashes = [this, lost](std::string_view target, int run, int) {
+      return target == "//a:c_test" && run == lost &&
+             absl::StrContains(tools_.commands.back(), " --test_filter=S.");
+    };
+    said_.clear();
+    EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+    EXPECT_THAT(said_, Contains(kLeftOut));
+  }
+}
+
+// It may be the machine that stopped one.
+TEST_F(FindHangTest, AHangInOneRunOfTheTwoIsNoCatch) {
+  for (const Ends &ends : {Ends{.first = hangs_, .second = passes_},
+                           Ends{.first = passes_, .second = hangs_}}) {
+    with_it_ = ends;
+    said_.clear();
+    EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+    EXPECT_THAT(said_,
+                Contains("S.Stuck does not hang, alone and in both runs, "
+                         "with the mistake that its Catches line names "
+                         "in a/b.cc"));
+  }
+}
+
+// Such as one of what ends the program, after all cases.
+TEST_F(FindHangTest, AHangOutsideTheCaseIsNoCatch) {
+  Cases after_it = {
+      {"-- Test timed out at noon --", ""}, {"S.Old", "OK"}, {"S.Stuck", "OK"}};
+  with_it_ = {.first = after_it, .second = after_it};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(said_, Contains(HasSubstr("S.Stuck does not hang, alone")));
+}
+
+// The mistake is then not what hangs it.
+TEST_F(FindHangTest, WithoutAPassAloneWithoutTheMistakeThereIsNoCatch) {
+  Cases fails = {{"S.Old", "OK"}, {"S.Stuck", "FAILED"}};
+  Cases is_not_there = {{"S.Old", "OK"}, {"S.Gone", "OK"}};
+  for (const Cases &cases : {hangs_, fails, is_not_there}) {
+    for (const Ends &ends : {Ends{.first = cases, .second = passes_},
+                             Ends{.first = passes_, .second = cases}}) {
+      without_it_ = ends;
+      said_.clear();
+      EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+      EXPECT_THAT(said_,
+                  Contains("a hang of S.Stuck would be no catch, as it does "
+                           "not pass alone, in both runs, without a mistake"));
+    }
+  }
+  // Nor does a run that BuildBuddy sent no log of say that it passes.
+  without_it_ = {.first = passes_, .second = passes_};
+  tools_.crashes = [this](std::string_view, int, int) {
+    return absl::StrContains(tools_.commands.back(), " --test_filter=S.");
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+}
+
+// It may catch the mistake too, also if no planted mistake let S.Stuck run, so
+// that none says which checks it may repeat.
+TEST_F(FindHangTest, AHangOfAnotherTestIsNoVerdict) {
+  Cases old_hangs = {{"-- Test timed out at noon --", ""},
+                     {"S.Old", "RUN"},
+                     {"S.Stuck", "RUN"}};
+  Cases other_hangs = {{"-- Test timed out at noon --", ""},
+                       {"C.Other", "RUN"}};
+  for (const Cases &planted : {passes_, Cases{{"S.Old", "OK"}}}) {
+    planted_ = planted;
+    with_it_ = {.first = old_hangs, .second = old_hangs};
+    others_with_it_ = {.first = {{"C.Other", "OK"}},
+                       .second = {{"C.Other", "OK"}}};
+    EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                 HasSubstr("could not say, as a hang guard")));
+  }
+  with_it_ = {.first = hangs_, .second = hangs_};
+  others_with_it_ = {.first = other_hangs, .second = other_hangs};
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("could not say, as a hang guard")));
+}
+
+TEST_F(FindHangTest, AHangThatTheLineDoesNotNameIsNoCatch) {
+  NameTheHang("");
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("could not say, as a hang guard")));
+  EXPECT_THAT(tools_.commands, Not(Contains(HasSubstr(" --test_filter="))));
 }
 
 TEST_F(FindUnprovenTest, WhatTheTestsDeclareSaysHowManyMistakesThereAre) {

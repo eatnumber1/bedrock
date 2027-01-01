@@ -83,7 +83,9 @@ absl::StatusOr<std::vector<NamedMistake>> ParseCatchesLines(
              << " or `Catches: SUITE.CASE pins the kernel's `FILE:FUNCTION`"
              << " (Linux vVERSION)`";
     }
-    if (!SaysTheKind(end)) {
+    std::string_view kind = end;
+    mistake.hangs = absl::ConsumePrefix(&kind, "; hangs");
+    if (!SaysTheKind(kind)) {
       return InvalidArgumentErrorBuilder()
              << "the Catches line of " << mistake.test
              << " does not say whether own_mistakes makes such mistakes itself "
