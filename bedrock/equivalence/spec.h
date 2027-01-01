@@ -65,7 +65,7 @@ struct Case {
 // What a call of a function that is not followed into does to a right.
 struct RightLine {
   enum class Kind : uint8_t {
-    kMakesResult,  // what it returns has a right, if it is not null
+    kMakesResult,  // what it returns has a right, if it may have one
     kMakes,        // `parameter` has a right after it
     kUses,         // `parameter` has the right before it, and not after it
     kNeeds,        // `parameter` has the right before it, and after it too
@@ -75,10 +75,16 @@ struct RightLine {
   Kind kind;
   std::string right = {};
   size_t parameter = 0;
-  // Of what has a right before: whether `parameter` may be null, and has none.
-  bool or_null = false;
+  // Of what has a right before: whether `parameter` may be what has none.
+  bool or_none = false;
   // Of kPasses: a predicate of what the function is given and returns.
   std::string unless = {};
+};
+
+// What has no right of one kind, as null has none to free a block.
+struct NoneOfRight {
+  uint64_t value = 0;  // as a number without a sign
+  int bits = 0;        // how wide it is, or 0 if what has a right may be any
 };
 
 struct Spec {
@@ -134,9 +140,9 @@ struct Spec {
   // Of a property: the texts in assembly in whose place a proof has C, by the
   // NAME of stand_ins.h.
   absl::btree_set<std::string> assembly = {};
-  // The names of the rights that exist once, and the lines about them by
-  // function, each of which is trusted.
-  absl::btree_set<std::string> rights = {};
+  // The rights that exist once by name, and the lines about them by function,
+  // each of which is trusted.
+  absl::btree_map<std::string, NoneOfRight> rights = {};
   // Those of them that have to be used.
   absl::btree_set<std::string> must_use = {};
   absl::btree_map<std::string, std::vector<RightLine>> right_lines = {};
