@@ -126,6 +126,11 @@ class Body {
                    dyn_cast<clang::CXXConstructExpr>(&expression)) {
       Add(location, *made->getConstructor(),
           {nullptr, {made->arg_begin(), made->arg_end()}});
+    } else if (const auto *inherited =
+                   dyn_cast<clang::CXXInheritedCtorInitExpr>(&expression)) {
+      // By `using Base::Base`: it can have no mark, so that is refused where
+      // it is used.
+      Add(location, *inherited->getConstructor(), {nullptr, {}});
     } else if (const auto *temporary =
                    dyn_cast<clang::CXXBindTemporaryExpr>(&expression)) {
       AddEnd(location, temporary->getType(), nullptr);

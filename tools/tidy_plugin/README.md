@@ -95,5 +95,8 @@ need no mark, as nobody else has the object yet, or still. It may take one
 itself, but then it calls nothing after that, in its scope or below it, that
 forbids that lock.
 
+A constructor that `using Base::Base` inherits has no marks, so one that needs
+any is refused where it is used: write the constructor out, with the mark.
+
 Not seen: an object that its constructor has handed to another thread, or that
 one still uses while it is destroyed.

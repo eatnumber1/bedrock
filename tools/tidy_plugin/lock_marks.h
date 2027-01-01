@@ -39,7 +39,8 @@ struct LockMark {
   Lock lock;
 };
 
-// With what a function is called. Without it, what its marks name is named as
+// With what a function is called; an argument that is missing is a lock that
+// nothing names. Without it, what its marks name is named as
 // the function itself names it.
 struct CallOf {
   const clang::Expr *_Nullable object = nullptr;
