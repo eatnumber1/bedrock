@@ -2,11 +2,13 @@
 //
 // Writes the text of a linked program, with the names that its structs lost
 // (twins.h):
-//   text_main LLVM_DIS LINKED.bc OUT.ll FILE...
-// Each FILE is the bitcode of one of the files that were linked.
+//   text_main [--proven=PROVEN] LLVM_DIS LINKED.bc OUT.ll FILE...
+// Each FILE is the bitcode of one of the files that were linked. PROVEN is what
+// a crux_proven wrote, which the text then has, too (crux_proofs.h).
 #include <cstddef>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -16,6 +18,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/strip.h"
+#include "bedrock/equivalence/crux_proofs.h"
 #include "bedrock/equivalence/twins.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
@@ -39,11 +43,19 @@ absl::StatusOr<std::string> TextOf(const std::string &dis,
 }
 
 absl::Status Run(std::span<const std::string> arguments) {
+  std::string proven;
+  if (!arguments.empty()) {
+    std::string_view file = arguments[0];
+    if (absl::ConsumePrefix(&file, "--proven=")) {
+      ASSIGN_OR_RETURN(proven, bedrock::ReadFileToString(file));
+      arguments = arguments.subspan(1);
+    }
+  }
   // source: the line above that says how to call it: the files follow.
   constexpr size_t kFiles = 3;
   if (arguments.size() <= kFiles) {
     return bedrock::InvalidArgumentErrorBuilder()
-           << "LLVM_DIS LINKED.bc OUT.ll FILE...";
+           << "[--proven=PROVEN] LLVM_DIS LINKED.bc OUT.ll FILE...";
   }
   const std::string &dis = arguments[0];
   ASSIGN_OR_RETURN(std::string linked, TextOf(dis, arguments[1]));
@@ -53,7 +65,8 @@ absl::Status Run(std::span<const std::string> arguments) {
     finder.Add(text);
   }
   absl::StrAppend(&linked, bedrock::kNamesWereRead,
-                  bedrock::TwinLines(finder.twins()));
+                  bedrock::TwinLines(finder.twins()),
+                  bedrock::CruxProofLines(bedrock::CruxProofsOf(proven)));
   return bedrock::WriteStringToFile(arguments[2], linked);
 }
 

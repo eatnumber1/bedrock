@@ -21,6 +21,7 @@
 #include "absl/strings/strip.h"
 #include "absl/types/optional_ref.h"
 #include "bedrock/equivalence/check.h"
+#include "bedrock/equivalence/crux_proofs.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/spec.h"
@@ -258,9 +259,18 @@ void AddStandIns(const Spec &spec, Report &report) {
 }
 
 // The same of the C that is called in place of `assembly`, by its NAME.
-void AddAssembly(const absl::btree_set<std::string> &assembly, Report &report) {
+void AddAssembly(const absl::btree_set<std::string> &assembly,
+                 const CruxProofs &proofs, Report &report) {
   for (const std::string &name : assembly) {
-    report.pairs.insert(absl::StrCat("assembly ", name));
+    std::string what = absl::StrCat("assembly ", name);
+    absl::btree_set<std::string> rest = RestsOn(proofs, what);
+    report.pairs.insert(rest.begin(), rest.end());
+    if (!rest.contains(what)) {
+      report.assumptions.push_back(absl::StrCat(
+          kStandInOf, name, " is proven to do what its text does, over ",
+          absl::StrJoin(rest, ", ")));
+      continue;
+    }
     report.assumptions.push_back(absl::StrCat(
         kStandInOf, name, " does what the text of ", kAssemblyOf, name,
         " does, and that is one step for other threads if it has `lock`"));
@@ -346,7 +356,7 @@ absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
   ASSIGN_OR_RETURN(Report report, Compare(real, proved, spec, solver, options));
   AddOwed(spec, real, options.only, report);
   AddAssumptions(spec, report);
-  AddAssembly(assembly, report);
+  AddAssembly(assembly, program.crux_proofs, report);
   return report;
 }
 
