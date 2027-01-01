@@ -4,6 +4,7 @@
 #ifndef GROUNDRULES_CHECKS_TEST_CASES_H_
 #define GROUNDRULES_CHECKS_TEST_CASES_H_
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,6 +24,20 @@ struct TestCase {
 
 // The cases of TEST, TEST_F, TEST_P and TYPED_TEST in `text`, in their order.
 std::vector<TestCase> ReadTestCases(std::string_view text);
+
+// An INSTANTIATE_TEST_SUITE_P, which makes a case of each TEST_P of its suite
+// for each of its rows.
+struct Instantiation {
+  std::string prefix;
+  std::string suite;
+  // How many values it gives, or nullopt where the text does not say, as where
+  // another file has the table or a function builds it. A comma between angle
+  // brackets counts as one between rows.
+  std::optional<int> rows;
+};
+
+// The instantiations in `text`, in their order.
+std::vector<Instantiation> ReadInstantiations(std::string_view text);
 
 // A case that is like an earlier one of its file.
 struct AlikeCases {

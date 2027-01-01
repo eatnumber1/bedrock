@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "checks/test_cases.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -214,7 +215,148 @@ std::vector<AlikeCases> AlikeBy(
   return alike;
 }
 
+// What the brackets that open `tokens` first hold, split at its commas.
+std::vector<Tokens> ItemsOf(Tokens tokens) {
+  std::vector<Tokens> items;
+  int depth = 0;
+  size_t begin = 0;
+  for (size_t at = 0; at < tokens.size(); ++at) {
+    if (Opens(tokens[at]) && depth++ == 0) begin = at + 1;
+    bool ends = Closes(tokens[at]) && --depth == 0;
+    if (!ends && (tokens[at] != "," || depth != 1)) continue;
+    if (at > begin) items.push_back(tokens.subspan(begin, at - begin));
+    if (ends) break;
+    begin = at + 1;
+  }
+  return items;
+}
+
+// The offset of the first `token` in `tokens`, or their size.
+size_t FirstOf(Tokens tokens, std::string_view token) {
+  return static_cast<size_t>(absl::c_find(tokens, token) - tokens.begin());
+}
+
+// The rows of the braces that open the first time in `tokens`, if that is
+// before the statement ends. `is_array` if what they set is a std::array.
+std::optional<int> BracedRows(Tokens tokens, bool is_array = false) {
+  size_t open = FirstOf(tokens, "{");
+  if (open == tokens.size() || FirstOf(tokens, ";") < open) return std::nullopt;
+  std::vector<Tokens> items = ItemsOf(tokens.subspan(open));
+  // std::array<T, N> has a second pair around all of them.
+  if (items.size() == 1 && items.front().front() == "{" &&
+      (is_array || FirstOf(tokens.first(open), "array") < open)) {
+    items = ItemsOf(items.front());
+  }
+  return static_cast<int>(items.size());
+}
+
+// Whether the statement that declares `file[at]` names std::array before it.
+bool IsDeclaredArray(Tokens file, size_t at) {
+  for (size_t back = at; back > 0; --back) {
+    std::string_view token = file[back - 1];
+    if (token == ";" || token == "{" || token == "}") break;
+    if (token == "array") return true;
+  }
+  return false;
+}
+
+// The rows that `rest`, which follows a name, gives it: braces that it is set
+// to, or those that it returns if it is a function without arguments.
+std::optional<int> RowsDeclared(Tokens rest, bool is_array) {
+  if (rest.front() == "(") {
+    // The three tokens `(`, `)` and `{` of such a function.
+    constexpr size_t kHead = 3;
+    if (absl::StrJoin(rest.first(std::min(rest.size(), kHead)), "") != "(){") {
+      return std::nullopt;
+    }
+    return BracedRows(rest.subspan(FirstOf(rest, "return")));
+  }
+  if (rest.front() != "=" && rest.front() != "[" && rest.front() != "{") {
+    return std::nullopt;
+  }
+  return BracedRows(rest, is_array);
+}
+
+// The rows of the table `name` in `file`.
+std::optional<int> RowsOfTable(Tokens file, std::string_view name) {
+  for (size_t at = 0; at + 1 < file.size(); ++at) {
+    if (file[at] != name) continue;
+    std::optional<int> rows =
+        RowsDeclared(file.subspan(at + 1), IsDeclaredArray(file, at));
+    if (rows.has_value()) return rows;
+  }
+  return std::nullopt;
+}
+
+// The rows of what `ValuesIn` is given in `call`, from its bracket on.
+std::optional<int> RowsOfRange(Tokens call, Tokens file) {
+  // The table is there, whatever commas its type has.
+  if (FirstOf(call, "{") < call.size()) return BracedRows(call);
+  std::vector<Tokens> arguments = ItemsOf(call);
+  if (arguments.size() != 1) return std::nullopt;
+  Tokens table = arguments.front();
+  // A name, or a call without arguments.
+  if (table.size() > 1 && absl::StrJoin(table.subspan(1), "") != "()") {
+    return std::nullopt;
+  }
+  return RowsOfTable(file, table.front());
+}
+
+// The values that `generator` gives if it is Values() or Bool().
+std::optional<int> ListedRows(Tokens generator) {
+  size_t open = FirstOf(generator, "(");
+  if (open == 0 || open == generator.size()) return std::nullopt;
+  std::string_view kind = generator[open - 1];
+  if (kind == "Bool") {
+    constexpr int kBoth = 2;
+    return kBoth;
+  }
+  if (kind != "Values") return std::nullopt;
+  return static_cast<int>(ItemsOf(generator.subspan(open)).size());
+}
+
+// The values that `generator`, such as `testing::Values(1, 2)`, gives.
+std::optional<int> RowsOf(Tokens generator, Tokens file) {
+  size_t open = FirstOf(generator, "(");
+  // `ValuesIn<Row>(...)` names its type.
+  if (FirstOf(generator.first(open), "ValuesIn") < open) {
+    return RowsOfRange(generator.subspan(open), file);
+  }
+  if (open == 0 || open == generator.size() ||
+      generator[open - 1] != "Combine") {
+    return ListedRows(generator);
+  }
+  int product = 1;
+  for (Tokens argument : ItemsOf(generator.subspan(open))) {
+    std::optional<int> rows = ListedRows(argument);
+    if (!rows.has_value()) return std::nullopt;
+    product *= *rows;
+  }
+  return product;
+}
+
 }  // namespace
+
+std::vector<Instantiation> ReadInstantiations(std::string_view text) {
+  std::vector<std::string> tokens =
+      TokensOf(dcfs::CodeText(text), dcfs::WithoutComments(text));
+  Tokens file = tokens;
+  std::vector<Instantiation> instantiations;
+  for (size_t at = 0; at < file.size(); ++at) {
+    if (file[at] != "INSTANTIATE_TEST_SUITE_P") continue;
+    std::vector<Tokens> arguments = ItemsOf(file.subspan(at + 1));
+    // The prefix, the suite, what gives the values and what names them.
+    constexpr size_t kValues = 2;
+    if (arguments.size() <= kValues || arguments[0].size() != 1 ||
+        arguments[1].size() != 1) {
+      continue;
+    }
+    instantiations.push_back({.prefix = arguments[0].front(),
+                              .suite = arguments[1].front(),
+                              .rows = RowsOf(arguments[kValues], file)});
+  }
+  return instantiations;
+}
 
 std::vector<TestCase> ReadTestCases(std::string_view text) {
   static const absl::NoDestructor<RE2> kCase(
