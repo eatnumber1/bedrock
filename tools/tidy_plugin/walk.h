@@ -31,6 +31,9 @@ std::vector<std::string> SymbolsOf(const clang::FunctionDecl &function);
 // Whether the source writes a body for it that can run.
 bool IsDefinition(const clang::FunctionDecl &function);
 
+// The definition in the source that `function` was made from.
+const clang::FunctionDecl &SourceOf(const clang::FunctionDecl &function);
+
 // Keeps the innermost declaration whose code a walk goes through: a function,
 // or a variable or member with what it begins with. A lambda is a part of that.
 class OwnedCode : public clang::ConstDynamicRecursiveASTVisitor {
