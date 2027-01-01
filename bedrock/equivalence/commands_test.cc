@@ -1076,7 +1076,8 @@ TEST_F(CommandsTest, AReportSaysWhatAClaimIsOf) {
       Outcome done, Execute(COMPARE_PATH, Paths({"program", "says", "out"})));
   EXPECT_EQ(done.code, 0) << done.output;
   EXPECT_THAT(ReadFileToString(In("out")),
-              IsOkAndHolds(HasSubstr("\nof: g by f\n")));
+              IsOkAndHolds(HasSubstr("\nof: g by f: values all, ends yes, "
+                                     "threads one, asserts off\n")));
 }
 
 TEST_F(CommandsTest, TooFewArgumentsAreAnError) {

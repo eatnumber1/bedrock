@@ -413,7 +413,7 @@ class FunctionCheck : public Oracle {
         .insert(Runner::Place(machine));
   }
   absl::Status EndsWay(absl::Status status) override;
-  absl::Status ComesTo(const Machine &machine, const Path &path) override;
+  absl::Status ComesTo(Machine &machine, const Path &path) override;
   absl::StatusOr<TermRef> Learn(Path &path, size_t field,
                                 TermRef value) override;
 
@@ -573,6 +573,12 @@ class FunctionCheck : public Oracle {
   void BeginOf();
   // That the proof of a claim went into what the claim is said to be of.
   void CheckComesTo();
+  // Which of those a way that begins at `place` is in.
+  absl::btree_set<std::string> InAt(const Place &place) const;
+  // Notes those that a way may not have been in, which may end at `machine`.
+  void NotePassedBy(const Machine &machine);
+  // How much of `function` a claim is proven of, as README.md says.
+  std::string LevelOf(const std::string &function) const;
   absl::Status CallBoth(Machine before, const Event &old_event, Machine now,
                         Path path, const Event &event);
   // Whether both call the same, where the rest of the two calls `is_alike` or
@@ -2399,6 +2405,7 @@ absl::Status FunctionCheck::From(const std::string &name) {
   // may tell.
   machines[kBefore].uses = machines[kNow].uses =
       terms_.FreshSymbol(kAddress, "volatile uses");
+  machines[kBefore].been_in = InAt(place);
   auto write = [&](Machine &machine, const Slot &slot, TermRef value) {
     Frame &frame = machine.frames[slot.frame];
     if (!slot.is_variable) {
@@ -2717,8 +2724,13 @@ absl::StatusOr<bool> FunctionCheck::Trust(const Machine &machine, Path &path,
     RETURN_IF_ERROR(AssumeHolds(machine, *predicate, std::move(given), path));
   }
   if (trusted->second.empty()) return true;
-  return MayBe(path, absl::StrCat("what is trusted of ", event.callee),
-               &without);
+  ASSIGN_OR_RETURN(
+      bool goes_on,
+      MayBe(path, absl::StrCat("what is trusted of ", event.callee), &without));
+  // They may hold for some of what the claim is given alone. Nothing is proven
+  // of the rest, which goes no further than here.
+  if (goes_on) NotePassedBy(machine);
+  return goes_on;
 }
 
 absl::Status FunctionCheck::GoOnAfter(const Event &event,
@@ -3106,6 +3118,8 @@ absl::Status FunctionCheck::GoOnAsAssumed(TermRef holds, Machine before,
           never_comes == Answer::kFails ? never : Answer::kUnknown;
     }
   }
+  // As in Trust: nothing is proven of where it does not hold.
+  NotePassedBy(before);
   if (IsFalse(holds)) return absl::OkStatus();
   return Both(std::move(before), std::move(now), std::move(path));
 }
@@ -3127,9 +3141,10 @@ void FunctionCheck::BeginOf() {
   }
 }
 
-absl::Status FunctionCheck::ComesTo(const Machine &machine, const Path &path) {
+absl::Status FunctionCheck::ComesTo(Machine &machine, const Path &path) {
   auto found = report_.never_in.find(machine.frames.back().function->name);
   if (found == report_.never_in.end()) return absl::OkStatus();
+  machine.been_in.insert(found->first);
   // One way is enough.
   if (found->second == Answer::kFails) return absl::OkStatus();
   ASSIGN_OR_RETURN(Answer never, AnswerTo(path, terms_.Bool(false)));
@@ -3145,6 +3160,59 @@ void FunctionCheck::CheckComesTo() {
     FailUnproven(functions_[kBefore]->name,
                  absl::StrCat("the proof never comes to ", function), never);
   }
+  if (!report_.failures.empty()) return;
+  for (const auto &[function, never] : report_.never_in) {
+    report_.of.push_back(absl::StrCat(
+        function, " by ", functions_[kBefore]->name, ": ", LevelOf(function)));
+  }
+}
+
+absl::btree_set<std::string> FunctionCheck::InAt(const Place &place) const {
+  absl::btree_set<std::string> in;
+  for (const Frame &frame : place.frames[kBefore]) {
+    const std::string &function = frame.function->name;
+    if (program_.spec().stand_ins.contains(function)) break;
+    if (report_.never_in.contains(function)) in.insert(function);
+  }
+  return in;
+}
+
+void FunctionCheck::NotePassedBy(const Machine &machine) {
+  for (const auto &[function, never] : report_.never_in) {
+    if (!machine.been_in.contains(function)) report_.passed_by.insert(function);
+  }
+}
+
+std::string FunctionCheck::LevelOf(const std::string &function) const {
+  const Spec &spec = program_.spec();
+  std::vector<std::string> where;
+  if (auto found = spec.required.find(functions_[kBefore]->name);
+      found != spec.required.end()) {
+    for (const std::string &name : found->second) {
+      where.push_back(CxxName(name));
+    }
+  }
+  if (case_.has_value()) {
+    for (const auto &[parameter, value] : case_->values) {
+      where.push_back(absl::StrCat("argument ", parameter, " = ", value));
+    }
+  }
+  std::string values =
+      where.empty() ? "all"
+                    : absl::StrCat("where ", absl::StrJoin(where, " and "));
+  if (report_.passed_by.contains(function)) values = "some";
+  bool ends = absl::c_all_of(
+      report_.stops, [&](const auto &at) { return spec.ending.contains(at); });
+  bool has_atomic = absl::c_any_of(report_.granted, [](const auto &granted) {
+    return granted.first.first.starts_with("an atomic");
+  });
+  // What C's assert() calls. The text of a program has it only if the program
+  // was built with them, and has one.
+  bool asserts = program_.FindFunction(kBefore, "__assert_fail") != nullptr;
+  return absl::StrCat("values ", values, ", ends ", ends ? "yes" : "not shown",
+                      ", threads ",
+                      has_atomic ? "atomic taken as plain" : "one",
+                      ", asserts ", asserts ? "on" : "off");
 }
 
 // What a report has of what is called.
@@ -3359,6 +3427,7 @@ absl::Status FunctionCheck::ReturnBoth(const Machine &before,
                                        const Machine &now, const Path &path,
                                        const Event &event) {
   std::string place = Runner::Place(before);
+  NotePassedBy(before);
   absl::flat_hash_map<TermRef, TermRef> chosen;
   RETURN_IF_ERROR(AreUsed(before, path, {}, place));
   if ((event.value == nullptr) != (old_event.value == nullptr)) {
