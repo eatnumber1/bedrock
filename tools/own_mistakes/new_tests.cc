@@ -208,6 +208,51 @@ Names CasesOf(std::string_view code) {
   return names;
 }
 
+// For each suite with a TEST_P in `code`, how many of them `were` there.
+absl::btree_map<std::string, int> OldTestsOf(std::string_view code,
+                                             const Names &were) {
+  absl::btree_map<std::string, int> tests;
+  for (const groundrules::TestCase &test : groundrules::ReadTestCases(code)) {
+    // gtest runs no DISABLED_ one.
+    if (!test.fixture.starts_with("TEST_P ") ||
+        absl::StartsWith(test.name, "DISABLED_")) {
+      continue;
+    }
+    tests[test.suite] +=
+        were.contains(absl::StrCat(test.suite, ".", test.name)) ? 1 : 0;
+  }
+  return tests;
+}
+
+// Adds to `were` the cases of `code`, and to `rows` those of each of its
+// instantiations, by PREFIX/SUITE.
+void ReadBefore(std::string_view code, Names &were,
+                absl::btree_map<std::string, std::optional<int>> &rows) {
+  Names cases = CasesOf(code);
+  were.insert(cases.begin(), cases.end());
+  for (const groundrules::Instantiation &each :
+       groundrules::ReadInstantiations(code)) {
+    rows[absl::StrCat(each.prefix, "/", each.suite)] = each.rows;
+  }
+}
+
+// Why the new rows of a suite with `tests` TEST_P that were there are not
+// judged, which has `has` rows and had those that `rows` has by `name`;
+// nothing if it has no more.
+std::optional<std::string> WhyNotJudged(
+    std::optional<int> has,
+    const absl::btree_map<std::string, std::optional<int>> &rows,
+    const std::string &name, int tests) {
+  auto was = rows.find(name);
+  std::optional<int> had = was == rows.end() ? 0 : was->second;
+  if (!has.has_value() || !had.has_value()) {
+    return "a new row of it cannot be counted";
+  }
+  if (*has <= *had) return std::nullopt;
+  return absl::StrCat("they are new rows of a suite (cases: ",
+                      (*has - *had) * tests, ")");
+}
+
 // A token of literals that follow each other, as one literal: where a formatter
 // breaks the line between them, or breaks one in two, says nothing of a body.
 std::string Joined(std::string_view token) {
@@ -579,6 +624,34 @@ class Range {
     unjudged_->push_back(std::move(why));
   }
 
+  // Says of the rows that a TEST_P which was there got, that their cases are
+  // not judged: gtest names them by their places and not by what they hold.
+  // `before` and `after` are the texts of the changed test files.
+  void SayNewRows(const absl::btree_map<std::string, std::string> &before,
+                  const absl::btree_map<std::string, std::string> &after) {
+    Names were;
+    // By PREFIX/SUITE, those of the base.
+    absl::btree_map<std::string, std::optional<int>> old_rows;
+    for (const auto &[path, text] : before) ReadBefore(text, were, old_rows);
+    for (const auto &[path, text] : after) {
+      absl::btree_map<std::string, int> old_tests = OldTestsOf(text, were);
+      for (const groundrules::Instantiation &each :
+           groundrules::ReadInstantiations(text)) {
+        // One whose TEST_P is in no changed file has at least one.
+        auto found = old_tests.find(each.suite);
+        int tests = found == old_tests.end() ? 1 : found->second;
+        if (tests == 0) continue;
+        std::string name = absl::StrCat(each.prefix, "/", each.suite);
+        std::optional<std::string> why =
+            WhyNotJudged(each.rows, old_rows, name, tests);
+        if (why) {
+          NotJudged(
+              absl::StrCat("not judged, as ", *why, ": ", name, " in ", path));
+        }
+      }
+    }
+  }
+
   // The cases that the head has and the base has not, by their names: one that
   // moved to another file is not new, and moved only if it is gone from where
   // it was. Not those of a file that has lost as many or more, which may be
@@ -592,6 +665,8 @@ class Range {
       Bodies bodies;
     };
     absl::btree_map<std::string, File> files;
+    absl::btree_map<std::string, std::string> before_texts;
+    absl::btree_map<std::string, std::string> after_texts;
     for (const std::string &path : changed_) {
       if (!IsTestFile(path)) continue;
       File &file = files[path];
@@ -599,18 +674,23 @@ class Range {
                                        absl::StrCat(base_, ":", path)};
       ASSIGN_OR_RETURN(groundrules::CommandResult before, runner_->Run(show));
       // A file that is new has no text there.
-      if (before.exit_code == 0) file.old = CasesOf(before.output);
+      if (before.exit_code == 0) {
+        file.old = CasesOf(before.output);
+        before_texts[path] = std::move(before.output);
+      }
       absl::StatusOr<std::string> after = ReadFileToString(InTree(path));
       // Nor has one that is gone here.
       if (!absl::IsNotFound(after.status())) {
         RETURN_IF_ERROR(after.status());
         file.now = CasesOf(*after);
         file.bodies = BodiesByName(*after);
+        after_texts[path] = *std::move(after);
       }
       absl::c_set_difference(file.old, file.now,
                              std::inserter(gone, gone.end()));
       now.insert(file.now.begin(), file.now.end());
     }
+    SayNewRows(before_texts, after_texts);
     std::vector<NewCase> cases;
     for (auto &[path, file] : files) {
       absl::erase_if(file.now, [&](const std::string &test) {

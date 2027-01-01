@@ -59,6 +59,70 @@ TEST(ReadTestCases, ReadsTheWordsOfEachBody) {
                                   "8 TEST_F S"));
 }
 
+// `PREFIX/SUITE ROWS`, with `?` where the text does not say.
+std::vector<std::string> RowsIn(std::string_view text) {
+  std::vector<std::string> rows;
+  for (const Instantiation &each : ReadInstantiations(text)) {
+    rows.push_back(absl::StrCat(
+        each.prefix, "/", each.suite, " ",
+        each.rows.has_value() ? absl::StrCat(*each.rows) : "?"));
+  }
+  return rows;
+}
+
+TEST(ReadInstantiations, CountsTheRowsThatTheTextHas) {
+  EXPECT_THAT(
+      RowsIn("constexpr auto kA = std::to_array<R>({{1, 2}, {3, 4},});\n"
+             "const R kB[] = {{1}, {2}, {3}};\n"
+             "const std::array<R, 2> kC = {{{1}, {2}}};\n"
+             "std::vector<R> D() { Setup(); return {{1}}; }\n"
+             "std::vector<R> E() { std::vector<R> all; return all; }\n"
+             "INSTANTIATE_TEST_SUITE_P(I, A, testing::ValuesIn(kA), Name);\n"
+             "INSTANTIATE_TEST_SUITE_P(I, B, ::testing::ValuesIn(kB));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, C, testing::ValuesIn(kC));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, D, testing::ValuesIn(D()));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, E, testing::ValuesIn(E()));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, F,\n"
+             "    testing::ValuesIn(std::vector<R>{{1}, {f(2, 3)}}));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, G, testing::Values(\"a,b\", 'c'));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, H,\n"
+             "    testing::Combine(testing::Bool(), testing::Values(1, 2, 3)));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, J, testing::ValuesIn(kElsewhere));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, K, testing::Range(0, 3));\n"
+             "// INSTANTIATE_TEST_SUITE_P(No, Comment, testing::Bool());\n"),
+      ElementsAre("I/A 2", "I/B 3", "I/C 2", "I/D 1", "I/E ?", "I/F 2",
+                  "I/G 2", "I/H 6", "I/J ?", "I/K ?"));
+  // What it does not know it does not count, and what is cut off or is no
+  // instantiation it leaves out.
+  EXPECT_THAT(
+      RowsIn("namespace n { const std::vector<int> kF{1, 2}; }\n"
+             "struct X { const std::array<R, 2> kG = {{{1}, {2}}}; };\n"
+             "F(kH[0]); const R kH[] = {{1}};\n"
+             "const R kOne = {1}; std::vector<R> D(); D(1);\n"
+             "INSTANTIATE_TEST_SUITE_P(I, F, testing::ValuesIn(kF));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, G, testing::ValuesIn(kG));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, H, testing::ValuesIn(kH));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, One, testing::ValuesIn(kOne));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, D, testing::ValuesIn(D()));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, In,\n"
+             "    testing::ValuesIn(std::array<R, 2>{{{1}, {2}}}));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, L, kGenerator);\n"
+             "INSTANTIATE_TEST_SUITE_P(I, M, (1));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, N, testing::ValuesIn(v.a, v.b));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, O, testing::ValuesIn(v.rows));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, P,\n"
+             "    testing::Combine(testing::Bool(), kGenerator));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, Q, testing::ValuesIn(kLast));\n"
+             "INSTANTIATE_TEST_SUITE_P(I, Two);\n"
+             "INSTANTIATE_TEST_SUITE_P(n::I, S, testing::Bool());\n"
+             "INSTANTIATE_TEST_SUITE_P(I, n::S, testing::Bool());\n"
+             "int kLast = 1\n"),
+      ElementsAre("I/F 2", "I/G 2", "I/H 1", "I/One 1", "I/D ?", "I/In 2",
+                  "I/L ?", "I/M ?", "I/N ?", "I/O ?", "I/P ?", "I/Q ?"));
+  EXPECT_THAT(RowsIn("INSTANTIATE_TEST_SUITE_P(I, A, testing::Values(1"),
+              IsEmpty());
+}
+
 TEST(DuplicateCases, AreThoseWithOneBody) {
   std::vector<TestCase> cases = ReadTestCases(
       "TEST(S, A) { f(1); }\n"
