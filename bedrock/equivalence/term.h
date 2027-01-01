@@ -192,8 +192,17 @@ class Terms {
   void Derive(TermRef address, TermRef base);
   // The address `offset` bytes into what is at `base`.
   TermRef Within(TermRef base, uint64_t offset) ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  // `address` is where a global begins, of which each use is proven to stay in
+  // it, or is taken to. `is_alone`: no other such global has a byte of it.
+  void PlaceGlobal(TermRef address, bool is_alone) {
+    globals_.insert_or_assign(address, is_alone);
+  }
+  // The address of the one global that `address` is in.
+  const Term *absl_nullable GlobalOf(
+      TermRef address ABSL_ATTRIBUTE_LIFETIME_BOUND) const;
   // Whether no byte that is read at `address` is one that is written at
-  // `written`, as one of them is in a variable and the other is not.
+  // `written`, as they are in two variables or globals, or as one of them is in
+  // a variable and the other is not.
   bool IsElsewhere(TermRef address, TermRef written);
 
   // `term` with each number that `facts` say is equal to another put for the
@@ -287,6 +296,7 @@ class Terms {
   // What an address was calculated from, null if that is not one thing.
   absl::flat_hash_map<TermRef, const Term *absl_nullable> bases_;
   absl::flat_hash_map<std::pair<TermRef, TermRef>, bool> is_older_;
+  absl::flat_hash_map<TermRef, bool> globals_;
 };
 
 // The lowest `width` bits.
