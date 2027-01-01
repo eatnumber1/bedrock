@@ -308,6 +308,111 @@ TEST_F(OneProgramDatabaseTest, SaysThatItsFileIsGone) {
               IsOkAndHolds(SQLITE_IOERR_FSTAT));
 }
 
+// SQLite's "unix" for as long as it lives, but the next sync of a log can be
+// made to fail. The one after it says OK, as Linux does to who was not told.
+class LogSyncs {
+ public:
+  explicit LogSyncs(sqlite3_vfs &unix) : vfs_(unix) {
+    unix_ = &unix;
+    fails_next_ = false;
+    count_ = 0;
+    vfs_.xOpen = [](sqlite3_vfs *absl_nonnull, auto name,
+                    sqlite3_file *absl_nonnull file, int flags,
+                    int *absl_nullable out_flags) {
+      int code = unix_->xOpen(unix_, name, file, flags, out_flags);
+      if (code == SQLITE_OK && (flags & SQLITE_OPEN_WAL) != 0) {
+        of_unix_ = file->pMethods;
+        of_log_ = *of_unix_;
+        of_log_.xSync = Sync;
+        file->pMethods = &of_log_;
+      }
+      return code;
+    };
+    EXPECT_EQ(sqlite3_vfs_register(&vfs_, /*makeDflt=*/1), SQLITE_OK);
+  }
+  LogSyncs(const LogSyncs &) = delete;
+  LogSyncs &operator=(const LogSyncs &) = delete;
+  LogSyncs(LogSyncs &&) = delete;
+  LogSyncs &operator=(LogSyncs &&) = delete;
+  ~LogSyncs() {
+    EXPECT_EQ(sqlite3_vfs_unregister(&vfs_), SQLITE_OK);
+    EXPECT_EQ(sqlite3_vfs_register(unix_, /*makeDflt=*/1), SQLITE_OK);
+  }
+
+  static void FailNext() { fails_next_ = true; }
+  static int Count() { return count_; }
+
+ private:
+  static int Sync(sqlite3_file *absl_nonnull file, int flags) {
+    ++count_;
+    if (std::exchange(fails_next_, false)) return SQLITE_IOERR_FSYNC;
+    return of_unix_->xSync(file, flags);
+  }
+
+  static inline sqlite3_vfs *absl_nullable unix_ = nullptr;
+  static inline const sqlite3_io_methods *absl_nullable of_unix_ = nullptr;
+  static inline sqlite3_io_methods of_log_ = {};
+  static inline bool fails_next_ = false;
+  static inline int count_ = 0;
+
+  sqlite3_vfs vfs_;
+};
+
+absl::Status InsertDurably(Connection &db) {
+  return db.Transaction([&] { return db.Exec("INSERT INTO t VALUES (1)"); },
+                        Durability::kSync);
+}
+
+// That none is OK after one that failed is proved
+// (sqlite_proof/log_syncs_proof_test.cc). Here each way in which SQLite syncs
+// the log comes to that: of a connection that was open before and of one that
+// is made after it, and not of another database.
+TEST_F(OneProgramDatabaseTest, AFailedSyncOfTheLogIsFinalForEachConnection) {
+  sqlite3_vfs *absl_nullable unix = sqlite3_vfs_find("unix");
+  ASSERT_NE(unix, nullptr);
+  LogSyncs in_place_of_unix(*unix);
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<OneProgramDatabase> database,
+                       OneProgramDatabase::Make(factory_));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<OneProgramDatabase> another,
+                       OneProgramDatabase::Make({.path = PathOf("b.db")}));
+  ASSERT_OK_AND_ASSIGN(Connection of_another, another->Connect());
+  ASSERT_THAT(of_another.Exec("CREATE TABLE t (k)"), IsOk());
+  {
+    ASSERT_OK_AND_ASSIGN(Connection failing, database->Connect());
+    ASSERT_THAT(failing.Exec("CREATE TABLE t (k)"), IsOk());
+    std::vector<Connection> others;
+    for (int i = 0; i < 2; ++i) {
+      ASSERT_OK_AND_ASSIGN(Connection before, database->Connect());
+      ASSERT_THAT(Count(before), IsOkAndHolds(0));
+      others.push_back(std::move(before));
+    }
+    LogSyncs::FailNext();
+    EXPECT_THAT(GetSqliteCodeFromStatus(InsertDurably(failing)),
+                IsOkAndHolds(SQLITE_IOERR_FSYNC));
+    for (int i = 0; i < 2; ++i) {
+      ASSERT_OK_AND_ASSIGN(Connection after, database->Connect());
+      others.push_back(std::move(after));
+    }
+    int count = LogSyncs::Count();
+    for (size_t i = 0; i < others.size(); ++i) {
+      SCOPED_TRACE(i);
+      EXPECT_THAT(GetSqliteCodeFromStatus(i % 2 == 0 ? InsertDurably(others[i])
+                                                     : others[i].Checkpoint()),
+                  IsOkAndHolds(SQLITE_IOERR_FSYNC));
+    }
+    EXPECT_EQ(LogSyncs::Count(), count);
+  }
+  // The close of the last one has not copied the log and removed it.
+  ASSERT_OK_AND_ASSIGN(struct stat log,
+                       BackingFstatat(DirFd::kCwd, PathOf("a.db-wal")));
+  EXPECT_GT(log.st_size, 0);
+  ASSERT_OK_AND_ASSIGN(Connection again, database->Connect());
+  EXPECT_THAT(GetSqliteCodeFromStatus(InsertDurably(again)),
+              IsOkAndHolds(SQLITE_IOERR_FSYNC));
+  EXPECT_THAT(InsertDurably(of_another), IsOk());
+  EXPECT_THAT(of_another.Checkpoint(), IsOk());
+}
+
 TEST_F(OneProgramDatabaseTest, NeedsTheVfsOfUnix) {
   sqlite3_vfs *absl_nullable unix = sqlite3_vfs_find("unix");
   ASSERT_NE(unix, nullptr);

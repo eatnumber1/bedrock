@@ -853,4 +853,59 @@ cc_test(
     ] + [":" + name + "_named" for name, _, _, _ in INDEX_LOCKS_PROOFS],
 )
 
+_LOG_SYNCS_DEPS = [
+    "//bedrock:sqlite_log_syncs",
+    "@absl//absl/base:nullability",
+    "@sqlite//:sqlite3",
+]
+
+proof(
+    name = "log_sync",
+    plants = [
+        planted(
+            name = name,
+            src = "//bedrock:sqlite_log_syncs.h",
+            check = check,
+            new = new,
+            old = old,
+        )
+        for name, check, old, new in [
+            (
+                "failure_forgotten",
+                "!kernel.lost || " +
+                "SqliteLogSyncsProof::FailureOf(syncs) != SQLITE_OK",
+                "if (failure_ == SQLITE_OK) failure_ = sync();\n" +
+                "    return failure_;",
+                "return failure_ != SQLITE_OK ? failure_ : sync();",
+            ),
+            (
+                "kernel_asked_again",
+                "code != SQLITE_OK || (!kernel.dirty && !kernel.lost)",
+                "if (failure_ == SQLITE_OK) failure_",
+                "failure_",
+            ),
+        ]
+    ],
+    sometimes = [
+        "code == SQLITE_OK",
+        "kernel.lost && !failed",
+    ],
+    source = "log_syncs_proof_test.cc",
+    test = "SqliteLogSyncsTest.OkMeansThatEachWriteBeforeItIsOnTheDisk",
+    deps = _LOG_SYNCS_DEPS,
+)
+
+cc_test(
+    name = "log_syncs_proof_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["log_syncs_proof_test.cc"],
+    deps = _LOG_SYNCS_DEPS + [
+        ":log_sync_named",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
+        "@googletest//:gtest_main",
+    ],
+)
+
 style_findings_here()
