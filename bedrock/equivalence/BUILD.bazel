@@ -306,7 +306,8 @@ cc_library(
 cc_test(
     name = "property_unit_test",
     size = "small",
-    timeout = "short",
+    # A shard of it takes 16 s, and about 60 s with tsan.
+    timeout = "moderate",
     srcs = ["property_unit_test.cc"],
     data = [
         Z3,
