@@ -98,6 +98,9 @@ struct Spec {
   // Those that change only the variables whose addresses they are given as
   // these parameters, or nothing if there are none.
   absl::btree_map<std::string, absl::btree_set<size_t>> changes_only = {};
+  // Of a property: functions of the program that are in the place of others,
+  // which do no more than these. They alone may assume (kAssume of machine.h).
+  absl::btree_set<std::string> stand_ins = {};
   // Those that hold whenever the old version comes to a block, by function and
   // block.
   absl::btree_map<std::pair<std::string, std::string>, std::vector<std::string>>
