@@ -298,7 +298,8 @@ given, also if it only tests one. `stand_ins/x86_64.c` has for some texts of
 Linux a function with nothing but the text, `bedrock_assembly_NAME`, and one
 that does the same in C, `bedrock_stand_in_NAME`. Link it to the program:
 `UseStandIns` (`stand_ins.h`) then makes a call of the second of each such text
-in the program, if it is given operands of the same types.
+in the program, if it is given operands of the same types. A `property_test`
+does so for each text that has a line `assembly NAME`.
 
 That the two do the same is left to prove, so each `NAME` that is used is in the
 list of what is taken for granted. It is also taken for granted that an
@@ -327,6 +328,7 @@ its C++ name:
 | `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing |
 | `other` | anything else, such as of a number of floating point |
 | `trusted`, `keeps_none`, `changes_only`, `stand_in` | the line of the specification about it |
+| `assembly` | that the C which is in place of a text in assembly does the same, by the `NAME` of both |
 | `field` | the limits of a `field` line, of a member and not a function |
 | `given` | of a claim: that who calls it gives what the types of its parameters say, such as a reference to a whole object |
 | `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
@@ -440,6 +442,7 @@ Other names in a comparison are looked up in the old program first.
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
 | `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
 | `stand_in G [of F]` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert. With `of`, the promise of `F` is proven: only `promises_main` may write that, and it is an error in a file of an author |
+| `assembly NAME` | Only for a `property_test`: where the program has the text of `bedrock_assembly_NAME`, a proof goes on in `bedrock_stand_in_NAME` ([stand-ins](#stand-ins-for-assembly)) |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |
 
 A predicate is a C function, linked with the old version, that returns whether
