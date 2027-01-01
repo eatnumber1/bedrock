@@ -45,6 +45,10 @@ using Names = absl::btree_set<std::string>;
 
 // chosen: a run of a small test takes a second on BuildBuddy, and 64 at once.
 constexpr size_t kMostMistakes = 400;
+// chosen: of the unit tests that have a case's file, how many are tried if no
+// planted mistake is seen by it in the ones before. A library of cases may be
+// linked into dozens.
+constexpr size_t kMostPrograms = 4;
 // chosen: before a case is refused, the mistakes that did not fit in one build
 // are tried too, in up to three more.
 constexpr size_t kMostParts = 4;
@@ -522,6 +526,28 @@ class Range {
     return files;
   }
 
+  // The programs of unit tests that have `file`. `libraries` gets those that
+  // hold it for them, if none has it itself: a set, as a query takes it.
+  absl::StatusOr<Names> ProgramsWith(const std::string &file,
+                                     std::string &libraries) {
+    std::string direct = absl::StrCat("same_pkg_direct_rdeps(", file, ")");
+    ASSIGN_OR_RETURN(Names programs, Query(ProgramsIn(direct)));
+    auto is_no_test = [&](const std::string &program) {
+      return !tests_.contains(TestOf(program));
+    };
+    absl::erase_if(programs, is_no_test);
+    if (!programs.empty()) return programs;
+    ASSIGN_OR_RETURN(
+        Names libs,
+        Query(absl::StrCat("kind('cc_library', ", direct, ")")));
+    if (libs.empty()) return programs;
+    libraries = SetOf(libs);
+    ASSIGN_OR_RETURN(programs, QueryFar(ProgramsIn(absl::StrCat(
+                                   "rdeps(//..., ", libraries, ", 1)"))));
+    absl::erase_if(programs, is_no_test);
+    return programs;
+  }
+
   // The files that the unit test tests: of those that it uses directly, the
   // ones that the range changes. If it changes none, those of the programs that
   // the guest has, such as a daemon. If it changes none of them, those that are
@@ -531,10 +557,12 @@ class Range {
   // Code for tests is tested by the test of its name. Other code for tests is
   // too if the range changes it and no code but such: a mistake in a helper
   // that one case alone calls would show any case to be alone.
-  absl::StatusOr<Names> ProductFiles(const std::string &program,
+  // `holder` has the cases: `program`, or the libraries that it links.
+  absl::StatusOr<Names> ProductFiles(const std::string &holder,
+                                     const std::string &program,
                                      const std::string &target) {
     ASSIGN_OR_RETURN(Names files,
-                     CodeIn(absl::StrCat("deps(", program, ", 2)")));
+                     CodeIn(absl::StrCat("deps(", holder, ", 2)")));
     Names helpers = TakeTestonly(files);
     Names tested = NamesakesOf(helpers, target);
     Names changed = Changed(files);
@@ -840,13 +868,14 @@ class Range {
     size_t most = 0;  // mistakes in one build
   };
 
-  // Judges by the unit test of `program`, or by nothing, and then `why` says
-  // why. An error if it could be, but not now.
-  absl::StatusOr<std::optional<Trial>> TrialOf(const std::string &program,
+  // Judges by the unit test of `program`, whose cases `holder` has, or by
+  // nothing, and then `why` says why. An error if it could be, but not now.
+  absl::StatusOr<std::optional<Trial>> TrialOf(const std::string &holder,
+                                               const std::string &program,
                                                size_t cases,
                                                std::string &why) {
     std::string target = TestOf(program);
-    ASSIGN_OR_RETURN(Names files, ProductFiles(program, target));
+    ASSIGN_OR_RETURN(Names files, ProductFiles(holder, program, target));
     if (files.empty()) {
       why = absl::StrCat("not judged, as it uses no code directly: ", target);
       return std::nullopt;
@@ -883,20 +912,20 @@ class Range {
   absl::Status JudgeFile(const std::string &file,
                          std::vector<std::string> tests,
                          std::vector<Unproven> &unproven) {
-    ASSIGN_OR_RETURN(
-        Names programs,
-        Query(ProgramsIn(absl::StrCat("same_pkg_direct_rdeps(", file, ")"))));
+    std::string libraries;
+    ASSIGN_OR_RETURN(Names programs, ProgramsWith(file, libraries));
     std::string why =
         absl::StrCat("not judged, as no unit test has it: ", file);
     std::vector<Pending> unseen;
-    bool is_judged = false;
+    size_t judged_by = 0;
     for (const std::string &program : programs) {
-      if (tests.empty()) break;
-      if (!tests_.contains(TestOf(program))) continue;
-      ASSIGN_OR_RETURN(std::optional<Trial> trial,
-                       TrialOf(program, tests.size(), why));
+      if (tests.empty() || judged_by == kMostPrograms) break;
+      ASSIGN_OR_RETURN(
+          std::optional<Trial> trial,
+          TrialOf(libraries.empty() ? program : libraries, program,
+                  tests.size(), why));
       if (!trial) continue;
-      is_judged = true;
+      ++judged_by;
       ASSIGN_OR_RETURN(std::vector<Pending> pending, JudgeBy(*trial, tests));
       tests.clear();
       unseen.clear();
@@ -909,7 +938,7 @@ class Range {
         }
       }
     }
-    if (!is_judged) NotJudged(std::move(why));
+    if (judged_by == 0) NotJudged(std::move(why));
     for (Pending &each : unseen) {
       unproven.push_back(VerdictOf(std::move(each)));
     }
