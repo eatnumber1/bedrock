@@ -368,12 +368,13 @@ class FunctionCheck : public Oracle {
   FunctionCheck(const Program &program ABSL_ATTRIBUTE_LIFETIME_BOUND,
                 Solver &solver ABSL_ATTRIBUTE_LIFETIME_BOUND,
                 const Function &before, const Function &now,
-                std::optional<Case> of_case, bool all_failures)
+                std::optional<Case> of_case,
+                const CompareOptions &options ABSL_ATTRIBUTE_LIFETIME_BOUND)
       : program_(program),
         solver_(solver),
         functions_({&before, &now}),
         case_(std::move(of_case)),
-        all_failures_(all_failures) {}
+        options_(options) {}
 
   absl::Status Run();
 
@@ -399,6 +400,7 @@ class FunctionCheck : public Oracle {
     report_.granted.insert(absl::StrCat(Runner::Place(machine), ": ", what));
     report_.granted_in.emplace(what, machine.frames.back().function->name);
   }
+  absl::Status EndsWay(absl::Status status) override;
   absl::StatusOr<TermRef> Learn(Path &path, size_t field,
                                 TermRef value) override;
 
@@ -414,9 +416,11 @@ class FunctionCheck : public Oracle {
   void FailUnproven(std::string_view place, std::string_view why,
                     Answer answer);
   // Whether nobody asks for more than what has failed so far.
-  bool IsEnough() const { return !all_failures_ && !report_.failures.empty(); }
+  bool IsEnough() const { return is_enough_; }
   void AlignAll();
   absl::Status RunOnce();
+  // Makes a failure of what the prover does not know.
+  absl::Status SaysUnknown(absl::Status status);
   absl::Status Begin();
   // Says so of what a property is given.
   void GiveAll(std::span<const TermRef> arguments, TermRef memory);
@@ -654,7 +658,8 @@ class FunctionCheck : public Oracle {
   const Term *absl_nullable memory_at_entry_ = nullptr;
   bool restart_ = false;
   bool stopped_ = false;  // at a failure, as no more are wanted
-  bool all_failures_;
+  const CompareOptions &options_;
+  bool is_enough_ = false;
   std::string at_;
   FunctionReport report_;
 };
@@ -983,20 +988,24 @@ bool FunctionCheck::IsPlace(Version version, const Function &function,
 }
 
 void FunctionCheck::Fail(std::string_view place, std::string_view why) {
-  // chosen: more than someone reads at once.
-  constexpr size_t kMost = 20;
-  std::string failure = absl::StrCat(place, ": ", why);
-  if (report_.failures.size() < kMost &&
-      !absl::c_linear_search(report_.failures, failure)) {
-    report_.failures.push_back(std::move(failure));
-  }
+  FailUnproven(place, why, Answer::kFails);
 }
 
 void FunctionCheck::FailUnproven(std::string_view place, std::string_view why,
                                  Answer answer) {
-  Fail(place, absl::StrCat(why, answer == Answer::kUnknown
-                                    ? " (the solver has no answer)"
-                                    : ""));
+  // chosen: more than someone reads at once.
+  constexpr size_t kMost = 20;
+  bool has_case = answer != Answer::kUnknown;
+  bool is_asked_for = options_.until.empty() ||
+                      (has_case && absl::StrContains(why, options_.until));
+  if (is_asked_for && !options_.all_failures) is_enough_ = true;
+  std::string failure = absl::StrCat(
+      place, ": ", why, has_case ? "" : " (the solver has no answer)");
+  // The one that ends the search is said in any case.
+  if ((report_.failures.size() < kMost || is_enough_) &&
+      !absl::c_linear_search(report_.failures, failure)) {
+    report_.failures.push_back(std::move(failure));
+  }
 }
 
 void FunctionCheck::Owes(const Machine &machine, std::string_view what,
@@ -1446,7 +1455,7 @@ void FunctionCheck::AlignAll() {
 absl::Status FunctionCheck::Run() {
   AlignAll();
   do {
-    restart_ = stopped_ = false;
+    restart_ = stopped_ = is_enough_ = false;
     for (auto &stops : stops_) stops.clear();
     for (const Aligned &aligned : alignment_) {
       for (const auto &[a, b] : aligned.pairs) {
@@ -1485,12 +1494,22 @@ absl::Status FunctionCheck::RunOnce() {
     begun = From(name);
   }
   if (stopped_) return absl::OkStatus();
+  return SaysUnknown(begun);
+}
+
+absl::Status FunctionCheck::SaysUnknown(absl::Status status) {
   // What the tool does not know is no proof, and no error of the run.
-  if (absl::IsUnimplemented(begun) || absl::IsOutOfRange(begun)) {
-    Fail(at_, absl::StrCat(begun));
+  if (absl::IsUnimplemented(status) || absl::IsOutOfRange(status)) {
+    Fail(at_, absl::StrCat(status));
     return absl::OkStatus();
   }
-  return begun;
+  return status;
+}
+
+absl::Status FunctionCheck::EndsWay(absl::Status status) {
+  // A failure is left, so nothing is proven of a program with such a way.
+  return options_.until.empty() ? std::move(status)
+                                : SaysUnknown(std::move(status));
 }
 
 // Whether two results are given in the same place, if both are there.
@@ -2338,7 +2357,7 @@ absl::Status FunctionCheck::From(const std::string &name) {
 }
 
 absl::Status FunctionCheck::Both(Machine before, Machine now, Path path) {
-  return runner_.Run(
+  return EndsWay(runner_.Run(
       std::move(before), std::move(path),
       [&](Machine old_machine, Path old_path, Event old_event) -> absl::Status {
         if (restart_) return absl::OkStatus();
@@ -2355,7 +2374,7 @@ absl::Status FunctionCheck::Both(Machine before, Machine now, Path path) {
               return Meet(old_machine, old_event, std::move(new_machine),
                           std::move(new_path), event);
             });
-      });
+      }));
 }
 
 // The function and block of an event that is a place.
@@ -2935,13 +2954,13 @@ struct Job {
 
 absl::StatusOr<FunctionReport> Do(const Program &program, Solver &solver,
                                   const Reached &reached, const Job &job,
-                                  bool all_failures) {
+                                  const CompareOptions &options) {
   if (job.functions[kBefore] == nullptr || job.functions[kNow] == nullptr) {
     return FunctionReport{.name = job.name,
                           .failures = {"only one version has it"}};
   }
   FunctionCheck check(program, solver, *job.functions[kBefore],
-                      *job.functions[kNow], job.of_case, all_failures);
+                      *job.functions[kNow], job.of_case, options);
   RETURN_IF_ERROR(check.Run());
   FunctionReport report = check.TakeReport();
   for (const std::string &name : check.called()) {
@@ -3222,7 +3241,7 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
   }
   absl::FixedArray<absl::StatusOr<FunctionReport>> results(jobs.size());
   auto do_one = [&](const Job &job) {
-    return Do(program, solver, reached, job, options.all_failures);
+    return Do(program, solver, reached, job, options);
   };
   RETURN_IF_ERROR(DoAll(jobs, options, do_one, std::span(results)));
   Report report;

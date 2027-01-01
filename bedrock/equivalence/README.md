@@ -362,6 +362,9 @@ that claim fails, by what the mistake is said to break.
 claim itself, such that only a way that comes to its end shows it.
 `property_canary_test` asks the same of one wrong claim about a program that is
 as it should be.
+For both, the proof goes on until it has a case of the failure that the test
+names. What is undefined, or can't be read, is left out: the other ways are
+looked at, and the same one for what is defined there.
 A change that does nothing is named in the test, and whoever adds it says why.
 `term_test` compares what this program simplifies with plain arithmetic and with
 Z3.
