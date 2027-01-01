@@ -543,7 +543,8 @@ std::optional<Runner::Whole> Runner::WholeIn(TermRef fact) {
   }
   return Whole{.address = object->arguments[0],
                .size = object->arguments[1],
-               .unless = unless};
+               .unless = unless,
+               .made_by = object->arguments[2]->value};
 }
 
 std::optional<Runner::Whole> Runner::WholeOfGlobal(TermRef address) {
@@ -558,7 +559,7 @@ std::optional<Runner::Whole> Runner::WholeOfGlobal(TermRef address) {
 void Runner::AddWhole(Path &path, TermRef fact) {
   std::optional<Whole> whole = WholeIn(fact);
   if (!whole.has_value()) return;
-  TermRef is_there = terms_.Apply(1, kHasObject, {whole->address, whole->size});
+  TermRef is_there = IsObject(whole->address, whole->size, whole->made_by);
   if (whole->unless.has_value()) {
     is_there = terms_.Either(*whole->unless, is_there);
   }
@@ -860,6 +861,26 @@ TermRef Runner::IsObject(TermRef address, TermRef size, uint64_t made_by) {
                       {address, size, terms_.Constant(kAddress, made_by)});
 }
 
+TermRef Runner::WholeAfter(TermRef address, TermRef size, uint64_t made_by) {
+  return terms_.Apply(1, kIsObject,
+                      {address, size, terms_.Constant(kAddress, made_by)});
+}
+
+void Runner::KeepWholes(Path &path, uint64_t made_by) {
+  // A copy, as what is added is such a fact too.
+  std::vector<TermRef> objects(path.objects.begin(), path.objects.end());
+  absl::flat_hash_set<TermRef> kept;
+  for (TermRef fact : objects) {
+    std::optional<Whole> whole = WholeIn(fact);
+    if (!whole.has_value()) continue;
+    TermRef still = WholeAfter(whole->address, whole->size, made_by);
+    if (whole->unless.has_value()) {
+      still = terms_.Either(*whole->unless, still);
+    }
+    if (kept.insert(still).second) Assume(path, still, true);
+  }
+}
+
 bool Runner::GiveBlock(const Machine &machine, Path &path, const Event &event,
                        TermRef result) {
   for (const std::string &attribute : Known(event.call)->attributes) {
@@ -990,7 +1011,7 @@ TermRef Runner::IsObject(const Machine &machine, TermRef address,
     }
   }
   if (machine.may_have_freed) return terms_.FreshSymbol(1, kIsObject);
-  return terms_.Apply(1, kIsObject, {address, size});
+  return WholeAfter(address, size, machine.made_by);
 }
 
 absl::StatusOr<const Term *absl_nullable> Runner::IsMultiple(

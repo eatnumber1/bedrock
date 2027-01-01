@@ -2309,6 +2309,7 @@ absl::Status FunctionCheck::From(const std::string &name) {
   Path path = PathAt(place);
   TermRef memory = MemoryAt(place);
   uint64_t made_by = MadeBy(place);
+  if (made_by != 0) runner_.KeepWholes(path, made_by);
   std::array<Machine, 2> machines = {
       Machine{.version = kBefore,
               .frames = place.frames[kBefore],
@@ -2823,6 +2824,7 @@ void FunctionCheck::FreeOrMake(const Event &event,
     return;
   }
   before.made_by = now.made_by = ++last_made_by_;
+  runner_.KeepWholes(path, before.made_by);
   if (result != nullptr &&
       runner_.GiveBlock(before, path, event, Known(result))) {
     report_.sized.insert(event.callee);

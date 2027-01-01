@@ -214,6 +214,11 @@ class Runner {
   // That so many bytes at `address` are of one object, after the call
   // `made_by` (Machine).
   TermRef IsObject(TermRef address, TermRef size, uint64_t made_by);
+  // The same, and that it has no other byte.
+  TermRef WholeAfter(TermRef address, TermRef size, uint64_t made_by);
+  // Adds that what `path` knows to be whole is so after the call `made_by` too,
+  // which ended nothing.
+  void KeepWholes(Path &path, uint64_t made_by);
 
   // Adds to `path` what a call that ended no object is declared to give: null
   // or an object, of a size that it is given (`allocsize` of LLVM). Returns
@@ -354,6 +359,7 @@ class Runner {
     TermRef address;
     TermRef size;
     std::optional<TermRef> unless = {};
+    uint64_t made_by = 0;  // Machine
   };
   // The one that a fact of Path::objects tells of.
   std::optional<Whole> WholeIn(TermRef fact);
