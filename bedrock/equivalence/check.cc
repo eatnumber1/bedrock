@@ -2219,6 +2219,10 @@ absl::Status FunctionCheck::From(const std::string &name) {
               .gone = place.gone,
               .may_have_freed = place.may_have_freed},
       Machine{.version = kNow, .frames = place.frames[kNow], .memory = memory}};
+  // A volatile load from here on is none of those before, of which the facts
+  // may tell.
+  machines[kBefore].uses = machines[kNow].uses =
+      terms_.FreshSymbol(kAddress, "volatile uses");
   auto write = [&](Machine &machine, const Slot &slot, TermRef value) {
     Frame &frame = machine.frames[slot.frame];
     if (!slot.is_variable) {
