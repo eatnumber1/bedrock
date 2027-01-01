@@ -1,7 +1,7 @@
 # Of any_timeout.cc: PollMilliseconds answers every timeout as its contract
 # says, and the contract allows one answer.
-# A new `trusted` or `keeps_none` needs a `Grows` line (@bedrock//grows).
-# shrink-only: lines prefix=trusted prefix=keeps_none
+# A new `trusted`, `owed` or `keeps_none` needs a `Grows` line (@bedrock//grows).
+# shrink-only: lines prefix=trusted prefix=owed prefix=keeps_none
 true ANegativeOneKeepsIt
 requires ANegativeOneKeepsIt IsDuration
 true AShortOneKeepsIt
@@ -15,13 +15,14 @@ requires AllowsOneError IsDuration
 requires AllowsOneError IsStatus
 requires AllowsOneError ErrorIsThere
 # The text of the error and what it is made of: only that it is internal is
-# known.
-trusted bedrock::RetCheckFailOp(...)
-trusted "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)" IsInternalNow
-trusted absl::Status::Unref(unsigned long)
+# known. It is owed: a proof over the source of Abseil and bedrock/status.h
+# discharges it.
+owed bedrock::RetCheckFailOp(...)
+owed "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)" IsInternalNow
+owed absl::Status::Unref(unsigned long)
 keeps_none bedrock::RetCheckFailOp(...)
 keeps_none "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)"
 keeps_none absl::Status::Unref(unsigned long)
 # Never called.
-trusted absl::internal_statusor::Helper::Crash(...) IsNeverCalled
-trusted std::default_delete<absl::StatusBuilder::Rep>::operator()(...) DeletesNone
+owed absl::internal_statusor::Helper::Crash(...) IsNeverCalled
+owed std::default_delete<absl::StatusBuilder::Rep>::operator()(...) DeletesNone
