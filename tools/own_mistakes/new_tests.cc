@@ -158,6 +158,13 @@ Names NamesakesOf(const Names &files, std::string_view target) {
   return namesakes;
 }
 
+// Whether a commit may name a mistake in `path`. In a test, it would show what
+// that test expects and nothing else.
+bool MayBeNamed(std::string_view path) {
+  return IsCodeFile(path) ||
+         (absl::EndsWith(path, ".bzl") && !absl::EndsWith(path, "_test.bzl"));
+}
+
 // dir/file.cc of //dir:file.cc.
 std::string PathOf(std::string_view label) {
   std::string path(absl::StripPrefix(label, "//"));
@@ -429,8 +436,7 @@ class Range {
         Ask({"git", "log", "--format=%B", absl::StrCat(base_, "..HEAD")}));
     ASSIGN_OR_RETURN(named_, ParseCatchesLines(messages));
     for (const NamedMistake &mistake : named_) {
-      // In a test, it would show what that test expects and nothing else.
-      if (!IsCodeFile(mistake.file)) {
+      if (!MayBeNamed(mistake.file)) {
         return InvalidArgumentErrorBuilder()
                << "a Catches line names a mistake in " << mistake.file
                << ", which is not code that a test tests";
