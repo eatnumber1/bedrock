@@ -698,7 +698,9 @@ A run with a mistake that works for too long is stopped, and that counts as a
 catch: ten times what the slowest of its tests took without a mistake and 60
 seconds of work. The clock only ends a hang, after four times that and 120
 seconds, and what it stops is neither a catch nor a miss: a case that is not
-shown to be alone without that run is then "could not say".
+shown to be alone without that run is then "could not say". The refusal names
+for each stopped run its case, its test and what was on, with the file and the
+line of a planted mistake.
 
 A mistake that crashes a test can look to BuildBuddy like a failure of its
 machine, and Bazel then stops all other runs. The program runs them again, and
