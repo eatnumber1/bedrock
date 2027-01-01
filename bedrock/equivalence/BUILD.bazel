@@ -982,6 +982,37 @@ cc_binary(
 )
 
 cc_library(
+    name = "private_functions",
+    srcs = ["private_functions.cc"],
+    hdrs = ["private_functions.h"],
+    deps = [
+        "//bedrock:status",
+        "//tools/style:plugin_facts",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "private_functions_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["private_functions_test.cc"],
+    deps = [
+        ":private_functions",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "guarantees",
     srcs = ["guarantees.cc"],
     hdrs = ["guarantees.h"],
