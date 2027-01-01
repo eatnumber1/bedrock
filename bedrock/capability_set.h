@@ -4,6 +4,8 @@
 
 #include <cstdint>
 
+#include "bedrock/guarantee.h"
+
 namespace bedrock {
 
 // A set of capabilities (CAP_FSETID, ...; capabilities(7)), as a thread's
@@ -32,6 +34,16 @@ class CapabilitySet {
 
  private:
   uint64_t bits_ = 0;
+};
+
+template <>
+inline constexpr bool kIsOfAnyBytes<CapabilitySet> = true;
+
+template <>
+struct Guarantee<&CapabilitySet::FromKernel> {
+  static bool Allows(uint64_t bits, const CapabilitySet &answer) {
+    return answer.ToKernel() == bits;
+  }
 };
 
 }  // namespace bedrock
