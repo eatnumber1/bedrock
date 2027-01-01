@@ -123,7 +123,7 @@ _report_test = rule(
     },
 )
 
-def _judge(name, kind, names, data = []):
+def _judge(name, kind, names, data = [], visibility = None):
     _report_test(
         name = name,
         size = "small",
@@ -134,9 +134,10 @@ def _judge(name, kind, names, data = []):
         data = [":%s_report.txt" % name] + data,
         tags = ["slow-build"],
         target_compatible_with = TARGETS,
+        visibility = visibility,
     )
 
-def _cut(name, program, spec, claim):
+def _cut(name, program, spec, claim, options):
     """What the proof comes to, NAME_cut.ll and NAME_cut.txt (cut.h).
 
     Bazel runs the proof again only if one of these changes.
@@ -146,7 +147,7 @@ def _cut(name, program, spec, claim):
         testonly = True,
         srcs = [program, spec],
         outs = [name + "_cut.ll", name + "_cut.txt"],
-        arguments = [
+        arguments = options + [
             "$(execpath %s)" % program,
             "$(execpath %s)" % spec,
             "$(execpath :%s_cut.ll)" % name,
@@ -164,11 +165,16 @@ def _proof(
         only = None,
         judge = "same",
         names = [],
-        data = []):
+        data = [],
+        promises = []):
     options = ["--only=" + only] if only else []
     if len(programs) == 1:
-        programs, spec = _cut(name, programs[0], spec, only)
-        options = ["--cut"] + options
+        program, spec = _over_promises(name, programs[0], spec, promises)
+
+        # Without it, the line which says that a promise is proven is refused.
+        over = ["--over_promises"] if promises else []
+        programs, spec = _cut(name, program, spec, only, over)
+        options = ["--cut"] + over + options
     _run(
         name + "_report",
         _label("//bedrock/equivalence:equivalence_main"),
@@ -187,16 +193,10 @@ def equivalence_test(name, before, now, spec):
     """
     _proof(name, [before, now], spec)
 
-def property_test(name, program, spec, todo, claim = None):
-    """Passes if what `spec` says is always true of a program_text is proven so.
+# Those of promises.h.
+_CLAIMS = ["KeepsItsPromise", "ChangesNoMore", "SetsWhatItChanges"]
 
-    The report is NAME_report.txt. It also has what the proof takes for granted.
-    With `claim`, a function of a `true` line, only that one is proven: a test
-    for each has their proofs run on several machines.
-
-    `todo` is a file of what is left to prove (README.md, "What is left to
-    prove"): it has the pairs of the report, or the test fails.
-    """
+def _prove_property(name, program, spec, todo, claim, promises):
     _proof(
         name,
         [program],
@@ -205,7 +205,125 @@ def property_test(name, program, spec, todo, claim = None):
         judge = "property",
         names = ["$(rootpath %s)" % todo],
         data = [todo],
+        promises = promises,
     )
+
+def _claims_text(name, dep):
+    """NAME.ll, the program_text of `dep` where the claims have plain names."""
+    program_text(name = name + "_text", dep = dep)
+    run_program(
+        name = name,
+        testonly = True,
+        srcs = [":" + name + "_text.ll"],
+        outs = [name + ".ll"],
+        arguments = [
+            "claims",
+            "$(execpath :%s_text.ll)" % name,
+            "$(execpath :%s.ll)" % name,
+        ],
+        program = _label("//bedrock/equivalence:promises_main"),
+        target_compatible_with = TARGETS,
+    )
+
+def promise_proof(name, dep, specs, todos, promises = []):
+    """Proves the Promise (bedrock/promise.h) of one function.
+
+    `dep` is a library with a ClaimsOf of it (bedrock/proof/promised.h) and the
+    invariants of its loops. Each claim has a property_test, NAME_CLAIM_test,
+    with the specification and the file of what is left to prove that `specs`
+    and `todos` have for it: {CLAIM: FILE}, where a claim has the plain name of
+    its function, such as KeepsItsPromise. Callers are then proven over its
+    stand-in: `promises` of a property_test. The promises_here() of the library
+    that has the Promise names it in `proved_apart`
+    (bedrock/proof/promises.bzl). `promises` are those of what the function
+    calls.
+    """
+    _claims_text(name, dep)
+    for claim in _CLAIMS:
+        _prove_property(
+            name = "%s_%s_test" % (name, claim),
+            claim = claim,
+            program = ":" + name + ".ll",
+            promises = promises,
+            spec = specs[claim],
+            todo = todos[claim],
+        )
+
+def _proofs_of(promises):
+    """What promises_main reads of each promise_proof of `promises`."""
+    files = []
+    for promise in promises:
+        files.append(promise + ".ll")
+        for claim in _CLAIMS:
+            files += [
+                "%s_%s_test_cut.txt" % (promise, claim),
+                "%s_%s_test_report.txt" % (promise, claim),
+            ]
+    return files
+
+def promises_proven_test(name, stand_ins, promises, visibility = None):
+    """Passes if `promises` prove the promise of each function of `stand_ins`.
+
+    That is a text of LLVM with a StandInFor of each (bedrock/proof/promised.h),
+    and `promises` are labels of promise_proofs.
+    """
+    proofs = _proofs_of(promises)
+    run_program(
+        name = name + "_report",
+        testonly = True,
+        srcs = [stand_ins] + proofs,
+        outs = [name + "_report.txt"],
+        arguments = [
+            "proven",
+            "$(execpath %s)" % stand_ins,
+            "$(execpath :%s_report.txt)" % name,
+        ] + ["$(execpath %s)" % file for file in proofs],
+        program = _label("//bedrock/equivalence:promises_main"),
+        target_compatible_with = TARGETS,
+    )
+    _judge(name, "same", [], visibility = visibility)
+
+def _over_promises(name, program, spec, promises):
+    """The program and specification of a proof over the stand-ins of promises.
+
+    It is made only if each of `promises` is proven, of the same code.
+    """
+    if not promises:
+        return program, spec
+    proofs = _proofs_of(promises)
+    run_program(
+        name = name + "_over",
+        testonly = True,
+        srcs = [program, spec] + proofs,
+        outs = [name + "_over.ll", name + "_over.txt"],
+        arguments = [
+            "use",
+            "$(execpath %s)" % program,
+            "$(execpath %s)" % spec,
+            "$(execpath :%s_over.ll)" % name,
+            "$(execpath :%s_over.txt)" % name,
+        ] + ["$(execpath %s)" % file for file in proofs],
+        program = _label("//bedrock/equivalence:promises_main"),
+        target_compatible_with = TARGETS,
+    )
+    return ":%s_over.ll" % name, ":%s_over.txt" % name
+
+def property_test(name, program, spec, todo, claim = None, promises = []):
+    """Passes if what `spec` says is always true of a program_text is proven so.
+
+    The report is NAME_report.txt. It also has what the proof takes for granted.
+    With `claim`, a function of a `true` line, only that one is proven: a test
+    for each has their proofs run on several machines.
+
+    `todo` is a file of what is left to prove (README.md, "What is left to
+    prove"): it has the pairs of the report, or the test fails.
+
+    `promises` are labels of promise_proofs. The program has a StandInFor of the
+    function of each (bedrock/proof/promised.h), and is proven over the stand-in
+    in place of the function. As each is built first, two functions can't rest
+    on each other: Bazel refuses the cycle.
+    """
+    _prove_property(name, program, spec, todo, claim, promises)
 
 def property_canary_test(name, program, spec, claim, check):
     """Passes if `claim` of `spec` is disproved of a program_text.
@@ -224,15 +342,25 @@ def property_canary_test(name, program, spec, claim, check):
         names = [claim, check],
     )
 
-def property_plants(name, source, spec, claim, plants, deps):
+def property_plants(
+        name,
+        source,
+        spec,
+        claim,
+        plants,
+        deps,
+        of_promise = False,
+        promises = []):
     """Tests that `claim`, a function that a property_test proves, can fail.
 
     For each of `plants` (`planted` of //bedrock/proof:proved_test.bzl), a
-    mistake in a header that `source` includes, or in `source` itself, there is
+    mistake in a file that `source` includes, or in `source` itself, there is
     NAME_plant_X_canary_test. It passes if `claim` is then disproved by `check`
     (property_canary_test).
 
-    `source` is the only file of the program, and `deps` are its deps.
+    `source` is the only file of the program, and `deps` are its deps. With
+    `of_promise` the claim is one of a promise_proof. `promises` are those of
+    the property_test.
     """
     if not plants:
         fail("%s: no `plants`: nothing says that a claim can fail" % name)
@@ -240,7 +368,7 @@ def property_plants(name, source, spec, claim, plants, deps):
         run = "%s_plant_%s" % (name, plant.name)
         copy = planted_copy(run, plant, source)
         if copy.last:
-            fail("%s: only a header, or the program itself" % run)
+            fail("%s: only what the program includes, or itself" % run)
         cc_library(
             name = run + "_planted",
             srcs = [copy.source],
@@ -248,10 +376,8 @@ def property_plants(name, source, spec, claim, plants, deps):
             target_compatible_with = TARGETS,
             deps = deps + copy.deps,
         )
-        program_text(
-            name = run + "_text",
-            dep = ":" + run + "_planted",
-        )
+        text = _claims_text if of_promise else program_text
+        text(run + "_text", ":" + run + "_planted")
         _proof(
             run + "_canary_test",
             [":" + run + "_text.ll"],
@@ -259,6 +385,7 @@ def property_plants(name, source, spec, claim, plants, deps):
             only = claim,
             judge = "disproved",
             names = [claim, plant.check],
+            promises = promises,
         )
 
 def mutants_test(name, before, now, spec, function, each = 1, not_found = []):

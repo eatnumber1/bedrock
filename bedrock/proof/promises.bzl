@@ -15,6 +15,7 @@ load("@rules_cc//cc:defs.bzl", "cc_test")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cpp_toolchain", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load("//bedrock/equivalence:equivalence.bzl", "promises_proven_test")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":bitcode.bzl", "bitcode_transition", "link", "link_only_needed", "objects_of", "own_objects")
 load(":crux.bzl", "crux_module", "crux_run")
@@ -256,39 +257,56 @@ def _list_impl(ctx):
         runfiles = ctx.runfiles([out]),
     )]
 
+_LIST_ATTRS = {
+    # For bitcode_transition.
+    "asserts": attr.bool(default = True),
+    "flags": attr.string_list(),
+    "library": attr.label(
+        providers = [CcInfo],
+        aspects = [_promises],
+        cfg = bitcode_transition,
+    ),
+    "module": attr.label(allow_single_file = True),
+    "not_inlined": attr.string_list(default = ERRNOS_NOT_INLINED),
+    "_allowlist_function_transition": attr.label(
+        default = (
+            "@bazel_tools//tools/allowlists/function_transition_allowlist"
+        ),
+    ),
+    "_dis": attr.label(
+        default = str(Label("@llvm_release//:bin/llvm-dis")),
+        executable = True,
+        cfg = "exec",
+        allow_single_file = True,
+    ),
+    "_dis_files": attr.label(
+        default = str(Label("@llvm_release//:llvm-dis")),
+        cfg = "exec",
+    ),
+    "_list": attr.label(
+        default = "//bedrock/proof:promise_list",
+        executable = True,
+        cfg = "exec",
+    ),
+}
+
 _promise_list = rule(
     implementation = _list_impl,
+    attrs = _LIST_ATTRS,
+)
+
+def _stand_ins_impl(ctx):
+    library = ctx.attr.library[0]
+    [stand_ins] = library[_PromisesInfo].own
+    return [DefaultInfo(files = depset([_as_text(ctx, stand_ins)]))]
+
+# The text of the stand-ins of what `library` promises.
+_stand_ins_text = rule(
+    implementation = _stand_ins_impl,
     attrs = {
-        # For bitcode_transition.
-        "asserts": attr.bool(default = True),
-        "flags": attr.string_list(),
-        "library": attr.label(
-            providers = [CcInfo],
-            aspects = [_promises],
-            cfg = bitcode_transition,
-        ),
-        "module": attr.label(allow_single_file = True),
-        "not_inlined": attr.string_list(default = ERRNOS_NOT_INLINED),
-        "_allowlist_function_transition": attr.label(
-            default = (
-                "@bazel_tools//tools/allowlists/function_transition_allowlist"
-            ),
-        ),
-        "_dis": attr.label(
-            default = str(Label("@llvm_release//:bin/llvm-dis")),
-            executable = True,
-            cfg = "exec",
-            allow_single_file = True,
-        ),
-        "_dis_files": attr.label(
-            default = str(Label("@llvm_release//:llvm-dis")),
-            cfg = "exec",
-        ),
-        "_list": attr.label(
-            default = "//bedrock/proof:promise_list",
-            executable = True,
-            cfg = "exec",
-        ),
+        name: attribute
+        for name, attribute in _LIST_ATTRS.items()
+        if name not in ["module", "_list"]
     },
 )
 
@@ -323,7 +341,11 @@ def promises_run(name, library, check):
         entry = _ENTRY,
     )
 
-def promises_here(replaced = {}, no_promise = {}, globals = {}):
+def promises_here(
+        replaced = {},
+        no_promise = {},
+        globals = {},
+        proved_apart = {}):
     """The proof LIBRARY_promises_test of each cc_library above with a promise.
 
     LIBRARY_promises_sometimes_test is green only if all of its functions can
@@ -343,12 +365,19 @@ def promises_here(replaced = {}, no_promise = {}, globals = {}):
     same form: a variable has its first value in the proof, and no caller's
     proof sees a change of it. Not those of a function that a stub replaces.
 
+    crux proves no promise that says what a function needs or changes. A LIBRARY
+    with such a one is in `proved_apart`, with the labels of the promise_proofs
+    of all that it promises (bedrock/equivalence/equivalence.bzl). Of it there
+    is only LIBRARY_promises_test, which passes if they are proven. What a proof
+    there takes for granted is in its report.
+
     Put it after the libraries in a BUILD file: it reads the targets so far.
     """
     promise = Label("//bedrock:promise")
     left = dict(replaced)
     unproved = dict(no_promise)
     may_use = dict(globals)
+    apart = dict(proved_apart)
     for library, reasons in no_promise.items() + globals.items():
         for symbol, reason in reasons.items():
             if not reason:
@@ -371,6 +400,21 @@ def promises_here(replaced = {}, no_promise = {}, globals = {}):
                  (library["name"], library["kind"]) +
                  "proved; fix: put them in a cc_library")
         name = library["name"] + "_promises"
+        if library["name"] in apart:
+            _stand_ins_text(
+                name = name + "_stand_ins",
+                testonly = True,
+                library = ":" + library["name"],
+                target_compatible_with = HOST_ONLY_COMPATIBLE,
+            )
+            promises_proven_test(
+                name + "_test",
+                ":" + name + "_stand_ins",
+                apart.pop(library["name"]),
+                # As below.
+                visibility = ["//visibility:public"],
+            )
+            continue
         promises_run(name, library["name"], "proof")
         verdict_test(
             name + "_test",
@@ -412,7 +456,7 @@ def promises_here(replaced = {}, no_promise = {}, globals = {}):
                 " ".join(unproved.pop(library["name"], {}).keys()) + "'",
             ],
         )
-    for names in [left, unproved, may_use]:
+    for names in [left, unproved, may_use, apart]:
         if names:
             fail("no library with a promise above: %s; fix: take it out" %
                  ", ".join(names.keys()))

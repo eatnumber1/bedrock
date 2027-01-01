@@ -25,6 +25,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/equivalence/ir.h"
@@ -358,8 +359,9 @@ bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
     spec.trusted.try_emplace(name);
     return true;
   }
-  if (kind == "stand_in" && rest.empty()) {
-    spec.stand_ins.insert(name);
+  if (kind == "stand_in" &&
+      (rest.empty() || (rest.size() == 2 && rest[0] == "of"))) {
+    spec.stand_ins[name] = rest.empty() ? "" : rest[1];
     return true;
   }
   if (kind != "keeps_none" || !rest.empty()) return false;
@@ -453,11 +455,19 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
 
 absl::StatusOr<Spec> ReadSpec(std::string_view text,
                               std::optional<std::string_view> program,
-                              std::optional<std::string_view> second) {
+                              std::optional<std::string_view> second,
+                              SpecWriter writer) {
   Spec spec;
   ASSIGN_OR_RETURN(std::vector<std::vector<std::string>> lines,
                    SpecLines(text, program, second));
   for (const std::vector<std::string> &words : lines) {
+    if (writer == SpecWriter::kAuthor && words[0] == "stand_in" &&
+        words.size() > 2 && words[2] == "of") {
+      return InvalidArgumentErrorBuilder()
+             << "`" << absl::StrJoin(words, " ")
+             << "` says that a promise is proven, which an author can't; fix: "
+                "name its promise_proof in the `promises` of the rule";
+    }
     RETURN_IF_ERROR(
         ParseLine(words[0], words[1], Words(words).subspan(2), spec));
   }
@@ -509,14 +519,15 @@ absl::StatusOr<std::vector<std::vector<std::string>>> SpecLines(
 }
 
 absl::StatusOr<Spec> ParseSpec(std::string_view text,
-                               std::optional<std::string_view> program) {
-  return ReadSpec(text, program, std::nullopt);
+                               std::optional<std::string_view> program,
+                               SpecWriter writer) {
+  return ReadSpec(text, program, std::nullopt, writer);
 }
 
 absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
                                     std::optional<std::string_view> before,
                                     std::optional<std::string_view> now) {
-  ASSIGN_OR_RETURN(Spec spec, ReadSpec(text, before, now));
+  ASSIGN_OR_RETURN(Spec spec, ReadSpec(text, before, now, SpecWriter::kAuthor));
   std::vector<std::pair<std::string_view, bool>> kinds = {
       {"true", !spec.proved.empty()},
       {"never", !spec.never.empty()},

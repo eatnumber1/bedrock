@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Proofs of a text as a value of curl's configuration: the promise of
+# QuoteForCurl (//bedrock:curl_quote), for any text and any room, and its caller
+# CurlQuoted (//bedrock:curl) over that promise.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load(
+    "//bedrock/equivalence:equivalence.bzl",
+    "program_text",
+    "promise_proof",
+    "property_plants",
+    "property_test",
+)
+load("//bedrock/proof:proved_test.bzl", "planted")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//bedrock:__subpackages__"],
+)
+
+# The sources, for the type that an invariant is of and to plant mistakes.
+cc_library(
+    name = "sources",
+    defines = ["BEDROCK_PROOF"],
+    textual_hdrs = [
+        "//bedrock:curl.cc",
+        "//bedrock:curl.h",
+        "//bedrock:curl_quote.cc",
+        "//bedrock:curl_quote.h",
+    ],
+    deps = ["//bedrock:promise"],
+)
+
+_QUOTE_DEPS = [
+    ":sources",
+    "//bedrock/proof:promised",
+    "//bedrock/proof:proved_test_stubs",
+    "@absl//absl/base:nullability",
+]
+
+# Not the library of QuoteForCurl: this has its source.
+cc_library(
+    name = "quote_claims",
+    srcs = ["proof_only/quote.cc"],
+    deps = _QUOTE_DEPS,
+)
+
+promise_proof(
+    name = "quote",
+    dep = ":quote_claims",
+    specs = {
+        "ChangesNoMore": "proof_only/quote_frame.txt",
+        "KeepsItsPromise": "proof_only/quote_size.txt",
+        "SetsWhatItChanges": "proof_only/quote_size.txt",
+    },
+    todos = {
+        "ChangesNoMore": "proof_only/quote_frame_todo.txt",
+        "KeepsItsPromise": "proof_only/quote_keeps_todo.txt",
+        "SetsWhatItChanges": "proof_only/quote_sets_todo.txt",
+    },
+)
+
+[
+    property_plants(
+        name = "quote_" + claim,
+        claim = claim,
+        of_promise = True,
+        plants = [planted(
+            name = name,
+            src = "//bedrock:curl_quote.cc",
+            check = check,
+            new = new,
+            old = old,
+        )],
+        source = "proof_only/quote.cc",
+        spec = spec,
+        deps = _QUOTE_DEPS,
+    )
+    for claim, spec, name, check, old, new in [
+        (
+            "ChangesNoMore",
+            "proof_only/quote_frame.txt",
+            "a_byte_after_the_room",
+            "the results differ",
+            "if (quoted.full)",
+            "if (!out.empty()) *out.end() = 0;\n  if (quoted.full)",
+        ),
+        # No claim is of what it frees. But that has no code here, so after it
+        # any byte may be another.
+        (
+            "ChangesNoMore",
+            "proof_only/quote_frame.txt",
+            "frees_the_room",
+            "the results differ",
+            "return quoted.size;",
+            "size_t size = quoted.size;\n  ::operator delete(out.data());\n" +
+            "  return size;",
+        ),
+        (
+            "KeepsItsPromise",
+            "proof_only/quote_size.txt",
+            "one_more_than_it_wrote",
+            "the results differ",
+            "return quoted.size;",
+            "return quoted.size + 1;",
+        ),
+    ]
+]
+
+_QUOTED_DEPS = [
+    ":sources",
+    "//bedrock:curl_quote",
+    "//bedrock:status",
+    "//bedrock:subprocess",
+    "//bedrock/proof:promised",
+    "//bedrock/proof:proved_test_stubs",
+    "@absl//absl/base:nullability",
+    "@absl//absl/container:fixed_array",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/status:statusor",
+    "@absl//absl/strings",
+    "@absl//absl/types:span",
+]
+
+cc_library(
+    name = "any_quoted",
+    srcs = ["proof_only/any_quoted.cc"],
+    deps = _QUOTED_DEPS,
+)
+
+program_text(
+    name = "any_quoted_text",
+    dep = ":any_quoted",
+)
+
+property_test(
+    name = "any_quoted_test",
+    program = ":any_quoted_text.ll",
+    promises = ["//bedrock/curl_proof:quote"],
+    spec = "proof_only/any_quoted.txt",
+    todo = "proof_only/any_quoted_todo.txt",
+)
+
+# A caller that gives what the promise of QuoteForCurl requires it not to.
+property_plants(
+    name = "any_quoted",
+    claim = "AShortTextIsQuoted",
+    plants = [planted(
+        name = "more_room_than_there_is",
+        src = "//bedrock:curl.cc",
+        check = "a function is not called as it requires",
+        new = "absl::MakeSpan(out.data(), out.size() + 64)",
+        old = "absl::MakeSpan(out)",
+    )],
+    promises = ["//bedrock/curl_proof:quote"],
+    source = "proof_only/any_quoted.cc",
+    spec = "proof_only/any_quoted.txt",
+    deps = _QUOTED_DEPS,
+)
+
+style_findings_here()

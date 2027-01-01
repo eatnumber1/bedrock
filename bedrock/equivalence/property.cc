@@ -159,7 +159,7 @@ void MakeCopies(const Module &program, Function &function) {
 
 // Whether each stand-in is there, as what a proof comes to is.
 absl::Status AreStandInsCalled(const Spec &spec, const Module &program) {
-  for (const std::string &name : spec.stand_ins) {
+  for (const auto &[name, function] : spec.stand_ins) {
     auto found = program.functions.find(name);
     if (found != program.functions.end() && !found->second.blocks.empty()) {
       continue;
@@ -233,7 +233,14 @@ void AddOwed(const Spec &spec, const Module &program,
 
 // What a proof over stand-ins takes for granted of them.
 void AddStandIns(const Spec &spec, Report &report) {
-  for (const std::string &name : spec.stand_ins) {
+  for (const auto &[name, function] : spec.stand_ins) {
+    if (!function.empty()) {
+      report.pairs.insert(absl::StrCat("rests_on ", CxxName(function)));
+      report.assumptions.push_back(
+          absl::StrCat("what the proof of the promise of ", function,
+                       " takes for granted, and that it returns"));
+      continue;
+    }
     report.pairs.insert(absl::StrCat("stand_in ", CxxName(name)));
     report.assumptions.push_back(absl::StrCat(
         "what ", name,
