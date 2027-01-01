@@ -2957,6 +2957,8 @@ absl::Status Runner::AskNumber(const Machine &machine, Path path,
                                std::vector<TermRef> arguments, Answered next) {
   Machine asked = machine;
   asked.blocks = 0;
+  // A volatile load in it is none of the program's, and of no other question.
+  asked.uses = terms_.FreshSymbol(kAddress, "volatile uses");
   Frame frame = {.function = &function, .is_predicate = true};
   for (size_t i = 0; i < arguments.size(); ++i) {
     frame.registers.insert_or_assign(function.parameters[i].name, arguments[i]);

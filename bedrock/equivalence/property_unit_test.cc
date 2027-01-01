@@ -1971,6 +1971,35 @@ TEST(PropertyTest, OnlyWhereItCallsItselfIsNoProof) {
   EXPECT_THAT(FailuresOf(report), HasSubstr("which calls itself"));
 }
 
+TEST(PropertyTest, AVolatileLoadOfAPredicateIsNoneOfTheProgram) {
+  constexpr std::string_view kProgram =
+      "define zeroext i1 @is_one(ptr %p) {\nentry:\n"
+      "  %v = load volatile i64, ptr %p\n"
+      "  %is = icmp eq i64 %v, 1\n  ret i1 %is\n}\n"
+      "define i1 @f(ptr %p) {\nentry:\n"
+      "  %v = load volatile i64, ptr %p\n"
+      "  %is = icmp eq i64 %v, 1\n  ret i1 %is\n}\n";
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       ProveText(kProgram, "true f\nrequires f is_one"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+}
+
+TEST(PropertyTest, AVolatileLoadInALoopIsNoneOfThoseBefore) {
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       ProveText("define i1 @f(ptr %p, ptr %c) {\nentry:\n"
+                                 "  %v = load volatile i64, ptr %p\n"
+                                 "  %is = icmp eq i64 %v, 1\n"
+                                 "  br i1 %is, label %loop, label %out\n"
+                                 "loop:\n  %w = load volatile i64, ptr %p\n"
+                                 "  %r = icmp eq i64 %w, 1\n"
+                                 "  %m = load volatile i8, ptr %c\n"
+                                 "  %more = trunc i8 %m to i1\n"
+                                 "  br i1 %more, label %loop, label %end\n"
+                                 "end:\n  ret i1 %r\nout:\n  ret i1 true\n}\n",
+                                 "true f"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+}
+
 // What `takes` was given it can have kept, and find again with no arguments.
 TEST(PropertyTest, WhatACallWasGivenALaterOneMayChange) {
   constexpr std::string_view kKeeps =

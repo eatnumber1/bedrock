@@ -2212,13 +2212,20 @@ absl::Status FunctionCheck::From(const std::string &name) {
   const Place &place = places_.at(name);
   Path path = PathAt(place);
   TermRef memory = MemoryAt(place);
+  // A volatile load from here on is none of those before, of which the facts
+  // may tell.
+  TermRef uses = terms_.FreshSymbol(kAddress, "volatile uses");
   std::array<Machine, 2> machines = {
       Machine{.version = kBefore,
               .frames = place.frames[kBefore],
               .memory = memory,
+              .uses = uses,
               .gone = place.gone,
               .may_have_freed = place.may_have_freed},
-      Machine{.version = kNow, .frames = place.frames[kNow], .memory = memory}};
+      Machine{.version = kNow,
+              .frames = place.frames[kNow],
+              .memory = memory,
+              .uses = uses}};
   auto write = [&](Machine &machine, const Slot &slot, TermRef value) {
     Frame &frame = machine.frames[slot.frame];
     if (!slot.is_variable) {
