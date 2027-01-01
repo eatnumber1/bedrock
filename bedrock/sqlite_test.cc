@@ -720,6 +720,27 @@ TEST_F(StatementTest, AStatementWithABoundLimitIsPlannedOnce) {
   }
 }
 
+// A daemon keeps its statements, and SQLite's default of memory set aside for
+// a connection is then used up. No proof, and none tried: SQLite hands out that
+// memory, which no proof here can run.
+TEST_F(StatementTest, KeptStatementsLeaveLookasideForTheNextRun) {
+  ASSERT_OK_AND_ASSIGN(
+      Connection conn,
+      (ConnectionFactory{.path = ":memory:", .lookaside_slots = 1000}).Open());
+  ASSERT_THAT(conn.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"), IsOk());
+  constexpr int kStatements = 200;
+  for (int i = 0; i < kStatements; ++i) {
+    ASSERT_THAT(conn.Prepared(absl::StrCat("SELECT id FROM t WHERE id > ", i)),
+                IsOk());
+  }
+  int now = 0;
+  int went_to_malloc = 0;
+  ASSERT_EQ(sqlite3_db_status(conn.Get(), SQLITE_DBSTATUS_LOOKASIDE_MISS_FULL,
+                              &now, &went_to_malloc, /*resetFlg=*/0),
+            SQLITE_OK);
+  EXPECT_EQ(went_to_malloc, 0);
+}
+
 TEST_F(StatementTest, PrepareRefusesASecondStatement) {
   EXPECT_THAT(Statement::Prepare(conn_, "SELECT 1; SELECT 2"),
               StatusIs(absl::StatusCode::kInvalidArgument));

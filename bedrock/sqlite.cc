@@ -944,6 +944,13 @@ absl::StatusOr<Connection> ConnectionFactory::Open() const {
   Connection conn(*db);
   if (rc != SQLITE_OK) return conn.LastErrorStatus();
 
+  // First, as SQLite refuses it once a piece is in use.
+  if (lookaside_slots != 0) {
+    RET_CHECK_EQ(sqlite3_db_config(db, SQLITE_DBCONFIG_LOOKASIDE,
+                                   static_cast<void *>(nullptr), kLookasideSlot,
+                                   lookaside_slots),
+                 SQLITE_OK);
+  }
   // Before anything reads the log, or the close of a connection whose reading
   // it failed would still copy it into the database. For a look,
   // LeaveWalAsFound has the last word below.

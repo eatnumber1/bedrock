@@ -479,10 +479,21 @@ class Connection {
 // this is the only way to create one -- construct a ConnectionFactory naming
 // the VFS (or leave vfs_name empty for the default) and call Open().
 struct ConnectionFactory {
+  // SQLite's own size (SQLITE_DEFAULT_LOOKASIDE). It makes pieces of 128 bytes
+  // of a part of them (setupLookaside in main.c, SQLite 3.53.4).
+  static constexpr int kLookasideSlot = 1200;
+
   std::string path;
   int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
   // Empty means the default VFS.
   std::string vfs_name = {};
+  // How many pieces of kLookasideSlot bytes SQLite takes at the open for the
+  // small memory of this connection (its lookaside), which costs no malloc and
+  // no lock; 0 for SQLite's default, 40. Each statement that is kept holds
+  // some, and once all are in use each run of a statement goes to malloc. If
+  // the memory for them is not there, the connection has none of them and
+  // works as well, with malloc.
+  int lookaside_slots = 0;
   // Whether no other connection reads the database while this one is open
   // (locking_mode=EXCLUSIVE): the WAL's index is then in memory, not in a -shm
   // file whose mapping can be a SIGBUS on a full disk. Meanwhile nothing in
