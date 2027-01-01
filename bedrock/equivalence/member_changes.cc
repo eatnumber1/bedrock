@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "bedrock/equivalence/member_changes.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "bedrock/equivalence/call_numbers.h"
+#include "bedrock/equivalence/ir.h"
+#include "bedrock/equivalence/known_bits.h"
+#include "bedrock/equivalence/term.h"
+
+namespace bedrock {
+namespace {
+
+// source: C's char on every target of ours, 8 bits.
+constexpr int kByte = 8;
+// source: the bits of the masks of MemberChange, and its bytes.
+constexpr int kWord = 64;
+constexpr uint64_t kWordBytes = kWord / kByte;
+constexpr uint64_t kAll = ~uint64_t{0};
+
+class Describer {
+ public:
+  Describer(const absl::btree_map<std::string, FunctionStores> &stores,
+            uint64_t size)
+      : stores_(stores), size_(size) {}
+
+  absl::btree_set<MemberChange> Describe(std::string_view function) {
+    const FunctionStores &stores = stores_.at(function);
+    CallNumbers numbers(*stores.function, Unknown(*stores.function), terms_);
+    for (const Instruction &start : stores.starts) {
+      starts_.push_back(numbers.OfStep(start));
+    }
+    AddSites(stores, std::nullopt, numbers);
+    return std::move(changes_);
+  }
+
+ private:
+  using Site = FunctionStores::Site;
+
+  // NOLINTBEGIN(misc-no-recursion): these go as deep as calls are in calls, and
+  // open_ ends a function that calls itself.
+  void AddSites(const FunctionStores &stores, std::optional<size_t> parameter,
+                CallNumbers &numbers) {
+    const absl::btree_set<Site> &sites = stores.sites.at(parameter);
+    for (const auto &[instruction, operand] : sites) {
+      const Value &callee = instruction->callee;
+      auto known = stores_.find(callee.name);
+      auto next = sites.upper_bound(Site(instruction, operand));
+      if (operand.has_value() && known != stores_.end() &&
+          known->second.sites.contains(operand)) {
+        AddCall(*instruction, *operand, known->second, numbers);
+      } else if (operand.has_value() || next == sites.end() ||
+                 next->first != instruction ||
+                 callee.kind == Value::Kind::kGlobal) {
+        AddChange(*stores.function, *instruction, operand, numbers);
+      }  // Else the operand that comes next says more.
+    }
+  }
+  void AddCall(const Instruction &call, size_t operand,
+               const FunctionStores &callee, CallNumbers &numbers) {
+    const std::string &name = callee.function->name;
+    bool is_first = open_.insert(name).second;
+    // Each time it calls itself it may get something else. That is read once,
+    // as if nothing were known of it.
+    if (!is_first && !unknown_.emplace(name, operand).second) return;
+    std::vector<TermRef> arguments = Unknown(*callee.function);
+    if (is_first && IsCalledAsItIs(call, *callee.function)) {
+      absl::c_transform(
+          call.operands, arguments.begin(),
+          [&](const Value &argument) { return numbers.Of(argument); });
+    }
+    CallNumbers inner(*callee.function, arguments, terms_);
+    AddSites(callee, operand, inner);
+    if (is_first) open_.erase(name);
+  }
+  // NOLINTEND(misc-no-recursion)
+  // Another file may have declared it with other parameters.
+  static bool IsCalledAsItIs(const Instruction &call,
+                             const Function &function) {
+    return absl::c_equal(call.operands, function.parameters,
+                         [](const Value &given, const Value &parameter) {
+                           return ArePassedAlike(Known(given.type),
+                                                 Known(parameter.type));
+                         });
+  }
+  std::vector<TermRef> Unknown(const Function &function) {
+    std::vector<TermRef> arguments;
+    arguments.reserve(function.parameters.size());
+    for (const Value &parameter : function.parameters) {
+      arguments.push_back(
+          terms_.FreshSymbol(WidthOf(Known(parameter.type)), parameter.name));
+    }
+    return arguments;
+  }
+
+  // How far `address` is in the member, if that is known.
+  std::optional<uint64_t> PlaceOf(TermRef address) {
+    for (TermRef start : starts_) {
+      TermRef distance = terms_.Subtract(address, start);
+      if (IsConstant(distance) && distance->value < size_) {
+        return distance->value;
+      }
+    }
+    return std::nullopt;
+  }
+
+  void AddChange(const Function &function, const Instruction &instruction,
+                 std::optional<size_t> operand, CallNumbers &numbers) {
+    MemberChange change = {.where = function.name,
+                           .how = HowOf(instruction, numbers),
+                           .others = kAll};
+    if (operand.has_value()) {
+      TermRef address = numbers.Of(instruction.operands[*operand]);
+      std::optional<uint64_t> place = PlaceOf(address);
+      if (place.has_value() && instruction.code != Code::kCall) {
+        SetBits(function, instruction, *place, numbers, change);
+      } else if (place.has_value() && size_ <= kWordBytes &&
+                 IsAssembly(instruction)) {
+        // In a larger one it may go on from there, as `bts` does in a bitmap.
+        change.at = 0;
+      }
+    }
+    changes_.insert(std::move(change));
+  }
+  static bool IsAssembly(const Instruction &call) {
+    return call.callee.kind == Value::Kind::kAssembly;
+  }
+  std::string HowOf(const Instruction &instruction, CallNumbers &numbers) {
+    if (instruction.code == Code::kStore) return "store";
+    if (instruction.code != Code::kCall) return "atomic";
+    const std::string &name = instruction.callee.name;
+    if (IsAssembly(instruction)) {
+      return absl::StrCat(
+          name, " (",
+          absl::StrJoin(
+              instruction.operands, ", ",
+              [&](std::string *absl_nonnull out, const Value &operand) {
+                absl::StrAppend(out, Given(numbers.Of(operand)));
+              }),
+          ")");
+    }
+    return absl::StrContains(name, "memset") ? "clear" : "copy";
+  }
+  std::string Given(TermRef term) {
+    if (IsConstant(term)) {
+      return absl::StrCat(SignedBits(term->value, term->width));
+    }
+    std::optional<uint64_t> place = PlaceOf(term);
+    return place.has_value() ? absl::StrCat("&", *place) : "?";
+  }
+
+  // A store, or an atomic operation, `place` bytes into the member.
+  void SetBits(const Function &function, const Instruction &instruction,
+               uint64_t place, CallNumbers &numbers, MemberChange &change) {
+    bool is_store = instruction.code == Code::kStore;
+    const Value &value =
+        is_store ? instruction.operands[0] : instruction.operands.back();
+    uint64_t size = SizeOf(Known(value.type));
+    uint64_t begin = place % kWordBytes;
+    if (!IsScalar(Known(value.type)) || begin + size > kWordBytes) return;
+    change.at = place - begin;
+    TermRef number = numbers.Of(value);
+    KnownBits bits = KnownBitsOf(number, terms_.Symbol(1, "nothing"));
+    // source: LLVM's language, "store": a number of fewer bits has zeros above.
+    uint64_t all = MostOf(static_cast<int>(size) * kByte);
+    bits.zeros |= all & ~MostOf(number->width);
+    if (is_store) {
+      bits.kept = KeptBits(function, numbers.Of(instruction.operands[1]),
+                           number, numbers);
+    }
+    bits = Written(instruction, bits, change.others);
+    int by = static_cast<int>(begin) * kByte;
+    change.zeros = bits.zeros << by;
+    change.ones = bits.ones << by;
+    change.kept = bits.kept << by;
+    change.others = (change.others & all) << by;
+  }
+  // What becomes of the bits of the member if the operand has `bits`. Sets
+  // `others`, whose bits above the operand mean nothing.
+  static KnownBits Written(const Instruction &instruction,
+                           const KnownBits &bits, uint64_t &others) {
+    others = ~(bits.zeros | bits.ones | bits.kept);
+    std::string_view word = instruction.word;
+    if (instruction.code != Code::kAtomic || word == "xchg") return bits;
+    if (word == "or") return {.ones = bits.ones};
+    if (word == "and") return {.zeros = bits.zeros};
+    others = word == "xor" ? ~bits.zeros : kAll;
+    return {};
+  }
+  // The bits of `number`, which is stored at `address`, that `function` loaded
+  // from there before.
+  static uint64_t KeptBits(const Function &function, TermRef address,
+                           TermRef number, CallNumbers &numbers) {
+    uint64_t kept = 0;
+    for (const Block &block : function.blocks) {
+      for (const Instruction &each : block.instructions) {
+        if (each.code != Code::kLoad ||
+            numbers.Of(each.operands[0]) != address) {
+          continue;
+        }
+        Value old = {.kind = Value::Kind::kRegister,
+                     .type = each.type,
+                     .name = each.result};
+        kept |= KnownBitsOf(number, numbers.Of(old)).kept;
+      }
+    }
+    return kept;
+  }
+
+  const absl::btree_map<std::string, FunctionStores> &stores_;
+  uint64_t size_;
+  Terms terms_;
+  std::vector<TermRef> starts_;
+  absl::btree_set<std::string> open_;  // the calls that are being read
+  // What calls itself, with the parameter that the address is in.
+  absl::btree_set<std::pair<std::string, size_t>> unknown_;
+  absl::btree_set<MemberChange> changes_;
+};
+
+}  // namespace
+
+std::string Text(const MemberChange &change) {
+  std::string text = absl::StrCat(change.where, ": ", change.how);
+  if (change.at.has_value()) absl::StrAppend(&text, " at ", *change.at);
+  for (auto [name, bits] :
+       std::initializer_list<std::pair<std::string_view, uint64_t>>{
+           {"ones", change.ones},
+           {"zeros", change.zeros},
+           {"kept", change.kept},
+           {"others", change.others}}) {
+    if (bits != 0) absl::StrAppend(&text, " ", name, " ", absl::Hex(bits));
+  }
+  return text;
+}
+
+absl::btree_set<MemberChange> ChangesBy(
+    const absl::btree_map<std::string, FunctionStores> &stores,
+    std::string_view function, uint64_t size) {
+  return Describer(stores, size).Describe(function);
+}
+
+}  // namespace bedrock

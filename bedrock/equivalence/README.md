@@ -218,6 +218,15 @@ that it is given, so a store in a helper counts for the caller that named the
 member, not for all callers. Assembly may change what it has the address of.
 What is not followed may give back any address that it is given, so a list may
 have a function that changes only something else.
+`member_changes.h` has what each instruction stores: which bits it writes as 0
+or 1, which it writes as the function has read them before, and which may become
+anything. A constant that the caller gives to a helper such as `set_bit` is
+followed into it. A plain store of bits that were read loses what another thread
+stored there in between, so `kept` bits are for whoever proves a lock. Of
+assembly there is the text with the constants that it is given, and any bit may
+change, in a member of more than 8 bytes also behind the place that it is given.
+Where it is not known which bytes of the member are meant, or a helper is called
+with other parameters than it has, any bit may change by every store.
 What a variable begins with is no change, and that a list is whole rests on
 these, which nothing has proven yet:
 

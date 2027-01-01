@@ -28,6 +28,9 @@ class CallNumbers {
   // A number of the function. Two that are one term are equal where both are
   // known, also if a loop has made them more than once.
   TermRef Of(const Value &value);
+  // The address that a getelementptr gives, also one that the function does not
+  // have, of its registers.
+  TermRef OfStep(const Instruction &step);
 
  private:
   // A variable on the stack that is only loaded and stored, by its name.
@@ -43,7 +46,6 @@ class CallNumbers {
   TermRef OfInstruction(const Instruction &instruction, TermRef unknown);
   TermRef OfLoad(const Instruction &load, TermRef unknown);
   TermRef OfCast(const Instruction &cast, TermRef unknown);
-  TermRef OfStep(const Instruction &step);
   TermRef OfBinary(const Instruction &binary);
 
   const Function &function_;
