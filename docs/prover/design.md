@@ -74,7 +74,8 @@ later that day. Quotes are russ's words, times are UTC on 2026-12-29.
 | R18 | Nothing is assumed but the hardware, and perhaps its drivers | "No assumptions besides the hardware itself and maybe the drivers" (02:08) |
 | R19 | The prover is proved: a small seed prover first, and each stage proves the next | "Then we only need to prove the seed prover" (02:10) |
 | R20 | Proofs are written out, and a small separate checker verifies them. Solver answers are included | Added. It is what makes R19 possible |
-| R21 | One list shows what is proved, by which tool, and what is only trusted, with a reason. The presubmit refuses anything on neither side | Added |
+| R21 | One list shows what is proved, by which tool, and what is only trusted, with a reason. The presubmit refuses anything on neither side. What can't be proved is trusted only by russ's word, case by case. A proof that still assumes something is not done | Added. "Letting code in without a proof is equivalent to letting code in without tests", "I'll approve case by case the cases which can't be proven", "I want proofs for all of it" (2026-12-31) |
+| R29 | Code that does I/O is proved over stand-ins that are themselves proved against the kernel. Where that can't be done, the tool generates tests from the code | "I/O code should ideally get stand-ins that are themselves proven against the kernel, and if you can't do that then the prover tool should be able to generate tests using the code" (2026-12-31) |
 
 ### How it runs
 
