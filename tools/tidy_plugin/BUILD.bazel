@@ -77,6 +77,14 @@ cc_library(
     alwayslink = True,
 )
 
+cc_library(
+    name = "unstable_element",
+    srcs = ["unstable_element.cc"],
+    copts = PLUGIN_COPTS,
+    deps = ["@llvm_release//:plugin_api"],
+    alwayslink = True,
+)
+
 # Its undefined symbols are those of the clang-tidy that loads it.
 cc_binary(
     name = "tidy_plugin.so",
@@ -91,6 +99,7 @@ cc_binary(
         ":ends_at_pause",
         ":shared_state",
         ":unseen_lock_call",
+        ":unstable_element",
     ],
 )
 
@@ -148,6 +157,29 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["ends_at_pause_test.cc"],
+    args = [
+        "--clang_tidy=$(rootpath @llvm_release//:bin/clang-tidy)",
+        "--plugin=$(rootpath :tidy_plugin.so)",
+    ],
+    data = [
+        ":tidy_plugin.so",
+        "@llvm_release//:bin/clang-tidy",
+        "@llvm_release//:clang-tidy",
+    ],
+    deps = [
+        ":plugin_findings",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "unstable_element_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["unstable_element_test.cc"],
     args = [
         "--clang_tidy=$(rootpath @llvm_release//:bin/clang-tidy)",
         "--plugin=$(rootpath :tidy_plugin.so)",

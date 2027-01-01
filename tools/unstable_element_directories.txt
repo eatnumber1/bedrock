@@ -1,0 +1,18 @@
+# The directories where bedrock-unstable-element (tools/tidy_plugin/README.md)
+# leaves the code out: nothing runs there while another has a reference to an
+# element. The comment directly above each says why. A directory where the
+# check finds nothing fails //tools:style_checks_test. Not here: bedrock/, the
+# library that programs with many requests use.
+# shrink-only: lines
+
+# The prover: a build tool with one thread, and no coroutine.
+bedrock/equivalence/
+# The checks of a repository: a build tool with one thread, and no coroutine.
+checks/
+# The runner of one guest for one test. It has no coroutine, and no table that
+# two of its threads use.
+test/qemu/
+# Makes images of files: a build tool with one thread, and no coroutine.
+third_party/debian/
+# Reads the commits of a branch: a build tool with one thread, no coroutine.
+weakens/
