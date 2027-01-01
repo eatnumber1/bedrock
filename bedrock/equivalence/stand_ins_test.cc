@@ -40,9 +40,9 @@ using ::testing::HasSubstr;
 
 // A text that sets bits, and its stand-in.
 constexpr std::string_view kText = R"(
-define void @bedrock_assembly_or(ptr %p, i64 %bits) {
+define void @bedrock_assembly_or(ptr %p, i64 %bits, ptr %same) {
 entry:
-  call void asm "lock orq $1,$0", "=*m,r,*m"(ptr elementtype(i64) %p, i64 %bits, ptr elementtype(i64) %p)
+  call void asm "lock orq $1,$0", "=*m,r,*m"(ptr elementtype(i64) %p, i64 %bits, ptr elementtype(i64) %same)
   ret void
 }
 )";
@@ -142,6 +142,47 @@ entry:
 )",
                                     kStandIn, kBegin, kEnd)),
               HasSubstr("bedrock_assembly_or has 0 texts in assembly"));
+}
+
+// A text with two operands of one type, which are given to it in this order.
+std::string ExchangeOf(std::string_view stores, std::string_view operands) {
+  return absl::StrCat(R"(
+define void @bedrock_assembly_swap(ptr %p, i64 %now, i64 %old) {
+entry:
+  %p.addr = alloca ptr
+  %now.addr = alloca i64
+  %old.addr = alloca i64
+  store ptr %p, ptr %p.addr)",
+                      stores, R"(
+  %0 = load ptr, ptr %p.addr
+  %1 = load i64, ptr %now.addr
+  %2 = load i64, ptr %old.addr
+  call void asm "swap", "=*m,r,r"(ptr elementtype(i64) %0, )",
+                      operands, R"()
+  ret void
+}
+define void @bedrock_stand_in_swap(ptr %p, i64 %now, i64 %old) {
+entry:
+  ret void
+}
+)",
+                      kBegin, kEnd);
+}
+
+TEST(StandInsTest, AreRefusedIfTheOperandsAreNotInOrder) {
+  constexpr std::string_view kStores =
+      "\n  store i64 %now, ptr %now.addr\n  store i64 %old, ptr %old.addr";
+  constexpr std::string_view kError = "bedrock_assembly_swap does not give";
+  EXPECT_EQ(StoresIn(ExchangeOf(kStores, "i64 %1, i64 %2")), " | ");
+  EXPECT_THAT(StoresIn(ExchangeOf(kStores, "i64 %2, i64 %1")),
+              HasSubstr(kError));
+  EXPECT_THAT(StoresIn(ExchangeOf(kStores, "i64 %1, i64 7")),
+              HasSubstr(kError));
+  // What is loaded is not what was given.
+  EXPECT_THAT(StoresIn(ExchangeOf(
+                  absl::StrCat(kStores, "\n  store i64 0, ptr %old.addr"),
+                  "i64 %1, i64 %2")),
+              HasSubstr(kError));
 }
 
 // As clang writes what Linux has for these. What they do not store is not in
