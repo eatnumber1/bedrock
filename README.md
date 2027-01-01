@@ -591,16 +591,19 @@ presubmit runs it:
 bazel run //tools/own_mistakes -- --base=origin/main
 ```
 
-It refuses a new test case if another one misses no planted mistake that the new
-one catches, since it may then repeat the other ([the
+It refuses a new test case if another one misses no planted mistake that the
+new one catches, since it may then repeat the other ([the
 rule](docs/rules/style/test-each-behaviour-one-way.md) says what to do). The
 mistakes are planted in the files that the test uses directly: those that the
-range changes, or else those with the test's name. They are all in one build,
-each behind a switch, and Bazel runs the tests once for each, so a changed test
-file takes 10 to 40 seconds on BuildBuddy. **It writes the mistakes into the
-checkout and takes them out again**, so the checkout must have no change that is
-not committed, and nobody else may use it meanwhile. If it is killed,
-`git checkout .` takes them out.
+range changes, or else those with the test's name. Code for tests, whose path
+has `testonly` or `test_helper`, is the test's to test if it has the test's
+name, or if the range changes it and no other code that the test uses: a
+mistake in a helper that one case alone calls would show any case to be alone.
+The mistakes are all in one build, each behind a switch, and Bazel runs the
+tests once for each, so a changed test file takes 10 to 40 seconds on
+BuildBuddy. **It writes the mistakes into the checkout and takes them out
+again**, so the checkout must have no change that is not committed, and nobody
+else may use it meanwhile. If it is killed, `git checkout .` takes them out.
 
 A new case is compared with those of up to ten tests of the same code, and of up
 to four that run in a virtual machine (`qemu_cc_test`), the nearest first. One
@@ -663,8 +666,9 @@ empty string (`switched_mistakes.h` has the kinds). It does not think of every
 mistake, so it also refuses tests that are no duplicates: on 13 changes of
 2026-12, it refused 35 of 184 new cases. The line `Catches:` of a commit's
 message names such a mistake, in any file that the test uses and that is no
-test. The line also says which kind was added to the program for it, or why it
-is of no kind, so that the program refuses fewer good tests with time.
+test, and in code for tests only where the program plants. The line also says
+which kind was added to the program for it, or why it is of no kind, so that
+the program refuses fewer good tests with time.
 
 Another project runs `@bedrock//tools/own_mistakes` the same way, with its own
 Bazel at the end if it has one: `-- tools/bazel`.

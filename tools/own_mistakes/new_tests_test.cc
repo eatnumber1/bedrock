@@ -1070,11 +1070,16 @@ TEST_F(FindUnprovenInGuestTest, ItIsComparedWithTheTestsOutside) {
 
 TEST_F(FindUnprovenInGuestTest, WithoutAChangeOfItsCodeTheProgramsInItCount) {
   Write("a/daemon.cc", "f(1);\n");
+  Answer("git diff --name-only",
+         {.output = "a/guest_test.cc\na/daemon.cc\na/daemon_testonly.cc\n"});
   Answer("deps(//a:guest_test_bin, 2)", {.output = "//a:c.cc\n"});
   Answer("deps(//a:guest_test)",
-         {.output = "//a:c.cc\n//a:daemon.cc\n//test/qemu:run.cc\n"});
+         {.output = "//a:c.cc\n//a:daemon.cc\n//a:daemon_testonly.cc\n"
+                    "//test/qemu:run.cc\n"});
   EXPECT_THAT(Find(), IsOk());
   EXPECT_THAT(said_, Contains(HasSubstr("other tests of //a:daemon.cc")));
+  // What the guest has for tests is not what its test is for.
+  EXPECT_THAT(said_, Not(Contains(HasSubstr("testonly"))));
   ExpectEachFailureIsTheResult();
   tools_.fails_at = 0;
   // It has none that changed.
@@ -1413,6 +1418,62 @@ TEST_F(FindUnprovenTest, WithoutAChangeOfCodeItTakesTheFilesOfTheName) {
   Answer("kind('source file'", {.output = "//a:c.cc\n//a:d.cc\n"});
   Answer("set(//a:c.cc //a:d.cc)", {.output = "//a:b_test\n"});
   EXPECT_THAT(Find(), IsOk());
+}
+
+// a/testonly/b.cc is what a/b_test.cc is named for, and a/testonly/c.cc a
+// helper that it uses.
+class FindUnprovenTestonlyTest : public FindUnprovenTest {
+ protected:
+  void SetUp() override {
+    FindUnprovenTest::SetUp();
+    ASSERT_THAT(MakeDirectory(absl::StrCat(tree_, "/a/testonly")), IsOk());
+    Write("a/testonly/b.cc", kCode);
+    Write("a/testonly/c.cc", kCode);
+    Answer("kind('source file', deps(//a:b_test, 2))",
+           {.output = "//a:b.cc\n//a/testonly:b.cc\n//a/testonly:c.cc\n"});
+    // Who else uses the files, and no proofs of them.
+    Answer("rdeps(//..., kind('cc_library', same_pkg_direct_rdeps(set(",
+           {.output = "//a:b_test\n//a:c_test\n"});
+    Answer(" --notool_deps let proofs = kind(planted_proof_test, rdeps(//..., ",
+           {});
+  }
+
+  void Change(std::string files) {
+    Answer("git diff --name-only", {.output = std::move(files)});
+  }
+
+  // The files in which the mistakes are.
+  std::string Planted() {
+    said_.clear();
+    EXPECT_THAT(Find(), IsOk());
+    for (const std::string &line : said_) {
+      constexpr std::string_view kBefore = " other tests of ";
+      size_t at = line.find(kBefore);
+      if (at != std::string::npos) return line.substr(at + kBefore.size());
+    }
+    return "none";
+  }
+};
+
+// The code for tests of its name is the test's always. A mistake in a helper
+// that only one case calls would make any case seem to be alone, so another
+// counts only if the change is to nothing else.
+TEST_F(FindUnprovenTestonlyTest, CodeForTestsIsPlantedIfTheTestIsForIt) {
+  Change("a/b_test.cc\n");
+  EXPECT_EQ(Planted(), "//a/testonly:b.cc //a:b.cc");
+  Change("a/testonly/c.cc\na/b_test.cc\n");
+  EXPECT_EQ(Planted(), "//a/testonly:b.cc //a/testonly:c.cc //a:b.cc");
+  Change("a/b.cc\na/testonly/c.cc\na/b_test.cc\n");
+  EXPECT_EQ(Planted(), "//a/testonly:b.cc //a:b.cc");
+}
+
+TEST_F(FindUnprovenTestonlyTest, AMistakeMayBeNamedInTestonlyCodeThatIsTested) {
+  Change("a/b_test.cc\n");
+  Name("S.New", "a/testonly/b.cc");
+  EXPECT_THAT(Find(), IsOk());
+  Name("S.New", "a/testonly/c.cc");
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument,
+                               HasSubstr("which //a:b_test does not test")));
 }
 
 TEST_F(FindUnprovenTest, FallbackLeavesOutFilesOnlyInTestonlyLibraries) {
