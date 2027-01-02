@@ -302,7 +302,7 @@ bool DotsAreAsRead(const Buffer &any_bytes, size_t start, size_t at);
 bool EachIsVisited(const Buffer &any_bytes, size_t start, size_t any);
 bool IsBehind(const Records &listing, size_t at, const Records &records);
 bool NoDotsAreVisited(const Buffer &any_bytes, size_t start, size_t any);
-bool OnlyDotsAreLeftOut(const Buffer &any_bytes, size_t start);
+bool OnlyDotsAreLeftOut(const Buffer &any_bytes, size_t start, size_t any);
 bool OnlyDotsAreLeftOutBeforeAnError(const Buffer &any_bytes, size_t start,
                                      size_t any);
 bool NoDotsAreNamed(const Buffer &any_bytes, size_t start, size_t any);
@@ -390,8 +390,10 @@ bool NoDotsAreVisited(const Buffer &any_bytes, size_t start, size_t any) {
 
 // This and the next one are one claim, in two proofs as it takes long. They ask
 // the same `if`: this one is of each walk for which it is true, and the other
-// of each for which it is not. So both together say it of every walk.
-bool OnlyDotsAreLeftOut(const Buffer &any_bytes, size_t start) {
+// of each for which it is not. So both together say it of every walk. `any` is
+// for IsFirst, which takes it of each claim.
+bool OnlyDotsAreLeftOut(const Buffer &any_bytes, size_t start,
+                        [[maybe_unused]] size_t any) {
   Buffer buffer = any_bytes;
   Records listing = Records(buffer.bytes).subspan(start);
   size_t at = 0;

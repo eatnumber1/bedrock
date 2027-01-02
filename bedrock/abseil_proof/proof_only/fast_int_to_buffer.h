@@ -12,6 +12,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/strings/numbers.h"
+#include "bedrock/equivalence/object.h"
 #include "bedrock/guarantee.h"
 
 namespace bedrock {
@@ -25,9 +26,12 @@ using WritesNumber = Char *absl_nonnull(Number, Char *absl_nonnull);
 template <>
 struct Guarantee<static_cast<WritesNumber<uint64_t> *>(
     &absl::numbers_internal::FastIntToBuffer)> {
-  // That the buffer can be in memory: none goes past the end of the addresses.
+  // That the buffer is there, as memory can be: it is not at 0, and does not go
+  // past the end of the addresses.
   static bool Requires(uint64_t /*number*/, const void *absl_nonnull buffer) {
-    return AddressOf(buffer) != 0 && AddressOf(buffer) <= UINTPTR_MAX - kSize;
+    // Not &&, which makes a way for each, in every walk that writes a number.
+    return (static_cast<unsigned>(AddressOf(buffer) - 1 < UINTPTR_MAX - kSize) &
+            static_cast<unsigned>(bedrock_has_object(buffer, kSize))) != 0;
   }
   static std::array<Bytes, 1> Changes(uint64_t /*number*/,
                                       void *absl_nonnull buffer) {
@@ -37,7 +41,7 @@ struct Guarantee<static_cast<WritesNumber<uint64_t> *>(
   static bool Allows(uint64_t /*number*/, const void *absl_nonnull buffer,
                      const void *absl_nonnull end) {
     size_t digits = AddressOf(end) - AddressOf(buffer);
-    return digits >= 1 && digits <= kMostDigits;
+    return digits - 1 < kMostDigits;
   }
 
  private:

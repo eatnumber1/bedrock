@@ -24,6 +24,7 @@ cc_library(
     textual_hdrs = ["proof_only/fast_int_to_buffer.h"],
     deps = [
         "//bedrock:guarantee",
+        "//bedrock/equivalence:object",
         "@absl//absl/base:nullability",
         "@absl//absl/strings",
     ],
@@ -85,7 +86,7 @@ guarantee_proof(
         (
             "KeepsItsGuarantee",
             "a_digit_less",
-            "digits <= kMostDigits",
+            "digits - 1 < kMostDigits",
             "digits < kMostDigits",
         ),
     ]
