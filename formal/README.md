@@ -8,6 +8,7 @@ state. A test that runs the code sees some of those orders.
 | --- | --- |
 | [pool_machine.h](/bedrock/state_machine/pool_machine.h) | When a thread of a [BlockingPool](/bedrock/blocking_pool.md) starts, sleeps, is woken and ends |
 | [compute_queue.tla](compute_queue.tla) | When a task of a [ComputeQueue](/bedrock/compute_queue.h) starts, runs, is withdrawn and gives its room back. [MCcompute_queue.tla](MCcompute_queue.tla) has the values for its constants |
+| [handoff_queue.tla](handoff_queue.tla) | The steps of the two threads of a [HandoffQueue](/bedrock/handoff_queue.h), which has no lock |
 | [database_log.tla](database_log.tla) | How a [Database](/bedrock/sqlite_database.h) keeps SQLite's log short beside readers that keep their transactions. [MCdatabase_log.tla](MCdatabase_log.tla) has the steps of a copy |
 
 The pool's model is [a state machine in C++](/bedrock/state_machine/README.md).
@@ -52,6 +53,19 @@ explains TLA+ in five minutes.
 
 `compute_mixed` has tasks of different sizes, one larger than its limit.
 `compute_each` has all three urgencies, with room for one task at a time.
+
+## What has to hold of the hand-off queue
+
+| Property | In words |
+| --- | --- |
+| `InOrder` | The items come out in the order in which they went in |
+| `Untouched` | An item does not change while the other thread uses it |
+| `NoneForgotten` | While that thread waits, each item has its signal |
+| `AllThere` | At the end each item was taken, or counted as lost |
+| `Ends` | Both threads come to an end |
+
+Each step happens at once in the model. That acquire and release are enough for
+that in the code is not shown.
 
 ## What has to hold of the database's log
 

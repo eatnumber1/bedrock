@@ -121,6 +121,7 @@ waits|mknod
 waits|mknodat
 waits|mkostemp
 waits|mkstemp
+waits|mlockall
 waits|mmap
 waits|mount
 waits|mount_setattr

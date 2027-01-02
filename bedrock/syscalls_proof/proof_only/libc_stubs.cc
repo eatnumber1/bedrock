@@ -439,6 +439,18 @@ int LibcMsync(void *absl_nullable address, size_t count,
 int LibcMsync(void *absl_nullable address, size_t count, int flags) {
   return Done(CallOf(Libc::kMsync, address, count, flags));
 }
+int LibcMlockall(int flags) __asm__("mlockall");
+int LibcMlockall(int flags) { return Done(CallOf(Libc::kMlockall, flags)); }
+// Any address will do: no stand-in looks at the stream.
+namespace {
+int g_stream = 0;
+}  // namespace
+extern void *absl_nonnull g_stdout __asm__("stdout");
+void *absl_nonnull g_stdout = &g_stream;
+int LibcFflush(void *absl_nonnull stream) __asm__("fflush");
+int LibcFflush(void *absl_nonnull stream) {
+  return Done(CallOf(Libc::kFflush, stream));
+}
 int LibcMadvise(void *absl_nullable address, size_t count,
                 int advice) __asm__("madvise");
 int LibcMadvise(void *absl_nullable address, size_t count, int advice) {

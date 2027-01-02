@@ -979,6 +979,16 @@ absl::Status msync(void *addr, size_t length, int flags) {
   return absl::OkStatus();
 }
 
+absl::Status mlockall(int flags) {
+  int done = ::mlockall(flags);
+  return done == -1 ? ErrnoToStatus(errno, "mlockall") : absl::OkStatus();
+}
+
+absl::Status fflush_stdout() {
+  int done = std::fflush(stdout);
+  return done == EOF ? ErrnoToStatus(errno, "fflush") : absl::OkStatus();
+}
+
 absl::StatusOr<FileDescriptor> inotify_init1(int flags) {
   int fd = ::inotify_init1(flags | IN_CLOEXEC);
   if (fd == -1) return ErrnoToStatus(errno, "inotify_init1");
