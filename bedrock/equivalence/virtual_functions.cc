@@ -8,7 +8,6 @@
 #include <string_view>
 #include <utility>
 
-#include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
@@ -28,11 +27,6 @@ bool IsOfTable(const Instruction &access) {
   return access.lies_there != nullptr && *access.lies_there == "vtable pointer";
 }
 
-// Whether someone else says what is in it.
-bool IsOfOthers(const Global &table) {
-  return !table.is_defined || !table.is_constant;
-}
-
 class Tables {
  public:
   explicit Tables(const Module &module) : module_(module) {
@@ -46,13 +40,15 @@ class Tables {
     }
   }
 
-  // What lies `bytes` behind where an object may have its table. A table is
-  // entered behind what it has of the whole object.
-  const VirtualFunctions &At(uint64_t bytes) {
+  // What lies `bytes` behind where an object may have its table, or any
+  // function if that is not known. A table is entered behind what it has of the
+  // whole object.
+  const VirtualFunctions &At(std::optional<uint64_t> bytes) {
     auto [found, is_new] = known_.try_emplace(bytes);
-    if (is_new) {
+    if (is_new && !bytes.has_value()) found->second.is_any = true;
+    if (is_new && bytes.has_value()) {
       for (const auto &[table, entry] : entries_) {
-        Add(module_.globals.find(table)->second, entry + bytes, found->second);
+        Add(module_.globals.find(table)->second, entry + *bytes, found->second);
       }
     }
     return found->second;
@@ -102,7 +98,7 @@ class Tables {
     // a std::type_info is declared without a length. That no call is of one of
     // them is left to prove, with `tables`.)
     if (offset >= SizeOf(Known(table.type))) return;
-    if (IsOfOthers(table)) {
+    if (!table.is_defined || !table.is_constant) {
       to.is_any = true;
       return;
     }
@@ -117,7 +113,8 @@ class Tables {
   const Module &module_;
   // The places in tables whose address the program has somewhere.
   absl::btree_set<std::pair<std::string_view, uint64_t>> entries_;
-  absl::flat_hash_map<uint64_t, VirtualFunctions> known_;  // by At's `bytes`
+  // By At's `bytes`.
+  absl::flat_hash_map<std::optional<uint64_t>, VirtualFunctions> known_;
 };
 
 // Finds the loads that take the address of a virtual function from a table.
@@ -140,38 +137,47 @@ class Reader {
   }
 
  private:
+  // By register, how many bytes behind the place that the object has, if that
+  // is known.
+  using Places = absl::flat_hash_map<std::string_view, std::optional<uint64_t>>;
+
   void ReadLoad(const Instruction &load) {
-    std::optional<uint64_t> place = PlaceOf(load.operands[0]);
-    if (place.has_value() && SizeOf(Known(load.type)) <= kAddressBytes) {
-      loads_.emplace(&load, tables_.At(*place));
+    auto place = PlaceOf(load.operands[0]);
+    if (place != places_.end() && SizeOf(Known(load.type)) <= kAddressBytes) {
+      loads_.emplace(&load, tables_.At(place->second));
     }
     if (IsOfTable(load)) places_.emplace(load.result, 0);
   }
-  // It goes on by one number, or it is not known to where.
   void ReadStep(const Instruction &step) {
-    std::optional<uint64_t> place = PlaceOf(step.operands[0]);
+    auto place = PlaceOf(step.operands[0]);
+    if (place == places_.end()) return;
+    std::optional<uint64_t> from = place->second;
+    std::optional<uint64_t> by = BytesOf(step);
+    // (It may go back, as a number below 0 is a large one here.)
+    places_.emplace(step.result, from.has_value() && by.has_value()
+                                     ? std::optional(*from + *by)
+                                     : std::nullopt);
+  }
+  // How far `step` goes, if it says so by one number.
+  static std::optional<uint64_t> BytesOf(const Instruction &step) {
     // source: LLVM's getelementptr: the address, and how many of the type.
     constexpr size_t kOperands = 2;
-    if (!place.has_value() || step.operands.size() != kOperands) return;
+    if (step.operands.size() != kOperands) return std::nullopt;
     const Value &index = step.operands[1];
     if (index.kind != Value::Kind::kNumber ||
         Known(index.type)->bits != kAddressBits) {
-      return;
+      return std::nullopt;
     }
-    // (It may go back, as a number below 0 is a large one here.)
-    places_.emplace(step.result,
-                    *place + (index.number * SizeOf(Known(step.type))));
+    return index.number * SizeOf(Known(step.type));
   }
-  std::optional<uint64_t> PlaceOf(const Value &address) const {
-    if (address.kind != Value::Kind::kRegister) return std::nullopt;
-    auto place = places_.find(address.name);
-    return place == places_.end() ? std::nullopt : std::optional(place->second);
+  Places::const_iterator PlaceOf(const Value &address) const {
+    return address.kind == Value::Kind::kRegister ? places_.find(address.name)
+                                                  : places_.end();
   }
 
   Tables tables_;
-  // The registers that have the address of something in an object's table, and
-  // how many bytes behind the place that the object has.
-  absl::flat_hash_map<std::string_view, uint64_t> places_;
+  // The registers that have the address of something in an object's table.
+  Places places_;
   absl::flat_hash_map<const Instruction *absl_nonnull, VirtualFunctions> loads_;
 };
 
@@ -180,12 +186,6 @@ class Reader {
 // source: Itanium C++ ABI, 5.1.4.
 bool IsVirtualTable(std::string_view name) {
   return name.starts_with("_ZTV") || name.starts_with("_ZTC");
-}
-
-bool HasTableOfOthers(const Module &module) {
-  return absl::c_any_of(module.globals, [](const auto &each) {
-    return IsVirtualTable(each.first) && IsOfOthers(each.second);
-  });
 }
 
 absl::flat_hash_map<const Instruction *absl_nonnull, VirtualFunctions>

@@ -220,6 +220,7 @@ lists what it takes for granted, which nothing has proven yet:
 | `address F`, `copy F` | where `F` stores what may be the address of a function, or copies to, nothing names a member or a variable, and it is none |
 | `outside F`, `assembly F`, `pointer F` | `F` itself, which is not in the program, assembly in `F`, or what `F` calls through a pointer, stores none in memory that it is given, but where the call names that |
 | `arguments F` | `F` calls through a pointer only what takes such arguments |
+| `library objects` | nobody outside of the program has stored the address of a function, now or later, where the program loads what may be one, be it in an object of the program or of a library. So `library_ops()->run()` runs none of the library. Where another line or the answer says otherwise, that holds |
 | `callers F`, `variable V` | nobody outside of the program calls `F` by its name or has its address, as a library's table of virtual functions may, and nobody there stores the address of a function in `V` by its name |
 | `types`, `pointer types` | the program keeps the rule of C about the types of objects, as follows |
 | `tables` | an object whose virtual functions the program calls has one of its tables, as follows |

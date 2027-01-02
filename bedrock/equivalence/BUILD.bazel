@@ -838,7 +838,6 @@ cc_library(
     hdrs = ["virtual_functions.h"],
     deps = [
         ":ir",
-        "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",

@@ -171,9 +171,6 @@ class Flow {
     if (is_whole_) virtual_ = VirtualFunctionsIn(module);
     if (!virtual_.empty()) targets_.assumed.insert("tables");
     Add(unnamed_, kUnnamed);
-    // Such a table is a place that nothing names, if it is not known which
-    // number a call takes from it.
-    if (HasTableOfOthers(module)) Add(unnamed_, kOutside);
     Edge(typed_, unnamed_);
     Edge(pointers_, typed_);
     for (const auto &[name, function] : module.functions) {
@@ -206,6 +203,12 @@ class Flow {
       for (Node to : nodes_[node].to) Add(to, fresh);
     }
     AssumeNobodyNames();
+    // The cell is open, and nobody said what someone outside stores there.
+    if (absl::c_any_of(by_name_, [&](Node node) {
+          return nodes_[node].items.Has(kUnnamed) && !IsUnknown(node);
+        })) {
+      targets_.assumed.insert("library objects");
+    }
     targets_.assumed.merge(OnlyDefinitions(module_));
     for (const Call &call : calls_) {
       targets_.calls[call.instruction] = TargetsOf(call);
@@ -272,12 +275,15 @@ class Flow {
   Node ParameterOf(const Function &function, size_t i) const {
     return result_of_.at(&function) + 1 + i;
   }
+  // Where comes what a caller gives. What is more than the parameters is in
+  // memory.
   std::vector<Node> ParametersOf(const Function &function) const {
     std::vector<Node> nodes;
     nodes.reserve(function.parameters.size());
     for (size_t i = 0; i < function.parameters.size(); ++i) {
       nodes.push_back(ParameterOf(function, i));
     }
+    if (function.is_variadic) nodes.push_back(unnamed_);
     return nodes;
   }
   Item ItemOf(const Function &function) {
@@ -348,7 +354,10 @@ class Flow {
   }
   void AddGlobal(FunctionPlaces &places, const Global &global) {
     Value place = PlaceOf(global);
-    if (!global.is_defined) GiveMemory(places, place);
+    if (!global.is_defined) {
+      GiveMemory(places, place);
+      if (HasUnnamed(places, global)) Add(unnamed_, kOutside);
+    }
     // An object has only its address, so no load names it: virtual_functions.h.
     bool is_virtual = IsVirtualTable(global.name);
     for (const auto &[offset, address] : global.addresses) {
@@ -359,6 +368,15 @@ class Flow {
       AddToTable(places.PartsAt(place, kAddressBytes),
                  ItemOf(function->second));
     }
+  }
+  // Whether an address may be somewhere in it that has no cell, or its length
+  // is not known.
+  static bool HasUnnamed(FunctionPlaces &places, const Global &global) {
+    TypeRef type = Known(global.type);
+    return SizeOf(type) == 0 ||
+           absl::c_any_of(
+               AddressParts(places, PlaceOf(global), type),
+               [](const Part &part) { return !part.cell.has_value(); });
   }
   void AddToTable(const std::vector<Part> &parts, Item item) {
     for (const Part &part : parts) {
@@ -452,9 +470,23 @@ class Flow {
       Add(to, kInTable);
       if (!is_whole_) AddUnknown(to);
     }
+    if (IsOnlyByName(address) || IsGlobalByName(address)) {
+      by_name_.push_back(to);
+    } else {
+      targets_.assumed.insert("library objects");
+    }
     for (const Part &part : AddressParts(places, address, type)) {
       Edge(part.cell.has_value() ? CellNode(*part.cell) : unnamed_, to);
     }
+  }
+  // Whether `address` is that of a variable of the program that has a cell of
+  // its own, or that nobody changes. Who stores there by another name has
+  // opened the cell.
+  bool IsGlobalByName(const Value &address) const {
+    if (address.kind != Value::Kind::kGlobal) return false;
+    auto global = module_.globals.find(address.name);
+    return global != module_.globals.end() && global->second.is_defined &&
+           (global->second.is_constant || IsScalar(Known(global->second.type)));
   }
   // Whether `address` is a variable of the function that is being read, with a
   // cell of its own, which a struct has not. Who stores there by another name
@@ -577,6 +609,7 @@ class Flow {
       for (size_t cell : places.CellsFrom(PlaceOf(global))) {
         nodes.push_back(CellNode(cell));
       }
+      if (HasUnnamed(places, global)) nodes.push_back(unnamed_);
       named_.emplace_back(absl::StrCat("variable ", name), std::move(nodes));
     }
   }
@@ -665,7 +698,8 @@ class Flow {
   std::vector<const Function *absl_nonnull> functions_;
   absl::flat_hash_map<const Function *absl_nonnull, Item> items_;
   absl::flat_hash_set<Item> in_tables_;
-  std::vector<Call> calls_;  // those through a pointer
+  std::vector<Call> calls_;    // those through a pointer
+  std::vector<Node> by_name_;  // what is loaded from a variable by its name
   // What a function stores at places that nothing names. The last one is the
   // one that is being read.
   std::vector<std::pair<const Function *absl_nonnull, Node>> stored_;

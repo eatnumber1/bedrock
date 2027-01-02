@@ -28,10 +28,6 @@ struct VirtualFunctions {
   bool is_any = false;
 };
 
-// Whether the program names a table that it does not define or that can change,
-// so that someone else says what is in it.
-bool HasTableOfOthers(const Module &module);
-
 // For each load that gives the address of a virtual function, by what clang
 // says of the types of loads, those that it may give. The program has to be
 // whole. That an object has the address of a table as the program writes it,
