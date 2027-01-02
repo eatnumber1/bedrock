@@ -150,9 +150,9 @@ absl::Status MayNotRun(const Snapshot &) {
 TEST_F(DatabaseTest, ABodyUsesNoDatabase) {
   ASSERT_OK_AND_ASSIGN(Database db, Make("db"));
   ASSERT_OK_AND_ASSIGN(Database other, Make("other"));
-  auto refused = StatusIs(absl::StatusCode::kFailedPrecondition,
-                          HasSubstr("the body of a Read() or Write()"));
   auto uses = [&]() -> absl::Status {
+    auto refused = StatusIs(absl::StatusCode::kFailedPrecondition,
+                            HasSubstr("the body of a Read() or Write()"));
     for (Database *used : {&db, &other}) {
       SCOPED_TRACE(used == &db ? "its own" : "another");
       EXPECT_THAT(used->Read(MayNotRun), refused);
@@ -250,6 +250,7 @@ TEST_F(DatabaseTest, AReadAfterABeginThatFailedHasAStateFromItsStart) {
     ASSERT_THAT(
         syscalls::sched_setaffinity(0, CpuSetOf(syscalls::sched_getcpu())),
         IsOk());
+    // NOLINTNEXTLINE(bedrock-lent-to-body): the test has it fail from outside.
     ASSERT_OK_AND_ASSIGN(::sqlite3 * connection, db.Read(ConnectionOf));
     // SQLite does so by itself after some failures.
     ASSERT_EQ(sqlite3_exec(connection, "ROLLBACK", nullptr, nullptr, nullptr),
@@ -284,9 +285,9 @@ class Relay {
     for (int first = 0; first < kThreads; ++first) {
       threads_.emplace_back([this, &db, first] {
         for (int i = first; begun_ < kStop; i += kThreads) {
-          AwaitBegun(i);
+          AwaitBegun(begun_, i);
           EXPECT_THAT(db.Read([&](const Snapshot &snapshot) {
-            return Listing(snapshot, i);
+            return Listing(snapshot, begun_, i);
           }),
                       IsOk());
         }
@@ -308,18 +309,19 @@ class Relay {
   static constexpr int kThreads = 8;
   static constexpr int kStop = 1 << 30;
 
-  void AwaitBegun(int bodies) {
-    for (int begun = begun_; begun < bodies; begun = begun_) begun_.wait(begun);
+  static void AwaitBegun(const std::atomic<int> &begun, int bodies) {
+    for (int now = begun; now < bodies; now = begun) begun.wait(now);
   }
 
   // The `i`th body: in the middle of its rows until the others are in theirs.
-  absl::Status Listing(const Snapshot &snapshot, int i) {
+  static absl::Status Listing(const Snapshot &snapshot, std::atomic<int> &begun,
+                              int i) {
     ASSIGN_OR_RETURN(Statement * list, snapshot.Prepared("SELECT v FROM t"));
     RETURN_IF_ERROR(list->Step().status());
-    int begun = i;
-    begun_.compare_exchange_strong(begun, i + 1);
-    begun_.notify_all();
-    AwaitBegun(i + kThreads);
+    int before = i;
+    begun.compare_exchange_strong(before, i + 1);
+    begun.notify_all();
+    AwaitBegun(begun, i + kThreads);
     return absl::OkStatus();
   }
 

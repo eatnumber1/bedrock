@@ -326,6 +326,7 @@ void F() {
                     NamedInput<std::string_view>{"AMarkThatNothingReads", R"(
 struct [[clang::annotate("bedrock::ends_at_pauses")]] Misspelt {};  // HIT
 struct [[clang::annotate("another")]] Another {};
+struct [[clang::annotate("bedrock::lent")]] OfAnotherCheck {};
 )"}),
     CaseName());
 

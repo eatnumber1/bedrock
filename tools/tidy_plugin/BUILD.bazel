@@ -37,6 +37,17 @@ cc_library(
 )
 
 cc_library(
+    name = "lent_to_body",
+    srcs = ["lent_to_body.cc"],
+    copts = PLUGIN_COPTS,
+    deps = [
+        ":shared_state",
+        "@llvm_release//:plugin_api",
+    ],
+    alwayslink = True,
+)
+
+cc_library(
     name = "types_within",
     srcs = ["types_within.cc"],
     hdrs = ["types_within.h"],
@@ -106,6 +117,7 @@ cc_binary(
         ":checks",
         ":constructor_locks",
         ":ends_at_pause",
+        ":lent_to_body",
         ":shared_state",
         ":unseen_lock_call",
         ":unstable_element",
@@ -195,6 +207,29 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["ends_at_pause_test.cc"],
+    args = [
+        "--clang_tidy=$(rootpath @llvm_release//:bin/clang-tidy)",
+        "--plugin=$(rootpath :tidy_plugin.so)",
+    ],
+    data = [
+        ":tidy_plugin.so",
+        "@llvm_release//:bin/clang-tidy",
+        "@llvm_release//:clang-tidy",
+    ],
+    deps = [
+        ":plugin_findings",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "lent_to_body_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["lent_to_body_test.cc"],
     args = [
         "--clang_tidy=$(rootpath @llvm_release//:bin/clang-tidy)",
         "--plugin=$(rootpath :tidy_plugin.so)",
