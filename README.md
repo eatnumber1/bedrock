@@ -743,11 +743,15 @@ line names the function of the kernel that the case pins instead:
 Catches: SUITE.CASE pins the kernel's `FILE:FUNCTION` (Linux vVERSION)
 ```
 
-The case passes for it only if it caught none of the planted mistakes. The
-program prints each such line, which the reviewer must judge. A run that a hang
-guard stopped does not stand in its way if the case came to its end and passed
-in every run of the planted mistakes in its test: another case, or another test,
-hung then.
+The case passes for it only if it caught none of the planted mistakes. A test
+that the macro `kernel_facts_test` made reaches the kernel through helpers, so a
+mistake that it catches in a file which only testonly targets hold does not
+count. In any other test it does, as a test of the product must not pass for
+such a line while the product's code is not planted. The program prints each
+such line, which the reviewer must judge, and says which other cases of the
+range pin the same function. A run that a hang guard stopped does not stand in
+its way if the case came to its end and passed in every run of the mistakes that
+count, in its test: another case, or another test, hung then.
 
 A test that waits for what the mistake takes away hangs, and a hang is a catch
 only if the line says so, with `; hangs` before the kind, and if the mistake is
