@@ -13,6 +13,7 @@
 #include <sys/types.h>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <future>
 #include <string>
@@ -22,12 +23,17 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
+#include "absl/synchronization/mutex.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/cpu_set.h"
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
@@ -91,19 +97,6 @@ class DatabaseTest : public ::testing::Test {
   ScopedTmpfsDirectory tmp_;
 };
 
-TEST_F(DatabaseTest, ABodyReadsOneStateBesideAWrite) {
-  ASSERT_OK_AND_ASSIGN(Database db, Make("db"));
-  ASSERT_THAT(Write(db, kAddOne), IsOk());
-  EXPECT_THAT(db.Read([&](const Snapshot &snapshot) -> absl::Status {
-    EXPECT_THAT(Sum(snapshot), IsOkAndHolds(1));
-    EXPECT_THAT(InThread([&] { return Write(db, kAddOne); }), IsOk());
-    EXPECT_THAT(Sum(snapshot), IsOkAndHolds(1));
-    return absl::OkStatus();
-  }),
-              IsOk());
-  EXPECT_THAT(db.Read(Sum), IsOkAndHolds(2));
-}
-
 TEST_F(DatabaseTest, ATransactionIsSeenByItsBodyAndThenByAllOrNone) {
   ASSERT_OK_AND_ASSIGN(Database db, Make("db"));
   constexpr int64_t kResult = 7;
@@ -114,6 +107,9 @@ TEST_F(DatabaseTest, ATransactionIsSeenByItsBodyAndThenByAllOrNone) {
       EXPECT_EQ(t.Changes(), 2);
       EXPECT_EQ(t.LastInsertRowId(), 2);
       EXPECT_THAT(Sum(t), IsOkAndHolds(3));
+      // It may write more, so its state has no number for others.
+      uint64_t number = t.Number();
+      EXPECT_NE(t.Number(), number);
       EXPECT_THAT(InThread([&] { return db.Read(Sum); }), IsOkAndHolds(0));
       if (!keep) return InternalErrorBuilder() << "no";
       return kResult;
@@ -202,6 +198,83 @@ TEST_F(DatabaseTest, ABodyDoesNotEndItsTransaction) {
   }
 }
 
+absl::StatusOr<::sqlite3 *> ConnectionOf(const Snapshot &snapshot) {
+  ASSIGN_OR_RETURN(Statement * any, snapshot.Prepared("SELECT 1"));
+  return sqlite3_db_handle(any->Get());
+}
+
+// How often the connection of `snapshot` has begun a transaction.
+absl::StatusOr<int> Begun(const Snapshot &snapshot) {
+  ASSIGN_OR_RETURN(::sqlite3 * connection, ConnectionOf(snapshot));
+  for (sqlite3_stmt *stmt = sqlite3_next_stmt(connection, nullptr);
+       stmt != nullptr; stmt = sqlite3_next_stmt(connection, stmt)) {
+    if (std::string_view(sqlite3_sql(stmt)) == "BEGIN") {
+      return sqlite3_stmt_status(stmt, SQLITE_STMTSTATUS_RUN, /*resetFlg=*/0);
+    }
+  }
+  return 0;
+}
+
+// To begin one costs a cached answer more than all else here. A read takes its
+// CPU's connection, so the thread stays on one. A body that failed by itself
+// ends nothing. The number of the state changes with it.
+TEST_F(DatabaseTest, AReadGoesOnWithATransactionUntilACommit) {
+  ASSERT_OK_AND_ASSIGN(Database db, Make("db"));
+  InThread([&db] {
+    ASSERT_THAT(
+        syscalls::sched_setaffinity(0, CpuSetOf(syscalls::sched_getcpu())),
+        IsOk());
+    absl::flat_hash_set<uint64_t> numbers;
+    constexpr size_t kCommits = 3;
+    for (size_t commits = 1; commits <= kCommits; ++commits) {
+      for (bool fails : {false, true, false}) {
+        EXPECT_EQ(db.Read([&](const Snapshot &snapshot) -> absl::Status {
+                      EXPECT_THAT(Begun(snapshot), IsOkAndHolds(commits));
+                      EXPECT_THAT(Sum(snapshot), IsOkAndHolds(commits - 1));
+                      numbers.insert(snapshot.Number());
+                      if (fails) return NotFoundErrorBuilder() << "no";
+                      return absl::OkStatus();
+                    }).ok(),
+                  !fails);
+      }
+      EXPECT_EQ(numbers.size(), commits);
+      EXPECT_THAT(Write(db, kAddOne), IsOk());
+    }
+  });
+}
+
+// BEGIN has then opened a transaction, and nothing has taken its state.
+TEST_F(DatabaseTest, AReadAfterABeginThatFailedHasAStateFromItsStart) {
+  ASSERT_OK_AND_ASSIGN(Database db, Make("db"));
+  InThread([&db] {
+    ASSERT_THAT(
+        syscalls::sched_setaffinity(0, CpuSetOf(syscalls::sched_getcpu())),
+        IsOk());
+    ASSERT_OK_AND_ASSIGN(::sqlite3 * connection, db.Read(ConnectionOf));
+    // SQLite does so by itself after some failures.
+    ASSERT_EQ(sqlite3_exec(connection, "ROLLBACK", nullptr, nullptr, nullptr),
+              SQLITE_OK);
+    ASSERT_EQ(sqlite3_set_authorizer(
+                  connection,
+                  [](auto /*arg*/, int action, auto pragma, auto, auto, auto) {
+                    return action == SQLITE_PRAGMA &&
+                                   absl::NullSafeStringView(pragma) ==
+                                       "schema_version"
+                               ? SQLITE_DENY
+                               : SQLITE_OK;
+                  },
+                  nullptr),
+              SQLITE_OK);
+    EXPECT_THAT(db.Read(Sum), Not(IsOk()));
+    ASSERT_EQ(sqlite3_set_authorizer(connection, nullptr, nullptr), SQLITE_OK);
+    EXPECT_THAT(db.Read([&](const Snapshot &snapshot) {
+      EXPECT_THAT(InThread([&] { return Write(db, kAddOne); }), IsOk());
+      return Sum(snapshot);
+    }),
+                IsOkAndHolds(0));
+  });
+}
+
 // Reads that follow each other without a pause: each ends only once the others
 // have begun anew. They are more than SQLite has marks for the states that are
 // read (WAL_NREADER in wal.c, SQLite 3.53.4: 5).
@@ -282,6 +355,18 @@ TEST_F(DatabaseTest, TheLogIsBoundedUnderReadsWithoutAPause) {
   EXPECT_LT(longest, kThreshold + kMuch);
   // It did get that far, or nothing was tested.
   EXPECT_GE(longest, kThreshold);
+}
+
+// Nobody reads, but each connection has the transaction of its last read.
+TEST_F(DatabaseTest, TheLogIsBoundedWhileNobodyReads) {
+  ASSERT_OK_AND_ASSIGN(Database db, Make("db"));
+  ASSERT_THAT(Write(db, kAddOne), IsOk());
+  for (int i = 0; i < kManyTimes; ++i) {
+    EXPECT_THAT(db.Read(Sum), IsOkAndHolds(1));
+    ASSERT_THAT(Write(db, kAddMuch), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(int64_t longest, FramesOfLog(tmp_.Child("db")));
+  EXPECT_LT(longest, kThreshold + kMuch);
 }
 
 // SQLite copies no log while its connection reads.
@@ -467,6 +552,8 @@ TEST_F(DatabaseTest, ThreadsReadWhileOthersWrite) {
   constexpr int kWriters = 2;
   constexpr int kRounds = 100;
   std::atomic<int64_t> written = 0;
+  absl::Mutex mutex;
+  absl::flat_hash_map<uint64_t, int64_t> sums;  // of each state, by its number
   std::vector<std::thread> threads;
   threads.reserve(readers + kWriters);
   for (unsigned int i = 0; i < readers; ++i) {
@@ -476,6 +563,13 @@ TEST_F(DatabaseTest, ThreadsReadWhileOthersWrite) {
         int64_t least = written;
         EXPECT_THAT(db.Read(Sum), IsOkAndHolds(::testing::Ge(least)));
         EXPECT_THAT(db.StorageFailure(), IsOk());
+        EXPECT_THAT(db.Read([&](const Snapshot &snapshot) -> absl::Status {
+          ASSIGN_OR_RETURN(int64_t sum, Sum(snapshot));
+          absl::MutexLock lock(mutex);
+          EXPECT_EQ(sums.insert({snapshot.Number(), sum}).first->second, sum);
+          return absl::OkStatus();
+        }),
+                    IsOk());
       }
     });
   }

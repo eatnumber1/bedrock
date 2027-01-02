@@ -28,6 +28,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "bedrock/ret_check.h"
+#include "bedrock/sqlite_state_number.h"
 #include "bedrock/status.h"
 #include "sqlite3.h"
 
@@ -434,6 +435,10 @@ absl::StatusOr<std::string> JournalMode(Connection &conn, bool only_ask) {
 // what it asks for: the connection has them from KeepLocks() on.
 struct KeptLocks : sqlite3_io_methods {
   const sqlite3_io_methods *absl_nullable of_file = nullptr;
+  // LeaveLogToDatabase()'s, for TellBeforeShown().
+  StateNumber *absl_nullable number = nullptr;
+  // Whether a COMMIT runs.
+  bool commits = false;
 };
 
 // WAL_WRITE_LOCK and WAL_CKPT_LOCK, the first two of the locks (wal.c, SQLite
@@ -452,6 +457,17 @@ int LockButKept(sqlite3_file *absl_nonnull file, int offset, int count,
   if (kept == count) return SQLITE_OK;
   return MethodsOfFile(*file).xShmLock(file, offset + kept, count - kept,
                                        flags);
+}
+
+// SQLite calls it between the two copies of the log's header that it writes for
+// a commit (walIndexWriteHdr in wal.c, SQLite 3.53.4), after the fsync of the
+// commit. No reader takes a header before both copies are the same
+// (walIndexTryHdr). It also calls it where nothing is shown, which does no
+// harm.
+void TellBeforeShown(sqlite3_file *absl_nonnull file) {
+  const auto &kept = *static_cast<const KeptLocks *>(file->pMethods);
+  if (kept.commits) kept.number->BeforeShown();
+  kept.of_file->xShmBarrier(file);
 }
 
 // Gives the locks back first. unixShmUnmap does not: they would stay until the
@@ -577,7 +593,11 @@ absl::Status Connection::CheckpointFailure() {
   return failed;
 }
 
-void Connection::LeaveLogToDatabase() { wal_->is_left = true; }
+void Connection::LeaveLogToDatabase(StateNumber &number) {
+  wal_->is_left = true;
+  wal_->kept_locks.number = &number;
+  wal_->kept_locks.xShmBarrier = TellBeforeShown;
+}
 
 bool Connection::LogIsDue() const { return wal_->is_due; }
 
@@ -853,9 +873,11 @@ absl::Status Connection::RunTransaction(
   if (!body_status.ok()) {
     return UnwindFailedTransaction(depth, std::move(body_status));
   }
+  wal_->kept_locks.commits = depth == 0;
   absl::Status commit_status =
       Exec(depth == 0 ? std::string("COMMIT")
                       : absl::StrCat("RELEASE SAVEPOINT sp_", depth));
+  wal_->kept_locks.commits = false;
   if (commit_status.ok()) return absl::OkStatus();
   // A COMMIT's failure of the database's storage may be its fsync of the WAL
   // (a kSync one's, or the header's of a restarted WAL: walFrames in wal.c,
@@ -875,6 +897,18 @@ absl::Status Connection::ReadTransaction(
            << "Connection::ReadTransaction: inside another transaction";
   }
   RETURN_IF_ERROR(Exec("BEGIN"));
+  absl::Status status = RunInRead(body);
+  status.Update(EndRead());
+  return status;
+}
+
+absl::Status Connection::BeginRead() {
+  RETURN_IF_ERROR(Exec("BEGIN"));
+  // BEGIN reads nothing, and the first statement that does takes the state.
+  return Exec("PRAGMA schema_version");
+}
+
+absl::Status Connection::RunInRead(absl::FunctionRef<absl::Status()> body) {
   state_->ended_in_body = false;
   ++savepoint_depth_;
   absl::Status status = body();
@@ -887,12 +921,15 @@ absl::Status Connection::ReadTransaction(
     status.Update(FailedPreconditionErrorBuilder()
                   << "Connection::ReadTransaction: the body wrote");
   }
+  return status;
+}
+
+absl::Status Connection::EndRead() {
   // One in the middle of its rows would keep the state that it reads, and with
   // it the log that a checkpoint could empty.
   ResetStatements();
   undo_failed_ = RollBack(/*depth=*/0);
-  status.Update(undo_failed_);
-  return status;
+  return undo_failed_;
 }
 
 absl::Status Connection::RollBack(int depth) {
