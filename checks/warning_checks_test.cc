@@ -96,6 +96,30 @@ TEST(WarningSuppressions, RefusesAFlagInABuildFile) {
   }
 }
 
+// No proof, and none tried: the claim is about the names of files.
+TEST(WarningSuppressions, ReadsEachFileOfFlagsButTheCopyOfBedrocks) {
+  EXPECT_THAT(
+      Suppressions("", {{"BUILD.bazel", "\nshared_files(\n"},
+                        {"bedrock.bazelrc", "build --copt=-Wno-foo"},
+                        {"own.bazelrc", "build --copt=-Wno-foo"},
+                        {"shared/bedrock.bazelrc", "build --copt=-Wno-foo"}}),
+      ElementsAre(StartsWith("own.bazelrc:1: "),
+                  StartsWith("shared/bedrock.bazelrc:1: ")));
+}
+
+// Without shared_files() no test compares the copy, and bedrock's own root has
+// none.
+// No proof, and none tried: the claim is about the names of files.
+TEST(WarningSuppressions, ReadsACopyOfBedrocksThatNoTestCompares) {
+  std::string flag = "build --copt=-Wno-foo";
+  EXPECT_THAT(Suppressions("", {{"bedrock.bazelrc", flag}}),
+              ElementsAre(StartsWith("bedrock.bazelrc:1: ")));
+  EXPECT_THAT(Suppressions("", {{"BUILD.bazel", "\nshared_files(\n"},
+                                {"bedrock.bazelrc", flag},
+                                {"groundrules/shared/bedrock.bazelrc", ""}}),
+              ElementsAre(StartsWith("bedrock.bazelrc:1: ")));
+}
+
 TEST(WarningSuppressions, PassesOverCodeThatIsNotOurs) {
   EXPECT_THAT(
       Suppressions("",

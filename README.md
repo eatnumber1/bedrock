@@ -159,8 +159,9 @@ action that runs `@llvm_release//:bin/llvm-nm` also needs the target
 `@llvm_release//:llvm-nm`: the program, the launcher and the libraries.
 `//tools:run_program.bzl` is a genrule without a shell.
 
-A dependency's `.bazelrc` is not read. The flags of this one, every warning as
-an error among them, are yours to copy, and so is `REPO.bazel`.
+A dependency's `.bazelrc` is not read. `shared_files()` keeps copies of the
+flags, every warning as an error among them, in your project
+([how](/groundrules/README.md#the-settings-of-every-project)).
 
 ### The lint
 

@@ -18,10 +18,12 @@ _FLAGS = [
     "-fno-strict-aliasing",
     "-g0",
     # `bazel coverage` would have clang add its counters to both, and
-    # `--config=ubsan` its checks.
+    # `--config=ubsan` its checks. The sanitizers' configurations also turn on
+    # those of libc++.
     "-fno-profile-instr-generate",
     "-fno-coverage-mapping",
     "-fno-sanitize=all",
+    "-U_LIBCPP_HARDENING_MODE",
 ]
 
 # chosen: what mutants_main and equivalence_main start, and what they need for

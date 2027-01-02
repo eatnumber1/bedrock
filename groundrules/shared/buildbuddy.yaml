@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# bedrock makes this file from groundrules/shared/buildbuddy.yaml and from the
+# arguments of shared_files() in BUILD.bazel. Change it there, and then run
+# `bazel run //:shared_update -- "$PWD"`.
+#
+# One of the two checks that decide whether a pull request may be submitted
+# (README.md, "Submitting a change"). BuildBuddy runs it on a machine of its own
+# (https://www.buildbuddy.io/docs/workflows-config), with the builds and tests
+# on its executors, and reports the result to GitHub as `//:presubmit`. The
+# other is .github/workflows/redundant_tests.yml.
+#
+# The machine is a saved one, whose Bazel has read the tree already. A step that
+# starts Bazel notes its failure and lets the next ones run, so that one run
+# tells everything there is to mend; the last step lists those that failed, and
+# fails if any did.
+actions:
+  - name: //:presubmit
+    triggers:
+      pull_request:
+        branches: ["%{branch}"]
+        merge_with_base: false
+      # The machine that the pull requests start from. Once a day, not at each
+      # push, since a machine is some 30 GB.
+      schedule:
+        crons: ["%{cron}"]
+    container_image: ubuntu-24.04
+    user: buildbuddy
+    resource_requests:
+      cpu: 4
+      memory: 15GB
+      disk: 60GB
+    platform_properties:
+      # A pull request starts from %{branch}'s machine or from one of its own branch,
+      # never from another branch's, whose code nobody may have read.
+      allow-universal-snapshot: "false"
+      remote-snapshot-save-policy: none-available
+      snapshot-read-policy: newest
+    git_fetch_depth: 0  # the checks of the commits read the history
+    git_fetch_filters: []
+    # Only to end a hang.
+    timeout: 3h
+    steps:
+      # A saved machine has the files of its last run, in /tmp too.
+      - run: rm -f /tmp/failed
+      # 200 jobs: the 64 of --config=remote are for a machine that people share.
+      # A pull request from a fork gets no key, so it fails here at once.
+%{key}
+      # What a repository rule made is taken from BuildBuddy's cache. Without it a
+      # new machine unpacks LLVM itself.
+      - run: echo "startup --experimental_remote_repo_contents_cache" >>"$HOME/.bazelrc"
+      - run: git fetch origin %{branch}
+      # The queue submits by a rebase, which leaves merge commits out, and with
+      # them whatever they changed: a conflict that one resolved, say. On the
+      # queue's own pull requests this makes the rebase that will be submitted.
+      - run: git -c user.name=ci -c user.email=ci@localhost rebase --keep-base --no-fork-point origin/%{branch}
+      # A scheduled run has no pull-request commit, so BuildBuddy leaves
+      # GIT_COMMIT empty; HEAD is already %{branch}'s commit.
+      - run: git diff --exit-code --stat "${GIT_COMMIT:-HEAD}" HEAD
+%{tests}
+      # Every file against the shared rules.
+      - run: bazel run @bedrock//checks:tree_checks || echo "FAILED tree_checks" | tee -a /tmp/failed
+      # The commits as the queue will submit them. On %{branch} there are none.
+      - run: bazel run @bedrock//commits:commit_subjects -- origin/%{branch}..HEAD || echo "FAILED commit_subjects" | tee -a /tmp/failed
+      - run: bazel run @bedrock//weakens:weakens_tool -- --base=origin/%{branch} --last=HEAD --config=weakens.conf || echo "FAILED weakens_tool" | tee -a /tmp/failed
+      - run: git merge-base --is-ancestor HEAD origin/%{branch} || bazel run @bedrock//grows:grows_tool -- --first="$(git rev-list --reverse origin/%{branch}..HEAD | head -1)" --last="$(git rev-parse HEAD)" || echo "FAILED grows_tool" | tee -a /tmp/failed
+%{steps}
+      - run: if [[ -e /tmp/failed ]]; then cat /tmp/failed; exit 1; fi
+%{nightly}
