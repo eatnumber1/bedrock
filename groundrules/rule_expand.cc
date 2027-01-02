@@ -440,6 +440,16 @@ std::string RuleSet::KeyOf(const Instance &instance, const Way &way) {
                       "|", object);
 }
 
+// A thing of which only `noun` is known, for a duty to be done to.
+int RuleSet::ThingFor(Run &run, const RuleNoun &noun) {
+  auto [made, added] = run.made.try_emplace({noun.term, noun.qualifier}, -1);
+  if (added || !run.shared) {
+    made->second = run.scene.AddThing();
+    run.scene.Know(made->second, noun);
+  }
+  return made->second;
+}
+
 void RuleSet::AddKeepers(Run &run, const Instance &instance) {
   Scene &scene = run.scene;
   for (const Way &way : instance.ways) {
@@ -452,8 +462,7 @@ void RuleSet::AddKeepers(Run &run, const Instance &instance) {
     }
     int object = way.object.thing;
     if (object < 0 && way.object.noun.has_value()) {
-      object = scene.AddThing();
-      scene.Know(object, *way.object.noun);
+      object = ThingFor(run, *way.object.noun);
     }
     int act = scene.AddAct(way.verb, instance.agent, object, /*given=*/false);
     run.keepers.emplace(key, act);
@@ -470,14 +479,17 @@ void RuleSet::AddKeepers(Run &run, const Instance &instance) {
   }
 }
 
-void RuleSet::AddActs(Run &run, absl::Span<const RuleForm *const> forms) {
-  for (int round = 0; round < kRounds; ++round) {
+void RuleSet::AddActs(Run &run, absl::Span<const RuleForm *const> forms,
+                      size_t rounds) {
+  for (size_t round = 0; round < rounds; ++round) {
+    size_t before = run.scene.acts().size();
     // The instances of a round are of the acts before it.
     std::vector<Instance> instances;
     for (const RuleForm *form : forms) {
       if (form->IsDuty()) InstancesOf(run.scene, *form, instances);
     }
     for (const Instance &instance : instances) AddKeepers(run, instance);
+    if (run.scene.acts().size() == before) return;
   }
 }
 
@@ -701,18 +713,21 @@ void RuleSet::SayForm(Run &run, const RuleForm &form) const {
   }
 }
 
-bool RuleSet::Expand(Scene &scene, std::optional<size_t> excluded,
-                     absl::Span<const size_t> first, bool bans_only,
+bool RuleSet::Expand(Scene &scene, const Choice &choice,
                      absl::FunctionRef<void(Scene &)> more) const {
-  Run run{.scene = scene, .bans_only = bans_only};
+  Run run{.scene = scene, .bans_only = choice.bans_only, .shared = choice.first_only};
   std::vector<const RuleForm *> forms;
   std::vector<const RuleForm *> others;
   for (const RuleForm &form : forms_) {
-    if (form.rule == excluded) continue;
-    (absl::c_linear_search(first, form.rule) ? forms : others).push_back(&form);
+    if (form.rule == choice.excluded) continue;
+    bool first = absl::c_linear_search(choice.first, form.rule);
+    if (!first && choice.first_only) continue;
+    (first ? forms : others).push_back(&form);
   }
   forms.insert(forms.end(), others.begin(), others.end());
-  if (!bans_only) AddActs(run, forms);
+  if (!choice.bans_only) {
+    AddActs(run, forms, choice.first_only ? kMostActs : kRounds);
+  }
   for (const RuleForm *form : forms) SayForm(run, *form);
   SayDenied(run);
   more(scene);

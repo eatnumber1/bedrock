@@ -482,6 +482,19 @@ cc_test(
 )
 
 cc_library(
+    name = "rule_rings",
+    srcs = ["rule_rings.cc"],
+    hdrs = ["rule_rings.h"],
+    deps = [
+        ":rule_form",
+        ":rule_kinds",
+        ":rule_language",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_library(
     name = "rule_parallel",
     srcs = ["rule_parallel.cc"],
     hdrs = ["rule_parallel.h"],
@@ -505,6 +518,7 @@ cc_library(
         ":rule_kinds",
         ":rule_language",
         ":rule_parallel",
+        ":rule_rings",
         ":rule_scene",
         ":rule_solver",
         "//bedrock:status",

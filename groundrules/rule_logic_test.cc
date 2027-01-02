@@ -186,6 +186,49 @@ INSTANTIATE_TEST_SUITE_P(
               .rules = {{"a",
                          "Before an agent runs a test, the agent must run the "
                          "test."}}},
+        // Of each rule, one of the three is somebody else's.
+        Clash{.name = "ThreeWhoWaitForEachOther",
+              .rules = {{"a",
+                         "Before an author pushes a branch, a reviewer must "
+                         "approve a change."},
+                        {"b",
+                         "Before a reviewer approves a change, a gate must run "
+                         "a test."},
+                        {"c",
+                         "Before a gate runs, an author must push a branch."}}},
+        // No author that a condition names is known to be of a proof.
+        Clash{.name = "FiveWhoWaitOfWhomOneIsQualified",
+              .rules = {{"a",
+                         "Before a gate pushes a branch, an author must run a "
+                         "test."},
+                        {"b",
+                         "Before an author runs a test, an author of a proof "
+                         "must write a document."},
+                        {"c",
+                         "Before an author writes a document, a machine must "
+                         "approve a change."},
+                        {"d",
+                         "Before a machine approves a change, a tool must "
+                         "delete a bug."},
+                        {"e",
+                         "Before a tool deletes a bug, a gate must push a "
+                         "branch."}}},
+        // The author has the duties of the agent too, so the ring closes only
+        // the second time round.
+        Clash{.name = "TwoDutiesOfWhichOneIsOfWhomItIsDoneTo",
+              .rules = {{"a",
+                         "Before an agent approves an author, the author must "
+                         "run a test."},
+                        {"b",
+                         "Before an agent runs a test, the agent must approve "
+                         "an author."}}},
+        Clash{.name = "TwoDutiesTowardsEachThatWaitForTheOther",
+              .rules = {{"a",
+                         "Before an agent pushes a branch, the agent must run "
+                         "each test."},
+                        {"b",
+                         "Before an agent runs a test, the agent must push "
+                         "each branch."}}},
         // The agent of the first is the author or the reviewer, not both.
         Clash{.name = "OfTwoWhoCannotBeOne",
               .rules = {{"a",
@@ -550,6 +593,51 @@ INSTANTIATE_TEST_SUITE_P(
                         {"b",
                          "When an agent runs a test, the agent must push a "
                          "branch."}}},
+        // A test that is not run in a tool waits for nothing.
+        Peace{.name = "ARingOfDutiesWithAWayOut",
+              .rules = {{"a",
+                         "Before an agent pushes a branch, the agent must run "
+                         "a test."},
+                        {"b",
+                         "Before an agent runs a test in a tool, the agent "
+                         "must push a branch."},
+                        // None of these is of the ring: one leads to it, one
+                        // from it, and no agent is a gate. The last two wait
+                        // for no act.
+                        {"c",
+                         "Before an agent deletes a tool, the agent must push "
+                         "a branch."},
+                        {"d",
+                         "Before an agent runs a test, the agent must write a "
+                         "document."},
+                        {"e",
+                         "Before a gate pushes a branch, an agent must approve "
+                         "a change."},
+                        {"f",
+                         "Before a machine lacks KVM, an agent must approve a "
+                         "proof."},
+                        {"g", "Before a bug, an agent must fix code."}}},
+        // Whoever a duty is done to has duties too: were each another one, they
+        // would be too many to ask about.
+        Peace{.name = "ARingOfDutiesTowardsThoseWhoHaveThem",
+              .rules = {{"a",
+                         "Before an agent pushes an agent, an author must run "
+                         "an author."},
+                        {"b",
+                         "Before an agent runs an agent, an author must write "
+                         "an author."},
+                        {"c",
+                         "Before an agent writes an agent, an author must "
+                         "delete an author."},
+                        {"d",
+                         "Before an agent deletes an agent, the agent must "
+                         "change an author."},
+                        {"e",
+                         "Before an agent changes an agent, the agent must "
+                         "approve an author."},
+                        {"f",
+                         "Before an agent approves an agent in a tool, the "
+                         "agent must push an author."}}},
         Peace{.name = "BeforeAThingIsSoAndBeforeItIsNot",
               .rules = {{"a",
                          "Before a machine has KVM, an agent must push a "
