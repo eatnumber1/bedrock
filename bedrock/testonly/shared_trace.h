@@ -11,6 +11,7 @@
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
 namespace bedrock {
@@ -33,6 +34,14 @@ struct HeapBlock {
   std::vector<uint64_t> stack = {};
 };
 
+// How a request uses a byte.
+struct ByteUse {
+  // The addresses of the instructions that do.
+  absl::btree_set<uint64_t> places = {};
+  bool is_read = false;
+  bool is_written = false;
+  friend bool operator==(const ByteUse &, const ByteUse &) = default;
+};
 // A byte that one of two requests writes and the other reads or writes.
 struct SharedByte {
   // The index of its block. Without one it isn't of the heap.
@@ -42,14 +51,19 @@ struct SharedByte {
   bool is_mallocs = false;
   // In the block, or else its address.
   uint64_t offset = 0;
-  // The instructions of the first and of the second that use it.
-  absl::btree_set<uint64_t> first = {};
-  absl::btree_set<uint64_t> second = {};
+  ByteUse first = {};
+  ByteUse second = {};
 };
 
 struct SharedBytes {
-  std::vector<HeapBlock> blocks;
-  std::vector<SharedByte> bytes;
+  // Those that have a shared byte.
+  std::vector<HeapBlock> blocks = {};
+  std::vector<SharedByte> bytes = {};
+  // What was seen: the loads and stores of each request, and all the blocks
+  // that the program got.
+  uint64_t first_accesses = 0;
+  uint64_t second_accesses = 0;
+  uint64_t blocks_given = 0;
 };
 
 // Reads the log of valgrind's `--tool=lackey --trace-mem=yes`.
@@ -58,22 +72,23 @@ class SharedTrace {
   // A line of the log. Those of valgrind's own are passed over.
   void Read(std::string_view line);
 
-  // An error if one of the requests has hardly an instruction: nothing was
-  // shared then, which would look like a good result.
+  // An error if one of the requests has hardly an instruction or didn't end:
+  // less was shared then, which would look like a good result.
   absl::StatusOr<SharedBytes> Shared() &&;
 
  private:
   struct Use {
     // Of the block that had the byte at each use, none for those without.
     absl::btree_set<std::optional<size_t>> blocks;
-    absl::btree_set<uint64_t> places;
-    bool is_written = false;
+    ByteUse use;
   };
   struct Request {
     uint64_t instructions = 0;
+    uint64_t accesses = 0;
     absl::btree_map<uint64_t, Use> bytes;
   };
 
+  absl::Status Check() const;
   // Whose the byte at `address` is that `first` and `second` use.
   SharedByte Owned(uint64_t address, const Use &first, const Use &second) const;
   void ReadMessage(std::string_view message);

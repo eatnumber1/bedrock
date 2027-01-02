@@ -8,8 +8,11 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/log/check.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
@@ -97,14 +100,16 @@ void SharedTrace::ReadAccess(char kind, std::string_view operands) {
     return;
   }
   if (running_ == nullptr) return;
+  ++running_->accesses;
   uint64_t size = 0;
   CHECK(absl::SimpleAtoi(operand.second, &size)) << operands;
   std::optional<size_t> block = BlockAt(address);
   for (uint64_t at = address; at < address + size; ++at) {
-    Use &use = running_->bytes[at];
-    use.blocks.insert(block);
+    auto &[blocks, use] = running_->bytes[at];
+    blocks.insert(block);
     use.places.insert(place_);
     // M reads and then writes.
+    use.is_read = use.is_read || kind != 'S';
     use.is_written = use.is_written || kind != 'L';
   }
 }
@@ -131,7 +136,7 @@ SharedByte SharedTrace::Owned(uint64_t address, const Use &first,
           .offset = address};
 }
 
-absl::StatusOr<SharedBytes> SharedTrace::Shared() && {
+absl::Status SharedTrace::Check() const {
   if (first_.instructions < kLeastInstructions ||
       second_.instructions < kLeastInstructions) {
     return InternalErrorBuilder()
@@ -142,18 +147,34 @@ absl::StatusOr<SharedBytes> SharedTrace::Shared() && {
   if (first_.bytes.empty() || second_.bytes.empty()) {
     return InternalErrorBuilder() << "the log has no memory of a request";
   }
-  SharedBytes shared;
+  if (running_ != nullptr) {
+    return InternalErrorBuilder() << "the log ends within a request";
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<SharedBytes> SharedTrace::Shared() && {
+  RETURN_IF_ERROR(Check());
+  SharedBytes shared = {.first_accesses = first_.accesses,
+                        .second_accesses = second_.accesses,
+                        .blocks_given = blocks_.size()};
+  // The index in `shared` of each block that is there.
+  absl::btree_map<size_t, size_t> kept;
   for (auto &[address, first] : first_.bytes) {
     auto found = second_.bytes.find(address);
     if (found == second_.bytes.end()) continue;
     Use &second = found->second;
-    if (!first.is_written && !second.is_written) continue;
+    if (!first.use.is_written && !second.use.is_written) continue;
     SharedByte byte = Owned(address, first, second);
-    byte.first = std::move(first.places);
-    byte.second = std::move(second.places);
+    byte.first = std::move(first.use);
+    byte.second = std::move(second.use);
+    if (byte.block.has_value()) {
+      auto [index, is_new] = kept.try_emplace(*byte.block, kept.size());
+      if (is_new) shared.blocks.push_back(blocks_[*byte.block]);
+      byte.block = index->second;
+    }
     shared.bytes.push_back(std::move(byte));
   }
-  shared.blocks = std::move(blocks_);
   return shared;
 }
 
