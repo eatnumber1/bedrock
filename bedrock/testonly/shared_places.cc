@@ -65,9 +65,11 @@ std::vector<std::pair<uint64_t, std::vector<std::string_view>>> Answers(
 
 // Whether the function that has this name hands memory on, or is a library's.
 bool IsPassedOver(std::string_view name) {
-  constexpr std::array<std::string_view, 18> kBegins = {
+  constexpr std::array<std::string_view, 20> kBegins = {
       "__", "VALGRIND_", "operator new",
-      "std::", "absl::", "void* absl::", "bedrock::syscalls::",
+      "std::", "absl::", "void* absl::", "decltype",
+      // What llvm-symbolizer can't read: a call of a lambda that takes `auto`.
+      "_Z", "bedrock::syscalls::",
       // SQLite's.
       "dbMallocRawFinish", "dbReallocFinish", "mallocWithAlarm",
       "sqlite3DbMalloc", "sqlite3DbRealloc", "sqlite3Malloc",
@@ -79,10 +81,12 @@ bool IsPassedOver(std::string_view name) {
 
 // The type of a block that the function with that name gets for a caller who
 // names the type: of std::allocator<TYPE>::allocate or
-// std::make_unique<TYPE>.
+// std::make_unique<TYPE>, or of googletest for the test itself, which has its
+// fixture's members.
 std::optional<std::string> AllocatedType(std::string_view function) {
   constexpr std::string_view kAllocator = "std::__1::allocator<";
-  constexpr std::string_view kMakeUnique = "std::__1::make_unique<";
+  constexpr std::array<std::string_view, 2> kOfAType = {
+      "std::__1::make_unique<", "testing::internal::TestFactoryImpl<"};
   for (size_t at = function.find(kAllocator); at != std::string_view::npos;
        at = function.find(kAllocator, at + 1)) {
     std::string_view rest = function.substr(at + kAllocator.size());
@@ -91,15 +95,18 @@ std::optional<std::string> AllocatedType(std::string_view function) {
       return std::string(type);
     }
   }
-  size_t made = function.find(kMakeUnique);
-  if (made == std::string_view::npos) return std::nullopt;
-  std::string_view type =
-      FirstTemplateArgument(function.substr(made + kMakeUnique.size()));
-  if (absl::ConsumeSuffix(&type, "[]")) {
-    // `T []`.
-    type = absl::StripTrailingAsciiWhitespace(type);
+  for (std::string_view name : kOfAType) {
+    size_t made = function.find(name);
+    if (made == std::string_view::npos) continue;
+    std::string_view type =
+        FirstTemplateArgument(function.substr(made + name.size()));
+    if (absl::ConsumeSuffix(&type, "[]")) {
+      // `T []`.
+      type = absl::StripTrailingAsciiWhitespace(type);
+    }
+    return std::string(type);
   }
-  return std::string(type);
+  return std::nullopt;
 }
 
 // Where the slots begin in an Abseil table's block of `size` bytes, each slot
@@ -247,6 +254,44 @@ class Names {
   const DebugTypes &types_;
 };
 
+// The row that stands for all words of the memory that `row` is a word of, and
+// nothing if it is no such word.
+std::optional<std::string> RowOfAllWords(std::string_view row) {
+  static const absl::NoDestructor<RE2> kWord(
+      R"((\S+ memory of .+)\+\d+(?: \(if the \w+ is before\))?)");
+  std::string all;
+  if (!RE2::FullMatch(row, *kWord, &all)) return std::nullopt;
+  return all;
+}
+
+// What a list has wrong.
+struct Differences {
+  // The rows that it lacks.
+  absl::btree_set<std::string> added;
+  // Those of it that nothing is shared of.
+  absl::btree_set<std::string> gone;
+  // Those of it that another one stands for.
+  absl::btree_set<std::string> covered;
+};
+
+Differences DifferencesOf(
+    const absl::btree_set<std::string> &list,
+    const absl::btree_map<std::string, std::string> &rows) {
+  Differences differences = {.added = {}, .gone = list, .covered = {}};
+  for (const auto &[row, use] : rows) {
+    bool is_listed = list.contains(row);
+    differences.gone.erase(row);
+    std::optional<std::string> all = RowOfAllWords(row);
+    if (all.has_value() && list.contains(*all)) {
+      differences.gone.erase(*all);
+      if (is_listed) differences.covered.insert(row);
+    } else if (!is_listed) {
+      differences.added.insert(row);
+    }
+  }
+  return differences;
+}
+
 }  // namespace
 
 SourcePlaces ParseSourcePlaces(std::string_view output) {
@@ -355,23 +400,39 @@ absl::btree_set<std::string> ParseSharedList(std::string_view text) {
 }
 
 std::string RenderSharedList(
+    std::string_view text,
     const absl::btree_map<std::string, std::string> &rows) {
-  std::string text(kHeader);
-  for (const auto &[row, use] : rows) absl::StrAppend(&text, row, "\n");
-  return text;
+  Differences differences = DifferencesOf(ParseSharedList(text), rows);
+  std::string right(text.empty() ? kHeader : "");
+  for (std::string_view line :
+       absl::StrSplit(absl::StripSuffix(text, "\n"), '\n')) {
+    if (text.empty() || differences.gone.contains(line) ||
+        differences.covered.contains(line)) {
+      continue;
+    }
+    absl::StrAppend(&right, line, "\n");
+  }
+  for (const std::string &row : differences.added) {
+    absl::StrAppend(&right, row, "\n");
+  }
+  return right;
 }
 
 std::vector<std::string> CompareSharedList(
     const absl::btree_set<std::string> &list,
     const absl::btree_map<std::string, std::string> &rows) {
+  Differences differences = DifferencesOf(list, rows);
   std::vector<std::string> failures;
-  for (const auto &[row, use] : rows) {
-    if (list.contains(row)) continue;
-    failures.push_back(absl::StrCat("not in the list: ", row, "\n", use));
+  for (const std::string &row : differences.added) {
+    failures.push_back(
+        absl::StrCat("not in the list: ", row, "\n", rows.at(row)));
   }
-  for (const std::string &row : list) {
-    if (rows.contains(row)) continue;
+  for (const std::string &row : differences.gone) {
     failures.push_back(absl::StrCat("no longer shared: ", row));
+  }
+  for (const std::string &row : differences.covered) {
+    failures.push_back(
+        absl::StrCat("in the list twice, as that without a word is: ", row));
   }
   return failures;
 }
