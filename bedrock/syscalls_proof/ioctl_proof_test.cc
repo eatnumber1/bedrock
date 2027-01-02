@@ -33,10 +33,13 @@ PROOF(IoctlProofTest, Answers) {
   EXPECT_EQ(uint64_t{version}, told);
   ExpectNumber(status, CallOf(Libc::kIoctl, fd.number, FS_IOC_GETVERSION));
 
-  // What the kernel has not written of it is the caller's own.
+  // A label is a text, also where the kernel writes no NUL after it.
   std::array<char, FSLABEL_MAX> label = {};
-  auto labeled = syscalls::ioctl<FS_IOC_GETFSLABEL>(fd.get(), label.data());
-  EXPECT_EQ(label.back(), '\0');
+  auto before_label = static_cast<char>(Any32UpTo("before the label", 'z'));
+  label.back() = before_label;
+  auto labeled = syscalls::ioctl<FS_IOC_GETFSLABEL>(fd.get(), &label);
+  char last = labeled.ok() ? '\0' : before_label;
+  EXPECT_EQ(label.back(), last);
   SOMETIMES(labeled.ok());
   ExpectNumber(labeled, CallOf(Libc::kIoctl, fd.number, FS_IOC_GETFSLABEL));
 

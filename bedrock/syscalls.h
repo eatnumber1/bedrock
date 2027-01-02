@@ -599,7 +599,8 @@ absl::StatusOr<int> ioctl(const FileDescriptor &fd, unsigned long request,
 }
 
 // ioctl(2) of a request that opens a descriptor (NS_GET_PARENT): the new
-// descriptor, owned.
+// descriptor, owned. The request has to be one that takes no argument: another
+// would read, or write at, whatever the register of its argument has.
 absl::StatusOr<FileDescriptor> ioctl_new_descriptor(const FileDescriptor &fd,
                                                     uint64_t request,
                                                     std::string_view what);
