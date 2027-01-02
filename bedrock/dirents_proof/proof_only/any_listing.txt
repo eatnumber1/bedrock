@@ -23,14 +23,10 @@ holds "bedrock::ForEveryDirent<absl::Status bedrock::ForEachDirent<absl::Status 
 # A turn that visits nothing would be as right as none, but the walk would not
 # end. What is visited has no part in it, so one of the five walks says it.
 ends bedrock::ForEveryDirent<bedrock::ToEach>(...) BytesLeft while.cond
-# The text of an error is not followed. That how it is made changes only what it
-# is given, and returns an error, is owed: a proof over the source of Abseil, of
-# libc++'s strings and of bedrock/status.cc discharges it. That every error is of
-# EIO, and dcfs's own, is proven.
-owed absl::AlphaNum::AlphaNum(char const*)
-changes_only absl::AlphaNum::AlphaNum(char const*) 0
-owed absl::AlphaNum::AlphaNum(unsigned long)
-changes_only absl::AlphaNum::AlphaNum(unsigned long) 0
+# The text of an error is not followed, but for how each number is written. That
+# how it is made changes only what it is given, and returns an error, is owed: a
+# proof over the source of Abseil, of libc++'s strings and of bedrock/status.cc
+# discharges it. That every error is of EIO, and dcfs's own, is proven.
 owed absl::StrCat<>(...)
 changes_only absl::StrCat<>(...) 0
 keeps_none absl::StrCat<>(...)
