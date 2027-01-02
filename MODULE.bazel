@@ -51,7 +51,7 @@ use_repo(python, "python_3_12_x86_64-unknown-linux-gnu")
 
 # The compiler, its sysroot and the C++ library, all pinned.
 llvm = use_extension("//third_party/llvm:toolchain.bzl", "toolchain")
-use_repo(llvm, "llvm_release", "llvm_toolchain")
+use_repo(llvm, "llvm_release", "llvm_toolchain", "sink_addresses")
 
 register_toolchains("@llvm_toolchain//:all")
 

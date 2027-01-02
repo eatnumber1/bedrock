@@ -58,3 +58,19 @@ struct CheckerBase {};
 struct Checker : clang::ento::CheckerBase {
   void helper(int) const {}  // HIT
 };
+
+// Only `run` is exempt in a pass of LLVM, and only there.
+namespace llvm {
+template <typename T>
+struct PassInfoMixin {};
+}  // namespace llvm
+
+struct Pass : llvm::PassInfoMixin<Pass> {
+  static void helper(int) {}  // HIT
+};
+
+struct NoPass {
+  static void run(int) {}  // HIT
+};
+
+extern "C" void llvmGetAnother() {}  // HIT

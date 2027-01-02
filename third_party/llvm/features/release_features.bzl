@@ -6,4 +6,4 @@ of one: bedrock's released_test, `qemu_cc_test(optimized = True)`, and the
 project's own rule that builds its release.
 """
 
-RELEASE_FEATURES = ["omit_frame_pointer"]
+RELEASE_FEATURES = ["omit_frame_pointer", "sink_addresses"]

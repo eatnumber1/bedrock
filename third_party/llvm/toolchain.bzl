@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The C/C++ toolchain, as an extension of this module.
 
-It makes two repositories: @llvm_release, LLVM's release with its sysroot and
-the libraries it needs (llvm.bzl), and @llvm_toolchain, the Bazel toolchain
-over it.
+It makes @llvm_release, LLVM's release with its sysroot and the libraries it
+needs (llvm.bzl), @llvm_toolchain, the Bazel toolchain over it, and
+@sink_addresses, a pass of our own (sink_addresses.bzl).
 
 toolchains_llvm's own `llvm` extension fails in every module but the root one,
 so a module that depends on this one could not load a single C++ target. The
@@ -16,7 +16,8 @@ toolchain").
 load("@toolchains_llvm//toolchain/internal:configure.bzl", "llvm_config_impl")
 load("@toolchains_llvm//toolchain/internal:repo.bzl", "llvm_config_attrs")
 load(":launched_archive.bzl", "copy_program")
-load(":llvm.bzl", "llvm_distribution")
+load(":llvm.bzl", "llvm_distribution", "plugin_api_includes")
+load(":sink_addresses.bzl", "sink_addresses_plugin")
 
 # toolchains_llvm reads these strings in repositories of its own, where the
 # name @llvm_release means nothing: str() of a Label is the canonical name.
@@ -26,6 +27,8 @@ _SYSROOT = str(Label("@llvm_release//sysroot"))
 # What toolchains_llvm runs for each compile and link: a bash script, which this
 # replaces under its name.
 _WRAPPER = "bin/cc_wrapper.sh"
+
+_LLVM_MAJOR_VERSION = "23"
 
 def _llvm_toolchain_impl(rctx):
     llvm_config_impl(rctx)
@@ -44,7 +47,7 @@ _llvm_toolchain = repository_rule(
 def _toolchain_impl(module_ctx):
     llvm_distribution(
         name = "llvm_release",
-        llvm_major_version = "23",
+        llvm_major_version = _LLVM_MAJOR_VERSION,
         # Of the version of libstdc++6 below.
         plugin_api_debs = {
             "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libstdc++-14-dev_14.2.0-19_amd64.deb": "4b962fac5f1af0bd8b1b3f97e0f47b9d8e9a79e88802143f00ebfbd78ad87a7b",
@@ -79,11 +82,18 @@ def _toolchain_impl(module_ctx):
         },
         url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/LLVM-23.1.8-Linux-X64.tar.xz",
     )
+    sink_addresses_plugin(
+        name = "sink_addresses",
+        includes = plugin_api_includes(_LLVM_MAJOR_VERSION),
+    )
     _llvm_toolchain(
         name = "llvm_toolchain",
         cxx_standard = {"": "c++20"},
         extra_enabled_features = [Label("//third_party/llvm/features:quiet_lto_backend")],
-        extra_known_features = [Label("//third_party/llvm/features:omit_frame_pointer")],
+        extra_known_features = [
+            Label("//third_party/llvm/features:omit_frame_pointer"),
+            Label("//third_party/llvm/features:sink_addresses"),
+        ],
         llvm_versions = {"": "23.1.8"},
         stdlib = {"": "builtin-libc++"},
         sysroot = {"linux-x86_64": _SYSROOT},
@@ -93,5 +103,5 @@ def _toolchain_impl(module_ctx):
 
 toolchain = module_extension(
     implementation = _toolchain_impl,
-    doc = "Makes @llvm_release and @llvm_toolchain.",
+    doc = "Makes @llvm_release, @llvm_toolchain and @sink_addresses.",
 )

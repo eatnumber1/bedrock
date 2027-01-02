@@ -71,6 +71,18 @@ struct Checker : clang::ento::CheckerBase {
   void checkPreCall(int) const {}
 };
 
+// A pass of LLVM's, and what LLVM looks for in a plugin.
+namespace llvm {
+template <typename T>
+struct PassInfoMixin {};
+}  // namespace llvm
+
+struct Pass : llvm::PassInfoMixin<Pass> {
+  static void run(int) {}
+};
+
+extern "C" void llvmGetPassPluginInfo() {}
+
 template <typename T>
 T Twice(T value) {
   return value + value;
