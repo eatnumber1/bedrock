@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The files of a project that gives shared_files() every argument. The test
+# compares them with those that are checked in here, and a change of a template
+# or of the macro shows as a change of them. examples/new_project has the
+# defaults.
+load("//groundrules:shared_files.bzl", "coverage_floor", "shared_files")
+
+shared_files(
+    name = "shared",
+    agents = None,
+    branch = "master",
+    coverage = [
+        coverage_floor(
+            directory = "one",
+            namespaces = ["one"],
+            prefixes = ["one/"],
+        ),
+        coverage_floor(
+            directory = "two/lint",
+            prefixes = [
+                "two/",
+                "three/",
+            ],
+        ),
+    ],
+    coverage_tests = [
+        "//one/...",
+        "//two/...",
+    ],
+    cron = "0 9 * * *",
+    nightly = "15 4 * * *",
+    no_sanitizers = {"msan": "a library that is not built for it"},
+    steps = {
+        "no such file": "! git grep -q 'a: b'",
+        "other module": "(cd other && bazel test //...)",
+    },
+    tests = [
+        "//...",
+        "//one:manual_test",
+    ],
+    without = {".github/workflows/run.yml": "to see that one can be left out"},
+)

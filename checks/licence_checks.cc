@@ -34,7 +34,7 @@ bool HasLicenceHeader(std::string_view path) {
       R"(|^tools/mutation/fixture)");
   static const absl::NoDestructor<RE2> kSource(
       R"(.*\.(?:cc|h|c|py|sh|bzl|bazel|tla|java|tpl|sql|yml|yaml))"
-      R"(|(?:.*/)?(?:BUILD|\.bazelrc|\.clang-format|\.clang-tidy))"
+      R"(|(?:.*/)?(?:BUILD|[^/]*\.bazelrc|\.clang-format|\.clang-tidy))"
       R"(|(?:.*/)?init)");
   return RE2::FullMatch(path, *kSource) && !RE2::PartialMatch(path, *kFixture);
 }

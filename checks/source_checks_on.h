@@ -12,7 +12,7 @@
 namespace groundrules {
 
 // The .bazelrc of the project turns the aspect of defs.bzl on for every build
-// and not for one configuration only. A file that it imports is not read.
+// and not for one configuration only, or a file that it imports does.
 std::vector<TreeRefusal> SourceChecksOn(const SourceTree &tree);
 
 }  // namespace groundrules

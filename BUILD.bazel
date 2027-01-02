@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("//bedrock/proof:crux.bzl", "Z3")
 load("//groundrules:defs.bzl", "agents_page", "rules_index")
+load("//groundrules:shared_files.bzl", "shared_files")
 load("//tools:remote_cpus.bzl", "remote_cpus")
 load("//tools:run_program.bzl", "run_program")
 
 exports_files([
+    ".bazelversion",
     ".clang-format",
     ".clang-tidy",
     "LICENSE",
+    "REPO.bazel",
+    "buildbuddy.bazelrc",
     "docs/clang-tidy.md",
     "docs/rules/_agents.md",
     "docs/rules/examples.txt",
@@ -76,6 +80,15 @@ agents_page(
     rules = OWN_RULES,
     template = "docs/rules/_agents.md",
     words = ["docs/rules/own_words.txt"],
+)
+
+# The settings of GitHub and Mergify, as every project has them.
+shared_files(
+    name = "shared",
+    coverage = [],
+    without = {
+        "buildbuddy.yaml": "it tests four modules, and boots kernels",
+    },
 )
 
 # What the lint's messages cite: //tools:style_matchers_test reads each.

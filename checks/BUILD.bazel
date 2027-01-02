@@ -645,6 +645,7 @@ cc_library(
         ":source_tree",
         ":tree_refusal",
         "//groundrules:refusal",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@re2",
     ],

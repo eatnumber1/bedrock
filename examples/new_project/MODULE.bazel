@@ -14,7 +14,7 @@ bazel_dep(name = "rules_cc", version = "0.2.25")
 #
 #   git_override(
 #       module_name = "bedrock",
-#       commit = "feb50a23a78c68846e5b0e485d79bd5fc659b5d4",
+#       commit = "COMMIT",
 #       remote = "https://github.com/eatnumber1/bedrock.git",
 #   )
 local_path_override(
