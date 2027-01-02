@@ -45,6 +45,9 @@ bedrock/per_cpu.h | #pragma clang diagnostic pop | two accessors | clang does no
 bedrock/proof/proof_only/errno_stubs.cc | #pragma clang diagnostic push | one include | it defines functions that Abseil declares in a private header, in place of Abseil's
 bedrock/proof/proof_only/errno_stubs.cc | #pragma clang diagnostic ignored "-Wprivate-header" | one include | it defines functions that Abseil declares in a private header, in place of Abseil's
 bedrock/proof/proof_only/errno_stubs.cc | #pragma clang diagnostic pop | one include | it defines functions that Abseil declares in a private header, in place of Abseil's
+bedrock/proof/proof_only/harness_moves.cc | #pragma clang diagnostic push | one function | a memcpy between two places of one array, which no function of the standard library makes: that the stand-in refuses it is what is tested
+bedrock/proof/proof_only/harness_moves.cc | #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call" | one function | a memcpy between two places of one array, which no function of the standard library makes: that the stand-in refuses it is what is tested
+bedrock/proof/proof_only/harness_moves.cc | #pragma clang diagnostic pop | one function | a memcpy between two places of one array, which no function of the standard library makes: that the stand-in refuses it is what is tested
 bedrock/syscalls.h | #pragma clang diagnostic push | one member | the kernel ends its record in a flexible array, which C++ has not
 bedrock/syscalls.h | #pragma clang diagnostic ignored "-Wc99-extensions" | one member | the kernel ends its record in a flexible array, which C++ has not
 bedrock/syscalls.h | #pragma clang diagnostic pop | one member | the kernel ends its record in a flexible array, which C++ has not
