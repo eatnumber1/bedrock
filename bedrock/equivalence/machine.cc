@@ -1380,12 +1380,24 @@ absl::StatusOr<TermRef> Runner::Arithmetic(Machine &machine, Path &path,
 }
 
 absl::Status Runner::PointsInto(Machine &machine, Path &path, TermRef base,
-                                TermRef address) {
+                                TermRef address, bool by_one) {
   if (HasProperties()) {
     if (IsConstant(base)) {
       // Nothing is there, so nothing is beside it either.
       return MustBe(machine, path, "an address in what a constant one is of",
                     terms_.Equal(address, base));
+    }
+    if (by_one && IsProved(machine) && !FindVariable(address).has_value()) {
+      // No bytes after an address is the address, wherever it is.
+      TermRef is_base = terms_.Equal(address, base);
+      Path moved = path;
+      Assume(moved, terms_.Not(is_base), true);
+      ASSIGN_OR_RETURN(
+          bool is_inside,
+          StaysInObject(machine, moved, address, terms_.Constant(kAddress, 0)));
+      if (is_inside) return absl::OkStatus();
+      ASSIGN_OR_RETURN(bool is_still, oracle_.Proves(path, is_base));
+      if (is_still) return absl::OkStatus();
     }
     return StaysInVariable(machine, path, "an address", address,
                            terms_.Constant(kAddress, 0));
@@ -1481,7 +1493,8 @@ absl::StatusOr<TermRef> Runner::Address(Machine &machine, Path &path,
     AssumeExtent(path, address, terms_.Constant(kAddress, 0));
   }
   if (!is_member) {
-    RETURN_IF_ERROR(PointsInto(machine, path, operands[0], address));
+    RETURN_IF_ERROR(
+        PointsInto(machine, path, operands[0], address, operands.size() == 2));
   }
   return address;
 }
@@ -3259,9 +3272,9 @@ absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
   return absl::OkStatus();
 }
 
-bool Runner::IsDoneHere(const Machine &machine, const Instruction &call) {
+bool Runner::IsDoneHere(const Instruction &call) const {
   return IsIntrinsic(call.callee.name) ||
-         (IsPredicate(machine) && call.callee.name == kHasObject);
+         (HasProperties() && call.callee.name == kHasObject);
 }
 
 absl::Status Runner::DoHere(Machine &machine, Path &path,
@@ -3371,7 +3384,7 @@ absl::StatusOr<std::optional<Event>> Runner::CallOrReturn(
     RETURN_IF_ERROR(IsResult(machine, path, value));
     return Event{.kind = Event::Kind::kReturn, .value = value};
   }
-  if (IsDoneHere(machine, instruction)) {
+  if (IsDoneHere(instruction)) {
     RETURN_IF_ERROR(DoHere(machine, path, instruction));
     return std::nullopt;
   }

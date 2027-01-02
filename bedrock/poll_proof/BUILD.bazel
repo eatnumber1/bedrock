@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# What //bedrock:poll_timeout promises, its proof, and the stand-in that the
-# promise makes for its callers' proofs.
+# The guarantee of //bedrock:poll_timeout, its proof, and the stand-in that it
+# makes for its callers' proofs.
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load(
     "//bedrock/equivalence:equivalence.bzl",
@@ -20,7 +20,7 @@ cc_library(
     srcs = ["proof_only/poll_timeout_stand_in.cc"],
     deps = [
         "//bedrock:poll_timeout",
-        "//bedrock/proof:promised",
+        "//bedrock/proof:guaranteed",
     ],
 )
 
@@ -28,8 +28,8 @@ cc_library(
     name = "any_timeout",
     srcs = ["proof_only/any_timeout.cc"],
     deps = [
+        "//bedrock:guarantee",
         "//bedrock:poll_timeout",
-        "//bedrock:promise",
         "//bedrock/equivalence:object",
         "@absl//absl/base:nullability",
         "@absl//absl/status",

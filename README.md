@@ -359,18 +359,19 @@ a header.
 - A system call, and what crux cannot run, needs a stand-in that you write
   (`stubs`). The bodies of libc++'s own library, such as those of a long
   `std::string`, are not there: a proof that reaches one is red.
-- What a function promises of its answer is written once, beside it: a
-  `Promise<&F>` (`bedrock/promise.h`), as `bedrock/poll_timeout.h` has. No
-  proof is written for it: `promises_here()` (`bedrock/proof/promises.bzl`) in
-  the BUILD file, after the libraries, makes `LIBRARY_promises_test` of each
-  that has `//bedrock:promise` in its `deps`. A function of another library that
-  it calls is there any answer which that one promises. The check
-  `promises_proved` refuses a `:promise` that no `promises_here()` is below.
-  `LIBRARY_promises_list_test` refuses a function of the library with no
-  promise that the `no_promise` of `promises_here()` does not name, with a
-  reason.
-- In a `proof`, a `StandInFor<&F>` puts any answer that `F` promises in its
-  place (`stand_ins`). `NAME_rests_on.txt` lists which of them are proved.
+- What a function says of its answer is written once, beside it: a
+  `Guarantee<&F>` (`bedrock/guarantee.h`), as `bedrock/poll_timeout.h` has. No
+  proof is written for it: `guarantees_here()` (`bedrock/proof/guarantees.bzl`)
+  in the BUILD file, after the libraries, makes `LIBRARY_guarantees_test` of
+  each that has `//bedrock:guarantee` in its `deps`. A function of another
+  library that it calls is there any answer which its guarantee allows. The
+  check `guarantees_proved` refuses a `:guarantee` that no `guarantees_here()`
+  is below. `LIBRARY_guarantees_list_test` refuses a function of the library
+  with no guarantee that the `no_guarantee` of `guarantees_here()` does not
+  name, with a reason.
+- In a `proof`, a `StandInFor<&F>` puts any answer that the guarantee of `F`
+  allows in its place (`stand_ins`). `NAME_rests_on.txt` lists which of them
+  are proved.
 - `errnos = True` gives a status of `//bedrock:status` its codes and its errno.
   A proof that asks an error for its text or payloads is then red. The symbols
   it replaces carry Abseil's version, so in a module that resolves to another

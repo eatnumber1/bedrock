@@ -28,6 +28,7 @@ inline constexpr std::string_view kExplicitTestTier = "explicit_test_tier";
 inline constexpr std::string_view kFailTakesRefusals = "fail_takes_refusals";
 inline constexpr std::string_view kFirstPersonInDocs = "first_person_in_docs";
 inline constexpr std::string_view kFixedArrays = "fixed_arrays";
+inline constexpr std::string_view kGuaranteesProved = "guarantees_proved";
 inline constexpr std::string_view kKernelCitationForm = "kernel_citation_form";
 inline constexpr std::string_view kLongCommentBlocks = "long_comment_blocks";
 inline constexpr std::string_view kLongLines = "long_lines";
@@ -39,7 +40,6 @@ inline constexpr std::string_view kNoTestonlyFriends = "no_testonly_friends";
 inline constexpr std::string_view kNodeHashWithoutReason =
     "node_hash_without_reason";
 inline constexpr std::string_view kNodiscardOnStatus = "nodiscard_on_status";
-inline constexpr std::string_view kPromisesProved = "promises_proved";
 inline constexpr std::string_view kPythonFrozen = "python_frozen";
 inline constexpr std::string_view kRefusalClause = "refusal_clause";
 inline constexpr std::string_view kRepoLineCitations = "repo_line_citations";
@@ -89,6 +89,7 @@ inline std::vector<std::string_view> CheckNames() {
           kFailTakesRefusals,
           kFirstPersonInDocs,
           kFixedArrays,
+          kGuaranteesProved,
           kKernelCitationForm,
           kLongCommentBlocks,
           kLongLines,
@@ -99,7 +100,6 @@ inline std::vector<std::string_view> CheckNames() {
           kNoTestonlyFriends,
           kNodeHashWithoutReason,
           kNodiscardOnStatus,
-          kPromisesProved,
           kPythonFrozen,
           kRefusalClause,
           kRepoLineCitations,

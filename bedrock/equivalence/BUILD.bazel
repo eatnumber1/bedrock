@@ -19,8 +19,10 @@ package(default_testonly = True)
 
 LLVM_DIS = "@llvm_release//:bin/llvm-dis"
 
+# A guarantee of a product library asks it (bedrock/guarantee.h).
 cc_library(
     name = "object",
+    testonly = False,
     hdrs = ["object.h"],
     visibility = ["//visibility:public"],
     deps = ["@absl//absl/base:nullability"],
@@ -607,9 +609,9 @@ cc_binary(
 )
 
 cc_library(
-    name = "promises",
-    srcs = ["promises.cc"],
-    hdrs = ["promises.h"],
+    name = "guarantees",
+    srcs = ["guarantees.cc"],
+    hdrs = ["guarantees.h"],
     deps = [
         ":cut",
         ":spec",
@@ -628,13 +630,13 @@ cc_library(
 )
 
 cc_test(
-    name = "promises_test",
+    name = "guarantees_test",
     size = "small",
     timeout = "short",
-    srcs = ["promises_test.cc"],
+    srcs = ["guarantees_test.cc"],
     deps = [
         ":cut",
-        ":promises",
+        ":guarantees",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -645,12 +647,12 @@ cc_test(
 )
 
 cc_binary(
-    name = "promises_main",
-    srcs = ["promises_main.cc"],
+    name = "guarantees_main",
+    srcs = ["guarantees_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
         ":cut",
-        ":promises",
+        ":guarantees",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock/testonly:files",
@@ -1226,8 +1228,8 @@ cc_test(
     data = [
         ":cut_main",
         ":equivalence_main",
+        ":guarantees_main",
         ":mutants_main",
-        ":promises_main",
         ":report_main",
         ":text_main",
         ":twins_program_bc",
@@ -1242,7 +1244,7 @@ cc_test(
         'DIS_PATH=\\"$(rootpath %s)\\"' % LLVM_DIS,
         'LINKED_PATH=\\"$(rootpath :twins_program_bc)\\"',
         'MUTANTS_PATH=\\"$(rootpath :mutants_main)\\"',
-        'PROMISES_PATH=\\"$(rootpath :promises_main)\\"',
+        'GUARANTEES_PATH=\\"$(rootpath :guarantees_main)\\"',
         'REPORT_PATH=\\"$(rootpath :report_main)\\"',
         'TEXT_PATH=\\"$(rootpath :text_main)\\"',
         'Z3_PATH=\\"$(rootpath %s)\\"' % Z3,
