@@ -411,19 +411,103 @@ second:
 }
 )",
                 kNone},
-        Program{"NotIfAnotherRunsBetween", R"(
+        Program{"NotIfAnotherHasItBetween", R"(
 define internal void @fills(ptr %ref) {
 entry:
   %x = alloca i32
   %run = getelementptr %class.ref, ptr %ref, i32 0, i32 1
   store ptr @run, ptr %run
-  call void @outside(ptr %ref)
+  call void @run(ptr %ref)
   %ptr = getelementptr %class.ref, ptr %ref, i32 0, i32 0
   store ptr %x, ptr %ptr
   ret void
 }
 )",
                 kNone},
+        // Who kept the address of the struct may call through it.
+        Program{"NotIfOthersMayRunBetween", R"(
+define void @asks() {
+entry:
+  call void @outside(ptr null)
+  ret void
+}
+define internal void @fills(ptr %ref) {
+entry:
+  %x = alloca i32
+  %run = getelementptr %class.ref, ptr %ref, i32 0, i32 1
+  store ptr @run, ptr %run
+  call void @asks()
+  %ptr = getelementptr %class.ref, ptr %ref, i32 0, i32 0
+  store ptr %x, ptr %ptr
+  ret void
+}
+)",
+                kNone},
+        Program{"NotIfAVariableIsCalledBetween", R"(
+@there = global i32 0
+define internal void @fills(ptr %ref) {
+entry:
+  %x = alloca i32
+  %run = getelementptr %class.ref, ptr %ref, i32 0, i32 1
+  store ptr @run, ptr %run
+  call void @there()
+  %ptr = getelementptr %class.ref, ptr %ref, i32 0, i32 0
+  store ptr %x, ptr %ptr
+  ret void
+}
+)",
+                kNone},
+        Program{"NotIfAPointerIsCalledBetween", R"(
+define internal void @fills(ptr %ref, ptr %kept) {
+entry:
+  %x = alloca i32
+  %ptr = getelementptr %class.ref, ptr %ref, i32 0, i32 0
+  store ptr %x, ptr %ptr
+  call void %kept()
+  %run = getelementptr %class.ref, ptr %ref, i32 0, i32 1
+  store ptr @run, ptr %run
+  ret void
+}
+)",
+                kNone},
+        // A register may have the name of a function that was seen before.
+        Program{"NotIfAPointerWithTheNameOfAFunctionIsCalledBetween", R"(
+define void @counts(ptr %counts) {
+entry:
+  call void %counts()
+  ret void
+}
+define internal void @fills(ptr %ref, ptr %kept) {
+entry:
+  %x = alloca i32
+  %ptr = getelementptr %class.ref, ptr %ref, i32 0, i32 0
+  store ptr %x, ptr %ptr
+  call void @counts(ptr %kept)
+  %run = getelementptr %class.ref, ptr %ref, i32 0, i32 1
+  store ptr @run, ptr %run
+  ret void
+}
+)",
+                kNone},
+        Program{"OverACallThatStaysInside", R"(
+define void @counts(i32 %n) {
+entry:
+  call void @llvm.lifetime.start.p0(ptr null)
+  call void @counts(i32 1)
+  ret void
+}
+define internal void @fills(ptr %ref) {
+entry:
+  %x = alloca i32
+  %run = getelementptr %class.ref, ptr %ref, i32 0, i32 1
+  store ptr @run, ptr %run
+  call void @counts(i32 0)
+  %ptr = getelementptr %class.ref, ptr %ref, i32 0, i32 0
+  store ptr %x, ptr %ptr
+  ret void
+}
+)",
+                "run by fills lends; lent class.ref"},
         Program{"NotBesideANumber", R"(
 define void @stores(ptr %ref) {
 entry:
