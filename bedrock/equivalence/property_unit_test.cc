@@ -14,6 +14,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -2538,6 +2539,120 @@ TEST(PropertyTest, TheFailureThatIsAskedForIsSaidAfterManyOthers) {
   EXPECT_THAT(report.functions[0].failures, Each(HasSubstr("no answer")));
 }
 
+struct Comes {
+  std::string_view name;
+  std::string_view body;  // of f(i64 %n)
+  std::string_view spec;
+  std::string_view never = {};  // what its proof never comes to, if any
+};
+
+std::string TextOf(const Comes &given) {
+  return absl::StrCat(
+      "define i64 @h(i64 %n) {\nentry:\n  ret i64 %n\n}\n"
+      "define i64 @g(i64 %n) {\nentry:\n"
+      "  %r = call i64 @h(i64 %n)\n  ret i64 %r\n}\n"
+      "define i1 @asks(i64 %n) {\nentry:\n"
+      "  %r = call i64 @g(i64 %n)\n  ret i1 true\n}\n"
+      "define i1 @other(i64 %n) {\nentry:\n"
+      "  %r = call i64 @g(i64 %n)\n  ret i1 true\n}\n"
+      "define i1 @f(i64 %n) {\nentry:\n",
+      given.body, "  ret i1 true\n}\n");
+}
+
+constexpr std::string_view kCallsG = "  %r = call i64 @g(i64 %n)\n";
+// Nothing comes to the call, as no square ends with these two bits.
+constexpr std::string_view kCallsGOnNoWay =
+    "  %square = mul i64 %n, %n\n  %low = and i64 %square, 3\n"
+    "  %never = icmp eq i64 %low, 2\n"
+    "  br i1 %never, label %calls, label %end\ncalls:\n"
+    "  %r = call i64 @g(i64 %n)\n  br label %end\nend:\n";
+
+class ComesTest : public testing::TestWithParam<Comes> {};
+
+// No proof: as for TrustedTest.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ComesTest, AClaimIsOfWhatItsProofGoesInto) {
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       ProveText(TextOf(GetParam()), GetParam().spec));
+  EXPECT_EQ(report.same(), GetParam().never.empty());
+  if (GetParam().never.empty()) return;
+  // Another claim has an empty line.
+  EXPECT_EQ(absl::StripTrailingAsciiWhitespace(FailuresOf(report)),
+            absl::StrCat("f: the proof never comes to ", GetParam().never));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, ComesTest,
+    testing::Values(Comes{"WhatItCalls", kCallsG, "true f\nof f g"},
+                    Comes{"WhatThatCalls", kCallsG, "true f\nof f g\nof f h"},
+                    Comes{"WhatIsCalledOnSomeWay",
+                          "  %few = icmp ult i64 %n, 9\n"
+                          "  br i1 %few, label %calls, label %end\ncalls:\n"
+                          "  %r = call i64 @g(i64 %n)\n  br label %end\nend:\n",
+                          "true f\nof f g"},
+                    Comes{"NotWhatIsCalledOnNoWay", kCallsGOnNoWay,
+                          "true f\nof f g", "g"},
+                    Comes{"NotWhatACaseDoesNotCall", kCallsGOnNoWay,
+                          "true f\ncase f 0 1\nof f g", "g"},
+                    Comes{"NotWhatAPredicateCalls", "",
+                          "true f\nrequires f asks\nof f g", "g"},
+                    Comes{"NotWhatAnotherClaimOfItCalls", "",
+                          "true f\ntrue other\nof f g\nof other g", "g"},
+                    Comes{"NotWhatAStandInCalls", kCallsG,
+                          "true f\nstand_in g\nof f h", "h"}),
+    [](const auto &each) { return std::string(each.param.name); });
+
+// Knows only whether anything comes to where it is asked, as of a branch whose
+// condition is too much for it.
+class WaysOnlySolver : public Solver {
+ public:
+  WaysOnlySolver() : Solver(Z3_PATH) {}
+  absl::StatusOr<Answer> Ask(const std::string &question,
+                             Effort effort) override {
+    // That `false` is not so, which is what Question() writes of that goal.
+    if (!absl::StrContains(question, "(assert (= (_ bv0 1) (_ bv0 1)))")) {
+      return Answer::kUnknown;
+    }
+    return Solver::Ask(question, effort);
+  }
+};
+
+TEST(PropertyTest, ABranchThatNothingTakesIsSeenAtTheCall) {
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f\nof f g"));
+  WaysOnlySolver solver;
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Prove(TextOf(Comes{.name = {}, .body = kCallsGOnNoWay, .spec = {}}), spec,
+            solver, {}));
+  EXPECT_EQ(FailuresOf(report), "f: the proof never comes to g\n");
+}
+
+TEST(PropertyTest, OneWayToAFunctionIsEnough) {
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f\nof f g"));
+  // Of the second call nobody asks.
+  FailingSolver solver(1);
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Prove(TextOf(Comes{.name = {},
+                                        .body = "  %r = call i64 @g(i64 %n)\n"
+                                                "  %s = call i64 @g(i64 %n)\n",
+                                        .spec = {}}),
+                           spec, solver, {}));
+  EXPECT_TRUE(report.same());
+  EXPECT_EQ(solver.left(), 0);
+}
+
+TEST(PropertyTest, AWayIsOneOnlyIfTheSolverSaysSo) {
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f\nof f g"));
+  NoSolver solver;
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Prove(TextOf(Comes{.name = {}, .body = kCallsG, .spec = {}}), spec,
+            solver, {}));
+  EXPECT_EQ(FailuresOf(report),
+            "f: the proof never comes to g (the solver has no answer)\n");
+}
+
 struct Asks {
   std::string name;
   std::string program;
@@ -2600,6 +2715,7 @@ std::vector<Asks> ProgramsThatAsk() {
       TextOf({.name = {},
               .stand_in = kNeedsEight,
               .claim = "  %r = call i64 @g(ptr %v, i64 %n)\n  ret i1 true\n"});
+  std::string comes = TextOf(Comes{.name = {}, .body = kCallsG, .spec = {}});
   constexpr std::string_view kFew = "true f\nrequires f few";
   constexpr std::string_view kOverG = "true f\nstand_in g";
   return {{.name = "Adds",
@@ -2631,7 +2747,10 @@ std::vector<Asks> ProgramsThatAsk() {
            .lines = "true f"},
           {.name = "StandsIn", .program = stands_in, .lines = kOverG},
           {.name = "SaysNo", .program = says_no, .lines = kOverG},
-          {.name = "Needs", .program = needs, .lines = kOverG}};
+          {.name = "Needs", .program = needs, .lines = kOverG},
+          {.name = "Comes",
+           .program = comes,
+           .lines = "true f\nrequires f asks\nof f g"}};
 }
 
 class NoAnswerTest : public testing::TestWithParam<Asks> {};
@@ -2900,7 +3019,18 @@ INSTANTIATE_TEST_SUITE_P(
               "no predicate missing"},
         Wrong{"true counts_all\ncase count 0 1", "count is followed into"},
         Wrong{"true counts_all\nrequires count below",
-              "count is followed into"}));
+              "count is followed into"},
+        Wrong{"true f\nof keeps odd", "keeps has no `true` line", kTrusts},
+        Wrong{"true f\nof f f", "no claim is of itself", kTrusts},
+        Wrong{"true f\ntrusted odd\nof f odd", "odd is trusted", kTrusts},
+        Wrong{"true f\nnever odd\nof f odd", "odd is trusted", kTrusts},
+        Wrong{"true f\nstand_in odd\nof f odd", "odd stands in for another",
+              kTrusts},
+        Wrong{"true f\nof f g", "no proof comes to a body of g",
+              "declare void @g()\ndefine i1 @f() {\nentry:\n"
+              "  call void @g()\n  ret i1 true\n}\n"},
+        Wrong{"true counts_all\nof counts_all missing",
+              "no proof comes to a body of missing"}));
 
 // What is taken for granted, as pairs of a kind and a function.
 struct Paired {

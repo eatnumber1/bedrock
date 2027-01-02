@@ -3,10 +3,13 @@
 # A new `trusted` or `keeps_none` needs a `Grows` line (@bedrock//grows).
 # shrink-only: lines prefix=trusted prefix=keeps_none
 true ANegativeOneKeepsIt
+of ANegativeOneKeepsIt bedrock::syscalls::PollMilliseconds(...)
 requires ANegativeOneKeepsIt IsDuration
 true AShortOneKeepsIt
+of AShortOneKeepsIt bedrock::syscalls::PollMilliseconds(...)
 requires AShortOneKeepsIt IsDuration
 true ALongOneKeepsIt
+of ALongOneKeepsIt bedrock::syscalls::PollMilliseconds(...)
 requires ALongOneKeepsIt IsDuration
 true AllowsOneNumber
 requires AllowsOneNumber IsDuration
