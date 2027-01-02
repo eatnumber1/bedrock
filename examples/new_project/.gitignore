@@ -1,0 +1,6 @@
+/bazel-*
+/user.bazelrc
+*.sw[po]
+# The installed guard (bedrock, tools/agents/README.md)
+/.guard/
+/.claude/settings.local.json

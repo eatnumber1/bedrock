@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bedrock//checks:linked_licenses.bzl", "licenses")
+
+# What a program that ships links, beside what bedrock knows.
+licenses(
+    name = "licenses",
+    declared = {
+        "@@//": "PolyForm-Noncommercial-1.0.0",
+        "@@bedrock++toolchain+llvm_release": "Apache-2.0 WITH LLVM-exception",
+    },
+    visibility = ["//visibility:public"],
+)

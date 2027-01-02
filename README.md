@@ -87,7 +87,8 @@ a caller has to keep to.
 
 ## Using it from another module
 
-`test/other_module` is a module that does all of this.
+[Setting up a new project](/docs/new-project.md) has every step, with CI and the
+settings of GitHub. `test/other_module` is a module that does all of this.
 
 bedrock is in no registry, so `MODULE.bazel` names a commit:
 
@@ -545,6 +546,7 @@ A module that has no such test fetches no kernel, QEMU or Debian package.
 bazel test //...
 cd test/other_module && bazel test //...
 cd examples/rules && bazel test //...
+cd examples/new_project && bazel test --lockfile_mode=off //...
 ```
 
 All run on BuildBuddy where `~/.bazelrc` has a key and `common --config=remote`
