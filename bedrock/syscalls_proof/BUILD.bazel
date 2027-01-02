@@ -381,6 +381,12 @@ OUTCOMES = {
                     "::chdir(path.data())",
                 ),
                 (
+                    "more_than_the_attributes",
+                    "may_be_called",
+                    "&copy, sizeof(copy))",
+                    "&copy, 2 * sizeof(copy))",
+                ),
+                (
                     "a_link_to_itself",
                     "g_libc.last.arguments[i] == expected.arguments[i]",
                     "::symlink(target_str.c_str(), linkpath_str.c_str())",
@@ -400,7 +406,7 @@ OUTCOMES = {
                 ),
                 (
                     "the_lock_that_was_asked_about",
-                    "first == g_libc.filled",
+                    "static_cast<uint64_t>(answer->l_start) == g_libc.filled",
                     "  return lock;",
                     "  return flock{};",
                 ),
@@ -463,6 +469,12 @@ OUTCOMES = {
             "Poll",
             [
                 (
+                    "an_entry_that_nobody_set",
+                    "memory",
+                    "  for (size_t i = 0; i < fds.size(); ++i) {\n    polled[i] =",
+                    "  for (size_t i = 1; i < fds.size(); ++i) {\n    polled[i] =",
+                ),
+                (
                     "asked_for_is_ready",
                     "answered",
                     "static_cast<short>(0) : pfd.revents;",
@@ -507,6 +519,18 @@ OUTCOMES = {
                     "::setresuid(real, effective, saved / 2)",
                 ),
                 (
+                    "an_option_that_answers_a_number",
+                    "may_be_called",
+                    "::prctl(PR_CAPBSET_DROP,",
+                    "::prctl(PR_CAPBSET_READ,",
+                ),
+                (
+                    "a_command_that_answers_less_than_0",
+                    "may_be_called",
+                    "FcntlStatus(fd, F_GETFD, 0)",
+                    "FcntlStatus(fd, F_GETOWN, 0)",
+                ),
+                (
                     "every_thread_for_one",
                     "g_libc.last.function == expected.function",
                     "::syscall(SYS_setresgid, real, effective, saved)",
@@ -541,6 +565,12 @@ OUTCOMES = {
                     "memory-store",
                     "  if ((flags & kHandleUniqueMountId) != 0) {",
                     "  if (flags == -1) {",
+                ),
+                (
+                    "more_than_the_struct",
+                    "may_be_called",
+                    "&how, sizeof(how))",
+                    "&how, 2 * sizeof(how))",
                 ),
                 (
                     "beyond_the_root",
@@ -744,6 +774,13 @@ proof(
     errnos = True,
     last = ["//bedrock/proof:log_stubs"],
     plants = [
+        planted(
+            name = "a_label_without_a_nul",
+            src = "//bedrock:ioctl_requests.h",
+            check = "label.back() == labeled.ok() ? '\\0' : before_label",
+            new = "",
+            old = "    room.back() = '\\0';\n",
+        ),
         planted(
             name = "room_for_half_a_version",
             src = "//bedrock:ioctl_requests.h",

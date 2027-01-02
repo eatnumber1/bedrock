@@ -65,14 +65,22 @@ struct IoctlRequest<FS_IOC_FSSETXATTR> {
   static constexpr std::string_view kName = "FS_IOC_FSSETXATTR";
   using Argument = const struct fsxattr *;
 };
-// The buffers hold FSLABEL_MAX bytes.
 template <>
 struct IoctlRequest<FS_IOC_GETFSLABEL> {
   static constexpr std::string_view kName = "FS_IOC_GETFSLABEL";
-  using Argument = char *;
-  static constexpr std::string_view kRoom =
-      "the caller's has FSLABEL_MAX bytes, which the type does not say";
+  using Room = std::array<char, FSLABEL_MAX>;
+  using Argument = Room *;
+  // btrfs writes no NUL after the label (fs/btrfs/ioctl.c:
+  // btrfs_ioctl_get_fslabel), and a FUSE server may answer with all of it and
+  // none (fs/fuse/ioctl.c:fuse_do_ioctl, Linux v6.18). The caller gets a text,
+  // with NULs after it.
+  static Room Prepare(const Room *absl_nonnull /*label*/) { return {}; }
+  static void Finish(Room &room, Room *absl_nonnull label) {
+    room.back() = '\0';
+    *label = room;
+  }
 };
+// Its buffer holds FSLABEL_MAX bytes.
 template <>
 struct IoctlRequest<FS_IOC_SETFSLABEL> {
   static constexpr std::string_view kName = "FS_IOC_SETFSLABEL";

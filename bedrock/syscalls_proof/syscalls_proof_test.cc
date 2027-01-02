@@ -12,12 +12,12 @@
 //   ends, and no other is.
 //
 // Not covered: longer names, and one with a NUL in it; the texts of the errors;
-// of a struct that a call fills, all but the first eight bytes; an old handler
-// of a signal that is a function; poll(2) of other than two entries, or of them
-// with a timeout (poll_timeout_proof_test.cc); recvmsg(2) where more than one
-// descriptor is asked for; that a text of the C library's is freed; a message
-// with more than one header of control data; what statmount(2) says it filled
-// in, and statmount_id_maps as a whole; ioctl(2) with an argument
+// of a struct that a call fills, all but the first eight bytes; poll(2) of
+// other than two entries, or of them with a timeout
+// (poll_timeout_proof_test.cc); recvmsg(2) where more than one descriptor is
+// asked for; that a text of the C library's is freed; a message with more than
+// one header of control data; what statmount(2) says it filled in, and
+// statmount_id_maps as a whole; ioctl(2) with an argument
 // (ioctl_proof_test.cc); the clocks (FileClockNow, FineClockNow); the wrappers
 // that have no failure (getpid and its like, umask, sync, page_size); and those
 // of a thread's fsuid, fsgid, groups and capabilities, which the proof of
@@ -27,11 +27,15 @@
 // <signal.h>, not <csignal>.
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
+#include <linux/btrfs.h>
 #include <linux/fanotify.h>
 #include <linux/limits.h>
+#include <linux/loop.h>
 #include <linux/mount.h>
+#include <linux/nsfs.h>
 #include <linux/openat2.h>
 #include <linux/prctl.h>
+#include <linux/random.h>
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
 #include <sys/mount.h>
@@ -336,6 +340,15 @@ PROOF(SyscallsProofTest, Facts) {
                CallOf(Libc::kEventfdRead, fd.number));
 }
 
+// Nobody sets the bytes after its first two numbers, as ExpectFilled needs.
+void ExpectLock(const absl::StatusOr<struct flock> &answer,
+                const LibcCall &expected) {
+  if (answer.ok()) {
+    EXPECT_EQ(static_cast<uint64_t>(answer->l_start), g_libc.filled);
+  }
+  ExpectDone(answer.status(), expected);
+}
+
 PROOF(SyscallsProofTest, Locks) {
   AnyDescriptor fd("fd");
   int at = fd.number;
@@ -344,10 +357,10 @@ PROOF(SyscallsProofTest, Locks) {
                        .l_start = AnyLong("start"),
                        .l_len = AnyLong("length"),
                        .l_pid = AnyInt("process")};
-  ExpectFilled(syscalls::fcntl<F_GETLK>(fd.get(), lock),
-               LockCallOf(at, F_GETLK, lock));
-  ExpectFilled(syscalls::fcntl<F_OFD_GETLK>(fd.get(), lock),
-               LockCallOf(at, F_OFD_GETLK, lock));
+  ExpectLock(syscalls::fcntl<F_GETLK>(fd.get(), lock),
+             LockCallOf(at, F_GETLK, lock));
+  ExpectLock(syscalls::fcntl<F_OFD_GETLK>(fd.get(), lock),
+             LockCallOf(at, F_OFD_GETLK, lock));
   ExpectDone(syscalls::fcntl<F_SETLK>(fd.get(), lock),
              LockCallOf(at, F_SETLK, lock));
   ExpectDone(syscalls::fcntl<F_SETLKW>(fd.get(), lock),
@@ -510,8 +523,13 @@ PROOF(SyscallsProofTest, OpenedByOthers) {
     ExpectDone(status, CallOf(Libc::kNameToHandleAt, fd.number, path.text(),
                               &handle, &mount_id, flags));
   }
-  ExpectDescriptor(syscalls::ioctl_new_descriptor(fd.get(), number, "it"),
-                   CallOf(Libc::kIoctl, fd.number, number));
+  // Those of ioctl_requests.h that take no argument.
+  for (uint64_t request :
+       {uint64_t{BTRFS_IOC_SYNC}, uint64_t{LOOP_CTL_GET_FREE},
+        uint64_t{NS_GET_PARENT}, uint64_t{RNDRESEEDCRNG}}) {
+    ExpectDescriptor(syscalls::ioctl_new_descriptor(fd.get(), request, "it"),
+                     CallOf(Libc::kIoctl, fd.number, request));
+  }
   std::string pattern("p");
   absl::StatusOr<FileDescriptor> made = syscalls::mkstemp(pattern);
   char name = g_libc.error == 0 ? 'd' : 'p';
