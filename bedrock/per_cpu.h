@@ -13,7 +13,7 @@
 #include "absl/base/optimization.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/synchronization/mutex.h"
-#include "bedrock/syscalls_process.h"
+#include "bedrock/syscalls_cpu.h"
 
 namespace bedrock {
 
