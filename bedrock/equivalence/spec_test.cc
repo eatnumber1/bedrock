@@ -11,6 +11,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -26,8 +28,10 @@ using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Key;
 using ::testing::Optional;
 using ::testing::Pair;
+using ::testing::SizeIs;
 using ::testing::UnorderedElementsAre;
 
 // `any` is up to how far the last letter is from `first`.
@@ -118,6 +122,22 @@ TEST(ParseSpecTest, NumbersMayBeNegative) {
               ElementsAre(static_cast<uint64_t>(int64_t{-2})));
 }
 
+TEST(ParseSpecTest, ARightSaysWhatHasNone) {
+  ASSERT_OK_AND_ASSIGN(Spec spec,
+                       ParseSpec("right a\nright b must\nright c none i32 -1\n"
+                                 "right d must none i8 255\n"
+                                 "right e none i32 -2147483648\n"
+                                 "right f none i64 -1\n"));
+  EXPECT_THAT(spec.must_use, ElementsAre("b", "d"));
+  std::vector<std::pair<int, uint64_t>> none;
+  for (const auto &[name, of] : spec.rights) {
+    none.emplace_back(of.bits, of.value);
+  }
+  EXPECT_THAT(none, ElementsAre(Pair(0, 0), Pair(0, 0), Pair(32, 0xffffffff),
+                                Pair(8, 255), Pair(32, 0x80000000),
+                                Pair(64, UINT64_MAX)));
+}
+
 TEST(ParseSpecTest, OnlyAPropertyTrusts) {
   ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("trusted f p q\ntrusted g\n"));
   EXPECT_THAT(spec.trusted, ElementsAre(Pair("f", ElementsAre("p", "q")),
@@ -130,6 +150,7 @@ TEST(ParseSpecTest, OnlyAPropertyTrusts) {
   EXPECT_FALSE(ParseSpecOfTwo("entry f\nstand_in g\n").ok());
   EXPECT_FALSE(ParseSpecOfTwo("entry f\nassembly g\n").ok());
   EXPECT_FALSE(ParseSpec("true f\nassembly g h\n").ok());
+  EXPECT_FALSE(ParseSpecOfTwo("entry f\nright g\n").ok());
 }
 
 // No proof: crux cannot run the ABI demangler. These examples include both
@@ -161,6 +182,13 @@ declare void
                            "requires absl::Fun(int) absl::Fun(std::view)\n"
                            "keeps_none absl::Fun(std::view)# comment\n"
                            "changes_only absl::Fun(std::view) 0\n"
+                           "right absl::Fun(int)\n"
+                           "makes free absl::Fun(std::view)\n"
+                           "uses free absl::Fun(std::view) 0 or_none\n"
+                           "takes_none absl::Fun(std::view) absl::Fun(int)\n"
+                           "needs free absl::Fun(int) 0\n"
+                           "passes free absl::Fun(int) 0 or_none unless "
+                           "foo::Bar(...)\n"
                            "renamed absl::Fun(std::view) absl::Fun(int)\n"
                            "follows foo(...) foo::Tag loop\n"
                            "ends foo(...) plain loop\n"
@@ -173,10 +201,16 @@ declare void
   EXPECT_THAT(spec.trusted, Contains(Pair(kView, ElementsAre(kInt))));
   EXPECT_THAT(spec.required, ElementsAre(Pair(kInt, ElementsAre(kView))));
   EXPECT_THAT(spec.keeps_only, ElementsAre(Pair(kView, ElementsAre())));
-  EXPECT_THAT(spec.changes_only, ElementsAre(Pair(kView, ElementsAre(0))));
+  EXPECT_THAT(spec.changes_only,
+              ElementsAre(Pair(kView, ElementsAre(Pair(0, std::nullopt)))));
+  // The name of a right is no function.
+  EXPECT_THAT(spec.rights, ElementsAre(Key("absl::Fun(int)")));
+  EXPECT_THAT(spec.right_lines, UnorderedElementsAre(Pair(kView, SizeIs(3)),
+                                                     Pair(kInt, SizeIs(2))));
   EXPECT_THAT(spec.old_names, ElementsAre(Pair(kInt, kView)));
   EXPECT_THAT(PredicatesOf(spec),
-              UnorderedElementsAre(kInt, kView, "_ZN3foo3TagB3barEv", "plain"));
+              UnorderedElementsAre(kInt, kView, "_ZN3foo3TagB3barEv", "plain",
+                                   "_ZN3foo3BarIiEEvT_"));
   EXPECT_THAT(spec.never,
               UnorderedElementsAre("_ZN4absl12lts_2026081712_GLOBAL__N_13FunEi",
                                    "_ZN3foo3BarIiEEvT_", "_ZNK2FnclEi",
@@ -184,6 +218,8 @@ declare void
   EXPECT_EQ(
       ParseSpec("trusted Fn::operator(...)", kProgram).status().ToString(),
       "INVALID_ARGUMENT: no function Fn::operator(...)");
+  EXPECT_THAT(ParseSpec("right free\nuses free", kProgram).status().ToString(),
+              HasSubstr("an unknown line"));
   auto ambiguous = ParseSpec("never absl::Fun(...)", kProgram).status();
   EXPECT_EQ(ambiguous.code(), absl::StatusCode::kInvalidArgument);
   EXPECT_THAT(ambiguous.ToString(), HasSubstr("absl::Fun(std::view)"));
@@ -305,9 +341,11 @@ INSTANTIATE_TEST_SUITE_P(
         "keeps_none f\nkeeps_only f 0", "stand_in f p", "stand_in f p q",
         "stand_in f of", "from_entry f p", "never f p", "follows f p",
         "ends f p", "apart f", "changes_only f 0\nchanges_only f 1",
-        "changes_only f p", "changes_only f", "changes_nothing f 0",
-        "changes_nothing f\nchanges_only f 0", "trusted f\nfield struct.a 1",
-        "stand_in f\nfield struct.a 1"));
+        "changes_only f p", "changes_only f 0 0:8",
+        "changes_only f 0:", "changes_only f 0:0", "changes_only f 0:p",
+        "changes_only f p:8", "keeps_only f 0:8", "changes_only f",
+        "changes_nothing f 0", "changes_nothing f\nchanges_only f 0",
+        "trusted f\nfield struct.a 1", "stand_in f\nfield struct.a 1"));
 
 TEST(SpecTest, WhatIsOwedIsNotTrusted) {
   ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("owed f p\nowed f q"));

@@ -20,7 +20,6 @@
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
-#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -205,18 +204,33 @@ absl::Status ResolveNames(std::span<std::string> names, Symbols &before,
   return absl::OkStatus();
 }
 
+// Of a line that has the name of a right first, and then a function.
+absl::Status ResolveRightLine(std::span<std::string> words, Symbols &before) {
+  if (words.size() > 2) RETURN_IF_ERROR(before.Resolve(words[2]));
+  // The predicate after `unless`.
+  return words[0] == "passes" ? before.Resolve(words.back()) : absl::OkStatus();
+}
+
+// What a line begins with that names no function.
+constexpr std::array<std::string_view, 6> kOfNoFunction = {
+    "field", "new_member", "allocator", "releaser", "assembly", "right"};
+
+// What a line begins with that has the name of a right, and then a function.
+constexpr std::array<std::string_view, 4> kOfARight = {"makes", "uses", "needs",
+                                                       "passes"};
+
 absl::Status ResolveLine(std::vector<std::string> &words, Symbols &before,
                          Symbols *absl_nullable now) {
   std::string_view kind = words[0];
-  if (kind == "field" || kind == "new_member" || kind == "allocator" ||
-      kind == "releaser" || kind == "assembly") {
-    return absl::OkStatus();
-  }
+  if (absl::c_linear_search(kOfNoFunction, kind)) return absl::OkStatus();
   // source: the first three words are `stores STRUCT MEMBER`.
   constexpr size_t kWhoStores = 3;
   if (kind == "stores" || kind == "keeps") {
     return ResolveNames(
         std::span(words).subspan(std::min(words.size(), kWhoStores)), before);
+  }
+  if (absl::c_linear_search(kOfARight, kind)) {
+    return ResolveRightLine(words, before);
   }
   RETURN_IF_ERROR(before.Resolve(words[1], kind == "renamed" ? nullptr : now));
   if (kind == "renamed" && words.size() > 2) {
@@ -412,7 +426,15 @@ bool ParseTurns(std::string_view kind, const std::string &name, Words rest,
   return true;
 }
 
-using Only = absl::btree_map<std::string, absl::btree_set<size_t>>;
+// The blocks that are no places.
+bool ParseApart(std::string_view kind, const std::string &name, Words rest,
+                Spec &spec) {
+  if (kind != "apart" || rest.empty()) return false;
+  for (const std::string &block : rest) spec.apart.emplace(name, block);
+  return true;
+}
+
+using Only = absl::btree_map<std::string, Parameters>;
 
 // Where a line `kind` belongs that names parameters, or `none`.
 Only *absl_nullable OnlyOf(std::string_view kind, bool none, Spec &spec) {
@@ -421,6 +443,23 @@ Only *absl_nullable OnlyOf(std::string_view kind, bool none, Spec &spec) {
   }
   return kind == (none ? "keeps_none" : "keeps_only") ? &spec.keeps_only
                                                       : nullptr;
+}
+
+// `P`, or `P:N` of N bytes, which only `changes_only` may have.
+absl::StatusOr<std::pair<size_t, std::optional<uint64_t>>> ParseNamed(
+    std::string_view kind, std::string_view word) {
+  if (kind != "changes_only" || !absl::StrContains(word, ':')) {
+    ASSIGN_OR_RETURN(size_t parameter, Number(word));
+    return std::pair(parameter, std::nullopt);
+  }
+  std::pair<std::string_view, std::string_view> parts =
+      absl::StrSplit(word, absl::MaxSplits(':', 1));
+  ASSIGN_OR_RETURN(size_t parameter, Number(parts.first));
+  ASSIGN_OR_RETURN(uint64_t bytes, Number(parts.second));
+  if (bytes == 0) {
+    return InvalidArgumentErrorBuilder() << "no bytes to change: " << word;
+  }
+  return std::pair(parameter, bytes);
 }
 
 // Into `only`: what says of the function that it is so of these parameters, and
@@ -434,10 +473,128 @@ absl::Status ParseOnly(std::string_view kind, const std::string &name,
            << "two lines `" << kind << " " << name;
   }
   for (const std::string &word : rest) {
-    ASSIGN_OR_RETURN(size_t parameter, Number(word));
-    found->second.insert(parameter);
+    ASSIGN_OR_RETURN(auto changed, ParseNamed(kind, word));
+    if (!found->second.insert(changed).second) {
+      return InvalidArgumentErrorBuilder()
+             << "a parameter twice in `" << kind << " " << name;
+    }
   }
   return absl::OkStatus();
+}
+
+absl::Status UnknownLine(std::string_view kind) {
+  return InvalidArgumentErrorBuilder()
+         << "an unknown line of the specification: " << kind;
+}
+
+// `rest` is `none iBITS VALUE`, as LLVM writes a number.
+absl::StatusOr<NoneOfRight> ParseNone(Words rest) {
+  constexpr size_t kWords = 3;   // source: the line above
+  constexpr int kMostBits = 64;  // source: an address of x86-64
+  NoneOfRight none;
+  if (rest.size() != kWords || rest[0] != "none" || !rest[1].starts_with('i') ||
+      !absl::SimpleAtoi(rest[1].substr(1), &none.bits) || none.bits < 1 ||
+      none.bits > kMostBits) {
+    return UnknownLine("right");
+  }
+  ASSIGN_OR_RETURN(none.value, Number(rest[2]));
+  // What is above the number has to be that of its sign.
+  uint64_t most = UINT64_MAX >> static_cast<unsigned>(kMostBits - none.bits);
+  bool is_negative = rest[2].starts_with('-');
+  bool fits = is_negative ? none.value >= ~(most >> 1U) : none.value <= most;
+  if (!fits) {
+    return InvalidArgumentErrorBuilder() << rest[2] << " is no " << rest[1];
+  }
+  none.value &= most;
+  return none;
+}
+
+absl::Status ParseRight(const std::string &name, Words rest, Spec &spec) {
+  bool must = !rest.empty() && rest[0] == "must";
+  if (must) rest = rest.subspan(1);
+  NoneOfRight none;
+  if (!rest.empty()) {
+    ASSIGN_OR_RETURN(none, ParseNone(rest));
+  }
+  if (must) spec.must_use.insert(name);
+  if (spec.rights.emplace(name, none).second) return absl::OkStatus();
+  return InvalidArgumentErrorBuilder() << "two lines `right " << name << "`";
+}
+
+// `rest` is the function, and its parameters that have the right `name`.
+absl::Status ParseMakes(const std::string &name, Words rest, Spec &spec) {
+  if (rest.empty() || rest.size() > 2) return UnknownLine("makes");
+  RightLine line = {.kind = RightLine::Kind::kMakesResult, .right = name};
+  if (rest.size() == 2) {
+    line.kind = RightLine::Kind::kMakes;
+    ASSIGN_OR_RETURN(line.parameter, Number(rest[1]));
+  }
+  spec.right_lines[rest[0]].push_back(std::move(line));
+  return absl::OkStatus();
+}
+
+// The same of what has to have the right, where `line` says what becomes of it.
+absl::Status ParseUses(RightLine line, Words rest, Spec &spec) {
+  std::string_view kind =
+      line.kind == RightLine::Kind::kNeeds ? "needs" : "uses";
+  line.or_none = !rest.empty() && rest.back() == "or_none";
+  if (line.or_none) rest = rest.first(rest.size() - 1);
+  if (rest.size() < 2) return UnknownLine(kind);
+  ASSIGN_OR_RETURN(std::vector<uint64_t> parameters, Numbers(rest.subspan(1)));
+  for (uint64_t parameter : parameters) {
+    line.parameter = parameter;
+    spec.right_lines[rest[0]].push_back(line);
+  }
+  return absl::OkStatus();
+}
+
+// `rest` is `F P [or_none] unless PREDICATE`.
+absl::Status ParsePasses(const std::string &name, Words rest, Spec &spec) {
+  // source: the words of the line above without `[or_none]`.
+  constexpr size_t kFewest = 4;
+  bool or_none = rest.size() == kFewest + 1 && rest[2] == "or_none";
+  if (rest.size() != kFewest + (or_none ? 1 : 0) ||
+      rest[rest.size() - 2] != "unless") {
+    return UnknownLine("passes");
+  }
+  ASSIGN_OR_RETURN(size_t parameter, Number(rest[1]));
+  spec.right_lines[rest[0]].push_back({.kind = RightLine::Kind::kPasses,
+                                       .right = name,
+                                       .parameter = parameter,
+                                       .or_none = or_none,
+                                       .unless = rest.back()});
+  return absl::OkStatus();
+}
+
+absl::Status ParseTakesNone(const std::string &name, Words rest, Spec &spec) {
+  if (rest.size() != 1) return UnknownLine("takes_none");
+  spec.right_lines[name].push_back(
+      {.kind = RightLine::Kind::kTakesNone, .right = rest[0]});
+  return absl::OkStatus();
+}
+
+// Whether the line is about what is not followed into, and has a parser of its
+// own.
+bool IsOfWhatIsTrusted(std::string_view kind) {
+  static constexpr std::string_view kKinds[] = {
+      "right", "makes", "uses", "needs", "passes", "takes_none"};
+  return absl::c_linear_search(kKinds, kind);
+}
+
+absl::Status ParseWhatIsTrusted(std::string_view kind, const std::string &name,
+                                Words rest, Spec &spec) {
+  if (kind == "right") return ParseRight(name, rest, spec);
+  if (kind == "makes") return ParseMakes(name, rest, spec);
+  if (kind == "uses") {
+    return ParseUses({.kind = RightLine::Kind::kUses, .right = name}, rest,
+                     spec);
+  }
+  if (kind == "needs") {
+    return ParseUses({.kind = RightLine::Kind::kNeeds, .right = name}, rest,
+                     spec);
+  }
+  if (kind == "passes") return ParsePasses(name, rest, spec);
+  return ParseTakesNone(name, rest, spec);
 }
 
 // `rest` is what follows the first two words, `kind` and `name`.
@@ -447,11 +604,15 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
       ParseInline(kind, name, rest, spec) ||
       ParseStop(kind, name, rest, spec) ||
       ParsePromise(kind, name, rest, spec) ||
-      ParseTurns(kind, name, rest, spec)) {
+      ParseTurns(kind, name, rest, spec) ||
+      ParseApart(kind, name, rest, spec)) {
     return absl::OkStatus();
   }
   if (auto *only = OnlyOf(kind, rest.empty(), spec); only != nullptr) {
     return ParseOnly(kind, name, rest, *only);
+  }
+  if (IsOfWhatIsTrusted(kind)) {
+    return ParseWhatIsTrusted(kind, name, rest, spec);
   }
   if (kind == "renamed" && rest.size() == 1) {
     spec.old_names[rest[0]] = name;
@@ -490,12 +651,7 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
     spec.cases[name].push_back(std::move(of_case));
     return absl::OkStatus();
   }
-  if (kind == "apart" && !rest.empty()) {
-    for (const std::string &block : rest) spec.apart.emplace(name, block);
-    return absl::OkStatus();
-  }
-  return InvalidArgumentErrorBuilder()
-         << "an unknown line of the specification: " << kind;
+  return UnknownLine(kind);
 }
 
 absl::StatusOr<Spec> ReadSpec(std::string_view text,
@@ -592,7 +748,8 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
       {"changes_nothing` or `changes_only", !spec.changes_only.empty()},
       {"sets", !spec.sets.empty()},
       {"stand_in", !spec.stand_ins.empty()},
-      {"assembly", !spec.assembly.empty()}};
+      {"assembly", !spec.assembly.empty()},
+      {"right", !spec.rights.empty()}};
   for (auto [kind, is_there] : kinds) {
     if (is_there) {
       return InvalidArgumentErrorBuilder()
@@ -607,6 +764,11 @@ std::vector<std::string> PredicatesOf(const Spec &spec) {
   for (const auto *of_functions : {&spec.required, &spec.trusted}) {
     for (const auto &[of, predicates] : *of_functions) {
       all.insert(all.end(), predicates.begin(), predicates.end());
+    }
+  }
+  for (const auto &[of, lines] : spec.right_lines) {
+    for (const RightLine &line : lines) {
+      if (!line.unless.empty()) all.push_back(line.unless);
     }
   }
   for (const auto *of_blocks : {&spec.held, &spec.following, &spec.ending}) {

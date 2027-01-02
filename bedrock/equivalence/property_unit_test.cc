@@ -3078,6 +3078,16 @@ INSTANTIATE_TEST_SUITE_P(
         Changes{"changes_only change 0", "%a, ptr %b", "%a", false},
         // Of a variable it may change more than what is at the address.
         Changes{"changes_only change 0", "%d, ptr %b", "%c", false},
+        // But not if it is said how many bytes that is.
+        Changes{"changes_only change 0:8", "%d, ptr %b", "%c", true},
+        Changes{"changes_only change 0:8", "%c, ptr %b", "%d", true},
+        Changes{"changes_only change 0:8", "%d, ptr %b", "%d", false},
+        Changes{"changes_only change 0:9", "%c, ptr %b", "%d", false},
+        Changes{"changes_only change 0:16", "%c, ptr %b", "%d", false},
+        Changes{"changes_only change 0:16", "%c, ptr %b", "%a", true},
+        // These do not all fit behind the address.
+        Changes{"changes_only change 0:9", "%d, ptr %b", "%a", false},
+        Changes{"changes_only change 0:17", "%c, ptr %b", "%a", false},
         // The address may be that of more than one, or of what a caller has.
         Changes{"changes_only change 0", "%either, ptr %b", "%a", false},
         Changes{"changes_only change 0", "%either, ptr %b", "%b", false},
@@ -3092,6 +3102,29 @@ INSTANTIATE_TEST_SUITE_P(
         Changes{"changes_only change 1", "%a, ptr %b", "%b", false},
         Changes{"changes_only change 0 1", "%a, ptr %b", "%b", false}));
 
+// As a struct of three chars, which a function returns in a register.
+TEST(PropertyTest, AnIntegerOfThreeBytesIsInNoFourth) {
+  auto claims = [](std::string_view more) {
+    return ProveText(
+        absl::StrCat("define i1 @f() {\nentry:\n  %a = alloca i32, align 4\n"
+                     "  store i32 -1, ptr %a, align 4\n"
+                     "  store i24 5, ptr %a, align 4\n",
+                     more, "  ret i1 %same\n}\n"),
+        "true f");
+  };
+  constexpr std::string_view kAll =
+      "  %n = load i32, ptr %a, align 4\n  %same = icmp eq i32 %n, ";
+  constexpr std::string_view kThree =
+      "  %n = load i24, ptr %a, align 4\n  %same = icmp eq i24 %n, ";
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       claims(absl::StrCat(kAll, "-16777211\n")));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  ASSERT_OK_AND_ASSIGN(report, claims(absl::StrCat(kThree, "5\n")));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  ASSERT_OK_AND_ASSIGN(report, claims(absl::StrCat(kAll, "5\n")));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+}
+
 TEST(PropertyTest, WhatACallChangesIsListed) {
   struct Listed {
     std::string_view line;
@@ -3100,9 +3133,11 @@ TEST(PropertyTest, WhatACallChangesIsListed) {
   for (auto [line, assumed] :
        {Listed{.line = "changes_nothing changes",
                .assumed = "changes changes no memory"},
+        Listed{.line = "changes_only changes 0",
+               .assumed = "changes changes only what is at its parameters 0"},
         Listed{
-            .line = "changes_only changes 0",
-            .assumed = "changes changes only what is at its parameters 0"}}) {
+            .line = "changes_only changes 0:8",
+            .assumed = "changes changes only what is at its parameters 0:8"}}) {
     ASSERT_OK_AND_ASSIGN(
         Report report,
         ProveText(kTrusts,

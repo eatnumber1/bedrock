@@ -62,6 +62,35 @@ struct Case {
   std::vector<std::string> each = {};
 };
 
+// What a call of a function that is not followed into does to a right.
+struct RightLine {
+  enum class Kind : uint8_t {
+    kMakesResult,  // what it returns has a right, if it may have one
+    kMakes,        // `parameter` has a right after it
+    kUses,         // `parameter` has the right before it, and not after it
+    kNeeds,        // `parameter` has the right before it, and after it too
+    kPasses,       // as kUses, but where `unless` holds it has the right again
+    kTakesNone,    // it leaves the rights of this name as they are
+  };
+  Kind kind;
+  std::string right = {};
+  size_t parameter = 0;
+  // Of what has a right before: whether `parameter` may be what has none.
+  bool or_none = false;
+  // Of kPasses: a predicate of what the function is given and returns.
+  std::string unless = {};
+};
+
+// What has no right of one kind, as null has none to free a block.
+struct NoneOfRight {
+  uint64_t value = 0;  // as a number without a sign
+  int bits = 0;        // how wide it is, or 0 if what has a right may be any
+};
+
+// Parameters of a function that a line names by number, each with the number of
+// bytes that are meant from its address on, or without one.
+using Parameters = absl::btree_map<size_t, std::optional<uint64_t>>;
+
 struct Spec {
   // The functions that other programs call.
   std::vector<std::string> entries = {};
@@ -98,15 +127,16 @@ struct Spec {
   absl::btree_set<std::string> never = {};
   // Those of them that leave in the memory no address that they are given but
   // what is given as these parameters, or none if there are none.
-  absl::btree_map<std::string, absl::btree_set<size_t>> keeps_only = {};
+  absl::btree_map<std::string, Parameters> keeps_only = {};
   // Those of them that end no object.
   absl::btree_set<std::string> frees_none = {};
   // Those of them that are not to be trusted: their source is there, so what is
   // said of them is to be proven, and only stands until then.
   absl::btree_set<std::string> owed = {};
   // Those that change only the variables whose addresses they are given as
-  // these parameters, or no byte of the memory if there are none.
-  absl::btree_map<std::string, absl::btree_set<size_t>> changes_only = {};
+  // these parameters, or no byte of the memory if there are none. One with a
+  // number changes no more than so many bytes from its address on.
+  absl::btree_map<std::string, Parameters> changes_only = {};
   // Those of them that set each byte that they may set. What another leaves
   // unset is unset after it, as if it had failed.
   absl::btree_set<std::string> sets = {};
@@ -118,6 +148,12 @@ struct Spec {
   // Of a property: the texts in assembly in whose place a proof has C, by the
   // NAME of stand_ins.h.
   absl::btree_set<std::string> assembly = {};
+  // The rights that exist once by name, and the lines about them by function,
+  // each of which is trusted.
+  absl::btree_map<std::string, NoneOfRight> rights = {};
+  // Those of them that have to be used.
+  absl::btree_set<std::string> must_use = {};
+  absl::btree_map<std::string, std::vector<RightLine>> right_lines = {};
   // Those that hold whenever the old version comes to a block, by function and
   // block.
   absl::btree_map<std::pair<std::string, std::string>, std::vector<std::string>>

@@ -1,0 +1,17 @@
+# Of rights.cc: each block that is made, or given by the caller, is sent or put
+# back, and no block twice.
+# shrink-only: no
+true IsSentOrPutOnce
+true IsSentOrPutOnceAfterAnyTries
+true IsTakenFromTheCaller
+requires IsTakenFromTheCaller IsHeld
+right put must
+trusted block_make
+makes put block_make
+trusted block_send
+passes put block_send 0 unless WasNotSent
+trusted block_put
+uses put block_put 0 or_none
+trusted block_look
+takes_none block_look put
+holds "bedrock::(anonymous namespace)::SendOrPut(...)" IsHeld for.cond
