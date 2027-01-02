@@ -10,14 +10,19 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "absl/types/span.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/member_changes.h"
 #include "bedrock/equivalence/spec.h"
@@ -38,6 +43,11 @@ constexpr size_t kPlace = 2;
 constexpr size_t kFunctions = 3;
 constexpr std::string_view kStores = "stores";
 constexpr std::string_view kKeeps = "keeps";
+constexpr std::string_view kGives = "gives";
+// source: the lines are `gives STRUCT MEMBER FUNCTION VALUE...`.
+constexpr size_t kValues = 4;
+// How a line says that no address is stored.
+constexpr std::string_view kNone = "0";
 
 // What a line is about.
 struct Place {
@@ -57,8 +67,13 @@ std::string Name(const Place &place) {
   return name;
 }
 
-// By the kind of a line, the functions that it has.
+// By the kind of a line, the functions that it has. By the beginning of a line
+// that has a function, `gives FUNCTION`, the values.
 using Lists = absl::btree_map<std::string, absl::btree_set<std::string>>;
+
+std::string GivesOf(std::string_view function) {
+  return absl::StrCat(kGives, " ", function);
+}
 
 absl::StatusOr<Place> ParsePlace(std::string_view type, std::string_view text) {
   std::pair<std::string_view, std::string_view> parts =
@@ -75,29 +90,53 @@ absl::StatusOr<Place> ParsePlace(std::string_view type, std::string_view text) {
   return place;
 }
 
+struct Line {
+  Place place = {};
+  std::string list = {};  // a key of Lists
+  absl::btree_set<std::string> names = {};
+};
+
+absl::Status CheckKind(std::string_view kind, const Place &place) {
+  if (kind == kKeeps && !place.bit.has_value()) {
+    return InvalidArgumentErrorBuilder()
+           << "what puts back a whole member stores it: keeps " << Name(place);
+  }
+  if (kind == kGives && place.bit.has_value()) {
+    return InvalidArgumentErrorBuilder()
+           << "a bit has no address: gives " << Name(place);
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<Line> ParseLine(absl::Span<const std::string> words) {
+  const std::string &kind = words[0];
+  bool is_gives = kind == kGives;
+  bool is_known = is_gives || kind == kStores || kind == kKeeps;
+  if (!is_known || words.size() <= (is_gives ? kValues : kPlace)) {
+    return InvalidArgumentErrorBuilder()
+           << "neither `stores STRUCT MEMBER` nor `keeps STRUCT MEMBER:BIT` "
+              "nor `gives STRUCT MEMBER FUNCTION VALUE`: "
+           << kind << " " << words[1];
+  }
+  ASSIGN_OR_RETURN(Place place, ParsePlace(words[1], words[kPlace]));
+  RETURN_IF_ERROR(CheckKind(kind, place));
+  absl::Span<const std::string> names =
+      words.subspan(is_gives ? kValues : kFunctions);
+  return Line{.place = std::move(place),
+              .list = is_gives ? GivesOf(words[kFunctions]) : kind,
+              .names = {names.begin(), names.end()}};
+}
+
 absl::StatusOr<absl::btree_map<Place, Lists>> ParseLines(
     std::string_view spec, std::string_view program) {
   ASSIGN_OR_RETURN(std::vector<std::vector<std::string>> lines,
                    SpecLines(spec, program));
   absl::btree_map<Place, Lists> places;
   for (const std::vector<std::string> &words : lines) {
-    const std::string &kind = words[0];
-    if ((kind != kStores && kind != kKeeps) || words.size() <= kPlace) {
+    ASSIGN_OR_RETURN(Line line, ParseLine(words));
+    if (!places[line.place].emplace(line.list, std::move(line.names)).second) {
       return InvalidArgumentErrorBuilder()
-             << "neither `stores STRUCT MEMBER` nor `keeps STRUCT MEMBER:BIT`: "
-             << kind << " " << words[1];
-    }
-    ASSIGN_OR_RETURN(Place place, ParsePlace(words[1], words[kPlace]));
-    if (kind == kKeeps && !place.bit.has_value()) {
-      return InvalidArgumentErrorBuilder()
-             << "what puts back a whole member stores it: keeps "
-             << Name(place);
-    }
-    absl::btree_set<std::string> functions(words.begin() + kFunctions,
-                                           words.end());
-    if (!places[place].emplace(kind, std::move(functions)).second) {
-      return InvalidArgumentErrorBuilder()
-             << "two lines: " << kind << " " << Name(place);
+             << "two lines: " << line.list << " " << Name(line.place);
     }
   }
   if (places.empty()) return InvalidArgumentErrorBuilder() << "no line";
@@ -146,29 +185,74 @@ Lists FindLists(const Place &place, const MemberStores &stores,
   return found;
 }
 
-// Adds to `report` who is in one of the two alone. `line` is how the line
-// begins.
+// Adds to `report` what is in one of the two alone, by `name`, which a line may
+// have. `line` is how the line begins.
 void CompareLists(const absl::btree_set<std::string> &found,
                   absl::btree_set<std::string> listed, std::string_view line,
+                  absl::FunctionRef<std::string(std::string_view)> name,
                   WhoStores &report) {
-  for (const std::string &function : found) {
-    if (listed.erase(function) != 0) continue;
-    report.failures.push_back(
-        absl::StrCat("in no line: ", line, CxxName(function)));
+  for (const std::string &each : found) {
+    if (listed.erase(each) != 0) continue;
+    report.failures.push_back(absl::StrCat("in no line: ", line, name(each)));
   }
-  for (const std::string &function : listed) {
+  for (const std::string &each : listed) {
     report.failures.push_back(
-        absl::StrCat("not so, delete it: ", line, CxxName(function)));
+        absl::StrCat("not so, delete it: ", line, name(each)));
   }
 }
 
-void CheckPlace(const Place &place, Lists lists, const MemberStores &stores,
-                WhoStores &report) {
+// What `change` stores, as a line has it, or none if that is not known.
+std::optional<std::string> ValueOf(const MemberChange &change,
+                                   const Module &module) {
+  const std::string &name = change.name;
+  if (!name.empty()) {
+    // What has no name has its number in the text for one, such as `0`. And
+    // what is weak may be nowhere: then its address is null.
+    bool is_known = !absl::c_all_of(name, absl::ascii_isdigit) &&
+                    !module.weak.contains(name);
+    return is_known ? std::optional(name) : std::nullopt;
+  }
+  // A "clear" may reach only some of the bytes, so it has no place.
+  bool is_none = change.at.has_value() && change.zeros == ~uint64_t{0};
+  return is_none ? std::optional<std::string>(kNone) : std::nullopt;
+}
+
+// Whether the functions that have a line `gives` store only what it says.
+void CheckValues(const Module &module, const Place &place, const Lists &lists,
+                 const MemberStores &stores, WhoStores &report) {
+  for (const auto &[list, values] : lists) {
+    std::string_view function = list;
+    if (!absl::ConsumePrefix(&function, GivesOf(""))) continue;
+    std::string line =
+        absl::StrCat(kGives, " ", Name(place), " ", CxxName(function), " ");
+    absl::btree_set<std::string> found;
+    auto changes = stores.by.find(function);
+    if (changes != stores.by.end()) {
+      for (const MemberChange &change : changes->second) {
+        std::optional<std::string> value = ValueOf(change, module);
+        if (value.has_value()) {
+          found.insert(*std::move(value));
+        } else {
+          report.failures.push_back(
+              absl::StrCat("not known: ", line, Text(change)));
+        }
+      }
+    }
+    // A line has a variable by its symbol.
+    CompareLists(
+        found, values, line,
+        [](std::string_view symbol) { return std::string(symbol); }, report);
+  }
+}
+
+void CheckPlace(const Module &module, const Place &place, Lists lists,
+                const MemberStores &stores, WhoStores &report) {
   Lists found = FindLists(place, stores, report);
   for (std::string_view kind : {kStores, kKeeps}) {
     CompareLists(found[kind], lists[kind],
-                 absl::StrCat(kind, " ", Name(place), " "), report);
+                 absl::StrCat(kind, " ", Name(place), " "), CxxName, report);
   }
+  CheckValues(module, place, lists, stores, report);
   for (const std::string &function : found[kKeeps]) {
     report.pairs.insert(
         absl::StrCat(kKeeps, " ", Name(place), " ", CxxName(function)));
@@ -205,7 +289,7 @@ absl::StatusOr<WhoStores> FindWhoStores(std::string_view program,
       found = members.emplace(std::move(member), std::move(stores)).first;
     }
     RETURN_IF_ERROR(HasBit(module, place));
-    CheckPlace(place, lists, found->second, report);
+    CheckPlace(module, place, lists, found->second, report);
   }
   return report;
 }

@@ -135,6 +135,165 @@ TEST(WhoStoresTest, OfAWholeMemberToPutItBackIsToStore) {
               ElementsAre("in no line: stores struct.s 1 n::keep(void*)"));
 }
 
+// Member 1 of %struct.t is the address of a table.
+constexpr std::string_view kTables = R"(
+%struct.t = type { i64, ptr }
+@one = constant i64 1
+@two = constant i64 2
+define void @puts(ptr %p, ptr %table) {
+entry:
+  %m = getelementptr %struct.t, ptr %p, i32 0, i32 1
+  store ptr %table, ptr %m
+  ret void
+}
+define void @begins(ptr %p, i1 %is) {
+entry:
+  %v = alloca ptr
+  store ptr @two, ptr %v
+  br i1 %is, label %a, label %b
+a:
+  %m = getelementptr %struct.t, ptr %p, i32 0, i32 1
+  store ptr @one, ptr %m
+  ret void
+b:
+  %n = getelementptr %struct.t, ptr %p, i32 0, i32 1
+  %two = load ptr, ptr %v
+  call void @helps(ptr %n, ptr %two)
+  ret void
+}
+define void @helps(ptr %at, ptr %table) {
+entry:
+  store ptr %table, ptr %at
+  ret void
+}
+define void @ends(ptr %p) {
+entry:
+  %m = getelementptr %struct.t, ptr %p, i32 0, i32 1
+  store ptr null, ptr %m
+  ret void
+}
+define void @behind(ptr %p) {
+entry:
+  %m = getelementptr %struct.t, ptr %p, i32 0, i32 1
+  store ptr getelementptr (i8, ptr @one, i64 4), ptr %m
+  ret void
+}
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+define void @clears(ptr %p, i64 %size) {
+entry:
+  %m = getelementptr %struct.t, ptr %p, i32 0, i32 1
+  call void @llvm.memset.p0.i64(ptr %m, i8 0, i64 %size, i1 false)
+  ret void
+}
+)";
+constexpr std::string_view kWhoPuts =
+    "stores struct.t 1 puts begins ends behind clears\n";
+
+TEST(WhoStoresTest, ALineMaySayWhatAFunctionStores) {
+  WhoStores report = Of(kTables, absl::StrCat(kWhoPuts, R"(
+gives struct.t 1 begins one two
+gives struct.t 1 ends 0
+)"));
+  EXPECT_THAT(report.failures, IsEmpty());
+  EXPECT_THAT(report.changes, Contains("stores struct.t 1 begins: begins: "
+                                       "store at 0 others ffffffffffffffff "
+                                       "address one"));
+  EXPECT_THAT(FailuresOf(kTables, absl::StrCat(kWhoPuts, R"(
+gives struct.t 1 begins one
+gives struct.t 1 ends one
+gives struct.t 1 nobody one
+)")),
+              ElementsAre("in no line: gives struct.t 1 begins two",
+                          "in no line: gives struct.t 1 ends 0",
+                          "not so, delete it: gives struct.t 1 ends one",
+                          "not so, delete it: gives struct.t 1 nobody one"));
+}
+
+// Each @f does in member 1 of %struct.t what the body says.
+std::vector<std::string> FailuresOfBody(std::string_view globals,
+                                        std::string_view body,
+                                        std::string_view values) {
+  return FailuresOf(
+      absl::StrCat(globals, kTables, "define void @f(ptr %p) {\nentry:\n",
+                   "%m = getelementptr %struct.t, ptr %p, i32 0, i32 1\n", body,
+                   "\nret void\n}\n"),
+      absl::StrCat("stores struct.t 1 puts begins ends behind clears f\n"
+                   "gives struct.t 1 f ",
+                   values));
+}
+
+TEST(WhoStoresTest, WhatHasNoNameOrMayBeNowhereIsNotKnown) {
+  constexpr std::string_view kNames = R"(
+@0 = private constant i64 7
+@maybe = extern_weak constant i64
+declare extern_weak void @may_be_called()
+)";
+  for (std::string_view name : {"0", "maybe", "may_be_called"}) {
+    EXPECT_THAT(
+        FailuresOfBody(kNames, absl::StrCat("store ptr @", name, ", ptr %m"),
+                       name),
+        ElementsAre(
+            absl::StrCat("not known: gives struct.t 1 f f: store at 0 others "
+                         "ffffffffffffffff address ",
+                         name),
+            absl::StrCat("not so, delete it: gives struct.t 1 f ", name)));
+  }
+  // What is added to an address is not stored.
+  EXPECT_THAT(
+      FailuresOfBody(
+          "",
+          "%0 = atomicrmw add ptr %m, i64 ptrtoint (ptr @one to i64) seq_cst",
+          "one"),
+      Contains("not so, delete it: gives struct.t 1 f one"));
+}
+
+// Member 1 has two addresses, and the function and a table are of C++.
+TEST(WhoStoresTest, ALineHasAFunctionOfCxxByItsName) {
+  constexpr std::string_view kCxx = R"(
+%"struct.n::T" = type { i64, [2 x ptr] }
+@_ZN1n5tableE = constant i64 1
+declare void @_ZN1n3runEv()
+define void @_ZN1n4keepEPv(ptr %p) {
+entry:
+  %m = getelementptr %"struct.n::T", ptr %p, i32 0, i32 1, i64 0
+  %n = getelementptr %"struct.n::T", ptr %p, i32 0, i32 1, i64 1
+  store ptr @_ZN1n3runEv, ptr %m
+  store ptr @_ZN1n5tableE, ptr %m
+  store ptr null, ptr %n
+  ret void
+}
+)";
+  constexpr std::string_view kStoresIt = "stores struct.n::T 1 n::keep\n";
+  EXPECT_THAT(FailuresOf(kCxx, absl::StrCat(kStoresIt,
+                                            "gives struct.n::T 1 n::keep "
+                                            "n::run() _ZN1n5tableE 0")),
+              IsEmpty());
+  EXPECT_THAT(
+      FailuresOf(kCxx, absl::StrCat(kStoresIt,
+                                    "gives struct.n::T 1 n::keep n::run()")),
+      ElementsAre("in no line: gives struct.n::T 1 n::keep(void*) 0",
+                  "in no line: gives struct.n::T 1 n::keep(void*) "
+                  "_ZN1n5tableE"));
+}
+
+TEST(WhoStoresTest, WhatIsNotTheAddressOfANameIsNotKnown) {
+  EXPECT_THAT(
+      FailuresOf(kTables, absl::StrCat(kWhoPuts, R"(
+gives struct.t 1 puts table
+gives struct.t 1 behind one
+gives struct.t 1 clears 0
+)")),
+      ElementsAre("not known: gives struct.t 1 behind behind: store at 0 "
+                  "others ffffffffffffffff",
+                  "not so, delete it: gives struct.t 1 behind one",
+                  "not known: gives struct.t 1 clears clears: clear zeros "
+                  "ffffffffffffffff",
+                  "not so, delete it: gives struct.t 1 clears 0",
+                  "not known: gives struct.t 1 puts puts: store at 0 others "
+                  "ffffffffffffffff",
+                  "not so, delete it: gives struct.t 1 puts table"));
+}
+
 TEST(WhoStoresTest, ABitMayBeInALaterWord) {
   constexpr std::string_view kFirst = R"(
 define void @first(ptr %p) {
@@ -251,6 +410,9 @@ TEST(WhoStoresTest, WhatIsWrongOrNotReadIsRefused) {
   EXPECT_THAT(Error(""), HasSubstr("no line"));
   EXPECT_THAT(Error("true set\n"), HasSubstr("neither `stores"));
   EXPECT_THAT(Error("stores struct.s\n"), HasSubstr("neither `stores"));
+  EXPECT_THAT(Error("gives struct.s 1 set\n"), HasSubstr("neither `stores"));
+  EXPECT_THAT(Error("gives struct.s 1:5 set x\n"),
+              HasSubstr("a bit has no address: gives struct.s 1:5"));
   for (std::string_view place : {"x", "1:", ":1", "1:x", "1:2:3", "-1"}) {
     EXPECT_THAT(
         Error(absl::StrCat("stores struct.s ", place, "\n")),

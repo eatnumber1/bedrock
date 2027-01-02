@@ -15,6 +15,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/equivalence/call_numbers.h"
@@ -190,6 +191,7 @@ class Describer {
     bits.zeros |= all & ~MostOf(number->width);
     if (is_store) {
       bits.kept = KeptBits(function, instruction, number, numbers);
+      change.name = NameOf(number);
     }
     bits = Written(instruction, bits, change.others);
     int by = static_cast<int>(begin) * kByte;
@@ -197,6 +199,13 @@ class Describer {
     change.ones = bits.ones << by;
     change.kept = bits.kept << by;
     change.others = (change.others & all) << by;
+  }
+  // The variable or function whose address `number` is, or nothing.
+  static std::string NameOf(TermRef number) {
+    // What is not known is a symbol too, but FreshSymbol marks its name.
+    bool is_known = number->op == Op::kSymbol && number->width == kWord &&
+                    !absl::StrContains(number->name, '!');
+    return is_known ? number->name : "";
   }
   // What becomes of the bits of the member if the operand has `bits`. Sets
   // `others`, whose bits above the operand mean nothing.
@@ -318,6 +327,7 @@ std::string Text(const MemberChange &change) {
            {"others", change.others}}) {
     if (bits != 0) absl::StrAppend(&text, " ", name, " ", absl::Hex(bits));
   }
+  if (!change.name.empty()) absl::StrAppend(&text, " address ", change.name);
   return text;
 }
 
