@@ -592,8 +592,8 @@ class Runner {
   // variable that `address` is in.
   bool IsReachedAlone(const Machine &machine, TermRef address,
                       std::span<const TermRef> arguments);
-  // The size of the struct that `promise` names, where a property is proven:
-  // that of `sret(%struct.a)` or `byval(%struct.a)`.
+  // The size of the struct that `promise` names: that of `sret(%struct.a)` or
+  // `byval(%struct.a)`.
   std::optional<uint64_t> SizeOfNamed(const Machine &machine,
                                       std::string_view promise) const;
   // Makes unset what the last frame was given and is dead after it.
@@ -692,6 +692,14 @@ class Runner {
       const Machine &machine, Path path, const Instruction &instruction);
   // To the block `label`, past its phis.
   absl::Status Go(Machine &machine, const std::string &label);
+  // What of the attributes of a parameter or an argument says how it is passed,
+  // by name.
+  absl::btree_map<std::string, std::string> PassedAs(const Machine &machine,
+                                                     const Value &value) const;
+  // Whether `call` gives each argument where `function` looks for it, and takes
+  // the result from where that leaves it.
+  bool PassesAlike(const Machine &machine, const Function &function,
+                   const Instruction &call) const;
   // The function at `address`, if it is known which one that is and `call` may
   // call it so. None that the proof is in: it goes into none twice.
   const Function *absl_nullable FunctionAt(const Machine &machine,

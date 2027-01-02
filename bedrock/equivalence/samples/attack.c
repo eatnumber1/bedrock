@@ -13,6 +13,8 @@ bool bad_overlapping_memcpy(void);
 bool gep_null_inbounds(char *p);
 bool gep_jump_locals(void);
 bool gep_jump_global(void);
+bool bad_fnptr_byval(void);
+bool bad_fnptr_extension(void);
 
 // A memory is made of the bytes that it was filled with.
 struct __attribute__((packed)) PackedPtr {
@@ -155,4 +157,27 @@ bool gep_jump_global(void) {
   char *r = &g_one + (intptr_t)(to - from);
   *r = 99;
   return g_other == 99;
+}
+
+// What the function is given is an address, not the copy that it is called
+// with.
+struct Big {
+  long a[4];
+};
+
+static void modify_ptr(struct Big *p) { p->a[0] = 99; }
+
+bool bad_fnptr_byval(void) {
+  struct Big s = {{1, 2, 3, 4}};
+  void (*fp)(struct Big) = (void (*)(struct Big))(uintptr_t)&modify_ptr;
+  fp(s);
+  return s.a[0] == 99;
+}
+
+// The function takes the upper bits for zeros, and is given those of the sign.
+static int widens(unsigned char c) { return c; }
+
+bool bad_fnptr_extension(void) {
+  int (*fp)(signed char) = (int (*)(signed char))(uintptr_t)&widens;
+  return fp(-1) == 255;
 }

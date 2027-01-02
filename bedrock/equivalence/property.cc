@@ -137,9 +137,11 @@ void MakeCopies(const Module &program, Function &function) {
                 .type = parameter.type,
                 .name = parameter.name};
     parameter.name = absl::StrCat(" given ", parameter.name);
-    std::erase_if(parameter.promises, [](std::string_view promise) {
-      return promise.starts_with("byval");
-    });
+    auto copied = absl::c_find_if(
+        parameter.promises,
+        [](std::string_view said) { return said.starts_with("byval"); });
+    parameter.copied = *copied;
+    parameter.promises.erase(copied);
     Value from = to;
     from.name = parameter.name;
     copies.push_back({.code = Code::kAlloca, .result = to.name, .type = type});

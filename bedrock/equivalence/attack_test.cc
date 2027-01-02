@@ -57,6 +57,10 @@ constexpr auto kFalseClaims = std::to_array<std::string_view>({
     "gep_null_inbounds",
     // Undefined: from another variable.
     "gep_jump_locals",
+    // Gives an address for a copy.
+    "bad_fnptr_byval",
+    // Gives other upper bits.
+    "bad_fnptr_extension",
 });
 
 class AttackTest : public testing::TestWithParam<std::string_view> {};
