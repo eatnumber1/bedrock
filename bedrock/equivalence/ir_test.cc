@@ -200,6 +200,8 @@ INSTANTIATE_TEST_SUITE_P(
         "%b = shufflevector <2 x i32> undef, <2 x i32> undef, <1 x i32> undef, "
         "!dbg !5",
         "%b = add i32 ptrtoint (ptr @f to i32), 1",
+        "store { ptr, i32 } { ptr @f, i32 1 }, ptr %p",
+        "%b = extractvalue { ptr } { ptr @f }, 0",
         "call void @llvm.assume(i1 true) [ \"align\"(ptr %p, x 8) ]"));
 
 // Each kind of value, and what became of it.
@@ -691,6 +693,35 @@ TEST(ParseModuleTest, ReadsACoroutine) {
   EXPECT_EQ(WidthOf(token), 0);
   EXPECT_EQ(read[2].operands[0].name, "c");
   EXPECT_EQ(read[3].operands[2].kind, Value::Kind::kUndefined);
+}
+
+TEST(ParseModuleTest, StoresAnAddressInAStructAlone) {
+  ASSERT_OK_AND_ASSIGN(
+      Module module,
+      ParseModule(
+          WithBody("store volatile { i64, ptr } { i64 5, ptr @f }, ptr %p, "
+                   "align 16\n  ret i32 0")));
+  const std::vector<Instruction> &read =
+      module.functions.at("f").blocks[0].instructions;
+  ASSERT_EQ(read.size(), 5);
+  EXPECT_EQ(read[1].operands[0].number, 5);
+  EXPECT_EQ(read[1].alignment, 16);
+  const Instruction &place = read[2];
+  EXPECT_EQ(place.code, Code::kAddress);
+  EXPECT_EQ(place.operands[0].name, "p");
+  EXPECT_EQ(place.operands[1].number, 0);
+  EXPECT_EQ(place.operands[2].number, 1);
+  EXPECT_EQ(read[3].code, Code::kStore);
+  EXPECT_EQ(read[3].operands[0].name, "f");
+  EXPECT_EQ(read[3].operands[1].name, place.result);
+  EXPECT_EQ(read[3].alignment, 8);
+  EXPECT_TRUE(read[3].is_volatile);
+  EXPECT_NE(read[0].result, place.result);
+  // It has the alignment of its type if it does not say one.
+  ASSERT_OK_AND_ASSIGN(
+      module, ParseModule(WithBody("store { i64, ptr } { i64 5, ptr @f }, ptr "
+                                   "%p\n  ret i32 0")));
+  EXPECT_EQ(module.functions.at("f").blocks[0].instructions[1].alignment, 8);
 }
 
 // What clang writes with all warnings on, and for the functions of a library.
