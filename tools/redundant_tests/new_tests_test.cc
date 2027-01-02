@@ -215,16 +215,16 @@ class FakeTools : public groundrules::CommandRunner {
         cases, [](const auto &each) { return each.second == "RUN"; });
   }
 
-  // Those of `cases` that run with the filter, which has one case first or
-  // leaves it out. If that leaves out the one that has no end, no guard stops
-  // the run.
+  // Those of `cases` that run with the filter, which has them or leaves them
+  // out. If that leaves out the one that has no end, no guard stops the run.
   static Cases Filtered(Cases cases, std::string_view filter) {
     if (filter.empty()) return cases;
     bool is_out = absl::ConsumePrefix(&filter, "-");
-    std::string_view name = filter.substr(0, filter.find(':'));
+    std::vector<std::string_view> names = absl::StrSplit(filter, ':');
     bool was_stuck = IsStuck(cases);
     absl::erase_if(cases, [&](const auto &each) {
-      return !each.second.empty() && (each.first == name) == is_out;
+      return !each.second.empty() && each.second != "EXIT" &&
+             absl::c_linear_search(names, each.first) == is_out;
     });
     if (was_stuck && !IsStuck(cases)) {
       absl::erase_if(cases,
@@ -241,11 +241,14 @@ class FakeTools : public groundrules::CommandRunner {
     std::string log;
     bool is_whole = true;
     for (const auto &[name, end] : cases) {
-      if (end.empty()) {
+      if (end.empty() || end == "EXIT") {
         absl::StrAppend(&log, name, "\n");
+        if (end == "EXIT") return log;
         continue;
       }
       absl::StrAppend(&log, "[ RUN      ] ", name, "\n");
+      // No case after it runs.
+      if (end == "CRASH") return log;
       if (end == "RUN") {
         is_whole = false;
         continue;
@@ -258,8 +261,9 @@ class FakeTools : public groundrules::CommandRunner {
   }
 
   // Without a case, the run has no log. A case that ends with RUN has no end,
-  // and neither has the run then. One that ends with nothing is a line of the
-  // log and no case.
+  // and neither has the run then. One that ends with CRASH ends the program.
+  // One that ends with nothing is a line of the log and no case, and so is one
+  // with EXIT, which ends the program.
   absl::Status WriteLog(std::string_view target, std::string_view run,
                         const Cases &cases) const {
     if (cases.empty()) return absl::OkStatus();
@@ -1162,6 +1166,200 @@ TEST_F(FindUnprovenTest, ACrashOfOneTestLeavesTheMistakeToTheOthers) {
   EXPECT_THAT(unproven[0].others, ElementsAre("C.Other", "S.Old"));
 }
 
+// A mistake that ends the program in one case hides what it does to those after
+// it, which run again without that case.
+class CrashTest : public FindUnprovenTest {
+ protected:
+  void SetUp() override {
+    FindUnprovenTest::SetUp();
+    Write("a/b_test.cc", "TEST(S, Old) { Old(); }\nTEST(S, New) { New(); }\n");
+    tools_.ends = [this](std::string_view target, int mistake,
+                         std::string_view code) {
+      bool has_named = absl::StrContains(code, "F(bool)");
+      auto *ends = &own_;
+      if (target == "//a:c_test") ends = &others_;
+      if (target == "//a:p_test_planted") ends = &proofs_;
+      auto found = ends->find(has_named ? kNamed : mistake);
+      return found == ends->end() ? ends->at(0) : found->second;
+    };
+  }
+
+  static constexpr int kNamed = -1;
+  // How the cases end, by the mistake that is on.
+  absl::btree_map<int, Cases> own_ = {{0, {{"S.New", "OK"}, {"S.Old", "OK"}}}};
+  absl::btree_map<int, Cases> others_ = {{0, {{"C.Other", "OK"}}}};
+  absl::btree_map<int, Cases> proofs_ = {{0, {{"Proof.p_test", "OK"}}}};
+};
+
+TEST_F(CrashTest, ACaseAfterItThatPassesIsNoRepetition) {
+  own_[1] = {{"S.New", "CRASH"}, {"S.Old", "OK"}};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_,
+              Contains("run again with 1 of the mistakes, as the program ended "
+                       "before them: S.Old"));
+  ExpectEachFailureIsTheResult();
+  tools_.fails_at = 0;
+  own_[1]["S.Old"] = "FAILED";
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].others, ElementsAre("S.Old"));
+}
+
+TEST_F(CrashTest, EachCaseThatEndsTheProgramIsLeftOutInTurn) {
+  own_[0] = {{"S.New", "OK"}, {"S.Old", "OK"}, {"S.Other", "OK"}};
+  own_[1] = {{"S.New", "CRASH"}, {"S.Old", "CRASH"}, {"S.Other", "OK"}};
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].others, ElementsAre("S.Old"));
+}
+
+TEST_F(CrashTest, TheNewCaseCatchesAMistakeThatEndsAnotherCase) {
+  own_[0] = {{"S.Before", "OK"}, {"S.New", "OK"}, {"S.Old", "OK"}};
+  own_[1] = {{"S.Before", "CRASH"}, {"S.New", "FAILED"}, {"S.Old", "OK"}};
+  own_[2] = {{"S.Before", "OK"}, {"S.New", "FAILED"}, {"S.Old", "FAILED"}};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  // Without another catch it is alone in its test, and not among the others.
+  own_[2]["S.Old"] = "OK";
+  others_[2] = {{"C.Other", "FAILED"}};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+}
+
+// Such as a check that fails in what sets up all cases.
+TEST_F(CrashTest, AProgramThatEndsBeforeItsCasesSaysNothingOfThem) {
+  Cases exits = {{"[==========] Running", "EXIT"}};
+  own_[1] = exits;
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].others, ElementsAre("S.Old"));
+  Name("S.New");
+  own_[kNamed] = exits;
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("S.New did not run in //a:b_test")));
+}
+
+// Each of two tests ends so with the mistake with which the other one's case
+// runs.
+TEST_F(CrashTest, AProgramThatEndsSoIsJudgedByItself) {
+  Write("a/b_test.cc",
+        "TEST(S, New) { New(); }\nTEST(S, Newer) { Newer(); }\n");
+  constexpr std::string_view kTests = "//a:b_test\n//a:c_test\n//a:d_test\n";
+  Answer("same_pkg_direct_rdeps(set(//a:b.cc))), 1)",
+         {.output = std::string(kTests)});
+  Answer("tests(//...)", {.output = std::string(kTests)});
+  tools_.ends = [](std::string_view target, int mistake, std::string_view) {
+    Cases exits = {{"[==========] Running", "EXIT"}};
+    if (target == "//a:c_test") {
+      return mistake == 1 ? exits : Cases{{"C.Other", "OK"}};
+    }
+    if (target == "//a:d_test") {
+      return mistake == 2 ? exits : Cases{{"D.Other", "OK"}};
+    }
+    return Cases{{"S.New", std::string(EndOf(mistake == 1))},
+                 {"S.Newer", std::string(EndOf(mistake == 2))}};
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(2));
+  EXPECT_THAT(unproven[0].others, ElementsAre("C.Other"));
+  EXPECT_THAT(unproven[1].others, ElementsAre("D.Other"));
+}
+
+TEST_F(CrashTest, ACaseThatFailsAnywayDoesNotRunAgain) {
+  own_[0]["S.Old"] = "FAILED";
+  own_[1] = {{"S.New", "CRASH"}, {"S.Old", "OK"}};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, Not(Contains(HasSubstr("run again"))));
+}
+
+// Both runs are then of no mistake.
+TEST_F(CrashTest, ACrashWithNoMistakePlantedHidesNothing) {
+  Write("a/b.cc", "int F(bool a);\n");
+  own_[1] = {{"S.New", "CRASH"}, {"S.Old", "OK"}};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(said_, Not(Contains(HasSubstr("run again"))));
+}
+
+TEST_F(CrashTest, WhatComesAfterAHangDoesNotRunAgain) {
+  own_[1] = {{"-- Test timed out at noon --", ""}, {"S.New", "RUN"}};
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("a hang guard stopped runs")));
+  EXPECT_THAT(said_, Not(Contains(HasSubstr("run again"))));
+}
+
+// There are 239: the first statement of the file has none that drops it.
+TEST_F(CrashTest, NoMoreMistakesThanAGuestCanTakeRunAgainAtOnce) {
+  constexpr int kLines = 120;
+  Write("a/b.cc", Lines("f(1);\n", kLines));
+  for (int mistake = 1; mistake <= 2 * kLines; ++mistake) {
+    own_[mistake] = {{"S.New", "CRASH"}, {"S.Old", "OK"}, {"S.Older", "OK"}};
+  }
+  own_[0]["S.Older"] = "OK";
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  for (std::string_view runs : {"=201 ", "=40 "}) {
+    EXPECT_THAT(tools_.commands,
+                Contains(AllOf(HasSubstr(absl::StrCat("--runs_per_test", runs)),
+                               HasSubstr(" --test_filter=S.Old:"))));
+  }
+}
+
+TEST_F(CrashTest, AProofThatLacksAMistakeThatWasHiddenIsNoRepetition) {
+  Answer("kind(planted_proof_test, ", {.output = "//a:p_test_planted\n"});
+  tools_.listed = "Proof.p_test has the mistakes: 1\n";
+  proofs_[1] = {{"Proof.p_test", "FAILED"}};
+  own_[0] = {{"S.Before", "OK"}, {"S.New", "OK"}};
+  own_[1] = {{"S.Before", "OK"}, {"S.New", "FAILED"}};
+  own_[2] = {{"S.Before", "CRASH"}, {"S.New", "FAILED"}};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  ExpectEachFailureIsTheResult();
+  tools_.fails_at = 0;
+  own_[2]["S.New"] = "OK";
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].others, ElementsAre("Proof.p_test"));
+}
+
+TEST_F(CrashTest, ACaseOfAnotherTestThatPassesIsNoRepetition) {
+  own_[1] = {{"S.New", "FAILED"}, {"S.Old", "OK"}};
+  others_ = {{0, {{"C.A", "OK"}, {"C.B", "OK"}}},
+             {1, {{"C.A", "CRASH"}, {"C.B", "OK"}}}};
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].others, ElementsAre("C.A"));
+}
+
+TEST_F(CrashTest, ACrashThatBuildBuddyKeepsSaysNothingOfTheCase) {
+  Cases crash = {{"S.New", "CRASH"}, {"S.Old", "OK"}};
+  own_[1] = crash;
+  own_[2] = crash;
+  tools_.crashes = [this](std::string_view, int, int mistake) {
+    return mistake == 1 &&
+           absl::StrContains(tools_.commands.back(), " --test_filter=S.Old:");
+  };
+  // The other mistake still says it, with the same cases.
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(tools_.commands,
+              Contains(AllOf(HasSubstr(" --test_env=PLANTED_NUMBERS=,0,2, "),
+                             HasSubstr(" --test_filter=S.Old:"))));
+}
+
+TEST_F(CrashTest, TheCasesAfterItRunWithTheNamedMistakeToo) {
+  Name("S.New");
+  own_[kNamed] = {{"S.New", "CRASH"}, {"S.Old", "OK"}};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  ExpectEachFailureIsTheResult();
+  tools_.fails_at = 0;
+  own_[kNamed]["S.Old"] = "FAILED";
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  // Nothing says what it does.
+  own_[kNamed] = {{"S.New", "CRASH"}};
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  // One before it hides the case of the line.
+  own_[0] = {{"S.Before", "OK"}, {"S.New", "OK"}, {"S.Old", "OK"}};
+  own_[kNamed] = {{"S.Before", "CRASH"}, {"S.New", "OK"}, {"S.Old", "OK"}};
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_THAT(unproven[0].untrue, HasSubstr("does not fail with the mistake"));
+}
+
 TEST_F(FindUnprovenTest, TheLogsOfATestThatDidNotBuildAreOld) {
   tools_.tested = {.exit_code = kRemoteError,
                    .output = absl::StrCat(
@@ -1866,6 +2064,28 @@ TEST_F(FindUnprovenInGuestTest, ItIsComparedWithTheTestsOutside) {
   EXPECT_THAT(Find(), IsOk());
   ASSERT_THAT(tools_.built, Not(IsEmpty()));
   EXPECT_THAT(tools_.built[0], PlantedMost(64));
+}
+
+// The kernel of a guest takes no long line.
+TEST_F(FindUnprovenInGuestTest, FewCasesRunAgainAtOnceAfterACrash) {
+  constexpr int kCases = 30;
+  tools_.ends = [](std::string_view target, int mistake, std::string_view) {
+    if (target != "//a:guest_test") return Cases{{"S.Old", "OK"}};
+    Cases cases = {{"G.New", mistake == 1 ? "CRASH" : "OK"}};
+    for (int i = 0; i < kCases; ++i) cases[absl::StrCat("H.Old", i)] = "OK";
+    return cases;
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  int again = 0;
+  for (std::string_view command : tools_.commands) {
+    constexpr std::string_view kFilter = " --test_filter=";
+    size_t start = command.find(kFilter);
+    if (start == std::string_view::npos) continue;
+    ++again;
+    size_t end = command.find(" -- ", start);
+    EXPECT_LE(end - start - kFilter.size(), 600);
+  }
+  EXPECT_GT(again, 1);
 }
 
 TEST_F(FindUnprovenInGuestTest, WithoutAChangeOfItsCodeTheProgramsInItCount) {
