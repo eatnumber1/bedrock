@@ -3309,6 +3309,9 @@ INSTANTIATE_TEST_SUITE_P(
                     Flag{"AfterMemory", "{ i8, i8 }", "=*m,=r,={@ccz}",
                          "extractvalue { i8, i8 } %a, 1"},
                     Flag{"ARegister", "i8", "={ax},~{cc}", "add i8 %a, 0",
+                         "an assumption"},
+                    // All would hold after a bit that is less than 0.
+                    Flag{"ABit", "i1", "={@cce}", "select i1 %a, i8 2, i8 3",
                          "an assumption"}));
 
 // A predicate at a loop that names a variable as a bool.
