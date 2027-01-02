@@ -103,9 +103,14 @@ each other look as if both could hold until the word list says that one is `not`
 the other. Of the order of acts it reads only that what is done before a thing
 is not done after it, and that a duty before an act is done earlier than the
 act. Duties that set each other off for ever, with `after` or `when`, are no
-finding. It follows a chain of three duties, and no longer one. It misses a
-chain through somebody whom the first rule does not name, such as a gate between
-an author and a reviewer, and one of two duties that each have an `each`. A
+finding. It follows a chain of three duties, and no longer one, but for duties
+that each wait for the next, `before` an act: of a ring of those it follows all.
+It takes it that there is one of everybody and everything that the ring speaks
+of, so it misses a ring that needs two of a kind, such as two agents who wait
+for each other, and one that only a ban or a duty without `before` closes. All
+that a ring has done to, say, an author is done to one author. That makes a
+contradiction up where a duty has an exception in its own file and two duties of
+the ring can be kept only with two authors, one in the exception and one not. A
 contradiction that needs no condition hides others, so correct it and run the
 test again. [rule_logic.h](rule_logic.h) says how a rule is read.
 

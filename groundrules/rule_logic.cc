@@ -27,6 +27,7 @@
 #include "groundrules/rule_kinds.h"
 #include "groundrules/rule_language.h"
 #include "groundrules/rule_parallel.h"
+#include "groundrules/rule_rings.h"
 #include "groundrules/rule_scene.h"
 #include "groundrules/rule_solver.h"
 
@@ -169,6 +170,20 @@ class RuleLogic::SceneBuilder {
     }
   }
 
+  // Has a thing that `noun` names, if none was made for it.
+  void OneOf(const RuleNoun &noun) {
+    for (size_t i = 0; i < roles_.size(); ++i) {
+      if (absl::c_linear_search(roles_[i].terms, noun.term) &&
+          scene_.CanBe(static_cast<int>(i), noun)) {
+        return;
+      }
+    }
+    Say(absl::StrCat("there is ", Named(noun)));
+    int thing = scene_.AddThing();
+    roles_.push_back({.terms = {noun.term}, .object = false});
+    scene_.Know(thing, noun);
+  }
+
   // Has the things of the condition `when`, of which it is not said.
   void ThingsOf(const ClauseForm &when) {
     for (const RuleNoun &noun : when.clause.subjects) Thing(noun, false);
@@ -298,6 +313,8 @@ struct RuleLogic::Query {
   std::vector<Pattern> none{};
   // Only what may not be done is said, no duty.
   bool bans_only = false;
+  // Only the rules of `about` are said (RuleSet::Choice).
+  bool about_only = false;
 };
 
 struct RuleLogic::Job {
@@ -372,7 +389,11 @@ void RuleLogic::Report(Finding::Kind kind, const std::string &scene,
 // far larger, and Z3 may take long.
 Question RuleLogic::Asked(const Query &query, bool &whole) const {
   Scene scene = query.scene;
-  whole = set_.Expand(scene, query.excluded, query.about, query.bans_only,
+  whole = set_.Expand(scene,
+                      {.excluded = query.excluded,
+                       .first = query.about,
+                       .bans_only = query.bans_only,
+                       .first_only = query.about_only},
                       [&query](Scene &expanded) {
                         for (const Pattern &pattern : query.none) {
                           expanded.Fact(NoneFits(expanded, pattern));
@@ -663,6 +684,32 @@ RuleLogic::Job RuleLogic::OfDuties(const RuleForm &duty,
                     .about = {duty.rule, other.rule}}};
 }
 
+void RuleLogic::CheckRings(Jobs &jobs) const {
+  for (std::vector<size_t> &duties : RingsOf(read_.forms, kinds_)) {
+    jobs.emplace_back([this, ring = std::move(duties)] { return OfRing(ring); });
+  }
+}
+
+// The act that the first duty is to be kept before, where there is one of
+// everybody that has a duty of the ring, and of what each is a duty towards.
+RuleLogic::Job RuleLogic::OfRing(absl::Span<const size_t> ring) const {
+  SceneBuilder builder(kinds_);
+  builder.Condition(read_.forms[ring.front()].when);
+  std::vector<size_t> about;
+  for (size_t index : ring) {
+    const RuleForm &duty = read_.forms[index];
+    about.push_back(duty.rule);
+    for (const RuleNoun &subject : duty.subjects) builder.OneOf(subject);
+    for (const RuleNoun &object : Flat(duty.objects)) {
+      if (object.every) builder.OneOf(object);
+    }
+  }
+  return {.query = {.scene = builder.scene(),
+                    .words = builder.words(),
+                    .about = std::move(about),
+                    .about_only = true}};
+}
+
 // An act that the permission allows must be possible.
 void RuleLogic::CheckPermissions(Jobs &jobs) const {
   for (const RuleForm &may : read_.forms) {
@@ -725,6 +772,7 @@ absl::StatusOr<std::vector<Finding>> RuleLogic::Contradictions() {
   CheckDuties(jobs);
   CheckDutiesAgainstBans(jobs);
   CheckDutiesAgainstDuties(jobs);
+  CheckRings(jobs);
   CheckPermissions(jobs);
   Findings findings;
   RETURN_IF_ERROR(AskAll(
