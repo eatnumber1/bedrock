@@ -17,6 +17,7 @@
 #include "absl/base/optimization.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -57,6 +58,8 @@ absl::Status RefuseInBody() {
          << "the body of a Read() or Write() may not read, write, sync or "
             "close a Database: it has a Snapshot or a Transaction for that";
 }
+
+using OnOpen = absl::AnyInvocable<absl::Status(Connection &) const>;
 
 // A connection that reads. In cache lines of its own, so that threads that read
 // write nothing that another reads.
@@ -106,14 +109,18 @@ int64_t Transaction::LastInsertRowId() const {
 
 int64_t Transaction::Changes() const { return connection_.Changes(); }
 
+bool Transaction::IsOpen() const { return connection_.InTransaction(); }
+
 absl::Status Transaction::Nested(absl::FunctionRef<absl::Status()> body) {
   return connection_.Transaction(body);
 }
 
 struct Database::State {
  public:
-  State(ConnectionFactory readers, Connection writes, size_t cpus)
+  State(ConnectionFactory readers, OnOpen on_open, Connection writes,
+        size_t cpus)
       : factory_(std::move(readers)),
+        on_open_(std::move(on_open)),
         writer_(std::move(writes)),
         of_cpu_(cpus) {
     writer_.LeaveLogToDatabase(number_);
@@ -135,6 +142,8 @@ struct Database::State {
                      Durability durability)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(!write_mutex_, !more_mutex_);
   absl::Status MakeDurable() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!write_mutex_);
+  absl::StatusOr<bool> CommittedSinceDurable()
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!write_mutex_);
   absl::Status StorageFailure() const;
   absl::Status Close()
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(!write_mutex_, !more_mutex_);
@@ -153,6 +162,7 @@ struct Database::State {
   // after the body that is in it. Others may have begun since.
   static void EndRead(Reader &reader)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(!reader.mutex);
+  absl::StatusOr<Connection> OpenReader() const;
   // Has the reader, which the caller has taken, in a transaction whose state is
   // the newest.
   absl::Status BeginIfOld(Reader &reader);
@@ -167,7 +177,8 @@ struct Database::State {
   void TellFailure() ABSL_EXCLUSIVE_LOCKS_REQUIRED(write_mutex_);
 
   const ConnectionFactory factory_;  // of a reader
-  bool is_open_ = true;              // changed by Close() alone
+  const OnOpen on_open_;
+  bool is_open_ = true;  // changed by Close() alone
   // Held while a Write() runs.
   absl::Mutex write_mutex_;
   Connection writer_ ABSL_GUARDED_BY(write_mutex_);
@@ -193,10 +204,17 @@ absl::Status Database::State::Read(
   return reader.connection.RunInRead([&] { return body(snapshot); });
 }
 
+absl::StatusOr<Connection> Database::State::OpenReader() const {
+  ASSIGN_OR_RETURN(Connection connection, factory_.Open());
+  InBody in_body;
+  RETURN_IF_ERROR(on_open_(connection));
+  return connection;
+}
+
 absl::Status Database::State::BeginIfOld(Reader &reader) {
   Connection &connection = reader.connection;
   if (connection.Get() == nullptr) {
-    ASSIGN_OR_RETURN(connection, factory_.Open());
+    ASSIGN_OR_RETURN(connection, OpenReader());
   }
   // SQLite ends it by itself after some failures.
   if (ABSL_PREDICT_TRUE(connection.InTransaction() &&
@@ -325,6 +343,11 @@ absl::Status Database::State::MakeDurable() {
   return status;
 }
 
+absl::StatusOr<bool> Database::State::CommittedSinceDurable() {
+  absl::MutexLock lock(write_mutex_);
+  return writer_.CommittedSinceDurable();
+}
+
 void Database::State::TellFailure() {
   if (has_failed_.load(std::memory_order_relaxed)) return;
   failure_ = writer_.StorageFailure();
@@ -357,6 +380,13 @@ absl::StatusOr<Database> Database::Open(ConnectionFactory factory) {
 absl::StatusOr<Database> Database::Open(
     ConnectionFactory factory,
     absl::FunctionRef<absl::Status(Connection &)> prepare) {
+  return Open(std::move(factory), prepare,
+              [](Connection &) { return absl::OkStatus(); });
+}
+
+absl::StatusOr<Database> Database::Open(
+    ConnectionFactory factory,
+    absl::FunctionRef<absl::Status(Connection &)> prepare, OnOpen on_open) {
   if (factory.only_user || factory.only_look || factory.only_reads ||
       factory.only_writer) {
     return InvalidArgumentErrorBuilder()
@@ -389,10 +419,11 @@ absl::StatusOr<Database> Database::Open(
     return FailedPreconditionErrorBuilder()
            << factory.path << ": this program may not write to it";
   }
+  RETURN_IF_ERROR(on_open(writer));
   RETURN_IF_ERROR(prepare(writer));
   RETURN_IF_ERROR(writer.StorageFailure());
   return Database(std::make_unique<State>(
-      std::move(factory), std::move(writer),
+      std::move(factory), std::move(on_open), std::move(writer),
       std::max(std::thread::hardware_concurrency(), 1U)));
 }
 
@@ -427,6 +458,11 @@ absl::Status Database::RunWrite(
 absl::Status Database::MakeDurable() {
   RETURN_IF_ERROR(EnsureMayCall());
   return state_->MakeDurable();
+}
+
+absl::StatusOr<bool> Database::CommittedSinceDurable() const {
+  RETURN_IF_ERROR(EnsureMayCall());
+  return state_->CommittedSinceDurable();
 }
 
 absl::Status Database::StorageFailure() const {
