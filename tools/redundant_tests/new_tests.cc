@@ -63,6 +63,9 @@ constexpr size_t kTriedAtOnce = 24;
 constexpr size_t kTriedAtOnceByProofs = 8;
 // The numbers of all have to fit on the command line of a guest's kernel.
 constexpr size_t kMostNumbers = 200;
+// chosen: of such a command line, which x86 ends after 2048 bytes, what names
+// the cases to run.
+constexpr size_t kMostFilter = 600;
 // chosen: with fewer, a new case may well catch none. No more are planted if a
 // test takes long each time.
 constexpr size_t kFewMistakes = 64;
@@ -359,6 +362,15 @@ struct Runs {
   absl::btree_map<std::string, std::string> crashed;
 };
 
+// What some unit tests did with planted mistakes.
+struct Outcomes {
+  CaseRecords records;
+  // The cases that did not run with a mistake, as their program ended in one
+  // before them, by the case and the number of the mistake, and the tests in
+  // which that was.
+  absl::btree_map<std::pair<std::string, int>, Names> cut_off;
+};
+
 // One command that runs tests.
 struct Batch {
   Names users;
@@ -377,6 +389,14 @@ std::string FilterOf(std::string_view test) {
       "SUITE.CASE:SUITE.CASE/*:*/SUITE.CASE:*/SUITE.CASE/*:SUITE/*.CASE:"
       "*/SUITE/*.CASE",
       {{"SUITE", name.first}, {"CASE", name.second}});
+}
+
+// The same for each of `tests`.
+std::string FilterOfAll(const Names &tests) {
+  return absl::StrJoin(
+      tests, ":", [](std::string *absl_nonnull out, std::string_view test) {
+        absl::StrAppend(out, FilterOf(test));
+      });
 }
 
 // What `bazel test` ends with: all pass, one does not build, one fails, there
@@ -1550,14 +1570,89 @@ class Range {
     RETURN_IF_ERROR(BuildPlanted(part, tests));
     std::vector<int> all;
     for (int number = 1; number <= planted_; ++number) all.push_back(number);
-    ASSIGN_OR_RETURN(CaseRecords own,
-                     RunAll({trial.target}, all, Kind::kTests));
+    ASSIGN_OR_RETURN(Outcomes own, RunAll({trial.target}, all, Kind::kTests));
     say_(absl::StrCat("mistakes planted: ", planted_));
+    RETURN_IF_ERROR(NarrowByOwn(
+        [&](const Pending &each) {
+          return !MayRepeat(own.records, each.found.test).empty();
+        },
+        own, pending));
+    RETURN_IF_ERROR(
+        NarrowBy(trial.others, Kind::kTests, &Pending::others, pending));
+    auto may_repeat_others = [](const Pending &each) {
+      return each.others && !each.others->empty();
+    };
+    if (HasCutOff(may_repeat_others, own, pending)) {
+      RETURN_IF_ERROR(NarrowByOwn(may_repeat_others, own, pending));
+      RETURN_IF_ERROR(
+          NarrowBy(trial.others, Kind::kTests, &Pending::others, pending));
+    }
+    RETURN_IF_ERROR(JudgeByProofs(trial.proofs, own, pending));
+    for (Pending &each : pending) {
+      if (!own.records.contains(each.found.test)) continue;
+      each.found.caught += static_cast<int>(each.caught.size());
+      each.found.planted += planted_;
+    }
+    return absl::OkStatus();
+  }
+
+  // Leaves for each new case the `proofs` that find all that it catches, by
+  // `own`, of its test.
+  absl::Status JudgeByProofs(const Names &proofs, Outcomes &own,
+                             std::vector<Pending> &pending) {
+    bool has_caught = absl::c_any_of(
+        pending, [](const Pending &each) { return !each.caught.empty(); });
+    if (proofs.empty() || !has_caught) return absl::OkStatus();
+    ASSIGN_OR_RETURN(auto mistakes_of, MistakesOfProofs(proofs));
+    RETURN_IF_ERROR(NarrowByProofs(mistakes_of, pending));
+    auto may_repeat_proofs = [](const Pending &each) {
+      return each.proofs && !each.proofs->empty();
+    };
+    if (!HasCutOff(may_repeat_proofs, own, pending)) return absl::OkStatus();
+    RETURN_IF_ERROR(NarrowByOwn(may_repeat_proofs, own, pending));
+    return NarrowByProofs(mistakes_of, pending);
+  }
+
+  using IsOfInterest = absl::FunctionRef<bool(const Pending &)>;
+
+  // Whether a case of `pending` that is `of_interest` did not run with one of
+  // the mistakes, as a case before it ended the program.
+  static bool HasCutOff(IsOfInterest of_interest, const Outcomes &own,
+                        const std::vector<Pending> &pending) {
+    return absl::c_any_of(pending, [&](const Pending &each) {
+      return of_interest(each) &&
+             absl::c_any_of(own.cut_off, [&](const auto &cut) {
+               return cut.first.first == each.found.test;
+             });
+    });
+  }
+
+  // Takes what the cases of `pending` and those beside them did, by `own`, of
+  // their test. Those that are `of_interest` run first with the mistakes that
+  // they did not come to, and then so do the cases that may repeat one.
+  absl::Status NarrowByOwn(IsOfInterest of_interest, Outcomes &own,
+                           std::vector<Pending> &pending) {
+    Names open;
+    for (const Pending &each : pending) {
+      const std::string &test = each.found.test;
+      if (own.records.contains(test) && of_interest(each)) open.insert(test);
+    }
+    RETURN_IF_ERROR(RunCutOff(
+        [&](const std::string &test, int) { return open.contains(test); },
+        own));
+    absl::btree_set<std::pair<std::string, int>> wanted;
+    for (const std::string &test : open) {
+      AddWanted(MayRepeat(own.records, test), own.records[test].caught, wanted);
+    }
+    RETURN_IF_ERROR(
+        RunCutOff([&](const std::string &test,
+                      int mistake) { return wanted.contains({test, mistake}); },
+                  own));
     for (Pending &each : pending) {
       const std::string &test = each.found.test;
-      auto record = own.find(test);
+      auto record = own.records.find(test);
       // With none planted, it fails, is skipped or does not run.
-      if (record == own.end()) {
+      if (record == own.records.end()) {
         each.unseen = true;
         continue;
       }
@@ -1565,19 +1660,83 @@ class Range {
       each.found.caught_own |= absl::c_any_of(
           each.caught, [&](int number) { return counted_.contains(number); });
       each.passed_all &= absl::c_includes(record->second.missed, counted_);
-      each.found.caught += static_cast<int>(each.caught.size());
-      each.found.planted += planted_;
-      std::vector<std::string> same = MayRepeat(own, test);
+      std::vector<std::string> same = MayRepeat(own.records, test);
       Narrow(each.own, Names(same.begin(), same.end()));
     }
-    RETURN_IF_ERROR(
-        NarrowBy(trial.others, Kind::kTests, &Pending::others, pending));
+    return absl::OkStatus();
+  }
 
-    bool has_caught = absl::c_any_of(
-        pending, [](const Pending &each) { return !each.caught.empty(); });
-    if (trial.proofs.empty() || !has_caught) return absl::OkStatus();
-    ASSIGN_OR_RETURN(auto mistakes_of, MistakesOfProofs(trial.proofs));
-    return NarrowByProofs(mistakes_of, pending);
+  // Adds each of `tests` with each of `mistakes` to `wanted`.
+  static void AddWanted(const std::vector<std::string> &tests,
+                        const absl::btree_set<int> &mistakes,
+                        absl::btree_set<std::pair<std::string, int>> &wanted) {
+    for (const std::string &test : tests) {
+      for (int mistake : mistakes) wanted.emplace(test, mistake);
+    }
+  }
+
+  // Runs again what `is_wanted` says yes of among the cases that are cut off in
+  // `outcomes`, each time without those that ended the program before them.
+  absl::Status RunCutOff(
+      absl::FunctionRef<bool(const std::string &test, int mistake)> is_wanted,
+      Outcomes &outcomes) {
+    for (;;) {
+      Names users;
+      Names tests;
+      absl::btree_set<int> mistakes;
+      for (const auto &[what, cut_in] : outcomes.cut_off) {
+        const auto &[test, mistake] = what;
+        if (!is_wanted(test, mistake)) continue;
+        if (mistakes.size() == kMostNumbers && !mistakes.contains(mistake)) {
+          continue;
+        }
+        users.insert(cut_in.begin(), cut_in.end());
+        tests.insert(test);
+        mistakes.insert(mistake);
+      }
+      if (tests.empty()) return absl::OkStatus();
+      tests = FirstThatFit(tests, users);
+      say_(absl::StrCat("run again with ", mistakes.size(),
+                        " of the mistakes, as the program ended before them: ",
+                        absl::StrJoin(tests, ", ")));
+      ASSIGN_OR_RETURN(Outcomes again,
+                       RunAll(users, {mistakes.begin(), mistakes.end()},
+                              Kind::kTests, FilterOfAll(tests)));
+      absl::erase_if(again.cut_off, [&](const auto &cut) {
+        return !outcomes.cut_off.contains(cut.first);
+      });
+      size_t asked = absl::erase_if(outcomes.cut_off, [&](const auto &cut) {
+        return tests.contains(cut.first.first) &&
+               mistakes.contains(cut.first.second);
+      });
+      // Then no run says more, as when the program ends before its cases.
+      if (again.cut_off.size() == asked) again.cut_off.clear();
+      AddOutcomes(std::move(again), outcomes);
+    }
+  }
+
+  // Those of `tests` that one run of `users` can name, at least one.
+  Names FirstThatFit(const Names &tests, const Names &users) const {
+    bool has_guest = absl::c_any_of(
+        users, [&](const std::string &user) { return guests_.contains(user); });
+    if (!has_guest) return tests;
+    Names first;
+    size_t length = 0;
+    for (const std::string &test : tests) {
+      length += FilterOf(test).size() + 1;
+      if (!first.empty() && length > kMostFilter) break;
+      first.insert(test);
+    }
+    return first;
+  }
+
+  static void AddOutcomes(Outcomes more, Outcomes &outcomes) {
+    for (auto &[test, record] : more.records) {
+      CaseRecord &all = outcomes.records[test];
+      all.caught.merge(record.caught);
+      all.missed.merge(record.missed);
+    }
+    outcomes.cut_off.merge(more.cut_off);
   }
 
   // Runs only the proofs that have all the mistakes that a case catches.
@@ -1611,22 +1770,44 @@ class Range {
     if (users.empty()) return absl::OkStatus();
     size_t at_once = kind == Kind::kTests ? kTriedAtOnce : kTriedAtOnceByProofs;
     absl::btree_set<int> tried;
+    Outcomes all;
     for (;;) {
       absl::btree_set<int> next = NextToTry(pending, names, tried, at_once);
-      if (next.empty()) return absl::OkStatus();
-      ASSIGN_OR_RETURN(CaseRecords records,
+      if (next.empty()) break;
+      ASSIGN_OR_RETURN(Outcomes outcomes,
                        RunAll(users, {next.begin(), next.end()}, kind));
       tried.insert(next.begin(), next.end());
-      for (Pending &each : pending) {
-        CaseRecord own;
-        absl::c_set_intersection(each.caught, next,
-                                 std::inserter(own.caught, own.caught.end()));
-        if (own.caught.empty()) continue;
-        records[each.found.test] = std::move(own);
-        std::vector<std::string> same = MayRepeat(records, each.found.test);
-        records.erase(each.found.test);
-        Narrow(each.*names, Names(same.begin(), same.end()));
-      }
+      NarrowByRecords(next, names, outcomes.records, pending);
+      AddOutcomes(std::move(outcomes), all);
+    }
+    absl::btree_set<std::pair<std::string, int>> wanted;
+    for (const Pending &each : pending) {
+      Names left = (each.*names).value_or(Names());
+      AddWanted({left.begin(), left.end()}, each.caught, wanted);
+    }
+    RETURN_IF_ERROR(
+        RunCutOff([&](const std::string &test,
+                      int mistake) { return wanted.contains({test, mistake}); },
+                  all));
+    NarrowByRecords(tried, names, all.records, pending);
+    return absl::OkStatus();
+  }
+
+  // Leaves in `names` the cases of `records`, of runs of `mistakes`, that miss
+  // nothing which the case catches.
+  static void NarrowByRecords(const absl::btree_set<int> &mistakes,
+                              std::optional<Names> Pending::*names,
+                              CaseRecords &records,
+                              std::vector<Pending> &pending) {
+    for (Pending &each : pending) {
+      CaseRecord own;
+      absl::c_set_intersection(each.caught, mistakes,
+                               std::inserter(own.caught, own.caught.end()));
+      if (own.caught.empty()) continue;
+      records[each.found.test] = std::move(own);
+      std::vector<std::string> same = MayRepeat(records, each.found.test);
+      records.erase(each.found.test);
+      Narrow(each.*names, Names(same.begin(), same.end()));
     }
   }
 
@@ -2066,18 +2247,19 @@ class Range {
            << "the run without a mistake left no log of " << user;
   }
 
-  // Runs `users` once for each of `mistakes`, and once without one, which says
-  // which cases fail anyway.
-  absl::StatusOr<CaseRecords> RunAll(const Names &users,
-                                     const std::vector<int> &mistakes,
-                                     Kind kind) {
-    ASSIGN_OR_RETURN(auto said, Run(users, mistakes, kind));
+  // Runs the cases of `users` that `filter` names, or all, once for each of
+  // `mistakes`, and once without one, which says which cases fail anyway.
+  absl::StatusOr<Outcomes> RunAll(const Names &users,
+                                  const std::vector<int> &mistakes, Kind kind,
+                                  const std::string &filter = {}) {
+    ASSIGN_OR_RETURN(auto said, Run(users, mistakes, kind, filter));
     int last = LastRun(mistakes);
     for (const std::string &user : users) {
       RETURN_IF_ERROR(SaysWithoutAMistake(said, user, last, kind));
     }
-    CaseRecords records;
-    const CaseResults &without = said.results[last];
+    Outcomes outcomes;
+    // A copy, as to ask for a run that is lost adds to the results.
+    CaseResults without = said.results[last];
     for (const auto &[test, result] : without) {
       if (result.failed) {
         say_(absl::StrCat("not compared, as it fails without a mistake: ",
@@ -2090,13 +2272,29 @@ class Range {
         auto found = without.find(each.first);
         return found == without.end() || found->second.failed;
       });
-      AddResults(mistakes[at], cases, records);
+      AddResults(mistakes[at], cases, outcomes.records);
     }
     // A case that no mistake let run is still one.
     for (const auto &[test, result] : without) {
-      if (!result.failed) records.try_emplace(test);
+      if (!result.failed) outcomes.records.try_emplace(test);
     }
-    return records;
+    AddCutOff(said, mistakes, outcomes);
+    return outcomes;
+  }
+
+  // Adds to `outcomes` which of their cases did not run in `said`, runs of
+  // `mistakes`, as the program ended before them.
+  static void AddCutOff(Runs &said, const std::vector<int> &mistakes,
+                        Outcomes &outcomes) {
+    for (const auto &[user, run] : said.stopped) {
+      auto at = static_cast<size_t>(run) - 1;
+      if (at >= mistakes.size() || said.hung.contains({user, run})) continue;
+      const CaseResults &ran = said.results[run];
+      for (const std::string &test : said.cases_of[user]) {
+        if (ran.contains(test) || !outcomes.records.contains(test)) continue;
+        outcomes.cut_off[{test, mistakes[at]}].insert(user);
+      }
+    }
   }
 
   // Bazel gives a test that it runs once no number.
@@ -2248,7 +2446,9 @@ class Range {
     }
     for (auto &[user, left] : alone) {
       if (!all.lost.contains({user, last})) {
-        open.push_back({.users = {user}, .mistakes = std::move(left)});
+        open.push_back({.users = {user},
+                        .mistakes = std::move(left),
+                        .filter = batch.filter});
       }
     }
     if (!batch.users.empty()) open.push_back(std::move(batch));
@@ -2582,6 +2782,49 @@ class Range {
     return Run(users, {}, Kind::kTests, filter);
   }
 
+  // Runs the case of `pending`, unless that `hangs`, and those that may repeat
+  // it again, where `runs` did not come to them as a case before them ended the
+  // program. Adds what they do to `cases`, and what hangs to `runs`.
+  absl::Status RunCutOffWithNamed(const Pending &pending, bool hangs,
+                                  Runs &runs, CaseResults &cases) {
+    Names left;
+    for (const auto &names : {pending.own, pending.others}) {
+      if (names) left.insert(names->begin(), names->end());
+    }
+    if (!hangs) left.insert(pending.found.test);
+    Names users;
+    for (const auto &stopped : runs.stopped) {
+      if (!runs.hung.contains(stopped)) users.insert(stopped.first);
+    }
+    while (!users.empty()) {
+      absl::erase_if(
+          left, [&](const std::string &test) { return cases.contains(test); });
+      if (left.empty()) break;
+      RETURN_IF_ERROR(RunSomeWithNamed(users, left, runs, cases));
+    }
+    return absl::OkStatus();
+  }
+
+  // Runs the first of `left` in `users` with the mistake that is planted now.
+  // Takes them out of `left` if none of them has a result.
+  absl::Status RunSomeWithNamed(const Names &users, Names &left, Runs &runs,
+                                CaseResults &cases) {
+    Names tests = FirstThatFit(left, users);
+    say_(absl::StrCat(
+        "run again with ", named_now_,
+        ", as the program ended before them: ", absl::StrJoin(tests, ", ")));
+    ASSIGN_OR_RETURN(Runs again,
+                     Run(users, {}, Kind::kTests, FilterOfAll(tests)));
+    size_t ran = cases.size();
+    cases.merge(again.results[1]);
+    cases.merge(again.results[2]);
+    runs.hung.merge(again.hung);
+    if (cases.size() == ran) {
+      for (const std::string &test : tests) left.erase(test);
+    }
+    return absl::OkStatus();
+  }
+
   // Whether the case of `mistake`, which is planted now, hangs in the test of
   // `trial` or in one of `holders`, and says so.
   absl::StatusOr<bool> IsCaughtByAHang(const Trial &trial,
@@ -2693,6 +2936,7 @@ class Range {
              << "the mistake that the Catches line of " << test
              << " names left no log of " << trial.target;
     }
+    RETURN_IF_ERROR(RunCutOffWithNamed(pending, mistake.hangs, runs, cases));
     ASSIGN_OR_RETURN(bool is_shown,
                      IsShown(trial, mistake, runs, cases, pending));
     if (!is_shown) return absl::OkStatus();

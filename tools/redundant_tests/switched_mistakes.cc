@@ -49,6 +49,7 @@ class Finder {
     FindChoices();
     FindLoops();
     FindReturns();
+    FindAssigned();
     FindStatements();
     FindNumbers();
     FindLiterals();
@@ -250,6 +251,46 @@ class Finder {
       Add(MistakeKind::kNegated, ExtentOf(returned));
       FindOperands(ExtentOf(returned));
     }
+  }
+
+  // The operands of what a variable gets: `a = b && c;`.
+  void FindAssigned() {
+    static const absl::NoDestructor<RE2> kAssigns(R"(\s[-+|&]?=(\s))");
+    std::string_view rest = code_;
+    std::string_view space;
+    while (RE2::FindAndConsume(&rest, *kAssigns, &space)) {
+      size_t start = ExtentOf(space).end;
+      std::optional<Extent> value = ValueFrom(start);
+      if (!value || InConstant(start)) continue;
+      std::optional<Chain> split = Split(*value);
+      // `using A = B &&;` has nothing behind the sign.
+      if (!split || split->joined_by.empty() ||
+          absl::StripAsciiWhitespace(TextOf(split->operands.back())).empty()) {
+        continue;
+      }
+      FindOperands(*value);
+    }
+  }
+
+  // What is from `start` to the end of the value: a `;`, a `,` or the bracket
+  // around it. None if it is a choice.
+  std::optional<Extent> ValueFrom(size_t start) const {
+    // `F<A, B>`.
+    static const absl::NoDestructor<RE2> kInTemplate(R"(\w<[^<>]*$)");
+    int depth = 0;
+    for (size_t at = start; at < code_.size(); ++at) {
+      char sign = code_[at];
+      if (absl::StrContains("([{", sign)) ++depth;
+      if (absl::StrContains(")]}", sign)) --depth;
+      if (depth == 0 && sign == '?') break;
+      Extent value = {.start = start, .end = at};
+      bool ends = depth < 0 || (depth == 0 && absl::StrContains(";,", sign));
+      if (ends &&
+          (sign != ',' || !RE2::PartialMatch(TextOf(value), *kInTemplate))) {
+        return value;
+      }
+    }
+    return std::nullopt;
   }
 
   // Calls, assignments and steps that are a statement of their own.
