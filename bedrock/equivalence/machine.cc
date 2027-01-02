@@ -763,9 +763,11 @@ bool Runner::IsClosed(TermRef term) const {
   while (!open.empty()) {
     TermRef at = open.back();
     open.pop_back();
+    // A memory may be named after the variable that it is the contents of.
+    bool is_address = at->op == Op::kSymbol &&
+                      (at->name.starts_with('&') || at->name.starts_with('@'));
     if (!seen.insert(at).second || IsConstant(at) || at->op == Op::kTable ||
-        at->name.starts_with('&') || at->name.starts_with('@') ||
-        terms_.IsGiven(at)) {
+        is_address || terms_.IsGiven(at)) {
       continue;
     }
     // A volatile load is a kApply, and another number each time. Of what was
