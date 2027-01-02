@@ -540,6 +540,37 @@ entry:
         Program{.body = "  %p = call ptr @signal(ptr null)",
                 .targets = "f: a by signature outside",
                 .more = "declare ptr @signal(ptr)"},
+        // From a table of no known length that someone outside has, but not
+        // from one of small numbers.
+        Program{.body = R"(  %at = getelementptr ptr, ptr @table, i64 %n
+  %p = load ptr, ptr %at)",
+                .targets = "f: a by signature outside",
+                .more = "@table = external constant [0 x ptr]"},
+        Program{.body = R"(  %at = getelementptr ptr, ptr @table, i64 %n
+  %p = load ptr, ptr %at)",
+                .targets = "f: a by signature",
+                .more = "@table = external constant [5 x i32]"},
+        // By a number that is not known, from a table that only a library has.
+        Program{.body = R"(  %table = load ptr, ptr %o, !tbaa !2
+  %at = getelementptr ptr, ptr %table, i64 %n
+  %next = getelementptr ptr, ptr %at, i64 1
+  %p = load ptr, ptr %next)",
+                .targets = "f: a by signature outside",
+                .more = R"(!1 = !{!"vtable pointer", !1, i64 0}
+!2 = !{!1, !1, i64 0})"},
+        // What someone outside gives a function that takes any number of
+        // arguments.
+        Program{.body = "",
+                .targets = "g: a g by signature outside",
+                .more = R"(@v = global ptr @g
+define void @g(ptr %list, ...) {
+entry:
+  %at = load ptr, ptr %list
+  %p = load ptr, ptr %at
+  call void %p(ptr null)
+  ret void
+})",
+                .call = ""},
         // The number beside it is from no place of an address.
         Program{.body = R"(  %pair = alloca { ptr, i32 }
   store ptr @b, ptr %pair
@@ -608,11 +639,18 @@ INSTANTIATE_TEST_SUITE_P(
         // An object has a table as the program has it.
         Granted{.body = R"(  %table = load ptr, ptr %o, !tbaa !2
   %p = load ptr, ptr %table)",
-                .assumed = "tables",
+                .assumed = "library objects, tables",
                 .more = kTables},
         Granted{.body = "  %table = load ptr, ptr %o, !tbaa !2",
-                .assumed = "",
-                .more = kTables}));
+                .assumed = "library objects",
+                .more = kTables},
+        // Also if the program names none, and it is not known which number.
+        Granted{.body = R"(  %table = load ptr, ptr %o, !tbaa !2
+  %at = getelementptr ptr, ptr %table, i64 %n
+  %p = load ptr, ptr %at)",
+                .assumed = "library objects, tables",
+                .more = R"(!1 = !{!"vtable pointer", !1, i64 0}
+!2 = !{!1, !1, i64 0})"}));
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
@@ -771,6 +809,41 @@ entry:
                 .more = R"(@v = internal global ptr @b
 @other = alias ptr, ptr @v)",
                 .call = "call void %p(ptr null, i32 0)"},
+        // So it is if nothing in it has a name.
+        Granted{.body = R"(  %at = getelementptr ptr, ptr @v, i64 %n
+  %p = load ptr, ptr %at)",
+                .assumed = "library objects, variable v",
+                .more = "@v = global { ptr, i64 } { ptr @b, i64 0 }",
+                .call = "call void %p(ptr null, i32 0)"},
+        // A library may give the address of an object that it made, with one of
+        // its own functions.
+        Granted{.body = R"(  %ops = call ptr @library_ops()
+  %at = getelementptr %struct.ops, ptr %ops, i32 0, i32 1
+  %p = load ptr, ptr %at)",
+                .assumed = "library objects",
+                .more = "declare ptr @library_ops()",
+                .call = "call void %p(ptr null)"},
+        // Or have it in a variable of bytes, or in code.
+        Granted{.body = "  %p = load ptr, ptr @bytes",
+                .assumed = "library objects",
+                .more = "@bytes = external global [64 x i8]"},
+        Granted{.body = "  %p = load ptr, ptr @b",
+                .assumed = "library objects"},
+        // Or keep that of an object of the program, and store it later.
+        Granted{.body = R"(  store ptr @object, ptr @slot
+  call void @library_tick()
+  %p = load ptr, ptr getelementptr (i8, ptr @object, i64 8))",
+                .assumed = "library objects",
+                .more = R"(@slot = external global ptr
+@object = internal global %struct.ops zeroinitializer
+declare void @library_tick())",
+                .call = "call void %p(ptr null)"},
+        Granted{.body = R"(  store ptr %variable, ptr @slot
+  call void @library_tick()
+  %p = load ptr, ptr %variable)",
+                .assumed = "library objects",
+                .more = R"(@slot = external global ptr
+declare void @library_tick())"},
         // The number beside an address is no cell, and has none.
         Granted{.body = R"(  %pair = alloca { ptr, i32 }
   %both = call { ptr, i32 } @signal()
@@ -816,7 +889,7 @@ declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1))"},
         // A register may have the name of a constant.
         Granted{.body = R"(  %text = load ptr, ptr %o
   call void @llvm.memcpy.p0.p0.i64(ptr %o, ptr %text, i64 8, i1 false))",
-                .assumed = "copy f",
+                .assumed = "copy f, library objects",
                 .more = R"(@text = constant [8 x i8] zeroinitializer
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1))"},
         // From the code of a function.
@@ -835,7 +908,7 @@ declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1))"},
         Granted{.body = R"(  call void asm "", "r"(ptr %variable))",
                 .assumed = "assembly f"},
         Granted{.body = "  %p = load ptr, ptr %o",
-                .assumed = "arguments f, pointer f",
+                .assumed = "arguments f, library objects, pointer f",
                 .call = "call void %p(ptr %variable)"},
         // No memory, or none that can change.
         Granted{.body = R"(  call void @outside(ptr null)
