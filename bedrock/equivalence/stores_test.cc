@@ -663,6 +663,83 @@ TEST(StoresTest, SaysWhichBitsAreStored) {
             "f f: store at 8 ones 5 zeros fffffffffffffffa");
 }
 
+// What was loaded is old if something may have changed the member since.
+TEST(StoresTest, KeepsABitOnlyIfNothingComesBetween) {
+  constexpr std::string_view kKept =
+      "f f: store at 0 ones 4 kept fffffffffffffffb";
+  constexpr std::string_view kLost =
+      "f f: store at 0 ones 4 others fffffffffffffffb";
+  auto with = [](std::string_view between) {
+    return Changes(absl::StrCat(R"(
+      %own = alloca i64
+      %r1 = load i64, ptr %m
+      %r2 = or i64 %r1, 4
+      )",
+                                between, "\n store i64 %r2, ptr %m"));
+  };
+  // Nothing of these changes it: a variable, another place, a question.
+  EXPECT_EQ(with(R"(
+      store i64 %r2, ptr %own
+      %r3 = getelementptr %struct.s, ptr %p, i32 0, i32 0
+      store ptr %q, ptr %r3
+      %r4 = getelementptr %struct.s, ptr %p, i32 0, i32 2
+      store i64 1, ptr %r4
+      %r5 = call i64 @llvm.expect.i64(i64 %r2, i64 0)
+      %r6 = load i64, ptr %m)"),
+            kKept);
+  EXPECT_EQ(with("call void @outside(ptr %q)"), kLost);
+  EXPECT_EQ(with("call void @llvm.memset.p0.i64(ptr %q, i8 0, i64 8, i1 "
+                 "false)"),
+            kLost);
+  EXPECT_EQ(with("call void @llvm.memcpy.p0.p0.i64(ptr %q, ptr %s, i64 8, i1 "
+                 "false)"),
+            kLost);
+  EXPECT_EQ(with("%r3 = cmpxchg ptr %q, i64 1, i64 2 seq_cst seq_cst"), kLost);
+  EXPECT_EQ(with("store i64 1, ptr @number"), kLost);
+  EXPECT_EQ(with("%r3 = atomicrmw or ptr %q, i64 1 seq_cst"), kLost);
+  EXPECT_EQ(with("store i64 1, ptr %q"), kLost);
+  // A part of it, from behind or from before.
+  for (std::string_view part : {"i64 7\n store i16", "i64 -4\n store i64"}) {
+    EXPECT_EQ(with(absl::StrCat("%r3 = getelementptr i8, ptr %m, ", part,
+                                " 1, ptr %r3")),
+              absl::StrCat("f f: store others ffffffffffffffff; ", kLost));
+  }
+  // On one of two ways, and the second time that a loop stores.
+  EXPECT_EQ(with(R"(
+      br i1 %c, label %changes, label %stores
+    changes:
+      store i64 1, ptr %q
+      br label %stores
+    stores:)"),
+            kLost);
+  EXPECT_EQ(with(R"(
+      br label %again
+    again:
+      br i1 %c, label %changes, label %stores
+    changes:
+      store i64 1, ptr %q
+      br label %again
+    stores:)"),
+            kLost);
+  EXPECT_EQ(with(R"(
+      br label %again
+    again:
+      br i1 %c, label %again, label %stores
+    stores:)"),
+            kKept);
+  // It is loaded again each time.
+  EXPECT_EQ(Changes(R"(
+      br label %again
+    again:
+      %r1 = load i64, ptr %m
+      %r2 = or i64 %r1, 4
+      store i64 %r2, ptr %m
+      store i64 1, ptr %q
+      br i1 %c, label %again, label %last
+    last:)"),
+            kKept);
+}
+
 TEST(StoresTest, SaysWhatBytesAreFilledWith) {
   EXPECT_EQ(Changes("%r = call ptr @memset(ptr %m, i32 0, i64 8)"),
             "f f: clear zeros ffffffffffffffff");
