@@ -45,6 +45,7 @@
 #include <sys/xattr.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cerrno>
@@ -1596,6 +1597,12 @@ absl::StatusOr<size_t> preadv2(const FileDescriptor &fd,
   ssize_t nbytes = ::preadv2(FdAccess::Get(fd), iov.data(),
                              static_cast<int>(iov.size()), offset, flags);
   if (nbytes == -1) return ErrnoToStatus(errno, "preadv2");
+  size_t left = static_cast<size_t>(nbytes);
+  for (const struct iovec &part : iov) {
+    size_t written = std::min(left, part.iov_len);
+    KernelWrote(part.iov_base, written);
+    left -= written;
+  }
   return static_cast<size_t>(nbytes);
 }
 
