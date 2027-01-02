@@ -649,6 +649,27 @@ TEST(PropertyTest, OnlyAWeakGlobalMayBeNull) {
   EXPECT_THAT(FailuresOf(report), HasSubstr("something nonnull"));
 }
 
+TEST(PropertyTest, AWeakGlobalIsThereWhereItIsNotNull) {
+  auto stores = [](std::string_view place) {
+    return ProveText(
+        absl::StrCat(
+            "@weak = extern_weak global i32\n"
+            "define i1 @f() {\nentry:\n"
+            "  %is = icmp ne ptr @weak, null\n"
+            "  br i1 %is, label %some, label %none\nsome:\n",
+            place == "some" ? "  store i32 1, ptr @weak, align 1\n" : "",
+            "  ret i1 true\nnone:\n",
+            place == "none" ? "  store i32 1, ptr @weak, align 1\n" : "",
+            "  ret i1 true\n}\n"),
+        "true f");
+  };
+  ASSERT_OK_AND_ASSIGN(Report report, stores("some"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  EXPECT_THAT(report.assumptions, testing::IsEmpty());
+  ASSERT_OK_AND_ASSIGN(report, stores("none"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("a write of 4 bytes"));
+}
+
 // Nor may what is behind its last byte, but nothing further is known.
 TEST(PropertyTest, NoByteOfAGlobalIsAtNull) {
   auto gives = [](std::string_view place) {

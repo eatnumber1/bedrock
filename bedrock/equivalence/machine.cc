@@ -876,9 +876,11 @@ const Term *absl_nullable Runner::IsInGlobal(TermRef address, TermRef size) {
   const Term *global = terms_.GlobalOf(address);
   if (global == nullptr) return nullptr;
   const GlobalPlace *place = program_.FindAddress(kBefore, global->name);
-  return IsInside(
+  TermRef is_inside = IsInside(
       terms_.Subtract(address, global), size,
       terms_.Constant(kAddress, SizeOf(Known(Known(place)->global->type))));
+  if (!program_.MayBeNull(global->name)) return is_inside;
+  return terms_.Both(is_inside, IsNotNull(Known(global)));
 }
 
 absl::StatusOr<bool> Runner::StaysInObject(const Machine &machine,
@@ -995,6 +997,10 @@ absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
       if (global.has_value()) AddPairs(path, *global);
     }
     if (!IsProved(machine)) return absl::OkStatus();
+    if (in_global != nullptr && program_.MayBeNull(in_global->name)) {
+      // The program itself can ask whether it is there.
+      RETURN_IF_ERROR(MustBe(machine, path, what, IsNotNull(Known(in_global))));
+    }
     ASSIGN_OR_RETURN(bool is_inside,
                      StaysInObject(machine, path, address, size));
     if (is_inside) return absl::OkStatus();
