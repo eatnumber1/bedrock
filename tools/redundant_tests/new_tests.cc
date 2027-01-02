@@ -553,11 +553,16 @@ class Range {
     ASSIGN_OR_RETURN(std::vector<NewCase> cases, NewCases());
     RETURN_IF_ERROR(DropMoved(cases));
     absl::btree_map<std::string, std::vector<std::string>> by_file;
+    Names added;
     for (NewCase &each : cases) {
+      added.insert(each.test);
       by_file[each.file].push_back(std::move(each.test));
     }
     std::vector<Unproven> unproven;
-    if (by_file.empty()) return WithKernelFacts(facts, std::move(unproven));
+    if (by_file.empty()) {
+      AddUntried(added, unproven);
+      return WithKernelFacts(facts, std::move(unproven));
+    }
     ASSIGN_OR_RETURN(std::string diff, Ask({"git", "diff", "--unified=0",
                                             "--no-renames", base_, "HEAD"}));
     ASSIGN_OR_RETURN(added_, ParseChangedLines(diff));
@@ -571,6 +576,7 @@ class Range {
     for (const auto &[file, tests] : by_file) {
       RETURN_IF_ERROR(JudgeFile(file, tests, unproven));
     }
+    AddUntried(added, unproven);
     return WithKernelFacts(facts, std::move(unproven));
   }
 
@@ -585,7 +591,7 @@ class Range {
       // One that fails as it is has caught none either, and does not pass.
       std::erase_if(unproven, [&](const Unproven &each) {
         return each.test == fact.test && !each.unseen && each.caught == 0 &&
-               each.untrue.empty();
+               each.untrue.empty() && each.untried.empty();
       });
     }
     return unproven;
@@ -745,7 +751,13 @@ class Range {
       if (file.old.size() >= file.now.size()) {
         NotJudged(absl::StrCat("not judged, as ", file.old.size(),
                                " other cases are gone: ", path));
-        continue;
+        // What a line says of one of them does not hang on what is gone.
+        absl::erase_if(file.now, [&](const std::string &test) {
+          return absl::c_none_of(named_, [&](const NamedMistake &each) {
+            return each.test == test;
+          });
+        });
+        only_tried_[path] = file.now;
       }
       for (const std::string &test : file.now) {
         cases.push_back(
@@ -1199,13 +1211,15 @@ class Range {
   absl::StatusOr<std::optional<Trial>> TrialOf(const std::string &holder,
                                                const std::string &program,
                                                size_t cases,
-                                               std::string &why) {
+                                               std::string &why,
+                                               bool &uses_code) {
     std::string target = TestOf(program);
     ASSIGN_OR_RETURN(Names files, ProductFiles(holder, program, target));
     if (files.empty()) {
       why = absl::StrCat("not judged, as it uses no code directly: ", target);
       return std::nullopt;
     }
+    uses_code = true;
     guests_.clear();
     if (RunsInAGuest(program)) guests_.insert(target);
     ASSIGN_OR_RETURN(Names users, TestsOf(files, target));
@@ -1351,6 +1365,7 @@ class Range {
     std::vector<Pending> unseen;
     size_t judged_by = 0;
     size_t needed = 0;
+    bool uses_code = false;
     ASSIGN_OR_RETURN(std::vector<std::string> ordered,
                      ByWhatTheyRun(programs, tests, needed));
     for (size_t at = 0; at < ordered.size(); ++at) {
@@ -1359,10 +1374,11 @@ class Range {
       ASSIGN_OR_RETURN(
           std::optional<Trial> trial,
           TrialOf(libraries.empty() ? program : libraries, program,
-                  tests.size(), why));
+                  tests.size(), why, uses_code));
       if (!trial) continue;
       ++judged_by;
-      ASSIGN_OR_RETURN(std::vector<Pending> pending, JudgeBy(*trial, tests));
+      ASSIGN_OR_RETURN(std::vector<Pending> pending,
+                       JudgeBy(*trial, only_tried_[file], tests));
       tests.clear();
       unseen.clear();
       for (Pending &each : pending) {
@@ -1374,16 +1390,31 @@ class Range {
         }
       }
     }
-    if (judged_by == 0) NotJudged(std::move(why));
+    if (judged_by == 0) {
+      LeaveUnjudged(std::move(why), ordered, uses_code, tests);
+    }
     for (Pending &each : unseen) {
       unproven.push_back(VerdictOf(std::move(each)));
     }
     return absl::OkStatus();
   }
 
-  // Those of `tests` that may repeat another check, by `trial`.
+  // Says `why` no test of `programs` judges `tests`, and keeps of which of
+  // them no line can be tried, on any machine, as their test uses no code.
+  void LeaveUnjudged(std::string why, const std::vector<std::string> &programs,
+                     bool uses_code, const std::vector<std::string> &tests) {
+    NotJudged(std::move(why));
+    if (programs.empty() || uses_code) return;
+    for (const std::string &test : tests) {
+      without_code_[test] = TestOf(programs.back());
+    }
+  }
+
+  // Those of `tests` that may repeat another check, by `trial`, and those
+  // whose line is untrue. Of one in `only_tried` nothing but the line counts.
   absl::StatusOr<std::vector<Pending>> JudgeBy(
-      Trial &trial, const std::vector<std::string> &tests) {
+      Trial &trial, const Names &only_tried,
+      const std::vector<std::string> &tests) {
     std::vector<Pending> pending;
     pending.reserve(tests.size());
     for (const std::string &test : tests) {
@@ -1391,7 +1422,9 @@ class Range {
       pending.back().found.test = test;
       pending.back().found.target = trial.target;
     }
-    auto is_alone = [has_others = !trial.others.empty()](const Pending &each) {
+    auto is_done = [&, has_others = !trial.others.empty()](
+                       const Pending &each) {
+      if (only_tried.contains(each.found.test)) return IsOpen(each);
       return IsAlone(each, has_others);
     };
     bool is_first = true;
@@ -1404,8 +1437,8 @@ class Range {
       }
       RETURN_IF_ERROR(judged);
       // Before any is left out: a line is tried also of one that is alone.
-      if (is_first) RETURN_IF_ERROR(TryNamed(trial, pending));
-      std::erase_if(pending, is_alone);
+      if (is_first) RETURN_IF_ERROR(TryNamed(trial, only_tried, pending));
+      std::erase_if(pending, is_done);
       is_first = false;
       // More mistakes say nothing of one that no mistake is seen by.
       if (absl::c_all_of(pending,
@@ -2081,15 +2114,44 @@ class Range {
     }
   }
 
+  // A line that no run tried claims what nothing checks. It is refused if no
+  // run could have tried it: its case is not among the `added` ones, or its
+  // test uses no code. Else it is said, as another tree or machine may try it.
+  void AddUntried(const Names &added, std::vector<Unproven> &unproven) {
+    for (const NamedMistake &mistake : named_) {
+      if (!tried_.insert(mistake.test).second) continue;
+      std::string why;
+      if (!added.contains(mistake.test)) {
+        why =
+            "no case of that name is new; fix: name a new case in the line, or "
+            "leave the line out";
+      } else if (auto at = without_code_.find(mistake.test);
+                 at != without_code_.end()) {
+        why = absl::StrCat(at->second,
+                           " uses no code directly; fix: have the test use the "
+                           "code of the line directly, or leave the line out");
+      } else {
+        say_(absl::StrCat(
+            "not tried, as its case is not judged: the Catches line of ",
+            mistake.test, " in ", mistake.file));
+        continue;
+      }
+      unproven.push_back({.test = mistake.test, .untried = std::move(why)});
+    }
+  }
+
   // Takes out of what each case may repeat the checks that miss a mistake which
   // a commit names for it, if it catches that.
-  absl::Status TryNamed(const Trial &trial, std::vector<Pending> &pending) {
+  absl::Status TryNamed(const Trial &trial, const Names &only_tried,
+                        std::vector<Pending> &pending) {
     for (const NamedMistake &mistake : named_) {
       auto each = absl::c_find_if(pending, [&](const Pending &one) {
         return one.found.test == mistake.test;
       });
       if (each == pending.end()) continue;
-      RETURN_IF_ERROR(TryOne(trial, mistake, *each));
+      tried_.insert(mistake.test);
+      RETURN_IF_ERROR(TryOne(trial, mistake,
+                             only_tried.contains(mistake.test), *each));
     }
     return absl::OkStatus();
   }
@@ -2139,11 +2201,12 @@ class Range {
 
   // Whether the line of `mistake` is true of the case of `pending`.
   absl::Status TryOne(const Trial &trial, const NamedMistake &mistake,
-                      Pending &pending) {
-    // Of one that is alone already, only whether the line is true counts:
+                      bool only_tried, Pending &pending) {
+    // Of one that is alone already, or whose line alone is tried, only whether
+    // the line is true counts:
     // what else fails with its mistake is nothing that it may repeat, and a
     // guard that stops a run of it hides nothing.
-    bool was_alone = IsAlone(pending, !trial.others.empty());
+    bool was_alone = only_tried || IsAlone(pending, !trial.others.empty());
     if (was_alone && !pending.others) pending.others.emplace();
     RETURN_IF_ERROR(ExpectTested(trial, mistake));
     Holders holders;
@@ -2417,6 +2480,12 @@ class Range {
   absl::btree_map<std::string, std::string> statuses_;
   bool is_part_said_ = false;
   std::vector<NamedMistake> named_;
+  // The cases whose line was tried.
+  Names tried_;
+  // By file, the cases not judged for repeats, whose line is tried.
+  absl::btree_map<std::string, Names> only_tried_;
+  // By case that is not judged, its test that uses no code directly.
+  absl::btree_map<std::string, std::string> without_code_;
   // The cases that a line of a commit pins to a function of the kernel.
   Names pinned_;
   int cpu_seconds_ = 0;  // that a program may work for
