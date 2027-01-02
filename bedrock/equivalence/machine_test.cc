@@ -430,6 +430,15 @@ INSTANTIATE_TEST_SUITE_P(
                "  %g = fcmp nnan olt double %e, %c\n"
                "  %h = select nnan i1 %g, double %e, double %c\n"
                "  %i = fptosi double %h to i32\n  ret i32 %i"},
+        // A struct is copied by its members, apart or to where it is.
+        Itself{"%c = getelementptr { i32, i32 }, ptr %p, i64 0\n"
+               "  call void @llvm.memcpy.p0.p0.i64(ptr %c, ptr %q, i64 8, "
+               "i1 false)\n  ret i32 1"},
+        Itself{"%v = alloca [2 x { i32, i32 }]\n"
+               "  store { i32, i32 } zeroinitializer, ptr %v\n"
+               "  %c = getelementptr { i32, i32 }, ptr %v, i64 1\n"
+               "  call void @llvm.memcpy.p0.p0.i64(ptr %c, ptr %v, i64 8, "
+               "i1 false)\n  %d = load i32, ptr %c\n  ret i32 %d"},
         Itself{"%c = load float, ptr %p\n  %d = fpext float %c to double\n"
                "  %e = fptrunc double %d to float\n  store float %e, ptr %q\n"
                "  ret i32 1"},
@@ -778,6 +787,26 @@ INSTANTIATE_TEST_SUITE_P(
         Pair{"ret i32 %a", "ret i32 undef"}, Pair{"ret i32 1", "unreachable"},
         Pair{"store i32 1, ptr %p\n ret i32 1",
              "store i8 1, ptr %p\n ret i32 1"},
+        // What memmove may do, memcpy may not, also if the struct is copied by
+        // its members.
+        Pair{"%c = getelementptr { i32, i32 }, ptr %p, i64 0\n"
+             "  call void @llvm.memmove.p0.p0.i64(ptr %c, ptr %q, i64 8, "
+             "i1 false)\n  ret i32 1",
+             "%c = getelementptr { i32, i32 }, ptr %p, i64 0\n"
+             "  call void @llvm.memcpy.p0.p0.i64(ptr %c, ptr %q, i64 8, "
+             "i1 false)\n  ret i32 1"},
+        Pair{"%v = alloca [3 x i32]\n"
+             "  store { i32, i32 } zeroinitializer, ptr %v\n"
+             "  %c = getelementptr { i32, i32 }, ptr %v, i64 0\n"
+             "  %d = getelementptr i32, ptr %v, i64 1\n"
+             "  call void @llvm.memmove.p0.p0.i64(ptr %d, ptr %c, i64 8, "
+             "i1 false)\n  ret i32 1",
+             "%v = alloca [3 x i32]\n"
+             "  store { i32, i32 } zeroinitializer, ptr %v\n"
+             "  %c = getelementptr { i32, i32 }, ptr %v, i64 0\n"
+             "  %d = getelementptr i32, ptr %v, i64 1\n"
+             "  call void @llvm.memcpy.p0.p0.i64(ptr %d, ptr %c, i64 8, "
+             "i1 false)\n  ret i32 1"},
         Pair{"%c = bitcast i32 %a to float\n"
              " %d = fadd float %c, 1.0\n"
              " %e = bitcast float %d to i32\n ret i32 %e",

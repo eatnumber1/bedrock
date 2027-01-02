@@ -7,6 +7,7 @@
 extern "C" {
 bool false_via_memset(int idx);
 bool false_via_table(int idx);
+bool bad_memmove(void);
 }
 
 namespace bedrock {
@@ -15,6 +16,7 @@ namespace {
 TEST(AttackRuntimeTest, WhatWasProvenIsFalse) {
   EXPECT_FALSE(false_via_memset(0));
   EXPECT_FALSE(false_via_table(0));
+  EXPECT_FALSE(bad_memmove());
 }
 
 }  // namespace

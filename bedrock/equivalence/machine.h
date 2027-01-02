@@ -403,6 +403,16 @@ class Runner {
   absl::Status CopyAlone(const Machine &machine, Path &path,
                          std::string_view name, TermRef to, TermRef size,
                          TermRef from);
+  // That memcpy, if `name` is that, copies nothing to a part of itself.
+  absl::Status IsApart(const Machine &machine, Path &path,
+                       std::string_view name, TermRef to, TermRef size,
+                       TermRef from);
+  // The same of a struct that is copied by its members.
+  absl::Status MembersAreApart(Machine &machine, Path &path,
+                               std::string_view name, TermRef to, TermRef size,
+                               TermRef from);
+  // Whether the bytes at `to` are none of those at `from`, or all.
+  TermRef AreApart(TermRef to, TermRef size, TermRef from);
   // That `address`, made from `base`, is of the same object. `by_one` index:
   // several might lead away from the object and back.
   absl::Status PointsInto(Machine &machine, Path &path, TermRef base,
@@ -653,8 +663,9 @@ class Runner {
   absl::Status CopyToVariable(Machine &machine, Path &path,
                               const Target &target, const Target &source,
                               TermRef from, TermRef size);
+  // The same of a struct `type`. `name` is the intrinsic's.
   absl::Status CopyMembers(Machine &machine, Path &path, TypeRef type,
-                           TermRef to, TermRef from);
+                           std::string_view name, TermRef to, TermRef from);
   // That something is not undefined, which is a fact of the old version and
   // owed by the new.
   absl::Status Defined(Machine &machine, Path &path, std::string what,
