@@ -3210,6 +3210,62 @@ INSTANTIATE_TEST_SUITE_P(
                          "a way that is said to be none",
                          "%b = add i64 %a, 1"}));
 
+// `g`, and a call of it by address.
+struct Passing {
+  std::string_view name;
+  std::string_view function;
+  std::string_view call;
+  bool is_alike = false;
+};
+
+class PassingTest : public testing::TestWithParam<Passing> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PassingTest, IsFollowedIfItGivesWhatTheFunctionTakes) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("%struct.s = type { i64 }\n"
+                             "%struct.t = type { i64 }\n"
+                             "define ",
+                             GetParam().function,
+                             " {\nentry:\n  ret i8 1\n}\n"
+                             "define i1 @f() {\nentry:\n"
+                             "  %v = alloca %struct.s, align 16\n"
+                             "  store i64 0, ptr %v\n"
+                             "  %p = select i1 true, ptr @g, ptr @g\n"
+                             "  %r = call ",
+                             GetParam().call,
+                             "\n  %c = icmp eq i8 %r, 1\n  ret i1 %c\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().is_alike)
+      << GetParam().name << ": " << FailuresOf(report);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, PassingTest,
+    testing::Values(
+        Passing{"Fast", "fastcc i8 @g()", "fastcc i8 %p()", true},
+        Passing{"OnlyTheCallIsFast", "i8 @g()", "fastcc i8 %p()"},
+        Passing{"OnlyTheFunctionIsFast", "fastcc i8 @g()", "i8 %p()"},
+        Passing{"AnotherExtension", "zeroext i8 @g()", "signext i8 %p()"},
+        Passing{"ByName", "fastcc i8 @g()", "i8 @g()"},
+        Passing{"AnyNumber", "i8 @g(i8 %a, ...)", "i8 (i8, ...) %p(i8 1)",
+                true},
+        Passing{"OnlyTheCallHasAnyNumber", "i8 @g(i8 %a)",
+                "i8 (i8, ...) %p(i8 1)"},
+        Passing{"OnlyTheFunctionHasAnyNumber", "i8 @g(i8 %a, ...)",
+                "i8 %p(i8 1)"},
+        // It says what is so of the address, and not where it is.
+        Passing{"SaysMore", "i8 @g(ptr nonnull align 8 %a)", "i8 %p(ptr %v)",
+                true},
+        Passing{"Copy", "i8 @g(ptr byval(%struct.s) align 8 %a)",
+                "i8 %p(ptr byval(%struct.t) align 8 %v)", true},
+        Passing{"CopyElsewhere", "i8 @g(ptr byval(%struct.s) align 8 %a)",
+                "i8 %p(ptr byval(%struct.s) align 16 %v)"},
+        Passing{"InARegister", "i8 @g(i64 inreg %a)", "i8 %p(i64 1)"}),
+    [](const auto &passing) { return std::string(passing.param.name); });
+
 // The result of an assembly of which clang says that it is 0 or 1.
 struct Flag {
   std::string_view name;
@@ -4270,7 +4326,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %v = alloca %struct.s, align 4\n"
                "  %w = alloca double, align 8\n"
                "  %b = fmul double %a, %a\n  store double %b, ptr %w, align 8\n"
-               "  call void @g(ptr %w)\n"
+               "  call void @g(ptr sret(%struct.s) align 4 %w)\n"
                "  call void @g(ptr sret(%struct.s) align 4 %v)\n"
                "  ret i1 true\n}\n",
                {"unset_or_null f"}},
@@ -4282,7 +4338,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %v = alloca %struct.s, align 4\n"
                "  %w = alloca double, align 8\n"
                "  call void @g(ptr sret(%struct.s) align 4 %v)\n"
-               "  call void @g(ptr %w)\n"
+               "  call void @g(ptr sret(%struct.s) align 4 %w)\n"
                "  %b = fmul double %a, %a\n  store double %b, ptr %w, align 8\n"
                "  br label %loop\nloop:\n"
                "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"

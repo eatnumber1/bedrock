@@ -2913,7 +2913,7 @@ std::optional<uint64_t> Runner::SizeOfNamed(const Machine &machine,
                                             std::string_view promise) const {
   bool names_struct =
       promise.starts_with("sret(") || promise.starts_with("byval(");
-  if (!IsProved(machine) || !names_struct) return std::nullopt;
+  if (!names_struct) return std::nullopt;
   size_t begin = promise.find('%');
   if (begin == std::string_view::npos) return std::nullopt;
   ++begin;
@@ -2946,7 +2946,8 @@ absl::Status Runner::Promised(Machine &machine, Path &path, TermRef value,
     const Term *condition = nullptr;
     if (IsChecked(machine, value, promise, arguments)) continue;
     // MakeCopies (property.cc) has made the copy that `byval` asks for.
-    if (std::optional<uint64_t> size = SizeOfNamed(machine, promise)) {
+    if (std::optional<uint64_t> size = SizeOfNamed(machine, promise);
+        size.has_value() && IsProved(machine)) {
       RETURN_IF_ERROR(StaysInVariable(machine, path, "a struct", value,
                                       terms_.Constant(kAddress, *size)));
       continue;
@@ -3034,6 +3035,48 @@ absl::Status Runner::PromisedOfCall(Machine &machine, Path &path,
   return absl::OkStatus();
 }
 
+absl::btree_map<std::string, std::string> Runner::PassedAs(
+    const Machine &machine, const Value &value) const {
+  // source: LLVM's language reference, "Parameter Attributes": what changes
+  // nothing of how it is passed. Any other may, also one that comes later.
+  // `signext` and `zeroext` are apart (ir.h).
+  static constexpr auto kSaysNoMore = std::to_array<std::string_view>(
+      {"captures", "dead_on_return", "dead_on_unwind", "dereferenceable",
+       "dereferenceable_or_null", "elementtype", "initializes", "noalias",
+       "nocapture", "nofree", "nonnull", "range", "readnone", "readonly",
+       "returned", "writable", "writeonly"});
+  std::vector<std::string> promises = value.promises;
+  if (!value.copied.empty()) promises.push_back(value.copied);
+  absl::btree_map<std::string, std::string> ways;
+  for (const std::string &promise : promises) {
+    std::string name = promise.substr(0, promise.find_first_of("( "));
+    if (absl::c_linear_search(kSaysNoMore, name)) continue;
+    // A struct has other names in other files.
+    std::optional<uint64_t> size = SizeOfNamed(machine, promise);
+    ways[name] = size.has_value() ? absl::StrCat(*size) : promise;
+  }
+  // It says where a copy lies on the stack, and nothing of another address.
+  if (!ways.contains("byval")) ways.erase("align");
+  return ways;
+}
+
+bool Runner::PassesAlike(const Machine &machine, const Function &function,
+                         const Instruction &call) const {
+  // source: LLVM's language reference, of `call`: another calling convention
+  // than that of the function is undefined, and so is another type.
+  return function.extension == call.extension &&
+         function.is_fast == call.is_fast &&
+         function.is_variadic == call.is_variadic &&
+         absl::c_equal(function.parameters, call.operands,
+                       [&](const Value &parameter, const Value &argument) {
+                         return ArePassedAlike(Known(parameter.type),
+                                               Known(argument.type)) &&
+                                parameter.extension == argument.extension &&
+                                PassedAs(machine, parameter) ==
+                                    PassedAs(machine, argument);
+                       });
+}
+
 const Function *absl_nullable Runner::FunctionAt(
     const Machine &machine, TermRef address, const Instruction &call) const {
   if (!HasProperties() || address->op != Op::kSymbol ||
@@ -3045,11 +3088,7 @@ const Function *absl_nullable Runner::FunctionAt(
   const Function *function = program_.FindFunction(machine.version, name);
   if (function == nullptr ||
       !ArePassedAlike(Known(function->result), Known(call.type)) ||
-      !absl::c_equal(function->parameters, call.operands,
-                     [](const Value &parameter, const Value &argument) {
-                       return ArePassedAlike(Known(parameter.type),
-                                             Known(argument.type));
-                     })) {
+      !PassesAlike(machine, *function, call)) {
     return nullptr;
   }
   bool is_there = absl::c_any_of(machine.frames, [&](const Frame &frame) {
@@ -3545,6 +3584,12 @@ absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
              << Place(machine) << ": " << callee.name
              << " followed into, which is given a copy";
     }
+  }
+  if (HasProperties() && !PassesAlike(machine, callee, call)) {
+    return UnimplementedErrorBuilder()
+           << Place(machine) << ": " << callee.name
+           << " followed into, which takes something otherwise than it is "
+              "given";
   }
   RETURN_IF_ERROR(PromisedOfCall(machine, path, event, callee.attributes));
   RETURN_IF_ERROR(PromisedOfCall(machine, path, event, call.attributes));

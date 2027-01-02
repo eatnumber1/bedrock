@@ -95,6 +95,9 @@ struct Value {
   std::vector<Value> elements = {};
   Extension extension = Extension::kNone;  // of a parameter or an argument
   std::vector<std::string> promises = {};  // the same, such as `nonnull`
+  // `byval(...)` of a parameter of which the function makes the copy itself
+  // (property.cc), so it is no longer one of the promises.
+  std::string copied = {};
 };
 
 enum class Code : uint8_t {
@@ -157,6 +160,9 @@ struct Instruction {
   std::vector<std::pair<std::string, size_t>> bundles = {};
   // Of a call: what it promises of the callee, as in Function.
   std::vector<std::string> attributes = {};
+  // Of a call: as in Function, by the type that it gives the callee.
+  bool is_fast = false;
+  bool is_variadic = false;
 };
 
 struct Block {
@@ -176,6 +182,8 @@ struct Function {
   absl::flat_hash_map<std::string, size_t> block_index = {};
   // Whether no other object can name it.
   bool is_internal = false;
+  bool is_fast = false;      // whether it is `fastcc`
+  bool is_variadic = false;  // whether it takes any more arguments
 };
 
 // A constant or a variable of the whole program.
