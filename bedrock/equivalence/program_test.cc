@@ -294,6 +294,20 @@ TEST(ProgramTest, WhatAFunctionUsesIsWhatThoseItCallsUse) {
 declare void @outside()
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare token @llvm.coro.id(i32, ptr, ptr, ptr)
+declare void @llvm.va_start.p0(ptr)
+declare void @llvm.unheard.of(ptr)
+define void @has_more(...) {
+entry:
+  %list = alloca [3 x i64]
+  call void @llvm.va_start.p0(ptr %list)
+  ret void
+}
+define void @asks() {
+entry:
+  %given = alloca i32
+  call void @llvm.unheard.of(ptr %given)
+  ret void
+}
 define void @waits() {
 entry:
   %promise = alloca i32
@@ -363,6 +377,11 @@ entry:
   EXPECT_TRUE(program.FindAccess(kNow, "waits")->goes_outside);
   EXPECT_THAT(program.Escaping(*Known(program.FindFunction(kNow, "waits"))),
               ElementsAre("promise"));
+  // machine.h calls these as it does a function outside, or not at all.
+  EXPECT_THAT(program.Escaping(*Known(program.FindFunction(kNow, "has_more"))),
+              ElementsAre("list"));
+  EXPECT_THAT(program.Escaping(*Known(program.FindFunction(kNow, "asks"))),
+              ElementsAre("given"));
   EXPECT_TRUE(program.FindAccess(kNow, "calls_a_variable")->goes_outside);
   EXPECT_TRUE(program.FindAccess(kNow, "calls_a_pointer")->goes_outside);
   EXPECT_EQ(uses("calls_a_pointer"), std::pair(false, false));

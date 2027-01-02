@@ -44,7 +44,9 @@ CallNumbers::CallNumbers(const Function &function,
   for (const Block &block : function.blocks) {
     for (const Instruction &each : block.instructions) {
       made_.emplace(each.result, &each);
-      if (each.code == Code::kAlloca) variables_.try_emplace(each.result);
+      if (each.code != Code::kAlloca) continue;
+      variables_.try_emplace(each.result);
+      own_.insert(each.result);
     }
   }
   AddVariables();
@@ -74,7 +76,10 @@ void CallNumbers::AddVariables() {
 
 // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as values are in values.
 void CallNumbers::Lose(const Value &value) {
-  if (value.kind == Value::Kind::kRegister) variables_.erase(value.name);
+  if (value.kind == Value::Kind::kRegister) {
+    variables_.erase(value.name);
+    own_.erase(value.name);
+  }
   for (const Value &each : value.elements) Lose(each);
 }
 
