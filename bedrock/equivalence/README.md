@@ -202,8 +202,9 @@ lists what it takes for granted, which nothing has proven yet:
 | `address F`, `copy F` | where `F` stores what may be the address of a function, or copies to, nothing names a member or a variable, and it is none |
 | `outside F`, `assembly F`, `pointer F` | `F` itself, which is not in the program, assembly in `F`, or what `F` calls through a pointer, stores none in memory that it is given, but where the call names that |
 | `arguments F` | `F` calls through a pointer only what takes such arguments |
-| `callers F`, `variable V` | nobody outside of the program calls `F` by its name, and nobody there stores the address of a function in `V` by its name |
+| `callers F`, `variable V` | nobody outside of the program calls `F` by its name or has its address, as a library's table of virtual functions may, and nobody there stores the address of a function in `V` by its name |
 | `types`, `pointer types` | the program keeps the rule of C about the types of objects, as follows |
+| `tables` | an object whose virtual functions the program calls has one of its tables, as follows |
 | `weak F` | no other object defines `F`, which the program defines as `weak`. A linker would take that in its place |
 
 Each of these is one line for the whole program, and all that is said of any
@@ -234,6 +235,25 @@ have a line `address F`.
   the one counts for the other.
 - What placement `new` puts over an old object, and what is used through
   `std::launder`, has the type of the new one, as in C++.
+
+- `tables`: **what the program loads as the address of an object's table of
+  virtual functions is an address of a table (`_ZTV...`, `_ZTC...`) as it stands
+  somewhere in the program, and not one whose length the program does not
+  know.** Then a call of the third virtual function may run what is third in any
+  table of the program, and no other function (`virtual_functions.h`). C++ has
+  no word for such a table: it says what a call runs ([class.virtual]/9), and
+  that an object is used by its own type ([basic.lval]/11). The Itanium ABI has
+  the tables (5.1.4), and a constructor stores their addresses.
+
+  It would be wrong for an object that got its table from a library, which made
+  it, has its constructor, or gave the table in a list of them (`_ZTT...`), if
+  the program does not name that table. So it would for an object whose first
+  bytes were overwritten, or came from elsewhere than another object. clang
+  knows the length of every table but those of `std::type_info`, which it
+  declares as an array of none: so it would be wrong, too, for a program that
+  itself calls a virtual function of a `std::type_info`. What a library has in a
+  table that the program does name may be any function, also one of the program
+  (`callers F`).
 
 ### A function that is lent
 
