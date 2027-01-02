@@ -142,6 +142,7 @@ struct Instruction {
   bool is_exact = false;  // or `disjoint`, `nneg`
   bool in_bounds = false;
   bool is_volatile = false;
+  bool is_weak = false;    // an exchange, which may fail for no reason
   bool is_atomic = false;  // a fence is one, too
   // Of a load or a store: what the address is a multiple of, or 0 for the size.
   uint64_t alignment = 0;

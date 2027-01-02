@@ -1438,6 +1438,12 @@ absl::Status Runner::Atomic(Machine &machine, Path &path,
   TermRef result = old;
   if (instruction.code == Code::kExchange) {
     TermRef same = terms_.Equal(old, operands[1]);
+    if (instruction.is_weak) {
+      // It may fail for no reason, another time each time.
+      Watch(machine, "exchange", {operands[0]});
+      same = terms_.Both(same,
+                         terms_.Apply(1, "exchanges", {Known(machine.uses)}));
+    }
     made = terms_.Choose(same, operands[2], old);
     std::array both = {old, same};
     result = terms_.Concat(both);
