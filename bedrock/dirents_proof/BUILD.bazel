@@ -16,6 +16,7 @@ _DEPS = [
     "//bedrock/proof:proved_test_stubs",
     "@absl//absl/base:nullability",
     "@absl//absl/status",
+    "@absl//absl/strings",
 ]
 
 # An error has a number in it. How that is written is proven once, and not again

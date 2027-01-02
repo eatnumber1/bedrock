@@ -190,6 +190,18 @@ TEST(GuaranteedTest, AnyOptionalMayBeNone) {
   EXPECT_TRUE(is_none && is_some);
 }
 
+TEST(GuaranteedTest, AnyPointerMayBeNull) {
+  bool is_null = false;
+  bool is_some = false;
+  RunOnManyValues([&] {
+    const int *absl_nullable value = AnyOf<const int *>::Make("value");
+    (value == nullptr ? is_null : is_some) = true;
+    EXPECT_TRUE(AnyOf<const int *>::CanMake(value));
+    EXPECT_TRUE(AnyOf<const int *>::IsSet(value));
+  });
+  EXPECT_TRUE(is_null && is_some);
+}
+
 TEST(GuaranteedTest, AClaimIsFalseWhereAnotherByteHasChanged) {
   for (size_t place = 0; place < kSize; ++place) {
     auto at = [&](const Given &given) {

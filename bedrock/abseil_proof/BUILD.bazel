@@ -16,26 +16,28 @@ package(
     default_visibility = ["//bedrock:__subpackages__"],
 )
 
-_DEPS = [
-    "//bedrock:guarantee",
-    "//bedrock/proof:guaranteed",
-    "//bedrock/proof:proved_test",
-    "//bedrock/proof:proved_test_stubs",
-    "@absl//absl/base:nullability",
-    "@absl//absl/strings",
-]
-
 # For the proofs of who calls it, which have the StandInFor.
 cc_library(
     name = "fast_int_to_buffer_guarantee",
     textual_hdrs = ["proof_only/fast_int_to_buffer.h"],
-    deps = _DEPS,
+    deps = [
+        "//bedrock:guarantee",
+        "@absl//absl/base:nullability",
+        "@absl//absl/strings",
+    ],
 )
+
+_DEPS = [
+    ":fast_int_to_buffer_guarantee",
+    "//bedrock/proof:guaranteed",
+    "//bedrock/proof:proved_test_stubs",
+    "@absl//absl/strings",
+]
 
 cc_library(
     name = "fast_int_to_buffer_claims",
     srcs = ["proof_only/fast_int_to_buffer.cc"],
-    deps = [":fast_int_to_buffer_guarantee"] + _DEPS,
+    deps = _DEPS,
 )
 
 guarantee_proof(
@@ -69,7 +71,7 @@ guarantee_proof(
         )],
         source = "proof_only/fast_int_to_buffer.cc",
         spec = "proof_only/fast_int_to_buffer.txt",
-        deps = [":fast_int_to_buffer_guarantee"] + _DEPS,
+        deps = _DEPS,
     )
     for claim, name, old, new in [
         (

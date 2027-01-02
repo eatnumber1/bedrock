@@ -13,12 +13,15 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "absl/strings/numbers.h"
 #include "bedrock/abseil_proof/proof_only/fast_int_to_buffer.h"
 #include "bedrock/dirents.h"
 #include "bedrock/proof/guaranteed.h"
 #include "bedrock/span_of.h"
 
-template struct bedrock::StandInFor<bedrock::kFastIntToBuffer>;
+template struct bedrock::StandInFor<
+    static_cast<bedrock::WritesNumber<uint64_t> *>(
+        &absl::numbers_internal::FastIntToBuffer)>;
 
 namespace bedrock {
 namespace {
