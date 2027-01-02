@@ -1,0 +1,5 @@
+# shrink-only: body approval=russ
+bedrock::ConnectionLives(const bedrock::FileDescriptor &, const bedrock::DeadConnection &, std::optional<unsigned int>) body=415ac85073a37c77
+bedrock::LookAtConnection(const bedrock::FileDescriptor &, unsigned int) body=be7b30318fbe7f88
+bedrock::MountDetached(std::string_view, unsigned int) body=06e2bcf440eca488
+bedrock::MountFusectl() body=8be203d7e000ba5f

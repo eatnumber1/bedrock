@@ -1,0 +1,10 @@
+# shrink-only: body approval=russ
+a lambda of bedrock::ComputeQueue::Task::work_ body=c4e4a78976459a5c
+bedrock::ComputeQueue::ComputeQueue(bedrock::BlockingPool &, const std::array<bedrock::ComputeLimit, 3> &) body=080f550f29a82718
+bedrock::ComputeQueue::Next() body=0c23e029b16c0cc0
+bedrock::ComputeQueue::Run(bedrock::ComputeQueue::Task *) body=5b5ea305f8a03b3f
+bedrock::ComputeQueue::StartAll() body=19c81806294385d1
+bedrock::ComputeQueue::Submit(bedrock::ComputeQueue::Task &) body=33e578ec3ce80971
+bedrock::ComputeQueue::Task::Task(bedrock::Urgency, unsigned long, absl::AnyInvocable<void () &&>) body=a48747f325821247
+bedrock::ComputeQueue::Withdraw(bedrock::ComputeQueue::Task &) body=f7e927b70aec2edd
+bedrock::ComputeQueue::~ComputeQueue() body=0e449bac851e386c

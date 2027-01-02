@@ -1,0 +1,3 @@
+# shrink-only: body approval=russ
+bedrock::CallerLocksRef<type-parameter-0-0 (type-parameter-0-1...)>::CallerLocksRef<Result (Arguments...)>(const Call &) requires (!std::same_as<std::remove_cvref_t<Call>, CallerLocksRef<Result (Arguments...)>> && std::is_invocable_r_v<Result, Call &, Arguments...>) body=1394529927d3e536
+bedrock::CallerLocksRef<type-parameter-0-0 (type-parameter-0-1...)>::operator()(Arguments...) const body=2280f4bfe7f0fde7

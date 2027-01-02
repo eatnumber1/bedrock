@@ -1,0 +1,2 @@
+# shrink-only: body approval=russ
+bedrock::RewriteWal(std::string_view) body=2580505561ccf991

@@ -1,0 +1,7 @@
+# shrink-only: body approval=russ
+bedrock::IntrusiveList::Add(T &) body=b658f17649ac425f
+bedrock::IntrusiveList::First() body=512ddafda9b1a944
+bedrock::IntrusiveList::Remove(T &) body=1c3602f52e9fb41e
+bedrock::IntrusiveList::Take() body=d7efbdbe839a0ac2
+bedrock::IntrusiveList::TakeLast() body=ff0cf704e221eb32
+bedrock::IntrusiveList::empty() const body=36c812c025e0ad42

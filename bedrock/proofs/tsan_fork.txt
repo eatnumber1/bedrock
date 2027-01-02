@@ -1,0 +1,3 @@
+# shrink-only: body approval=russ
+(anonymous namespace)::HasOtherThreads() in bedrock/tsan_fork.cc body=e78efac29e22531d
+ForkOfOneThread() body=342cf715d42513d0

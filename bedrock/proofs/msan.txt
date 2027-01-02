@@ -1,0 +1,2 @@
+# shrink-only: body approval=russ
+bedrock::KernelWrote(const void *, unsigned long) body=fef96676c4355a22

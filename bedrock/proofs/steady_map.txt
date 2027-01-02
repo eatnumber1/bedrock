@@ -1,0 +1,9 @@
+# shrink-only: body approval=russ
+bedrock::SteadyMap::Find(const Key &) body=75f59b0d0753f12a
+bedrock::SteadyMap::Find(const Key &) const body=333f5cf440ab6983
+bedrock::SteadyMap::ForEach(absl::FunctionRef<void (const Key &, const Value &)>) const body=2d0673a36890a9e1
+bedrock::SteadyMap::MoveSome() body=ddad68cba8e9f5db
+bedrock::SteadyMap::Renew() body=6408ae47b88039e5
+bedrock::SteadyMap::Take(const Key &) body=1e49f84da8b11e85
+bedrock::SteadyMap::operator[](const Key &) body=9b4ed22ccfce78f1
+bedrock::SteadyMap::size() const body=12bc86c5d1b6c2a3

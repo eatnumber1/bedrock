@@ -1,0 +1,5 @@
+# shrink-only: body approval=russ
+bedrock::BlobOf(std::string_view) body=6da4cd53065ebcc4
+bedrock::Load(std::span<const char>) requires (std::is_trivially_copyable_v<T> && std::is_trivially_default_constructible_v<T>) body=89bc1cc56171b19f
+bedrock::SpanOf(T * _Nullable, unsigned long) body=3357eedebf1b8033
+bedrock::Store(std::span<char>, const T &) requires std::is_trivially_copyable_v<T> body=603710703940e46f

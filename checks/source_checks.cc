@@ -199,6 +199,9 @@ std::vector<SourceCheck> Checks() {
       SourceCheck{.name = kNodiscardOnStatus,
                   .run = NodiscardOnStatus,
                   .reads = IsReadByChecks},
+      SourceCheck{.name = kProofListsLast,
+                  .run = ProofListsLast,
+                  .reads = IsBuildOrBzl},
       SourceCheck{
           .name = kPythonFrozen, .run = PythonFrozen, .reads = MayAddPython},
       SourceCheck{.name = kRepositoryRulesReproducible,

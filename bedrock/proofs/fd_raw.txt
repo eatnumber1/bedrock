@@ -1,0 +1,6 @@
+# shrink-only: body approval=russ
+bedrock::FdAccess::Get(const Fd &) body=4286af4779fddcb0
+bedrock::FdAccess::Release(Fd &&) body=80bcbf83e458ea11
+bedrock::FdAccess::Wrap(int) body=08aaaa5b8e26fde1
+bedrock::ForgetWrappedDescriptor(int) body=26980e20ff458295
+bedrock::RecordWrappedDescriptor(int) body=26980e20ff458295

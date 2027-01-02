@@ -1,0 +1,10 @@
+# shrink-only: body approval=russ
+bedrock::BackingAccess::Get(const bedrock::BackingFd &) body=f5d41f0bc7af652e
+bedrock::BackingAccess::Release(bedrock::BackingFd) body=1b33556350ca1720
+bedrock::BackingAccess::Wrap(bedrock::FileDescriptor) body=3e0c82370b5e7d91
+bedrock::BackingDirFd::BackingDirFd(const bedrock::BackingFd &) body=2173a73e54573991
+bedrock::BackingDirFd::Cwd() body=e1ce4d225c6d71af
+bedrock::BackingDirFd::descriptor() const body=7790055053704be5
+bedrock::BackingFd::BackingFd(bedrock::FileDescriptor) body=b34d773c6d0de4d2
+bedrock::BackingFd::Close() body=9fc1cc5b7ae3ec70
+bedrock::BackingFd::valid() const body=d3646ddd6c34c956

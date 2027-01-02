@@ -12,7 +12,8 @@
 namespace groundrules {
 
 // Each build file that declares a C++ target ends with style_findings_here(),
-// which reads only the targets above it, and a style_checks_test names the
+// which reads only the targets above it, or with that and proof_list_here() of
+// //bedrock/proof:proof_list.bzl, and a style_checks_test names the
 // findings of its package (docs/rules/style/structural-style-checks.md). A
 // macro of the project's own .bzl files counts by what it calls. A package
 // with no .cc and no .h needs neither, for the lint reads no C.

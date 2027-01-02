@@ -1,0 +1,8 @@
+# shrink-only: body approval=russ
+bedrock::UnforkedMemory::OfSize(unsigned long) body=b8db709620da56bc
+bedrock::UnforkedMemory::UnforkedMemory(bedrock::UnforkedMemory &&) body=25ac838fa1470910
+bedrock::UnforkedMemory::UnforkedMemory(std::span<char>) body=5e4f6d652f9ac263
+bedrock::UnforkedMemory::bytes() body=ecadd39710e8bbca
+bedrock::UnforkedMemory::bytes() const body=a5a7dffde74b4885
+bedrock::UnforkedMemory::operator=(bedrock::UnforkedMemory &&) body=87d268788a45c45a
+bedrock::UnforkedMemory::~UnforkedMemory() body=90e02ca5e2aa71e0

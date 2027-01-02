@@ -1,0 +1,7 @@
+# shrink-only: body approval=russ
+bedrock::FileSize(std::string_view) body=a3112674b76e5653
+bedrock::ListDirectory(std::string_view) body=a294524842d05a66
+bedrock::MakeDirectory(std::string_view) body=6b9cf029080024eb
+bedrock::ReadAllFromBacking(const bedrock::FileDescriptor &) body=06121dcc136b2064
+bedrock::ReadFileToString(std::string_view) body=7259af593a49791b
+bedrock::WriteStringToFile(std::string_view, std::string_view) body=6814f578915914aa
