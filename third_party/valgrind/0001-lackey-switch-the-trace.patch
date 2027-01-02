@@ -1,0 +1,77 @@
+lackey: the program switches the trace on and off
+
+With --trace-mem=yes lackey writes a line for each access of the whole program,
+each with a system call of its own. Now it does so only between two requests of
+the program (valgrind.h), so a test traces just what it is about.
+
+SPDX-License-Identifier: GPL-3.0-or-later
+Copyright (C) 2002-2017 Nicholas Nethercote, as the file that it changes.
+
+--- a/lackey/lk_main.c
++++ b/lackey/lk_main.c
+@@ -24,6 +24,9 @@
+    along with this program; if not, see <http://www.gnu.org/licenses/>.
+ 
+    The GNU General Public License is contained in the file COPYING.
++
++   Changed for bedrock, 2027-01-01: the program switches what --trace-mem=yes
++   prints on and off. It is off at the start.
+ */
+ 
+ // This tool shows how to do some basic instrumentation.
+@@ -167,6 +170,7 @@
+ //  I  04014083,6
+ 
+ 
++#include "valgrind.h"
+ #include "pub_tool_basics.h"
+ #include "pub_tool_tooliface.h"
+ #include "pub_tool_libcassert.h"
+@@ -452,23 +456,39 @@
+ static Int   events_used = 0;
+ 
+ 
++/* Whether the program wants the trace now. */
++static Bool tracing = False;
++
++/* The one request of the program: its argument says whether to trace. */
++static Bool lk_handle_client_request(ThreadId tid, UWord* arg, UWord* ret)
++{
++   if (arg[0] != VG_USERREQ_TOOL_BASE('L','K')) return False;
++   tracing = arg[1] != 0;
++   *ret = 0;
++   return True;
++}
++
+ static VG_REGPARM(2) void trace_instr(Addr addr, SizeT size)
+ {
++   if (!tracing) return;
+    VG_(printf)("I  %08lx,%lu\n", addr, size);
+ }
+ 
+ static VG_REGPARM(2) void trace_load(Addr addr, SizeT size)
+ {
++   if (!tracing) return;
+    VG_(printf)(" L %08lx,%lu\n", addr, size);
+ }
+ 
+ static VG_REGPARM(2) void trace_store(Addr addr, SizeT size)
+ {
++   if (!tracing) return;
+    VG_(printf)(" S %08lx,%lu\n", addr, size);
+ }
+ 
+ static VG_REGPARM(2) void trace_modify(Addr addr, SizeT size)
+ {
++   if (!tracing) return;
+    VG_(printf)(" M %08lx,%lu\n", addr, size);
+ }
+ 
+@@ -1056,6 +1076,7 @@
+    VG_(basic_tool_funcs)          (lk_post_clo_init,
+                                    lk_instrument,
+                                    lk_fini);
++   VG_(needs_client_requests)(lk_handle_client_request);
+    VG_(needs_command_line_options)(lk_process_cmd_line_option,
+                                    lk_print_usage,
+                                    lk_print_debug_usage);

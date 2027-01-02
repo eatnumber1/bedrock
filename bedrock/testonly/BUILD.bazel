@@ -8,7 +8,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//bedrock/testonly:work_count_test.bzl", "work_count_test")
 load("//third_party/llvm:stripped_program.bzl", "stripped_program")
 load("//tools:style_checks.bzl", "style_findings_here")
-load("//tools/build_settings:host_only.bzl", "NOT_SANITIZER_COMPATIBLE")
+load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_SANITIZER_COMPATIBLE")
 
 package(default_testonly = 1)
 
@@ -478,6 +478,7 @@ cc_library(
         ":shared_trace",
         ":synthetic_cpu",
         ":test_argument",
+        ":trace_accesses",
         "//bedrock:environment",
         "//bedrock:status",
         "//bedrock:subprocess",
@@ -521,6 +522,48 @@ cc_library(
         ":shared_trace",
         "@absl//absl/base:nullability",
         "@valgrind//:callgrind_h",
+    ],
+)
+
+# The switch of valgrind's lackey.
+cc_library(
+    name = "trace_accesses",
+    srcs = ["trace_accesses.cc"],
+    hdrs = ["trace_accesses.h"],
+    deps = ["@valgrind//:callgrind_h"],
+)
+
+cc_test(
+    name = "trace_accesses_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["trace_accesses_test.cc"],
+    args = [
+        "--valgrind=$(rootpath @valgrind//:bin/valgrind.bin)",
+        "--lackey=$(rootpath @valgrind//:libexec/valgrind/lackey-amd64-linux)",
+    ],
+    data = [
+        "@valgrind//:bin/valgrind.bin",
+        "@valgrind//:libexec/valgrind/default.supp",
+        "@valgrind//:libexec/valgrind/lackey-amd64-linux",
+        "@valgrind//:libexec/valgrind/vgpreload_core-amd64-linux.so",
+    ],
+    features = ["fully_static_link"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE + select({
+        "@platforms//cpu:x86_64": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":assert_ok_and_assign",
+        ":test_argument",
+        ":trace_accesses",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
