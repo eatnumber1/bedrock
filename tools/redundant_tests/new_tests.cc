@@ -204,6 +204,16 @@ Names Lines(std::string_view output) {
   return absl::StrSplit(output, '\n', absl::SkipWhitespace());
 }
 
+// Whether `path` is below a directory of `bazelignore`, the text of such a file:
+// Bazel reads none of those, so what is there is no target of this module.
+bool IsIgnored(std::string_view path, std::string_view bazelignore) {
+  return absl::c_any_of(Lines(bazelignore), [&](std::string_view line) {
+    line = absl::StripSuffix(absl::StripAsciiWhitespace(line), "/");
+    return !absl::StartsWith(line, "#") &&
+           absl::StartsWith(path, absl::StrCat(line, "/"));
+  });
+}
+
 // The names of the cases in `code`.
 Names CasesOf(std::string_view code) {
   Names names;
@@ -576,7 +586,7 @@ class Range {
     ASSIGN_OR_RETURN(std::vector<NewCase> cases, NewCases());
     RETURN_IF_ERROR(DropMoved(cases));
     absl::btree_map<std::string, std::vector<std::string>> by_file;
-    Names added;
+    Names added = ignored_cases_;
     for (NewCase &each : cases) {
       added.insert(each.test);
       by_file[each.file].push_back(std::move(each.test));
@@ -712,19 +722,32 @@ class Range {
     unjudged_->push_back(std::move(why));
   }
 
+  // A changed test file.
+  struct TestFile {
+    // Its text at the base and at the head, empty if it is not there.
+    std::string before;
+    std::string after;
+    Names old;
+    Names now;
+    Bodies bodies;
+    bool is_ignored = false;
+  };
+
   // Says of the rows that a TEST_P which was there got, that their cases are
   // not judged: gtest names them by their places and not by what they hold.
-  // `before` and `after` are the texts of the changed test files.
-  void SayNewRows(const absl::btree_map<std::string, std::string> &before,
-                  const absl::btree_map<std::string, std::string> &after) {
+  // `files` are the changed test files.
+  void SayNewRows(const absl::btree_map<std::string, TestFile> &files) {
     Names were;
     // By PREFIX/SUITE, those of the base.
     absl::btree_map<std::string, std::optional<int>> old_rows;
-    for (const auto &[path, text] : before) ReadBefore(text, were, old_rows);
-    for (const auto &[path, text] : after) {
-      absl::btree_map<std::string, int> old_tests = OldTestsOf(text, were);
+    for (const auto &[path, file] : files) {
+      ReadBefore(file.before, were, old_rows);
+    }
+    for (const auto &[path, file] : files) {
+      absl::btree_map<std::string, int> old_tests =
+          OldTestsOf(file.after, were);
       for (const groundrules::Instantiation &each :
-           groundrules::ReadInstantiations(text)) {
+           groundrules::ReadInstantiations(file.after)) {
         // One whose TEST_P is in no changed file has at least one.
         auto found = old_tests.find(each.suite);
         int tests = found == old_tests.end() ? 1 : found->second;
@@ -746,46 +769,60 @@ class Range {
     }
   }
 
+  absl::StatusOr<TestFile> ReadTestFile(const std::string &path) {
+    TestFile file;
+    std::vector<std::string> show = {"git", "show",
+                                     absl::StrCat(base_, ":", path)};
+    ASSIGN_OR_RETURN(groundrules::CommandResult before, runner_->Run(show));
+    // A file that is new has no text there.
+    if (before.exit_code == 0) {
+      file.old = CasesOf(before.output);
+      file.before = std::move(before.output);
+    }
+    absl::StatusOr<std::string> after = ReadFileToString(InTree(path));
+    // Nor has one that is gone here.
+    if (absl::IsNotFound(after.status())) return file;
+    RETURN_IF_ERROR(after.status());
+    file.now = CasesOf(*after);
+    file.bodies = BodiesByName(*after);
+    NoteCaseLines(path, *after);
+    file.after = *std::move(after);
+    return file;
+  }
+
+  // The changed test files, by their paths.
+  absl::StatusOr<absl::btree_map<std::string, TestFile>> ReadTestFiles() {
+    absl::StatusOr<std::string> ignored =
+        ReadFileToString(InTree(".bazelignore"));
+    // A project need not have one.
+    if (absl::IsNotFound(ignored.status())) ignored = std::string();
+    RETURN_IF_ERROR(ignored.status());
+    absl::btree_map<std::string, TestFile> files;
+    for (const std::string &path : changed_) {
+      if (!IsTestFile(path)) continue;
+      ASSIGN_OR_RETURN(TestFile file, ReadTestFile(path));
+      file.is_ignored = IsIgnored(path, *ignored);
+      files[path] = std::move(file);
+    }
+    return files;
+  }
+
   // The cases that the head has and the base has not, by their names: one that
   // moved to another file is not new, and moved only if it is gone from where
   // it was. Not those of a file that has lost as many or more, which may be
   // their old names, or cases that were merged.
   absl::StatusOr<std::vector<NewCase>> NewCases() {
+    ASSIGN_OR_RETURN(auto files, ReadTestFiles());
     Names gone;
     Names now;
-    struct File {
-      Names old;
-      Names now;
-      Bodies bodies;
-    };
-    absl::btree_map<std::string, File> files;
-    absl::btree_map<std::string, std::string> before_texts;
-    absl::btree_map<std::string, std::string> after_texts;
-    for (const std::string &path : changed_) {
-      if (!IsTestFile(path)) continue;
-      File &file = files[path];
-      std::vector<std::string> show = {"git", "show",
-                                       absl::StrCat(base_, ":", path)};
-      ASSIGN_OR_RETURN(groundrules::CommandResult before, runner_->Run(show));
-      // A file that is new has no text there.
-      if (before.exit_code == 0) {
-        file.old = CasesOf(before.output);
-        before_texts[path] = std::move(before.output);
-      }
-      absl::StatusOr<std::string> after = ReadFileToString(InTree(path));
-      // Nor has one that is gone here.
-      if (!absl::IsNotFound(after.status())) {
-        RETURN_IF_ERROR(after.status());
-        file.now = CasesOf(*after);
-        file.bodies = BodiesByName(*after);
-        NoteCaseLines(path, *after);
-        after_texts[path] = *std::move(after);
-      }
+    for (const auto &[path, file] : files) {
+      now.insert(file.now.begin(), file.now.end());
+      // A case that comes from another module was never judged here.
+      if (file.is_ignored) continue;
       absl::c_set_difference(file.old, file.now,
                              std::inserter(gone, gone.end()));
-      now.insert(file.now.begin(), file.now.end());
     }
-    SayNewRows(before_texts, after_texts);
+    SayNewRows(files);
     std::vector<NewCase> cases;
     for (auto &[path, file] : files) {
       absl::erase_if(file.now, [&](const std::string &test) {
@@ -798,6 +835,12 @@ class Range {
         return now.contains(test);
       });
       if (file.now.empty()) continue;
+      if (file.is_ignored) {
+        NotJudged(absl::StrCat("not judged, as .bazelignore has its directory: ",
+                               path));
+        ignored_cases_.merge(file.now);
+        continue;
+      }
       if (file.old.size() >= file.now.size()) {
         NotJudged(absl::StrCat("not judged, as ", file.old.size(),
                                " other cases are gone: ", path));
@@ -3007,6 +3050,8 @@ class Range {
   Names tried_;
   // By file, the cases not judged for repeats, whose line is tried.
   absl::btree_map<std::string, Names> only_tried_;
+  // The new cases of other modules in the tree.
+  Names ignored_cases_;
   // By case that is not judged, its test that uses no code directly.
   absl::btree_map<std::string, std::string> without_code_;
   // The cases that a line of a commit pins to a function of the kernel.

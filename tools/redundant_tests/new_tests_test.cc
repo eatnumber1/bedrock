@@ -1980,6 +1980,43 @@ TEST_F(FindUnprovenTest, AFileOfNoUnitTestIsNotJudged) {
                                      "a/b_test.cc"));
 }
 
+// Another module's, such as an example's: no query here finds it.
+TEST_F(FindUnprovenTest, AFileThatBazelIgnoresIsNotJudged) {
+  Write(".bazelignore", "# A module.\na/\n");
+  Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)",
+         {.exit_code = kOtherError, .output = "ERROR: no such target"});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(unjudged_, ElementsAre("not judged, as .bazelignore has its "
+                                     "directory: a/b_test.cc"));
+}
+
+TEST_F(FindUnprovenTest, TheLineOfACaseThatBazelIgnoresIsNotTried) {
+  Write(".bazelignore", "a\n");
+  Name("S.New");
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, Contains("not tried, as its case is not judged: the "
+                              "Catches line of S.New in a/b.cc"));
+}
+
+// Nobody judged it where it was.
+TEST_F(FindUnprovenTest, ACaseThatComesFromWhatBazelIgnoresIsNew) {
+  Write(".bazelignore", "other\n");
+  Answer("git diff --name-only",
+         {.output = "a/b.cc\na/b_test.cc\na/gone_test.cc\nother/c_test.cc\n"});
+  Answer("git show f00d:other/c_test.cc",
+         {.output = "TEST(S, New) { New(); }\n"});
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_EQ(unproven[0].test, "S.New");
+}
+
+TEST_F(FindUnprovenTest, AFileBesideWhatBazelIgnoresIsJudged) {
+  Write(".bazelignore", "#\na/b\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_EQ(unproven[0].test, "S.New");
+}
+
 // So that the test may also be built for a proof, such as.
 TEST_F(FindUnprovenTest, CasesThatALibraryHoldsAreJudgedByATestThatLinksIt) {
   Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)",

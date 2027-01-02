@@ -24,6 +24,9 @@ rule about one project stays in that project. Those that `OWN_RULES` of the root
 
 ## Use it in a project
 
+For a project that does not exist yet, begin with [its
+guide](/docs/new-project.md), which has these steps among the others.
+
 1. In `MODULE.bazel`, depend on `bedrock` at a commit you pin, with the
    toolchain lines, as [bedrock's
    README](/README.md#using-it-from-another-module) says. [The

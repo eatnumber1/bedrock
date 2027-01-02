@@ -77,6 +77,9 @@ actions:
             # shared rules (groundrules/README.md).
             (cd test/other_module && bazel --output_base="$HOME/other_module" test --keep_going //...) || echo "FAILED test/other_module" | tee -a /tmp/failed
             (cd examples/rules && bazel --output_base="$HOME/examples_rules" test --keep_going //... && bazel --output_base="$HOME/examples_rules" run @bedrock//checks:tree_checks) || echo "FAILED examples/rules" | tee -a /tmp/failed
+            # It has no lock file, which would be wrong after each change of
+            # ours.
+            (cd examples/new_project && bazel --output_base="$HOME/new_project" test --lockfile_mode=off --keep_going //... && bazel --output_base="$HOME/new_project" run --lockfile_mode=off @bedrock//checks:tree_checks) || echo "FAILED examples/new_project" | tee -a /tmp/failed
           }
           instrumented() {
             local base="--output_base=$HOME/instrumented"
