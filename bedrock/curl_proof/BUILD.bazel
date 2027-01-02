@@ -142,18 +142,39 @@ property_test(
     todo = "proof_only/any_quoted_todo.txt",
 )
 
-# A caller that gives what the guarantee of QuoteForCurl requires it not to.
+# A caller that gives what the guarantee of QuoteForCurl requires it not to. And
+# a claim that is false: that a text given to a builder changes no byte of what
+# the builder holds by its address. It is made where no byte is unset.
 property_plants(
     name = "any_quoted",
     claim = "AShortTextIsQuoted",
     guarantees = ["//bedrock/curl_proof:quote"],
-    plants = [planted(
-        name = "more_room_than_there_is",
-        src = "//bedrock:curl.cc",
-        check = "a function is not called as it requires",
-        new = "absl::MakeSpan(out.data(), out.size() + 64)",
-        old = "absl::MakeSpan(out)",
-    )],
+    plants = [
+        planted(
+            name = "more_room_than_there_is",
+            src = "//bedrock:curl.cc",
+            check = "a function is not called as it requires",
+            new = "absl::MakeSpan(out.data(), out.size() + 64)",
+            old = "absl::MakeSpan(out)",
+        ),
+        planted(
+            name = "a_text_that_changes_nothing",
+            src = "proof_only/any_quoted.cc",
+            check = "the results differ",
+            new = """std::array<const char *, 2> members = {};
+  auto *builder = new (members.data())
+      absl::StatusBuilder(bedrock::InvalidArgumentErrorBuilder());
+  if (!GivesABlock(128, members[1])) return true;
+  std::string_view rest(members[1], 128);
+  char before = rest[text.size()];
+  *builder << "a value for curl has a NUL";
+  return rest[text.size()] == before;
+}
+bool ALong""",
+            old = "return IsAnAnswer(bedrock::CurlQuoted(text));\n}\n" +
+                  "bool ALong",
+        ),
+    ],
     source = "proof_only/any_quoted.cc",
     spec = "proof_only/any_quoted.txt",
     deps = _QUOTED_DEPS,
