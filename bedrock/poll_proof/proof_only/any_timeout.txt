@@ -25,7 +25,6 @@ owed "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&
 owed absl::Status::Unref(unsigned long)
 keeps_none "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)"
 sets "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)"
-keeps_none absl::Status::Unref(unsigned long)
 # Never called.
 # The first ends the program where a value is asked of an error. The second
 # deletes what a builder owns, and the error has that by then.
