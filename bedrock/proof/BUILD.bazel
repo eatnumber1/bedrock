@@ -1329,6 +1329,114 @@ cc_test(
 ]
 
 cc_library(
+    name = "memchr_stub_test_lib",
+    srcs = ["memchr_stub_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":memchr_stub_test_same_bytes_named",
+        ":memchr_stub_test_written_named",
+        ":proved_test",
+        ":proved_test_native",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "memchr_stub_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        ":memchr_stub_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The name of each has _test, for the flags of a planted copy (.bazelrc).
+[
+    proof(
+        name = "memchr_stub_test_" + name,
+        plants = [
+            planted(
+                name = plant,
+                src = "memchr_stub_test.cc",
+                check = check,
+                new = new,
+                old = old,
+            ),
+        ],
+        sometimes = sometimes,
+        source = "memchr_stub_test.cc",
+        test = "MemchrStubTest." + test,
+        deps = ["@googletest//:gtest"],
+    )
+    for name, test, sometimes, plant, check, old, new in [
+        (
+            "written",
+            "AnAnswerIsOfTheBytesThatAreThereThen",
+            ["before != after"],
+            "the_earlier_answer",
+            "after == before",
+            "EXPECT_EQ(after, std::string_view::npos);",
+            "EXPECT_EQ(after, before);",
+        ),
+        (
+            "same_bytes",
+            "TheSameBytesHaveTheSameAnswer",
+            [
+                "before == std::string_view::npos",
+                "before == 1",
+            ],
+            "a_write_to_what_is_searched",
+            "after == before",
+            "bytes[length] = static_cast<char>(byte ^ i);",
+            "bytes[0] = static_cast<char>(byte ^ i);",
+        ),
+    ]
+]
+
+# One call of memchr more than stubs.cc keeps is red, and says why.
+cc_library(
+    name = "memchr_calls_lib",
+    srcs = ["proof_only/harness_memchr_calls.cc"],
+    local_defines = ["BEDROCK_PROOF"],
+    tags = NOT_BUILT_NATIVELY,
+    deps = [":proved_test"],
+)
+
+bitcode(
+    name = "memchr_calls_bc",
+    dep = ":memchr_calls_lib",
+    only_needed = True,
+    overrides = [
+        ":proved_test_stubs",
+        ":stubs",
+    ],
+)
+
+crux_module(
+    "memchr_calls_module",
+    ":memchr_calls_bc",
+    extract = False,
+)
+
+crux_run(
+    "memchr_calls_crux",
+    ":memchr_calls_module",
+    entry = "proof_MemchrCalls_OneTooMany",
+    strategy = "always-merge",
+)
+
+verdict_test(
+    "memchr_calls_canary_test",
+    "memchr_calls",
+    [
+        "found",
+        "'no more calls of memchr than kMostAnswers'",
+    ],
+)
+
+cc_library(
     name = "proved_test_native_test_lib",
     srcs = ["proved_test_native_test.cc"],
     visibility = ["//visibility:public"],
