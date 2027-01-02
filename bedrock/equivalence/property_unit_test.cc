@@ -74,6 +74,15 @@ class NoSolver : public Solver {
   }
 };
 
+// What the pairs of it mean.
+std::vector<std::string> AssumedOf(const Report &report) {
+  std::vector<std::string> assumed;
+  for (const auto &[pair, means] : report.assumptions) {
+    assumed.insert(assumed.end(), means.begin(), means.end());
+  }
+  return assumed;
+}
+
 std::string FailuresOf(const Report &report) {
   std::string failures;
   for (const FunctionReport &function : report.functions) {
@@ -396,7 +405,7 @@ attributes #0 = { memory(read) }
        {"a read of 4 bytes is", "a read of 4 bytes at a multiple of 4 is",
         "a reference is", "something align 4 is",
         "a copy to a part of itself is", "a call of reads, memory(read) is"}) {
-    EXPECT_THAT(report.assumptions,
+    EXPECT_THAT(AssumedOf(report),
                 Contains(HasSubstr(absl::StrCat(granted, " defined"))));
   }
 }
@@ -448,7 +457,7 @@ TEST_P(SaidTest, IsNotPassedOver) {
                 absl::StrCat("true f\n", GetParam().more)));
   if (GetParam().failure.empty()) {
     EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-    EXPECT_THAT(report.assumptions, Contains(HasSubstr(GetParam().granted)));
+    EXPECT_THAT(AssumedOf(report), Contains(HasSubstr(GetParam().granted)));
   } else {
     EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure));
   }
@@ -627,6 +636,44 @@ end:
   EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
 }
 
+// They may be one, and need not be. So nothing may rest on either.
+TEST(PropertyTest, NothingIsKnownOfWhereTwoEqualConstantsAre) {
+  for (std::string_view is : {"eq", "ne"}) {
+    ASSERT_OK_AND_ASSIGN(
+        Report report,
+        ProveText(absl::StrCat("@a = private unnamed_addr constant i32 7\n"
+                               "@b = private unnamed_addr constant i32 7\n"
+                               "define i1 @f() {\nentry:\n  %c = icmp ",
+                               is, " ptr @a, @b\n  ret i1 %c\n}\n"),
+                  "true f"));
+    EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ")) << is;
+  }
+}
+
+TEST(PropertyTest, AnAddressInAConstantIsMadeFromNoOtherObject) {
+  auto made_from = [](std::string_view base) {
+    return ProveText(
+        absl::StrCat("@a = internal constant [2 x i32] [i32 1, i32 2]\n"
+                     "@b = internal constant [2 x i32] [i32 3, i32 4]\n"
+                     "define void @g() {\nentry:\n  ret void\n}\n"
+                     "define i1 @f() {\nentry:\n"
+                     "  %to = ptrtoint ptr @a to i64\n"
+                     "  %from = ptrtoint ptr ",
+                     base,
+                     " to i64\n  %far = sub i64 %to, %from\n"
+                     "  %past = add i64 %far, 4\n"
+                     "  %p = getelementptr inbounds i8, ptr ",
+                     base, ", i64 %past\n  ret i1 true\n}\n"),
+        "true f");
+  };
+  ASSERT_OK_AND_ASSIGN(Report report, made_from("@a"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  ASSERT_OK_AND_ASSIGN(report, made_from("@b"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("an address made from another"));
+  ASSERT_OK_AND_ASSIGN(report, made_from("@g"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("memory at"));
+}
+
 TEST(PropertyTest, OnlyAWeakGlobalMayBeNull) {
   auto gives = [](std::string_view name) {
     return ProveText(
@@ -638,6 +685,27 @@ TEST(PropertyTest, OnlyAWeakGlobalMayBeNull) {
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   ASSERT_OK_AND_ASSIGN(report, gives("@weak"));
   EXPECT_THAT(FailuresOf(report), HasSubstr("something nonnull"));
+}
+
+TEST(PropertyTest, AWeakGlobalIsThereWhereItIsNotNull) {
+  auto stores = [](std::string_view place) {
+    return ProveText(
+        absl::StrCat(
+            "@weak = extern_weak global i32\n"
+            "define i1 @f() {\nentry:\n"
+            "  %is = icmp ne ptr @weak, null\n"
+            "  br i1 %is, label %some, label %none\nsome:\n",
+            place == "some" ? "  store i32 1, ptr @weak, align 1\n" : "",
+            "  ret i1 true\nnone:\n",
+            place == "none" ? "  store i32 1, ptr @weak, align 1\n" : "",
+            "  ret i1 true\n}\n"),
+        "true f");
+  };
+  ASSERT_OK_AND_ASSIGN(Report report, stores("some"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  EXPECT_THAT(report.assumptions, testing::IsEmpty());
+  ASSERT_OK_AND_ASSIGN(report, stores("none"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("a write of 4 bytes"));
 }
 
 // Nor may what is behind its last byte, but nothing further is known.
@@ -700,7 +768,7 @@ INSTANTIATE_TEST_SUITE_P(
              "  %r = getelementptr inbounds %struct.s, ptr %p, i32 0, i32 1\n"
              "  %b = load i32, ptr %r, align 4\n  %c = icmp ult i32 %b, 6\n"
              "  ret i1 %c\n}\n",
-             "", "Member 1 of struct.s keeps to its limits",
+             "", "it keeps to its limits in the memory that is given",
              "field struct.s 1 range 0 5"},
         Said{"TooSmallAReturnedStruct",
              "%struct.s = type { i32, i32 }\n"
@@ -739,6 +807,26 @@ INSTANTIATE_TEST_SUITE_P(
              "  store i32 2, ptr @two, align 4\n"
              "  %a = load i32, ptr @one, align 4\n"
              "  %c = icmp eq i32 %a, 1\n  ret i1 %c\n}\n",
+             "the results differ"},
+        // A global and a register may have one name.
+        Said{"AGlobalNamedAsTheAddressOfAnAllocator",
+             "%struct.a = type { ptr, ptr }\n"
+             "@ops = global ptr null, align 8\n"
+             "define i1 @f(ptr %s) {\nentry:\n"
+             "  %ops = getelementptr %struct.a, ptr %s, i32 0, i32 0\n"
+             "  %g = load ptr, ptr @ops, align 8\n"
+             "  %p = call ptr %g(i64 4)\n"
+             "  %none = icmp eq ptr %p, null\n"
+             "  br i1 %none, label %end, label %read\nread:\n"
+             "  %b = load i8, ptr %p, align 1\n"
+             "  %c = icmp eq i8 %b, 0\n  ret i1 %c\n"
+             "end:\n  ret i1 true\n}\n",
+             "the results differ", "", "allocator struct.a 0 0"},
+        Said{"ARegisterNamedAsAFunctionOfAProperty",
+             "define i1 @f(ptr %bedrock_has_object) {\nentry:\n"
+             "  %v = alloca i64, align 8\n"
+             "  %is = call i1 %bedrock_has_object(ptr %v, i64 8)\n"
+             "  ret i1 %is\n}\n",
              "the results differ"},
         // What a function has to be given is proven of a variable, by its size.
         Said{"TooSmallAnObject",
@@ -915,7 +1003,7 @@ INSTANTIATE_TEST_SUITE_P(
              "define i1 @f(ptr %p) {\nentry:\n"
              "  %r = getelementptr inbounds %struct.s, ptr %p, i32 0, i32 0\n"
              "  %b = load ptr, ptr %r, align 8\n  ret i1 true\n}\n",
-             "", "Member 0 of struct.s keeps to its limits",
+             "", "it keeps to its limits in the memory that is given",
              "field struct.s 0 extent 8"},
         Said{"NotSetAfterALoop",
              "define i1 @f(i32 %n, ptr %given) {\nentry:\n"
@@ -1297,7 +1385,7 @@ TEST(PropertyTest, ACopyOfAStructIsWhereTheStructIs) {
                 "  ret i1 true\n}\n",
                 "true f"));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-  EXPECT_THAT(report.assumptions, Not(Contains(HasSubstr("may be unset"))));
+  EXPECT_THAT(AssumedOf(report), Not(Contains(HasSubstr("may be unset"))));
 }
 
 // The planted mistakes ask no more than whether there is a failure.
@@ -1443,7 +1531,7 @@ TEST(PropertyTest, AStructWithANameInQuotesIsCopied) {
                 "true f"));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   // How large it is, is known by its name.
-  EXPECT_THAT(report.pairs, ElementsAreArray({"given f"}));
+  EXPECT_THAT(report.pairs(), ElementsAreArray({"given f"}));
 }
 
 // Of what has no name in the function each is read, too.
@@ -2112,7 +2200,7 @@ TEST(PropertyTest, TheAssemblyOfAFileIsAssumedToBeNoPartOfTheProof) {
       "define i1 @g() {\nentry:\n  call void @made()\n  ret i1 true\n}\n";
   ASSERT_OK_AND_ASSIGN(Report report, ProveText(kProgram, "true f"));
   EXPECT_TRUE(report.same());
-  EXPECT_THAT(report.assumptions, Contains(HasSubstr("The assembly")));
+  EXPECT_THAT(report.pairs(), ElementsAreArray({"assembly_of_files"}));
   ASSERT_OK_AND_ASSIGN(report, ProveText(kProgram, "true g"));
   EXPECT_FALSE(report.same());
   EXPECT_THAT(FailuresOf(report), HasSubstr("the assembly of the program"));
@@ -2121,7 +2209,7 @@ TEST(PropertyTest, TheAssemblyOfAFileIsAssumedToBeNoPartOfTheProof) {
   ASSERT_OK_AND_ASSIGN(
       report,
       ProveText("define i1 @f() {\nentry:\n  ret i1 true\n}\n", "true f"));
-  EXPECT_THAT(report.assumptions, Not(Contains(HasSubstr("The assembly"))));
+  EXPECT_THAT(report.assumptions, testing::IsEmpty());
 }
 
 // Whether anything goes to the call had no answer where the way to it begins.
@@ -2139,13 +2227,13 @@ TEST(PropertyTest, WhatIsTrustedIsListed) {
       ProveText(kTrusts,
                 "true f\ntrue keeps\ntrusted odd more\ntrusted odd more\n"
                 "trusted changes\nkeeps_none changes"));
-  EXPECT_THAT(report.assumptions,
+  EXPECT_THAT(AssumedOf(report),
               Contains("odd returns where more and more holds"));
-  EXPECT_THAT(report.assumptions,
+  EXPECT_THAT(AssumedOf(report),
               Contains("changes returns, and anything may be so then"));
-  EXPECT_THAT(
-      report.assumptions,
-      Contains("changes leaves no address that it is given in the memory"));
+  EXPECT_THAT(AssumedOf(report),
+              Contains("changes leaves no address that it is given in "
+                       "the memory"));
 }
 
 TEST(PropertyTest, OnlyWhereItCallsItselfIsNoProof) {
@@ -2456,31 +2544,52 @@ INSTANTIATE_TEST_SUITE_P(
 
 // The real one may have left any of them as it was.
 TEST(PropertyTest, WhatAStandInWritesMayBeUnsetWhereItWas) {
-  auto claim = [](std::string_view address) {
-    return absl::StrCat(
-        "  %unset = alloca i64, align 8\n"
-        "  %r = call i64 @g(ptr ",
-        address, ", i64 8)\n  %a = load i64, ptr ", address,
-        ", align 8\n  %c = icmp eq i64 %a, 1\n"
-        "  br i1 %c, label %one, label %end\none:\n  br label %end\n"
-        "end:\n  ret i1 true\n");
+  auto claim = [](std::string_view before, std::string_view address) {
+    return absl::StrCat(before, "  %r = call i64 @g(ptr ", address,
+                        ", i64 8)\n  %a = load i64, ptr ", address,
+                        ", align 8\n  %c = icmp eq i64 %a, 1\n"
+                        "  br i1 %c, label %one, label %end\none:\n"
+                        "  br label %end\nend:\n  ret i1 true\n");
   };
-  std::string was_unset = claim("%unset");
-  std::string was_set = claim("%v");
-  ASSERT_OK_AND_ASSIGN(
-      Report report,
-      ProveText(
-          TextOf({.name = {}, .stand_in = kAnyBytesThere, .claim = was_unset}),
-          "true f\nstand_in g"));
-  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-  EXPECT_THAT(report.pairs,
-              testing::ElementsAre("stand_in g", "unset_or_null f"));
-  ASSERT_OK_AND_ASSIGN(
-      report,
-      ProveText(
-          TextOf({.name = {}, .stand_in = kAnyBytesThere, .claim = was_set}),
-          "true f\nstand_in g"));
-  EXPECT_THAT(report.pairs, testing::ElementsAre("stand_in g"));
+  // That `%some` is the address of a variable no term says.
+  constexpr std::string_view kSome =
+      "  %other = alloca i64, align 8\n  %is_first = icmp eq i64 %n, 0\n"
+      "  %some = select i1 %is_first, ptr %other, ptr %v\n"
+      "  %to = inttoptr i64 %n to ptr\n";
+  std::string with_call =
+      absl::StrCat(kSome, "  %s = call i64 @g(ptr %some, i64 8)\n");
+  // Both are set, and so is what is at an address that is in neither.
+  std::string with_all = absl::StrCat(kSome,
+                                      "  store i64 1, ptr %other, align 8\n"
+                                      "  store i64 1, ptr %to, align 8\n");
+  struct Case {
+    std::string_view before;
+    std::string_view address;
+    std::vector<std::string_view> pairs;
+  };
+  std::vector<std::string_view> all = {"alignment f", "memory f", "memory g",
+                                       "stand_in g", "unset_or_null f"};
+  std::vector<std::string_view> all_set = all;
+  all_set.pop_back();
+  std::vector<Case> each = {
+      {.before = kSome,
+       .address = "%other",
+       .pairs = {"stand_in g", "unset_or_null f"}},
+      {.before = kSome, .address = "%v", .pairs = {"stand_in g"}},
+      {.before = kSome, .address = "%some", .pairs = all},
+      {.before = with_call, .address = "%some", .pairs = all},
+      {.before = with_all, .address = "%some", .pairs = all_set},
+      // A number that came before them is the address of none.
+      {.before = kSome, .address = "%to", .pairs = all_set}};
+  for (const auto &[before, address, pairs] : each) {
+    ASSERT_OK_AND_ASSIGN(Report report,
+                         ProveText(TextOf({.name = {},
+                                           .stand_in = kAnyBytesThere,
+                                           .claim = claim(before, address)}),
+                                   "true f\nstand_in g"));
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+    EXPECT_THAT(report.pairs(), ElementsAreArray(pairs)) << before << address;
+  }
 }
 
 // What `@f` gives `@change`, and what is said of that.
@@ -2565,7 +2674,7 @@ TEST(PropertyTest, WhatACallChangesIsListed) {
         Report report,
         ProveText(kTrusts,
                   absl::StrCat("true keeps\ntrusted changes\n", line)));
-    EXPECT_THAT(report.assumptions, Contains(assumed));
+    EXPECT_THAT(AssumedOf(report), Contains(assumed));
   }
 }
 
@@ -2903,7 +3012,7 @@ entry:
   ASSERT_OK_AND_ASSIGN(Report four,
                        ProveText(kProgram, "true four\nassembly get"));
   EXPECT_TRUE(four.same());
-  EXPECT_THAT(four.pairs, testing::ElementsAre("assembly get"));
+  EXPECT_THAT(four.pairs(), testing::ElementsAre("assembly get"));
   ASSERT_OK_AND_ASSIGN(Report five,
                        ProveText(kProgram, "true five\nassembly get"));
   EXPECT_FALSE(five.same());
@@ -2914,8 +3023,8 @@ entry:
                              "\n; by crux: assembly get over cpu y\n"),
                 "true four\nassembly get"));
   EXPECT_TRUE(proven.same());
-  EXPECT_THAT(proven.pairs, testing::ElementsAre("cpu x", "cpu y"));
-  EXPECT_THAT(proven.assumptions,
+  EXPECT_THAT(proven.pairs(), testing::ElementsAre("cpu x", "cpu y"));
+  EXPECT_THAT(AssumedOf(proven),
               Contains(HasSubstr("its text does, over cpu x, cpu y")));
   // Without the line nothing is known of what the text gives back.
   ASSERT_OK_AND_ASSIGN(Report unknown, ProveText(kProgram, "true four"));
@@ -2923,7 +3032,7 @@ entry:
   // What no claim comes to is not taken for granted.
   ASSERT_OK_AND_ASSIGN(Report none,
                        ProveText(kProgram, "true none\nassembly get"));
-  EXPECT_THAT(none.pairs, testing::IsEmpty());
+  EXPECT_THAT(none.pairs(), testing::IsEmpty());
 }
 
 // What a call outside can't change is as before: a constant, and a variable
@@ -3114,12 +3223,73 @@ INSTANTIATE_TEST_SUITE_P(
                     Ends{"Returns",
                          "define void @stops() #0 {\nentry:\n  ret void\n}",
                          "a way that is said to be none"},
+                    Ends{"ReturnsByAPointer",
+                         "define void @stops() {\nentry:\n  ret void\n}",
+                         "a way that is said to be none",
+                         "%p = select i1 true, ptr @stops, ptr @stops\n"
+                         "  call void %p() #0"},
                     Ends{"ByAPointer", "@stop = external global ptr",
                          "a way that is said to be none",
                          "%p = load ptr, ptr @stop\n  call void %p()"},
                     Ends{"IsNoCall", "declare void @stops() #0",
                          "a way that is said to be none",
                          "%b = add i64 %a, 1"}));
+
+// `g`, and a call of it by address.
+struct Passing {
+  std::string_view name;
+  std::string_view function;
+  std::string_view call;
+  bool is_alike = false;
+};
+
+class PassingTest : public testing::TestWithParam<Passing> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PassingTest, IsFollowedIfItGivesWhatTheFunctionTakes) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("%struct.s = type { i64 }\n"
+                             "%struct.t = type { i64 }\n"
+                             "define ",
+                             GetParam().function,
+                             " {\nentry:\n  ret i8 1\n}\n"
+                             "define i1 @f() {\nentry:\n"
+                             "  %v = alloca %struct.s, align 16\n"
+                             "  store i64 0, ptr %v\n"
+                             "  %p = select i1 true, ptr @g, ptr @g\n"
+                             "  %r = call ",
+                             GetParam().call,
+                             "\n  %c = icmp eq i8 %r, 1\n  ret i1 %c\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().is_alike)
+      << GetParam().name << ": " << FailuresOf(report);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, PassingTest,
+    testing::Values(
+        Passing{"Fast", "fastcc i8 @g()", "fastcc i8 %p()", true},
+        Passing{"OnlyTheCallIsFast", "i8 @g()", "fastcc i8 %p()"},
+        Passing{"OnlyTheFunctionIsFast", "fastcc i8 @g()", "i8 %p()"},
+        Passing{"AnotherExtension", "zeroext i8 @g()", "signext i8 %p()"},
+        Passing{"ByName", "fastcc i8 @g()", "i8 @g()"},
+        Passing{"AnyNumber", "i8 @g(i8 %a, ...)", "i8 (i8, ...) %p(i8 1)",
+                true},
+        Passing{"OnlyTheCallHasAnyNumber", "i8 @g(i8 %a)",
+                "i8 (i8, ...) %p(i8 1)"},
+        Passing{"OnlyTheFunctionHasAnyNumber", "i8 @g(i8 %a, ...)",
+                "i8 %p(i8 1)"},
+        // It says what is so of the address, and not where it is.
+        Passing{"SaysMore", "i8 @g(ptr nonnull align 8 %a)", "i8 %p(ptr %v)",
+                true},
+        Passing{"Copy", "i8 @g(ptr byval(%struct.s) align 8 %a)",
+                "i8 %p(ptr byval(%struct.t) align 8 %v)", true},
+        Passing{"CopyElsewhere", "i8 @g(ptr byval(%struct.s) align 8 %a)",
+                "i8 %p(ptr byval(%struct.s) align 16 %v)"},
+        Passing{"InARegister", "i8 @g(i64 inreg %a)", "i8 %p(i64 1)"}),
+    [](const auto &passing) { return std::string(passing.param.name); });
 
 // The result of an assembly of which clang says that it is 0 or 1.
 struct Flag {
@@ -3164,6 +3334,9 @@ INSTANTIATE_TEST_SUITE_P(
                     Flag{"AfterMemory", "{ i8, i8 }", "=*m,=r,={@ccz}",
                          "extractvalue { i8, i8 } %a, 1"},
                     Flag{"ARegister", "i8", "={ax},~{cc}", "add i8 %a, 0",
+                         "an assumption"},
+                    // All would hold after a bit that is less than 0.
+                    Flag{"ABit", "i1", "={@cce}", "select i1 %a, i8 2, i8 3",
                          "an assumption"}));
 
 // A predicate at a loop that names a variable as a bool.
@@ -3553,7 +3726,7 @@ TEST_P(PairedTest, IsOfItsKindAndFunction) {
                              kWholes, GetParam().program),
                 absl::StrCat("true f\n", GetParam().more), GetParam().writer));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-  EXPECT_THAT(report.pairs, ElementsAreArray(GetParam().pairs));
+  EXPECT_THAT(report.pairs(), ElementsAreArray(GetParam().pairs));
 }
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
@@ -3692,6 +3865,38 @@ INSTANTIATE_TEST_SUITE_P(
                "define i1 @f(double %d) {\nentry:\n"
                "  %a = fptosi double %d to i32\n  ret i1 true\n}\n",
                {"other f"}},
+        // Of a claim nobody checks it, where a call is checked for it.
+        Paired{"CasesOfAClaim",
+               "define i1 @f(i32 %n) {\nentry:\n"
+               "  %is = icmp eq i32 %n, 1\n  ret i1 %is\n}\n",
+               {"case f"},
+               "case f 0 1"},
+        // What is at %p is taken to be no such member.
+        Paired{"AMemberKeptApart",
+               "%struct.a = type { i32 }\n"
+               "define i1 @f(ptr %s, ptr %p) {\nentry:\n"
+               "  %m = getelementptr %struct.a, ptr %s, i32 0, i32 0\n"
+               "  store i32 1, ptr %m, align 1\n"
+               "  store i32 2, ptr %p, align 1\n"
+               "  %n = load i32, ptr %m, align 1\n"
+               "  %is = icmp eq i32 %n, 1\n  ret i1 %is\n}\n",
+               {"alignment f", "field struct.a member 0", "memory f"},
+               "field struct.a 0"},
+        // It calls one of them, and they are said of the members alone.
+        Paired{"AnAllocatorAndAReleaser",
+               "%struct.a = type { ptr, ptr }\n"
+               "define i1 @f(ptr %s) {\nentry:\n"
+               "  %m = getelementptr %struct.a, ptr %s, i32 0, i32 0\n"
+               "  %g = load ptr, ptr %m, align 1\n"
+               "  %p = call ptr %g(i64 4)\n"
+               "  %none = icmp eq ptr %p, null\n"
+               "  br i1 %none, label %end, label %read\nread:\n"
+               "  %b = load i8, ptr %p, align 1\n"
+               "  %is = icmp eq i8 %b, 0\n  ret i1 %is\n"
+               "end:\n  ret i1 true\n}\n",
+               {"allocator struct.a member 0", "memory f", "pointer f",
+                "releaser struct.a member 1"},
+               "allocator struct.a 0 0\nreleaser struct.a 1"},
         // A C++ name, as a specification may write it.
         Paired{"NameOfCpp",
                "define i32 @_ZNSt3__13getB3tagEPi(ptr %p) {\nentry:\n"
@@ -4149,7 +4354,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %v = alloca %struct.s, align 4\n"
                "  %w = alloca double, align 8\n"
                "  %b = fmul double %a, %a\n  store double %b, ptr %w, align 8\n"
-               "  call void @g(ptr %w)\n"
+               "  call void @g(ptr sret(%struct.s) align 4 %w)\n"
                "  call void @g(ptr sret(%struct.s) align 4 %v)\n"
                "  ret i1 true\n}\n",
                {"unset_or_null f"}},
@@ -4161,7 +4366,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %v = alloca %struct.s, align 4\n"
                "  %w = alloca double, align 8\n"
                "  call void @g(ptr sret(%struct.s) align 4 %v)\n"
-               "  call void @g(ptr %w)\n"
+               "  call void @g(ptr sret(%struct.s) align 4 %w)\n"
                "  %b = fmul double %a, %a\n  store double %b, ptr %w, align 8\n"
                "  br label %loop\nloop:\n"
                "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"

@@ -407,8 +407,8 @@ class FunctionCheck : public Oracle {
     FailUnproven(Runner::Place(machine), what, answer);
   }
   void TakesForGranted(const Machine &machine, std::string_view what) override {
-    report_.granted.insert(absl::StrCat(Runner::Place(machine), ": ", what));
-    report_.granted_in.emplace(what, machine.frames.back().function->name);
+    report_.granted[{std::string(what), machine.frames.back().function->name}]
+        .insert(Runner::Place(machine));
   }
   absl::Status EndsWay(absl::Status status) override;
   absl::StatusOr<TermRef> Learn(Path &path, size_t field,
@@ -500,7 +500,7 @@ class FunctionCheck : public Oracle {
                            Machine before, Machine now, Path path);
   // The same where what is assumed `holds`.
   absl::Status GoOnAsAssumed(TermRef holds, Machine before, Machine now,
-                              Path path);
+                             Path path);
   // That something can be as assumed wherever a stand-in says so, or all after
   // it would be proven of nothing.
   void CheckAssumedCanBe();
@@ -2705,7 +2705,7 @@ absl::Status FunctionCheck::GoOnAsSaid(const Event &event, Machine before,
       terms_.Not(terms_.Equal(said, terms_.Constant(said->width, 0)));
   if (event.callee == kAssume) {
     return GoOnAsAssumed(holds, std::move(before), std::move(now),
-                          std::move(path));
+                         std::move(path));
   }
   ASSIGN_OR_RETURN(Answer answer, AnswerTo(path, holds));
   if (answer != Answer::kHolds) {
@@ -2732,12 +2732,8 @@ absl::Status FunctionCheck::GoOnWithAny(const Frame &stand_in,
   if (event.callee == kAnyBytes) {
     TermRef to = event.arguments[0];
     TermRef size = event.arguments[1];
-    const Term *variable = VariableOf(to);
     // It need not have written each of them.
-    bool may_be_unset =
-        variable != nullptr &&
-        absl::c_linear_search(
-            UnsetBytes(terms_, before.memory, Known(variable)), true);
+    bool may_be_unset = MayBeUnsetAt(terms_, before.memory, to);
     TermRef any = terms_.FreshMemory(may_be_unset ? kPerhapsUndefined
                                                   : std::string_view("memory"));
     knows_what_was_given(any);
@@ -2755,7 +2751,7 @@ absl::Status FunctionCheck::GoOnWithAny(const Frame &stand_in,
 }
 
 absl::Status FunctionCheck::GoOnAsAssumed(TermRef holds, Machine before,
-                                           Machine now, Path path) {
+                                          Machine now, Path path) {
   std::string place = Runner::Place(before);
   Path there = path;
   runner_.Assume(path, holds, true);
@@ -2812,6 +2808,8 @@ void FunctionCheck::KnowFlags(Path &path, const Event &event, TermRef result) {
       type = Known(type->members[member]);
     }
     int width = WidthOf(type);
+    // A bit is nothing else anyway, and has no 2.
+    if (width == 1) continue;
     runner_.Assume(
         path,
         terms_.Less(Op::kUnsignedLess, terms_.Extract(result, bit, width),
@@ -3217,55 +3215,85 @@ std::vector<std::string> DifferencesOf(const Program &program) {
   return differences;
 }
 
-std::vector<std::string> AssumptionsOf(const Program &program,
-                                       const std::vector<std::string> &entries,
-                                       const Reached &reached) {
-  const Spec &spec = program.spec();
-  std::vector<std::string> assumptions;
+std::string PairOfMember(std::string_view kind, std::string_view type,
+                         size_t member) {
+  return absl::StrCat(kind, " ", type, " member ", member);
+}
+
+// What nobody checks of who calls `entries`.
+void AssumeOfCallers(const Spec &spec, const std::vector<std::string> &entries,
+                     Report &report) {
   for (const std::string &entry : entries) {
     if (auto found = spec.required.find(entry); found != spec.required.end()) {
-      assumptions.push_back(absl::StrCat(entry, " is only called where ",
-                                         absl::StrJoin(found->second, " and "),
-                                         " holds"));
+      for (const std::string &predicate : found->second) {
+        report.Assume(
+            absl::StrCat("requires ", CxxName(entry), " ", CxxName(predicate)),
+            absl::StrCat(entry, " is only called where ", predicate, " holds"));
+      }
     }
     if (spec.cases.contains(entry)) {
-      assumptions.push_back(
-          absl::StrCat(entry, " is only called as its cases say"));
+      report.Assume(absl::StrCat("case ", CxxName(entry)),
+                    absl::StrCat(entry, " is only called as its cases say"));
     }
   }
-  if (!spec.fields.empty() || !spec.new_members.empty()) {
-    assumptions.emplace_back(
-        "Only the functions below read or change the fields that are kept "
-        "apart, and only by their names or with the whole struct: what else is "
-        "cleared or copied has no such field");
+}
+
+// What the lines about members take for granted.
+void AssumeOfMembers(const Spec &spec, Report &report) {
+  constexpr std::string_view kApart =
+      "only the functions of the programs read or change it, and only by its "
+      "name or with the whole struct: what else is cleared or copied has no "
+      "such member";
+  for (const Field &field : spec.fields) {
+    std::string pair = PairOfMember("field", field.type, field.member);
+    report.Assume(pair, kApart);
+    if (field.range.has_value() || field.extent.has_value()) {
+      report.Assume(pair, "it keeps to its limits in the memory that is given");
+    }
   }
-  if (!spec.allocators.empty()) {
-    assumptions.emplace_back(
-        "The allocators give memory that is zero, and call nothing of the "
-        "programs");
+  for (const auto &[type, members] : spec.new_members) {
+    for (size_t member : members) {
+      report.Assume(PairOfMember("new_member", type, member), kApart);
+    }
+  }
+  for (const Allocator &allocator : spec.allocators) {
+    std::string pair =
+        PairOfMember("allocator", allocator.type, allocator.member);
+    report.Assume(
+        pair,
+        "it gives memory that is zero, and calls nothing of the programs");
     if (!spec.new_members.empty()) {
-      assumptions.emplace_back(
-          "Where an allocator is asked for the same number of bytes as before, "
-          "no struct that has grown is there");
+      report.Assume(pair,
+                    "where it is asked for the same number of bytes as before, "
+                    "no struct that has grown is there");
     }
   }
-  if (!spec.releasers.empty()) {
-    assumptions.emplace_back(
-        "The releasers read no field that is kept apart, and call nothing of "
-        "the programs");
+  for (const Allocator &releaser : spec.releasers) {
+    report.Assume(PairOfMember("releaser", releaser.type, releaser.member),
+                  "it reads no field that is kept apart, and calls nothing of "
+                  "the programs");
   }
+}
+
+// What the programs have that no proof reads.
+void AssumeOfPrograms(const Program &program, const Reached &reached,
+                      Report &report) {
   if (absl::c_any_of(kVersions, [&](Version version) {
         return !program.ModuleOf(version).assembly.empty();
       })) {
-    assumptions.emplace_back(
-        "The assembly that stands outside of all functions, which is not read, "
-        "changes nothing of them or of what they use");
+    report.Assume(kAssemblyOfFiles,
+                  "the assembly that stands outside of all functions, which is "
+                  "not read, changes nothing of them or of what they use");
   }
-  assumptions.push_back(
-      absl::StrCat("These functions are not part of the programs, and do the "
-                   "same when they are given the same: ",
-                   absl::StrJoin(reached.outside, ", ")));
-  return assumptions;
+  // A property is of one program. AddGranted has what its ways come to.
+  if (!program.spec().proved.empty()) return;
+  for (const std::string &name : reached.outside) {
+    if (IsIntrinsic(name)) continue;
+    report.Assume(absl::StrCat("outside ", CxxName(name)),
+                  absl::StrCat(name,
+                               " is not part of the programs, and does the "
+                               "same when it is given the same"));
+  }
 }
 
 }  // namespace
@@ -3275,6 +3303,16 @@ bool Report::same() const {
          absl::c_all_of(functions, [](const FunctionReport &function) {
            return function.failures.empty();
          });
+}
+
+void Report::Assume(std::string_view pair, std::string_view means) {
+  assumptions[std::string(pair)].emplace(means);
+}
+
+absl::btree_set<std::string> Report::pairs() const {
+  absl::btree_set<std::string> pairs;
+  for (const auto &[pair, means] : assumptions) pairs.insert(pair);
+  return pairs;
 }
 
 namespace {
@@ -3305,20 +3343,20 @@ std::string_view KindOf(std::string_view what) {
 
 void AddGranted(Report &report) {
   for (const FunctionReport &function : report.functions) {
-    for (const std::string &granted : function.granted) {
-      report.assumptions.push_back(absl::StrCat(granted, " is defined"));
-    }
-    for (const auto &[what, in] : function.granted_in) {
+    for (const auto &[granted, places] : function.granted) {
+      const auto &[what, in] = granted;
       std::string_view outside = what;
+      std::string pair;
       if (absl::ConsumePrefix(&outside, kOutside)) {
-        report.pairs.insert(absl::StrCat("outside ", CxxName(outside)));
-        continue;
+        pair = absl::StrCat("outside ", CxxName(outside));
+      } else if (absl::ConsumePrefix(&outside, kStops)) {
+        pair = absl::StrCat("stops ", CxxName(outside));
+      } else {
+        pair = absl::StrCat(KindOf(what), " ", CxxName(in));
       }
-      if (absl::ConsumePrefix(&outside, kStops)) {
-        report.pairs.insert(absl::StrCat("stops ", CxxName(outside)));
-        continue;
+      for (const std::string &place : places) {
+        report.Assume(pair, absl::StrCat(place, ": ", what, " is defined"));
       }
-      report.pairs.insert(absl::StrCat(KindOf(what), " ", CxxName(in)));
     }
   }
 }
@@ -3460,7 +3498,9 @@ absl::StatusOr<Report> Compare(const Module &before, const Module &now,
   // Of one function alone, the others' lines are not to be judged.
   if (!options.only.has_value()) AddUnused(spec, report);
   report.differences = DifferencesOf(program);
-  report.assumptions = AssumptionsOf(program, entries, reached);
+  AssumeOfCallers(spec, entries, report);
+  AssumeOfMembers(spec, report);
+  AssumeOfPrograms(program, reached, report);
   AddGranted(report);
   return report;
 }

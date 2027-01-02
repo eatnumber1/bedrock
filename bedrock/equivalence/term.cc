@@ -833,24 +833,80 @@ void Terms::KnowsOnly(TermRef term, const absl::btree_set<TermRef> &variables) {
   is_older_.clear();
 }
 
-namespace {
-
-// What the numbers in `term` are made of. Where they were written, or read, is
-// not part of them.
-std::vector<TermRef> NumbersIn(TermRef term) {
-  if (term->op == Op::kLoad || term->op == Op::kFill) {
-    return {term->arguments[0]};
+std::vector<TermRef> Terms::OffsetIn(TermRef address) const {
+  const Term *base = address;
+  if (auto found = bases_.find(address); found != bases_.end()) {
+    base = found->second;
+  } else if (address->op == Op::kLinear && address->arguments.size() == 1 &&
+             address->coefficients[0] == 1) {
+    base = address->arguments[0];
   }
-  if (term->op == Op::kStore) {
-    return {term->arguments[0], term->arguments.back()};
+  if (base == nullptr ||
+      (!ExtentOf(base).has_value() && !globals_.contains(base))) {
+    return {address};
   }
-  if (term->op == Op::kCopy) {
-    return {term->arguments[0], term->arguments[kReadMemory]};
+  if (base == address) return {};
+  // A base that counts twice, or as a part of another number, says how far it
+  // is from there, and so where it is. So only one that counts once goes.
+  std::vector<TermRef> offset;
+  for (size_t i = 0; i < address->arguments.size(); ++i) {
+    if (std::pair(address->arguments[i], address->coefficients[i]) !=
+        std::pair(base, uint64_t{1})) {
+      offset.push_back(address->arguments[i]);
+    }
   }
-  return term->arguments;
+  return offset;
 }
 
-}  // namespace
+std::vector<TermRef> Terms::NumbersIn(TermRef term) const {
+  std::vector<TermRef> numbers = term->arguments;
+  auto add_offset = [&](size_t address) {
+    absl::c_copy(OffsetIn(term->arguments[address]),
+                 std::back_inserter(numbers));
+  };
+  // No default: of another operation it has to be said too.
+  switch (term->op) {
+    case Op::kLoad:
+    case Op::kStore:
+    case Op::kFill:
+      numbers.erase(numbers.begin() + 1);
+      add_offset(1);
+      break;
+    case Op::kCopy:
+      numbers = {term->arguments[0], term->arguments[kReadMemory],
+                 term->arguments[kReadSize]};
+      add_offset(1);
+      add_offset(kReadAddress);
+      break;
+    case Op::kConstant:
+    case Op::kSymbol:
+    case Op::kLinear:
+    case Op::kMultiply:
+    case Op::kUnsignedDivide:
+    case Op::kUnsignedRemainder:
+    case Op::kSignedDivide:
+    case Op::kSignedRemainder:
+    case Op::kAnd:
+    case Op::kOr:
+    case Op::kXor:
+    case Op::kShiftLeft:
+    case Op::kShiftRight:
+    case Op::kArithmeticShiftRight:
+    case Op::kEqual:
+    case Op::kUnsignedLess:
+    case Op::kSignedLess:
+    case Op::kChoose:
+    case Op::kZeroExtend:
+    case Op::kSignExtend:
+    case Op::kExtract:
+    case Op::kAnyMemory:
+    case Op::kTable:
+    case Op::kConcat:
+    case Op::kApply:
+      break;
+  }
+  return numbers;
+}
 
 std::optional<absl::btree_set<TermRef>> Terms::VariablesIn(
     std::span<const TermRef> terms) const {
@@ -911,7 +967,10 @@ void Terms::Derive(TermRef address, TermRef base) {
     return;
   }
   auto [other, is_new] = bases_.try_emplace(address, first);
-  if (!is_new && other->second != first) other->second = nullptr;
+  if (is_new || other->second == first) return;
+  other->second = nullptr;
+  // It may have been found out by the one that was known.
+  is_older_.clear();
 }
 
 TermRef Terms::Within(TermRef base, uint64_t offset) {
