@@ -15,11 +15,12 @@ _RULE = "see docs/rules/licenses/gpl-no-linking.md"
 
 # The start of a label, and the SPDX id of the code there: the repositories that
 # russ's projects share. A project names its others (:licenses).
-_DECLARED = {
+SHARED_LICENSES = {
     "@@abseil-cpp+": "Apache-2.0",
     "@@bedrock+": "PolyForm-Noncommercial-1.0.0",
     "@@fusewire+": "PolyForm-Noncommercial-1.0.0",
     "@@fusewire+//fusewire:linux_uapi_fuse": "BSD-2-Clause",
+    "@@fusewire+//kernel/claims": "GPL-2.0-only",
     "@@fusewire+//third_party/linux_uapi": "BSD-2-Clause",
     "@@gloop+": "Apache-2.0",
     "@@googletest+": "BSD-3-Clause",
@@ -201,7 +202,7 @@ def refused_links(target, ctx, project, not_shipped):
         "-exec" in ctx.bin_dir.path or
         is_named(target.label, not_shipped)):
         return []
-    declared = _DECLARED | project.declared
+    declared = SHARED_LICENSES | project.declared
     exempt = _EXEMPT | project.exempt
     refused = []
 
