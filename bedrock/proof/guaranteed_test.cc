@@ -14,6 +14,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/guarantee.h"
 #include "bedrock/proof/crucible.h"
@@ -29,6 +30,11 @@ namespace bedrock {
 
 namespace {
 absl::StatusOr<int> FailsWithErrno() { return ErrnoToStatus(EIO, "to read"); }
+// As of an enum that somebody cast from a number.
+constexpr int kUnnamedCode = 20;
+absl::StatusOr<int> FailsWithUnnamedCode() {
+  return absl::Status(static_cast<absl::StatusCode>(kUnnamedCode), "");
+}
 int NumberOf(const absl::StatusOr<int> &value) {
   return value.ok() ? *value : 0;
 }
@@ -45,6 +51,13 @@ void CrucibleHavocMemory(void *absl_nonnull memory, size_t length) {
 template <>
 struct Guarantee<&FailsWithErrno> {
   static bool Allows(const absl::StatusOr<int> &answer) { return !answer.ok(); }
+};
+
+template <>
+struct Guarantee<&FailsWithUnnamedCode> {
+  static bool Allows(const absl::StatusOr<int> &answer) {
+    return answer.status().raw_code() == kUnnamedCode;
+  }
 };
 
 template <>
@@ -136,15 +149,30 @@ void ExpectKept() {
   EXPECT_TRUE(is_kept);
 }
 
+void ExpectUnnamedKept() {
+  bool is_kept = Guaranteed<&FailsWithUnnamedCode>::Keeps();
+  EXPECT_TRUE(is_kept);
+}
+
 // Its callers' proofs would hold without that answer.
 TEST(GuaranteedTest, AnAnswerThatNoStandInGivesIsRefused) {
   EXPECT_THAT(FailuresOf(ExpectKept),
+              ElementsAre(HasSubstr("is_one_of_the_stand_in")));
+  EXPECT_THAT(FailuresOf(ExpectUnnamedKept),
               ElementsAre(HasSubstr("is_one_of_the_stand_in")));
 }
 
 // The function has no proof of that argument for the caller to rest on.
 TEST(GuaranteedTest, AnArgumentThatNoProofIsOfIsRefused) {
   EXPECT_THAT(FailuresOf([] { Guaranteed<&NumberOf>::StandIn(7); }), IsEmpty());
+  // The first code of an error, and the last.
+  for (absl::StatusCode code :
+       {absl::StatusCode::kCancelled, absl::StatusCode::kUnauthenticated}) {
+    EXPECT_THAT(FailuresOf([&] {
+                  Guaranteed<&NumberOf>::StandIn(absl::Status(code, ""));
+                }),
+                IsEmpty());
+  }
   EXPECT_THAT(FailuresOf([] {
                 Guaranteed<&NumberOf>::StandIn(ErrnoToStatus(EIO, "to read"));
               }),

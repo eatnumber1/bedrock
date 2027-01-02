@@ -118,6 +118,33 @@ verdict_test(
     ],
 )
 
+cc_library(
+    name = "fails_with_unnamed_code",
+    srcs = ["proof_only/fails_with_unnamed_code.cc"],
+    hdrs = ["proof_only/fails_with_unnamed_code.h"],
+    deps = [
+        "//bedrock:guarantee",
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+guarantees_run(
+    "fails_with_unnamed_code_proof",
+    "fails_with_unnamed_code",
+    "proof",
+)
+
+verdict_test(
+    "fails_with_unnamed_code_canary_test",
+    "fails_with_unnamed_code_proof",
+    [
+        "found",
+        "'is_one_of_the_stand_in'",
+    ],
+)
+
 # Where a call never comes back, what is after it is proved of nothing: green,
 # and the run that looks for a value finds none.
 guarantees_run("of_nothing_proof", "of_nothing", "proof")
