@@ -53,6 +53,7 @@ INSTANTIATE_TEST_SUITE_P(
                  .disproved = "vacuity-accept"},
         EndsCase{.name = "FalseGoal", .disproved = "bound"},
         EndsCase{.name = "FalseGoalAfterItsEnd", .disproved = "bound"},
+        EndsCase{.name = "FalseGoalAfterTheSame", .disproved = "bound-again"},
         EndsCase{.name = "EndNotReached", .disproved = "vacuity-accept"},
         EndsCase{.name = "MistypedEnd", .disproved = "vacuity-refused"},
         EndsCase{.name = "EndTwice", .disproved = "vacuity-accept"}),
