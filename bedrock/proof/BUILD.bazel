@@ -678,6 +678,7 @@ cc_library(
         "//bedrock:subprocess",
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -713,6 +714,7 @@ cc_test(
         ":crux_module_lib",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -1635,6 +1637,47 @@ verdict_test(
         ("copy", "ACopyIsToAnotherPlace"),
     ]
 ]
+
+# An argument that clang found to be undefined is red (crux_module.h).
+cc_library(
+    name = "poison_lib",
+    srcs = ["proof_only/harness_poison.cc"],
+    local_defines = ["BEDROCK_PROOF"],
+    tags = NOT_BUILT_NATIVELY,
+    deps = [":proved_test"],
+)
+
+bitcode(
+    name = "poison_bc",
+    dep = ":poison_lib",
+    only_needed = True,
+    overrides = [
+        ":proved_test_stubs",
+        ":stubs",
+    ],
+)
+
+crux_module(
+    "poison_module",
+    ":poison_bc",
+    extract = False,
+)
+
+crux_run(
+    "poison_crux",
+    ":poison_module",
+    entry = "proof_Poison_AnArgument",
+    strategy = "always-merge",
+)
+
+verdict_test(
+    "poison_canary_test",
+    "poison",
+    [
+        "found",
+        "'an undefined argument'",
+    ],
+)
 
 # What a status of errno_stubs cannot answer is red.
 [
