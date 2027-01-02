@@ -202,6 +202,7 @@ lists what it takes for granted, which nothing has proven yet:
 | `arguments F` | `F` calls through a pointer only what takes such arguments |
 | `callers F`, `variable V` | nobody outside of the program calls `F` by its name, and nobody there stores the address of a function in `V` by its name |
 | `types`, `pointer types` | the program keeps the rule of C about the types of objects, as follows |
+| `weak F` | no other object defines `F`, which the program defines as `weak`. A linker would take that in its place |
 
 Each of these is one line for the whole program, and all that is said of any
 call rests on it, as on every other line of the list.
@@ -276,6 +277,7 @@ these, which nothing has proven yet:
 | `names` | the program uses what lies somewhere by its own name: never a member of this struct as one of another, or as a number that it has the address of from elsewhere |
 | `names F` | the same where `F` says so: it takes the address of the member, or one that it made from bytes, for that of a struct that the member does not hold |
 | `objects` | what is not in the program changes no such struct and gives nobody the address of such a member, unless another line names it |
+| `weak F` | the same as [there](#what-a-call-through-a-pointer-may-run) |
 | `assembly` | assembly changes only what it is given the address of |
 | `assembly_of_files` | what stands outside of all functions (`module asm`), which is not read, changes no such member |
 | `assembly NAME` | the text in assembly does what the C does that is called in its place ([stand-ins](#stand-ins-for-assembly)) |

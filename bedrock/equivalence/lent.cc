@@ -211,6 +211,7 @@ class Lending {
       loans_.lenders[name] = std::move(found_.lenders);
       loans_.assumed.merge(found_.assumed);
     }
+    loans_.assumed.merge(OnlyDefinitions(module_));
     return std::move(loans_);
   }
 
@@ -290,7 +291,7 @@ class Lending {
   }
 
   // Whether `block` stores at both places of `member`, `a` and that of `place`,
-  // and gives nobody the struct between them.
+  // and nobody who has the struct may run between them.
   bool AreTogether(const Place &place, const Member &member, const Block &block,
                    const Instruction &a) {
     const Registers &registers = RegistersOf(*place.function);
@@ -300,13 +301,41 @@ class Lending {
       if (is_one && is_between) return true;
       is_between = is_between || is_one;
       if (!is_between || each.code != Code::kCall) continue;
-      if (absl::c_any_of(each.operands, [&](const Value &given) {
+      if (!StaysInside(each) ||
+          absl::c_any_of(each.operands, [&](const Value &given) {
             return registers.SourceOf(given, /*goes_on=*/true) == member.source;
           })) {
         return false;
       }
     }
     return false;
+  }
+
+  // Whether `call` runs only functions of the program that are called by name.
+  bool StaysInside(const Instruction &call) const {
+    absl::flat_hash_set<const Function *absl_nonnull> seen;
+    std::vector<const Value *absl_nonnull> open = {&call.callee};
+    while (!open.empty()) {
+      const Value &callee = *open.back();
+      open.pop_back();
+      // A register may have the name of a function.
+      if (callee.kind != Value::Kind::kGlobal) return false;
+      if (RunsLlvmAlone(callee.name)) continue;
+      auto found = module_.functions.find(callee.name);
+      if (found == module_.functions.end() || found->second.blocks.empty()) {
+        return false;
+      }
+      if (seen.insert(&found->second).second) AddCallees(found->second, open);
+    }
+    return true;
+  }
+  static void AddCallees(const Function &function,
+                         std::vector<const Value *absl_nonnull> &to) {
+    for (const Block &block : function.blocks) {
+      for (const Instruction &each : block.instructions) {
+        if (each.code == Code::kCall) to.push_back(&each.callee);
+      }
+    }
   }
 
   // Adds who has the variable whose address is stored beside that of a function

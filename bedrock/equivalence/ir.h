@@ -230,6 +230,10 @@ struct Module {
   CruxProofs crux_proofs = {};
   // Declared so that they may be nowhere: their address is then null.
   absl::btree_set<std::string> weak = {};
+  // Defined as `weak`: if another object defines one of that name, a linker
+  // takes that in its place. What is said of a program that has any takes for
+  // granted that none does, and has a line of OnlyDefinitions for each.
+  absl::btree_set<std::string> replaceable = {};
   // What is needed and not known, and why, if that is no error.
   absl::btree_map<std::string, std::string> unread = {};
   Twins twins = {};
@@ -241,11 +245,17 @@ struct Module {
 // error.
 absl::StatusOr<Module> ParseModule(std::string_view text,
                                    std::span<const std::string> entries = {});
-// The same, but what is not known is in Module::unread, and nothing runs
+// With everything, and also with what is Module::replaceable, which is an error
+// for the others.
+absl::StatusOr<Module> ParseProgram(std::string_view text);
+// As ParseModule, but what is not known is in Module::unread, and nothing runs
 // before. The functions `without_body` are only declared.
 absl::StatusOr<Module> ParseWhatIsKnown(
     std::string_view text, std::span<const std::string> entries,
     std::span<const std::string> without_body = {});
+
+// "weak NAME" for each Module::replaceable, as README.md has it.
+absl::btree_set<std::string> OnlyDefinitions(const Module &module);
 
 // Names at function definitions and declarations, before any bodies are read.
 std::vector<std::string> FunctionSymbols(std::string_view text);

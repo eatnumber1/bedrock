@@ -11,6 +11,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <span>
 #include <string>
 #include <string_view>
@@ -55,6 +56,8 @@ constexpr int kPointerBits = 64;
 // source: C's __int128, the widest integer that is read. Clang takes one of
 // more than 64 bits also to add a signed number and an unsigned one.
 constexpr int kWideBits = 128;
+// source: the ABI of x86-64: a `long double` is one of the x87, in 16 bytes.
+constexpr int kLongDoubleBits = 80;
 
 uint64_t RoundUp(uint64_t size, uint64_t alignment) {
   return (size + alignment - 1) / alignment * alignment;
@@ -134,7 +137,7 @@ class Tokens {
     if (c == '"') {
       at_ = std::min(text_.find('"', at_), text_.size() - 1) + 1;
     } else if (IsNameCharacter(c) || c == '%' || c == '@' || c == '!' ||
-               c == '#') {
+               c == '#' || c == '+') {
       bool is_number =
           absl::ascii_isdigit(static_cast<unsigned char>(c)) || c == '-';
       while (IsPartOfWord(is_number)) ++at_;
@@ -142,7 +145,7 @@ class Tokens {
     token_ = text_.substr(begin, at_ - begin);
   }
 
-  // To the next token, past any comment.
+  // To the next token, past any comment. Within a line LLVM writes those of C.
   void SkipSpace() {
     begins_line_ = at_ == 0;
     while (at_ < text_.size()) {
@@ -150,6 +153,8 @@ class Tokens {
       if (c == '\n') begins_line_ = true;
       if (c == ';') {
         at_ = std::min(text_.find('\n', at_), text_.size());
+      } else if (text_.substr(at_).starts_with("/*")) {
+        at_ = std::min(text_.find("*/", at_), text_.size() - 2) + 2;
       } else if (absl::ascii_isspace(static_cast<unsigned char>(c))) {
         ++at_;
       } else {
@@ -223,25 +228,33 @@ bool GivesStackPointer(const Instruction &assembly) {
 
 class Parser {
  public:
+  enum class Mode : uint8_t {
+    kStrict,
+    kLenient,       // what is not known is listed
+    kWholeProgram,  // strict, but for what a linker may replace
+  };
   Parser(std::string_view text ABSL_ATTRIBUTE_LIFETIME_BOUND,
          std::span<const std::string> entries ABSL_ATTRIBUTE_LIFETIME_BOUND,
-         bool is_lenient,
+         Mode mode,
          std::span<const std::string> without_body
              ABSL_ATTRIBUTE_LIFETIME_BOUND = {})
       : tokens_(text),
         entries_(entries),
         without_body_(without_body),
-        is_lenient_(is_lenient) {}
+        mode_(mode) {}
 
   absl::StatusOr<Module> Parse() {
     void_ = NewType({.kind = Type::Kind::kVoid});
     pointer_ = NewType({.kind = Type::Kind::kPointer, .bits = kPointerBits});
     double_ = NewType({.kind = Type::Kind::kFloat, .bits = kPointerBits});
+    long_double_ =
+        NewType({.kind = Type::Kind::kFloat, .bits = kLongDoubleBits});
     types_of_words_ = {{"void", void_},
                        {"ptr", pointer_},
                        {"float", NewType({.kind = Type::Kind::kFloat,
                                           .bits = kPointerBits / 2})},
                        {"double", double_},
+                       {"x86_fp80", long_double_},
                        {"token", NewType({.kind = Type::Kind::kToken})}};
     while (!tokens_.at_end()) RETURN_IF_ERROR(ParseLine());
     RETURN_IF_ERROR(names_);
@@ -423,7 +436,7 @@ class Parser {
   absl::Status KeepNeeded() {
     for (const std::string &name : without_body_) DropBody(name);
     absl::btree_set<std::string> needed = NeededBy(module_, entries_);
-    if (is_lenient_) {
+    if (mode_ == Mode::kLenient) {
       module_.constructors.clear();
     } else {
       KeepConstructors(needed);
@@ -432,7 +445,7 @@ class Parser {
     for (const std::string &name : needed) {
       std::string why = WhyUnknown(name);
       if (why.empty()) continue;
-      if (is_lenient_ && !absl::c_linear_search(entries_, name)) {
+      if (mode_ == Mode::kLenient && !absl::c_linear_search(entries_, name)) {
         module_.unread.emplace(name, why);
       } else {
         unknown.push_back(absl::StrCat(name, ": ", why));
@@ -858,8 +871,11 @@ class Parser {
 
   absl::StatusOr<Value> ParseElement() {
     ASSIGN_OR_RETURN(Value one, ParseTypedValue());
-    if (one.kind != Value::Kind::kNumber &&
-        one.kind != Value::Kind::kUndefined) {
+    bool is_known = one.kind == Value::Kind::kGlobal
+                        ? may_hold_addresses_
+                        : one.kind == Value::Kind::kNumber ||
+                              one.kind == Value::Kind::kUndefined;
+    if (!is_known) {
       return tokens_.Unknown("no number in a value");
     }
     return one;
@@ -885,6 +901,7 @@ class Parser {
   // Such as 1.500000e+00, or the bits of a double, 0x3FF8000000000000, also
   // for a float, or its own bits, f0x3FC00000.
   absl::StatusOr<Value> ParseFloat(TypeRef type, std::string_view token) {
+    if (type == long_double_) return ParseLongDouble(type, token);
     Value value = {.kind = Value::Kind::kNumber, .type = type};
     double number = 0;
     uint64_t bits = 0;
@@ -907,6 +924,31 @@ class Parser {
     value.number = type == double_ ? bits : BitsOfFloat(number);
     return value;
   }
+
+  // Such as 1.000000e+00. LLVM writes as bits what no double is.
+  absl::StatusOr<Value> ParseLongDouble(TypeRef type, std::string_view token) {
+    double number = 0;
+    bool is_read = absl::SimpleAtod(token, &number);
+    bool is_zero = std::fpclassify(number) == FP_ZERO;
+    if (!is_read || (!is_zero && !std::isnormal(number))) {
+      return tokens_.Unknown("a long double");
+    }
+    Value value = {.kind = Value::Kind::kNumber, .type = type};
+    value.high = std::signbit(number) ? uint64_t{1} << kExponentBits : 0;
+    if (is_zero) return value;
+    // It is a fraction from 1/2 up to 1, times a power of two.
+    int power = 0;
+    double fraction = std::frexp(std::abs(number), &power);
+    value.number = static_cast<uint64_t>(std::ldexp(fraction, kPointerBits));
+    value.high |= static_cast<uint64_t>(power + kExponentOfHalf);
+    return value;
+  }
+  // source: Intel's manual, volume 1, 4.2.2: what stands for the power of two
+  // has 15 bits below the sign, and is 16383 of 1. The fraction has 64 bits,
+  // and the first one is the 1 before the point.
+  static constexpr int kExponentBits = 15;
+  // source: the same, of a number with the fraction 1/2 and the power 0.
+  static constexpr int kExponentOfHalf = 16382;
 
   // What stands beside a parameter, an argument or a result.
   struct Attributes {
@@ -1000,7 +1042,7 @@ class Parser {
     RETURN_IF_ERROR(tokens_.Expect("="));
     bool is_external =
         tokens_.token() == "external" || tokens_.token() == "extern_weak";
-    if (tokens_.token() == "extern_weak") module_.weak.insert(global.name);
+    NoteLinkage(TakeLinkage(), global.name);
     global.is_internal = BeginsInternal();
     while (tokens_.token() != "constant" && tokens_.token() != "global") {
       if (tokens_.token() == "unnamed_addr") global.is_unnamed = true;
@@ -1059,6 +1101,21 @@ class Parser {
   // Whether what comes is for no other object.
   bool BeginsInternal() const {
     return tokens_.token() == "internal" || tokens_.token() == "private";
+  }
+
+  // What a linker may do with a name, which the text says before it.
+  struct Linkage {
+    bool is_weak = false;
+    bool is_replaceable = false;
+  };
+  Linkage TakeLinkage() {
+    return {.is_weak = tokens_.token() == "extern_weak",
+            .is_replaceable =
+                mode_ == Mode::kWholeProgram && tokens_.TakeIf("weak")};
+  }
+  void NoteLinkage(const Linkage &linkage, const std::string &name) {
+    if (linkage.is_weak) module_.weak.insert(name);
+    if (linkage.is_replaceable) module_.replaceable.insert(name);
   }
 
   // What has another name may be known to all by that.
@@ -1204,7 +1261,7 @@ class Parser {
 
   absl::Status ParseFunction() {
     bool is_defined = tokens_.Take() == "define";
-    bool is_weak = tokens_.token() == "extern_weak";
+    Linkage linkage = TakeLinkage();
     Function function = {.is_internal = BeginsInternal()};
     Attributes of_result = TakeAttributes();
     function.extension = of_result.extension;
@@ -1212,7 +1269,29 @@ class Parser {
     function.is_fast = of_result.is_fast;
     ASSIGN_OR_RETURN(function.result, ParseType());
     function.name = TakeName();
-    if (is_weak) module_.weak.insert(function.name);
+    NoteLinkage(linkage, function.name);
+    RETURN_IF_ERROR(ParseParameters(function));
+    TakeAttributes();
+    while (tokens_.token().starts_with('#')) {
+      function.attributes.emplace_back(tokens_.Take());
+    }
+    if (is_defined) {
+      if (tokens_.TakeIf("section")) tokens_.Take();
+      // A linker keeps or drops it with all others of the group in parentheses.
+      if (tokens_.TakeIf("comdat") && tokens_.token() == "(") TakeParentheses();
+      TakeAttributes();
+      if (tokens_.TakeIf("prefalign")) TakeParentheses();
+      RETURN_IF_ERROR(tokens_.Expect("{"));
+      RETURN_IF_ERROR(ParseBlocks(function));
+    } else {
+      tokens_.SkipLineRest();
+    }
+    std::string name = function.name;
+    module_.functions.emplace(std::move(name), std::move(function));
+    return absl::OkStatus();
+  }
+
+  absl::Status ParseParameters(Function &function) {
     RETURN_IF_ERROR(tokens_.Expect("("));
     while (!tokens_.TakeIf(")")) {
       if (tokens_.TakeIf("...")) {
@@ -1236,22 +1315,6 @@ class Parser {
       function.parameters.push_back(std::move(parameter));
       tokens_.TakeIf(",");
     }
-    TakeAttributes();
-    while (tokens_.token().starts_with('#')) {
-      function.attributes.emplace_back(tokens_.Take());
-    }
-    if (is_defined) {
-      if (tokens_.TakeIf("section")) tokens_.Take();
-      tokens_.TakeIf("comdat");
-      TakeAttributes();
-      if (tokens_.TakeIf("prefalign")) TakeParentheses();
-      RETURN_IF_ERROR(tokens_.Expect("{"));
-      RETURN_IF_ERROR(ParseBlocks(function));
-    } else {
-      tokens_.SkipLineRest();
-    }
-    std::string name = function.name;
-    module_.functions.emplace(std::move(name), std::move(function));
     return absl::OkStatus();
   }
 
@@ -1261,22 +1324,33 @@ class Parser {
       std::string_view token = tokens_.token();
       if (tokens_.begins_line() && !token.starts_with('%') &&
           tokens_.IsLabel()) {
-        Block block;
-        block.name = token.starts_with('"')
-                         ? std::string(token.substr(1, token.size() - 2))
-                         : std::string(token);
+        std::string name(
+            token.starts_with('"') ? token.substr(1, token.size() - 2) : token);
         tokens_.Take();
         RETURN_IF_ERROR(tokens_.Expect(":"));
-        function.block_index[block.name] = function.blocks.size();
-        function.blocks.push_back(std::move(block));
+        AddBlock(std::move(name), function);
         continue;
       }
-      if (function.blocks.empty()) return tokens_.Unknown("no label");
+      // LLVM leaves out the label of a first block that has only a number.
+      if (function.blocks.empty()) AddBlock(NumberBehind(function), function);
       ASSIGN_OR_RETURN(Instruction instruction, ParseInstruction());
       RETURN_IF_ERROR(ParseHints(instruction, function));
       RETURN_IF_ERROR(AddInstruction(std::move(instruction), function));
     }
     return absl::OkStatus();
+  }
+
+  static void AddBlock(std::string name, Function &function) {
+    function.block_index[name] = function.blocks.size();
+    function.blocks.push_back({.name = std::move(name)});
+  }
+
+  // The number that comes after those of the parameters without a name.
+  static std::string NumberBehind(const Function &function) {
+    return absl::StrCat(
+        absl::c_count_if(function.parameters, [](const Value &parameter) {
+          return absl::c_all_of(parameter.name, absl::ascii_isdigit);
+        }));
   }
 
   absl::Status AddInstruction(Instruction instruction, Function &function) {
@@ -1290,6 +1364,9 @@ class Parser {
     }
     if (instruction.word == "callbr") {
       AddWays(std::move(instruction), block.name, block.instructions);
+    } else if (instruction.code == Code::kStore &&
+               HoldsGlobal(instruction.operands[0])) {
+      AddStores(instruction, block.name, block.instructions);
     } else {
       block.instructions.push_back(std::move(instruction));
     }
@@ -1311,6 +1388,44 @@ class Parser {
     }
     Promise(Promised::Kind::kStackPointer, std::move(write.word), function);
     return absl::OkStatus();
+  }
+
+  static bool HoldsGlobal(const Value &value) {
+    return absl::c_any_of(value.elements, [](const Value &element) {
+      return element.kind == Value::Kind::kGlobal;
+    });
+  }
+
+  // A struct with the address of a global in it is stored member by member, so
+  // that who asks where such an address goes has to know stores of one alone.
+  void AddStores(const Instruction &store, std::string_view block,
+                 std::vector<Instruction> &to) {
+    const Value &whole = store.operands[0];
+    TypeRef type = Known(whole.type);
+    uint64_t alignment =
+        store.alignment != 0 ? store.alignment : AlignmentOf(type);
+    for (size_t i = 0; i < whole.elements.size(); ++i) {
+      // No register has a space in its name.
+      Value place = {.kind = Value::Kind::kRegister,
+                     .type = pointer_,
+                     .name = absl::StrCat("store ", to.size(), " of ", block)};
+      to.push_back({.code = Code::kAddress,
+                    .result = place.name,
+                    .type = type,
+                    .operands = {store.operands[1],
+                                 {.kind = Value::Kind::kNumber,
+                                  .type = Integer(kPointerBits)},
+                                 {.kind = Value::Kind::kNumber,
+                                  .type = Integer(kPointerBits),
+                                  .number = i}}});
+      uint64_t offset = OffsetOf(type, i);
+      to.push_back({.code = Code::kStore,
+                    .type = whole.elements[i].type,
+                    .operands = {whole.elements[i], std::move(place)},
+                    .is_volatile = store.is_volatile,
+                    // What divides both.
+                    .alignment = std::gcd(alignment, offset)});
+    }
   }
 
   // Assembly that goes on at one of its labels is a call of it, and then one
@@ -1384,7 +1499,7 @@ class Parser {
     // which no proof gets to (machine.cc, Intrinsic).
     static const absl::NoDestructor<absl::btree_set<std::string_view>> kKnown(
         {"!tbaa.struct", "!llvm.loop", "!srcloc", "!prof", "!dbg", "!noundef",
-         "!annotation", "!coro.outside.frame"});
+         "!annotation", "!nosanitize", "!coro.outside.frame"});
     std::string_view hint = tokens_.token();
     if (!hint.starts_with('!')) return tokens_.Unknown("no hint");
     tokens_.Take();
@@ -1614,7 +1729,7 @@ class Parser {
         return tokens_.Unknown("nuw without inbounds");
       }
       ASSIGN_OR_RETURN(instruction.type, ParseType());
-      while (tokens_.TakeIf(",")) RETURN_IF_ERROR(ParseOperand(instruction));
+      while (IsOperandNext()) RETURN_IF_ERROR(ParseNextOperand(instruction));
       if (absl::c_any_of(instruction.operands, [](const Value &operand) {
             return Known(operand.type)->kind == Type::Kind::kVector;
           })) {
@@ -1626,6 +1741,14 @@ class Parser {
     return true;
   }
 
+  // Whether an operand comes behind the comma, and not a hint.
+  bool IsOperandNext() const {
+    if (tokens_.token() != ",") return false;
+    Tokens behind = tokens_;
+    behind.Take();
+    return !behind.token().starts_with('!');
+  }
+
   absl::Status ParseLoadOrStore(bool is_load, Instruction &instruction) {
     // There is one thread.
     instruction.is_atomic = tokens_.TakeIf("atomic");
@@ -1635,8 +1758,15 @@ class Parser {
       ASSIGN_OR_RETURN(instruction.type, ParseType());
     } else {
       instruction.code = Code::kStore;
-      RETURN_IF_ERROR(ParseOperand(instruction));
+      may_hold_addresses_ = true;
+      absl::Status status = ParseOperand(instruction);
+      may_hold_addresses_ = false;
+      RETURN_IF_ERROR(status);
       instruction.type = instruction.operands[0].type;
+      if (HoldsGlobal(instruction.operands[0]) &&
+          !IsOfNumbers(Known(instruction.type))) {
+        return tokens_.Unknown("an address in a struct with gaps");
+      }
     }
     RETURN_IF_ERROR(ParseNextOperand(instruction));
     return instruction.is_atomic ? SkipOrdering() : absl::OkStatus();
@@ -1864,6 +1994,25 @@ class Parser {
     return absl::OkStatus();
   }
 
+  absl::Status ParseCallee(Instruction &call) {
+    if (tokens_.TakeIf("asm")) {
+      call.callee = {.kind = Value::Kind::kAssembly, .name = "assembly"};
+      while (!tokens_.at_end() && !tokens_.begins_line() &&
+             tokens_.token() != "(") {
+        absl::StrAppend(&call.callee.name, " ", tokens_.Take());
+      }
+      return absl::OkStatus();
+    }
+    ASSIGN_OR_RETURN(call.callee, ParseValue(Known(pointer_)));
+    // So who asks for one of LLVM's functions by its name asks for no more.
+    if (call.callee.kind == Value::Kind::kRegister &&
+        call.callee.name.starts_with("llvm.")) {
+      return UnimplementedErrorBuilder()
+             << "a call through a register named " << call.callee.name;
+    }
+    return absl::OkStatus();
+  }
+
   absl::Status ParseCall(Instruction &instruction) {
     TakeFloatFlags(instruction.word);
     Attributes attributes = TakeAttributes();
@@ -1875,15 +2024,7 @@ class Parser {
     if (tokens_.token() == "(") {
       instruction.is_variadic = TakeParentheses().ends_with("...)");
     }
-    if (tokens_.TakeIf("asm")) {
-      instruction.callee = {.kind = Value::Kind::kAssembly, .name = "assembly"};
-      while (!tokens_.at_end() && !tokens_.begins_line() &&
-             tokens_.token() != "(") {
-        absl::StrAppend(&instruction.callee.name, " ", tokens_.Take());
-      }
-    } else {
-      ASSIGN_OR_RETURN(instruction.callee, ParseValue(Known(pointer_)));
-    }
+    RETURN_IF_ERROR(ParseCallee(instruction));
     RETURN_IF_ERROR(tokens_.Expect("("));
     if (instruction.callee.name.starts_with("llvm.read_register.")) {
       return ParseRegister(instruction);
@@ -1962,7 +2103,7 @@ class Parser {
   Tokens tokens_;
   std::span<const std::string> entries_;
   std::span<const std::string> without_body_;
-  bool is_lenient_;
+  Mode mode_;
   Module module_;
   absl::flat_hash_map<std::string, std::string> aliases_;
   absl::btree_set<std::string> aliased_;  // what those are names of
@@ -1983,8 +2124,11 @@ class Parser {
   const Type *absl_nullable void_ = nullptr;
   const Type *absl_nullable pointer_ = nullptr;
   const Type *absl_nullable double_ = nullptr;
+  const Type *absl_nullable long_double_ = nullptr;
   absl::flat_hash_map<std::string_view, const Type *absl_nullable>
       types_of_words_;
+  // Whether what is read now may be a struct with the address of a global.
+  bool may_hold_addresses_ = false;
   absl::flat_hash_map<int, const Type *absl_nullable> integers_;
   absl::flat_hash_map<std::string, Type *absl_nonnull> named_;
 };
@@ -2020,6 +2164,16 @@ std::vector<std::string> NamedBy(const Module &module,
     if (value->kind == Value::Kind::kGlobal) names.push_back(value->name);
   }
   return names;
+}
+
+// With what `text` says of the module beside its code.
+absl::StatusOr<Module> WithNotes(absl::StatusOr<Module> module,
+                                 std::string_view text) {
+  if (!module.ok()) return module;
+  module->twins = TwinsIn(text);
+  module->crux_proofs = CruxProofsIn(text);
+  module->names_may_be_lost = NamesMayBeLost(text);
+  return module;
 }
 
 }  // namespace
@@ -2140,12 +2294,19 @@ uint64_t SizeOf(TypeRef type) {
 
 absl::StatusOr<Module> ParseModule(std::string_view text,
                                    std::span<const std::string> entries) {
-  ASSIGN_OR_RETURN(Module module,
-                   Parser(text, entries, /*is_lenient=*/false).Parse());
-  module.twins = TwinsIn(text);
-  module.crux_proofs = CruxProofsIn(text);
-  module.names_may_be_lost = NamesMayBeLost(text);
-  return module;
+  return WithNotes(Parser(text, entries, Parser::Mode::kStrict).Parse(), text);
+}
+
+absl::StatusOr<Module> ParseProgram(std::string_view text) {
+  return WithNotes(Parser(text, {}, Parser::Mode::kWholeProgram).Parse(), text);
+}
+
+absl::btree_set<std::string> OnlyDefinitions(const Module &module) {
+  absl::btree_set<std::string> lines;
+  for (const std::string &name : module.replaceable) {
+    lines.insert(absl::StrCat("weak ", name));
+  }
+  return lines;
 }
 
 std::vector<std::string> FunctionSymbols(std::string_view text) {
@@ -2166,13 +2327,9 @@ std::vector<std::string> FunctionSymbols(std::string_view text) {
 absl::StatusOr<Module> ParseWhatIsKnown(
     std::string_view text, std::span<const std::string> entries,
     std::span<const std::string> without_body) {
-  ASSIGN_OR_RETURN(
-      Module module,
-      Parser(text, entries, /*is_lenient=*/true, without_body).Parse());
-  module.twins = TwinsIn(text);
-  module.crux_proofs = CruxProofsIn(text);
-  module.names_may_be_lost = NamesMayBeLost(text);
-  return module;
+  return WithNotes(
+      Parser(text, entries, Parser::Mode::kLenient, without_body).Parse(),
+      text);
 }
 
 absl::btree_set<std::string> NeededBy(const Module &module,

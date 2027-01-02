@@ -417,6 +417,11 @@ TEST(StoresTest, MemoryFunctionsAreKnownByTheirNames) {
             "; clear f");
   EXPECT_EQ(Stores("%r = call ptr @memcpy(ptr %q, ptr %s, i64 32)"),
             "; copy f");
+  // Not if a register has that name.
+  EXPECT_EQ(Stores(R"(
+      %memcpy = load ptr, ptr %q
+      %r = call ptr %memcpy(ptr %m, ptr %q, i64 8))"),
+            "; address f");
   // It gives the address back.
   EXPECT_EQ(Stores(R"(
       %r = call ptr @memset(ptr %m, i32 0, i64 8)

@@ -172,6 +172,8 @@ INSTANTIATE_TEST_SUITE_P(
         "%b = fcmp bad float 1.0, 2.0", "%b = fadd float 1.0, x, !dbg !5",
         "%b = fadd float f0xg, 2.0", "%b = fadd float 0xg, 2.0",
         "%b = fadd half 1.0, 2.0", "%b = add i128 x, 1",
+        "%b = fadd x86_fp80 +inf, 2.0",
+        "%b = fadd x86_fp80 f0x3FFF8000000000000000, 2.0",
         "%b = add i64 18446744073709551616, 1",
         "%b = atomicrmw nand ptr %p, i32 1 seq_cst",
         "%b = atomicrmw add ptr %p, i32 1, !dbg !5", "fence, !dbg !5",
@@ -198,6 +200,8 @@ INSTANTIATE_TEST_SUITE_P(
         "%b = shufflevector <2 x i32> undef, <2 x i32> undef, <1 x i32> undef, "
         "!dbg !5",
         "%b = add i32 ptrtoint (ptr @f to i32), 1",
+        "store { ptr, i32 } { ptr @f, i32 1 }, ptr %p",
+        "%b = extractvalue { ptr } { ptr @f }, 0",
         "call void @llvm.assume(i1 true) [ \"align\"(ptr %p, x 8) ]"));
 
 // Each kind of value, and what became of it.
@@ -221,6 +225,16 @@ TEST(ParseModuleTest, ReadsNumbersOfEachKind) {
         Number{.body = "%b = fadd double 0x3FF8000000000000, 0.0",
                .low = 0x3ff8000000000000},
         Number{.body = "%b = fadd float f0x3FC00000, 0.0", .low = 0x3fc00000},
+        Number{.body = "%b = fadd double +inf, 0.0", .low = 0x7ff0000000000000},
+        // source: Intel's manual, volume 1, 4.2.2: 1 is the first bit of the
+        // fraction, with 16383 above it, and the sign above that.
+        Number{.body = "%b = fadd x86_fp80 -1.500000e+00, 0.0",
+               .low = 0xc000000000000000,
+               .high = 0xbfff},
+        Number{.body = "%b = fadd x86_fp80 4.000000e+00, 0.0",
+               .low = 0x8000000000000000,
+               .high = 0x4001},
+        Number{.body = "%b = fadd x86_fp80 -0.0, 0.0", .high = 0x8000},
         Number{.body = "%b = add i128 18446744073709551617, 0",
                .low = 1,
                .high = 1},
@@ -475,13 +489,13 @@ TEST(ParseModuleTest, KnowsNotWhatAssemblyMayDefine) {
 }
 
 constexpr std::string_view kMuch = R"(
-%struct.x = type { x86_fp80 }
+%struct.x = type { fp128 }
 %struct.y = type { %struct.x }
 %struct.used = type { i32 }
 %struct.opaque = type opaque
 @counted = global i32 0
 @other = global i32 0
-@odd = global x86_fp80 0.0
+@odd = global fp128 0.0
 @llvm.global_ctors = appending global [3 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 1, ptr @counts, ptr null }, { i32, ptr, ptr } { i32 2, ptr @apart, ptr null }, { i32, ptr, ptr } { i32 3, ptr @through, ptr null }]
 define void @counts() {
 entry:
@@ -570,7 +584,7 @@ TEST(ParseModuleTest, WhatRunsBeforeAndIsUnknownIsNeeded) {
   auto parse = [](std::string_view line) {
     return absl::StrCat(
         ParseModule(
-            absl::StrCat("@a = global i32 0\n@odd = global x86_fp80 0.0\n"
+            absl::StrCat("@a = global i32 0\n@odd = global fp128 0.0\n"
                          "@five = constant i32 5\n"
                          "define void @g() {\nentry:\n  ret void\n}\n"
                          "define void @runs() {\nentry:\n  ",
@@ -681,6 +695,86 @@ TEST(ParseModuleTest, ReadsACoroutine) {
   EXPECT_EQ(read[3].operands[2].kind, Value::Kind::kUndefined);
 }
 
+TEST(ParseModuleTest, StoresAnAddressInAStructAlone) {
+  ASSERT_OK_AND_ASSIGN(
+      Module module,
+      ParseModule(
+          WithBody("store volatile { i64, ptr } { i64 5, ptr @f }, ptr %p, "
+                   "align 16\n  ret i32 0")));
+  const std::vector<Instruction> &read =
+      module.functions.at("f").blocks[0].instructions;
+  ASSERT_EQ(read.size(), 5);
+  EXPECT_EQ(read[1].operands[0].number, 5);
+  EXPECT_EQ(read[1].alignment, 16);
+  const Instruction &place = read[2];
+  EXPECT_EQ(place.code, Code::kAddress);
+  EXPECT_EQ(place.operands[0].name, "p");
+  EXPECT_EQ(place.operands[1].number, 0);
+  EXPECT_EQ(place.operands[2].number, 1);
+  EXPECT_EQ(read[3].code, Code::kStore);
+  EXPECT_EQ(read[3].operands[0].name, "f");
+  EXPECT_EQ(read[3].operands[1].name, place.result);
+  EXPECT_EQ(read[3].alignment, 8);
+  EXPECT_TRUE(read[3].is_volatile);
+  EXPECT_NE(read[0].result, place.result);
+  // It has the alignment of its type if it does not say one.
+  ASSERT_OK_AND_ASSIGN(
+      module, ParseModule(WithBody("store { i64, ptr } { i64 5, ptr @f }, ptr "
+                                   "%p\n  ret i32 0")));
+  EXPECT_EQ(module.functions.at("f").blocks[0].instructions[1].alignment, 8);
+}
+
+// What clang writes with all warnings on, and for the functions of a library.
+TEST(ParseModuleTest, ReadsWhatALargeProgramHas) {
+  ASSERT_OK_AND_ASSIGN(
+      Module module,
+      ParseModule("$group = comdat any\n"
+                  "declare i1 @is(x86_fp80, i32)\n"
+                  "define weak_odr i1 @f(x86_fp80 %0, ptr %p, i1 %1) "
+                  "comdat($group) align 2 {\n"
+                  "  %3 = alloca x86_fp80, align 16\n"
+                  "  %4 = getelementptr i8, ptr %p, i64 1, !nosanitize !5\n"
+                  "  store i8 0, ptr %4, align 1, !nosanitize !5\n"
+                  "  br i1 %1, label %5, label %6\n"
+                  "5:\n"
+                  "  %r = call i1 @is(x86_fp80 %0, /* (nan) */ i32 3)\n"
+                  "  br label %6\n"
+                  "6:\n"
+                  "  %s = phi i1 [ %r, %5 ], [ %1, %2 ]\n"
+                  "  ret i1 %s\n}\n"));
+  const Function &function = module.functions.at("f");
+  ASSERT_EQ(function.blocks.size(), 3);
+  EXPECT_EQ(function.block_index.at("2"), 0);
+  EXPECT_EQ(function.block_index.at("5"), 1);
+  EXPECT_EQ(function.block_index.at("6"), 2);
+  TypeRef type = Known(function.blocks[0].instructions[0].type);
+  EXPECT_EQ(WidthOf(type), 80);
+  EXPECT_EQ(SizeOf(type), 16);
+  EXPECT_EQ(AlignmentOf(type), 16);
+  EXPECT_EQ(function.blocks[1].instructions[0].operands[1].number, 3);
+}
+
+TEST(ParseProgramTest, AlsoReadsWhatALinkerMayReplace) {
+  constexpr std::string_view kWeak =
+      "@hook = weak hidden global ptr null\n@own = global i32 0\n"
+      "define weak noundef zeroext i1 @f() {\nentry:\n  ret i1 true\n}\n"
+      "define void @g() {\nentry:\n  ret void\n}\n";
+  ASSERT_OK_AND_ASSIGN(Module module, ParseProgram(kWeak));
+  EXPECT_THAT(module.replaceable, ElementsAre("f", "hook"));
+  EXPECT_EQ(module.functions.at("f").blocks.size(), 1);
+  EXPECT_EQ(module.functions.at("f").extension, Extension::kUnsigned);
+  EXPECT_TRUE(module.globals.at("hook").is_defined);
+  // For a claim of some functions it is not known.
+  ASSERT_OK_AND_ASSIGN(
+      module, ParseWhatIsKnown(
+                  absl::StrCat(kWeak,
+                               "define void @h() {\nentry:\n  call i1 @f()\n"
+                               "  ret void\n}\n"),
+                  std::array{std::string("h")}));
+  EXPECT_THAT(module.unread, ElementsAre(Pair("f", HasSubstr("weak"))));
+  EXPECT_FALSE(ParseProgram("define void @f() {\nentry:\n  what\n}").ok());
+}
+
 TEST(ParseWhatIsKnownTest, WhatIsNotKnownIsListed) {
   constexpr std::string_view kText =
       "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] "
@@ -741,6 +835,9 @@ INSTANTIATE_TEST_SUITE_P(
         "define void @f() {\nentry:\n  store i32 0, ptr @a, !nonnull !5\n"
         "  ret void\n}\n!5 = !{}",
         "!5 = !{i32 x}", "!5 !{i32 1}", "!5 = ! i32 1",
+        // A pointer that looks like a function of LLVM's.
+        "define void @f(ptr %\"llvm.assume\") {\nentry:\n"
+        "  call void %\"llvm.assume\"()\n  ret void\n}",
         // Several addresses.
         "define ptr @f(ptr %p) {\nentry:\n"
         "  %q = getelementptr i8, ptr %p, <2 x i64> splat (i64 1)\n"
@@ -775,7 +872,7 @@ INSTANTIATE_TEST_SUITE_P(
         "@b = alias i32 ptr @a", "@b = alias i32, ptr null",
         "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, "
         "ptr, ptr } { i32 1, ptr @a, ptr @a }]",
-        "declare void @f(ptr align(", "define void @f() { ret void }",
+        "declare void @f(ptr align(",
         "define i32 @f() {\nentry:\n  ret i32 %b\n}",
         "define ptr @f() {\nentry:\n  ret ptr @b\n}",
         "define void @f() {\nentry:\n  call void @b()\n  ret void\n}",

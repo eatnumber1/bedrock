@@ -106,6 +106,7 @@ class Reader {
     if (!module_.assembly.empty()) {
       stores_.assumed.emplace(kAssemblyOfFiles);
     }
+    stores_.assumed.merge(OnlyDefinitions(module_));
     for (const std::string &name : module_.stand_ins) {
       stores_.assumed.merge(
           RestsOn(module_.crux_proofs, absl::StrCat("assembly ", name)));
@@ -605,6 +606,8 @@ class Reader {
 
   // Whether `call` fills memory or copies to it. Then it is read.
   bool ReadMemoryCall(const Instruction &call) {
+    // A register may have the name of one of them.
+    if (call.callee.kind != Value::Kind::kGlobal) return false;
     const std::string &name = call.callee.name;
     bool is_copy = IsCopy(name) || IsCopyOfC(name);
     bool is_fill = IsFill(name);
