@@ -61,6 +61,8 @@ constexpr auto kFalseClaims = std::to_array<std::string_view>({
     "bad_fnptr_byval",
     // Gives other upper bits.
     "bad_fnptr_extension",
+    // Undefined: nothing set it.
+    "bad_uninit_volatile",
 });
 
 class AttackTest : public testing::TestWithParam<std::string_view> {};

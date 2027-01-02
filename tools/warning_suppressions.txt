@@ -38,6 +38,7 @@
 bedrock/equivalence/BUILD.bazel | -Wno-shift-overflow | //bedrock/equivalence:samples_now | a sample shifts too far, which has to be found
 bedrock/equivalence/BUILD.bazel | -Wno-sometimes-uninitialized | //bedrock/equivalence:samples_now | a sample reads what it did not set, which has to be found
 bedrock/equivalence/BUILD.bazel | -Wno-sign-compare | //bedrock/equivalence:samples_now | a sample compares with a sign, which has to be found
+bedrock/equivalence/BUILD.bazel | -Wno-uninitialized | //bedrock/equivalence:samples_attack_c and its native form | a sample reads what nothing set, which has to be found
 bedrock/proof/proof_only/errno_stubs.cc | #pragma clang diagnostic push | one include | it defines functions that Abseil declares in a private header, in place of Abseil's
 bedrock/proof/proof_only/errno_stubs.cc | #pragma clang diagnostic ignored "-Wprivate-header" | one include | it defines functions that Abseil declares in a private header, in place of Abseil's
 bedrock/proof/proof_only/errno_stubs.cc | #pragma clang diagnostic pop | one include | it defines functions that Abseil declares in a private header, in place of Abseil's

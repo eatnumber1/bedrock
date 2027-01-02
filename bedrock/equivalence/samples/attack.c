@@ -15,6 +15,7 @@ bool gep_jump_locals(void);
 bool gep_jump_global(void);
 bool bad_fnptr_byval(void);
 bool bad_fnptr_extension(void);
+bool bad_uninit_volatile(void);
 
 // A memory is made of the bytes that it was filled with.
 struct __attribute__((packed)) PackedPtr {
@@ -180,4 +181,12 @@ static int widens(unsigned char c) { return c; }
 bool bad_fnptr_extension(void) {
   int (*fp)(signed char) = (int (*)(signed char))(uintptr_t)&widens;
   return fp(-1) == 255;
+}
+
+// It is not set by being volatile.
+bool bad_uninit_volatile(void) {
+  volatile int x;
+  int a = x;
+  if (a == 0) return true;
+  return true;
 }

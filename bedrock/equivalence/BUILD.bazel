@@ -1796,9 +1796,13 @@ mutants_test(
     spec = "samples/samples.txt",
 )
 
+# What was once proven of it is wrong, so it does what it should not.
+ATTACK_COPTS = ["-Wno-uninitialized"]
+
 cc_library(
     name = "samples_attack_c",
     srcs = ["samples/attack.c"],
+    copts = ATTACK_COPTS,
     tags = NOT_BUILT_NATIVELY,
 )
 
@@ -1810,6 +1814,7 @@ program_text(
 cc_library(
     name = "samples_attack_c_native",
     srcs = ["samples/attack.c"],
+    copts = ATTACK_COPTS,
     # How much of it runs says nothing: what is run of it is false.
     features = ["-coverage"],
 )
