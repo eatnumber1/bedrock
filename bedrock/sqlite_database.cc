@@ -368,6 +368,17 @@ absl::Status Database::State::Close() {
     for (Reader &reader : more_) status.Update(reader.connection.Close());
   }
   absl::MutexLock lock(write_mutex_);
+  // SQLite copies the log itself as the last connection closes, but is OK even
+  // if that fails (sqlite3PagerClose in pager.c, SQLite 3.53.4), and the
+  // kernel tells of a failed fsync once. Nothing is left for it to copy now.
+  bool is_closed = writer_.Get() == nullptr;
+  if (!is_closed && StorageFailure().ok()) {
+    if (absl::Status copied = writer_.CopyLog(); !copied.ok()) {
+      status.Update(copied);
+      status.Update(writer_.LeaveWalAsFound());
+    }
+    TellFailure();
+  }
   status.Update(writer_.Close());
   return status;
 }
