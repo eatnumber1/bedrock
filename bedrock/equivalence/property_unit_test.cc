@@ -2486,6 +2486,19 @@ constexpr std::string_view kWholesMade =
     "define void @asks(ptr %p) {\nentry:\n  ret void\n}\n"
     "define i1 @whole(ptr %q) {\nentry:\n"
     "  %is = call i1 @bedrock_is_object(ptr %q, i64 8)\n  ret i1 %is\n}\n"
+    "define void @takes_one(ptr %p) {\nentry:\n  ret void\n}\n"
+    "define i1 @is_one(ptr %p) {\nentry:\n"
+    "  %a = load i64, ptr %p, align 1\n  %c = icmp eq i64 %a, 1\n"
+    "  ret i1 %c\n}\n"
+    "define i1 @is_two(ptr %q) {\nentry:\n"
+    "  %a = load i64, ptr %q, align 1\n  %c = icmp eq i64 %a, 2\n"
+    "  ret i1 %c\n}\n"
+    "define i1 @r_is_one(ptr %r) {\nentry:\n"
+    "  %a = load i64, ptr %r, align 1\n  %c = icmp eq i64 %a, 1\n"
+    "  ret i1 %c\n}\n"
+    "define i1 @last_is_one(ptr %last) {\nentry:\n"
+    "  %a = load i64, ptr %last, align 1\n  %c = icmp eq i64 %a, 1\n"
+    "  ret i1 %c\n}\n"
     "define i1 @whole_of_two(ptr %q) {\nentry:\n"
     "  %is = call i1 @bedrock_is_object(ptr %q, i64 16)\n  ret i1 %is\n}\n"
     "define i1 @whole_last(ptr %last) {\nentry:\n"
@@ -2762,6 +2775,110 @@ INSTANTIATE_TEST_SUITE_P(
                   "  %a = load i64, ptr %q, align 1\n  ret i1 true\n}\n",
                   "trusted asks\ntrusted makes whole\nchanges_only asks 0\n"
                   "changes_nothing makes"},
+        // A predicate lists no use, so it reads any bytes where %p may have
+        // ended.
+        WholeMade{"ARequiresLineReadsAnyBytes",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  store i64 1, ptr %p, align 1\n"
+                  "  call void @asks(ptr %p)\n  %q = call ptr @makes()\n"
+                  "  call void @takes_one(ptr %p)\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\n"
+                  "changes_nothing asks\nchanges_nothing makes\n"
+                  "requires f was_whole\ntrusted takes_one\n"
+                  "requires takes_one is_one",
+                  "takes_one is not called as the specification says"},
+        WholeMade{"NorDoesItKnowThemOnceOneIsWrittenOver",
+                  "define i1 @f(ptr %p, ptr %r) {\nentry:\n"
+                  "  store i64 1, ptr %p, align 1\n  %q = call ptr @makes()\n"
+                  "  call void @asks(ptr %p)\n"
+                  "  store i64 2, ptr %p, align 1\n"
+                  "  call void @takes_one(ptr %r)\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\n"
+                  "changes_nothing asks\nchanges_nothing makes\n"
+                  "requires f r_is_one\ntrusted takes_one\n"
+                  "requires takes_one is_one",
+                  "takes_one is not called as the specification says",
+                  "memory f"},
+        WholeMade{"NorAtAPlace",
+                  "define i1 @f(ptr %r, i32 %n) {\nentry:\n"
+                  "  %q = call ptr @makes()\n  call void @asks(ptr %r)\n"
+                  "  br label %loop\nloop:\n"
+                  "  %i = phi i32 [ 0, %entry ], [ %next, %loop ]\n"
+                  "  %next = add i32 %i, 1\n"
+                  "  %more = icmp ult i32 %next, %n\n"
+                  "  br i1 %more, label %loop, label %end\nend:\n"
+                  "  call void @takes_one(ptr %r)\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\n"
+                  "changes_nothing asks\nchanges_nothing makes\n"
+                  "requires f r_is_one\ntrusted takes_one\n"
+                  "requires takes_one is_one",
+                  "takes_one is not called as the specification says"},
+        WholeMade{"NorDoesAHoldsLine",
+                  "define i1 @f(ptr %p, i32 %n) {\nentry:\n"
+                  "  %last = alloca ptr, align 8\n"
+                  "  store ptr %p, ptr %last, align 8\n"
+                  "  store i64 1, ptr %p, align 1\n  %q = call ptr @makes()\n"
+                  "  br label %loop\nloop:\n"
+                  "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+                  "  %more = icmp ult i32 %i, %n\n"
+                  "  br i1 %more, label %turn, label %end\nturn:\n"
+                  "  call void @asks(ptr %p)\n  %next = add i32 %i, 1\n"
+                  "  br label %loop\nend:\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\n"
+                  "changes_nothing asks\nchanges_nothing makes\n"
+                  "requires f was_whole\nholds f last_is_one loop",
+                  "last_is_one does not hold"},
+        // It returns false if %q is where %p was, which had another number.
+        WholeMade{"NorDoesWhatATrustedOneGives",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  store i64 1, ptr %p, align 1\n"
+                  "  call void @asks(ptr %p)\n  %q = call ptr @makes()\n"
+                  "  %same = icmp eq ptr %q, %p\n"
+                  "  br i1 %same, label %no, label %end\nno:\n"
+                  "  ret i1 false\nend:\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes is_two\n"
+                  "changes_nothing asks\nchanges_nothing makes\n"
+                  "requires f was_whole",
+                  "the results differ"},
+        // No call ends a variable or a global, and what is written is there.
+        WholeMade{"OfAVariableAndAGlobalItKnowsThem",
+                  "@g = global i64 0, align 8\ndefine i1 @f() {\nentry:\n"
+                  "  %v = alloca i64, align 8\n"
+                  "  store i64 1, ptr %v, align 8\n"
+                  "  store i64 1, ptr @g, align 8\n  %q = call ptr @makes()\n"
+                  "  call void @asks(ptr %v)\n"
+                  "  call void @takes_one(ptr %v)\n"
+                  "  call void @takes_one(ptr @g)\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\n"
+                  "changes_nothing asks\nchanges_nothing makes\n"
+                  "trusted takes_one\nrequires takes_one is_one\n"
+                  "changes_nothing takes_one"},
+        WholeMade{"AndOfWhatIsWrittenSince",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  call void @asks(ptr %p)\n  %q = call ptr @makes()\n"
+                  "  store i64 1, ptr %q, align 1\n"
+                  "  call void @takes_one(ptr %q)\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\n"
+                  "changes_nothing asks\nchanges_nothing makes\n"
+                  "trusted takes_one\nrequires takes_one is_one",
+                  "", "memory f"},
+        // The number reads %p by no pair of its own, also where the turn began.
+        WholeMade{"NorDoesANumberWhereTheTurnBegan",
+                  "@g = global i64 0\n"
+                  "define i64 @left(ptr %p) {\nentry:\n"
+                  "  %a = load i64, ptr %p, align 1\n  ret i64 %a\n}\n"
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %q = call ptr @makes()\n  br label %loop\nloop:\n"
+                  "  %a = load i64, ptr %p, align 1\n"
+                  "  %more = icmp ne i64 %a, 0\n"
+                  "  br i1 %more, label %turn, label %end\nturn:\n"
+                  "  store i64 1, ptr @g, align 8\n"
+                  "  call void @asks(ptr %p)\n  %next = sub i64 %a, 1\n"
+                  "  store i64 %next, ptr %p, align 1\n  br label %loop\nend:\n"
+                  "  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes\nchanges_nothing asks\n"
+                  "ends f left loop",
+                  "left is not less after a turn", "memory f"},
         // Where a turn began, nobody knows whether %p was there. If not, the
         // number was 0.
         WholeMade{"WhatATurnMakesWasNotThereWhereItBegan",
