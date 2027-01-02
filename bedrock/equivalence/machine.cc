@@ -76,11 +76,13 @@ constexpr int kMostBlocks = 1000;
 // chosen: far more than one takes that has two nested loops.
 constexpr int kMostBlocksOfPredicate = 1'000'000;
 
-// That LLVM keeps such a number in as many bytes as SizeOf has. A bit-field of
-// three bytes is not what a number of four is. One bit is a byte of 0 or 1.
+// That LLVM keeps such a number in its own bytes alone. One bit is a byte of 0
+// or 1.
 absl::Status IsWhole(int bits) {
   if (bits == 1) return absl::OkStatus();
-  if (bits >= kByte && std::has_single_bit(static_cast<unsigned>(bits))) {
+  bool is_bytes = bits >= kByte && bits % kByte == 0;
+  if (is_bytes &&
+      (bits <= kAddress || std::has_single_bit(static_cast<unsigned>(bits)))) {
     return absl::OkStatus();
   }
   return UnimplementedErrorBuilder()
@@ -1780,8 +1782,8 @@ absl::StatusOr<TermRef> Runner::Load(Machine &machine, Path &path,
                                      TermRef address, TypeRef type,
                                      uint64_t alignment) {
   RETURN_IF_ERROR(IsWhole(type->bits));
-  uint64_t size = SizeOf(type);
-  int width = static_cast<int>(size) * kByte;
+  int width = std::max(WidthOf(type), kByte);
+  auto size = static_cast<uint64_t>(width / kByte);
   ASSIGN_OR_RETURN(Target target, Find(machine, address));
   RETURN_IF_ERROR(Use(machine, path, target, size, false, alignment));
   TermRef value = terms_.Constant(width, 0);
@@ -2877,8 +2879,8 @@ void Runner::SetCallee(const Machine &machine, const Instruction &instruction,
     event.callee_address = address;
   }
   const Frame &frame = machine.frames.back();
-  event.allocator = program_.FindAllocator(
-      frame.function->blocks[frame.block], instruction);
+  event.allocator =
+      program_.FindAllocator(frame.function->blocks[frame.block], instruction);
 }
 
 Event Runner::Call(Machine &machine, const Instruction &instruction) {
@@ -3392,8 +3394,7 @@ absl::Status Runner::Fork(Machine machine, Path path,
     ASSIGN_OR_RETURN(bool never, oracle_.Proves(path, terms_.Bool(false)));
     if (never) return absl::OkStatus();
   }
-  ASSIGN_OR_RETURN(auto ways,
-                   SetWays(machine, std::move(path), instruction));
+  ASSIGN_OR_RETURN(auto ways, SetWays(machine, std::move(path), instruction));
   if (ways.empty()) return absl::OkStatus();
   // Each way that waits keeps what is known on it, so many more would take more
   // memory than there is. Only a predicate, with its far more blocks, can come
@@ -3444,9 +3445,8 @@ absl::StatusOr<std::optional<Event>> Runner::CallOrReturn(
   if (callee != nullptr && !callee->blocks.empty() &&
       (IsPredicate(machine) ||
        program_.IsInlined(
-           event.callee,
-           program_.OldName(machine.version,
-                            machine.frames[0].function->name)))) {
+           event.callee, program_.OldName(machine.version,
+                                          machine.frames[0].function->name)))) {
     RETURN_IF_ERROR(GoIn(machine, path, *callee, event, instruction));
     return std::nullopt;
   }

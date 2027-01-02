@@ -2223,6 +2223,29 @@ INSTANTIATE_TEST_SUITE_P(
         Changes{"changes_only change 1", "%a, ptr %b", "%b", false},
         Changes{"changes_only change 0 1", "%a, ptr %b", "%b", false}));
 
+// As a struct of three chars, which a function returns in a register.
+TEST(PropertyTest, AnIntegerOfThreeBytesIsInNoFourth) {
+  auto claims = [](std::string_view more) {
+    return ProveText(
+        absl::StrCat("define i1 @f() {\nentry:\n  %a = alloca i32, align 4\n"
+                     "  store i32 -1, ptr %a, align 4\n"
+                     "  store i24 5, ptr %a, align 4\n",
+                     more, "  ret i1 %same\n}\n"),
+        "true f");
+  };
+  constexpr std::string_view kAll =
+      "  %n = load i32, ptr %a, align 4\n  %same = icmp eq i32 %n, ";
+  constexpr std::string_view kThree =
+      "  %n = load i24, ptr %a, align 4\n  %same = icmp eq i24 %n, ";
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       claims(absl::StrCat(kAll, "-16777211\n")));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  ASSERT_OK_AND_ASSIGN(report, claims(absl::StrCat(kThree, "5\n")));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  ASSERT_OK_AND_ASSIGN(report, claims(absl::StrCat(kAll, "5\n")));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+}
+
 TEST(PropertyTest, WhatACallChangesIsListed) {
   struct Listed {
     std::string_view line;
