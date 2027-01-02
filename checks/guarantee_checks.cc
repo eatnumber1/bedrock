@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -24,12 +25,29 @@ bool IsGuarantee(std::string_view path, std::string_view label) {
          (path == "bedrock/BUILD.bazel" && label == ":guarantee");
 }
 
-// Whether the guarantees of the target that `call` makes are proved, or it can
-// have none for others: it is a test, or a library without a header.
-bool IsProved(const StarlarkNode &file, const StarlarkNode &call) {
+// Whether `textual_hdrs` of the file `path` may have a file of its own package.
+// That of another one is proved there.
+bool HasOwnFile(std::string_view path, const StarlarkNode &textual_hdrs) {
+  std::string package =
+      absl::StrCat("//", path.substr(0, path.rfind('/')), ":");
+  return textual_hdrs.kind != StarlarkKind::kList ||
+         !absl::c_all_of(textual_hdrs.children, [&](const StarlarkNode &file) {
+           return file.kind == StarlarkKind::kString &&
+                  (file.text.starts_with("//") || file.text.starts_with('@')) &&
+                  !absl::StrContains(file.text, package);
+         });
+}
+
+// Whether the guarantees of the target that `call` of the file `path` makes are
+// proved, or it can have none for others: it is a test, or a library without a
+// header.
+bool IsProved(std::string_view path, const StarlarkNode &file,
+              const StarlarkNode &call) {
+  const StarlarkNode *textual_hdrs = KeywordArgument(call, "textual_hdrs");
   return CalledName(call) == "cc_test" ||
          (CalledName(call) == "cc_library" &&
-          KeywordArgument(call, "hdrs") == nullptr) ||
+          KeywordArgument(call, "hdrs") == nullptr &&
+          (textual_hdrs == nullptr || !HasOwnFile(path, *textual_hdrs))) ||
          absl::c_any_of(CallsOf(file, "guarantees_here"),
                         [&](const StarlarkNode *absl_nonnull proofs) {
                           return proofs->line > call.line;
@@ -55,7 +73,7 @@ std::vector<Refusal> GuaranteesProved(std::string_view path,
   absl::flat_hash_set<const StarlarkNode *> proved;
   for (const StarlarkNode *call : NodesOfKind(*file, StarlarkKind::kCall)) {
     const StarlarkNode *deps = KeywordArgument(*call, "deps");
-    if (deps == nullptr || !IsProved(*file, *call)) continue;
+    if (deps == nullptr || !IsProved(path, *file, *call)) continue;
     for (const StarlarkNode *dep : NodesOfKind(*deps, StarlarkKind::kString)) {
       proved.insert(dep);
     }
