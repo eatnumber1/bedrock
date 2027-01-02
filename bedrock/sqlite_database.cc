@@ -324,7 +324,16 @@ absl::Status Database::State::WriteAlone(
   {
     Transaction transaction(writer_, number_, /*number=*/std::nullopt);
     InBody in_body;
-    status = writer_.Transaction([&] { return body(transaction); }, durability);
+    auto run = [&] {
+      absl::Status done = body(transaction);
+      // One left open would refuse the COMMIT if it writes, and else keep its
+      // table from the next Write(), and one that failed would give its failure
+      // again. Not where a Nested() ends: the body around it may be in the
+      // middle of rows of its own.
+      transaction.connection_.ResetPrepared();
+      return done;
+    };
+    status = writer_.Transaction(run, durability);
   }
   number_.AfterShown();
   RETURN_IF_ERROR(status);
