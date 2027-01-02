@@ -42,6 +42,7 @@ inline constexpr std::string_view kNodeHashWithoutReason =
 inline constexpr std::string_view kNodiscardOnStatus = "nodiscard_on_status";
 inline constexpr std::string_view kPythonFrozen = "python_frozen";
 inline constexpr std::string_view kRefusalClause = "refusal_clause";
+inline constexpr std::string_view kRepoEnvLines = "repo_env_lines";
 inline constexpr std::string_view kRepoLineCitations = "repo_line_citations";
 inline constexpr std::string_view kRepositoryRulesReproducible =
     "repository_rules_reproducible";
@@ -102,6 +103,7 @@ inline std::vector<std::string_view> CheckNames() {
           kNodiscardOnStatus,
           kPythonFrozen,
           kRefusalClause,
+          kRepoEnvLines,
           kRepoLineCitations,
           kRepositoryRulesReproducible,
           kRuleLinks,

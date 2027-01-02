@@ -39,4 +39,5 @@ done with them.
 
 **Mechanically:** `uncached_tests` refuses what makes a cached result unsound,
 and `unrun_tests` a test with the tag `manual` that nothing names, which would
-go stale unnoticed.
+go stale unnoticed. `repo_env_lines` refuses a `--repo_env` that Bazel's
+commands do not share, as a query then makes the next build start over.

@@ -17,6 +17,7 @@
 #include "checks/exceptions.h"
 #include "checks/licence_checks.h"
 #include "checks/line_citations.h"
+#include "checks/repo_env_lines.h"
 #include "checks/rule_links.h"
 #include "checks/rule_shell.h"
 #include "checks/source_checks.h"
@@ -55,6 +56,7 @@ std::vector<TreeCheck> Checks() {
       TreeCheck{.name = kKernelCitationForm, .run = KernelCitationForm},
       TreeCheck{.name = kNoTestonlyFriends, .run = NoTestonlyFriends},
       TreeCheck{.name = kRefusalClause, .run = RefusalClause},
+      TreeCheck{.name = kRepoEnvLines, .run = RepoEnvLines},
       TreeCheck{.name = kRepoLineCitations, .run = RepoLineCitations},
       TreeCheck{.name = kRuleLinks, .run = RuleLinks},
       TreeCheck{.name = kShellInRules, .run = ShellInRules},

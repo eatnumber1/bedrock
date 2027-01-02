@@ -572,6 +572,37 @@ cc_test(
 )
 
 cc_library(
+    name = "repo_env_lines",
+    srcs = ["repo_env_lines.cc"],
+    hdrs = ["repo_env_lines.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "@absl//absl/base:no_destructor",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "repo_env_lines_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["repo_env_lines_test.cc"],
+    data = ["//:rules"],
+    deps = [
+        ":repo_env_lines",
+        ":source_tree",
+        ":tree_refusal",
+        "//groundrules:refusal",
+        "//groundrules:refusal_testonly",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "rule_links",
     srcs = ["rule_links.cc"],
     hdrs = ["rule_links.h"],
@@ -1480,6 +1511,7 @@ cc_library(
         ":exceptions_lib",
         ":licence_checks",
         ":line_citations",
+        ":repo_env_lines",
         ":rule_links",
         ":rule_shell",
         ":source_checks_lib",

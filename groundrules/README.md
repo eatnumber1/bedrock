@@ -271,6 +271,9 @@ Those of the whole tree are:
 - `refusal_clause`: a function `X_refusal` of a `refusals.bzl` that returns
   something but `None` or `refusal(WHAT, FIX, RULE)`, or [cites a
   rule](/docs/rules/style/bazel-style.md) that no file has;
+- `repo_env_lines`: a line of the `.bazelrc` that gives `--repo_env` to
+  `build` and not to every command, so that a build after a `bazel query`
+  [makes the repositories again](/docs/rules/style/everything-through-bazel.md);
 - `repo_line_citations`: prose or a comment that cites a file of the project
   [by a line](/docs/rules/style/cite-by-symbol.md);
 - `binary_files`: a file that git holds for
