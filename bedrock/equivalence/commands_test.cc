@@ -1058,6 +1058,10 @@ TEST_F(CommandsTest, WhoStoresIsWritten) {
   EXPECT_EQ(done.code, 0) << done.output;
   ASSERT_OK_AND_ASSIGN(
       done, Execute(WHO_STORES_PATH,
+                    {In("stores"), In("who"), In("out"), "to_this_cpu"}));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(WHO_STORES_PATH,
                     {In("stores"), In("who"), In("out"), "0xfff-0x1"}));
   EXPECT_THAT(done, Fails("not LOW-HIGH: 0xfff-0x1"));
   // That it cannot tell is no answer.

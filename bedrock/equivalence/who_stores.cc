@@ -284,7 +284,8 @@ absl::StatusOr<AddressRange> ParseRange(std::string_view text) {
 
 absl::StatusOr<WhoStores> FindWhoStores(
     std::string_view program, std::string_view spec,
-    std::span<const AddressRange> no_objects) {
+    std::span<const AddressRange> no_objects,
+    std::span<const std::string> distances) {
   ASSIGN_OR_RETURN(auto places, ParseLines(spec, program));
   ASSIGN_OR_RETURN(Module module, ParseProgram(program));
   RETURN_IF_ERROR(UseStandIns(module));
@@ -295,8 +296,9 @@ absl::StatusOr<WhoStores> FindWhoStores(
     std::pair member(place.type, place.member);
     auto found = members.find(member);
     if (found == members.end()) {
-      ASSIGN_OR_RETURN(MemberStores stores,
-                       StoresOf(module, place.type, place.member, no_objects));
+      ASSIGN_OR_RETURN(
+          MemberStores stores,
+          StoresOf(module, place.type, place.member, no_objects, distances));
       for (const std::string &assumed : stores.assumed) {
         report.pairs.insert(PairOf(assumed));
       }

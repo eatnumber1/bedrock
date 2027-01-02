@@ -436,7 +436,13 @@ def property_test(name, program, spec, todo, claim = None, guarantees = []):
     """
     _prove_property(name, program, spec, todo, claim, guarantees)
 
-def who_stores_test(name, program, spec, todo, no_objects = []):
+def who_stores_test(
+        name,
+        program,
+        spec,
+        todo,
+        no_objects = [],
+        distances = []):
     """Passes if `spec` lists just who changes the members that it names.
 
     `program` is a program_text: all of it is read, as nothing else tells that
@@ -448,6 +454,9 @@ def who_stores_test(name, program, spec, todo, no_objects = []):
     gives one has to show it. What the program makes of a number that is in one
     of them on every way is then an `image` line of `todo` in place of a `bytes`
     line.
+
+    `distances` has variables whose number, added to an address, leads to the
+    same place in the copy of a CPU, as `this_cpu_off` of Linux.
     """
     run_program(
         name = name + "_report",
@@ -458,7 +467,7 @@ def who_stores_test(name, program, spec, todo, no_objects = []):
             "$(execpath %s)" % program,
             "$(execpath %s)" % spec,
             "$(execpath :%s_report.txt)" % name,
-        ] + no_objects,
+        ] + no_objects + distances,
         program = _label("//bedrock/equivalence:who_stores_main"),
         target_compatible_with = TARGETS,
     )

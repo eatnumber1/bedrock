@@ -137,11 +137,12 @@ entry:
 // is assumed beside what always is.
 std::string StoresIn(std::string_view program,
                      std::string_view type = "struct.s", size_t member = 1,
-                     std::span<const AddressRange> no_objects = {}) {
+                     std::span<const AddressRange> no_objects = {},
+                     std::span<const std::string> distances = {}) {
   absl::StatusOr<Module> module = ParseModule(program);
   if (!module.ok()) return absl::StrCat(module.status());
   absl::StatusOr<MemberStores> stores =
-      StoresOf(*module, type, member, no_objects);
+      StoresOf(*module, type, member, no_objects, distances);
   if (!stores.ok()) return absl::StrCat(stores.status());
   EXPECT_EQ(stores->assumed.erase("names"), 1);
   EXPECT_EQ(stores->assumed.erase("objects"), 1);
@@ -903,6 +904,7 @@ TEST(StoresTest, AnAddressIsFollowedAsANumber) {
         "%r = call i64 @number_as_it_is()", "%r = zext i64 %n to i64",
         "%r0 = zext i64 %n to i128\n%r = trunc i128 %r0 to i64",
         "%r = call i64 @outside_number()", "%r = add i64 %n, 0",
+        "%r = mul i64 %n, 1",
         "%r0 = call i32 @half(i64 %n)\n%r = zext i32 %r0 to i64"}) {
     EXPECT_EQ(StoresAtNumber(of), "; bytes f") << of;
   }
@@ -929,6 +931,144 @@ entry:
         StoresIn(program, "struct.s", 1, kNoObjects),
         is.empty() ? "; bytes f, image f" : "; bytes f, bytes make, image f");
   }
+}
+
+// Of @f with this body, where @to_this_cpu and each of @to_cpus lead to a copy.
+std::string StoresInCopies(std::string_view body) {
+  std::vector<std::string> distances = {"to_this_cpu", "to_cpus"};
+  return StoresIn(absl::StrCat(R"(
+@to_this_cpu = external global i64
+@to_cpus = external global [2 x i64]
+@to_others = external global i64
+@current = external global ptr
+define internal i64 @add_one(i64 %x) {
+entry:
+  %0 = add i64 %x, 1
+  ret i64 %0
+}
+)",
+                               kProgram, kMember, body, kEnd),
+                  "struct.s", 1, {}, distances);
+}
+
+// As this_cpu_ptr and per_cpu_ptr of Linux make one.
+TEST(StoresTest, AnAddressInTheCopyOfACpuIsOneOfTheSamePlace) {
+  // Of the sum, which is the same the other way round.
+  auto at = [](std::string_view of, std::string_view distance) {
+    auto of_sum = [&](std::string_view sum) {
+      return StoresInCopies(absl::StrCat(
+          "%a = ptrtoint ptr ", of, " to i64\n", distance, "\n%b = add i64 ",
+          sum, "\n%r = inttoptr i64 %b to ptr\n", "store i64 1, ptr %r"));
+    };
+    std::string stores = of_sum("%d, %a");
+    EXPECT_EQ(of_sum("%a, %d"), stores);
+    return stores;
+  };
+  constexpr std::string_view kThis = "%d = load i64, ptr @to_this_cpu";
+  EXPECT_EQ(at("%q", kThis), "; copies");
+  EXPECT_EQ(at("%m", kThis), "f:f; copies");
+  EXPECT_EQ(at("%q", R"(%d = call i64 asm "movq %gs:$1, $0", "=r,*m"(ptr )"
+                     "elementtype(i64) @to_this_cpu)"),
+            "; assembly, copies");
+  EXPECT_EQ(at("%q", R"(
+      %c0 = getelementptr [2 x i64], ptr @to_cpus, i64 0, i64 %n
+      %d = load i64, ptr %c0)"),
+            "; copies");
+  // It lies in a variable first, which then has the sum.
+  constexpr std::string_view kKept = R"(
+      %v = alloca i64
+      %d0 = load i64, ptr @to_this_cpu
+      store i64 %d0, ptr %v
+      %c0 = ptrtoint ptr %q to i64
+      )";
+  constexpr std::string_view kSum = R"(
+      %d1 = load i64, ptr %v
+      %d2 = add i64 %d1, %c0
+      store i64 %d2, ptr %v
+      %d3 = load i64, ptr %v
+      %r = inttoptr i64 %d3 to ptr
+      store i64 1, ptr %r)";
+  EXPECT_EQ(StoresInCopies(absl::StrCat(kKept, kSum)), "; copies");
+  // Something may have changed it in between.
+  for (std::string_view change :
+       {"call void @outside(ptr %v)", "store i64 %n, ptr %v",
+        "store i32 1, ptr %v", "store i64 1, ptr %q",
+        "%d9 = atomicrmw add ptr %v, i64 8 seq_cst",
+        "call void @llvm.memset.p0.i64(ptr %v, i8 1, i64 8, i1 false)",
+        "call void @llvm.va_start.p0(ptr %v)", "br label %b\nb:"}) {
+    EXPECT_THAT(StoresInCopies(absl::StrCat(kKept, change, kSum)),
+                HasSubstr("bytes f"))
+        << change;
+  }
+  // As may who has its address, at any time.
+  EXPECT_THAT(
+      StoresInCopies(absl::StrCat(kKept, kSum, "\nstore ptr %v, ptr %q")),
+      HasSubstr("bytes f"));
+  // It is no address by itself, nor with another number.
+  EXPECT_EQ(StoresInCopies(R"(
+      %d = load i64, ptr @to_this_cpu
+      %r = inttoptr i64 %d to ptr
+      store i64 1, ptr %r)"),
+            "; bytes f");
+  EXPECT_EQ(at("%q", "%d = load i64, ptr @to_others"), "; bytes f");
+  EXPECT_EQ(at("%q", R"(
+      %c0 = getelementptr [2 x i64], ptr @to_others, i64 0, i64 %n
+      %d = load i64, ptr %c0)"),
+            "; bytes f");
+  // The address of a variable is a number as it stands.
+  auto of_variable = [](std::string_view variable) {
+    return StoresInCopies(absl::StrCat(
+        "%d = load i64, ptr @to_this_cpu\n%b = add i64 %d, ptrtoint (ptr ",
+        variable, " to i64)\n%r = inttoptr i64 %b to ptr\n",
+        "store i64 1, ptr %r"));
+  };
+  EXPECT_EQ(of_variable("@keep"), "; copies");
+  EXPECT_EQ(of_variable("getelementptr (i8, ptr @one, i64 8)"), "f:f; copies");
+  // Two distances lead to no copy.
+  EXPECT_EQ(at("%q", R"(
+      %d0 = load i64, ptr @to_this_cpu
+      %d1 = load i64, ptr @to_cpus
+      %d = add i64 %d0, %d1)"),
+            "; bytes f");
+  // What is 0 on each way adds nothing to a number.
+  EXPECT_EQ(at("null", "%d = load i64, ptr @to_others"), "; bytes f");
+  EXPECT_EQ(at("null", kThis), "; copies");
+  EXPECT_EQ(at("%q", "%d = select i1 %c, i64 0, i64 0"), "; bytes f");
+  EXPECT_EQ(at("%q",
+               "%d0 = load i64, ptr @to_this_cpu\n"
+               "%d = call i64 @add_one(i64 %d0)"),
+            "; bytes f");
+}
+
+// It is no longer where no object lies.
+TEST(StoresTest, AnErrorHasNoCopy) {
+  std::vector<std::string> distances = {"to_this_cpu"};
+  for (std::string_view sum : {"%d, -22", "-22, %d"}) {
+    EXPECT_EQ(StoresIn(absl::StrCat("@to_this_cpu = external global i64\n",
+                                    kProgram, kMember,
+                                    "%d = load i64, ptr @to_this_cpu\n"
+                                    "%b = add i64 ",
+                                    sum,
+                                    "\n%r = inttoptr i64 %b to ptr\n"
+                                    "store i64 1, ptr %r",
+                                    kEnd),
+                       "struct.s", 1, kNoObjects, distances),
+              "; bytes f");
+  }
+}
+
+// As `current` of Linux.
+TEST(StoresTest, AssemblyMayLoadAnAddressAsANumber) {
+  auto from = [](std::string_view operands) {
+    return StoresInCopies(absl::StrCat("%d = call i64 asm \"\", ", operands,
+                                       "\n%r = inttoptr i64 %d to ptr\n",
+                                       "store i64 1, ptr %r"));
+  };
+  EXPECT_EQ(from("\"=r,i\"(ptr @current)"), "; assembly");
+  EXPECT_EQ(from("\"=r,i\"(ptr @to_others)"), "; assembly, bytes f");
+  EXPECT_EQ(from("\"=r,i,r\"(ptr @current, i64 %n)"), "; assembly, bytes f");
+  EXPECT_EQ(from("\"=r,r\"(ptr %q)"), "; assembly, bytes f");
+  EXPECT_EQ(from("\"=r,i\"(ptr @outside)"), "; assembly, bytes f");
 }
 
 TEST(StoresTest, AnAddressThatEndsAtAnotherNameIsLeftToProve) {

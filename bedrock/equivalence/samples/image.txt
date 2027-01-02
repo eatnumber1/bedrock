@@ -1,3 +1,4 @@
-# Of image.c: who stores `flags`.
+# Of image.c: who stores `name` and `flags`.
 # shrink-only: no
+stores struct.node 0 count
 stores struct.node 1 mark

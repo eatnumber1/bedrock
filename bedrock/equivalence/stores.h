@@ -52,11 +52,13 @@ struct MemberStores {
 
 // Of member `member` of the struct `type`, such as "struct.ops". It is refused
 // if some of the program was not read. Who asks says that no object lies in any
-// of `no_objects`. With one of these at least, numbers are followed too, to
-// tell what is an address there.
+// of `no_objects`, and that what is in one of the variables `distances`, added
+// to an address, leads to the same place in the copy of a CPU. With one of
+// these at least, numbers are followed too, to tell what is an address.
 absl::StatusOr<MemberStores> StoresOf(
     const Module &module, std::string_view type, size_t member,
-    std::span<const AddressRange> no_objects = {});
+    std::span<const AddressRange> no_objects = {},
+    std::span<const std::string> distances = {});
 
 }  // namespace bedrock
 
