@@ -557,8 +557,7 @@ With `-f commands='["test //a", "test //b"]'` instead, each command has a job of
 its own, and four of them run at once.
 
 CI is two checks of each pull request. `//:redundant_tests`
-(`.github/workflows/own_mistakes.yml`) judges the new unit tests (below); the
-queue still asks for it as `//:own_mistakes`, which the same workflow reports.
+(`.github/workflows/own_mistakes.yml`) judges the new unit tests (below).
 `//:presubmit` (`buildbuddy.yaml`), which
 [BuildBuddy](https://www.buildbuddy.io/docs/workflows-config) runs, is all of
 the above, the tests in virtual machines included. It starts from a saved
@@ -864,7 +863,7 @@ links lead to files that are only there.
 
 Changes reach `main` through [Mergify](https://docs.mergify.com/merge-queue/)'s
 merge queue (`.mergify.yml`). When a pull request is reviewed and its checks
-`//:presubmit` and `//:own_mistakes` pass, ask Mergify's API to queue it
+`//:presubmit` and `//:redundant_tests` pass, ask Mergify's API to queue it
 (below).
 The queue tests it on top of `main` and of the pull requests ahead of it, and
 submits its commits by a rebase: each keeps its message, but its id changes. So
@@ -885,9 +884,9 @@ that left the queue for a failure that is not its own.
   queue](https://docs.mergify.com/commands/queue/). Ask again once the new
   commits are reviewed. Dequeue a pull request before you close it (`POST` to
   `.../pull/NUMBER/dequeue`): GitHub reports no push to it while it is closed.
-- A change of the base alone does not start `//:own_mistakes`. If a pull request
-  is based on another one, change its base to `main` first and push then. If it
-  is pushed already, close it and reopen it.
+- A change of the base alone does not start `//:redundant_tests`. If a pull
+  request is based on another one, change its base to `main` first and push
+  then. If it is pushed already, close it and reopen it.
 - CI fails if that rebase would give other files than the branch has, as when a
   merge commit resolved a conflict. Rebase the branch on `main` then.
 - The queue takes no pull request from a fork, because its tests could read the

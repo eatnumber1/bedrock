@@ -25,7 +25,7 @@ that needs one does not hold, and this does:
   Mergify's API to queue the pull request, and Mergify's merge queue submits it
   ([README.md](/README.md#submitting-a-change)).
 - Tests before landing: the queue submits a pull request only if its checks
-  `//:presubmit` and `//:own_mistakes` pass on top of `main`.
+  `//:presubmit` and `//:redundant_tests` pass on top of `main`.
 
 "Agent" is everyone who works here: russ's sessions, their workers and the cloud
 threads.
