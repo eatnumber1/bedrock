@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -269,8 +270,21 @@ std::string PairOf(std::string_view assumed) {
 
 }  // namespace
 
-absl::StatusOr<WhoStores> FindWhoStores(std::string_view program,
-                                        std::string_view spec) {
+absl::StatusOr<AddressRange> ParseRange(std::string_view text) {
+  std::pair<std::string_view, std::string_view> ends =
+      absl::StrSplit(text, absl::MaxSplits('-', 1));
+  AddressRange range;
+  if (!absl::SimpleHexAtoi(ends.first, &range.low) ||
+      !absl::SimpleHexAtoi(ends.second, &range.high) ||
+      range.low > range.high) {
+    return InvalidArgumentErrorBuilder() << "not LOW-HIGH: " << text;
+  }
+  return range;
+}
+
+absl::StatusOr<WhoStores> FindWhoStores(
+    std::string_view program, std::string_view spec,
+    std::span<const AddressRange> no_objects) {
   ASSIGN_OR_RETURN(auto places, ParseLines(spec, program));
   ASSIGN_OR_RETURN(Module module, ParseProgram(program));
   RETURN_IF_ERROR(UseStandIns(module));
@@ -282,7 +296,7 @@ absl::StatusOr<WhoStores> FindWhoStores(std::string_view program,
     auto found = members.find(member);
     if (found == members.end()) {
       ASSIGN_OR_RETURN(MemberStores stores,
-                       StoresOf(module, place.type, place.member));
+                       StoresOf(module, place.type, place.member, no_objects));
       for (const std::string &assumed : stores.assumed) {
         report.pairs.insert(PairOf(assumed));
       }

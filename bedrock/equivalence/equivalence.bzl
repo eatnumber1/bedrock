@@ -438,12 +438,18 @@ def property_test(name, program, spec, todo, claim = None, guarantees = []):
     """
     _prove_property(name, program, spec, todo, claim, guarantees)
 
-def who_stores_test(name, program, spec, todo):
+def who_stores_test(name, program, spec, todo, no_objects = []):
     """Passes if `spec` lists just who changes the members that it names.
 
     `program` is a program_text: all of it is read, as nothing else tells that
-    nobody else does. `spec` has only `stores` and `keeps` lines. The report is
-    NAME_report.txt, and `todo` is as of a property_test.
+    nobody else does. `spec` has only `stores`, `keeps` and `gives` lines. The
+    report is NAME_report.txt, and `todo` is as of a property_test.
+
+    `no_objects` has ranges of addresses, each "LOW-HIGH" in hexadecimal, at
+    which nothing lies but variables of the program. This is not looked at: who
+    gives one has to show it. What the program makes of a number that is in one
+    of them on every way is then an `image` line of `todo` in place of a `bytes`
+    line.
     """
     run_program(
         name = name + "_report",
@@ -454,7 +460,7 @@ def who_stores_test(name, program, spec, todo):
             "$(execpath %s)" % program,
             "$(execpath %s)" % spec,
             "$(execpath :%s_report.txt)" % name,
-        ],
+        ] + no_objects,
         program = _label("//bedrock/equivalence:who_stores_main"),
         target_compatible_with = TARGETS,
     )

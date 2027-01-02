@@ -11,6 +11,8 @@
 #define BEDROCK_EQUIVALENCE_STORES_H_
 
 #include <cstddef>
+#include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -21,6 +23,12 @@
 #include "bedrock/equivalence/member_changes.h"
 
 namespace bedrock {
+
+// From `low` to `high`, both with it.
+struct AddressRange {
+  uint64_t low = 0;
+  uint64_t high = 0;
+};
 
 struct MemberStores {
   // For each function that names the member or changes its whole struct, where
@@ -43,9 +51,12 @@ struct MemberStores {
 };
 
 // Of member `member` of the struct `type`, such as "struct.ops". It is refused
-// if some of the program was not read.
-absl::StatusOr<MemberStores> StoresOf(const Module &module,
-                                      std::string_view type, size_t member);
+// if some of the program was not read. Who asks says that no object lies in any
+// of `no_objects`. With one of these at least, numbers are followed too, to
+// tell what is an address there.
+absl::StatusOr<MemberStores> StoresOf(
+    const Module &module, std::string_view type, size_t member,
+    std::span<const AddressRange> no_objects = {});
 
 }  // namespace bedrock
 

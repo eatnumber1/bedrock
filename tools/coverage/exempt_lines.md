@@ -53,6 +53,7 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/samples/attack.c` | `(no coverage record)` | a test reads its text in LLVM's language; `attack_runtime_test` runs a part of it, built without coverage, to show that it is false |
 | `bedrock/equivalence/samples/before.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/flags.c` | `(no coverage record)` | no program runs it: a test reads its text in LLVM's language |
+| `bedrock/equivalence/samples/image.c` | `(no coverage record)` | as flags.c |
 | `bedrock/equivalence/samples/now.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/predicates.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/property.c` | `(no coverage record)` | no program runs it: a test proves its text in LLVM's language |

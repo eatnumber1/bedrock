@@ -4,7 +4,9 @@
 // No proof was tried, for the reason in ir_test.cc: each reads a program.
 #include "bedrock/equivalence/stores.h"
 
+#include <array>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,6 +40,7 @@ constexpr std::string_view kProgram = R"(
 @keep = global ptr null
 declare void @outside(ptr)
 declare ptr @outside_same(ptr)
+declare i64 @outside_number()
 declare { ptr, i64 } @outside_pair(ptr)
 declare ptr @memcpy(ptr, ptr, i64)
 declare ptr @__memcpy(ptr, ptr, i64)
@@ -133,10 +136,12 @@ entry:
 // The functions that change the member in `program`, each with where, and what
 // is assumed beside what always is.
 std::string StoresIn(std::string_view program,
-                     std::string_view type = "struct.s", size_t member = 1) {
+                     std::string_view type = "struct.s", size_t member = 1,
+                     std::span<const AddressRange> no_objects = {}) {
   absl::StatusOr<Module> module = ParseModule(program);
   if (!module.ok()) return absl::StrCat(module.status());
-  absl::StatusOr<MemberStores> stores = StoresOf(*module, type, member);
+  absl::StatusOr<MemberStores> stores =
+      StoresOf(*module, type, member, no_objects);
   if (!stores.ok()) return absl::StrCat(stores.status());
   EXPECT_EQ(stores->assumed.erase("names"), 1);
   EXPECT_EQ(stores->assumed.erase("objects"), 1);
@@ -176,11 +181,13 @@ std::string Stores(std::string_view body) {
 
 // Who reads the member, each with where, then where its address goes on, and
 // what is assumed of the reads alone. @f has this body.
-std::string Reads(std::string_view body) {
+std::string Reads(std::string_view body,
+                  std::span<const AddressRange> no_objects = {}) {
   absl::StatusOr<Module> module =
       ParseModule(absl::StrCat(kProgram, kMember, body, kEnd));
   if (!module.ok()) return absl::StrCat(module.status());
-  absl::StatusOr<MemberStores> stores = StoresOf(*module, "struct.s", 1);
+  absl::StatusOr<MemberStores> stores =
+      StoresOf(*module, "struct.s", 1, no_objects);
   if (!stores.ok()) return absl::StrCat(stores.status());
   std::vector<std::string> by;
   for (const auto &[function, where] : stores->reads) {
@@ -693,6 +700,235 @@ TEST(StoresTest, AnAddressMayBeANumberForAWhile) {
       %r1 = load i64, ptr %var
       %r2 = inttoptr i64 %r1 to ptr)"),
             "; bytes f");
+}
+
+// source: the number that Linux gives for an address that it has not, and the
+// numbers around it: 2 GiB at each end.
+constexpr std::array<AddressRange, 2> kNoObjects = {{
+    {.low = 0, .high = 0x7fffffff},
+    {.low = 0xffffffff80000000, .high = 0xffffffffffffffff},
+}};
+
+// As Stores(), where no object lies in kNoObjects. Each @make gives an address
+// that it makes of its number, and each @number a number.
+std::string StoresBeside(
+    std::string_view body,
+    std::span<const AddressRange> no_objects = kNoObjects) {
+  constexpr std::string_view kMakers = R"(
+define internal ptr @make(i64 %n) {
+entry:
+  %n.addr = alloca i64
+  store i64 %n, ptr %n.addr
+  %0 = load i64, ptr %n.addr
+  %1 = inttoptr i64 %0 to ptr
+  ret ptr %1
+}
+define internal i64 @number_of(ptr %p) {
+entry:
+  %0 = ptrtoint ptr %p to i64
+  ret i64 %0
+}
+define internal i64 @number_as_it_is(i64 %n) {
+entry:
+  ret i64 %n
+}
+define internal i32 @half(i64 %n) {
+entry:
+  %0 = trunc i64 %n to i32
+  ret i32 %0
+}
+define internal i64 @second(i64 %n, i64 %n2) {
+entry:
+  ret i64 %n2
+}
+define internal i64 @error() {
+entry:
+  ret i64 -22
+}
+define internal void @store_at(i64 %n) {
+entry:
+  %0 = inttoptr i64 %n to ptr
+  store i64 1, ptr %0
+  ret void
+}
+)";
+  return StoresIn(absl::StrCat(kMakers, kProgram, kMember, body, kEnd),
+                  "struct.s", 1, no_objects);
+}
+
+TEST(StoresTest, ANumberMayBeWhereNoObjectLies) {
+  constexpr std::string_view kError = R"(
+      %r = call ptr @make(i64 -22)
+      store i64 1, ptr %r)";
+  EXPECT_EQ(StoresBeside(kError), "; image f");
+  EXPECT_EQ(StoresBeside(kError, {}), "; bytes f, bytes store_at");
+  EXPECT_EQ(StoresBeside("store i64 1, ptr inttoptr (i64 -22 to ptr)"),
+            "; image f");
+  EXPECT_EQ(Reads("%r = load i64, ptr inttoptr (i64 -22 to ptr)", kNoObjects),
+            "; ; image f");
+  // At the ends of the ranges, and just outside of them.
+  auto at = [](std::string_view number) {
+    return StoresBeside(absl::StrCat("%r = call ptr @make(i64 ", number,
+                                     ")\nstore i64 1, ptr %r"));
+  };
+  EXPECT_EQ(at("-1"), "; image f");
+  EXPECT_EQ(at("-2147483648"), "; image f");
+  EXPECT_EQ(at("-2147483649"), "; bytes f");
+  EXPECT_EQ(at("2147483647"), "; image f");
+  EXPECT_EQ(at("2147483648"), "; bytes f");
+  // null is no address, as where it is no number.
+  EXPECT_EQ(at("0"), "; ");
+  // It is given on, or taken for a struct.
+  EXPECT_EQ(StoresBeside(R"(
+      %r = call ptr @make(i64 -22)
+      call void @outside(ptr %r))"),
+            "; image f");
+  EXPECT_EQ(StoresBeside(R"(
+      %r = call ptr @make(i64 -22)
+      %r1 = getelementptr %struct.other, ptr %r, i32 0, i32 1
+      store i64 1, ptr %r1)"),
+            "; image f");
+  // A variable is found by its name, wherever it lies.
+  EXPECT_EQ(
+      StoresBeside("store i64 1, ptr getelementptr (i8, ptr @one, i64 8)"),
+      "f:f; ");
+  // By bytes it may come anywhere.
+  EXPECT_EQ(StoresBeside(R"(
+      %r = call ptr @make(i64 -22)
+      %r1 = getelementptr i8, ptr %r, i64 %n
+      store i64 1, ptr %r1)"),
+            "; bytes f, image f");
+}
+
+// `of` gives %r, a number of 64 bits, at which 1 is stored.
+std::string StoresAtNumber(std::string_view of) {
+  return StoresBeside(absl::StrCat(of, "\ncall void @store_at(i64 %r)"));
+}
+
+TEST(StoresTest, ANumberOfFewerBitsIsInItsRangeOnEveryWay) {
+  EXPECT_EQ(StoresAtNumber(R"(
+      %r0 = load i32, ptr %q
+      %r = sext i32 %r0 to i64)"),
+            "; image f");
+  EXPECT_EQ(StoresAtNumber(R"(
+      %r0 = load i8, ptr %q
+      %r = zext i8 %r0 to i64)"),
+            "; image f");
+  // It has 4 GiB.
+  EXPECT_EQ(StoresAtNumber(R"(
+      %r0 = load i32, ptr %q
+      %r = zext i32 %r0 to i64)"),
+            "; bytes f");
+  EXPECT_EQ(StoresAtNumber(R"(
+      %r0 = load i33, ptr %q
+      %r = sext i33 %r0 to i64)"),
+            "; bytes f");
+  // One way has another number, or no range at all.
+  constexpr std::string_view kExtended = R"(
+      %r0 = load i32, ptr %q
+      %r1 = sext i32 %r0 to i64)";
+  EXPECT_EQ(StoresAtNumber(absl::StrCat(
+                kExtended, "\n%r = select i1 %c, i64 %r1, i64 -22")),
+            "; image f");
+  EXPECT_EQ(StoresAtNumber(absl::StrCat(
+                kExtended, "\n%r = select i1 %c, i64 %r1, i64 %n")),
+            "; bytes f, image f");
+  EXPECT_EQ(StoresAtNumber(absl::StrCat(kExtended, R"(
+      br i1 %c, label %a, label %b
+      a:
+      br label %b
+      b:
+      %r = phi i64 [ %r1, %entry ], [ %n, %a ])")),
+            "; bytes f, image f");
+  EXPECT_EQ(StoresAtNumber(absl::StrCat(kExtended, R"(
+      %v = alloca i64
+      store i64 %r1, ptr %v
+      br i1 %c, label %a, label %b
+      a:
+      store i64 %n, ptr %v
+      br label %b
+      b:
+      %r = load i64, ptr %v)")),
+            "; bytes f, image f");
+  // It goes around in a loop, or comes from who is called.
+  EXPECT_EQ(StoresAtNumber(R"(
+      br label %a
+      a:
+      %r1 = phi i64 [ -22, %entry ], [ %r, %a ]
+      %r = select i1 %c, i64 %r1, i64 -4
+      br i1 %c, label %a, label %b
+      b:)"),
+            "; image f");
+  EXPECT_EQ(StoresAtNumber("%r = call i64 @error()"), "; image f");
+  EXPECT_EQ(StoresAtNumber("%r = call i64 @second(i64 %n, i64 -22)"),
+            "; image f");
+  EXPECT_EQ(StoresAtNumber("%r = select i1 %c, i64 undef, i64 -22"),
+            "; bytes f, image f");
+  // Something was done to it.
+  EXPECT_EQ(StoresAtNumber(absl::StrCat(kExtended, "\n%r = add i64 %r1, 8")),
+            "; bytes f");
+}
+
+TEST(StoresTest, AnAddressIsFollowedAsANumber) {
+  EXPECT_EQ(StoresAtNumber("%r = ptrtoint ptr %q to i64"), "; ");
+  EXPECT_EQ(StoresAtNumber("%r = ptrtoint ptr %m to i64"), "f:store_at; ");
+  EXPECT_EQ(StoresAtNumber("%r = call i64 @number_of(ptr %m)"), "f:store_at; ");
+  EXPECT_EQ(StoresAtNumber(R"(
+      %r0 = call i64 @number_of(ptr %m)
+      %r = call i64 @number_as_it_is(i64 %r0))"),
+            "f:store_at; ");
+  EXPECT_EQ(StoresAtNumber(R"(
+      %r0 = ptrtoint ptr %m to i64
+      %r1 = call i64 @llvm.expect.i64(i64 %r0, i64 0)
+      %r = freeze i64 %r1)"),
+            "f:store_at; ");
+  // What lies in a variable is a number, and who has its address may change it.
+  constexpr std::string_view kKept = R"(
+      store ptr %q, ptr %var)";
+  EXPECT_EQ(StoresAtNumber(absl::StrCat(kKept, "\n%r = load i64, ptr %var")),
+            "; ");
+  for (std::string_view change :
+       {"call void @outside(ptr %var)", "store i32 1, ptr %var",
+        "%r0 = atomicrmw add ptr %var, i64 8 seq_cst",
+        "call void @llvm.memset.p0.i64(ptr %var, i8 1, i64 8, i1 false)"}) {
+    EXPECT_THAT(StoresAtNumber(absl::StrCat(kKept, "\n", change,
+                                            "\n%r = load i64, ptr %var")),
+                HasSubstr("bytes f"))
+        << change;
+  }
+  // Of these nothing is known.
+  for (std::string_view of :
+       {"%r = load i64, ptr %q", "%r = load i64, ptr %other",
+        "%r = load i64, ptr null", "%r = call i64 @half(i64 %n)",
+        "%r = call i64 @number_as_it_is()", "%r = zext i64 %n to i64",
+        "%r0 = zext i64 %n to i128\n%r = trunc i128 %r0 to i64",
+        "%r = call i64 @outside_number()", "%r = add i64 %n, 0",
+        "%r0 = call i32 @half(i64 %n)\n%r = zext i32 %r0 to i64"}) {
+    EXPECT_EQ(StoresAtNumber(of), "; bytes f") << of;
+  }
+}
+
+TEST(StoresTest, WhatIsNotGivenMayBeAnyAddress) {
+  EXPECT_EQ(StoresBeside("call void @store_at()"), "; bytes f");
+  EXPECT_EQ(Stores("call void @set()"), "; bytes f");
+}
+
+// Somebody else may give another number, also one of whom only the address is
+// taken.
+TEST(StoresTest, WhoIsCalledByOthersMayBeGivenAnyNumber) {
+  for (std::string_view is : {"", "internal "}) {
+    std::string program = absl::StrCat(
+        kProgram, "%r = call ptr @make(i64 -22)\nstore i64 1, ptr %r", kEnd,
+        "@table = global ptr @", is.empty() ? "same" : "make", "\ndefine ", is,
+        R"(ptr @make(i64 %n) {
+entry:
+  %0 = inttoptr i64 %n to ptr
+  ret ptr %0
+})");
+    EXPECT_EQ(
+        StoresIn(program, "struct.s", 1, kNoObjects),
+        is.empty() ? "; bytes f, image f" : "; bytes f, bytes make, image f");
+  }
 }
 
 TEST(StoresTest, AnAddressThatEndsAtAnotherNameIsLeftToProve) {
