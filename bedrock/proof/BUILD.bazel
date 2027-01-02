@@ -19,7 +19,13 @@ load(
     "reached_by_any",
     "reached_lines",
 )
-load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "planted", "proof")
+load(
+    ":proved_test.bzl",
+    "ERRNOS_NOT_INLINED",
+    "EVERY_PROOF_STUBS",
+    "planted",
+    "proof",
+)
 load(":rests_on.bzl", "rests_on", "stand_in")
 load(":rests_on_check.bzl", "rests_on_check")
 load(":verdict_test.bzl", "verdict_test")
@@ -1126,6 +1132,7 @@ cc_library(
     tags = NOT_BUILT_NATIVELY,
     visibility = ["//visibility:public"],
     deps = [
+        ":crucible",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
     ],
@@ -1633,6 +1640,66 @@ verdict_test(
     for name, entry in [
         ("move", "AMoveMayOverlap"),
         ("copy", "ACopyIsToAnotherPlace"),
+    ]
+]
+
+# What log_stubs.cc answers is not taken for the real answer.
+cc_library(
+    name = "log_lib",
+    srcs = ["proof_only/harness_log.cc"],
+    local_defines = ["BEDROCK_PROOF"],
+    tags = NOT_BUILT_NATIVELY,
+    deps = [
+        ":proved_test",
+        "//bedrock:escape",
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+bitcode(
+    name = "log_bc",
+    dep = ":log_lib",
+    last = [":log_stubs"],
+    only_needed = True,
+    overrides = EVERY_PROOF_STUBS,
+)
+
+crux_module(
+    "log_module",
+    ":log_bc",
+    extract = False,
+)
+
+[
+    (
+        crux_run(
+            "log_%s_crux" % name,
+            ":log_module",
+            entry = "proof_Log_" + entry,
+            strategy = "always-merge",
+        ),
+        verdict_test(
+            "log_%s_%s_test" % (
+                name,
+                "canary" if finds else "proof",
+            ),
+            "log_" + name,
+            [
+                "found",
+                "'%s'" % finds,
+            ] if finds else ["merged"],
+        ),
+    )
+    for name, entry, finds in [
+        ("escaped_length", "AnEscapedTextIsNoShorter", None),
+        ("escaped", "AnEscapedTextIsEmpty", "EscapeBytes(kText).empty()"),
+        (
+            "errno_name",
+            "AnErrnoHasAnEmptyName",
+            "ErrnoToErrorName(EIO).empty()",
+        ),
+        ("verbose", "NoVerboseLineIsWritten", "!VerboseIsOn(kText.data(), 1)"),
     ]
 ]
 
