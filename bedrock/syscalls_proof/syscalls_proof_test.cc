@@ -298,6 +298,11 @@ PROOF(SyscallsProofTest, ChangesByName) {
   ExpectDone(syscalls::quotactl_fd(fd.get(), flags, 1,
                                    std::as_writable_bytes(std::span(value))),
              CallOf(Libc::kQuotactlFd, at, flags, 1, value.data()));
+  // AT_EMPTY_PATH and AT_EXECVE_CHECK: without the second the program starts.
+  constexpr int kCheckOfTheDescriptor = 0x1000 | 0x10000;
+  ExpectDone(
+      syscalls::execveat_check(fd.get()),
+      CallOf(Libc::kExecveat, at, 0, 0, 0, 0, kCheckOfTheDescriptor));
   ExpectDone(syscalls::fanotify_mark(fd.get(), unsigned_flags, number,
                                      other.get(), path.view()),
              CallOf(Libc::kFanotifyMark, at, flags, number, to, path.text()));

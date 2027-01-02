@@ -38,6 +38,7 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
 
 // WIFEXITED and WEXITSTATUS: misc-include-cleaner attributes the POSIX macros
 // to this C header (docs/style.md, "A POSIX macro").
@@ -68,6 +69,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
@@ -1012,6 +1014,43 @@ TEST(SyscallsMountTest, QuotactlWithNoSpecialIsEnodevForAnyCommandButSync) {
       syscalls::quotactl(QCMD(Q_GETFMT, USRQUOTA), std::nullopt, 0, nullptr);
   EXPECT_EQ(StatusToErrno(status), ENODEV);
   EXPECT_THAT(status, StatusIs(::testing::_, ::testing::HasSubstr("quotactl")));
+}
+
+// An exec is refused while an open file, or a mapping of one that was
+// closed, may write, and the check starts nothing
+// (fs/exec.c:do_open_execat, Linux v6.18). Linux 6.12 has no such check.
+// No proof: crux-llvm was tried (bedrock/syscalls_proof): it shows what is
+// asked of the kernel, and not what the kernel answers.
+TEST_F(SyscallsTest, ExecveatCheckIsRefusedWhileAnyoneMayWrite) {
+  constexpr size_t kLength = 4096;
+  ASSERT_THAT(BackingFchmod(file_, 0700), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
+                       BackingOpenat(tmpdir_, "test_file", O_RDONLY));
+  absl::Status busy = syscalls::execveat_check(reader);
+  ASSERT_OK_AND_ASSIGN(struct utsname names, syscalls::uname());
+  if (absl::StartsWith(names.release, "6.12.")) {
+    EXPECT_EQ(StatusToErrno(busy), EINVAL);
+    return;
+  }
+  EXPECT_EQ(StatusToErrno(busy), ETXTBSY);
+  EXPECT_THAT(busy, StatusIs(::testing::_, ::testing::HasSubstr("execveat")));
+  // No writer counts of a file whose reads fanotify may hold up
+  // (include/linux/fs.h:exe_file_deny_write_access, Linux v6.18).
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor watcher,
+      syscalls::fanotify_init(FAN_CLASS_CONTENT | FAN_NONBLOCK, O_RDONLY));
+  ASSERT_THAT(syscalls::fanotify_mark(watcher, FAN_MARK_ADD, FAN_ACCESS_PERM,
+                                      tmpdir_, "test_file"),
+              IsOk());
+  EXPECT_THAT(syscalls::execveat_check(reader), IsOk());
+  ASSERT_THAT(watcher.Close(), IsOk());
+  ASSERT_OK_AND_ASSIGN(void *map,
+                       syscalls::mmap(nullptr, kLength, PROT_READ | PROT_WRITE,
+                                      MAP_SHARED, file_, 0));
+  ASSERT_THAT(file_.Close(), IsOk());
+  EXPECT_EQ(StatusToErrno(syscalls::execveat_check(reader)), ETXTBSY);
+  ASSERT_THAT(syscalls::munmap(map, kLength), IsOk());
+  EXPECT_THAT(syscalls::execveat_check(reader), IsOk());
 }
 
 // The filesystem is that of the descriptor, one that only names its object too:
