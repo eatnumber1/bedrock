@@ -4,8 +4,10 @@
 #ifndef BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 #define BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 
+#include <asm-generic/ioctl.h>
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <linux/fs.h>
 #include <linux/mount.h>
 #include <linux/openat2.h>
 #include <linux/stat.h>
@@ -500,6 +502,10 @@ ssize_t LibcCopyFileRange(int from, off_t *absl_nonnull at, int to,
 int LibcFcntlLock(int fd, int command,
                   struct flock *absl_nonnull lock) __asm__("proof_fcntl_lock");
 
+// ioctl(2) with an argument that is a pointer.
+int LibcIoctlAt(int fd, uint64_t request,
+                void *absl_nonnull at) __asm__("proof_ioctl_at");
+
 // Those that fill one struct or number.
 int LibcClockGettime(int clock, struct timespec *absl_nonnull out) __asm__(
     "clock_gettime");
@@ -844,6 +850,68 @@ struct Guarantee<&LibcSignalfd>
 template <>
 struct Guarantee<&LibcUtimensat>
     : ReadsGiven<decltype(LibcUtimensat), Libc::kUtimensat> {};
+
+// What the kernel does with the memory that an ioctl(2) gets.
+struct IoctlMemory {
+  size_t read;    // of its first bytes, at most
+  size_t filled;  // may be changed
+  size_t set;     // of the first of these, after an answer that is no error
+};
+// The number says how many bytes may be read and written, and not that they
+// are. Of a request that is not here none is set, so that a proof that reads
+// its answer fails until somebody has said how many are, and what shows that.
+inline IoctlMemory MemoryOf(uint64_t request) {
+  // ext4, xfs and btrfs write an int, where the number says a long. What a FUSE
+  // server answers can be all of that (fs/fuse/ioctl.c:fuse_do_ioctl, v6.18),
+  // and less than an int, which is not said here.
+  if (request == FS_IOC_GETVERSION) {
+    return {.read = 0, .filled = sizeof(int64_t), .set = sizeof(int)};
+  }
+  // btrfs writes the label without a NUL, and nothing if there is none
+  // (fs/btrfs/ioctl.c:btrfs_ioctl_get_fslabel, v6.18).
+  if (request == FS_IOC_GETFSLABEL) {
+    return {.read = 0, .filled = FSLABEL_MAX - 1, .set = 0};
+  }
+  // The VFS writes and reads an int (fs/file_attr.c:ioctl_getflags, v6.18).
+  if (request == FS_IOC_GETFLAGS) {
+    return {.read = 0, .filled = sizeof(int), .set = sizeof(int)};
+  }
+  if (request == FS_IOC_SETFLAGS) {
+    return {.read = sizeof(int), .filled = 0, .set = 0};
+  }
+  size_t size = _IOC_SIZE(request);
+  return {.read = (_IOC_DIR(request) & _IOC_WRITE) != 0 ? size : 0,
+          .filled = (_IOC_DIR(request) & _IOC_READ) != 0 ? size : 0,
+          .set = 0};
+}
+template <>
+struct Guarantee<&LibcIoctlAt>
+    : AnswersUpTo<decltype(LibcIoctlAt), std::numeric_limits<int>::max()> {
+  // One whose number says nothing may do anything: it has to be in MemoryOf.
+  static bool Requires(int /*fd*/, uint64_t request,
+                       void *absl_nonnull /*at*/) {
+    return _IOC_SIZE(request) != 0;
+  }
+  static std::span<const char> Reads(int /*fd*/, uint64_t request,
+                                     void *absl_nonnull at) {
+    return SpanOf(static_cast<const char *>(at), MemoryOf(request).read);
+  }
+  static std::span<char> Fills(int /*fd*/, uint64_t request,
+                               void *absl_nonnull at) {
+    return SpanOf(static_cast<char *>(at), MemoryOf(request).filled);
+  }
+  static size_t Filled(int /*fd*/, uint64_t request, void *absl_nonnull /*at*/,
+                       int answer) {
+    return answer == -1 ? 0 : MemoryOf(request).set;
+  }
+  static void Keep(int fd, uint64_t request, void *absl_nonnull at,
+                   int answer) {
+    KeepCall(CallOf(Libc::kIoctl, fd, request), answer, ErrorOf(answer));
+    std::span<char> set =
+        Fills(fd, request, at).first(Filled(fd, request, at, answer));
+    if (set.size() >= sizeof(uint32_t)) g_libc.filled = Load<uint32_t>(set);
+  }
+};
 
 // It moves both offsets by what it answers, which is not said here.
 template <>

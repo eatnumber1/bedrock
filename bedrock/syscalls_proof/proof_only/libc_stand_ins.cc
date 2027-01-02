@@ -48,6 +48,7 @@ template struct StandInFor<&LibcInotifyAddWatch>;
 template struct StandInFor<&LibcInotifyInit1>;
 template struct StandInFor<&LibcInotifyRmWatch>;
 template struct StandInFor<&LibcIoctl>;
+template struct StandInFor<&LibcIoctlAt>;
 template struct StandInFor<&LibcLinkat>;
 template struct StandInFor<&LibcListxattr>;
 template struct StandInFor<&LibcLseek>;

@@ -14,10 +14,11 @@ bedrock/background_log.cc|WriteAll|thin_syscall_twin|1
 bedrock/proc_file.cc|ReadProcFile|thin_syscall_twin|2
 bedrock/subprocess.cc|ReadAll|thin_syscall_twin|1
 bedrock/subprocess.cc|ReadSome|thin_syscall_twin|1
+bedrock/syscalls_proof/ioctl_proof_test.cc|PROOF|thin_syscall_twin|4
 bedrock/syscalls_proof/syscalls_proof_test.cc|PROOF|thin_syscall_twin|54
 # syslog_sink.cc opens and looks at the directory of the logger's socket (/dev or /run).
 # kernel_written_test.cc reads the thin getdents64 of a procfs directory: the annotation it checks is in the thin function.
-# syscalls_proof_test.cc proves the thin functions themselves, over stand-ins for the C library.
+# ioctl_proof_test.cc and syscalls_proof_test.cc prove the thin functions themselves, over stand-ins for the C library.
 # syscalls_test.cc tests the thin read itself, on a socket pair, a directory and a duplicated descriptor.
 # uml_mconsole_test reads the datagrams a fake management console receives.
 # fake_uml_console writes its console pipe and reads its management socket.

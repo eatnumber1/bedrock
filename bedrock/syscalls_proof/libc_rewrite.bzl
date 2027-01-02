@@ -35,7 +35,14 @@ def libc_rewrite(stubs):
         "(i32 [^,]+, i32 [^,]+, ptr )",
         "call i32 @proof_fcntl_lock(\\2",
     )] if "fcntl_lock" in stubs else []
-    return locks + [
+
+    # Before the ioctl without an argument, for the same reason.
+    at = [(
+        "call (noundef )?i32 \\(i32, i64, \\.\\.\\.\\) @ioctl\\(" +
+        "(i32 [^,]+, i64 [^,]+, ptr )",
+        "call i32 @proof_ioctl_at(\\2",
+    )] if "ioctl_at" in stubs else []
+    return locks + at + [
         (
             "call (noundef )?i32 \\(%s, \\.\\.\\.\\) @%s\\(" % (types, name),
             "call i32 @proof_%s(" % stub,
