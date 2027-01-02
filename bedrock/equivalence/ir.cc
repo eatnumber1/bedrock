@@ -1660,7 +1660,7 @@ class Parser {
   absl::Status ParseExchange(Instruction &instruction) {
     instruction.code = Code::kExchange;
     instruction.is_atomic = true;
-    tokens_.TakeIf("weak");
+    instruction.is_weak = tokens_.TakeIf("weak");
     RETURN_IF_ERROR(ParseOperand(instruction));
     RETURN_IF_ERROR(ParseNextOperand(instruction));
     RETURN_IF_ERROR(ParseNextOperand(instruction));
