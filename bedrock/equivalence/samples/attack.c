@@ -10,6 +10,9 @@ bool false_via_table(int idx);
 bool bad_noalias(int idx);
 bool bad_memmove(void);
 bool bad_overlapping_memcpy(void);
+bool gep_null_inbounds(char *p);
+bool gep_jump_locals(void);
+bool gep_jump_global(void);
 
 // A memory is made of the bytes that it was filled with.
 struct __attribute__((packed)) PackedPtr {
@@ -122,4 +125,34 @@ bool bad_overlapping_memcpy(void) {
   char *dst = (char *)&arr[0].b;
   memcpy(dst, &arr[0], sizeof(struct Pair));
   return arr[0].a == 1;
+}
+
+// An address in one object is made from no other, nor from null.
+bool gep_null_inbounds(char *p) {
+  char x = 1;
+  if (p != 0) return true;
+  char *r = p + (intptr_t)((uintptr_t)&x - (uintptr_t)p);
+  *r = 2;
+  return x == 2;
+}
+
+bool gep_jump_locals(void) {
+  char a = 1;
+  char b = 2;
+  char *r = &a + (intptr_t)((uintptr_t)&b - (uintptr_t)&a);
+  *r = 99;
+  return b == 99;
+}
+
+static char g_one;
+static char g_other;
+
+bool gep_jump_global(void) {
+  g_other = 2;
+  // Apart, as the compiler would else say where it is.
+  uintptr_t from = (uintptr_t)&g_one;
+  uintptr_t to = (uintptr_t)&g_other;
+  char *r = &g_one + (intptr_t)(to - from);
+  *r = 99;
+  return g_other == 99;
 }

@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -891,41 +892,56 @@ TermRef Runner::IsInside(TermRef offset, TermRef size, TermRef all) {
       terms_.Less(Op::kUnsignedLess, terms_.Subtract(all, offset), size)));
 }
 
-const Term *absl_nullable Runner::IsInGlobal(TermRef address, TermRef size) {
+TermRef Runner::AreInside(TermRef object, TermRef all, TermRef address,
+                          TermRef size, const Term *absl_nullable base) {
+  TermRef is_inside = IsInside(terms_.Subtract(address, object), size, all);
+  if (base == nullptr) return is_inside;
+  return terms_.Both(is_inside, IsInside(terms_.Subtract(Known(base), object),
+                                         terms_.Constant(kAddress, 0), all));
+}
+
+const Term *absl_nullable Runner::IsInGlobal(TermRef address, TermRef size,
+                                             const Term *absl_nullable base) {
   const Term *global = terms_.GlobalOf(address);
   if (global == nullptr) return nullptr;
   const GlobalPlace *place = program_.FindAddress(kBefore, global->name);
-  TermRef is_inside = IsInside(
-      terms_.Subtract(address, global), size,
-      terms_.Constant(kAddress, SizeOf(Known(Known(place)->global->type))));
+  TermRef is_inside = AreInside(
+      Known(global),
+      terms_.Constant(kAddress, SizeOf(Known(Known(place)->global->type))),
+      address, size, base);
   if (!program_.MayBeNull(global->name)) return is_inside;
   return terms_.Both(is_inside, IsNotNull(Known(global)));
 }
 
 absl::StatusOr<bool> Runner::StaysInObject(const Machine &machine,
                                            const Path &path, TermRef address,
-                                           TermRef size) {
-  const Term *in_global = IsInGlobal(address, size);
+                                           TermRef size,
+                                           const Term *absl_nullable base) {
+  const Term *in_global = IsInGlobal(address, size, base);
   // It is in no other object then, whatever the facts say of the number:
   // IsElsewhere (term.h) rests on that.
   if (in_global != nullptr) return oracle_.Proves(path, Known(in_global));
   // The facts may say that it is an address in a variable.
-  if (std::optional<InVariable> variable =
-          FindVariable(terms_.Replace(path.facts, address));
+  TermRef replaced = terms_.Replace(path.facts, address);
+  const Term *replaced_base =
+      base == nullptr ? nullptr : &*terms_.Replace(path.facts, Known(base));
+  if (std::optional<InVariable> variable = FindVariable(replaced);
       variable.has_value() && !machine.gone.contains(variable->address)) {
     ASSIGN_OR_RETURN(
         bool is_proven,
-        oracle_.Proves(path,
-                       IsInside(variable->offset, size,
-                                terms_.Constant(kAddress, variable->size))));
+        oracle_.Proves(
+            path, AreInside(variable->address,
+                            terms_.Constant(kAddress, variable->size), replaced,
+                            size, replaced_base)));
     if (is_proven) return true;
   }
   if (machine.may_have_freed) return false;
-  return StaysInKnownObject(path, address, size);
+  return StaysInKnownObject(path, address, size, base);
 }
 
-absl::StatusOr<bool> Runner::StaysInKnownObject(const Path &path,
-                                                TermRef address, TermRef size) {
+absl::StatusOr<bool> Runner::StaysInKnownObject(
+    const Path &path, TermRef address, TermRef size,
+    const Term *absl_nullable base) {
   if (path.objects.empty()) return false;
   Path known = path;
   known.facts.insert(known.facts.end(), path.objects.begin(),
@@ -933,9 +949,9 @@ absl::StatusOr<bool> Runner::StaysInKnownObject(const Path &path,
   // It may be in one of several.
   TermRef is_in_any = terms_.Bool(false);
   for (TermRef object : ObjectsIn(path.objects, kHasObject)) {
-    TermRef offset = terms_.Subtract(address, object->arguments[0]);
-    TermRef is_in =
-        terms_.Both(object, IsInside(offset, size, object->arguments[1]));
+    TermRef is_in = terms_.Both(
+        object, AreInside(object->arguments[0], object->arguments[1], address,
+                          size, base));
     if (IsFalse(is_in)) continue;
     is_in_any = terms_.Either(is_in_any, is_in);
     if (!SharesPart(address, object->arguments[0])) continue;
@@ -1003,7 +1019,8 @@ absl::StatusOr<const Term *absl_nullable> Runner::IsMultiple(
 
 absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
                                      std::string_view what, TermRef address,
-                                     TermRef size) {
+                                     TermRef size,
+                                     const Term *absl_nullable base) {
   if (IsConstant(address)) {
     return MustBe(machine, path, absl::StrCat(what, " at a constant address"),
                   terms_.Equal(size, terms_.Constant(kAddress, 0)));
@@ -1021,7 +1038,7 @@ absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
       RETURN_IF_ERROR(MustBe(machine, path, what, IsNotNull(Known(in_global))));
     }
     ASSIGN_OR_RETURN(bool is_inside,
-                     StaysInObject(machine, path, address, size));
+                     StaysInObject(machine, path, address, size, base));
     if (is_inside) return absl::OkStatus();
     return MustBe(machine, path, what, nullptr);
   }
@@ -1031,10 +1048,10 @@ absl::Status Runner::StaysInVariable(const Machine &machine, Path &path,
         absl::StrCat(what, " in ", variable->address->name, ", which is gone"),
         terms_.Bool(false));
   }
-  return MustBe(machine, path,
-                absl::StrCat(what, " in ", variable->address->name),
-                IsInside(variable->offset, size,
-                         terms_.Constant(kAddress, variable->size)));
+  return MustBe(
+      machine, path, absl::StrCat(what, " in ", variable->address->name),
+      AreInside(variable->address, terms_.Constant(kAddress, variable->size),
+                address, size, base));
 }
 
 std::optional<size_t> Runner::StandInOf(const Machine &machine,
@@ -1578,18 +1595,29 @@ absl::Status Runner::PointsInto(Machine &machine, Path &path, TermRef base,
       TermRef is_base = terms_.Equal(address, base);
       Path moved = path;
       Assume(moved, terms_.Not(is_base), true);
-      ASSIGN_OR_RETURN(
-          bool is_inside,
-          StaysInObject(machine, moved, address, terms_.Constant(kAddress, 0)));
+      ASSIGN_OR_RETURN(bool is_inside,
+                       StaysInObject(machine, moved, address,
+                                     terms_.Constant(kAddress, 0), base));
       if (is_inside) return absl::OkStatus();
       ASSIGN_OR_RETURN(bool is_still, oracle_.Proves(path, is_base));
       if (is_still) return absl::OkStatus();
     }
     return StaysInVariable(machine, path, "an address", address,
-                           terms_.Constant(kAddress, 0));
+                           terms_.Constant(kAddress, 0), base);
   }
   return Defined(machine, path, "getelementptr inbounds", {base, address},
                  nullptr);
+}
+
+absl::Status Runner::IsMadeIn(const Machine &machine, Path &path,
+                              const Target &target, TermRef base) {
+  ASSIGN_OR_RETURN(Target from, Find(machine, base));
+  auto object = [](const Target &in) {
+    return std::tuple(in.kind, in.frame, in.variable, in.table);
+  };
+  if (object(from) == object(target)) return absl::OkStatus();
+  return MustBe(machine, path, "an address made from another",
+                terms_.Bool(false));
 }
 
 absl::StatusOr<TermRef> Runner::Address(Machine &machine, Path &path,
@@ -1668,6 +1696,7 @@ absl::StatusOr<TermRef> Runner::Address(Machine &machine, Path &path,
       target.kind == Target::Kind::kTable) {
     RETURN_IF_ERROR(StaysInside(machine, path, target,
                                 terms_.Constant(kAddress, 0), "an address"));
+    RETURN_IF_ERROR(IsMadeIn(machine, path, target, operands[0]));
     return address;
   }
   // The struct of a member is there if any other part of it is.

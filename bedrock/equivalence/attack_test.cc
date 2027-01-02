@@ -18,6 +18,7 @@
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace bedrock {
@@ -52,6 +53,10 @@ constexpr auto kFalseClaims = std::to_array<std::string_view>({
     "bad_memmove",
     // Undefined: to a part of itself.
     "bad_overlapping_memcpy",
+    // Undefined: from null.
+    "gep_null_inbounds",
+    // Undefined: from another variable.
+    "gep_jump_locals",
 });
 
 class AttackTest : public testing::TestWithParam<std::string_view> {};
@@ -69,6 +74,14 @@ INSTANTIATE_TEST_SUITE_P(All, AttackTest, testing::ValuesIn(kFalseClaims),
                          [](const auto &claim) {
                            return std::string(claim.param);
                          });
+
+TEST(AttackOnAGlobalTest,
+     AnAddressThatIsMadeFromAnotherGlobalIsTakenForGranted) {
+  ASSERT_OK_AND_ASSIGN(std::string program, ReadFileToString(ATTACK_C_PATH));
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       ProveText(program, "true gep_jump_global"));
+  EXPECT_THAT(report.pairs(), testing::Contains("memory gep_jump_global"));
+}
 
 }  // namespace
 }  // namespace bedrock
