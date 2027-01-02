@@ -34,10 +34,12 @@ namespace {
 // The name, the mode, two programs and the module (Holds).
 constexpr size_t kOwnArguments = 5;
 
-// Takes `--planted_numbers=` and `--planted_list=` out of `args`.
+// Takes `--planted_numbers=`, `--planted_list=` and each `--end=` out of
+// `args`.
 struct Planted {
   std::optional<std::string> numbers;
   bool list = false;
+  std::vector<std::string_view> ends;
   std::vector<std::string> rest;
 };
 
@@ -57,6 +59,10 @@ absl::StatusOr<Planted> PlantedOf(std::span<const std::string> args) {
       planted.list = true;
       continue;
     }
+    if (absl::ConsumePrefix(&word, "--end=")) {
+      planted.ends.push_back(word);
+      continue;
+    }
     planted.rest.push_back(argument);
   }
   return planted;
@@ -64,7 +70,8 @@ absl::StatusOr<Planted> PlantedOf(std::span<const std::string> args) {
 
 // `args` are the name of the proof, the mode of its verdict (verdict.h), the
 // paths of llvm-dis, of llvm-as and of the module that crux-llvm reads; then
-// those of crux_run_main.cc, whose last is that module.
+// those of crux_run_main.cc, whose last is that module. An `--end=` names an
+// end that the proof has to come to (verdict.h).
 absl::StatusOr<bool> Holds(std::span<const std::string> args) {
   ASSIGN_OR_RETURN(Planted planted, PlantedOf(args));
   if (planted.rest.size() < kOwnArguments) {
@@ -104,7 +111,8 @@ absl::StatusOr<bool> Holds(std::span<const std::string> args) {
   ASSIGN_OR_RETURN(bedrock::CruxRun run, bedrock::CruxRunOf(crux));
   run.scratch = absl::StrCat(module, ".build");
   ASSIGN_OR_RETURN(bedrock::CruxOutput made, bedrock::RunCrux(run));
-  bedrock::Verdict verdict = bedrock::Judge(planted.rest[1], made.text, "");
+  bedrock::Verdict verdict =
+      bedrock::JudgeEnds(planted.rest[1], made.text, planted.ends);
   absl::PrintF("%s\n", verdict.report);
   return verdict.green;
 }

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Judge, on canned outputs of crux-llvm: what is a proof, and what is not.
+// No proof, none tried: what crux means by a line is written nowhere else, so
+// what to prove of Judge would be Judge again.
+#include <array>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -257,6 +260,72 @@ TEST(VerdictTest, ARunWithNeitherTheMemoryErrorNorTheSummaryIsNoVerdict) {
   EXPECT_FALSE(Judge("found", summary_only, "memory").green);
   EXPECT_FALSE(
       Judge("found", KeepScanned(summary_only, "memory"), "memory").green);
+}
+
+// As crux 0.12 prints it of a proof that comes to both its ends
+// (proof_only/harness_reached_ends.cc).
+constexpr char kBothEnds[] =
+    "[Crux] Using pointer width: 64 for file ends.bc\n"
+    "[Crux] Simulating function proof_ReachedEnds_Both\n"
+    "[Crux] Attempting to prove verification conditions.\n"
+    "[Crux] Goal status:\n[Crux]   Total: 9\n[Crux]   Proved: 7\n"
+    "[Crux]   Disproved: 2\n[Crux]   Incomplete: 0\n[Crux]   Unknown: 0\n"
+    "[Crux] Found counterexample for verification goal\n"
+    "[Crux]   vacuity-accept:0:0: error: in _ZN4dcfs5CheckEbPKv\n"
+    "[Crux]   crucible_assert\n[Crux]\n"
+    "[Crux] Found counterexample for verification goal\n"
+    "[Crux]   vacuity-refuse:0:0: error: in _ZN4dcfs5CheckEbPKv\n"
+    "[Crux]   crucible_assert\n[Crux] Overall status: Invalid.\nexit 1\n";
+
+constexpr auto kAcceptAndRefuse =
+    std::to_array<std::string_view>({"vacuity-accept", "vacuity-refuse"});
+
+// Whether the output of kBothEnds is a proof with `old` replaced by `now`.
+bool IsProofWith(std::string_view old, std::string_view now) {
+  std::string text = absl::StrReplaceAll(kBothEnds, {{old, now}});
+  EXPECT_NE(text, kBothEnds) << old;
+  return JudgeEnds("merged", text, kAcceptAndRefuse).green;
+}
+
+TEST(JudgeEndsTest, AProofComesToEachEndOnce) {
+  EXPECT_TRUE(JudgeEnds("merged", kBothEnds, kAcceptAndRefuse).green);
+  EXPECT_FALSE(JudgeEnds("valid", kBothEnds, kAcceptAndRefuse).green);
+  EXPECT_FALSE(JudgeEnds("found", kBothEnds, kAcceptAndRefuse).green);
+  EXPECT_FALSE(Judge("merged", kBothEnds, "").green);
+  EXPECT_TRUE(JudgeEnds("valid", kProof, {}).green);
+  EXPECT_FALSE(JudgeEnds("valid", kProof, kAcceptAndRefuse).green);
+  // Of others than those named, or of one of them twice, it is none.
+  constexpr auto kOne = std::to_array<std::string_view>({"vacuity-accept"});
+  constexpr auto kTwice =
+      std::to_array<std::string_view>({"vacuity-accept", "vacuity-accept"});
+  EXPECT_FALSE(JudgeEnds("merged", kBothEnds, kOne).green);
+  EXPECT_FALSE(JudgeEnds("merged", kBothEnds, kTwice).green);
+  EXPECT_FALSE(IsProofWith("vacuity-refuse", "vacuity-accept"));
+  EXPECT_FALSE(IsProofWith("vacuity-refuse", "bound"));
+}
+
+// A search that times out is a goal that is neither.
+TEST(JudgeEndsTest, EveryOtherGoalIsProved) {
+  EXPECT_FALSE(IsProofWith("Total: 9", "Total: 10"));
+  EXPECT_FALSE(IsProofWith("Disproved: 2", "Disproved: 3"));
+  EXPECT_FALSE(IsProofWith("Unknown: 0", "Unknown: 1"));
+  EXPECT_FALSE(IsProofWith("Incomplete: 0", "Incomplete: 1"));
+  EXPECT_FALSE(IsProofWith("Total: 9\n[Crux]   Proved: 7",
+                           "Total: 2\n[Crux]   Proved: 0"));
+}
+
+TEST(JudgeEndsTest, ARunThatDidNotEndAsSuchARunDoesIsNoProof) {
+  EXPECT_FALSE(IsProofWith("exit 1", "exit 137"));
+  EXPECT_FALSE(IsProofWith("exit 1", "exit 0"));
+  EXPECT_FALSE(IsProofWith("[Crux] Overall status: Invalid.\n", ""));
+  constexpr std::string_view kStatus = "[Crux] Overall status: Invalid.\n";
+  for (std::string_view line :
+       {"[Crux] Simulation timed out! Program might not be fully verified!\n",
+        "[Crux] 3 paths remaining not explored\n",
+        "[Crux]   internal: error: in decode\n",
+        "[Crux]   Error during memory load\n"}) {
+    EXPECT_FALSE(IsProofWith(kStatus, absl::StrCat(line, kStatus))) << line;
+  }
 }
 
 TEST(VerdictTest, AnUnknownModeIsNeverGreen) {

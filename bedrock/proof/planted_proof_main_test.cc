@@ -58,6 +58,13 @@ constexpr std::string_view kProved =
     "[Crux]   Proved: 3\n[Crux]   Disproved: 0\n[Crux]   Incomplete: 0\n"
     "[Crux]   Unknown: 0\n[Crux] Overall status: Valid.'";
 
+// And of one that comes to its end "vacuity-accept" (verdict.h, JudgeEnds).
+constexpr std::string_view kComesToItsEnd =
+    "echo '[Crux]   Total: 3\n[Crux]   Proved: 2\n[Crux]   Disproved: 1\n"
+    "[Crux]   Incomplete: 0\n[Crux]   Unknown: 0\n"
+    "[Crux]   vacuity-accept:0:0: error: in main\n"
+    "[Crux] Overall status: Invalid.'; exit 1";
+
 class PlantedProofMainTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -87,10 +94,10 @@ class PlantedProofMainTest : public ::testing::Test {
   // Runs the program with the mistake `mistake_`, unless `arguments` or
   // `variables` say otherwise. With `without` it has no variable of that
   // name, and then none but TEST_TMPDIR and TEST_RUN_NUMBER.
-  absl::StatusOr<Ended> RunMain(
-      const std::vector<std::string> &words,
-      const std::vector<std::string> &arguments = {},
-      const Variables &variables = {}, std::string_view without = {}) const {
+  absl::StatusOr<Ended> RunMain(const std::vector<std::string> &words,
+                                const std::vector<std::string> &arguments = {},
+                                const Variables &variables = {},
+                                std::string_view without = {}) const {
     std::string program = "bedrock/proof/planted_proof_main";
     std::vector<std::string> all_arguments = {program};
     all_arguments.insert(all_arguments.end(), words.begin(), words.end());
@@ -144,10 +151,21 @@ TEST_F(PlantedProofMainTest, SaysHowTheProofEndsWithTheMistake) {
   EXPECT_THAT(fails.output,
               testing::EndsWith("[  FAILED  ] Proof.p_test (0 ms)\n"));
   // Without a run number it is the first run.
-  ASSERT_OK_AND_ASSIGN(
-      Ended first, RunMain(WordsOf(kProved), {}, {}, "TEST_RUN_NUMBER"));
+  ASSERT_OK_AND_ASSIGN(Ended first,
+                       RunMain(WordsOf(kProved), {}, {}, "TEST_RUN_NUMBER"));
   EXPECT_EQ(first.code, 0) << first.output;
   EXPECT_THAT(first.output, HasSubstr("proved 3"));
+  // A proof with ends has to come to them.
+  std::vector<std::string> words = WordsOf(kComesToItsEnd);
+  words[1] = "merged";
+  ASSERT_OK_AND_ASSIGN(Ended unnamed, RunMain(words));
+  EXPECT_EQ(unnamed.code, 1) << unnamed.output;
+  words.emplace_back("--end=vacuity-accept");
+  ASSERT_OK_AND_ASSIGN(Ended named, RunMain(words));
+  EXPECT_EQ(named.code, 0) << named.output;
+  words.emplace_back("--end=vacuity-refuse");
+  ASSERT_OK_AND_ASSIGN(Ended missing, RunMain(words));
+  EXPECT_EQ(missing.code, 1) << missing.output;
 }
 
 TEST_F(PlantedProofMainTest, WithoutTheMistakeOrForTheListTheProofDoesNotRun) {
@@ -159,8 +177,7 @@ TEST_F(PlantedProofMainTest, WithoutTheMistakeOrForTheListTheProofDoesNotRun) {
        {std::pair(std::vector<std::string>{},
                   std::string("[ RUN      ] Proof.p_test\n")),
         std::pair(std::vector<std::string>{"--planted_list=1"}, listed)}) {
-    ASSERT_OK_AND_ASSIGN(Ended ended,
-                         RunMain(WordsOf("echo ran"), arguments));
+    ASSERT_OK_AND_ASSIGN(Ended ended, RunMain(WordsOf("echo ran"), arguments));
     EXPECT_EQ(ended.code, 0);
     EXPECT_THAT(ended.output, AllOf(HasSubstr(said), Not(HasSubstr("ran"))));
   }
