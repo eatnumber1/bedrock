@@ -633,6 +633,22 @@ int LibcQuotactl(int command, const void *absl_nullable special, int id,
                  void *absl_nullable data) {
   return Done(CallOf(Libc::kQuotactl, command, Text(special), id, data));
 }
+// The path and the first argument count as their first bytes.
+int64_t LibcExecveat(int fd, const void *absl_nonnull path,
+                     const void *absl_nonnull arguments,
+                     const void *absl_nullable environment,
+                     int flags) __asm__("proof_execveat");
+int64_t LibcExecveat(int fd, const void *absl_nonnull path,
+                     const void *absl_nonnull arguments,
+                     const void *absl_nullable environment, int flags) {
+  std::span<const void *const> given =
+      SpanOf(static_cast<const void *const *>(arguments), 2);
+  auto first = [](const void *absl_nonnull text) {
+    return *static_cast<const unsigned char *>(text);
+  };
+  return Done(CallOf(Libc::kExecveat, fd, first(path), first(given[0]),
+                     given[1], environment, flags));
+}
 int64_t LibcQuotactlFd(int fd, int command, int id,
                        void *absl_nullable data) __asm__("proof_quotactl_fd");
 int64_t LibcQuotactlFd(int fd, int command, int id, void *absl_nullable data) {

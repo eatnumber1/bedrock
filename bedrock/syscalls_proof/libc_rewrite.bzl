@@ -17,6 +17,7 @@ _NUMBERED = [
     (117, "setresuid"),
     (119, "setresgid"),
     (217, "getdents64"),
+    (322, "execveat"),
     (424, "pidfd_send_signal"),
     (434, "pidfd_open"),
     (437, "openat2"),

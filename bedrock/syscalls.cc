@@ -1675,6 +1675,18 @@ absl::Status quotactl_fd(const FileDescriptor &fd, int cmd, int id,
   return done == -1 ? ErrnoToStatus(errno, "quotactl_fd") : absl::OkStatus();
 }
 
+absl::Status execveat_check(const FileDescriptor &fd) {
+  // include/uapi/linux/fcntl.h:AT_EXECVE_CHECK, which older headers lack. A
+  // kernel without it refuses it, and so starts nothing either.
+  constexpr int kExecveCheck = 0x10000;
+  // (The kernel logs an exec without any argument.)
+  std::array<const char *, 2> arguments = {"", nullptr};
+  int64_t done = ::syscall(SYS_execveat, FdAccess::Get(fd), "",
+                           arguments.data(), nullptr,
+                           AT_EMPTY_PATH | kExecveCheck);
+  return done == -1 ? ErrnoToStatus(errno, "execveat") : absl::OkStatus();
+}
+
 std::string FuseDeviceOption(const FileDescriptor &device) {
   return absl::StrCat("fd=", FdAccess::Get(device));
 }
