@@ -3203,6 +3203,11 @@ INSTANTIATE_TEST_SUITE_P(
                     Ends{"Returns",
                          "define void @stops() #0 {\nentry:\n  ret void\n}",
                          "a way that is said to be none"},
+                    Ends{"ReturnsByAPointer",
+                         "define void @stops() {\nentry:\n  ret void\n}",
+                         "a way that is said to be none",
+                         "%p = select i1 true, ptr @stops, ptr @stops\n"
+                         "  call void %p() #0"},
                     Ends{"ByAPointer", "@stop = external global ptr",
                          "a way that is said to be none",
                          "%p = load ptr, ptr @stop\n  call void %p()"},

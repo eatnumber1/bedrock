@@ -3657,7 +3657,7 @@ const Function *absl_nullable Runner::FollowedInto(
   return is_followed ? callee : nullptr;
 }
 
-std::optional<std::string> Runner::LeftForGood(const Machine &machine) const {
+std::optional<std::string> Runner::LeftForGood(const Machine &machine) {
   const Frame &frame = machine.frames.back();
   // The next one is after the one that is being done.
   constexpr size_t kSinceLast = 2;
@@ -3665,7 +3665,10 @@ std::optional<std::string> Runner::LeftForGood(const Machine &machine) const {
   const Instruction &last =
       frame.function->blocks[frame.block].instructions[frame.next - kSinceLast];
   if (last.code != Code::kCall) return std::nullopt;
-  std::string name = program_.OldName(machine.version, last.callee.name);
+  // An address may be known to be of a function that was followed into.
+  Event event = {.kind = Event::Kind::kCall};
+  SetCallee(machine, last, event);
+  const std::string &name = event.callee;
   if (FollowedInto(machine, name) != nullptr) return std::nullopt;
   const Function *callee = program_.FindFunction(machine.version, name);
   if (!absl::c_linear_search(last.attributes, "noreturn") &&

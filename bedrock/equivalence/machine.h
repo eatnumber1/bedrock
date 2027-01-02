@@ -725,7 +725,7 @@ class Runner {
                                              std::string_view name) const;
   // Of what, if the last thing done was a call outside that is said not to
   // return.
-  std::optional<std::string> LeftForGood(const Machine &machine) const;
+  std::optional<std::string> LeftForGood(const Machine &machine);
   static std::string LocalName(size_t frame, std::string_view name);
 
   const Program &program_;
