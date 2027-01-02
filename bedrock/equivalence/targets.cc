@@ -19,6 +19,7 @@
 #include "bedrock/equivalence/intrinsics.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/places.h"
+#include "bedrock/equivalence/virtual_functions.h"
 
 namespace bedrock {
 namespace {
@@ -167,7 +168,12 @@ class Flow {
       : module_(module),
         is_whole_(is_whole && module.unread.empty()),
         places_(module) {
+    if (is_whole_) virtual_ = VirtualFunctionsIn(module);
+    if (!virtual_.empty()) targets_.assumed.insert("tables");
     Add(unnamed_, kUnnamed);
+    // Such a table is a place that nothing names, if it is not known which
+    // number a call takes from it.
+    if (HasTableOfOthers(module)) Add(unnamed_, kOutside);
     Edge(typed_, unnamed_);
     Edge(pointers_, typed_);
     for (const auto &[name, function] : module.functions) {
@@ -343,10 +349,8 @@ class Flow {
   void AddGlobal(FunctionPlaces &places, const Global &global) {
     Value place = PlaceOf(global);
     if (!global.is_defined) GiveMemory(places, place);
-    // source: Itanium C++ ABI, 5.1.4: tables of virtual functions. What is
-    // loaded from one is not known, as an object has only its address.
-    bool is_virtual =
-        global.name.starts_with("_ZTV") || global.name.starts_with("_ZTC");
+    // An object has only its address, so no load names it: virtual_functions.h.
+    bool is_virtual = IsVirtualTable(global.name);
     for (const auto &[offset, address] : global.addresses) {
       Open(places, address);
       auto function = module_.functions.find(address.name);
@@ -388,11 +392,7 @@ class Flow {
       return;
     }
     if (code == Code::kLoad) {
-      Load(places, operands[0], Known(instruction.type),
-           Register(instruction.result));
-      if (!IsOnlyByName(operands[0])) {
-        LoadStoredAs(OwnType(instruction), Register(instruction.result));
-      }
+      AddLoad(places, instruction);
       return;
     }
     if (code == Code::kStore) {
@@ -425,6 +425,23 @@ class Flow {
       Open(places, operand);
       Carry(operand, to);
     }
+  }
+  void AddLoad(FunctionPlaces &places, const Instruction &load) {
+    Node to = Register(load.result);
+    auto functions = virtual_.find(&load);
+    if (functions != virtual_.end()) {
+      AddVirtual(functions->second, to);
+      return;
+    }
+    const Value &address = load.operands[0];
+    Load(places, address, Known(load.type), to);
+    if (!IsOnlyByName(address)) LoadStoredAs(OwnType(load), to);
+  }
+  void AddVirtual(const VirtualFunctions &functions, Node to) {
+    for (std::string_view name : functions.functions) {
+      Add(to, ItemOf(module_.functions.find(name)->second));
+    }
+    if (functions.is_any) AddUnknown(to);
   }
   void Load(FunctionPlaces &places, const Value &address, TypeRef type,
             Node to) {
@@ -625,6 +642,8 @@ class Flow {
   const Module &module_;
   bool is_whole_;
   Places places_;
+  absl::flat_hash_map<const Instruction *absl_nonnull, VirtualFunctions>
+      virtual_;
   std::vector<NodeData> nodes_;
   std::vector<Node> open_;  // those with something fresh
   Node unnamed_ = New();    // what is at places that nothing names

@@ -822,12 +822,26 @@ cc_library(
         ":intrinsics",
         ":ir",
         ":places",
+        ":virtual_functions",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "virtual_functions",
+    srcs = ["virtual_functions.cc"],
+    hdrs = ["virtual_functions.h"],
+    deps = [
+        ":ir",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
     ],
 )
 
@@ -903,6 +917,18 @@ cc_library(
     deps = ["@absl//absl/base:nullability"],
 )
 
+cc_library(
+    name = "virtual_lib",
+    srcs = ["proof_only/virtual.cc"],
+    tags = NOT_BUILT_NATIVELY,
+)
+
+program_text(
+    name = "virtual_text",
+    dep = ":virtual_lib",
+    flags = ["-fstrict-aliasing"],
+)
+
 program_text(
     name = "types_text",
     dep = ":types_lib",
@@ -914,7 +940,10 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["types_test.cc"],
-    data = [":types_text.ll"],
+    data = [
+        ":types_text.ll",
+        ":virtual_text.ll",
+    ],
     target_compatible_with = TARGETS,
     deps = [
         ":ir",
@@ -922,6 +951,7 @@ cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

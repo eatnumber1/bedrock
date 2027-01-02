@@ -6,7 +6,7 @@
 // to load and to store, and a parameter if its function is called by name only.
 // What is loaded from another place, or from one that nothing names, may
 // be each function that has its address taken anywhere. So may what a call
-// through a pointer gives back.
+// through a pointer gives back. Virtual functions are in virtual_functions.h.
 #ifndef BEDROCK_EQUIVALENCE_TARGETS_H_
 #define BEDROCK_EQUIVALENCE_TARGETS_H_
 
@@ -27,7 +27,8 @@ struct CallTargets {
   // Whether the address is from a place that is not known. Then `functions` has
   // all that take such arguments.
   bool is_by_signature = false;
-  // Whether it may be a function that is not in the program.
+  // Whether it may be a function that is not in the program, or one of it whose
+  // address only someone outside of it has.
   bool is_outside = false;
 };
 
