@@ -254,6 +254,12 @@ OUTCOMES = {
             "Transfers",
             [
                 (
+                    "an_offset_that_nobody_set",
+                    "memory",
+                    "  loff_t in = off_in;\n",
+                    "  loff_t in;\n  static_cast<void>(off_in);\n",
+                ),
+                (
                     "read_from_the_start",
                     "g_libc.last.arguments[i] == expected.arguments[i]",
                     "::pread(FdAccess::Get(fd), buf, count, offset)",

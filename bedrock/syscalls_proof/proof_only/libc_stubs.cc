@@ -100,20 +100,6 @@ void *absl_nullable NewText(const LibcCall &call) {
 int *absl_nonnull ErrnoLocation() __asm__("__errno_location");
 int *absl_nonnull ErrnoLocation() { return &g_errno; }
 
-ssize_t LibcCopyFileRange(int from, const off_t *absl_nonnull at, int to,
-                          const off_t *absl_nonnull to_at, size_t count,
-                          unsigned int flags) __asm__("copy_file_range");
-ssize_t LibcCopyFileRange(int from, const off_t *absl_nonnull at, int to,
-                          const off_t *absl_nonnull to_at, size_t count,
-                          unsigned int flags) {
-  return Answer(
-      CallOf(Libc::kCopyFileRange, from, *at, to, *to_at, count, flags), count);
-}
-int LibcFcntlLock(int fd, int command,
-                  struct flock *absl_nonnull lock) __asm__("proof_fcntl_lock");
-int LibcFcntlLock(int fd, int command, struct flock *absl_nonnull lock) {
-  return Filled(LockCallOf(fd, command, *lock), lock);
-}
 // The file's name instead of the pattern, of which one byte is looked at.
 int LibcMkostemp(void *absl_nonnull pattern, int flags) __asm__("mkostemp64");
 int LibcMkostemp(void *absl_nonnull pattern, int flags) {

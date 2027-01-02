@@ -518,11 +518,13 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
         Fill(Guarantee<function>::Fills(arguments...),
              Guarantee<function>::Filled(arguments..., answer));
       }
-      // For the proofs of its callers, and no part of what it says.
-      if constexpr (requires {
-                      Guarantee<function>::Keep(arguments..., answer);
-                    }) {
-        Guarantee<function>::Keep(arguments..., answer);
+      // For the proofs of its callers, and no part of what it says. It gets
+      // what `Before` gave, as `Allows` does.
+      if constexpr (requires { &Guarantee<function>::Keep; }) {
+        auto keep = [&](const auto &...was) {
+          Guarantee<function>::Keep(arguments..., answer, was...);
+        };
+        std::apply(keep, before);
       }
       return answer;
     } else {

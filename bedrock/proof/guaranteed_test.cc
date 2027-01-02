@@ -132,8 +132,8 @@ struct Guarantee<&WritesFirst> {
     return answer == before && given.bytes[1] == 0;
   }
   static void Keep(Given &given, size_t /*room*/,
-                   std::optional<size_t> /*answer*/) {
-    given.is_kept = true;
+                   std::optional<size_t> /*answer*/, size_t before) {
+    given.is_kept = before == 2;
   }
 };
 
