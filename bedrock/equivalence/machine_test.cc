@@ -442,6 +442,10 @@ INSTANTIATE_TEST_SUITE_P(
         Itself{"%c = load float, ptr %p\n  %d = fpext float %c to double\n"
                "  %e = fptrunc double %d to float\n  store float %e, ptr %q\n"
                "  ret i32 1"},
+        Itself{"%c = sitofp i32 %a to x86_fp80\n"
+               "  %d = fcmp olt x86_fp80 %c, 1.5\n"
+               "  %e = select i1 %d, x86_fp80 %c, x86_fp80 1.5\n"
+               "  %g = fptosi x86_fp80 %e to i32\n  ret i32 %g"},
         Itself{"%c = load i128, ptr %p\n  %d = shl i128 %c, 200\n"
                "  %e = trunc i128 %d to i32\n  ret i32 %e"},
         // To stop, and what a list of arguments begins with.
@@ -581,6 +585,11 @@ INSTANTIATE_TEST_SUITE_P(
     Machine, SameTest,
     testing::Values(
         Pair{"%c = freeze i32 %a\n ret i32 %c", "ret i32 %a"},
+        // The sign of a long double, as C++'s library asks for it.
+        Pair{"%c = fneg x86_fp80 1.5\n  %d = bitcast x86_fp80 %c to i80\n"
+             "  %e = icmp slt i80 %d, 0\n  %g = zext i1 %e to i32\n"
+             "  ret i32 %g",
+             "ret i32 1"},
         // Of numbers with more than 64 bits, what 64 have.
         Pair{"%c = zext i64 %w to i128\n  %d = add i128 %c, %c\n"
              "  %e = lshr i128 %d, 64\n  %g = trunc i128 %e to i32\n"

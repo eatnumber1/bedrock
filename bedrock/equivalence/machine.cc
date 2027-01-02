@@ -1595,10 +1595,10 @@ absl::StatusOr<TermRef> Runner::Calculated(Machine &machine, Path &path,
   TermRef a = operands[0];
   int width = a->width;
   if (instruction.word.starts_with("fneg")) {
-    return Flagged(
-        instruction,
-        terms_.Binary(Op::kXor, a,
-                      terms_.Constant(width, uint64_t{1} << (width - 1))));
+    // The sign is the highest bit, above all others.
+    std::array parts = {terms_.Constant(width - 1, 0), terms_.Constant(1, 1)};
+    return Flagged(instruction,
+                   terms_.Binary(Op::kXor, a, terms_.Concat(parts)));
   }
   if (instruction.word.starts_with('f')) {
     return terms_.Apply(width, instruction.word, {a, operands[1]});
