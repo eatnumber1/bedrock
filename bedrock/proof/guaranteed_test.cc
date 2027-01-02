@@ -155,10 +155,12 @@ struct Guarantee<&FillsSome> {
                        ssize_t /*answer*/) {
     return std::min<size_t>(size, 1);
   }
-  static bool Allows(const void *absl_nullable /*room*/, size_t size,
+  static bool Allows(const void *absl_nullable room, size_t size,
                      ssize_t answer) {
+    if (size != 0) found_ = *static_cast<const char *>(room);
     return std::cmp_less_equal(answer, size);
   }
+  static inline char found_ = '\0';  // what was there as `Allows` was asked
 };
 
 namespace {
@@ -348,6 +350,7 @@ TEST(GuaranteedTest, AStandInMayChangeMoreThanItFills) {
   RunOnManyValues([&] {
     std::string room = "abcd";
     Guaranteed<&FillsSome>::StandIn(room.data(), room.size() - 1);
+    EXPECT_EQ(Guarantee<&FillsSome>::found_, '?');
     rooms.insert(room);
     Guaranteed<&FillsSome>::StandIn(nullptr, 0);
   });

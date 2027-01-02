@@ -463,6 +463,12 @@ OUTCOMES = {
             "Poll",
             [
                 (
+                    "an_entry_that_nobody_set",
+                    "memory",
+                    "  for (size_t i = 0; i < fds.size(); ++i) {\n    polled[i] =",
+                    "  for (size_t i = 1; i < fds.size(); ++i) {\n    polled[i] =",
+                ),
+                (
                     "asked_for_is_ready",
                     "answered",
                     "static_cast<short>(0) : pfd.revents;",

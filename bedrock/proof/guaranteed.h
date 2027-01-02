@@ -513,11 +513,12 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
     };
     if constexpr (kAnswers) {
       Answer answer = AnyOf<Answer>::Make("answer");
-      assume(answer);
+      // `Allows` finds the memory as the function leaves it.
       if constexpr (kHasFills) {
         Fill(Guarantee<function>::Fills(arguments...),
              Guarantee<function>::Filled(arguments..., answer));
       }
+      assume(answer);
       // For the proofs of its callers, and no part of what it says. It gets
       // what `Before` gave, as `Allows` does.
       if constexpr (requires { &Guarantee<function>::Keep; }) {

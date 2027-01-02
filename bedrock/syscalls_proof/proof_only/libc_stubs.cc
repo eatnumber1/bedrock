@@ -3,19 +3,14 @@
 // keeps what it was given (libc_calls.h) and answers in any of the ways that it
 // may: -1 and any errno, or what it is for. errno is any number after a call
 // that did not fail, as POSIX has it. Others are made of their guarantees
-// (libc_guarantees.h). include-cleaner attributes sigset_t,
-// struct iovec and SOL_SOCKET to these.
+// (libc_guarantees.h). include-cleaner attributes struct iovec and SOL_SOCKET
+// to these.
 #include <asm-generic/socket.h>
-#include <bits/types/sigset_t.h>
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/mount.h>
-// NOLINTNEXTLINE(modernize-deprecated-headers): struct sigaction's header
-#include <signal.h>
-#include <sys/poll.h>
 #include <sys/socket.h>
 #include <sys/types.h>
-#include <unistd.h>
 
 #include <bit>
 #include <cstddef>
@@ -68,16 +63,6 @@ int64_t Answer(const LibcCall &call, uint64_t most) {
 }
 
 int Done(const LibcCall &call) { return static_cast<int>(Answer(call, 0)); }
-// `call` fills the struct at `out`, if any, of which the first number is
-// looked at.
-int Filled(const LibcCall &call, void *absl_nullable out) {
-  int done = Done(call);
-  if (done != 0 || out == nullptr) return done;
-  g_libc.filled = Any64("filled");
-  // A struct of characters is aligned for no number.
-  Store(SpanOf(static_cast<char *>(out), sizeof(g_libc.filled)), g_libc.filled);
-  return done;
-}
 int Number(const LibcCall &call) {
   return static_cast<int>(Answer(call, kMostInt));
 }
@@ -147,50 +132,6 @@ ssize_t LibcProcessVmReadv(pid_t pid, const struct iovec *absl_nonnull local,
                        local_count + remote_count + flags),
                 local->iov_len);
 }
-// Its answer is the errno itself.
-int LibcPthreadSigmask(int how, const void *absl_nonnull set,
-                       void *absl_nullable old) __asm__("pthread_sigmask");
-int LibcPthreadSigmask(int how, const void *absl_nonnull set,
-                       void *absl_nullable old) {
-  LibcCall call = CallOf(Libc::kPthreadSigmask, how, set);
-  int done = Filled(call, old);
-  int answer = done == 0 ? 0 : g_libc.error;
-  // Any that a call before it left.
-  g_errno = AnyErrno();
-  return answer;
-}
-int LibcSocketpair(int domain, int type, int protocol,
-                   int *absl_nonnull fds) __asm__("socketpair");
-int LibcSocketpair(int domain, int type, int protocol, int *absl_nonnull fds) {
-  int done = Done(CallOf(Libc::kSocketpair, domain, type, protocol));
-  if (done != 0) return done;
-  std::span<int> pair = SpanOf(fds, 2);
-  pair[0] = static_cast<int>(Any32UpTo("one", kMostInt));
-  pair[1] = static_cast<int>(Any32UpTo("other", kMostInt));
-  constexpr int kInt = 32;
-  g_libc.filled = AsNumber(pair[0]) << kInt | AsNumber(pair[1]);
-  return done;
-}
-int LibcPoll(struct pollfd *absl_nonnull fds, nfds_t count,
-             int timeout) __asm__("poll");
-int LibcPoll(struct pollfd *absl_nonnull fds, nfds_t count, int timeout) {
-  std::span<struct pollfd> polled = SpanOf(fds, count);
-  auto answer = static_cast<int>(
-      Answer(CallOf(Libc::kPoll, polled[0].fd, int{polled[0].events},
-                    count == 2 ? polled[1].fd : 0,
-                    count == 2 ? polled[1].events : 0, count, timeout),
-             count));
-  if (answer == -1) return answer;
-  // As the kernel does, it says of each what is ready, or nothing.
-  g_libc.filled = 0;
-  for (struct pollfd &one : polled) {
-    one.revents = static_cast<int16_t>(answer == 0 ? 0 : Any32("revents"));
-    constexpr int kShort = 16;
-    g_libc.filled =
-        g_libc.filled << kShort | static_cast<uint16_t>(one.revents);
-  }
-  return answer;
-}
 
 // The file's name instead of the pattern, of which one byte is looked at.
 void *absl_nullable LibcMkdtemp(
@@ -229,28 +170,6 @@ ssize_t LibcReadlink(const void *absl_nonnull path, void *absl_nonnull buffer,
   return 2;
 }
 
-// The old handler is SIG_IGN or SIG_DFL, never a function.
-int LibcSigaction(int signal, const struct sigaction *absl_nullable action,
-                  struct sigaction *absl_nullable old) __asm__("sigaction");
-int LibcSigaction(int signal, const struct sigaction *absl_nullable action,
-                  struct sigaction *absl_nullable old) {
-  LibcCall call = action == nullptr
-                      ? CallOf(Libc::kSigaction, signal)
-                      : CallOf(Libc::kSigaction, signal,
-                               std::bit_cast<uint64_t>(action->sa_handler),
-                               action->sa_flags, action->sa_mask.__val[0]);
-  int done = Done(call);
-  if (done == 0 && old != nullptr) {
-    old->sa_handler = Either("ignored") ? SIG_IGN : SIG_DFL;
-    g_libc.filled = std::bit_cast<uint64_t>(old->sa_handler);
-  }
-  return done;
-}
-int LibcSigemptyset(sigset_t *absl_nonnull set) __asm__("sigemptyset");
-int LibcSigemptyset(sigset_t *absl_nonnull set) {
-  *set = {};
-  return 0;
-}
 // At any address, or MAP_FAILED.
 void *absl_nonnull LibcMmap(void *absl_nullable address, size_t count,
                             int protection, int flags, int fd,
