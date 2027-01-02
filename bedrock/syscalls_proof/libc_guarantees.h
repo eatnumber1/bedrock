@@ -4,13 +4,17 @@
 #ifndef BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 #define BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 
-#include <asm-generic/ioctl.h>
 #include <bits/types/sigset_t.h>
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <linux/btrfs.h>
 #include <linux/fs.h>
+#include <linux/loop.h>
 #include <linux/mount.h>
+#include <linux/nsfs.h>
 #include <linux/openat2.h>
+#include <linux/prctl.h>
+#include <linux/random.h>
 #include <linux/stat.h>
 // NOLINTNEXTLINE(modernize-deprecated-headers): struct sigaction's header
 #include <signal.h>
@@ -32,6 +36,7 @@
 #include <cstdint>
 #include <ctime>
 #include <limits>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <type_traits>
@@ -581,8 +586,14 @@ struct Guarantee<&LibcFtruncate>
 template <>
 struct Guarantee<&LibcInotifyRmWatch>
     : AnswersZero<decltype(LibcInotifyRmWatch), Libc::kInotifyRmWatch> {};
+// Others answer a number, or write where an argument points
+// (kernel/sys.c:prctl, Linux v6.18).
 template <>
 struct Guarantee<&LibcPrctl> : AnswersZero<decltype(LibcPrctl), Libc::kPrctl> {
+  static bool Requires(int option, uint64_t /*argument*/, uint64_t /*third*/,
+                       uint64_t /*fourth*/, uint64_t /*fifth*/) {
+    return option == PR_CAPBSET_DROP || option == PR_SET_PDEATHSIG;
+  }
 };
 template <>
 struct Guarantee<&LibcSetns> : AnswersZero<decltype(LibcSetns), Libc::kSetns> {
@@ -614,16 +625,32 @@ struct Guarantee<&LibcEventfd>
 template <>
 struct Guarantee<&LibcFanotifyInit>
     : AnswersInt<decltype(LibcFanotifyInit), Libc::kFanotifyInit> {};
+// Others take a pointer, or answer less than 0 and no error, as F_GETOWN does
+// for a group of processes (fs/fcntl.c:do_fcntl, Linux v6.18).
 template <>
-struct Guarantee<&LibcFcntl> : AnswersInt<decltype(LibcFcntl), Libc::kFcntl> {};
+struct Guarantee<&LibcFcntl> : AnswersInt<decltype(LibcFcntl), Libc::kFcntl> {
+  static bool Requires(int /*fd*/, int command, int /*argument*/) {
+    return command == F_DUPFD_CLOEXEC || command == F_GETFD ||
+           command == F_GETFL || command == F_SETFL || command == F_SETLEASE ||
+           command == F_SETSIG || command == F_NOTIFY;
+  }
+};
 template <>
 struct Guarantee<&LibcFsmount>
     : AnswersInt<decltype(LibcFsmount), Libc::kFsmount> {};
 template <>
 struct Guarantee<&LibcInotifyInit1>
     : AnswersInt<decltype(LibcInotifyInit1), Libc::kInotifyInit1> {};
+// These look at no argument. Another would take what its register has
+// (fs/btrfs/ioctl.c:btrfs_ioctl, drivers/block/loop.c:loop_control_ioctl,
+// fs/nsfs.c:ns_ioctl, drivers/char/random.c:random_ioctl, Linux v7.3-rc7).
 template <>
-struct Guarantee<&LibcIoctl> : AnswersInt<decltype(LibcIoctl), Libc::kIoctl> {};
+struct Guarantee<&LibcIoctl> : AnswersInt<decltype(LibcIoctl), Libc::kIoctl> {
+  static bool Requires(int /*fd*/, uint64_t request) {
+    return request == BTRFS_IOC_SYNC || request == LOOP_CTL_GET_FREE ||
+           request == NS_GET_PARENT || request == RNDRESEEDCRNG;
+  }
+};
 template <>
 struct Guarantee<&LibcPidfdGetfd>
     : AnswersInt<decltype(LibcPidfdGetfd), Libc::kPidfdGetfd> {};
@@ -840,7 +867,14 @@ struct Guarantee<&LibcMount> : AnswersZero<decltype(LibcMount), Libc::kMount> {
 };
 template <>
 struct Guarantee<&LibcMountSetattr>
-    : ReadsGiven<decltype(LibcMountSetattr), Libc::kMountSetattr> {};
+    : ReadsGiven<decltype(LibcMountSetattr), Libc::kMountSetattr> {
+  // It reads as many as it is told (fs/namespace.c:wants_mount_setattr, v6.18).
+  static bool Requires(int /*fd*/, CText /*path*/, unsigned int /*flags*/,
+                       const struct mount_attr *absl_nonnull attributes,
+                       size_t size) {
+    return size == sizeof(*attributes);
+  }
+};
 template <>
 struct Guarantee<&LibcNanosleep>
     : ReadsGiven<decltype(LibcNanosleep), Libc::kNanosleep> {
@@ -857,7 +891,13 @@ struct Guarantee<&LibcOpenByHandleAt>
 template <>
 struct Guarantee<&LibcOpenat2>
     : ReadsGiven<decltype(LibcOpenat2), Libc::kOpenat2,
-                 std::numeric_limits<int>::max()> {};
+                 std::numeric_limits<int>::max()> {
+  // It reads as many as it is told (fs/open.c:openat2, v6.18).
+  static bool Requires(int /*fd*/, CText /*path*/,
+                       const struct open_how *absl_nonnull how, size_t size) {
+    return size == sizeof(*how);
+  }
+};
 template <>
 struct Guarantee<&LibcPidfdSendSignal>
     : AnswersZero<decltype(LibcPidfdSendSignal), Libc::kPidfdSendSignal> {
@@ -880,56 +920,56 @@ struct Guarantee<&LibcUtimensat>
 
 // What the kernel does with the memory that an ioctl(2) gets.
 struct IoctlMemory {
-  size_t read;    // of its first bytes, at most
-  size_t filled;  // may be changed
-  size_t set;     // of the first of these, after an answer that is no error
+  size_t read = 0;    // of its first bytes, at most
+  size_t filled = 0;  // may be changed
+  size_t set = 0;     // of the first of these, after an answer that is no error
 };
-// The number says how many bytes may be read and written, and not that they
-// are. Of a request that is not here none is set, so that a proof that reads
-// its answer fails until somebody has said how many are, and what shows that.
-inline IoctlMemory MemoryOf(uint64_t request) {
+// The number of a request says how many bytes may be read and written, and not
+// that they are, or what is done at a pointer in them. A proof that makes one
+// that is not here fails until somebody has said it, and what shows that.
+inline std::optional<IoctlMemory> MemoryOf(uint64_t request) {
   // ext4, xfs and btrfs write an int, where the number says a long. What a FUSE
   // server answers can be all of that (fs/fuse/ioctl.c:fuse_do_ioctl, v6.18),
   // and less than an int, which is not said here.
   if (request == FS_IOC_GETVERSION) {
-    return {.read = 0, .filled = sizeof(int64_t), .set = sizeof(int)};
+    return IoctlMemory{
+        .read = 0, .filled = sizeof(int64_t), .set = sizeof(int)};
   }
   // btrfs writes the label without a NUL, and nothing if there is none
-  // (fs/btrfs/ioctl.c:btrfs_ioctl_get_fslabel, v6.18).
+  // (fs/btrfs/ioctl.c:btrfs_ioctl_get_fslabel, v6.18). What a FUSE server
+  // answers can be all of it, and without a NUL too.
   if (request == FS_IOC_GETFSLABEL) {
-    return {.read = 0, .filled = FSLABEL_MAX - 1, .set = 0};
+    return IoctlMemory{.read = 0, .filled = FSLABEL_MAX, .set = 0};
   }
   // The VFS writes and reads an int (fs/file_attr.c:ioctl_getflags, v6.18).
   if (request == FS_IOC_GETFLAGS) {
-    return {.read = 0, .filled = sizeof(int), .set = sizeof(int)};
+    return IoctlMemory{.read = 0, .filled = sizeof(int), .set = sizeof(int)};
   }
   if (request == FS_IOC_SETFLAGS) {
-    return {.read = sizeof(int), .filled = 0, .set = 0};
+    return IoctlMemory{.read = sizeof(int), .filled = 0, .set = 0};
   }
-  size_t size = _IOC_SIZE(request);
-  return {.read = (_IOC_DIR(request) & _IOC_WRITE) != 0 ? size : 0,
-          .filled = (_IOC_DIR(request) & _IOC_READ) != 0 ? size : 0,
-          .set = 0};
+  return std::nullopt;
 }
 template <>
 struct Guarantee<&LibcIoctlAt>
     : AnswersUpTo<decltype(LibcIoctlAt), std::numeric_limits<int>::max()> {
-  // One whose number says nothing may do anything: it has to be in MemoryOf.
   static bool Requires(int /*fd*/, uint64_t request,
                        void *absl_nonnull /*at*/) {
-    return _IOC_SIZE(request) != 0;
+    return MemoryOf(request).has_value();
   }
   static std::span<const char> Reads(int /*fd*/, uint64_t request,
                                      void *absl_nonnull at) {
-    return SpanOf(static_cast<const char *>(at), MemoryOf(request).read);
+    return SpanOf(static_cast<const char *>(at),
+                  MemoryOf(request).value_or(IoctlMemory()).read);
   }
   static std::span<char> Fills(int /*fd*/, uint64_t request,
                                void *absl_nonnull at) {
-    return SpanOf(static_cast<char *>(at), MemoryOf(request).filled);
+    return SpanOf(static_cast<char *>(at),
+                  MemoryOf(request).value_or(IoctlMemory()).filled);
   }
   static size_t Filled(int /*fd*/, uint64_t request, void *absl_nonnull /*at*/,
                        int answer) {
-    return answer == -1 ? 0 : MemoryOf(request).set;
+    return answer == -1 ? 0 : MemoryOf(request).value_or(IoctlMemory()).set;
   }
   static void Keep(int fd, uint64_t request, void *absl_nonnull at,
                    int answer) {
@@ -982,10 +1022,19 @@ struct Guarantee<&LibcCopyFileRange>
         answer, ErrorOf(answer));
   }
 };
-// A command that asks for a lock fills it, and no other does
-// (fs/locks.c:fcntl_getlk, Linux v6.18).
+// A command that asks for a lock fills its numbers, and no other does. The
+// bytes between them come back as they were (fs/locks.c:fcntl_getlk and
+// posix_lock_to_flock, Linux v6.18).
 template <>
 struct Guarantee<&LibcFcntlLock> : AnswersUpTo<decltype(LibcFcntlLock), 0> {
+  static bool Requires(int /*fd*/, int command,
+                       struct flock *absl_nonnull /*lock*/) {
+    return IsAsked(command) || command == F_SETLK || command == F_SETLKW ||
+           command == F_OFD_SETLK || command == F_OFD_SETLKW;
+  }
+  static bool IsAsked(int command) {
+    return command == F_GETLK || command == F_OFD_GETLK;
+  }
   // Nobody has set the bytes between its numbers.
   static std::array<std::span<char>, 2> Reads(int /*fd*/, int /*command*/,
                                               struct flock *absl_nonnull lock) {
@@ -997,14 +1046,15 @@ struct Guarantee<&LibcFcntlLock> : AnswersUpTo<decltype(LibcFcntlLock), 0> {
         bytes.first(offsetof(struct flock, l_whence) + sizeof(lock->l_whence)),
         bytes.subspan(kStart, kPidEnd - kStart)};
   }
-  static std::span<char> Fills(int /*fd*/, int command,
-                               struct flock *absl_nonnull lock) {
-    bool asks = command == F_GETLK || command == F_OFD_GETLK;
-    return asks ? OneOf(lock) : std::span<char>();
+  static std::array<std::span<char>, 2> Fills(int fd, int command,
+                                              struct flock *absl_nonnull lock) {
+    if (!IsAsked(command)) return {};
+    return Reads(fd, command, lock);
   }
   static size_t Filled(int fd, int command, struct flock *absl_nonnull lock,
                        int answer) {
-    return answer == -1 ? 0 : Fills(fd, command, lock).size();
+    auto [kind, range] = Fills(fd, command, lock);
+    return answer == -1 ? 0 : kind.size() + range.size();
   }
   // Its numbers and no copy of it, which would read also what nobody has set.
   static LibcCall Before(int fd, int command, struct flock *absl_nonnull lock) {
@@ -1014,11 +1064,12 @@ struct Guarantee<&LibcFcntlLock> : AnswersUpTo<decltype(LibcFcntlLock), 0> {
                      int answer, const LibcCall & /*was*/) {
     return AnswersUpTo::Allows(fd, command, lock, answer);
   }
-  static void Keep(int fd, int command, struct flock *absl_nonnull lock,
+  static void Keep(int /*fd*/, int command, struct flock *absl_nonnull lock,
                    int answer, const LibcCall &was) {
     KeepCall(was, answer, ErrorOf(answer));
-    std::span<char> filled = Fills(fd, command, lock);
-    if (answer == 0 && !filled.empty()) g_libc.filled = Load<uint64_t>(filled);
+    if (answer == 0 && IsAsked(command)) {
+      g_libc.filled = static_cast<uint64_t>(lock->l_start);
+    }
   }
 };
 
@@ -1159,15 +1210,19 @@ struct Guarantee<&LibcSigaction> : AnswersUpTo<decltype(LibcSigaction), 0> {
     auto numbers = NumbersOf(BytesAt(action));
     return {numbers[0], numbers[1]};
   }
-  static std::array<std::span<char>, kNumbers> Fills(
+  // The C library copies all of its sigset_t, of which the kernel has written
+  // only the start: the rest of it is changed, and not set.
+  static std::array<std::span<char>, kNumbers + 1> Fills(
       int /*signal*/, const struct sigaction *absl_nullable /*action*/,
       struct sigaction *absl_nullable old) {
-    return NumbersOf(old == nullptr ? std::span<char>() : OneOf(old));
+    if (old == nullptr) return {};
+    auto [first, flags, restorer] = NumbersOf(OneOf(old));
+    return {first, flags, restorer, OneOf(&old->sa_mask).subspan(kSignalBytes)};
   }
   static size_t Filled(int signal, const struct sigaction *absl_nullable action,
                        struct sigaction *absl_nullable old, int answer) {
     if (answer == -1) return 0;
-    auto [first, flags, restorer] = Fills(signal, action, old);
+    auto [first, flags, restorer, rest] = Fills(signal, action, old);
     return first.size() + flags.size() + restorer.size();
   }
   static void Keep(int signal, const struct sigaction *absl_nullable action,
