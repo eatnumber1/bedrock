@@ -488,13 +488,15 @@ class Runner {
       Machine &machine, Path &path, const Instruction &instruction);
   // Where the code says that it never comes to.
   absl::Status ComesToNone(Machine machine, Path path, Next next);
-  // A parameter or variable of the source, by what `frame` calls it.
+  // A parameter or variable of the source, by what `frame` calls it, and what
+  // the source does.
   struct Named {
     const Frame *absl_nonnull frame;
     std::string name;
+    std::string source;
   };
   // What the source calls `name`, which `predicate` asks for: in the last
-  // frame, or in the only other one.
+  // frame, or in the only other one. F__V is V of the function F.
   static absl::StatusOr<Named> NamedAt(const Machine &machine,
                                        const std::string &name,
                                        const Function &predicate);
