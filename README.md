@@ -58,6 +58,9 @@ table says otherwise. The header has the details.
 | `msan` | What the kernel wrote, for MemorySanitizer |
 | `concat` | `CONCAT`: two tokens pasted into one name |
 
+`//tools/deb:deb.bzl` has the rule `deb_package`, which makes a Debian package of what
+Bazel builds.
+
 `//bedrock/testonly` has the helpers for tests:
 
 | Target | What it is for |
