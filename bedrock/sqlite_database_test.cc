@@ -23,6 +23,8 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
@@ -35,6 +37,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/cpu_set.h"
 #include "bedrock/fd.h"
+#include "bedrock/not_held.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
@@ -51,6 +54,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -158,6 +162,7 @@ TEST_F(DatabaseTest, ABodyUsesNoDatabase) {
       EXPECT_THAT(used->Read(MayNotRun), refused);
       EXPECT_THAT(used->Write(MayNotRun), refused);
       EXPECT_THAT(used->MakeDurable(), refused);
+      EXPECT_THAT(used->CommittedSinceDurable(), refused);
       EXPECT_THAT(used->Close(), refused);
       EXPECT_THAT(used->StorageFailure(), IsOk());
     }
@@ -464,6 +469,155 @@ TEST_F(DatabaseTest, ItIsPreparedBeforeItIsUsed) {
   EXPECT_THAT(db.Read(Sum), IsOkAndHolds(1));
 }
 
+// Notes each step of a statement, of any thread.
+class Notes final : public ConnectionObserver {
+ public:
+  void SqliteStep(std::string_view sql) override
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    notes_.emplace_back(sql);
+  }
+  void SqliteTransaction(bool /*sync*/) override {}
+
+  // Those since the last call.
+  std::vector<std::string> Take() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    return std::exchange(notes_, {});
+  }
+
+ private:
+  absl::Mutex mutex_;
+  std::vector<std::string> notes_ ABSL_GUARDED_BY(mutex_);
+};
+
+constexpr char kMakeT[] = "CREATE TABLE t (v INTEGER)";
+
+TEST_F(DatabaseTest, WhatOnOpenSetsSeesEachStatementButTheOpenings) {
+  Notes notes;
+  ASSERT_OK_AND_ASSIGN(Database db,
+                       Database::Open(
+                           {.path = tmp_.Child("db")},
+                           [](Connection &c) { return c.Exec(kMakeT); },
+                           [&notes](Connection &c) {
+                             c.set_observer(&notes);
+                             return absl::OkStatus();
+                           }));
+  EXPECT_THAT(notes.Take(), ElementsAre(kMakeT));
+  ASSERT_THAT(Write(db, kAddOne), IsOk());
+  EXPECT_THAT(notes.Take(), ElementsAre("BEGIN IMMEDIATE", kAddOne, "COMMIT"));
+  ASSERT_THAT(db.Read(Sum), IsOkAndHolds(1));
+  // A step for the PRAGMA's row, and one for its end.
+  EXPECT_THAT(notes.Take(),
+              ElementsAre("BEGIN", "PRAGMA schema_version",
+                          "PRAGMA schema_version", HasSubstr("SELECT")));
+  ASSERT_THAT(db.Close(), IsOk());
+}
+
+// The first call is for the one that writes, the second for the first that
+// reads, which goes on once the third is OK.
+TEST_F(DatabaseTest, AConnectionWhoseOnOpenFailsIsNotUsed) {
+  ASSERT_OK_AND_ASSIGN(Database other, Make("other"));
+  for (int fails : {1, 2}) {
+    SCOPED_TRACE(fails);
+    std::atomic<int> calls = 0;
+    Database *used = nullptr;
+    auto open = [&] {
+      return Database::Open(
+          {.path = tmp_.Child("db")},
+          [](Connection &c) {
+            return c.ExecScript("CREATE TABLE IF NOT EXISTS t (v INTEGER)");
+          },
+          [&calls, &used, fails](Connection &) -> absl::Status {
+            if (used != nullptr) {
+              EXPECT_THAT(used->Read(MayNotRun),
+                          StatusIs(absl::StatusCode::kFailedPrecondition));
+            }
+            if (++calls == fails) return InternalErrorBuilder() << "no";
+            return absl::OkStatus();
+          });
+    };
+    auto refused = StatusIs(absl::StatusCode::kInternal, "no");
+    if (fails == 1) EXPECT_THAT(open(), refused);
+    ASSERT_OK_AND_ASSIGN(Database db, open());
+    used = &other;
+    if (fails == 2) EXPECT_THAT(db.Read(MayNotRun), refused);
+    EXPECT_THAT(db.Read(Sum), IsOkAndHolds(0));
+    EXPECT_EQ(calls, 3);
+  }
+}
+
+// More threads than CPUs, in a body at once, so each has a connection of its
+// own. One whose on_open did not run has no observer, and one on which it ran
+// twice is found twice.
+TEST_F(DatabaseTest, OnOpenRunsOnceForEachOfManyThatReadAtOnce) {
+  Notes notes;
+  absl::Mutex mutex;
+  std::vector<uintptr_t> opened;
+  ASSERT_OK_AND_ASSIGN(
+      Database db, Database::Open(
+                       {.path = tmp_.Child("db")},
+                       [](Connection &c) { return c.Exec(kMakeT); },
+                       [&](Connection &c) {
+                         c.set_observer(&notes);
+                         absl::MutexLock lock(mutex);
+                         opened.push_back(reinterpret_cast<uintptr_t>(c.Get()));
+                         return absl::OkStatus();
+                       }));
+  unsigned int readers = std::thread::hardware_concurrency() + 2;
+  std::atomic<unsigned int> in_body = 0;
+  std::vector<std::thread> threads;
+  threads.reserve(readers);
+  for (unsigned int i = 0; i < readers; ++i) {
+    threads.emplace_back([&] {
+      EXPECT_THAT(db.Read([&](const Snapshot &snapshot) {
+        in_body.fetch_add(1);
+        in_body.notify_all();
+        for (unsigned int now = in_body; now < readers; now = in_body) {
+          in_body.wait(now);
+        }
+        return Sum(snapshot);
+      }),
+                  IsOkAndHolds(0));
+    });
+  }
+  for (std::thread &thread : threads) thread.join();
+  std::vector<std::string> noted = notes.Take();
+  EXPECT_EQ(absl::c_count_if(
+                noted,
+                [](std::string_view sql) { return sql.starts_with("SELECT"); }),
+            readers);
+  absl::MutexLock lock(mutex);
+  EXPECT_EQ(opened.size(), readers + 1);
+  absl::c_sort(opened);
+  EXPECT_EQ(absl::c_adjacent_find(opened), opened.end());
+}
+
+TEST_F(DatabaseTest, ItTellsWhatIsNotDurableYet) {
+  ASSERT_OK_AND_ASSIGN(Database db, Make("db"));
+  EXPECT_THAT(db.CommittedSinceDurable(), IsOkAndHolds(true));
+  ASSERT_THAT(db.MakeDurable(), IsOk());
+  EXPECT_THAT(db.CommittedSinceDurable(), IsOkAndHolds(false));
+  ASSERT_THAT(db.Read(Sum), IsOkAndHolds(0));
+  EXPECT_THAT(db.CommittedSinceDurable(), IsOkAndHolds(false));
+  ASSERT_THAT(Write(db, kAddOne), IsOk());
+  EXPECT_THAT(db.CommittedSinceDurable(), IsOkAndHolds(true));
+}
+
+TEST_F(DatabaseTest, ATransactionThatSqliteUndidIsNotOpen) {
+  ASSERT_OK_AND_ASSIGN(Database db, Make("db"));
+  ASSERT_THAT(Write(db, "CREATE UNIQUE INDEX i ON t (v)"), IsOk());
+  EXPECT_THAT(db.Write([](Transaction &t) -> absl::Status {
+    RETURN_IF_ERROR(t.Exec(kAddOne));
+    EXPECT_THAT(t.Exec(kAddOne), Not(IsOk()));
+    EXPECT_EQ(t.IsOpen(), true);
+    EXPECT_THAT(t.Exec("INSERT OR ROLLBACK INTO t VALUES (1)"), Not(IsOk()));
+    EXPECT_EQ(t.IsOpen(), false);
+    return absl::OkStatus();
+  }),
+              Not(IsOk()));
+  EXPECT_THAT(db.Read(Sum), IsOkAndHolds(0));
+}
+
 // The lock is a process's own, so the other program is a real one. It is forked
 // before this one opens the database: SQLite's table of the open files would go
 // with the fork.
@@ -498,6 +652,7 @@ TEST_F(DatabaseTest, AClosedDatabaseIsNotUsed) {
     EXPECT_THAT(used.Read(Sum), closed);
     EXPECT_THAT(Write(used, kAddOne), closed);
     EXPECT_THAT(used.MakeDurable(), closed);
+    EXPECT_THAT(used.CommittedSinceDurable(), closed);
     EXPECT_THAT(used.StorageFailure(), IsOk());
     EXPECT_THAT(used.Close(), IsOk());
   };
