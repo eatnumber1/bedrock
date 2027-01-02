@@ -44,19 +44,56 @@ bool AreSame(const Instruction &a, const Instruction &b) {
                        });
 }
 
-absl::StatusOr<StandIn> StandInOf(const Module &program, std::string_view name,
-                                  const Function &function) {
+std::vector<const Instruction *absl_nonnull> AllOf(const Function &function) {
   std::vector<const Instruction *absl_nonnull> all;
   for (const Block &block : function.blocks) {
-    for (const Instruction &each : block.instructions) {
-      if (IsAssembly(each)) all.push_back(&each);
-    }
+    for (const Instruction &each : block.instructions) all.push_back(&each);
   }
+  return all;
+}
+
+// The name of what `value` is a copy of: clang stores each parameter in a place
+// of its own, and loads it from there. Of anything else its own name.
+std::string SourceOf(const Value &value, const Function &function) {
+  std::vector<const Instruction *absl_nonnull> all = AllOf(function);
+  auto load = absl::c_find_if(all, [&](const Instruction *absl_nonnull each) {
+    return each->code == Code::kLoad && each->result == value.name;
+  });
+  if (load == all.end()) return value.name;
+  const std::string &place = (*load)->operands.front().name;
+  std::erase_if(all, [&](const Instruction *absl_nonnull each) {
+    return each->code != Code::kStore || each->operands.back().name != place;
+  });
+  return all.size() == 1 ? all.front()->operands.front().name : value.name;
+}
+
+// Whether the text is given the parameters of `function`, each once and in
+// their order. Only then is a proof about the function one about the text:
+// operands of one type could be exchanged.
+bool HasOperandsInOrder(const Instruction &assembly, const Function &function) {
+  return absl::c_equal(assembly.operands, function.parameters,
+                       [&](const Value &operand, const Value &parameter) {
+                         return operand.kind == Value::Kind::kRegister &&
+                                SourceOf(operand, function) == parameter.name;
+                       });
+}
+
+absl::StatusOr<StandIn> StandInOf(const Module &program, std::string_view name,
+                                  const Function &function) {
+  std::vector<const Instruction *absl_nonnull> all = AllOf(function);
+  std::erase_if(all, [](const Instruction *absl_nonnull each) {
+    return !IsAssembly(*each);
+  });
   if (all.size() != 1) {
     return InvalidArgumentErrorBuilder()
            << function.name << " has " << all.size() << " texts in assembly";
   }
   const Instruction &assembly = *all.front();
+  if (!HasOperandsInOrder(assembly, function)) {
+    return InvalidArgumentErrorBuilder()
+           << function.name << " does not give its assembly what it is given, "
+           << "each once and in that order";
+  }
   auto found = program.functions.find(absl::StrCat(kStandInOf, name));
   if (found == program.functions.end() || found->second.blocks.empty() ||
       !ArePassedAlike(Known(found->second.result), Known(assembly.type)) ||

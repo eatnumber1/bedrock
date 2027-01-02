@@ -11,6 +11,7 @@
 #include <span>
 
 #include "absl/base/nullability.h"
+#include "bedrock/equivalence/proof_only/text_scene.h"
 #include "bedrock/equivalence/stand_ins/x86_64_code.h"
 #include "bedrock/machine_code/proof_only/proof_scene.h"
 #include "bedrock/machine_code/x86_64.h"
@@ -24,6 +25,12 @@ void bedrock_stand_in_set_bit_alone(uint64_t *absl_nonnull words, int64_t bit);
 void bedrock_stand_in_clear_bit(uint64_t *absl_nonnull words, int64_t bit);
 void bedrock_stand_in_clear_bit_alone(uint64_t *absl_nonnull words,
                                       int64_t bit);
+uint8_t bedrock_stand_in_test_and_set_bit(uint64_t *absl_nonnull words,
+                                          int64_t bit,
+                                          const uint64_t *absl_nonnull same);
+uint8_t bedrock_stand_in_test_and_clear_bit(uint64_t *absl_nonnull words,
+                                            int64_t bit,
+                                            const uint64_t *absl_nonnull same);
 }
 
 namespace bedrock {
@@ -33,73 +40,16 @@ constexpr uint64_t kWordBits = uint64_t{2} * kHalfBits;
 // source: Linux, arch/x86/include/asm/bitops.h: "I" is at most this.
 constexpr uint32_t kMostConstant = 31;
 
-// chosen: more than any of the texts has instructions, with its RET.
-constexpr int kMostSteps = 8;
 // chosen: some distance before a word and behind it. A longer array is the same
 // arithmetic.
 constexpr size_t kArrayWords = 16;
 
-// Whether the word at `a` and that at `b` share no byte.
-bool AreApart(uint64_t a, uint64_t b) {
-  return static_cast<bool>(static_cast<int>(b - a >= kWordBytes) &
-                           static_cast<int>(a - b >= kWordBytes));
-}
-
-// What a function of `words` and `bit` did.
-struct Ran {
-  uint64_t rax = 0;
-  bool keeps_rax = false;
-  // The word that has the bit.
-  uint64_t before = 0;
-  uint64_t after = 0;
-};
-
-// Runs `code`, such a function, on any machine, with `words` any distance from
-// the word that has the bit. There is no other memory than that word and the
-// return address, so what comes to any other is red. It returns, and changes no
-// register but %rax, and not the return address.
+// Runs `code`, a function of an array and of `bit`. The array begins as far
+// from the word that has the bit as the number says.
 Ran Run(std::span<const uint8_t> code, uint64_t bit) {
-  uint64_t base = Any64("program");
-  uint64_t place = Any64("place");
-  uint64_t stack = Any64("stack");
-  uint64_t caller = Any64("caller");
-  Assume(AreApart(place, stack));
-  Assume(caller - base >= code.size());
-  std::array word = {Any64("word")};
-  std::array returns_to = {caller};
-  uint64_t before = word.front();
   uint64_t distance = static_cast<uint64_t>(static_cast<int64_t>(bit) >>
                                             std::countr_zero(kWordBits));
-
-  Cpu called;
-  Anything(called.registers);
-  called.rip = base;
-  called.At(Register::kRdi) = place - (distance * kWordBytes);
-  called.At(Register::kRsi) = bit;
-  called.At(Register::kRsp) = stack;
-  Cpu cpu = called;
-  std::array regions = {Region{.base = place, .words = word},
-                        Region{.base = stack, .words = returns_to}};
-  Code all = {.offset = 0, .bytes = code};
-  Program program = {.base = base, .code = std::span(&all, 1)};
-  Outcome outcome = Outcome::kDone;
-  for (int i = 0; i < kMostSteps && outcome == Outcome::kDone; ++i) {
-    outcome = Step(program, regions, cpu);
-  }
-  EXPECT_TRUE(outcome == Outcome::kLeft);
-  EXPECT_TRUE(cpu.rip == caller);
-  EXPECT_TRUE(returns_to.front() == caller);
-
-  Ran ran = {.rax = cpu.At(Register::kRax),
-             .keeps_rax = cpu.At(Register::kRax) == called.At(Register::kRax),
-             .before = before,
-             .after = word.front()};
-  uint64_t returned = called.At(Register::kRsp) + kWordBytes;
-  EXPECT_TRUE(cpu.At(Register::kRsp) == returned);
-  cpu.At(Register::kRax) = called.At(Register::kRax);
-  cpu.At(Register::kRsp) = called.At(Register::kRsp);
-  EXPECT_TRUE(Same(cpu.registers, called.registers));
-  return ran;
+  return RunText(code, -(distance * kWordBytes), bit);
 }
 
 // An array, and a bit that is in it, counted from one of its words on.
@@ -160,16 +110,26 @@ void CheckChangesBit(std::span<const uint8_t> code, uint64_t bit,
   SOMETIMES(ran.after != ran.before);
 }
 
-// Of a number in a register, so C has to come to another word as the text does.
+// C has to come to another word as a text does with a number in a register, and
+// tell the same of it.
+template <typename StandIn>
+void CheckComesToTheWord(StandIn stand_in) {
+  BitOfArray any = AnyBitOfArray();
+  std::array from_first = any.words;
+  uint8_t told = stand_in(&from_first.at(any.first), any.bit);
+  std::array from_word = any.words;
+  uint8_t told_of_word = stand_in(&from_word.at(any.word), any.within);
+  EXPECT_TRUE(Same(from_first, from_word));
+  EXPECT_TRUE(told == told_of_word);
+}
+
 template <typename StandIn>
 void CheckChangesAnyBit(std::span<const uint8_t> code, StandIn stand_in) {
   CheckChangesBit(code, Any64("bit"), stand_in);
-  BitOfArray any = AnyBitOfArray();
-  std::array from_first = any.words;
-  stand_in(&from_first.at(any.first), any.bit);
-  std::array from_word = any.words;
-  stand_in(&from_word.at(any.word), any.within);
-  EXPECT_TRUE(Same(from_first, from_word));
+  CheckComesToTheWord([=](uint64_t *absl_nonnull words, int64_t bit) {
+    stand_in(words, bit);
+    return uint8_t{0};
+  });
 }
 
 // The form with a number in the code, which has it in `constant`.
@@ -178,6 +138,30 @@ void CheckChangesConstantBit(Constant constant, size_t lock, StandIn stand_in) {
   uint32_t bit = Any32UpTo("number", kMostConstant);
   constant.at(kConstantOfChange) = static_cast<uint8_t>(bit);
   CheckChangesBit(std::span(constant).subspan(lock), bit, stand_in);
+}
+
+// The same of a text that tells whether the bit was set.
+template <typename StandIn>
+void CheckTellsAndChangesBit(std::span<const uint8_t> code, uint64_t bit,
+                             StandIn stand_in) {
+  Ran ran = Run(code, bit);
+  uint64_t by_c = ran.before;
+  uint8_t was_set = stand_in(&by_c, static_cast<int64_t>(bit % kWordBits));
+  EXPECT_TRUE(ran.after == by_c);
+  EXPECT_TRUE(static_cast<uint8_t>(ran.rax) == was_set);
+  SOMETIMES(ran.after != ran.before);
+  SOMETIMES(was_set == 1);
+}
+
+// Both forms of it.
+template <typename Code, typename Constant, typename StandIn>
+void CheckTellsAndChangesAnyBit(const Code &code, Constant constant,
+                                StandIn stand_in) {
+  CheckTellsAndChangesBit(code, Any64("bit"), stand_in);
+  CheckComesToTheWord(stand_in);
+  uint32_t number = Any32UpTo("number", kMostConstant);
+  constant.at(kConstantOfChange) = static_cast<uint8_t>(number);
+  CheckTellsAndChangesBit(constant, number, stand_in);
 }
 
 PROOF(X8664StandInsTest, TestsABit) {
@@ -216,6 +200,22 @@ PROOF(X8664StandInsTest, ClearsABit) {
 PROOF(X8664StandInsTest, ClearsABitAlone) {
   CheckChangesAnyBit(std::span(kClearBit).subspan(kLockBytes), kClearsBitAlone);
   CheckChangesConstantBit(kClearConstantBit, kLockBytes, kClearsBitAlone);
+}
+
+PROOF(X8664StandInsTest, TestsAndSetsABit) {
+  CheckTellsAndChangesAnyBit(kTestAndSetBit, kTestAndSetConstantBit,
+                             [](uint64_t *absl_nonnull words, int64_t bit) {
+                               return bedrock_stand_in_test_and_set_bit(
+                                   words, bit, words);
+                             });
+}
+
+PROOF(X8664StandInsTest, TestsAndClearsABit) {
+  CheckTellsAndChangesAnyBit(kTestAndClearBit, kTestAndClearConstantBit,
+                             [](uint64_t *absl_nonnull words, int64_t bit) {
+                               return bedrock_stand_in_test_and_clear_bit(
+                                   words, bit, words);
+                             });
 }
 
 }  // namespace
