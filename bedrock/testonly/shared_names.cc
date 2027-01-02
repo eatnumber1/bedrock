@@ -163,7 +163,7 @@ void ExpectSharedList(const std::vector<NamedRecord> &records) {
   if (failures.empty()) return;
   std::string outputs = ReadEnvironment().at("TEST_UNDECLARED_OUTPUTS_DIR");
   EXPECT_THAT(WriteStringToFile(absl::StrCat(outputs, "/", NameOf(path)),
-                                RenderSharedList(rows)),
+                                RenderSharedList(text, rows)),
               IsOk());
   ADD_FAILURE() << absl::StrJoin(failures, "\n") << "\n"
                 << HowToCopy(outputs, path);
