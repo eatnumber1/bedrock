@@ -2,7 +2,8 @@
 //
 // Writes to OUT whether those that change the members of SPEC are those that it
 // lists (who_stores.h), as report_main reads it:
-//   who_stores_main PROGRAM.ll SPEC OUT
+//   who_stores_main PROGRAM.ll SPEC OUT [LOW-HIGH...]
+// No object lies at an address from LOW to HIGH, by who calls it.
 // It fails only if it cannot tell: that somebody else does is an answer.
 #include <cstddef>
 #include <span>
@@ -14,6 +15,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "bedrock/equivalence/stores.h"
 #include "bedrock/equivalence/who_stores.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
@@ -24,14 +26,20 @@ namespace {
 absl::Status Run(std::span<const std::string> arguments) {
   // source: the line above that says how to call it.
   constexpr size_t kCount = 3;
-  if (arguments.size() != kCount) {
-    return bedrock::InvalidArgumentErrorBuilder() << "PROGRAM.ll SPEC OUT";
+  if (arguments.size() < kCount) {
+    return bedrock::InvalidArgumentErrorBuilder()
+           << "PROGRAM.ll SPEC OUT [LOW-HIGH...]";
+  }
+  std::vector<bedrock::AddressRange> no_objects;
+  for (const std::string &text : arguments.subspan(kCount)) {
+    ASSIGN_OR_RETURN(bedrock::AddressRange range, bedrock::ParseRange(text));
+    no_objects.push_back(range);
   }
   ASSIGN_OR_RETURN(std::string program,
                    bedrock::ReadFileToString(arguments[0]));
   ASSIGN_OR_RETURN(std::string spec, bedrock::ReadFileToString(arguments[1]));
   ASSIGN_OR_RETURN(bedrock::WhoStores report,
-                   bedrock::FindWhoStores(program, spec));
+                   bedrock::FindWhoStores(program, spec, no_objects));
   std::string out = report.failures.empty() ? "same\n" : "not proven\n";
   for (const std::string &failure : report.failures) {
     absl::StrAppend(&out, "  ", failure, "\n");

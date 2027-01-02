@@ -309,6 +309,7 @@ cc_test(
     timeout = "short",
     srcs = ["who_stores_test.cc"],
     deps = [
+        ":stores",
         ":who_stores",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -322,6 +323,7 @@ cc_binary(
     srcs = ["who_stores_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
+        ":stores",
         ":who_stores",
         "//bedrock:span_of",
         "//bedrock:status",
@@ -350,6 +352,28 @@ who_stores_test(
     program = ":flags_text.ll",
     spec = "samples/flags.txt",
     todo = "samples/flags_todo.txt",
+)
+
+cc_library(
+    name = "samples_image",
+    srcs = ["samples/image.c"],
+    tags = NOT_BUILT_NATIVELY,
+)
+
+program_text(
+    name = "image_text",
+    dep = ":samples_image",
+)
+
+who_stores_test(
+    name = "image_test",
+    no_objects = [
+        "0x0-0x7fffffff",
+        "0xffffffff80000000-0xffffffffffffffff",
+    ],
+    program = ":image_text.ll",
+    spec = "samples/image.txt",
+    todo = "samples/image_todo.txt",
 )
 
 cc_library(

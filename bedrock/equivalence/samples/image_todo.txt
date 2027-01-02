@@ -1,0 +1,5 @@
+# What is left to prove (bedrock/equivalence/README.md).
+# shrink-only: lines
+image mark
+names
+objects

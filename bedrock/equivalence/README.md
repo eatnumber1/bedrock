@@ -328,6 +328,7 @@ these, which nothing has proven yet:
 | `outside F` | `F`, which is not in the program or only in its `module asm`, is given the address of the member or its struct. It stores nothing there, and leaves the address nowhere for others: it may give back the one that it was given, which is followed, but none that it made of it |
 | `variable V` | `V` begins with the address of the member, and nobody stores there |
 | `bytes F` | `F` makes an address by going on some bytes, or from a number that is not just an address, and what is stored there is not the member |
+| `image F` | `F` takes a number for the address of something, and on every way the number is one at which no object lies, by the `no_objects` of the test: an error, or one of fewer bits. Nothing lies there but the variables of the program, and `F`, or who gets the address from it, goes to none of them by such a number, and no further than what it takes for lying there |
 | `starts` | where the program goes back by a constant number of bytes, in C++ or in C, as `container_of` of Linux does, it comes to the start of a struct that the address was in, or to what is not the member. Only if no struct begins with the member, and for a member that is no scalar only if it is smaller than the step: else this is a `bytes F`. Wrong if a struct that the text doesn't have begins with the member, if the members are an array and the step goes back in it, or if it goes back from the member of one struct to that of the struct before |
 | `copy F`, `clear F` | `F` copies or clears bytes where nothing names what is there, or more than what is named, and the member is not among them |
 
@@ -344,7 +345,12 @@ who_stores_test(
 )
 ```
 
-It reads the whole program, never a cut. Its specification has only these lines:
+It reads the whole program, never a cut. With
+`no_objects = ["0xffffffff80000000-0xffffffffffffffff"]` it also follows
+numbers, and a store where one of these addresses is the number of an error is
+an `image` line and no `bytes` line. Who gives such a range has to show that
+nothing lies in it but variables of the program, which are still found by their
+names. Its specification has only these lines:
 
 | Line | What it says |
 | --- | --- |

@@ -11,6 +11,7 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/equivalence/stores.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -292,6 +293,18 @@ gives struct.t 1 clears 0
                   "not known: gives struct.t 1 puts puts: store at 0 others "
                   "ffffffffffffffff",
                   "not so, delete it: gives struct.t 1 puts table"));
+}
+
+TEST(WhoStoresTest, ARangeOfAddressesHasTwoEnds) {
+  absl::StatusOr<AddressRange> range =
+      ParseRange("0xffffffff80000000-0xffffffffffffffff");
+  ASSERT_TRUE(range.ok()) << range.status();
+  EXPECT_EQ(range->low, 0xffffffff80000000);
+  EXPECT_EQ(range->high, 0xffffffffffffffff);
+  for (std::string_view wrong : {"", "0x1", "0x1-", "-0x1", "2-1", "1-2-3"}) {
+    EXPECT_THAT(absl::StrCat(ParseRange(wrong).status()),
+                HasSubstr("not LOW-HIGH: "));
+  }
 }
 
 TEST(WhoStoresTest, ABitMayBeInALaterWord) {
