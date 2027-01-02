@@ -28,6 +28,24 @@
 
 namespace {
 
+// Prints what is wrong with the Catches line that `each` is refused for, if it
+// is refused for one.
+bool PrintedOfItsLine(const bedrock::Unproven &each) {
+  if (!each.untried.empty()) {
+    absl::PrintF(
+        "the Catches line of %s is not tried, as %s; see "
+        "docs/rules/style/test-each-behaviour-one-way.md\n",
+        each.test, each.untried);
+    return true;
+  }
+  if (each.untrue.empty()) return false;
+  absl::PrintF(
+      "%s of %s %s; fix: name a mistake of which that is so, or drop the "
+      "line; see docs/rules/style/test-each-behaviour-one-way.md\n",
+      each.test, each.target, each.untrue);
+  return true;
+}
+
 absl::StatusOr<int> Judge(const std::string &base,
                           std::vector<std::string> bazel) {
   auto environment = bedrock::ReadEnvironment();
@@ -54,13 +72,7 @@ absl::StatusOr<int> Judge(const std::string &base,
   // chosen: enough to know where to look.
   constexpr size_t kMostNamed = 5;
   for (bedrock::Unproven &each : unproven) {
-    if (!each.untrue.empty()) {
-      absl::PrintF(
-          "%s of %s %s; fix: name a mistake of which that is so, or drop the "
-          "line; see docs/rules/style/test-each-behaviour-one-way.md\n",
-          each.test, each.target, each.untrue);
-      continue;
-    }
+    if (PrintedOfItsLine(each)) continue;
     size_t others = each.others.size();
     each.others.resize(std::min(others, kMostNamed));
     std::string what;
