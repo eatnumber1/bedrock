@@ -17,6 +17,7 @@
 namespace bedrock {
 namespace {
 
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -204,6 +205,24 @@ entry:
   EXPECT_THAT(absl::StrCat(
                   FindWhoStores(absl::StrCat(kProgram, kAlone), kBit).status()),
               HasSubstr("no bedrock_stand_in_or"));
+}
+
+// Nothing is known of what the assembly of the program defines but its name.
+TEST(WhoStoresTest, WhatAssemblyDefinesIsOutside) {
+  constexpr std::string_view kDefined = R"(
+module asm ".globl jumps"
+    "jumps: jmp elsewhere"
+declare void @jumps(ptr)
+define void @gives(ptr %p) {
+entry:
+  %m = getelementptr %struct.s, ptr %p, i32 0, i32 1
+  call void @jumps(ptr %m)
+  ret void
+}
+)";
+  WhoStores report = Of(absl::StrCat(kProgram, kDefined), kBit);
+  EXPECT_THAT(report.failures, IsEmpty());
+  EXPECT_THAT(report.pairs, Contains("outside jumps"));
 }
 
 TEST(WhoStoresTest, WhatIsLeftHasItsCxxName) {
