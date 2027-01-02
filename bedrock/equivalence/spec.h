@@ -93,15 +93,16 @@ struct Spec {
   absl::btree_map<std::string, std::vector<std::string>> trusted = {};
   // Those of them that no way comes to: they are in `cases`, too, with none.
   absl::btree_set<std::string> never = {};
-  // Those of them that leave no address that they are given in the memory.
-  absl::btree_set<std::string> keeps_none = {};
+  // Those of them that leave in the memory no address that they are given but
+  // what is given as these parameters, or none if there are none.
+  absl::btree_map<std::string, absl::btree_set<size_t>> keeps_only = {};
   // Those of them that end no object.
   absl::btree_set<std::string> frees_none = {};
   // Those of them that are not to be trusted: their source is there, so what is
   // said of them is to be proven, and only stands until then.
   absl::btree_set<std::string> owed = {};
   // Those that change only the variables whose addresses they are given as
-  // these parameters, or nothing if there are none.
+  // these parameters, or no byte of the memory if there are none.
   absl::btree_map<std::string, absl::btree_set<size_t>> changes_only = {};
   // Those of them that set each byte that they may set. What another leaves
   // unset is unset after it, as if it had failed.
