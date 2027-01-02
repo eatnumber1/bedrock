@@ -110,6 +110,7 @@ def program_text(name, dep, flags = [], assembly = [], stand_ins = None):
         proven = [":" + name + "_proven"]
     bitcode(
         name = name + "_bc",
+        testonly = True,
         dep = dep,
         asserts = False,
         left_out = assembly,
@@ -274,8 +275,9 @@ def equivalence_test(name, before, now, spec, todo):
         data = [todo],
     )
 
-# Those of guarantees.h.
+# Those of guarantees.h that are proven, and the one that is disproved.
 _CLAIMS = ["KeepsItsGuarantee", "ChangesNoMore", "SetsWhatItChanges"]
+_DISPROVED = "NeverAnswers"
 
 def _prove_property(name, program, spec, todo, claim, guarantees):
     _proof(
@@ -286,6 +288,18 @@ def _prove_property(name, program, spec, todo, claim, guarantees):
         judge = "property",
         names = ["$(rootpath %s)" % todo],
         data = [todo],
+        guarantees = guarantees,
+    )
+
+def _disprove(name, program, spec, check, claim, guarantees):
+    _proof(
+        name,
+        [program],
+        spec,
+        only = claim,
+        until = check,
+        judge = "disproved" if claim else "all_disproved",
+        names = [claim, check] if claim else [check],
         guarantees = guarantees,
     )
 
@@ -313,11 +327,14 @@ def guarantee_proof(name, dep, specs, todos, guarantees = []):
     the invariants of its loops. Each claim has a property_test,
     NAME_CLAIM_test, with the specification and the file of what is left to
     prove that `specs` and `todos` have for it: {CLAIM: FILE}, where a claim has
-    the plain name of its function, such as KeepsItsGuarantee. Callers are then
-    proven over its stand-in: `guarantees` of a property_test. The
-    guarantees_here() of the library that has the Guarantee names it in
-    `proved_apart` (bedrock/proof/guarantees.bzl). `guarantees` are those of
-    what the function calls.
+    the plain name of its function, such as KeepsItsGuarantee. `specs` also has
+    one for NeverAnswers, of which NAME_NeverAnswers_test asks a case against
+    it: a call that the guarantee allows, and that comes back. That file needs
+    the line `from_entry NeverAnswers`. Callers are then proven over its
+    stand-in: `guarantees` of a property_test. The guarantees_here() of the
+    library that has the Guarantee names it in `proved_apart`
+    (bedrock/proof/guarantees.bzl). `guarantees` are those of what the function
+    calls.
     """
     _claims_text(name, dep)
     for claim in _CLAIMS:
@@ -329,35 +346,47 @@ def guarantee_proof(name, dep, specs, todos, guarantees = []):
             spec = specs[claim],
             todo = todos[claim],
         )
+    _disprove(
+        name = "%s_%s_test" % (name, _DISPROVED),
+        check = "the results differ",
+        claim = _DISPROVED,
+        program = ":" + name + ".ll",
+        spec = specs[_DISPROVED],
+        guarantees = guarantees,
+    )
 
 def _proofs_of(guarantees):
     """What guarantees_main reads of each guarantee_proof of `guarantees`."""
     files = []
     for guarantee in guarantees:
         files.append(guarantee + ".ll")
-        for claim in _CLAIMS:
+        for claim in _CLAIMS + [_DISPROVED]:
             files += [
                 "%s_%s_test_cut.txt" % (guarantee, claim),
                 "%s_%s_test_report.txt" % (guarantee, claim),
             ]
     return files
 
-def guarantees_proven_test(name, stand_ins, guarantees, visibility = None):
-    """Passes if `guarantees` prove those of the functions of `stand_ins`.
+def guarantees_proven_test(name, dep, guarantees, visibility = None):
+    """Passes if `guarantees` prove those of the functions of `dep`.
 
-    That is a text of LLVM with a StandInFor of each
-    (bedrock/proof/guaranteed.h), and `guarantees` are labels of
-    guarantee_proofs. Each of the functions has to have one.
+    That is a library with the functions as they are linked, and a StandInFor of
+    each (bedrock/proof/guaranteed.h), and `guarantees` are labels of
+    guarantee_proofs. Each of the functions has to have one, of the same code of
+    it and of its guarantee. NAME_report.txt has a line `left:` for each pair of
+    what these leave to prove.
     """
+    program_text(name = name + "_text", dep = dep)
+    program = ":" + name + "_text.ll"
     proofs = _proofs_of(guarantees)
     run_program(
         name = name + "_report",
         testonly = True,
-        srcs = [stand_ins] + proofs,
+        srcs = [program] + proofs,
         outs = [name + "_report.txt"],
         arguments = [
             "proven",
-            "$(execpath %s)" % stand_ins,
+            "$(execpath %s)" % program,
             "$(execpath :%s_report.txt)" % name,
         ] + ["$(execpath %s)" % file for file in proofs],
         program = _label("//bedrock/equivalence:guarantees_main"),
@@ -429,7 +458,13 @@ def who_stores_test(name, program, spec, todo):
     )
     _judge(name, "property", ["$(rootpath %s)" % todo], [todo])
 
-def property_canary_test(name, program, spec, check, claim = None):
+def property_canary_test(
+        name,
+        program,
+        spec,
+        check,
+        claim = None,
+        guarantees = []):
     """Passes if `claim` of `spec` is disproved of a program_text.
 
     Without `claim`, each `true` line of `spec` must be, by a case of its own.
@@ -439,17 +474,10 @@ def property_canary_test(name, program, spec, check, claim = None):
     has of that: that the solver came to a limit does not pass, nor that the
     prover does not follow something, or that something else fails. But
     something may fail on other ways, or before on the same one: what is
-    undefined there is left out, so the case is one without it.
+    undefined there is left out, so the case is one without it. `guarantees` are
+    as those of a property_test.
     """
-    _proof(
-        name,
-        [program],
-        spec,
-        only = claim,
-        until = check,
-        judge = "disproved" if claim else "all_disproved",
-        names = [claim, check] if claim else [check],
-    )
+    _disprove(name, program, spec, check, claim, guarantees)
 
 def property_plants(
         name,

@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The stand-ins of a `proof` (proved_test.bzl), and what it rests on."""
 
-def _name(label):
+def label_name(label):
+    """`label` as a rule writes it in a list."""
+
     # Without the @@ of the main repository.
     return str(label).removeprefix("@@") if not label.repo_name else str(label)
 
@@ -31,7 +33,7 @@ RestsOnInfo = provider(
 
 def _list_impl(ctx):
     lines = [
-        "%s %s" % (_name(library.label), why)
+        "%s %s" % (label_name(library.label), why)
         for library, why in ctx.attr.why.items()
     ]
     out = ctx.actions.declare_file(ctx.label.name + ".txt")
@@ -60,7 +62,7 @@ def rests_on(name, stand_ins, stubs):
         if one.proved_by:
             proof = native.package_relative_label(one.proved_by)
             proofs[proof] = True
-            why[one.library] = "is proved by %s" % _name(proof)
+            why[one.library] = "is proved by %s" % label_name(proof)
         else:
             why[one.library] = "is trusted: %s" % one.trusted
     _list(name = name, proofs = proofs.keys(), why = why)

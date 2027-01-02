@@ -1,8 +1,8 @@
 # Of any_listing.cc, for any number of records: ForEveryDirent visits each, in
 # order, with what is in it, until the end or the first malformed one, and ends.
 # ForEachDirent and ForEachDirentName leave out "." and "..", and no other.
-# A new `trusted`, `owed` or `keeps_none` needs a `Grows` line (@bedrock//grows).
-# shrink-only: lines prefix=trusted prefix=owed prefix=keeps_none prefix=changes_ prefix=sets
+# A new `trusted`, `owed` or `keeps_` needs a `Grows` line (@bedrock//grows).
+# shrink-only: lines prefix=trusted prefix=owed prefix=keeps_ prefix=changes_ prefix=sets
 true DotsAreAsRead
 true EachIsVisited
 true NoDotsAreVisited

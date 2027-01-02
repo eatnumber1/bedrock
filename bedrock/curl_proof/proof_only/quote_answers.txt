@@ -1,0 +1,5 @@
+# Of quote.cc: a case against the claim is asked for. Without one, what the
+# others prove of QuoteForCurl could be of nothing.
+# shrink-only: no
+true NeverAnswers
+from_entry NeverAnswers

@@ -198,7 +198,7 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
 
   // The claims of bedrock/equivalence: each is true whatever it is given, and
   // the three say that `function` does no more than StandIn. But nothing says
-  // that `function` frees nothing, nor that it ends.
+  // that `function` frees nothing, nor that it ends. The fourth is false.
   static bool KeepsItsGuarantee(Arguments... arguments) {
     if (!MayBeCalled(arguments...)) return true;
     auto before = Before(arguments...);
@@ -227,6 +227,13 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
     if (!IsIn(Changes(arguments...), place)) return true;
     function(arguments...);
     return IsSetNumber(*place);
+  }
+  // It is to be disproved: else nothing meets Requires, or `function` never
+  // comes back, and the three are true of nothing.
+  static bool NeverAnswers(Arguments... arguments) {
+    if (!MayBeCalled(arguments...)) return true;
+    function(arguments...);
+    return false;
   }
 
   // The body of a PROVED_TEST: `function` keeps its guarantee, whatever it is
@@ -317,6 +324,7 @@ struct ClaimsOf {
     const void *absl_nonnull keeps_its_guarantee;
     const void *absl_nonnull changes_no_more;
     const void *absl_nonnull sets_what_it_changes;
+    const void *absl_nonnull never_answers;
   };
   static const Names kNames;
 };
@@ -329,7 +337,9 @@ const ClaimsOf<function>::Names ClaimsOf<function>::kNames = {
     .changes_no_more =
         reinterpret_cast<const void *>(&Guaranteed<function>::ChangesNoMore),
     .sets_what_it_changes = reinterpret_cast<const void *>(
-        &Guaranteed<function>::SetsWhatItChanges)};
+        &Guaranteed<function>::SetsWhatItChanges),
+    .never_answers =
+        reinterpret_cast<const void *>(&Guaranteed<function>::NeverAnswers)};
 
 }  // namespace bedrock
 

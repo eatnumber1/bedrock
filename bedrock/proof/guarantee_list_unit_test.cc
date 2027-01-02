@@ -126,6 +126,12 @@ TEST(GuaranteeListTest, TheProgramListsAllFilesOfALibraryOrSaysWhyNot) {
   EXPECT_EQ(run.wait_status, 0) << run.output;
   EXPECT_THAT(ReadFileToString(output),
               IsOkAndHolds("proved g\nno guarantee f\nglobal count\n"));
+  argv = {program, "--output=" + output, "--stand_ins=" + stand_ins, first,
+          second};
+  ASSERT_OK_AND_ASSIGN(run, RunProgram(program, argv, Capture::kOutput));
+  EXPECT_EQ(run.wait_status, 0) << run.output;
+  EXPECT_THAT(ReadFileToString(output),
+              IsOkAndHolds("proved g\nno guarantee f\n"));
 
   std::string none = "/no/such/module";
   ASSERT_THAT(WriteStringToFile(
