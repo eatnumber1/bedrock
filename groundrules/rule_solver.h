@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Z3 asked a question of propositional logic, whose facts are named: when they
-// cannot all hold, it says which named facts clash. The solver of
-// bedrock/equivalence gives no core, so this starts Z3 its own way.
+// Z3 asked a question of propositional logic and of which time is before which,
+// whose facts are named: when they cannot all hold, it says which named facts
+// clash. The solver of bedrock/equivalence gives no core, so this starts Z3 its
+// own way.
 #ifndef GROUNDRULES_RULE_SOLVER_H_
 #define GROUNDRULES_RULE_SOLVER_H_
 
@@ -24,6 +25,7 @@ struct Assertion {
 
 struct Question {
   std::vector<std::string> atoms;  // the names of its Boolean constants
+  std::vector<std::string> times{};  // and of its integers, for `(< a b)`
   std::vector<Assertion> assertions;
 };
 

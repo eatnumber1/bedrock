@@ -89,6 +89,7 @@ class RuleSet {
   struct Trigger {
     std::string guard;
     Bindings bound{};
+    int act = -1;  // the act that the condition says is done, if it is one
   };
   struct Way {
     std::string verb{};
@@ -100,6 +101,7 @@ class RuleSet {
     std::string guard;
     int agent;
     std::vector<Way> ways{};
+    int before = -1;  // the act that it is to be kept before, if there is one
   };
   // What one call of Expand() keeps.
   struct Run {

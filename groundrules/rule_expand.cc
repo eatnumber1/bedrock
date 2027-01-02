@@ -344,7 +344,9 @@ void RuleSet::ActTriggers(Scene &scene, const ClauseForm &when,
         bound.emplace_back(pattern.object.noun->term, done.object);
       }
       triggers.push_back(
-          {.guard = AllOf({done.present, fits}), .bound = std::move(bound)});
+          {.guard = AllOf({done.present, fits}),
+           .bound = std::move(bound),
+           .act = act});
     }
   }
 }
@@ -411,12 +413,17 @@ void RuleSet::AddInstances(Scene &scene, const RuleForm &form,
 void RuleSet::InstancesOf(Scene &scene, const RuleForm &form,
                           std::vector<Instance> &instances) {
   for (const Trigger &trigger : TriggersOf(scene, form)) {
+    size_t others = instances.size();
     for (const RuleNoun &subject : form.subjects) {
       for (const auto &[agent, is] :
            Subjects(scene, SlotOf(subject, trigger.bound))) {
         AddInstances(scene, form, trigger, agent, AllOf({trigger.guard, is}),
                      instances);
       }
+    }
+    if (!form.before) continue;
+    for (Instance &instance : absl::MakeSpan(instances).subspan(others)) {
+      instance.before = trigger.act;
     }
   }
 }
@@ -492,7 +499,14 @@ void RuleSet::SayDuty(Run &run, const Instance &instance) const {
     if (!run.keepers.contains(KeyOf(instance, way))) return;
     for (int act = 0; std::cmp_less(act, scene.acts().size()); ++act) {
       std::string done = scene.acts()[static_cast<size_t>(act)].present;
-      kept.push_back(AllOf({done, Fits(scene, act, pattern)}));
+      std::string fits = Fits(scene, act, pattern);
+      if (fits == "false") continue;
+      // One act of each duty is enough, however often the duty is due: what is
+      // done before the first time is done before every other.
+      std::string early = instance.before < 0
+                              ? std::string("true")
+                              : scene.Earlier(act, instance.before);
+      kept.push_back(AllOf({done, fits, early}));
     }
   }
   Say(run, *instance.form,

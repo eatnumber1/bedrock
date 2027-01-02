@@ -47,7 +47,7 @@ namespace groundrules {
 //   state durable               what a thing is, or how a thing is done
 //   state impossible : not possible    and the one state it negates
 //   say checkout : clone        a word not to use, after the one to use
-// A term is also a kind of the term it ends with: `failing test` of `test`.
+// A term is a kind of the term it ends with, and none by others of itself.
 // `be` is a verb of every list, and no two verbs have one form.
 class WordList {
  public:

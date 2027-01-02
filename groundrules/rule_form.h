@@ -42,6 +42,7 @@ struct RuleForm {
   // No `first`: of order, only that an act is before or after what a condition
   // says is read, as a state (BeforeOrAfter()).
   std::vector<std::string> states{};
+  bool before = false;  // `when` is what the rule is to be kept before
 
   // Whether it says that something must be done: a duty with `only` says only
   // how.
