@@ -161,10 +161,7 @@ Not covered:
   `ends` line
 - that something which nothing set is given to a function, or calculated with,
   before a way or a result depends on it
-- that a `trusted` function, or one outside of the program, may leave unset what
-  it was given, or set less of it if it fails, or may not return. What of a
-  variable was unset when such a call found its address is taken for set after
-  it. What the call was not given stays unset
+- that a `trusted` function may not return
 - that a member with a `field` line may be unset after a loop
 - that two variables which are never there at the same time may have the same
   address, and that one which is there again may have another. So a property
@@ -390,6 +387,7 @@ C++ name:
 | `atomic` | an atomic operation is a plain one |
 | `range` | that a number which was in memory before is one of its type, such as 0 or 1 of a `bool`. After a loop or a call, this is also assumed of what the program itself stored before it |
 | `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing. If it is declared `noreturn`, also that it does not return |
+| `sets` | the function, which the proof does not follow, sets each byte that it may set of a variable, and that was unset before the call. One that fails may have set less. It is listed also where nothing reads them after. A `stand_in` says what it sets, and needs no such pair |
 | `stops` | a way of the proof ends in a call of the function, which is outside and declared `noreturn`, as `abort()` is. Nothing is proven of what comes after. The claim says "if the program does not stop there". Where it must not, write `never F` |
 | `other` | anything else, such as of a number of floating point |
 | `trusted`, `keeps_none`, `changes_only`, `stand_in` | the line of the specification about it |

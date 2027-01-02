@@ -53,6 +53,9 @@ bool IsIntrinsic(std::string_view name);
 inline constexpr std::string_view kOutside = "a call outside, of ";
 // The same, of a way of the proof that ends in such a call.
 inline constexpr std::string_view kStops = "a way that ends in a call of ";
+// The same, of what was unset of the variables that the function may set: a
+// function that fails may have set less.
+inline constexpr std::string_view kSets = "all that may be set by ";
 
 // What a function of a `stand_in` line is made of, by the names that crux has
 // for the same (bedrock/proof/crucible.h). Whatever calls one:

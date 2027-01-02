@@ -486,6 +486,11 @@ class FunctionCheck : public Oracle {
   // That each flag in `result`, of an assembly, is 0 or 1.
   void KnowFlags(Path &path, const Event &event, TermRef result);
   // Any memory, as `event` leaves it in both. Gives what it was given.
+  // Takes for granted that the function that `event` calls sets what may be
+  // unset of `variables`, or of each that is there.
+  void TakesForSet(
+      const Machine &before, const Event &event,
+      absl::optional_ref<const absl::btree_set<TermRef>> variables);
   absl::StatusOr<std::vector<TermRef>> LeaveAnyMemory(const Path &path,
                                                       const Event &event,
                                                       Machine &before,
@@ -2625,6 +2630,22 @@ void FunctionCheck::KnowsOnly(TermRef left, std::span<const TermRef> known) {
   if (variables.has_value()) terms_.KnowsOnly(left, *variables);
 }
 
+void FunctionCheck::TakesForSet(
+    const Machine &before, const Event &event,
+    absl::optional_ref<const absl::btree_set<TermRef>> variables) {
+  if (!runner_.HasProperties()) return;
+  for (TermRef variable : VariablesOf(before.frames)) {
+    if (variables.has_value() && !variables->contains(variable)) continue;
+    std::vector<bool> unset = UnsetBytes(terms_, before.memory, variable);
+    if (!absl::c_linear_search(unset, true)) continue;
+    TakesForGranted(
+        before, event.callee.empty()
+                    ? std::string("a call of a pointer that sets all it may")
+                    : absl::StrCat(kSets, event.callee));
+    return;
+  }
+}
+
 absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
     const Path &path, const Event &event, Machine &before, Machine &now) {
   std::vector<TermRef> given = {before.memory};
@@ -2633,14 +2654,16 @@ absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
   if (!program_.spec().keeps_none.contains(event.callee)) kept = given.size();
   TermRef any = terms_.FreshMemory("memory");
   KnowsOnly(any, std::span(given).first(kept));
-  terms_.Left(any,
-              {.before = before.memory, .found = terms_.VariablesIn(given)});
+  std::optional<absl::btree_set<TermRef>> found = terms_.VariablesIn(given);
+  terms_.Left(any, {.before = before.memory, .found = found});
   auto changes = program_.spec().changes_only.find(event.callee);
   if (changes == program_.spec().changes_only.end()) {
+    TakesForSet(before, event, found);
     before.memory = now.memory = any;
     return given;
   }
   TermRef left = before.memory;
+  absl::btree_set<TermRef> changed;
   for (size_t parameter : changes->second) {
     const Term *variable = nullptr;
     if (parameter < event.arguments.size()) {
@@ -2660,8 +2683,10 @@ absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
       left = any;
       break;
     }
+    changed.insert(Known(variable));
     left = terms_.Copy(left, variable, any, variable, size);
   }
+  TakesForSet(before, event, left == any ? found : changed);
   before.memory = now.memory = left;
   return given;
 }
@@ -3352,6 +3377,8 @@ void AddGranted(Report &report) {
         pair = absl::StrCat("outside ", CxxName(outside));
       } else if (absl::ConsumePrefix(&outside, kStops)) {
         pair = absl::StrCat("stops ", CxxName(outside));
+      } else if (absl::ConsumePrefix(&outside, kSets)) {
+        pair = absl::StrCat("sets ", CxxName(outside));
       } else {
         pair = absl::StrCat(KindOf(what), " ", CxxName(in));
       }
