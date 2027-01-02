@@ -7,7 +7,6 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -16,55 +15,43 @@
 #include <utility>
 #include <vector>
 
-#include "absl/container/btree_map.h"
-#include "absl/container/btree_set.h"
-#include "absl/container/flat_hash_map.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/check.h"
-#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
-#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/synchronization/notification.h"
-#include "bedrock/environment.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
-#include "bedrock/testonly/debug_types.h"
-#include "bedrock/testonly/instruction_pins.h"
-#include "bedrock/testonly/shared_places.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/shared_names.h"
+#include "bedrock/testonly/shared_record.h"
 #include "bedrock/testonly/shared_trace.h"
 #include "bedrock/testonly/synthetic_cpu.h"
 #include "bedrock/testonly/test_argument.h"
 #include "bedrock/testonly/trace_accesses.h"
 #include "bedrock/thread.h"
 #include "bedrock/whole_file.h"
-#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "valgrind.h"
 
 namespace bedrock {
 namespace {
 
-using ::absl_testing::IsOk;
-
 // The arguments that tell the program which pair is compared in it, and which
 // thread is the first. Not set in the test that valgrind did not start.
 constexpr std::string_view kPair = "shared_memory_pair";
 constexpr std::string_view kFirstThread = "shared_memory_first_thread";
-// Those that shared_memory_test.bzl sets: the files' paths.
-constexpr std::string_view kList = "shared_list";
+// The files' paths, which the .bzl files set.
 constexpr std::string_view kValgrind = "valgrind";
 constexpr std::string_view kLackey = "lackey";
-constexpr std::string_view kDwarfdump = "dwarfdump";
-constexpr std::string_view kSymbolizer = "symbolizer";
 
-constexpr int kThreads = 2;
+// Each is the first in one order.
+constexpr int kThreads = kOrders;
 // The turns of both threads. chosen: enough for caches that fill at the second
 // use, and for memory that one thread gives back to go to the other.
 constexpr size_t kTurns = 12;
@@ -90,122 +77,67 @@ void YieldToOthers() {
   for (int i = 0; i < kSystemCalls; ++i) std::this_thread::yield();
 }
 
-// What is shared, with where it is used.
-using Uses = absl::btree_map<std::string, std::string>;
-
-class Comparison {
- public:
-  explicit Comparison(std::string directory)
-      : directory_(std::move(directory)) {}
-
-  // Has valgrind run this test for `pair`, once with each thread first.
-  absl::Status Compare(std::string_view pair) {
-    Compared &compared = compared_[std::string(pair)];
-    for (int first_thread = 0; first_thread < kThreads; ++first_thread) {
-      ASSIGN_OR_RETURN(SharedBytes shared, Run(pair, first_thread));
-      compared.at(static_cast<size_t>(first_thread)) = std::move(shared);
-    }
-    return absl::OkStatus();
+// Has valgrind run this test for `pair`, with `first_thread` first. `temporary`
+// is a directory for its files.
+absl::StatusOr<SharedBytes> Trace(std::string_view pair, size_t first_thread,
+                                  std::string_view temporary) {
+  std::string directory = absl::StrCat(temporary, "/", pair, ".", first_thread);
+  RETURN_IF_ERROR(MakeDirectory(directory));
+  ASSIGN_OR_RETURN(std::string program, syscalls::readlink("/proc/self/exe"));
+  std::string log = absl::StrCat(directory, "/log");
+  std::string valgrind = TestArgument(kValgrind);
+  std::string lackey = TestArgument(kLackey);
+  const ::testing::TestInfo &test =
+      *::testing::UnitTest::GetInstance()->current_test_info();
+  std::vector<std::string> argv = {
+      valgrind, "--tool=lackey", "--trace-mem=yes", "--basic-counts=no",
+      // YieldToOthers needs it.
+      "--fair-sched=yes",
+      // The stacks are for SharedTrace, which reads the addresses alone.
+      "--demangle=no", "--read-inline-info=no",
+      // chosen: deep enough to come from malloc to the class that wants it.
+      "--num-callers=40", absl::StrCat("--log-file=", log), program,
+      absl::StrCat("--gtest_filter=", test.test_suite_name(), ".", test.name()),
+      absl::StrCat("--", kPair, "=", pair),
+      absl::StrCat("--", kFirstThread, "=", first_thread)};
+  std::vector<std::pair<std::string, std::string>> variables = {
+      {"VALGRIND_LIB", lackey.substr(0, lackey.rfind('/'))},
+      {"TEST_TMPDIR", directory}};
+  ASSIGN_OR_RETURN(ProgramRun run, RunProgram(valgrind, argv, Capture::kOutput,
+                                              {.environment = variables,
+                                               .replace_environment = true}));
+  if (!WIFEXITED(run.wait_status) || WEXITSTATUS(run.wait_status) != 0) {
+    return InternalErrorBuilder() << pair << ": " << run.output;
   }
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString(log));
+  // A guest's disk has no room for many.
+  RemoveAll(directory);
+  SharedTrace trace;
+  for (std::string_view line : absl::StrSplit(text, '\n')) trace.Read(line);
+  return std::move(trace).Shared();
+}
 
-  // Of all that were compared. The other programs read all debug information
-  // each time, so they are asked once.
-  absl::StatusOr<Uses> Rows() const {
-    ASSIGN_OR_RETURN(std::string program, syscalls::readlink("/proc/self/exe"));
-    AskedAddresses asked;
-    for (const auto &[pair, compared] : compared_) {
-      for (const SharedBytes &shared : compared) AddAddresses(shared, asked);
-    }
-    ASSIGN_OR_RETURN(std::string code, Symbols(program, "", asked.code));
-    ASSIGN_OR_RETURN(std::string data, Symbols(program, "DATA ", asked.data));
-    ASSIGN_OR_RETURN(auto variables, ParseVariables(data));
-    ASSIGN_OR_RETURN(std::string dump, Output({TestArgument(kDwarfdump),
-                                               "--debug-info", program}));
-    SourcePlaces places = ParseSourcePlaces(code);
-    DebugTypes types(dump);
-    Uses rows;
-    for (const auto &[pair, compared] : compared_) {
-      ASSIGN_OR_RETURN(Uses first_before,
-                       PlacesOf(compared[0], places, variables, types),
-                       _ << pair);
-      ASSIGN_OR_RETURN(Uses second_before,
-                       PlacesOf(compared[1], places, variables, types),
-                       _ << pair);
-      rows.merge(RowsOf(pair, first_before, second_before));
-    }
-    return rows;
+absl::StatusOr<SharedRecord> Record(std::string_view pair,
+                                    std::string_view temporary) {
+  SharedRecord record;
+  record.pair = pair;
+  for (size_t first_thread = 0; first_thread < kOrders; ++first_thread) {
+    ASSIGN_OR_RETURN(record.orders.at(first_thread),
+                     Trace(pair, first_thread, temporary));
   }
+  return record;
+}
 
- private:
-  // By the thread that is first.
-  using Compared = std::array<SharedBytes, kThreads>;
-
-  // What the program that `argv` names prints.
-  static absl::StatusOr<std::string> Output(
-      const std::vector<std::string> &argv) {
-    ASSIGN_OR_RETURN(ProgramRun run,
-                     RunProgram(argv.front(), argv, Capture::kStdout));
-    if (!WIFEXITED(run.wait_status) || WEXITSTATUS(run.wait_status) != 0) {
-      return InternalErrorBuilder() << argv.front() << " failed";
-    }
-    return std::move(run.output);
-  }
-
-  static absl::StatusOr<std::string> Symbols(
-      std::string_view program, std::string_view prefix,
-      const absl::btree_set<uint64_t> &addresses) {
-    std::vector<std::string> argv = {TestArgument(kSymbolizer), "--addresses",
-                                     absl::StrCat("--obj=", program)};
-    // Without one it reads them from its input.
-    if (addresses.empty()) return "";
-    for (uint64_t address : addresses) {
-      argv.push_back(absl::StrCat(prefix, "0x", absl::Hex(address)));
-    }
-    return Output(argv);
-  }
-
-  absl::StatusOr<SharedBytes> Run(std::string_view pair,
-                                  int first_thread) const {
-    std::string directory =
-        absl::StrCat(directory_, "/", pair, ".", first_thread);
-    RETURN_IF_ERROR(MakeDirectory(directory));
-    ASSIGN_OR_RETURN(std::string program, syscalls::readlink("/proc/self/exe"));
-    std::string log = absl::StrCat(directory, "/log");
-    std::string valgrind = TestArgument(kValgrind);
-    std::string lackey = TestArgument(kLackey);
-    const ::testing::TestInfo &test =
-        *::testing::UnitTest::GetInstance()->current_test_info();
-    std::vector<std::string> argv = {
-        valgrind, "--tool=lackey", "--trace-mem=yes", "--basic-counts=no",
-        // YieldToOthers needs it.
-        "--fair-sched=yes",
-        // The stacks are for SharedTrace, which reads the addresses alone.
-        "--demangle=no", "--read-inline-info=no",
-        // chosen: deep enough to come from malloc to the class that wants it.
-        "--num-callers=40", absl::StrCat("--log-file=", log), program,
-        absl::StrCat("--gtest_filter=", test.test_suite_name(), ".",
-                     test.name()),
-        absl::StrCat("--", kPair, "=", pair),
-        absl::StrCat("--", kFirstThread, "=", first_thread)};
-    std::vector<std::pair<std::string, std::string>> variables = {
-        {"VALGRIND_LIB", lackey.substr(0, lackey.rfind('/'))},
-        {"TEST_TMPDIR", directory}};
-    ASSIGN_OR_RETURN(
-        ProgramRun run,
-        RunProgram(valgrind, argv, Capture::kOutput,
-                   {.environment = variables, .replace_environment = true}));
-    if (!WIFEXITED(run.wait_status) || WEXITSTATUS(run.wait_status) != 0) {
-      return InternalErrorBuilder() << pair << ": " << run.output;
-    }
-    ASSIGN_OR_RETURN(std::string text, ReadFileToString(log));
-    SharedTrace trace;
-    for (std::string_view line : absl::StrSplit(text, '\n')) trace.Read(line);
-    return std::move(trace).Shared();
-  }
-
-  std::string directory_;
-  absl::btree_map<std::string, Compared> compared_;
-};
+// Whether valgrind started this test to see a pair. `run` was called with it
+// then, and there is nothing more to do.
+bool IsTraced(absl::FunctionRef<void(std::string_view)> run) {
+  std::optional<std::string> pair = FindTestArgument(kPair);
+  if (!pair.has_value()) return false;
+  EXPECT_EQ(SyntheticCpu(), kValgrindCpu)
+      << "the list is that of another CPU: has this host no AVX2?";
+  run(*pair);
+  return true;
+}
 
 // The request of `thread` once more, as one of the two that are compared.
 void AnswerMarked(int thread, absl::AnyInvocable<void()> &request) {
@@ -252,30 +184,18 @@ void AnswerInTurn(absl::FunctionRef<absl::AnyInvocable<void()>(int)> make) {
 
 void ExpectSharedMemory(std::span<const std::string_view> pairs,
                         absl::FunctionRef<void(std::string_view)> run) {
-  if (std::optional<std::string> pair = FindTestArgument(kPair);
-      pair.has_value()) {
-    ASSERT_EQ(SyntheticCpu(), kValgrindCpu)
-        << "the list is that of another CPU: has this host no AVX2?";
-    run(*pair);
-    return;
-  }
-  absl::flat_hash_map<std::string, std::string> environment = ReadEnvironment();
-  std::string path = TestArgument(kList);
-  ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(path));
-  Comparison comparison(environment.at("TEST_TMPDIR"));
+  if (IsTraced(run)) return;
+  std::vector<SharedRecord> records;
   for (std::string_view pair : pairs) {
-    ASSERT_THAT(comparison.Compare(pair), IsOk());
+    ASSERT_OK_AND_ASSIGN(SharedRecord record,
+                         Record(pair, ::testing::TempDir()));
+    records.push_back(std::move(record));
   }
-  ASSERT_OK_AND_ASSIGN(Uses rows, comparison.Rows());
-  std::vector<std::string> failures =
-      CompareSharedList(ParseSharedList(text), rows);
-  if (failures.empty()) return;
-  const std::string &outputs = environment.at("TEST_UNDECLARED_OUTPUTS_DIR");
-  EXPECT_THAT(WriteStringToFile(absl::StrCat(outputs, "/", NameOf(path)),
-                                RenderSharedList(rows)),
-              IsOk());
-  ADD_FAILURE() << absl::StrJoin(failures, "\n") << "\n"
-                << HowToCopy(outputs, path);
+  ASSERT_OK_AND_ASSIGN(std::string program,
+                       syscalls::readlink("/proc/self/exe"));
+  ASSERT_OK_AND_ASSIGN(std::vector<NamedRecord> named,
+                       NameRecords(records, program));
+  ExpectSharedList(named);
 }
 
 }  // namespace bedrock

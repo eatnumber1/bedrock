@@ -27,6 +27,7 @@ using ::absl_testing::StatusIs;
 using ::testing::_;
 using ::testing::AllOf;
 using ::testing::ElementsAre;
+using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Pair;
@@ -44,28 +45,44 @@ TEST(SharedPlacesTest, NamesMemoryWithoutATypeByWhoGotIt) {
       "swap.h:1:1\np::Use(int)\n"
       "/proc/self/cwd/p/use.cc:7:3\n\n0x200\np::Read()\np/read.cc:8:1\n\n"
       "0x300\nGiven(void*)\nw.cc:1:1\n__wrap_malloc\nw.cc:2:"
-      "1\n\n0x400\npcacheAlloc\nsqlite.c:9:2\n\n");
+      "1\n\n0x400\nsqlite3MemMalloc\nsqlite.c:3:2\npcacheAlloc\n"
+      "sqlite.c:9:2\n\n");
   SharedBytes shared = {
       .blocks = {{.stack = {kWrap, kGot}}},
       .bytes = {{.block = 0,
                  .offset = kInThirdWord,
-                 .first = {kUse},
-                 .second = {kRead}},
-                {.is_mallocs = true, .first = {kRead}, .second = {kRead}},
-                {.offset = kLock, .first = {kRead}, .second = {kRead}},
-                {.offset = kId, .first = {kRead}, .second = {kRead}}}};
+                 .first = {.places = {kUse}, .is_written = true},
+                 .second = {.places = {kRead}, .is_read = true}},
+                // Another of the same word.
+                {.block = 0,
+                 .offset = kInThirdWord + 1,
+                 .first = {.places = {kUse}, .is_read = true},
+                 .second = {.places = {kRead}, .is_read = true}},
+                {.is_mallocs = true,
+                 .first = {.places = {kRead}},
+                 .second = {.places = {kRead}}},
+                {.offset = kLock,
+                 .first = {.places = {kRead}},
+                 .second = {.places = {kRead}}},
+                {.offset = kId,
+                 .first = {.places = {kRead}},
+                 .second = {.places = {kRead}}}}};
   ASSERT_OK_AND_ASSIGN(
       auto variables,
       ParseVariables("0x9009\nunixBigLock\n36864 40\nsqlite.c:3\n\n"
                      "0xa000\nabsl::lts_20260817::g_id\n40960 8\nid.cc:4\n\n"));
   EXPECT_THAT(PlacesOf(shared, code, variables, DebugTypes("")),
               IsOkAndHolds(ElementsAre(
-                  Pair("absl::g_id+0", HasSubstr("p::Read")),
-                  Pair("malloc", HasSubstr("p::Read at p/read.cc:8:1")),
+                  Pair("absl::g_id+0", _), Pair("malloc", _),
                   Pair("memory of pcacheAlloc+16",
-                       "  the first:  p::Use at p/use.cc:7:3\n"
-                       "  the second: p::Read at p/read.cc:8:1"),
-                  Pair("unixBigLock+8", HasSubstr("p::Read")))));
+                       AllOf(Field(&SharedPlace::first,
+                                   PlaceUse{.place = "p::Use at p/use.cc:7:3",
+                                            .is_read = true,
+                                            .is_written = true}),
+                             Field(&SharedPlace::second,
+                                   PlaceUse{.place = "p::Read at p/read.cc:8:1",
+                                            .is_read = true}))),
+                  Pair("unixBigLock+8", _))));
 }
 
 // A table of Abseil's and a block of an array, of which one byte is shared.
@@ -123,8 +140,8 @@ TEST_P(OneByteTest, HasTheNameOfWhatIsThere) {
   SharedBytes shared = {.blocks = {{.size = GetParam().size, .stack = {kGot}}},
                         .bytes = {{.block = 0,
                                    .offset = GetParam().offset,
-                                   .first = {kUse},
-                                   .second = {kUse}}}};
+                                   .first = {.places = {kUse}},
+                                   .second = {.places = {kUse}}}}};
   EXPECT_THAT(PlacesOf(shared, code, {}, types),
               IsOkAndHolds(ElementsAre(Pair(GetParam().owner, _))));
 }
@@ -165,14 +182,14 @@ TEST(SharedPlacesTest, RefusesWhatNobodyOwns) {
   constexpr uint64_t kStack = 0x7000;
   ASSERT_OK_AND_ASSIGN(auto variables,
                        ParseVariables("0x7000\n??\n0 0\n??:0\n\n"));
-  EXPECT_THAT(
-      PlacesOf(
-          {.blocks = {},
-           .bytes = {{.offset = kStack, .first = {kUse}, .second = {kUse}}}},
-          ParseSourcePlaces("0x100\np::Use()\np/use.cc:7:3\n\n"), variables,
-          DebugTypes("")),
-      StatusIs(absl::StatusCode::kInternal,
-               AllOf(HasSubstr("7000"), HasSubstr("p/use.cc:7:3"))));
+  EXPECT_THAT(PlacesOf({.blocks = {},
+                        .bytes = {{.offset = kStack,
+                                   .first = {.places = {kUse}},
+                                   .second = {.places = {kUse}}}}},
+                       ParseSourcePlaces("0x100\np::Use()\np/use.cc:7:3\n\n"),
+                       variables, DebugTypes("")),
+              StatusIs(absl::StatusCode::kInternal,
+                       AllOf(HasSubstr("7000"), HasSubstr("p/use.cc:7:3"))));
 }
 
 TEST(SharedPlacesTest, RefusesAnAnswerWithoutAVariable) {
@@ -181,14 +198,18 @@ TEST(SharedPlacesTest, RefusesAnAnswerWithoutAVariable) {
 }
 
 TEST(SharedPlacesTest, SaysTheOrderOfWhatIsSharedInOne) {
-  absl::btree_map<std::string, std::string> first = {{"A.b", "1"},
-                                                     {"A.c", "2"}};
-  absl::btree_map<std::string, std::string> second = {{"A.b", "3"},
-                                                      {"A.d", "4"}};
+  SharedPlaces first = {
+      {"A.b",
+       {.first = {.place = "1", .is_written = true},
+        .second = {.place = "2", .is_read = true, .is_written = true}}},
+      {"A.c", {}}};
+  SharedPlaces second = {{"A.b", {}}, {"A.d", {}}};
   EXPECT_THAT(RowsOf("x+y", first, second),
-              ElementsAre(Pair("x+y A.b", "1"),
-                          Pair("x+y A.c (if the first is before)", "2"),
-                          Pair("x+y A.d (if the second is before)", "4")));
+              ElementsAre(Pair("x+y A.b",
+                               "  the first writes: 1\n"
+                               "  the second reads and writes: 2"),
+                          Pair("x+y A.c (if the first is before)", _),
+                          Pair("x+y A.d (if the second is before)", _)));
 }
 
 TEST(SharedPlacesTest, FailsForARowMoreAndForOneLess) {

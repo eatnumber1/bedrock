@@ -65,9 +65,14 @@ std::vector<std::pair<uint64_t, std::vector<std::string_view>>> Answers(
 
 // Whether the function that has this name hands memory on, or is a library's.
 bool IsPassedOver(std::string_view name) {
-  constexpr std::array<std::string_view, 6> kBegins = {
-      "__",    "VALGRIND_", "operator new",
-      "std::", "absl::",    "bedrock::syscalls::"};
+  constexpr std::array<std::string_view, 18> kBegins = {
+      "__", "VALGRIND_", "operator new",
+      "std::", "absl::", "void* absl::", "bedrock::syscalls::",
+      // SQLite's.
+      "dbMallocRawFinish", "dbReallocFinish", "mallocWithAlarm",
+      "sqlite3DbMalloc", "sqlite3DbRealloc", "sqlite3Malloc",
+      "sqlite3MemMalloc", "sqlite3MemRealloc", "sqlite3Realloc",
+      "sqlite3_malloc", "sqlite3_realloc"};
   return absl::c_any_of(
       kBegins, [&](std::string_view begin) { return name.starts_with(begin); });
 }
@@ -118,6 +123,22 @@ std::optional<uint64_t> SlotsOf(uint64_t size, uint64_t slot_size) {
     }
   }
   return std::nullopt;
+}
+
+void AddUse(const ByteUse &byte, PlaceUse &use) {
+  use.is_read = use.is_read || byte.is_read;
+  use.is_written = use.is_written || byte.is_written;
+}
+
+// A line for each of the two requests.
+std::string UsesOf(const SharedPlace &place) {
+  auto verb = [](const PlaceUse &use) -> std::string_view {
+    if (!use.is_written) return "reads";
+    return use.is_read ? "reads and writes" : "writes";
+  };
+  return absl::StrCat("  the first ", verb(place.first), ": ",
+                      place.first.place, "\n  the second ", verb(place.second),
+                      ": ", place.second.place);
 }
 
 class Names {
@@ -261,8 +282,8 @@ absl::StatusOr<absl::btree_map<uint64_t, std::string>> ParseVariables(
 
 void AddAddresses(const SharedBytes &shared, AskedAddresses &asked) {
   for (const SharedByte &byte : shared.bytes) {
-    asked.code.insert(*byte.first.begin());
-    asked.code.insert(*byte.second.begin());
+    asked.code.insert(*byte.first.places.begin());
+    asked.code.insert(*byte.second.places.begin());
     if (byte.block.has_value()) {
       const std::vector<uint64_t> &stack = shared.blocks[*byte.block].stack;
       asked.code.insert(stack.begin(), stack.end());
@@ -272,17 +293,16 @@ void AddAddresses(const SharedBytes &shared, AskedAddresses &asked) {
   }
 }
 
-absl::StatusOr<absl::btree_map<std::string, std::string>> PlacesOf(
+absl::StatusOr<SharedPlaces> PlacesOf(
     const SharedBytes &shared, const SourcePlaces &code,
     const absl::btree_map<uint64_t, std::string> &variables,
     const DebugTypes &types) {
   static const absl::NoDestructor<RE2> kVersion("absl::lts_[0-9]+::");
   Names names(code, types);
-  absl::btree_map<std::string, std::string> places;
+  SharedPlaces places;
   for (const SharedByte &byte : shared.bytes) {
-    std::string use =
-        absl::StrCat("  the first:  ", names.UseAt(byte.first),
-                     "\n  the second: ", names.UseAt(byte.second));
+    SharedPlace place = {.first = {.place = names.UseAt(byte.first.places)},
+                         .second = {.place = names.UseAt(byte.second.places)}};
     std::string owner;
     if (byte.block.has_value()) {
       owner = names.OwnerIn(shared.blocks[*byte.block], byte.offset);
@@ -294,29 +314,33 @@ absl::StatusOr<absl::btree_map<std::string, std::string>> PlacesOf(
         return InternalErrorBuilder()
                << "nobody knows whose 0x" << absl::Hex(byte.offset)
                << " is, such as of a stack:\n"
-               << use;
+               << UsesOf(place);
       }
       owner = variable->second;
     }
     RE2::GlobalReplace(&owner, *kVersion, "absl::");
-    places.try_emplace(std::move(owner), std::move(use));
+    // The places of the first of its bytes stand for all.
+    SharedPlace &all =
+        places.try_emplace(std::move(owner), std::move(place)).first->second;
+    AddUse(byte.first, all.first);
+    AddUse(byte.second, all.second);
   }
   return places;
 }
 
 absl::btree_map<std::string, std::string> RowsOf(
-    std::string_view pair,
-    const absl::btree_map<std::string, std::string> &first_before,
-    const absl::btree_map<std::string, std::string> &second_before) {
+    std::string_view pair, const SharedPlaces &first_before,
+    const SharedPlaces &second_before) {
   absl::btree_map<std::string, std::string> rows;
-  for (const auto &[owner, use] : first_before) {
+  for (const auto &[owner, place] : first_before) {
     std::string_view order =
         second_before.contains(owner) ? "" : " (if the first is before)";
-    rows[absl::StrCat(pair, " ", owner, order)] = use;
+    rows[absl::StrCat(pair, " ", owner, order)] = UsesOf(place);
   }
-  for (const auto &[owner, use] : second_before) {
+  for (const auto &[owner, place] : second_before) {
     if (first_before.contains(owner)) continue;
-    rows[absl::StrCat(pair, " ", owner, " (if the second is before)")] = use;
+    rows[absl::StrCat(pair, " ", owner, " (if the second is before)")] =
+        UsesOf(place);
   }
   return rows;
 }

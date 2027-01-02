@@ -50,7 +50,9 @@ TEST(SharedTraceTest, FindsWhatOneWritesAndTheOtherUses) {
   ASSERT_OK_AND_ASSIGN(
       SharedBytes shared,
       SharedIn(absl::StrCat(
-          "==7== Lackey, an example\n", "**7** ", kBlockGiven, " 4000 10\n",
+          "==7== Lackey, an example\n", "**7** ", kBlockGiven, " 3000 10\n",
+          // One that nobody uses.
+          "**7** ", kBlockGiven, " 4000 10\n",
           "==7==    at 0x1001: malloc (a.cc:1)\n", "==7==    by 0x2001: ???\n",
           "I  00003000,4\n",
           // Not within a request.
@@ -63,12 +65,18 @@ TEST(SharedTraceTest, FindsWhatOneWritesAndTheOtherUses) {
                   " L 00004000,1\n M 00004009,1\n S 00006001,1\n"))));
   EXPECT_THAT(shared.blocks, ElementsAre(Field(&HeapBlock::stack,
                                                ElementsAre(0x1000, 0x2000))));
-  EXPECT_THAT(
-      shared.bytes,
-      ElementsAre(AllOf(Field(&SharedByte::block, Optional(Eq(0))),
-                        Field(&SharedByte::offset, 9),
-                        Field(&SharedByte::first, ElementsAre(0x100)),
-                        Field(&SharedByte::second, ElementsAre(0x200)))));
+  EXPECT_THAT(shared.bytes,
+              ElementsAre(AllOf(
+                  Field(&SharedByte::block, Optional(Eq(0))),
+                  Field(&SharedByte::offset, 9),
+                  Field(&SharedByte::first,
+                        ByteUse{.places = {0x100}, .is_read = true}),
+                  Field(&SharedByte::second, ByteUse{.places = {0x200},
+                                                     .is_read = true,
+                                                     .is_written = true}))));
+  EXPECT_EQ(shared.first_accesses, 4U);
+  EXPECT_EQ(shared.second_accesses, 3U);
+  EXPECT_EQ(shared.blocks_given, 2U);
 }
 
 TEST(SharedTraceTest, TellsMallocsBytesFromThoseOfABlock) {
@@ -100,6 +108,15 @@ TEST(SharedTraceTest, RefusesALogWithoutTheMemoryOfARequest) {
                   Request(kFirstRequest, "00000100", " S 00004000,1\n"),
                   Request(kSecondRequest, "00000200", ""))),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("no memory")));
+}
+
+TEST(SharedTraceTest, RefusesALogThatEndsWithinARequest) {
+  std::string log =
+      absl::StrCat(Request(kFirstRequest, "00000100", " S 00004000,1\n"),
+                   Request(kSecondRequest, "00000200", " S 00004000,1\n"));
+  log.resize(log.rfind("**7**"));
+  EXPECT_THAT(SharedIn(log),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("within")));
 }
 
 }  // namespace

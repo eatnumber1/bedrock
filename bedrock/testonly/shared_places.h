@@ -42,7 +42,22 @@ struct AskedAddresses {
 };
 void AddAddresses(const SharedBytes &shared, AskedAddresses &asked);
 
-// What two requests share, by who owns it, with where each of them uses it:
+// How a request uses what is shared.
+struct PlaceUse {
+  // Where in the source, such as `p::Use at p/use.cc:7:3`.
+  std::string place;
+  bool is_read = false;
+  bool is_written = false;
+  friend bool operator==(const PlaceUse &, const PlaceUse &) = default;
+};
+struct SharedPlace {
+  PlaceUse first;
+  PlaceUse second;
+};
+// By who owns it.
+using SharedPlaces = absl::btree_map<std::string, SharedPlace>;
+
+// What two requests share, by who owns it:
 //
 //   bedrock::Counters.parts_[].mutex   a member of a type
 //   table of TYPE.second.count         the same, in an Abseil hash table
@@ -52,7 +67,7 @@ void AddAddresses(const SharedBytes &shared, AskedAddresses &asked);
 //
 // An error if nobody knows whose it is, as of what is on a stack: one row of
 // the list would stand for all such memory.
-absl::StatusOr<absl::btree_map<std::string, std::string>> PlacesOf(
+absl::StatusOr<SharedPlaces> PlacesOf(
     const SharedBytes &shared, const SourcePlaces &code,
     const absl::btree_map<uint64_t, std::string> &variables,
     const DebugTypes &types);
@@ -61,9 +76,8 @@ absl::StatusOr<absl::btree_map<std::string, std::string>> PlacesOf(
 // the second and when the second does. Which is in the row only if the other
 // has no such row. Each with where it is used.
 absl::btree_map<std::string, std::string> RowsOf(
-    std::string_view pair,
-    const absl::btree_map<std::string, std::string> &first_before,
-    const absl::btree_map<std::string, std::string> &second_before);
+    std::string_view pair, const SharedPlaces &first_before,
+    const SharedPlaces &second_before);
 
 // The rows of the list `text`: its lines, without comments.
 absl::btree_set<std::string> ParseSharedList(std::string_view text);
