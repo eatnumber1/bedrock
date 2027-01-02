@@ -11,6 +11,7 @@
 
 #include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -68,6 +69,10 @@ class Transaction final : public Snapshot {
   int64_t LastInsertRowId() const;
   int64_t Changes() const;
 
+  // False once SQLite has undone the whole of it, as it does after some
+  // failures. Each later statement fails, and so does the Write().
+  bool IsOpen() const;
+
   // Runs `body`, and undoes what it wrote, and no more, if it is not OK: for a
   // function that is atomic by itself and has its caller's transaction. Returns
   // the status of `body`.
@@ -103,6 +108,30 @@ class [[clang::annotate("bedrock::keeps_nothing_lent")]] Database {
   static absl::StatusOr<Database> Open(
       ConnectionFactory factory,
       absl::FunctionRef<absl::Status(Connection &)> prepare);
+
+  // The same, and runs `on_open` once with each connection that the database
+  // ever opens: for what SQLite has for one connection alone, such as
+  // set_observer(), sqlite3_trace_v2() and sqlite3_progress_handler(). First
+  // with the one that writes, before `prepare`; then with each that reads, in
+  // the first Read() that needs it. If it is not OK, closes the connection, and
+  // that Open() or Read() returns its status. A later Read() tries again.
+
+  // What it sets sees every statement after it: `prepare`, each BEGIN, COMMIT
+  // and ROLLBACK, and the `PRAGMA schema_version` by which a read takes its
+  // state (an observer hears its two steps). It sees none of the PRAGMAs that
+  // open the connection. This is so for the one that writes and for each that
+  // reads.
+
+  // The Database keeps `on_open` until it is destroyed, to open more that read.
+  // So what it captures by reference, and what it gives a connection, must
+  // outlive the Database: no local of the function that calls Open() and
+  // returns the Database. Several threads may run it, and what it sets, at
+  // once. It may not keep the connection, nor use a Database.
+  static absl::StatusOr<Database> Open(
+      ConnectionFactory factory,
+      absl::FunctionRef<absl::Status(Connection &)> prepare,
+      absl::AnyInvocable<absl::Status(Connection &) const> on_open
+      [[clang::annotate("bedrock::lends_to_body")]]);
 
   Database(Database &&) noexcept;
   Database &operator=(Database &&) noexcept;
@@ -156,6 +185,12 @@ class [[clang::annotate("bedrock::keeps_nothing_lent")]] Database {
 
   // As Connection's, after the Write() in progress. Refused as Write() is.
   absl::Status MakeDurable();
+
+  // Whether anything was committed since the last MakeDurable() that was OK, or
+  // else since the opening, by `prepare` too. If not, MakeDurable() is not
+  // needed. After the Write() in progress. FailedPrecondition in the body of a
+  // Read() or Write().
+  absl::StatusOr<bool> CommittedSinceDurable() const;
 
   // As Connection's. Waits for nothing, and may be asked anywhere.
   absl::Status StorageFailure() const;
