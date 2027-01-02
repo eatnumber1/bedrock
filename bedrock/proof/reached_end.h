@@ -40,9 +40,9 @@ inline bool IsName(const void *absl_nonnull text, std::string_view name) {
 class Ends {
  public:
   // A goal, `condition`, named `what`; or, for the name of an end, no goal: it
-  // is kept whether the end was reached, for Ask. (A goal that failed here
-  // would be taken for true by crux, and what comes after it proved for the
-  // values alone that do not come to the end.)
+  // is kept whether the end was reached, for Ask. (A goal here would be one for
+  // each check of that name that the run comes to, and crux would look for an
+  // answer of each. One is enough.)
   void Check(bool condition, const void *absl_nonnull what) {
     for (End &end : ends_) {
       if (!IsName(what, end.name)) continue;
@@ -53,10 +53,9 @@ class Ends {
   }
 
   // After all else, and once: a goal for each end that fails if the run came
-  // to it, for the verdict to find (verdict.h, JudgeEnds). Each is over a value
-  // that nothing else has: crux takes the first for true in the second, and
-  // without that value the second would be of the runs alone that did not come
-  // to the first end.
+  // to it, for the verdict to find (verdict.h, JudgeEnds). Each has a value of
+  // its own, so that it fails even if the other one were taken for true. (crux
+  // takes none so: reached_ends_test, FalseGoalAfterTheSame.)
   void Ask() const {
     for (const End &end : ends_) {
       bool asked = (CrucibleInt8("asked") & 1) != 0;

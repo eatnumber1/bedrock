@@ -75,6 +75,18 @@ PROOF(ReachedEnds, FalseGoalAfterItsEnd) {
   ends.Ask();
 }
 
+// The second is false only of the values that the first is false of: crux does
+// not take a goal for true after it found one of them. So each goal is asked of
+// all values that come to it, and a canary finds its own after another failed.
+PROOF(ReachedEnds, FalseGoalAfterTheSame) {
+  Ends ends;
+  uint32_t value = AnyValue();
+  CheckEnds(ends, value);
+  ends.Check(value != 1, "bound");
+  ends.Check(value != 1, "bound-again");
+  ends.Ask();
+}
+
 PROOF(ReachedEnds, EndNotReached) {
   Ends ends;
   uint32_t value = AnyValue();
