@@ -10,11 +10,9 @@
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/mount.h>
-#include <linux/openat2.h>
 // NOLINTNEXTLINE(modernize-deprecated-headers): struct sigaction's header
 #include <signal.h>
 #include <sys/poll.h>
-#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -123,27 +121,6 @@ int LibcMkostemp(void *absl_nonnull pattern, int flags) {
   if (fd != -1) *static_cast<char *>(pattern) = 'd';
   return fd;
 }
-int LibcSignalfd(int fd, const void *absl_nullable mask,
-                 int flags) __asm__("signalfd");
-int LibcSignalfd(int fd, const void *absl_nullable mask, int flags) {
-  return Number(CallOf(Libc::kSignalfd, fd, mask, flags));
-}
-int LibcOpenByHandleAt(int fd, const void *absl_nullable handle,
-                       int flags) __asm__("open_by_handle_at");
-int LibcOpenByHandleAt(int fd, const void *absl_nullable handle, int flags) {
-  return Number(CallOf(Libc::kOpenByHandleAt, fd, handle, flags));
-}
-int LibcFutimens(int fd, const void *absl_nullable times) __asm__("futimens");
-int LibcFutimens(int fd, const void *absl_nullable times) {
-  return Done(CallOf(Libc::kFutimens, fd, times));
-}
-int64_t LibcPidfdSendSignal(
-    int fd, int signal, const void *absl_nullable info,
-    unsigned int flags) __asm__("proof_pidfd_send_signal");
-int64_t LibcPidfdSendSignal(int fd, int signal, const void *absl_nullable info,
-                            unsigned int flags) {
-  return Done(CallOf(Libc::kPidfdSendSignal, fd, signal, info, flags));
-}
 int LibcMunmap(void *absl_nullable address, size_t count) __asm__("munmap");
 int LibcMunmap(void *absl_nullable address, size_t count) {
   return Done(CallOf(Libc::kMunmap, address, count));
@@ -164,13 +141,6 @@ int LibcMincore(void *absl_nullable address, size_t count,
                 void *absl_nullable pages) {
   return Done(CallOf(Libc::kMincore, address, count, pages));
 }
-int LibcUtimensat(int fd, const void *absl_nonnull path,
-                  const void *absl_nullable times,
-                  int flags) __asm__("utimensat");
-int LibcUtimensat(int fd, const void *absl_nonnull path,
-                  const void *absl_nullable times, int flags) {
-  return Done(CallOf(Libc::kUtimensat, fd, Text(path), times, flags));
-}
 int LibcNameToHandleAt(int fd, const void *absl_nonnull path,
                        void *absl_nullable handle, void *absl_nullable mount,
                        int flags) __asm__("name_to_handle_at");
@@ -180,50 +150,11 @@ int LibcNameToHandleAt(int fd, const void *absl_nonnull path,
   return Done(
       CallOf(Libc::kNameToHandleAt, fd, Text(path), handle, mount, flags));
 }
-int LibcMount(const void *absl_nullable source, const void *absl_nonnull target,
-              const void *absl_nullable type, uint64_t flags,
-              const void *absl_nullable data) __asm__("mount");
-int LibcMount(const void *absl_nullable source, const void *absl_nonnull target,
-              const void *absl_nullable type, uint64_t flags,
-              const void *absl_nullable data) {
-  return Done(CallOf(Libc::kMount, Text(source), Text(target), Text(type),
-                     flags, data));
-}
 int LibcQuotactl(int command, const void *absl_nullable special, int id,
                  void *absl_nullable data) __asm__("quotactl");
 int LibcQuotactl(int command, const void *absl_nullable special, int id,
                  void *absl_nullable data) {
   return Done(CallOf(Libc::kQuotactl, command, Text(special), id, data));
-}
-int LibcNanosleep(const struct timespec *absl_nonnull time,
-                  const void *absl_nullable rest) __asm__("nanosleep");
-int LibcNanosleep(const struct timespec *absl_nonnull time,
-                  const void *absl_nullable rest) {
-  return Done(CallOf(Libc::kNanosleep, time->tv_sec, time->tv_nsec, rest));
-}
-int LibcSetrlimit(
-    int resource,
-    const struct rlimit *absl_nonnull limit) __asm__("setrlimit64");
-int LibcSetrlimit(int resource, const struct rlimit *absl_nonnull limit) {
-  return Done(
-      CallOf(Libc::kSetrlimit, resource, limit->rlim_cur, limit->rlim_max));
-}
-int LibcMountSetattr(int fd, const void *absl_nonnull path, unsigned int flags,
-                     const struct mount_attr *absl_nonnull attributes,
-                     size_t size) __asm__("mount_setattr");
-int LibcMountSetattr(int fd, const void *absl_nonnull path, unsigned int flags,
-                     const struct mount_attr *absl_nonnull attributes,
-                     size_t size) {
-  return Done(CallOf(Libc::kMountSetattr, fd, Text(path), flags,
-                     attributes->attr_set, attributes->attr_clr, size));
-}
-int64_t LibcOpenat2(int fd, const void *absl_nonnull path,
-                    const struct open_how *absl_nonnull how,
-                    size_t size) __asm__("proof_openat2");
-int64_t LibcOpenat2(int fd, const void *absl_nonnull path,
-                    const struct open_how *absl_nonnull how, size_t size) {
-  return Number(CallOf(Libc::kOpenat2, fd, Text(path), how->flags, how->mode,
-                       how->resolve, size));
 }
 ssize_t LibcProcessVmReadv(pid_t pid, const struct iovec *absl_nonnull local,
                            size_t local_count,

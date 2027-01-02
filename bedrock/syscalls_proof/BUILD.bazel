@@ -425,6 +425,14 @@ OUTCOMES = {
             "Waits",
             [
                 (
+                    "a_wait_that_nobody_set",
+                    "memory",
+                    "::nanosleep(&duration, nullptr)",
+                    "(static_cast<void>(duration),\n" +
+                    "       [] { struct timespec unset;\n" +
+                    "            return ::nanosleep(&unset, nullptr); }())",
+                ),
+                (
                     "the_errno_that_no_call_set",
                     "StatusToErrno(status) == g_libc.error",
                     "  int rc = ::pthread_sigmask(how, &set, nullptr);\n" +
