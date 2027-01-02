@@ -794,6 +794,14 @@ absl::Status umount2(std::string_view target, int flags);
 absl::Status quotactl(int cmd, std::optional<std::string_view> special, int id,
                       void *addr);
 
+// quotactl_fd(2) (Linux 5.14), by its number: quotactl(2) of the filesystem
+// that `fd` is on, which may be an O_PATH descriptor (fs/quota/quota.c, Linux
+// v6.18). ENOSYS if the filesystem has no quota operations, and of
+// Q_XGETQSTATV also if it has no quotas on. `data` is the structure of `cmd`,
+// whose size the kernel is not told; empty for a command that has none.
+absl::Status quotactl_fd(const FileDescriptor &fd, int cmd, int id,
+                         std::span<std::byte> data);
+
 // The `fd=N` option of a FUSE mount's data, N the number of `device`, an
 // open /dev/fuse (Linux fs/fuse/inode.c, fuse_parse_param): the kernel
 // takes the number, not a descriptor, so it leaves the syscall layer here

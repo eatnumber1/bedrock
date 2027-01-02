@@ -102,6 +102,7 @@ enum class Libc : uint8_t {
   kPwritev,
   kPwritev2,
   kQuotactl,
+  kQuotactlFd,
   kRead,
   kReadlink,
   kReadlinkat,
