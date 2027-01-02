@@ -7,12 +7,14 @@ true DotsAreAsRead
 true EachIsVisited
 true NoDotsAreVisited
 true OnlyDotsAreLeftOut
+true OnlyDotsAreLeftOutBeforeAnError
 true NoDotsAreNamed
 true OnlyDotsAreNotNamed
 requires DotsAreAsRead IsThere
 requires EachIsVisited IsThere
 requires NoDotsAreVisited IsThere
 requires OnlyDotsAreLeftOut IsThere
+requires OnlyDotsAreLeftOutBeforeAnError IsThere
 requires NoDotsAreNamed IsThere
 requires OnlyDotsAreNotNamed IsThere
 holds bedrock::ForEveryDirent<bedrock::ToEach>(...) IsRightSoFar while.cond

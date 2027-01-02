@@ -50,6 +50,7 @@ program_text(
         "NoDotsAreNamed",
         "NoDotsAreVisited",
         "OnlyDotsAreLeftOut",
+        "OnlyDotsAreLeftOutBeforeAnError",
         "OnlyDotsAreNotNamed",
     ]
 ]
@@ -231,6 +232,10 @@ _PROGRAM = "proof_only/any_listing.cc"
                     "{ visit(name.substr(0, 1)); }",
                 ),
             ],
+        ),
+        (
+            "OnlyDotsAreLeftOutBeforeAnError",
+            [],
         ),
         (
             "OnlyDotsAreNotNamed",
