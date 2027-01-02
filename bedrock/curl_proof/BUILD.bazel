@@ -167,21 +167,56 @@ property_test(
     todo = "proof_only/any_quoted_todo.txt",
 )
 
-# A caller that gives what the guarantee of QuoteForCurl requires it not to. And
-# a claim that is false: that a text given to a builder changes no byte of what
-# the builder holds by its address. It is made where no byte is unset.
+# One mistake for each part of the guarantee that the caller is proven by: what
+# QuoteForCurl requires, twice, what it may change and what it returns. The last
+# two of these also show that there is a call that the stand-in's assumptions
+# allow: else all would be proven after it. And a claim that is false: that a
+# text given to a builder changes no byte of what the builder holds by its
+# address. It is made where no byte is unset.
 property_plants(
     name = "any_quoted",
     claim = "AShortTextIsQuoted",
     guarantees = ["//bedrock/curl_proof:quote"],
     plants = [
         planted(
-            name = "more_room_than_there_is",
+            name = name,
             src = "//bedrock:curl.cc",
-            check = "a function is not called as it requires",
-            new = "absl::MakeSpan(out.data(), out.size() + 64)",
-            old = "absl::MakeSpan(out)",
-        ),
+            check = check,
+            new = new,
+            old = old,
+        )
+        for name, check, old, new in [
+            (
+                "more_room_than_there_is",
+                "a function is not called as it requires",
+                "absl::MakeSpan(out)",
+                "absl::MakeSpan(out.data(), out.size() + 64)",
+            ),
+            (
+                "a_text_that_nothing_set",
+                "a function is not called as it requires",
+                "QuoteForCurl(text, ",
+                "QuoteForCurl({out.data(), text.size()}, ",
+            ),
+            (
+                "takes_a_byte_of_the_room_as_kept",
+                "may be undefined",
+                "std::optional<size_t> size = " +
+                "QuoteForCurl(text, absl::MakeSpan(out));",
+                "out[0] = 1;\n" +
+                "  std::optional<size_t> size = " +
+                "QuoteForCurl(text, absl::MakeSpan(out));\n" +
+                "  if (100 / out[0] == 7) return std::string();",
+            ),
+            (
+                "takes_the_room_as_never_full",
+                "may be undefined",
+                "return std::string(out.data(), *size);",
+                "if (100 / (out.size() - *size) == 7) return std::string();\n" +
+                "  return std::string(out.data(), *size);",
+            ),
+        ]
+    ] + [
         planted(
             name = "a_text_that_changes_nothing",
             src = "proof_only/any_quoted.cc",
