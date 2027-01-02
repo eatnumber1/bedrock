@@ -106,10 +106,13 @@ holds largest so_far for.cond
   what a function returns says that `n` is not 0 after its call.
 - After a `trusted` call, the memory may hold the addresses that `F` was given,
   so a pointer that is read there may be one of them. `keeps_none F` says that
-  it leaves none, and `keeps_only F P ...` that it leaves only what its
-  parameters `P` are. That is `assumed` too. So is `frees_none F`: that it ends
-  no object. What was there still is then, and so is what LLVM's `allocsize`
-  says that `F` gives, unless it is null (a pair of the kind `allocsize`). So is
+  nothing that it leaves in the memory depends on where a variable is that it
+  can find: no address of one, and no bit or number that tells of one. It says
+  the same of whether it comes back. What it returns may depend on that.
+  `keeps_only F P ...` says it of all but what its parameters `P` are. That is
+  `assumed` too. So is `frees_none F`: that it ends no object. What was there
+  still is then, and so is what LLVM's `allocsize` says
+  that `F` gives, unless it is null (a pair of the kind `allocsize`). So is
   `changes_only F P ...`: that `F` changes no more than the variables whose
   addresses it is given as its parameters `P`. `P:N` says that it changes no
   more than the `N` bytes from that address on, as of one member of a struct.
@@ -144,6 +147,9 @@ holds largest so_far for.cond
   asserts nothing false, `F` has nothing undefined, changes no other byte, frees
   nothing, leaves unset nothing that `G` sets, and returns what `G` may. With
   `guarantees`, [below](#a-caller-over-a-guarantee), that is proven.
+  That `F` comes back at all is no part of it: `F` may stop, or never end, for
+  each place but one where a variable may be. So a call of `G` may say where
+  each variable is that it can find, as one of a `trusted` function may.
 - A right that exists once, such as to free a block, is a line `right R`. No
   program stores it: a `trusted` function `makes` it, and another `uses` it, and
   then it is gone. So a second free of a block is a failure, by whatever name
@@ -177,6 +183,14 @@ holds largest so_far for.cond
   stay in that global, or is a `memory` pair, whatever else is known of the
   address. A global of another file may have any address: a linker script can
   give two names to one place, as Linux does with `jiffies`.
+- A number that was there before a variable, such as a parameter, is not its
+  address. But once the program has taken a way by that address, or a call may
+  have found it, any number may be it: which way was gone can say it bit by bit.
+  A pointer that is a parameter stays apart, also after it was made a number: a
+  use by it outside of what it points into, such as one past the end of that, is
+  the `memory` pair of the function. A call finds what it is given, what
+  a call before it could keep, what is in a global, and what is in each variable
+  that it finds. It does not find what only a variable holds that it can't find.
 - That a function is declared `willreturn` or `memory(none)` is checked on the
   way through it. What is not seen is a `call` pair of that function: a loop
   that may not end, a call outside, or a use of memory.
@@ -440,7 +454,8 @@ That is done of all. Give the library to the program's text as
 proven. A report has `assembly NAME` for what it uses without a proof, and
 `cpu x86_64` for what has one. If a proof fails, the text is not built. Taken
 for granted in any case is that an operation with `lock` is atomic, as the model
-has one thread.
+has one thread. That a text comes to its end is proven with the rest, as it is
+run to it. So that a call of one comes back says nothing of what it is given.
 
 Two versions of a program are always compared with their assembly, and a
 comparison refuses a program in which stand-ins are used: where `inline` follows
@@ -599,8 +614,8 @@ Other names in a comparison are looked up in the old program first.
 | `trusted F [PREDICATE ...]` | Only for a `property_test`: `F` is not followed into, and the predicates hold after each call of it. No `field` may be beside it, since it may write one |
 | `owed F [PREDICATE ...]` | As `trusted`, of a function whose source is there: nothing that is said of it is trusted, and it stands only until it is proven. `F` has no `trusted` line then |
 | `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it. A call that is proven to be on no way is none |
-| `keeps_none F` | Only of a `trusted F` or an `owed F`: it leaves no address that it is given in the memory |
-| `keeps_only F P ...` | As `keeps_none`, but what its parameters `P` are may be left there. A number may hold an address, too |
+| `keeps_none F` | Only of a `trusted F` or an `owed F`: nothing that it leaves in the memory depends on where a variable is that it can find, be it an address, a number or a bit, and neither does whether it comes back |
+| `keeps_only F P ...` | As `keeps_none`, but it may depend on what its parameters `P` are. A number may hold an address, too |
 | `frees_none F` | Only of a `trusted F` or an `owed F`: it ends no object, so what is known to be there still is after it. It is an error in a program that names std::set_new_handler: `new` calls such a handler when there is no memory left, and that may free any. That the whole program sets none is for a `banned_symbols_test` with the list `NO_NEW_HANDLER` |
 | `changes_only F P[:N] ...` | Only of a `trusted F` or an `owed F`: it changes only the variables that its parameters `P` are the addresses of, or the `N` bytes there. A struct that is returned through an address is parameter 0. What a variable only holds the address of is not in it |
 | `changes_nothing F` | Only of a `trusted F` or an `owed F`: no byte of the memory is another one after it. Not so of what lowers a count that others can see, or writes to what it holds by an address. What it frees is not there any more, so it may change that |

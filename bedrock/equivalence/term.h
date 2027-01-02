@@ -21,6 +21,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/types/optional_ref.h"
 
 namespace bedrock {
 
@@ -93,6 +94,8 @@ struct Extent {
 // Makes terms and keeps them. Each function simplifies what it is given.
 class Terms {
  public:
+  // Those whose addresses may be somewhere, or nothing if it may be any.
+  using Variables = std::optional<absl::btree_set<TermRef>>;
   using Others = absl::flat_hash_map<TermRef, TermRef>;
 
   TermRef Constant(int width, uint64_t value) ABSL_ATTRIBUTE_LIFETIME_BOUND;
@@ -178,19 +181,49 @@ class Terms {
   // in it.
   void Give(TermRef term) { given_.insert(term); }
   bool IsGiven(TermRef term) const { return given_.contains(term); }
+  // The same of an address in something that was there. What it is an address
+  // in is not a variable that is made later, even if the number is the same.
+  void GiveAddress(TermRef term) {
+    given_.insert(term);
+    addresses_.insert(term);
+  }
+  // What the program does next depends on `decides`. So whatever it does may
+  // say which number the address of a variable is that may be in them: from
+  // here on any number may be it, even one that is not made of it.
+  void Tell(std::span<const TermRef> decides) { Tell(VariablesIn(decides)); }
+  // That of these variables, or of each.
+  void Tell(absl::optional_ref<const absl::btree_set<TermRef>> variables);
+  // The names of the variables that are told of. Another proof begins with
+  // those of the one before it, as a loop comes back to what was seen before.
+  const absl::btree_set<std::string> &told() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return told_names_;
+  }
+  void TellAgain(const absl::btree_set<std::string> &names) {
+    told_names_ = names;
+  }
   // What there is now was there before the variables that are made from here
   // on, and those are of deeper frames than `depth`.
   void Begin(uint64_t depth);
   // That `term`, a memory or a number that a call left, has no address of
   // another variable than these: the others were not there.
   void KnowsOnly(TermRef term, const absl::btree_set<TermRef> &variables);
+  // What a call can find.
+  struct Reach {
+    // The variables: what it is given may be the address of one, or that may be
+    // in what is in no variable, or in one that is found. Or it was told, as
+    // what a call before could keep is, also if it is written over since.
+    absl::btree_set<TermRef> found;
+    // Those of them that are not found by what it is given alone.
+    absl::btree_set<TermRef> held;
+  };
   // A memory that a call outside left where `before` was.
   struct LeftByCall {
     TermRef before;
-    // The variables whose addresses it has found, or nothing if it may be any.
-    // It can't have changed another, nor a constant: a call that does is
-    // undefined.
-    std::optional<absl::btree_set<TermRef>> found;
+    // The variables whose addresses it has found, and of them those that it may
+    // have left in what it wrote, or nothing if it may be any. It can't have
+    // changed another, nor a constant: a call that does is undefined.
+    std::optional<Reach> reach;
     // Whether it set all that was unset of those. If not, that is unset yet.
     bool sets = false;
   };
@@ -209,9 +242,13 @@ class Terms {
                       std::vector<TermRef> arguments,
                       TermRef memory) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   // The variables whose addresses may be in `terms`: in a number, or in what is
-  // written to a memory. Nothing if it may be any.
-  std::optional<absl::btree_set<TermRef>> VariablesIn(
-      std::span<const TermRef> terms) const;
+  // written to a memory. Nothing if it may be any. They are added to `others`.
+  Variables VariablesIn(std::span<const TermRef> terms,
+                        absl::btree_set<TermRef> others = {});
+  // What a call can find that is given `given`, or nothing if that may be any.
+  std::optional<Reach> ReachOf(TermRef memory, std::span<const TermRef> given);
+  // Tells of each variable that it can find.
+  void TellOfFound(TermRef memory, std::span<const TermRef> given);
   // `address` was calculated as a place in what is at `base`.
   void Derive(TermRef address, TermRef base);
   // The address `offset` bytes into what is at `base`.
@@ -278,10 +315,37 @@ class Terms {
   // Whether the number, or what is in the memory, was there before `variable`,
   // so has not its address.
   bool IsOlder(TermRef term, TermRef variable);
+  // Whether a number that was given may be the address of a variable that came
+  // later, for one who knows that address.
+  bool MayBeGuessed(TermRef given) const { return !addresses_.contains(given); }
   // What `term` is made of. A number that is read says which place it was read
   // from, as in a table that has each number at itself, and a memory says where
   // it was written. But which variable or global a place is in says nothing.
   std::vector<TermRef> NumbersIn(TermRef term) const;
+  // A number, or a memory, of which only what is read at `at` is asked for. If
+  // that is null, all of it is.
+  struct Seen {
+    TermRef term;
+    const Term *absl_nullable at;
+  };
+  static void AddAll(std::span<const TermRef> terms, std::vector<Seen> &open);
+  // What `write` writes, where, and how much.
+  void AddWritten(TermRef write, std::vector<Seen> &open) const;
+  void AddPartsOf(TermRef term, std::vector<Seen> &open) const;
+  // The same of the part of a memory that is read, if it is one that was
+  // written or that a call left. What that call left is added to `variables`.
+  bool AddPartOf(const Seen &memory, std::vector<Seen> &open,
+                 absl::btree_set<TermRef> &variables);
+  // Whether it may be in a variable that is not one of `found`.
+  bool MayBeInAnother(TermRef address, const absl::btree_set<TermRef> &found);
+  // The variables in `term`, if that is known without its parts.
+  bool AddKnown(TermRef term, absl::btree_set<TermRef> &variables) const;
+  // Those in `open`, and `variables`.
+  Variables VariablesOf(std::vector<Seen> open,
+                        absl::btree_set<TermRef> variables);
+  // The variables whose addresses may be in one of `objects`, or in what is in
+  // no variable.
+  Variables HeldBy(TermRef memory, absl::btree_set<TermRef> objects);
   // What says where in a variable or a global `address` is, or `address` itself
   // if it is not known to be in one.
   std::vector<TermRef> OffsetIn(TermRef address) const;
@@ -325,13 +389,17 @@ class Terms {
                     Parts &parts);
 
   // Whether `value` has no address of a variable, where a property is proven.
-  bool KnowsNone(TermRef value) const;
+  bool KnowsNone(TermRef value);
 
   std::deque<Term> terms_;
   absl::flat_hash_set<TermRef, Hash, Same> known_;
   int fresh_ = 0;
   absl::flat_hash_set<TermRef> given_;
-  size_t begun_ = 0;  // how many terms there were
+  absl::flat_hash_set<TermRef> addresses_;  // of given_, those of GiveAddress
+  absl::btree_set<TermRef> variables_;
+  absl::btree_set<TermRef> told_;
+  absl::btree_set<std::string> told_names_;  // of some there is no term yet
+  size_t begun_ = 0;                         // how many terms there were
   uint64_t depth_ = 0;
   absl::flat_hash_map<TermRef, absl::btree_set<TermRef>> known_to_;
   absl::flat_hash_map<TermRef, LeftByCall> left_;

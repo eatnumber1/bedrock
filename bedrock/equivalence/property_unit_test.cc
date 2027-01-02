@@ -2805,6 +2805,36 @@ INSTANTIATE_TEST_SUITE_P(
                  "  %at = ptrtoint ptr %v to i64\n"
                  "  %c = icmp ne i64 %r, %at\n  ret i1 %c\n",
                  "the results differ"},
+        // It comes back only if that is so.
+        StandsIn{"WhereAVariableIs",
+                 "  %at = ptrtoint ptr %p to i64\n"
+                 "  %is = icmp eq i64 %at, %n\n"
+                 "  %says = zext i1 %is to i8\n"
+                 "  call void @crucible_assume(i8 %says, ptr null, i32 0)\n"
+                 "  ret i64 0\n",
+                 "  %r = call i64 @g(ptr %v, i64 %n)\n"
+                 "  store i64 1, ptr %v, align 8\n"
+                 "  %to = inttoptr i64 %n to ptr\n"
+                 "  store i64 2, ptr %to, align 8\n"
+                 "  %a = load i64, ptr %v, align 8\n"
+                 "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n",
+                 "the results differ"},
+        // The function may come back only if it is, and do no more than that.
+        StandsIn{"ThatItComesBack", "  ret i64 0\n",
+                 "  %r = call i64 @g(ptr %v, i64 %n)\n"
+                 "  store i64 1, ptr %v, align 8\n"
+                 "  %to = inttoptr i64 %n to ptr\n"
+                 "  store i64 2, ptr %to, align 8\n"
+                 "  %a = load i64, ptr %v, align 8\n"
+                 "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n",
+                 "the results differ"},
+        // Of what it can't find that says nothing.
+        StandsIn{"ThatItComesBackWithoutIt", "  ret i64 0\n",
+                 "  %r = call i64 @g(ptr null, i64 %n)\n"
+                 "  %to = inttoptr i64 %n to ptr\n"
+                 "  store i64 2, ptr %to, align 8\n"
+                 "  %a = load i64, ptr %v, align 8\n"
+                 "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n"},
         // That is no call of crux's, and its arguments are not there to read.
         StandsIn{"ACallWithoutArguments",
                  "  call void @crucible_assume()\n  ret i64 0\n",
@@ -2860,6 +2890,138 @@ INSTANTIATE_TEST_SUITE_P(
                  "  %r = call i64 @g(ptr %v, i64 7)\n"
                  "  %c = icmp ult i64 %r, 7\n  ret i1 %c\n",
                  "the results differ", "true f"}),
+    [](const auto &each) { return std::string(each.param.name); });
+
+// What a program does that may say where `%x` is. `%n` is a number.
+struct Reaches {
+  std::string_view name;
+  std::string_view steps;
+  bool holds = false;
+  std::string_view spec = {};
+};
+
+class ReachTest : public testing::TestWithParam<Reaches> {};
+
+// A call may find the address in what it can reach, and in no more. Then any
+// number may be that address, as where the program goes a way by it. No proof:
+// as for TrustedTest.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ReachTest, ANumberMayBeWhatTheProgramToldOf) {
+  std::string text = absl::StrCat(
+      "declare void @takes(ptr)\ndeclare ptr @gives(ptr)\n"
+      "declare void @two(ptr, ptr)\n"
+      "declare i1 @llvm.is.constant.i64(i64) #0\n"
+      "attributes #0 = { memory(none) }\n"
+      "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
+      "define i1 @f(i64 %n) {\nentry:\n"
+      "  %x = alloca i8, align 1\n  %p = alloca ptr, align 8\n"
+      "  %q = alloca ptr, align 8\n  %r = alloca ptr, align 8\n"
+      "  store ptr null, ptr %p, align 8\n"
+      "  store ptr null, ptr %q, align 8\n"
+      "  store ptr null, ptr %r, align 8\n"
+      "  store i8 1, ptr %x, align 1\n"
+      "  %to = inttoptr i64 %n to ptr\n",
+      GetParam().steps,
+      "  store i8 1, ptr %x, align 1\n"
+      "  store i8 2, ptr %to, align 1\n"
+      "  %a = load i8, ptr %x, align 1\n"
+      "  %c = icmp eq i8 %a, 1\n  ret i1 %c\n}\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(text, absl::StrCat("true f\n", GetParam().spec)));
+  if (GetParam().holds) {
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
+  }
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, ReachTest,
+    testing::Values(
+        // As Clang keeps a parameter in a variable of its own.
+        Reaches{.name = "NotInAVariableThatNobodyIsGiven",
+                .steps = "  store ptr %x, ptr %p, align 8\n"
+                         "  call void @takes(ptr %q)\n",
+                .holds = true},
+        Reaches{.name = "ByTwoStepsOfMemory",
+                .steps = "  store ptr %x, ptr %p, align 8\n"
+                         "  store ptr %p, ptr %q, align 8\n"
+                         "  call void @takes(ptr %q)\n"},
+        Reaches{.name = "ByANumber",
+                .steps = "  %i = ptrtoint ptr %x to i64\n"
+                         "  store i64 %i, ptr %p, align 8\n"
+                         "  call void @takes(ptr %p)\n"},
+        Reaches{.name = "WhatIsStoredAfterACallByTheNext",
+                .steps = "  call void @takes(ptr %p)\n"
+                         "  store ptr %x, ptr %p, align 8\n"
+                         "  call void @takes(ptr null)\n"},
+        // The first may have kept the address of `%p`, so the next finds it.
+        Reaches{.name = "WhatIsWrittenOverBetweenTwo",
+                .steps = "  store ptr %p, ptr %q, align 8\n"
+                         "  call void @takes(ptr %q)\n"
+                         "  store ptr null, ptr %q, align 8\n"
+                         "  store ptr %x, ptr %p, align 8\n"
+                         "  call void @takes(ptr null)\n"},
+        Reaches{.name = "WhatItGivesBack",
+                .steps = "  %b = call ptr @gives(ptr %x)\n"
+                         "  store ptr %b, ptr %p, align 8\n"
+                         "  call void @takes(ptr %p)\n",
+                .spec = "trusted gives\nkeeps_none gives"},
+        // It keeps none that it is given, but what is behind that is another.
+        Reaches{.name = "WhatIsBehindWhatItIsGiven",
+                .steps = "  store ptr %x, ptr %p, align 8\n"
+                         "  %b = call ptr @gives(ptr %p)\n",
+                .spec = "trusted gives\nkeeps_none gives"},
+        Reaches{.name = "WhatIsInOneOfTwo",
+                .steps = "  %is = icmp eq i64 %n, 0\n"
+                         "  %s = select i1 %is, ptr %p, ptr %q\n"
+                         "  store ptr %x, ptr %s, align 8\n"
+                         "  call void @takes(ptr %p)\n"},
+        Reaches{.name = "NotWhatItDoesNotKeep",
+                .steps = "  call void @two(ptr %x, ptr %p)\n",
+                .holds = true,
+                .spec = "trusted two\nkeeps_only two 1"},
+        Reaches{.name = "WhatItKeeps",
+                .steps = "  call void @two(ptr %x, ptr %p)\n",
+                .spec = "trusted two\nkeeps_only two 0"},
+        Reaches{.name = "AnAnswerAboutIt",
+                .steps = "  %i = ptrtoint ptr %x to i64\n"
+                         "  %is = icmp eq i64 %i, %n\n"
+                         "  %z = zext i1 %is to i64\n"
+                         "  store i64 %z, ptr %p, align 8\n"
+                         "  call void @takes(ptr %p)\n"},
+        // No variable is at null, and two places in one tell how far they are.
+        Reaches{.name = "NotThatItIsThere",
+                .steps = "  %is = icmp eq ptr %x, null\n"
+                         "  br i1 %is, label %yes, label %no\nyes:\n"
+                         "  br label %no\nno:\n",
+                .holds = true},
+        Reaches{.name = "NotHowFarTwoPlacesAre",
+                .steps = "  %e = getelementptr i8, ptr %x, i64 1\n"
+                         "  %i = ptrtoint ptr %x to i64\n"
+                         "  %j = ptrtoint ptr %e to i64\n"
+                         "  %d = sub i64 %j, %i\n  %is = icmp eq i64 %d, %n\n"
+                         "  br i1 %is, label %yes, label %no\nyes:\n"
+                         "  br label %no\nno:\n",
+                .holds = true},
+        // What the compiler knows of a number is made of that number alone.
+        Reaches{.name = "NotWhetherAnotherIsConstant",
+                .steps = "  %is = call i1 @llvm.is.constant.i64(i64 %n)\n"
+                         "  br i1 %is, label %yes, label %no\nyes:\n"
+                         "  br label %no\nno:\n",
+                .holds = true},
+        // That it is moved says nothing. The copy is out of reach, too.
+        Reaches{.name = "NotInACopy",
+                .steps = "  store ptr %x, ptr %p, align 8\n"
+                         "  call void @llvm.memcpy.p0.p0.i64(ptr %r, ptr %p, "
+                         "i64 8, i1 false)\n  call void @takes(ptr %q)\n",
+                .holds = true},
+        Reaches{.name = "InACopy",
+                .steps = "  store ptr %x, ptr %p, align 8\n"
+                         "  call void @llvm.memcpy.p0.p0.i64(ptr %r, ptr %p, "
+                         "i64 8, i1 false)\n  call void @takes(ptr %r)\n"}),
     [](const auto &each) { return std::string(each.param.name); });
 
 // The real one may have left any of them as it was.

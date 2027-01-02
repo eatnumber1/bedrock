@@ -160,13 +160,13 @@ class WritesBack {
   // did, or one that set all of it.
   bool PassCall() {
     const Terms::LeftByCall *left = terms_.FindLeft(memory_);
-    if (left == nullptr || (left->sets && !left->found.has_value())) {
+    if (left == nullptr || (left->sets && !left->reach.has_value())) {
       return false;
     }
     if (left->sets) {
-      found_.insert(left->found->begin(), left->found->end());
-    } else if (left->found.has_value()) {
-      left_unset_.insert(left->found->begin(), left->found->end());
+      found_.insert(left->reach->found.begin(), left->reach->found.end());
+    } else if (left->reach.has_value()) {
+      left_unset_.insert(left->reach->found.begin(), left->reach->found.end());
     } else {
       may_leave_any_unset_ = true;
     }
@@ -488,8 +488,8 @@ TermRef Runner::BeforeCalls(TermRef memory, TermRef address) {
   if (variable == nullptr && !is_constant) return memory;
   for (;;) {
     if (const Terms::LeftByCall *left = terms_.FindLeft(memory)) {
-      if (!is_constant && (!left->found.has_value() ||
-                           left->found->contains(Known(variable)))) {
+      if (!is_constant && (!left->reach.has_value() ||
+                           left->reach->found.contains(Known(variable)))) {
         return memory;
       }
       memory = left->before;
@@ -889,7 +889,7 @@ TermRef Runner::Evaluate(const Machine &machine, const Value &value) {
   if (value.kind == Value::Kind::kGlobal) {
     const GlobalPlace *place = program_.FindGlobal(machine.version, value.name);
     TermRef address = terms_.Symbol(kAddress, Known(place)->address);
-    terms_.Give(address);
+    terms_.GiveAddress(address);
     if (HasProperties() && place->global != nullptr) {
       // Two constants without an address of their own may share bytes. One of
       // another file may have any address (`jiffies` of Linux has that of
@@ -2734,8 +2734,13 @@ absl::Status Runner::Intrinsic(Machine &machine, Path &path,
     }
     std::string_view flags = instruction.word;
     absl::ConsumePrefix(&flags, "call");
-    return set(terms_.Apply(WidthOf(Known(instruction.type)),
-                            absl::StrCat(name, flags), operands));
+    TermRef result = terms_.Apply(WidthOf(Known(instruction.type)),
+                                  absl::StrCat(name, flags), operands);
+    // It is made of them alone.
+    Terms::Variables variables;
+    if (HasProperties()) variables = terms_.VariablesIn(operands);
+    if (variables.has_value()) terms_.KnowsOnly(result, *variables);
+    return set(result);
   }
   return UnimplementedErrorBuilder() << "a call of " << name;
 }
@@ -3424,6 +3429,10 @@ absl::StatusOr<std::vector<std::pair<std::string, Path>>> Runner::Ways(
       taken.emplace_back(label, std::move(path));
       break;
     }
+    // What a predicate does is no part of the program.
+    if (HasProperties() && !IsPredicate(machine)) {
+      terms_.Tell(std::array{condition});
+    }
     Path here = path;
     Assume(here, condition, true);
     taken.emplace_back(label, std::move(here));
@@ -3992,6 +4001,10 @@ absl::StatusOr<std::optional<Event>> Runner::CallOrReturn(
   RETURN_IF_ERROR(IsRead(machine, event.callee));
   if (const Function *callee = FollowedInto(machine, event.callee);
       callee != nullptr) {
+    if (program_.spec().stand_ins.contains(callee->name)) {
+      // That the function comes back at all, its guarantee does not say.
+      terms_.TellOfFound(machine.memory, event.arguments);
+    }
     RETURN_IF_ERROR(GoIn(machine, path, *callee, event, instruction));
     return std::nullopt;
   }
