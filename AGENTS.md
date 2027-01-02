@@ -96,10 +96,6 @@ threads.
 
 ## What protects the machine
 
-- [Docker is production](docs/rules/process/docker-is-production.md): An agent
-  must not use a foreign container. An agent must not change a foreign Docker
-  image, Docker volume or Docker network. An agent must not run a Docker prune.
-  An agent must not change the configuration of the Docker daemon.
 - [Keys stay on this machine](docs/rules/process/keys-stay-on-this-machine.md):
   An agent must not print, log, copy or commit a credential. An agent must not
   send a credential. A tool may send a credential to the service of the
@@ -148,10 +144,6 @@ threads.
 
 ## How we stay fast
 
-- [Little process](docs/rules/process/little-process.md): Before an author adds
-  a procedure, the author must delete an old procedure. Work on dcfs, a test or
-  a model should come before work on a tool. A worker must not coordinate
-  another agent.
 - [The cheapest capable model](docs/rules/agents/choose-the-model.md): When an
   agent starts a worker, the agent must choose the cheapest capable model.
   Before an agent chooses a model, the agent must read the published price of

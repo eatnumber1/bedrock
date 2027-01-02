@@ -102,11 +102,6 @@
   of the property must come before the code. The author must check the design
   against the intent instead of a metric. When a problem returns after a patch,
   an author must write a design instead of a second patch.
-- [Docker is production](/docs/rules/process/docker-is-production.md): An agent
-  must not use a foreign container. An agent must not change a foreign Docker
-  image, Docker volume or Docker network. An agent must not run a Docker prune.
-  An agent must not change the configuration of the Docker daemon. When: You are
-  about to run a Docker command.
 - [A check that fails gives no answer](/docs/rules/process/fail-no-answer.md):
   When a check does not decide, a tool must not report a pass or a verdict. When
   a check has no input, the check must fail.
@@ -122,10 +117,6 @@
   agent must not signal a foreign process. An agent may signal an orphan
   process. An agent must signal a process by the PID of the process. When: You
   are about to stop or signal a process.
-- [Little process](/docs/rules/process/little-process.md): Before an author adds
-  a procedure, the author must delete an old procedure. Work on dcfs, a test or
-  a model should come before work on a tool. A worker must not coordinate
-  another agent. When: You want to add a rule, a check or a tool.
 - [The main checkout](/docs/rules/process/main-checkout-never-dirty.md): An
   agent must not edit a file in the main checkout. An agent may move the main
   checkout only by fast-forward. An agent may move the main checkout only to the
