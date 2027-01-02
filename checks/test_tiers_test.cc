@@ -154,8 +154,8 @@ TEST(ExplicitTestTier, PassesOverTheMacrosThatBedrockDefines) {
        {"blocking_calls_test", "bounded_work_test", "equivalence_test",
         "exec_properties_test", "guest_margin_test", "memory_test",
         "mutants_test", "patch_copies_test", "property_canary_test",
-        "property_mutants_test", "property_test", "shared_names_test",
-        "style_checks_test", "verdict_test"}) {
+        "property_mutants_test", "property_test", "shared_memory_guest_test",
+        "shared_names_test", "style_checks_test", "verdict_test"}) {
     EXPECT_THAT(Tiers({{"tools/BUILD.bazel",
                         absl::StrCat(macro, "(name = 'a', of = ':b')\n")}}),
                 IsEmpty())
