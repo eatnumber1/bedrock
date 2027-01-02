@@ -578,6 +578,29 @@ TEST(ParseModuleTest, SkipsWhatChangesNothing) {
   EXPECT_EQ(AlignmentOf(result), 1);
 }
 
+TEST(ParseModuleTest, ReadsACoroutine) {
+  ASSERT_OK_AND_ASSIGN(
+      Module module,
+      ParseModule("declare token @llvm.coro.save(ptr)\n"
+                  "declare i8 @llvm.coro.suspend(token, i1)\n"
+                  "declare void @llvm.coro.end(ptr, i1, token)\n" +
+                  WithBody("%b = alloca i32, align 4, !coro.outside.frame !5\n"
+                           "  %c = call token @llvm.coro.save(ptr null)\n"
+                           "  %d = call i8 @llvm.coro.suspend(token %c, i1 0)\n"
+                           "  call void @llvm.coro.end(ptr null, i1 0, token "
+                           "none)\n"
+                           "  ret i32 0")));
+  const std::vector<Instruction> &read =
+      module.functions.at("f").blocks[0].instructions;
+  TypeRef token = Known(read[1].type);
+  EXPECT_EQ(token->kind, Type::Kind::kToken);
+  EXPECT_EQ(SizeOf(token), 0);
+  EXPECT_EQ(AlignmentOf(token), 1);
+  EXPECT_EQ(WidthOf(token), 0);
+  EXPECT_EQ(read[2].operands[0].name, "c");
+  EXPECT_EQ(read[3].operands[2].kind, Value::Kind::kUndefined);
+}
+
 TEST(ParseWhatIsKnownTest, WhatIsNotKnownIsListed) {
   constexpr std::string_view kText =
       "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] "
@@ -650,7 +673,7 @@ INSTANTIATE_TEST_SUITE_P(
         // Promises of an address without the one on its end.
         "define ptr @f(ptr %p, i64 %i) {\nentry:\n"
         "  %q = getelementptr nuw i8, ptr %p, i64 %i\n  ret ptr %q\n}",
-        "@b = global ix 0", "@b = local i32 0",
+        "@b = global ix 0", "@b = local i32 0", "@b = global i32 none",
         "@b = global ptr getelementptr (i32, ptr @a, i64 undef)",
         "@b = global ptr getelementptr (i32, ptr @a)",
         "@b = global ptr getelementptr (i32, ptr null, i64 1)",

@@ -21,6 +21,7 @@
 #include "absl/strings/escaping.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/equivalence/intrinsics.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/equivalence/twins.h"
@@ -554,7 +555,7 @@ Access Program::DirectAccess(Version version, const Function &function) const {
         bool is_inside = instruction.callee.kind == Value::Kind::kGlobal &&
                          known != ModuleOf(version).functions.end() &&
                          !known->second.blocks.empty();
-        if (!callee.starts_with("llvm.") && !is_inside) {
+        if (!RunsLlvmAlone(callee) && !is_inside) {
           access.goes_outside = true;
         }
         if (const Allocator *allocator = FindAllocator(block, instruction)) {
@@ -663,7 +664,7 @@ void Program::FindAccesses() {
         for (const Block &block : function.blocks) {
           for (const Instruction &instruction : block.instructions) {
             if (instruction.code != Code::kCall ||
-                instruction.callee.name.starts_with("llvm.") ||
+                RunsLlvmAlone(instruction.callee.name) ||
                 FindAllocator(block, instruction) != nullptr) {
               continue;
             }
@@ -704,9 +705,8 @@ void Program::FindEscaping() {
               variable[instruction.result] = instruction.result;
               continue;
             }
-            bool is_intrinsic =
-                instruction.code == Code::kCall &&
-                absl::StartsWith(instruction.callee.name, "llvm.");
+            bool is_intrinsic = instruction.code == Code::kCall &&
+                                RunsLlvmAlone(instruction.callee.name);
             for (size_t i = 0; i < instruction.operands.size(); ++i) {
               const Value &operand = instruction.operands[i];
               if (operand.kind != Value::Kind::kRegister) continue;

@@ -34,6 +34,7 @@ struct Type {
     kArray,
     kStruct,
     kVector,
+    kToken,  // what ties calls of LLVM's own functions together
   };
   Kind kind = Kind::kVoid;
   int bits = 0;        // of an integer, a pointer or a float
@@ -82,7 +83,7 @@ struct Value {
     kRegister,   // `name`
     kNumber,     // `number`; null is the pointer 0
     kGlobal,     // the address of `name`, and `number` more
-    kUndefined,  // undef, poison, or no value
+    kUndefined,  // undef, poison, or no value or token
     kElements,   // `elements`, of a vector or a struct
     kAssembly,   // as a callee: the text in `name`
   };
