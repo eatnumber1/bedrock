@@ -512,6 +512,23 @@ flags_refused(
     }.items()
 ]
 
+# Of what bedrock declares for every project: fusewire has a package with text
+# of the kernel's.
+[
+    license_judged(
+        name = name,
+        linked = linked,
+        says = says,
+    )
+    for name, (linked, says) in {
+        "fusewires_text_of_the_kernel": (
+            "@@fusewire+//kernel/claims:fuse_copy_out_args.c",
+            "which is GPL-2.0-only; fix: do without it",
+        ),
+        "fusewires_package_beside_it": ("@@fusewire+//kernel/facts:a", ""),
+    }.items()
+]
+
 # As a project declares them. Nothing here has such a licence, so two targets
 # and a file of ours, and a file of another repository, stand for one. The last
 # is text, since the repositories export no header.

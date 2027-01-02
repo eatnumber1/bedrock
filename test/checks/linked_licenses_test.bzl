@@ -4,6 +4,7 @@
 load(
     "//checks:linked_licenses.bzl",
     "Licenses",
+    "SHARED_LICENSES",
     "license_problem",
     "linked_labels",
     "refused_links",
@@ -12,7 +13,7 @@ load(
 def _license_judged_impl(ctx):
     problem = license_problem(
         ctx.attr.linked,
-        ctx.attr.declared,
+        ctx.attr.declared or SHARED_LICENSES,
         ctx.attr.exempt,
     ) or ""
     says = ctx.attr.says
@@ -25,7 +26,9 @@ license_judged = rule(
     doc = "Builds only if the check says `says` of the label `linked`.",
     implementation = _license_judged_impl,
     attrs = {
-        "declared": attr.string_dict(),
+        "declared": attr.string_dict(
+            doc = "Empty for what bedrock declares for every project.",
+        ),
         "exempt": attr.string_dict(),
         "linked": attr.string(mandatory = True),
         "says": attr.string(doc = "Its start. Empty if it may be linked."),
