@@ -177,6 +177,14 @@ ask:
 end:
   ret i1 true
 }
+@state = global i32 0, align 4
+declare void @try_put(ptr %given)
+define zeroext i1 @is_idle(ptr %given) {
+entry:
+  %now = load i32, ptr @state, align 4
+  %is = icmp eq i32 %now, 0
+  ret i1 %is
+}
 define void @quiet(ptr %given) {
 entry:
   ret void
@@ -945,6 +953,27 @@ TEST(StandInTest, TakesARightByACallAlone) {
                        "  call void @put(ptr null)\n  br label %end\nend:\n"),
                    .spec = absl::StrCat("stand_in ", call, "\n", spec)}));
     EXPECT_THAT(FailuresOf(report), FailsAs(why)) << spec;
+  }
+}
+
+// The predicate is asked of the memory that the call leaves.
+TEST(PassedTest, IsPassedByWhatTheCallLeaves) {
+  for (std::string_view line : {"", "changes_nothing try_put\n"}) {
+    ASSERT_OK_AND_ASSIGN(
+        Report report,
+        ProveCode(
+            {.name = "Passed",
+             .body = "  store i32 0, ptr @state, align 4\n"
+                     "  %p = call ptr @make()\n"
+                     "  %no = icmp eq ptr %p, null\n"
+                     "  br i1 %no, label %end, label %use\nuse:\n"
+                     "  store i32 0, ptr @state, align 4\n"
+                     "  call void @try_put(ptr %p)\n"
+                     "  call void @put(ptr %p)\n  br label %end\nend:\n",
+             .spec = absl::StrCat("trusted try_put\ntakes_none try_put end\n"
+                                  "passes free try_put 0 unless is_idle\n",
+                                  line)}));
+    EXPECT_THAT(FailuresOf(report), FailsAs(line.empty() ? kNotHad : ""));
   }
 }
 
