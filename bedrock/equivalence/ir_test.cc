@@ -835,6 +835,9 @@ INSTANTIATE_TEST_SUITE_P(
         "define void @f() {\nentry:\n  store i32 0, ptr @a, !nonnull !5\n"
         "  ret void\n}\n!5 = !{}",
         "!5 = !{i32 x}", "!5 !{i32 1}", "!5 = ! i32 1",
+        // A pointer that looks like a function of LLVM's.
+        "define void @f(ptr %\"llvm.assume\") {\nentry:\n"
+        "  call void %\"llvm.assume\"()\n  ret void\n}",
         // Several addresses.
         "define ptr @f(ptr %p) {\nentry:\n"
         "  %q = getelementptr i8, ptr %p, <2 x i64> splat (i64 1)\n"

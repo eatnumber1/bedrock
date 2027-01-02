@@ -52,6 +52,10 @@ std::vector<const Instruction *absl_nonnull> AllOf(const Function &function) {
   return all;
 }
 
+bool AreOfOneName(const Value &a, const Value &b) {
+  return a.kind == b.kind && a.name == b.name;
+}
+
 // The name of what `value` is a copy of: clang stores each parameter in a place
 // of its own, and loads it from there. Of anything else its own name.
 std::string SourceOf(const Value &value, const Function &function) {
@@ -60,11 +64,15 @@ std::string SourceOf(const Value &value, const Function &function) {
     return each->code == Code::kLoad && each->result == value.name;
   });
   if (load == all.end()) return value.name;
-  const std::string &place = (*load)->operands.front().name;
+  const Value &place = (*load)->operands.front();
   std::erase_if(all, [&](const Instruction *absl_nonnull each) {
-    return each->code != Code::kStore || each->operands.back().name != place;
+    return each->code != Code::kStore ||
+           !AreOfOneName(each->operands.back(), place);
   });
-  return all.size() == 1 ? all.front()->operands.front().name : value.name;
+  // A variable of the program may have the name of a parameter.
+  bool is_copy = all.size() == 1 &&
+                 all.front()->operands.front().kind == Value::Kind::kRegister;
+  return is_copy ? all.front()->operands.front().name : value.name;
 }
 
 // Whether the text is given the parameters of `function`, each once and in

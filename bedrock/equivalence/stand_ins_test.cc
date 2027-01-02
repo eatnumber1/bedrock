@@ -185,6 +185,36 @@ TEST(StandInsTest, AreRefusedIfTheOperandsAreNotInOrder) {
               HasSubstr(kError));
 }
 
+// A text that is given its parameter, if `store` keeps that. Two variables of
+// the program have the names of registers.
+std::string KeepOf(std::string_view store) {
+  return absl::StrCat(R"(
+@p = global i64 0
+@p.addr = global ptr null
+define void @bedrock_assembly_keep(ptr %p) {
+entry:
+  %p.addr = alloca ptr
+  )",
+                      store, R"(
+  %0 = load ptr, ptr %p.addr
+  call void asm "keep", "=*m"(ptr elementtype(i64) %0)
+  ret void
+}
+define void @bedrock_stand_in_keep(ptr %p) {
+entry:
+  ret void
+}
+)",
+                      kBegin, kEnd);
+}
+
+TEST(StandInsTest, AreRefusedIfWhatHasTheNameOfAParameterIsNone) {
+  constexpr std::string_view kError = "bedrock_assembly_keep does not give";
+  EXPECT_EQ(StoresIn(KeepOf("store ptr %p, ptr %p.addr")), " | ");
+  EXPECT_THAT(StoresIn(KeepOf("store ptr @p, ptr %p.addr")), HasSubstr(kError));
+  EXPECT_THAT(StoresIn(KeepOf("store ptr %p, ptr @p.addr")), HasSubstr(kError));
+}
+
 // As clang writes what Linux has for these. What they do not store is not in
 // the list, and what it says of them is.
 TEST(StandInsTest, KnowTheTextsOfLinux) {
