@@ -2381,14 +2381,14 @@ constexpr std::string_view kMakes =
     "  %is = call i1 @bedrock_has_object(ptr %q, i64 8)\n  ret i1 %is\n}\n";
 constexpr std::string_view kTrustsMakes = "true f\ntrusted makes made\n";
 
-TEST(PropertyTest, WhatACallMakesIsThereIfItFreesNone) {
+TEST(PropertyTest, WhatACallMakesIsThere) {
   std::string uses =
       absl::StrCat(kMakes,
                    "define i1 @f() {\nentry:\n  %q = call ptr @makes()\n"
                    "  %r = getelementptr i8, ptr %q, i64 4\n"
                    "  %a = load i32, ptr %r, align 1\n  ret i1 true\n}\n");
   ASSERT_OK_AND_ASSIGN(Report report, ProveText(uses, kTrustsMakes));
-  EXPECT_THAT(report.pairs(), ElementsAre("memory f", "trusted makes"));
+  EXPECT_THAT(report.pairs(), ElementsAre("trusted makes"));
   ASSERT_OK_AND_ASSIGN(
       report, ProveText(uses, absl::StrCat(kTrustsMakes, "frees_none makes")));
   EXPECT_THAT(report.pairs(), ElementsAre("frees_none makes", "trusted makes"));
@@ -2486,6 +2486,10 @@ constexpr std::string_view kWholesMade =
     "define void @asks(ptr %p) {\nentry:\n  ret void\n}\n"
     "define i1 @whole(ptr %q) {\nentry:\n"
     "  %is = call i1 @bedrock_is_object(ptr %q, i64 8)\n  ret i1 %is\n}\n"
+    "define i1 @whole_of_two(ptr %q) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %q, i64 16)\n  ret i1 %is\n}\n"
+    "define i1 @whole_last(ptr %last) {\nentry:\n"
+    "  %is = call i1 @bedrock_is_object(ptr %last, i64 8)\n  ret i1 %is\n}\n"
     "define i1 @was_whole(ptr %p) {\nentry:\n"
     "  %is = call i1 @bedrock_is_object(ptr %p, i64 8)\n  ret i1 %is\n}\n"
     "define i1 @none(ptr %p) {\nentry:\n"
@@ -2587,7 +2591,199 @@ INSTANTIATE_TEST_SUITE_P(
                   "  %a = load i64, ptr %p, align 1\n"
                   "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n"
                   "end:\n  ret i1 true\n}\n",
-                  "trusted makes whole\nrequires f was_whole"}),
+                  "trusted makes whole\nrequires f was_whole"},
+        // A call that may end objects ends none that is made after it.
+        WholeMade{"WhatIsMadeAfterAnEndIsThere",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  call void @asks(ptr %p)\n  %q = call ptr @makes()\n"
+                  "  store i64 1, ptr %q, align 1\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole"},
+        WholeMade{"WhatWasThereBeforeAnEndIsNot",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  call void @asks(ptr %p)\n  %q = call ptr @makes()\n"
+                  "  store i64 1, ptr %p, align 1\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\nrequires f was_whole", "",
+                  "memory f"},
+        WholeMade{"WhatIsMadeBetweenTwoEndsIsNotThere",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  call void @asks(ptr %p)\n  %q = call ptr @makes()\n"
+                  "  call void @asks(ptr %p)\n"
+                  "  store i64 1, ptr %q, align 1\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole", "", "memory f"},
+        WholeMade{"ATurnMayMakeWhatTheNextOneUses",
+                  "define i1 @f(ptr %p, i32 %n) {\nentry:\n"
+                  "  %last = alloca ptr, align 8\n"
+                  "  store ptr %p, ptr %last, align 8\n  br label %loop\n"
+                  "loop:\n  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+                  "  %more = icmp ult i32 %i, %n\n"
+                  "  br i1 %more, label %turn, label %end\nturn:\n"
+                  "  %at = load ptr, ptr %last, align 8\n"
+                  "  store i64 1, ptr %at, align 1\n"
+                  "  call void @asks(ptr %at)\n  %q = call ptr @makes()\n"
+                  "  store ptr %q, ptr %last, align 8\n"
+                  "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
+                  "  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\nrequires f was_whole\n"
+                  "holds f whole_last loop"},
+        WholeMade{"ATurnMayEndWhatTheNextOneUses",
+                  "define i1 @f(ptr %p, i32 %n) {\nentry:\n"
+                  "  %last = alloca ptr, align 8\n"
+                  "  store ptr %p, ptr %last, align 8\n  br label %loop\n"
+                  "loop:\n  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+                  "  %more = icmp ult i32 %i, %n\n"
+                  "  br i1 %more, label %turn, label %end\nturn:\n"
+                  "  %at = load ptr, ptr %last, align 8\n"
+                  "  store i64 1, ptr %at, align 1\n"
+                  "  %q = call ptr @makes()\n"
+                  "  store ptr %q, ptr %last, align 8\n"
+                  "  call void @asks(ptr %q)\n  %next = add i32 %i, 1\n"
+                  "  br label %loop\nend:\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\nrequires f was_whole\n"
+                  "holds f whole_last loop",
+                  "whole_last does not hold"},
+        WholeMade{"TheFirstWayToAPlaceMayEndIt",
+                  "define i1 @f(ptr %p, i32 %n, i1 %c) {\nentry:\n"
+                  "  %q = call ptr @makes()\n"
+                  "  br i1 %c, label %with, label %loop\nwith:\n"
+                  "  call void @asks(ptr %p)\n  br label %loop\nloop:\n"
+                  "  %i = phi i32 [ 0, %entry ], [ 0, %with ], "
+                  "[ %next, %turn ]\n"
+                  "  %more = icmp ult i32 %i, %n\n"
+                  "  br i1 %more, label %turn, label %end\nturn:\n"
+                  "  store i64 1, ptr %p, align 1\n  %next = add i32 %i, 1\n"
+                  "  br label %loop\nend:\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\nrequires f was_whole", "",
+                  "memory f"},
+        WholeMade{"TheSecondWayToAPlaceMayEndIt",
+                  "define i1 @f(ptr %p, i32 %n, i1 %c) {\nentry:\n"
+                  "  %q = call ptr @makes()\n"
+                  "  br i1 %c, label %loop, label %with\nwith:\n"
+                  "  call void @asks(ptr %p)\n  br label %loop\nloop:\n"
+                  "  %i = phi i32 [ 0, %entry ], [ 0, %with ], "
+                  "[ %next, %turn ]\n"
+                  "  %more = icmp ult i32 %i, %n\n"
+                  "  br i1 %more, label %turn, label %end\nturn:\n"
+                  "  store i64 1, ptr %p, align 1\n  %next = add i32 %i, 1\n"
+                  "  br label %loop\nend:\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\nrequires f was_whole", "",
+                  "memory f"},
+        // %q may be where %p was, with another size and other bytes. Each of
+        // these returns false then.
+        WholeMade{"NothingOfTheOldOneIsKnownOfTheNewOne",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  store i64 1, ptr %p, align 1\n"
+                  "  call void @asks(ptr %p)\n  %q = call ptr @makes()\n"
+                  "  %same = icmp eq ptr %q, %p\n"
+                  "  br i1 %same, label %read, label %end\nread:\n"
+                  "  %a = load i64, ptr %q, align 1\n"
+                  "  %c = icmp eq i64 %a, 1\n  ret i1 %c\nend:\n"
+                  "  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole_of_two\n"
+                  "requires f was_whole",
+                  "the results differ"},
+        WholeMade{"WhatItWasIsOnlyLookedAtAfterTheEnd",
+                  "define i1 @f(ptr %p) {\nentry:\n"
+                  "  %was = call i1 @bedrock_is_object(ptr %p, i64 16)\n"
+                  "  call void @asks(ptr %p)\n  %q = call ptr @makes()\n"
+                  "  %same = icmp eq ptr %q, %p\n"
+                  "  br i1 %same, label %at, label %end\nat:\n"
+                  "  br i1 %was, label %no, label %end\nno:\n  ret i1 false\n"
+                  "end:\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole", "the results differ"},
+        WholeMade{"WhatItWasIsKnownAtAPlaceAfterTheEnd",
+                  "define i1 @f(ptr %p, i32 %n) {\nentry:\n"
+                  "  %q = call ptr @makes()\n  call void @asks(ptr %p)\n"
+                  "  %is = call i1 @bedrock_is_object(ptr %p, i64 16)\n"
+                  "  br i1 %is, label %loop, label %end\nloop:\n"
+                  "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+                  "  %more = icmp ult i32 %i, %n\n"
+                  "  br i1 %more, label %turn, label %no\nturn:\n"
+                  "  %next = add i32 %i, 1\n  br label %loop\nno:\n"
+                  "  ret i1 false\nend:\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\nrequires f was_whole",
+                  "the results differ"},
+        // To say that `asks` changes nothing says nothing of what it frees. So
+        // the memory may still have the bytes of %p where %q is.
+        WholeMade{"ItsBytesMayNotBeThoseOfTheEndedOne",
+                  "define i1 @f(ptr %p) {\n"
+                  "entry:\n  store i64 1, ptr %p, align 1\n"
+                  "  call void @asks(ptr %p)\n  %q = call ptr @makes()\n"
+                  "  %same = icmp eq ptr %q, %p\n"
+                  "  br i1 %same, label %read, label %end\nread:\n"
+                  "  %a = load i64, ptr %q, align 1\n"
+                  "  %c = icmp eq i64 %a, 1\n  ret i1 %c\nend:\n"
+                  "  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\n"
+                  "requires f was_whole\nchanges_nothing asks\n"
+                  "changes_nothing makes",
+                  "", "memory f"},
+        WholeMade{"NorThoseLeftByAChangeOfAVariable",
+                  "define i1 @f(ptr %p) {\n"
+                  "entry:\n  %v = alloca i64, align 8\n"
+                  "  call void @asks(ptr %v)\n  %q = call ptr @makes()\n"
+                  "  %a = load i64, ptr %q, align 1\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\nchanges_only asks 0\n"
+                  "changes_nothing makes",
+                  "", "memory f"},
+        WholeMade{"NorThoseThatAnEarlierTurnLeft",
+                  "define i1 @f(ptr %p, i32 %n) {\n"
+                  "entry:\n  %last = alloca ptr, align 8\n"
+                  "  store ptr %p, ptr %last, align 8\n  br label %loop\n"
+                  "loop:\n  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+                  "  %more = icmp ult i32 %i, %n\n"
+                  "  br i1 %more, label %turn, label %end\nturn:\n"
+                  "  %at = load ptr, ptr %last, align 8\n"
+                  "  %a = load i64, ptr %at, align 1\n"
+                  "  call void @asks(ptr %at)\n  %q = call ptr @makes()\n"
+                  "  store ptr %q, ptr %last, align 8\n"
+                  "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
+                  "  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\n"
+                  "requires f was_whole\nchanges_nothing asks\n"
+                  "changes_nothing makes\nholds f whole_last loop",
+                  "", "memory f"},
+        // Each byte is any one, once a call may have changed all memory.
+        WholeMade{"ItsBytesAreAnyAfterAChangeOfAllMemory",
+                  "define i1 @f(ptr %p) {\n"
+                  "entry:\n  store i64 1, ptr %p, align 1\n"
+                  "  call void @asks(ptr %p)\n  %q = call ptr @makes()\n"
+                  "  %same = icmp eq ptr %q, %p\n"
+                  "  br i1 %same, label %read, label %end\nread:\n"
+                  "  %a = load i64, ptr %q, align 1\n"
+                  "  %c = icmp eq i64 %a, 1\n  ret i1 %c\nend:\n"
+                  "  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\n"
+                  "requires f was_whole\nchanges_nothing asks",
+                  "the results differ"},
+        WholeMade{"ItsBytesAreAnyAfterAChangeOfWhatMayBeThere",
+                  "define i1 @f(ptr %p) {\n"
+                  "entry:\n  call void @asks(ptr %p)\n"
+                  "  %q = call ptr @makes()\n"
+                  "  %a = load i64, ptr %q, align 1\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\nchanges_only asks 0\n"
+                  "changes_nothing makes"},
+        // Where a turn began, nobody knows whether %p was there. If not, the
+        // number was 0.
+        WholeMade{"WhatATurnMakesWasNotThereWhereItBegan",
+                  "declare i1 @bedrock_has_object(ptr, i64)\n"
+                  "define i32 @left(ptr %p, i32 %i) {\nentry:\n"
+                  "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+                  "  br i1 %is, label %some, label %none\nsome:\n"
+                  "  %left = sub i32 5, %i\n  ret i32 %left\nnone:\n"
+                  "  ret i32 0\n}\ndefine i1 @f(ptr %p) {\nentry:\n"
+                  "  %i = alloca i32, align 4\n"
+                  "  store i32 0, ptr %i, align 4\n  br label %loop\nloop:\n"
+                  "  %is = load i32, ptr %i, align 4\n"
+                  "  %more = icmp ult i32 %is, 3\n"
+                  "  br i1 %more, label %turn, label %end\nturn:\n"
+                  "  call void @asks(ptr %p)\n  %q = call ptr @makes()\n"
+                  "  %next = add i32 %is, 1\n"
+                  "  store i32 %next, ptr %i, align 4\n"
+                  "  %same = icmp eq ptr %q, %p\n"
+                  "  br i1 %same, label %loop, label %end\nend:\n"
+                  "  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes whole\nends f left loop",
+                  "left is not less after a turn"}),
     [](const auto &each) { return std::string(each.param.name); });
 
 // What was no object before the call may be one after it. So the way to this
@@ -4625,14 +4821,14 @@ INSTANTIATE_TEST_SUITE_P(
                "  br i1 %is, label %yes, label %no\nyes:\n  ret i1 true\nno:\n"
                "  %a = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
                {"memory f"}},
-        // Nothing says that it is the object of before.
+        // What it says after the call is so until the next one.
         Paired{"AnObjectIsAskedForAfterACallOutside",
                "define i1 @f(ptr %p) {\nentry:\n  call void @takes(ptr null)\n"
                "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
                "  br i1 %is, label %yes, label %no\nyes:\n"
                "  %a = load i32, ptr %p, align 1\n  ret i1 true\nno:\n"
                "  ret i1 true\n}\n",
-               {"memory f", "outside takes"}},
+               {"outside takes"}},
         Paired{"AnEndedVariableIsNoObject",
                "define ptr @g() {\nentry:\n  %v = alloca i32, align 4\n"
                "  ret ptr %v\n}\n"
