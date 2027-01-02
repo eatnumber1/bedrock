@@ -126,6 +126,7 @@ TEST(ParseSpecTest, OnlyAPropertyTrusts) {
   EXPECT_THAT(PredicatesOf(spec), ElementsAre("p", "q"));
   EXPECT_FALSE(ParseSpecOfTwo("entry f\ntrusted g\n").ok());
   EXPECT_FALSE(ParseSpecOfTwo("entry f\nnever g\n").ok());
+  EXPECT_FALSE(ParseSpecOfTwo("entry f\nfrom_entry f\n").ok());
   EXPECT_FALSE(ParseSpecOfTwo("entry f\nstand_in g\n").ok());
   EXPECT_FALSE(ParseSpecOfTwo("entry f\nassembly g\n").ok());
   EXPECT_FALSE(ParseSpec("true f\nassembly g h\n").ok());
@@ -302,9 +303,9 @@ INSTANTIATE_TEST_SUITE_P(
         "case f x 1", "case f 0 x", "case f 0 1 2", "requires f",
         "keeps_none f p", "keeps_none f 0", "keeps_only f", "keeps_only f p",
         "keeps_none f\nkeeps_only f 0", "stand_in f p", "stand_in f p q",
-        "stand_in f of", "never f p", "follows f p", "ends f p", "apart f",
-        "changes_only f 0\nchanges_only f 1", "changes_only f p",
-        "changes_only f", "changes_nothing f 0",
+        "stand_in f of", "from_entry f p", "never f p", "follows f p",
+        "ends f p", "apart f", "changes_only f 0\nchanges_only f 1",
+        "changes_only f p", "changes_only f", "changes_nothing f 0",
         "changes_nothing f\nchanges_only f 0", "trusted f\nfield struct.a 1",
         "stand_in f\nfield struct.a 1"));
 

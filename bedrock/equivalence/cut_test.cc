@@ -238,6 +238,11 @@ TEST(CutTest, HasWhatTheLinesAboutItName) {
                  "true Claim\ntrue Other\nstand_in callee\nstand_in Other\n",
                  "Claim"));
   EXPECT_EQ(cut.spec, "true Claim\nstand_in callee\n");
+  ASSERT_OK_AND_ASSIGN(cut, CutOf(Program(),
+                                  "true Claim\ntrue Other\nfrom_entry Claim\n"
+                                  "from_entry Other\n",
+                                  "Claim"));
+  EXPECT_EQ(cut.spec, "true Claim\nfrom_entry Claim\n");
   // Nothing names what stands in for assembly.
   ASSERT_OK_AND_ASSIGN(
       cut, CutOf(absl::StrCat(Program(),
