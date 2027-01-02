@@ -3,7 +3,7 @@ common --enable_bzlmod
 common --lockfile_mode=error
 
 # The toolchain is third_party/llvm; the machine's compiler is not looked for.
-build --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
+common --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
 
 build --copt=-D_FILE_OFFSET_BITS=64
 build --copt=-O2
@@ -49,7 +49,7 @@ build --per_file_copt=bedrock/testonly/.*\\.cc@-Wno-reserved-identifier
 build --per_file_copt=bedrock/sqlite(_files_at|_files_at_test|_test)\\.cc@-Wno-cast-function-type-strict
 
 # A dependency's rules_android reads the machine's Android SDK without this.
-build --repo_env=ANDROID_HOME=
+common --repo_env=ANDROID_HOME=
 
 # Each target's sources go through the checks of the shared rules
 # (groundrules/README.md, "The checks of the files").
