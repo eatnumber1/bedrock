@@ -22,6 +22,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/dirents.h"
+#include "bedrock/per_cpu.h"
 #include "bedrock/proc_status.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
@@ -72,6 +73,26 @@ void CountMap(std::string_view operation) {
     return;
   }
   Count(operation, [&](uint64_t i) { CHECK_EQ(map.Take(i), i); });
+}
+
+void CountPerCpu(std::string_view operation) {
+  struct Tally {
+    uint64_t number = 0;
+  };
+  // With one copy, so that the numbers are the same on each machine.
+  PerCpu<Tally> tallies(1);
+  Count(operation, [&](uint64_t /*i*/) {
+    if (operation == "per_cpu_own") {
+      PerCpuLock tally(tallies);
+      ++tally->number;
+    } else {
+      for (size_t i = 0; i < tallies.size(); ++i) {
+        PerCpuLock tally(tallies, i);
+        ++tally->number;
+      }
+    }
+  });
+  CHECK_EQ(PerCpuLock(tallies)->number, kTimes);
 }
 
 void CountDirents(std::string_view operation) {
@@ -206,11 +227,11 @@ void CountBlocks(std::string_view operation) {
 }
 
 TEST(InstructionCountsTest, EachOperationHasItsNumber) {
-  constexpr std::array<std::string_view, 14> kOperations = {
+  constexpr std::array<std::string_view, 16> kOperations = {
       "errno",      "map_add",        "map_find",      "map_take",
       "dirent",     "proc_status",    "sqlite_row",    "read_file",
       "write_file", "list_directory", "sqlite_commit", "run_program",
-      "hold_large", "hold_small"};
+      "hold_large", "hold_small",     "per_cpu_own",   "per_cpu_walk"};
   constexpr std::array<std::string_view, 2> kHeld = {"hold_large",
                                                      "hold_small"};
   ExpectPinnedInstructions(
@@ -233,6 +254,8 @@ TEST(InstructionCountsTest, EachOperationHasItsNumber) {
           CountBlocks(operation);
         } else if (operation == "run_program") {
           CountRunProgram(operation);
+        } else if (operation.starts_with("per_cpu_")) {
+          CountPerCpu(operation);
         } else if (operation.starts_with("map_")) {
           CountMap(operation);
         } else {

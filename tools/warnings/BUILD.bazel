@@ -23,3 +23,35 @@ style_findings(
     tidy = "custom",
     visibility = ["//tools:__pkg__"],
 )
+
+# Uses of //bedrock:per_cpu that do not compile, and what clang says of them
+# (//bedrock:per_cpu_refused_test).
+cc_library(
+    name = "per_cpu_refused_fixture",
+    testonly = True,
+    srcs = ["testonly/per_cpu_refused.cc"],
+    # The lint gives clang none of the build's warnings.
+    copts = [
+        "-Werror=return-stack-address",
+        "-Werror=thread-safety",
+        "-Werror=thread-safety-negative",
+    ],
+    tags = ["manual"],
+    deps = [
+        "//bedrock:per_cpu",
+        "@absl//absl/base:core_headers",
+    ],
+)
+
+style_findings(
+    name = "per_cpu_refused_findings",
+    testonly = True,
+    tags = ["manual"],
+    targets = [":per_cpu_refused_fixture"],
+    visibility = ["//bedrock:__pkg__"],
+)
+
+exports_files(
+    ["testonly/per_cpu_refused.cc"],
+    visibility = ["//bedrock:__pkg__"],
+)
