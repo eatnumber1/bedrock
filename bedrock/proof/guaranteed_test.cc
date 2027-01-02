@@ -75,6 +75,7 @@ struct Given {
   std::array<char, kSize> bytes = {1, 2, 'c', 'd'};
   size_t written = 2;  // of the first
   size_t more = 0;     // of the answer
+  bool is_kept = false;
 };
 std::optional<size_t> WritesFirst(Given &given, size_t room) {
   std::fill_n(given.bytes.begin(), given.written, '\0');
@@ -125,6 +126,10 @@ struct Guarantee<&WritesFirst> {
                      std::optional<size_t> answer, size_t before) {
     if (room == 0) return !answer.has_value();
     return answer == before && given.bytes[1] == 0;
+  }
+  static void Keep(Given &given, size_t /*room*/,
+                   std::optional<size_t> /*answer*/) {
+    given.is_kept = true;
   }
 };
 
@@ -215,6 +220,14 @@ TEST(GuaranteedTest, AnySmallNumberIsOneOfItsType) {
   EXPECT_TRUE(is_false && is_true);
 }
 
+TEST(GuaranteedTest, AnyNumberWithASignMayBeNegative) {
+  bool is_less = false;
+  bool is_more = false;
+  RunOnManyValues(
+      [&] { (AnyOf<int64_t>::Make("value") < 0 ? is_less : is_more) = true; });
+  EXPECT_TRUE(is_less && is_more);
+}
+
 TEST(GuaranteedTest, AnAnswerMayHaveAnyBytes) {
   auto bytes_of = []<typename T>(const T &answer) {
     EXPECT_TRUE(AnyOf<T>::CanMake(answer) && AnyOf<T>::IsSet(answer));
@@ -248,6 +261,7 @@ TEST(GuaranteedTest, AStandInChangesWhatTheGuaranteeSays) {
   Given given;
   EXPECT_THAT(FailuresOf([&] { OfFirst::StandIn(given, 1); }), IsEmpty());
   EXPECT_THAT(given.bytes, ElementsAre(kAnyByte, kAnyByte, 'c', 'd'));
+  EXPECT_TRUE(given.is_kept);
   EXPECT_THAT(FailuresOf([&] { OfFirst::StandIn(given, kSize + 1); }),
               ElementsAre(HasSubstr("may_be_called")));
 }

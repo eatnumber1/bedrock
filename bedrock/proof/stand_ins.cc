@@ -56,6 +56,21 @@ absl::StatusOr<absl::btree_map<std::string_view, std::string_view>> StandInsOf(
   return stand_ins;
 }
 
+// The names of those of `stand_ins` that `may_be_unused` does not allow to be.
+absl::btree_set<std::string_view> ThatMustBeUsed(
+    const absl::btree_map<std::string_view, std::string_view> &stand_ins,
+    MayBeUnused may_be_unused) {
+  absl::btree_set<std::string_view> names;
+  if (may_be_unused == MayBeUnused::kAny) return names;
+  for (const auto &[name, other] : stand_ins) {
+    // The name of a function of C++ is mangled, and that of one of C is not.
+    bool is_of_c = !absl::StrContains(name, "_Z");
+    if (is_of_c && may_be_unused == MayBeUnused::kThoseOfTheCLibrary) continue;
+    names.insert(name);
+  }
+  return names;
+}
+
 }  // namespace
 
 absl::StatusOr<absl::btree_map<std::string, std::string>> StandInsIn(
@@ -83,14 +98,14 @@ absl::StatusOr<absl::btree_set<std::string>> FunctionsWithStandIn(
 }
 
 absl::StatusOr<std::string> UseStandIns(std::string_view module,
-                                        bool may_be_unused) {
+                                        MayBeUnused may_be_unused) {
   static const absl::NoDestructor<RE2> kSymbol(R"re((@"[^"]+"|@[\w.$-]+))re");
   ASSIGN_OR_RETURN(auto stand_ins, StandInsOf(module));
   if (stand_ins.empty()) return std::string(module);
 
   std::string changed;
-  absl::btree_set<std::string_view> unused;
-  for (const auto &[name, other] : stand_ins) unused.insert(name);
+  absl::btree_set<std::string_view> unused =
+      ThatMustBeUsed(stand_ins, may_be_unused);
   for (std::string_view line : absl::StrSplit(module, '\n')) {
     std::string whole = absl::StrCat(line, "\n");
     if (RE2::FullMatch(whole, NamesLine())) continue;
@@ -114,7 +129,7 @@ absl::StatusOr<std::string> UseStandIns(std::string_view module,
     }
     absl::StrAppend(&changed, line, "\n");
   }
-  if (!unused.empty() && !may_be_unused) {
+  if (!unused.empty()) {
     return InvalidArgumentErrorBuilder()
            << "a stand-in for what the proof does not use: "
            << absl::StrJoin(unused, " ");
