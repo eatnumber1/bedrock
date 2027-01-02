@@ -1495,6 +1495,104 @@ cc_library(
     ]
 ]
 
+# A proof that is asked for its ends in its own run (reached_end.h).
+cc_library(
+    name = "reached_end",
+    hdrs = ["reached_end.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":crucible",
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "reached_ends_lib",
+    srcs = ["proof_only/harness_reached_ends.cc"],
+    local_defines = ["BEDROCK_PROOF"],
+    tags = NOT_BUILT_NATIVELY,
+    deps = [
+        ":crucible",
+        ":proved_test",
+        ":reached_end",
+    ],
+)
+
+bitcode(
+    name = "reached_ends_bc",
+    dep = ":reached_ends_lib",
+    only_needed = True,
+    overrides = [
+        ":proved_test_stubs",
+        ":stubs",
+    ],
+)
+
+crux_module(
+    "reached_ends_module",
+    ":reached_ends_bc",
+    extract = False,
+)
+
+REACHED_ENDS = [
+    "Both",
+    "BothInEachCase",
+    "ContradictionBeforeAccept",
+    "ContradictionBeforeRefuse",
+    "EndNotReached",
+    "EndTwice",
+    "FalseGoal",
+    "FalseGoalAfterItsEnd",
+    "MistypedEnd",
+]
+
+[
+    crux_run(
+        "reached_ends_%s_crux" % entry,
+        ":reached_ends_module",
+        entry = "proof_ReachedEnds_" + entry,
+        strategy = "always-merge",
+    )
+    for entry in REACHED_ENDS
+]
+
+cc_test(
+    name = "reached_ends_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reached_ends_test.cc"],
+    args = [
+        "--%s=$(rootpath :reached_ends_%s_crux.txt)" % (entry, entry)
+        for entry in REACHED_ENDS
+    ],
+    data = [
+        ":reached_ends_%s_crux.txt" % entry
+        for entry in REACHED_ENDS
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":verdict",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:test_argument",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The same by what judges every proof (verdict_test.bzl).
+verdict_test(
+    "reached_ends_proof_test",
+    "reached_ends_Both",
+    [
+        "merged",
+        "vacuity-accept",
+        "vacuity-refuse",
+    ],
+)
+
 # The copies of stubs.cc (5) put each byte where C says.
 [
     (

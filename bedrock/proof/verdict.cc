@@ -5,13 +5,16 @@
 #include <array>
 #include <cstddef>
 #include <initializer_list>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 
 namespace bedrock {
@@ -148,6 +151,38 @@ std::string NeedleOf(std::string_view what) {
   return own.empty() ? absl::StrCat("[Crux]   ", what, ":") : std::string(own);
 }
 
+// Whether crux prints `line` in a run that disproves `ends` and nothing else.
+// With a goal disproved its status is "Invalid" whatever else went wrong, which
+// then only a line of its own tells.
+bool IsLineOfAProofWithEnds(std::string_view line,
+                            std::span<const std::string_view> ends) {
+  if (!absl::StartsWith(line, "[Crux]")) return true;
+  constexpr auto kOthers = std::to_array<std::string_view>(
+      {"[Crux] Using pointer width:", "[Crux] Simulating function ",
+       "[Crux] Attempting to prove verification conditions.",
+       "[Crux] Goal status:",
+       "[Crux] Found counterexample for verification goal",
+       "[Crux]   crucible_assert"});
+  return absl::StripAsciiWhitespace(line) == "[Crux]" || IsSummaryLine(line) ||
+         std::ranges::any_of(kOthers,
+                             [&](std::string_view other) {
+                               return absl::StartsWith(line, other);
+                             }) ||
+         std::ranges::any_of(ends, [&](std::string_view end) {
+           return absl::StartsWith(line, NeedleOf(end));
+         });
+}
+
+// Whether the lines are those of a run that disproved each of `ends` once.
+bool DisprovesEachOnce(std::span<const std::string_view> lines,
+                       std::span<const std::string_view> ends) {
+  return std::ranges::all_of(ends, [&](std::string_view end) {
+    return std::ranges::count_if(lines, [&](std::string_view line) {
+             return absl::StartsWith(line, NeedleOf(end));
+           }) == 1;
+  });
+}
+
 }  // namespace
 
 std::string KeepScanned(std::string_view text, std::string_view what) {
@@ -197,6 +232,35 @@ Verdict Judge(std::string_view mode, std::string_view text,
   } else {
     verdict.green = false;
     absl::StrAppend(&verdict.report, "\nUNKNOWN MODE ", mode);
+  }
+  return verdict;
+}
+
+Verdict JudgeEnds(std::string_view mode, std::string_view text,
+                  std::span<const std::string_view> ends) {
+  if (ends.empty()) return Judge(mode, text, "");
+  std::vector<std::string_view> lines = absl::StrSplit(text, '\n');
+  Scan scan;
+  for (std::string_view line : lines) ScanLine(line, "", false, scan);
+  bool merged = mode == "merged";
+  Verdict verdict;
+  verdict.green =
+      All({merged || mode == "valid", (scan.paths == 0) == merged,
+           scan.proved >= 1, scan.disproved == ends.size(),
+           scan.total == scan.proved + scan.disproved, scan.incomplete == 0,
+           scan.unknown == 0, DisprovesEachOnce(lines, ends),
+           std::ranges::count(lines, "[Crux] Overall status: Invalid.") == 1,
+           std::ranges::count(lines, "exit 1") == 1,
+           std::ranges::all_of(lines, [&](std::string_view line) {
+             return IsLineOfAProofWithEnds(line, ends);
+           })});
+  verdict.report = absl::StrCat("goals ", scan.total, ", proved ", scan.proved,
+                                ", disproved ", scan.disproved, ", incomplete ",
+                                scan.incomplete, ", unknown ", scan.unknown,
+                                "; the ends ", absl::StrJoin(ends, ", "));
+  if (!verdict.green) {
+    absl::StrAppend(&verdict.report,
+                    "\nNOT PROVED, OR NOT EACH END REACHED ONCE:\n", text);
   }
   return verdict;
 }
