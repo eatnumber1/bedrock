@@ -2808,6 +2808,8 @@ void FunctionCheck::KnowFlags(Path &path, const Event &event, TermRef result) {
       type = Known(type->members[member]);
     }
     int width = WidthOf(type);
+    // A bit is nothing else anyway, and has no 2.
+    if (width == 1) continue;
     runner_.Assume(
         path,
         terms_.Less(Op::kUnsignedLess, terms_.Extract(result, bit, width),
