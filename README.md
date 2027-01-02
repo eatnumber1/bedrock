@@ -19,6 +19,7 @@ table says otherwise. The header has the details.
 | --- | --- |
 | `syscalls` | One wrapper for each system call, in the namespace `syscalls`: a status that carries the errno, and `FileDescriptor` (`fd.h`), which owns a descriptor and gives no `int`. Also typed `ioctl` requests (`ioctl_requests.h`) and the clock of file times (`file_clock.h`) |
 | `syscalls_process` | The same for processes and sockets: `fork`, `execve`, `posix_spawn`, `waitpid`, `kill`, `socket`, `ustat`, `inotify_add_watch_in_own_process` |
+| `syscalls_cpu` | The same for `sched_getcpu` alone, for a library that is to reach no call that waits |
 | `syscalls_environment` | The same for `getenv`, `setenv` and `unsetenv`, which hold one mutex |
 | `environment_entries` | That mutex, and a copy of `environ` made under it |
 | `thread` | A thread with a name and CPUs of its own, whose failure to start is a status |

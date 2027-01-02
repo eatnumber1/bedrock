@@ -471,7 +471,7 @@ cc_library(
     hdrs = ["per_cpu.h"],
     visibility = ["//visibility:public"],
     deps = [
-        ":syscalls_process",
+        ":syscalls_cpu",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/synchronization",
@@ -869,6 +869,15 @@ cc_library(
     ],
 )
 
+# The CPU that a thread is on, for what may have a mutex: it reaches nothing
+# that waits.
+cc_library(
+    name = "syscalls_cpu",
+    srcs = ["syscalls_cpu.cc"],
+    hdrs = ["syscalls_cpu.h"],
+    visibility = ["//visibility:public"],
+)
+
 # Process-control wrappers (fork, execv, waitpid, dup2, _exit): the benchmark
 # driver (bench/) and the mount.dcfs wrapper, which forks the
 # daemon and runs mount(8). The daemon itself never serves from a process it
@@ -883,6 +892,7 @@ cc_library(
         ":fd_raw",
         ":status",
         ":syscalls",
+        ":syscalls_cpu",
         "@absl//absl/base:nullability",
         "@absl//absl/container:fixed_array",
         "@absl//absl/functional:function_ref",
