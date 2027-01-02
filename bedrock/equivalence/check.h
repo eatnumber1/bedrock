@@ -34,6 +34,12 @@ struct FunctionReport {
   // Of a claim: the functions that it is said to be of, and whether its proof
   // never comes to them. kFails: the solver has shown a way.
   absl::btree_map<std::string, Answer> never_in = {};
+  // Those of them that a way may not have been in: one to the end of the claim,
+  // or one that ends where what is trusted of a call, or what a stand-in
+  // assumes, does not hold.
+  absl::btree_set<std::string> passed_by = {};
+  // Of a claim that is proven: each of them, and how much of it.
+  std::vector<std::string> of = {};
 };
 
 struct Report {

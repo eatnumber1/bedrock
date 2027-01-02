@@ -83,9 +83,8 @@ std::string LinesOf(const bedrock::FunctionReport &function) {
   for (const std::string &failure : function.failures) {
     absl::StrAppend(&lines, "  ", failure, "\n");
   }
-  if (!function.failures.empty()) return lines;
-  for (const auto &[of, never] : function.never_in) {
-    absl::StrAppend(&lines, "of: ", of, " by ", function.name, "\n");
+  for (const std::string &of : function.of) {
+    absl::StrAppend(&lines, "of: ", of, "\n");
   }
   return lines;
 }
