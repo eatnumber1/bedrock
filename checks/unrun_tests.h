@@ -14,8 +14,10 @@ namespace groundrules {
 // `bazel test //...` passes over a test with the tag `manual`, so another
 // target or a workflow has to name it: in a build file, a .bzl file or a YAML
 // file, as `:NAME` or as a target that a macro names after it (`:NAME_uml`).
-// The check does not see a test whose name or tag a macro makes, nor a suite
-// that finds its tests by itself.
+// What a comment or a docstring names, nothing runs. The tag may be in a
+// constant of any of these files, which goes by its name alone. The check does
+// not see a test whose name or tag a macro makes, nor a suite that finds its
+// tests by itself.
 std::vector<TreeRefusal> UnrunTests(const SourceTree &tree);
 
 }  // namespace groundrules
