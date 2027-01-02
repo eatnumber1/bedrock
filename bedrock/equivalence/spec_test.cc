@@ -229,6 +229,17 @@ declare void
                          "declare void @_ZN2ns1CC2Ev(ptr)"));
   EXPECT_THAT(of.of,
               ElementsAre(Pair("_ZN2ns5ClaimEv", ElementsAre("_ZN2ns1CC2Ev"))));
+  // What llvm-link makes of two files with a private function `f` each.
+  constexpr std::string_view kTwo =
+      "define internal void @f() {\n  ret void\n}\n"
+      "define internal void @f.3() {\n  ret void\n}\n"
+      "define void @g() {\n  ret void\n}\n"
+      "define internal void @g.cold() {\n  ret void\n}\n";
+  EXPECT_THAT(ParseSpec("true claim\nof claim f", kTwo).status().ToString(),
+              HasSubstr("`of claim f`: another private function had that name, "
+                        "and is f.3 now"));
+  ASSERT_OK_AND_ASSIGN(of, ParseSpec("true claim\nof claim g", kTwo));
+  EXPECT_THAT(of.of, ElementsAre(Pair("claim", ElementsAre("g"))));
 
   ASSERT_OK_AND_ASSIGN(
       Spec pair,
