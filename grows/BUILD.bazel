@@ -5,12 +5,39 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 
+# Which functions that nothing proves only got another name (renamed.h).
+cc_library(
+    name = "renamed",
+    srcs = ["renamed.cc"],
+    hdrs = ["renamed.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "renamed_test",
+    size = "small",
+    srcs = ["renamed_test.cc"],
+    deps = [
+        ":renamed",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "grows",
     srcs = ["grows.cc"],
     hdrs = ["grows.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":renamed",
         "//bedrock:status",
         "//weakens:command_runner",
         "@absl//absl/algorithm:container",

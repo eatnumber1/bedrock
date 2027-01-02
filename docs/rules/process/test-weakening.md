@@ -462,6 +462,17 @@ before the commit:
   path or check, or a higher sum, is.
 - `bars:N`: the first N `|`-separated fields are the row; the rest is a
   reason that may change. Growth is more rows for the first field.
+- `body`: `FUNCTION body=HASH`, a function that nothing proves, and a hash of
+  what it says ([what that is](/tools/style/library_functions.md)). It always
+  has `approval=russ`. Another hash is no growth and a new function is, unless
+  it only got another name or place: then a row with the same hash goes, in any
+  list of this format. One row that goes lets one come. What counts are the
+  lists at the range's BASE and at its end, since no test has read what a commit
+  in between says. So a pull request that renames such a function and changes
+  what it says is refused: make two, the rename first. In a macro that the
+  function uses a change has no effect on the hash, so there a rename is judged
+  by the text alone. Deleting such a list is no growth, since without it
+  each function of the library has to be proven.
 
 A file the commit renames (`git diff-tree -M`) keeps its rows, so a rename
 is no growth. A comment, a blank line, a reordering, a reason reworded, a
@@ -481,6 +492,11 @@ waives; it refuses a row that is missing there or has no such quote. Whether
 the words are russ's and allow the growth is the reviewer's judgment, against
 the row and its source, as the reviewer judges a `Weakens:` reason. The lists
 that ask for it are the ones whose marker says so.
+
+A function that is not proven may get another name without his word if its body
+is word for word the same. Asked "May an unproved function be renamed without
+asking you, if its body is word for word the same?", russ said on 2027-01-01:
+"yes. Make sure the tooling allows this."
 
 The gate judges each commit with the tool it built at BASE, so the check
 bites for a range whose BASE has it.

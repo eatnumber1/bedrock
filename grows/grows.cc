@@ -12,6 +12,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -24,6 +25,7 @@
 #include "absl/strings/strip.h"
 #include "absl/types/optional_ref.h"
 #include "bedrock/status.h"
+#include "grows/renamed.h"
 #include "weakens/command_runner.h"
 
 namespace groundrules {
@@ -73,6 +75,12 @@ std::optional<ListRow> ReadRow(const ShrinkMarker &marker,
   }
   if (marker.format == ListFormat::kWord) {
     row.path = Words(line).front();
+    return row;
+  }
+  if (marker.format == ListFormat::kBody) {
+    std::optional<ListedFunction> function = ReadListedFunction("", line);
+    if (!function.has_value()) return std::nullopt;
+    row.path = std::move(function->name);
     return row;
   }
   if (marker.format == ListFormat::kCount) {
@@ -226,8 +234,9 @@ std::vector<Change> ParseChanges(std::string_view output) {
 
 // What a finding of each kind (in the order of GrowsFindingKind) says before
 // the list's path.
-constexpr std::array<std::string_view, 9> kFindingLabels = {
+constexpr std::array<std::string_view, 10> kFindingLabels = {
     "list grew",
+    "new function without a proof",
     "list no longer shrink-only",
     "unreadable marker",
     "row not of the list's format",
@@ -239,12 +248,17 @@ constexpr std::array<std::string_view, 9> kFindingLabels = {
 
 // The fix a finding of each kind is told, after the list's entry. A list
 // that grew has none here: kGrowsFix says what to do with it.
-constexpr std::array<std::string_view, 9> kFindingFixes = {
+constexpr std::array<std::string_view, 10> kFindingFixes = {
     "",
+    "prove it and take the row out. If it is an old function with a new name "
+    "or in a new place, no row that goes has its body= as it is on main: "
+    "make two pull requests, the rename first and then the change of what it "
+    "says",
     "put the list back with its `# shrink-only:` line, or add a `Grows:` "
     "line for it as for growth; see docs/rules/process/test-weakening.md",
     "write the marker as one line, `# shrink-only: FORMAT [approval=russ] "
-    "[prefix=P]...`, FORMAT one of lines, word, count, bar-count or bars:N",
+    "[prefix=P]...`, FORMAT one of lines, word, count, bar-count, bars:N or "
+    "body, which needs approval=russ",
     "make the row of the list's FORMAT, the word on its marker line, or take "
     "the row out",
     "add the marker line for the list's FORMAT, or take out of its header "
@@ -298,6 +312,8 @@ bool ReadFormat(std::string_view word, ShrinkMarker &marker) {
     marker.format = ListFormat::kCount;
   } else if (word == "bar-count") {
     marker.format = ListFormat::kBarCount;
+  } else if (word == "body") {
+    marker.format = ListFormat::kBody;
   } else if (absl::ConsumePrefix(&word, "bars:") &&
              absl::SimpleAtoi(word, &marker.key_fields) &&
              marker.key_fields >= 1 && marker.key_fields <= kMostKeyFields) {
@@ -330,6 +346,11 @@ absl::StatusOr<ShrinkMarker> ReadMarker(const std::vector<std::string> &words) {
       return bedrock::InvalidArgumentErrorBuilder()
              << "unknown option `" << words[at] << "`";
     }
+  }
+  // Else a row that only a reviewer let in could go on to a list of his.
+  if (marker.format == ListFormat::kBody && !marker.needs_russ) {
+    return bedrock::InvalidArgumentErrorBuilder()
+           << "`body` without `approval=russ`";
   }
   return marker;
 }
@@ -371,6 +392,11 @@ bool IsRatchet(absl::optional_ref<const ShrinkMarker> marker) {
   return marker.has_value() && marker->format != ListFormat::kNotRatchet;
 }
 
+// Whether the list is one of functions without a proof.
+bool IsBody(absl::optional_ref<const ShrinkMarker> marker) {
+  return marker.has_value() && marker->format == ListFormat::kBody;
+}
+
 // Whether the marker is a ratchet's and asks for russ's approval.
 bool AsksForRuss(absl::optional_ref<const ShrinkMarker> marker) {
   return marker.has_value() && marker->format != ListFormat::kNotRatchet &&
@@ -407,7 +433,8 @@ bool SameMarker(const ShrinkMarker &was, const ShrinkMarker &now) {
 }
 
 // The growth of the rows `after` over the rows `before`, per group.
-std::vector<GrowsFinding> RowGrowth(std::string_view path,
+std::vector<GrowsFinding> RowGrowth(GrowsFindingKind kind,
+                                    std::string_view path,
                                     const ParsedRows &after,
                                     const ParsedRows &before,
                                     const Renames &renames) {
@@ -417,7 +444,7 @@ std::vector<GrowsFinding> RowGrowth(std::string_view path,
     auto old = was.find(key);
     std::int64_t old_weight = old == was.end() ? 0 : old->second.weight;
     if (group.weight <= old_weight) continue;
-    GrowsFinding finding = Finding(GrowsFindingKind::kGrew, path, group.name);
+    GrowsFinding finding = Finding(kind, path, group.name);
     finding.before = old_weight;
     finding.after = group.weight;
     if (old != was.end()) {
@@ -470,9 +497,11 @@ ListVerdict JudgeList(std::string_view path, std::string_view before,
         absl::StrCat("from `", old->text, "` to `", marker->text, "`")));
     return verdict;
   }
-  for (GrowsFinding &finding :
-       RowGrowth(path, now, ParseRows(before, old == nullptr ? *marker : *old),
-                 renames)) {
+  for (GrowsFinding &finding : RowGrowth(
+           marker->format == ListFormat::kBody ? GrowsFindingKind::kNewFunction
+                                               : GrowsFindingKind::kGrew,
+           path, now, ParseRows(before, old == nullptr ? *marker : *old),
+           renames)) {
     verdict.growth.push_back(std::move(finding));
   }
   return verdict;
@@ -481,7 +510,8 @@ ListVerdict JudgeList(std::string_view path, std::string_view before,
 ListVerdict JudgeRemovedList(std::string_view path, std::string_view before) {
   ListVerdict verdict;
   absl::StatusOr<std::optional<ShrinkMarker>> read = ParseShrinkMarker(before);
-  if (!read.ok() || !IsRatchet(*read)) return verdict;
+  // Without a list of functions all of them have to be proven.
+  if (!read.ok() || !IsRatchet(*read) || IsBody(*read)) return verdict;
   verdict.ratchet = true;
   verdict.needs_russ = AsksForRuss(*read);
   verdict.growth.push_back(
@@ -692,6 +722,20 @@ std::vector<std::string> ListLikeFiles(const std::vector<Change> &changes) {
   return paths;
 }
 
+// What `git grep` prints for `argv`, and nothing if nothing matches.
+absl::StatusOr<std::string> Grep(CommandRunner &runner,
+                                 const std::vector<std::string> &argv) {
+  ASSIGN_OR_RETURN(CommandResult found, runner.Run(argv));
+  // git-grep(1): 1 is no match.
+  constexpr int kNoMatch = 1;
+  if (found.exit_code != 0 && found.exit_code != kNoMatch) {
+    return bedrock::InternalErrorBuilder()
+           << "`" << absl::StrJoin(argv, " ") << "` exit " << found.exit_code
+           << ": " << found.output;
+  }
+  return std::move(found.output);
+}
+
 // The files of `paths` at `id` that have a marker line, as grows.cc reads
 // one (at the start of a line); one `git grep` for all of them.
 absl::Status JudgeSuffixes(CommandRunner &runner, const std::string &id,
@@ -702,16 +746,8 @@ absl::Status JudgeSuffixes(CommandRunner &runner, const std::string &id,
       "git", "grep", "-l", "-z", "-e", absl::StrCat("^", kShrinkOnlyMarker),
       id,    "--"};
   argv.insert(argv.end(), paths.begin(), paths.end());
-  ASSIGN_OR_RETURN(CommandResult found, runner.Run(argv));
-  // git-grep(1): 1 is no match.
-  constexpr int kNoMatch = 1;
-  if (found.exit_code != 0 && found.exit_code != kNoMatch) {
-    return bedrock::InternalErrorBuilder()
-           << "`" << absl::StrJoin(argv, " ") << "` exit " << found.exit_code
-           << ": " << found.output;
-  }
-  for (std::string_view hit :
-       absl::StrSplit(found.output, '\0', absl::SkipEmpty())) {
+  ASSIGN_OR_RETURN(std::string found, Grep(runner, argv));
+  for (std::string_view hit : absl::StrSplit(found, '\0', absl::SkipEmpty())) {
     absl::ConsumePrefix(&hit, absl::StrCat(id, ":"));
     ListVerdict verdict;
     verdict.refused.push_back(
@@ -759,6 +795,69 @@ absl::StatusOr<std::optional<std::string>> BaseOf(CommandRunner &runner,
            << ": " << result.output;
   }
   return std::string(absl::StripAsciiWhitespace(result.output));
+}
+
+// The functions of each `body` list at `commit`.
+absl::StatusOr<std::vector<ListedFunction>> ListedAt(
+    CommandRunner &runner, const std::string &commit) {
+  ASSIGN_OR_RETURN(std::string found,
+                   Grep(runner, {"git", "grep", "-l", "-z", "-e",
+                                 absl::StrCat("^", kShrinkOnlyMarker, " body"),
+                                 commit, "--", "*.txt"}));
+  std::vector<ListedFunction> functions;
+  for (std::string_view hit : absl::StrSplit(found, '\0', absl::SkipEmpty())) {
+    ASSIGN_OR_RETURN(std::string text,
+                     Capture(runner, {"git", "show", std::string(hit)}));
+    if (!IsBody(LenientMarker(text))) continue;
+    absl::ConsumePrefix(&hit, absl::StrCat(commit, ":"));
+    for (std::string_view line : absl::StrSplit(text, '\n')) {
+      if (line.starts_with('#')) continue;
+      if (auto function = ReadListedFunction(hit, line)) {
+        functions.push_back(*std::move(function));
+      }
+    }
+  }
+  return functions;
+}
+
+// The list and the name of a function.
+using Place = std::pair<std::string, std::string>;
+
+// The functions that in the whole range only got another name or place. What a
+// commit in between says does not count: no test has read its lists.
+absl::StatusOr<absl::btree_set<Place>> RenamedIn(CommandRunner &runner,
+                                                 const GrowsReport &range) {
+  absl::btree_set<Place> places;
+  ASSIGN_OR_RETURN(std::optional<std::string> base,
+                   BaseOf(runner, range.first));
+  if (!base.has_value()) return places;
+  ASSIGN_OR_RETURN(std::vector<ListedFunction> before, ListedAt(runner, *base));
+  ASSIGN_OR_RETURN(std::vector<ListedFunction> after,
+                   ListedAt(runner, range.last));
+  for (const ListedFunction &function : OnlyRenamed(before, after)) {
+    places.emplace(function.list, function.name);
+  }
+  return places;
+}
+
+// Takes those out of what `lists` grew by. `renamed` is read once for all
+// commits, if any needs it.
+absl::Status DropRenamed(CommandRunner &runner, const GrowsReport &range,
+                         std::optional<absl::btree_set<Place>> &renamed,
+                         ListVerdicts &lists) {
+  auto is_new = [](const GrowsFinding &finding) {
+    return finding.kind == GrowsFindingKind::kNewFunction;
+  };
+  for (auto &[path, verdict] : lists) {
+    if (absl::c_none_of(verdict.growth, is_new)) continue;
+    if (!renamed.has_value()) {
+      ASSIGN_OR_RETURN(renamed, RenamedIn(runner, range));
+    }
+    std::erase_if(verdict.growth, [&](const GrowsFinding &finding) {
+      return renamed->contains({path, finding.entry});
+    });
+  }
+  return absl::OkStatus();
 }
 
 // The followups rows the commit's trailers cite, as they are at the range's
@@ -816,8 +915,10 @@ absl::StatusOr<GrowsReport> CheckGrows(CommandRunner &runner,
   for (std::string_view id : absl::StrSplit(listed, '\n', absl::SkipEmpty())) {
     ids.emplace_back(id);
   }
+  std::optional<absl::btree_set<Place>> renamed;
   for (const std::string &id : ids) {
     ASSIGN_OR_RETURN(ListVerdicts lists, CommitLists(runner, id));
+    RETURN_IF_ERROR(DropRenamed(runner, report, renamed, lists));
     ASSIGN_OR_RETURN(std::string message,
                      Capture(runner, {"git", "log", "-1", "--format=%B", id}));
     ASSIGN_OR_RETURN(CitedRows rows,
