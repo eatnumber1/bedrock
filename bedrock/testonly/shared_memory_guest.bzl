@@ -231,7 +231,6 @@ def shared_memory_guest_test(
         name = name,
         size = "medium",
         timeout = "moderate",
-        srcs = [own("//bedrock/testonly:shared_memory_guest_test.cc")],
         args = [
             "--shared_list=$(rootpath %s)" % list,
             "--shared_program=$(rootpath :%s)" % program,
@@ -252,10 +251,10 @@ def shared_memory_guest_test(
         ],
         tags = tags,
         target_compatible_with = compatible_with,
+        # Without `srcs`: style_findings_here of the caller's package would want
+        # a finding of each, and has none of another repository's file.
         deps = [
-            own("//bedrock/testonly:assert_ok_and_assign"),
-            own("//bedrock/testonly:shared_names"),
-            own("@googletest//:gtest"),
+            own("//bedrock/testonly:shared_memory_guest_test_lib"),
             own("@googletest//:gtest_main"),
         ],
     )

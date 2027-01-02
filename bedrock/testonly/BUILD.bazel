@@ -552,7 +552,17 @@ cc_binary(
     ],
 )
 
-exports_files(["shared_memory_guest_test.cc"])
+cc_library(
+    name = "shared_memory_guest_test_lib",
+    srcs = ["shared_memory_guest_test.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":shared_names",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
 
 shared_memory_guest_test(
     name = "shared_memory_guest_test",
