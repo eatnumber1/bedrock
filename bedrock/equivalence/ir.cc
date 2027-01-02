@@ -55,6 +55,8 @@ constexpr int kPointerBits = 64;
 // source: C's __int128, the widest integer that is read. Clang takes one of
 // more than 64 bits also to add a signed number and an unsigned one.
 constexpr int kWideBits = 128;
+// source: the ABI of x86-64: a `long double` is one of the x87, in 16 bytes.
+constexpr int kLongDoubleBits = 80;
 
 uint64_t RoundUp(uint64_t size, uint64_t alignment) {
   return (size + alignment - 1) / alignment * alignment;
@@ -134,7 +136,7 @@ class Tokens {
     if (c == '"') {
       at_ = std::min(text_.find('"', at_), text_.size() - 1) + 1;
     } else if (IsNameCharacter(c) || c == '%' || c == '@' || c == '!' ||
-               c == '#') {
+               c == '#' || c == '+') {
       bool is_number =
           absl::ascii_isdigit(static_cast<unsigned char>(c)) || c == '-';
       while (IsPartOfWord(is_number)) ++at_;
@@ -142,7 +144,7 @@ class Tokens {
     token_ = text_.substr(begin, at_ - begin);
   }
 
-  // To the next token, past any comment.
+  // To the next token, past any comment. Within a line LLVM writes those of C.
   void SkipSpace() {
     begins_line_ = at_ == 0;
     while (at_ < text_.size()) {
@@ -150,6 +152,8 @@ class Tokens {
       if (c == '\n') begins_line_ = true;
       if (c == ';') {
         at_ = std::min(text_.find('\n', at_), text_.size());
+      } else if (text_.substr(at_).starts_with("/*")) {
+        at_ = std::min(text_.find("*/", at_), text_.size() - 2) + 2;
       } else if (absl::ascii_isspace(static_cast<unsigned char>(c))) {
         ++at_;
       } else {
@@ -237,11 +241,14 @@ class Parser {
     void_ = NewType({.kind = Type::Kind::kVoid});
     pointer_ = NewType({.kind = Type::Kind::kPointer, .bits = kPointerBits});
     double_ = NewType({.kind = Type::Kind::kFloat, .bits = kPointerBits});
+    long_double_ =
+        NewType({.kind = Type::Kind::kFloat, .bits = kLongDoubleBits});
     types_of_words_ = {{"void", void_},
                        {"ptr", pointer_},
                        {"float", NewType({.kind = Type::Kind::kFloat,
                                           .bits = kPointerBits / 2})},
                        {"double", double_},
+                       {"x86_fp80", long_double_},
                        {"token", NewType({.kind = Type::Kind::kToken})}};
     while (!tokens_.at_end()) RETURN_IF_ERROR(ParseLine());
     RETURN_IF_ERROR(names_);
@@ -885,6 +892,7 @@ class Parser {
   // Such as 1.500000e+00, or the bits of a double, 0x3FF8000000000000, also
   // for a float, or its own bits, f0x3FC00000.
   absl::StatusOr<Value> ParseFloat(TypeRef type, std::string_view token) {
+    if (type == long_double_) return ParseLongDouble(type, token);
     Value value = {.kind = Value::Kind::kNumber, .type = type};
     double number = 0;
     uint64_t bits = 0;
@@ -907,6 +915,31 @@ class Parser {
     value.number = type == double_ ? bits : BitsOfFloat(number);
     return value;
   }
+
+  // Such as 1.000000e+00. LLVM writes as bits what no double is.
+  absl::StatusOr<Value> ParseLongDouble(TypeRef type, std::string_view token) {
+    double number = 0;
+    bool is_read = absl::SimpleAtod(token, &number);
+    bool is_zero = std::fpclassify(number) == FP_ZERO;
+    if (!is_read || (!is_zero && !std::isnormal(number))) {
+      return tokens_.Unknown("a long double");
+    }
+    Value value = {.kind = Value::Kind::kNumber, .type = type};
+    value.high = std::signbit(number) ? uint64_t{1} << kExponentBits : 0;
+    if (is_zero) return value;
+    // It is a fraction from 1/2 up to 1, times a power of two.
+    int power = 0;
+    double fraction = std::frexp(std::abs(number), &power);
+    value.number = static_cast<uint64_t>(std::ldexp(fraction, kPointerBits));
+    value.high |= static_cast<uint64_t>(power + kExponentOfHalf);
+    return value;
+  }
+  // source: Intel's manual, volume 1, 4.2.2: what stands for the power of two
+  // has 15 bits below the sign, and is 16383 of 1. The fraction has 64 bits,
+  // and the first one is the 1 before the point.
+  static constexpr int kExponentBits = 15;
+  // source: the same, of a number with the fraction 1/2 and the power 0.
+  static constexpr int kExponentOfHalf = 16382;
 
   // What stands beside a parameter, an argument or a result.
   struct Attributes {
@@ -1213,6 +1246,28 @@ class Parser {
     ASSIGN_OR_RETURN(function.result, ParseType());
     function.name = TakeName();
     if (is_weak) module_.weak.insert(function.name);
+    RETURN_IF_ERROR(ParseParameters(function));
+    TakeAttributes();
+    while (tokens_.token().starts_with('#')) {
+      function.attributes.emplace_back(tokens_.Take());
+    }
+    if (is_defined) {
+      if (tokens_.TakeIf("section")) tokens_.Take();
+      // A linker keeps or drops it with all others of the group in parentheses.
+      if (tokens_.TakeIf("comdat") && tokens_.token() == "(") TakeParentheses();
+      TakeAttributes();
+      if (tokens_.TakeIf("prefalign")) TakeParentheses();
+      RETURN_IF_ERROR(tokens_.Expect("{"));
+      RETURN_IF_ERROR(ParseBlocks(function));
+    } else {
+      tokens_.SkipLineRest();
+    }
+    std::string name = function.name;
+    module_.functions.emplace(std::move(name), std::move(function));
+    return absl::OkStatus();
+  }
+
+  absl::Status ParseParameters(Function &function) {
     RETURN_IF_ERROR(tokens_.Expect("("));
     while (!tokens_.TakeIf(")")) {
       if (tokens_.TakeIf("...")) {
@@ -1236,22 +1291,6 @@ class Parser {
       function.parameters.push_back(std::move(parameter));
       tokens_.TakeIf(",");
     }
-    TakeAttributes();
-    while (tokens_.token().starts_with('#')) {
-      function.attributes.emplace_back(tokens_.Take());
-    }
-    if (is_defined) {
-      if (tokens_.TakeIf("section")) tokens_.Take();
-      tokens_.TakeIf("comdat");
-      TakeAttributes();
-      if (tokens_.TakeIf("prefalign")) TakeParentheses();
-      RETURN_IF_ERROR(tokens_.Expect("{"));
-      RETURN_IF_ERROR(ParseBlocks(function));
-    } else {
-      tokens_.SkipLineRest();
-    }
-    std::string name = function.name;
-    module_.functions.emplace(std::move(name), std::move(function));
     return absl::OkStatus();
   }
 
@@ -1261,22 +1300,33 @@ class Parser {
       std::string_view token = tokens_.token();
       if (tokens_.begins_line() && !token.starts_with('%') &&
           tokens_.IsLabel()) {
-        Block block;
-        block.name = token.starts_with('"')
-                         ? std::string(token.substr(1, token.size() - 2))
-                         : std::string(token);
+        std::string name(
+            token.starts_with('"') ? token.substr(1, token.size() - 2) : token);
         tokens_.Take();
         RETURN_IF_ERROR(tokens_.Expect(":"));
-        function.block_index[block.name] = function.blocks.size();
-        function.blocks.push_back(std::move(block));
+        AddBlock(std::move(name), function);
         continue;
       }
-      if (function.blocks.empty()) return tokens_.Unknown("no label");
+      // LLVM leaves out the label of a first block that has only a number.
+      if (function.blocks.empty()) AddBlock(NumberBehind(function), function);
       ASSIGN_OR_RETURN(Instruction instruction, ParseInstruction());
       RETURN_IF_ERROR(ParseHints(instruction, function));
       RETURN_IF_ERROR(AddInstruction(std::move(instruction), function));
     }
     return absl::OkStatus();
+  }
+
+  static void AddBlock(std::string name, Function &function) {
+    function.block_index[name] = function.blocks.size();
+    function.blocks.push_back({.name = std::move(name)});
+  }
+
+  // The number that comes after those of the parameters without a name.
+  static std::string NumberBehind(const Function &function) {
+    return absl::StrCat(
+        absl::c_count_if(function.parameters, [](const Value &parameter) {
+          return absl::c_all_of(parameter.name, absl::ascii_isdigit);
+        }));
   }
 
   absl::Status AddInstruction(Instruction instruction, Function &function) {
@@ -1384,7 +1434,7 @@ class Parser {
     // which no proof gets to (machine.cc, Intrinsic).
     static const absl::NoDestructor<absl::btree_set<std::string_view>> kKnown(
         {"!tbaa.struct", "!llvm.loop", "!srcloc", "!prof", "!dbg", "!noundef",
-         "!annotation", "!coro.outside.frame"});
+         "!annotation", "!nosanitize", "!coro.outside.frame"});
     std::string_view hint = tokens_.token();
     if (!hint.starts_with('!')) return tokens_.Unknown("no hint");
     tokens_.Take();
@@ -1614,7 +1664,7 @@ class Parser {
         return tokens_.Unknown("nuw without inbounds");
       }
       ASSIGN_OR_RETURN(instruction.type, ParseType());
-      while (tokens_.TakeIf(",")) RETURN_IF_ERROR(ParseOperand(instruction));
+      while (IsOperandNext()) RETURN_IF_ERROR(ParseNextOperand(instruction));
       if (absl::c_any_of(instruction.operands, [](const Value &operand) {
             return Known(operand.type)->kind == Type::Kind::kVector;
           })) {
@@ -1624,6 +1674,14 @@ class Parser {
       return false;
     }
     return true;
+  }
+
+  // Whether an operand comes behind the comma, and not a hint.
+  bool IsOperandNext() const {
+    if (tokens_.token() != ",") return false;
+    Tokens behind = tokens_;
+    behind.Take();
+    return !behind.token().starts_with('!');
   }
 
   absl::Status ParseLoadOrStore(bool is_load, Instruction &instruction) {
@@ -1983,6 +2041,7 @@ class Parser {
   const Type *absl_nullable void_ = nullptr;
   const Type *absl_nullable pointer_ = nullptr;
   const Type *absl_nullable double_ = nullptr;
+  const Type *absl_nullable long_double_ = nullptr;
   absl::flat_hash_map<std::string_view, const Type *absl_nullable>
       types_of_words_;
   absl::flat_hash_map<int, const Type *absl_nullable> integers_;
