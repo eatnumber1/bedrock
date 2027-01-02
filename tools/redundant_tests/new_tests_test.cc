@@ -73,6 +73,9 @@ class FakeTools : public groundrules::CommandRunner {
     commands.push_back(command);
     if (commands.size() == fails_at) return AbortedErrorBuilder() << command;
     if (argv[0] != "git" && argv[1] == "build") return Build();
+    if (absl::StrContains(command, " --output=build ")) {
+      return groundrules::CommandResult{.output = printed()};
+    }
     if (argv[0] != "git" && argv[1] == "test") {
       if (absl::StrContains(command, "planted_list=1")) {
         return groundrules::CommandResult{.exit_code = listed_exit_code,
@@ -97,6 +100,8 @@ class FakeTools : public groundrules::CommandRunner {
   absl::AnyInvocable<Cases(std::string_view target, int run,
                            std::string_view code) const>
       ends;
+  // What Bazel prints of the rule of a test.
+  absl::AnyInvocable<std::string() const> printed = [] { return std::string(); };
   // How a run of the tests ends, the first time.
   groundrules::CommandResult tested = {.exit_code = kTestsFailed};
   // Whether a run crashes, which stops all that come after it.
@@ -313,6 +318,7 @@ class FindUnprovenTest : public ::testing::Test {
         {"git diff --name-only --no-renames f00d HEAD",
          {.output = "a/b.cc\na/b_test.cc\na/gone_test.cc\na/test_helper.h\n"}},
         {"git log --format=%B f00d..HEAD", {}},
+        {"git log --format=%x00 --name-only --no-renames f00d..HEAD", {}},
         {"git show f00d:a/b_test.cc", {.output = "TEST(S, Old) { Old(); }\n"}},
         {"git show f00d:a/gone_test.cc",
          {.output = "TEST(S, Moved) { Moved(); }\n"}},
@@ -356,6 +362,15 @@ class FindUnprovenTest : public ::testing::Test {
   void Answer(std::string_view part, groundrules::CommandResult result) {
     tools_.answers.insert(tools_.answers.begin(),
                           {std::string(part), std::move(result)});
+  }
+
+  // Has the range be of commits that change these files, one file in a line.
+  void Commits(const std::vector<std::string_view> &each) {
+    std::string output;
+    for (std::string_view files : each) {
+      absl::StrAppend(&output, std::string_view("\0\n", 2), files);
+    }
+    Answer("git log --format=%x00", {.output = std::move(output)});
   }
 
   // Has a commit name a mistake for `test`: that F's argument has no name.
@@ -2134,6 +2149,40 @@ TEST_F(FindUnprovenTest, TriesTheMistakesOfTheAddedLinesFirst) {
   }
   // And others, but not all.
   EXPECT_THAT(lines, Contains("f(1);").Times(testing::Gt(500)));
+
+  // Not those that only other commits add, such as another pull request's in a
+  // batch of the queue.
+  Commits({"a/b_test.cc\n", "a/b.cc\n"});
+  Answer("kind('source file', deps(//a:b_test, 2))",
+         {.output = "//a:b.cc\n//a:b_test.cc\n"});
+  tools_.built.clear();
+  EXPECT_THAT(Find(), IsOk());
+  ASSERT_THAT(tools_.built, Not(IsEmpty()));
+  lines = absl::StrSplit(
+      tools_.built[0].substr(tools_.built[0].find("#line 1\n")), '\n');
+  EXPECT_THAT(std::vector({lines[500], lines[501], lines[502]}),
+              Contains("f(1);"));
+}
+
+// In a batch of the queue, the range has the commits of other pull requests.
+TEST_F(FindUnprovenTest, WhatOnlyOtherCommitsChangeIsNotTheTests) {
+  Answer("git diff --name-only", {.output = "a/b_test.cc\na/tool.cc\n"});
+  Write("a/tool.cc", "f(1);\n");
+  // It has a/tool.cc only further off, such as in a program that it reads.
+  Answer("kind('source file', deps(//a:b_test, 2))",
+         {.output = "//a:b_test.cc\n"});
+  Answer("deps(//a:b_test)) ", {.output = "//a:tool.cc\n"});
+  Answer("same_pkg_direct_rdeps(set(//a:tool.cc))", {.output = "//a:tool\n"});
+  Answer(" --notool_deps let proofs = ", {});
+  Commits({"a/b_test.cc\n", "a/tool.cc\n"});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, ElementsAre("not judged, as it uses no code directly: "
+                                 "//a:b_test"));
+  // A commit that changes the test file changes it too.
+  said_.clear();
+  Commits({"a/tool.cc\n", "a/b_test.cc\na/tool.cc\n"});
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(said_, Contains(HasSubstr("other tests of //a:tool.cc")));
 }
 
 TEST_F(FindUnprovenTest, ARangeWithoutANewCaseNeedsNoBuild) {
@@ -2217,6 +2266,44 @@ TEST_F(FindUnprovenTestonlyTest, AMistakeMayBeNamedInTestonlyCodeThatIsTested) {
   Name("S.New", "a/testonly/c.cc");
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument,
                                HasSubstr("which //a:b_test does not test")));
+}
+
+// A helper's own code shows what its caller does. What a .bzl beside it puts in
+// the arguments of the test is what the test tests.
+TEST_F(FindUnprovenTestonlyTest, AMistakeMayBeNamedInARuleThatSetsArguments) {
+  std::string rule = absl::StrCat(tree_, "/a/testonly/d.bzl");
+  Write("a/testonly/d.bzl", "def F(bool a)\n");
+  Change("a/b_test.cc\na/gone_test.cc\n");
+  Name("S.New", "a/testonly/d.bzl");
+  auto has_it = [&] {
+    absl::StatusOr<std::string> text = ReadFileToString(rule);
+    return text.ok() && absl::StrContains(*text, "F(bool)");
+  };
+  tools_.ends = [&](std::string_view target, int, std::string_view) {
+    if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+    return Cases{{"S.New", has_it() ? "FAILED" : "OK"}, {"S.Old", "OK"}};
+  };
+  // Something else of the rule changes with it, and no argument.
+  tools_.printed = [&] {
+    return absl::StrCat("cc_test(\n  deps = [", has_it() ? "1" : "",
+                        "],\n  args = [\"-a\"],\n)\n");
+  };
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument,
+                               HasSubstr("which //a:b_test does not test")));
+  tools_.printed = [&] {
+    return absl::StrCat("cc_test(\n  args = [", has_it() ? "" : "\"-a\"",
+                        "],\n)\n");
+  };
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  ExpectEachFailureIsTheResult();
+  EXPECT_THAT(ReadFileToString(rule),
+              ::absl_testing::IsOkAndHolds("def F(bool a)\n"));
+  // A line that cannot be planted is an error here too.
+  Write("a/testonly/d.bzl", "");
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument,
+                               HasSubstr("does not have")));
+  Name("S.New", "a/testonly/none.bzl");
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kNotFound));
 }
 
 // Such as a program that it runs, or a plugin of one.

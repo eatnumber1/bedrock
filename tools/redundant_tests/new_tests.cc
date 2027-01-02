@@ -561,6 +561,12 @@ class Range {
     ASSIGN_OR_RETURN(std::string diff, Ask({"git", "diff", "--unified=0",
                                             "--no-renames", base_, "HEAD"}));
     ASSIGN_OR_RETURN(added_, ParseChangedLines(diff));
+    ASSIGN_OR_RETURN(std::string log,
+                     Ask({"git", "log", "--format=%x00", "--name-only",
+                          "--no-renames", absl::StrCat(base_, "..HEAD")}));
+    for (std::string_view files : absl::StrSplit(log, '\0')) {
+      commits_.push_back(Lines(files));
+    }
     ASSIGN_OR_RETURN(tests_, Query("tests(//...)"));
     for (const auto &[file, tests] : by_file) {
       RETURN_IF_ERROR(JudgeFile(file, tests, unproven));
@@ -817,9 +823,24 @@ class Range {
 
   Names Changed(Names files) const {
     absl::erase_if(files, [&](const std::string &label) {
-      return !changed_.contains(PathOf(label));
+      std::string path = PathOf(label);
+      return !changed_.contains(path) || elsewhere_.contains(path);
     });
     return files;
+  }
+
+  // What is changed only by commits that leave the test file `file` as it is.
+  // In a batch of the queue, other pull requests have such commits, and their
+  // code must not change what the tests of `file` are judged by.
+  Names ChangedOnlyElsewhere(const std::string &file) const {
+    Names with;
+    Names without;
+    for (const Names &commit : commits_) {
+      Names &side = commit.contains(file) ? with : without;
+      side.insert(commit.begin(), commit.end());
+    }
+    for (const std::string &path : with) without.erase(path);
+    return without;
   }
 
   // The programs of unit tests that have `file`. `libraries` gets those that
@@ -1322,6 +1343,7 @@ class Range {
   absl::Status JudgeFile(const std::string &file,
                          std::vector<std::string> tests,
                          std::vector<Unproven> &unproven) {
+    elsewhere_ = ChangedOnlyElsewhere(file);
     std::string libraries;
     ASSIGN_OR_RETURN(Names programs, ProgramsWith(file, libraries));
     std::string why =
@@ -1588,16 +1610,24 @@ class Range {
   // The path of its file, and a mistake.
   using Located = std::pair<std::string, const SwitchedMistake *absl_nonnull>;
 
+  // The lines that the range adds to `path`, if it is not changed only
+  // elsewhere.
+  absl::btree_set<int> AddedTo(const std::string &path) const {
+    absl::btree_set<int> lines;
+    if (elsewhere_.contains(path)) return lines;
+    if (auto found = added_.find(path); found != added_.end()) {
+      for (const ChangedLine &line : found->second) lines.insert(line.number);
+    }
+    return lines;
+  }
+
   // Those on lines that the range adds first, and then such that each `most` of
   // them are of all the code.
   std::vector<Located> InOrder(const PlantedFiles &all, size_t most) const {
     std::vector<Located> added;
     std::vector<Located> others;
     for (const auto &[path, file] : all) {
-      absl::btree_set<int> lines;
-      if (auto found = added_.find(path); found != added_.end()) {
-        for (const ChangedLine &line : found->second) lines.insert(line.number);
-      }
+      absl::btree_set<int> lines = AddedTo(path);
       for (const SwitchedMistake &mistake : file.mistakes) {
         auto line = lines.lower_bound(mistake.first_line);
         bool is_added = line != lines.end() && *line <= mistake.last_line;
@@ -2064,6 +2094,49 @@ class Range {
     return absl::OkStatus();
   }
 
+  // An error if `mistake` is in a helper, which would show what its caller
+  // does. Not if it is in a .bzl and changes what the test is given: what that
+  // sets is the test's to test.
+  absl::Status ExpectTested(const Trial &trial, const NamedMistake &mistake) {
+    if (!IsTestonly(mistake.file) ||
+        absl::c_any_of(trial.files, [&](const std::string &label) {
+          return PathOf(label) == mistake.file;
+        })) {
+      return absl::OkStatus();
+    }
+    ASSIGN_OR_RETURN(bool is_given, ChangesTheArgs(trial.target, mistake));
+    if (is_given) return absl::OkStatus();
+    return InvalidArgumentErrorBuilder()
+           << "a Catches line names a mistake in " << mistake.file << ", which "
+           << trial.target << " does not test";
+  }
+
+  absl::StatusOr<bool> ChangesTheArgs(const std::string &test,
+                                      const NamedMistake &mistake) {
+    if (!absl::EndsWith(mistake.file, ".bzl")) return false;
+    std::string path = InTree(mistake.file);
+    ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
+    ASSIGN_OR_RETURN(std::string with, WithNamedMistake(text, mistake));
+    ASSIGN_OR_RETURN(std::string before, ArgsOf(test));
+    RETURN_IF_ERROR(WriteStringToFile(path, with));
+    absl::StatusOr<std::string> after = ArgsOf(test);
+    RETURN_IF_ERROR(WriteStringToFile(path, text));
+    RETURN_IF_ERROR(after.status());
+    return before != *after;
+  }
+
+  // The args of `test`, as Bazel prints them of its rule.
+  absl::StatusOr<std::string> ArgsOf(const std::string &test) {
+    ASSIGN_OR_RETURN(
+        std::string rule,
+        Ask(Bazel({"query", "--noshow_progress", "--ui_event_filters=-info",
+                   "--output=build", test})));
+    static const absl::NoDestructor<RE2> kArgs(R"((?m)^ +args = (.*)$)");
+    std::string args;
+    RE2::PartialMatch(rule, *kArgs, &args);
+    return args;
+  }
+
   // Whether the line of `mistake` is true of the case of `pending`.
   absl::Status TryOne(const Trial &trial, const NamedMistake &mistake,
                       Pending &pending) {
@@ -2072,15 +2145,7 @@ class Range {
     // guard that stops a run of it hides nothing.
     bool was_alone = IsAlone(pending, !trial.others.empty());
     if (was_alone && !pending.others) pending.others.emplace();
-    // A mistake in a helper would show what its caller does.
-    if (IsTestonly(mistake.file) &&
-        absl::c_none_of(trial.files, [&](const std::string &label) {
-          return PathOf(label) == mistake.file;
-        })) {
-      return InvalidArgumentErrorBuilder()
-             << "a Catches line names a mistake in " << mistake.file
-             << ", which " << trial.target << " does not test";
-    }
+    RETURN_IF_ERROR(ExpectTested(trial, mistake));
     Holders holders;
     if (mistake.hangs) {
       ASSIGN_OR_RETURN(std::optional<Holders> found,
@@ -2343,6 +2408,10 @@ class Range {
   std::string base_;
   Names changed_;
   ChangedLines added_;
+  // The files that each commit of the range changes.
+  std::vector<Names> commits_;
+  // ChangedOnlyElsewhere() of the test file that is judged.
+  Names elsewhere_;
   Names tests_;  // all of the project
   // How the tests of the last first run ended, by Bazel.
   absl::btree_map<std::string, std::string> statuses_;
