@@ -78,6 +78,10 @@ constexpr auto kBreaches = std::to_array<Breach>({
      .path = ".bazelrc",
      .text = "build --one=1234567890 --two=1234567890 --three=1234567890 "
              "--four=1234567890 --five\n"},
+    {.check = "long_lines",
+     .path = "a.bazelrc",
+     .text = "build --one=1234567890 --two=1234567890 --three=1234567890 "
+             "--four=1234567890 --five\n"},
     {.check = "markdown_form", .path = "a.md", .text = "* a\n"},
     {.check = "neighbour_tests",
      .path = "a_test.cc",

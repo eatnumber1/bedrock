@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "checks/repo_env_lines.h"
 
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -14,24 +13,28 @@
 namespace groundrules {
 
 std::vector<TreeRefusal> RepoEnvLines(const SourceTree &tree) {
-  constexpr std::string_view kBazelrc = ".bazelrc";
   static const absl::NoDestructor<RE2> kLine(
       R"(\s*([a-z-]+)(?::\S*)?\s(?:[^#]*\s)?(--repo_env[=\s][^\s#]+).*)");
   std::vector<TreeRefusal> refusals;
-  for (std::string_view line : TextLines(tree.Text(kBazelrc).value_or(""))) {
-    std::string_view command;
-    std::string_view flag;
-    if (!RE2::FullMatch(line, *kLine, &command, &flag) || command == "common") {
-      continue;
+  for (const SourceFile &file : FilesOf(tree, [](std::string_view path) {
+         return path.ends_with(".bazelrc");
+       })) {
+    for (std::string_view line : TextLines(file.text)) {
+      std::string_view command;
+      std::string_view flag;
+      if (!RE2::FullMatch(line, *kLine, &command, &flag) ||
+          command == "common") {
+        continue;
+      }
+      refusals.push_back(
+          {.path = file.path,
+           .refusal = Refusal(
+               Phrase::About(file.path, "gives `", flag, "` to `", command,
+                             "` and not to `query`, so a build after a query "
+                             "makes the repositories again"),
+               Phrase("write `common` for `", command, "`"),
+               Rule("docs/rules/style/everything-through-bazel.md"))});
     }
-    refusals.push_back(
-        {.path = std::string(kBazelrc),
-         .refusal = Refusal(
-             Phrase::About(kBazelrc, "gives `", flag, "` to `", command,
-                           "` and not to `query`, so a build after a query "
-                           "makes the repositories again"),
-             Phrase("write `common` for `", command, "`"),
-             Rule("docs/rules/style/everything-through-bazel.md"))});
   }
   return refusals;
 }

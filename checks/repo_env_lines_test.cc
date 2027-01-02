@@ -22,6 +22,7 @@ using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::SizeIs;
 using ::testing::StartsWith;
 
 std::vector<std::string> Refused(std::string_view bazelrc) {
@@ -56,6 +57,10 @@ TEST(RepoEnvLines, RefusesAVariableForSomeCommandsOnly) {
   EXPECT_THAT(
       Refused("build --repo_env=A=1\ncommon -k\ntest --repo_env=B=\n"),
       ElementsAre(HasSubstr("A=1` to `build`"), HasSubstr("B=` to `test`")));
+  std::vector<TreeRefusal> imported =
+      RepoEnvLines(SourceTree({{"a/b.bazelrc", "build --repo_env=A=1\n"}}));
+  ASSERT_THAT(imported, SizeIs(1));
+  EXPECT_EQ(imported[0].path, "a/b.bazelrc");
 }
 
 }  // namespace

@@ -54,8 +54,10 @@ std::vector<std::string> Licence(std::string_view licence,
 
 TEST(SpdxLicenses, WantsAHeader) {
   EXPECT_THAT(
-      Refused((SourceTree({{"dcfs/x.cc", "int x;\n"}, {"dcfs/y.cc", ""}}))),
-      ElementsAre(StartsWith("dcfs/x.cc: has no SPDX-License-Identifier"),
+      Refused((SourceTree(
+          {{"a.bazelrc", ""}, {"dcfs/x.cc", "int x;\n"}, {"dcfs/y.cc", ""}}))),
+      ElementsAre(StartsWith("a.bazelrc: has no SPDX-License-Identifier"),
+                  StartsWith("dcfs/x.cc: has no SPDX-License-Identifier"),
                   StartsWith("dcfs/y.cc: has no SPDX-License-Identifier")));
 }
 
