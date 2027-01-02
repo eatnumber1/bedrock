@@ -725,7 +725,10 @@ machine, such as a daemon. That takes a minute or more: a copy of a case of
 without a mistake first, each in one piece, without its shards, and with an hour
 to end a hang. It plants up to 400 mistakes, and 64 if a test that it compares
 runs in a virtual machine, has shards or is not `size = "small"`: what is
-declared says so, not a time that a machine took. Nor does it compare with a
+declared says so, not a time that a machine took. Mistakes on the lines that
+the range adds are planted first; if they are more than fit, the commits that
+add a new case take turns, one mistake each, and the log says of each commit
+how many of its mistakes are to be planted. Nor does it compare with a
 test that needs something, such as a kernel, which a program with the changed
 code builds: that would be built again. Before the program refuses a case, it
 tries what did not fit in one build too, in up to three more.

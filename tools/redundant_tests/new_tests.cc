@@ -18,6 +18,7 @@
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/container/fixed_array.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -25,6 +26,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
@@ -718,6 +720,12 @@ class Range {
     }
   }
 
+  void NoteCaseLines(const std::string &path, std::string_view code) {
+    for (const groundrules::TestCase &each : groundrules::ReadTestCases(code)) {
+      case_lines_[{path, absl::StrCat(each.suite, ".", each.name)}] = each.line;
+    }
+  }
+
   // The cases that the head has and the base has not, by their names: one that
   // moved to another file is not new, and moved only if it is gone from where
   // it was. Not those of a file that has lost as many or more, which may be
@@ -750,6 +758,7 @@ class Range {
         RETURN_IF_ERROR(after.status());
         file.now = CasesOf(*after);
         file.bodies = BodiesByName(*after);
+        NoteCaseLines(path, *after);
         after_texts[path] = *std::move(after);
       }
       absl::c_set_difference(file.old, file.now,
@@ -1399,6 +1408,7 @@ class Range {
                          std::vector<std::string> tests,
                          std::vector<Unproven> &unproven) {
     elsewhere_ = ChangedOnlyElsewhere(file);
+    judged_file_ = file;
     std::string libraries;
     ASSIGN_OR_RETURN(Names programs, ProgramsWith(file, libraries));
     std::string why =
@@ -1472,7 +1482,9 @@ class Range {
     guarded_.clear();
     ASSIGN_OR_RETURN(excused_,
                      HelpersOfKernelFacts(trial.target, trial.files));
-    for (PlantedFiles &part : Parts(trial.planted, trial.most)) {
+    ASSIGN_OR_RETURN(std::vector<PlantedFiles> parts,
+                     Parts(trial.planted, trial.most, tests));
+    for (PlantedFiles &part : parts) {
       absl::Status judged = JudgePart(part, trial, pending);
       // What comes next would judge the mistakes of a file that keeps them.
       for (const auto &[path, planted] : part) {
@@ -1698,9 +1710,109 @@ class Range {
     return lines;
   }
 
-  // Those on lines that the range adds first, and then such that each `most` of
-  // them are of all the code.
-  std::vector<Located> InOrder(const PlantedFiles &all, size_t most) const {
+  // Of each line of `path`, the commit that wrote it last. For a line that no
+  // commit of the range wrote, that is one from before the range.
+  absl::StatusOr<absl::btree_map<int, std::string>> CommitsOfLines(
+      const std::string &path) {
+    ASSIGN_OR_RETURN(std::string blame,
+                     Ask({"git", "blame", "--porcelain",
+                          absl::StrCat(base_, "..HEAD"), "--", path}));
+    static const absl::NoDestructor<RE2> kLine(
+        R"((?m)^([0-9a-f]{40}) \d+ (\d+))");
+    absl::btree_map<int, std::string> commits;
+    std::string_view rest = blame;
+    std::string commit;
+    int line = 0;
+    while (RE2::FindAndConsume(&rest, *kLine, &commit, &line)) {
+      commits[line] = commit;
+    }
+    return commits;
+  }
+
+  // The commits that add one of `tests`, cases of the file that is judged.
+  absl::StatusOr<std::vector<std::string>> CommitsThatAdd(
+      const std::vector<std::string> &tests) {
+    ASSIGN_OR_RETURN(auto commits, CommitsOfLines(judged_file_));
+    absl::btree_set<std::string> adding;
+    for (const std::string &test : tests) {
+      adding.insert(commits[case_lines_[{judged_file_, test}]]);
+    }
+    return std::vector<std::string>(adding.begin(), adding.end());
+  }
+
+  // For each of `added`, mistakes on lines that the range adds, the commit that
+  // wrote the first of those lines.
+  absl::StatusOr<std::vector<std::string>> CommitsOf(
+      const std::vector<Located> &added) {
+    absl::btree_map<std::string, absl::btree_map<int, std::string>> by_path;
+    std::vector<std::string> of;
+    of.reserve(added.size());
+    for (const auto &[path, mistake] : added) {
+      if (!by_path.contains(path)) {
+        ASSIGN_OR_RETURN(by_path[path], CommitsOfLines(path));
+      }
+      absl::btree_set<int> lines = AddedTo(path);
+      of.push_back(by_path[path][*lines.lower_bound(mistake->first_line)]);
+    }
+    return of;
+  }
+
+  // The places of the mistakes of which `of` says the commits: first one in
+  // turn from each of `turns`, then the rest as they come.
+  static std::vector<size_t> InTurn(const std::vector<std::string> &of,
+                                    const std::vector<std::string> &turns) {
+    using Queue = std::vector<size_t>;
+    absl::FixedArray<Queue> queues(turns.size());
+    std::vector<size_t> rest;
+    for (size_t at = 0; at < of.size(); ++at) {
+      auto turn = static_cast<size_t>(absl::c_find(turns, of[at]) -
+                                      turns.begin());
+      (turn < turns.size() ? queues[turn] : rest).push_back(at);
+    }
+    std::vector<size_t> order;
+    order.reserve(of.size());
+    for (size_t next = 0; order.size() + rest.size() < of.size(); ++next) {
+      for (const Queue &queue : queues) {
+        if (next < queue.size()) order.push_back(queue[next]);
+      }
+    }
+    order.insert(order.end(), rest.begin(), rest.end());
+    return order;
+  }
+
+  // `added`, the mistakes on the lines that the range adds, of which only
+  // `room` can be planted: first in turn from the commits that add one of
+  // `tests`, so that the files that come first do not take all the room. Says
+  // of each commit how many of its mistakes are among those.
+  absl::StatusOr<std::vector<Located>> ShareOut(
+      const std::vector<Located> &added, size_t room,
+      const std::vector<std::string> &tests) {
+    ASSIGN_OR_RETURN(std::vector<std::string> turns, CommitsThatAdd(tests));
+    ASSIGN_OR_RETURN(std::vector<std::string> of, CommitsOf(added));
+    std::vector<Located> shared;
+    shared.reserve(added.size());
+    // Of each commit, those that are among the first `room`, and all.
+    absl::btree_map<std::string, std::pair<int, int>> counts;
+    for (size_t at : InTurn(of, turns)) {
+      auto &[planted, all] = counts[of[at]];
+      planted += shared.size() < room ? 1 : 0;
+      ++all;
+      shared.push_back(added[at]);
+    }
+    for (const auto &[commit, count] : counts) {
+      say_(absl::StrFormat(
+          "commit %.8s: %d of the %d mistakes on its lines are to be planted",
+          commit, count.first, count.second));
+    }
+    return shared;
+  }
+
+  // Those on lines that the range adds first, shared out among its commits if
+  // the parts have no room for all, and then such that each `most` of them are
+  // of all the code.
+  absl::StatusOr<std::vector<Located>> InOrder(
+      const PlantedFiles &all, size_t most,
+      const std::vector<std::string> &tests) {
     std::vector<Located> added;
     std::vector<Located> others;
     for (const auto &[path, file] : all) {
@@ -1712,6 +1824,9 @@ class Range {
       }
     }
     size_t step = ((added.size() + others.size()) / most) + 1;
+    if (added.size() > kMostParts * most) {
+      ASSIGN_OR_RETURN(added, ShareOut(added, kMostParts * most, tests));
+    }
     for (size_t start = 0; start < step; ++start) {
       for (size_t at = start; at < others.size(); at += step) {
         added.push_back(others[at]);
@@ -1722,8 +1837,10 @@ class Range {
 
   // The mistakes of `all` in parts of up to `most`, at least one. No more than
   // kMostParts, so some mistakes may be in none.
-  std::vector<PlantedFiles> Parts(const PlantedFiles &all, size_t most) const {
-    std::vector<Located> mistakes = InOrder(all, most);
+  absl::StatusOr<std::vector<PlantedFiles>> Parts(
+      const PlantedFiles &all, size_t most,
+      const std::vector<std::string> &tests) {
+    ASSIGN_OR_RETURN(std::vector<Located> mistakes, InOrder(all, most, tests));
     std::vector<PlantedFiles> parts(
         std::clamp<size_t>((mistakes.size() + most - 1) / most, 1, kMostParts),
         all);
@@ -2616,6 +2733,9 @@ class Range {
   std::string base_;
   Names changed_;
   ChangedLines added_;
+  std::string judged_file_;  // the test file whose cases are judged now
+  // The line of each case, by its test file and name.
+  absl::btree_map<std::pair<std::string, std::string>, int> case_lines_;
   // The files that each commit of the range changes.
   std::vector<Names> commits_;
   // ChangedOnlyElsewhere() of the test file that is judged.
