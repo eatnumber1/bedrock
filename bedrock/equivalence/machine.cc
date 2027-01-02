@@ -1107,6 +1107,37 @@ absl::StatusOr<bool> Runner::StaysInKnownObject(
   return answer == Answer::kHolds;
 }
 
+TermRef Runner::MemoryRead(const Machine &machine, const Path &path,
+                           TermRef address) {
+  if (!path.after_end.has_value() || !IsPredicate(machine) ||
+      VariableOf(address) != nullptr || terms_.GlobalOf(address) != nullptr) {
+    return machine.memory;
+  }
+  auto [after_end, any] = *path.after_end;
+  std::vector<TermRef> writes;
+  TermRef memory = machine.memory;
+  while (memory != after_end &&
+         (memory->op == Op::kStore || memory->op == Op::kFill ||
+          memory->op == Op::kCopy)) {
+    writes.push_back(memory);
+    memory = memory->arguments[0];
+  }
+  // Or it is of where a turn began, before the call.
+  if (memory != after_end) return any;
+  for (TermRef write : std::views::reverse(writes)) {
+    const auto &given = write->arguments;
+    if (write->op == Op::kStore) {
+      any = terms_.Store(any, given[1], given[2]);
+    } else if (write->op == Op::kFill) {
+      any = terms_.Fill(any, given[1], given[2], given[3]);
+    } else {
+      any = terms_.Copy(any, given[1], given[kReadMemory], given[kReadAddress],
+                        given[kReadSize]);
+    }
+  }
+  return any;
+}
+
 absl::StatusOr<TermRef> Runner::HasObject(const Machine &machine,
                                           const Path &path, TermRef address,
                                           TermRef size) {
@@ -2075,7 +2106,8 @@ absl::StatusOr<TermRef> Runner::Load(Machine &machine, Path &path,
   switch (target.kind) {
     case Target::Kind::kMemory: {
       ASSIGN_OR_RETURN(value,
-                       LoadPast(path, machine.memory, target.address, width));
+                       LoadPast(path, MemoryRead(machine, path, target.address),
+                                target.address, width));
       break;
     }
     case Target::Kind::kField:
@@ -2474,7 +2506,8 @@ absl::Status Runner::FillOrCopy(Machine &machine, Path &path,
       }
     }
   }
-  TermRef from_memory = BeforeCalls(machine.memory, source.address);
+  TermRef from_memory =
+      BeforeCalls(MemoryRead(machine, path, source.address), source.address);
   std::vector<TermRef> from_fields = machine.fields;
   if (source.kind == Target::Kind::kTable) {
     from_memory = terms_.Table(source.table);
@@ -2502,7 +2535,8 @@ absl::Status Runner::CopyToVariable(Machine &machine, Path &path,
                                     const Target &target, const Target &source,
                                     TermRef from, TermRef size) {
   RETURN_IF_ERROR(StaysInside(machine, path, target, size, "a copy"));
-  TermRef from_memory = BeforeCalls(machine.memory, source.address);
+  TermRef from_memory =
+      BeforeCalls(MemoryRead(machine, path, source.address), source.address);
   if (source.kind == Target::Kind::kMemory) {
     if (machine.version == kBefore && !IsPredicate(machine)) {
       AssumeExtent(path, from, size);

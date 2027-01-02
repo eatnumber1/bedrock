@@ -81,9 +81,11 @@ holds largest so_far for.cond
   line. What such a call makes, or a later one, is there. If the call has a
   `changes_nothing` or `changes_only` line, each use of that is a `memory` pair
   all the same, until another call may have changed all memory: the line says
-  nothing of what is freed, so what the proof knows of the bytes may be old. Ask
-  for objects after an `&&` of their own, or in a predicate of their own: the
-  other questions are asked without them.
+  nothing of what is freed, so what the proof knows of the bytes may be old. A
+  predicate has no such pair, so there it reads any bytes, but for variables,
+  globals and what was written since. Ask for objects after an `&&` of their
+  own, or in a predicate of their own: the other questions are asked without
+  them.
 - `bedrock_is_object(place, size)` says more: those bytes are all of the object.
   Two whole objects, and one and a global, are the same or have no byte in
   common. Of two with other sizes, that is known without a word. So each object

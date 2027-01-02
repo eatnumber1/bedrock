@@ -2386,6 +2386,11 @@ absl::Status FunctionCheck::From(const std::string &name) {
   uint64_t made_by = MadeBy(place);
   Path path = PathAt(place, made_by);
   TermRef memory = MemoryAt(place);
+  if (place.may_hold_ended && place.keeps_memory) {
+    TermRef any = terms_.FreshMemory("memory");
+    HasOnly(terms_, any, place.held);
+    path.after_end.emplace(memory, any);
+  }
   runner_.KeepWholes(path, made_by);
   std::array<Machine, 2> machines = {Machine{.version = kBefore,
                                              .frames = place.frames[kBefore],
@@ -2768,6 +2773,7 @@ absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
   if (changes == program_.spec().changes_only.end()) {
     before.memory = now.memory = any;
     path.may_hold_ended = false;
+    path.after_end.reset();
     return given;
   }
   TermRef left = before.memory;
@@ -2799,8 +2805,10 @@ absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
   before.memory = now.memory = left;
   if (left == any) {
     path.may_hold_ended = false;
+    path.after_end.reset();
   } else if (!program_.spec().frees_none.contains(event.callee)) {
     path.may_hold_ended = true;
+    path.after_end.emplace(left, any);
   }
   return given;
 }

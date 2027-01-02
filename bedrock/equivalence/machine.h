@@ -146,6 +146,10 @@ struct Path {
   // another may be now. It is from a call that may end objects and is said to
   // change no more than some variables until one may have changed all memory.
   bool may_hold_ended = false;
+  // The memory after the last such call, and any memory, which may be there in
+  // its place but for variables and globals. None where nothing of before that
+  // call is known of the memory.
+  std::optional<std::pair<TermRef, TermRef>> after_end = {};
   absl::flat_hash_map<TermRef, bool> known = {};
   absl::flat_hash_map<TermRef, TermRef> numbers = {};
   // What the old version did that may be undefined: the new one may do it too.
@@ -419,6 +423,10 @@ class Runner {
                                           const Path &path, TermRef address,
                                           TermRef size,
                                           const Term *absl_nullable base);
+  // The memory that is read at `address`. A predicate lists no use, so for it
+  // that is any memory where an object may have ended, but for what was written
+  // since.
+  TermRef MemoryRead(const Machine &machine, const Path &path, TermRef address);
   // That `size` bytes at `address` are in a global variable, if it is in one.
   const Term *absl_nullable IsInGlobal(TermRef address, TermRef size,
                                        const Term *absl_nullable base);
