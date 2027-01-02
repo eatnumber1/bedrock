@@ -93,7 +93,7 @@ absl::StatusOr<int> Judge(const std::string &base,
           each.caught, each.planted, others, absl::StrJoin(each.others, " "));
     }
     std::string kernel;
-    if (!each.unseen && each.caught == 0) {
+    if (!each.unseen && !each.caught_own) {
       kernel = absl::StrFormat(
           "; a case that pins what the kernel does takes `Catches: %s pins "
           "the kernel's `FILE:FUNCTION` (Linux vVERSION)` instead",

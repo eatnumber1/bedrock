@@ -42,6 +42,9 @@ struct Unproven {
   // How many mistakes it caught, of how many.
   int caught = 0;
   int planted = 0;
+  // Whether it caught one that counts against a line which pins it to the
+  // kernel: any, but of a test that kernel_facts_test made none in a helper.
+  bool caught_own = false;
   // With no mistake planted it fails, is skipped or does not run, so that none
   // says what it catches, and no Catches line names one that shows it.
   bool unseen = false;

@@ -337,6 +337,7 @@ class FindUnprovenTest : public ::testing::Test {
          "same_pkg_direct_rdeps(set(//a:b.cc))), 1)",
          {.output = "//a:b_test\n//a:c_test\n//a:tool_bin\n"}},
         {"attr(testonly, 1, $libs)", {}},
+        {"attr(generator_function, ", {}},
         // All that are compared are small and have no shards.
         {"attr(size, ", {}},
         {"attr(tags, ", {}},
@@ -1193,6 +1194,102 @@ TEST_F(KernelFactTest, ACaseThatHangsItselfIsNoVerdictForItsLine) {
     if (run != 1) return Cases{{"S.New", "OK"}, {"S.Old", "OK"}};
     return Cases{{"-- Test timed out at noon --", ""}, {"S.New", "RUN"}};
   };
+  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("these may repeat a check: S.New")));
+}
+
+TEST_F(KernelFactTest, SaysWhichOtherCasesPinTheSameFunction) {
+  Answer("git log",
+         {.output = "a: b\n\n"
+                    "Catches: S.New pins the kernel's `fs/a.c:f` (Linux v6.18)\n"
+                    "Catches: S.Old pins the kernel's `fs/a.c:g` (Linux v6.18)\n"
+                    "Catches: S.Moved pins the kernel's `fs/a.c:f` (Linux "
+                    "v6.19)\n"});
+  ASSERT_THAT(Find(), IsOk());
+  constexpr std::string_view kJudge =
+      "a reviewer must judge this Catches line: ";
+  EXPECT_THAT(
+      said_,
+      testing::IsSupersetOf(
+          {absl::StrCat(kJudge, "S.New pins the kernel's `fs/a.c:f` (Linux "
+                                "v6.18), also pinned by S.Moved"),
+           absl::StrCat(kJudge,
+                        "S.Old pins the kernel's `fs/a.c:g` (Linux v6.18)"),
+           absl::StrCat(kJudge, "S.Moved pins the kernel's `fs/a.c:f` (Linux "
+                                "v6.19), also pinned by S.New")}));
+}
+
+// A test that kernel_facts_test made reaches the kernel through helpers, so
+// what a pinned case catches in them says nothing of what it claims. a/b.cc is
+// code of the product, with the mistakes 1 to 5, and a/fact.cc a helper, with
+// those from 6 on.
+class HelperPinTest : public KernelFactTest {
+ protected:
+  static constexpr int kOfTheProduct = 1;
+  static constexpr int kOfTheHelper = 6;
+
+  void SetUp() override {
+    KernelFactTest::SetUp();
+    Write("a/fact.cc", kCode);
+    Answer("git diff --name-only",
+           {.output = "a/b.cc\na/b_test.cc\na/fact.cc\na/gone_test.cc\n"});
+    Answer("kind('source file', deps(//a:b_test, 2))",
+           {.output = "//a:b.cc\n//a:b.h\n//a:b_test.cc\n//a:fact.cc\n"});
+    Answer("same_pkg_direct_rdeps(set(//a:b.cc //a:fact.cc)))",
+           {.output = "//a:b_test\n//a:c_test\n"});
+    Answer("set(//a:b.cc //a:fact.cc), ", {});
+    Answer("attr(testonly, 1, $libs)", {.output = "//a:fact.cc\n"});
+    Answer("attr(generator_function, ", {.output = "//a:b_test\n"});
+    Catches(kOfTheHelper);
+  }
+
+  // S.New and S.Old fail with the mistake `number`, and with no other.
+  void Catches(int number) {
+    tools_.ends = [number](std::string_view target, int run, std::string_view) {
+      if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+      std::string end = run == number ? "FAILED" : "OK";
+      return Cases{{"S.New", end}, {"S.Old", end}};
+    };
+  }
+
+  // The run of the mistake `number` ends in S.New, by a hang guard.
+  void Hangs(int number) {
+    tools_.ends = [number](std::string_view target, int run, std::string_view) {
+      if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+      if (run != number) return Cases{{"S.New", "OK"}, {"S.Old", "OK"}};
+      return Cases{{"-- Test timed out at noon --", ""}, {"S.New", "RUN"}};
+    };
+  }
+};
+
+TEST_F(HelperPinTest, ACaseThatCatchesOnlyInHelpersPassesForItsLine) {
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, Contains("mistakes planted: 10"));
+  EXPECT_THAT(tools_.commands,
+              Contains(HasSubstr("attr(generator_function, "
+                                 "'^kernel_facts_test$', //a:b_test)")));
+  // Without knowing which files are helpers, there is no verdict.
+  Answer("attr(testonly, 1, $libs)", {.exit_code = 1});
+  EXPECT_THAT(Find(), Not(IsOk()));
+}
+
+TEST_F(HelperPinTest, OfATestThatTheMacroDidNotMakeItIsRefused) {
+  Answer("attr(generator_function, ", {});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(
+                          ElementsAre(Field(&Unproven::test, "S.New"))));
+}
+
+TEST_F(HelperPinTest, ACaseThatCatchesInTheProductIsRefused) {
+  Catches(kOfTheProduct);
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(
+                          ElementsAre(Field(&Unproven::test, "S.New"))));
+}
+
+// What hung it in a helper is a catch in that helper at most.
+TEST_F(HelperPinTest, AHangInAHelperIsNoBarToItsLine) {
+  Hangs(kOfTheHelper);
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  Hangs(kOfTheProduct);
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kFailedPrecondition,
                                HasSubstr("these may repeat a check: S.New")));
 }
