@@ -1,0 +1,168 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+
+# deb_package (deb.bzl), which makes a Debian package.
+load("//third_party/debian:debian.bzl", "debian_tool")
+load("//tools:style_checks.bzl", "style_findings_here")
+load(":deb.bzl", "deb_package")
+load(":deb_package_test.bzl", "deb_package_tests")
+
+cc_library(
+    name = "md5",
+    srcs = ["md5.cc"],
+    hdrs = ["md5.h"],
+    deps = ["@absl//absl/strings"],
+)
+
+cc_test(
+    name = "md5_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["md5_test.cc"],
+    deps = [
+        ":md5",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "deb_lib",
+    srcs = ["deb.cc"],
+    hdrs = ["deb.h"],
+    deps = [
+        ":md5",
+        "//bedrock:status",
+        "//third_party/debian:tar_entries",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_binary(
+    name = "deb",
+    srcs = ["deb_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":deb_lib",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# dpkg-deb, out of Debian's own package, and the programs that it starts. It
+# looks for those by name, so each has Debian's. Not dpkg itself: it reads the
+# machine's /etc/dpkg, runs what that names, and writes to the machine's log.
+_DEBIAN_PROGRAMS = [
+    "dpkg-deb",
+    "md5sum",
+    "rm",
+    "tar",
+]
+
+[
+    debian_tool(
+        name = program,
+        testonly = True,
+        env = {"PATH": "{bin}"},
+        path = "usr/bin/" + program,
+        tree = "//third_party/debian:trixie_xfstests_tree",
+        visibility = ["//visibility:public"],
+    )
+    for program in _DEBIAN_PROGRAMS
+]
+
+config_setting(
+    name = "opt",
+    values = {"compilation_mode": "opt"},
+)
+
+# The program of the example, which only `-c opt` has.
+filegroup(
+    name = "program",
+    srcs = select({
+        ":opt": ["testdata/program.txt"],
+        "//conditions:default": ["testdata/example.conf"],
+    }),
+)
+
+# What deb_test has dpkg-deb read: something of everything.
+deb_package(
+    name = "example",
+    testonly = True,
+    architecture = "amd64",
+    conffiles = ["/etc/example/example.conf"],
+    depends = [
+        "libc6 (>= 2.38)",
+        "init-system-helpers",
+    ],
+    description = "one line\n\nAnd a second paragraph,\nof two lines.",
+    files = {"testdata/example.conf": "/etc/example/example.conf"},
+    homepage = "https://example.com",
+    maintainer = "Some Body <somebody@example.com>",
+    package = "example",
+    postinst = "testdata/example.conf",
+    programs = {":program": "/usr/bin/program"},
+    version = "1.2-3",
+)
+
+cc_test(
+    name = "deb_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["deb_test.cc"],
+    args = [
+        "--dpkg_deb=$(rootpath :dpkg-deb)",
+        "--example=$(rootpath :example)",
+        "--md5sum=$(rootpath :md5sum)",
+    ],
+    data = [":example"] + [":" + program for program in _DEBIAN_PROGRAMS],
+    deps = [
+        ":deb_lib",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "deb_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["deb_main_test.cc"],
+    args = ["--deb=$(rootpath :deb)"],
+    data = [":deb"],
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+deb_package_tests()
+
+style_findings_here()
