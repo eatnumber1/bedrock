@@ -65,6 +65,7 @@ table says otherwise. The header has the details.
 | `files` | Reads, writes, lists and removes files. Also a device-mapper device (`dm_device.h`) |
 | `work_count` | How many blocks of code a thread has run, for a `work_count_test` |
 | `instruction_counts` | How many instructions operations take, held to numbers in a file, for an `instruction_counts_test` |
+| `shared_memory` | What two requests that run at once share, held to a list, for a `shared_memory_test` |
 | `process` | Runs commands, and makes user namespaces |
 | `fake_curl` | A curl that records what it was given and answers from files |
 | `syscalls_extra` | Wrappers of the system calls that only tests make |
@@ -277,6 +278,55 @@ a system call only under valgrind, and neither does `brk`, which varies.
 exactly. `CountHeld` instead of `CountInstructions` also holds the bytes that an
 operation leaves in use, `held_bytes`: of 100 requests that wait, say. They have
 the margin of instructions, since malloc rounds some blocks up.
+
+### Memory that two requests share
+
+`shared_memory_test` (`bedrock/testonly/shared_memory_test.bzl`) holds the memory
+that two requests share to a list that only shrinks. Each byte that one of them
+writes and the other reads or writes moves between their CPUs, so a server whose
+requests share none can answer more of them with each CPU. Two threads answer
+one request each, once warm, and valgrind sees every load and store, those of
+libc and SQLite too. So a busy machine changes nothing, and one program always
+gets the same list, on any x86-64 machine with AVX2. The test fails on another
+one: glibc would pick other string functions there, which read more or fewer
+bytes beside a text.
+
+A row has the pair of requests, and the owner and place of what they share:
+
+```text
+getattr+getattr fusewire::FileSystemServer.holds_.nodes_.shards_[].mutex
+```
+
+One that is new fails, with the lines of the source that use it, and so does one
+that is shared no longer. Each pair runs in both orders. A row that only one
+order has says so, and is in the list just as well.
+[`shared_memory_test.cc`](bedrock/shared_memory_test.cc) is that of bedrock.
+
+No row means that the two share nothing in any order from that start, also when
+they run at once. Neither then reads anything that the other writes. So each
+reads what it reads alone, goes the same way, and uses the same memory. This
+takes for granted that they start from the state that the test makes, and that
+what the kernel answers to one does not depend on the other.
+
+What it can't say:
+
+- With rows, it can miss others. The requests run one after the other, so nobody
+  waits for a lock, tries again, or is told that something is busy. There is no
+  search over orders. A row is a type and field, or an object and offset, so
+  that a proof can say the same for every order one day.
+- Other requests, and other states, may share other things. Two files can have
+  one shard.
+- What the kernel shares between two system calls is not there.
+- Two things in one line of a CPU's cache are not shared here, though they cost
+  as much. Where they are is up to the layout of the heap.
+- A file that is mapped twice is shared at two addresses, and there is no row.
+- It gives no time. How long a lock is held matters as much as that there is
+  one.
+
+Memory for which no type is known, such as C's or what is mapped, has the
+function that got it and the word in it. The test fails if nobody knows whose
+memory is shared, as on a stack. Memory that each of the two got for a use of
+its own is the one row `malloc`.
 
 ### Two C++ types of one name
 

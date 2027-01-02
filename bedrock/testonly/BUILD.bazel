@@ -463,6 +463,165 @@ cc_test(
     ],
 )
 
+# What two requests that run at once share (shared_memory_test.bzl).
+# //bedrock:shared_memory_test tests it.
+cc_library(
+    name = "shared_memory",
+    srcs = ["shared_memory.cc"],
+    hdrs = ["shared_memory.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":debug_types",
+        ":instruction_pins",
+        ":shared_places",
+        ":shared_trace",
+        ":synthetic_cpu",
+        ":test_argument",
+        "//bedrock:environment",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:thread",
+        "//bedrock:whole_file",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/log:check",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/synchronization",
+        "@googletest//:gtest",
+        "@valgrind//:callgrind_h",
+    ],
+)
+
+# The `malloc` of a shared_memory_test. The wrappers are no fault of a scenario,
+# so they count no firing: a test without them names no owner, and fails.
+cc_library(
+    name = "traced_malloc",
+    srcs = ["traced_malloc.cc"],
+    linkopts = [
+        "-Wl,--wrap=aligned_alloc",
+        "-Wl,--wrap=calloc",
+        "-Wl,--wrap=free",
+        "-Wl,--wrap=malloc",
+        "-Wl,--wrap=mmap",
+        "-Wl,--wrap=mmap64",
+        "-Wl,--wrap=munmap",
+        "-Wl,--wrap=posix_memalign",
+        "-Wl,--wrap=realloc",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":shared_trace",
+        "@absl//absl/base:nullability",
+        "@valgrind//:callgrind_h",
+    ],
+)
+
+# The log of valgrind's lackey.
+cc_library(
+    name = "shared_trace",
+    srcs = ["shared_trace.cc"],
+    hdrs = ["shared_trace.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/log:check",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "shared_trace_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["shared_trace_test.cc"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":shared_trace",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Who owns what is shared, and the file with it.
+cc_library(
+    name = "shared_places",
+    srcs = ["shared_places.cc"],
+    hdrs = ["shared_places.h"],
+    deps = [
+        ":debug_types",
+        ":shared_trace",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "shared_places_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["shared_places_test.cc"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":case_name",
+        ":debug_types",
+        ":shared_places",
+        ":shared_trace",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The members of a program's types, from its debug information.
+cc_library(
+    name = "debug_types",
+    srcs = ["debug_types.cc"],
+    hdrs = ["debug_types.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "debug_types_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["debug_types_test.cc"],
+    deps = [
+        ":debug_types",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The CPU that a program sees by cpuid. x86 only.
 cc_library(
     name = "synthetic_cpu",

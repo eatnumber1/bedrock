@@ -59,6 +59,14 @@ bedrock/testonly/own_filter.cc | #pragma clang diagnostic pop | one declaration 
 bedrock/testonly/fd_census_listener.cc | #pragma clang diagnostic push | one declaration | the main is gtest_main's, so only a global's constructor runs before it
 bedrock/testonly/fd_census_listener.cc | #pragma clang diagnostic ignored "-Wglobal-constructors" | one declaration | the main is gtest_main's, so only a global's constructor runs before it
 bedrock/testonly/fd_census_listener.cc | #pragma clang diagnostic pop | one declaration | the main is gtest_main's, so only a global's constructor runs before it
+bedrock/testonly/shared_memory.cc | #pragma clang diagnostic push | one function | valgrind.h has printf-like functions that it marks as unused, and no other way to write to its log
+bedrock/testonly/shared_memory.cc | #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-format-attr-call" | one function | valgrind.h has printf-like functions that it marks as unused, and no other way to write to its log
+bedrock/testonly/shared_memory.cc | #pragma clang diagnostic ignored "-Wused-but-marked-unused" | one function | valgrind.h has printf-like functions that it marks as unused, and no other way to write to its log
+bedrock/testonly/shared_memory.cc | #pragma clang diagnostic pop | one function | valgrind.h has printf-like functions that it marks as unused, and no other way to write to its log
+bedrock/testonly/traced_malloc.cc | #pragma clang diagnostic push | two functions | valgrind.h has printf-like functions that it marks as unused, and no other way to write to its log
+bedrock/testonly/traced_malloc.cc | #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-format-attr-call" | two functions | valgrind.h has printf-like functions that it marks as unused, and no other way to write to its log
+bedrock/testonly/traced_malloc.cc | #pragma clang diagnostic ignored "-Wused-but-marked-unused" | two functions | valgrind.h has printf-like functions that it marks as unused, and no other way to write to its log
+bedrock/testonly/traced_malloc.cc | #pragma clang diagnostic pop | two functions | valgrind.h has printf-like functions that it marks as unused, and no other way to write to its log
 bedrock/testonly/wrapper_calls.cc | #pragma clang diagnostic push | one declaration | the main is gtest_main's, so only a global's constructor runs before it
 bedrock/testonly/wrapper_calls.cc | #pragma clang diagnostic ignored "-Wglobal-constructors" | one declaration | the main is gtest_main's, so only a global's constructor runs before it
 bedrock/testonly/wrapper_calls.cc | #pragma clang diagnostic pop | one declaration | the main is gtest_main's, so only a global's constructor runs before it

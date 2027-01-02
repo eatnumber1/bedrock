@@ -57,12 +57,6 @@ constexpr std::string_view kCallgrind = "callgrind";
 constexpr std::string_view kTunables = "GLIBC_TUNABLES";
 constexpr std::string_view kNoThreadCache = "glibc.malloc.tcache_count=0";
 
-// The CPU that valgrind shows the program: it answers cpuid itself, the same on
-// every host that has AVX2. glibc picks its string functions by it.
-constexpr std::string_view kSyntheticCpu =
-    "Intel(R) Core(TM) i7-4910MQ CPU @ 2.90GHz leaf1=306c3,7ffafbff,bfebfbff "
-    "leaf7=427aa,0,0";
-
 // `shrink-only` is //grows:grows_tool's.
 constexpr std::string_view kHeader =
     "# The instructions of each operation, counted by callgrind\n"
@@ -183,7 +177,7 @@ void ExpectPinnedInstructions(const CountedOperations &operations,
                               absl::FunctionRef<void(std::string_view)> run) {
   if (std::optional<std::string> counted = FindTestArgument(kOperation);
       counted.has_value()) {
-    ASSERT_EQ(SyntheticCpu(), kSyntheticCpu)
+    ASSERT_EQ(SyntheticCpu(), kValgrindCpu)
         << "the numbers are those of another CPU: has this host no AVX2?";
     run(*counted);
     return;

@@ -11,6 +11,7 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//bedrock/proof:guarantees.bzl", "guarantees_here")
 load("//bedrock/testonly:instruction_counts_test.bzl", "instruction_counts_test")
 load("//bedrock/testonly:released_test.bzl", "released_test")
+load("//bedrock/testonly:shared_memory_test.bzl", "shared_memory_test")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:host_only.bzl", "NOT_SANITIZER_COMPATIBLE")
@@ -1719,6 +1720,31 @@ cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What threads that use these at once share.
+shared_memory_test(
+    name = "shared_memory_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["shared_memory_test.cc"],
+    list = "shared_memory.txt",
+    deps = [
+        ":not_held",
+        ":sharded",
+        ":span_of",
+        ":steady_map",
+        ":syscalls",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/log:check",
+        "@absl//absl/status:statusor",
+        "@absl//absl/synchronization",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
