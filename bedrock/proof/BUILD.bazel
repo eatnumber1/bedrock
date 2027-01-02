@@ -6,12 +6,14 @@
 # prebuilt tools of the tests (MODULE.bazel, with hashes); they run on Linux
 # x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:run_program.bzl", "run_program")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//tools/build_settings:static_program.bzl", "STATIC_PROGRAM")
 load(":bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load(
     ":crux.bzl",
+    "CRUX",
     "TARGETS",
     "Z3",
     "crux_module",
@@ -741,6 +743,89 @@ cc_test(
         ":crux_module_lib",
         "//bedrock:status",
         "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The copy of crux-llvm whose heap crux_run can limit (runtime_options.h).
+cc_library(
+    name = "runtime_options_lib",
+    srcs = ["runtime_options.cc"],
+    hdrs = ["runtime_options.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_binary(
+    name = "runtime_options",
+    srcs = ["runtime_options_main.cc"],
+    features = STATIC_PROGRAM,
+    deps = [
+        ":runtime_options_lib",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+run_program(
+    name = "runtime_options_copy",
+    srcs = [CRUX + "/bin/real/crux-llvm"],
+    outs = ["crux_with_runtime_options"],
+    arguments = [
+        "$(execpath %s/bin/real/crux-llvm)" % CRUX,
+        "$(execpath crux_with_runtime_options)",
+    ],
+    program = ":runtime_options",
+    target_compatible_with = TARGETS,
+    visibility = ["//visibility:public"],
+)
+
+crux_run(
+    "over_its_heap_limit_crux",
+    ":by_value_ready_module",
+    # chosen: too little for any module. A module of dcfs came to 120m too.
+    heap_limit = "20m",
+)
+
+cc_test(
+    name = "runtime_options_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["runtime_options_test.cc"],
+    args = [
+        "--copy=$(rootpath :crux_with_runtime_options)",
+        "--loader=$(rootpath %s/lib/ld-linux-x86-64.so.2)" % CRUX,
+        "--over_its_limit=$(rootpath :over_its_heap_limit_crux.txt)",
+        "--release=$(rootpath %s/bin/real/crux-llvm)" % CRUX,
+    ],
+    data = [
+        CRUX + "/bin/real/crux-llvm",
+        CRUX + "/lib/ld-linux-x86-64.so.2",
+        ":crux_with_runtime_options",
+        ":over_its_heap_limit_crux.txt",
+        "@crux_llvm//:all",
+    ],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":runtime_options_lib",
+        ":verdict",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:test_argument",
         "@absl//absl/status",

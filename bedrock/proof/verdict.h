@@ -24,6 +24,7 @@ namespace bedrock {
 //     for a stop in a function of gtest, which prints what failed; and met no
 //     other internal error.
 //   empty: a proof of nothing (a false assumption). Green if `valid` is red.
+// A run that came to its heap limit (crux.bzl) is red in every mode.
 
 // What Judge says of a run.
 struct Verdict {

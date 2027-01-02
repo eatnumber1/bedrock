@@ -179,6 +179,7 @@ def crux_run(
         stop_at_first = False,
         entry = None,
         hash_consing = True,
+        heap_limit = None,
         tags = []):
     """The output of crux-llvm on `module`, then "exit N" and the clock.
 
@@ -207,6 +208,14 @@ def crux_run(
     7.5 million terms of a proof of dcfs's were sent again, and Z3 keeps each:
     its run took 27.6 GB and 558 seconds, and with it 2.1 GB and 139
     (2027-01-02).
+
+    `heap_limit`, "12g" say, is the most that crux's own heap may take, without
+    Z3's memory; crux collects its garbage more often as it comes near. Without
+    it a run takes what it can, up to twice what it needs, and the kernel ends
+    it where the machine has less. A run that needs more than its limit is red,
+    on any machine. It has no second try, which would take as much again beside
+    the first. It runs a copy of crux-llvm (runtime_options.h): only for a run
+    that needs it.
     """
     if config:
         _check_heap_canaries(name, config)
@@ -222,6 +231,20 @@ def crux_run(
     if hash_consing:
         flags.append("--hash-consing")
     crux = CRUX + "/bin/crux-llvm"
+    program = [_path(crux)]
+    runtime = []
+    if heap_limit:
+        # As its launcher starts it (third_party/llvm/launcher.h).
+        loader = CRUX + "/lib/ld-linux-x86-64.so.2"
+        crux = _tool("//bedrock/proof:crux_with_runtime_options")
+        program = [
+            _path(loader),
+            "--inhibit-cache",
+            "--library-path",
+            "%s/%s/lib" % (Label(CRUX).workspace_root, Label(CRUX).name),
+            _path(crux),
+        ]
+        runtime = ["+RTS", "-M" + heap_limit, "-RTS"]
     link = _tool("@llvm_release//:bin/llvm-link")
 
     # Not this tree's, as MODULE.bazel says at proof_runner.
@@ -234,17 +257,18 @@ def crux_run(
         arguments = [
             "--programs=%s,%s" % (_path(link), _path(Z3)),
             "--limit=%ds" % limit,
+        ] + ([] if heap_limit else [
             "--second_after=%ds" % _SECOND_TRY_AFTER,
             "--seeded_z3=" + _path(seeded),
             "--z3=" + _path(Z3),
-        ] + (["--keep=" + keep] if keep else []) + [
+        ]) + (["--keep=" + keep] if keep else []) + [
             "--output=" + _path(":" + name + ".txt"),
             "--measure=" + _path(":" + name + ".measure"),
             "--",
-            _path(crux),
+        ] + program + [
             "--solver=z3",
             "--no-compile",
-        ] + flags + [_path(module)],
+        ] + flags + [_path(module)] + runtime,
         program = _tool("@proof_runner//bedrock/proof:crux_run"),
         tags = tags,
         target_compatible_with = TARGETS,
@@ -256,7 +280,7 @@ def crux_run(
             _tool("@crux_llvm//:all"),
             _tool("@llvm_release//:llvm-link"),
             _tool("@z3_prebuilt//:all"),
-        ],
+        ] + ([loader] if heap_limit else []),
     )
 
 def reached_lines(name, bc, files, rewrite = [], ends = [], **run):

@@ -91,6 +91,16 @@ TEST(VerdictTest, AKilledRunIsNotAProof) {
   EXPECT_FALSE(Judge("valid", killed, "").green);
 }
 
+// GHC's runtime can throw at any time, so also after crux said what it found.
+TEST(VerdictTest, ARunThatCameToItsHeapLimitIsRedInEveryMode) {
+  constexpr std::string_view kLimit = "heap overflow\n";
+  EXPECT_FALSE(Judge("valid", absl::StrCat(kProof, kLimit), "").green);
+  std::string found = absl::StrCat(kDisproved, kLimit);
+  ASSERT_TRUE(Judge("found", kDisproved, "fh").green);
+  EXPECT_FALSE(Judge("found", found, "fh").green);
+  EXPECT_FALSE(Judge("found", KeepScanned(found, "fh"), "fh").green);
+}
+
 TEST(VerdictTest, AProofWithNoGoalsIsNotAProof) {
   std::string none =
       "[Crux] Total paths explored: 0\n[Crux]   Total: 0\n"

@@ -46,6 +46,7 @@ struct Scan {
   bool internal_error = false;
   bool disproved_the_named = false;
   bool assertion = false;
+  bool heap_overflow = false;
 };
 
 // Whether a line changes what the scan holds, whatever it says of it.
@@ -54,7 +55,7 @@ bool Touches(const Scan &scan) {
                  scan.incomplete + scan.unknown >
              0 ||
          scan.valid || scan.exited_zero || scan.internal_error ||
-         scan.disproved_the_named || scan.assertion;
+         scan.disproved_the_named || scan.assertion || scan.heap_overflow;
 }
 
 // How crux names the function in which it stops.
@@ -79,6 +80,8 @@ void ScanLine(std::string_view line, std::string_view needle, bool named,
   scan.internal_error =
       scan.internal_error || absl::StrContains(line, "internal: error");
   scan.assertion = scan.assertion || absl::StrContains(line, "crucible_assert");
+  // What GHC's runtime throws at its -M (crux.bzl, heap_limit).
+  scan.heap_overflow = scan.heap_overflow || line == "heap overflow";
   scan.disproved_the_named =
       scan.disproved_the_named || (named && absl::StartsWith(line, needle) &&
                                    (needle != kStop || IsStopInGtest(line)));
@@ -183,6 +186,16 @@ bool DisprovesEachOnce(std::span<const std::string_view> lines,
   });
 }
 
+// A run that came to its heap limit is red in every mode, whatever else it
+// said: what it did not come to, it does not say.
+void JudgeHeap(const Scan &scan, Verdict &verdict) {
+  if (!scan.heap_overflow) return;
+  verdict.green = false;
+  absl::StrAppend(&verdict.report,
+                  "\nTHE RUN came to its heap limit (crux.bzl, heap_limit): "
+                  "make the proof smaller, or give it a limit of its own");
+}
+
 }  // namespace
 
 std::string KeepScanned(std::string_view text, std::string_view what) {
@@ -233,6 +246,7 @@ Verdict Judge(std::string_view mode, std::string_view text,
     verdict.green = false;
     absl::StrAppend(&verdict.report, "\nUNKNOWN MODE ", mode);
   }
+  JudgeHeap(scan, verdict);
   return verdict;
 }
 
@@ -262,6 +276,7 @@ Verdict JudgeEnds(std::string_view mode, std::string_view text,
     absl::StrAppend(&verdict.report,
                     "\nNOT PROVED, OR NOT EACH END REACHED ONCE:\n", text);
   }
+  JudgeHeap(scan, verdict);
   return verdict;
 }
 
