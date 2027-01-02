@@ -2,8 +2,10 @@
 # The models of bedrock's concurrency: see README.md. Each test is one run of
 # TLC, the model checker of TLA+, on the host. The model of a BlockingPool is
 # //bedrock/state_machine:pool_machine.
+load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//third_party/tlaplus:model.bzl", "broken_model")
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
 
 package(default_testonly = True)
 
@@ -46,3 +48,110 @@ package(default_testonly = True)
         ("withdraw starts none", "RoomIsUsed"),
     ]
 ]
+
+# The log of a Database.
+[
+    tlc_test(
+        name = config + "_test",
+        size = "medium",
+        timeout = "moderate",
+        srcs = ["database_log.tla"],
+        config = config + ".cfg",
+        resources = "default",
+        spec = "MCdatabase_log.tla",
+    )
+    for config in [
+        "database_log",
+        "database_log_ends",
+        "database_log_old_marks",
+    ]
+]
+
+# Else the model would show less than it says.
+tlc_test(
+    name = "database_log_shared_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["database_log.tla"],
+    config = "database_log_shared.cfg",
+    expect_violation = "Invariant NoOldMarkShared is violated",
+    resources = "small",
+    spec = "MCdatabase_log.tla",
+)
+
+# Each step of a copy left out, and an EndRead that leaves a transaction open.
+[
+    broken_model(
+        name = "database_log_%s_test" % name,
+        size = "medium",
+        timeout = "moderate",
+        srcs = ["database_log.tla"],
+        change = {old: new},
+        config = "database_log_mistakes.cfg",
+        resources = "default",
+        spec = "MCdatabase_log.tla",
+        violation = "Invariant %s is violated" % invariant,
+    )
+    for name, old, new, invariant in [
+        (
+            name,
+            "Order <- CopyLog",
+            "Order <- " + order,
+            invariant,
+        )
+        for name, order, invariant in [
+            ("no_first_wait", "NoFirst", "CopiesAreWhole"),
+            ("no_mark", "NoMark", "CopiesAreWhole"),
+            ("no_third_wait", "NoThird", "CopiesAreWhole"),
+        ]
+    ] + [
+        (
+            name,
+            'Mistake = "none"',
+            'Mistake = "%s"' % mistake,
+            invariant,
+        )
+        for name, mistake, invariant in [
+            ("busy_goes_on", "a busy one goes on", "LogIsBounded"),
+            ("idle_goes_on", "an idle one goes on", "CopiesAreWhole"),
+            (
+                "failed_begin",
+                "a failed begin has a number",
+                "BodiesHaveAState",
+            ),
+        ]
+    ]
+]
+
+# With SQLite's four marks.
+broken_model(
+    name = "database_log_no_wait_after_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["database_log.tla"],
+    change = {"Order <- CopyLog": "Order <- NoneAfter"},
+    config = "database_log.cfg",
+    resources = "default",
+    spec = "MCdatabase_log.tla",
+    violation = "Invariant LogIsBounded is violated",
+)
+
+# That SQLite still has the rules that database_log.tla has from it.
+cc_test(
+    name = "database_log_source_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["database_log_source_test.cc"],
+    args = ["--sqlite=$(rootpath @sqlite//:sqlite3.c)"],
+    data = ["@sqlite//:sqlite3.c"],
+    deps = [
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/crc:crc32c",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()
