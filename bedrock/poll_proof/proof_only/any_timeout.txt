@@ -1,7 +1,7 @@
 # Of any_timeout.cc: PollMilliseconds answers every timeout as its guarantee
 # says, and the guarantee allows one answer.
 # A new `trusted` or `keeps_none` needs a `Grows` line (@bedrock//grows).
-# shrink-only: lines prefix=trusted prefix=keeps_none
+# shrink-only: lines prefix=trusted prefix=keeps_none prefix=sets
 true ANegativeOneKeepsIt
 requires ANegativeOneKeepsIt IsDuration
 true AShortOneKeepsIt
@@ -21,6 +21,7 @@ trusted "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuild
 trusted absl::Status::Unref(unsigned long)
 keeps_none bedrock::RetCheckFailOp(...)
 keeps_none "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)"
+sets "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)"
 keeps_none absl::Status::Unref(unsigned long)
 # Never called.
 trusted absl::internal_statusor::Helper::Crash(...) IsNeverCalled

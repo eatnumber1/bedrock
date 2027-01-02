@@ -219,6 +219,7 @@ absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
   for (const auto &[name, parameters] : spec.changes_only) {
     promising.push_back(name);
   }
+  promising.insert(promising.end(), spec.sets.begin(), spec.sets.end());
   for (const std::string &name : promising) {
     if (spec.trusted.contains(name)) continue;
     return InvalidArgumentErrorBuilder() << name << " is not trusted";
@@ -308,6 +309,13 @@ void AddAssumptions(const Spec &spec, Report &report) {
         absl::StrCat("keeps_none ", CxxName(name)),
         absl::StrCat(name,
                      " leaves no address that it is given in the memory"));
+  }
+  for (const std::string &name : spec.sets) {
+    report.Assume(
+        absl::StrCat("sets ", CxxName(name)),
+        absl::StrCat(name,
+                     " leaves no byte unset that it may set, also where "
+                     "it fails"));
   }
   for (const auto &[name, parameters] : spec.changes_only) {
     report.Assume(

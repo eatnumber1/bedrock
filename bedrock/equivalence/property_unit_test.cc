@@ -8,6 +8,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -636,17 +638,28 @@ end:
   EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
 }
 
-// They may be one, and need not be. So nothing may rest on either.
+// They may be one, and need not be. So nothing may rest on either. A linker may
+// also keep the text of one string as the end of another.
 TEST(PropertyTest, NothingIsKnownOfWhereTwoEqualConstantsAre) {
-  for (std::string_view is : {"eq", "ne"}) {
-    ASSERT_OK_AND_ASSIGN(
-        Report report,
-        ProveText(absl::StrCat("@a = private unnamed_addr constant i32 7\n"
-                               "@b = private unnamed_addr constant i32 7\n"
-                               "define i1 @f() {\nentry:\n  %c = icmp ",
-                               is, " ptr @a, @b\n  ret i1 %c\n}\n"),
-                  "true f"));
-    EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ")) << is;
+  for (std::string_view two :
+       {"@a, @b", "getelementptr (i8, ptr @abc, i64 1), @bc",
+        "getelementptr (i8, ptr @abc, i64 2), getelementptr (i8, ptr @bc, i64 "
+        "1)"}) {
+    for (std::string_view is : {"eq", "ne"}) {
+      ASSERT_OK_AND_ASSIGN(
+          Report report,
+          ProveText(
+              absl::StrCat(
+                  "@a = private unnamed_addr constant i32 7\n"
+                  "@b = private unnamed_addr constant i32 7\n"
+                  "@abc = private unnamed_addr constant [4 x i8] c\"abc\\00\"\n"
+                  "@bc = private unnamed_addr constant [3 x i8] c\"bc\\00\"\n"
+                  "define i1 @f() {\nentry:\n  %c = icmp ",
+                  is, " ptr ", two, "\n  ret i1 %c\n}\n"),
+              "true f"));
+      EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"))
+          << is << " " << two;
+    }
   }
 }
 
@@ -2590,6 +2603,119 @@ TEST(PropertyTest, WhatAStandInWritesMayBeUnsetWhereItWas) {
     EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
     EXPECT_THAT(report.pairs(), ElementsAreArray(pairs)) << before << address;
   }
+}
+
+// A call that was not given a variable has not set it either.
+TEST(PropertyTest, WhatNothingSetIsUnsetAfterACall) {
+  constexpr std::string_view kLoops =
+      "  br label %loop\nloop:\n"
+      "  %i = phi i64 [ 0, %entry ], [ %j, %loop ]\n  %j = add i64 %i, 1\n"
+      "  %is = icmp ult i64 %j, %n\n  br i1 %is, label %loop, label %on\n"
+      "on:\n";
+  auto given = [](std::string_view address) {
+    return absl::StrCat("  %r = call i64 @g(ptr ", address, ", i64 8)\n");
+  };
+  for (const auto &[then, address] :
+       std::vector<std::pair<std::string, std::string_view>>{
+           {"", "%one_of_them"},
+           {std::string(kLoops), "%unset"},
+           {given("%unset"), "%unset"},
+           {given("%one_of_them"), "%one_of_them"}}) {
+    std::string claim = absl::StrCat(
+        "  %unset = alloca i64, align 8\n"
+        "  %is_first = icmp eq i64 %n, 0\n"
+        "  %one_of_them = select i1 %is_first, ptr %unset, ptr %v\n"
+        "  %q = call i64 @g(ptr %v, i64 8)\n  call void @other()\n",
+        then, "  %a = load i64, ptr ", address,
+        ", align 8\n  %c = icmp eq i64 %a, 1\n"
+        "  br i1 %c, label %one, label %end\none:\n  br label %end\n"
+        "end:\n  ret i1 true\n");
+    ASSERT_OK_AND_ASSIGN(
+        Report report,
+        ProveText(absl::StrCat("declare void @other()\n",
+                               TextOf({.name = {},
+                                       .stand_in = kAnyBytesThere,
+                                       .claim = claim})),
+                  "true f\nstand_in g\ntrusted other"));
+    EXPECT_THAT(
+        absl::StrCat(FailuresOf(report), absl::StrJoin(report.pairs(), "\n")),
+        testing::AnyOf(HasSubstr("what nothing set"),
+                       HasSubstr("unset_or_null f")))
+        << then << address;
+  }
+}
+
+// A function that is not followed may leave unset what it was given, as one
+// that fails does. Only a `sets` line says otherwise, and it is a pair.
+TEST(PropertyTest, WhatACallMaySetIsUnsetAfterItWithoutALine) {
+  // With an address of which it is not known whose it is, and %unset's known.
+  constexpr std::string_view kGivenAny =
+      "store ptr %unset, ptr %to, align 8\n"
+      "  %n = ptrtoint ptr %to to i64\n"
+      "  %d = sitofp i64 %n to double\n"
+      "  %m = bitcast double %d to i64\n"
+      "  %q = inttoptr i64 %m to ptr\n"
+      "  call void @other(ptr %q)";
+  for (const auto &[spec, call, fails] :
+       std::vector<std::tuple<std::string_view, std::string_view, bool>>{
+           {"", "call void @other(ptr %unset)", true},
+           {"trusted other", "call void @other(ptr %unset)", true},
+           {"trusted other\nchanges_only other 0",
+            "call void @other(ptr %unset)", true},
+           {"", "call void %to(ptr %unset)", true},
+           {"trusted other\nsets other", "call void @other(ptr %unset)", false},
+           {"trusted other\nchanges_only other 0\nsets other",
+            "call void @other(ptr %unset)", false},
+           // It may be given the address of any.
+           {"trusted other",
+            "store ptr %unset, ptr %to, align 8\n"
+            "  %l = load ptr, ptr %to, align 8\n"
+            "  call void @other(ptr %l)",
+            true},
+           {"trusted other", kGivenAny, true},
+           {"trusted other\nsets other", kGivenAny, false},
+           // It can't have set what it was not given.
+           {"trusted other\nsets other", "call void @other(ptr %v)", true},
+           {"trusted other\nchanges_only other\nsets other",
+            "call void @other(ptr %unset)", true}}) {
+    ASSERT_OK_AND_ASSIGN(
+        Report report,
+        ProveText(absl::StrCat("declare void @other(ptr)\n"
+                               "define i1 @f(ptr %to) {\nentry:\n"
+                               "  %v = alloca i64, align 8\n"
+                               "  %unset = alloca i64, align 8\n"
+                               "  store i64 1, ptr %v, align 8\n  ",
+                               call,
+                               "\n  %a = load i64, ptr %unset, align 8\n"
+                               "  %c = icmp eq i64 %a, 1\n"
+                               "  br i1 %c, label %one, label %end\none:\n"
+                               "  br label %end\nend:\n  ret i1 true\n}\n"),
+                  absl::StrCat("true f\n", spec)));
+    EXPECT_EQ(absl::StrContains(FailuresOf(report), "what nothing set"), fails)
+        << spec << call << FailuresOf(report);
+    EXPECT_EQ(report.pairs().contains("sets other"),
+              absl::StrContains(spec, "sets other"))
+        << spec << call;
+  }
+}
+
+// Where it is not known what of a variable is read, that it is set is taken for
+// granted, as of one that no call was given.
+TEST(PropertyTest, AReadOfSomePartOfWhatACallMayLeaveUnsetIsAPair) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText("declare void @other(ptr)\n"
+                "define i1 @f(i64 %n) {\nentry:\n"
+                "  %v = alloca [2 x i64], align 8\n"
+                "  call void @other(ptr %v)\n"
+                "  %i = and i64 %n, 1\n"
+                "  %at = getelementptr [2 x i64], ptr %v, i64 0, i64 %i\n"
+                "  %a = load i64, ptr %at, align 8\n"
+                "  %c = icmp eq i64 %a, 1\n"
+                "  br i1 %c, label %one, label %end\none:\n"
+                "  br label %end\nend:\n  ret i1 true\n}\n",
+                "true f\ntrusted other"));
+  EXPECT_THAT(report.pairs(), Contains("unset_or_null f"));
 }
 
 // What `@f` gives `@change`, and what is said of that.

@@ -161,7 +161,11 @@ Not covered:
   `ends` line
 - that something which nothing set is given to a function, or calculated with,
   before a way or a result depends on it
-- that a `trusted` function may leave something unset, or may not return
+- that a `trusted` function may not return
+- that a function which is not followed may make unset what was set, as one does
+  that copies to it from what nothing set. What was unset before such a call is
+  unset after it, as if the function had failed, but where a `sets` line says
+  that it sets it
 - that a member with a `field` line may be unset after a loop
 - that two variables which are never there at the same time may have the same
   address, and that one which is there again may have another. So a property
@@ -386,10 +390,10 @@ C++ name:
 | `product` | a signed product of 64 bits that is not proven to be one |
 | `atomic` | an atomic operation is a plain one |
 | `range` | that a number which was in memory before is one of its type, such as 0 or 1 of a `bool`. After a loop or a call, this is also assumed of what the program itself stored before it |
-| `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it gives, and throws nothing. If it is declared `noreturn`, also that it does not return |
+| `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it returns, and throws nothing. If it is declared `noreturn`, also that it does not return |
 | `stops` | a way of the proof ends in a call of the function, which is outside and declared `noreturn`, as `abort()` is. Nothing is proven of what comes after. The claim says "if the program does not stop there". Where it must not, write `never F` |
 | `other` | anything else, such as of a number of floating point |
-| `trusted`, `keeps_none`, `changes_only`, `stand_in` | the line of the specification about it |
+| `trusted`, `keeps_none`, `changes_only`, `sets`, `stand_in` | the line of the specification about it |
 | `assembly` | that the C which is in place of a text in assembly does the same, by the `NAME` of both |
 | `cpu` | that the model of this CPU is right, where it is proven over it that the C does the same |
 | `case` | of a claim or an entry: that it is only called as its `case` lines say |
@@ -519,6 +523,7 @@ Other names in a comparison are looked up in the old program first.
 | `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it. A call that is proven to be on no way is none |
 | `keeps_none F` | Only of a `trusted F`: it leaves no address that it is given in the memory |
 | `changes_only F [P ...]` | Only of a `trusted F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
+| `sets F` | Only of a `trusted F`: it leaves no byte unset of the variables that it may change, also where it fails. Without the line, each byte that was unset before the call is so after it, and to read it is refused. Write it only where a proof fails without it |
 | `stand_in G [of F]` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert. With `of`, the guarantee of `F` is proven: only `guarantees_main` may write that, and it is an error in a file of an author |
 | `assembly NAME` | Only for a `property_test`: where the program has the text of `bedrock_assembly_NAME`, a proof goes on in `bedrock_stand_in_NAME` ([stand-ins](#stand-ins-for-assembly)) |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |

@@ -98,6 +98,9 @@ struct Spec {
   // Those that change only the variables whose addresses they are given as
   // these parameters, or nothing if there are none.
   absl::btree_map<std::string, absl::btree_set<size_t>> changes_only = {};
+  // Those of them that set each byte that they may set. What another leaves
+  // unset is unset after it, as if it had failed.
+  absl::btree_set<std::string> sets = {};
   // Of a property: functions of the program that are in the place of others,
   // which do no more than these. They alone may assume (kAssume of machine.h).
   // Each has the function whose guarantee it is made of, if that is proven

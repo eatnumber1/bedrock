@@ -14,6 +14,8 @@ keeps_none absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::Al
 keeps_none bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
 keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 requires NoDotsAreNamed IsThere
+sets absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
+sets bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
 trusted WhereFirst
 trusted absl::AlphaNum::AlphaNum(char const*)
 trusted absl::AlphaNum::AlphaNum(unsigned long)
