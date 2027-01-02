@@ -534,6 +534,10 @@ class FunctionCheck : public Oracle {
   absl::StatusOr<bool> IsCalledAsSaid(Machine &machine, const Path &path,
                                       const Event &event,
                                       std::string_view callee);
+  // Whether no stand-in that this was come to through says that it takes none
+  // of a right that the call changes. If one does, that is a failure.
+  bool IsAsStandInsSay(const Machine &machine, const Event &event,
+                       std::string_view callee);
   // Takes from `machine` the rights that the call uses. Whether it has them,
   // and the call takes no other. If not that is a failure. `callee` is how a
   // failure calls the function.
@@ -2833,11 +2837,40 @@ absl::StatusOr<bool> FunctionCheck::IsCalledAsSaid(Machine &machine,
                                                    std::string_view callee) {
   ASSIGN_OR_RETURN(Answer answer,
                    MayCall(machine, path, event.callee, event.arguments));
-  if (answer == Answer::kHolds) return UseRights(machine, path, event, callee);
+  if (answer == Answer::kHolds) {
+    if (!IsAsStandInsSay(machine, event, callee)) return false;
+    return UseRights(machine, path, event, callee);
+  }
   FailUnproven(Runner::Place(machine),
                absl::StrCat(callee, " is not called as the specification says"),
                answer);
   return false;
+}
+
+bool FunctionCheck::IsAsStandInsSay(const Machine &machine, const Event &event,
+                                    std::string_view callee) {
+  const auto &right_lines = program_.spec().right_lines;
+  for (const RightLine &line : RightLinesOf(event)) {
+    if (line.kind == RightLine::Kind::kNeeds ||
+        line.kind == RightLine::Kind::kTakesNone) {
+      continue;
+    }
+    for (const Frame &frame : machine.frames) {
+      // What has lines and is followed into is a stand-in that takes none.
+      auto said = right_lines.find(frame.function->name);
+      if (said == right_lines.end() ||
+          absl::c_none_of(said->second, [&](const RightLine &none) {
+            return none.right == line.right;
+          })) {
+        continue;
+      }
+      Fail(Runner::Place(machine),
+           absl::StrCat(callee, " changes the right ", line.right, ", and ",
+                        frame.function->name, " has a line `takes_none`"));
+      return false;
+    }
+  }
+  return true;
 }
 
 absl::StatusOr<bool> FunctionCheck::UseRights(Machine &machine,

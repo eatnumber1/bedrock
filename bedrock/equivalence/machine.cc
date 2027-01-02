@@ -3728,6 +3728,23 @@ absl::Status Runner::GoBack(Machine &machine, Path &path,
   return Promised(machine, path, Known(value), call.promises);
 }
 
+void Runner::SaysOfRights(const Machine &machine, const Function &callee) {
+  const auto &silent_on = program_.spec().silent_on;
+  auto silent = silent_on.find(callee.name);
+  if (silent == silent_on.end()) return;
+  for (const auto &[right, rights] : machine.rights) {
+    if (!silent->second.contains(right) || !rights.MayHaveSome()) continue;
+    oracle_.Fails(machine,
+                  absl::StrCat(callee.name,
+                               " stands in for what may take the "
+                               "right ",
+                               right,
+                               ", which may be had here: say "
+                               "`takes_none`, or call what takes it"),
+                  Answer::kFails);
+  }
+}
+
 absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
                           const Event &event, const Instruction &call) {
   Frame inner = {.function = &callee};
@@ -3758,6 +3775,7 @@ absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
            << " followed into, which takes something otherwise than it is "
               "given";
   }
+  SaysOfRights(machine, callee);
   RETURN_IF_ERROR(PromisedOfCall(machine, path, event, callee.attributes));
   RETURN_IF_ERROR(PromisedOfCall(machine, path, event, call.attributes));
   for (size_t i = 0; i < event.arguments.size(); ++i) {

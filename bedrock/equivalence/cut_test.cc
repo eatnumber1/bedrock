@@ -243,6 +243,16 @@ TEST(CutTest, HasWhatTheLinesAboutItName) {
                                   "from_entry Other\n",
                                   "Claim"));
   EXPECT_EQ(cut.spec, "true Claim\nfrom_entry Claim\n");
+  ASSERT_OK_AND_ASSIGN(
+      cut, CutOf(Program(),
+                 "true Claim\ntrue Other\nright free\nstand_in callee\n"
+                 "stand_in Other\ntakes_none callee free\n"
+                 "takes_none Other free\ntrusted log\n"
+                 "takes_none log free\n",
+                 "Claim"));
+  EXPECT_THAT(cut.spec, HasSubstr("\ntakes_none callee free\n"));
+  EXPECT_THAT(cut.spec, HasSubstr("\ntakes_none log free\n"));
+  EXPECT_THAT(cut.spec, Not(HasSubstr("takes_none Other")));
   // Nothing names what stands in for assembly.
   ASSERT_OK_AND_ASSIGN(
       cut, CutOf(absl::StrCat(Program(),

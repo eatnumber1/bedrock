@@ -344,13 +344,16 @@ std::string Written(const std::string &word) {
 // or all of them if there is no claim.
 absl::StatusOr<std::string> CutSpec(
     const std::vector<std::vector<std::string>> &lines, const Items &items,
-    const absl::flat_hash_set<std::string> &kept, bool has_claim) {
+    const absl::flat_hash_set<std::string> &kept, const Spec &spec,
+    bool has_claim) {
   static constexpr std::string_view kOfFunctions[] = {
       "true",  "requires", "holds", "follows",  "ends",
       "apart", "inline",   "case",  "stand_in", "from_entry"};
   std::string cut;
   for (const std::vector<std::string> &words : lines) {
-    if (absl::c_linear_search(kOfFunctions, words[0])) {
+    bool takes_none =
+        words[0] == "takes_none" && spec.stand_ins.contains(words[1]);
+    if (takes_none || absl::c_linear_search(kOfFunctions, words[0])) {
       std::string key = absl::StrCat("@", words[1]);
       if (!items.contains(key)) {
         return InvalidArgumentErrorBuilder() << "no function " << words[1];
@@ -496,7 +499,8 @@ absl::StatusOr<Cut> CutOf(std::string_view program, std::string_view spec,
                     NamesMayBeLost(program) ? kLinkedByLlvmLink : "");
   }
   absl::StrAppend(&cut.program, CruxProofLines(CruxProofsIn(program)));
-  ASSIGN_OR_RETURN(cut.spec, CutSpec(lines, items, kept, claim.has_value()));
+  ASSIGN_OR_RETURN(cut.spec,
+                   CutSpec(lines, items, kept, parsed, claim.has_value()));
   return cut;
 }
 

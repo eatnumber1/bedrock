@@ -331,10 +331,14 @@ absl::Status AreBoth(const std::string &name, const RightLine &line,
 // trusted, and that no two say another thing of one.
 absl::Status CheckRights(const Spec &spec, const Module &program) {
   for (const auto &[name, lines] : spec.right_lines) {
-    if (!spec.trusted.contains(name)) {
-      return InvalidArgumentErrorBuilder() << name << " is not trusted";
-    }
+    bool is_trusted = spec.trusted.contains(name);
+    bool stands_in = spec.stand_ins.contains(name);
     for (size_t i = 0; i < lines.size(); ++i) {
+      // What a stand-in takes, it takes by a call.
+      if (!is_trusted &&
+          (!stands_in || lines[i].kind != RightLine::Kind::kTakesNone)) {
+        return InvalidArgumentErrorBuilder() << name << " is not trusted";
+      }
       auto right = spec.rights.find(lines[i].right);
       if (right == spec.rights.end()) {
         return InvalidArgumentErrorBuilder()
@@ -348,6 +352,58 @@ absl::Status CheckRights(const Spec &spec, const Module &program) {
     }
   }
   return absl::OkStatus();
+}
+
+// Adds to `open` what `function` calls by its name, if that is not in `seen`.
+void AddCalled(const Function &function, absl::btree_set<std::string> &seen,
+               std::vector<std::string> &open) {
+  for (const Block &block : function.blocks) {
+    for (const Instruction &each : block.instructions) {
+      bool is_named =
+          each.code == Code::kCall && each.callee.kind == Value::Kind::kGlobal;
+      if (is_named && seen.insert(each.callee.name).second) {
+        open.push_back(each.callee.name);
+      }
+    }
+  }
+}
+
+// The rights that `stand_in` speaks of: it comes to a call of what has a line
+// that says more of one than that it is not taken.
+absl::btree_set<std::string> SpokenOfBy(const Spec &spec, const Module &program,
+                                        const std::string &stand_in) {
+  absl::btree_set<std::string> rights;
+  absl::btree_set<std::string> seen = {stand_in};
+  std::vector<std::string> open = {stand_in};
+  while (!open.empty()) {
+    std::string name = std::move(open.back());
+    open.pop_back();
+    auto lines = spec.right_lines.find(name);
+    if (lines != spec.right_lines.end()) {
+      for (const RightLine &line : lines->second) {
+        if (line.kind != RightLine::Kind::kTakesNone) rights.insert(line.right);
+      }
+    }
+    // What is trusted has no body here.
+    auto found = program.functions.find(name);
+    if (found != program.functions.end()) AddCalled(found->second, seen, open);
+  }
+  return rights;
+}
+
+// Finds what each stand-in is silent on.
+void FindSilence(const Module &program, Spec &spec) {
+  for (const auto &[name, function] : spec.stand_ins) {
+    absl::btree_set<std::string> said = SpokenOfBy(spec, program, name);
+    auto lines = spec.right_lines.find(name);
+    if (lines != spec.right_lines.end()) {
+      for (const RightLine &line : lines->second) said.insert(line.right);
+    }
+    absl::btree_set<std::string> &silent_on = spec.silent_on[name];
+    for (const auto &[right, none] : spec.rights) {
+      if (!said.contains(right)) silent_on.insert(right);
+    }
+  }
 }
 
 // Whether what is trusted is what a proof comes to. Of a cut (cut.h), which
@@ -506,8 +562,37 @@ void AddRight(const Spec &spec, const std::string &name, const RightLine &line,
   }
 }
 
+// What a stand-in for `function` says of rights, which its guarantee can't say
+// yet: so no proof has shown it.
+void AddRightsOfProven(const Spec &spec, const std::string &stand_in,
+                       const std::string &function, Report &report) {
+  const absl::btree_set<std::string> &silent_on = spec.silent_on.at(stand_in);
+  auto lines = spec.right_lines.find(stand_in);
+  for (const auto &[right, none] : spec.rights) {
+    if (silent_on.contains(right)) continue;
+    bool takes_none = lines != spec.right_lines.end() &&
+                      absl::c_any_of(lines->second, [&](const RightLine &line) {
+                        return line.right == right;
+                      });
+    AddSaid(spec, takes_none ? "takes_none" : "rights", function,
+            takes_none ? absl::StrCat(" takes no right ", right, ", as ",
+                                      stand_in, " says")
+                       : absl::StrCat(" does to each right ", right, " what ",
+                                      stand_in, " does"),
+            report, right);
+  }
+}
+
 void AddRights(const Spec &spec, Report &report) {
+  for (const auto &[name, function] : spec.stand_ins) {
+    if (!function.empty()) AddRightsOfProven(spec, name, function, report);
+  }
   for (const auto &[name, lines] : spec.right_lines) {
+    // It is said of what it stands in for, above.
+    auto stands_in = spec.stand_ins.find(name);
+    if (stands_in != spec.stand_ins.end() && !stands_in->second.empty()) {
+      continue;
+    }
     for (const RightLine &line : lines) {
       AddRight(spec, name, line, report);
     }
@@ -620,6 +705,7 @@ absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
   }
   RETURN_IF_ERROR(AreCalled(spec, real, options.of_a_cut));
   RETURN_IF_ERROR(BeginsAtEntry(spec));
+  FindSilence(real, spec);
   RETURN_IF_ERROR(FollowAll(real, spec));
   ASSIGN_OR_RETURN(Report report, Compare(real, proved, spec, solver, options));
   AddOwed(spec, real, options.only, report);

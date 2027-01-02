@@ -149,11 +149,14 @@ struct Spec {
   // NAME of stand_ins.h.
   absl::btree_set<std::string> assembly = {};
   // The rights that exist once by name, and the lines about them by function,
-  // each of which is trusted.
+  // each of which is trusted, or is one of `stand_ins` that takes none.
   absl::btree_map<std::string, NoneOfRight> rights = {};
   // Those of them that have to be used.
   absl::btree_set<std::string> must_use = {};
   absl::btree_map<std::string, std::vector<RightLine>> right_lines = {};
+  // Of each of `stand_ins`, the rights that it says nothing of, so that what it
+  // stands in for may take them. Prove() finds them.
+  absl::btree_map<std::string, absl::btree_set<std::string>> silent_on = {};
   // Those that hold whenever the old version comes to a block, by function and
   // block.
   absl::btree_map<std::pair<std::string, std::string>, std::vector<std::string>>

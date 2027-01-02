@@ -2,8 +2,11 @@
 // What a proof knows of a right that exists once, such as to free a block.
 //
 // No proof was tried, for the reasons in equivalence_test.cc.
+#include <initializer_list>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -29,6 +32,7 @@ using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsSupersetOf;
+using ::testing::Matcher;
 using ::testing::Not;
 using ::testing::Pair;
 using ::testing::SizeIs;
@@ -173,6 +177,52 @@ ask:
 end:
   ret i1 true
 }
+@state = global i32 0, align 4
+declare void @try_put(ptr %given)
+define zeroext i1 @is_idle(ptr %given) {
+entry:
+  %now = load i32, ptr @state, align 4
+  %is = icmp eq i32 %now, 0
+  ret i1 %is
+}
+define void @quiet(ptr %given) {
+entry:
+  ret void
+}
+define void @looks(ptr %given) {
+entry:
+  call void @look(ptr %given)
+  ret void
+}
+define void @tells(ptr %given) {
+entry:
+  call void @put(ptr %given)
+  ret void
+}
+define void @points(ptr %put) {
+entry:
+  call void %put(ptr null)
+  ret void
+}
+define void @through(ptr %given) {
+entry:
+  %to = alloca ptr, align 8
+  store ptr @put, ptr %to, align 8
+  %call = load ptr, ptr %to, align 8
+  call void %call(ptr %given)
+  ret void
+}
+define void @reads(ptr %given) {
+entry:
+  call void @fill(ptr %given)
+  ret void
+}
+define void @hands_on(ptr %given) {
+entry:
+  call void @tells(ptr %given)
+  call void @tells(ptr null)
+  ret void
+}
 define zeroext i1 @is_odd(i32 %given) {
 entry:
   ret i1 true
@@ -260,7 +310,8 @@ absl::StatusOr<Report> ProveWith(Solver &solver, const Code &code) {
     absl::StrAppend(&spec, "trusted ", outside.name, "\n", outside.lines, "\n");
   }
   absl::StrAppend(&spec, code.spec);
-  ASSIGN_OR_RETURN(Spec parsed, ParseSpec(spec));
+  ASSIGN_OR_RETURN(Spec parsed,
+                   ParseSpec(spec, std::nullopt, SpecWriter::kGuarantees));
   // A predicate may name a variable of the source, and no number that the
   // compiler made.
   std::string body = absl::StrReplaceAll(
@@ -293,6 +344,12 @@ std::string FailuresOf(const Report &report) {
   return failures;
 }
 
+// That the failures have `why`, or that there are none if it is empty.
+Matcher<std::string> FailsAs(std::string_view why) {
+  if (why.empty()) return Not(HasSubstr(":"));
+  return HasSubstr(why);
+}
+
 class RightsTest : public testing::TestWithParam<Code> {};
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
@@ -301,11 +358,7 @@ TEST_P(RightsTest, IsUsedOnce) {
   ASSERT_THAT(report.functions, Not(SizeIs(0)));
   std::string failures = FailuresOf(report);
   EXPECT_THAT(failures, Not(HasSubstr("no answer")));
-  if (GetParam().why.empty()) {
-    EXPECT_THAT(failures, Not(HasSubstr(":")));
-  } else {
-    EXPECT_THAT(failures, HasSubstr(GetParam().why));
-  }
+  EXPECT_THAT(failures, FailsAs(GetParam().why));
 }
 
 constexpr std::string_view kNotHad =
@@ -830,6 +883,125 @@ TEST(RightsSolverTest, NoProofGoesOnWithoutAnAnswer) {
       }
     }
   }
+}
+
+constexpr std::string_view kMade = "  %p = call ptr @make()\n";
+constexpr std::string_view kSilent = " stands in for what may take the right ";
+
+// A stand-in says what becomes of a right, as what it stands in for may free
+// what it is given.
+TEST(StandInTest, SaysWhatBecomesOfARight) {
+  for (const auto &[call, spec, is_proven] : std::initializer_list<
+           std::tuple<std::string_view, std::string_view, bool>>{
+           {"quiet", "stand_in quiet\n", false},
+           {"quiet", "stand_in quiet\ntakes_none quiet free\n", true},
+           {"hands_on", "stand_in hands_on\n", true},
+           // What is not followed into, and takes none, says nothing of it.
+           {"looks", "stand_in looks\ntrusted look\ntakes_none look free\n",
+            false},
+           // Its parameter has the name of what takes one.
+           {"points", "stand_in points\n", false}}) {
+    std::string body = absl::StrCat(kMade, "  call void @", call,
+                                    "(ptr %p)\n  call void @put(ptr null)\n");
+    ASSERT_OK_AND_ASSIGN(Report report,
+                         ProveCode({.name = call, .body = body, .spec = spec}));
+    EXPECT_THAT(FailuresOf(report),
+                FailsAs(is_proven ? "" : absl::StrCat(call, kSilent, "free")))
+        << spec;
+  }
+  // Where none is had, none is taken. What it says is not proven all the same.
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       ProveCode({.name = "NoneIsHad",
+                                  .body = "  call void @quiet(ptr %x)\n",
+                                  .spec = "stand_in quiet\n"
+                                          "takes_none quiet end\n"}));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  EXPECT_THAT(report.pairs(), Contains("takes_none quiet end"));
+}
+
+// It takes one by what it calls, and then it doesn't take none.
+TEST(StandInTest, TakesARightByACallAlone) {
+  EXPECT_THAT(
+      absl::StrCat(ProveCode({.name = "Wrong",
+                              .body = "  call void @quiet(ptr %x)\n",
+                              .spec = "stand_in quiet\nuses free quiet 0\n"})
+                       .status()),
+      HasSubstr("quiet is not trusted"));
+  constexpr std::string_view kChanges =
+      "put changes the right free, and through has a line `takes_none`";
+  for (const auto &[call, spec, why] : std::initializer_list<
+           std::tuple<std::string_view, std::string_view, std::string_view>>{
+           {"through", "takes_none through free\n", kChanges},
+           // It takes none of another one.
+           {"through", "takes_none through end\n",
+            "through stands in for what may take the right free"},
+           // What needs a right leaves it.
+           {"reads",
+            "takes_none reads free\ntrusted fill\nneeds free fill 0\n"
+            "takes_none fill end\n",
+            ""}}) {
+    ASSERT_OK_AND_ASSIGN(
+        Report report,
+        ProveCode({.name = call,
+                   .body = absl::StrCat(
+                       kMade,
+                       "  %no = icmp eq ptr %p, null\n"
+                       "  br i1 %no, label %end, label %use\nuse:\n"
+                       "  call void @",
+                       call,
+                       "(ptr %p)\n"
+                       "  call void @put(ptr null)\n  br label %end\nend:\n"),
+                   .spec = absl::StrCat("stand_in ", call, "\n", spec)}));
+    EXPECT_THAT(FailuresOf(report), FailsAs(why)) << spec;
+  }
+}
+
+// The predicate is asked of the memory that the call leaves.
+TEST(PassedTest, IsPassedByWhatTheCallLeaves) {
+  for (std::string_view line : {"", "changes_nothing try_put\n"}) {
+    ASSERT_OK_AND_ASSIGN(
+        Report report,
+        ProveCode(
+            {.name = "Passed",
+             .body = "  store i32 0, ptr @state, align 4\n"
+                     "  %p = call ptr @make()\n"
+                     "  %no = icmp eq ptr %p, null\n"
+                     "  br i1 %no, label %end, label %use\nuse:\n"
+                     "  store i32 0, ptr @state, align 4\n"
+                     "  call void @try_put(ptr %p)\n"
+                     "  call void @put(ptr %p)\n  br label %end\nend:\n",
+             .spec = absl::StrCat("trusted try_put\ntakes_none try_put end\n"
+                                  "passes free try_put 0 unless is_idle\n",
+                                  line)}));
+    EXPECT_THAT(FailuresOf(report), FailsAs(line.empty() ? kNotHad : ""));
+  }
+}
+
+// A guarantee can't say what becomes of a right, so that is proven of no `F`.
+TEST(RightsReportTest, HasWhatTheStandInOfAProvenOneSays) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveCode({.name = "Proven",
+                 .body = "  %p = call ptr @make()\n"
+                         "  call void @quiet(ptr %p)\n"
+                         "  call void @hands_on(ptr %p)\n"
+                         "  call void @put(ptr null)\n",
+                 .spec = "stand_in quiet of peek\ntakes_none quiet free\n"
+                         "stand_in hands_on of release\n"
+                         "takes_none hands_on end\n"}));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  EXPECT_THAT(
+      report.assumptions,
+      IsSupersetOf({Pair("takes_none peek free",
+                         ElementsAre("peek takes no right free, as quiet "
+                                     "says")),
+                    Pair("rights release free",
+                         ElementsAre("release does to each right free what "
+                                     "hands_on does"))}));
+  EXPECT_THAT(report.pairs(), Contains("takes_none release end"));
+  // It is said of no right that the stand-in is silent on.
+  EXPECT_THAT(report.pairs(), Not(Contains("rights peek end")));
+  EXPECT_THAT(report.pairs(), Not(Contains("takes_none quiet free")));
 }
 
 TEST(RightsReportTest, HasWhatIsSaidOfAFunction) {

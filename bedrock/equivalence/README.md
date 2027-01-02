@@ -155,6 +155,14 @@ holds largest so_far for.cond
   it ([object.h](object.h)), which `holds` has to say for what is used after a
   loop. A claim begins with none but what its `requires` lines say, which
   whoever calls it owes.
+- Where a right may be had, a stand-in has to say what becomes of it. It does so
+  by a call of what has a line about it, or by a line `takes_none`. One that
+  does neither is a failure: what it stands in for may free what it is given.
+  So is one with a line `takes_none` that comes to a call which changes the
+  right all the same.
+  Which way takes the right is what the stand-in says, like the rest of its
+  body: nothing finds one that calls it on too few. What a stand-in of a proven
+  guarantee says of a right is `assumed` of its function all the same.
 - Where a right may be had, a call that is not followed into and has no line for
   `R` is a failure. Its line may be `takes_none`, which is `assumed`, as the
   others are. With `right R must` each one has to be used before the claim
@@ -463,6 +471,7 @@ C++ name:
 | `stops` | a way of the proof ends in a call of the function, which is outside and declared `noreturn`, as `abort()` is. Nothing is proven of what comes after. The claim says "if the program does not stop there". Where it must not, write `never F` |
 | `other` | anything else, such as of a number of floating point |
 | `trusted`, `keeps_none`, `keeps_only`, `frees_none`, `changes_only`, `changes_nothing`, `sets`, `stand_in`, `makes`, `uses`, `takes_none` | the line of the specification about it |
+| `rights` | of a function whose guarantee is proven, and a right: that it does to each such right what its stand-in does. A guarantee can't say it yet |
 | `assembly` | that the C which is in place of a text in assembly does the same, by the `NAME` of both |
 | `cpu` | that the model of this CPU is right, where it is proven over it that the C does the same |
 | `case` | of a claim or an entry: that it is only called as its `case` lines say |
@@ -606,7 +615,7 @@ Other names in a comparison are looked up in the old program first.
 | `uses R F P ... [or_none]` | Only of a `trusted F` or an `owed F`: its parameters `P` have an `R` at each call, which is checked, and not after it. It takes no other. With `or_none` they may be what has none |
 | `needs R F P ... [or_none]` | Only of a `trusted F` or an `owed F`: the same, but they have it after the call too |
 | `passes R F P [or_none] unless PREDICATE` | Only of a `trusted F` or an `owed F`: as `uses`, but its parameter `P` has the `R` again where the predicate holds. That takes what `F` is given, and then what it returns |
-| `takes_none F R` | Only of a `trusted F` or an `owed F`: it leaves each `R` as it is |
+| `takes_none F R` | Only of a `trusted F`, an `owed F` or a `stand_in F`: it leaves each `R` as it is |
 | `stand_in G [of F]` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert. With `of`, the guarantee of `F` is proven: only `guarantees_main` may write that, and it is an error in a file of an author |
 | `assembly NAME` | Only for a `property_test`: where the program has the text of `bedrock_assembly_NAME`, a proof goes on in `bedrock_stand_in_NAME` ([stand-ins](#stand-ins-for-assembly)) |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |

@@ -301,6 +301,9 @@ class Runner {
   // make.
   std::optional<size_t> StandInOf(const Machine &machine,
                                   const Event &event) const;
+  // That `callee`, which is followed into, says what becomes of each right that
+  // may be had, if it stands in for another.
+  void SaysOfRights(const Machine &machine, const Function &callee);
 
   // Drops the registers of a frame that waits for a call which it does not read
   // after it. So the same ones are there on each way to a place.
