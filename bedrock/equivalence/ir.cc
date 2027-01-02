@@ -319,6 +319,7 @@ class Parser {
   // What the program only declares and its assembly names is not known, as it
   // may be defined there. Nobody asks for the body of what is `without_body_`.
   absl::Status LeaveOutWhatAssemblyMayDefine() {
+    if (mode_ == Mode::kWholeProgram) return absl::OkStatus();
     std::vector<std::string> named;
     auto add = [&](const std::string &name, bool is_defined) {
       if (!is_defined && Names(module_.assembly, name) &&
@@ -382,10 +383,8 @@ class Parser {
     absl::Status status = parse();
     if (status.ok()) status = names_;
     std::string name = NameOfLine(begin);
-    // What LLVM gives a meaning is needed though nothing names it, but for the
-    // lists of what a linker has to keep.
-    bool is_needed = begin.token().starts_with("@llvm.") &&
-                     name != "llvm.used" && name != "llvm.compiler.used";
+    // What LLVM gives a meaning is needed though nothing names it.
+    bool is_needed = begin.token().starts_with("@llvm.");
     if (!status.ok() && is_needed) return status;
     if (!status.ok()) {
       names_ = std::move(names);
@@ -1037,6 +1036,21 @@ class Parser {
     while (absl::c_linear_search(words, tokens_.token())) tokens_.Take();
   }
 
+  // The words of a variable before what kind it is.
+  void TakeWordsOf(Global &global) {
+    while (tokens_.token() != "constant" && tokens_.token() != "global") {
+      if (tokens_.token() == "unnamed_addr") global.is_unnamed = true;
+      std::string_view attribute = tokens_.token();
+      TakeAttributes(1);
+      if (tokens_.token() == attribute) break;
+    }
+  }
+
+  // source: LLVM's language: what a linker has to keep. No code reads it.
+  static bool IsKept(std::string_view name) {
+    return name == "llvm.used" || name == "llvm.compiler.used";
+  }
+
   absl::Status ParseGlobal() {
     Global global = {.name = TakeName()};
     RETURN_IF_ERROR(tokens_.Expect("="));
@@ -1044,14 +1058,13 @@ class Parser {
         tokens_.token() == "external" || tokens_.token() == "extern_weak";
     NoteLinkage(TakeLinkage(), global.name);
     global.is_internal = BeginsInternal();
-    while (tokens_.token() != "constant" && tokens_.token() != "global") {
-      if (tokens_.token() == "unnamed_addr") global.is_unnamed = true;
-      std::string_view attribute = tokens_.token();
-      TakeAttributes(1);
-      if (tokens_.token() == attribute) break;
-    }
+    TakeWordsOf(global);
     std::string_view kind = tokens_.Take();
     if (kind == "alias") return ParseAlias(global.name);
+    if (kind == "appending" && IsKept(global.name)) {
+      tokens_.SkipLineRest();
+      return absl::OkStatus();
+    }
     // source: LLVM's language: functions that run before the program.
     bool is_constructors =
         kind == "appending" && global.name == "llvm.global_ctors";
