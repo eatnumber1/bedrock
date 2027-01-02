@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@bedrock//groundrules:defs.bzl", "agents_page")
+load("@bedrock//groundrules:shared_files.bzl", "coverage_floor", "shared_files")
 load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
 
 # AGENTS.md, and the tests that keep it right (README.md, "The rules").
@@ -9,7 +10,18 @@ agents_page(
     template = "docs/rules/_agents.md",
 )
 
-# What the checks of the shared rules let pass (.bazelrc).
+# The files that bedrock makes, and the test that the copies are current
+# (README.md, "The files that bedrock makes").
+shared_files(
+    name = "shared",
+    coverage = [coverage_floor(
+        directory = "lint",
+        namespaces = ["hello"],
+        prefixes = ["hello/"],
+    )],
+)
+
+# What the checks of the shared rules let pass (bedrock.bazelrc).
 exports_files(["source_checks.txt"])
 
 style_checks_test(

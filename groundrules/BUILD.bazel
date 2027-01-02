@@ -292,6 +292,49 @@ cc_test(
     ],
 )
 
+# The files that shared_files.bzl makes for a project.
+exports_files(glob(["shared/*"]))
+
+cc_binary(
+    name = "shared_files",
+    srcs = ["shared_files_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:whole_file",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "shared_files_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["shared_files_main_test.cc"],
+    data = [":shared_files"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "rule_solver",
     srcs = ["rule_solver.cc"],

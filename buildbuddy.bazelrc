@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# `--config=remote`: build and test on BuildBuddy. Each workspace of this
-# repository imports this file.
+# `--config=remote`: build and test on BuildBuddy. Each workspace of bedrock's
+# repository imports this file, and each project that uses bedrock has a copy
+# (groundrules/shared_files.bzl).
 #
 # The key is never here. ~/.bazelrc holds it, and the line that makes BuildBuddy
 # the default on a machine:
@@ -19,6 +20,7 @@ common:remote --remote_download_outputs=minimal
 common:remote --rewind_lost_inputs
 common:remote --remote_download_regex=.*/(testlogs|_coverage)/.*
 common:remote --remote_download_regex=.*/bin/(agents|rules_index)\\.md$
+common:remote --remote_download_regex=.*/bin/.*\\.files/.*
 common:remote --remote_cache_compression
 common:remote --remote_executor=grpcs://remote.buildbuddy.io
 common:remote --remote_default_exec_properties=container-image=docker://gcr.io/flame-public/rbe-ubuntu24-04:latest
