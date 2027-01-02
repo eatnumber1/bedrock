@@ -462,16 +462,16 @@ bool Program::HasGrownTo(const std::string &type, uint64_t size) const {
 
 const Allocator *absl_nullable Program::FindAllocator(
     const Block &block, const Instruction &instruction) const {
-  auto made_by = [&](const std::string &name) {
+  // A global may have the name of a register.
+  auto made_by = [&](const Value &value) {
     auto made = absl::c_find_if(block.instructions, [&](const auto &other) {
-      return other.result == name;
+      return value.kind == Value::Kind::kRegister && other.result == value.name;
     });
     return made == block.instructions.end() ? nullptr : &*made;
   };
-  if (instruction.callee.kind != Value::Kind::kRegister) return nullptr;
-  const Instruction *load = made_by(instruction.callee.name);
+  const Instruction *load = made_by(instruction.callee);
   if (load == nullptr || load->code != Code::kLoad) return nullptr;
-  const Instruction *member = made_by(load->operands[0].name);
+  const Instruction *member = made_by(load->operands[0]);
   if (member == nullptr || member->code != Code::kAddress ||
       member->operands.size() != kMemberOperands) {
     return nullptr;
