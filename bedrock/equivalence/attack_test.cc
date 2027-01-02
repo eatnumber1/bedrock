@@ -41,12 +41,19 @@ std::string Describe(const Report &report) {
   return text;
 }
 
-// Each is the name of a function in samples/attack.c.
+// Each is the name of a function in samples/attack.c, and what else of the
+// specification it needs.
 constexpr auto kFalseClaims = std::to_array<std::string_view>({
     // An address from the bytes of a fill.
     "false_via_memset",
     // An address from a table of itself.
     "false_via_table",
+    // A number that is compared with an address, and then written at.
+    "false_via_compare",
+    // The same, where a function that is called compares.
+    "false_via_call",
+    // An address that is made anew, bit by bit, each in a branch.
+    "false_via_branches\nholds false_via_branches branches_go_on for.cond",
     // Writes by it what another has alone.
     "bad_noalias",
     // A struct, to a part of itself.
@@ -78,7 +85,8 @@ TEST_P(AttackTest, AFalseClaimIsNotProven) {
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(All, AttackTest, testing::ValuesIn(kFalseClaims),
                          [](const auto &claim) {
-                           return std::string(claim.param);
+                           return std::string(
+                               claim.param.substr(0, claim.param.find('\n')));
                          });
 
 TEST(AttackOnAGlobalTest,

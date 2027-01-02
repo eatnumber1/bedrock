@@ -391,6 +391,16 @@ class FunctionCheck : public Oracle {
   absl::Status Run();
 
   FunctionReport TakeReport() { return std::move(report_); }
+  // The variables of which the program may have said where they are (term.h).
+  const absl::btree_set<std::string> &told() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return terms_.told();
+  }
+  // Whether the proof went on from a place that more than one way may come to.
+  bool ComesBack() const { return !places_.empty(); }
+  void TellAgain(const absl::btree_set<std::string> &names) {
+    terms_.TellAgain(names);
+  }
   // The functions that are called, by their old name.
   const absl::btree_set<std::string> &called() const
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
@@ -435,7 +445,8 @@ class FunctionCheck : public Oracle {
   absl::Status SaysUnknown(absl::Status status);
   absl::Status Begin();
   // Says so of what a property is given.
-  void GiveAll(std::span<const TermRef> arguments, TermRef memory);
+  void GiveAll(const Function &function, std::span<const TermRef> arguments,
+               TermRef memory);
   // Whether what is not on the stack is in `memory` as it was at the entry.
   bool KeepsMemory(TermRef memory) const;
   // What is known, and the memory, where a proof goes on from `place`.
@@ -494,20 +505,19 @@ class FunctionCheck : public Oracle {
   // Goes on after the call, with that.
   absl::Status GoOnAfter(const Event &event, const Term *absl_nullable result,
                          Machine before, Machine now, Path path);
-  // Has a property know that `left`, which a call left, has no address of a
-  // variable that isn't in `known`.
-  void KnowsOnly(TermRef left, std::span<const TermRef> known);
   // That each flag in `result`, of an assembly, is 0 or 1.
   void KnowFlags(Path &path, const Event &event, TermRef result);
-  // What `event` may leave in the memory of what it is `given`, which is the
-  // memory and then its arguments.
-  std::vector<TermRef> KeptBy(const Event &event,
-                              std::span<const TermRef> given) const;
-  // Any memory, as `event` leaves it in both. Gives what it was given.
-  absl::StatusOr<std::vector<TermRef>> LeaveAnyMemory(const Path &path,
-                                                      const Event &event,
-                                                      Machine &before,
-                                                      Machine &now);
+  // What `event` can find, and which of that it may leave in the memory.
+  std::optional<Terms::Reach> ReachOf(const Event &event, TermRef memory,
+                                      std::span<const TermRef> given);
+  // What a call leaves as `any` where `memory` was. Tells of what it may keep.
+  Terms::LeftByCall LeftBy(const Event &event, TermRef memory, TermRef any);
+  // Any memory, as `event` leaves it in both. Gives the variables that it can
+  // have found.
+  absl::StatusOr<Terms::Variables> LeaveAnyMemory(const Path &path,
+                                                  const Event &event,
+                                                  Machine &before,
+                                                  Machine &now);
   // Goes on after a call that only `stand_in` may make.
   absl::Status GoOnInStandIn(const Frame &stand_in, const Event &event,
                              Machine before, Machine now, Path path);
@@ -1666,7 +1676,7 @@ absl::Status FunctionCheck::Begin() {
     }
   }
   TermRef memory = terms_.FreshMemory("memory");
-  GiveAll(arguments, memory);
+  GiveAll(before, arguments, memory);
   std::array<std::vector<TermRef>, 2> fields;
   for (auto &of_version : fields) {
     of_version.assign(program_.fields().size(), memory);
@@ -1696,10 +1706,15 @@ absl::Status FunctionCheck::Begin() {
       std::move(path));
 }
 
-void FunctionCheck::GiveAll(std::span<const TermRef> arguments,
+void FunctionCheck::GiveAll(const Function &function,
+                            std::span<const TermRef> arguments,
                             TermRef memory) {
   if (!runner_.HasProperties()) return;
-  for (TermRef argument : arguments) terms_.Give(argument);
+  for (size_t i = 0; i < arguments.size(); ++i) {
+    bool is_address =
+        Known(function.parameters[i].type)->kind == Type::Kind::kPointer;
+    is_address ? terms_.GiveAddress(arguments[i]) : terms_.Give(arguments[i]);
+  }
   terms_.Give(memory);
   memory_at_entry_ = memory;
   terms_.Begin(0);
@@ -2099,7 +2114,7 @@ bool FunctionCheck::AddUnsetBytes(Place &place, const Machine &machine) {
 }
 
 // Whether `held` is more, with those in `value`.
-bool AddHeld(const Terms &terms, Held &held, TermRef value) {
+bool AddHeld(Terms &terms, Held &held, TermRef value) {
   if (!held.has_value()) return false;
   Held more = terms.VariablesIn(std::span(&value, 1));
   if (!more.has_value()) {
@@ -2724,41 +2739,64 @@ absl::Status FunctionCheck::GoOnAfter(const Event &event,
   return Both(std::move(before), std::move(now), std::move(path));
 }
 
-void FunctionCheck::KnowsOnly(TermRef left, std::span<const TermRef> known) {
-  if (!runner_.HasProperties()) return;
-  std::optional<absl::btree_set<TermRef>> variables = terms_.VariablesIn(known);
-  if (variables.has_value()) terms_.KnowsOnly(left, *variables);
-}
-
-std::vector<TermRef> FunctionCheck::KeptBy(
-    const Event &event, std::span<const TermRef> given) const {
+std::optional<Terms::Reach> FunctionCheck::ReachOf(
+    const Event &event, TermRef memory, std::span<const TermRef> given) {
+  std::vector<TermRef> kept(given.begin(), given.end());
   auto keeps = program_.spec().keeps_only.find(event.callee);
-  if (keeps == program_.spec().keeps_only.end()) {
-    return {given.begin(), given.end()};
-  }
-  std::vector<TermRef> kept = {given.front()};
-  for (const auto &[parameter, bytes] : keeps->second) {
-    if (parameter < event.arguments.size()) {
-      kept.push_back(event.arguments[parameter]);
+  if (keeps != program_.spec().keeps_only.end()) {
+    kept.clear();
+    for (const auto &[parameter, bytes] : keeps->second) {
+      if (parameter < event.arguments.size()) {
+        kept.push_back(event.arguments[parameter]);
+      }
     }
   }
-  return kept;
+  Terms::Variables held = terms_.VariablesIn(kept);
+  std::optional<Terms::Reach> reach = terms_.ReachOf(memory, given);
+  if (!held.has_value() || !reach.has_value()) return std::nullopt;
+  reach->held.insert(held->begin(), held->end());
+  return reach;
 }
 
-absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
+Terms::LeftByCall FunctionCheck::LeftBy(const Event &event, TermRef memory,
+                                        TermRef any) {
+  std::vector<TermRef> given = event.arguments;
+  // Which function it is may say something, too.
+  if (event.callee_address != nullptr) {
+    given.push_back(Known(event.callee_address));
+  }
+  Terms::LeftByCall left = {
+      .before = memory,
+      .reach = ReachOf(event, memory, given),
+      .sets = !runner_.HasProperties() ||
+              program_.spec().sets.contains(event.callee)};
+  if (!runner_.HasProperties()) return left;
+  // That it comes back at all says something of what it may keep. Of the rest
+  // `keeps_only` says that it does not.
+  if (!left.reach.has_value()) {
+    terms_.Tell(std::nullopt);
+    return left;
+  }
+  terms_.Tell(left.reach->held);
+  // What it can't have found is there as it was.
+  HasOnly(terms_, any,
+          terms_.VariablesIn(std::span(&memory, 1), left.reach->held));
+  return left;
+}
+
+absl::StatusOr<Terms::Variables> FunctionCheck::LeaveAnyMemory(
     const Path &path, const Event &event, Machine &before, Machine &now) {
-  std::vector<TermRef> given = {before.memory};
-  given.insert(given.end(), event.arguments.begin(), event.arguments.end());
   TermRef any = terms_.FreshMemory("memory");
-  KnowsOnly(any, KeptBy(event, given));
-  terms_.Left(any, {.before = before.memory,
-                    .found = terms_.VariablesIn(given),
-                    .sets = !runner_.HasProperties() ||
-                            program_.spec().sets.contains(event.callee)});
+  Terms::LeftByCall left_by_call = LeftBy(event, before.memory, any);
+  terms_.Left(any, left_by_call);
+  Terms::Variables found;
+  if (runner_.HasProperties() && left_by_call.reach.has_value()) {
+    found = std::move(left_by_call.reach->found);
+  }
   auto changes = program_.spec().changes_only.find(event.callee);
   if (changes == program_.spec().changes_only.end()) {
     before.memory = now.memory = any;
-    return given;
+    return found;
   }
   TermRef left = before.memory;
   for (auto [parameter, bytes] : changes->second) {
@@ -2787,7 +2825,7 @@ absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
                        terms_.Constant(kAddress, bytes.value_or(size)));
   }
   before.memory = now.memory = left;
-  return given;
+  return found;
 }
 
 absl::StatusOr<bool> FunctionCheck::IsSameCallee(
@@ -3051,14 +3089,17 @@ absl::Status FunctionCheck::GoOnWithAny(const Frame &stand_in,
                                         const Event &event, Machine before,
                                         Machine now, Path path) {
   // What it was given, unless some of that is no longer known.
-  std::vector<TermRef> given = {before.memory};
+  std::vector<TermRef> given;
   for (const Value &parameter : stand_in.function->parameters) {
     auto found = stand_in.registers.find(parameter.name);
     if (found != stand_in.registers.end()) given.push_back(found->second);
   }
-  bool has_all = given.size() == stand_in.function->parameters.size() + 1;
+  std::optional<Terms::Reach> reach;
+  if (given.size() == stand_in.function->parameters.size()) {
+    reach = terms_.ReachOf(before.memory, given);
+  }
   auto knows_what_was_given = [&](TermRef any) {
-    if (has_all) KnowsOnly(any, given);
+    if (reach.has_value()) terms_.KnowsOnly(any, reach->found);
   };
   if (event.callee == kAnyBytes) {
     TermRef to = event.arguments[0];
@@ -3085,6 +3126,8 @@ absl::Status FunctionCheck::GoOnAsAssumed(TermRef holds, Machine before,
                                           Machine now, Path path) {
   std::string place = Runner::Place(before);
   Path there = path;
+  // That the function comes back with this may say where a variable is.
+  terms_.Tell(std::array{holds});
   runner_.Assume(path, holds, true);
   auto found = never_as_assumed_.find(place);
   if (found == never_as_assumed_.end() || found->second != Answer::kFails) {
@@ -3230,7 +3273,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
   const Access *access = program_.FindAccess(kBefore, event.callee);
   if (access == nullptr || access->goes_outside) Runner::Forget(path);
   // The callee may do anything, but both versions of it do the same.
-  ASSIGN_OR_RETURN(std::vector<TermRef> given,
+  ASSIGN_OR_RETURN(Terms::Variables found,
                    LeaveAnyMemory(path, event, before, now));
   auto go_on = [&](Path next_path,
                    const Term *absl_nullable result) -> absl::Status {
@@ -3280,7 +3323,7 @@ absl::Status FunctionCheck::CallBoth(Machine before, const Event &old_event,
     return go_on(std::move(path), nullptr);
   }
   TermRef result = terms_.FreshSymbol(WidthOf(Known(event.type)), callee);
-  KnowsOnly(result, given);
+  HasOnly(terms_, result, found);
   KnowFlags(path, event, result);
   if (event.allocator == nullptr) return go_on(std::move(path), result);
   TermRef zero = terms_.Constant(kAddress, 0);
@@ -3488,16 +3531,27 @@ absl::StatusOr<FunctionReport> Do(const Program &program, Solver &solver,
     return FunctionReport{.name = job.name,
                           .failures = {"only one version has it"}};
   }
-  FunctionCheck check(program, solver, *job.functions[kBefore],
-                      *job.functions[kNow], job.of_case, options);
-  RETURN_IF_ERROR(check.Run());
-  FunctionReport report = check.TakeReport();
-  for (const std::string &name : check.called()) {
-    bool is_reached =
-        reached.functions.contains(name) || reached.outside.contains(name);
-    if (!is_reached) report.failures.push_back(name + " is not compared");
+  absl::btree_set<std::string> told;
+  for (;;) {
+    FunctionCheck check(program, solver, *job.functions[kBefore],
+                        *job.functions[kNow], job.of_case, options);
+    check.TellAgain(told);
+    RETURN_IF_ERROR(check.Run());
+    // What a turn of a loop says is known at the next, which may have been
+    // looked at before. Each time it is one variable more at least. Without a
+    // place to come back to, what comes later was looked at later.
+    if (check.ComesBack() && check.told() != told) {
+      told = check.told();
+      continue;
+    }
+    FunctionReport report = check.TakeReport();
+    for (const std::string &name : check.called()) {
+      bool is_reached =
+          reached.functions.contains(name) || reached.outside.contains(name);
+      if (!is_reached) report.failures.push_back(name + " is not compared");
+    }
+    return report;
   }
-  return report;
 }
 
 std::vector<std::string> DifferencesOf(const Program &program) {

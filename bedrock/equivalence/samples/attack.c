@@ -7,6 +7,9 @@
 
 bool false_via_memset(int idx);
 bool false_via_table(int idx);
+bool false_via_branches(int idx);
+bool false_via_compare(uintptr_t n);
+bool false_via_call(uintptr_t n);
 bool bad_noalias(int idx);
 bool bad_memmove(void);
 bool bad_overlapping_memcpy(void);
@@ -78,6 +81,44 @@ bool false_via_table(int idx) {
                 ((uintptr_t)kId[(a >> 40) & 0xff] << 40) |
                 ((uintptr_t)kId[(a >> 48) & 0xff] << 48) |
                 ((uintptr_t)kId[(a >> 56) & 0xff] << 56);
+  g_table_slot[0].p = (char *)r;
+  g_table_slot[1].p = (char *)r;
+  char *q = g_table_slot[idx & 1].p;
+  if (q != &x) return true;
+  *q = 2;
+  return x == 1;
+}
+
+// Which of two numbers it is says which way was gone.
+bool false_via_compare(uintptr_t n) {
+  char x = 1;
+  if ((uintptr_t)&x != n) return true;
+  *(char *)n = 2;
+  return x == 1;
+}
+
+// That it comes back says the same.
+void StopUnless(uintptr_t a, uintptr_t n);
+
+bool false_via_call(uintptr_t n) {
+  char x;
+  StopUnless((uintptr_t)&x, n);
+  x = 1;
+  *(char *)n = 2;
+  return x == 1;
+}
+
+// What is so at each turn, for attack_test.cc.
+bool branches_go_on(int i, char x);
+bool branches_go_on(int i, char x) { return i >= 0 && i <= 64 && x == 1; }
+
+bool false_via_branches(int idx) {
+  char x = 1;
+  uintptr_t a = (uintptr_t)&x;
+  uintptr_t r = 0;
+  for (int i = 0; i < 64; ++i) {
+    if ((a >> i) & 1) r |= (uintptr_t)1 << i;
+  }
   g_table_slot[0].p = (char *)r;
   g_table_slot[1].p = (char *)r;
   char *q = g_table_slot[idx & 1].p;

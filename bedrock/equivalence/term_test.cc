@@ -882,6 +882,9 @@ TEST_F(FormsTest, AVariableIsWhereNothingElseIs) {
   EXPECT_FALSE(terms_.IsElsewhere(some, v));
   EXPECT_FALSE(terms_.IsElsewhere(later, w));
   EXPECT_FALSE(terms_.IsElsewhere(some, later));
+  // Unless the program told where it is.
+  terms_.Tell(std::array{w});
+  EXPECT_FALSE(terms_.IsElsewhere(some, w));
 }
 
 // A store that may be to where the load is hides none of those below it.
@@ -1034,6 +1037,12 @@ TEST_F(FormsTest, WhatACallLeavesHasOnlyTheAddressesItKnew) {
   EXPECT_EQ(variables(terms_.Load(holds_w, x_wide_, kAddress)), std::nullopt);
   EXPECT_THAT(variables(terms_.Copy(memory_, at_, holds_w, at_, at_)),
               Optional(Variables({w})));
+  // Of bits, what is written elsewhere counts too.
+  TermRef bits = terms_.FreshMemory("bits", /*cell=*/1);
+  terms_.Give(bits);
+  TermRef written = terms_.Store(bits, v, terms_.Equal(w, few));
+  EXPECT_THAT(variables(terms_.Load(written, at_, 1)),
+              Optional(Variables({w})));
   // Another number may be any address.
   EXPECT_EQ(variables(x_wide_), std::nullopt);
   EXPECT_EQ(variables(terms_.Apply(kAddress, "f", {at_})), std::nullopt);
@@ -1052,6 +1061,44 @@ TEST_F(FormsTest, WhatACallLeavesHasOnlyTheAddressesItKnew) {
   EXPECT_THAT(variables(told), Optional(Variables({v, w})));
   EXPECT_FALSE(terms_.IsElsewhere(terms_.Load(told, at_, kAddress), v));
   EXPECT_FALSE(terms_.IsElsewhere(terms_.Load(told, at_, kAddress), w));
+}
+
+// No proof: tried none, as above.
+TEST_F(FormsTest, WhatTheProgramDoesMaySayWhereAVariableIs) {
+  terms_.Give(memory_);
+  terms_.Give(x_wide_);
+  terms_.GiveAddress(at_);
+  TermRef held = terms_.FreshSymbol(kAddress, "held");
+  terms_.KnowsOnly(held, {});
+  TermRef v = terms_.Variable("v", {.size = 1});
+  TermRef w = terms_.Variable("w", {.size = 1});
+  TermRef read = terms_.Load(memory_, at_, kAddress);
+  std::array numbers = {x_wide_, held, read};
+  for (TermRef number : numbers) EXPECT_TRUE(terms_.IsElsewhere(number, v));
+  // How far two places in one variable are says nothing of where it is.
+  TermRef one = terms_.Constant(kAddress, 1);
+  terms_.Tell(std::array{terms_.Subtract(terms_.Add(v, one), v)});
+  EXPECT_THAT(terms_.told(), testing::IsEmpty());
+  terms_.Tell(std::array{terms_.Equal(terms_.Both(v, one), one)});
+  EXPECT_THAT(terms_.told(), testing::ElementsAre("v"));
+  for (TermRef number : numbers) {
+    EXPECT_FALSE(terms_.IsElsewhere(number, v));
+    EXPECT_TRUE(terms_.IsElsewhere(number, w));
+    EXPECT_THAT(terms_.VariablesIn(std::array{number}),
+                Optional(absl::btree_set<TermRef>({v})));
+  }
+  // An address that was given is in what was there.
+  EXPECT_TRUE(terms_.IsElsewhere(at_, v));
+  // Of a number that nothing is known of any may be in it.
+  terms_.Tell(std::array{terms_.FreshSymbol(1, "any")});
+  EXPECT_THAT(terms_.told(), testing::ElementsAre("v", "w"));
+  // It is so from the start of the next proof.
+  Terms next;
+  next.TellAgain(terms_.told());
+  TermRef number = next.Symbol(kAddress, "n");
+  next.Give(number);
+  EXPECT_FALSE(next.IsElsewhere(number, next.Variable("v", {.size = 1})));
+  EXPECT_TRUE(next.IsElsewhere(number, next.Variable("u", {.size = 1})));
 }
 
 // No proof: tried none, as above.

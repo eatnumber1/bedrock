@@ -27,6 +27,7 @@
 #include "absl/numeric/int128.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/types/optional_ref.h"
 
 namespace bedrock {
 
@@ -197,10 +198,22 @@ TermRef Terms::Symbol(int width, std::string_view name) {
 }
 
 TermRef Terms::Variable(std::string_view name, const Extent &extent) {
-  return Keep({.op = Op::kSymbol,
-               .width = kAddress,
-               .coefficients = {extent.size, extent.alignment, extent.depth},
-               .name = std::string(name)});
+  TermRef variable =
+      Keep({.op = Op::kSymbol,
+            .width = kAddress,
+            .coefficients = {extent.size, extent.alignment, extent.depth},
+            .name = std::string(name)});
+  variables_.insert(variable);
+  if (told_names_.contains(variable->name)) told_.insert(variable);
+  return variable;
+}
+
+void Terms::Tell(absl::optional_ref<const absl::btree_set<TermRef>> variables) {
+  for (TermRef variable : variables.has_value() ? *variables : variables_) {
+    if (!told_.insert(variable).second) continue;
+    told_names_.insert(variable->name);
+    is_older_.clear();
+  }
 }
 
 std::optional<Extent> ExtentOf(TermRef term) {
@@ -908,29 +921,155 @@ std::vector<TermRef> Terms::NumbersIn(TermRef term) const {
   return numbers;
 }
 
-std::optional<absl::btree_set<TermRef>> Terms::VariablesIn(
-    std::span<const TermRef> terms) const {
-  absl::btree_set<TermRef> variables;
-  absl::flat_hash_set<TermRef> seen;
-  std::vector<TermRef> open(terms.begin(), terms.end());
+void Terms::AddAll(std::span<const TermRef> terms, std::vector<Seen> &open) {
+  for (TermRef term : terms) open.push_back({.term = term, .at = nullptr});
+}
+
+void Terms::AddWritten(TermRef write, std::vector<Seen> &open) const {
+  AddAll(OffsetIn(write->arguments[1]), open);
+  if (write->op != Op::kCopy) {
+    AddAll(std::span(write->arguments).subspan(2), open);
+    return;
+  }
+  TermRef from = write->arguments[kReadAddress];
+  AddAll(OffsetIn(from), open);
+  open.push_back({.term = write->arguments[kReadSize], .at = nullptr});
+  open.push_back({.term = write->arguments[kReadMemory], .at = from});
+}
+
+bool Terms::MayBeInAnother(TermRef address,
+                           const absl::btree_set<TermRef> &found) {
+  if (GlobalOf(address) != nullptr) return false;
+  return absl::c_any_of(variables_, [&](TermRef variable) {
+    return !found.contains(variable) && !IsElsewhere(address, variable);
+  });
+}
+
+bool Terms::AddPartOf(const Seen &memory, std::vector<Seen> &open,
+                      absl::btree_set<TermRef> &variables) {
+  const Term *at = memory.at;
+  if (at == nullptr) return false;
+  TermRef address = at;
+  if (const LeftByCall *left = FindLeft(memory.term);
+      left != nullptr && left->reach.has_value()) {
+    const Term *variable = VariableOf(address);
+    bool is_before = variable != nullptr
+                         ? !left->reach->found.contains(variable)
+                         : MayBeInAnother(address, left->reach->found);
+    if (is_before) open.push_back({.term = left->before, .at = address});
+    variables.insert(left->reach->held.begin(), left->reach->held.end());
+    variables.insert(told_.begin(), told_.end());
+    return true;
+  }
+  const std::vector<TermRef> &parts = memory.term->arguments;
+  if (parts.empty()) return false;
+  if (CellOf(memory.term) != 0 || !IsElsewhere(address, parts[1])) {
+    AddWritten(memory.term, open);
+  }
+  open.push_back({.term = parts[0], .at = address});
+  return true;
+}
+
+void Terms::AddPartsOf(TermRef term, std::vector<Seen> &open) const {
+  if (term->op == Op::kLoad) {
+    AddAll(OffsetIn(term->arguments[1]), open);
+    open.push_back({.term = term->arguments[0], .at = term->arguments[1]});
+  } else if (term->op == Op::kStore || term->op == Op::kFill ||
+             term->op == Op::kCopy) {
+    AddWritten(term, open);
+    open.push_back({.term = term->arguments[0], .at = nullptr});
+  } else {
+    AddAll(NumbersIn(term), open);
+  }
+}
+
+bool Terms::AddKnown(TermRef term, absl::btree_set<TermRef> &variables) const {
+  if (given_.contains(term)) {
+    if (MayBeGuessed(term)) variables.insert(told_.begin(), told_.end());
+    return true;
+  }
+  if (ExtentOf(term).has_value()) {
+    variables.insert(term);
+    return true;
+  }
+  auto found = known_to_.find(term);
+  if (found == known_to_.end()) return false;
+  variables.insert(found->second.begin(), found->second.end());
+  variables.insert(told_.begin(), told_.end());
+  return true;
+}
+
+Terms::Variables Terms::VariablesOf(std::vector<Seen> open,
+                                    absl::btree_set<TermRef> variables) {
+  absl::flat_hash_set<std::pair<TermRef, const Term *>> seen;
   while (!open.empty()) {
-    TermRef at = open.back();
+    Seen next = open.back();
     open.pop_back();
-    if (!seen.insert(at).second || given_.contains(at) || IsConstant(at)) {
-      continue;
-    }
-    if (ExtentOf(at).has_value()) {
-      variables.insert(at);
-    } else if (auto found = known_to_.find(at); found != known_to_.end()) {
-      variables.insert(found->second.begin(), found->second.end());
-    } else if (at->op == Op::kSymbol || at->op == Op::kAnyMemory ||
-               at->op == Op::kApply) {
+    TermRef at = next.term;
+    if (IsConstant(at) || !seen.insert({at, next.at}).second) continue;
+    if (AddPartOf(next, open, variables) || AddKnown(at, variables)) continue;
+    if (at->op == Op::kSymbol || at->op == Op::kAnyMemory ||
+        at->op == Op::kApply) {
       return std::nullopt;
-    } else {
-      absl::c_copy(NumbersIn(at), std::back_inserter(open));
     }
+    AddPartsOf(at, open);
   }
   return variables;
+}
+
+Terms::Variables Terms::VariablesIn(std::span<const TermRef> terms,
+                                    absl::btree_set<TermRef> others) {
+  std::vector<Seen> open;
+  AddAll(terms, open);
+  return VariablesOf(std::move(open), std::move(others));
+}
+
+Terms::Variables Terms::HeldBy(TermRef memory,
+                               absl::btree_set<TermRef> objects) {
+  absl::btree_set<TermRef> held;
+  std::vector<Seen> open;
+  // What is in no variable, such as a global, counts up to the last call, which
+  // may have found all of that.
+  bool has_rest = true;
+  while (has_rest || !objects.empty()) {
+    if (const LeftByCall *left = FindLeft(memory)) {
+      if (!left->reach.has_value()) return std::nullopt;
+      held.insert(left->reach->held.begin(), left->reach->held.end());
+      absl::erase_if(objects, [&](TermRef variable) {
+        return left->reach->found.contains(variable);
+      });
+      has_rest = false;
+      memory = left->before;
+      continue;
+    }
+    if (memory->arguments.empty()) {
+      open.push_back({.term = memory, .at = nullptr});
+      break;
+    }
+    // One by an address that is in no variable by its term counts always.
+    const Term *variable = VariableOf(memory->arguments[1]);
+    if (variable == nullptr || objects.contains(variable)) {
+      AddWritten(memory, open);
+    }
+    memory = memory->arguments[0];
+  }
+  return VariablesOf(std::move(open), std::move(held));
+}
+
+std::optional<Terms::Reach> Terms::ReachOf(TermRef memory,
+                                           std::span<const TermRef> given) {
+  auto found = VariablesIn(given);
+  if (!found.has_value()) return std::nullopt;
+  found->insert(told_.begin(), told_.end());
+  for (;;) {
+    auto held = HeldBy(memory, *found);
+    if (!held.has_value()) return std::nullopt;
+    size_t before = found->size();
+    found->insert(held->begin(), held->end());
+    if (found->size() != before) continue;
+    held->insert(told_.begin(), told_.end());
+    return Reach{.found = *std::move(found), .held = *std::move(held)};
+  }
 }
 
 TermRef Terms::ApplyInside(int width, std::string_view name,
@@ -949,7 +1088,7 @@ TermRef Terms::ApplyInside(int width, std::string_view name,
   return term;
 }
 
-bool Terms::KnowsNone(TermRef value) const {
+bool Terms::KnowsNone(TermRef value) {
   if (given_.empty()) return true;
   auto variables = VariablesIn(std::span(&value, 1));
   return variables.has_value() && variables->empty();
@@ -981,14 +1120,16 @@ TermRef Terms::Within(TermRef base, uint64_t offset) {
 
 // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as terms are in terms.
 bool Terms::IsOlder(TermRef term, TermRef variable) {
-  if (IsConstant(term) || given_.contains(term)) return true;
+  if (IsConstant(term)) return true;
+  bool is_told = told_.contains(variable);
+  if (given_.contains(term)) return !is_told || !MayBeGuessed(term);
   if (term == variable) return false;
   if (ExtentOf(term).has_value() || term->op == Op::kTable) return true;
   if (auto found = known_to_.find(term); found != known_to_.end()) {
-    return !found->second.contains(variable);
+    return !is_told && !found->second.contains(variable);
   }
   if (term->op == Op::kSymbol || term->op == Op::kAnyMemory) {
-    return std::cmp_less(term->id, begun_) &&
+    return !is_told && std::cmp_less(term->id, begun_) &&
            ExtentOf(variable).value_or(Extent{}).depth > depth_;
   }
   if (term->op == Op::kApply) return false;
