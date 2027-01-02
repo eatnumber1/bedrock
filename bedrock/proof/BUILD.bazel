@@ -1703,7 +1703,8 @@ verdict_test(
     ],
 )
 
-# The copies of stubs.cc (5) put each byte where C says.
+# The copies of stubs.cc (5) put each byte where C says, and a memcpy between
+# two places that overlap is found.
 [
     (
         cc_library(
@@ -1734,14 +1735,24 @@ verdict_test(
             strategy = "always-merge",
         ),
         verdict_test(
-            "moves_%s_proof_test" % name,
+            "moves_%s_%s_test" % (
+                name,
+                "canary" if finds else "proof",
+            ),
             "moves_" + name,
-            ["merged"],
+            [
+                "found",
+                "'%s'" % finds,
+            ] if finds else ["merged"],
         ),
     )
-    for name, entry in [
-        ("move", "AMoveMayOverlap"),
-        ("copy", "ACopyIsToAnotherPlace"),
+    for name, entry, finds in [
+        ("move", "AMoveMayOverlap", None),
+        ("copy", "ACopyIsToAnotherPlace", None),
+        ("copy_beside", "ACopyNextToWhatItReads", None),
+        ("copy_itself", "ACopyOntoItself", None),
+        ("copy_ahead", "ACopyOntoWhatItReadsNext", "a memcpy that overlaps"),
+        ("copy_back", "ACopyFromWhatItWritesNext", "a memcpy that overlaps"),
     ]
 ]
 
