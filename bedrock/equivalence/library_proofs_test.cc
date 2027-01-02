@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // No proof, and none tried: it reads texts of any length into maps of strings.
-#include "bedrock/equivalence/private_functions.h"
+#include "bedrock/equivalence/library_proofs.h"
 
 #include <string>
 #include <string_view>
@@ -40,49 +40,68 @@ struct Given {
   std::string says;
 };
 
-class CarriedTest : public testing::TestWithParam<NamedInput<Given>> {};
+// Those of `kBoth`.
+constexpr std::string_view kProvenAB = "proven a()\nproven b()\n";
+
+class ProofsTest : public testing::TestWithParam<NamedInput<Given>> {};
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
-TEST_P(CarriedTest, SaysWhatProvesIt) {
+TEST_P(ProofsTest, SaysWhatProvesIt) {
   const Given &given = GetParam().input;
-  EXPECT_THAT(CarriedBy(given.functions, {{given.report}}),
+  EXPECT_THAT(LibraryProofs(given.functions, {{given.report}}, {}),
               IsOkAndHolds(given.says));
 }
 
 constexpr std::string_view kCarriedP =
-    "carried p()\n  by a(): values all, ends yes\n"
+    "proven p()\n  by a(): values all, ends yes\n"
     "  by b(): values all, ends yes\n";
 constexpr std::string_view kCarriedQ =
-    "carried q()\n  by a(): values all, ends yes\n"
+    "proven q()\n  by a(): values all, ends yes\n"
     "  by b(): values all, ends yes\n";
 constexpr std::string_view kOwedQ =
     "owed q()\n  called by p(), which no guarantee proves\n";
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
-    Cases, CarriedTest,
+    Cases, ProofsTest,
     testing::Values(
-        NamedInput<Given>{"ThroughAnotherPrivateOne",
-                          {.says = absl::StrCat(kCarriedP, kCarriedQ)}},
+        NamedInput<Given>{
+            "ThroughAnotherPrivateOne",
+            {.says = absl::StrCat(kProvenAB, kCarriedP, kCarriedQ)}},
         NamedInput<Given>{
             "InPartIfOneProofIs",
             {.functions = absl::StrCat(kA, kB, kP),
              .report = "same\nproven a\n  goes into p: values all, ends yes\n"
                        "proven b\n  goes into p: values some, ends yes\n",
-             .says = "in part p()\n  by a(): values all, ends yes\n"
+             .says = "proven a()\nproven b()\n"
+                     "in part p()\n  by a(): values all, ends yes\n"
                      "  by b(): values some, ends yes\n"}},
         NamedInput<Given>{
             "NotIfACallerHasNoGuarantee",
             {.report = "same\nproven a\n  goes into p: values all, ends yes\n",
              .says = absl::StrCat(
+                 "proven a()\nowed b()\n  no proven guarantee\n"
                  "owed p()\n  called by b(), which no guarantee proves\n",
                  kOwedQ)}},
+        // The proofs that are there are enough, once they assume nothing.
         NamedInput<Given>{
-            "NotIfTheProofOfACallerAssumes",
-            {.report = absl::StrCat(kBoth, "  assumes 3\n"),
-             .says = absl::StrCat(
-                 "owed p()\n  called by b(), whose proof assumes 3\n",
-                 kOwedQ)}},
+            "AssumesWhatTheProofOfACallerDoes",
+            {.functions = absl::StrCat(kA, kB, kP),
+             .report = absl::StrCat(kBoth, "  assumes 3\n"),
+             .says = "proven a()\nassumes b()\n  its proof assumes 3\n"
+                     "assumes p()\n  by a(): values all, ends yes\n"
+                     "  by b(): values all, ends yes\n"
+                     "  the proof of b() assumes 3\n"}},
+        NamedInput<Given>{
+            "InPartThoughThatAssumesToo",
+            {.functions = absl::StrCat(kA,
+                                       "function p()\n  called by a()\n"
+                                       "  private\n  symbol p\n"),
+             .report = "same\nproven a\n  assumes 3\n"
+                       "  goes into p: values some, ends yes\n",
+             .says = "assumes a()\n  its proof assumes 3\n"
+                     "in part p()\n  by a(): values some, ends yes\n"
+                     "  the proof of a() assumes 3\n"}},
         // As when p is called over a stand-in. Of q only the one that goes
         // there is known.
         NamedInput<Given>{
@@ -91,18 +110,20 @@ INSTANTIATE_TEST_SUITE_P(
                        "proven b\n  goes into p: values all, ends yes\n"
                        "  goes into q: values all, ends yes\n",
              .says = absl::StrCat(
-                 kCarriedP,
+                 kProvenAB, kCarriedP,
                  "owed q()\n  the proof of a() does not say that it goes into "
                  "it\n")}},
         NamedInput<Given>{
             "NotIfItsAddressIsTaken",
             {.functions = absl::StrCat(kA, kB, kP, "  address taken\n"),
-             .says = "owed p()\n  address taken\n"}},
+             .says = "proven a()\nproven b()\n"
+                     "owed p()\n  address taken\n"}},
         NamedInput<Given>{
             "NotIfMoreMayCallIt",
             {.functions = absl::StrCat(kA, kB, kP,
                                        "  callers unknown: virtual\n"),
-             .says = "owed p()\n  callers unknown: virtual\n"}},
+             .says = "proven a()\nproven b()\n"
+                     "owed p()\n  callers unknown: virtual\n"}},
         NamedInput<Given>{"NotIfNothingCallsIt",
                           {.functions = "function p()\n  private\n  symbol p\n",
                            .says = "owed p()\n  nothing calls it\n"}},
@@ -110,23 +131,26 @@ INSTANTIATE_TEST_SUITE_P(
             "NotIfTheyCallEachOther",
             {.functions = absl::StrCat(kA, kB, kP, "  called by q()\n", kQ),
              .says = absl::StrCat(
+                 kProvenAB,
                  "owed p()\n  called by q(), which no guarantee proves\n",
                  kOwedQ)}},
         NamedInput<Given>{
             "NotIfItCallsItself",
             {.functions = absl::StrCat(kA, kB, kP, "  called by p()\n"),
-             .says = "owed p()\n  called by p(), which no guarantee proves\n"}},
+             .says = "proven a()\nproven b()\n"
+                     "owed p()\n  called by p(), which no guarantee proves\n"}},
         NamedInput<Given>{
             "NotIfItHasNoSymbol",
             {.functions =
                  "function a()\n  symbol a\n"
                  "function t()\n  called by a()\n  private\n  template\n",
-             .says = "owed t()\n  no single symbol\n"}},
+             .says = "proven a()\nowed t()\n  no single symbol\n"}},
         // The proof may be of another one than is called.
         NamedInput<Given>{
             "NotIfItHasTwoSymbols",
             {.functions = absl::StrCat(kA, kB, kP, "  symbol p2\n"),
-             .says = "owed p()\n  no single symbol\n"}},
+             .says = "proven a()\nproven b()\n"
+                     "owed p()\n  no single symbol\n"}},
         // The guarantee is of one of the two `f`, and nobody knows of which.
         NamedInput<Given>{
             "NotIfAnotherHasItsSymbol",
@@ -139,40 +163,66 @@ INSTANTIATE_TEST_SUITE_P(
                                        "  private\n  symbol q\n"),
              .report = "same\nproven a\n  goes into f: values all, ends yes\n"
                        "proven f\n  goes into q: values all, ends yes\n",
-             .says = "owed f() in a.cc\n  another function has its symbol\n"
+             .says = "proven a()\n"
+                     "owed f() in a.cc\n  another function has its symbol\n"
                      "owed f() in b.cc\n  another function has its symbol\n"
                      "owed q()\n  called by f() in b.cc, which no guarantee "
                      "proves\n"}},
         NamedInput<Given>{
             "NotIfACallerIsNotKnown",
             {.functions = absl::StrCat(kA, kP),
-             .says = "owed p()\n  called by b(), which is not in the list\n"}},
-        // That is how it is proven, whatever its callers are.
+             .says = "proven a()\n"
+                     "owed p()\n  called by b(), which is not in the list\n"}},
+        // That is how it is proven, whatever may call it.
         NamedInput<Given>{
             "AGuaranteeOfItsOwnIsEnough",
-            {.report = "same\nproven p\n  goes into q: values all, ends yes\n",
-             .says = "carried q()\n  by p(): values all, ends yes\n"}}),
+            {.functions = absl::StrCat(
+                 "function p()\n  callers unknown: virtual\n  private\n"
+                 "  symbol p\n",
+                 kQ),
+             .report = "same\nproven p\n  goes into q: values all, ends yes\n",
+             .says = "proven p()\n"
+                     "proven q()\n  by p(): values all, ends yes\n"}},
+        NamedInput<Given>{"ATemplateOfAllIsOwed",
+                          {.functions = "function t()\n  template\n",
+                           .says = "owed t()\n  no single symbol\n"}}),
     CaseName());
 
-TEST(CarriedByTest, EachReportIsReadOnce) {
+// It may be given one number alone.
+TEST(LibraryProofsTest, AClaimIsSaidAndProvesNothing) {
+  std::string one =
+      "same\nsame c: 1 places\nof: a by c: values all, ends yes\n"
+      "of: z by c: values all, ends yes\n";
+  std::string two = "same\nof: a by d: values some, ends yes\n";
+  EXPECT_THAT(LibraryProofs(kA, {}, {{{"//x:one", one}, {"//x:two", two}}}),
+              IsOkAndHolds("owed a()\n  no proven guarantee\n"
+                           "  claimed by //x:one, c: values all, ends yes\n"
+                           "  claimed by //x:two, d: values some, ends yes\n"));
+  EXPECT_THAT(LibraryProofs(kA, {}, {{{"//x:one", "not proven\n"}}}),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("not a report of a proof")));
+}
+
+TEST(LibraryProofsTest, EachReportIsReadOnce) {
   std::string functions = absl::StrCat(kA, kB, kP);
   std::string a = "same\nproven a\n  goes into p: values all, ends yes\n";
   std::string b = "same\nproven b\n  goes into p: values all, ends yes\n";
-  EXPECT_THAT(CarriedBy(functions, {{a, b, a}}), IsOkAndHolds(kCarriedP));
+  EXPECT_THAT(LibraryProofs(functions, {{a, b, a}}, {}),
+              IsOkAndHolds(absl::StrCat(kProvenAB, kCarriedP)));
   // Else one could go where the other does not.
-  EXPECT_THAT(CarriedBy(functions, {{a, b, "same\nproven a\n"}}),
+  EXPECT_THAT(LibraryProofs(functions, {{a, b, "same\nproven a\n"}}, {}),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("two reports say different things of a")));
 }
 
-TEST(CarriedByTest, WhatItCannotReadIsRefused) {
-  EXPECT_THAT(CarriedBy(kA, {{"not proven\nproven a\n"}}),
+TEST(LibraryProofsTest, WhatItCannotReadIsRefused) {
+  EXPECT_THAT(LibraryProofs(kA, {{"not proven\nproven a\n"}}, {}),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("no report of proven guarantees")));
-  EXPECT_THAT(CarriedBy(kA, {{"same\nmay differ: a\n"}}),
+                       HasSubstr("not a report of a proof")));
+  EXPECT_THAT(LibraryProofs(kA, {{"same\nmay differ: a\n"}}, {}),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("not a line of `proven ...`: may differ: a")));
-  EXPECT_THAT(CarriedBy("  private\n", {}),
+  EXPECT_THAT(LibraryProofs("  private\n", {}, {}),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("not a line of `function ...`")));
 }

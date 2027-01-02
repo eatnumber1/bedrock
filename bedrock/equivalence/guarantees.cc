@@ -25,6 +25,7 @@
 #include "bedrock/equivalence/cut.h"
 #include "bedrock/equivalence/spec.h"
 #include "bedrock/proof/stand_ins.h"
+#include "bedrock/proof/verdict.h"
 #include "bedrock/status.h"
 #include "re2/re2.h"
 
@@ -221,6 +222,30 @@ absl::StatusOr<std::string> ProvenIn(std::string_view program,
   for (const OfGuarantee &guarantee : guarantees) {
     absl::StrAppend(&report, "proven ", guarantee.function, "\n",
                     WhatItSays(proofs[guarantee.proof]));
+  }
+  return report;
+}
+
+absl::StatusOr<std::string> ProvenByCrux(std::string_view list,
+                                         std::string_view output,
+                                         std::string_view replaced) {
+  Verdict verdict = Judge("merged", output, "");
+  if (!verdict.green) {
+    return InvalidArgumentErrorBuilder()
+           << "crux has not proven the guarantees: " << verdict.report;
+  }
+  std::vector<std::string_view> assumed =
+      absl::StrSplit(replaced, '\n', absl::SkipEmpty());
+  std::vector<std::string_view> proven;
+  for (std::string_view line : absl::StrSplit(list, '\n')) {
+    if (absl::ConsumePrefix(&line, "proved ")) proven.push_back(line);
+    if (line.starts_with("global ")) assumed.push_back(line);
+  }
+  std::string report = "same\n";
+  for (std::string_view symbol : proven) {
+    absl::StrAppend(&report, "proven ", symbol, "\n");
+    if (assumed.empty()) continue;
+    absl::StrAppend(&report, "  assumes ", assumed.size(), "\n");
   }
   return report;
 }
