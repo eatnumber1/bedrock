@@ -87,9 +87,6 @@ bool IsStatus(const uintptr_t *absl_nullable error);
 bool ErrorIsThere(const uintptr_t *absl_nonnull error);
 bool AllowsOneError(int64_t seconds, uint32_t ticks,
                     const absl::StatusOr<int> *absl_nonnull error);
-bool IsNeverCalled(const void *absl_nonnull error);
-bool DeletesNone(const void *absl_nonnull deleter,
-                 const void *absl_nonnull owned);
 bool IsInternalNow(const uintptr_t *absl_nonnull made,
                    const BuilderParts *absl_nonnull builder);
 }
@@ -132,16 +129,6 @@ bool AllowsOneError(int64_t seconds, uint32_t ticks,
       !HasNumber(seconds, ticks) && error->status().raw_code() == kInternal;
   absl::Duration timeout = MakeDuration(seconds, ticks);
   return !Guarantee<&PollMilliseconds>::Allows(timeout, *error) || is_the_one;
-}
-
-// Of what ends the program where a value is asked of an error: a call of it is
-// a failure of the proof.
-bool IsNeverCalled(const void *absl_nonnull /*error*/) { return false; }
-
-// The same of what a builder owns: the error has it by then.
-bool DeletesNone(const void *absl_nonnull /*deleter*/,
-                 const void *absl_nonnull /*owned*/) {
-  return false;
 }
 
 // What a Status, and so a StatusOr, begins with: a number with what it is, or
