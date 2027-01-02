@@ -122,11 +122,8 @@ struct Machine {
   absl::btree_map<std::string, int> lives = {};
   // The addresses of variables that have ended, where a property is proven.
   absl::btree_set<TermRef> gone = {};
-  // Whether a call may have ended what the facts say is there.
-  bool may_have_freed = false;
-  // The last call that ended nothing but may have made objects, or 0. What
-  // kHasObject gave before it is no answer after it, where it said that none
-  // is there.
+  // The last call that may have made objects, or 0. What kHasObject gave before
+  // it is no answer after it, where it said that none is there.
   uint64_t made_by = 0;
   // By their names in the specification. Those of the new version are not kept:
   // no predicate is asked of it.
@@ -140,6 +137,15 @@ struct Path {
   // The facts that tell of objects (kHasObject). They are of no use to another
   // question, and would only make it slower.
   std::vector<TermRef> objects = {};
+  // The last call that may have ended objects, by its number in
+  // Machine::made_by, or 0. Those facts that are of before it, by their own
+  // number, tell of nothing that is there. They stay, as such a fact may also
+  // be added later, where the program looks at an old answer.
+  uint64_t ended_by = 0;
+  // Whether the memory may still be as an object left it that has ended, where
+  // another may be now. It is from a call that may end objects and is said to
+  // change no more than some variables until one may have changed all memory.
+  bool may_hold_ended = false;
   absl::flat_hash_map<TermRef, bool> known = {};
   absl::flat_hash_map<TermRef, TermRef> numbers = {};
   // What the old version did that may be undefined: the new one may do it too.
@@ -239,7 +245,8 @@ class Runner {
   // The same, and that it has no other byte.
   TermRef WholeAfter(TermRef address, TermRef size, uint64_t made_by);
   // Adds that what `path` knows to be whole is so after the call `made_by` too,
-  // which ended nothing. With 0 there was no such call.
+  // but for what may have ended (Path::ended_by). With 0 there was no such
+  // call.
   void KeepWholes(Path &path, uint64_t made_by);
 
   // Adds to `path` what a call that ended no object is declared to give: null
@@ -388,6 +395,7 @@ class Runner {
   // is apart from the others. With a global, that is added where it is used.
   void AddWhole(Path &path, TermRef fact);
   // Adds that `whole` is apart from each that the facts tell of, or is that.
+  // Not of one that may have ended: another may be in its place.
   void AddPairs(Path &path, const Whole &whole);
   void AddPair(Path &path, const Whole &one, const Whole &other);
   // That `condition` holds, or that what has none is only listed.
@@ -405,8 +413,10 @@ class Runner {
   absl::StatusOr<bool> StaysInObject(const Machine &machine, const Path &path,
                                      TermRef address, TermRef size,
                                      const Term *absl_nullable base = nullptr);
-  // The same of the objects alone, which are all still there.
-  absl::StatusOr<bool> StaysInKnownObject(const Path &path, TermRef address,
+  // The same of the objects alone, and only of those that are there where
+  // `machine` is.
+  absl::StatusOr<bool> StaysInKnownObject(const Machine &machine,
+                                          const Path &path, TermRef address,
                                           TermRef size,
                                           const Term *absl_nullable base);
   // That `size` bytes at `address` are in a global variable, if it is in one.

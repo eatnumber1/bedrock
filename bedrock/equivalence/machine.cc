@@ -666,14 +666,15 @@ void Runner::AddWhole(Path &path, TermRef fact) {
     is_there = terms_.Either(*whole->unless, is_there);
   }
   Assume(path, is_there, true);
-  AddPairs(path, *whole);
+  if (whole->made_by >= path.ended_by) AddPairs(path, *whole);
 }
 
 void Runner::AddPairs(Path &path, const Whole &whole) {
   // What is added is no fact of objects.
   for (TermRef fact : path.objects) {
     std::optional<Whole> other = WholeIn(fact);
-    if (other.has_value()) AddPair(path, whole, *other);
+    if (!other.has_value() || other->made_by < path.ended_by) continue;
+    AddPair(path, whole, *other);
   }
 }
 
@@ -977,7 +978,7 @@ void Runner::KeepWholes(Path &path, uint64_t made_by) {
   absl::flat_hash_set<TermRef> kept;
   for (TermRef fact : objects) {
     std::optional<Whole> whole = WholeIn(fact);
-    if (!whole.has_value()) continue;
+    if (!whole.has_value() || whole->made_by < path.ended_by) continue;
     TermRef still = WholeAfter(whole->address, whole->size, made_by);
     if (whole->unless.has_value()) {
       still = terms_.Either(*whole->unless, still);
@@ -1074,12 +1075,13 @@ absl::StatusOr<bool> Runner::StaysInObject(const Machine &machine,
                             size, replaced_base)));
     if (is_proven) return true;
   }
-  if (machine.may_have_freed) return false;
-  return StaysInKnownObject(path, address, size, base);
+  // What is in the object may be another thing than the memory says.
+  if (path.may_hold_ended) return false;
+  return StaysInKnownObject(machine, path, address, size, base);
 }
 
 absl::StatusOr<bool> Runner::StaysInKnownObject(
-    const Path &path, TermRef address, TermRef size,
+    const Machine &machine, const Path &path, TermRef address, TermRef size,
     const Term *absl_nullable base) {
   if (path.objects.empty()) return false;
   Path known = path;
@@ -1088,6 +1090,9 @@ absl::StatusOr<bool> Runner::StaysInKnownObject(
   // It may be in one of several.
   TermRef is_in_any = terms_.Bool(false);
   for (TermRef object : ObjectsIn(path.objects, kHasObject)) {
+    uint64_t made_by = object->arguments[2]->value;
+    // A number is asked of where a turn began, too, which is before some.
+    if (made_by < path.ended_by || made_by > machine.made_by) continue;
     TermRef is_in = terms_.Both(
         object, AreInside(object->arguments[0], object->arguments[1], address,
                           size, base));
@@ -1112,8 +1117,6 @@ absl::StatusOr<TermRef> Runner::HasObject(const Machine &machine,
   }
   ASSIGN_OR_RETURN(bool is_known, StaysInObject(machine, path, address, size));
   if (is_known) return terms_.Bool(true);
-  // What the path knows of the object is from before it may have ended.
-  if (machine.may_have_freed) return terms_.FreshSymbol(1, kHasObject);
   return IsObject(address, size, machine.made_by);
 }
 
@@ -1132,7 +1135,6 @@ TermRef Runner::IsObject(const Machine &machine, TermRef address,
                          terms_.Equal(size, global->size));
     }
   }
-  if (machine.may_have_freed) return terms_.FreshSymbol(1, kIsObject);
   return WholeAfter(address, size, machine.made_by);
 }
 
