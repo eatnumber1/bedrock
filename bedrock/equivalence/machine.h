@@ -79,6 +79,8 @@ Unset UnsetOfMemory(Terms &terms, TermRef memory);
 bool MayGiveUnset(Terms &terms, TermRef memory);
 // Of each byte that `variable` has in `memory`, whether it may be unset.
 std::vector<bool> UnsetBytes(Terms &terms, TermRef memory, TermRef variable);
+// Whether some of what `address` may be the address of may be unset.
+bool MayBeUnsetAt(Terms &terms, TermRef memory, TermRef address);
 
 // A variable on the stack that only its function reads and writes. Offsets
 // into it are the addresses of `content`.

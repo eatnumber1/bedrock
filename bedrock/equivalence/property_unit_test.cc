@@ -2500,31 +2500,52 @@ INSTANTIATE_TEST_SUITE_P(
 
 // The real one may have left any of them as it was.
 TEST(PropertyTest, WhatAStandInWritesMayBeUnsetWhereItWas) {
-  auto claim = [](std::string_view address) {
-    return absl::StrCat(
-        "  %unset = alloca i64, align 8\n"
-        "  %r = call i64 @g(ptr ",
-        address, ", i64 8)\n  %a = load i64, ptr ", address,
-        ", align 8\n  %c = icmp eq i64 %a, 1\n"
-        "  br i1 %c, label %one, label %end\none:\n  br label %end\n"
-        "end:\n  ret i1 true\n");
+  auto claim = [](std::string_view before, std::string_view address) {
+    return absl::StrCat(before, "  %r = call i64 @g(ptr ", address,
+                        ", i64 8)\n  %a = load i64, ptr ", address,
+                        ", align 8\n  %c = icmp eq i64 %a, 1\n"
+                        "  br i1 %c, label %one, label %end\none:\n"
+                        "  br label %end\nend:\n  ret i1 true\n");
   };
-  std::string was_unset = claim("%unset");
-  std::string was_set = claim("%v");
-  ASSERT_OK_AND_ASSIGN(
-      Report report,
-      ProveText(
-          TextOf({.name = {}, .stand_in = kAnyBytesThere, .claim = was_unset}),
-          "true f\nstand_in g"));
-  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-  EXPECT_THAT(report.pairs(),
-              testing::ElementsAre("stand_in g", "unset_or_null f"));
-  ASSERT_OK_AND_ASSIGN(
-      report,
-      ProveText(
-          TextOf({.name = {}, .stand_in = kAnyBytesThere, .claim = was_set}),
-          "true f\nstand_in g"));
-  EXPECT_THAT(report.pairs(), testing::ElementsAre("stand_in g"));
+  // That `%some` is the address of a variable no term says.
+  constexpr std::string_view kSome =
+      "  %other = alloca i64, align 8\n  %is_first = icmp eq i64 %n, 0\n"
+      "  %some = select i1 %is_first, ptr %other, ptr %v\n"
+      "  %to = inttoptr i64 %n to ptr\n";
+  std::string with_call =
+      absl::StrCat(kSome, "  %s = call i64 @g(ptr %some, i64 8)\n");
+  // Both are set, and so is what is at an address that is in neither.
+  std::string with_all = absl::StrCat(kSome,
+                                      "  store i64 1, ptr %other, align 8\n"
+                                      "  store i64 1, ptr %to, align 8\n");
+  struct Case {
+    std::string_view before;
+    std::string_view address;
+    std::vector<std::string_view> pairs;
+  };
+  std::vector<std::string_view> all = {"alignment f", "memory f", "memory g",
+                                       "stand_in g", "unset_or_null f"};
+  std::vector<std::string_view> all_set = all;
+  all_set.pop_back();
+  std::vector<Case> each = {
+      {.before = kSome,
+       .address = "%other",
+       .pairs = {"stand_in g", "unset_or_null f"}},
+      {.before = kSome, .address = "%v", .pairs = {"stand_in g"}},
+      {.before = kSome, .address = "%some", .pairs = all},
+      {.before = with_call, .address = "%some", .pairs = all},
+      {.before = with_all, .address = "%some", .pairs = all_set},
+      // A number that came before them is the address of none.
+      {.before = kSome, .address = "%to", .pairs = all_set}};
+  for (const auto &[before, address, pairs] : each) {
+    ASSERT_OK_AND_ASSIGN(Report report,
+                         ProveText(TextOf({.name = {},
+                                           .stand_in = kAnyBytesThere,
+                                           .claim = claim(before, address)}),
+                                   "true f\nstand_in g"));
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+    EXPECT_THAT(report.pairs(), ElementsAreArray(pairs)) << before << address;
+  }
 }
 
 // What `@f` gives `@change`, and what is said of that.

@@ -2732,12 +2732,8 @@ absl::Status FunctionCheck::GoOnWithAny(const Frame &stand_in,
   if (event.callee == kAnyBytes) {
     TermRef to = event.arguments[0];
     TermRef size = event.arguments[1];
-    const Term *variable = VariableOf(to);
     // It need not have written each of them.
-    bool may_be_unset =
-        variable != nullptr &&
-        absl::c_linear_search(
-            UnsetBytes(terms_, before.memory, Known(variable)), true);
+    bool may_be_unset = MayBeUnsetAt(terms_, before.memory, to);
     TermRef any = terms_.FreshMemory(may_be_unset ? kPerhapsUndefined
                                                   : std::string_view("memory"));
     knows_what_was_given(any);
