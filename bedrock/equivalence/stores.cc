@@ -103,6 +103,9 @@ class Reader {
   bool IsUnknown() const { return !cell_.has_value(); }
   MemberStores Read() {
     stores_.assumed = {"names", "objects"};
+    if (!module_.assembly.empty()) {
+      stores_.assumed.emplace(kAssemblyOfFiles);
+    }
     for (const std::string &name : module_.stand_ins) {
       stores_.assumed.merge(
           RestsOn(module_.crux_proofs, absl::StrCat("assembly ", name)));

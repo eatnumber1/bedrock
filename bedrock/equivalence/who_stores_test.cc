@@ -216,8 +216,11 @@ entry:
   ret void
 }
 )";
-  EXPECT_THAT(Of(absl::StrCat(kProgram, kOutside), "stores struct.s 0\n").pairs,
-              ElementsAre("names", "objects", "outside n::outside(void*)"));
+  EXPECT_THAT(Of(absl::StrCat("module asm \"a: ret\"\n", kProgram, kOutside),
+                 "stores struct.s 0\n")
+                  .pairs,
+              ElementsAre("assembly_of_files", "names", "objects",
+                          "outside n::outside(void*)"));
 }
 
 TEST(WhoStoresTest, WhatIsWrongOrNotReadIsRefused) {

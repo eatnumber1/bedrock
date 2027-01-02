@@ -201,6 +201,9 @@ struct Constructor {
   uint64_t priority = 0;
 };
 
+// The pair of a report (check.h) for Module::assembly.
+inline constexpr std::string_view kAssemblyOfFiles = "assembly_of_files";
+
 struct Module {
   std::deque<Type> types = {};              // which the rest points to
   std::deque<std::string> type_names = {};  // the same
@@ -209,7 +212,8 @@ struct Module {
   absl::btree_map<std::string, Function> functions = {};
   std::vector<Constructor> constructors = {};  // as they stand there
   // What stands outside of all functions, a line for each text, and is not
-  // read. What it may define is not known.
+  // read. What it may define is not known. That it does nothing else has
+  // kAssemblyOfFiles.
   std::string assembly = {};
   // What is called in place of assembly in the functions (stand_ins.h). That it
   // does the same is left to prove, unless it is in `crux_proofs`.
