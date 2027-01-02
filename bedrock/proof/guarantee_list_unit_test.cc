@@ -57,12 +57,14 @@ TEST(GlobalsReachedFromTest, AreThoseThatAnyFunctionBelowNames) {
 @_ZL5limit = constant i32 7, align 4
 @counter = thread_local global i32 0, align 4
 @stderr = external global ptr, align 8
-@proof_memo = global i32 0, align 4
+@proof_memchr_memo = global i32 0, align 4
+@proof_state = global i32 0, align 4
+@of_another_file = external global i32, align 4
 @_ZZN4absl5NowEvE4last = internal global i64 0, align 8
 
 define i32 @f(i32 %0) {
   %2 = load ptr, ptr @_Z5table, align 8
-  %3 = call i32 %2(ptr @stderr, ptr @proof_memo, ptr @_ZL5limit)
+  %3 = call i32 %2(ptr @stderr, ptr @proof_memchr_memo, ptr @_ZL5limit)
 
 4:
   %5 = load i64, ptr @_ZZN4absl5NowEvE4last, align 8
@@ -71,6 +73,8 @@ define i32 @f(i32 %0) {
 define internal i32 @below(ptr %0) {
   store i32 1, ptr @_Z5count, align 4
   store i32 1, ptr @counter, align 4
+  store i32 1, ptr @proof_state, align 4
+  store i32 1, ptr @of_another_file, align 4
   %2 = load ptr, ptr @_Z5table, align 8
 }
 
@@ -79,7 +83,8 @@ define void @g() {
 }
 )";
   EXPECT_THAT(GlobalsReachedFrom("f", kModule),
-              IsOkAndHolds(ElementsAre("_Z5count", "counter")));
+              IsOkAndHolds(ElementsAre("_Z5count", "counter", "of_another_file",
+                                       "proof_state")));
   EXPECT_THAT(GlobalsReachedFrom("in_line", kModule),
               StatusIs(absl::StatusCode::kNotFound));
 }
