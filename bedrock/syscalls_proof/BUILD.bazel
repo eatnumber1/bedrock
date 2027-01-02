@@ -210,6 +210,14 @@ OUTCOMES = {
                     "  }\n" +
                     "  return count;",
                 ),
+                (
+                    "a_damaged_length_is_one",
+                    "StatusToErrno(status) == g_libc.error",
+                    "  if (nbytes < 0) return ErrnoToStatus(" +
+                    "ErrnoOfGetxattr(nbytes), \"fgetxattr\");",
+                    "  if (nbytes == -1) return ErrnoToStatus(" +
+                    "ErrnoOfGetxattr(nbytes), \"fgetxattr\");",
+                ),
             ],
         ),
         (

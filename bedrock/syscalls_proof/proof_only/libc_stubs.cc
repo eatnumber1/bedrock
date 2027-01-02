@@ -3,7 +3,9 @@
 // keeps what it was given (libc_calls.h) and answers in any of the ways that it
 // may: -1 and any errno, or what it is for. errno is any number after a call
 // that did not fail, as POSIX has it.
-// include-cleaner attributes sigset_t, struct iovec and SOL_SOCKET to these.
+// include-cleaner attributes EUCLEAN, sigset_t, struct iovec and SOL_SOCKET to
+// these.
+#include <asm-generic/errno.h>
 #include <asm-generic/socket.h>
 #include <bits/types/sigset_t.h>
 #include <bits/types/struct_iovec.h>
@@ -48,10 +50,16 @@ int AnyErrno() {
 
 constexpr uint64_t kMostInt = std::numeric_limits<int>::max();
 constexpr uint64_t kMostLong = std::numeric_limits<int64_t>::max();
+// From -4095 on, the C library takes what the kernel answers for an errno.
+constexpr uint64_t kLeastErrno = -uint64_t{kMaxErrno};
+
+// Whether a call may answer with a negative number other than -1.
+enum class Damaged { kNever, kSometimes };
 
 // The answer to `call`: -1, or one from 0 to `most`, which is no negative
-// number.
-int64_t Answer(const LibcCall &call, uint64_t most) {
+// number, or that of something damaged, which the wrapper makes an EUCLEAN.
+int64_t Answer(const LibcCall &call, uint64_t most,
+               Damaged damaged = Damaged::kNever) {
   ++g_libc.calls;
   g_libc.last = call;
   if (Either("fails")) {
@@ -61,9 +69,12 @@ int64_t Answer(const LibcCall &call, uint64_t most) {
     return -1;
   }
   uint64_t answer = Any64("answer");
-  CrucibleAssume(static_cast<uint8_t>(answer <= most && answer <= kMostLong),
-                 __FILE__, __LINE__);
-  g_libc.error = 0;
+  bool negative = damaged == Damaged::kSometimes && answer < kLeastErrno &&
+                  answer > kMostLong;
+  CrucibleAssume(
+      static_cast<uint8_t>(negative || (answer <= most && answer <= kMostLong)),
+      __FILE__, __LINE__);
+  g_libc.error = negative ? EUCLEAN : 0;
   g_libc.answer = static_cast<int64_t>(answer);
   g_errno = static_cast<int>(Any32("errno of a success"));
   return g_libc.answer;
@@ -227,7 +238,7 @@ ssize_t LibcFgetxattr(int fd, const void *absl_nonnull name,
 ssize_t LibcFgetxattr(int fd, const void *absl_nonnull name,
                       void *absl_nullable value, size_t count) {
   return Answer(CallOf(Libc::kFgetxattr, fd, Text(name), value, count),
-                MostOfValue(count));
+                MostOfValue(count), Damaged::kSometimes);
 }
 ssize_t LibcFlistxattr(int fd, void *absl_nullable list,
                        size_t count) __asm__("flistxattr");
@@ -241,7 +252,7 @@ ssize_t LibcGetxattr(const void *absl_nonnull path,
                      const void *absl_nonnull name, void *absl_nullable value,
                      size_t count) {
   return Answer(CallOf(Libc::kGetxattr, Text(path), Text(name), value, count),
-                MostOfValue(count));
+                MostOfValue(count), Damaged::kSometimes);
 }
 ssize_t LibcListxattr(const void *absl_nonnull path, void *absl_nullable list,
                       size_t count) __asm__("listxattr");
@@ -401,7 +412,8 @@ int LibcFsconfig(int fd, unsigned int command, const void *absl_nullable key,
                  const void *absl_nullable value, int aux) __asm__("fsconfig");
 int LibcFsconfig(int fd, unsigned int command, const void *absl_nullable key,
                  const void *absl_nullable value, int aux) {
-  return Done(CallOf(Libc::kFsconfig, fd, command, Text(key), Text(value), aux));
+  return Done(
+      CallOf(Libc::kFsconfig, fd, command, Text(key), Text(value), aux));
 }
 int LibcEventfdWrite(int fd, uint64_t value) __asm__("eventfd_write");
 int LibcEventfdWrite(int fd, uint64_t value) {

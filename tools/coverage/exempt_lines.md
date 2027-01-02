@@ -167,3 +167,4 @@ program links. Write a `|` in a cell as `\|`.
 | `groundrules/rule_logic_main.cc` | `namespace {` | no code: the coverage record counts the lines after an ABSL_FLAG to a function that the macro makes, which never runs (the row above) |
 | `groundrules/rule_logic_main.cc` | `constexpr int kNoReport` | as the row above |
 | `bedrock/syscalls.cc` | `return done == -1 ? ErrnoToStatus(errno, "quotactl_fd") : absl::OkStatus();` | it succeeds only where the file system has quotas, which a test on any machine cannot know; `//bedrock/syscalls_proof:changes_by_name_proof_test` proves that the success is told |
+| `bedrock/syscalls.cc` | `return answer == -1 ? errno : EUCLEAN;` | only a damaged XFS below a Linux before 6.18.61 gives the other answer; `SyscallsProofTest.Transfers` proves what comes of it |
