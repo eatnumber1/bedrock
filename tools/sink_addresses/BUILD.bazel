@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# A proof of each run of a pass for LLVM's optimizer.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/tidy_plugin:plugin.bzl", "PLUGIN_COPTS")
+
+cc_library(
+    name = "address_check",
+    srcs = ["address_check.cc"],
+    hdrs = ["address_check.h"],
+    copts = PLUGIN_COPTS,
+    deps = ["@llvm_release//:plugin_api"],
+)
+
+# It calls SinkAddresses, which each plugin has from another library.
+cc_library(
+    name = "plugin",
+    srcs = [
+        "plugin.cc",
+        "sink_addresses.h",
+    ],
+    copts = PLUGIN_COPTS,
+    deps = [
+        ":address_check",
+        "@llvm_release//:plugin_api",
+    ],
+    alwayslink = True,
+)
+
+cc_library(
+    name = "mistakes",
+    testonly = True,
+    srcs = [
+        "sink_addresses.h",
+        "testonly/mistakes.cc",
+    ],
+    copts = PLUGIN_COPTS,
+    deps = ["@llvm_release//:plugin_api"],
+)
+
+cc_binary(
+    name = "mistakes.so",
+    testonly = True,
+    features = ["-fully_static_link"],
+    linkshared = True,
+    deps = [
+        ":mistakes",
+        ":plugin",
+    ],
+)
+
+cc_library(
+    name = "optimize",
+    testonly = True,
+    srcs = ["testonly/optimize.cc"],
+    hdrs = ["testonly/optimize.h"],
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "address_check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["address_check_test.cc"],
+    args = [
+        "--clang=$(rootpath @llvm_release//:bin/clang)",
+        "--plugin=$(rootpath :mistakes.so)",
+    ],
+    data = [
+        ":mistakes.so",
+        "@llvm_release//:bin/clang",
+        "@llvm_release//:clang",
+    ],
+    deps = [
+        ":optimize",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+style_findings_here()
