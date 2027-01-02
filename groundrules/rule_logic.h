@@ -5,10 +5,10 @@
 // Two terms share no thing unless one is a kind of the other, a third is a
 // kind of both, both end in one term or one is a name in backticks: what the
 // word list leaves out can hide or make up a contradiction, and no finding is
-// a proof about the rules as people mean them. Of the order of acts it is read
-// that no act is both before and after one thing. A chain of more than kRounds
-// duties is not followed to its end. NotRead() has the sentences that no
-// question reads. A duty with `only` says how, not that, a thing is done.
+// a proof about the rules as people mean them. An act is not both before and
+// after one thing, and what a duty wants before an act is earlier than it. No
+// chain of more than kRounds duties is followed to its end. NotRead() has what
+// no question reads. A duty with `only` says how, not that, a thing is done.
 #ifndef GROUNDRULES_RULE_LOGIC_H_
 #define GROUNDRULES_RULE_LOGIC_H_
 

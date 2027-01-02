@@ -225,6 +225,7 @@ absl::StatusOr<RuleForm> FormOfRule(const RuleSentence &sentence,
   }
   if (form.when.has_value() && sentence.condition_word != "when") {
     form.states.push_back(BeforeOrAfter(sentence.condition_word, *form.when));
+    form.before = sentence.condition_word == "before";
   }
   return form;
 }
