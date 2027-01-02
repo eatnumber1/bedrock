@@ -430,7 +430,8 @@ struct Pending {
   std::optional<Names> proofs = std::nullopt;
   // The mistakes that it catches of those that are planted.
   absl::btree_set<int> caught = {};
-  // It came to its end and passed in every run of them, in its test.
+  // It came to its end and passed in every run of those that count against a
+  // line that pins it to the kernel, in its test.
   bool passed_all = true;
 };
 
@@ -582,19 +583,39 @@ class Range {
 
  private:
   // Lets a case pass that a line of `facts` names, if it caught none of the
-  // planted mistakes. Says each line, as only a reviewer can judge it.
+  // planted mistakes that count against the line. Says each line, as only a
+  // reviewer can judge it.
   std::vector<Unproven> WithKernelFacts(const std::vector<KernelFact> &facts,
                                         std::vector<Unproven> unproven) {
     for (const KernelFact &fact : facts) {
       say_(absl::StrCat("a reviewer must judge this Catches line: ", fact.test,
-                        " pins the kernel's ", fact.function));
+                        " pins the kernel's ", fact.function,
+                        AlsoPinnedBy(facts, fact)));
       // One that fails as it is has caught none either, and does not pass.
       std::erase_if(unproven, [&](const Unproven &each) {
-        return each.test == fact.test && !each.unseen && each.caught == 0 &&
+        return each.test == fact.test && !each.unseen && !each.caught_own &&
                each.untrue.empty() && each.untried.empty();
       });
     }
     return unproven;
+  }
+
+  // ", also pinned by" the other cases whose line names the kernel function
+  // of `fact`, in whatever version: the reviewer must compare them.
+  static std::string AlsoPinnedBy(const std::vector<KernelFact> &facts,
+                                  const KernelFact &fact) {
+    auto named = [](const KernelFact &one) {
+      return std::string_view(one.function)
+          .substr(0, one.function.find('`', 1));
+    };
+    Names others;
+    for (const KernelFact &other : facts) {
+      if (other.test != fact.test && named(other) == named(fact)) {
+        others.insert(other.test);
+      }
+    }
+    if (others.empty()) return "";
+    return absl::StrCat(", also pinned by ", absl::StrJoin(others, " "));
   }
 
   // What a program prints, which must end well, or with `also_well`.
@@ -922,6 +943,26 @@ class Range {
     tested.merge(Changed(helpers));
     if (!tested.empty() || files.empty()) return tested;
     return LeaveOutTestonly(std::move(files));
+  }
+
+  // Of the test `target` that the macro kernel_facts_test made, the paths of
+  // those of `files` that only testonly targets hold. Such a
+  // test reaches the kernel through them, so what a pinned case catches there
+  // says nothing of what it claims. None of any other test: one of the product
+  // must not pass for a pin while the product's code is not planted.
+  absl::StatusOr<Names> HelpersOfKernelFacts(const std::string &target,
+                                             const Names &files) {
+    ASSIGN_OR_RETURN(Names made,
+                     Query(absl::StrCat("attr(generator_function, "
+                                        "'^kernel_facts_test$', ", target,
+                                        ")")));
+    Names helpers;
+    if (made.empty()) return helpers;
+    ASSIGN_OR_RETURN(Names product, LeaveOutTestonly(files));
+    for (const std::string &label : files) {
+      if (!product.contains(label)) helpers.insert(PathOf(label));
+    }
+    return helpers;
   }
 
   // Leaves out the files of `files` that only testonly targets hold.
@@ -1429,6 +1470,8 @@ class Range {
     };
     bool is_first = true;
     guarded_.clear();
+    ASSIGN_OR_RETURN(excused_,
+                     HelpersOfKernelFacts(trial.target, trial.files));
     for (PlantedFiles &part : Parts(trial.planted, trial.most)) {
       absl::Status judged = JudgePart(part, trial, pending);
       // What comes next would judge the mistakes of a file that keeps them.
@@ -1493,8 +1536,9 @@ class Range {
         continue;
       }
       each.caught = record->second.caught;
-      each.passed_all &=
-          record->second.missed.size() == static_cast<size_t>(planted_);
+      each.found.caught_own |= absl::c_any_of(
+          each.caught, [&](int number) { return counted_.contains(number); });
+      each.passed_all &= absl::c_includes(record->second.missed, counted_);
       each.found.caught += static_cast<int>(each.caught.size());
       each.found.planted += planted_;
       std::vector<std::string> same = MayRepeat(own, test);
@@ -1703,22 +1747,31 @@ class Range {
     return parts;
   }
 
+  // Numbers the mistakes of `planted`, writes each file with them switched, and
+  // keeps which numbers count against a pin.
+  absl::Status WriteSwitched(PlantedFiles &planted) {
+    planted_ = 0;
+    planted_names_.clear();
+    counted_.clear();
+    for (auto &[path, file] : planted) {
+      for (SwitchedMistake &mistake : file.mistakes) {
+        mistake.number = ++planted_;
+        if (!excused_.contains(path)) counted_.insert(planted_);
+        planted_names_.push_back(
+            absl::StrCat(path, ":", mistake.first_line, ": ",
+                         kDoes[static_cast<size_t>(mistake.kind)]));
+      }
+      RETURN_IF_ERROR(WriteStringToFile(
+          InTree(path), WithSwitches(file.text, file.mistakes,
+                                     {.cpu_seconds = cpu_seconds_})));
+    }
+    return absl::OkStatus();
+  }
+
   // Leaves the mistakes in the files, but not those that do not compile.
   absl::Status BuildPlanted(PlantedFiles &planted, const Names &users) {
     for (int build = 0; build < kMostBuilds; ++build) {
-      planted_ = 0;
-      planted_names_.clear();
-      for (auto &[path, file] : planted) {
-        for (SwitchedMistake &mistake : file.mistakes) {
-          mistake.number = ++planted_;
-          planted_names_.push_back(
-              absl::StrCat(path, ":", mistake.first_line, ": ",
-                           kDoes[static_cast<size_t>(mistake.kind)]));
-        }
-        RETURN_IF_ERROR(WriteStringToFile(
-            InTree(path), WithSwitches(file.text, file.mistakes,
-                                       {.cpu_seconds = cpu_seconds_})));
-      }
+      RETURN_IF_ERROR(WriteSwitched(planted));
       std::vector<std::string> command =
           Bazel({"build", "--noshow_progress", "--keep_going", "--color=no",
                  // Every error at once, and none of a planted condition.
@@ -2491,6 +2544,10 @@ class Range {
   int cpu_seconds_ = 0;  // that a program may work for
   absl::btree_map<std::string, double> seconds_of_;  // that a test took
   int planted_ = 0;                                  // in the last build
+  // The files of the trial's helpers, and of the last build the numbers of the
+  // mistakes that count against a pin.
+  Names excused_;
+  absl::btree_set<int> counted_;
   Names guests_;  // of the tests that are compared, those that run in one
   // The mistakes of the last build, by their numbers from 1: where each is and
   // what it does.
