@@ -650,6 +650,30 @@ TEST(PropertyTest, NothingIsKnownOfWhereTwoEqualConstantsAre) {
   }
 }
 
+TEST(PropertyTest, AnAddressInAConstantIsMadeFromNoOtherObject) {
+  auto made_from = [](std::string_view base) {
+    return ProveText(
+        absl::StrCat("@a = internal constant [2 x i32] [i32 1, i32 2]\n"
+                     "@b = internal constant [2 x i32] [i32 3, i32 4]\n"
+                     "define void @g() {\nentry:\n  ret void\n}\n"
+                     "define i1 @f() {\nentry:\n"
+                     "  %to = ptrtoint ptr @a to i64\n"
+                     "  %from = ptrtoint ptr ",
+                     base,
+                     " to i64\n  %far = sub i64 %to, %from\n"
+                     "  %past = add i64 %far, 4\n"
+                     "  %p = getelementptr inbounds i8, ptr ",
+                     base, ", i64 %past\n  ret i1 true\n}\n"),
+        "true f");
+  };
+  ASSERT_OK_AND_ASSIGN(Report report, made_from("@a"));
+  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  ASSERT_OK_AND_ASSIGN(report, made_from("@b"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("an address made from another"));
+  ASSERT_OK_AND_ASSIGN(report, made_from("@g"));
+  EXPECT_THAT(FailuresOf(report), HasSubstr("memory at"));
+}
+
 TEST(PropertyTest, OnlyAWeakGlobalMayBeNull) {
   auto gives = [](std::string_view name) {
     return ProveText(

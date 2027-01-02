@@ -372,12 +372,15 @@ class Runner {
   // Whether `size` bytes at `address` are proven to be in an object that `path`
   // tells of, or in a global variable.
   absl::StatusOr<bool> StaysInObject(const Machine &machine, const Path &path,
-                                     TermRef address, TermRef size);
+                                     TermRef address, TermRef size,
+                                     const Term *absl_nullable base = nullptr);
   // The same of the objects alone, which are all still there.
   absl::StatusOr<bool> StaysInKnownObject(const Path &path, TermRef address,
-                                          TermRef size);
+                                          TermRef size,
+                                          const Term *absl_nullable base);
   // That `size` bytes at `address` are in a global variable, if it is in one.
-  const Term *absl_nullable IsInGlobal(TermRef address, TermRef size);
+  const Term *absl_nullable IsInGlobal(TermRef address, TermRef size,
+                                       const Term *absl_nullable base);
   // What kHasObject gives of `address` and `size`.
   absl::StatusOr<TermRef> HasObject(const Machine &machine, const Path &path,
                                     TermRef address, TermRef size);
@@ -385,6 +388,10 @@ class Runner {
   TermRef IsObject(const Machine &machine, TermRef address, TermRef size);
   // That `size` bytes from `offset` on are in what has `all`.
   TermRef IsInside(TermRef offset, TermRef size, TermRef all);
+  // That those at `address` are in `object`, which has `all`, and `base`, from
+  // which the address was made, is too.
+  TermRef AreInside(TermRef object, TermRef all, TermRef address, TermRef size,
+                    const Term *absl_nullable base);
   // The same as MultipleOf, but also if only the facts of `path` say so.
   absl::StatusOr<const Term *absl_nullable> IsMultiple(const Machine &machine,
                                                        const Path &path,
@@ -393,7 +400,8 @@ class Runner {
   // That `size` bytes at `address` are of one variable, if they are of any.
   absl::Status StaysInVariable(const Machine &machine, Path &path,
                                std::string_view what, TermRef address,
-                               TermRef size);
+                               TermRef size,
+                               const Term *absl_nullable base = nullptr);
   // Whether what is done at `target` is not to be what another version did.
   bool IsNotCompared(const Machine &machine, const Target &target) const;
   // That such a use is defined.
@@ -413,6 +421,9 @@ class Runner {
                                TermRef from);
   // Whether the bytes at `to` are none of those at `from`, or all.
   TermRef AreApart(TermRef to, TermRef size, TermRef from);
+  // That `base`, from which an address in `target` was made, is in it too.
+  absl::Status IsMadeIn(const Machine &machine, Path &path,
+                        const Target &target, TermRef base);
   // That `address`, made from `base`, is of the same object. `by_one` index:
   // several might lead away from the object and back.
   absl::Status PointsInto(Machine &machine, Path &path, TermRef base,
