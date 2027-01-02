@@ -237,6 +237,7 @@ def _run(
         keep = keep,
         strategy = options.strategy,
         entry = entry,
+        hash_consing = options.hash_consing,
     )
 
 def _include(src):
@@ -298,6 +299,7 @@ def proof(
         rewrite = [],
         asserts = True,
         strategy = "always-merge",
+        hash_consing = True,
         errnos = False,
         stand_ins = [],
         proves = None,
@@ -324,6 +326,7 @@ def proof(
     crux_module's. Without `asserts` the code is a release's, with NDEBUG.
     `strategy` is crux_run's: "split-dfs" for coroutines, whose next step is
     what a pointer to a function says, which must be one function on each path.
+    `hash_consing` is crux_run's too.
 
     With `errnos` the errno in a status of //bedrock:status is kept as crux can
     follow it (proof_only/errno_stubs.cc says what a proof may then ask: what it
@@ -365,6 +368,7 @@ def proof(
         rewrite = rewrite,
         asserts = asserts,
         strategy = strategy,
+        hash_consing = hash_consing,
     )
 
     _run(name, source, [], deps, stubs, [], None, entry, options)
@@ -422,6 +426,7 @@ def proof_of_variant(name, source, test, deps):
         rewrite = [],
         asserts = True,
         strategy = "always-merge",
+        hash_consing = True,
     )
     _run(name, source, [], deps, [], [], None, entry_of(test), options)
     verdict_test(name + "_proof_test", name, ["merged"], planted = False)

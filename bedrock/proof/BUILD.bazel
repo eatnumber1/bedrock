@@ -1495,6 +1495,62 @@ cc_library(
     ]
 ]
 
+# The program of an issue of crux's (proof_only/harness_appended_list.cc) for
+# which it once said "Valid": its false check is found with each strategy, with
+# and without --hash-consing.
+cc_library(
+    name = "appended_list_lib",
+    srcs = ["proof_only/harness_appended_list.cc"],
+    local_defines = ["BEDROCK_PROOF"],
+    tags = NOT_BUILT_NATIVELY,
+    deps = [
+        ":proved_test",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+bitcode(
+    name = "appended_list_bc",
+    dep = ":appended_list_lib",
+    only_needed = True,
+    overrides = [
+        ":proved_test_stubs",
+        ":stubs",
+    ],
+)
+
+crux_module(
+    "appended_list_module",
+    ":appended_list_bc",
+    extract = False,
+)
+
+[
+    (
+        crux_run(
+            "appended_list_%s_crux" % name,
+            ":appended_list_module",
+            entry = "proof_AppendedList_IsEmpty",
+            hash_consing = hash_consing,
+            strategy = strategy,
+        ),
+        verdict_test(
+            "appended_list_%s_canary_test" % name,
+            "appended_list_" + name,
+            [
+                "found",
+                "'head.next == nullptr'",
+            ],
+        ),
+    )
+    for name, strategy, hash_consing in [
+        ("merged", "always-merge", True),
+        ("merged_without_hash_consing", "always-merge", False),
+        ("apart", "split-dfs", True),
+        ("apart_without_hash_consing", "split-dfs", False),
+    ]
+]
+
 # A proof that is asked for its ends in its own run (reached_end.h).
 cc_library(
     name = "reached_end",
