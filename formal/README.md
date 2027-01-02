@@ -8,6 +8,7 @@ state. A test that runs the code sees some of those orders.
 | --- | --- |
 | [pool_machine.h](/bedrock/state_machine/pool_machine.h) | When a thread of a [BlockingPool](/bedrock/blocking_pool.md) starts, sleeps, is woken and ends |
 | [compute_queue.tla](compute_queue.tla) | When a task of a [ComputeQueue](/bedrock/compute_queue.h) starts, runs, is withdrawn and gives its room back. [MCcompute_queue.tla](MCcompute_queue.tla) has the values for its constants |
+| [database_log.tla](database_log.tla) | How a [Database](/bedrock/sqlite_database.h) keeps SQLite's log short beside readers that keep their transactions. [MCdatabase_log.tla](MCdatabase_log.tla) has the steps of a copy |
 
 The pool's model is [a state machine in C++](/bedrock/state_machine/README.md).
 `CheckMachine` goes through it, and TLC judges the same states and claims, which
@@ -52,11 +53,39 @@ explains TLA+ in five minutes.
 `compute_mixed` has tasks of different sizes, one larger than its limit.
 `compute_each` has all three urgencies, with room for one task at a time.
 
+## What has to hold of the database's log
+
+| Property | In words |
+| --- | --- |
+| `CopiesAreWhole` | A copy brings all of the log into the database, whatever readers do meanwhile |
+| `BodiesHaveAState` | A body reads the state that its number is of, also after a begin that failed |
+| `LogIsBounded` | The log is never longer than what a copy follows |
+| `WriteEnds`, `ReadEnds` | Each `Write()` ends, and each `Read()`, however many others there are |
+
+`database_log` has SQLite's four marks and five readers.
+`database_log_old_marks` has three marks, which are also held at the states of
+older commits. `database_log_shared` shows that a reader shares an old mark, or
+the model would show less than it says.
+
+What of this model is SQLite's, at 3.53.4:
+
+| SQLite, in `wal.c` | In the model |
+| --- | --- |
+| `walTryBeginRead` | `Highest`, `IsGood`, `First`, `Share`, `Want`, `Move`, `Moved`, `WriterReads` |
+| `walRestartLog`, `walRestartHdr` | `FreshMarks`, and when the log starts over in `Commit` |
+| `walCheckpoint` | `Copy`, `Copied` |
+| `WAL_NREADER` | `Marks`, which are those but for 0 |
+
+The rest is the Database's. `database_log_source_test` has a checksum of each of
+these texts. So it fails when another version of SQLite, or a patch of it, has
+changed one. Who then reads it corrects the model before the checksum.
+
 ## Mistakes that they find
 
 A model that finds nothing may be one that cannot. So it has mistakes that it is
 given one at a time, by the constant `Mistake`, and a test that TLC finds each.
-[BUILD.bazel](BUILD.bazel) lists the compute queue's, and
+[BUILD.bazel](BUILD.bazel) lists the compute queue's and the log's, where
+each step of a copy is also left out once, and
 [pool_machine_test.cc](/bedrock/state_machine/pool_machine_test.cc) the pool's,
 where `CheckMachine` finds each.
 
@@ -73,6 +102,14 @@ where `CheckMachine` finds each.
   ([blocking_pool.md](/bedrock/blocking_pool.md) has measurements).
 - The order of memory accesses. Each step is one that holds the pool's lock, or
   one call without it.
+- More than 5 readers of a Database, and with 5 more than 2 commits. The tests
+  show the need of each step before a copy with two marks, in seconds. With four
+  marks and five readers it takes minutes, so that was run by hand, with
+  `LastState = 3` and `Limit = 2`: TLC finds no error in 11 million states, and
+  one without each of the steps.
+- How SQLite writes the log and copies it: each is one step, as its locks make
+  it. What a reader learns from the number of a state is proved of the code
+  (`bedrock/sqlite_proof/state_number_proof_test.cc`).
 
 ## Running them
 

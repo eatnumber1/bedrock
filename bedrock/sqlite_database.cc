@@ -277,7 +277,8 @@ absl::Status Database::State::CopyLog() {
   // to, and after the next call one is there. Who begins then takes that.
   RETURN_IF_ERROR(writer_.Exec("PRAGMA schema_version"));
   EndReads();
-  // Who began during that call may have missed it.
+  // Who began during that call may have missed it. formal/database_log.tla has
+  // this order, and what goes wrong without each step.
   EndReads();
   RETURN_IF_ERROR(writer_.CopyLog());
   // Who reads the log and not yet the database alone would keep the next commit
