@@ -813,6 +813,7 @@ cc_library(
     testonly = True,
     srcs = ["closure_check.cc"],
     hdrs = ["closure_check.h"],
+    visibility = ["//visibility:public"],
     deps = [
         ":elf_structure",
         "//bedrock:backing_syscalls",
