@@ -2278,8 +2278,9 @@ entry:
   EXPECT_THAT(report.differences, Contains("member 2 of struct.g is new"));
   EXPECT_THAT(report.differences,
               Not(Contains(HasSubstr("an allocator may be asked"))));
-  EXPECT_THAT(report.assumptions,
-              Contains(HasSubstr("no struct that has grown is there")));
+  EXPECT_THAT(report.pairs(), ElementsAre("allocator struct.g member 0",
+                                          "new_member struct.g member 2",
+                                          "new_member struct.none member 1"));
 }
 
 TEST(CheckTest, AnEntryMayBeMissingInOneVersion) {
@@ -2345,8 +2346,7 @@ entry:
       report,
       CompareTexts(kText, other, absl::StrCat(kSpec, "\nreleaser struct.z 0")));
   EXPECT_THAT(FailuresOf(report), IsEmpty());
-  EXPECT_THAT(report.assumptions,
-              Contains(HasSubstr("The releasers read no field")));
+  EXPECT_THAT(report.pairs(), Contains("releaser struct.z member 0"));
 }
 
 // It says how large the struct is, but not which one it is.

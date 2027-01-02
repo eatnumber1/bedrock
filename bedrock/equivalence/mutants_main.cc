@@ -94,7 +94,7 @@ absl::Status NotProven(std::string_view name) {
 // does not have.
 bool IsStillProven(const Report &changed,
                    const absl::btree_set<std::string> &pairs) {
-  return changed.same() && absl::c_includes(pairs, changed.pairs);
+  return changed.same() && absl::c_includes(pairs, changed.pairs());
 }
 
 // What changes of `only` are still proven, by `prove`, and how many are not.
@@ -159,7 +159,7 @@ absl::StatusOr<std::string> OfTwo(std::span<const std::string> files,
       new_part, only, each, [&](const Module &changed) -> absl::StatusOr<bool> {
         ASSIGN_OR_RETURN(Report report,
                          Compare(old_part, changed, spec, solver, options));
-        return IsStillProven(report, whole.pairs);
+        return IsStillProven(report, whole.pairs());
       });
 }
 
