@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <span>
 #include <string>
@@ -16,6 +17,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -49,6 +51,7 @@ using Origins = absl::btree_set<Origin>;
 // What a function and those that it calls do with an address.
 struct Uses {
   absl::btree_set<std::string> stores = {};  // the functions that store there
+  absl::btree_set<std::string> loads = {};   // the ones that load from there
   absl::btree_set<std::string> left = {};    // what to prove, as it goes on
   bool is_returned = false;
   // It is taken for that of something else: a struct that may not be there.
@@ -112,36 +115,123 @@ class Reader {
           RestsOn(module_.crux_proofs, absl::StrCat("assembly ", name)));
     }
     TakeAll();
-    for (const auto &[name, global] : module_.globals) {
-      bool has = absl::c_any_of(global.addresses, [&](const auto &address) {
-        return IsInMember(address.second);
-      });
-      if (has) stores_.assumed.insert(absl::StrCat("variable ", name));
-    }
-    while (is_changed_) {
-      is_changed_ = false;
-      for (const auto &[name, function] : module_.functions) {
-        if (!function.blocks.empty()) ReadFunction(function);
-      }
-    }
+    ReadAll();
     is_noted_ = true;
     for (const auto &[name, function] : module_.functions) {
-      if (!Stores(name)) continue;
+      if (!Stores(function)) continue;
       found_ = {.function = &function};
       ReadFunction(function);
       sites_.emplace(name, found_);
     }
-    for (const auto &[function, uses] : uses_) {
-      AddResult(function, uses);
+    for (const auto &[name, function] : module_.functions) {
+      auto uses = uses_.find(&function);
+      if (uses != uses_.end()) AddResult(name, uses->second);
+      auto assumed = assumed_by_.find(&function);
+      if (assumed != assumed_by_.end()) AddAssumed(assumed->second);
     }
+    for (const auto &[name, global] : module_.globals) {
+      bool has = absl::c_any_of(global.addresses, [&](const auto &address) {
+        return IsInMember(address.second);
+      });
+      if (has) NoteWholeLeft(absl::StrCat("variable ", name));
+    }
+    AddAssumed(assumed_);
     return std::move(stores_);
   }
 
  private:
+  // What is left to prove, as MemberStores has it.
+  struct Assumed {
+    absl::btree_set<std::string> always = {};
+    absl::btree_set<std::string> left = {};
+    absl::btree_set<std::string> of_reads = {};
+  };
   struct Variable {
     TypeRef type;
     Origins holds = {};  // the addresses in it
   };
+
+  // Reads each function, and again when what it calls turned out to do more.
+  void ReadAll() {
+    absl::flat_hash_map<const Function *absl_nonnull,
+                        std::vector<const Function *absl_nonnull>>
+        callers;
+    for (const auto &[name, function] : module_.functions) {
+      AddCallees(function);
+      for (const Function *absl_nonnull callee : CalleesOf(function)) {
+        callers[callee].push_back(&function);
+      }
+    }
+    std::vector<const Function *absl_nonnull> order = CalleesFirst();
+    std::deque<const Function *absl_nonnull> open(order.begin(), order.end());
+    absl::flat_hash_set<const Function *absl_nonnull> is_open(open.begin(),
+                                                              open.end());
+    while (!open.empty()) {
+      const Function &function = *open.front();
+      open.pop_front();
+      is_open.erase(&function);
+      is_changed_ = false;
+      ReadFunction(function);
+      if (!is_changed_) continue;
+      for (const Function *absl_nonnull caller : callers[&function]) {
+        if (is_open.insert(caller).second) open.push_back(caller);
+      }
+    }
+  }
+  // All functions that have code, each behind those that it calls, but where
+  // they call each other. So most of them are read once.
+  std::vector<const Function *absl_nonnull> CalleesFirst() const {
+    std::vector<const Function *absl_nonnull> order;
+    absl::flat_hash_set<const Function *absl_nonnull> seen;
+    // Those that are still to do, and whether what they call is done.
+    std::vector<std::pair<const Function *absl_nonnull, bool>> open;
+    for (const auto &[name, function] : module_.functions) {
+      if (!function.blocks.empty()) open.emplace_back(&function, false);
+    }
+    while (!open.empty()) {
+      auto [function, is_ready] = open.back();
+      open.pop_back();
+      if (is_ready) {
+        order.push_back(function);
+      } else if (seen.insert(function).second) {
+        open.emplace_back(function, true);
+        for (const Function *absl_nonnull callee : CalleesOf(*function)) {
+          open.emplace_back(callee, false);
+        }
+      }
+    }
+    return order;
+  }
+  void AddCallees(const Function &function) {
+    for (const Block &block : function.blocks) {
+      for (const Instruction &each : block.instructions) {
+        const Function *absl_nullable callee = FindCallee(each);
+        if (callee != nullptr) callees_.emplace(&each, callee);
+      }
+    }
+  }
+  std::vector<const Function *absl_nonnull> CalleesOf(
+      const Function &function) const {
+    std::vector<const Function *absl_nonnull> callees;
+    for (const Block &block : function.blocks) {
+      for (const Instruction &each : block.instructions) {
+        auto callee = callees_.find(&each);
+        if (callee != callees_.end()) callees.push_back(callee->second);
+      }
+    }
+    return callees;
+  }
+
+  // The function of the program that is called by its name, if it is one.
+  const Function *absl_nullable FindCallee(const Instruction &call) const {
+    if (call.code != Code::kCall || call.callee.kind != Value::Kind::kGlobal) {
+      return nullptr;
+    }
+    auto found = module_.functions.find(call.callee.name);
+    return found == module_.functions.end() || found->second.blocks.empty()
+               ? nullptr
+               : &found->second;
+  }
 
   // Finds the functions that can be called through a pointer.
   void TakeAll() {
@@ -166,12 +256,18 @@ class Reader {
   }
   // Whether the function changes the member, that of its own name or by an
   // address that it is given.
-  bool Stores(std::string_view function) const {
-    auto found = uses_.find(function);
+  bool Stores(const Function &function) const {
+    auto found = uses_.find(&function);
     return found != uses_.end() &&
            absl::c_any_of(found->second, [](const auto &uses) {
              return !uses.second.stores.empty();
            });
+  }
+  void AddAssumed(const Assumed &assumed) {
+    stores_.assumed.insert(assumed.always.begin(), assumed.always.end());
+    stores_.left.insert(assumed.left.begin(), assumed.left.end());
+    stores_.assumed_of_reads.insert(assumed.of_reads.begin(),
+                                    assumed.of_reads.end());
   }
   void AddResult(std::string_view function,
                  const absl::btree_map<Origin, Uses> &uses) {
@@ -180,27 +276,42 @@ class Reader {
       if (!member.stores.empty()) {
         stores_.by[function] = ChangesBy(sites_, function, SizeOf(member_));
       }
-      stores_.assumed.insert(member.left.begin(), member.left.end());
+      if (!member.loads.empty()) stores_.reads[function] = member.loads;
+      for (const std::string &what : member.left) NoteWholeLeft(what);
       if (member.is_renamed) Assume("names ", function);
     }
     if (auto found = uses.find(kBytes); found != uses.end()) {
-      if (!found->second.stores.empty() || !found->second.left.empty()) {
-        Assume("bytes ", function);
-      }
-      if (found->second.is_renamed) Assume("names ", function);
+      AddResultOfBytes(function, found->second);
     }
+  }
+  void AddResultOfBytes(std::string_view function, const Uses &bytes) {
+    if (!bytes.stores.empty() || !bytes.left.empty()) {
+      Assume("bytes ", function);
+    }
+    if (!bytes.loads.empty()) AssumeOfReads("bytes ", function);
+    if (bytes.is_renamed) Assume("names ", function);
   }
 
   // Whether the member is, or may be, in a `type`.
   // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as types are in types.
   bool Holds(TypeRef type) {
-    for (size_t i = 0; i < type->members.size(); ++i) {
-      if (type->kind == Type::Kind::kStruct && Member(type, i) == cell_) {
-        return true;
-      }
-      if (Holds(type->members[i])) return true;
+    auto known = holds_.find(type);
+    if (known != holds_.end()) return known->second;
+    bool holds = false;
+    for (size_t i = 0; i < type->members.size() && !holds; ++i) {
+      holds = (type->kind == Type::Kind::kStruct && IsCell(type, i)) ||
+              Holds(type->members[i]);
     }
-    return false;
+    holds_.emplace(type, holds);
+    return holds;
+  }
+  // Whether a struct like `type` may be in the member.
+  bool MayBeInMember(TypeRef type) {
+    auto known = may_be_in_.find(type);
+    if (known != may_be_in_.end()) return known->second;
+    bool may_be = MayBeIn(type, member_);
+    may_be_in_.emplace(type, may_be);
+    return may_be;
   }
   // Whether a struct like `type` may be in `in`.
   // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as types are in types.
@@ -213,6 +324,12 @@ class Reader {
   }
   std::optional<size_t> Member(TypeRef type, size_t member) {
     return places_.Member(type, member);
+  }
+  // Whether it is the one that is asked for.
+  bool IsCell(TypeRef type, size_t member) {
+    auto [known, is_new] = is_cell_.try_emplace({type, member}, false);
+    if (is_new) known->second = Member(type, member) == cell_;
+    return known->second;
   }
 
   // What a getelementptr says of where it goes.
@@ -229,7 +346,7 @@ class Reader {
       if (result.type->kind == Type::Kind::kStruct) {
         member = step.operands[i].number;
         result.is_named = true;
-        if (Member(result.type, member) == cell_) {
+        if (IsCell(result.type, member)) {
           result.is_to_member = true;
           result.start = i + 1;
         }
@@ -257,7 +374,7 @@ class Reader {
       uint64_t begin = OffsetOf(type, i);
       uint64_t from = std::max(offset, begin);
       uint64_t to = std::min(offset + size, begin + SizeOf(type->members[i]));
-      if (from < to && (Member(type, i) == cell_ ||
+      if (from < to && (IsCell(type, i) ||
                         Meets(type->members[i], from - begin, to - from))) {
         return true;
       }
@@ -286,12 +403,15 @@ class Reader {
     is_new_ = true;
     while (is_new_) {
       is_new_ = false;
+      // Of an address nothing is known before all that makes it is read.
+      assumed_ = {};
       for (const Block &block : function.blocks) {
         absl::c_for_each(block.instructions, [&](const Instruction &each) {
           ReadInstruction(each);
         });
       }
     }
+    assumed_by_[&function] = std::exchange(assumed_, {});
   }
   void Insert(Origins &to, const Origins &origins) {
     for (Origin origin : origins) {
@@ -365,7 +485,15 @@ class Reader {
   }
 
   void Assume(std::string_view what, std::string_view function) {
-    stores_.assumed.insert(absl::StrCat(what, function));
+    assumed_.always.insert(absl::StrCat(what, function));
+  }
+  void AssumeOfReads(std::string_view what, std::string_view function) {
+    assumed_.of_reads.insert(absl::StrCat(what, function));
+  }
+  // The address of the member goes on as `what` says.
+  void NoteWholeLeft(const std::string &what) {
+    assumed_.always.insert(what);
+    assumed_.left.insert(what);
   }
   void Set(bool &is_so) {
     if (!is_so) is_changed_ = true;
@@ -377,7 +505,7 @@ class Reader {
   // For each of `origins` that is not a variable of the function.
   void ForEachUse(const Origins &origins, absl::FunctionRef<void(Uses &)> use) {
     for (Origin origin : origins) {
-      if (origin < first_variable_) use(uses_[function_->name][origin]);
+      if (origin < first_variable_) use(uses_[function_][origin]);
     }
   }
   // What is at `origins` changes in `where`, by the operand `operand` of the
@@ -395,6 +523,9 @@ class Reader {
       if (origin != kMember) parameter = origin - kFirstParameter;
       found_.sites[parameter].emplace(Known(instruction_), operand);
     }
+  }
+  void NoteLoads(const Origins &origins, const std::string &where) {
+    ForEachUse(origins, [&](Uses &uses) { Note(uses.loads, where); });
   }
   void NoteRenamed(const Origins &origins) {
     ForEachUse(origins, [&](Uses &uses) { Set(uses.is_renamed); });
@@ -426,6 +557,7 @@ class Reader {
         AddVariable(instruction);
         return;
       case Code::kLoad:
+        Load(operands[0], Known(instruction.type));
         Result(instruction, LoadedFrom(OriginsOf(operands[0])));
         return;
       case Code::kStore:
@@ -433,6 +565,7 @@ class Reader {
         return;
       case Code::kAtomic:
       case Code::kExchange:
+        Load(operands[0], Known(operands.back().type));
         Result(instruction, LoadedFrom(OriginsOf(operands[0])));
         Store(0, operands.back());
         return;
@@ -499,7 +632,7 @@ class Reader {
           return variable != nullptr && !Holds(variable->type);
         });
     bool is_in_member =
-        !step.is_named || MayBeIn(Known(instruction.type), member_);
+        !step.is_named || MayBeInMember(Known(instruction.type));
     if (!is_in_member) {
       NoteRenamed(origins);
       if (absl::erase_if(origins, [&](Origin origin) {
@@ -537,6 +670,12 @@ class Reader {
     Change(address, SizeOf(type), IsScalar(type) && !IsNamed(address), "copy ");
     Keep(to, OriginsOf(value));
   }
+  void Load(const Value &address, TypeRef type) {
+    NoteLoads(OriginsOf(address), function_->name);
+    // The same.
+    NoteRead(MeetsSome(address, SizeOf(type)),
+             IsScalar(type) && !IsNamed(address));
+  }
   bool IsNamed(const Value &address) const {
     if (address.kind == Value::Kind::kGlobal) return true;
     auto maker = makers_.find(address.name);
@@ -546,14 +685,24 @@ class Reader {
   // known what is there, that is left to prove as `what`, unless it `is_fine`.
   void Change(const Value &address, std::optional<uint64_t> size, bool is_fine,
               std::string_view what) {
+    NoteChange(MeetsSome(address, size), is_fine, what);
+  }
+  // MeetsAt, of so many bytes or of a number that nobody knows.
+  std::optional<bool> MeetsSome(const Value &address,
+                                std::optional<uint64_t> size) {
     std::optional<bool> meets = MeetsAt(address, size);
     if (!size.has_value() && meets == false) meets.reset();
-    NoteChange(meets, is_fine, what);
+    return meets;
   }
   void NoteChange(std::optional<bool> meets, bool is_fine,
                   std::string_view what) {
     if (meets == true) NoteStores({kMember}, function_->name, std::nullopt);
     if (!meets.has_value() && !is_fine) Assume(what, function_->name);
+  }
+  // As NoteChange, of what is read.
+  void NoteRead(std::optional<bool> meets, bool is_fine) {
+    if (meets == true) NoteLoads({kMember}, function_->name);
+    if (!meets.has_value() && !is_fine) AssumeOfReads("copy ", function_->name);
   }
   // `values` are stored at `to`.
   void Keep(const Origins &to, const Origins &values) {
@@ -619,7 +768,11 @@ class Reader {
     if (operands[2].kind == Value::Kind::kNumber) size = operands[2].number;
     Change(operands[0], size, false, is_copy ? "copy " : "clear ");
     Result(call, to);
-    if (is_copy) Keep(to, LoadedFrom(OriginsOf(operands[1])));
+    if (is_copy) {
+      NoteLoads(OriginsOf(operands[1]), function_->name);
+      NoteRead(MeetsSome(operands[1], size), false);
+      Keep(to, LoadedFrom(OriginsOf(operands[1])));
+    }
     return true;
   }
   void ReadCall(const Instruction &call) {
@@ -638,20 +791,17 @@ class Reader {
       ReadAssembly(call);
       return;
     }
-    auto found = module_.functions.find(name);
-    bool is_named = call.callee.kind == Value::Kind::kGlobal;
-    if (is_named && found != module_.functions.end() &&
-        !found->second.blocks.empty()) {
-      ReadKnownCall(call, found->second);
+    auto callee = callees_.find(&call);
+    if (callee != callees_.end()) {
+      ReadKnownCall(call, *callee->second);
       return;
     }
+    bool is_named = call.callee.kind == Value::Kind::kGlobal;
     std::string what =
         is_named ? absl::StrCat("outside ", name) : AddressHere();
     ResultOfOther(call, NoteLeft(OriginsOfAll(call.operands), what));
     for (const Value &operand : call.operands) {
-      if (MeetsAt(operand, {}) == true) {
-        stores_.assumed.insert(what);
-      }
+      if (MeetsAt(operand, {}) == true) NoteWholeLeft(what);
     }
   }
   // `call` may give back one of `origins`. A number is none of them: who makes
@@ -660,7 +810,7 @@ class Reader {
     if (HasAddress(Known(call.type))) Result(call, origins);
   }
   void ReadAssembly(const Instruction &call) {
-    stores_.assumed.insert("assembly");
+    assumed_.always.insert("assembly");
     for (size_t i = 0; i < call.operands.size(); ++i) {
       const Value &operand = call.operands[i];
       Origins origins = OriginsOf(operand);
@@ -668,9 +818,11 @@ class Reader {
         Open(origins);
         Result(call, LoadedFrom(origins));
         NoteStores(origins, function_->name, i);
+        NoteLoads(origins, function_->name);
         bool is_struct = IsPromised(operand, "elementtype(%") ||
                          IsPromised(operand, "elementtype({");
         NoteChange(MeetsAt(operand, {}), !is_struct, "copy ");
+        NoteRead(MeetsAt(operand, {}), !is_struct);
       } else {
         ResultOfOther(call, NoteLeft(origins, AddressHere()));
       }
@@ -678,18 +830,20 @@ class Reader {
     ResultOfOther(call, {kElsewhere});
   }
   // What a function of the program does with an argument of `call`.
-  void ReadArgument(const Instruction &call, size_t i) {
+  void ReadArgument(const Instruction &call, const Function &callee, size_t i) {
     const Value &operand = call.operands[i];
     Origins origins = OriginsOf(operand);
     // The function has a copy, which is made here.
     if (IsPromised(operand, "byval")) {
       NoteChange(MeetsAt(operand, {}), false, "copy ");
+      NoteRead(MeetsAt(operand, {}), false);
     }
     // A copy, as what follows may move it.
-    Uses there = uses_[call.callee.name][kFirstParameter + i];
+    Uses there = uses_[&callee][kFirstParameter + i];
     for (const std::string &where : there.stores) {
       NoteStores(origins, where, i);
     }
+    for (const std::string &where : there.loads) NoteLoads(origins, where);
     for (const std::string &what : there.left) NoteLeft(origins, what);
     if (there.is_returned) Result(call, origins);
     if (there.is_renamed) NoteRenamed(origins);
@@ -700,13 +854,13 @@ class Reader {
   void ReadKnownCall(const Instruction &call, const Function &callee) {
     for (size_t i = 0; i < call.operands.size(); ++i) {
       if (i < callee.parameters.size()) {
-        ReadArgument(call, i);
+        ReadArgument(call, callee, i);
       } else {
         NoteLeft(OriginsOf(call.operands[i]), AddressHere());
       }
     }
     for (Origin origin : {kMember, kBytes, kElsewhere}) {
-      if (uses_[callee.name][origin].is_returned) Result(call, {origin});
+      if (uses_[&callee][origin].is_returned) Result(call, {origin});
     }
   }
 
@@ -714,10 +868,21 @@ class Reader {
   Places places_;
   std::optional<size_t> cell_;  // of `places_`, which alone has these numbers
   TypeRef member_;
+  // What is known of types.
+  absl::flat_hash_map<std::pair<TypeRef, size_t>, bool> is_cell_;
+  absl::flat_hash_map<TypeRef, bool> holds_;
+  absl::flat_hash_map<TypeRef, bool> may_be_in_;
   MemberStores stores_;
   absl::btree_set<std::string_view> taken_;  // what has its address somewhere
+  // What is called by its name, if the program has it.
+  absl::flat_hash_map<const Instruction *absl_nonnull,
+                      const Function *absl_nonnull>
+      callees_;
   // By function.
-  absl::btree_map<std::string, absl::btree_map<Origin, Uses>> uses_;
+  absl::flat_hash_map<const Function *absl_nonnull,
+                      absl::btree_map<Origin, Uses>>
+      uses_;
+  absl::flat_hash_map<const Function *absl_nonnull, Assumed> assumed_by_;
   bool is_changed_ = true;  // something in `uses_`
   // What changes the member, by function. It is noted when `uses_` is known.
   bool is_noted_ = false;
@@ -726,6 +891,7 @@ class Reader {
   FunctionStores found_;  // if `is_noted_`
   const Instruction *absl_nullable instruction_ = nullptr;
   const Function *absl_nullable function_ = nullptr;
+  Assumed assumed_;
   absl::flat_hash_map<std::string_view, Origins> registers_;
   absl::flat_hash_map<std::string_view, Step> makers_;
   absl::flat_hash_map<std::string_view, Origin> variable_of_;

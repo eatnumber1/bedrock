@@ -52,6 +52,7 @@ declare ptr @llvm.threadlocal.address.p0(ptr)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare ptr @llvm.launder.invariant.group.p0(ptr)
+declare token @llvm.coro.id(i32, ptr, ptr, ptr)
 ; It is read before the others, and names another struct.
 define void @a(ptr %x) {
 entry:
@@ -173,6 +174,23 @@ std::string Stores(std::string_view body) {
   return StoresIn(absl::StrCat(kProgram, kMember, body, kEnd));
 }
 
+// Who reads the member, each with where, then where its address goes on, and
+// what is assumed of the reads alone. @f has this body.
+std::string Reads(std::string_view body) {
+  absl::StatusOr<Module> module =
+      ParseModule(absl::StrCat(kProgram, kMember, body, kEnd));
+  if (!module.ok()) return absl::StrCat(module.status());
+  absl::StatusOr<MemberStores> stores = StoresOf(*module, "struct.s", 1);
+  if (!stores.ok()) return absl::StrCat(stores.status());
+  std::vector<std::string> by;
+  for (const auto &[function, where] : stores->reads) {
+    by.push_back(absl::StrCat(function, ":", absl::StrJoin(where, "+")));
+  }
+  return absl::StrCat(absl::StrJoin(by, " "), "; ",
+                      absl::StrJoin(stores->left, ", "), "; ",
+                      absl::StrJoin(stores->assumed_of_reads, ", "));
+}
+
 // What @f with this body stores in the member, whose address is %m.
 std::string Changes(std::string_view body) {
   return ChangesIn(absl::StrCat(kProgram, kMember, body, kEnd));
@@ -221,6 +239,82 @@ TEST(StoresTest, AReadOrAnotherMemberIsNone) {
       store i64 1, ptr %r)"),
             "; ");
   EXPECT_EQ(Stores("call void @outside(ptr @a)"), "; ");
+}
+
+TEST(ReadsTest, AreThoseOfWhoNamesTheMember) {
+  EXPECT_EQ(Reads("store i64 1, ptr %m"), "; ; ");
+  EXPECT_EQ(Reads("%r = icmp eq ptr %m, null"), "; ; ");
+  EXPECT_EQ(Reads("%r = load i64, ptr %m"), "f:f; ; ");
+  EXPECT_EQ(Reads("%r = atomicrmw or ptr %m, i64 1 seq_cst"), "f:f; ; ");
+  EXPECT_EQ(Reads("%r = cmpxchg ptr %m, i64 1, i64 2 seq_cst seq_cst"),
+            "f:f; ; ");
+  EXPECT_EQ(Reads("call void asm \"\", \"*m\"(ptr elementtype(i64) %m)"),
+            "f:f; ; ");
+  EXPECT_EQ(Reads("%r = call i64 @look(ptr %m)"), "f:look; ; ");
+  EXPECT_EQ(Reads(R"(
+      %r = getelementptr %struct.s, ptr %p, i32 0, i32 2, i64 1
+      %r1 = load i64, ptr %r)"),
+            "; ; ");
+}
+
+// A copy of the struct has the member, whoever reads it there.
+TEST(ReadsTest, ACopyOfTheStructIsOne) {
+  EXPECT_EQ(Reads("%r = load %struct.s, ptr %s"), "f:f; ; ");
+  EXPECT_EQ(Reads("call void @llvm.memcpy.p0.p0.i64(ptr %q, ptr %s, i64 32, i1 "
+                  "false)"),
+            "f:f; ; ");
+  EXPECT_EQ(Reads("%r = call ptr @memcpy(ptr %q, ptr %s, i64 %n)"), "f:f; ; ");
+  EXPECT_EQ(Reads("call void @has_copy(ptr byval(%struct.s) %s)"), "f:f; ; ");
+  EXPECT_EQ(Reads(R"(
+      %r = getelementptr %struct.outer, ptr %p, i32 0, i32 1
+      call void @llvm.memcpy.p0.p0.i64(ptr %q, ptr %r, i64 32, i1 false))"),
+            "f:f; ; ");
+  // Nobody knows what is there.
+  EXPECT_EQ(Reads("call void @llvm.memcpy.p0.p0.i64(ptr %s, ptr %q, i64 32, i1 "
+                  "false)"),
+            "; ; copy f");
+  EXPECT_EQ(Reads("%r = load %struct.s, ptr %q"), "; ; copy f");
+  EXPECT_EQ(Reads(R"(
+      %r = getelementptr i8, ptr %q, i64 8
+      %r1 = load i64, ptr %r)"),
+            "; ; bytes f");
+}
+
+// Who has the address from there may read the member at any time.
+TEST(ReadsTest, WhereTheAddressIsNotFollowedIsSaid) {
+  EXPECT_EQ(Reads("call void @outside(ptr %m)"), "; outside outside; ");
+  EXPECT_EQ(Reads("call void @outside(ptr %s)"), "; outside outside; ");
+  EXPECT_EQ(Reads("call void %q(ptr %m)"), "; address f; ");
+  EXPECT_EQ(Reads("store ptr %m, ptr @keep"), "; address f; ");
+  // As an integer.
+  EXPECT_EQ(Reads(R"(
+      %r = ptrtoint ptr %m to i64
+      store i64 %r, ptr %q)"),
+            "; address f; ");
+  // In the frame of a coroutine.
+  EXPECT_EQ(Reads(R"(
+      store ptr %m, ptr %var
+      %r = call token @llvm.coro.id(i32 16, ptr %var, ptr null, ptr null))"),
+            "; outside llvm.coro.id; ");
+  // In a struct that is copied.
+  EXPECT_EQ(Reads(R"(
+      store ptr %m, ptr %other
+      call void @llvm.memcpy.p0.p0.i64(ptr %q, ptr %other, i64 16, i1 false))"),
+            "; address f; ");
+}
+
+// Where it is used, nothing is known of it yet.
+TEST(StoresTest, AnAddressMayBeMadeFurtherDown) {
+  EXPECT_EQ(Stores(R"(
+      br label %makes
+    uses:
+      store %struct.other zeroinitializer, ptr %made
+      br label %last
+    makes:
+      %made = getelementptr %struct.other, ptr %other, i32 0
+      br label %uses
+    last:)"),
+            "; ");
 }
 
 TEST(StoresTest, FollowsTheAddress) {
