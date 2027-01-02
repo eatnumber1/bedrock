@@ -356,8 +356,7 @@ TEST(CutTest, IsProvenWithWhatTheWholeProgramAssumes) {
   ASSERT_OK_AND_ASSIGN(Report of_cut, prove(cut.program, cut.spec, true));
   EXPECT_EQ(whole.same(), of_cut.same());
   EXPECT_EQ(whole.assumptions, of_cut.assumptions);
-  EXPECT_THAT(whole.pairs, Contains("trusted unused_log"));
-  EXPECT_EQ(whole.pairs, of_cut.pairs);
+  EXPECT_THAT(whole.pairs(), Contains("trusted unused_log"));
   EXPECT_THAT(prove(cut.program, cut.spec, false),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("no proof comes to unused_log")));

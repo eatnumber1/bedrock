@@ -43,6 +43,12 @@ inline constexpr std::string_view kHasObject = "bedrock_has_object";
 // The same, and whether the object has no other byte.
 inline constexpr std::string_view kIsObject = "bedrock_is_object";
 
+// Whether a function is one of LLVM's language that the comparison has to know.
+// The others both versions have to call alike, as a function outside: to stop,
+// to clear registers of the processor, and to read the arguments past those
+// that a function names, which its callers pass alike.
+bool IsIntrinsic(std::string_view name);
+
 // What an assumption about a function outside of the program begins with. The
 // symbol of the function is the rest.
 inline constexpr std::string_view kOutside = "a call outside, of ";

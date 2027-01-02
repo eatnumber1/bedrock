@@ -44,18 +44,14 @@
 
 namespace bedrock {
 
-namespace {
-
-// Whether a function is one of LLVM's language that the comparison has to know.
-// The others both versions have to call alike, as a function outside: to stop,
-// to clear registers of the processor, and to read the arguments past those
-// that a function names, which its callers pass alike.
 bool IsIntrinsic(std::string_view name) {
-  static const absl::NoDestructor<absl::btree_set<std::string_view>> kOutside(
+  static const absl::NoDestructor<absl::btree_set<std::string_view>> kCalled(
       {"llvm.trap", "llvm.x86.avx.vzeroupper", "llvm.va_start.p0",
        "llvm.va_copy.p0", "llvm.va_end.p0"});
-  return name.starts_with("llvm.") && !kOutside->contains(name);
+  return name.starts_with("llvm.") && !kCalled->contains(name);
 }
+
+namespace {
 
 // source: C's char on every target of ours, 8 bits.
 constexpr int kByte = 8;
@@ -2989,8 +2985,8 @@ void Runner::SetCallee(const Machine &machine, const Instruction &instruction,
     event.callee_address = address;
   }
   const Frame &frame = machine.frames.back();
-  event.allocator = program_.FindAllocator(
-      frame.function->blocks[frame.block], instruction);
+  event.allocator =
+      program_.FindAllocator(frame.function->blocks[frame.block], instruction);
 }
 
 Event Runner::Call(Machine &machine, const Instruction &instruction) {

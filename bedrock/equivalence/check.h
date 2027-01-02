@@ -6,9 +6,11 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "bedrock/equivalence/ir.h"
@@ -26,24 +28,25 @@ struct FunctionReport {
   // The functions and blocks of these places, in the old version.
   absl::btree_set<std::pair<std::string, std::string>> stops = {};
   // Of a property (property.h): what may be undefined for all that is known,
-  // and where.
-  absl::btree_set<std::string> granted = {};
-  // The same, as what and the innermost function there.
-  absl::btree_set<std::pair<std::string, std::string>> granted_in = {};
+  // and the innermost function there, with each place.
+  absl::btree_map<std::pair<std::string, std::string>,
+                  absl::btree_set<std::string>>
+      granted = {};
 };
 
 struct Report {
   std::vector<FunctionReport> functions = {};
   // In what the two may differ all the same, as the specification says.
   std::vector<std::string> differences = {};
-  // What the proof takes for granted, of these programs.
-  std::vector<std::string> assumptions = {};
-  // Of a property: what is left to prove, as pairs `KIND FUNCTION`, or for a
-  // member `field TYPE member N`. What says what the proof proves, such as a
-  // `requires` of its claim, is none.
-  absl::btree_set<std::string> pairs = {};
+  // What the proof takes for granted, and so what is left to prove. Each has
+  // the pair that a `todo` file lists, `KIND FUNCTION` or, of a member, `KIND
+  // TYPE member N`, and behind it all that this means in these programs. So
+  // nothing is taken for granted that no list has.
+  absl::btree_map<std::string, absl::btree_set<std::string>> assumptions = {};
 
   bool same() const;
+  absl::btree_set<std::string> pairs() const;
+  void Assume(std::string_view pair, std::string_view means);
 };
 
 struct CompareOptions {

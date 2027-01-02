@@ -108,11 +108,11 @@ absl::Status Run(std::span<const std::string> arguments) {
   for (const std::string &difference : report.differences) {
     absl::StrAppend(&out, "may differ: ", difference, "\n");
   }
-  for (const std::string &assumption : report.assumptions) {
-    absl::StrAppend(&out, "assumed: ", assumption, "\n");
-  }
-  for (const std::string &pair : report.pairs) {
+  for (const auto &[pair, means] : report.assumptions) {
     absl::StrAppend(&out, "pair: ", pair, "\n");
+    for (const std::string &each : means) {
+      absl::StrAppend(&out, "assumed: ", each, "\n");
+    }
   }
   absl::StrAppend(&out, solver.questions(), " questions\n");
   return bedrock::WriteStringToFile(files[1], out);
