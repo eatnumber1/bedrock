@@ -782,6 +782,11 @@ leaves that mistake out for that test. A test that crashes with no mistake on
 cannot be judged, and the program says so, with what Bazel says of the crash. A
 thread of a planted program on a host has 1 MiB of stack.
 
+A mistake may also end the test's program in one case, and the cases after it do
+not run then. That is no sign that they would catch it. So where a verdict
+depends on them, the program runs those cases again with that mistake, without
+the ones that ended it, and says so.
+
 A mistake is a small change of the text: a condition that is always true, a
 statement or a turn of a loop that is left out, a number that is one more, an
 empty string (`switched_mistakes.h` has the kinds). It does not think of every
@@ -791,7 +796,9 @@ message names such a mistake, in any C++, `.bzl` or `.patch` file that the test
 uses and that is no test, and in code for tests only where the program plants,
 or in a `.bzl` that changes the `args` of the test.
 The line also says which kind was added to the program for it, or why it is of
-no kind, so that the program refuses fewer good tests with time.
+no kind, so that the program refuses fewer good tests with time. **A good test
+that it refuses is a defect of the program: fix it here, and do not work around
+it** ([the rule](docs/rules/style/test-each-behaviour-one-way.md)).
 
 The program tries the line of each case that it compares, also of one that the
 planted mistakes show to be alone, and of a new case in a file whose other
@@ -802,8 +809,8 @@ check what the line claims: one of a case that is not new, and one of a test
 that uses no code directly. It says of any other line that it did not try it,
 as of a test that does not run on the machine. A test that leaves the case out
 by a filter says nothing of its line. If the case runs without the mistake and
-does not with it, as when an earlier case ends the program, the program could
-not say (exit 2).
+does not with it, also without the cases that end the program before it, the
+program could not say (exit 2).
 
 A test of what the kernel does catches no mistake of the project's own code. Its
 line names the function of the kernel that the case pins instead:

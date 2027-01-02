@@ -19,13 +19,15 @@ index_text: A behaviour is tested one way: two tests that cover the same behavio
 A test that lacks an own claim is a duplicate test. An author must not write a
 duplicate test. When a new test lacks an own planted mistake, the commit must
 carry a `Catches` line. When `redundant_tests` lacks the kind of a named
-mistake, the author must add the kind to `redundant_tests`. A `Catches` line of
-a named mistake must name the kind or the reason. A `Catches` line of a kernel
-fact must name the function of the kernel fact. A reviewer must judge each
-`Catches` line of a kernel fact. Only the cheapest check may make a claim. A
-single parameterized test must cover the variants of a test. When an upstream
-test duplicates a dcfs test, the author must delete the dcfs test. When a dcfs
-test subsumes an upstream test, an author must not run the upstream test.
+mistake, the author must add the kind to `redundant_tests`. When an author finds
+a false positive of `redundant_tests`, the author must fix `redundant_tests`. An
+author must not write a workaround for a false positive of `redundant_tests`. A
+`Catches` line of a named mistake must name the kind or the reason. A `Catches`
+line of a kernel fact must name the function of the kernel fact. A reviewer must
+judge each `Catches` line of a kernel fact. Only the cheapest check may make a
+claim. A single parameterized test must cover the variants of a test. When an
+upstream test duplicates a dcfs test, the author must delete the dcfs test. When
+a dcfs test subsumes an upstream test, an author must not run the upstream test.
 
 <!-- background -->
 
@@ -99,6 +101,22 @@ If the mistake is too special to be a kind, KIND is `none: ` and the reason. The
 program refuses a line without it. If the test can only hang with the mistake,
 as it waits for what then never comes, write `; hangs` before `; kind: `: a hang
 that no line names is no catch.
+
+**A false positive** of the program is a test that it refuses although the test
+is no duplicate. russ, 2027-01-02, after two of them in mpt3log had been worked
+around: "document that false positives in redundant_tests should get fixed and
+not just bypassed". Ask first why the program did not see the difference. If it
+has no such kind of mistake, has the kind but does not plant it there, or reads
+a run wrongly, mend that in bedrock, with what was refused as the test. A
+workaround makes the one refusal go away and leaves the next author the same
+one. It is one to
+
+- write a `Catches` line with `none` for a mistake that the program could plant;
+- write the code in another way only so that the program plants a mistake in it;
+- move a test, or change the order of the cases, until the program passes.
+
+A `Catches` line may let the test in while the mend is on its way, if the line
+names bedrock's pull request.
 
 A test of a kernel fact has no mistake of ours to name. Its line names the
 function of the kernel that the case pins, [cited](kernel-citation-form.md) with
