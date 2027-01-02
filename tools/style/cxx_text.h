@@ -27,6 +27,12 @@ struct CxxComment {
 // The comments of `text`, in order. What looks like one in a literal is not.
 std::vector<CxxComment> CxxComments(std::string_view text);
 
+// The tokens of `code` (CodeText's of a text). `text` (WithoutComments' of the
+// same) has its literals: what stands between two tokens, a literal or several,
+// is a token too, as it is written.
+std::vector<std::string> CxxTokens(std::string_view code,
+                                   std::string_view text);
+
 // The offset of the `closer` that closes the `opener` at `start` in `code`
 // (CodeText's).
 std::optional<size_t> ClosingOffset(std::string_view code, size_t start,

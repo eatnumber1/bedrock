@@ -237,6 +237,70 @@ TEST(JudgeDiffCoverageTest, ALineWithARowPassesWithItsReason) {
   }
 }
 
+// Judges the lines 10, which is covered, and 11 of dcfs/widget.cc, and a
+// function there that came from `old_file`.
+std::string JudgeMoved(std::string_view old_file, int first_line,
+                       int last_line) {
+  constexpr int kOldLine = 7;
+  constexpr int kCoveredLine = 10;
+  absl::StatusOr<CoverageReport> report = ParseCoverageReport(kReport);
+  if (!report.ok()) return report.status().ToString();
+  return JudgeDiffCoverage({{"dcfs/widget.cc",
+                             {{.number = kCoveredLine, .text = "a"},
+                              {.number = kUncoveredLine, .text = "b"}}}},
+                           *report,
+                           {.prefixes = {"dcfs/"},
+                            .unmeasured = {"dcfs/proof_only/"},
+                            .exemptions = {{.file = "dcfs/by_hand.cc",
+                                            .text = "(no coverage record)",
+                                            .reason = "why"},
+                                           {.file = "dcfs/old.cc",
+                                            .text = "c",
+                                            .reason = "why"}},
+                            .moved = {{.name = "Gadget::Turn",
+                                       .old_file = "dcfs/old.cc",
+                                       .old_line = kOldLine,
+                                       .file = "dcfs/gadget.cc",
+                                       .first_line = 1,
+                                       .last_line = kUncoveredLine},
+                                      {.name = "Widget::Turn",
+                                       .old_file = std::string(old_file),
+                                       .old_line = kOldLine,
+                                       .file = "dcfs/widget.cc",
+                                       .first_line = first_line,
+                                       .last_line = last_line}},
+                            .unmeasured_before = {"dcfs/measured_now.cc"}})
+      .report;
+}
+
+// The old place and the new one are in the report.
+// No proof: crux-llvm cannot run RE2, which reads the report. None was tried.
+TEST(JudgeDiffCoverageTest, AnUncoveredLineOfAFunctionThatMovedPasses) {
+  for (int first : {kUncoveredLine - 1, kUncoveredLine}) {
+    EXPECT_EQ(JudgeMoved("dcfs/old.cc", first, kUncoveredLine),
+              "moved: dcfs/widget.cc:11: Widget::Turn came unchanged from "
+              "dcfs/old.cc:7\n"
+              "diff_coverage: ok: 2 changed lines checked, none uncovered\n");
+  }
+  constexpr std::string_view kFinding = "dcfs/widget.cc:11: line has no hit";
+  EXPECT_THAT(JudgeMoved("dcfs/old.cc", kUncoveredLine + 1, kUncoveredLine + 2),
+              StartsWith(kFinding));
+  EXPECT_THAT(JudgeMoved("dcfs/old.cc", 1, kUncoveredLine - 1),
+              StartsWith(kFinding));
+}
+
+// Nobody asked for its cover there.
+// No proof: crux-llvm cannot run RE2, which reads the report. None was tried.
+TEST(JudgeDiffCoverageTest, AFunctionFromAFileThatIsNotJudgedIsNew) {
+  for (std::string_view file :
+       {"dcfs/testonly/fake.cc", "dcfs/widget_test.cc", "bench/old.cc",
+        "dcfs/proof_only/a.cc", "dcfs/measured_now.cc", "dcfs/by_hand.cc"}) {
+    EXPECT_THAT(JudgeMoved(file, 1, kUncoveredLine),
+                StartsWith("dcfs/widget.cc:11: line has no hit"))
+        << file;
+  }
+}
+
 TEST(JudgeDiffCoverageTest, SomeFilesAreNotJudged) {
   for (std::string_view file :
        {"dcfs/widget_test.cc", "dcfs/testonly/fake.cc", "docs/notes.md",

@@ -149,6 +149,29 @@ std::vector<CxxComment> CxxComments(std::string_view text) {
   return comments;
 }
 
+std::vector<std::string> CxxTokens(std::string_view code,
+                                   std::string_view text) {
+  static const absl::NoDestructor<RE2> kToken(
+      R"(([A-Za-z_]\w*|\d(?:[\w.]|'\w)*|::|->|\+\+|--|[=!<>]=|&&|\|\||\S))");
+  std::vector<std::string> tokens;
+  size_t read = 0;
+  auto add_literal_before = [&](size_t at) {
+    std::string_view between =
+        absl::StripAsciiWhitespace(text.substr(read, at - read));
+    if (!between.empty()) tokens.emplace_back(between);
+  };
+  std::string_view rest = code;
+  std::string_view token;
+  while (RE2::FindAndConsume(&rest, *kToken, &token)) {
+    size_t end = code.size() - rest.size();
+    add_literal_before(end - token.size());
+    tokens.emplace_back(token);
+    read = end;
+  }
+  add_literal_before(code.size());
+  return tokens;
+}
+
 std::optional<size_t> ClosingOffset(std::string_view code, size_t start,
                                     char opener, char closer) {
   int depth = 0;

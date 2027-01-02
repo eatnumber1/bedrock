@@ -595,7 +595,10 @@ The floor holds only the totals, so the check also runs
 or changes needs a hit in the report ([the
 rule](docs/rules/style/never-lower-coverage.md)). It passes over a line that
 only moved in its place, a comment, an `#include`, a test, and a file that the
-floor names as unmeasured. In a file that the floor names as racy, a count that
+floor names as unmeasured. It also passes over a line of a function that moved
+here, unchanged, from a place where it is gone, and prints both places; whether
+a test ran the line there, it does not see, as it does not for a line that no
+change touches. In a file that the floor names as racy, a count that
 went below zero is no hit. A line that no test can run gets a row in
 `tools/coverage/exempt_lines.md`. To see it before a push, commit, measure the
 tests of the change with `bazel coverage`, and run

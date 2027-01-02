@@ -137,12 +137,27 @@ cc_library(
 )
 
 cc_library(
+    name = "moved_functions",
+    srcs = ["moved_functions.cc"],
+    hdrs = ["moved_functions.h"],
+    deps = [
+        "//tools/style:cxx_text",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
     name = "diff_coverage_lib",
     srcs = ["diff_coverage.cc"],
     hdrs = ["diff_coverage.h"],
     visibility = ["//tools/redundant_tests:__pkg__"],
     deps = [
         ":judge",
+        ":moved_functions",
         "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
@@ -161,6 +176,7 @@ cc_library(
     hdrs = ["git_range.h"],
     deps = [
         ":diff_coverage_lib",
+        ":moved_functions",
         ":unchanged_lines_lib",
         "//bedrock:status",
         "//bedrock:subprocess",
@@ -248,6 +264,19 @@ cc_test(
     deps = [
         ":unchanged_lines_lib",
         "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "moved_functions_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["moved_functions_test.cc"],
+    deps = [
+        ":moved_functions",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

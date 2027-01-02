@@ -77,6 +77,33 @@ absl::StatusOr<Options> ParseOptions(std::span<const std::string> arguments) {
   return options;
 }
 
+// The files that the lists of the project named, before the range, as measured
+// by no test. A range may take a file out of a list and its functions to
+// another file. It changes no list outside of the workspace.
+absl::StatusOr<std::vector<std::string>> UnmeasuredBefore(
+    const Options &options, Git git) {
+  std::vector<std::string> names;
+  const std::string &exemptions_file = options.rules.exemptions_file;
+  if (!options.floor.empty() && !options.floor.starts_with('/')) {
+    ASSIGN_OR_RETURN(std::string floor,
+                     TextBefore(options.range, options.floor, git));
+    ASSIGN_OR_RETURN(FloorNames in_floor, NamesInFloor(floor));
+    names = std::move(in_floor.unmeasured);
+  }
+  if (!exemptions_file.empty() && !exemptions_file.starts_with('/')) {
+    ASSIGN_OR_RETURN(std::string document,
+                     TextBefore(options.range, exemptions_file, git));
+    if (document.empty()) return names;
+    ASSIGN_OR_RETURN(std::vector<Exemption> exemptions,
+                     ParseExemptions(document),
+                     _ << "in " << exemptions_file << " before the range");
+    for (std::string &file : FilesWithNoRecord(exemptions)) {
+      names.push_back(std::move(file));
+    }
+  }
+  return names;
+}
+
 absl::StatusOr<DiffCoverageVerdict> Check(
     std::span<const std::string> arguments) {
   ASSIGN_OR_RETURN(Options options, ParseOptions(arguments));
@@ -110,12 +137,15 @@ absl::StatusOr<DiffCoverageVerdict> Check(
     ASSIGN_OR_RETURN(rules.exemptions, ParseExemptions(document),
                      _ << "in " << rules.exemptions_file);
   }
-  ASSIGN_OR_RETURN(
-      ChangedLines changed,
-      ChangedLinesOfRange(
-          options.range, [&](const std::vector<std::string> &command) {
-            return RunGit(options.workspace, environment["PATH"], command);
-          }));
+  auto git = [&](const std::vector<std::string> &command) {
+    return RunGit(options.workspace, environment["PATH"], command);
+  };
+  ASSIGN_OR_RETURN(ChangedLines changed,
+                   ChangedLinesOfRange(options.range, git));
+  ASSIGN_OR_RETURN(rules.moved, MovedFunctionsOfRange(options.range, git));
+  if (!rules.moved.empty()) {
+    ASSIGN_OR_RETURN(rules.unmeasured_before, UnmeasuredBefore(options, git));
+  }
   return JudgeDiffCoverage(changed, report, rules);
 }
 

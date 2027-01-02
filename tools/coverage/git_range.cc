@@ -24,6 +24,7 @@
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "tools/coverage/diff_coverage.h"
+#include "tools/coverage/moved_functions.h"
 #include "tools/coverage/unchanged_lines.h"
 #include "weakens/process_runner.h"
 
@@ -48,14 +49,25 @@ absl::StatusOr<GitRange> SinceTheFork(GitRange range, Git git) {
   return range;
 }
 
+// The diff of the range with `context` (`-U0`), of `paths`, or of all files.
 // git says itself on standard error what is wrong.
-absl::StatusOr<std::string> Diff(const GitRange &range, Git git) {
+absl::StatusOr<std::string> Diff(const GitRange &range, Git git,
+                                 std::string_view context = "-U0",
+                                 const std::vector<std::string> &paths = {}) {
   // The algorithm is named: a user's diff.algorithm must not change which lines
   // are judged.
-  ASSIGN_OR_RETURN(
-      ProgramRun run,
-      git({"-c", "core.quotepath=off", "diff", "--diff-algorithm=myers", "-U0",
-           "--no-color", "--no-ext-diff", range.base, range.head, "--"}));
+  std::vector<std::string> command = {"-c",
+                                      "core.quotepath=off",
+                                      "diff",
+                                      "--diff-algorithm=myers",
+                                      std::string(context),
+                                      "--no-color",
+                                      "--no-ext-diff",
+                                      range.base,
+                                      range.head,
+                                      "--"};
+  command.insert(command.end(), paths.begin(), paths.end());
+  ASSIGN_OR_RETURN(ProgramRun run, git(command));
   if (!ExitedWith(0, run)) {
     return InternalErrorBuilder() << "git diff failed";
   }
@@ -145,6 +157,33 @@ absl::StatusOr<ChangedLines> ChangedLinesOfRange(const GitRange &commits,
   }
   absl::erase_if(changed, [](const auto &file) { return file.second.empty(); });
   return changed;
+}
+
+absl::StatusOr<std::vector<MovedFunction>> MovedFunctionsOfRange(
+    const GitRange &commits, Git git) {
+  ASSIGN_OR_RETURN(GitRange range, SinceTheFork(commits, git));
+  // The context is chosen: more lines than any file of ours has. Of a longer
+  // one, the lines far from every change are not read.
+  ASSIGN_OR_RETURN(std::string diff,
+                   Diff(range, git, "-U1000000", {"*.c", "*.cc", "*.h"}));
+  return MovedFunctionsOf(diff);
+}
+
+absl::StatusOr<std::string> TextBefore(const GitRange &commits,
+                                       const std::string &path, Git git) {
+  ASSIGN_OR_RETURN(GitRange range, SinceTheFork(commits, git));
+  // `git show` fails alike for a file that is not there and for any other
+  // reason.
+  ASSIGN_OR_RETURN(ProgramRun listed,
+                   git({"ls-tree", "--name-only", range.base, "--", path}));
+  if (!ExitedWith(0, listed)) {
+    return InternalErrorBuilder() << "git ls-tree failed";
+  }
+  if (listed.output.empty()) return "";
+  ASSIGN_OR_RETURN(ProgramRun run,
+                   git({"show", absl::StrCat(range.base, ":", path)}));
+  if (!ExitedWith(0, run)) return InternalErrorBuilder() << "git show failed";
+  return std::move(run.output);
 }
 
 absl::StatusOr<ProgramRun> RunGit(std::string_view workspace,

@@ -195,6 +195,69 @@ TEST(ChangedLinesOfRangeTest, AGitThatFailsIsAnError) {
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("quoted")));
 }
 
+// No proof: what git is asked is a fact of this test, not of our code. None was
+// tried.
+TEST(MovedFunctionsOfRangeTest, AskGitForTheWholeFiles) {
+  FakeGit git;
+  git.diff = {.output = R"(diff --git a/a.cc b/a.cc
+--- a/a.cc
++++ b/a.cc
+@@ -1,2 +1,2 @@
+-int F() {}
+ int x;
++int F() {}
+)"};
+  EXPECT_THAT(
+      MovedFunctionsOfRange(Range(), git),
+      IsOkAndHolds(ElementsAre(FieldsAre("F", "a.cc", 1, "a.cc", 2, 2))));
+  EXPECT_THAT(git.calls,
+              ElementsAre(ElementsAre("merge-base", "main", "HEAD"),
+                          ElementsAre("-c", "core.quotepath=off", "diff",
+                                      "--diff-algorithm=myers", "-U1000000",
+                                      "--no-color", "--no-ext-diff", "f0a4",
+                                      "HEAD", "--", "*.c", "*.cc", "*.h")));
+  for (std::string_view command : {"merge-base", "diff"}) {
+    git.missing = command;
+    EXPECT_THAT(MovedFunctionsOfRange(Range(), git),
+                StatusIs(absl::StatusCode::kNotFound, "no git"));
+  }
+}
+
+// No proof: what git is asked is a fact of this test, not of our code. None was
+// tried.
+TEST(TextBeforeTest, IsNothingWhereNoFileWas) {
+  ProgramRun listed = {.output = "a.txt\n"};
+  ProgramRun shown = {.output = "text\n"};
+  std::string missing;
+  std::vector<std::vector<std::string>> calls;
+  auto git = [&](const std::vector<std::string> &arguments)
+      -> absl::StatusOr<ProgramRun> {
+    calls.push_back(arguments);
+    if (arguments[0] == missing) return NotFoundErrorBuilder() << "no git";
+    if (arguments[0] == "merge-base") return ProgramRun{.output = "f0a4\n"};
+    return arguments[0] == "show" ? shown : listed;
+  };
+  EXPECT_THAT(TextBefore(Range(), "a.txt", git), IsOkAndHolds("text\n"));
+  EXPECT_THAT(calls, ElementsAre(ElementsAre("merge-base", "main", "HEAD"),
+                                 ElementsAre("ls-tree", "--name-only", "f0a4",
+                                             "--", "a.txt"),
+                                 ElementsAre("show", "f0a4:a.txt")));
+  for (std::string_view command : {"merge-base", "ls-tree", "show"}) {
+    missing = command;
+    EXPECT_THAT(TextBefore(Range(), "a.txt", git),
+                StatusIs(absl::StatusCode::kNotFound, "no git"));
+  }
+  missing.clear();
+  shown.wait_status = kExitedWithFatal;
+  EXPECT_THAT(TextBefore(Range(), "a.txt", git),
+              StatusIs(absl::StatusCode::kInternal, "git show failed"));
+  listed.output = "";
+  EXPECT_THAT(TextBefore(Range(), "a.txt", git), IsOkAndHolds(""));
+  listed.wait_status = kExitedWithFatal;
+  EXPECT_THAT(TextBefore(Range(), "a.txt", git),
+              StatusIs(absl::StatusCode::kInternal, "git ls-tree failed"));
+}
+
 TEST(DeclarationOfTest, FindsEachShapeOfADeclaration) {
   std::string pattern = DeclarationOf("old");
   for (std::string_view line :
