@@ -349,6 +349,11 @@ entry:
 })",
                 .is_whole = false,
                 .call = ""},
+        // A register may have the name of a function that is called so, too.
+        Program{.body = "  %b = load ptr, ptr %slot",
+                .targets = "f: a",
+                .more = "@table = global %struct.ops { i32 0, ptr @a }",
+                .call = "call void %b(ptr null)"},
         // What it gives back.
         Program{.body = "  %p = call ptr @choose(ptr @b)",
                 .targets = "f: b",
@@ -632,7 +637,21 @@ declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1))"},
                 .assumed = "copy f",
                 .more = R"(@table = constant %struct.ops { i32 0, ptr @b }
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1))"},
+        // A register may have the name of a constant.
+        Granted{.body = R"(  %text = load ptr, ptr %o
+  call void @llvm.memcpy.p0.p0.i64(ptr %o, ptr %text, i64 8, i1 false))",
+                .assumed = "copy f",
+                .more = R"(@text = constant [8 x i8] zeroinitializer
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1))"},
+        // From the code of a function.
+        Granted{.body = "  call void @llvm.memcpy.p0.p0.i64(ptr %o, ptr @b, "
+                        "i64 8, i1 false)",
+                .assumed = "copy f",
+                .more = "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, "
+                        "i1)"},
         // Who is outside gets memory, by a name, in assembly and by a pointer.
+        Granted{.body = "  call void @keep(ptr %variable)",
+                .assumed = "outside keep"},
         Granted{.body = R"(  call void @outside(ptr %variable)
   call void @outside(ptr @v))",
                 .assumed = "outside outside",

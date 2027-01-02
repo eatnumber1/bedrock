@@ -1994,6 +1994,25 @@ class Parser {
     return absl::OkStatus();
   }
 
+  absl::Status ParseCallee(Instruction &call) {
+    if (tokens_.TakeIf("asm")) {
+      call.callee = {.kind = Value::Kind::kAssembly, .name = "assembly"};
+      while (!tokens_.at_end() && !tokens_.begins_line() &&
+             tokens_.token() != "(") {
+        absl::StrAppend(&call.callee.name, " ", tokens_.Take());
+      }
+      return absl::OkStatus();
+    }
+    ASSIGN_OR_RETURN(call.callee, ParseValue(Known(pointer_)));
+    // So who asks for one of LLVM's functions by its name asks for no more.
+    if (call.callee.kind == Value::Kind::kRegister &&
+        call.callee.name.starts_with("llvm.")) {
+      return UnimplementedErrorBuilder()
+             << "a call through a register named " << call.callee.name;
+    }
+    return absl::OkStatus();
+  }
+
   absl::Status ParseCall(Instruction &instruction) {
     TakeFloatFlags(instruction.word);
     Attributes attributes = TakeAttributes();
@@ -2005,15 +2024,7 @@ class Parser {
     if (tokens_.token() == "(") {
       instruction.is_variadic = TakeParentheses().ends_with("...)");
     }
-    if (tokens_.TakeIf("asm")) {
-      instruction.callee = {.kind = Value::Kind::kAssembly, .name = "assembly"};
-      while (!tokens_.at_end() && !tokens_.begins_line() &&
-             tokens_.token() != "(") {
-        absl::StrAppend(&instruction.callee.name, " ", tokens_.Take());
-      }
-    } else {
-      ASSIGN_OR_RETURN(instruction.callee, ParseValue(Known(pointer_)));
-    }
+    RETURN_IF_ERROR(ParseCallee(instruction));
     RETURN_IF_ERROR(tokens_.Expect("("));
     if (instruction.callee.name.starts_with("llvm.read_register.")) {
       return ParseRegister(instruction);

@@ -606,6 +606,8 @@ class Reader {
 
   // Whether `call` fills memory or copies to it. Then it is read.
   bool ReadMemoryCall(const Instruction &call) {
+    // A register may have the name of one of them.
+    if (call.callee.kind != Value::Kind::kGlobal) return false;
     const std::string &name = call.callee.name;
     bool is_copy = IsCopy(name) || IsCopyOfC(name);
     bool is_fill = IsFill(name);

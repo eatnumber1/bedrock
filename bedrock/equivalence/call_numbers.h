@@ -47,6 +47,10 @@ class CallNumbers {
   };
 
   void AddVariables();
+  // The variable whose address `address` is, if it is one of `variables_`. A
+  // variable of the program may have the same name.
+  absl::flat_hash_map<std::string_view, Variable>::iterator FindVariable(
+      const Value &address);
   // `value` is used, and not as the address of a load or a store.
   void Lose(const Value &value);
   // These give `unknown` for what they do not know.

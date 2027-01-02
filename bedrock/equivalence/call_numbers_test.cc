@@ -31,6 +31,7 @@ constexpr uint64_t kFive = 5;
 constexpr std::string_view kProgram = R"(
 %struct.s = type { i32, [6 x i16], i64 }
 @one = global %struct.s zeroinitializer
+@var = global i64 0
 declare i64 @llvm.expect.i64(i64, i64)
 declare i64 @outside(i64)
 declare void @llvm.lifetime.start.p0(ptr)
@@ -244,6 +245,15 @@ next:
   ret i64 %r)",
                          kNothing},
                     Case{R"(  %r = load i64, ptr %var
+  ret i64 %r)",
+                         kNothing},
+                    // A variable of the program with the same name is another.
+                    Case{R"(  store i64 1, ptr @var
+  %r = load i64, ptr %var
+  ret i64 %r)",
+                         kNothing},
+                    Case{R"(  store i64 1, ptr %var
+  %r = load i64, ptr @var
   ret i64 %r)",
                          kNothing}));
 

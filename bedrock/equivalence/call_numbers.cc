@@ -8,6 +8,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/strings/match.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/term.h"
@@ -62,7 +63,7 @@ void CallNumbers::AddVariables() {
         continue;
       }
       Lose(operands[0]);
-      auto found = variables_.find(operands[1].name);
+      auto found = FindVariable(operands[1]);
       if (found == variables_.end()) continue;
       if (found->second.store != nullptr) {
         variables_.erase(found);
@@ -72,6 +73,12 @@ void CallNumbers::AddVariables() {
                        .is_first = &block == &function_.blocks.front()};
     }
   }
+}
+
+absl::flat_hash_map<std::string_view, CallNumbers::Variable>::iterator
+CallNumbers::FindVariable(const Value &address) {
+  return address.kind == Value::Kind::kRegister ? variables_.find(address.name)
+                                                : variables_.end();
 }
 
 // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as values are in values.
@@ -128,7 +135,7 @@ TermRef CallNumbers::OfInstruction(const Instruction &instruction,
 // once in a call. If it may be done again, it may also be from the time before,
 // which makes no difference for a constant.
 TermRef CallNumbers::OfLoad(const Instruction &load, TermRef unknown) {
-  auto found = variables_.find(load.operands[0].name);
+  auto found = FindVariable(load.operands[0]);
   if (found == variables_.end() || found->second.store == nullptr) {
     return unknown;
   }

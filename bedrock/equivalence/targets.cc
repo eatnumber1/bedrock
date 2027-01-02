@@ -470,8 +470,10 @@ class Flow {
     if (KeepsNothing(name)) return;
     for (const Value &operand : call.operands) Open(places, operand);
     auto function = module_.functions.find(name);
-    bool is_read =
-        function != module_.functions.end() && !function->second.blocks.empty();
+    // A register may have the name of a function.
+    bool is_read = call.callee.kind == Value::Kind::kGlobal &&
+                   function != module_.functions.end() &&
+                   !function->second.blocks.empty();
     if (is_read) {
       AddArguments(call, function->second);
       return;
@@ -563,7 +565,8 @@ class Flow {
   }
   void AddCopy(FunctionPlaces &places, const Instruction &call) {
     auto from = module_.globals.find(call.operands[1].name);
-    bool is_without_address = from != module_.globals.end() &&
+    bool is_without_address = call.operands[1].kind == Value::Kind::kGlobal &&
+                              from != module_.globals.end() &&
                               from->second.is_constant &&
                               from->second.addresses.empty();
     bool is_told = !places.CellsFrom(call.operands[0]).empty();
