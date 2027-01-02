@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# A proof of each run of a pass for LLVM's optimizer.
+# A pass of our own for LLVM's optimizer (README.md).
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/tidy_plugin:plugin.bzl", "PLUGIN_COPTS")
@@ -12,7 +12,18 @@ cc_library(
     deps = ["@llvm_release//:plugin_api"],
 )
 
-# It calls SinkAddresses, which each plugin has from another library.
+cc_library(
+    name = "sink_addresses",
+    srcs = ["sink_addresses.cc"],
+    hdrs = ["sink_addresses.h"],
+    copts = PLUGIN_COPTS,
+    deps = [
+        ":address_check",
+        "@llvm_release//:plugin_api",
+    ],
+)
+
+# It calls SinkAddresses, which a plugin has from one of two libraries.
 cc_library(
     name = "plugin",
     srcs = [
@@ -36,6 +47,17 @@ cc_library(
     ],
     copts = PLUGIN_COPTS,
     deps = ["@llvm_release//:plugin_api"],
+)
+
+# Their undefined symbols are those of the clang that loads them.
+cc_binary(
+    name = "sink_addresses.so",
+    features = ["-fully_static_link"],
+    linkshared = True,
+    deps = [
+        ":plugin",
+        ":sink_addresses",
+    ],
 )
 
 cc_binary(
@@ -62,6 +84,31 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "sink_addresses_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["sink_addresses_test.cc"],
+    args = [
+        "--clang=$(rootpath @llvm_release//:bin/clang)",
+        "--plugin=$(rootpath :sink_addresses.so)",
+    ],
+    data = [
+        ":sink_addresses.so",
+        "@llvm_release//:bin/clang",
+        "@llvm_release//:clang",
+    ],
+    deps = [
+        ":optimize",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
     ],
 )
 
