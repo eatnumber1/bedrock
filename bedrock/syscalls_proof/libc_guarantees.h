@@ -4,14 +4,23 @@
 #ifndef BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 #define BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 
+#include <linux/stat.h>
+#include <sys/eventfd.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <limits>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 #include "absl/base/nullability.h"
@@ -37,12 +46,32 @@ inline int ErrorOf(int64_t answer) {
   return answer == -1 ? *LibcErrnoLocation() : 0;
 }
 
+// Reads a text up to its NUL, so that crux finds one that has none, or that its
+// caller has not set. clang leaves out a loop of which nothing comes, but not a
+// volatile read.
+template <typename T>
+bool IsReadAsText(T argument) {
+  if constexpr (std::is_same_v<T, CText>) {
+    const auto *text = static_cast<const unsigned char *>(argument.start);
+    if (text == nullptr) return true;
+    size_t size = 0;
+    while (SpanOf(text, size + 1)[size] != 0) ++size;
+    const volatile unsigned char &last = SpanOf(text, size + 1)[size];
+    return last == 0;
+  } else {
+    return true;
+  }
+}
+
 // It answers -1, and errno says why, or a number from 0 to `kMost`, and errno
 // may then be any, as POSIX has it. It changes nothing else here.
 template <typename Type, int64_t kMost>
 struct AnswersUpTo;
 template <typename Answer, typename... Arguments, int64_t kMost>
 struct AnswersUpTo<Answer(Arguments...), kMost> {
+  static bool Requires(Arguments... arguments) {
+    return (IsReadAsText(arguments) && ...);
+  }
   static std::array<Bytes, 1> Changes(Arguments... /*arguments*/) {
     return ErrorNumber();
   }
@@ -111,6 +140,16 @@ struct ReadsRoom<Answer(Arguments...), kCall>
     return RoomOf(arguments...);
   }
 };
+// It answers 0 if it took all of them.
+template <typename Type, Libc kCall>
+struct TakesRoom;
+template <typename Answer, typename... Arguments, Libc kCall>
+struct TakesRoom<Answer(Arguments...), kCall>
+    : AnswersZero<Answer(Arguments...), kCall> {
+  static std::span<const char> Reads(Arguments... arguments) {
+    return RoomOf(arguments...);
+  }
+};
 // It may have changed also those after the ones that it has filled, and after
 // an error any.
 template <typename Type, Libc kCall, bool kSaysSize = false>
@@ -124,6 +163,47 @@ struct FillsRoom<Answer(Arguments...), kCall, kSaysSize>
   static size_t Filled(Arguments... arguments, Answer answer) {
     size_t count = RoomOf(arguments...).size();
     return answer == -1 ? 0 : std::min(static_cast<size_t>(answer), count);
+  }
+};
+
+// What a call fills, if the argument says where: one that is not const.
+template <typename T>
+std::span<char> OneOf(T *absl_nullable out) {
+  if constexpr (std::is_const_v<T>) {
+    return {};
+  } else {
+    return SpanOf(reinterpret_cast<char *>(out), sizeof(T));
+  }
+}
+template <typename T>
+std::span<char> OneOf(T /*argument*/) {
+  return {};
+}
+
+// It answers 0 if it filled all of the one thing that it has room for. The
+// record has the first number of it, and nothing of where it is.
+template <typename Type, Libc kCall>
+struct FillsOne;
+template <typename Answer, typename... Arguments, Libc kCall>
+struct FillsOne<Answer(Arguments...), kCall>
+    : AnswersUpTo<Answer(Arguments...), 0> {
+  static std::span<char> Fills(Arguments... arguments) {
+    std::span<char> room;
+    ((room = OneOf(arguments).empty() ? room : OneOf(arguments)), ...);
+    return room;
+  }
+  static size_t Filled(Arguments... arguments, Answer answer) {
+    return answer == 0 ? Fills(arguments...).size() : 0;
+  }
+  static void Keep(Arguments... arguments, Answer answer) {
+    LibcCall call = {.function = kCall};
+    size_t kept = 0;
+    ((OneOf(arguments).empty()
+          ? void(call.arguments[kept++] = AsNumber(AsKept(arguments)))
+          : void()),
+     ...);
+    KeepCall(call, answer, ErrorOf(answer));
+    if (answer == 0) g_libc.filled = Load<uint64_t>(Fills(arguments...));
   }
 };
 
@@ -184,6 +264,8 @@ ssize_t LibcFlistxattr(int fd, void *absl_nullable list,
                        size_t count) __asm__("flistxattr");
 int64_t LibcGetdents64(int fd, void *absl_nullable buffer,
                        size_t count) __asm__("proof_getdents64");
+int LibcFsetxattr(int fd, CText name, const void *absl_nullable value,
+                  size_t count, int flags) __asm__("fsetxattr");
 ssize_t LibcGetxattr(CText path, CText name, void *absl_nullable value,
                      size_t count) __asm__("getxattr");
 ssize_t LibcListxattr(CText path, void *absl_nullable list,
@@ -198,8 +280,73 @@ ssize_t LibcReadlinkat(int fd, CText path, void *absl_nullable buffer,
                        size_t count) __asm__("readlinkat");
 ssize_t LibcSend(int fd, const void *absl_nullable buffer, size_t count,
                  int flags) __asm__("send");
+int LibcSetxattr(CText path, CText name, const void *absl_nullable value,
+                 size_t count, int flags) __asm__("setxattr");
 ssize_t LibcWrite(int fd, const void *absl_nullable buffer,
                   size_t count) __asm__("write");
+
+// Those that read texts and no other memory.
+int LibcChdir(CText path) __asm__("chdir");
+int LibcChmod(CText path, mode_t mode) __asm__("chmod");
+int LibcChroot(CText path) __asm__("chroot");
+int LibcFaccessat(int fd, CText path, int mode, int flags) __asm__("faccessat");
+int LibcFanotifyMark(int fd, unsigned int flags, uint64_t mask, int dirfd,
+                     CText path) __asm__("fanotify_mark");
+int LibcFchmodat(int fd, CText path, mode_t mode,
+                 int flags) __asm__("fchmodat");
+int64_t LibcFchmodat2(int fd, CText path, mode_t mode,
+                      int flags) __asm__("proof_fchmodat2");
+int LibcFchownat(int fd, CText path, uid_t owner, gid_t group,
+                 int flags) __asm__("fchownat");
+int LibcFremovexattr(int fd, CText name) __asm__("fremovexattr");
+int LibcFsconfig(int fd, unsigned int command, CText key, CText value,
+                 int aux) __asm__("fsconfig");
+int LibcFsopen(CText name, unsigned int flags) __asm__("fsopen");
+int LibcFspick(int fd, CText path, unsigned int flags) __asm__("fspick");
+int LibcInotifyAddWatch(int fd, CText path,
+                        uint32_t mask) __asm__("inotify_add_watch");
+int LibcLinkat(int from_fd, CText from, int to_fd, CText to,
+               int flags) __asm__("linkat");
+int LibcMkdir(CText path, mode_t mode) __asm__("mkdir");
+int LibcMkdirat(int fd, CText path, mode_t mode) __asm__("mkdirat");
+int LibcMknodat(int fd, CText path, mode_t mode,
+                dev_t device) __asm__("mknodat");
+int LibcMoveMount(int from_fd, CText from, int to_fd, CText to,
+                  unsigned int flags) __asm__("move_mount");
+int LibcOpen(CText path, int flags, mode_t mode) __asm__("proof_open");
+int LibcOpenTree(int fd, CText path, unsigned int flags) __asm__("open_tree");
+int LibcOpenat(int fd, CText path, int flags,
+               mode_t mode) __asm__("proof_openat");
+int LibcRemovexattr(CText path, CText name) __asm__("removexattr");
+int LibcRename(CText from, CText to) __asm__("rename");
+int LibcRenameat2(int from_fd, CText from, int to_fd, CText to,
+                  unsigned int flags) __asm__("renameat2");
+int LibcRmdir(CText path) __asm__("rmdir");
+int LibcSymlink(CText target, CText path) __asm__("symlink");
+int LibcSymlinkat(CText target, int fd, CText path) __asm__("symlinkat");
+int LibcTruncate(CText path, off_t length) __asm__("truncate64");
+int LibcUmount2(CText path, int flags) __asm__("umount2");
+int LibcUnlink(CText path) __asm__("unlink");
+int LibcUnlinkat(int fd, CText path, int flags) __asm__("unlinkat");
+
+// Those that fill one struct or number.
+int LibcClockGettime(int clock, struct timespec *absl_nonnull out) __asm__(
+    "clock_gettime");
+int LibcEventfdRead(int fd,
+                    eventfd_t *absl_nonnull out) __asm__("eventfd_read");
+int LibcFstat(int fd, struct stat *absl_nonnull out) __asm__("fstat64");
+int LibcFstatat(int fd, CText path, struct stat *absl_nonnull out,
+                int flags) __asm__("fstatat64");
+int LibcFstatfs(int fd, struct statfs *absl_nonnull out) __asm__("fstatfs64");
+int LibcFstatvfs(int fd,
+                 struct statvfs *absl_nonnull out) __asm__("fstatvfs64");
+int LibcGetrlimit(int resource,
+                  struct rlimit *absl_nonnull out) __asm__("getrlimit64");
+int LibcStat(CText path, struct stat *absl_nonnull out) __asm__("stat64");
+int LibcStatfs(CText path, struct statfs *absl_nonnull out) __asm__("statfs64");
+int LibcStatx(int fd, CText path, int flags, unsigned int mask,
+              struct statx *absl_nonnull out) __asm__("statx");
+int LibcUname(struct utsname *absl_nonnull out) __asm__("uname");
 
 // It is none of `Libc`: a wrapper of another call may close what it got.
 template <>
@@ -320,6 +467,12 @@ struct Guarantee<&LibcPwrite> : ReadsRoom<decltype(LibcPwrite), Libc::kPwrite> {
 template <>
 struct Guarantee<&LibcSend> : ReadsRoom<decltype(LibcSend), Libc::kSend> {};
 template <>
+struct Guarantee<&LibcFsetxattr>
+    : TakesRoom<decltype(LibcFsetxattr), Libc::kFsetxattr> {};
+template <>
+struct Guarantee<&LibcSetxattr>
+    : TakesRoom<decltype(LibcSetxattr), Libc::kSetxattr> {};
+template <>
 struct Guarantee<&LibcWrite> : ReadsRoom<decltype(LibcWrite), Libc::kWrite> {};
 // Where a proof asks for it, the record has the first number that came.
 template <>
@@ -333,6 +486,129 @@ struct Guarantee<&LibcRead> : FillsRoom<decltype(LibcRead), Libc::kRead> {
     }
   }
 };
+
+template <>
+struct Guarantee<&LibcChdir> : AnswersZero<decltype(LibcChdir), Libc::kChdir> {
+};
+template <>
+struct Guarantee<&LibcChmod> : AnswersZero<decltype(LibcChmod), Libc::kChmod> {
+};
+template <>
+struct Guarantee<&LibcChroot>
+    : AnswersZero<decltype(LibcChroot), Libc::kChroot> {};
+template <>
+struct Guarantee<&LibcFaccessat>
+    : AnswersZero<decltype(LibcFaccessat), Libc::kFaccessat> {};
+template <>
+struct Guarantee<&LibcFanotifyMark>
+    : AnswersZero<decltype(LibcFanotifyMark), Libc::kFanotifyMark> {};
+template <>
+struct Guarantee<&LibcFchmodat>
+    : AnswersZero<decltype(LibcFchmodat), Libc::kFchmodat> {};
+template <>
+struct Guarantee<&LibcFchmodat2>
+    : AnswersZero<decltype(LibcFchmodat2), Libc::kFchmodat2> {};
+template <>
+struct Guarantee<&LibcFchownat>
+    : AnswersZero<decltype(LibcFchownat), Libc::kFchownat> {};
+template <>
+struct Guarantee<&LibcFremovexattr>
+    : AnswersZero<decltype(LibcFremovexattr), Libc::kFremovexattr> {};
+template <>
+struct Guarantee<&LibcFsconfig>
+    : AnswersZero<decltype(LibcFsconfig), Libc::kFsconfig> {};
+template <>
+struct Guarantee<&LibcFsopen>
+    : AnswersInt<decltype(LibcFsopen), Libc::kFsopen> {};
+template <>
+struct Guarantee<&LibcFspick>
+    : AnswersInt<decltype(LibcFspick), Libc::kFspick> {};
+template <>
+struct Guarantee<&LibcInotifyAddWatch>
+    : AnswersInt<decltype(LibcInotifyAddWatch), Libc::kInotifyAddWatch> {};
+template <>
+struct Guarantee<&LibcLinkat>
+    : AnswersZero<decltype(LibcLinkat), Libc::kLinkat> {};
+template <>
+struct Guarantee<&LibcMkdir> : AnswersZero<decltype(LibcMkdir), Libc::kMkdir> {
+};
+template <>
+struct Guarantee<&LibcMkdirat>
+    : AnswersZero<decltype(LibcMkdirat), Libc::kMkdirat> {};
+template <>
+struct Guarantee<&LibcMknodat>
+    : AnswersZero<decltype(LibcMknodat), Libc::kMknodat> {};
+template <>
+struct Guarantee<&LibcMoveMount>
+    : AnswersZero<decltype(LibcMoveMount), Libc::kMoveMount> {};
+template <>
+struct Guarantee<&LibcOpen> : AnswersInt<decltype(LibcOpen), Libc::kOpen> {};
+template <>
+struct Guarantee<&LibcOpenTree>
+    : AnswersInt<decltype(LibcOpenTree), Libc::kOpenTree> {};
+template <>
+struct Guarantee<&LibcOpenat>
+    : AnswersInt<decltype(LibcOpenat), Libc::kOpenat> {};
+template <>
+struct Guarantee<&LibcRemovexattr>
+    : AnswersZero<decltype(LibcRemovexattr), Libc::kRemovexattr> {};
+template <>
+struct Guarantee<&LibcRename>
+    : AnswersZero<decltype(LibcRename), Libc::kRename> {};
+template <>
+struct Guarantee<&LibcRenameat2>
+    : AnswersZero<decltype(LibcRenameat2), Libc::kRenameat2> {};
+template <>
+struct Guarantee<&LibcRmdir> : AnswersZero<decltype(LibcRmdir), Libc::kRmdir> {
+};
+template <>
+struct Guarantee<&LibcSymlink>
+    : AnswersZero<decltype(LibcSymlink), Libc::kSymlink> {};
+template <>
+struct Guarantee<&LibcSymlinkat>
+    : AnswersZero<decltype(LibcSymlinkat), Libc::kSymlinkat> {};
+template <>
+struct Guarantee<&LibcTruncate>
+    : AnswersZero<decltype(LibcTruncate), Libc::kTruncate> {};
+template <>
+struct Guarantee<&LibcUmount2>
+    : AnswersZero<decltype(LibcUmount2), Libc::kUmount2> {};
+template <>
+struct Guarantee<&LibcUnlink>
+    : AnswersZero<decltype(LibcUnlink), Libc::kUnlink> {};
+template <>
+struct Guarantee<&LibcUnlinkat>
+    : AnswersZero<decltype(LibcUnlinkat), Libc::kUnlinkat> {};
+
+template <>
+struct Guarantee<&LibcClockGettime>
+    : FillsOne<decltype(LibcClockGettime), Libc::kClockGettime> {};
+template <>
+struct Guarantee<&LibcEventfdRead>
+    : FillsOne<decltype(LibcEventfdRead), Libc::kEventfdRead> {};
+template <>
+struct Guarantee<&LibcFstat> : FillsOne<decltype(LibcFstat), Libc::kFstat> {};
+template <>
+struct Guarantee<&LibcFstatat>
+    : FillsOne<decltype(LibcFstatat), Libc::kFstatat> {};
+template <>
+struct Guarantee<&LibcFstatfs>
+    : FillsOne<decltype(LibcFstatfs), Libc::kFstatfs> {};
+template <>
+struct Guarantee<&LibcFstatvfs>
+    : FillsOne<decltype(LibcFstatvfs), Libc::kFstatvfs> {};
+template <>
+struct Guarantee<&LibcGetrlimit>
+    : FillsOne<decltype(LibcGetrlimit), Libc::kGetrlimit> {};
+template <>
+struct Guarantee<&LibcStat> : FillsOne<decltype(LibcStat), Libc::kStat> {};
+template <>
+struct Guarantee<&LibcStatfs> : FillsOne<decltype(LibcStatfs), Libc::kStatfs> {
+};
+template <>
+struct Guarantee<&LibcStatx> : FillsOne<decltype(LibcStatx), Libc::kStatx> {};
+template <>
+struct Guarantee<&LibcUname> : FillsOne<decltype(LibcUname), Libc::kUname> {};
 
 // It answers the error itself, and errno says nothing of it.
 template <>

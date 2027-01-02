@@ -152,31 +152,6 @@ int LibcFcntlLock(int fd, int command,
 int LibcFcntlLock(int fd, int command, struct flock *absl_nonnull lock) {
   return Filled(LockCallOf(fd, command, *lock), lock);
 }
-int LibcOpen(const void *absl_nonnull path, int flags,
-             mode_t mode) __asm__("proof_open");
-int LibcOpen(const void *absl_nonnull path, int flags, mode_t mode) {
-  return Number(CallOf(Libc::kOpen, Text(path), flags, mode));
-}
-int LibcOpenat(int fd, const void *absl_nonnull path, int flags,
-               mode_t mode) __asm__("proof_openat");
-int LibcOpenat(int fd, const void *absl_nonnull path, int flags, mode_t mode) {
-  return Number(CallOf(Libc::kOpenat, fd, Text(path), flags, mode));
-}
-int LibcOpenTree(int fd, const void *absl_nonnull path,
-                 unsigned int flags) __asm__("open_tree");
-int LibcOpenTree(int fd, const void *absl_nonnull path, unsigned int flags) {
-  return Number(CallOf(Libc::kOpenTree, fd, Text(path), flags));
-}
-int LibcFspick(int fd, const void *absl_nonnull path,
-               unsigned int flags) __asm__("fspick");
-int LibcFspick(int fd, const void *absl_nonnull path, unsigned int flags) {
-  return Number(CallOf(Libc::kFspick, fd, Text(path), flags));
-}
-int LibcFsopen(const void *absl_nonnull name,
-               unsigned int flags) __asm__("fsopen");
-int LibcFsopen(const void *absl_nonnull name, unsigned int flags) {
-  return Number(CallOf(Libc::kFsopen, Text(name), flags));
-}
 // The file's name instead of the pattern, of which one byte is looked at.
 int LibcMkostemp(void *absl_nonnull pattern, int flags) __asm__("mkostemp64");
 int LibcMkostemp(void *absl_nonnull pattern, int flags) {
@@ -189,17 +164,6 @@ int LibcSignalfd(int fd, const void *absl_nullable mask,
 int LibcSignalfd(int fd, const void *absl_nullable mask, int flags) {
   return Number(CallOf(Libc::kSignalfd, fd, mask, flags));
 }
-int LibcInotifyAddWatch(int fd, const void *absl_nonnull path,
-                        uint32_t mask) __asm__("inotify_add_watch");
-int LibcInotifyAddWatch(int fd, const void *absl_nonnull path, uint32_t mask) {
-  return Number(CallOf(Libc::kInotifyAddWatch, fd, Text(path), mask));
-}
-int LibcFanotifyMark(int fd, unsigned int flags, uint64_t mask, int dirfd,
-                     const void *absl_nullable path) __asm__("fanotify_mark");
-int LibcFanotifyMark(int fd, unsigned int flags, uint64_t mask, int dirfd,
-                     const void *absl_nullable path) {
-  return Done(CallOf(Libc::kFanotifyMark, fd, flags, mask, dirfd, Text(path)));
-}
 int LibcOpenByHandleAt(int fd, const void *absl_nullable handle,
                        int flags) __asm__("open_by_handle_at");
 int LibcOpenByHandleAt(int fd, const void *absl_nullable handle, int flags) {
@@ -208,25 +172,6 @@ int LibcOpenByHandleAt(int fd, const void *absl_nullable handle, int flags) {
 int LibcFutimens(int fd, const void *absl_nullable times) __asm__("futimens");
 int LibcFutimens(int fd, const void *absl_nullable times) {
   return Done(CallOf(Libc::kFutimens, fd, times));
-}
-int LibcFsetxattr(int fd, const void *absl_nonnull name,
-                  const void *absl_nullable value, size_t count,
-                  int flags) __asm__("fsetxattr");
-int LibcFsetxattr(int fd, const void *absl_nonnull name,
-                  const void *absl_nullable value, size_t count, int flags) {
-  return Done(CallOf(Libc::kFsetxattr, fd, Text(name), value, count, flags));
-}
-int LibcFremovexattr(int fd,
-                     const void *absl_nonnull name) __asm__("fremovexattr");
-int LibcFremovexattr(int fd, const void *absl_nonnull name) {
-  return Done(CallOf(Libc::kFremovexattr, fd, Text(name)));
-}
-int LibcFsconfig(int fd, unsigned int command, const void *absl_nullable key,
-                 const void *absl_nullable value, int aux) __asm__("fsconfig");
-int LibcFsconfig(int fd, unsigned int command, const void *absl_nullable key,
-                 const void *absl_nullable value, int aux) {
-  return Done(
-      CallOf(Libc::kFsconfig, fd, command, Text(key), Text(value), aux));
 }
 int64_t LibcPidfdSendSignal(
     int fd, int signal, const void *absl_nullable info,
@@ -255,95 +200,12 @@ int LibcMincore(void *absl_nullable address, size_t count,
                 void *absl_nullable pages) {
   return Done(CallOf(Libc::kMincore, address, count, pages));
 }
-int LibcChroot(const void *absl_nonnull path) __asm__("chroot");
-int LibcChroot(const void *absl_nonnull path) {
-  return Done(CallOf(Libc::kChroot, Text(path)));
-}
-int LibcChdir(const void *absl_nonnull path) __asm__("chdir");
-int LibcChdir(const void *absl_nonnull path) {
-  return Done(CallOf(Libc::kChdir, Text(path)));
-}
-int LibcMkdir(const void *absl_nonnull path, mode_t mode) __asm__("mkdir");
-int LibcMkdir(const void *absl_nonnull path, mode_t mode) {
-  return Done(CallOf(Libc::kMkdir, Text(path), mode));
-}
-int LibcUnlink(const void *absl_nonnull path) __asm__("unlink");
-int LibcUnlink(const void *absl_nonnull path) {
-  return Done(CallOf(Libc::kUnlink, Text(path)));
-}
-int LibcRmdir(const void *absl_nonnull path) __asm__("rmdir");
-int LibcRmdir(const void *absl_nonnull path) {
-  return Done(CallOf(Libc::kRmdir, Text(path)));
-}
-int LibcChmod(const void *absl_nonnull path, mode_t mode) __asm__("chmod");
-int LibcChmod(const void *absl_nonnull path, mode_t mode) {
-  return Done(CallOf(Libc::kChmod, Text(path), mode));
-}
-int LibcTruncate(const void *absl_nonnull path,
-                 off_t length) __asm__("truncate64");
-int LibcTruncate(const void *absl_nonnull path, off_t length) {
-  return Done(CallOf(Libc::kTruncate, Text(path), length));
-}
-int LibcUmount2(const void *absl_nonnull path, int flags) __asm__("umount2");
-int LibcUmount2(const void *absl_nonnull path, int flags) {
-  return Done(CallOf(Libc::kUmount2, Text(path), flags));
-}
-int LibcSymlink(const void *absl_nonnull target,
-                const void *absl_nonnull path) __asm__("symlink");
-int LibcSymlink(const void *absl_nonnull target,
-                const void *absl_nonnull path) {
-  return Done(CallOf(Libc::kSymlink, Text(target), Text(path)));
-}
-int LibcRename(const void *absl_nonnull from,
-               const void *absl_nonnull to) __asm__("rename");
-int LibcRename(const void *absl_nonnull from, const void *absl_nonnull to) {
-  return Done(CallOf(Libc::kRename, Text(from), Text(to)));
-}
-int LibcFaccessat(int fd, const void *absl_nonnull path, int mode,
-                  int flags) __asm__("faccessat");
-int LibcFaccessat(int fd, const void *absl_nonnull path, int mode, int flags) {
-  return Done(CallOf(Libc::kFaccessat, fd, Text(path), mode, flags));
-}
-int LibcFchmodat(int fd, const void *absl_nonnull path, mode_t mode,
-                 int flags) __asm__("fchmodat");
-int LibcFchmodat(int fd, const void *absl_nonnull path, mode_t mode,
-                 int flags) {
-  return Done(CallOf(Libc::kFchmodat, fd, Text(path), mode, flags));
-}
-int64_t LibcFchmodat2(int fd, const void *absl_nonnull path, mode_t mode,
-                      int flags) __asm__("proof_fchmodat2");
-int64_t LibcFchmodat2(int fd, const void *absl_nonnull path, mode_t mode,
-                      int flags) {
-  return Done(CallOf(Libc::kFchmodat2, fd, Text(path), mode, flags));
-}
 int LibcUtimensat(int fd, const void *absl_nonnull path,
                   const void *absl_nullable times,
                   int flags) __asm__("utimensat");
 int LibcUtimensat(int fd, const void *absl_nonnull path,
                   const void *absl_nullable times, int flags) {
   return Done(CallOf(Libc::kUtimensat, fd, Text(path), times, flags));
-}
-int LibcUnlinkat(int fd, const void *absl_nonnull path,
-                 int flags) __asm__("unlinkat");
-int LibcUnlinkat(int fd, const void *absl_nonnull path, int flags) {
-  return Done(CallOf(Libc::kUnlinkat, fd, Text(path), flags));
-}
-int LibcMkdirat(int fd, const void *absl_nonnull path,
-                mode_t mode) __asm__("mkdirat");
-int LibcMkdirat(int fd, const void *absl_nonnull path, mode_t mode) {
-  return Done(CallOf(Libc::kMkdirat, fd, Text(path), mode));
-}
-int LibcMknodat(int fd, const void *absl_nonnull path, mode_t mode,
-                dev_t device) __asm__("mknodat");
-int LibcMknodat(int fd, const void *absl_nonnull path, mode_t mode,
-                dev_t device) {
-  return Done(CallOf(Libc::kMknodat, fd, Text(path), mode, device));
-}
-int LibcFchownat(int fd, const void *absl_nonnull path, uid_t owner,
-                 gid_t group, int flags) __asm__("fchownat");
-int LibcFchownat(int fd, const void *absl_nonnull path, uid_t owner,
-                 gid_t group, int flags) {
-  return Done(CallOf(Libc::kFchownat, fd, Text(path), owner, group, flags));
 }
 int LibcNameToHandleAt(int fd, const void *absl_nonnull path,
                        void *absl_nullable handle, void *absl_nullable mount,
@@ -353,49 +215,6 @@ int LibcNameToHandleAt(int fd, const void *absl_nonnull path,
                        int flags) {
   return Done(
       CallOf(Libc::kNameToHandleAt, fd, Text(path), handle, mount, flags));
-}
-int LibcSymlinkat(const void *absl_nonnull target, int fd,
-                  const void *absl_nonnull path) __asm__("symlinkat");
-int LibcSymlinkat(const void *absl_nonnull target, int fd,
-                  const void *absl_nonnull path) {
-  return Done(CallOf(Libc::kSymlinkat, Text(target), fd, Text(path)));
-}
-int LibcLinkat(int from_fd, const void *absl_nonnull from, int to_fd,
-               const void *absl_nonnull to, int flags) __asm__("linkat");
-int LibcLinkat(int from_fd, const void *absl_nonnull from, int to_fd,
-               const void *absl_nonnull to, int flags) {
-  return Done(
-      CallOf(Libc::kLinkat, from_fd, Text(from), to_fd, Text(to), flags));
-}
-int LibcRenameat2(int from_fd, const void *absl_nonnull from, int to_fd,
-                  const void *absl_nonnull to,
-                  unsigned int flags) __asm__("renameat2");
-int LibcRenameat2(int from_fd, const void *absl_nonnull from, int to_fd,
-                  const void *absl_nonnull to, unsigned int flags) {
-  return Done(
-      CallOf(Libc::kRenameat2, from_fd, Text(from), to_fd, Text(to), flags));
-}
-int LibcMoveMount(int from_fd, const void *absl_nonnull from, int to_fd,
-                  const void *absl_nonnull to,
-                  unsigned int flags) __asm__("move_mount");
-int LibcMoveMount(int from_fd, const void *absl_nonnull from, int to_fd,
-                  const void *absl_nonnull to, unsigned int flags) {
-  return Done(
-      CallOf(Libc::kMoveMount, from_fd, Text(from), to_fd, Text(to), flags));
-}
-int LibcSetxattr(const void *absl_nonnull path, const void *absl_nonnull name,
-                 const void *absl_nullable value, size_t count,
-                 int flags) __asm__("setxattr");
-int LibcSetxattr(const void *absl_nonnull path, const void *absl_nonnull name,
-                 const void *absl_nullable value, size_t count, int flags) {
-  return Done(
-      CallOf(Libc::kSetxattr, Text(path), Text(name), value, count, flags));
-}
-int LibcRemovexattr(const void *absl_nonnull path,
-                    const void *absl_nonnull name) __asm__("removexattr");
-int LibcRemovexattr(const void *absl_nonnull path,
-                    const void *absl_nonnull name) {
-  return Done(CallOf(Libc::kRemovexattr, Text(path), Text(name)));
 }
 int LibcMount(const void *absl_nullable source, const void *absl_nonnull target,
               const void *absl_nullable type, uint64_t flags,
@@ -411,57 +230,6 @@ int LibcQuotactl(int command, const void *absl_nullable special, int id,
 int LibcQuotactl(int command, const void *absl_nullable special, int id,
                  void *absl_nullable data) {
   return Done(CallOf(Libc::kQuotactl, command, Text(special), id, data));
-}
-int LibcStat(const void *absl_nonnull path,
-             void *absl_nonnull out) __asm__("stat64");
-int LibcStat(const void *absl_nonnull path, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kStat, Text(path)), out);
-}
-int LibcStatfs(const void *absl_nonnull path,
-               void *absl_nonnull out) __asm__("statfs64");
-int LibcStatfs(const void *absl_nonnull path, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kStatfs, Text(path)), out);
-}
-int LibcFstat(int fd, void *absl_nonnull out) __asm__("fstat64");
-int LibcFstat(int fd, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kFstat, fd), out);
-}
-int LibcFstatfs(int fd, void *absl_nonnull out) __asm__("fstatfs64");
-int LibcFstatfs(int fd, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kFstatfs, fd), out);
-}
-int LibcFstatvfs(int fd, void *absl_nonnull out) __asm__("fstatvfs64");
-int LibcFstatvfs(int fd, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kFstatvfs, fd), out);
-}
-int LibcFstatat(int fd, const void *absl_nonnull path, void *absl_nonnull out,
-                int flags) __asm__("fstatat64");
-int LibcFstatat(int fd, const void *absl_nonnull path, void *absl_nonnull out,
-                int flags) {
-  return Filled(CallOf(Libc::kFstatat, fd, Text(path), flags), out);
-}
-int LibcStatx(int fd, const void *absl_nonnull path, int flags,
-              unsigned int mask, void *absl_nonnull out) __asm__("statx");
-int LibcStatx(int fd, const void *absl_nonnull path, int flags,
-              unsigned int mask, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kStatx, fd, Text(path), flags, mask), out);
-}
-int LibcClockGettime(int clock,
-                     void *absl_nonnull out) __asm__("clock_gettime");
-int LibcClockGettime(int clock, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kClockGettime, clock), out);
-}
-int LibcGetrlimit(int resource, void *absl_nonnull out) __asm__("getrlimit64");
-int LibcGetrlimit(int resource, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kGetrlimit, resource), out);
-}
-int LibcUname(void *absl_nonnull out) __asm__("uname");
-int LibcUname(void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kUname), out);
-}
-int LibcEventfdRead(int fd, void *absl_nonnull out) __asm__("eventfd_read");
-int LibcEventfdRead(int fd, void *absl_nonnull out) {
-  return Filled(CallOf(Libc::kEventfdRead, fd), out);
 }
 int LibcNanosleep(const struct timespec *absl_nonnull time,
                   const void *absl_nullable rest) __asm__("nanosleep");

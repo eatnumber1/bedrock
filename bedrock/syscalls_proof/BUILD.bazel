@@ -92,6 +92,12 @@ cc_library(
 LIBC_STAND_IN = stand_in(
     library = ":libc_stand_ins",
     parts = {
+        "fstat": owed("the claim fstat_sets_its_struct of fusewire"),
+        "fstatat": owed("the claim fstatat_sets_its_struct of fusewire"),
+        "fstatfs": owed("the claim fstatfs_sets_its_struct of fusewire"),
+        "statx": owed("the claim statx_sets_its_struct of fusewire"),
+        "fstatvfs": owed("the claim of fstatfs, and a proof of the C " +
+                         "library's code over it"),
         "getdents64": owed("the claim getdents64_sets_all_but_padding of fusewire"),
         "getxattr": owed("the claim getxattr_sets_what_it_answers of fusewire"),
         "readlinkat": owed("the claim readlinkat_sets_what_it_answers of fusewire"),
@@ -349,6 +355,12 @@ OUTCOMES = {
             "ChangesByName",
             [
                 (
+                    "a_path_without_its_end",
+                    "memory",
+                    "::chdir(path_str.c_str())",
+                    "::chdir(path.data())",
+                ),
+                (
                     "a_link_to_itself",
                     "g_libc.last.arguments[i] == expected.arguments[i]",
                     "::symlink(target_str.c_str(), linkpath_str.c_str())",
@@ -378,6 +390,14 @@ OUTCOMES = {
             "facts",
             "Facts",
             [
+                (
+                    "room_for_half_of_a_number",
+                    "memory-store",
+                    "  eventfd_t value = 0;\n" +
+                    "  if (::eventfd_read(FdAccess::Get(fd), &value) == -1) {",
+                    "  uint32_t value = 0;\n" +
+                    "  if (::eventfd_read(FdAccess::Get(fd), reinterpret_cast<eventfd_t *>(&value)) == -1) {",
+                ),
                 (
                     "a_failed_stat_is_a_file",
                     "StatusToErrno(status) == g_libc.error",
