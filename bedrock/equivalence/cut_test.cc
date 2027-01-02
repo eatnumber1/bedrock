@@ -138,9 +138,8 @@ TEST(CutTest, HasWhatTheClaimComesToAlone) {
   EXPECT_THAT(cut.program, Not(HasSubstr("deep")));
   EXPECT_THAT(cut.program, Not(HasSubstr("@Other")));
   EXPECT_THAT(cut.program, Not(HasSubstr("srcloc")));
-  EXPECT_EQ(cut.spec,
-            "true Claim\ntrusted log Any\ntrusted unused_log\n"
-            "changes_nothing unused_log\nkeeps_none unused_log\n");
+  // Nothing is owed by a claim of what only another one comes to.
+  EXPECT_EQ(cut.spec, "true Claim\ntrusted log Any\n");
   // Without a claim, what all claims come to, and the specification as it is.
   ASSERT_OK_AND_ASSIGN(Cut all, CutOf(Program(), kSpec, std::nullopt));
   EXPECT_THAT(all.program, HasSubstr("@Other("));
@@ -273,7 +272,7 @@ TEST(CutTest, HasWhatTheLinesAboutItName) {
   EXPECT_THAT(named.program, Not(HasSubstr("_ZN1a3logEl")));
   EXPECT_EQ(named.spec,
             "true _ZN1a5ClaimEv\ntrusted _ZN1a3logEi\n"
-            "trusted _ZN1a3logEl\ntrusted _ZN1a3twoEii\n");
+            "trusted _ZN1a3twoEii\n");
 }
 
 TEST(CutTest, RefusesWhatItWouldLose) {
@@ -309,6 +308,15 @@ TEST(CutTest, RefusesWhatItWouldLose) {
            Refused{.program = Program(),
                    .spec = "true Claim\ntrusted Other\n",
                    .why = "no proof comes to Other"},
+           // Each claim is told of a line that none of them comes to any more,
+           // and of one about what is nowhere.
+           Refused{.program = Program(),
+                   .spec = "true Claim\ntrue Fine\nowed unused_log\n",
+                   .why = "no proof comes to unused_log",
+                   .claim = "Fine"},
+           Refused{.program = Program(),
+                   .spec = "true Claim\nowed gone\nkeeps_none gone\n",
+                   .why = "no proof comes to gone"},
            Refused{.program = Program(),
                    .spec = "true Claim\nstand_in Other\n",
                    .why = "no proof comes to the stand-in Other"},
@@ -354,9 +362,10 @@ TEST(CutTest, KeepsTheAssemblyOfTheFile) {
   }
 }
 
-// `unused_log` is trusted, and the claim never comes to it: the cut does not
-// have it, and the report assumes it all the same.
-TEST(CutTest, IsProvenWithWhatTheWholeProgramAssumes) {
+// `unused_log` is trusted, and the claim never comes to it: the cut has no word
+// of it, so the report assumes nothing of it. What the claim does come to is
+// assumed as in the whole program.
+TEST(CutTest, IsProvenWithWhatTheWholeProgramAssumesOfWhatItCalls) {
   ASSERT_OK_AND_ASSIGN(Cut cut, CutOf(Program(), kSpec, "Claim"));
   Solver solver(Z3_PATH);
   auto prove = [&](std::string_view program, std::string_view spec,
@@ -367,18 +376,43 @@ TEST(CutTest, IsProvenWithWhatTheWholeProgramAssumes) {
   ASSERT_OK_AND_ASSIGN(Report whole, prove(Program(), kSpec, false));
   ASSERT_OK_AND_ASSIGN(Report of_cut, prove(cut.program, cut.spec, true));
   EXPECT_EQ(whole.same(), of_cut.same());
+  EXPECT_THAT(of_cut.pairs(), Contains("trusted log"));
+  for (std::string_view kind : {"trusted", "changes_nothing", "keeps_none"}) {
+    EXPECT_EQ(whole.assumptions.erase(absl::StrCat(kind, " unused_log")), 1)
+        << kind;
+  }
   EXPECT_EQ(whole.assumptions, of_cut.assumptions);
-  EXPECT_THAT(whole.pairs(), Contains("trusted unused_log"));
-  EXPECT_THAT(prove(cut.program, cut.spec, false),
+  EXPECT_THAT(prove(cut.program,
+                    absl::StrCat(cut.spec, "trusted unused_log\n"), false),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("no proof comes to unused_log")));
+  // A call through a pointer that the claim is only given may run any function.
+  // What is said of one of them is not asked then: the proof takes the call for
+  // one of which it knows nothing, with or without the line.
+  constexpr std::string_view kGiven =
+      "declare void @reached()\n"
+      "define i1 @Claim(ptr %f) {\nentry:\n  call void %f()\n"
+      "  ret i1 true\n}\n"
+      "define i1 @Calls() {\nentry:\n  call void @reached()\n"
+      "  ret i1 true\n}\n";
+  constexpr std::string_view kLines =
+      "true Claim\ntrue Calls\nowed reached\nkeeps_none reached\n";
+  ASSERT_OK_AND_ASSIGN(cut, CutOf(kGiven, kLines, "Claim"));
+  EXPECT_EQ(cut.spec, "true Claim\n");
+  ASSERT_OK_AND_ASSIGN(whole, prove(kGiven, kLines, false));
+  ASSERT_OK_AND_ASSIGN(of_cut, prove(cut.program, cut.spec, true));
+  EXPECT_EQ(whole.same(), of_cut.same());
+  EXPECT_THAT(of_cut.pairs(), Contains("pointer Claim"));
+  EXPECT_EQ(whole.assumptions.erase("owed reached"), 1);
+  EXPECT_EQ(whole.assumptions.erase("owed keeps_none reached"), 1);
+  EXPECT_EQ(whole.assumptions, of_cut.assumptions);
 }
 
 // What the lines say of its parameters is checked with the whole program.
 TEST(CutTest, IsProvenWithLinesAboutParametersThatItLacks) {
   ASSERT_OK_AND_ASSIGN(Cut cut, CutOf(Program(), kSpec, "Claim"));
   std::string spec = absl::StrCat(
-      With(cut.spec, "changes_nothing unused_log", "changes_only unused_log 0"),
+      cut.spec, "trusted unused_log\nchanges_only unused_log 0\n",
       "right free\nuses free unused_log 0\n");
   Solver solver(Z3_PATH);
   ASSERT_OK_AND_ASSIGN(Spec parsed, ParseSpec(spec));
@@ -386,6 +420,108 @@ TEST(CutTest, IsProvenWithLinesAboutParametersThatItLacks) {
       Report report,
       Prove(cut.program, parsed, solver, {.only = "Claim", .of_a_cut = true}));
   EXPECT_THAT(report.pairs(), Contains("uses unused_log free"));
+}
+
+// How the claim comes to `@reached` without a call of it by its name.
+struct Way {
+  std::string_view name;
+  std::string_view program;
+  std::string_view spec = {};
+};
+
+class CutWayTest : public testing::TestWithParam<Way> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CutWayTest, OwesWhatItMayComeTo) {
+  std::string program = absl::StrCat(
+      GetParam().program,
+      "\ndeclare void @reached()\ndefine i1 @Calls() {\nentry:\n"
+      "  call void @reached()\n  ret i1 true\n}\n");
+  std::string spec =
+      absl::StrCat("true Claim\ntrue Calls\n", GetParam().spec,
+                   "owed reached\nkeeps_none reached\n");
+  ASSERT_OK_AND_ASSIGN(
+      Cut cut, CutOf(program, spec, "Claim", SpecWriter::kGuarantees));
+  EXPECT_THAT(cut.spec, HasSubstr("owed reached\nkeeps_none reached\n"));
+  EXPECT_THAT(cut.program, HasSubstr("declare void @reached()"));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, CutWayTest,
+    testing::Values(
+        Way{"AnAddressThatIsGiven",
+            "declare void @runs(ptr)\ndefine i1 @Claim() {\nentry:\n"
+            "  call void @runs(ptr @reached)\n  ret i1 true\n}\n"},
+        Way{"ACallThroughAPointerInAGlobal",
+            "@table = constant [1 x ptr] [ptr @reached]\n"
+            "@tables = constant [1 x ptr] [ptr @table]\n"
+            "define i1 @Claim() {\nentry:\n  %t = load ptr, ptr @tables\n"
+            "  %f = load ptr, ptr %t\n  call void %f()\n  ret i1 true\n}\n"},
+        Way{"AnotherNameOfIt",
+            "@other = alias void (), ptr @reached\n"
+            "define i1 @Claim() {\nentry:\n  call void @other()\n"
+            "  ret i1 true\n}\n"},
+        Way{"TheBodyOfAStandIn",
+            "define void @stands() {\nentry:\n  %f = alloca ptr\n"
+            "  store ptr @reached, ptr %f\n  ret void\n}\n"
+            "define i1 @Claim() {\nentry:\n  call void @stands()\n"
+            "  ret i1 true\n}\n",
+            "stand_in stands\n"},
+        Way{"TheStandInOfAGuarantee",
+            "define void @stands() {\nentry:\n  %f = alloca ptr\n"
+            "  store ptr @reached, ptr %f\n  ret void\n}\n"
+            "define i1 @Claim() {\nentry:\n  call void @stands()\n"
+            "  ret i1 true\n}\n",
+            "stand_in stands of real\n"},
+        Way{"APredicate",
+            "define i1 @Asks() {\nentry:\n  %f = alloca ptr\n"
+            "  store ptr @reached, ptr %f\n"
+            "  ret i1 true\n}\n"
+            "define i1 @Claim() {\nentry:\n  ret i1 true\n}\n",
+            "requires Claim Asks\n"},
+        Way{"ADestructorWhereItUnwinds",
+            "declare void @throws()\ndeclare i32 @personality(...)\n"
+            "define i1 @Claim() personality ptr @personality {\nentry:\n"
+            "  invoke void @throws()\n"
+            "          to label %end unwind label %lpad\n"
+            "lpad:\n  %e = landingpad { ptr, i32 }\n          cleanup\n"
+            "  invoke void @reached()\n"
+            "          to label %on unwind label %stop\n"
+            "on:\n  resume { ptr, i32 } %e\n"
+            "stop:\n  %s = landingpad { ptr, i32 }\n          catch ptr null\n"
+            "  unreachable\nend:\n  ret i1 true\n}\n"}),
+    [](const auto &way) { return std::string(way.param.name); });
+
+// A line about what no line trusts is not one of another claim: it is wrong,
+// and the proof of each claim says so.
+TEST(CutTest, KeepsALineAboutWhatNobodyTrusts) {
+  for (std::string_view line :
+       {"keeps_none unused_log", "keeps_only unused_log 0",
+        "changes_only unused_log 0", "changes_nothing unused_log",
+        "frees_none unused_log", "sets unused_log", "makes free unused_log",
+        "uses free unused_log 0", "needs free unused_log 0",
+        "passes free unused_log 0 unless Fine",
+        "takes_none unused_log free"}) {
+    constexpr std::string_view kClaims =
+        "true Claim\ntrue Other\nright free\n";
+    std::string spec = absl::StrCat(kClaims, line, "\n");
+    ASSERT_OK_AND_ASSIGN(Cut cut, CutOf(Program(), spec, "Claim"));
+    EXPECT_THAT(cut.spec, HasSubstr(line));
+    Solver solver(Z3_PATH);
+    EXPECT_THAT(Prove(cut.program, *ParseSpec(cut.spec), solver,
+                      {.only = "Claim", .of_a_cut = true}),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("unused_log is not trusted")));
+    spec = absl::StrCat(kClaims, "owed unused_log\n", line, "\n");
+    ASSERT_OK_AND_ASSIGN(cut, CutOf(Program(), spec, "Claim"));
+    EXPECT_EQ(cut.spec, "true Claim\nright free\n") << line;
+    // The claim that comes to it owes it.
+    ASSERT_OK_AND_ASSIGN(cut, CutOf(Program(), spec, "Other"));
+    EXPECT_EQ(cut.spec,
+              absl::StrCat("true Other\nright free\nowed unused_log\n", line,
+                           "\n"));
+  }
 }
 
 }  // namespace

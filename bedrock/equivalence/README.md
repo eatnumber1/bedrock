@@ -208,7 +208,8 @@ Not covered:
 
 A proof reads only a cut of the program and its specification: what the claim,
 or all of them, comes to, with numbers that depend on that alone (`cut.h`). So
-a change elsewhere in the library runs no proof again.
+a change elsewhere in the library runs no proof again. The report of one claim
+has no pair of a `trusted` or `owed` function that only another claim comes to.
 
 ## What a call through a pointer may run
 
