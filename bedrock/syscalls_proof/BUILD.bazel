@@ -101,6 +101,13 @@ LIBC_STAND_IN = stand_in(
         "getdents64": owed("the claim getdents64_sets_all_but_padding of fusewire"),
         "getxattr": owed("the claim getxattr_sets_what_it_answers of fusewire"),
         "readlinkat": owed("the claim readlinkat_sets_what_it_answers of fusewire"),
+        "readlinkat_of_proc": owed("a claim for the links that have a " +
+                                   "->readlink of their own, as /proc/PID/fd/N"),
+        "getversion": owed("the claims getversion_sets_an_int_ext4, _xfs and " +
+                           "_btrfs of fusewire"),
+        "getfslabel": owed("the claims label_sets_17_ext4, label_sets_13_xfs " +
+                           "and label_sets_at_most_255_btrfs of fusewire"),
+        "getflags": owed("a claim that the VFS reads and sets an int of it"),
         "range": owed("a claim over the kernel's source that a call answers " +
                       "an error or a number that libc_guarantees.h allows"),
         "memory": owed("a claim over the kernel's source that a call changes " +
@@ -178,6 +185,7 @@ LIBC_REWRITE = libc_rewrite([
     "fcntl_lock",
     "getdents64",
     "ioctl",
+    "ioctl_at",
     "open",
     "openat",
     "openat2",
@@ -719,6 +727,75 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The ioctl(2)s whose answers MemoryOf of libc_guarantees.h describes.
+proof(
+    name = "ioctl",
+    errnos = True,
+    last = ["//bedrock/proof:log_stubs"],
+    plants = [
+        planted(
+            name = "room_for_half_a_version",
+            src = "//bedrock:ioctl_requests.h",
+            check = "memory-store",
+            new = "std::array<uint32_t, 1>;\n" +
+                  "  static constexpr int kRoom = 1;",
+            old = "std::array<uint32_t, sizeof(int64_t) / sizeof(uint32_t)>;",
+        ),
+        planted(
+            name = "the_half_that_nobody_wrote",
+            src = "//bedrock:ioctl_requests.h",
+            check = "uint64_t{version} == told",
+            new = "*version = room.back();",
+            old = "*version = room.front();",
+        ),
+        planted(
+            name = "a_version_after_an_error",
+            src = "//bedrock:syscalls.h",
+            check = "uint64_t{version} == told",
+            new = "IoctlRequest<kRequest>::Finish(prepared, argument);",
+            old = "if (done.ok()) " +
+                  "IoctlRequest<kRequest>::Finish(prepared, argument);",
+        ),
+    ],
+    replaced = LOG_STUBS,
+    rewrite = LIBC_REWRITE,
+    sometimes = [
+        "status.ok()",
+        "!status.ok()",
+        "labeled.ok()",
+        "flagged.ok()",
+    ],
+    source = "ioctl_proof_test.cc",
+    stand_ins = [LIBC_STAND_IN],
+    stubs = [
+        ":libc_stubs",
+        ":text_stubs",
+    ],
+    test = "IoctlProofTest.Answers",
+    deps = [
+        ":expect",
+        ":libc_calls",
+        "//bedrock:syscalls",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "ioctl_proof_native_test",
+    size = "small",
+    srcs = ["ioctl_proof_test.cc"],
+    deps = [
+        ":expect",
+        ":ioctl_named",
+        ":libc_calls",
+        "//bedrock:syscalls",
+        "//bedrock/proof:proved_test",
+        "//bedrock/proof:proved_test_native",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
