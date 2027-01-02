@@ -6,10 +6,9 @@ pull request that the merge queue lands. Do the steps in this order: some of
 them lock out the ones that come later.
 
 Start from a copy of [examples/new_project](/examples/new_project/README.md), a
-small project named `hello` that has everything here turned on. Do not copy
-bedrock's own `.bazelrc` or CI: they have lines that only bedrock needs. `NAME`
-below is the new project, which is also its C++ namespace and the directory of
-its code, and `OWNER` is its account on GitHub.
+small project named `hello` that has everything here turned on. `NAME` below is
+the new project, which is also its C++ namespace and the directory of its code,
+and `OWNER` is its account on GitHub.
 
 ## The list
 
@@ -41,6 +40,8 @@ Under another license, such as MIT:
 - Name it for `@@//` in `tools/BUILD.bazel` too.
 - A file copied from bedrock keeps the license of its first line.
 
+The example has no `LICENSE`. Add the project's own.
+
 Each source names its license on line 1 (`SPDX-License-Identifier`).
 
 ## 2. The files
@@ -58,7 +59,7 @@ grep -rn hello ../NAME
 | --- | --- |
 | `MODULE.bazel` | the `git_override` in its comment in place of the `local_path_override`, with the newest commit of bedrock's main |
 | `.bazelrc` | `style_matchers:namespaces`, `--instrumentation_filter` |
-| `buildbuddy.yaml` | the `--prefix` and `--namespace` of `diff_coverage` |
+| `BUILD.bazel` | the `prefixes` and `namespaces` of `shared_files()`, and the `findings` of `style_checks_test` |
 | `hello/` | your own code |
 | `lint/coverage_floor.txt` | the directory, and the floor |
 | `docs/rules/_agents.md`, `README.md` | what the project is |
@@ -68,20 +69,25 @@ The toolchain lines of `MODULE.bazel` are not optional. Without them Bazel takes
 the machine's compiler, without a word
 ([README.md](/README.md#the-toolchain)).
 
-Then make the lock file and commit it. The example has none. Its `.bazelrc` has
-Bazel refuse to change it from then on, so after each change of a version this
-command comes first:
+Then make the lock file and commit it. The example has none. `bedrock.bazelrc`
+has Bazel refuse to change it from then on, so after each change of a version
+this command comes first:
 
 ```bash
 bazel mod deps --lockfile_mode=update
 ```
 
-Last, make `AGENTS.md` from `docs/rules/_agents.md` and the shared rules
-([how](/groundrules/README.md#use-it-in-a-project)):
+Last, make `AGENTS.md` from `docs/rules/_agents.md` and the shared rules, and
+the files of settings from the arguments in `BUILD.bazel`:
 
 ```bash
-bazel build //:agents && install -m 644 bazel-bin/agents.md AGENTS.md
+bazel run //:shared_update -- "$PWD"
 ```
+
+The files of settings are the same in every project, so that a new check or a
+fix of CI reaches all of them. Do not edit them ([what they are, and how to
+differ](/groundrules/README.md#the-settings-of-every-project)). Run the two
+commands again after each move of the pin of bedrock.
 
 Begin `_agents.md` with what can do harm in this project, such as hardware or
 data that no test may touch.
@@ -92,7 +98,8 @@ A dependency's `.bazelrc` is not read, so nothing here is on by itself. The
 example has all of it on. Keep it so from the start: a check that is turned on
 later begins with a list of old findings.
 
-These are on in every build, by lines of `.bazelrc` and `REPO.bazel`:
+These are on in every build, by lines of `bedrock.bazelrc`, `.bazelrc` and
+`REPO.bazel`:
 
 | What | Turned on by |
 | --- | --- |
@@ -116,8 +123,8 @@ These are tests or commands of their own:
 | Each new test catches a mistake of its own | `bazel run @bedrock//tools/redundant_tests -- --base=origin/main` |
 | Messages of commits, weakened tests, grown lists | `commit_subjects`, `weakens_tool`, `grows_tool` |
 
-A package that the `findings` of `style_checks_test` does not name passes the
-lint unread. Name each new one.
+Name each new package in the `findings` of `style_checks_test`. `tree_checks`
+refuses one that is not there.
 
 Add what fits the program, when it has the code for it:
 
@@ -185,7 +192,9 @@ up to date.
 1. Put [hook.json](/tools/agents/hook.json) in `.claude/settings.json`.
 2. Run `bazel run @bedrock//tools/agents:install`, by itself.
 
-Each new clone needs the second step once
+In a project that people work on already, do it in a quiet moment: once the file
+is on `main`, every clone that pulls it refuses each command until the second
+step is done there. Each new clone needs that step once
 ([how it works](/tools/agents/README.md)).
 
 ## 5. The first push
@@ -215,8 +224,10 @@ For CI:
    if the account does not have it
    ([its guide](https://www.buildbuddy.io/docs/workflows-setup)).
 2. `buildbuddy.yaml` defines the check `//:presubmit`, which runs on each pull
-   request. Without C++ in the tree yet, leave its sanitizer and coverage steps
-   out, and add them with the first C++.
+   request. BuildBuddy's free plan ends a run after an hour. Without C++ in the
+   tree yet, name the three sanitizers in `no_sanitizers` and give `coverage` no
+   floor, leave out `style_checks_test`, `hello/` and `lint/`, and add all of it
+   with the first C++.
 3. `//:redundant_tests` runs on GitHub Actions and needs the key as a secret.
    This asks for it, so that it is in no argument and no shell history:
 
@@ -292,8 +303,16 @@ gh api --method PUT repos/OWNER/NAME/actions/permissions/workflow \
   ([why](https://docs.mergify.com/merge-queue/github-rulesets)).
 - Leave "Require branches to be up to date" off. It conflicts with a queue that
   tests several pull requests at once.
-- Turn on secret scanning and push protection, under Settings, Advanced
-  Security.
+- Turn on secret scanning and push protection:
+
+  ```bash
+  gh api --method PATCH repos/OWNER/NAME --input - <<'END'
+  {"security_and_analysis": {
+    "secret_scanning": {"status": "enabled"},
+    "secret_scanning_push_protection": {"status": "enabled"}}}
+  END
+  ```
+
 - A project with releases also has a ruleset for the tags `v*`, so that nobody
   moves one.
 

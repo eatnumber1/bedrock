@@ -1,4 +1,6 @@
 /bazel-*
+# What `bb remote` brings back
+/bb-out/
 /user.bazelrc
 *.sw[po]
 # The installed guard (bedrock, tools/agents/README.md)

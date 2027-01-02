@@ -58,8 +58,8 @@ guide](/docs/new-project.md), which has these steps among the others.
    From then on `//:agents_current_test` fails when the page is stale, and
    `//:agents_rules_test` when a rule is not in the language, contradicts
    another or repeats one.
-6. Turn the checks on (the sections below): the lines in `.bazelrc` and
-   `REPO.bazel`, and the steps of CI.
+6. Take the settings that every project shares (the next section): they turn the
+   checks on, in every build and in CI.
 
 A rule changes for a project when the project moves its pin of bedrock
 and installs the page again. New rules come with it: nobody has to name them.
@@ -77,6 +77,65 @@ The pinned files are then in
 
 `examples/rules` is a small project that does all this. It is a module of its
 own, so test it too: `cd examples/rules && bazel test //...`.
+
+## The settings of every project
+
+Bazel does not read the `.bazelrc` of a dependency, and BuildBuddy, Mergify and
+GitHub read only what is checked in. So each project has copies of these files,
+which [shared_files()](shared_files.bzl) makes:
+
+| File | What it sets |
+| --- | --- |
+| `bedrock.bazelrc` | Warnings, the source checks, sanitizers, coverage ([source](shared/bedrock.bazelrc)) |
+| `buildbuddy.bazelrc` | `--config=remote` and `--config=local` |
+| `buildbuddy.yaml` | The check `//:presubmit` |
+| `.mergify.yml` | The merge queue |
+| `.github/workflows/` | The check `//:redundant_tests`, and `run.yml` |
+| `.clang-format`, `.bazelversion`, `REPO.bazel` | As bedrock's own |
+
+In the root `BUILD.bazel`:
+
+```starlark
+load("@bedrock//groundrules:shared_files.bzl", "coverage_floor", "shared_files")
+
+shared_files(
+    name = "shared",
+    coverage = [coverage_floor(
+        directory = "lint",
+        namespaces = ["hello"],
+        prefixes = ["hello/"],
+    )],
+    # steps = {"NAME": "COMMAND"}, for more steps of CI.
+    # no_sanitizers = {"msan": "REASON"}, for one that the code can't bear.
+    # without = {"FILE": "REASON"}, for a file that the project has its own of.
+)
+```
+
+The `.bazelrc` begins with `import %workspace%/bedrock.bazelrc`. What only this
+project needs comes after it: of two lines that disagree the last one wins.
+
+`//:shared_test` fails when a copy is stale or missing. After a change of the
+arguments, and after each move of the pin of bedrock, this writes them all, and
+`AGENTS.md`:
+
+```sh
+bazel mod deps --lockfile_mode=update
+bazel run //:shared_update -- "$PWD"
+```
+
+In a project that has no `bedrock.bazelrc` yet, add the import last: Bazel
+starts with no file that is imported and missing.
+
+Where Bazel runs on another machine, as with `bb remote`, build the files and
+copy them:
+
+```sh
+bb remote build --config=remote --remote_download_outputs=toplevel //:shared
+cp -r bb-out/bazel-out/k8-fastbuild/bin/shared.files/. .
+```
+
+To change a setting for every project, change it here. bedrock uses the same
+files, but for its `buildbuddy.yaml`.
 
 ## The rules as logic
 
@@ -120,7 +179,7 @@ test again. [rule_logic.h](rule_logic.h) says how a rule is read.
 ## The checks of the files
 
 Each check refuses what breaks a rule. A project runs those of C and C++ with
-one line in its `.bazelrc`:
+one line, which `bedrock.bazelrc` has:
 
 ```text
 build --aspects=@bedrock//checks:defs.bzl%source_checks
@@ -279,7 +338,7 @@ Those of the whole tree are:
 - `refusal_clause`: a function `X_refusal` of a `refusals.bzl` that returns
   something but `None` or `refusal(WHAT, FIX, RULE)`, or [cites a
   rule](/docs/rules/style/bazel-style.md) that no file has;
-- `repo_env_lines`: a line of the `.bazelrc` that gives `--repo_env` to
+- `repo_env_lines`: a line of a `.bazelrc` that gives `--repo_env` to
   `build` and not to every command, so that a build after a `bazel query`
   [makes the repositories again](/docs/rules/style/everything-through-bazel.md);
 - `repo_line_citations`: prose or a comment that cites a file of the project
@@ -291,7 +350,8 @@ Those of the whole tree are:
 - `shell_in_rules`: a genrule whose command is more than [one
   statement](/docs/rules/style/cpp-over-shell.md), a call of `run_shell`, or a
   target that is a shell script (`sh_test` and its kind);
-- `source_checks_on`: the project's `.bazelrc` lacks the line given above;
+- `source_checks_on`: neither the project's `.bazelrc` nor a file that it
+  imports has the line given above;
 - `spdx_licenses`: a source that does not
   [name its licence](/docs/rules/licenses/spdx-licenses.md) on its first line.
   A project with code under another licence than ours lists the licence in
@@ -489,11 +549,11 @@ The last line makes it the default for every project on the machine. Without it,
 give `--config=remote` to each command. `--config=local` builds on the machine
 and sends nothing out.
 
-A project that uses these rules needs the `remote` and `local` configurations of
-[ours](/buildbuddy.bazelrc) in its own: Bazel reads no other module's. Without
-them, the lines above are accepted and everything is built on the machine, with
-no warning. The last lines of a remote build count its `remote` processes and
-link to the build on BuildBuddy.
+The `remote` and `local` configurations are in [a file](/buildbuddy.bazelrc)
+that each project has a copy of ("The settings of every project"). Without them,
+the lines above are accepted and everything is built on the machine, with no
+warning. The last lines of a remote build count its `remote` processes and link
+to the build on BuildBuddy.
 
 ## Not here yet
 

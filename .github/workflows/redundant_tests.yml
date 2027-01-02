@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# bedrock makes this file from groundrules/shared/redundant_tests.yml and from the
+# arguments of shared_files() in BUILD.bazel. Change it there, and then run
+# `bazel run //:shared_update -- "$PWD"`.
+#
 # The check `//:redundant_tests`: whether each new unit test catches a mistake of
-# its own (README.md, tools/redundant_tests). Mergify's queue asks for it beside
+# its own (bedrock's redundant_tests). Mergify's queue asks for it beside
 # `//:presubmit` (.mergify.yml).
 #
 # It runs on a runner of GitHub's, as one run can take more than the hour after
@@ -40,8 +44,8 @@ jobs:
       - run: printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${KEY:?this is a fork; to submit it, push its commits to a branch of this repository}" "common:remote --bes_header=x-buildbuddy-api-key=$KEY" "common --config=remote --jobs=200 --noshow_progress --color=no --curses=no" >"$HOME/.bazelrc"
         env:
           KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
-      # LLVM, unpacked, comes from BuildBuddy's cache, as in buildbuddy.yaml. This
-      # machine is new each time, and would unpack it itself.
+      # LLVM, unpacked, comes from BuildBuddy's cache. This machine is new each
+      # time, and would unpack it itself.
       - run: echo "startup --experimental_remote_repo_contents_cache" >>"$HOME/.bazelrc"
       # The pull request's own commits, not GitHub's merge of them with main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,4 +59,4 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       # It plants the mistakes in this checkout.
-      - run: bazel run //tools/redundant_tests -- --base=origin/main
+      - run: bazel run @bedrock//tools/redundant_tests -- --base=origin/main

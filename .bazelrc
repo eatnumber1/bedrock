@@ -1,60 +1,12 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-common --enable_bzlmod
-common --lockfile_mode=error
+# The flags of every project (groundrules/shared_files.bzl), and after them what
+# only this one needs.
+import %workspace%/groundrules/shared/bedrock.bazelrc
 
-# The toolchain is third_party/llvm; the machine's compiler is not looked for.
-common --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
-
-build --copt=-D_FILE_OFFSET_BITS=64
-build --copt=-O2
-build --cxxopt=-fno-exceptions
-build --host_cxxopt=-fno-exceptions
-build --dynamic_mode=off
-build --linkopt=-Wl,--fatal-warnings
-
-# Every warning of clang is an error in our own files, but for those below.
-build --features=external_include_paths
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Weverything,-Werror,-ferror-limit=0
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c++98-compat
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c++98-compat-pedantic
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c++98-compat-local-type-template-args
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c++98-compat-bind-to-temporary-copy
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c++98-compat-unnamed-type-template-args
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++14-compat
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++17-compat
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++20-compat
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++20-compat-pedantic
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-pre-c++23-compat
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-padded
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-nullability-extension
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-disabled-macro-expansion
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-nrvo
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-switch-default
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-switch-enum
-# New in clang 23 and still wrong about a parameter that is a reference to a
-# container: it calls the reference dangling once the container grows.
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-lifetime-safety
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-lifetime-safety-suggestions
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-covered-switch-default
-build --per_file_copt=.*,-external/.*,-\\x40.*@-Wno-c2y-extensions
-build --per_file_copt=.*\\.c$,-external/.*,-\\x40.*@-Wno-unsafe-buffer-usage
-build --per_file_copt=.*\\.c$,-external/.*,-\\x40.*@-Wno-unsafe-buffer-usage-in-libc-call
-build --per_file_copt=.*\\.c$,-external/.*,-\\x40.*@-Wno-implicit-void-ptr-cast
-build --per_file_copt=.*\\.c$,-external/.*,-\\x40.*@-Wno-declaration-after-statement
-build --per_file_copt=.*(_test|_guest)[^/]*\\.(cc|h),-external/.*,-\\x40.*@-Wno-reserved-identifier
-build --per_file_copt=.*(_test|_guest)[^/]*\\.(cc|h),-external/.*,-\\x40.*@-Wno-global-constructors
-build --per_file_copt=.*_main\\.cc,-external/.*,-\\x40.*@-Wno-global-constructors
 build --per_file_copt=bedrock/testonly/.*\\.cc@-Wno-reserved-identifier
 # sqlite3_syscall_ptr is void(*)(), and SQLite's API takes no other type.
 build --per_file_copt=bedrock/sqlite(_files_at|_files_at_test|_test)\\.cc@-Wno-cast-function-type-strict
 
-# A dependency's rules_android reads the machine's Android SDK without this.
-common --repo_env=ANDROID_HOME=
-
-# Each target's sources go through the checks of the shared rules
-# (groundrules/README.md, "The checks of the files").
-build --aspects=@bedrock//checks:defs.bzl%source_checks
-build --@bedrock//checks:exceptions=//:source_checks.txt
 # What still runs a program of the host. The analysis tests are scripts of
 # bazel_skylib's, and those of the guests are in test/qemu.
 build --@bedrock//checks:host_programs_allowed=//test/qemu
@@ -75,81 +27,14 @@ build --@bedrock//checks:not_shipped=//...
 # The namespaces of the code here, for the lint.
 build --//tools/style_matchers:namespaces=dcfs,bedrock,groundrules
 
-test --test_output=errors
-
-build:asan --strip=never
-build:asan --copt -fsanitize=address
-build:asan --copt -DADDRESS_SANITIZER
-build:asan --copt -O1
-build:asan --copt -g
-build:asan --copt -fno-omit-frame-pointer
-build:asan --linkopt -fsanitize=address
-build:asan --linkopt -fsanitize-link-c++-runtime
-build:asan --//tools/build_settings:sanitizer=asan
-# An ioctl(2) that the kernel writes past its buffer (off by default). A guest's
-# test takes its options from test/qemu/guest/init_main.cc instead.
-test:asan --test_env=ASAN_OPTIONS=handle_ioctl=1
-build:ubsan --strip=never
-build:ubsan --copt -fsanitize=undefined
-build:ubsan --copt -fsanitize=vptr
-build:ubsan --copt -fno-sanitize-recover=all
-build:ubsan --copt -O1
-build:ubsan --copt -g
-build:ubsan --copt -fno-omit-frame-pointer
-build:ubsan --linkopt -fsanitize=undefined
-build:ubsan --linkopt -fsanitize=vptr
-build:ubsan --linkopt -fsanitize-link-c++-runtime
-build:ubsan --linkopt -fno-sanitize-recover=all
-build:ubsan --//tools/build_settings:sanitizer=ubsan
-# Every byte of code in the process is instrumented: --custom_malloc adds libc++
-# and libc++abi built with -fsanitize=memory to every link, in place of the
-# toolchain's (third_party/libcxx_msan/README.md).
-build:msan --strip=never
-build:msan --copt -fsanitize=memory
-build:msan --copt -fsanitize-memory-track-origins=2
-build:msan --copt -DMEMORY_SANITIZER
-build:msan --copt -O1
-build:msan --copt -g
-build:msan --copt -fno-omit-frame-pointer
-build:msan --linkopt -fsanitize=memory
-build:msan --linkopt -fsanitize-link-c++-runtime
-build:msan --custom_malloc=//third_party/libcxx_msan:msan_stdlib
-build:msan --//tools/build_settings:sanitizer=msan
-# A report ends the process at once: a child that reports and then leaves by
-# _exit or a signal fails too (//bedrock:msan_runtime_test).
-test:msan --test_env=MSAN_OPTIONS=halt_on_error=1:exitcode=77:print_stats=0:handle_sigill=1
+# A guest's test takes its options from test/qemu/guest/init_main.cc, and not
+# from `test:asan --test_env`.
+#
+# The LLVM of this module itself has no `bedrock+` in its name.
 test:msan --test_env=MSAN_SYMBOLIZER_PATH=../+toolchain+llvm_release/bin/llvm-symbolizer
-build:tsan --strip=never
-build:tsan --copt -fsanitize=thread
-build:tsan --copt -O1
-build:tsan --copt -g
-build:tsan --copt -fno-omit-frame-pointer
-build:tsan --linkopt -fsanitize=thread
-build:tsan --linkopt -fsanitize-link-c++-runtime
-build:tsan --//tools/build_settings:sanitizer=tsan
-# At once, so that a race also counts in a process that a signal ends.
-test:tsan --test_env=TSAN_OPTIONS=halt_on_error=1
-# Here, though BuildBuddy builds them: some of its executors randomize addresses
-# more than ThreadSanitizer can bear, and do not let it turn that off. About one
-# test in 50 ended there before it began.
-build:tsan --strategy=TestRunner=sandboxed,local
 
-# `bazel coverage //...`: which lines and branches the tests run, with clang's
-# source-based coverage. CI compares the report with tools/coverage/floor.txt.
-# The sources that the lint and the proofs read are not run.
-coverage --combined_report=lcov
+# CI compares the report with tools/coverage/floor.txt. The sources that the
+# lint and the proofs read are not run.
 coverage --instrumentation_filter=^//(bedrock|checks|commits|format|groundrules|grows|tools|weakens)[/:],-^//bedrock/syscalls_proof[/:],-^//tools/(style_matchers|warnings)[/:]
-# clang's own tools make the report: Bazel assumes gcov without these two.
-coverage --experimental_use_llvm_covmap
-coverage --experimental_generate_llvm_lcov
-# The counters are in the file's mapping, so that a killed process leaves them,
-# and atomic, because processes and threads share them.
-coverage --copt=-mllvm
-coverage --copt=-runtime-counter-relocation
-coverage --copt=-fprofile-update=atomic
-# The filter chooses what is reported, not what has counters.
-coverage --per_file_copt=external/.*@-fno-profile-instr-generate,-fno-coverage-mapping
-
-import %workspace%/buildbuddy.bazelrc
 
 try-import %workspace%/user.bazelrc
