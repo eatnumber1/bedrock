@@ -34,6 +34,8 @@ void Share(std::string_view pair) {
   });
 }
 
+// No proof: tried none. What is claimed is of two programs, one of which runs
+// in a guest under valgrind, and no prover here runs either.
 TEST(SharedMemoryGuest, PrintsWhatIsShared) { PrintSharedMemory(Share); }
 
 }  // namespace

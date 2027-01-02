@@ -71,9 +71,12 @@ TEST(SharedPlacesTest, NamesMemoryWithoutATypeByWhoGotIt) {
       auto variables,
       ParseVariables("0x9009\nunixBigLock\n36864 40\nsqlite.c:3\n\n"
                      "0xa000\nabsl::lts_20260817::g_id\n40960 8\nid.cc:4\n\n"));
+  auto by_read = Field(&PlaceUse::place, "p::Read at p/read.cc:8:1");
+  auto read = AllOf(Field(&SharedPlace::first, by_read),
+                    Field(&SharedPlace::second, by_read));
   EXPECT_THAT(PlacesOf(shared, code, variables, DebugTypes("")),
               IsOkAndHolds(ElementsAre(
-                  Pair("absl::g_id+0", _), Pair("malloc", _),
+                  Pair("absl::g_id+0", read), Pair("malloc", read),
                   Pair("memory of pcacheAlloc+16",
                        AllOf(Field(&SharedPlace::first,
                                    PlaceUse{.place = "p::Use at p/use.cc:7:3",
@@ -82,7 +85,7 @@ TEST(SharedPlacesTest, NamesMemoryWithoutATypeByWhoGotIt) {
                              Field(&SharedPlace::second,
                                    PlaceUse{.place = "p::Read at p/read.cc:8:1",
                                             .is_read = true}))),
-                  Pair("unixBigLock+8", _))));
+                  Pair("unixBigLock+8", read))));
 }
 
 // A table of Abseil's and a block of an array, of which one byte is shared.
