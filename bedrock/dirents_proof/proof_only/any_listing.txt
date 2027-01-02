@@ -33,14 +33,11 @@ owed absl::AlphaNum::AlphaNum(unsigned long)
 changes_only absl::AlphaNum::AlphaNum(unsigned long) 0
 owed absl::StrCat<>(...)
 changes_only absl::StrCat<>(...) 0
-keeps_none absl::StrCat<>(...)
 sets absl::StrCat<>(...)
 owed "std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()"
 changes_only "std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()" 0
-keeps_none "std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()"
 owed bedrock::ProducedErrnoToStatus(...) IsAnError
 changes_only bedrock::ProducedErrnoToStatus(...) 0
-keeps_none bedrock::ProducedErrnoToStatus(...)
 sets bedrock::ProducedErrnoToStatus(...)
 requires bedrock::ProducedErrnoToStatus(...) IsOfInputOrOutput
 # That is for what a system call failed with. An error of the walk is dcfs's own.
@@ -48,13 +45,11 @@ never bedrock::ErrnoToStatus(...)
 # It lowers a count that whoever else holds the error can see, and may free it.
 # So it may change any memory.
 owed absl::Status::Unref(unsigned long)
-keeps_none absl::Status::Unref(unsigned long)
 # libc++ finds the NUL by libc's memchr. What C says of it is owed. Which one
 # runs, glibc chooses at the start, and each is written in assembly: a proof
 # over their machine code discharges it.
 owed WhereFirst IsFirst
 changes_nothing WhereFirst
-keeps_none WhereFirst
 # Of the texts that dirents.h has: turn by turn.
 apart strlen while.cond
 apart memcmp for.cond

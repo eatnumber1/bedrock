@@ -2,8 +2,8 @@
 // What a proof of one claim comes to, of a program and its specification. A
 // change elsewhere in the program leaves both byte for byte as they were, so
 // the proof is not run again. The proof of a cut (`--cut` of
-// equivalence_main) has the verdict and the `assumed` lines of the proof of
-// the whole.
+// equivalence_main) has the verdict of the proof of the whole, and its
+// `assumed` lines but those of trusted functions that the claim never comes to.
 #ifndef BEDROCK_EQUIVALENCE_CUT_H_
 #define BEDROCK_EQUIVALENCE_CUT_H_
 

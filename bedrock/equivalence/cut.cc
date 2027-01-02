@@ -340,11 +340,27 @@ std::string Written(const std::string &word) {
   return has_space ? absl::StrCat("\"", word, "\"") : word;
 }
 
+// The function of which a line says what is trusted, or none. Behind some words
+// the name of a right comes first.
+std::optional<std::string_view> TrustedOfLine(
+    const std::vector<std::string> &words) {
+  static constexpr std::string_view kKinds[] = {
+      "trusted",    "owed",         "keeps_none",      "keeps_only",
+      "frees_none", "changes_only", "changes_nothing", "sets",
+      "takes_none"};
+  static constexpr std::string_view kOfARight[] = {"makes", "uses", "needs",
+                                                   "passes"};
+  if (absl::c_linear_search(kKinds, words[0])) return words[1];
+  if (absl::c_linear_search(kOfARight, words[0])) return words[2];
+  return std::nullopt;
+}
+
 // Those of the `lines` of the specification that are about what is in `kept`,
 // or all of them if there is no claim.
 absl::StatusOr<std::string> CutSpec(
-    const std::vector<std::vector<std::string>> &lines, const Items &items,
-    const absl::flat_hash_set<std::string> &kept, bool has_claim) {
+    const std::vector<std::vector<std::string>> &lines, const Spec &spec,
+    const Items &items, const absl::flat_hash_set<std::string> &kept,
+    bool has_claim) {
   static constexpr std::string_view kOfFunctions[] = {
       "true",  "requires", "holds", "follows",  "ends",
       "apart", "inline",   "case",  "stand_in", "from_entry"};
@@ -356,6 +372,13 @@ absl::StatusOr<std::string> CutSpec(
         return InvalidArgumentErrorBuilder() << "no function " << words[1];
       }
       if (has_claim && !kept.contains(key)) continue;
+    }
+    // The claim owes nothing of what it never calls. A line about what nobody
+    // trusts stays, as the proof has to refuse it.
+    std::optional<std::string_view> trusted = TrustedOfLine(words);
+    if (has_claim && trusted.has_value() && spec.trusted.contains(*trusted) &&
+        !kept.contains(absl::StrCat("@", *trusted))) {
+      continue;
     }
     std::vector<std::string> written;
     written.reserve(words.size());
@@ -496,7 +519,8 @@ absl::StatusOr<Cut> CutOf(std::string_view program, std::string_view spec,
                     NamesMayBeLost(program) ? kLinkedByLlvmLink : "");
   }
   absl::StrAppend(&cut.program, CruxProofLines(CruxProofsIn(program)));
-  ASSIGN_OR_RETURN(cut.spec, CutSpec(lines, items, kept, claim.has_value()));
+  ASSIGN_OR_RETURN(
+      cut.spec, CutSpec(lines, parsed, items, kept, claim.has_value()));
   return cut;
 }
 
