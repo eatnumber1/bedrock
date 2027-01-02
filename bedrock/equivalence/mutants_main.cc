@@ -82,8 +82,14 @@ absl::StatusOr<std::string> TryAll(const Module &program,
   }
   ASSIGN_OR_RETURN(Report whole, prove(program));
   if (!whole.same()) {
+    std::string why;
+    for (const auto &part : whole.functions) {
+      for (const std::string &failure : part.failures) {
+        absl::StrAppend(&why, "; ", failure);
+      }
+    }
     return bedrock::FailedPreconditionErrorBuilder()
-           << only << " is not proven as it is";
+           << only << " is not proven as it is" << why;
   }
   std::vector<Mutant> mutants = SomeMutantsOf(function->second, each);
   absl::FixedArray<absl::StatusOr<bool>> survives(mutants.size());
