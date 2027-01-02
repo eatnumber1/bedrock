@@ -1,5 +1,4 @@
 # Of quote.cc: that QuoteForCurl keeps its guarantee.
 # shrink-only: no
 true KeepsItsGuarantee
-true SetsWhatItChanges
 holds bedrock::QuoteForCurl(...) StaysInRoom for.cond

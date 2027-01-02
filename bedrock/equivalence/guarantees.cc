@@ -116,13 +116,15 @@ std::vector<std::string_view> PairsOf(std::string_view report) {
   return pairs;
 }
 
-// The first pair of `report` that says something of who calls the function, for
-// which the guarantee would have no word, or that is of a kind not known here.
+// The first pair of `report` that says something of who calls the function,
+// which its guarantee has to say in `Requires`, or that is of a kind not known
+// here. So are `memory`, `alignment` and `given_set`: what is there, where, and
+// that it is set. And so is `unset_or_null`: a byte that the function may not
+// have set is only that.
 std::optional<std::string_view> PairOfCallers(std::string_view report) {
   // What is left to prove in the function itself, which its `todo` file has.
-  constexpr std::array<std::string_view, 7> kOfItsOwn = {
-      "memory", "given_set", "unset_or_null", "alignment",
-      "call",   "product",   "rests_on"};
+  constexpr std::array<std::string_view, 3> kOfItsOwn = {"call", "product",
+                                                         "rests_on"};
   for (std::string_view pair : PairsOf(report)) {
     std::string_view kind = pair.substr(0, pair.find(' '));
     if (!absl::c_linear_search(kOfItsOwn, kind)) return pair;

@@ -10,6 +10,7 @@
 #include <span>
 #include <string_view>
 
+#include "bedrock/equivalence/object.h"
 #include "bedrock/guarantee.h"
 
 namespace bedrock {
@@ -23,13 +24,14 @@ constexpr size_t CurlQuotedSize(size_t size) { return (2 * size) + 2; }
 // for a text with a NUL, which curl cannot carry, or if `out` is too short.
 std::optional<size_t> QuoteForCurl(std::string_view text, std::span<char> out);
 
-// Proved by //bedrock/curl_proof:quote. What it wrote is not said.
+// Proved by //bedrock/curl_proof:quote. Which bytes it wrote is not said, but
+// that each of them is set.
 template <>
 struct Guarantee<&QuoteForCurl> {
-  // That both can be what is in memory: no object is larger than PTRDIFF_MAX,
-  // and none goes past the end of the addresses.
+  // That both are in memory: no object is larger than PTRDIFF_MAX, and none
+  // goes past the end of the addresses. And that the text is set.
   static bool Requires(std::string_view text, std::span<char> out) {
-    return CanBe(text) && CanBe(out);
+    return IsThere(text) && IsThere(out) && IsSet(text);
   }
   static std::array<Bytes, 1> Changes(std::string_view /*text*/,
                                       std::span<char> out) {
@@ -37,17 +39,22 @@ struct Guarantee<&QuoteForCurl> {
   }
   static bool Allows(std::string_view /*text*/, std::span<char> out,
                      std::optional<size_t> answer) {
-    return !answer.has_value() || *answer <= out.size();
+    return !answer.has_value() ||
+           (*answer <= out.size() && IsSet(out.first(*answer)));
   }
 
  private:
-  static bool CanBe(std::span<const char> bytes) {
+  static bool IsThere(std::span<const char> bytes) {
     if (bytes.empty()) return true;
     // Only the number of the address says where the addresses end.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): a number.
     auto begin = reinterpret_cast<uintptr_t>(bytes.data());
     return begin != 0 && bytes.size() <= PTRDIFF_MAX &&
-           bytes.size() <= UINTPTR_MAX - begin;
+           bytes.size() <= UINTPTR_MAX - begin &&
+           bedrock_has_object(bytes.data(), bytes.size());
+  }
+  static bool IsSet(std::span<const char> bytes) {
+    return bytes.empty() || bedrock_is_set(bytes.data(), bytes.size());
   }
 };
 

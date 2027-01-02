@@ -225,14 +225,14 @@ TEST(UseGuaranteesTest, OneCallComesBack) {
 // has to be in that of another.
 TEST(UseGuaranteesTest, TheCaseTakesForGrantedWhatTheProofsDo) {
   ProofOfGuarantee proof = Proven();
-  absl::StrAppend(&proof.claims[0].report, "pair: memory f\nassumed: a\n");
-  absl::StrAppend(&proof.claims.back().report, "pair: memory f\nassumed: a\n");
+  absl::StrAppend(&proof.claims[0].report, "pair: call f\nassumed: a\n");
+  absl::StrAppend(&proof.claims.back().report, "pair: call f\nassumed: a\n");
   EXPECT_THAT(Use(proof), absl_testing::IsOk());
-  absl::StrAppend(&proof.claims.back().report, "pair: memory h\nassumed: a\n");
+  absl::StrAppend(&proof.claims.back().report, "pair: call h\nassumed: a\n");
   EXPECT_THAT(Use(proof),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("NeverAnswers of f takes for granted what no "
-                                 "list has: `memory h`")));
+                                 "list has: `call h`")));
 }
 
 // From where a loop begins, a way comes back that no call may take
@@ -268,7 +268,8 @@ TEST(UseGuaranteesTest, AProofTakesNothingForGranted) {
 // might free memory. What is left to prove in the function stays in its file.
 TEST(UseGuaranteesTest, AProofSaysWhatACallerWouldOwe) {
   for (std::string_view pair :
-       {"outside h", "pointer f", "given ChangesNoMore", "other f", "new f"}) {
+       {"outside h", "pointer f", "given ChangesNoMore", "other f", "new f",
+        "memory f", "alignment f", "unset_or_null f", "given_set f"}) {
     ProofOfGuarantee proof = Proven();
     absl::StrAppend(&proof.claims.at(1).report, "pair: ", pair, "\n");
     EXPECT_THAT(
@@ -278,8 +279,7 @@ TEST(UseGuaranteesTest, AProofSaysWhatACallerWouldOwe) {
                                         "than the guarantee says: `",
                                         pair, "`"))));
   }
-  for (std::string_view pair : {"memory f", "unset_or_null f", "alignment f",
-                                "call f", "product f", "rests_on h"}) {
+  for (std::string_view pair : {"call f", "product f", "rests_on h"}) {
     ProofOfGuarantee proof = Proven();
     absl::StrAppend(&proof.claims.at(1).report, "pair: ", pair, "\n");
     EXPECT_THAT(Use(proof), absl_testing::IsOk()) << pair;
@@ -325,11 +325,11 @@ TEST(ProvenInTest, EachFunctionHasAProofOfWhatIsThere) {
 // Who uses the stand-in rests on it.
 TEST(ProvenInTest, WhatIsLeftToProveIsHandedOn) {
   ProofOfGuarantee proof = Proven();
-  absl::StrAppend(&proof.claims[0].report, "pair: memory f\nassumed: a\n");
+  absl::StrAppend(&proof.claims[0].report, "pair: product f\nassumed: a\n");
   absl::StrAppend(&proof.claims[1].report,
-                  "pair: call f\nassumed: b\npair: memory f\nassumed: a\n");
+                  "pair: call f\nassumed: b\npair: product f\nassumed: a\n");
   EXPECT_THAT(ProvenIn(absl::StrCat(kStandInFor, kFunction), {{proof}}),
-              IsOkAndHolds("same\nproven f\nleft: call f\nleft: memory f\n"));
+              IsOkAndHolds("same\nproven f\nleft: call f\nleft: product f\n"));
 }
 
 }  // namespace

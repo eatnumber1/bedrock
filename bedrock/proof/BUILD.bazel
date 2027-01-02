@@ -1156,6 +1156,7 @@ cc_library(
         ":proved_test",
         "//bedrock:guarantee",
         "//bedrock:status",
+        "//bedrock/equivalence:object",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",

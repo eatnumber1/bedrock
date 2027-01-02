@@ -1,0 +1,4 @@
+# Of quote.cc: that QuoteForCurl leaves what was set of its buffer set.
+# shrink-only: no
+true SetsWhatItChanges
+holds bedrock::QuoteForCurl(...) LeavesThePlaceSet for.cond

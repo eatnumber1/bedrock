@@ -25,6 +25,22 @@
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
 
+// A proof has no body of bedrock_has_object. What these tests give is there.
+// NOLINTNEXTLINE(misc-use-internal-linkage): guaranteed.h calls it.
+bool IsAlwaysThere(const void *absl_nullable place,
+                   size_t size) asm("bedrock_has_object");
+bool IsAlwaysThere(const void *absl_nullable /*place*/, size_t /*size*/) {
+  return true;
+}
+// The same of bedrock_is_set, but for one byte.
+constexpr std::byte kUnset{};
+// NOLINTNEXTLINE(misc-use-internal-linkage): guaranteed.h calls it.
+bool IsSetHere(const void *absl_nullable place,
+               size_t size) asm("bedrock_is_set");
+bool IsSetHere(const void *absl_nullable place, size_t /*size*/) {
+  return place != &kUnset;
+}
+
 namespace bedrock {
 
 namespace {
@@ -206,6 +222,15 @@ TEST(GuaranteedTest, AClaimIsFalseWhereAnotherByteHasChanged) {
     EXPECT_TRUE(
         OfFirst::SetsWhatItChanges(may_not_be, kSize + 1, at(may_not_be)));
   }
+}
+
+// No proof of a caller asks for more.
+TEST(GuaranteedTest, NothingIsSaidOfAByteThatIsNotSet) {
+  Given keeps;
+  EXPECT_TRUE(OfFirst::ChangesNoMore(keeps, 1, &kUnset));
+  EXPECT_TRUE(OfFirst::SetsWhatItChanges(keeps, 1, &kUnset));
+  // Nor is the function called for it.
+  EXPECT_THAT(keeps.bytes, ElementsAre(1, 2, 'c', 'd'));
 }
 
 TEST(GuaranteedTest, AStandInChangesWhatTheGuaranteeSays) {

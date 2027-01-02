@@ -28,11 +28,15 @@ cc_library(
         "//bedrock:curl_quote.cc",
         "//bedrock:curl_quote.h",
     ],
-    deps = ["//bedrock:guarantee"],
+    deps = [
+        "//bedrock:guarantee",
+        "//bedrock/equivalence:object",
+    ],
 )
 
 _QUOTE_DEPS = [
     ":sources",
+    "//bedrock/equivalence:object",
     "//bedrock/proof:guaranteed",
     "//bedrock/proof:proved_test_stubs",
     "@absl//absl/base:nullability",
@@ -52,7 +56,7 @@ guarantee_proof(
         "ChangesNoMore": "proof_only/quote_frame.txt",
         "KeepsItsGuarantee": "proof_only/quote_size.txt",
         "NeverAnswers": "proof_only/quote_answers.txt",
-        "SetsWhatItChanges": "proof_only/quote_size.txt",
+        "SetsWhatItChanges": "proof_only/quote_sets.txt",
     },
     todos = {
         "ChangesNoMore": "proof_only/quote_frame_todo.txt",
@@ -105,6 +109,25 @@ guarantee_proof(
             "return quoted.size;",
             "return quoted.size + 1;",
         ),
+        (
+            "KeepsItsGuarantee",
+            "proof_only/quote_size.txt",
+            "counts_a_byte_that_it_did_not_write",
+            "StaysInRoom",
+            "out[size++] = c;",
+            "if (c == '\"') {\n      ++size;\n      return;\n    }\n" +
+            "    out[size++] = c;",
+        ),
+        (
+            "SetsWhatItChanges",
+            "proof_only/quote_sets.txt",
+            "writes_a_byte_that_nothing_set",
+            "the results differ",
+            "return quoted.size;",
+            "char unset[1];\n" +
+            "  if (!out.empty()) out[0] = unset[0];\n" +
+            "  return quoted.size;",
+        ),
     ]
 ]
 
@@ -113,6 +136,7 @@ _QUOTED_DEPS = [
     "//bedrock:curl_quote",
     "//bedrock:status",
     "//bedrock:subprocess",
+    "//bedrock/equivalence:object",
     "//bedrock/proof:guaranteed",
     "//bedrock/proof:proved_test_stubs",
     "@absl//absl/base:nullability",

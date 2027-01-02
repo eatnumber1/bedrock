@@ -16,6 +16,7 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
+#include "bedrock/equivalence/object.h"
 #include "bedrock/guarantee.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/proof/proved_test.h"
@@ -209,9 +210,11 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
     return AnyOf<Answer>::IsSet(answer) && AnyOf<Answer>::CanMake(answer) &&
            std::apply(allows, before);
   }
-  // `place` is that of any byte there is.
+  // `place` is that of any byte that is set. Of one that is not, no proof of a
+  // caller says anything.
   static bool ChangesNoMore(Arguments... arguments,
                             const std::byte *absl_nonnull place) {
+    if (!bedrock_is_set(place, 1)) return true;
     if (!MayBeCalled(arguments...)) return true;
     if (IsIn(Changes(arguments...), place)) return true;
     std::byte was = *place;
@@ -223,10 +226,11 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
   // still be so (GoOnWithAny in bedrock/equivalence/check.cc).
   static bool SetsWhatItChanges(Arguments... arguments,
                                 const std::byte *absl_nonnull place) {
+    if (!bedrock_is_set(place, 1)) return true;
     if (!MayBeCalled(arguments...)) return true;
     if (!IsIn(Changes(arguments...), place)) return true;
     function(arguments...);
-    return IsSetNumber(*place);
+    return bedrock_is_set(place, 1);
   }
   // It is to be disproved: else nothing meets Requires, or `function` never
   // comes back, and the three are true of nothing.
