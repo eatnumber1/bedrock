@@ -627,7 +627,9 @@ It refuses a new test case if another one misses no planted mistake that the
 new one catches, since it may then repeat the other ([the
 rule](docs/rules/style/test-each-behaviour-one-way.md) says what to do). The
 mistakes are planted in the files that the test uses directly: those that the
-range changes, or else those with the test's name. Code for tests, whose path
+range changes, or else those with the test's name. What only commits change
+that leave the test's file as it is does not count, so that the other pull
+requests of a batch of the queue change no verdict. Code for tests, whose path
 has `testonly` or `test_helper`, is the test's to test if it has the test's
 name, or if the range changes it and no other code that the test uses: a
 mistake in a helper that one case alone calls would show any case to be alone.
@@ -714,7 +716,8 @@ empty string (`switched_mistakes.h` has the kinds). It does not think of every
 mistake, so it also refuses tests that are no duplicates: on 13 changes of
 2026-12, it refused 35 of 184 new cases. The line `Catches:` of a commit's
 message names such a mistake, in any C++, `.bzl` or `.patch` file that the test
-uses and that is no test, and in code for tests only where the program plants.
+uses and that is no test, and in code for tests only where the program plants,
+or in a `.bzl` that changes the `args` of the test.
 The line also says which kind was added to the program for it, or why it is of
 no kind, so that the program refuses fewer good tests with time.
 
