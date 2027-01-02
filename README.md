@@ -557,7 +557,7 @@ With `-f commands='["test //a", "test //b"]'` instead, each command has a job of
 its own, and four of them run at once.
 
 CI is two checks of each pull request. `//:redundant_tests`
-(`.github/workflows/own_mistakes.yml`) judges the new unit tests (below).
+(`.github/workflows/redundant_tests.yml`) judges the new unit tests (below).
 `//:presubmit` (`buildbuddy.yaml`), which
 [BuildBuddy](https://www.buildbuddy.io/docs/workflows-config) runs, is all of
 the above, the tests in virtual machines included. It starts from a saved
