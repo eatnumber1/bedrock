@@ -375,6 +375,22 @@ absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
   return CheckRights(spec, program);
 }
 
+// Whether the program has a body of each function that a claim is of.
+absl::Status HaveBodies(const Spec &spec, const Module &program) {
+  for (const auto &[claim, functions] : spec.of) {
+    for (const std::string &function : functions) {
+      auto found = program.functions.find(function);
+      if (found != program.functions.end() && !found->second.blocks.empty()) {
+        continue;
+      }
+      return InvalidArgumentErrorBuilder()
+             << "no proof comes to a body of " << function << ", which "
+             << claim << " is said to be of";
+    }
+  }
+  return absl::OkStatus();
+}
+
 // Whether the type of a parameter says how large the object is that it is the
 // address of, or what the address is a multiple of.
 bool TellsOfObjects(const Function &function) {
@@ -620,6 +636,7 @@ absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
   }
   RETURN_IF_ERROR(AreCalled(spec, real, options.of_a_cut));
   RETURN_IF_ERROR(BeginsAtEntry(spec));
+  RETURN_IF_ERROR(HaveBodies(spec, real));
   RETURN_IF_ERROR(FollowAll(real, spec));
   ASSIGN_OR_RETURN(Report report, Compare(real, proved, spec, solver, options));
   AddOwed(spec, real, options.only, report);

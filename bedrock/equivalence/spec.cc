@@ -245,7 +245,7 @@ absl::Status ResolveLine(std::vector<std::string> &words, Symbols &before,
     return ResolveNames(std::span(words).subspan(2), before);
   }
   if ((kind == "requires" || kind == "holds" || kind == "ends" ||
-       kind == "follows") &&
+       kind == "follows" || kind == "of") &&
       words.size() > 2) {
     return before.Resolve(words[2]);
   }
@@ -344,6 +344,10 @@ absl::StatusOr<Case> ParseCase(Words words) {
 
 bool ParseEntry(std::string_view kind, const std::string &name, Words rest,
                 Spec &spec) {
+  if (kind == "of" && rest.size() == 1) {
+    spec.of[name].insert(rest[0]);
+    return true;
+  }
   if ((kind != "entry" && kind != "true") || !rest.empty()) return false;
   spec.entries.push_back(name);
   if (kind == "true") spec.proved.push_back(name);
@@ -654,6 +658,60 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
   return UnknownLine(kind);
 }
 
+// Two files that were linked may each have a private function of one name. The
+// linker leaves it to one and puts a number behind the others, `f.3`. These are
+// the others, each by the name that it had.
+absl::btree_map<std::string, std::string> Renamed(std::string_view program) {
+  static const absl::NoDestructor<RE2> kName(R"((.+)\.[0-9]+)");
+  absl::btree_map<std::string, std::string> renamed;
+  for (const std::string &symbol : FunctionSymbols(program)) {
+    std::string name;
+    if (RE2::FullMatch(symbol, *kName, &name)) renamed.emplace(name, symbol);
+  }
+  return renamed;
+}
+
+// Why `claim` can't be of `function`, or nothing if it can.
+std::string WhyNotOf(const Spec &spec, const std::string &claim,
+                     const std::string &function) {
+  if (function == claim) return "no claim is of itself";
+  if (spec.trusted.contains(function)) {
+    return absl::StrCat(function, " is trusted, so no proof goes into it");
+  }
+  if (spec.stand_ins.contains(function)) {
+    return absl::StrCat(
+        function, " stands in for another, which the claim is not proven of");
+  }
+  return "";
+}
+
+// That each `of` line is of a claim, and of a function that a proof may go
+// into.
+absl::Status CheckOf(const Spec &spec,
+                     std::optional<std::string_view> program) {
+  absl::btree_map<std::string, std::string> renamed =
+      Renamed(program.value_or(""));
+  for (const auto &[claim, functions] : spec.of) {
+    if (!absl::c_linear_search(spec.proved, claim)) {
+      return InvalidArgumentErrorBuilder()
+             << "`of " << claim << " ...`: " << claim << " has no `true` line";
+    }
+    for (const std::string &function : functions) {
+      std::string why = WhyNotOf(spec, claim, function);
+      if (auto other = renamed.find(function); other != renamed.end()) {
+        why = absl::StrCat("another private function had that name, and is ",
+                           other->second,
+                           " now, so nobody knows which one the line is of; "
+                           "fix: give one of them another name");
+      }
+      if (why.empty()) continue;
+      return InvalidArgumentErrorBuilder()
+             << "`of " << claim << " " << function << "`: " << why;
+    }
+  }
+  return absl::OkStatus();
+}
+
 absl::StatusOr<Spec> ReadSpec(std::string_view text,
                               std::optional<std::string_view> program,
                               std::optional<std::string_view> second,
@@ -689,6 +747,9 @@ absl::StatusOr<Spec> ReadSpec(std::string_view text,
            << "a `frees_none` in a program that calls std::set_new_handler: "
               "what `new` calls then may free anything";
   }
+  // crux has no end of an empty map to compare with, and no copy of a `program`
+  // that is none.
+  RETURN_IF_ERROR(spec.of.empty() ? absl::OkStatus() : CheckOf(spec, program));
   return spec;
 }
 

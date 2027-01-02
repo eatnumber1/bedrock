@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // No proof: crux cannot run RE2, which reads the programs, as dcfs's proofs of
 // its parsers have shown. Not tried again for this.
+#include "bedrock/equivalence/guarantees.h"
+
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -12,7 +14,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
 #include "bedrock/equivalence/cut.h"
-#include "bedrock/equivalence/guarantees.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -308,6 +309,15 @@ TEST(ProvenInTest, EachFunctionHasAProofOfWhatIsThere) {
   std::string library = absl::StrCat(kStandInFor, kFunction);
   EXPECT_THAT(ProvenIn(library, {{Proven()}}),
               IsOkAndHolds("same\nproven f\n"));
+  // What the proof of what the function returns goes into.
+  ProofOfGuarantee proof = Proven();
+  absl::StrAppend(&proof.claims[0].report, "of: g by ", kClaims[0],
+                  ": values some, ends yes\n");
+  absl::StrAppend(&proof.claims[1].report, "of: h by ", kClaims[1],
+                  ": values all, ends yes\n");
+  EXPECT_THAT(ProvenIn(library, {{proof}}),
+              IsOkAndHolds("same\nproven f\n"
+                           "  goes into g: values some, ends yes\n"));
   EXPECT_THAT(ProvenIn(library, {}),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("no proof of the guarantee of f")));
@@ -328,8 +338,28 @@ TEST(ProvenInTest, WhatIsLeftToProveIsHandedOn) {
   absl::StrAppend(&proof.claims[0].report, "pair: memory f\nassumed: a\n");
   absl::StrAppend(&proof.claims[1].report,
                   "pair: call f\nassumed: b\npair: memory f\nassumed: a\n");
-  EXPECT_THAT(ProvenIn(absl::StrCat(kStandInFor, kFunction), {{proof}}),
-              IsOkAndHolds("same\nproven f\nleft: call f\nleft: memory f\n"));
+  EXPECT_THAT(
+      ProvenIn(absl::StrCat(kStandInFor, kFunction), {{proof}}),
+      IsOkAndHolds(
+          "same\nproven f\n  assumes 2\n  left: call f\n  left: memory f\n"));
+}
+
+TEST(ProvenByCruxTest, WhatIsReplacedIsAssumed) {
+  constexpr std::string_view kProof =
+      "[Crux]   Total: 2\n[Crux]   Proved: 2\n[Crux]   Disproved: 0\n"
+      "[Crux]   Incomplete: 0\n[Crux]   Unknown: 0\n"
+      "[Crux] Overall status: Valid.\nexit 0\n";
+  constexpr std::string_view kList = "proved f\nproved g\nno guarantee h\n";
+  EXPECT_THAT(ProvenByCrux(kList, kProof, ""),
+              IsOkAndHolds("same\nproven f\nproven g\n"));
+  EXPECT_THAT(
+      ProvenByCrux(absl::StrCat(kList, "global v\n"), kProof, "x\ny\n"),
+      IsOkAndHolds("same\nproven f\n  assumes 3\nproven g\n  assumes 3\n"));
+  std::string disproved =
+      absl::StrReplaceAll(kProof, {{"Proved: 2", "Proved: 1"}});
+  EXPECT_THAT(ProvenByCrux(kList, disproved, ""),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("crux has not proven the guarantees")));
 }
 
 }  // namespace

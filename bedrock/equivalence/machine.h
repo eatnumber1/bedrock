@@ -132,6 +132,9 @@ struct Machine {
   // no predicate is asked of it.
   absl::btree_map<std::string, Rights> rights = {};
   int blocks = 0;  // since both versions were at one place
+  // Of what a claim is said to be of: what this way has been in, or if it
+  // begins at a place, what is not done there.
+  absl::btree_set<std::string> been_in = {};
 };
 
 // What holds on one way through a piece of the program.
@@ -215,6 +218,9 @@ class Oracle {
   // known here.
   virtual void TakesForGranted(const Machine &machine,
                                std::string_view what) = 0;
+  // A property goes into the function of the last frame of `machine`, where no
+  // stand-in called it.
+  virtual absl::Status ComesTo(Machine &machine, const Path &path) = 0;
   // The new version read `value` of a field that may differ. Adds what is known
   // of it to `path`, and returns the same number, maybe in other words.
   virtual absl::StatusOr<TermRef> Learn(Path &path, size_t field,

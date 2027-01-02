@@ -1012,6 +1012,37 @@ cc_binary(
 )
 
 cc_library(
+    name = "library_proofs",
+    srcs = ["library_proofs.cc"],
+    hdrs = ["library_proofs.h"],
+    deps = [
+        "//bedrock:status",
+        "//tools/style:plugin_facts",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "library_proofs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["library_proofs_test.cc"],
+    deps = [
+        ":library_proofs",
+        "//bedrock/testonly:case_name",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "guarantees",
     srcs = ["guarantees.cc"],
     hdrs = ["guarantees.h"],
@@ -1020,6 +1051,7 @@ cc_library(
         ":spec",
         "//bedrock:status",
         "//bedrock/proof:stand_ins",
+        "//bedrock/proof:verdict",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
@@ -1056,6 +1088,7 @@ cc_binary(
     deps = [
         ":cut",
         ":guarantees",
+        ":library_proofs",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock/testonly:files",

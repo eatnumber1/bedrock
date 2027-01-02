@@ -812,6 +812,42 @@ TEST_F(CommandsTest, WhatAPropertyAssumesIsInItsFile) {
   EXPECT_THAT(done, Fails("usage: "));
 }
 
+TEST_F(CommandsTest, WhatIsNotProvenOfALibraryIsInItsFile) {
+  ASSERT_THAT(WriteStringToFile(In("list"),
+                                "proven ns::A()\n  by x: values all\n"
+                                "assumes ns::B()\n  its proof assumes 2\n"
+                                "guarantee bedrock::Guarantee<&A>::Allows()\n"
+                                "in part ns::C() in a.cc\nowed ns::D()\n"),
+              IsOk());
+  auto judge = [](std::string_view file) -> absl::StatusOr<Outcome> {
+    RETURN_IF_ERROR(WriteStringToFile(
+        In("left"),
+        absl::StrCat("# shrink-only: lines approval=russ\n", file)));
+    return Execute(REPORT_PATH, {"list", In("list"), In("left")});
+  };
+  constexpr std::string_view kFile = "ns::B()\nns::C() in a.cc\nns::D()\n";
+  ASSERT_OK_AND_ASSIGN(Outcome done, judge(kFile));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(done, judge("ns::C() in a.cc\nns::D()\n"));
+  EXPECT_THAT(done, Fails("\nnot in the file: ns::B()\n"));
+  ASSERT_OK_AND_ASSIGN(done, judge(absl::StrCat(kFile, "ns::A()\n")));
+  EXPECT_THAT(done,
+              Fails("\nproven or gone, delete it from the file: ns::A()\n"));
+  // Nothing would stop a new line of this one.
+  ASSERT_THAT(WriteStringToFile(In("left"), kFile), IsOk());
+  ASSERT_OK_AND_ASSIGN(done,
+                       Execute(REPORT_PATH, {"list", In("list"), In("left")}));
+  EXPECT_THAT(done, Fails("\nthe file has to begin with: # shrink-only: "));
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"list", In("list")}));
+  EXPECT_THAT(done, Fails("\nnot in the file: ns::D()\n"));
+  ASSERT_THAT(WriteStringToFile(In("list"), "proven ns::A()\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"list", In("list")}));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_THAT(WriteStringToFile(In("list"), "same\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(done, judge(""));
+  EXPECT_THAT(done, Fails("not a line of a list: same\n"));
+}
+
 TEST_F(CommandsTest, ACutIsWrittenAndProven) {
   ASSERT_THAT(WriteStringToFile(In("is_true"), "true g"), IsOk());
   ASSERT_THAT(WriteStringToFile(In("program"),
@@ -983,6 +1019,53 @@ TEST_F(CommandsTest, AStandInIsUsedOnlyWithItsProofs) {
   EXPECT_THAT(done, Fails("usage: "));
 }
 
+TEST_F(CommandsTest, AListIsWrittenOfWhatIsProven) {
+  std::vector<std::pair<std::string_view, std::string_view>> files = {
+      {"guarantees", "proved h\n"},
+      {"output",
+       "[Crux]   Total: 1\n[Crux]   Proved: 1\n[Crux]   Disproved: 0\n"
+       "[Crux]   Incomplete: 0\n[Crux]   Unknown: 0\n"
+       "[Crux] Overall status: Valid.\nexit 0\n"},
+      {"replaced", "x\n"},
+      {"functions", "function h()\n  symbol h\nfunction i()\n  symbol i\n"},
+      {"claim", "same\nof: i by c: values all, ends yes\n"}};
+  for (const auto &[name, text] : files) {
+    ASSERT_THAT(WriteStringToFile(In(name), text), IsOk());
+  }
+  std::vector<std::string> crux = {"crux", In("guarantees"), In("output"),
+                                   In("replaced"), In("by_crux")};
+  ASSERT_OK_AND_ASSIGN(Outcome done, Execute(GUARANTEES_PATH, crux));
+  EXPECT_EQ(done.code, 0) << done.output;
+  std::vector<std::string> list = {"list", In("functions"), In("listed"),
+                                   In("by_crux"),
+                                   absl::StrCat("//x:one=", In("claim"))};
+  ASSERT_OK_AND_ASSIGN(done, Execute(GUARANTEES_PATH, list));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("listed")),
+              IsOkAndHolds("assumes h()\n  its proof assumes 1\n"
+                           "owed i()\n  no proven guarantee\n"
+                           "  claimed by //x:one, c: values all, ends yes\n"));
+
+  for (const std::vector<std::string> &names : {crux, list}) {
+    for (size_t i = 1; i < names.size(); ++i) {
+      SCOPED_TRACE(absl::StrCat(names[0], " ", i));
+      std::vector<std::string> wrong = names;
+      for (std::string_view missing :
+           {"no_directory/missing", "//x:one=no_directory/missing"}) {
+        wrong[i] = missing;
+        ASSERT_OK_AND_ASSIGN(done, Execute(GUARANTEES_PATH, wrong));
+        EXPECT_THAT(done, Fails("guarantees: "));
+      }
+    }
+    ASSERT_OK_AND_ASSIGN(done, Execute(GUARANTEES_PATH, {names[0], names[1]}));
+    EXPECT_THAT(done, Fails("usage: "));
+  }
+  // What crux never wrote.
+  crux[2] = crux[1];
+  ASSERT_OK_AND_ASSIGN(done, Execute(GUARANTEES_PATH, crux));
+  EXPECT_THAT(done, Fails("guarantees: "));
+}
+
 // Else a caller would rest on a guarantee that nothing proves. The rules give
 // the commands what an author wrote, for a property and for a claim of a
 // guarantee.
@@ -1063,6 +1146,21 @@ TEST_F(CommandsTest, WhoStoresIsWritten) {
         done, Execute(WHO_STORES_PATH, {In(program), In(spec), In("out")}));
     EXPECT_THAT(done, Fails("missing"));
   }
+}
+
+TEST_F(CommandsTest, AReportSaysWhatAClaimIsOf) {
+  constexpr std::string_view kCalls =
+      "define i1 @f() {\nentry:\n  %r = call i32 @g(i32 1)\n"
+      "  ret i1 true\n}\n"
+      "define i32 @g(i32 %a) {\nentry:\n  ret i32 %a\n}\n";
+  ASSERT_THAT(WriteStringToFile(In("program"), kCalls), IsOk());
+  ASSERT_THAT(WriteStringToFile(In("says"), "true f\nof f g\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      Outcome done, Execute(COMPARE_PATH, Paths({"program", "says", "out"})));
+  EXPECT_EQ(done.code, 0) << done.output;
+  EXPECT_THAT(ReadFileToString(In("out")),
+              IsOkAndHolds(HasSubstr("\nof: g by f: values all, ends yes, "
+                                     "threads one, asserts off\n")));
 }
 
 TEST_F(CommandsTest, TooFewArgumentsAreAnError) {

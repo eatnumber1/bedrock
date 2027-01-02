@@ -5,6 +5,7 @@
 //   property REPORT FILE          it is proven, and its pairs are FILE's lines
 //                                 but `#` ones, of which one makes it a list
 //                                 that no commit may grow without saying so
+//   list REPORT [FILE]            FILE has what is not proven, if any
 //   mutants REPORT NAME...        the changes NAME, no others, are not found
 //   disproved REPORT CLAIM CHECK  CLAIM alone fails, in a case of the solver,
 //                                 by CHECK, a part of what is said of it
@@ -43,6 +44,8 @@ constexpr std::string_view kNotProven = "not proven ";
 constexpr std::string_view kSame = "same ";
 // source: grows/grows.h: each line of the file is a row that is owed for.
 constexpr std::string_view kShrinkOnly = "# shrink-only: lines";
+// What makes grows_tool ask for russ's word for each line that a commit adds.
+constexpr std::string_view kShrinks = "# shrink-only: lines approval=russ\n";
 // What check.cc writes behind a failure that it knows no case of.
 constexpr std::string_view kNoAnswer = "(the solver has no answer)";
 
@@ -68,28 +71,25 @@ std::optional<std::vector<std::string_view>> PairsOf(std::string_view report) {
   return pairs;
 }
 
-// Whether `report` says that it is proven, and `file` has a line for each of
-// its pairs and no other. Says which are not so.
-bool IsProperty(std::string_view report, std::string_view file) {
-  if (!report.starts_with("same\n")) return false;
-  std::optional<std::vector<std::string_view>> found = PairsOf(report);
-  if (!found.has_value()) return false;
-  std::vector<std::string_view> pairs = *std::move(found);
+// Whether `file` has a line for each of `left` and no other. Says which are not
+// so, and `why` one should not be there.
+bool IsLeft(std::vector<std::string_view> left, std::string_view file,
+            std::string_view why) {
   std::vector<std::string_view> listed;
   for (std::string_view line : absl::StrSplit(file, '\n')) {
     if (!line.empty() && !line.starts_with('#')) listed.push_back(line);
   }
-  absl::c_sort(pairs);
+  absl::c_sort(left);
   absl::c_sort(listed);
   std::vector<std::string_view> added;
-  absl::c_set_difference(pairs, listed, std::back_inserter(added));
-  for (std::string_view pair : added) {
-    absl::PrintF("not in the file: %s\n", pair);
+  absl::c_set_difference(left, listed, std::back_inserter(added));
+  for (std::string_view line : added) {
+    absl::PrintF("not in the file: %s\n", line);
   }
   std::vector<std::string_view> stale;
-  absl::c_set_difference(listed, pairs, std::back_inserter(stale));
+  absl::c_set_difference(listed, left, std::back_inserter(stale));
   for (std::string_view line : stale) {
-    absl::PrintF("no longer assumed, delete it from the file: %s\n", line);
+    absl::PrintF("%s, delete it from the file: %s\n", why, line);
   }
   return added.empty() && stale.empty();
 }
@@ -101,6 +101,38 @@ bool IsShrinkOnly(std::string_view file) {
   if (absl::c_linear_search(lines, kShrinkOnly)) return true;
   absl::PrintF("the file has no line: %s\n", kShrinkOnly);
   return false;
+}
+
+// Whether `report` says that it is proven, and `file` has its pairs.
+bool IsProperty(std::string_view report, std::string_view file) {
+  if (!report.starts_with("same\n")) return false;
+  std::optional<std::vector<std::string_view>> pairs = PairsOf(report);
+  if (!pairs.has_value()) return false;
+  return IsLeft(*std::move(pairs), file, "no longer assumed");
+}
+
+// Whether `file` has the functions that `list` says are not proven. It is empty
+// if there is none.
+bool IsList(std::string_view list, std::string_view file) {
+  if (!file.empty() && !file.starts_with(kShrinks)) {
+    absl::PrintF("the file has to begin with: %s", kShrinks);
+    return false;
+  }
+  std::vector<std::string_view> left;
+  for (std::string_view line : absl::StrSplit(list, '\n', absl::SkipEmpty())) {
+    if (line.starts_with("  ") || line.starts_with("proven ") ||
+        line.starts_with("guarantee ")) {
+      continue;
+    }
+    if (!absl::ConsumePrefix(&line, "assumes ") &&
+        !absl::ConsumePrefix(&line, "in part ") &&
+        !absl::ConsumePrefix(&line, "owed ")) {
+      absl::PrintF("not a line of a list: %s\n", line);
+      return false;
+    }
+    left.push_back(line);
+  }
+  return IsLeft(std::move(left), file, "proven or gone");
 }
 
 // Whether the lines name just what `expected` has, and one change was found.
@@ -180,7 +212,7 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   std::span<char *absl_nonnull> arguments =
       bedrock::SpanOf(argv, static_cast<size_t>(argc));
   constexpr std::string_view kUsage =
-      "usage: report_main same|property|mutants|disproved|all_disproved "
+      "usage: report_main same|property|list|mutants|disproved|all_disproved "
       "REPORT [NAME...]\n";
   if (arguments.size() < kNames) {
     absl::PrintF("%s", kUsage);
@@ -195,15 +227,20 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   absl::PrintF("%s", *report);
   std::span<char *absl_nonnull> names = arguments.subspan(kNames);
   std::optional<bool> is_right;
-  if (std::string_view(arguments[kKind]) == "property" && names.size() == 1) {
+  std::string_view kind = arguments[kKind];
+  if (kind == "list" && names.empty()) {
+    is_right = IsList(*report, "");
+  } else if ((kind == "property" || kind == "list") && names.size() == 1) {
     absl::StatusOr<std::string> file = bedrock::ReadFileToString(names[0]);
     if (!file.ok()) {
       absl::PrintF("%s\n", file.status().ToString());
       return 1;
     }
-    is_right = IsShrinkOnly(*file) && IsProperty(*report, *file);
+    is_right = kind == "list"
+                   ? IsList(*report, *file)
+                   : IsShrinkOnly(*file) && IsProperty(*report, *file);
   } else {
-    is_right = IsRight(arguments[kKind], *report, {names.begin(), names.end()});
+    is_right = IsRight(kind, *report, {names.begin(), names.end()});
   }
   if (!is_right.has_value()) {
     absl::PrintF("%s", kUsage);

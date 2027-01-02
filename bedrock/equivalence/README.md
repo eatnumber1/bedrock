@@ -58,10 +58,19 @@ property_test(
 
 ```text
 true largest_is_kept
+of largest_is_kept largest
 requires largest_is_kept fits
 holds largest so_far for.cond
 ```
 
+- `of` says which function a claim is about. The proof has to go into its body,
+  on a way that the solver shows to be possible, or it is a failure. A way that
+  only a predicate or a stand-in takes does not count, and neither does one that
+  the solver has no answer to. After a loop, what is possible is what the lines
+  on the loop leave so, and what rules out a way by its objects alone is not
+  seen. The report has `of: F by CLAIM: LEVEL`, with both symbols, where the
+  [level](#how-much-a-claim-says) is how much is proven. Whether the claim says
+  enough of the function is for people to say.
 - A loop of any length needs an invariant, which `holds` names. It is a C
   function that may ask for the variables of the function with the loop, and of
   those that it was called from.
@@ -442,6 +451,55 @@ Two versions of a program are always compared with their assembly, and a
 comparison refuses a program in which stand-ins are used: where `inline` follows
 into one, a version that leaves it out, or does it twice, could be the same.
 
+## What is proven of a library
+
+`guarantees_main` says what is proven of each function of a library:
+
+```sh
+guarantees_main list LIBRARY_functions.txt OUT.txt REPORT... TARGET=REPORT...
+```
+
+`LIBRARY_functions.txt` is the lint's
+([library_functions.md](/tools/style/library_functions.md)). A `REPORT` is that
+of a `guarantees_proven_test`, or what `guarantees_main crux` writes of a guarantee
+that crux proved. One behind a `TARGET=` is that of a `property_test`. Each
+function has one of these:
+
+| Line | Meaning |
+| --- | --- |
+| `proven F` | Its guarantee is proven, and nothing is assumed. Or it is private, and the proofs of its callers prove it, for all that they give it |
+| `assumes F` | The same, but one of those proofs still assumes something |
+| `in part F` | It is private. The proofs of its callers go into it, but the level of at least one is not `values all` ([below](#how-much-a-claim-says)) |
+| `owed F` | It needs a guarantee. The lines below it say why |
+| `guarantee F` | It is a part of a `Guarantee`, so it says what is to be proven of another. The lint refuses the list of a library whose own code uses one |
+
+`claimed by TARGET, CLAIM: LEVEL` is what a claim proves of `F`. That is not all
+of `F`, as a claim may give it one number alone.
+
+A private function, one that no other file can call, needs no guarantee of its own
+if the proofs of all that call it go into its body. A guarantee says with
+`of KeepsItsGuarantee G` in its specification that its proof goes into `G`. The
+callers are followed through other private functions, up to the guarantees. So `F`
+is `owed` if anything takes its address or may call it unseen, if nothing calls
+it, or if a caller has no proof, or one that does not say that it goes into `F`.
+No proof of crux says so. Functions that only call each other are `owed`, too,
+and so is one with no symbol, as a template, or with several, as a constructor.
+Of two private functions in two files that have one symbol, both are `owed`. One
+of another library may have it too, so give the command only the reports of this
+library's guarantees.
+
+`proof_list_here()` (`//bedrock/proof:proof_list.bzl`) at the end of a BUILD file
+makes that list for each `cc_library` above it, and a test `LIBRARY_proofs_test`.
+It passes if `proofs/LIBRARY.txt` has the functions that are not `proven`, by
+their names alone. So one that goes from `owed` to `assumes` changes no file.
+The test says which line to add or to delete. A library whose functions are all
+proven has no file. The first line of each file is
+`# shrink-only: lines approval=russ`, so only russ can admit a new function that
+is not proven.
+
+What crux proves assumes each stub that is there in place of real code, and that
+each variable which the function may read has its first value.
+
 ## What is left to prove
 
 A report has many `assumed` lines, mostly the same thing at many places. Each
@@ -498,6 +556,21 @@ memory. Such a variable is as before, and so is a `const` variable of the whole
 program: a call that changes one of them is not defined. So declare what only
 the specification reads as `extern const`. Where the program itself may have
 written to it since, a constant is not known to be as before.
+
+### How much a claim says
+
+The `of:` line of a report has, for a function `F` and a claim:
+
+| Part | What it says |
+| --- | --- |
+| `values all` | Each way to the end of the claim has been in `F`, and no line says what the claim is given. A way that ends before, in a call of a `never` function or where the code says that nothing comes to, fails the proof. What the types of its parameters say is a `given` pair, and what is said of a number in memory a `range` or a `field` pair |
+| `values where P` | The same, where `P` holds: what the claim `requires`, or its `case` |
+| `values some` | A way to the end of the claim may not have been in `F`. Of a way that comes from a loop outside of `F`, nobody knows. Nor of one with a call before `F` that is `trusted` with a predicate, or of a stand-in that assumes: that may hold for some values alone, and nothing is proven of the others |
+| `ends yes` | Each place where the proof stops has an `ends` line, or it stops at none. Else it is `not shown` |
+| `threads one` | Nothing is proven of what another thread does. `atomic taken as plain` is the same, of a claim that comes to an atomic operation |
+| `asserts off` | The program has no `assert`, as `program_text` leaves them out. Else they are `on` |
+
+That nothing on the way is undefined is proven of each claim, but for its pairs.
 
 ## What it does
 
@@ -576,6 +649,7 @@ Other names in a comparison are looked up in the old program first.
 | --- | --- |
 | `entry F` | Other programs call `F`. It is compared, and all that it may call |
 | `true F` | Only for a `property_test`, which has no `entry`: `F` always returns true |
+| `of CLAIM F` | Only of a `true CLAIM`: it is a claim about `F`. Its proof goes into the body of `F`, which is checked. `F` is not `trusted`, not a stand-in and not the claim, and no other private function of the program had its name |
 | `renamed OLD NEW` | A function or a constant has a new name |
 | `inline F [in G ...]` | `F` is followed into, not compared on its own. With `in`, only in the proofs of these |
 | `field S M [OLD:NEW ...]` | Member `M` of `S` is kept apart from the rest of the memory. Where the old version has the number `OLD`, the new one may have `NEW`. A struct that may have a second name in a program, such as `S.base` or `S.3`, is refused. So is one that has the same members as another struct of the program, but for a line that only keeps the member apart ([why](#structs-with-the-same-members)) |

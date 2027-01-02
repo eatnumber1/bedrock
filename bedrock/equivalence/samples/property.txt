@@ -1,5 +1,6 @@
 # Of property.c: no number is larger than the largest.
 # shrink-only: no
 true largest_is_kept
+of largest_is_kept largest
 requires largest_is_kept fits
 holds largest so_far for.cond

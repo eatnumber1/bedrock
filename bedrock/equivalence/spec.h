@@ -100,6 +100,8 @@ struct Spec {
   // Those of them of which each way is followed from the entry on, through a
   // few turns of a loop and no more. So a case against one is a call of it.
   absl::btree_set<std::string> from_entry = {};
+  // Of those: the functions that each is of. Its proof has to go into them.
+  absl::btree_map<std::string, absl::btree_set<std::string>> of = {};
   // Of functions and constants with two names: the new one's old name.
   absl::btree_map<std::string, std::string> old_names = {};
   // Functions that are followed into, with the functions in whose proofs they

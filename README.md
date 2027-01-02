@@ -600,6 +600,13 @@ writes which lines of the source it runs, and
 `//tools/coverage:reached_by_proofs` adds the lines of such reports to that of
 `bazel coverage`.
 
+The functions of a `Guarantee` (`bedrock/guarantee.h`) are for a proof to read, so no
+test has to run them. `//tools/coverage:without_guarantees` makes a report without
+those that the [lint's lists](tools/style/library_functions.md) have as
+`guarantee lines`, and `without_bedrocks_guarantees` is that with the lists of
+`//bedrock`. A function that other code uses too is refused by the lint, and has
+no such line.
+
 CI also reads the commits of a pull request, with the
 [Weakens check](/groundrules/README.md#the-weakens-check) (`weakens.conf` says
 what are tests here) and the
@@ -619,8 +626,10 @@ went below zero is no hit. A line that no test can run gets a row in
 tests of the change with `bazel coverage`, and run
 
 ```bash
+bazel run //tools/coverage:without_bedrocks_guarantees -- \
+    "$(bazel info output_path)/_coverage/_coverage_report.dat" /tmp/coverage
 bazel run //tools/coverage:diff_coverage -- --base=origin/main \
-    --lcov="$(bazel info output_path)/_coverage/_coverage_report.dat" \
+    --lcov=/tmp/coverage \
     --prefix=bedrock/ --prefix=checks/ --prefix=commits/ --prefix=format/ \
     --prefix=groundrules/ --prefix=grows/ --prefix=tools/ --prefix=weakens/ \
     --namespace=bedrock \

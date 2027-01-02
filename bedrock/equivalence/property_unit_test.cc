@@ -16,6 +16,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -2094,6 +2095,16 @@ entry:
   %one = icmp eq i64 %n, 1
   ret i1 %one
 }
+define i1 @gives_up(i64 %a) {
+entry:
+  %large = icmp ugt i64 %a, 9
+  br i1 %large, label %gives, label %end
+gives:
+  %b = call i64 @odd(i64 %a)
+  unreachable
+end:
+  ret i1 true
+}
 define i1 @comes_to_none(i64 %a) {
 entry:
   %square = mul i64 %a, %a
@@ -2140,6 +2151,9 @@ INSTANTIATE_TEST_SUITE_P(
         Trusted{"true f\ntrusted odd circular", "which calls itself"},
         Trusted{"true comes_to_none\ntrusted odd never", ""},
         Trusted{"true f\nnever odd",
+                "odd is not called as the specification says"},
+        // So no proof leaves out the numbers that are given up.
+        Trusted{"true gives_up\nnever odd",
                 "odd is not called as the specification says"},
         Trusted{"true comes_to_none\nnever odd", ""},
         // Nor does it have to be anywhere that the proof comes to.
@@ -3284,6 +3298,227 @@ INSTANTIATE_TEST_SUITE_P(
                          "icmp uge i64 %at, %n", ""}),
     [](const auto &call) { return std::string(call.param.name); });
 
+struct Comes {
+  std::string_view name;
+  std::string_view body;  // of f(i64 %n)
+  std::string_view spec;
+  std::string_view never = {};  // what its proof never comes to, if any
+};
+
+std::string TextOf(const Comes &given) {
+  return absl::StrCat(
+      "define i64 @h(i64 %n) {\nentry:\n  ret i64 %n\n}\n"
+      "define i64 @g(i64 %n) {\nentry:\n"
+      "  %r = call i64 @h(i64 %n)\n  ret i64 %r\n}\n"
+      "define i1 @asks(i64 %n) {\nentry:\n"
+      "  %r = call i64 @g(i64 %n)\n  ret i1 true\n}\n"
+      "define i1 @other(i64 %n) {\nentry:\n"
+      "  %r = call i64 @g(i64 %n)\n  ret i1 true\n}\n"
+      "define i1 @f(i64 %n) {\nentry:\n",
+      given.body, "  ret i1 true\n}\n");
+}
+
+constexpr std::string_view kCallsG = "  %r = call i64 @g(i64 %n)\n";
+// Nothing comes to the call, as no square ends with these two bits.
+constexpr std::string_view kCallsGOnNoWay =
+    "  %square = mul i64 %n, %n\n  %low = and i64 %square, 3\n"
+    "  %never = icmp eq i64 %low, 2\n"
+    "  br i1 %never, label %calls, label %end\ncalls:\n"
+    "  %r = call i64 @g(i64 %n)\n  br label %end\nend:\n";
+
+class ComesTest : public testing::TestWithParam<Comes> {};
+
+// No proof: as for TrustedTest.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ComesTest, AClaimIsOfWhatItsProofGoesInto) {
+  ASSERT_OK_AND_ASSIGN(Report report,
+                       ProveText(TextOf(GetParam()), GetParam().spec));
+  EXPECT_EQ(report.same(), GetParam().never.empty());
+  if (GetParam().never.empty()) return;
+  // Another claim has an empty line.
+  EXPECT_EQ(absl::StripTrailingAsciiWhitespace(FailuresOf(report)),
+            absl::StrCat("f: the proof never comes to ", GetParam().never));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, ComesTest,
+    testing::Values(Comes{"WhatItCalls", kCallsG, "true f\nof f g"},
+                    Comes{"WhatThatCalls", kCallsG, "true f\nof f g\nof f h"},
+                    Comes{"WhatIsCalledOnSomeWay",
+                          "  %few = icmp ult i64 %n, 9\n"
+                          "  br i1 %few, label %calls, label %end\ncalls:\n"
+                          "  %r = call i64 @g(i64 %n)\n  br label %end\nend:\n",
+                          "true f\nof f g"},
+                    Comes{"NotWhatIsCalledOnNoWay", kCallsGOnNoWay,
+                          "true f\nof f g", "g"},
+                    Comes{"NotWhatACaseDoesNotCall", kCallsGOnNoWay,
+                          "true f\ncase f 0 1\nof f g", "g"},
+                    Comes{"NotWhatAPredicateCalls", "",
+                          "true f\nrequires f asks\nof f g", "g"},
+                    Comes{"NotWhatAnotherClaimOfItCalls", "",
+                          "true f\ntrue other\nof f g\nof other g", "g"},
+                    Comes{"NotWhatAStandInCalls", kCallsG,
+                          "true f\nstand_in g\nof f h", "h"}),
+    [](const auto &each) { return std::string(each.param.name); });
+
+struct Level {
+  std::string_view name;
+  std::string_view body;  // of g(i64 %n), which f(i64 %n) calls
+  std::string_view level;
+  std::string_view spec = {};
+  std::string_view claim = kCallsG;
+};
+
+// Counts from %n down to 0.
+constexpr std::string_view kCountsDown =
+    "  %i = alloca i64, align 8\n  store i64 %n, ptr %i, align 8\n"
+    "  br label %loop\nloop:\n  %now = load i64, ptr %i, align 8\n"
+    "  %done = icmp eq i64 %now, 0\n"
+    "  br i1 %done, label %end, label %turn\nturn:\n"
+    "  %less = sub i64 %now, 1\n  store i64 %less, ptr %i, align 8\n"
+    "  br label %loop\nend:\n";
+
+class LevelTest : public testing::TestWithParam<Level> {};
+
+// No proof: as for TrustedTest.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(LevelTest, AReportSaysHowMuchIsProven) {
+  std::string program = absl::StrCat(
+      "declare void @__assert_fail(ptr, ptr, i32, ptr)\n"
+      "declare void @checks(i64)\n"
+      "declare void @crucible_assume(i8, ptr, i32)\n"
+      "define void @stands(i64 %n) {\nentry:\n"
+      "  %few = icmp ult i64 %n, 9\n  %says = zext i1 %few to i8\n"
+      "  call void @crucible_assume(i8 %says, ptr null, i32 0)\n"
+      "  ret void\n}\n"
+      "define i64 @left(i64 %i) {\nentry:\n  ret i64 %i\n}\n"
+      "define i1 @few(i64 %n) {\nentry:\n  %few = icmp ult i64 %n, 9\n"
+      "  ret i1 %few\n}\n"
+      "define void @g(i64 %n) {\nentry:\n",
+      GetParam().body, "  ret void\n}\ndefine i1 @f(i64 %n) {\nentry:\n",
+      GetParam().claim, "  ret i1 true\n}\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(program, absl::StrCat("true f\nof f g\n", GetParam().spec)));
+  EXPECT_EQ(FailuresOf(report), "\n");
+  EXPECT_THAT(report.functions[0].of,
+              testing::ElementsAre(absl::StrCat("g by f: ", GetParam().level)));
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, LevelTest,
+    testing::Values(
+        Level{"AllValues", "",
+              "values all, ends yes, threads one, asserts off"},
+        Level{"WhereWhatIsRequiredHolds", "",
+              "values where few, ends yes, threads one, asserts off",
+              "requires f few"},
+        Level{"WhereACaseIs", "",
+              "values where argument 0 = 3, ends yes, threads one, asserts off",
+              "case f 0 3"},
+        Level{"SomeIfAWayPassesItBy", "",
+              "values some, ends yes, threads one, asserts off", "",
+              "  %few = icmp ult i64 %n, 9\n"
+              "  br i1 %few, label %calls, label %end\ncalls:\n"
+              "  call void @g(i64 %n)\n  br label %end\nend:\n"},
+        // Nothing is proven of the numbers that are not few.
+        Level{"SomeIfWhatIsTrustedBeforeItMayLeaveSomeOut", "",
+              "values some, ends yes, threads one, asserts off",
+              "trusted checks few",
+              "  call void @checks(i64 %n)\n  call void @g(i64 %n)\n"},
+        Level{"SomeIfAStandInBeforeItAssumes", "",
+              "values some, ends yes, threads one, asserts off",
+              "stand_in stands",
+              "  call void @stands(i64 %n)\n  call void @g(i64 %n)\n"},
+        // The way that has been in it is the one that goes on.
+        Level{"SomeIfAStandInEndsTheWayThatPassesItBy", "",
+              "values some, ends yes, threads one, asserts off",
+              "stand_in stands",
+              "  %few = icmp ult i64 %n, 9\n"
+              "  br i1 %few, label %calls, label %passes\ncalls:\n"
+              "  call void @g(i64 %n)\n  br label %meet\npasses:\n"
+              "  br label %meet\nmeet:\n"
+              "  %x = phi i64 [ %n, %calls ], [ 100, %passes ]\n"
+              "  call void @stands(i64 %x)\n"},
+        // Of a way that begins at a loop nobody knows what was before it.
+        Level{"SomeIfItReturnedBeforeALoop", "",
+              "values some, ends not shown, threads one, asserts off", "",
+              "  call void @g(i64 %n)\n  br label %loop\nloop:\n"
+              "  %i = phi i64 [ %n, %entry ], [ %less, %turn ]\n"
+              "  %done = icmp eq i64 %i, 0\n"
+              "  br i1 %done, label %end, label %turn\nturn:\n"
+              "  %less = sub i64 %i, 1\n  br label %loop\nend:\n"},
+        Level{"AllIfTheLoopIsInIt", kCountsDown,
+              "values all, ends not shown, threads one, asserts off"},
+        Level{"EndsIfEachLoopIsSaidTo", kCountsDown,
+              "values all, ends yes, threads one, asserts off",
+              "ends g left loop\n"},
+        Level{"OneThreadIfAnAtomicIsPlain",
+              "  %v = alloca i32, align 4\n"
+              "  store atomic i32 1, ptr %v seq_cst, align 4\n",
+              "values all, ends yes, threads atomic taken as plain, "
+              "asserts off"},
+        Level{
+            "AssertsAreOnIfOneIsThere",
+            "  %big = icmp ugt i64 %n, 9\n  %no = and i1 %big, false\n"
+            "  br i1 %no, label %fails, label %fine\nfails:\n"
+            "  call void @__assert_fail(ptr null, ptr null, i32 0, ptr null)\n"
+            "  br label %fine\nfine:\n",
+            "values all, ends yes, threads one, asserts on"}),
+    [](const auto &each) { return std::string(each.param.name); });
+
+// Knows only whether anything comes to where it is asked, as of a branch whose
+// condition is too much for it.
+class WaysOnlySolver : public Solver {
+ public:
+  WaysOnlySolver() : Solver(Z3_PATH) {}
+  absl::StatusOr<Answer> Ask(const std::string &question,
+                             Effort effort) override {
+    // That `false` is not so, which is what Question() writes of that goal.
+    if (!absl::StrContains(question, "(assert (= (_ bv0 1) (_ bv0 1)))")) {
+      return Answer::kUnknown;
+    }
+    return Solver::Ask(question, effort);
+  }
+};
+
+TEST(PropertyTest, ABranchThatNothingTakesIsSeenAtTheCall) {
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f\nof f g"));
+  WaysOnlySolver solver;
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Prove(TextOf(Comes{.name = {}, .body = kCallsGOnNoWay, .spec = {}}), spec,
+            solver, {}));
+  EXPECT_EQ(FailuresOf(report), "f: the proof never comes to g\n");
+}
+
+TEST(PropertyTest, OneWayToAFunctionIsEnough) {
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f\nof f g"));
+  // Of the second call nobody asks.
+  FailingSolver solver(1);
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Prove(TextOf(Comes{.name = {},
+                                        .body = "  %r = call i64 @g(i64 %n)\n"
+                                                "  %s = call i64 @g(i64 %n)\n",
+                                        .spec = {}}),
+                           spec, solver, {}));
+  EXPECT_TRUE(report.same());
+  EXPECT_EQ(solver.left(), 0);
+}
+
+TEST(PropertyTest, AWayIsOneOnlyIfTheSolverSaysSo) {
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f\nof f g"));
+  NoSolver solver;
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Prove(TextOf(Comes{.name = {}, .body = kCallsG, .spec = {}}), spec,
+            solver, {}));
+  EXPECT_EQ(FailuresOf(report),
+            "f: the proof never comes to g (the solver has no answer)\n");
+}
+
 struct Asks {
   std::string name;
   std::string program;
@@ -3346,6 +3581,7 @@ std::vector<Asks> ProgramsThatAsk() {
       TextOf({.name = {},
               .stand_in = kNeedsEight,
               .claim = "  %r = call i64 @g(ptr %v, i64 %n)\n  ret i1 true\n"});
+  std::string comes = TextOf(Comes{.name = {}, .body = kCallsG, .spec = {}});
   constexpr std::string_view kFew = "true f\nrequires f few";
   constexpr std::string_view kOverG = "true f\nstand_in g";
   return {{.name = "Adds",
@@ -3377,7 +3613,10 @@ std::vector<Asks> ProgramsThatAsk() {
            .lines = "true f"},
           {.name = "StandsIn", .program = stands_in, .lines = kOverG},
           {.name = "SaysNo", .program = says_no, .lines = kOverG},
-          {.name = "Needs", .program = needs, .lines = kOverG}};
+          {.name = "Needs", .program = needs, .lines = kOverG},
+          {.name = "Comes",
+           .program = comes,
+           .lines = "true f\nrequires f asks\nof f g"}};
 }
 
 class NoAnswerTest : public testing::TestWithParam<Asks> {};
@@ -4278,7 +4517,18 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"true counts_all\nfrom_entry counts_all\nends count below loop",
               "`from_entry` is of each claim"},
         Wrong{"true counts_all\nrequires count below",
-              "count is followed into"}));
+              "count is followed into"},
+        Wrong{"true f\nof keeps odd", "keeps has no `true` line", kTrusts},
+        Wrong{"true f\nof f f", "no claim is of itself", kTrusts},
+        Wrong{"true f\ntrusted odd\nof f odd", "odd is trusted", kTrusts},
+        Wrong{"true f\nnever odd\nof f odd", "odd is trusted", kTrusts},
+        Wrong{"true f\nstand_in odd\nof f odd", "odd stands in for another",
+              kTrusts},
+        Wrong{"true f\nof f g", "no proof comes to a body of g",
+              "declare void @g()\ndefine i1 @f() {\nentry:\n"
+              "  call void @g()\n  ret i1 true\n}\n"},
+        Wrong{"true counts_all\nof counts_all missing",
+              "no proof comes to a body of missing"}));
 
 // What is taken for granted, as pairs of a kind and a function.
 struct Paired {

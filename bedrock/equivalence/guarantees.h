@@ -34,8 +34,12 @@ struct ProofOfGuarantee {
 };
 
 // A report that each StandInFor in `program`, a library and the stand-ins of
-// its guarantees, has one of `proofs`, with a line `left:` for each pair that
-// they leave to prove. It is an error if one of these is not so:
+// its guarantees, has one of `proofs`. Below `proven F` are
+//   assumes N            how many pairs they leave to prove, if any
+//   left: PAIR           for each of these
+//   goes into G: LEVEL   for each `of G` line of the claim that F keeps its
+//                        guarantee, with how much of G that proves
+// It is an error if one of these is not so:
 // - Each of `proofs` is of a StandInFor, by the code of the function and of the
 //   guarantee and all that they come to.
 // - It proves each claim and disproves the one that it has to, by a case that
@@ -44,6 +48,15 @@ struct ProofOfGuarantee {
 //   free memory.
 absl::StatusOr<std::string> ProvenIn(std::string_view program,
                                      std::span<const ProofOfGuarantee> proofs);
+
+// The same of what crux proved of a library: `list` is its GuaranteeList
+// (bedrock/proof/guarantee_list.h), `output` what crux wrote, and `replaced`
+// what stubs are there in place of, a symbol a line. Each of those is assumed,
+// and each variable of `list`, whose first value the proof takes. crux does not
+// say which bodies it went into. It is an error if `output` is of no proof.
+absl::StatusOr<std::string> ProvenByCrux(std::string_view list,
+                                         std::string_view output,
+                                         std::string_view replaced);
 
 // `program` with each stand-in of a StandInFor in place of its function, and
 // `spec` with their lines. It is an error if what ProvenIn asks of `proofs` is
