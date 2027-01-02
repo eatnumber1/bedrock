@@ -1,7 +1,7 @@
 # Of any_timeout.cc: PollMilliseconds answers every timeout as its guarantee
 # says, and the guarantee allows one answer.
 # A new `trusted`, `owed` or `keeps_none` needs a `Grows` line (@bedrock//grows).
-# shrink-only: lines prefix=trusted prefix=owed prefix=keeps_none prefix=sets
+# shrink-only: lines prefix=trusted prefix=owed prefix=keeps_ prefix=sets
 true ANegativeOneKeepsIt
 requires ANegativeOneKeepsIt IsDuration
 true AShortOneKeepsIt
@@ -18,9 +18,11 @@ requires AllowsOneError ErrorIsThere
 # known. It is owed: a proof over the source of Abseil and bedrock/status.h
 # discharges it.
 owed bedrock::RetCheckFailOp(...)
+# Of what it is given, the builder keeps the address of what says where the
+# caller is, and that is this parameter.
+keeps_only bedrock::RetCheckFailOp(...) 8
 owed "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)" IsInternalNow
 owed absl::Status::Unref(unsigned long)
-keeps_none bedrock::RetCheckFailOp(...)
 keeps_none "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)"
 sets "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)"
 keeps_none absl::Status::Unref(unsigned long)

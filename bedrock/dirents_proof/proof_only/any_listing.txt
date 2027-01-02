@@ -45,11 +45,13 @@ sets bedrock::ProducedErrnoToStatus(...)
 requires bedrock::ProducedErrnoToStatus(...) IsOfInputOrOutput
 # That is for what a system call failed with. An error of the walk is dcfs's own.
 never bedrock::ErrnoToStatus(...)
+# It lowers a count that whoever else holds the error can see, and may free it.
+# So it may change any memory.
 owed absl::Status::Unref(unsigned long)
-changes_nothing absl::Status::Unref(unsigned long)
 keeps_none absl::Status::Unref(unsigned long)
-# libc++ finds the NUL by libc's memchr. What C says of it is owed: a proof over
-# glibc's, whose source can be read, discharges it.
+# libc++ finds the NUL by libc's memchr. What C says of it is owed. Which one
+# runs, glibc chooses at the start, and each is written in assembly: a proof
+# over their machine code discharges it.
 owed WhereFirst IsFirst
 changes_nothing WhereFirst
 keeps_none WhereFirst
