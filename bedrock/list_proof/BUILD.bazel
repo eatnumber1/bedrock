@@ -41,8 +41,7 @@ program_text(
         name = "any_list_%s_mutants_test" % name,
         function = "_ZN%s7bedrock13IntrusiveListINS_6ObjectEXadL_ZNS1_5linksEEEE%sE%s" % function,
         not_found = not_found,
-        program = ":any_list_text.ll",
-        spec = "proof_only/any_list_change.txt",
+        proof = ":any_list_change_test",
     )
     for name, function, not_found in [
         # A byte more, which has no meaning.

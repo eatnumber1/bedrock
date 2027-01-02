@@ -34,8 +34,7 @@ property_test(
         name = "any_sets_%s_mutants_test" % name,
         function = function,
         not_found = not_found,
-        program = ":any_sets_text.ll",
-        spec = "proof_only/any_sets.txt",
+        proof = ":any_sets_test",
     )
     for name, function, not_found in [
         # The variable of a constant, which nothing reads, and whether a fill is

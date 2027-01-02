@@ -64,8 +64,7 @@ property_mutants_test(
         # The same is there from the check before.
         "if.end42 0: the store is left out",
     ],
-    program = ":any_timeout_text.ll",
-    spec = "proof_only/any_timeout.txt",
+    proof = ":any_timeout_test",
 )
 
 style_findings_here()

@@ -41,8 +41,7 @@ property_mutants_test(
         "if.end 21: the store is left out",
         "if.end 24: the store is left out",
     ],
-    program = ":any_lines_text.ll",
-    spec = "proof_only/any_lines.txt",
+    proof = ":any_lines_test",
 )
 
 # The two that are a line each.
@@ -50,8 +49,7 @@ property_mutants_test(
     property_mutants_test(
         name = "any_lines_%s_mutants_test" % name,
         function = function,
-        program = ":any_lines_text.ll",
-        spec = "proof_only/any_lines.txt",
+        proof = ":any_lines_test",
     )
     for name, function in {
         "clear": "_ZN7bedrock9LogBufferILm262144EE5ClearEv",
