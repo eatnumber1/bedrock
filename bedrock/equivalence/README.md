@@ -76,10 +76,14 @@ holds largest so_far for.cond
 - What a caller has to promise is a `requires` line. That there is an object at
   an address is `bedrock_has_object(place, size)` in its predicate
   ([object.h](object.h)). A use within those bytes is proven then, and no
-  `memory` pair. A call outside may end each object, so after it none is known
-  to be there, unless it is of a function with a `frees_none` line. Ask for
-  objects after an `&&` of their own, or in a predicate of their own: the other
-  questions are asked without them.
+  `memory` pair. A call outside may end each object, so after it none of those
+  before is known to be there, unless it is of a function with a `frees_none`
+  line. What such a call makes, or a later one, is there. If the call has a
+  `changes_nothing` or `changes_only` line, each use of that is a `memory` pair
+  all the same, until another call may have changed all memory: the line says
+  nothing of what is freed, so what the proof knows of the bytes may be old. Ask
+  for objects after an `&&` of their own, or in a predicate of their own: the
+  other questions are asked without them.
 - `bedrock_is_object(place, size)` says more: those bytes are all of the object.
   Two whole objects, and one and a global, are the same or have no byte in
   common. Of two with other sizes, that is known without a word. So each object
