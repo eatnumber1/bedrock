@@ -180,6 +180,7 @@ def crux_run(
         entry = None,
         hash_consing = True,
         heap_limit = None,
+        heap_options = [],
         tags = []):
     """The output of crux-llvm on `module`, then "exit N" and the clock.
 
@@ -244,7 +245,7 @@ def crux_run(
             "%s/%s/lib" % (Label(CRUX).workspace_root, Label(CRUX).name),
             _path(crux),
         ]
-        runtime = ["+RTS", "-M" + heap_limit, "-RTS"]
+        runtime = ["+RTS", "-M" + heap_limit] + heap_options + ["-RTS"]
     link = _tool("@llvm_release//:bin/llvm-link")
 
     # Not this tree's, as MODULE.bazel says at proof_runner.
