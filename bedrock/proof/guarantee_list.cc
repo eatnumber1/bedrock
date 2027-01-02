@@ -43,19 +43,20 @@ struct Names {
   absl::btree_set<std::string_view> variables;
 };
 
-// Whether `line` is of a variable of ours that is not constant.
+// Whether `line` is of a variable that is not constant, and not one of those
+// that are taken to do no harm. What C, or C++ outside a namespace, calls
+// `name` has no `_Z`, so those of the C library and of the stubs are left out
+// each by its own name: one of ours may be called anything else.
 bool IsOfAVariable(std::string_view line) {
   // What is before the type is how it is linked.
   static const absl::NoDestructor<RE2> kVariable(
-      R"re(^@("[^"]+"|[\w.$-]+) = ([^@{\["]*\b)?global )re");
+      R"re(^@("[^"]+"|[\w.$-]+) = (?:[^@{\["]*\b)?global )re");
   static const absl::NoDestructor<RE2> kLeftOut(
-      R"re(^(_Z[A-Z]*(St|4absl|10__cxxabiv)|proof_))re");
+      R"re(^(_Z[A-Z]*(St|4absl|10__cxxabiv)|)re"
+      R"re((stdin|stdout|stderr|environ|proof_memchr_memo)$))re");
   std::string_view symbol;
-  std::string_view linked;
-  return RE2::PartialMatch(line, *kVariable, &symbol, &linked) &&
-         !RE2::PartialMatch(symbol, *kLeftOut) &&
-         (absl::StartsWith(symbol, "_Z") ||
-          !absl::StrContains(linked, "external"));
+  return RE2::PartialMatch(line, *kVariable, &symbol) &&
+         !RE2::PartialMatch(symbol, *kLeftOut);
 }
 
 Names NamesIn(std::string_view module) {
