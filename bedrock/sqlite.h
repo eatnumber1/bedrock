@@ -384,10 +384,11 @@ class [[clang::annotate("bedrock::lent")]] Connection {
   absl::Status StorageFailure() const;
 
   // Whether a transaction committed since the last MakeDurable() (or since
-  // the connection opened). Read from SQLite's data version
-  // (SQLITE_FCNTL_DATA_VERSION), which every commit moves. A kSync commit
-  // moves it too, though it fsynced the WAL, so a MakeDurable() after one is
-  // redundant but harmless.
+  // the connection opened). The commits of other connections, and all of a
+  // database without a WAL, are read from SQLite's data version
+  // (SQLITE_FCNTL_DATA_VERSION), where 2^32 of them look like none. A kSync
+  // commit counts too, though it fsynced the WAL, so a MakeDurable() after one
+  // is redundant but harmless.
   absl::StatusOr<bool> CommittedSinceDurable() const;
 
   ::sqlite3 *absl_nullable Get() const;

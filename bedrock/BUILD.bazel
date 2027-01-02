@@ -1448,7 +1448,10 @@ wrapped_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["sqlite_durable_test.cc"],
-    linkopts = ["-Wl,--wrap=fsync"],
+    linkopts = [
+        "-Wl,--wrap=fsync",
+        "-Wl,--wrap=sqlite3_file_control",
+    ],
     wrappers = "suite",
     deps = [
         ":backing_syscalls",
@@ -1459,6 +1462,7 @@ wrapped_cc_test(
         "//bedrock/testonly:files",
         "//bedrock/testonly:wrapper_calls",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
