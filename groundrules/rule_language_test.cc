@@ -139,13 +139,6 @@ TEST(WordListTest, ATermIsAKindOfItsBroaderTermsAndOfTheTermItEndsWith) {
   EXPECT_FALSE(words.IsKindOf("test", "large test"));
 }
 
-TEST(WordListTest, KindsThatNameEachOtherEnd) {
-  ASSERT_OK_AND_ASSIGN(WordList words,
-                       WordList::Parse("term a1 : b1\nterm b1 : a1\nterm c1"));
-  EXPECT_TRUE(words.IsKindOf("a1", "b1"));
-  EXPECT_FALSE(words.IsKindOf("a1", "c1"));
-}
-
 TEST(WordListTest, RefusesALineItCannotRead) {
   EXPECT_THAT(WordList::Parse("\nnoun agent"), Refused("line 2: is none of"));
   EXPECT_THAT(WordList::Parse("term"), Refused("line 1: names no word"));
@@ -641,6 +634,16 @@ INSTANTIATE_TEST_SUITE_P(
     testing::Values(
         BadList{"AKindThatIsNotListed", "verb fix fixes : change",
                 "'change', a kind of which is 'fix', is no verb of the list"},
+        BadList{"TwoTermsThatAreKindsOfEachOther",
+                "term proof : check\nterm check : proof",
+                "'check' is a kind of itself, as it is one of 'proof'"},
+        // The search from `a1` goes round without coming back to it.
+        BadList{"ATermOfWhichTheKindsGoRound",
+                "term a1 : b1\nterm b1 : c1\nterm c1 : b1",
+                "'b1' is a kind of itself, as it is one of 'c1'"},
+        BadList{"ATermThatIsAKindOfOneThatEndsWithIt",
+                "term failing test\nterm test : failing test",
+                "'test' is a kind of itself, as it is one of 'failing test'"},
         BadList{"ANegatedVerbThatIsNotListed", "verb lack lacks : not have",
                 "'have', which 'lack' negates, is no verb of the list"},
         BadList{"ANegationWithAList",
