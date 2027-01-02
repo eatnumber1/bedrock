@@ -25,6 +25,7 @@
 #include <ctime>
 #include <limits>
 #include <optional>
+#include <span>
 #include <utility>
 
 #include "absl/base/attributes.h"
@@ -74,44 +75,46 @@ PROOF(BackingSyscallsProofTest, Twins) {
   AnyDescriptor other("other");
   AnyName path("path");
   AnyName name("name");
-  char byte = 0;
-  size_t count = Any64("count");
+  AnyRoom room("count");
+  void *bytes = room.bytes;
+  std::span<char> chars = room.all();
+  size_t count = room.count;
   off_t offset = AnyLong("offset");
   int64_t other_offset = AnyLong("other_offset");
   int flags = AnyInt("flags");
   auto unsigned_flags = static_cast<unsigned int>(flags);
   uint32_t mode = Any32("mode");
   std::array<struct iovec, 2> iov = {};
-  ExpectNumber(BackingRead(fd.get(), &byte, count),
-               CallOf(Libc::kRead, fd.number, &byte, count));
-  ExpectNumber(BackingWrite(fd.get(), &byte, count),
-               CallOf(Libc::kWrite, fd.number, &byte, count));
+  ExpectNumber(BackingRead(fd.get(), bytes, count),
+               CallOf(Libc::kRead, fd.number, bytes, count));
+  ExpectNumber(BackingWrite(fd.get(), bytes, count),
+               CallOf(Libc::kWrite, fd.number, bytes, count));
   ExpectNumber(BackingReadv(fd.get(), iov.data(), flags),
                CallOf(Libc::kReadv, fd.number, iov.data(), flags));
   ExpectNumber(BackingWritev(fd.get(), iov.data(), flags),
                CallOf(Libc::kWritev, fd.number, iov.data(), flags));
-  ExpectNumber(BackingPread(fd.get(), &byte, count, offset),
-               CallOf(Libc::kPread, fd.number, &byte, count, offset));
-  ExpectNumber(BackingPwrite(fd.get(), &byte, count, offset),
-               CallOf(Libc::kPwrite, fd.number, &byte, count, offset));
+  ExpectNumber(BackingPread(fd.get(), bytes, count, offset),
+               CallOf(Libc::kPread, fd.number, bytes, count, offset));
+  ExpectNumber(BackingPwrite(fd.get(), bytes, count, offset),
+               CallOf(Libc::kPwrite, fd.number, bytes, count, offset));
   ExpectNumber(BackingPreadv(fd.get(), iov.data(), flags, offset),
                CallOf(Libc::kPreadv, fd.number, iov.data(), flags, offset));
   ExpectNumber(BackingPwritev(fd.get(), iov.data(), flags, offset),
                CallOf(Libc::kPwritev, fd.number, iov.data(), flags, offset));
-  ExpectNumber(BackingGetdents64(fd.get(), &byte, count),
-               CallOf(Libc::kGetdents64, fd.number, &byte, count));
+  ExpectNumber(BackingGetdents64(fd.get(), bytes, count),
+               CallOf(Libc::kGetdents64, fd.number, bytes, count));
   ExpectNumber(BackingLseek(fd.get(), offset, flags),
                CallOf(Libc::kLseek, fd.number, offset, flags));
   ExpectNumber(BackingCopyFileRange(fd.get(), offset, other.get(), other_offset,
                                     count, unsigned_flags),
                CallOf(Libc::kCopyFileRange, fd.number, offset, other.number,
                       other_offset, count, flags));
-  ExpectNumber(BackingReadlinkat(fd.get(), path.view(), &byte, count),
-               CallOf(Libc::kReadlinkat, fd.number, path.text(), &byte, count));
-  ExpectNumber(BackingFgetxattr(fd.get(), name.view(), &byte, count),
-               CallOf(Libc::kFgetxattr, fd.number, name.text(), &byte, count));
-  ExpectNumber(BackingFlistxattr(fd.get(), &byte, count),
-               CallOf(Libc::kFlistxattr, fd.number, &byte, count));
+  ExpectNumber(BackingReadlinkat(fd.get(), path.view(), chars.data(), count),
+               CallOf(Libc::kReadlinkat, fd.number, path.text(), bytes, count));
+  ExpectNumber(BackingFgetxattr(fd.get(), name.view(), bytes, count),
+               CallOf(Libc::kFgetxattr, fd.number, name.text(), bytes, count));
+  ExpectNumber(BackingFlistxattr(fd.get(), chars.data(), count),
+               CallOf(Libc::kFlistxattr, fd.number, bytes, count));
   ExpectFilled(BackingFstatvfs(fd.get()), CallOf(Libc::kFstatvfs, fd.number));
   ExpectFilled(BackingFstat(fd.get()), CallOf(Libc::kFstat, fd.number));
   ExpectFilled(BackingFstatfs(fd.get()), CallOf(Libc::kFstatfs, fd.number));
@@ -122,10 +125,10 @@ PROOF(BackingSyscallsProofTest, Twins) {
   ExpectNumber(
       BackingPwritev2(fd.get(), iov, offset, flags),
       CallOf(Libc::kPwritev2, fd.number, iov.data(), 2, offset, flags));
-  ExpectNumber(BackingGetxattr(path.view(), name.view(), &byte, count),
-               CallOf(Libc::kGetxattr, path.text(), name.text(), &byte, count));
-  ExpectNumber(BackingListxattr(path.view(), &byte, count),
-               CallOf(Libc::kListxattr, path.text(), &byte, count));
+  ExpectNumber(BackingGetxattr(path.view(), name.view(), bytes, count),
+               CallOf(Libc::kGetxattr, path.text(), name.text(), bytes, count));
+  ExpectNumber(BackingListxattr(path.view(), chars.data(), count),
+               CallOf(Libc::kListxattr, path.text(), bytes, count));
 }
 
 PROOF(BackingSyscallsProofTest, TwinsThatChange) {
@@ -233,26 +236,28 @@ PROOF(BackingSyscallsProofTest, Overloads) {
   if (!fd.made() || !other.made()) return;
   AnyName path("path");
   AnyName name("name");
-  char byte = 0;
-  size_t count = Any64("count");
+  AnyRoom room("count");
+  void *bytes = room.bytes;
+  std::span<char> chars = room.all();
+  size_t count = room.count;
   off_t offset = AnyLong("offset");
   int64_t other_offset = AnyLong("other_offset");
   int flags = AnyInt("flags");
   auto unsigned_flags = static_cast<unsigned int>(flags);
   uint32_t mode = Any32("mode");
   std::array<struct iovec, 2> iov = {};
-  ExpectNumber(syscalls::read(fd.get(), &byte, count),
-               CallOf(Libc::kRead, fd.number, &byte, count));
-  ExpectNumber(syscalls::write(fd.get(), &byte, count),
-               CallOf(Libc::kWrite, fd.number, &byte, count));
+  ExpectNumber(syscalls::read(fd.get(), bytes, count),
+               CallOf(Libc::kRead, fd.number, bytes, count));
+  ExpectNumber(syscalls::write(fd.get(), bytes, count),
+               CallOf(Libc::kWrite, fd.number, bytes, count));
   ExpectNumber(syscalls::readv(fd.get(), iov.data(), flags),
                CallOf(Libc::kReadv, fd.number, iov.data(), flags));
   ExpectNumber(syscalls::writev(fd.get(), iov.data(), flags),
                CallOf(Libc::kWritev, fd.number, iov.data(), flags));
-  ExpectNumber(syscalls::pread(fd.get(), &byte, count, offset),
-               CallOf(Libc::kPread, fd.number, &byte, count, offset));
-  ExpectNumber(syscalls::pwrite(fd.get(), &byte, count, offset),
-               CallOf(Libc::kPwrite, fd.number, &byte, count, offset));
+  ExpectNumber(syscalls::pread(fd.get(), bytes, count, offset),
+               CallOf(Libc::kPread, fd.number, bytes, count, offset));
+  ExpectNumber(syscalls::pwrite(fd.get(), bytes, count, offset),
+               CallOf(Libc::kPwrite, fd.number, bytes, count, offset));
   ExpectNumber(syscalls::preadv(fd.get(), iov.data(), flags, offset),
                CallOf(Libc::kPreadv, fd.number, iov.data(), flags, offset));
   ExpectNumber(syscalls::pwritev(fd.get(), iov.data(), flags, offset),
@@ -261,21 +266,21 @@ PROOF(BackingSyscallsProofTest, Overloads) {
                CallOf(Libc::kFcntl, fd.number, F_GETFD, 0));
   ExpectNumber(syscalls::fcntl<F_GETFL>(fd.get()),
                CallOf(Libc::kFcntl, fd.number, F_GETFL, 0));
-  ExpectNumber(syscalls::getdents64(fd.get(), &byte, count),
-               CallOf(Libc::kGetdents64, fd.number, &byte, count));
+  ExpectNumber(syscalls::getdents64(fd.get(), bytes, count),
+               CallOf(Libc::kGetdents64, fd.number, bytes, count));
   ExpectNumber(syscalls::lseek(fd.get(), offset, flags),
                CallOf(Libc::kLseek, fd.number, offset, flags));
   ExpectNumber(syscalls::copy_file_range(fd.get(), offset, other.get(),
                                          other_offset, count, unsigned_flags),
                CallOf(Libc::kCopyFileRange, fd.number, offset, other.number,
                       other_offset, count, flags));
-  ExpectNumber(
-      syscalls::readlinkat(BackingDirFd(fd.get()), path.view(), &byte, count),
-      CallOf(Libc::kReadlinkat, fd.number, path.text(), &byte, count));
-  ExpectNumber(syscalls::fgetxattr(fd.get(), name.view(), &byte, count),
-               CallOf(Libc::kFgetxattr, fd.number, name.text(), &byte, count));
-  ExpectNumber(syscalls::flistxattr(fd.get(), &byte, count),
-               CallOf(Libc::kFlistxattr, fd.number, &byte, count));
+  ExpectNumber(syscalls::readlinkat(BackingDirFd(fd.get()), path.view(),
+                                    chars.data(), count),
+               CallOf(Libc::kReadlinkat, fd.number, path.text(), bytes, count));
+  ExpectNumber(syscalls::fgetxattr(fd.get(), name.view(), bytes, count),
+               CallOf(Libc::kFgetxattr, fd.number, name.text(), bytes, count));
+  ExpectNumber(syscalls::flistxattr(fd.get(), chars.data(), count),
+               CallOf(Libc::kFlistxattr, fd.number, bytes, count));
   ExpectFilled(syscalls::fstatvfs(fd.get()),
                CallOf(Libc::kFstatvfs, fd.number));
   ExpectFilled(syscalls::fstat(fd.get()), CallOf(Libc::kFstat, fd.number));
@@ -380,28 +385,30 @@ PROOF(BackingSyscallsProofTest, OverloadsThatChange) {
                                      BackingDirFd(fd.get()), path.view()),
              CallOf(Libc::kFanotifyMark, fanotify.number, flags, count,
                     fd.number, path.text()));
-  ExpectDone(syscalls::fanotify_mark(fanotify.get(), unsigned_flags, count,
-                                     BackingDirFd::kCwd, std::nullopt),
-             CallOf(Libc::kFanotifyMark, fanotify.number, flags, count,
-                    AT_FDCWD, 0));
+  ExpectDone(
+      syscalls::fanotify_mark(fanotify.get(), unsigned_flags, count,
+                              BackingDirFd::kCwd, std::nullopt),
+      CallOf(Libc::kFanotifyMark, fanotify.number, flags, count, AT_FDCWD, 0));
 }
 
 PROOF(BackingSyscallsProofTest, ByTheProcPath) {
   AnyBacking fd;
   if (!fd.made()) return;
   AnyName name("name");
-  char byte = 0;
-  size_t count = Any64("count");
+  AnyRoom room("count");
+  void *bytes = room.bytes;
+  std::span<char> chars = room.all();
+  size_t count = room.count;
   int64_t length = AnyLong("length");
   int flags = AnyInt("flags");
   uint32_t mode = Any32("mode");
   std::array<struct timespec, 2> times = {};
   std::array<uint8_t, 2> value = {};
-  ExpectNumber(syscalls::getxattr(fd.get(), name.view(), &byte, count),
-               CallOf(Libc::kGetxattr, kProcText, name.text(), &byte, count));
+  ExpectNumber(syscalls::getxattr(fd.get(), name.view(), bytes, count),
+               CallOf(Libc::kGetxattr, kProcText, name.text(), bytes, count));
   ExpectPathOf(fd.get());
-  ExpectNumber(syscalls::listxattr(fd.get(), &byte, count),
-               CallOf(Libc::kListxattr, kProcText, &byte, count));
+  ExpectNumber(syscalls::listxattr(fd.get(), chars.data(), count),
+               CallOf(Libc::kListxattr, kProcText, bytes, count));
   ExpectPathOf(fd.get());
   ExpectDone(syscalls::setxattr(fd.get(), name.view(), value, flags),
              CallOf(Libc::kSetxattr, kProcText, name.text(), value.data(),
