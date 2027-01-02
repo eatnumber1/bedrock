@@ -47,31 +47,6 @@ bool IsCheck(std::string_view token) {
   return token.starts_with("EXPECT_") || token.starts_with("ASSERT_");
 }
 
-// The tokens of `code`, whose comments and literals are blank. `text` is the
-// same but for its literals, each of which is a token too.
-std::vector<std::string> TokensOf(std::string_view code,
-                                  std::string_view text) {
-  static const absl::NoDestructor<RE2> kToken(
-      R"(([A-Za-z_]\w*|\d(?:[\w.]|'\w)*|::|->|\+\+|--|[=!<>]=|&&|\|\||\S))");
-  std::vector<std::string> tokens;
-  size_t read = 0;
-  auto add_literal_before = [&](size_t at) {
-    std::string_view between =
-        absl::StripAsciiWhitespace(text.substr(read, at - read));
-    if (!between.empty()) tokens.emplace_back(between);
-  };
-  std::string_view rest = code;
-  std::string_view token;
-  while (RE2::FindAndConsume(&rest, *kToken, &token)) {
-    size_t end = code.size() - rest.size();
-    add_literal_before(end - token.size());
-    tokens.emplace_back(token);
-    read = end;
-  }
-  add_literal_before(code.size());
-  return tokens;
-}
-
 // Whether the token at `at` is a literal or the name of a constant.
 bool IsValue(Tokens tokens, size_t at) {
   static const absl::NoDestructor<RE2> kConstant(
@@ -339,7 +314,7 @@ std::optional<int> RowsOf(Tokens generator, Tokens file) {
 
 std::vector<Instantiation> ReadInstantiations(std::string_view text) {
   std::vector<std::string> tokens =
-      TokensOf(dcfs::CodeText(text), dcfs::WithoutComments(text));
+      dcfs::CxxTokens(dcfs::CodeText(text), dcfs::WithoutComments(text));
   Tokens file = tokens;
   std::vector<Instantiation> instantiations;
   for (size_t at = 0; at < file.size(); ++at) {
@@ -383,9 +358,9 @@ std::vector<TestCase> ReadTestCases(std::string_view text) {
                  1,
          .fixture = macro == "TEST" ? std::string(macro)
                                     : absl::StrCat(macro, " ", suite),
-         .tokens =
-             TokensOf(std::string_view(code).substr(open + 1, size),
-                      std::string_view(literals).substr(open + 1, size))});
+         .tokens = dcfs::CxxTokens(
+             std::string_view(code).substr(open + 1, size),
+             std::string_view(literals).substr(open + 1, size))});
   }
   return cases;
 }

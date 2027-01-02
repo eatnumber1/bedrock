@@ -4,7 +4,9 @@
 //
 // They use no git of the machine. This program is git too, by a link of that
 // name: it prints the file `diff` of its directory for `git diff`, a commit for
-// `git merge-base`, and finds nothing for `git grep`.
+// `git merge-base`, its own file of the name for `git show` and `git ls-tree`,
+// and finds nothing for `git grep`. It fails if an argument is the text of its
+// file `refused`.
 #include <sys/types.h>
 
 #include <cstddef>
@@ -51,8 +53,18 @@ constexpr std::string_view kExemptions =
 // What this program does as git, in `directory`.
 int FakeGit(const std::string &directory,
             const std::vector<std::string> &arguments) {
+  absl::StatusOr<std::string> refused = ScriptReadFile(directory + "/refused");
+  if (refused.ok() && absl::c_linear_search(arguments, *refused)) return 1;
   if (absl::c_linear_search(arguments, "merge-base")) {
     absl::PrintF("f0a4\n");
+    return 0;
+  }
+  if (arguments[1] == "ls-tree" || arguments[1] == "show") {
+    std::string name = arguments.back();
+    name.erase(0, name.find(':') + 1);
+    absl::StatusOr<std::string> text =
+        ScriptReadFile(absl::StrCat(directory, "/", name));
+    if (text.ok()) absl::PrintF("%s", arguments[1] == "show" ? *text : name);
     return 0;
   }
   if (!absl::c_linear_search(arguments, "diff")) return 1;
@@ -128,6 +140,57 @@ TEST_F(CommandTest, ALineThatNoTestRunsFails) {
               FieldsAre(0, HasSubstr("ok: 1 changed")));
   EXPECT_THAT(Judge("covered", {"--prefix=other/"}),
               FieldsAre(0, HasSubstr("ok: 1 changed")));
+}
+
+// Unless no test measured it where it was: what the change takes out of a list
+// was in it then.
+// No proof: it runs the program, which crux-llvm cannot. None was tried.
+TEST_F(CommandTest, AFunctionThatOnlyMovedNeedsNoHit) {
+  Put("git-bin/diff",
+      "diff --git a/lib/b.cc b/lib/b.cc\n--- a/lib/b.cc\n+++ b/lib/b.cc\n"
+      "@@ -4 +3,0 @@\n-int F() {}\n"
+      "diff --git a/lib/a.cc b/lib/a.cc\n--- a/lib/a.cc\n+++ b/lib/a.cc\n"
+      "@@ -1,0 +2 @@\n+int F() {}\n");
+  constexpr std::string_view kFloor = "lib/ lines 1 branches 1\n";
+  constexpr std::string_view kTable =
+      "## Exempt changed lines\n\n| File | Text | Reason |\n|---|---|---|\n";
+  Put("repo/floor.txt", kFloor);
+  Put("repo/list.md", kTable);
+  auto judge = [&](std::string_view directory = "") {
+    return Judge(work_ + "/uncovered",
+                 {absl::StrCat("--floor=", directory, "floor.txt"),
+                  absl::StrCat("--exemptions=", directory, "list.md")});
+  };
+  auto passes =
+      FieldsAre(0, StartsWith("moved: lib/a.cc:2: F came unchanged from "
+                              "lib/b.cc:4\n"));
+  EXPECT_THAT(Judge(work_ + "/uncovered"), passes);
+  // Neither list was there.
+  EXPECT_THAT(judge(), passes);
+  Put("git-bin/floor.txt", kFloor);
+  Put("git-bin/list.md", kTable);
+  EXPECT_THAT(judge(), passes);
+  for (std::string_view refused :
+       {"-U1000000", "f0a4:floor.txt", "f0a4:list.md"}) {
+    Put("git-bin/refused", refused);
+    EXPECT_THAT(judge(), FieldsAre(2, HasSubstr("failed"))) << refused;
+  }
+  Put("git-bin/refused", "nothing");
+  Put("git-bin/floor.txt", absl::StrCat(kFloor, "unmeasured lib/b.cc\n"));
+  EXPECT_THAT(judge(), FieldsAre(1, StartsWith("lib/a.cc:2: line has no hit")));
+  Put("git-bin/floor.txt", kFloor);
+  Put("git-bin/list.md",
+      absl::StrCat(kTable, "| lib/b.cc | (no coverage record) | why |\n"));
+  EXPECT_THAT(judge(), FieldsAre(1, StartsWith("lib/a.cc:2: line has no hit")));
+  // git is asked for no list outside of the workspace: it would fail.
+  for (std::string_view list : {"/repo/floor.txt", "/repo/list.md"}) {
+    Put("git-bin/refused", absl::StrCat(work_, list));
+    EXPECT_THAT(judge(work_ + "/repo/"), passes) << list;
+  }
+  Put("git-bin/list.md", "# None\n");
+  EXPECT_THAT(judge(), FieldsAre(2, HasSubstr("list.md before the range")));
+  Put("git-bin/floor.txt", "none\n");
+  EXPECT_THAT(judge(), FieldsAre(2, HasSubstr("the floor has the line")));
 }
 
 TEST_F(CommandTest, TheListsOfTheProjectAreRead) {

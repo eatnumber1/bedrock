@@ -15,6 +15,7 @@
 
 #include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
+#include "tools/coverage/moved_functions.h"
 
 namespace bedrock {
 
@@ -66,12 +67,20 @@ struct DiffCoverageRules {
   std::vector<Exemption> exemptions = {};
   // The file the exemptions are from, for the report. Empty for none.
   std::string exemptions_file = {};
+  // The functions that the change only moved (moved_functions.h).
+  std::vector<MovedFunction> moved = {};
+  // The files and directories that no test measured before the change.
+  std::vector<std::string> unmeasured_before = {};
 };
+
+// The files that `exemptions` have for want of a record.
+std::vector<std::string> FilesWithNoRecord(
+    const std::vector<Exemption> &exemptions);
 
 struct DiffCoverageVerdict {
   bool passed = false;
-  // A line for each changed line that has a row, and for each finding; then
-  // the summary.
+  // A line for each changed line that has a row, or is uncovered in a function
+  // that moved, and for each finding; then the summary.
   std::string report;
 };
 
@@ -81,7 +90,10 @@ struct DiffCoverageVerdict {
 // A .cc or .c file that the report does not have is a finding: nothing that
 // was measured links it. It passes if rows match every one of its changed
 // lines, or if it is unmeasured. A header without a record is none: its lines
-// are in the records of what includes it.
+// are in the records of what includes it. An uncovered line is none in a
+// function that only moved, from a file that was judged too: nor would it be
+// one there. In neither place is it seen that the line was covered before: the
+// floor's totals hold that.
 DiffCoverageVerdict JudgeDiffCoverage(const ChangedLines &changed,
                                       const CoverageReport &report,
                                       const DiffCoverageRules &rules);

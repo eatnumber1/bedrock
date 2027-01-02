@@ -27,6 +27,7 @@
 #include "bedrock/status.h"
 #include "re2/re2.h"
 #include "tools/coverage/coverage_floor.h"
+#include "tools/coverage/moved_functions.h"
 
 namespace bedrock {
 namespace {
@@ -157,6 +158,13 @@ class Judgement {
       AddListed(where, *reason);
       return;
     }
+    if (auto moved = MovedAt(file, line.number); moved != rules_.moved.end()) {
+      // Not first the name of the file, as in a finding.
+      absl::StrAppend(&listed_, "moved: ", where, ": ", moved->name,
+                      " came unchanged from ", moved->old_file, ":",
+                      moved->old_line, "\n");
+      return;
+    }
     lines_ += lines;
     branches_ += branches;
     absl::StrAppend(&findings_, found);
@@ -206,6 +214,23 @@ class Judgement {
       }
     }
     return std::nullopt;
+  }
+
+  // Whether the lines of `file` had to be covered. One that is new in a file of
+  // which that is asked is new there, wherever it is from.
+  bool WasJudged(std::string_view file) const {
+    return IsJudged(file, rules_.prefixes) &&
+           !IsAmong(rules_.unmeasured, file) &&
+           !IsAmong(rules_.unmeasured_before, file) &&
+           !IsAmong(FilesWithNoRecord(rules_.exemptions), file);
+  }
+
+  std::vector<MovedFunction>::const_iterator MovedAt(std::string_view file,
+                                                     int line) const {
+    return absl::c_find_if(rules_.moved, [&](const MovedFunction &moved) {
+      return moved.file == file && moved.first_line <= line &&
+             line <= moved.last_line && WasJudged(moved.old_file);
+    });
   }
 
   // The reasons for the lines, each once; nothing if a line has none.
@@ -316,6 +341,15 @@ absl::StatusOr<std::vector<Exemption>> ParseExemptions(
                           .reason = std::move((*cells)[2])});
   }
   return exemptions;
+}
+
+std::vector<std::string> FilesWithNoRecord(
+    const std::vector<Exemption> &exemptions) {
+  std::vector<std::string> files;
+  for (const Exemption &exemption : exemptions) {
+    if (exemption.text == kNoRecord) files.push_back(exemption.file);
+  }
+  return files;
 }
 
 DiffCoverageVerdict JudgeDiffCoverage(const ChangedLines &changed,
