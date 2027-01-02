@@ -25,7 +25,6 @@ owed "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&
 owed absl::Status::Unref(unsigned long)
 keeps_none "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)"
 sets "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)"
-keeps_none absl::Status::Unref(unsigned long)
 # Never called.
 owed absl::internal_statusor::Helper::Crash(...) IsNeverCalled
 owed std::default_delete<absl::StatusBuilder::Rep>::operator()(...) DeletesNone
