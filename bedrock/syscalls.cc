@@ -1117,6 +1117,9 @@ absl::Status faccessat(DirFd dirfd, std::string_view pathname, int mode,
 
 absl::Status name_to_handle_at(DirFd dirfd, std::string_view pathname,
                                file_handle &handle, int &mount_id, int flags) {
+  if ((flags & kHandleUniqueMountId) != 0) {
+    return ErrnoToStatus(EINVAL, "name_to_handle_at of a unique mount id");
+  }
   int rc =
       ::name_to_handle_at(FdAccess::Get(dirfd), std::string(pathname).c_str(),
                           &handle, &mount_id, flags);

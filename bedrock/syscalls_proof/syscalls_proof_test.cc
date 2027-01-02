@@ -39,6 +39,7 @@
 
 #include <array>
 #include <bit>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -500,10 +501,15 @@ PROOF(SyscallsProofTest, OpenedByOthers) {
   ExpectDescriptor(
       syscalls::open_by_handle_at(fd.get(), handle, flags),
       CallOf(Libc::kOpenByHandleAt, fd.number, &handle, flags | O_CLOEXEC));
-  ExpectDone(syscalls::name_to_handle_at(fd.get(), path.view(), handle,
-                                         mount_id, flags),
-             CallOf(Libc::kNameToHandleAt, fd.number, path.text(), &handle,
-                    &mount_id, flags));
+  absl::Status status = syscalls::name_to_handle_at(fd.get(), path.view(),
+                                                    handle, mount_id, flags);
+  if ((flags & syscalls::kHandleUniqueMountId) != 0) {
+    EXPECT_EQ(g_libc.calls, 0);
+    EXPECT_EQ(StatusToErrno(status), EINVAL);
+  } else {
+    ExpectDone(status, CallOf(Libc::kNameToHandleAt, fd.number, path.text(),
+                              &handle, &mount_id, flags));
+  }
   ExpectDescriptor(syscalls::ioctl_new_descriptor(fd.get(), number, "it"),
                    CallOf(Libc::kIoctl, fd.number, number));
   std::string pattern("p");

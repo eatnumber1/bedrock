@@ -506,6 +506,10 @@ int LibcFcntlLock(int fd, int command,
 int LibcIoctlAt(int fd, uint64_t request,
                 void *absl_nonnull at) __asm__("proof_ioctl_at");
 
+int LibcNameToHandleAt(int fd, CText path,
+                       struct file_handle *absl_nonnull handle,
+                       int *absl_nonnull mount,
+                       int flags) __asm__("name_to_handle_at");
 // Those that fill one struct or number.
 int LibcClockGettime(int clock, struct timespec *absl_nonnull out) __asm__(
     "clock_gettime");
@@ -1009,6 +1013,62 @@ struct Guarantee<&LibcPosixFadvise> {
   static void Keep(int fd, off_t offset, off_t length, int advice, int answer) {
     KeepCall(CallOf(Libc::kPosixFadvise, fd, offset, length, advice), 0,
              answer);
+  }
+};
+
+// It has also the size that it would need where the handle has no room for it.
+// Of the handle it sets as many bytes as it then says that it has, which is not
+// said here: a caller has to set all of them before (fs/fhandle.c:
+// do_sys_name_to_handle, Linux v6.18).
+template <>
+struct Guarantee<&LibcNameToHandleAt>
+    : AnswersUpTo<decltype(LibcNameToHandleAt), 0> {
+  // AT_HANDLE_MNT_ID_UNIQUE of include/uapi/linux/fcntl.h, which <fcntl.h> does
+  // not go with.
+  static constexpr int kUniqueMountId = 0x001;
+  static std::span<const char> Reads(int /*fd*/, CText /*path*/,
+                                     struct file_handle *absl_nonnull handle,
+                                     int *absl_nonnull /*mount*/,
+                                     int /*flags*/) {
+    return OneOf(&handle->handle_bytes);
+  }
+  static std::array<std::span<char>, 3> Fills(
+      int /*fd*/, CText /*path*/, struct file_handle *absl_nonnull handle,
+      int *absl_nonnull mount, int flags) {
+    bool is_unique = (flags & kUniqueMountId) != 0;
+    size_t room = handle->handle_bytes;
+    return {SpanOf(reinterpret_cast<char *>(mount),
+                   is_unique ? sizeof(uint64_t) : sizeof(int)),
+            OneOf(handle),
+            SpanOf(reinterpret_cast<char *>(handle),
+                   sizeof(*handle) + (room <= MAX_HANDLE_SZ ? room : 0))
+                .subspan(sizeof(*handle))};
+  }
+  static size_t Filled(int fd, CText path,
+                       struct file_handle *absl_nonnull handle,
+                       int *absl_nonnull mount, int flags, int answer) {
+    if (answer == -1) return 0;
+    auto [id, numbers, rest] = Fills(fd, path, handle, mount, flags);
+    return id.size() + numbers.size();
+  }
+  static unsigned int Before(int /*fd*/, CText /*path*/,
+                             struct file_handle *absl_nonnull handle,
+                             int *absl_nonnull /*mount*/, int /*flags*/) {
+    return handle->handle_bytes;
+  }
+  static bool Allows(int fd, CText path,
+                     struct file_handle *absl_nonnull handle,
+                     int *absl_nonnull mount, int flags, int answer,
+                     unsigned int room) {
+    return AnswersUpTo::Allows(fd, path, handle, mount, flags, answer) &&
+           (answer == -1 || handle->handle_bytes <= room);
+  }
+  static void Keep(int fd, CText path, struct file_handle *absl_nonnull handle,
+                   int *absl_nonnull mount, int flags, int answer,
+                   unsigned int /*room*/) {
+    KeepCall(CallOf(Libc::kNameToHandleAt, fd, Text(path.start), handle, mount,
+                    flags),
+             answer, ErrorOf(answer));
   }
 };
 

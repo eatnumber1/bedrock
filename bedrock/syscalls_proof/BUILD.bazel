@@ -537,6 +537,12 @@ OUTCOMES = {
             "OpenedByOthers",
             [
                 (
+                    "room_for_half_of_a_mount_id",
+                    "memory-store",
+                    "  if ((flags & kHandleUniqueMountId) != 0) {",
+                    "  if (flags == -1) {",
+                ),
+                (
                     "beyond_the_root",
                     "g_libc.last.arguments[i] == expected.arguments[i]",
                     "                         .resolve = resolve};",
