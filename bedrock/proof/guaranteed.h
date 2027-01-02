@@ -95,17 +95,23 @@ struct AnyOf<std::optional<T>> {
   }
 };
 
-// An error of any code of Abseil's, never OK. Not one with a text, a payload or
-// an errno.
+// An error of any code that absl::StatusCode names, never OK. Not one with a
+// text, a payload or an errno, nor with another number for its code.
 struct AnyError {
+  static constexpr auto kLastCode =
+      static_cast<uint32_t>(absl::StatusCode::kUnauthenticated);
   static absl::Status Make() {
-    constexpr auto kLastCode =
-        static_cast<uint32_t>(absl::StatusCode::kUnauthenticated);
     // The likely one by a choice of its own, for the few values of gtest's run.
     auto code = Either("internal") ? absl::StatusCode::kInternal
                                    : static_cast<absl::StatusCode>(
                                          1 + Any32UpTo("code", kLastCode - 1));
     return {code, ""};
+  }
+  static bool CanMake(const absl::Status &error) {
+    // As it was given: code() makes kUnknown of one without a name. Below 1 it
+    // wraps, and is no name either.
+    return static_cast<uint32_t>(error.raw_code()) - 1 < kLastCode &&
+           !GetErrnoFromStatus(error).ok();
   }
 };
 
@@ -117,7 +123,7 @@ struct AnyOf<absl::StatusOr<T>> {
   }
   static bool CanMake(const absl::StatusOr<T> &value) {
     if (value.ok()) return AnyOf<T>::CanMake(*value);
-    return !GetErrnoFromStatus(value.status()).ok();
+    return AnyError::CanMake(value.status());
   }
 };
 

@@ -1180,6 +1180,7 @@ cc_test(
         "//bedrock:status",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
