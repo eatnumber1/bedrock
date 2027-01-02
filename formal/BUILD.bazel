@@ -49,6 +49,35 @@ package(default_testonly = True)
     ]
 ]
 
+# The steps of a HandoffQueue.
+tlc_test(
+    name = "handoff_queue_test",
+    size = "small",
+    timeout = "short",
+    config = "handoff_queue.cfg",
+    resources = "small",
+    spec = "handoff_queue.tla",
+)
+
+# Mistakes that this model has to find.
+[
+    broken_model(
+        name = "handoff_queue_%s_test" % mistake.replace(" ", "_"),
+        size = "small",
+        timeout = "short",
+        change = {'Mistake = "none"': 'Mistake = "%s"' % mistake},
+        config = "handoff_queue.cfg",
+        resources = "small",
+        spec = "handoff_queue.tla",
+        violation = "Invariant %s is violated" % invariant,
+    )
+    for mistake, invariant in [
+        ("looks for the end last", "AllThere"),
+        ("never full", "Untouched"),
+        ("no signal", "NoneForgotten"),
+    ]
+]
+
 # The log of a Database.
 [
     tlc_test(
