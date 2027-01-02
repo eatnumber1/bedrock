@@ -21,6 +21,7 @@ _NUMBERED = [
     (434, "pidfd_open"),
     (437, "openat2"),
     (438, "pidfd_getfd"),
+    (443, "quotactl_fd"),
     (452, "fchmodat2"),
     (457, "statmount"),
 ]

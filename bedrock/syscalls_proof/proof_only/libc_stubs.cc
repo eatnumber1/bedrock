@@ -621,6 +621,11 @@ int LibcQuotactl(int command, const void *absl_nullable special, int id,
                  void *absl_nullable data) {
   return Done(CallOf(Libc::kQuotactl, command, Text(special), id, data));
 }
+int64_t LibcQuotactlFd(int fd, int command, int id,
+                       void *absl_nullable data) __asm__("proof_quotactl_fd");
+int64_t LibcQuotactlFd(int fd, int command, int id, void *absl_nullable data) {
+  return Done(CallOf(Libc::kQuotactlFd, fd, command, id, data));
+}
 int LibcStat(const void *absl_nonnull path,
              void *absl_nonnull out) __asm__("stat64");
 int LibcStat(const void *absl_nonnull path, void *absl_nonnull out) {

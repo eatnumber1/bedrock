@@ -294,6 +294,9 @@ PROOF(SyscallsProofTest, ChangesByName) {
              CallOf(Libc::kQuotactl, flags, path.text(), 1, &data));
   ExpectDone(syscalls::quotactl(flags, std::nullopt, 1, &data),
              CallOf(Libc::kQuotactl, flags, 0, 1, &data));
+  ExpectDone(syscalls::quotactl_fd(fd.get(), flags, 1,
+                                   std::as_writable_bytes(std::span(value))),
+             CallOf(Libc::kQuotactlFd, at, flags, 1, value.data()));
   ExpectDone(syscalls::fanotify_mark(fd.get(), unsigned_flags, number,
                                      other.get(), path.view()),
              CallOf(Libc::kFanotifyMark, at, flags, number, to, path.text()));
