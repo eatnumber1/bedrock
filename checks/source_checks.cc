@@ -135,7 +135,7 @@ bool IsWrappedByHand(std::string_view path) {
   return IsRead(path) &&
          (IsMarkdown(path) || IsPython(path) || path.ends_with(".sh") ||
           path.ends_with(".bzl") || BaseName(path) == "BUILD.bazel" ||
-          BaseName(path) == ".bazelrc");
+          path.ends_with(".bazelrc"));
 }
 
 struct SourceCheck {

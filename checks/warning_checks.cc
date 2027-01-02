@@ -10,6 +10,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "checks/source_tree.h"
 #include "checks/table_rows.h"
@@ -24,9 +25,17 @@ constexpr Literal kSuppressions = "tools/warning_suppressions.txt";
 constexpr Rule kSuppressionRule("docs/rules/style/suppress-narrowly.md");
 
 bool IsBuildFile(std::string_view path) {
-  std::string_view name = BaseName(path);
-  return name.starts_with("BUILD") || name == ".bazelrc" ||
+  return BaseName(path).starts_with("BUILD") || path.ends_with(".bazelrc") ||
          path.ends_with(".bzl");
+}
+
+// Whether `path` is the copy of bedrock's flags that a test of the project
+// compares (groundrules/shared_files.bzl). bedrock has the rows for it.
+bool IsCopyOfBedrocks(const SourceTree &tree, std::string_view path) {
+  return path == "bedrock.bazelrc" &&
+         absl::StrContains(tree.Text("BUILD.bazel").value_or(""),
+                           "\nshared_files(") &&
+         !tree.IsFile("groundrules/shared/bedrock.bazelrc");
 }
 
 // The suppressions on `line` of a build file.
@@ -134,8 +143,11 @@ std::vector<TreeRefusal> UnusedRows(
 std::vector<TreeRefusal> WarningSuppressions(const SourceTree &tree) {
   std::vector<TreeRefusal> refusals;
   std::vector<ApprovedSuppression> approved = ReadSuppressions(tree, refusals);
-  for (const SourceFile &file : FilesOf(tree, [](std::string_view path) {
-         if (IsBuildFile(path)) return !path.starts_with("third_party/");
+  for (const SourceFile &file : FilesOf(tree, [&tree](std::string_view path) {
+         if (IsBuildFile(path)) {
+           return !IsCopyOfBedrocks(tree, path) &&
+                  !path.starts_with("third_party/");
+         }
          return IsCxxFile(path) || path.ends_with(".c");
        })) {
     int number = 0;
