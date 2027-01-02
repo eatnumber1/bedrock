@@ -76,11 +76,12 @@ constexpr int kMostTurns = 2;
 // chosen: far more than one takes that has two nested loops.
 constexpr int kMostBlocksOfPredicate = 1'000'000;
 
-// That LLVM keeps such a number in as many bytes as SizeOf has. A bit-field of
-// three bytes is not what a number of four is. One bit is a byte of 0 or 1.
+// That LLVM keeps such a number in its own bytes alone. One bit is a byte of 0
+// or 1.
 absl::Status IsWhole(int bits) {
   if (bits == 1) return absl::OkStatus();
-  if (bits >= kByte && std::has_single_bit(static_cast<unsigned>(bits))) {
+  if (bits % kByte == 0 &&
+      (bits <= kAddress || std::has_single_bit(static_cast<unsigned>(bits)))) {
     return absl::OkStatus();
   }
   return UnimplementedErrorBuilder()
@@ -2064,8 +2065,8 @@ absl::StatusOr<TermRef> Runner::Load(Machine &machine, Path &path,
                                      TermRef address, TypeRef type,
                                      uint64_t alignment) {
   RETURN_IF_ERROR(IsWhole(type->bits));
-  uint64_t size = SizeOf(type);
-  int width = static_cast<int>(size) * kByte;
+  int width = std::max(WidthOf(type), kByte);
+  auto size = static_cast<uint64_t>(width / kByte);
   ASSIGN_OR_RETURN(Target target, Find(machine, address));
   RETURN_IF_ERROR(Use(machine, path, target, size, false, alignment));
   TermRef value = terms_.Constant(width, 0);
