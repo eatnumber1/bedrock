@@ -118,10 +118,17 @@ TEST_F(CommandsTest, AComparisonIsWritten) {
   EXPECT_THAT(report,
               AllOf(StartsWith("same\nsame f: 1 places, 1 paths\n"),
                     HasSubstr("may differ: member 0 of struct.a may be 6"),
-                    HasSubstr("assumed: "), HasSubstr(" questions\n")));
-  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same", In("out")}));
-  EXPECT_EQ(done.code, 0);
+                    HasSubstr("pair: field struct.a member 0\nassumed: "),
+                    HasSubstr(" questions\n")));
+  ASSERT_THAT(WriteStringToFile(In("left"), "field struct.a member 0\n"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(REPORT_PATH, {"property", In("out"), In("left")}));
+  EXPECT_EQ(done.code, 0) << done.output;
   EXPECT_EQ(done.output, report);
+  // Without a file nothing may be taken for granted.
+  ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same", In("out")}));
+  EXPECT_THAT(done, Fails("not in the file: field struct.a member 0\n"));
   // Only changes have names.
   ASSERT_OK_AND_ASSIGN(done, Execute(REPORT_PATH, {"same", In("out"), "a"}));
   EXPECT_THAT(done, Fails("This is not as the test says."));
@@ -763,6 +770,16 @@ TEST_F(CommandsTest, WhatAPropertyAssumesIsInItsFile) {
   ASSERT_OK_AND_ASSIGN(
       done, Execute(REPORT_PATH, {"property", In("out"), In("missing")}));
   EXPECT_THAT(done, Fails("missing"));
+  // What is assumed has a pair, which the file can have.
+  ASSERT_THAT(
+      WriteStringToFile(In("out"),
+                        "same\nassumed: this\npair: memory std::get(int*)\n"
+                        "assumed: that\nassumed: more\n"),
+      IsOk());
+  ASSERT_THAT(WriteStringToFile(In("left"), kFile), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(REPORT_PATH, {"property", In("out"), In("left")}));
+  EXPECT_THAT(done, Fails("assumed without a pair: this\nThis is not"));
   // The proof itself has to hold.
   ASSERT_THAT(WriteStringToFile(In("out"), "not proven\n"), IsOk());
   ASSERT_OK_AND_ASSIGN(

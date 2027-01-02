@@ -1362,6 +1362,7 @@ equivalence_test(
     before = ":assembly_before.ll",
     now = ":assembly_now.ll",
     spec = "samples/assembly.txt",
+    todo = "samples/assembly_todo.txt",
 )
 
 cc_test(
@@ -1765,6 +1766,7 @@ equivalence_test(
     before = ":before.ll",
     now = ":now.ll",
     spec = "samples/rule.txt",
+    todo = "samples/rule_todo.txt",
 )
 
 mutants_test(

@@ -1,0 +1,3 @@
+# What is left to prove (bedrock/equivalence/README.md).
+# shrink-only: lines
+outside next_number
