@@ -1,8 +1,22 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# A pass of our own for LLVM's optimizer (README.md).
+# A pass of our own for LLVM's optimizer (README.md). The toolchain compiles it
+# from the same sources (//third_party/llvm:sink_addresses.bzl): a toolchain
+# can't need what it compiles itself. The plugins here are for the tests.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//tools:run_program.bzl", "run_program")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/tidy_plugin:plugin.bzl", "PLUGIN_COPTS")
+
+exports_files(
+    [
+        "address_check.cc",
+        "address_check.h",
+        "plugin.cc",
+        "sink_addresses.cc",
+        "sink_addresses.h",
+    ],
+    visibility = ["//third_party/llvm:__pkg__"],
+)
 
 cc_library(
     name = "address_check",
@@ -132,6 +146,69 @@ cc_test(
         "//bedrock/testonly:case_name",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "random_functions_main",
+    testonly = True,
+    srcs = [
+        "testonly/random_functions.h",
+        "testonly/random_functions_main.cc",
+    ],
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+run_program(
+    name = "random_functions",
+    testonly = True,
+    outs = ["random_functions.cc"],
+    arguments = [
+        "400",
+        "$(execpath :random_functions.cc)",
+    ],
+    program = ":random_functions_main",
+)
+
+# The same functions, and the pass.
+[
+    cc_library(
+        name = name,
+        testonly = True,
+        srcs = [":random_functions.cc"],
+        hdrs = ["testonly/random_functions.h"],
+        features = features,
+        local_defines = ["CALL=" + call],
+    )
+    for name, call, features in [
+        ("plain_functions", "CallPlain", []),
+        (
+            "sunk_functions",
+            "CallSunk",
+            ["sink_addresses"],
+        ),
+    ]
+]
+
+cc_test(
+    name = "random_functions_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["random_functions_test.cc"],
+    deps = [
+        ":plain_functions",
+        ":sunk_functions",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/functional:function_ref",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

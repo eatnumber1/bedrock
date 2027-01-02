@@ -1,7 +1,18 @@
 # A pass that holds fewer addresses over a call
 
 `SinkAddresses` is a pass of ours for LLVM. It runs after all of LLVM's own, on
-each function.
+each function of a program that is built with the feature `sink_addresses`:
+
+```starlark
+cc_binary(
+    name = "server",
+    features = ["sink_addresses"],
+)
+```
+
+That is for the sources of one target. For a whole program, its libraries
+included, set the feature in the configuration (`--features=sink_addresses`, or
+a transition as `//bedrock/testonly:released_test.bzl` does).
 
 ## Why
 
@@ -50,7 +61,16 @@ What it relies on and does not see:
   out ourselves: the type of a called function, which kind of tail call it is,
   the flags of fast math, `cleanup`, `inalloca` and `swifterror`.
 - What LLVM does after the pass: it makes the machine's code from other input
-  than without it.
+  than without it. `random_functions_test` runs such code.
 - What is not in the body: the attributes of the function, its arguments and its
   linkage.
 - What a debugger shows, and whether the program is faster.
+
+## When LLVM changes
+
+The plugin is compiled from these sources with the headers of the release that
+loads it (`//third_party/llvm:sink_addresses.bzl`). So a changed interface is a
+failed build of the toolchain, and never a plugin of another version. If LLVM
+changes what it does before, `sink_addresses_test` or a count of instructions
+fails. If LLVM learns to do this itself, the counts stay the same without the
+feature: remove the pass then.

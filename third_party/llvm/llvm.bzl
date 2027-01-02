@@ -61,6 +61,9 @@ _LAUNCHER = [
 ]
 _LAUNCHER_HEADER = Label("//third_party/llvm:launcher.h")
 
+# What sink_addresses.bzl makes, in a repository of its own.
+_SINK_ADDRESSES = str(Label("@sink_addresses//:plugin"))
+
 # What a program of the release loads from the C library, and the loader.
 _LIBC = ["ld-linux-x86-64.so.2", "libc.so.6", "libm.so.6"]
 
@@ -124,17 +127,21 @@ _PLUGIN_API = """
 cc_library(
     name = "plugin_api",
     hdrs = glob(["plugin_api/**"]),
-    includes = [
-        "plugin_api/libstdc++/c++/%s",
-        "plugin_api/libstdc++/x86_64-linux-gnu/c++/%s",
-        "plugin_api/include",
-        "lib/clang/%s/include",
-        "sysroot/usr/include/x86_64-linux-gnu",
-        "sysroot/usr/include",
-    ],
+    includes = %s,
     visibility = ["//visibility:public"],
 )
 """
+
+def plugin_api_includes(llvm_major_version):
+    """The directories of plugin_api's headers, in the order they need."""
+    return [
+        "plugin_api/libstdc++/c++/" + _LIBSTDCXX,
+        "plugin_api/libstdc++/x86_64-linux-gnu/c++/" + _LIBSTDCXX,
+        "plugin_api/include",
+        "lib/clang/%s/include" % llvm_major_version,
+        "sysroot/usr/include/x86_64-linux-gnu",
+        "sysroot/usr/include",
+    ]
 
 # For each program of bin/, a target of its name with all that it needs, beside
 # those of the template.
@@ -158,7 +165,7 @@ _PROGRAM_FILEGROUPS = """
 # link actions, through the template's `clang` filegroup, which both take. Not
 # through toolchains_llvm's extra_compiler_files: those also become umbrellas
 # of the toolchain's module map, and clang warns about each file that is one
-# (//tools/warnings:umbrella_fixture).
+# (//tools/warnings:umbrella_fixture). So are the plugins, which a flag names.
 _CFG_FILEGROUP = """
 filegroup(
     name = "clang_cfg",
@@ -171,6 +178,7 @@ filegroup(
         "bin/real/clang-cpp",
         "bin/real/clang-scan-deps",
         ":runtime_libs",
+        "%s",
     ],
     visibility = ["//visibility:public"],
 )
@@ -350,8 +358,8 @@ def _llvm_distribution_impl(rctx):
     template = _with_runtime_libs(rctx.read(_BUILD_TEMPLATE))
     rctx.file("BUILD.bazel", template.format(
                                  LLVM_VERSION = rctx.attr.llvm_major_version,
-                             ) + _RUNTIME_FILEGROUP + _LIBUNWIND + _CFG_FILEGROUP + _PROGRAM_FILEGROUPS +
-                             _PLUGIN_API % (_LIBSTDCXX, _LIBSTDCXX, rctx.attr.llvm_major_version))
+                             ) + _RUNTIME_FILEGROUP + _LIBUNWIND + _CFG_FILEGROUP % _SINK_ADDRESSES + _PROGRAM_FILEGROUPS +
+                             _PLUGIN_API % repr(plugin_api_includes(rctx.attr.llvm_major_version)))
     _unpack_libc(rctx)
     rctx.download(rctx.attr.url, "llvm.tar.xz", sha256 = rctx.attr.sha256)
     _python(
