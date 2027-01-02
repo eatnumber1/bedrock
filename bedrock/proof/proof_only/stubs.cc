@@ -101,59 +101,89 @@ absl::Status ProducedErrnoToStatus(int, std::string_view) {
   return InternalErrorBuilder();
 }
 
-constexpr size_t kMostAnswers = 8;
+// Chosen: each call takes one, also with the arguments of an earlier one. A
+// proof that makes more calls is red, by a check that says so.
+constexpr size_t kMostAnswers = 64;
 
-// What memchr answered for one (s, c, n).
+// What memchr answered once for (s, c, n), and the n bytes as they were then.
 struct Answer {
-  const unsigned char *absl_nonnull s;
-  int c;
-  size_t n;
-  bool found;
-  size_t k;
+  const unsigned char *absl_nullable s = nullptr;
+  int c = 0;
+  size_t n = 0;
+  size_t k = 0;  // n if it found none
+  std::span<const unsigned char> then;
 };
 
 // The answers so far. Named proof_ so that llvm-extract keeps its definition
 // (crux.bzl).
 struct Memo {
   std::array<Answer, kMostAnswers> answers;
-  size_t used;
+  size_t used = 0;
 };
 
 extern Memo g_memo __asm__("proof_memchr_memo");
 Memo g_memo = {};
 
+void *absl_nonnull Malloc(size_t size) __asm__("malloc");
+// crux's own copy, of any length in one step. Not through the copy of (5),
+// whose loop has to end: no_builtin keeps clang from making it that one.
+void *absl_nonnull CopyAtOnce(void *absl_nonnull to,
+                              const void *absl_nonnull from,
+                              size_t n) __asm__("memcpy");
+
+namespace {
+
+[[gnu::noinline, clang::no_builtin]] std::span<const unsigned char> CopyOf(
+    std::span<const unsigned char> bytes) {
+  auto *copy = static_cast<unsigned char *absl_nonnull>(Malloc(bytes.size()));
+  CopyAtOnce(copy, bytes.data(), bytes.size());
+  return SpanOf(copy, bytes.size());
+}
+
+void Assume(bool condition) {
+  CrucibleAssume(static_cast<uint8_t>(condition), __FILE__, __LINE__);
+}
+
+}  // namespace
+
 // 4. memchr as a contract: for (s, c, n) it answers "found at k", k < n and
-// s[k] == c, or "not found", once, and the same for the same arguments after.
-// The harness asks for "the first NUL" by calling memchr itself, so it and the
-// decoder are told the same. It trusts one thing: that libc's memchr returns
-// the first byte equal to c, as C says. A decoder that took the second NUL for
-// the first would be told the same as the harness and not be caught: this is
-// the stub that is semantics.
+// s[k] == c, or "not found". It assumes one thing more, which is so of a memchr
+// that returns the first byte equal to c, as C says: for two calls with the
+// same arguments, no byte before the one's answer is c where the other found
+// it. Each is asked of the bytes as they were at that call, so the two answers
+// are the same if nothing wrote to the bytes between, and nothing is said of
+// what a write changed. The harness asks for "the first NUL" by calling memchr
+// itself, so it and the decoder are told the same. A decoder that took the
+// second NUL for the first would be told the same as the harness and not be
+// caught: this is the stub that is semantics.
 void *absl_nullable ContractMemchr(const void *absl_nonnull s, int c,
                                    size_t n) __asm__("memchr");
 void *absl_nullable ContractMemchr(const void *absl_nonnull s, int c,
                                    size_t n) {
+  if (n == 0) return nullptr;
   std::span<const unsigned char> bytes =
       SpanOf(static_cast<const unsigned char *absl_nonnull>(s), n);
+  auto wanted = static_cast<unsigned char>(c);
+  bool found = (CrucibleInt8("found") & 1) != 0;
+  size_t k = n;
+  if (found) {
+    k = static_cast<size_t>(CrucibleInt64("k"));
+    Assume(k < n);
+    Assume(bytes[k] == wanted);
+  }
   for (size_t i = 0; i < g_memo.used; ++i) {
     const Answer &a = g_memo.answers[i];
-    if (a.s == bytes.data() && a.c == c && a.n == n) {
-      return a.found ? const_cast<unsigned char *>(&bytes[a.k]) : nullptr;
-    }
+    if (a.s != bytes.data() || a.c != c || a.n != n) continue;
+    if (k < a.k) Assume(a.then[k] != wanted);
+    if (a.k < k) Assume(bytes[a.k] != wanted);
   }
-  Answer &a = g_memo.answers[g_memo.used++];
-  a.s = bytes.data();
-  a.c = c;
-  a.n = n;
-  a.found = (CrucibleInt8("found") & 1) != 0;
-  a.k = 0;
-  if (!a.found) return nullptr;
-  a.k = static_cast<size_t>(CrucibleInt64("k"));
-  CrucibleAssume(static_cast<uint8_t>(a.k < n), __FILE__, __LINE__);
-  CrucibleAssume(
-      static_cast<uint8_t>(bytes[a.k] == static_cast<unsigned char>(c)),
-      __FILE__, __LINE__);
-  return const_cast<unsigned char *>(&bytes[a.k]);
+  bool has_room = g_memo.used < kMostAnswers;
+  CrucibleAssert(static_cast<uint8_t>(has_room),
+                 "no more calls of memchr than kMostAnswers", 0);
+  Assume(has_room);  // The proof is red already; this keeps that the reason.
+  g_memo.answers[g_memo.used++] = {
+      .s = bytes.data(), .c = c, .n = n, .k = k, .then = CopyOf(bytes)};
+  return found ? const_cast<unsigned char *>(&bytes[k]) : nullptr;
 }
 
 // 5. A copy and a move, for those of libc++'s containers whose length is a
