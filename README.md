@@ -46,6 +46,7 @@ table says otherwise. The header has the details.
 | `escape` | Bytes, such as a file's name, as printable text and back |
 | `intrusive_list` | A queue whose links are in its elements, so that it allocates nothing |
 | `sharded` | A table in parts that each have a lock, so that threads seldom wait for each other |
+| `per_cpu` | `PerCpu`: a copy of a value for each CPU, for a tally, or for what is read often and seldom written. `PerCpuLock` has one of them |
 | `sqlite` | SQLite with a status for each error: connections, cached statements, transactions, and whether a commit is on the disk |
 | `sqlite_database` | A database that threads read, each in one state of it, while one of them writes, with a log that stays short |
 | `sqlite_files_at` | Has SQLite reach a database from its directory's descriptor, never by path |

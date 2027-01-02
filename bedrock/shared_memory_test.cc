@@ -4,6 +4,7 @@
 // proof tried: it is valgrind that sees what a program does.
 #include "bedrock/testonly/shared_memory.h"
 
+#include <sched.h>
 #include <sys/mman.h>
 
 #include <array>
@@ -24,12 +25,15 @@
 #include "absl/log/check.h"
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
+#include "bedrock/cpu_set.h"
 #include "bedrock/fd.h"
 #include "bedrock/not_held.h"
+#include "bedrock/per_cpu.h"
 #include "bedrock/sharded.h"
 #include "bedrock/span_of.h"
 #include "bedrock/steady_map.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "gtest/gtest.h"
 
 namespace bedrock {
@@ -44,6 +48,8 @@ struct Used {
 struct Uses {
   Sharded<SteadyMap<uint64_t, Used>> table;
   std::vector<Used> list = std::vector<Used>(2);
+  // So many that no two CPUs have the same.
+  PerCpu<Used> copies = PerCpu<Used>(CPU_SETSIZE);
 };
 
 // A table that requests put entries into.
@@ -115,6 +121,18 @@ void AddToSecond(uint64_t *absl_nonnull words) {
   AddOften(SpanOf(words, 2)[1]);
 }
 
+// Keeps this thread on the CPU at `index` of those that it may use.
+void StayOnCpu(int index) {
+  absl::StatusOr<cpu_set_t> usable = syscalls::sched_getaffinity(0);
+  CHECK_OK(usable);
+  int cpu = 0;
+  for (; cpu < CPU_SETSIZE; ++cpu) {
+    if (HaveACpuInCommon(*usable, CpuSetOf(cpu)) && index-- == 0) break;
+  }
+  CHECK_LT(cpu, CPU_SETSIZE) << "each of the two threads needs its own CPU";
+  CHECK_OK(syscalls::sched_setaffinity(0, CpuSetOf(cpu)));
+}
+
 // By the pair's name: what a thread does, which the number is of.
 using Requests =
     absl::flat_hash_map<std::string_view, absl::AnyInvocable<void(uint64_t)>>;
@@ -125,7 +143,12 @@ void Share(std::string_view pair) {
   auto mapped = Mapped();
   auto plain = Plain();
   AnswerInTurn([&](int thread) -> absl::AnyInvocable<void()> {
+    if (pair == "cpu+cpu") StayOnCpu(thread);
     Requests requests;
+    requests["cpu+cpu"] = [&](uint64_t) {
+      PerCpuLock used(uses->copies);
+      AddOften(used->times);
+    };
     requests["table+table"] = [&](uint64_t key) { Use(*uses, key); };
     requests["key+key"] = [&](uint64_t) { Use(*uses, 0); };
     requests["list+list"] = [&](uint64_t) {
@@ -143,9 +166,9 @@ void Share(std::string_view pair) {
 }
 
 TEST(SharedMemoryTest, IsWhatTheListSays) {
-  constexpr std::array<std::string_view, 7> kPairs = {
-      "table+table", "key+key",           "insert+insert", "mapped+mapped",
-      "list+list",   "variable+variable", "plain+plain"};
+  constexpr std::array<std::string_view, 8> kPairs = {
+      "cpu+cpu",       "table+table", "key+key",           "insert+insert",
+      "mapped+mapped", "list+list",   "variable+variable", "plain+plain"};
   ExpectSharedMemory(kPairs, Share);
 }
 

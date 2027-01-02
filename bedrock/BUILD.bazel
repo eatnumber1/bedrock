@@ -14,7 +14,7 @@ load("//bedrock/testonly:released_test.bzl", "released_test")
 load("//bedrock/testonly:shared_memory_test.bzl", "shared_memory_test")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
-load("//tools/build_settings:host_only.bzl", "NOT_SANITIZER_COMPATIBLE")
+load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "NOT_SANITIZER_COMPATIBLE")
 
 exports_files([
     "backing_syscalls.h",  # //tools:repo_shape_self_check_test
@@ -462,6 +462,62 @@ cc_test(
         "@absl//absl/synchronization",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+# A copy of a value for each CPU.
+cc_library(
+    name = "per_cpu",
+    hdrs = ["per_cpu.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":syscalls_process",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/synchronization",
+    ],
+)
+
+cc_test(
+    name = "per_cpu_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["per_cpu_test.cc"],
+    deps = [
+        ":cpu_set",
+        ":per_cpu",
+        ":syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/container:btree",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What clang says of a wrong use of a PerCpu.
+cc_test(
+    name = "per_cpu_refused_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["per_cpu_refused_test.cc"],
+    args = [
+        "$(rootpath //tools/warnings:testonly/per_cpu_refused.cc)",
+        "$(rootpaths //tools/warnings:per_cpu_refused_findings)",
+    ],
+    data = [
+        "//tools/warnings:per_cpu_refused_findings",
+        "//tools/warnings:testonly/per_cpu_refused.cc",
+    ],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":span_of",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools/style:test_arguments",
+        "//tools/style:tidy_output",
+        "@absl//absl/base:nullability",
+        "@googletest//:gtest",
+        "@re2",
     ],
 )
 
@@ -1807,12 +1863,17 @@ shared_memory_test(
     timeout = "short",
     srcs = ["shared_memory_test.cc"],
     list = "shared_memory.txt",
+    # Two of its threads stay on a CPU of their own.
+    tags = ["cpu:2"],
     deps = [
+        ":cpu_set",
         ":not_held",
+        ":per_cpu",
         ":sharded",
         ":span_of",
         ":steady_map",
         ":syscalls",
+        ":syscalls_process",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/container:flat_hash_map",
@@ -1834,6 +1895,7 @@ instruction_counts_test(
     pins = "instruction_counts.txt",
     deps = [
         ":dirents",
+        ":per_cpu",
         ":proc_status",
         ":sqlite",
         ":status",
