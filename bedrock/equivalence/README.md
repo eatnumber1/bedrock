@@ -173,7 +173,8 @@ Not covered:
 - what is undefined in a predicate, and that a loop ends for which there is no
   `ends` line
 - that something which nothing set is given to a function, or calculated with,
-  before a way or a result depends on it
+  before a way or a result depends on it. Of what the program is given, and did
+  not set itself, the report says so: a `given_set` pair
 - that a `trusted` function may not return
 - that a function which is not followed may make unset what was set, as one does
   that copies to it from what nothing set. What was unset before such a call is
@@ -360,8 +361,8 @@ property_test(
   is made only if all of that is so, of the same code of `F` and of its
   guarantee as the caller has, and with no line that takes something for
   granted that the guarantee does not say: no `requires`, nothing `trusted`, and
-  of the pairs [below](#what-is-left-to-prove) only `memory`, `unset_or_null`,
-  `alignment`, `call`, `product` and `rests_on`.
+  of the pairs [below](#what-is-left-to-prove) only `memory`, `set`,
+  `unset_or_null`, `alignment`, `call`, `product` and `rests_on`.
 - Two functions can't rest on each other: Bazel refuses such a cycle of targets.
 - In `guarantees_here()` of the library of `F`, `proved_apart` names the proof.
   `LIBRARY_guarantees_test` then asks the same of it, for the code that the
@@ -371,9 +372,9 @@ property_test(
   proof, whoever uses the stand-in.
 
 What the proof of `F` takes for granted, no caller is asked for: that the memory
-which the arguments point to is there, and with a loop that what it sets is set
-(`unset_or_null bedrock::IsSetNumber`). It is in the `todo` files of `F`, and
-the caller's has one `rests_on` line.
+which the arguments point to is there (`memory`) and was set (`set`), and with a
+loop that what it sets is set (`unset_or_null bedrock::IsSetNumber`). It is in
+the `todo` files of `F`, and the caller's has one `rests_on` line.
 
 Nothing checks that `AnyOf<T>::Make` (`bedrock/proof/guaranteed.h`) gives each
 value that `AnyOf<T>::CanMake` lets through. That is trusted of each
@@ -435,6 +436,7 @@ C++ name:
 | `new_handler` | of an `operator new` with a `frees_none` line: that no program that links this sets a handler of `new`, which may end any object |
 | `owed`, alone or with one of these kinds | of a function with an `owed` line: what that line says, or the same as the kind. It is to be proven, and is not trusted |
 | `given` | of a claim: that who calls it gives what the types of its parameters say, such as a reference to a whole object |
+| `given_set` | of a claim: that each byte which it reads of memory that is no variable of the program, and that the program did not set, is set, as by who calls it, or in what `new` gave. A claim can ask its callers for it with bedrock_is_set |
 | `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
 | `keeps` | of a bit of a member, in a [`who_stores_test`](#who-changes-a-member): that the function has a lock while it puts the bit back as it was |
 | `rests_on` | what the proof of the guarantee of the function takes for granted, which its own `todo` files have, and that it returns |

@@ -1,5 +1,6 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
+given_set ChangesNoMore
 memory ChangesNoMore
 memory bedrock::(anonymous namespace)::Quoted::Add(char)
 memory bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)

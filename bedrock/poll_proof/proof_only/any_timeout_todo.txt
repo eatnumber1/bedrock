@@ -1,5 +1,9 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
+given_set ALongOneKeepsIt
+given_set ANegativeOneKeepsIt
+given_set AShortOneKeepsIt
+given_set AllowsOneError
 memory absl::status_internal::StatusRep::code() const
 outside strlen
 owed absl::Status::Unref(unsigned long)

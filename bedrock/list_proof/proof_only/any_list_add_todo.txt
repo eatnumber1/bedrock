@@ -1,5 +1,12 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
+given_set AddKeepsBetween
+given_set AddKeepsEnds
+given_set AddKeepsNext
+given_set AddKeepsOrder
+given_set AddKeepsPrevious
+given_set AddLinksIt
+given_set AddPutsItBehind
 memory bedrock::(anonymous namespace)::IsBefore(bedrock::Object const*, bedrock::Object const&, bedrock::Object const*)
 requires AddKeepsBetween AreAllObjects
 requires AddKeepsBetween AreThere

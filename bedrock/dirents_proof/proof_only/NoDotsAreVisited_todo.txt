@@ -1,6 +1,7 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
 given NoDotsAreVisited
+given_set NoDotsAreVisited
 owed WhereFirst
 owed absl::AlphaNum::AlphaNum(char const*)
 owed absl::AlphaNum::AlphaNum(unsigned long)

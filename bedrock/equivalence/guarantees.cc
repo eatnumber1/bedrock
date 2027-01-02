@@ -120,8 +120,9 @@ std::vector<std::string_view> PairsOf(std::string_view report) {
 // which the guarantee would have no word, or that is of a kind not known here.
 std::optional<std::string_view> PairOfCallers(std::string_view report) {
   // What is left to prove in the function itself, which its `todo` file has.
-  constexpr std::array<std::string_view, 6> kOfItsOwn = {
-      "memory", "unset_or_null", "alignment", "call", "product", "rests_on"};
+  constexpr std::array<std::string_view, 7> kOfItsOwn = {
+      "memory", "given_set", "unset_or_null", "alignment",
+      "call",   "product",   "rests_on"};
   for (std::string_view pair : PairsOf(report)) {
     std::string_view kind = pair.substr(0, pair.find(' '));
     if (!absl::c_linear_search(kOfItsOwn, kind)) return pair;

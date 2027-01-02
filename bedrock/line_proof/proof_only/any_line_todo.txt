@@ -1,5 +1,22 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
+given_set ANewLineIsEmpty
+given_set AddKeepsLimitsAndEntry
+given_set AddLeavesTheOthers
+given_set AddPutsItLast
+given_set FinishGivesItsMemoryBack
+given_set FinishKeepsLimitsAndLists
+given_set NoLessUrgentPassesAhead
+given_set NoLessUrgentPassesAwaited
+given_set RemoveKeepsLimitsAndOthers
+given_set RemoveTakesItBack
+given_set StartOfAheadKeepsTheRest
+given_set StartOfAwaitedKeepsTheRest
+given_set StartOfBackgroundKeepsTheRest
+given_set StartOfNoneTakesNone
+given_set StartTakesAhead
+given_set StartTakesAwaited
+given_set StartTakesBackground
 requires ANewLineIsEmpty LimitsAreThere
 requires AddKeepsLimitsAndEntry AheadHasFirst
 requires AddKeepsLimitsAndEntry AwaitedHasFirst

@@ -1,5 +1,9 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
+given_set AddPutsOneIn
+given_set RemoveTakesOne
+given_set TakeLastTakesTheLast
+given_set TakeTakesTheFirst
 requires AddPutsOneIn AreAllObjects
 requires AddPutsOneIn AreThere
 requires AddPutsOneIn IsNew

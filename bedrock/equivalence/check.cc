@@ -3405,6 +3405,9 @@ void AddGranted(Report &report) {
         pair = absl::StrCat("outside ", CxxName(outside));
       } else if (absl::ConsumePrefix(&outside, kStops)) {
         pair = absl::StrCat("stops ", CxxName(outside));
+      } else if (what == kSetByOthers) {
+        // Who calls the claim has to see to it, wherever it is read.
+        pair = absl::StrCat("given_set ", CxxName(function.name));
       } else {
         pair = absl::StrCat(KindOf(what), " ", CxxName(in));
       }
