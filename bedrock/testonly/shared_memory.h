@@ -38,6 +38,10 @@ void AnswerInTurn(absl::FunctionRef<absl::AnyInvocable<void()>(int)> make);
 void ExpectSharedMemory(std::span<const std::string_view> pairs,
                         absl::FunctionRef<void(std::string_view)> run);
 
+// The same in a guest, for one pair, which a shared_memory_guest names: prints
+// what it shares, and the test on the host compares it with the list.
+void PrintSharedMemory(absl::FunctionRef<void(std::string_view)> run);
+
 }  // namespace bedrock
 
 #endif  // BEDROCK_TESTONLY_SHARED_MEMORY_H_

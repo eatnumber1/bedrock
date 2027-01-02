@@ -5,6 +5,7 @@
 # (//tools:bedrock_deps_test).
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//bedrock/testonly:shared_memory_guest.bzl", "shared_memory_guest_test")
 load("//bedrock/testonly:work_count_test.bzl", "work_count_test")
 load("//third_party/llvm:stripped_program.bzl", "stripped_program")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -490,6 +491,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@absl//absl/synchronization",
         "@googletest//:gtest",
         "@valgrind//:callgrind_h",
@@ -525,6 +527,45 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
+    ],
+)
+
+# The guests of a shared_memory_guest_test (shared_memory_guest.bzl), and the
+# test itself.
+cc_binary(
+    name = "record_shared_memory",
+    srcs = ["record_shared_memory.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":files",
+        ":shared_record",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:whole_file",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+exports_files(["shared_memory_guest_test.cc"])
+
+shared_memory_guest_test(
+    name = "shared_memory_guest_test",
+    srcs = ["shared_memory_guest.cc"],
+    list = "shared_memory_guest.txt",
+    pairs = [
+        "write+read",
+        "write+write",
+    ],
+    deps = [
+        "@absl//absl/functional:any_invocable",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
