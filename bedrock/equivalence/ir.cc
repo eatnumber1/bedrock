@@ -11,6 +11,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <span>
 #include <string>
 #include <string_view>
@@ -865,8 +866,11 @@ class Parser {
 
   absl::StatusOr<Value> ParseElement() {
     ASSIGN_OR_RETURN(Value one, ParseTypedValue());
-    if (one.kind != Value::Kind::kNumber &&
-        one.kind != Value::Kind::kUndefined) {
+    bool is_known = one.kind == Value::Kind::kGlobal
+                        ? may_hold_addresses_
+                        : one.kind == Value::Kind::kNumber ||
+                              one.kind == Value::Kind::kUndefined;
+    if (!is_known) {
       return tokens_.Unknown("no number in a value");
     }
     return one;
@@ -1340,6 +1344,9 @@ class Parser {
     }
     if (instruction.word == "callbr") {
       AddWays(std::move(instruction), block.name, block.instructions);
+    } else if (instruction.code == Code::kStore &&
+               HoldsGlobal(instruction.operands[0])) {
+      AddStores(instruction, block.name, block.instructions);
     } else {
       block.instructions.push_back(std::move(instruction));
     }
@@ -1361,6 +1368,44 @@ class Parser {
     }
     Promise(Promised::Kind::kStackPointer, std::move(write.word), function);
     return absl::OkStatus();
+  }
+
+  static bool HoldsGlobal(const Value &value) {
+    return absl::c_any_of(value.elements, [](const Value &element) {
+      return element.kind == Value::Kind::kGlobal;
+    });
+  }
+
+  // A struct with the address of a global in it is stored member by member, so
+  // that who asks where such an address goes has to know stores of one alone.
+  void AddStores(const Instruction &store, std::string_view block,
+                 std::vector<Instruction> &to) {
+    const Value &whole = store.operands[0];
+    TypeRef type = Known(whole.type);
+    uint64_t alignment =
+        store.alignment != 0 ? store.alignment : AlignmentOf(type);
+    for (size_t i = 0; i < whole.elements.size(); ++i) {
+      // No register has a space in its name.
+      Value place = {.kind = Value::Kind::kRegister,
+                     .type = pointer_,
+                     .name = absl::StrCat("store ", to.size(), " of ", block)};
+      to.push_back({.code = Code::kAddress,
+                    .result = place.name,
+                    .type = type,
+                    .operands = {store.operands[1],
+                                 {.kind = Value::Kind::kNumber,
+                                  .type = Integer(kPointerBits)},
+                                 {.kind = Value::Kind::kNumber,
+                                  .type = Integer(kPointerBits),
+                                  .number = i}}});
+      uint64_t offset = OffsetOf(type, i);
+      to.push_back({.code = Code::kStore,
+                    .type = whole.elements[i].type,
+                    .operands = {whole.elements[i], std::move(place)},
+                    .is_volatile = store.is_volatile,
+                    // What divides both.
+                    .alignment = std::gcd(alignment, offset)});
+    }
   }
 
   // Assembly that goes on at one of its labels is a call of it, and then one
@@ -1693,8 +1738,15 @@ class Parser {
       ASSIGN_OR_RETURN(instruction.type, ParseType());
     } else {
       instruction.code = Code::kStore;
-      RETURN_IF_ERROR(ParseOperand(instruction));
+      may_hold_addresses_ = true;
+      absl::Status status = ParseOperand(instruction);
+      may_hold_addresses_ = false;
+      RETURN_IF_ERROR(status);
       instruction.type = instruction.operands[0].type;
+      if (HoldsGlobal(instruction.operands[0]) &&
+          !IsOfNumbers(Known(instruction.type))) {
+        return tokens_.Unknown("an address in a struct with gaps");
+      }
     }
     RETURN_IF_ERROR(ParseNextOperand(instruction));
     return instruction.is_atomic ? SkipOrdering() : absl::OkStatus();
@@ -2044,6 +2096,8 @@ class Parser {
   const Type *absl_nullable long_double_ = nullptr;
   absl::flat_hash_map<std::string_view, const Type *absl_nullable>
       types_of_words_;
+  // Whether what is read now may be a struct with the address of a global.
+  bool may_hold_addresses_ = false;
   absl::flat_hash_map<int, const Type *absl_nullable> integers_;
   absl::flat_hash_map<std::string, Type *absl_nonnull> named_;
 };
