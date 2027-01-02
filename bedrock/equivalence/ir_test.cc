@@ -486,6 +486,12 @@ TEST(ParseModuleTest, KnowsNotWhatAssemblyMayDefine) {
   std::vector<std::string> made = {"made"};
   ASSERT_OK_AND_ASSIGN(known, ParseWhatIsKnown(kKernel, calls, made));
   EXPECT_THAT(known.unread, IsEmpty());
+  // Nor does who says what it takes for granted of each that has none.
+  ASSERT_OK_AND_ASSIGN(known, ParseProgram(kKernel));
+  EXPECT_THAT(known.unread, IsEmpty());
+  EXPECT_THAT(known.functions.at("made").blocks, IsEmpty());
+  EXPECT_FALSE(known.globals.at("other").is_defined);
+  EXPECT_FALSE(known.functions.at("calls").blocks.empty());
 }
 
 constexpr std::string_view kMuch = R"(
@@ -616,6 +622,15 @@ TEST(ParseModuleTest, WhatRunsBeforeAndIsUnknownIsNeeded) {
   EXPECT_EQ(with("@llvm.used = appending global [1 x ptr] [ptr @f]\n"), "OK");
   EXPECT_EQ(with("@llvm.compiler.used = appending global [1 x ptr] [ptr @f]\n"),
             "OK");
+  // What a linker has to keep is a list that no code reads, and so it is none
+  // of the variables of a whole program.
+  ASSERT_OK_AND_ASSIGN(
+      Module module,
+      ParseModule("@llvm.used = appending global [1 x ptr] [ptr @f]\n"
+                  "@llvm.compiler.used = appending global [1 x ptr] [ptr @f], "
+                  "section \"llvm.metadata\"\n"
+                  "define void @f() {\nentry:\n  ret void\n}\n"));
+  EXPECT_THAT(module.globals, IsEmpty());
   EXPECT_THAT(parse("store i32 1, ptr @odd"), HasSubstr("odd: UNIMPLEMENTED"));
   EXPECT_EQ(parse("call void @g()"), "OK");
   EXPECT_EQ(parse("%b = load i32, ptr @five"), "OK");
