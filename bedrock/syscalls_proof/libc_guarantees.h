@@ -493,6 +493,13 @@ int64_t LibcPidfdSendSignal(
 int LibcMount(CText source, CText target, CText type, uint64_t flags,
               const void *absl_nullable data) __asm__("mount");
 
+// Those that change what they read.
+ssize_t LibcCopyFileRange(int from, off_t *absl_nonnull at, int to,
+                          off_t *absl_nonnull to_at, size_t count,
+                          unsigned int flags) __asm__("copy_file_range");
+int LibcFcntlLock(int fd, int command,
+                  struct flock *absl_nonnull lock) __asm__("proof_fcntl_lock");
+
 // Those that fill one struct or number.
 int LibcClockGettime(int clock, struct timespec *absl_nonnull out) __asm__(
     "clock_gettime");
@@ -837,6 +844,88 @@ struct Guarantee<&LibcSignalfd>
 template <>
 struct Guarantee<&LibcUtimensat>
     : ReadsGiven<decltype(LibcUtimensat), Libc::kUtimensat> {};
+
+// It moves both offsets by what it answers, which is not said here.
+template <>
+struct Guarantee<&LibcCopyFileRange>
+    : AnswersUpTo<decltype(LibcCopyFileRange),
+                  std::numeric_limits<ssize_t>::max()> {
+  using Offsets = std::array<off_t, 2>;
+  static std::array<std::span<char>, 2> Reads(int from, off_t *absl_nonnull at,
+                                              int to, off_t *absl_nonnull to_at,
+                                              size_t count,
+                                              unsigned int flags) {
+    return Fills(from, at, to, to_at, count, flags);
+  }
+  static std::array<std::span<char>, 2> Fills(
+      int /*from*/, off_t *absl_nonnull at, int /*to*/,
+      off_t *absl_nonnull to_at, size_t /*count*/, unsigned int /*flags*/) {
+    return {OneOf(at), OneOf(to_at)};
+  }
+  static size_t Filled(int /*from*/, off_t *absl_nonnull /*at*/, int /*to*/,
+                       off_t *absl_nonnull /*to_at*/, size_t /*count*/,
+                       unsigned int /*flags*/, ssize_t answer) {
+    return answer == -1 ? 0 : sizeof(Offsets);
+  }
+  static Offsets Before(int /*from*/, const off_t *absl_nonnull at, int /*to*/,
+                        const off_t *absl_nonnull to_at, size_t /*count*/,
+                        unsigned int /*flags*/) {
+    return {*at, *to_at};
+  }
+  static bool Allows(int from, off_t *absl_nonnull at, int to,
+                     off_t *absl_nonnull to_at, size_t count,
+                     unsigned int flags, ssize_t answer,
+                     const Offsets & /*was*/) {
+    return AnswersUpTo::Allows(from, at, to, to_at, count, flags, answer) &&
+           (answer == -1 || std::cmp_less_equal(answer, count));
+  }
+  static void Keep(int from, off_t *absl_nonnull /*at*/, int to,
+                   off_t *absl_nonnull /*to_at*/, size_t count,
+                   unsigned int flags, ssize_t answer, const Offsets &was) {
+    KeepCall(
+        CallOf(Libc::kCopyFileRange, from, was[0], to, was[1], count, flags),
+        answer, ErrorOf(answer));
+  }
+};
+// A command that asks for a lock fills it, and no other does
+// (fs/locks.c:fcntl_getlk, Linux v6.18).
+template <>
+struct Guarantee<&LibcFcntlLock> : AnswersUpTo<decltype(LibcFcntlLock), 0> {
+  // Nobody has set the bytes between its numbers.
+  static std::array<std::span<char>, 2> Reads(int /*fd*/, int /*command*/,
+                                              struct flock *absl_nonnull lock) {
+    constexpr size_t kPidEnd =
+        offsetof(struct flock, l_pid) + sizeof(lock->l_pid);
+    constexpr size_t kStart = offsetof(struct flock, l_start);
+    std::span<char> bytes = OneOf(lock);
+    return {
+        bytes.first(offsetof(struct flock, l_whence) + sizeof(lock->l_whence)),
+        bytes.subspan(kStart, kPidEnd - kStart)};
+  }
+  static std::span<char> Fills(int /*fd*/, int command,
+                               struct flock *absl_nonnull lock) {
+    bool asks = command == F_GETLK || command == F_OFD_GETLK;
+    return asks ? OneOf(lock) : std::span<char>();
+  }
+  static size_t Filled(int fd, int command, struct flock *absl_nonnull lock,
+                       int answer) {
+    return answer == -1 ? 0 : Fills(fd, command, lock).size();
+  }
+  // Its numbers and no copy of it, which would read also what nobody has set.
+  static LibcCall Before(int fd, int command, struct flock *absl_nonnull lock) {
+    return LockCallOf(fd, command, *lock);
+  }
+  static bool Allows(int fd, int command, struct flock *absl_nonnull lock,
+                     int answer, const LibcCall & /*was*/) {
+    return AnswersUpTo::Allows(fd, command, lock, answer);
+  }
+  static void Keep(int fd, int command, struct flock *absl_nonnull lock,
+                   int answer, const LibcCall &was) {
+    KeepCall(was, answer, ErrorOf(answer));
+    std::span<char> filled = Fills(fd, command, lock);
+    if (answer == 0 && !filled.empty()) g_libc.filled = Load<uint64_t>(filled);
+  }
+};
 
 // It answers the error itself, and errno says nothing of it.
 template <>
