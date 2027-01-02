@@ -349,9 +349,11 @@ It reads the whole program, never a cut. Its specification has only these lines:
 | `stores S M [F ...]` | Only the functions `F` change member `M` of the struct `S`, and each of them does. Without one, nobody does |
 | `stores S M:BIT [F ...]` | The same of one bit of the member, counted from its lowest |
 | `keeps S M:BIT F ...` | `F` changes other bits of the member by a plain store, which has this one as `F` has read it |
+| `gives S M F V ...` | `F` stores in the member only the addresses of `V`, which are variables or functions with a name, or none if `V` is `0`, and each of them somewhere. A variable of C++ is here by its symbol. What the linker may leave out (`extern_weak`) is not known |
 
 `F` is the function that names the member, not a helper that is given its
 address. Who is in no line fails the test, and so does one who should not be.
+A function without a line `gives` may store anything.
 If it is not known where in the member a change is, or what it stores in a bit,
 it is one of each bit. What `keeps` a bit loses what another thread stored
 there, unless both have a lock. So each has a line `keeps S M:BIT F` in the
