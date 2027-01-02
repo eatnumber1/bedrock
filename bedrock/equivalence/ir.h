@@ -246,7 +246,8 @@ struct Module {
 absl::StatusOr<Module> ParseModule(std::string_view text,
                                    std::span<const std::string> entries = {});
 // With everything, and also with what is Module::replaceable, which is an error
-// for the others.
+// for the others. What the assembly of the program may define is as it is
+// declared, with no body: for who says what is taken for granted of that.
 absl::StatusOr<Module> ParseProgram(std::string_view text);
 // As ParseModule, but what is not known is in Module::unread, and nothing runs
 // before. The functions `without_body` are only declared.
