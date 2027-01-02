@@ -1107,12 +1107,30 @@ absl::StatusOr<bool> Runner::StaysInKnownObject(
   return answer == Answer::kHolds;
 }
 
-TermRef Runner::MemoryRead(const Machine &machine, const Path &path,
-                           TermRef address) {
-  if (!path.after_end.has_value() || !IsPredicate(machine) ||
-      VariableOf(address) != nullptr || terms_.GlobalOf(address) != nullptr) {
-    return machine.memory;
+absl::StatusOr<bool> Runner::StaysInNamed(const Path &path, TermRef address,
+                                          TermRef size) {
+  if (const Term *in_global = IsInGlobal(address, size, nullptr)) {
+    return oracle_.Proves(path, Known(in_global));
   }
+  const Term *variable = VariableOf(address);
+  if (variable == nullptr) return false;
+  TermRef all =
+      terms_.Constant(kAddress, ExtentOf(variable).value_or(Extent{}).size);
+  return oracle_.Proves(
+      path, AreInside(Known(variable), all, address, size, nullptr));
+}
+
+absl::StatusOr<TermRef> Runner::MemoryRead(const Machine &machine,
+                                           const Path &path, TermRef address,
+                                           TermRef size) {
+  if (!IsPredicate(machine)) return machine.memory;
+  if (const Term *variable = VariableOf(address);
+      variable != nullptr && machine.gone.contains(Known(variable))) {
+    return terms_.FreshMemory("memory");
+  }
+  if (!path.after_end.has_value()) return machine.memory;
+  ASSIGN_OR_RETURN(bool is_named, StaysInNamed(path, address, size));
+  if (is_named) return machine.memory;
   auto [after_end, any] = *path.after_end;
   std::vector<TermRef> writes;
   TermRef memory = machine.memory;
@@ -2105,9 +2123,10 @@ absl::StatusOr<TermRef> Runner::Load(Machine &machine, Path &path,
   TermRef value = terms_.Constant(width, 0);
   switch (target.kind) {
     case Target::Kind::kMemory: {
-      ASSIGN_OR_RETURN(value,
-                       LoadPast(path, MemoryRead(machine, path, target.address),
-                                target.address, width));
+      ASSIGN_OR_RETURN(TermRef memory,
+                       MemoryRead(machine, path, target.address,
+                                  terms_.Constant(kAddress, size)));
+      ASSIGN_OR_RETURN(value, LoadPast(path, memory, target.address, width));
       break;
     }
     case Target::Kind::kField:
@@ -2506,8 +2525,9 @@ absl::Status Runner::FillOrCopy(Machine &machine, Path &path,
       }
     }
   }
-  TermRef from_memory =
-      BeforeCalls(MemoryRead(machine, path, source.address), source.address);
+  ASSIGN_OR_RETURN(TermRef from_memory,
+                   MemoryRead(machine, path, source.address, size));
+  from_memory = BeforeCalls(from_memory, source.address);
   std::vector<TermRef> from_fields = machine.fields;
   if (source.kind == Target::Kind::kTable) {
     from_memory = terms_.Table(source.table);
@@ -2535,8 +2555,9 @@ absl::Status Runner::CopyToVariable(Machine &machine, Path &path,
                                     const Target &target, const Target &source,
                                     TermRef from, TermRef size) {
   RETURN_IF_ERROR(StaysInside(machine, path, target, size, "a copy"));
-  TermRef from_memory =
-      BeforeCalls(MemoryRead(machine, path, source.address), source.address);
+  ASSIGN_OR_RETURN(TermRef from_memory,
+                   MemoryRead(machine, path, source.address, size));
+  from_memory = BeforeCalls(from_memory, source.address);
   if (source.kind == Target::Kind::kMemory) {
     if (machine.version == kBefore && !IsPredicate(machine)) {
       AssumeExtent(path, from, size);

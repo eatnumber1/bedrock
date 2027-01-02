@@ -2862,6 +2862,85 @@ INSTANTIATE_TEST_SUITE_P(
                   "changes_nothing asks\nchanges_nothing makes\n"
                   "trusted takes_one\nrequires takes_one is_one",
                   "", "memory f"},
+        // Nothing asks a predicate whether it reads behind a global, where %p
+        // may be, or behind a variable.
+        WholeMade{"NorIsItOfAGlobalIfItIsBehindIt",
+                  "@g = global i64 0\n"
+                  "define void @takes_at(i64 %n) {\nentry:\n  ret void\n}\n"
+                  "define i1 @at_is_one(i64 %n) {\nentry:\n"
+                  "  %at = getelementptr i8, ptr @g, i64 %n\n"
+                  "  %a = load i64, ptr %at, align 1\n"
+                  "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n}\n"
+                  "define i1 @f(ptr %p, i64 %n) {\nentry:\n"
+                  "  %q = call ptr @makes()\n"
+                  "  %at = getelementptr i8, ptr @g, i64 %n\n"
+                  "  %same = icmp eq ptr %at, %p\n"
+                  "  br i1 %same, label %on, label %end\non:\n"
+                  "  store i64 1, ptr %p, align 1\n"
+                  "  call void @asks(ptr %p)\n"
+                  "  call void @takes_at(i64 %n)\n  br label %end\nend:\n"
+                  "  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes\nchanges_nothing asks\n"
+                  "trusted takes_at\nrequires takes_at at_is_one",
+                  "takes_at is not called as the specification says",
+                  "memory f"},
+        WholeMade{"NorOfAConstant",
+                  "@g = external constant i64\n"
+                  "define void @takes_at(i64 %n) {\nentry:\n  ret void\n}\n"
+                  "define i1 @at_is_one(i64 %n) {\nentry:\n"
+                  "  %at = getelementptr i8, ptr @g, i64 %n\n"
+                  "  %a = load i64, ptr %at, align 1\n"
+                  "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n}\n"
+                  "define i1 @f(ptr %p, i64 %n) {\nentry:\n"
+                  "  %q = call ptr @makes()\n"
+                  "  %at = getelementptr i8, ptr @g, i64 %n\n"
+                  "  %same = icmp eq ptr %at, %p\n"
+                  "  br i1 %same, label %on, label %end\non:\n"
+                  "  store i64 1, ptr %p, align 1\n"
+                  "  call void @asks(ptr %p)\n"
+                  "  call void @takes_at(i64 %n)\n  br label %end\nend:\n"
+                  "  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes\nchanges_nothing asks\n"
+                  "trusted takes_at\nrequires takes_at at_is_one",
+                  "takes_at is not called as the specification says",
+                  "memory f"},
+        WholeMade{"NorOfAVariable",
+                  "@kept = global ptr null\n"
+                  "define void @takes_at(ptr %x, i64 %n) {\nentry:\n"
+                  "  ret void\n}\n"
+                  "define i1 @at_is_one(ptr %x, i64 %n) {\nentry:\n"
+                  "  %at = getelementptr i8, ptr %x, i64 %n\n"
+                  "  %a = load i64, ptr %at, align 1\n"
+                  "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n}\n"
+                  "define i1 @f(i64 %n) {\nentry:\n"
+                  "  %x = alloca i64, align 8\n"
+                  "  store ptr %x, ptr @kept, align 8\n"
+                  "  %q = call ptr @makes()\n"
+                  "  %at = getelementptr i8, ptr %x, i64 %n\n"
+                  "  %same = icmp eq ptr %at, %q\n"
+                  "  br i1 %same, label %on, label %end\non:\n"
+                  "  store i64 1, ptr %q, align 1\n"
+                  "  call void @asks(ptr %q)\n"
+                  "  call void @takes_at(ptr %x, i64 %n)\n"
+                  "  br label %end\nend:\n  ret i1 true\n}\n",
+                  "trusted asks\ntrusted makes\nchanges_nothing asks\n"
+                  "trusted takes_at\nrequires takes_at at_is_one",
+                  "takes_at is not called as the specification says",
+                  "memory f"},
+        // Where a variable is gone, another may be, or what a call makes.
+        WholeMade{"NorOfAVariableThatIsGone",
+                  "declare void @llvm.lifetime.end.p0(ptr)\n"
+                  "@kept = global ptr null\n"
+                  "define i1 @f() {\nentry:\n"
+                  "  %x = alloca i64, align 8\n"
+                  "  store ptr %x, ptr @kept, align 8\n"
+                  "  %q = call ptr @makes()\n"
+                  "  store i64 1, ptr %x, align 8\n"
+                  "  call void @llvm.lifetime.end.p0(ptr %x)\n"
+                  "  call void @takes_one(ptr %x)\n  ret i1 true\n}\n",
+                  "trusted makes\ntrusted takes_one\n"
+                  "requires takes_one is_one",
+                  "takes_one is not called as the specification says"},
         // The number reads %p by no pair of its own, also where the turn began.
         WholeMade{"NorDoesANumberWhereTheTurnBegan",
                   "@g = global i64 0\n"

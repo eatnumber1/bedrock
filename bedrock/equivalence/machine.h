@@ -423,10 +423,15 @@ class Runner {
                                           const Path &path, TermRef address,
                                           TermRef size,
                                           const Term *absl_nullable base);
-  // The memory that is read at `address`. A predicate lists no use, so for it
-  // that is any memory where an object may have ended, but for what was written
-  // since.
-  TermRef MemoryRead(const Machine &machine, const Path &path, TermRef address);
+  // The memory of which `size` bytes are read at `address`. A predicate lists
+  // no use, so for it that is any memory where an object may have ended, but
+  // for what was written since, and in a variable that is gone.
+  absl::StatusOr<TermRef> MemoryRead(const Machine &machine, const Path &path,
+                                     TermRef address, TermRef size);
+  // Whether they are in a variable or in a global: no call ends these. Of a
+  // predicate nothing else asks that.
+  absl::StatusOr<bool> StaysInNamed(const Path &path, TermRef address,
+                                    TermRef size);
   // That `size` bytes at `address` are in a global variable, if it is in one.
   const Term *absl_nullable IsInGlobal(TermRef address, TermRef size,
                                        const Term *absl_nullable base);
