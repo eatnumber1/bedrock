@@ -155,11 +155,11 @@ int OpenDirectory(const char *absl_nonnull path, int *absl_nonnull fd) {
 }
 
 // One replaced call: its name in the unix VFS's table, the replacement, and
-// where SQLite's own goes.
+// whether SQLite has its own.
 struct Replaced {
   const char *absl_nonnull name;
   sqlite3_syscall_ptr call;
-  sqlite3_syscall_ptr *absl_nonnull own;
+  bool has_own;
 };
 
 constexpr const char *kReplacedNames[] = {"open",  "access", "stat",
@@ -192,19 +192,37 @@ absl::StatusOr<std::unique_ptr<SqliteFilesAt>> SqliteFilesAt::Install(
   auto held = std::make_unique<Held>();
   held->dir = std::move(dir);
   held->dir_path = std::move(dir_path);
+  // Each by the name of its member: a table of their addresses, beside the
+  // names that SQLite is given, would not show that SQLite stores in none of
+  // them.
+  held->open = unix_vfs->xGetSystemCall(unix_vfs, "open");
+  held->access = unix_vfs->xGetSystemCall(unix_vfs, "access");
+  held->stat = unix_vfs->xGetSystemCall(unix_vfs, "stat");
+  held->lstat = unix_vfs->xGetSystemCall(unix_vfs, "lstat");
+  held->unlink = unix_vfs->xGetSystemCall(unix_vfs, "unlink");
+  held->open_directory = unix_vfs->xGetSystemCall(unix_vfs, "openDirectory");
   Replaced replaced[] = {
-      {.name = "open", .call = Generic(&Open), .own = &held->open},
-      {.name = "access", .call = Generic(&Access), .own = &held->access},
-      {.name = "stat", .call = Generic(&Stat), .own = &held->stat},
-      {.name = "lstat", .call = Generic(&Lstat), .own = &held->lstat},
-      {.name = "unlink", .call = Generic(&Unlink), .own = &held->unlink},
+      {.name = "open",
+       .call = Generic(&Open),
+       .has_own = held->open != nullptr},
+      {.name = "access",
+       .call = Generic(&Access),
+       .has_own = held->access != nullptr},
+      {.name = "stat",
+       .call = Generic(&Stat),
+       .has_own = held->stat != nullptr},
+      {.name = "lstat",
+       .call = Generic(&Lstat),
+       .has_own = held->lstat != nullptr},
+      {.name = "unlink",
+       .call = Generic(&Unlink),
+       .has_own = held->unlink != nullptr},
       {.name = "openDirectory",
        .call = Generic(&OpenDirectory),
-       .own = &held->open_directory},
+       .has_own = held->open_directory != nullptr},
   };
   for (const Replaced &call : replaced) {
-    *call.own = unix_vfs->xGetSystemCall(unix_vfs, call.name);
-    if (*call.own == nullptr) {
+    if (!call.has_own) {
       return InternalErrorBuilder()
              << "SQLite's unix VFS has no call " << call.name;
     }
