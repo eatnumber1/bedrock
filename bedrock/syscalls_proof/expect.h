@@ -4,6 +4,8 @@
 #ifndef BEDROCK_SYSCALLS_PROOF_EXPECT_H_
 #define BEDROCK_SYSCALLS_PROOF_EXPECT_H_
 
+#include <bits/types/struct_iovec.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -61,6 +63,23 @@ struct AnyRoom {
   }
   size_t count;
   void *absl_nonnull bytes;
+};
+
+// Up to two of them, for a call that takes several.
+struct AnyParts {
+  AnyParts()
+      : count(static_cast<int>(Any32UpTo("parts", 2))),
+        first("first part"),
+        second("second part"),
+        both({{{.iov_base = first.bytes, .iov_len = first.count},
+               {.iov_base = second.bytes, .iov_len = second.count}}}) {}
+  const struct iovec *absl_nonnull data() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return both.data();
+  }
+  int count;
+  AnyRoom first;
+  AnyRoom second;
+  std::array<struct iovec, 2> both;
 };
 
 // Any descriptor, which the test does not own.

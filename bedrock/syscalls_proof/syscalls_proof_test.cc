@@ -22,10 +22,9 @@
 // its like, umask, sync, page_size); and those of a thread's fsuid, fsgid,
 // groups and capabilities, which the proof of RunAsCaller in dircachefs has.
 //
-// include-cleaner attributes sigset_t and struct iovec to these two, and looks
-// for SIG_IGN in <signal.h>, not <csignal>.
+// include-cleaner attributes sigset_t to this one, and looks for SIG_IGN in
+// <signal.h>, not <csignal>.
 #include <bits/types/sigset_t.h>
-#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/fanotify.h>
 #include <linux/limits.h>
@@ -74,8 +73,8 @@ PROOF(SyscallsProofTest, Transfers) {
   off_t offset = AnyLong("offset");
   off_t other_offset = AnyLong("other offset");
   int flags = AnyInt("flags");
-  int parts = AnyInt("parts");
-  std::array<struct iovec, 2> iov = {};
+  AnyParts iov;
+  int parts = iov.count;
   int in = fd.number;
   ExpectNumber(syscalls::read(fd.get(), bytes, count),
                CallOf(Libc::kRead, in, bytes, count));
@@ -95,9 +94,9 @@ PROOF(SyscallsProofTest, Transfers) {
                CallOf(Libc::kPreadv, in, iov.data(), parts, offset));
   ExpectNumber(syscalls::pwritev(fd.get(), iov.data(), parts, offset),
                CallOf(Libc::kPwritev, in, iov.data(), parts, offset));
-  ExpectNumber(syscalls::preadv2(fd.get(), iov, offset, flags),
+  ExpectNumber(syscalls::preadv2(fd.get(), iov.both, offset, flags),
                CallOf(Libc::kPreadv2, in, iov.data(), 2, offset, flags));
-  ExpectNumber(syscalls::pwritev2(fd.get(), iov, offset, flags),
+  ExpectNumber(syscalls::pwritev2(fd.get(), iov.both, offset, flags),
                CallOf(Libc::kPwritev2, in, iov.data(), 2, offset, flags));
   ExpectNumber(syscalls::getdents64(fd.get(), bytes, count),
                CallOf(Libc::kGetdents64, in, bytes, count));

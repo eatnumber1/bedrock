@@ -132,8 +132,8 @@ struct Guarantee<&WritesFirst> {
     return answer == before && given.bytes[1] == 0;
   }
   static void Keep(Given &given, size_t /*room*/,
-                   std::optional<size_t> /*answer*/) {
-    given.is_kept = true;
+                   std::optional<size_t> /*answer*/, size_t before) {
+    given.is_kept = before == 2;
   }
 };
 
@@ -158,6 +158,32 @@ struct Guarantee<&FillsSome> {
   static bool Allows(const void *absl_nullable /*room*/, size_t size,
                      ssize_t answer) {
     return std::cmp_less_equal(answer, size);
+  }
+};
+
+namespace {
+// As readv(2): one byte more than the first of its rooms has.
+int FillsSeveral(std::span<char> /*first*/, std::span<char> /*second*/) {
+  return 0;
+}
+}  // namespace
+template <>
+struct Guarantee<&FillsSeveral> {
+  static std::array<std::span<char>, 2> Reads(std::span<char> first,
+                                              std::span<char> second) {
+    return {first, second};
+  }
+  static std::array<std::span<char>, 2> Fills(std::span<char> first,
+                                              std::span<char> second) {
+    return {first, second};
+  }
+  static size_t Filled(std::span<char> first, std::span<char> /*second*/,
+                       int /*answer*/) {
+    return first.size() + 1;
+  }
+  static bool Allows(std::span<char> /*first*/, std::span<char> /*second*/,
+                     int /*answer*/) {
+    return true;
   }
 };
 
@@ -326,6 +352,19 @@ TEST(GuaranteedTest, AStandInMayChangeMoreThanItFills) {
     Guaranteed<&FillsSome>::StandIn(nullptr, 0);
   });
   EXPECT_THAT(rooms, ElementsAre("?\?\?d", "?bcd"));
+}
+
+TEST(GuaranteedTest, AStandInFillsOneRoomAfterAnother) {
+  absl::btree_set<std::string> rooms;
+  RunOnManyValues([&] {
+    constexpr size_t kSecond = 3;  // bytes of the second room
+    std::string room = "abcdefg";
+    std::span<char> all(room);
+    Guaranteed<&FillsSeveral>::StandIn(all.first(2),
+                                       all.last(kSecond + 1).first(kSecond));
+    rooms.insert(room);
+  });
+  EXPECT_THAT(rooms, ElementsAre("?\?c?\?\?g", "?\?c?efg"));
 }
 
 }  // namespace

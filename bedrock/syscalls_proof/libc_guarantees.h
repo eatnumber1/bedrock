@@ -4,6 +4,10 @@
 #ifndef BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 #define BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 
+#include <bits/types/struct_iovec.h>
+#include <fcntl.h>
+#include <linux/mount.h>
+#include <linux/openat2.h>
 #include <linux/stat.h>
 #include <sys/eventfd.h>
 #include <sys/resource.h>
@@ -11,6 +15,7 @@
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <sys/utsname.h>
 
 #include <algorithm>
@@ -19,6 +24,7 @@
 #include <cstdint>
 #include <ctime>
 #include <limits>
+#include <ranges>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -81,6 +87,35 @@ struct AnswersUpTo<Answer(Arguments...), kMost> {
   }
 };
 
+// Adds `number` to the record of `call`, which has `kept` of them.
+template <typename T>
+void AddNumber(LibcCall &call, size_t &kept, T number) {
+  call.arguments[kept] = AsNumber(number);
+  ++kept;
+}
+
+// Adds an argument to the record of `call`: of a struct its numbers, and of
+// another thing what AsKept says.
+template <typename T>
+void AddTo(LibcCall &call, size_t &kept, T argument) {
+  if constexpr (std::is_same_v<T, const struct timespec *>) {
+    AddNumber(call, kept, argument->tv_sec);
+    AddNumber(call, kept, argument->tv_nsec);
+  } else if constexpr (std::is_same_v<T, const struct rlimit *>) {
+    AddNumber(call, kept, argument->rlim_cur);
+    AddNumber(call, kept, argument->rlim_max);
+  } else if constexpr (std::is_same_v<T, const struct mount_attr *>) {
+    AddNumber(call, kept, argument->attr_set);
+    AddNumber(call, kept, argument->attr_clr);
+  } else if constexpr (std::is_same_v<T, const struct open_how *>) {
+    AddNumber(call, kept, argument->flags);
+    AddNumber(call, kept, argument->mode);
+    AddNumber(call, kept, argument->resolve);
+  } else {
+    AddNumber(call, kept, AsKept(argument));
+  }
+}
+
 // The same of one of `Libc`, of which a proof can ask how it was called.
 template <typename Type, Libc kCall, int64_t kMost>
 struct OfCall;
@@ -88,7 +123,10 @@ template <typename Answer, typename... Arguments, Libc kCall, int64_t kMost>
 struct OfCall<Answer(Arguments...), kCall, kMost>
     : AnswersUpTo<Answer(Arguments...), kMost> {
   static void Keep(Arguments... arguments, Answer answer) {
-    KeepCall(CallOf(kCall, AsKept(arguments)...), answer, ErrorOf(answer));
+    LibcCall call = {.function = kCall};
+    size_t kept = 0;
+    (AddTo(call, kept, arguments), ...);
+    KeepCall(call, answer, ErrorOf(answer));
   }
 };
 template <typename Type, Libc kCall>
@@ -166,6 +204,93 @@ struct FillsRoom<Answer(Arguments...), kCall, kSaysSize>
   }
 };
 
+// What is at a pointer to one thing that is not written, whose type says how
+// much that is: no text, and no `const void *`.
+template <typename T>
+std::span<const char> BytesAt(T argument) {
+  if constexpr (std::is_same_v<T, const struct file_handle *>) {
+    return SpanOf(reinterpret_cast<const char *>(argument),
+                  sizeof(*argument) + argument->handle_bytes);
+  } else if constexpr (std::is_pointer_v<T> &&
+                       !std::is_same_v<T, const void *>) {
+    if (argument == nullptr) return {};
+    return SpanOf(reinterpret_cast<const char *>(argument), sizeof(*argument));
+  } else {
+    return {};
+  }
+}
+template <typename Type, Libc kCall, int64_t kMost = 0>
+struct ReadsGiven;
+template <typename Answer, typename... Arguments, Libc kCall, int64_t kMost>
+struct ReadsGiven<Answer(Arguments...), kCall, kMost>
+    : OfCall<Answer(Arguments...), kCall, kMost> {
+  static std::array<std::span<const char>, sizeof...(Arguments)> Reads(
+      Arguments... arguments) {
+    return {BytesAt(arguments)...};
+  }
+};
+
+// The rooms of a call with several. The kernel looks at none of them if there
+// are fewer than 0 or more than UIO_MAXIOV (lib/iov_iter.c:iovec_from_user,
+// Linux v6.18).
+inline std::span<const struct iovec> PartsOf(
+    int /*fd*/, const struct iovec *absl_nullable parts, int count,
+    auto... /*after*/) {
+  if (count < 0 || count > UIO_MAXIOV) return {};
+  return SpanOf(parts, static_cast<size_t>(count));
+}
+inline std::span<char> RoomOfPart(const struct iovec &part) {
+  return SpanOf(static_cast<char *>(part.iov_base), part.iov_len);
+}
+
+// Whether `rooms` have `size` bytes together, which may be more than a size_t.
+bool HaveRoomFor(size_t size, std::ranges::range auto rooms) {
+  for (std::span<char> room : rooms) {
+    if (size <= room.size()) return true;
+    size -= room.size();
+  }
+  return false;
+}
+
+// It answers a number of the bytes of all its rooms together.
+template <typename Type, Libc kCall>
+struct TransfersParts;
+template <typename Answer, typename... Arguments, Libc kCall>
+struct TransfersParts<Answer(Arguments...), kCall>
+    : OfCall<Answer(Arguments...), kCall, std::numeric_limits<Answer>::max()> {
+  static auto Rooms(Arguments... arguments) {
+    return PartsOf(arguments...) | std::views::transform(RoomOfPart);
+  }
+  static bool Allows(Arguments... arguments, Answer answer) {
+    return AnswersUpTo<Answer(Arguments...),
+                       std::numeric_limits<Answer>::max()>::Allows(arguments...,
+                                                                   answer) &&
+           (answer <= 0 ||
+            HaveRoomFor(static_cast<size_t>(answer), Rooms(arguments...)));
+  }
+};
+template <typename Type, Libc kCall>
+struct ReadsParts;
+template <typename Answer, typename... Arguments, Libc kCall>
+struct ReadsParts<Answer(Arguments...), kCall>
+    : TransfersParts<Answer(Arguments...), kCall> {
+  static auto Reads(Arguments... arguments) {
+    return ReadsParts::Rooms(arguments...);
+  }
+};
+template <typename Type, Libc kCall>
+struct FillsParts;
+template <typename Answer, typename... Arguments, Libc kCall>
+struct FillsParts<Answer(Arguments...), kCall>
+    : TransfersParts<Answer(Arguments...), kCall> {
+  static auto Fills(Arguments... arguments) {
+    return FillsParts::Rooms(arguments...);
+  }
+  static size_t Filled(Arguments... /*arguments*/, Answer answer) {
+    return answer == -1 ? 0 : static_cast<size_t>(answer);
+  }
+};
+
 // What a call fills, if the argument says where: one that is not const.
 template <typename T>
 std::span<char> OneOf(T *absl_nullable out) {
@@ -198,10 +323,7 @@ struct FillsOne<Answer(Arguments...), kCall>
   static void Keep(Arguments... arguments, Answer answer) {
     LibcCall call = {.function = kCall};
     size_t kept = 0;
-    ((OneOf(arguments).empty()
-          ? void(call.arguments[kept++] = AsNumber(AsKept(arguments)))
-          : void()),
-     ...);
+    ((OneOf(arguments).empty() ? AddTo(call, kept, arguments) : void()), ...);
     KeepCall(call, answer, ErrorOf(answer));
     if (answer == 0) g_libc.filled = Load<uint64_t>(Fills(arguments...));
   }
@@ -328,6 +450,55 @@ int LibcTruncate(CText path, off_t length) __asm__("truncate64");
 int LibcUmount2(CText path, int flags) __asm__("umount2");
 int LibcUnlink(CText path) __asm__("unlink");
 int LibcUnlinkat(int fd, CText path, int flags) __asm__("unlinkat");
+
+// Those that fill several rooms, or read them.
+ssize_t LibcPreadv(int fd, const struct iovec *absl_nullable parts, int count,
+                   off_t offset) __asm__("preadv64");
+ssize_t LibcPreadv2(int fd, const struct iovec *absl_nullable parts, int count,
+                    off_t offset, int flags) __asm__("preadv64v2");
+ssize_t LibcPwritev(int fd, const struct iovec *absl_nullable parts, int count,
+                    off_t offset) __asm__("pwritev64");
+ssize_t LibcPwritev2(int fd, const struct iovec *absl_nullable parts, int count,
+                     off_t offset, int flags) __asm__("pwritev64v2");
+ssize_t LibcReadv(int fd, const struct iovec *absl_nullable parts,
+                  int count) __asm__("readv");
+ssize_t LibcWritev(int fd, const struct iovec *absl_nullable parts,
+                   int count) __asm__("writev");
+
+// Those that read a struct.
+using TwoTimes = struct timespec[2];
+int LibcFutimens(int fd,
+                 const TwoTimes *absl_nullable times) __asm__("futimens");
+int LibcUtimensat(int fd, CText path, const TwoTimes *absl_nullable times,
+                  int flags) __asm__("utimensat");
+int LibcNanosleep(const struct timespec *absl_nonnull time,
+                  const void *absl_nullable rest) __asm__("nanosleep");
+int LibcSetrlimit(
+    int resource,
+    const struct rlimit *absl_nonnull limit) __asm__("setrlimit64");
+int LibcMountSetattr(int fd, CText path, unsigned int flags,
+                     const struct mount_attr *absl_nonnull attributes,
+                     size_t size) __asm__("mount_setattr");
+int64_t LibcOpenat2(int fd, CText path, const struct open_how *absl_nonnull how,
+                    size_t size) __asm__("proof_openat2");
+int LibcSignalfd(int fd, const uint64_t *absl_nonnull mask,
+                 int flags) __asm__("signalfd");
+int LibcOpenByHandleAt(int fd, const struct file_handle *absl_nonnull handle,
+                       int flags) __asm__("open_by_handle_at");
+int64_t LibcPidfdSendSignal(
+    int fd, int signal, const void *absl_nullable info,
+    unsigned int flags) __asm__("proof_pidfd_send_signal");
+// What is at `data` is a matter of the filesystem, so that nothing is asked of
+// it.
+int LibcMount(CText source, CText target, CText type, uint64_t flags,
+              const void *absl_nullable data) __asm__("mount");
+
+// Those that change what they read.
+ssize_t LibcCopyFileRange(int from, off_t *absl_nonnull at, int to,
+                          off_t *absl_nonnull to_at, size_t count,
+                          unsigned int flags) __asm__("copy_file_range");
+int LibcFcntlLock(int fd, int command,
+                  struct flock *absl_nonnull lock) __asm__("proof_fcntl_lock");
 
 // Those that fill one struct or number.
 int LibcClockGettime(int clock, struct timespec *absl_nonnull out) __asm__(
@@ -609,6 +780,152 @@ template <>
 struct Guarantee<&LibcStatx> : FillsOne<decltype(LibcStatx), Libc::kStatx> {};
 template <>
 struct Guarantee<&LibcUname> : FillsOne<decltype(LibcUname), Libc::kUname> {};
+
+template <>
+struct Guarantee<&LibcPreadv2>
+    : FillsParts<decltype(LibcPreadv2), Libc::kPreadv2> {};
+template <>
+struct Guarantee<&LibcPreadv>
+    : FillsParts<decltype(LibcPreadv), Libc::kPreadv> {};
+template <>
+struct Guarantee<&LibcPwritev2>
+    : ReadsParts<decltype(LibcPwritev2), Libc::kPwritev2> {};
+template <>
+struct Guarantee<&LibcPwritev>
+    : ReadsParts<decltype(LibcPwritev), Libc::kPwritev> {};
+template <>
+struct Guarantee<&LibcReadv> : FillsParts<decltype(LibcReadv), Libc::kReadv> {};
+template <>
+struct Guarantee<&LibcWritev>
+    : ReadsParts<decltype(LibcWritev), Libc::kWritev> {};
+
+template <>
+struct Guarantee<&LibcFutimens>
+    : ReadsGiven<decltype(LibcFutimens), Libc::kFutimens> {};
+template <>
+struct Guarantee<&LibcMount> : AnswersZero<decltype(LibcMount), Libc::kMount> {
+};
+template <>
+struct Guarantee<&LibcMountSetattr>
+    : ReadsGiven<decltype(LibcMountSetattr), Libc::kMountSetattr> {};
+template <>
+struct Guarantee<&LibcNanosleep>
+    : ReadsGiven<decltype(LibcNanosleep), Libc::kNanosleep> {
+  // It writes the time that is left to another `rest`, which is not said here.
+  static bool Requires(const struct timespec *absl_nonnull /*time*/,
+                       const void *absl_nullable rest) {
+    return rest == nullptr;
+  }
+};
+template <>
+struct Guarantee<&LibcOpenByHandleAt>
+    : ReadsGiven<decltype(LibcOpenByHandleAt), Libc::kOpenByHandleAt,
+                 std::numeric_limits<int>::max()> {};
+template <>
+struct Guarantee<&LibcOpenat2>
+    : ReadsGiven<decltype(LibcOpenat2), Libc::kOpenat2,
+                 std::numeric_limits<int>::max()> {};
+template <>
+struct Guarantee<&LibcPidfdSendSignal>
+    : AnswersZero<decltype(LibcPidfdSendSignal), Libc::kPidfdSendSignal> {
+  // It reads another `info`, which is not said here.
+  static bool Requires(int /*fd*/, int /*signal*/,
+                       const void *absl_nullable info, unsigned int /*flags*/) {
+    return info == nullptr;
+  }
+};
+template <>
+struct Guarantee<&LibcSetrlimit>
+    : ReadsGiven<decltype(LibcSetrlimit), Libc::kSetrlimit> {};
+template <>
+struct Guarantee<&LibcSignalfd>
+    : ReadsGiven<decltype(LibcSignalfd), Libc::kSignalfd,
+                 std::numeric_limits<int>::max()> {};
+template <>
+struct Guarantee<&LibcUtimensat>
+    : ReadsGiven<decltype(LibcUtimensat), Libc::kUtimensat> {};
+
+// It moves both offsets by what it answers, which is not said here.
+template <>
+struct Guarantee<&LibcCopyFileRange>
+    : AnswersUpTo<decltype(LibcCopyFileRange),
+                  std::numeric_limits<ssize_t>::max()> {
+  using Offsets = std::array<off_t, 2>;
+  static std::array<std::span<char>, 2> Reads(int from, off_t *absl_nonnull at,
+                                              int to, off_t *absl_nonnull to_at,
+                                              size_t count,
+                                              unsigned int flags) {
+    return Fills(from, at, to, to_at, count, flags);
+  }
+  static std::array<std::span<char>, 2> Fills(
+      int /*from*/, off_t *absl_nonnull at, int /*to*/,
+      off_t *absl_nonnull to_at, size_t /*count*/, unsigned int /*flags*/) {
+    return {OneOf(at), OneOf(to_at)};
+  }
+  static size_t Filled(int /*from*/, off_t *absl_nonnull /*at*/, int /*to*/,
+                       off_t *absl_nonnull /*to_at*/, size_t /*count*/,
+                       unsigned int /*flags*/, ssize_t answer) {
+    return answer == -1 ? 0 : sizeof(Offsets);
+  }
+  static Offsets Before(int /*from*/, const off_t *absl_nonnull at, int /*to*/,
+                        const off_t *absl_nonnull to_at, size_t /*count*/,
+                        unsigned int /*flags*/) {
+    return {*at, *to_at};
+  }
+  static bool Allows(int from, off_t *absl_nonnull at, int to,
+                     off_t *absl_nonnull to_at, size_t count,
+                     unsigned int flags, ssize_t answer,
+                     const Offsets & /*was*/) {
+    return AnswersUpTo::Allows(from, at, to, to_at, count, flags, answer) &&
+           (answer == -1 || std::cmp_less_equal(answer, count));
+  }
+  static void Keep(int from, off_t *absl_nonnull /*at*/, int to,
+                   off_t *absl_nonnull /*to_at*/, size_t count,
+                   unsigned int flags, ssize_t answer, const Offsets &was) {
+    KeepCall(
+        CallOf(Libc::kCopyFileRange, from, was[0], to, was[1], count, flags),
+        answer, ErrorOf(answer));
+  }
+};
+// A command that asks for a lock fills it, and no other does
+// (fs/locks.c:fcntl_getlk, Linux v6.18).
+template <>
+struct Guarantee<&LibcFcntlLock> : AnswersUpTo<decltype(LibcFcntlLock), 0> {
+  // Nobody has set the bytes between its numbers.
+  static std::array<std::span<char>, 2> Reads(int /*fd*/, int /*command*/,
+                                              struct flock *absl_nonnull lock) {
+    constexpr size_t kPidEnd =
+        offsetof(struct flock, l_pid) + sizeof(lock->l_pid);
+    constexpr size_t kStart = offsetof(struct flock, l_start);
+    std::span<char> bytes = OneOf(lock);
+    return {
+        bytes.first(offsetof(struct flock, l_whence) + sizeof(lock->l_whence)),
+        bytes.subspan(kStart, kPidEnd - kStart)};
+  }
+  static std::span<char> Fills(int /*fd*/, int command,
+                               struct flock *absl_nonnull lock) {
+    bool asks = command == F_GETLK || command == F_OFD_GETLK;
+    return asks ? OneOf(lock) : std::span<char>();
+  }
+  static size_t Filled(int fd, int command, struct flock *absl_nonnull lock,
+                       int answer) {
+    return answer == -1 ? 0 : Fills(fd, command, lock).size();
+  }
+  // Its numbers and no copy of it, which would read also what nobody has set.
+  static LibcCall Before(int fd, int command, struct flock *absl_nonnull lock) {
+    return LockCallOf(fd, command, *lock);
+  }
+  static bool Allows(int fd, int command, struct flock *absl_nonnull lock,
+                     int answer, const LibcCall & /*was*/) {
+    return AnswersUpTo::Allows(fd, command, lock, answer);
+  }
+  static void Keep(int fd, int command, struct flock *absl_nonnull lock,
+                   int answer, const LibcCall &was) {
+    KeepCall(was, answer, ErrorOf(answer));
+    std::span<char> filled = Fills(fd, command, lock);
+    if (answer == 0 && !filled.empty()) g_libc.filled = Load<uint64_t>(filled);
+  }
+};
 
 // It answers the error itself, and errno says nothing of it.
 template <>

@@ -254,6 +254,12 @@ OUTCOMES = {
             "Transfers",
             [
                 (
+                    "an_offset_that_nobody_set",
+                    "memory",
+                    "  loff_t in = off_in;\n",
+                    "  loff_t in;\n  static_cast<void>(off_in);\n",
+                ),
+                (
                     "read_from_the_start",
                     "g_libc.last.arguments[i] == expected.arguments[i]",
                     "::pread(FdAccess::Get(fd), buf, count, offset)",
@@ -280,6 +286,12 @@ OUTCOMES = {
                     "memory",
                     "::send(FdAccess::Get(fd), buf, count, flags)",
                     "::send(FdAccess::Get(fd), buf, count + 1, flags)",
+                ),
+                (
+                    "a_part_that_the_caller_has_not",
+                    "memory",
+                    "::readv(FdAccess::Get(fd), iov, iovcnt)",
+                    "::readv(FdAccess::Get(fd), iov, iovcnt + 1)",
                 ),
             ],
         ),
@@ -418,6 +430,14 @@ OUTCOMES = {
             "waits",
             "Waits",
             [
+                (
+                    "a_wait_that_nobody_set",
+                    "memory",
+                    "::nanosleep(&duration, nullptr)",
+                    "(static_cast<void>(duration),\n" +
+                    "       [] { struct timespec unset;\n" +
+                    "            return ::nanosleep(&unset, nullptr); }())",
+                ),
                 (
                     "the_errno_that_no_call_set",
                     "StatusToErrno(status) == g_libc.error",
