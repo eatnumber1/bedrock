@@ -492,8 +492,9 @@ gh run list --workflow=run.yml --branch=BRANCH
 With `-f commands='["test //a", "test //b"]'` instead, each command has a job of
 its own, and four of them run at once.
 
-CI is two checks of each pull request. `//:own_mistakes`
-(`.github/workflows/own_mistakes.yml`) judges the new unit tests (below).
+CI is two checks of each pull request. `//:redundant_tests`
+(`.github/workflows/own_mistakes.yml`) judges the new unit tests (below); the
+queue still asks for it as `//:own_mistakes`, which the same workflow reports.
 `//:presubmit` (`buildbuddy.yaml`), which
 [BuildBuddy](https://www.buildbuddy.io/docs/workflows-config) runs, is all of
 the above, the tests in virtual machines included. It starts from a saved
@@ -617,7 +618,8 @@ a pair can look more alike than it is
 ([the rule](docs/rules/style/test-each-behaviour-one-way.md)).
 
 `tools/redundant_tests` judges the unit tests that a range of commits adds. The
-check `//:own_mistakes` runs it for each pull request, on a runner of GitHub's:
+check `//:redundant_tests` runs it for each pull request, on a runner of
+GitHub's:
 
 ```bash
 bazel run //tools/redundant_tests -- --base=origin/main
