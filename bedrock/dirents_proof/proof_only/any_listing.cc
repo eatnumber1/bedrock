@@ -13,8 +13,12 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "bedrock/abseil_proof/proof_only/fast_int_to_buffer.h"
 #include "bedrock/dirents.h"
+#include "bedrock/proof/guaranteed.h"
 #include "bedrock/span_of.h"
+
+template struct bedrock::StandInFor<bedrock::kFastIntToBuffer>;
 
 namespace bedrock {
 namespace {
@@ -39,18 +43,18 @@ bool Any(std::same_as<bool> auto... each) {
   return (static_cast<uint32_t>(each) | ...) != 0;
 }
 
-using Bytes = std::span<const char>;
+using Records = std::span<const char>;
 
 // chosen: far more than any caller's buffer has.
 constexpr size_t kMost = size_t{1} << 20;
 
-size_t LengthAt(Bytes bytes, size_t at) {
+size_t LengthAt(Records bytes, size_t at) {
   return Load<uint16_t>(bytes.subspan(at + kLengthAt));
 }
 
 // Whether a record's length can be at `at`, and is that of a whole record with
 // more than `head` bytes.
-bool IsWholeAt(Bytes bytes, size_t at, size_t head) {
+bool IsWholeAt(Records bytes, size_t at, size_t head) {
   size_t left = bytes.size() - at;
   if (Any(at >= bytes.size(), left <= head)) return false;
   size_t length = LengthAt(bytes, at);
@@ -62,13 +66,13 @@ bool IsWholeAt(Bytes bytes, size_t at, size_t head) {
 constexpr size_t kLost = SIZE_MAX;
 
 // Where the record of a visited name is.
-size_t RecordOf(Bytes listing, std::string_view name) {
+size_t RecordOf(Records listing, std::string_view name) {
   return static_cast<size_t>(name.data() - listing.data()) - kNameAt;
 }
 
 // Whether `name` is that of a whole record at `at`. A claim of its byte `any`
 // is one of each byte.
-bool IsNameAt(Bytes bytes, size_t at, size_t any, std::string_view name) {
+bool IsNameAt(Records bytes, size_t at, size_t any, std::string_view name) {
   if (!IsWholeAt(bytes, at, kNameAt)) return false;
   if (name.size() >= LengthAt(bytes, at) - kNameAt) return false;
   // The NUL that ends the name, for one that is not in it.
@@ -79,7 +83,7 @@ bool IsNameAt(Bytes bytes, size_t at, size_t any, std::string_view name) {
 }
 
 // Whether `dirent` is that record, with what is in it.
-bool IsRecordAt(Bytes bytes, size_t at, size_t any, const Dirent &dirent) {
+bool IsRecordAt(Records bytes, size_t at, size_t any, const Dirent &dirent) {
   return IsNameAt(bytes, at, any, dirent.name) &&
          All(dirent.ino == Load<uint64_t>(bytes.subspan(at)),
              dirent.next == Load<int64_t>(bytes.subspan(at + kNextAt)),
@@ -93,14 +97,14 @@ size_t If(bool condition, size_t number) {
 
 // The whole buffer that `bytes` are the end of: its first byte can be read in
 // place of one that is not there.
-Bytes WholeOf(Bytes bytes) {
+Records WholeOf(Records bytes) {
   return SpanOf(
       std::prev(bytes.data(), static_cast<ptrdiff_t>(kMost - bytes.size())),
       kMost);
 }
 
 // The length of a record at `at` that has more than `head` bytes, else 0.
-size_t WholeLengthAt(Bytes bytes, size_t at, size_t head) {
+size_t WholeLengthAt(Records bytes, size_t at, size_t head) {
   size_t left = bytes.size() - at;
   bool is_there = All(at <= bytes.size(), left > head);
   size_t begin = kMost - bytes.size();
@@ -110,10 +114,10 @@ size_t WholeLengthAt(Bytes bytes, size_t at, size_t head) {
 
 // The length of the record at `at` if it is that of the directory or of its
 // parent, else 0.
-size_t DotsAt(Bytes bytes, size_t at) {
+size_t DotsAt(Records bytes, size_t at) {
   constexpr size_t kSecond = kNameAt + 1;
   size_t length = WholeLengthAt(bytes, at, kSecond);
-  Bytes all = WholeOf(bytes);
+  Records all = WholeOf(bytes);
   size_t begin = kMost - bytes.size() + at;
   bool has_third = length > kSecond + 1;
   char first = all[If(length != 0, begin + kNameAt)];
@@ -125,10 +129,10 @@ size_t DotsAt(Bytes bytes, size_t at) {
       length);
 }
 
-bool IsDotsAt(Bytes bytes, size_t at) { return DotsAt(bytes, at) != 0; }
+bool IsDotsAt(Records bytes, size_t at) { return DotsAt(bytes, at) != 0; }
 
 // The same two as one would read them: a way for each case. DotsAreAsRead.
-bool IsReadAsDots(Bytes bytes, size_t at) {
+bool IsReadAsDots(Records bytes, size_t at) {
   if (!IsWholeAt(bytes, at, kNameAt + 1)) return false;
   if (bytes[at + kNameAt] != '.') return false;
   char second = bytes[at + kNameAt + 1];
@@ -137,12 +141,12 @@ bool IsReadAsDots(Bytes bytes, size_t at) {
   return bytes[at + kNameAt + 2] == '\0';
 }
 
-size_t PastWhatIsReadAsDots(Bytes bytes, size_t at) {
+size_t PastWhatIsReadAsDots(Records bytes, size_t at) {
   return IsReadAsDots(bytes, at) ? at + LengthAt(bytes, at) : at;
 }
 
 // Whether no record is at `at`, where bytes are left.
-bool IsMalformedAt(Bytes bytes, size_t at, size_t any) {
+bool IsMalformedAt(Records bytes, size_t at, size_t any) {
   if (at >= bytes.size()) return false;
   if (!IsWholeAt(bytes, at, kNameAt)) return true;
   return any >= LengthAt(bytes, at) - kNameAt ||
@@ -150,12 +154,12 @@ bool IsMalformedAt(Bytes bytes, size_t at, size_t any) {
 }
 
 // The next record after the one at `at` if that is "." or "..", else `at`.
-size_t PastDots(Bytes bytes, size_t at) { return at + DotsAt(bytes, at); }
+size_t PastDots(Records bytes, size_t at) { return at + DotsAt(bytes, at); }
 
 // Whether only "." and ".." are from `at` to `next`, or more than two of them
 // begin at `at`. How many there are would take a loop, and a proof of it an
 // invariant of its own, so nothing is claimed of so many. A directory has two.
-bool OnlyDotsAreBetween(Bytes bytes, size_t at, size_t next) {
+bool OnlyDotsAreBetween(Records bytes, size_t at, size_t next) {
   size_t second = PastDots(bytes, at);
   size_t third = PastDots(bytes, second);
   return All(at <= bytes.size(), Any(next == at, next == second, next == third,
@@ -163,14 +167,14 @@ bool OnlyDotsAreBetween(Bytes bytes, size_t at, size_t next) {
 }
 
 // Whether a malformed record is behind at most two of them.
-bool IsMalformedBehindDots(Bytes bytes, size_t at, size_t any) {
+bool IsMalformedBehindDots(Records bytes, size_t at, size_t any) {
   if (at > bytes.size()) return false;
   size_t third = PastDots(bytes, PastDots(bytes, at));
   return IsDotsAt(bytes, third) || IsMalformedAt(bytes, third, any);
 }
 
 // Whether a walk that has come to `at` may have ended with `walked`.
-bool IsRightAtTheEnd(Bytes bytes, size_t at, size_t any,
+bool IsRightAtTheEnd(Records bytes, size_t at, size_t any,
                      const absl::Status &walked) {
   if (walked.ok()) return at == bytes.size();
   return at != kLost && IsMalformedAt(bytes, at, any);
@@ -178,7 +182,7 @@ bool IsRightAtTheEnd(Bytes bytes, size_t at, size_t any,
 
 // Whether `records` are what is left of `listing` behind `now`. No All():
 // what is claimed on its own is used in all that comes after it.
-bool IsRest(Bytes listing, size_t now, Bytes records) {
+bool IsRest(Records listing, size_t now, Records records) {
   return now <= listing.size() && records.size() == listing.size() - now &&
          records.data() == listing.subspan(now).data();
 }
@@ -234,7 +238,7 @@ const void *absl_nullable FindFirst(const void *absl_nonnull bytes, int byte,
 // NOLINTBEGIN(misc-use-internal-linkage): any_listing.txt names the walks with
 // these.
 struct ToEach {
-  const Bytes *absl_nonnull listing;
+  const Records *absl_nonnull listing;
   size_t any;
   size_t *absl_nonnull at;
 
@@ -245,7 +249,7 @@ struct ToEach {
 };
 
 struct ToNoDots {
-  const Bytes *absl_nonnull listing;
+  const Records *absl_nonnull listing;
   size_t any;
   size_t *absl_nonnull at;
 
@@ -265,7 +269,7 @@ struct ToNoDots {
 };
 
 struct ToAllButDots {
-  const Bytes *absl_nonnull listing;
+  const Records *absl_nonnull listing;
   size_t *absl_nonnull at;
 
   void operator()(uint64_t /*ino*/, std::string_view name) const {
@@ -282,9 +286,10 @@ struct ToAllButDots {
 // The names that any_listing.txt has.
 extern "C" {
 bool IsThere(const Buffer &any_bytes, size_t start);
-bool IsRightSoFar(const Bytes &listing, size_t at, const Bytes &records);
-size_t BytesLeft(const Bytes &records);
-bool IsRightButForDots(const Bytes &listing, size_t at, const Bytes &records);
+bool IsRightSoFar(const Records &listing, size_t at, const Records &records);
+size_t BytesLeft(const Records &records);
+bool IsRightButForDots(const Records &listing, size_t at,
+                       const Records &records);
 bool IsFirst(const void *absl_nonnull bytes, int byte, size_t size, size_t at,
              size_t any);
 bool IsOfInputOrOutput(int error_number);
@@ -292,7 +297,7 @@ bool IsAnError(const absl::Status &made, int error_number,
                std::string_view message);
 bool DotsAreAsRead(const Buffer &any_bytes, size_t start, size_t at);
 bool EachIsVisited(const Buffer &any_bytes, size_t start, size_t any);
-bool IsBehind(const Bytes &listing, size_t at, const Bytes &records);
+bool IsBehind(const Records &listing, size_t at, const Records &records);
 bool NoDotsAreVisited(const Buffer &any_bytes, size_t start, size_t any);
 bool OnlyDotsAreLeftOut(const Buffer &any_bytes, size_t start, size_t any);
 bool NoDotsAreNamed(const Buffer &any_bytes, size_t start, size_t any);
@@ -305,12 +310,12 @@ bool IsThere(const Buffer &any_bytes, size_t start) {
 }
 
 // At each turn of the walk.
-bool IsRightSoFar(const Bytes &listing, size_t at, const Bytes &records) {
+bool IsRightSoFar(const Records &listing, size_t at, const Records &records) {
   return IsRest(listing, at, records);
 }
 
 // What is less after each turn, so that there is a last one.
-size_t BytesLeft(const Bytes &records) { return records.size(); }
+size_t BytesLeft(const Records &records) { return records.size(); }
 
 // Whether the first `byte` is at `at`, or `at` is `size` and there is none.
 // What it says of the byte `any` it says of each. The two that tell "." and
@@ -339,14 +344,14 @@ bool IsAnError(const absl::Status &made, int /*error_number*/,
 // What the claims below say of "." and "..", for a record anywhere, or none.
 bool DotsAreAsRead(const Buffer &any_bytes, size_t start, size_t at) {
   Buffer buffer = any_bytes;
-  Bytes listing = Bytes(buffer.bytes).subspan(start);
+  Records listing = Records(buffer.bytes).subspan(start);
   return All(IsDotsAt(listing, at) == IsReadAsDots(listing, at),
              PastDots(listing, at) == PastWhatIsReadAsDots(listing, at));
 }
 
 bool EachIsVisited(const Buffer &any_bytes, size_t start, size_t any) {
   Buffer buffer = any_bytes;
-  Bytes listing = Bytes(buffer.bytes).subspan(start);
+  Records listing = Records(buffer.bytes).subspan(start);
   size_t at = 0;
   absl::Status walked = ForEveryDirent(
       listing, ToEach{.listing = &listing, .any = any, .at = &at});
@@ -355,20 +360,21 @@ bool EachIsVisited(const Buffer &any_bytes, size_t start, size_t any) {
 
 // The same for a walk that leaves out "." and "..": `at` is behind the last
 // record that was visited.
-bool IsRightButForDots(const Bytes &listing, size_t at, const Bytes &records) {
+bool IsRightButForDots(const Records &listing, size_t at,
+                       const Records &records) {
   size_t now = listing.size() - records.size();
   return IsRest(listing, now, records) && OnlyDotsAreBetween(listing, at, now);
 }
 
 // Whether `records` are the last of `listing`, from `at` or behind it.
-bool IsBehind(const Bytes &listing, size_t at, const Bytes &records) {
+bool IsBehind(const Records &listing, size_t at, const Records &records) {
   size_t now = listing.size() - records.size();
   return IsRest(listing, now, records) && at <= now;
 }
 
 bool NoDotsAreVisited(const Buffer &any_bytes, size_t start, size_t any) {
   Buffer buffer = any_bytes;
-  Bytes listing = Bytes(buffer.bytes).subspan(start);
+  Records listing = Records(buffer.bytes).subspan(start);
   size_t at = 0;
   absl::Status walked = ForEachDirent(
       listing, ToNoDots{.listing = &listing, .any = any, .at = &at});
@@ -379,7 +385,7 @@ bool NoDotsAreVisited(const Buffer &any_bytes, size_t start, size_t any) {
 
 bool OnlyDotsAreLeftOut(const Buffer &any_bytes, size_t start, size_t any) {
   Buffer buffer = any_bytes;
-  Bytes listing = Bytes(buffer.bytes).subspan(start);
+  Records listing = Records(buffer.bytes).subspan(start);
   size_t at = 0;
   absl::Status walked =
       ForEachDirent(listing, ToAllButDots{.listing = &listing, .at = &at});
@@ -389,7 +395,7 @@ bool OnlyDotsAreLeftOut(const Buffer &any_bytes, size_t start, size_t any) {
 
 bool NoDotsAreNamed(const Buffer &any_bytes, size_t start, size_t any) {
   Buffer buffer = any_bytes;
-  Bytes listing = Bytes(buffer.bytes).subspan(start);
+  Records listing = Records(buffer.bytes).subspan(start);
   size_t at = 0;
   absl::Status walked = ForEachDirentName(
       listing, ToNoDots{.listing = &listing, .any = any, .at = &at});
@@ -400,7 +406,7 @@ bool NoDotsAreNamed(const Buffer &any_bytes, size_t start, size_t any) {
 
 bool OnlyDotsAreNotNamed(const Buffer &any_bytes, size_t start, size_t any) {
   Buffer buffer = any_bytes;
-  Bytes listing = Bytes(buffer.bytes).subspan(start);
+  Records listing = Records(buffer.bytes).subspan(start);
   size_t at = 0;
   absl::Status walked =
       ForEachDirentName(listing, ToAllButDots{.listing = &listing, .at = &at});

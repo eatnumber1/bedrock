@@ -210,6 +210,7 @@ style_checks_test(
     findings = [
         ":style_findings",
         "//bedrock:style_findings",
+        "//bedrock/abseil_proof:style_findings",
         "//bedrock/cpu_set_proof:style_findings",
         "//bedrock/curl_proof:style_findings",
         "//bedrock/dirents_proof:style_findings",

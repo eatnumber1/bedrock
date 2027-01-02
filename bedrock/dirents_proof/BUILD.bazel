@@ -11,9 +11,16 @@ package(default_testonly = True)
 _DEPS = [
     "//bedrock:dirents",
     "//bedrock:span_of",
+    "//bedrock/abseil_proof:fast_int_to_buffer_guarantee",
+    "//bedrock/proof:guaranteed",
+    "//bedrock/proof:proved_test_stubs",
     "@absl//absl/base:nullability",
     "@absl//absl/status",
 ]
+
+# An error has a number in it. How that is written is proven once, and not again
+# in each walk that comes to one.
+_GUARANTEES = ["//bedrock/abseil_proof:fast_int_to_buffer"]
 
 cc_library(
     name = "any_listing",
@@ -31,6 +38,7 @@ program_text(
     property_test(
         name = claim + "_test",
         claim = claim,
+        guarantees = _GUARANTEES,
         program = ":any_listing_text.ll",
         spec = "proof_only/any_listing.txt",
         todo = "proof_only/%s_todo.txt" % claim,
@@ -64,6 +72,7 @@ _PROGRAM = "proof_only/any_listing.cc"
     property_plants(
         name = claim,
         claim = claim,
+        guarantees = _GUARANTEES,
         plants = [
             planted(
                 name = plant,

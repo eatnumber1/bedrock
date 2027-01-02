@@ -18,3 +18,4 @@ owed sets absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::Alp
 owed sets bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
 owed std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 requires EachIsVisited IsThere
+rests_on absl::numbers_internal::FastIntToBuffer(unsigned long, char*)
