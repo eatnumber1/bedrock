@@ -124,6 +124,77 @@ cc_test(
 )
 
 cc_library(
+    name = "without_guarantees_lib",
+    srcs = ["without_guarantees.cc"],
+    hdrs = ["without_guarantees.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:status",
+        "//tools/style:plugin_facts",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+_WITHOUT_GUARANTEES_DEPS = [
+    ":without_guarantees_lib",
+    "//bedrock:span_of",
+    "//bedrock:whole_file",
+    "@absl//absl/base:nullability",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/strings:str_format",
+]
+
+cc_binary(
+    name = "without_guarantees",
+    srcs = ["without_guarantees_main.cc"],
+    features = STATIC_PROGRAM,
+    visibility = ["//visibility:public"],
+    deps = _WITHOUT_GUARANTEES_DEPS,
+)
+
+# The same, which begins with the lists of //bedrock's libraries.
+cc_binary(
+    name = "without_bedrocks_guarantees",
+    testonly = True,
+    srcs = ["without_guarantees_main.cc"],
+    args = ["$(rootpaths //tools/style:bedrock_functions)"],
+    data = ["//tools/style:bedrock_functions"],
+    features = STATIC_PROGRAM,
+    deps = _WITHOUT_GUARANTEES_DEPS,
+)
+
+cc_test(
+    name = "without_guarantees_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["without_guarantees_test.cc"],
+    args = ["--without_guarantees=$(rootpath :without_guarantees)"],
+    data = [":without_guarantees"],
+    deps = [
+        ":without_guarantees_lib",
+        "//bedrock:subprocess",
+        "//bedrock:whole_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:process",
+        "//bedrock/testonly:test_argument",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "unchanged_lines_lib",
     srcs = ["unchanged_lines.cc"],
     hdrs = ["unchanged_lines.h"],

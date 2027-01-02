@@ -80,7 +80,10 @@ actions:
       # How much of the code the tests run, which must not fall below
       # tools/coverage/floor.txt, and whether they run each changed line.
       - run: bazel coverage --keep_going --build_tests_only -- //bedrock/... //test/bedrock/... //tools/... -//tools/base/... //checks/... //commits/... //format/... //groundrules/... //grows/... //test/checks/... //weakens/... || echo "FAILED coverage" | tee -a /tmp/failed
+      # A guarantee (bedrock/guarantee.h) is for a proof to read, and the lint has the
+      # functions that nothing else uses.
+      - run: bazel run //tools/coverage:without_bedrocks_guarantees -- "$(bazel info output_path)/_coverage/_coverage_report.dat" /tmp/coverage || echo "FAILED without_guarantees" | tee -a /tmp/failed
       - run: git show origin/main:tools/coverage/floor.txt >/tmp/old_floor && git ls-files >/tmp/sources
-      - run: bazel run //tools/coverage:coverage_floor -- "$(bazel info output_path)/_coverage/_coverage_report.dat" "$PWD/tools/coverage/floor.txt" /tmp/old_floor /tmp/sources || echo "FAILED coverage_floor" | tee -a /tmp/failed
-      - run: bazel run //tools/coverage:diff_coverage -- --base=origin/main --lcov="$(bazel info output_path)/_coverage/_coverage_report.dat" --prefix=bedrock/ --prefix=checks/ --prefix=commits/ --prefix=format/ --prefix=groundrules/ --prefix=grows/ --prefix=tools/ --prefix=weakens/ --namespace=bedrock --floor=tools/coverage/floor.txt --exemptions=tools/coverage/exempt_lines.md || echo "FAILED diff_coverage" | tee -a /tmp/failed
+      - run: bazel run //tools/coverage:coverage_floor -- /tmp/coverage "$PWD/tools/coverage/floor.txt" /tmp/old_floor /tmp/sources || echo "FAILED coverage_floor" | tee -a /tmp/failed
+      - run: bazel run //tools/coverage:diff_coverage -- --base=origin/main --lcov=/tmp/coverage --prefix=bedrock/ --prefix=checks/ --prefix=commits/ --prefix=format/ --prefix=groundrules/ --prefix=grows/ --prefix=tools/ --prefix=weakens/ --namespace=bedrock --floor=tools/coverage/floor.txt --exemptions=tools/coverage/exempt_lines.md || echo "FAILED diff_coverage" | tee -a /tmp/failed
       - run: if [[ -e /tmp/failed ]]; then cat /tmp/failed; exit 1; fi
