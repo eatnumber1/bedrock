@@ -26,8 +26,9 @@ struct WhoStores {
   absl::btree_set<std::string> pairs = {};
 };
 
-// Of the whole of `program`. `spec` has only lines `stores` and `keeps`
-// (README.md). Assembly that has a stand-in is read as that (stand_ins.h).
+// Of the whole of `program`. `spec` has only lines `stores`, `keeps` and
+// `gives` (README.md). Assembly that has a stand-in is read as that
+// (stand_ins.h).
 absl::StatusOr<WhoStores> FindWhoStores(std::string_view program,
                                         std::string_view spec);
 

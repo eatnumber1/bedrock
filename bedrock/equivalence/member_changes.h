@@ -32,10 +32,13 @@ struct MemberChange {
   uint64_t ones = 0;
   uint64_t kept = 0;    // are written as the function has read them before
   uint64_t others = 0;  // may be written as anything
+  // The variable or function whose address a "store" writes, if that is known.
+  std::string name = {};
 
   friend bool operator<(const MemberChange &a, const MemberChange &b) {
-    return std::tie(a.where, a.how, a.at, a.zeros, a.ones, a.kept, a.others) <
-           std::tie(b.where, b.how, b.at, b.zeros, b.ones, b.kept, b.others);
+    return std::tie(a.where, a.how, a.at, a.zeros, a.ones, a.kept, a.others,
+                    a.name) < std::tie(b.where, b.how, b.at, b.zeros, b.ones,
+                                       b.kept, b.others, b.name);
   }
 };
 

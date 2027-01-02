@@ -291,11 +291,14 @@ cc_library(
         ":stand_ins",
         ":stores",
         "//bedrock:status",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/types:span",
     ],
 )
 

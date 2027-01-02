@@ -214,7 +214,7 @@ absl::Status ResolveLine(std::vector<std::string> &words, Symbols &before,
   }
   // source: the first three words are `stores STRUCT MEMBER`.
   constexpr size_t kWhoStores = 3;
-  if (kind == "stores" || kind == "keeps") {
+  if (kind == "stores" || kind == "keeps" || kind == "gives") {
     return ResolveNames(
         std::span(words).subspan(std::min(words.size(), kWhoStores)), before);
   }
