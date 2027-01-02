@@ -381,6 +381,8 @@ uint64_t Most(std::span<const TermRef> facts, TermRef term);
 bool FollowsFromSizes(Terms &terms, std::span<const TermRef> facts,
                       TermRef goal);
 
+std::string &PlaceForDiagnosis();
+
 // The commands of SMT-LIB that ask whether all of `facts` can hold and `goal`
 // not. `tables` are the bytes of each kTable, or nothing of one that may have
 // any. Each of `unknown` may be any number: if `goal` follows even so, it

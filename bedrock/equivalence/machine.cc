@@ -3200,6 +3200,7 @@ absl::StatusOr<TermRef> Runner::Computed(Machine &machine, Path &path,
 
 absl::Status Runner::Step(Machine &machine, Path &path,
                           const Instruction &instruction) {
+  PlaceForDiagnosis() = Place(machine);
   Frame &frame = machine.frames.back();
   auto set = [&](TermRef value) {
     frame.registers.insert_or_assign(instruction.result, value);
@@ -3614,6 +3615,7 @@ absl::Status Runner::ComesToNone(Machine machine, Path path, Next next) {
 
 absl::StatusOr<std::vector<std::pair<std::string, Path>>> Runner::SetWays(
     const Machine &machine, Path path, const Instruction &instruction) {
+  PlaceForDiagnosis() = Place(machine);
   RETURN_IF_ERROR(AreSet(machine, path, "a way",
                          EvaluateAll(machine, instruction.operands)));
   return Ways(machine, std::move(path), instruction);

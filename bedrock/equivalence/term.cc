@@ -2149,6 +2149,11 @@ std::vector<TermRef> NumbersOfSums(TermRef term) {
   return numbers;
 }
 
+std::string &PlaceForDiagnosis() {
+  static std::string *place = new std::string();
+  return *place;
+}
+
 std::string Question(std::span<const TermRef> facts, TermRef goal,
                      std::span<const std::vector<uint8_t>> tables,
                      std::span<const TermRef> unknown) {
@@ -2166,6 +2171,7 @@ std::string Question(std::span<const TermRef> facts, TermRef goal,
   writer.PlaceVariables();
   absl::StrAppendFormat(&out, "(assert (= %s (_ bv0 1)))\n(check-sat)\n",
                         SmtWriter::Name(goal));
+  absl::StrAppend(&out, "; place ", PlaceForDiagnosis(), "\n");
   return out;
 }
 
