@@ -25,8 +25,9 @@
 namespace groundrules {
 
 // How often an act that keeps a duty may set off another duty. chosen: as long
-// as the chains of duties that a reader follows.
-inline constexpr int kRounds = 3;
+// as the chains of duties that a reader follows. A ring of duties is followed
+// to its end (RuleSet::Choice).
+inline constexpr size_t kRounds = 3;
 // The acts that one scene may have.
 // chosen: well over what any scene of bedrock's rules has, and few enough for Z3.
 inline constexpr size_t kMostActs = 400;
@@ -70,13 +71,22 @@ class RuleSet {
           const Kinds &kinds ABSL_ATTRIBUTE_LIFETIME_BOUND,
           absl::FunctionRef<bool(size_t, size_t)> linked);
 
-  // Says every rule but `excluded` of `scene`, with the acts that its duties
-  // have done, the rules `first` before the others. `more` may say more of the
-  // scene once its acts are all there. An assertion of rule n is named rn_k.
+  // Which rules Expand() says of a scene.
+  struct Choice {
+    std::optional<size_t> excluded{};
+    absl::Span<const size_t> first{};  // said before the others
+    bool bans_only = false;
+    // Only `first` and the definitions, and its duties are followed until they
+    // set off no new act: a ring of them closes. What they are done to is one
+    // thing for each noun, or a ring would make ever more of who has them.
+    bool first_only = false;
+  };
+  // Says the rules of `choice` of `scene`, with the acts that their duties have
+  // done. `more` may say more of the scene once its acts are all there. An
+  // assertion of rule n is named rn_k.
   // False if the scene would have more than kMostActs: then duties were left
   // out, and that it is possible says nothing.
-  bool Expand(Scene &scene, std::optional<size_t> excluded,
-              absl::Span<const size_t> first, bool bans_only,
+  bool Expand(Scene &scene, const Choice &choice,
               absl::FunctionRef<void(Scene &)> more) const;
 
   // The rule of the assertion `name`.
@@ -107,7 +117,11 @@ class RuleSet {
   struct Run {
     Scene &scene;
     bool bans_only = false;
+    // Whether the duties of one noun are done to one thing, not each to its own.
+    bool shared = false;
     bool whole = true;  // no act was left out
+    // The thing that was made for each noun.
+    absl::btree_map<std::pair<std::string, std::string>, int> made{};
     // The act that was added for a duty, by what it is for.
     absl::btree_map<std::string, int> keepers{};
     size_t names = 0;
@@ -134,8 +148,10 @@ class RuleSet {
                            const std::string &guard,
                            std::vector<Instance> &instances);
   static std::string KeyOf(const Instance &instance, const Way &way);
+  static int ThingFor(Run &run, const RuleNoun &noun);
   static void AddKeepers(Run &run, const Instance &instance);
-  static void AddActs(Run &run, absl::Span<const RuleForm *const> forms);
+  static void AddActs(Run &run, absl::Span<const RuleForm *const> forms,
+                      size_t rounds);
   void SayDuty(Run &run, const Instance &instance) const;
   // Whether forms_[other] is an exception to the ban forms_[ban], which forbids
   // `forbidden`, or the ban one to its duty.

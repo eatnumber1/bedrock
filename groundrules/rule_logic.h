@@ -5,10 +5,10 @@
 // Two terms share no thing unless one is a kind of the other, a third is a
 // kind of both, both end in one term or one is a name in backticks: what the
 // word list leaves out can hide or make up a contradiction, and no finding is
-// a proof about the rules as people mean them. An act is not both before and
-// after one thing, and what a duty wants before an act is earlier than it. No
-// chain of more than kRounds duties is followed to its end. NotRead() has what
-// no question reads. A duty with `only` says how, not that, a thing is done.
+// a proof about the rules as people mean them. An act is not before and after
+// one thing, and what a duty wants before an act is earlier than it. Only a
+// ring of duties that wait for each other is followed for more than kRounds.
+// NotRead() has what no question reads. `only` says how, not that, it is done.
 #ifndef GROUNDRULES_RULE_LOGIC_H_
 #define GROUNDRULES_RULE_LOGIC_H_
 
@@ -165,6 +165,8 @@ class RuleLogic {
                const RuleForm &only) const;
   void CheckDutiesAgainstDuties(Jobs &jobs) const;
   bool MayClash(const RuleForm &duty, const RuleForm &other) const;
+  void CheckRings(Jobs &jobs) const;
+  Job OfRing(absl::Span<const size_t> ring) const;
   void CheckPermissions(Jobs &jobs) const;
   void CheckEachObject(const RuleForm &may, const RuleNoun &subject,
                        std::string_view verb, Jobs &jobs) const;
