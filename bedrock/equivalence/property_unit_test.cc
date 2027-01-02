@@ -1616,7 +1616,7 @@ INSTANTIATE_TEST_SUITE_P(
                            "  br i1 %c, label %calls, label %end\ncalls:\n"
                            "  call void @says_no()\n  br label %end\n"
                            "end:\n  ret i1 true\n",
-                           "what is promised can't be true"}));
+                           "what a stand-in assumes can't be true"}));
 
 // Has no answer to what is of `%b`, too, and breaks after `left` questions.
 class DistractedSolver : public Solver {
@@ -2139,6 +2139,7 @@ std::string TextOf(const StandsIn &given) {
       "declare void @crucible_havoc_memory(ptr, i64)\n"
       "declare i8 @crucible_int8_t(ptr)\n"
       "declare i64 @crucible_int64_t(ptr)\n"
+      "declare i1 @bedrock_has_object(ptr, i64)\n"
       "define i64 @g(ptr %p, i64 %n) {\nentry:\n",
       given.stand_in,
       "}\ndefine i1 @f(i64 %n) {\nentry:\n"
@@ -2183,16 +2184,21 @@ constexpr std::string_view kAnyBytesThere =
 constexpr std::string_view kNeedsEight =
     "  %eight = icmp eq i64 %n, 8\n  %says = zext i1 %eight to i8\n"
     "  call void @crucible_assert(i8 %says, ptr null, i32 0)\n  ret i64 0\n";
+// Needs %n bytes at %p.
+constexpr std::string_view kNeedsAnObject =
+    "  %is = call i1 @bedrock_has_object(ptr %p, i64 %n)\n"
+    "  %says = zext i1 %is to i8\n"
+    "  call void @crucible_assert(i8 %says, ptr null, i32 0)\n  ret i64 0\n";
 constexpr std::string_view kSaysNo =
     "  call void @crucible_assume(i8 0, ptr null, i32 0)\n  ret i64 0\n";
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     All, StandInTest,
     testing::Values(
-        StandsIn{"WhatIsPromised", kAnyLess,
+        StandsIn{"WhatIsAssumed", kAnyLess,
                  "  %r = call i64 @g(ptr %v, i64 7)\n"
                  "  %c = icmp ult i64 %r, 7\n  ret i1 %c\n"},
-        StandsIn{"NoMoreThanIsPromised", kAnyLess,
+        StandsIn{"NoMoreThanIsAssumed", kAnyLess,
                  "  %r = call i64 @g(ptr %v, i64 7)\n"
                  "  %c = icmp ult i64 %r, 6\n  ret i1 %c\n",
                  "the results differ"},
@@ -2204,10 +2210,10 @@ INSTANTIATE_TEST_SUITE_P(
         // No number is less than 0.
         StandsIn{"WhatCantBe", kAnyLess,
                  "  %r = call i64 @g(ptr %v, i64 0)\n  ret i1 false\n",
-                 "what is promised can't be true"},
+                 "what a stand-in assumes can't be true"},
         StandsIn{"WhatIsNever", kSaysNo,
                  "  %r = call i64 @g(ptr %v, i64 0)\n  ret i1 false\n",
-                 "what is promised can't be true"},
+                 "what a stand-in assumes can't be true"},
         // The second way to the call is one that nothing comes.
         StandsIn{"WhatCantBeOnOneOfTwoWays", kSaysNo,
                  "  %square = mul i64 %n, %n\n  %low = and i64 %square, 3\n"
@@ -2216,7 +2222,7 @@ INSTANTIATE_TEST_SUITE_P(
                  "one:\n  br label %calls\nother:\n  br label %calls\n"
                  "calls:\n  %k = phi i64 [ 1, %one ], [ 2, %other ]\n"
                  "  %r = call i64 @g(ptr %v, i64 %k)\n  ret i1 true\n",
-                 "what is promised can't be true"},
+                 "what a stand-in assumes can't be true"},
         // Less than 0 on one way, and less than 2 on the other.
         StandsIn{"WhatCanBeOnOneOfTwoWays", kAnyLess,
                  "  %odd = trunc i64 %n to i1\n"
@@ -2313,6 +2319,21 @@ INSTANTIATE_TEST_SUITE_P(
                  "may be undefined: a write in &0:v"},
         StandsIn{"WhatItRequires", kNeedsEight,
                  "  %r = call i64 @g(ptr %v, i64 8)\n  ret i1 true\n"},
+        StandsIn{"AnObjectThatItRequires", kNeedsAnObject,
+                 "  %r = call i64 @g(ptr %v, i64 16)\n  ret i1 true\n"},
+        StandsIn{"ALargerObjectThanThereIs", kNeedsAnObject,
+                 "  %r = call i64 @g(ptr %v, i64 17)\n  ret i1 true\n",
+                 "a function is not called as it requires"},
+        StandsIn{"AnObjectThatNobodySaysIsThere", kNeedsAnObject,
+                 "  %p = inttoptr i64 %n to ptr\n"
+                 "  %r = call i64 @g(ptr %p, i64 8)\n  ret i1 true\n",
+                 "a function is not called as it requires"},
+        StandsIn{"AnObjectThatTheCallerAskedFor", kNeedsAnObject,
+                 "  %p = inttoptr i64 %n to ptr\n"
+                 "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+                 "  br i1 %is, label %yes, label %no\nyes:\n"
+                 "  %r = call i64 @g(ptr %p, i64 8)\n  ret i1 true\nno:\n"
+                 "  ret i1 true\n"},
         StandsIn{"OtherThanItRequires", kNeedsEight,
                  "  %r = call i64 @g(ptr %v, i64 %n)\n  ret i1 true\n",
                  "a function is not called as it requires"},
@@ -2598,6 +2619,16 @@ std::vector<Asks> ProgramsThatAsk() {
           {.name = "UsesObjects",
            .program = uses_objects,
            .lines = "true f\ntrusted g\nrequires g there"},
+          {.name = "MovesByOne",
+           .program = "declare i1 @bedrock_has_object(ptr, i64)\n"
+                      "define i1 @f(ptr %p, i64 %n) {\nentry:\n"
+                      "  %many = icmp ugt i64 %n, 99\n"
+                      "  %is = call i1 @bedrock_has_object(ptr %p, i64 %n)\n"
+                      "  %either = or i1 %many, %is\n"
+                      "  br i1 %either, label %there, label %other\nthere:\n"
+                      "  %q = getelementptr inbounds i8, ptr %p, i64 %n\n"
+                      "  ret i1 true\nother:\n  ret i1 true\n}\n",
+           .lines = "true f"},
           {.name = "StandsIn", .program = stands_in, .lines = kOverG},
           {.name = "SaysNo", .program = says_no, .lines = kOverG},
           {.name = "Needs", .program = needs, .lines = kOverG}};
@@ -3115,6 +3146,87 @@ INSTANTIATE_TEST_SUITE_P(
                "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
                {"memory f", kThere},
                kThere},
+        // An empty text has an end, wherever it is.
+        Paired{"NoBytesAfterAnAddress",
+               "define i1 @f(ptr %p, i64 %n) {\nentry:\n"
+               "  %none = icmp eq i64 %n, 0\n"
+               "  br i1 %none, label %end, label %some\nend:\n"
+               "  %q = getelementptr inbounds i8, ptr %p, i64 %n\n"
+               "  %same = icmp eq ptr %p, %q\n  ret i1 %same\nsome:\n"
+               "  ret i1 true\n}\n",
+               {}},
+        Paired{"NoBytesOrThoseOfAnObject",
+               "define i1 @f(ptr %p, i64 %n) {\nentry:\n"
+               "  %none = icmp eq i64 %n, 0\n"
+               "  %is = call i1 @bedrock_has_object(ptr %p, i64 %n)\n"
+               "  %either = or i1 %none, %is\n"
+               "  br i1 %either, label %end, label %other\nend:\n"
+               "  %q = getelementptr inbounds i8, ptr %p, i64 %n\n"
+               "  %more = icmp uge ptr %q, null\n  ret i1 %more\nother:\n"
+               "  ret i1 true\n}\n",
+               {}},
+        Paired{"SomeBytesAfterAnAddress",
+               "define i1 @f(ptr %p, i64 %n) {\nentry:\n"
+               "  %few = icmp ule i64 %n, 1\n"
+               "  br i1 %few, label %end, label %some\nend:\n"
+               "  %q = getelementptr inbounds i8, ptr %p, i64 %n\n"
+               "  %more = icmp uge ptr %q, null\n  ret i1 %more\nsome:\n"
+               "  ret i1 true\n}\n",
+               {"memory f"}},
+        Paired{"AwayFromAnAddressAndBack",
+               "define i1 @f(ptr %p, i64 %n) {\nentry:\n"
+               "  %one = icmp eq i64 %n, 1\n"
+               "  br i1 %one, label %back, label %end\nback:\n"
+               "  %q = getelementptr inbounds [1 x i8], ptr %p, i64 %n, i64 "
+               "-1\n"
+               "  %same = icmp eq ptr %p, %q\n  ret i1 %same\nend:\n"
+               "  ret i1 true\n}\n",
+               {"memory f"}},
+        // The code of a claim may ask, as the guarantee of a function does.
+        Paired{"AnObjectIsAskedFor",
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+               "  br i1 %is, label %yes, label %no\nyes:\n"
+               "  %q = getelementptr i8, ptr %p, i64 4\n"
+               "  %a = load i32, ptr %q, align 1\n  ret i1 true\nno:\n"
+               "  ret i1 true\n}\n",
+               {}},
+        Paired{"NoObjectIsAskedFor",
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+               "  br i1 %is, label %yes, label %no\nyes:\n  ret i1 true\nno:\n"
+               "  %a = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
+               {"memory f"}},
+        // Nothing says that it is the object of before.
+        Paired{"AnObjectIsAskedForAfterACallOutside",
+               "define i1 @f(ptr %p) {\nentry:\n  call void @takes(ptr null)\n"
+               "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+               "  br i1 %is, label %yes, label %no\nyes:\n"
+               "  %a = load i32, ptr %p, align 1\n  ret i1 true\nno:\n"
+               "  ret i1 true\n}\n",
+               {"memory f", "outside takes"}},
+        Paired{"AnEndedVariableIsNoObject",
+               "define ptr @g() {\nentry:\n  %v = alloca i32, align 4\n"
+               "  ret ptr %v\n}\n"
+               "define i1 @f() {\nentry:\n  %q = call ptr @g()\n"
+               "  %is = call i1 @bedrock_has_object(ptr %q, i64 4)\n"
+               "  %no = xor i1 %is, true\n  ret i1 %no\n}\n",
+               {}},
+        // What was no object before the call may be one after it, and is no
+        // longer for that.
+        Paired{"NoObjectBeforeACallOutside",
+               "@kept = global ptr null\n"
+               "define i1 @f(ptr %p) {\nentry:\n"
+               "  %is = call i1 @bedrock_has_object(ptr %p, i64 8)\n"
+               "  br i1 %is, label %end, label %no\nno:\n"
+               "  call void @takes(ptr null)\n"
+               "  %q = load ptr, ptr @kept, align 1\n"
+               "  %same = icmp eq ptr %q, %p\n"
+               "  br i1 %same, label %read, label %end\nread:\n"
+               "  %r = getelementptr i8, ptr %q, i64 8\n"
+               "  %a = load i32, ptr %r, align 1\n  ret i1 true\nend:\n"
+               "  ret i1 true\n}\n",
+               {"memory f", "outside takes"}},
         Paired{"AnObjectIsGivenOn",
                "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
                "define i1 @f(ptr %p) {\nentry:\n  call void @g(ptr %p)\n"
@@ -3488,7 +3600,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  call void @g()\n  ret i1 true\n}\n",
                {"rests_on h"},
                "stand_in g of h",
-               SpecWriter::kPromises},
+               SpecWriter::kGuarantees},
         Paired{"LimitsOfAMember",
                "%struct.s = type { i32 }\n"
                "define i1 @f(ptr %p) {\nentry:\n  ret i1 true\n}\n",
