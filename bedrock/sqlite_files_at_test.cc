@@ -314,35 +314,48 @@ TEST(SqliteFilesAtTest, AUnixVfsWithoutItsSystemCallsIsAnInternalError) {
   // Version 2 of sqlite3_vfs has no xSetSystemCall.
   constexpr int kWithoutSystemCalls = 2;
   sqlite3_vfs old = FakeUnix(*real, kWithoutSystemCalls, nullptr, nullptr);
-  // No call of that name in its table.
-  sqlite3_vfs empty = FakeUnix(
-      *real, real->iVersion,
-      [](sqlite3_vfs *absl_nonnull, auto) -> sqlite3_syscall_ptr {
-        return nullptr;
-      },
-      [](sqlite3_vfs *absl_nonnull, auto, sqlite3_syscall_ptr) {
-        return SQLITE_OK;
-      });
-  // Every call is there, and no replacement is taken.
+  // Every call is there but the one whose name is at its pAppData, if any, and
+  // no replacement is taken.
   sqlite3_vfs refusing = FakeUnix(
       *real, real->iVersion,
-      [](sqlite3_vfs *absl_nonnull, auto) {
-        return reinterpret_cast<sqlite3_syscall_ptr>(
-            &sqlite3_libversion_number);
+      [](sqlite3_vfs *absl_nonnull fake, auto name) {
+        return *static_cast<std::string *>(fake->pAppData) == name
+                   ? nullptr
+                   : reinterpret_cast<sqlite3_syscall_ptr>(
+                         &sqlite3_libversion_number);
       },
       [](sqlite3_vfs *absl_nonnull, auto, sqlite3_syscall_ptr) {
         return SQLITE_NOTFOUND;
       });
-  using Case = std::pair<sqlite3_vfs *, std::string_view>;
-  for (auto [fake, says] :
-       {Case{&old, "no unix VFS with xSetSystemCall"},
-        Case{&empty, "has no call open"},
-        Case{&refusing, "refused to replace its call open"}}) {
-    UnixVfsReplaced replaced(fake);
-    ASSERT_OK_AND_ASSIGN(FileDescriptor held, MakeHeldDir(TestTmp(says)));
-    EXPECT_THAT(SqliteFilesAt::Install(std::move(held), TestTmp(says)),
-                StatusIs(absl::StatusCode::kInternal,
-                         testing::HasSubstr(std::string(says))));
+  struct Case {
+    sqlite3_vfs *absl_nonnull fake;
+    std::string lacks = {};
+    std::string says;
+  };
+  for (Case each : {
+           Case{.fake = &old, .says = "no unix VFS with xSetSystemCall"},
+           Case{.fake = &refusing, .says = "refused to replace its call open"},
+           Case{.fake = &refusing, .lacks = "open", .says = "has no call open"},
+           Case{.fake = &refusing,
+                .lacks = "access",
+                .says = "has no call access"},
+           Case{.fake = &refusing, .lacks = "stat", .says = "has no call stat"},
+           Case{.fake = &refusing,
+                .lacks = "lstat",
+                .says = "has no call lstat"},
+           Case{.fake = &refusing,
+                .lacks = "unlink",
+                .says = "has no call unlink"},
+           Case{.fake = &refusing,
+                .lacks = "openDirectory",
+                .says = "has no call openDirectory"},
+       }) {
+    each.fake->pAppData = &each.lacks;
+    UnixVfsReplaced replaced(each.fake);
+    ASSERT_OK_AND_ASSIGN(FileDescriptor held, MakeHeldDir(TestTmp(each.says)));
+    EXPECT_THAT(
+        SqliteFilesAt::Install(std::move(held), TestTmp(each.says)),
+        StatusIs(absl::StatusCode::kInternal, testing::HasSubstr(each.says)));
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor held, MakeHeldDir(TestTmp("after")));
   EXPECT_THAT(SqliteFilesAt::Install(std::move(held), TestTmp("after")),
