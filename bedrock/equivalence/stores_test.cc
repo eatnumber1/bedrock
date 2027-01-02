@@ -628,10 +628,82 @@ TEST(StoresTest, BytesAreLeftToProve) {
             "; ");
 }
 
+// As container_of of Linux does.
+TEST(StoresTest, AConstantNumberOfBytesBackIsTheStartOfAStruct) {
+  constexpr std::string_view kBack = R"(
+      %r = getelementptr i8, ptr %q, i64 -16
+      store i64 1, ptr %r)";
+  EXPECT_EQ(Stores(kBack), "; starts");
+  std::string program = absl::StrCat(kProgram, kBack, kEnd);
+  // Which is where the member is.
+  EXPECT_EQ(StoresIn(program, "struct.s", 0), "; bytes f");
+  // The struct may be in the member, but not one that is larger.
+  EXPECT_EQ(StoresIn(program, "struct.outer", 1), "; bytes f");
+  EXPECT_EQ(StoresIn(absl::StrCat(kProgram, R"(
+      %r = getelementptr i8, ptr %q, i64 -40
+      store i64 1, ptr %r)",
+                                  kEnd),
+                     "struct.outer", 1),
+            "; starts");
+  // From there on, or by what nobody knows.
+  EXPECT_EQ(Stores(R"(
+      %r = getelementptr i8, ptr %q, i64 -16
+      %r1 = getelementptr i8, ptr %r, i64 8
+      store i64 1, ptr %r1)"),
+            "; bytes f, starts");
+  EXPECT_EQ(Stores(R"(
+      %r = sub i64 0, %n
+      %r1 = getelementptr i8, ptr %q, i64 %r
+      store i64 1, ptr %r1)"),
+            "; bytes f");
+  // The address is still one of what it was of.
+  EXPECT_EQ(Stores(R"(
+      %r = getelementptr i8, ptr %s, i64 -8
+      store i64 1, ptr %r)"),
+            "f:f; starts");
+}
+
+TEST(StoresTest, AnAddressMayBeANumberForAWhile) {
+  auto after = [](std::string_view what) {
+    return Stores(absl::StrCat("%r = ptrtoint ptr %q to i64\n", what,
+                               "\nstore i64 1, ptr %r2"));
+  };
+  EXPECT_EQ(after("%r2 = inttoptr i64 %r to ptr"), "; ");
+  EXPECT_EQ(after(R"(
+      %r1 = freeze i64 %r
+      %r2 = inttoptr i64 %r1 to ptr)"),
+            "; ");
+  EXPECT_EQ(Stores(R"(
+      %r = ptrtoint ptr %m to i64
+      %r1 = inttoptr i64 %r to ptr
+      store i64 1, ptr %r1)"),
+            "f:f; ");
+  // It is another one, or only a part of it.
+  EXPECT_EQ(after(R"(
+      %r1 = add i64 %r, 8
+      %r2 = inttoptr i64 %r1 to ptr)"),
+            "; bytes f");
+  EXPECT_EQ(after(R"(
+      %r1 = ptrtoint ptr %q to i32
+      %r2 = inttoptr i32 %r1 to ptr)"),
+            "; bytes f");
+  // It was in memory.
+  EXPECT_EQ(after(R"(
+      store i64 %r, ptr %var
+      %r1 = load i64, ptr %var
+      %r2 = inttoptr i64 %r1 to ptr)"),
+            "; bytes f");
+}
+
 TEST(StoresTest, AnAddressThatEndsAtAnotherNameIsLeftToProve) {
   EXPECT_EQ(Stores("call void @first(ptr %m)"), "; names f");
   EXPECT_EQ(Stores(R"(
       %r = getelementptr i8, ptr %q, i64 -8
+      %r1 = getelementptr %struct.other, ptr %r, i32 0, i32 1
+      store i64 1, ptr %r1)"),
+            "; starts");
+  EXPECT_EQ(Stores(R"(
+      %r = getelementptr i8, ptr %q, i64 8
       %r1 = getelementptr %struct.other, ptr %r, i32 0, i32 1
       store i64 1, ptr %r1)"),
             "; names f");
