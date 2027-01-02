@@ -37,13 +37,14 @@ entry:
 )";
 constexpr std::string_view kClaimsOf =
     "@_ZN7bedrock8ClaimsOfIXadL_Z1fEEE6kNamesE = weak_odr constant %n "
-    "{ ptr @f, ptr @g, ptr @\"k c\", ptr @n, ptr @s }, align 8\n"
+    "{ %a { [1 x ptr] [ptr @f] }, ptr @g, ptr @\"k c\", ptr @n, ptr @s }, "
+    "align 8\n"
     "define i1 @\"k c\"() {\nentry:\n  call i32 @f(i32 1)\n  ret i1 true\n}\n"
     "define i1 @n() {\nentry:\n  call i32 @f(i32 2)\n  ret i1 true\n}\n"
     "define i1 @s() {\nentry:\n  call i32 @f(i32 3)\n  ret i1 true\n}\n";
 constexpr std::string_view kStandInFor =
     "@_ZN7bedrock10StandInForIXadL_Z1fEEE6kNamesE = weak_odr constant %n "
-    "{ ptr @f, ptr @g }, align 8\n";
+    "{ %a { [1 x ptr] [ptr @f] }, ptr @g }, align 8\n";
 constexpr std::string_view kCaller =
     "define i1 @caller() {\nentry:\n  %r = call i32 @f(i32 1)\n"
     "  ret i1 true\n}\n";
@@ -74,7 +75,7 @@ TEST(NameClaimsTest, EachHasThePlainNameWhereverItIs) {
   EXPECT_THAT(
       NameClaims(absl::StrCat(kClaimsOf, kFunction)),
       IsOkAndHolds(AllOf(
-          HasSubstr("{ ptr @f, ptr @g, ptr @KeepsItsGuarantee, "
+          HasSubstr("[ptr @f] }, ptr @g, ptr @KeepsItsGuarantee, "
                     "ptr @ChangesNoMore, ptr @SetsWhatItChanges }"),
           HasSubstr("define i1 @KeepsItsGuarantee()"),
           HasSubstr("define i1 @ChangesNoMore()"),
@@ -131,6 +132,21 @@ TEST(UseGuaranteesTest, AFunctionMayHaveANameInQuotes) {
       UseGuarantees(quoted(Caller()), "true caller", {{proof}});
   ASSERT_THAT(over, absl_testing::IsOk());
   EXPECT_EQ(over->spec, "true caller\nstand_in g of f@1\n");
+}
+
+// As clang writes the pointer to one.
+TEST(UseGuaranteesTest, AFunctionMayBeAMember) {
+  auto member = [](std::string_view text) {
+    return absl::StrReplaceAll(
+        text, {{"[ptr @f]",
+                "[{ i64, i64 } { i64 ptrtoint (ptr @f to i64), i64 0 }]"}});
+  };
+  ProofOfGuarantee proof = Proven();
+  proof.program = member(proof.program);
+  absl::StatusOr<Cut> over =
+      UseGuarantees(member(Caller()), "true caller", {{proof}});
+  ASSERT_THAT(over, absl_testing::IsOk());
+  EXPECT_EQ(over->spec, "true caller\nstand_in g of f\n");
 }
 
 // What is given to UseGuarantees, and what of it is refused.

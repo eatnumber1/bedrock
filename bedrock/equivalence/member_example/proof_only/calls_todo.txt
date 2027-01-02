@@ -1,0 +1,5 @@
+# What is left to prove (bedrock/equivalence/README.md).
+# shrink-only: lines
+rests_on bedrock::Tally::Add(bedrock::Tally const&)
+rests_on bedrock::Tally::Count() const
+rests_on bedrock::Tally::Take() &&

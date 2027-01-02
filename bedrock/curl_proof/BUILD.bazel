@@ -21,7 +21,6 @@ package(
 # The sources, for the type that an invariant is of and to plant mistakes.
 cc_library(
     name = "sources",
-    defines = ["BEDROCK_PROOF"],
     textual_hdrs = [
         "//bedrock:curl.cc",
         "//bedrock:curl.h",

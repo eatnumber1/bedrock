@@ -109,8 +109,8 @@ std::string_view WithoutComment(std::string_view line) {
 // has numbers of other things, such as of a line of a source file.
 std::string_view WithoutHints(std::string_view line) {
   static constexpr std::string_view kHints[] = {
-      "tbaa", "tbaa.struct", "llvm.loop", "srcloc",
-      "prof", "dbg",         "annotation"};
+      "tbaa", "tbaa.struct", "llvm.loop",  "srcloc",
+      "prof", "dbg",         "annotation", "nosanitize"};
   constexpr std::string_view kBegin = ", !";
   for (size_t at = line.rfind(kBegin); at != std::string_view::npos;
        at = line.rfind(kBegin)) {

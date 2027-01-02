@@ -46,8 +46,9 @@ std::string WithoutQuotes(std::string_view symbol) {
 }
 
 absl::StatusOr<Claims> ClaimsIn(std::string_view program) {
+  // The first as stand_ins.cc has it.
   static const absl::NoDestructor<RE2> kNames(
-      R"re((?m)^@"?_ZN7bedrock8ClaimsOfI.*E6kNamesE"? = .*\{ ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+) \})re");
+      R"re((?m)^@"?_ZN7bedrock8ClaimsOfI.*E6kNamesE"? = .*\[(?:\{ i64, i64 \} \{ i64 ptrtoint \()?ptr @("[^"]+"|[\w.$-]+)(?: to i64\), i64 0 \})?\] \}, ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+) \})re");
   Claims claims;
   auto &[first, second, third] = claims.claims;
   std::string_view left = program;

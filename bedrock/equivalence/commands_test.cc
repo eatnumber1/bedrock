@@ -689,10 +689,10 @@ constexpr std::string_view kGuaranteed =
     "define i32 @s(i32 %a) {\nentry:\n  ret i32 %a\n}\n";
 constexpr std::string_view kItsClaims =
     "@_ZN7bedrock8ClaimsOfIXadL_Z1hEEE6kNamesE = constant %n "
-    "{ ptr @h, ptr @s, ptr @k, ptr @c, ptr @w }\n";
+    "{ %a { [1 x ptr] [ptr @h] }, ptr @s, ptr @k, ptr @c, ptr @w }\n";
 constexpr std::string_view kItsCaller =
     "@_ZN7bedrock10StandInForIXadL_Z1hEEE6kNamesE = constant %n "
-    "{ ptr @h, ptr @s }\n"
+    "{ %a { [1 x ptr] [ptr @h] }, ptr @s }\n"
     "define i1 @g() {\nentry:\n  %r = call i32 @h(i32 1)\n"
     "  ret i1 true\n}\n";
 
