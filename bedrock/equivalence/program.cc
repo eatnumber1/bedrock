@@ -257,6 +257,23 @@ std::string Program::Contents(Version version, const Global &global) {
 // NOLINTEND(misc-no-recursion)
 
 // NOLINTBEGIN(misc-no-recursion): it goes as deep as tables point to tables.
+std::string Program::SharedPlace(Version version, const std::string &name,
+                                 std::string_view contents) {
+  const Global &global = ModuleOf(version).globals.at(name);
+  std::string old_name = OldName(version, name);
+  Version other_version = version == kBefore ? kNow : kBefore;
+  const Global *other = nullptr;
+  for (const auto &[candidate, value] : ModuleOf(other_version).globals) {
+    if (OldName(other_version, candidate) == old_name) other = &value;
+  }
+  bool is_same = other != nullptr && other->is_constant == global.is_constant &&
+                 other->is_defined == global.is_defined &&
+                 Contents(other_version, *other) == contents;
+  return is_same ? absl::StrCat("@", old_name) : places_[version][name].address;
+}
+// NOLINTEND(misc-no-recursion)
+
+// NOLINTBEGIN(misc-no-recursion): it goes as deep as tables point to tables.
 std::string Program::Place(Version version, const std::string &name) {
   auto [found, is_new] = places_[version].try_emplace(name);
   if (!is_new) return found->second.address;
@@ -270,26 +287,14 @@ std::string Program::Place(Version version, const std::string &name) {
       absl::StrCat("@", version == kBefore ? "old" : "new", ":", name);
   std::string contents = Contents(version, global->second);
   std::string address;
-  std::string old_name = OldName(version, name);
-  if (global->second.is_unnamed) {
+  if (!spec().proved.empty()) {
+    // Of one program each is its own. Two constants without an address of their
+    // own may still be one: PlaceGlobal (term.h) is told so.
+    address = absl::StrCat("@", OldName(version, name));
+  } else if (global->second.is_unnamed) {
     address = absl::StrCat("@", contents);
   } else {
-    // The same in the other version, if that has it.
-    const Global *other = nullptr;
-    Version other_version = version == kBefore ? kNow : kBefore;
-    std::string other_name;
-    for (const auto &[candidate, value] : ModuleOf(other_version).globals) {
-      if (OldName(other_version, candidate) == old_name) {
-        other = &value;
-        other_name = candidate;
-      }
-    }
-    bool is_same = other != nullptr &&
-                   other->is_constant == global->second.is_constant &&
-                   other->is_defined == global->second.is_defined &&
-                   Contents(other_version, *other) == contents;
-    address =
-        is_same ? absl::StrCat("@", old_name) : places_[version][name].address;
+    address = SharedPlace(version, name, contents);
   }
   GlobalPlace place = {.address = std::move(address),
                        .global = &global->second};
@@ -457,16 +462,16 @@ bool Program::HasGrownTo(const std::string &type, uint64_t size) const {
 
 const Allocator *absl_nullable Program::FindAllocator(
     const Block &block, const Instruction &instruction) const {
-  auto made_by = [&](const std::string &name) {
+  // A global may have the name of a register.
+  auto made_by = [&](const Value &value) {
     auto made = absl::c_find_if(block.instructions, [&](const auto &other) {
-      return other.result == name;
+      return value.kind == Value::Kind::kRegister && other.result == value.name;
     });
     return made == block.instructions.end() ? nullptr : &*made;
   };
-  if (instruction.callee.kind != Value::Kind::kRegister) return nullptr;
-  const Instruction *load = made_by(instruction.callee.name);
+  const Instruction *load = made_by(instruction.callee);
   if (load == nullptr || load->code != Code::kLoad) return nullptr;
-  const Instruction *member = made_by(load->operands[0].name);
+  const Instruction *member = made_by(load->operands[0]);
   if (member == nullptr || member->code != Code::kAddress ||
       member->operands.size() != kMemberOperands) {
     return nullptr;

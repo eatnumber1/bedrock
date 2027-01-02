@@ -95,6 +95,9 @@ struct Value {
   std::vector<Value> elements = {};
   Extension extension = Extension::kNone;  // of a parameter or an argument
   std::vector<std::string> promises = {};  // the same, such as `nonnull`
+  // `byval(...)` of a parameter of which the function makes the copy itself
+  // (property.cc), so it is no longer one of the promises.
+  std::string copied = {};
 };
 
 enum class Code : uint8_t {
@@ -139,6 +142,7 @@ struct Instruction {
   bool is_exact = false;  // or `disjoint`, `nneg`
   bool in_bounds = false;
   bool is_volatile = false;
+  bool is_weak = false;    // an exchange, which may fail for no reason
   bool is_atomic = false;  // a fence is one, too
   // Of a load or a store: what the address is a multiple of, or 0 for the size.
   uint64_t alignment = 0;
@@ -157,6 +161,9 @@ struct Instruction {
   std::vector<std::pair<std::string, size_t>> bundles = {};
   // Of a call: what it promises of the callee, as in Function.
   std::vector<std::string> attributes = {};
+  // Of a call: as in Function, by the type that it gives the callee.
+  bool is_fast = false;
+  bool is_variadic = false;
 };
 
 struct Block {
@@ -176,6 +183,8 @@ struct Function {
   absl::flat_hash_map<std::string, size_t> block_index = {};
   // Whether no other object can name it.
   bool is_internal = false;
+  bool is_fast = false;      // whether it is `fastcc`
+  bool is_variadic = false;  // whether it takes any more arguments
 };
 
 // A constant or a variable of the whole program.
@@ -201,6 +210,9 @@ struct Constructor {
   uint64_t priority = 0;
 };
 
+// The pair of a report (check.h) for Module::assembly.
+inline constexpr std::string_view kAssemblyOfFiles = "assembly_of_files";
+
 struct Module {
   std::deque<Type> types = {};              // which the rest points to
   std::deque<std::string> type_names = {};  // the same
@@ -209,7 +221,8 @@ struct Module {
   absl::btree_map<std::string, Function> functions = {};
   std::vector<Constructor> constructors = {};  // as they stand there
   // What stands outside of all functions, a line for each text, and is not
-  // read. What it may define is not known.
+  // read. What it may define is not known. That it does nothing else has
+  // kAssemblyOfFiles.
   std::string assembly = {};
   // What is called in place of assembly in the functions (stand_ins.h). That it
   // does the same is left to prove, unless it is in `crux_proofs`.

@@ -137,9 +137,11 @@ void MakeCopies(const Module &program, Function &function) {
                 .type = parameter.type,
                 .name = parameter.name};
     parameter.name = absl::StrCat(" given ", parameter.name);
-    std::erase_if(parameter.promises, [](std::string_view promise) {
-      return promise.starts_with("byval");
-    });
+    auto copied = absl::c_find_if(
+        parameter.promises,
+        [](std::string_view said) { return said.starts_with("byval"); });
+    parameter.copied = *copied;
+    parameter.promises.erase(copied);
     Value from = to;
     from.name = parameter.name;
     copies.push_back({.code = Code::kAlloca, .result = to.name, .type = type});
@@ -242,13 +244,10 @@ void AddOwed(const Spec &spec, const Module &program,
     if (only.has_value() && claim != *only) continue;
     // Compare() has proven it, so it is there.
     if (TellsOfObjects(program.functions.find(claim)->second)) {
-      report.pairs.insert(absl::StrCat("given ", CxxName(claim)));
-    }
-    auto found = spec.required.find(claim);
-    if (found == spec.required.end()) continue;
-    for (const std::string &predicate : found->second) {
-      report.pairs.insert(
-          absl::StrCat("requires ", CxxName(claim), " ", CxxName(predicate)));
+      report.Assume(
+          absl::StrCat("given ", CxxName(claim)),
+          absl::StrCat("what calls ", claim,
+                       " gives it what the types of its parameters say"));
     }
   }
 }
@@ -257,16 +256,17 @@ void AddOwed(const Spec &spec, const Module &program,
 void AddStandIns(const Spec &spec, Report &report) {
   for (const auto &[name, function] : spec.stand_ins) {
     if (!function.empty()) {
-      report.pairs.insert(absl::StrCat("rests_on ", CxxName(function)));
-      report.assumptions.push_back(
+      report.Assume(
+          absl::StrCat("rests_on ", CxxName(function)),
           absl::StrCat("what the proof of the guarantee of ", function,
                        " takes for granted, and that it returns"));
       continue;
     }
-    report.pairs.insert(absl::StrCat("stand_in ", CxxName(name)));
-    report.assumptions.push_back(absl::StrCat(
-        "what ", name,
-        " stands in for returns, and does nothing that it could not do"));
+    report.Assume(
+        absl::StrCat("stand_in ", CxxName(name)),
+        absl::StrCat(
+            "what ", name,
+            " stands in for returns, and does nothing that it could not do"));
   }
 }
 
@@ -276,52 +276,48 @@ void AddAssembly(const absl::btree_set<std::string> &assembly,
   for (const std::string &name : assembly) {
     std::string what = absl::StrCat("assembly ", name);
     absl::btree_set<std::string> rest = RestsOn(proofs, what);
-    report.pairs.insert(rest.begin(), rest.end());
-    if (!rest.contains(what)) {
-      report.assumptions.push_back(absl::StrCat(
-          kStandInOf, name, " is proven to do what its text does, over ",
-          absl::StrJoin(rest, ", ")));
-      continue;
+    for (const std::string &pair : rest) {
+      report.Assume(
+          pair,
+          pair == what
+              ? absl::StrCat(kStandInOf, name, " does what the text of ",
+                             kAssemblyOf, name,
+                             " does, and that is one step for other threads if "
+                             "it has `lock`")
+              : absl::StrCat(kStandInOf, name,
+                             " is proven to do what its text does, over ",
+                             absl::StrJoin(rest, ", ")));
     }
-    report.assumptions.push_back(absl::StrCat(
-        kStandInOf, name, " does what the text of ", kAssemblyOf, name,
-        " does, and that is one step for other threads if it has `lock`"));
   }
 }
 
 void AddAssumptions(const Spec &spec, Report &report) {
   for (const auto &[name, predicates] : spec.trusted) {
     if (spec.never.contains(name)) continue;
-    report.pairs.insert(absl::StrCat("trusted ", CxxName(name)));
-    report.assumptions.push_back(absl::StrCat(
-        name, " returns",
-        predicates.empty()
-            ? ", and anything may be so then"
-            : absl::StrCat(" where ", absl::StrJoin(predicates, " and "),
-                           " holds")));
+    report.Assume(
+        absl::StrCat("trusted ", CxxName(name)),
+        absl::StrCat(
+            name, " returns",
+            predicates.empty()
+                ? ", and anything may be so then"
+                : absl::StrCat(" where ", absl::StrJoin(predicates, " and "),
+                               " holds")));
   }
   for (const std::string &name : spec.keeps_none) {
-    report.pairs.insert(absl::StrCat("keeps_none ", CxxName(name)));
-    report.assumptions.push_back(absl::StrCat(
-        name, " leaves no address that it is given in the memory"));
+    report.Assume(
+        absl::StrCat("keeps_none ", CxxName(name)),
+        absl::StrCat(name,
+                     " leaves no address that it is given in the memory"));
   }
   for (const auto &[name, parameters] : spec.changes_only) {
-    report.pairs.insert(absl::StrCat("changes_only ", CxxName(name)));
-    report.assumptions.push_back(
+    report.Assume(
+        absl::StrCat("changes_only ", CxxName(name)),
         parameters.empty()
             ? absl::StrCat(name, " changes no memory")
             : absl::StrCat(name, " changes only what is at its parameters ",
                            absl::StrJoin(parameters, ", ")));
   }
   AddStandIns(spec, report);
-  for (const Field &field : spec.fields) {
-    if (!field.range.has_value() && !field.extent.has_value()) continue;
-    report.pairs.insert(
-        absl::StrCat("field ", field.type, " member ", field.member));
-    report.assumptions.push_back(
-        absl::StrCat("Member ", field.member, " of ", field.type,
-                     " keeps to its limits in the memory that is given"));
-  }
 }
 
 }  // namespace

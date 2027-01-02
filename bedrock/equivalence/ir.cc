@@ -913,6 +913,7 @@ class Parser {
     Extension extension = Extension::kNone;
     // What is undefined if it is not so.
     std::vector<std::string> promises = {};
+    bool is_fast = false;  // of what stands beside the result
   };
 
   // What a linker may replace, such as `weak`, is not known here.
@@ -956,6 +957,7 @@ class Parser {
       std::string text(tokens_.Take());
       if (text == "signext") attributes.extension = Extension::kSigned;
       if (text == "zeroext") attributes.extension = Extension::kUnsigned;
+      if (text == "fastcc") attributes.is_fast = true;
       if (tokens_.token() == "(") {
         absl::StrAppend(&text, TakeParentheses());
       } else if (text == "align") {
@@ -1207,12 +1209,16 @@ class Parser {
     Attributes of_result = TakeAttributes();
     function.extension = of_result.extension;
     function.promises = std::move(of_result.promises);
+    function.is_fast = of_result.is_fast;
     ASSIGN_OR_RETURN(function.result, ParseType());
     function.name = TakeName();
     if (is_weak) module_.weak.insert(function.name);
     RETURN_IF_ERROR(tokens_.Expect("("));
     while (!tokens_.TakeIf(")")) {
-      if (tokens_.TakeIf("...")) continue;
+      if (tokens_.TakeIf("...")) {
+        function.is_variadic = true;
+        continue;
+      }
       // Only an intrinsic is given any, which is then no operand here.
       if (tokens_.TakeIf("metadata")) {
         tokens_.TakeIf(",");
@@ -1654,7 +1660,7 @@ class Parser {
   absl::Status ParseExchange(Instruction &instruction) {
     instruction.code = Code::kExchange;
     instruction.is_atomic = true;
-    tokens_.TakeIf("weak");
+    instruction.is_weak = tokens_.TakeIf("weak");
     RETURN_IF_ERROR(ParseOperand(instruction));
     RETURN_IF_ERROR(ParseNextOperand(instruction));
     RETURN_IF_ERROR(ParseNextOperand(instruction));
@@ -1863,9 +1869,12 @@ class Parser {
     Attributes attributes = TakeAttributes();
     instruction.extension = attributes.extension;
     instruction.promises = std::move(attributes.promises);
+    instruction.is_fast = attributes.is_fast;
     ASSIGN_OR_RETURN(instruction.type, ParseType());
     // The type of a function with any number of arguments.
-    if (tokens_.token() == "(") TakeParentheses();
+    if (tokens_.token() == "(") {
+      instruction.is_variadic = TakeParentheses().ends_with("...)");
+    }
     if (tokens_.TakeIf("asm")) {
       instruction.callee = {.kind = Value::Kind::kAssembly, .name = "assembly"};
       while (!tokens_.at_end() && !tokens_.begins_line() &&

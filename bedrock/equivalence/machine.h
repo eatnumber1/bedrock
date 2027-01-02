@@ -43,6 +43,12 @@ inline constexpr std::string_view kHasObject = "bedrock_has_object";
 // The same, and whether the object has no other byte.
 inline constexpr std::string_view kIsObject = "bedrock_is_object";
 
+// Whether a function is one of LLVM's language that the comparison has to know.
+// The others both versions have to call alike, as a function outside: to stop,
+// to clear registers of the processor, and to read the arguments past those
+// that a function names, which its callers pass alike.
+bool IsIntrinsic(std::string_view name);
+
 // What an assumption about a function outside of the program begins with. The
 // symbol of the function is the rest.
 inline constexpr std::string_view kOutside = "a call outside, of ";
@@ -73,6 +79,8 @@ Unset UnsetOfMemory(Terms &terms, TermRef memory);
 bool MayGiveUnset(Terms &terms, TermRef memory);
 // Of each byte that `variable` has in `memory`, whether it may be unset.
 std::vector<bool> UnsetBytes(Terms &terms, TermRef memory, TermRef variable);
+// Whether some of what `address` may be the address of may be unset.
+bool MayBeUnsetAt(Terms &terms, TermRef memory, TermRef address);
 
 // A variable on the stack that only its function reads and writes. Offsets
 // into it are the addresses of `content`.
@@ -364,12 +372,15 @@ class Runner {
   // Whether `size` bytes at `address` are proven to be in an object that `path`
   // tells of, or in a global variable.
   absl::StatusOr<bool> StaysInObject(const Machine &machine, const Path &path,
-                                     TermRef address, TermRef size);
+                                     TermRef address, TermRef size,
+                                     const Term *absl_nullable base = nullptr);
   // The same of the objects alone, which are all still there.
   absl::StatusOr<bool> StaysInKnownObject(const Path &path, TermRef address,
-                                          TermRef size);
+                                          TermRef size,
+                                          const Term *absl_nullable base);
   // That `size` bytes at `address` are in a global variable, if it is in one.
-  const Term *absl_nullable IsInGlobal(TermRef address, TermRef size);
+  const Term *absl_nullable IsInGlobal(TermRef address, TermRef size,
+                                       const Term *absl_nullable base);
   // What kHasObject gives of `address` and `size`.
   absl::StatusOr<TermRef> HasObject(const Machine &machine, const Path &path,
                                     TermRef address, TermRef size);
@@ -377,6 +388,10 @@ class Runner {
   TermRef IsObject(const Machine &machine, TermRef address, TermRef size);
   // That `size` bytes from `offset` on are in what has `all`.
   TermRef IsInside(TermRef offset, TermRef size, TermRef all);
+  // That those at `address` are in `object`, which has `all`, and `base`, from
+  // which the address was made, is too.
+  TermRef AreInside(TermRef object, TermRef all, TermRef address, TermRef size,
+                    const Term *absl_nullable base);
   // The same as MultipleOf, but also if only the facts of `path` say so.
   absl::StatusOr<const Term *absl_nullable> IsMultiple(const Machine &machine,
                                                        const Path &path,
@@ -385,7 +400,8 @@ class Runner {
   // That `size` bytes at `address` are of one variable, if they are of any.
   absl::Status StaysInVariable(const Machine &machine, Path &path,
                                std::string_view what, TermRef address,
-                               TermRef size);
+                               TermRef size,
+                               const Term *absl_nullable base = nullptr);
   // Whether what is done at `target` is not to be what another version did.
   bool IsNotCompared(const Machine &machine, const Target &target) const;
   // That such a use is defined.
@@ -395,6 +411,19 @@ class Runner {
   absl::Status CopyAlone(const Machine &machine, Path &path,
                          std::string_view name, TermRef to, TermRef size,
                          TermRef from);
+  // That memcpy, if `name` is that, copies nothing to a part of itself.
+  absl::Status IsApart(const Machine &machine, Path &path,
+                       std::string_view name, TermRef to, TermRef size,
+                       TermRef from);
+  // The same of a struct that is copied by its members.
+  absl::Status MembersAreApart(Machine &machine, Path &path,
+                               std::string_view name, TermRef to, TermRef size,
+                               TermRef from);
+  // Whether the bytes at `to` are none of those at `from`, or all.
+  TermRef AreApart(TermRef to, TermRef size, TermRef from);
+  // That `base`, from which an address in `target` was made, is in it too.
+  absl::Status IsMadeIn(const Machine &machine, Path &path,
+                        const Target &target, TermRef base);
   // That `address`, made from `base`, is of the same object. `by_one` index:
   // several might lead away from the object and back.
   absl::Status PointsInto(Machine &machine, Path &path, TermRef base,
@@ -563,8 +592,8 @@ class Runner {
   // variable that `address` is in.
   bool IsReachedAlone(const Machine &machine, TermRef address,
                       std::span<const TermRef> arguments);
-  // The size of the struct that `promise` names, where a property is proven:
-  // that of `sret(%struct.a)` or `byval(%struct.a)`.
+  // The size of the struct that `promise` names: that of `sret(%struct.a)` or
+  // `byval(%struct.a)`.
   std::optional<uint64_t> SizeOfNamed(const Machine &machine,
                                       std::string_view promise) const;
   // Makes unset what the last frame was given and is dead after it.
@@ -645,8 +674,9 @@ class Runner {
   absl::Status CopyToVariable(Machine &machine, Path &path,
                               const Target &target, const Target &source,
                               TermRef from, TermRef size);
+  // The same of a struct `type`. `name` is the intrinsic's.
   absl::Status CopyMembers(Machine &machine, Path &path, TypeRef type,
-                           TermRef to, TermRef from);
+                           std::string_view name, TermRef to, TermRef from);
   // That something is not undefined, which is a fact of the old version and
   // owed by the new.
   absl::Status Defined(Machine &machine, Path &path, std::string what,
@@ -662,6 +692,14 @@ class Runner {
       const Machine &machine, Path path, const Instruction &instruction);
   // To the block `label`, past its phis.
   absl::Status Go(Machine &machine, const std::string &label);
+  // What of the attributes of a parameter or an argument says how it is passed,
+  // by name.
+  absl::btree_map<std::string, std::string> PassedAs(const Machine &machine,
+                                                     const Value &value) const;
+  // Whether `call` gives each argument where `function` looks for it, and takes
+  // the result from where that leaves it.
+  bool PassesAlike(const Machine &machine, const Function &function,
+                   const Instruction &call) const;
   // The function at `address`, if it is known which one that is and `call` may
   // call it so. None that the proof is in: it goes into none twice.
   const Function *absl_nullable FunctionAt(const Machine &machine,
@@ -687,7 +725,7 @@ class Runner {
                                              std::string_view name) const;
   // Of what, if the last thing done was a call outside that is said not to
   // return.
-  std::optional<std::string> LeftForGood(const Machine &machine) const;
+  std::optional<std::string> LeftForGood(const Machine &machine);
   static std::string LocalName(size_t frame, std::string_view name);
 
   const Program &program_;

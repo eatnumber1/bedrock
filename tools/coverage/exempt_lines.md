@@ -28,6 +28,11 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/ir.cc` | `switch (type->kind) {` | the switch names every Type::Kind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/lent.cc` | `operator==(const Source &a, const Source &b) = default;` | clang writes the function, and counts no edge for a member that differs: `LentTest` compares sources of another kind and of another parameter, and left it at 0 |
 | `bedrock/equivalence/stores.cc` | `switch (instruction.code) {` | the switch names every Code, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
+| `bedrock/equivalence/term.cc` | `switch (term->op) {` | the switch names every Op, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
+| `bedrock/equivalence/term.cc` | `case Op::kConstant:` | in NumbersIn, whose callers know of a constant themselves; -Wswitch wants it named |
+| `bedrock/equivalence/term.cc` | `case Op::kSymbol:` | as the row above, of a variable or another number that is made of nothing |
+| `bedrock/equivalence/term.cc` | `case Op::kAnyMemory:` | as the row above |
+| `bedrock/equivalence/term.cc` | `case Op::kApply:` | as the row above, of a number that may be anything |
 | `bedrock/equivalence/machine.cc` | `switch (target.kind) {` | the switch names every Target::Kind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
 | `bedrock/equivalence/machine.cc` | `ASSIGN_OR_RETURN(made, Calculated(machine, path, instruction, both));` | a calculation fails only for a promise, such as `nsw`, that is not kept, and LLVM's language has none for an atomic one |
 | `bedrock/machine_code/x86_64.cc` | `switch (condition) {` | the switch names every Condition, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside of the enum |
@@ -44,6 +49,7 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/solver.h` | `operator!(const absl::Mutex &mutex)` | only a thread safety annotation names it, which no program evaluates |
 | `bedrock/equivalence/samples/assembly_before.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/assembly_now.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
+| `bedrock/equivalence/samples/attack.c` | `(no coverage record)` | a test reads its text in LLVM's language; `attack_runtime_test` runs a part of it, built without coverage, to show that it is false |
 | `bedrock/equivalence/samples/before.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/flags.c` | `(no coverage record)` | no program runs it: a test reads its text in LLVM's language |
 | `bedrock/equivalence/samples/now.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |

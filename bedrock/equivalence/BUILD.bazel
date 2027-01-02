@@ -1362,6 +1362,7 @@ equivalence_test(
     before = ":assembly_before.ll",
     now = ":assembly_now.ll",
     spec = "samples/assembly.txt",
+    todo = "samples/assembly_todo.txt",
 )
 
 cc_test(
@@ -1765,6 +1766,7 @@ equivalence_test(
     before = ":before.ll",
     now = ":now.ll",
     spec = "samples/rule.txt",
+    todo = "samples/rule_todo.txt",
 )
 
 mutants_test(
@@ -1792,6 +1794,72 @@ mutants_test(
     not_found = ["entry 3: 3 is one more"],
     now = ":now.ll",
     spec = "samples/samples.txt",
+)
+
+# What was once proven of it is wrong, so it does what it should not.
+ATTACK_COPTS = ["-Wno-uninitialized"]
+
+cc_library(
+    name = "samples_attack_c",
+    srcs = ["samples/attack.c"],
+    copts = ATTACK_COPTS,
+    tags = NOT_BUILT_NATIVELY,
+)
+
+program_text(
+    name = "attack_c_text",
+    dep = ":samples_attack_c",
+)
+
+cc_library(
+    name = "samples_attack_c_native",
+    srcs = ["samples/attack.c"],
+    copts = ATTACK_COPTS,
+    # How much of it runs says nothing: what is run of it is false.
+    features = ["-coverage"],
+)
+
+cc_test(
+    name = "attack_runtime_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["attack_runtime_test.cc"],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":samples_attack_c_native",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "attack_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["attack_test.cc"],
+    data = [
+        ":attack_c_text.ll",
+        Z3,
+        "@z3_prebuilt//:all",
+    ],
+    local_defines = [
+        'ATTACK_C_PATH=\\"$(rootpath :attack_c_text.ll)\\"',
+        'Z3_PATH=\\"$(rootpath %s)\\"' % Z3,
+    ],
+    target_compatible_with = TARGETS,
+    deps = [
+        ":check",
+        ":property",
+        ":solver",
+        ":spec",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 style_findings_here()

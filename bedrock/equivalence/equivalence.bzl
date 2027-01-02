@@ -259,12 +259,20 @@ def _proof(
     )
     _judge(name, judge, names, data)
 
-def equivalence_test(name, before, now, spec):
+def equivalence_test(name, before, now, spec, todo):
     """Passes if the two program_texts are proven to do the same by `spec`.
 
-    The report is NAME_report.txt. It also has what the proof takes for granted.
+    The report is NAME_report.txt. It also has what the proof takes for granted,
+    which `todo` lists, as that of a property_test does.
     """
-    _proof(name, [before, now], spec)
+    _proof(
+        name,
+        [before, now],
+        spec,
+        judge = "property",
+        names = ["$(rootpath %s)" % todo],
+        data = [todo],
+    )
 
 # Those of guarantees.h.
 _CLAIMS = ["KeepsItsGuarantee", "ChangesNoMore", "SetsWhatItChanges"]

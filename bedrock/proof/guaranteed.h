@@ -218,6 +218,9 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
     function(arguments...);
     return *place == was;
   }
+  // It may leave any of them as it was, so this is that it leaves none unset
+  // that was set. Of a byte that was not, the caller's proof knows that it may
+  // still be so (GoOnWithAny in bedrock/equivalence/check.cc).
   static bool SetsWhatItChanges(Arguments... arguments,
                                 const std::byte *absl_nonnull place) {
     if (!MayBeCalled(arguments...)) return true;
