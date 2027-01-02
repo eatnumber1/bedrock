@@ -2,7 +2,8 @@
 
 callgrind, a tool of Valgrind's, counts the instructions of a program. An
 `instruction_counts_test` (`bedrock/testonly/instruction_counts_test.bzl`) runs
-its program under it. No program that ships has any of it: a target that names
+its program under it. lackey, another, writes down each load and store, for a
+`shared_memory_test` (`bedrock/testonly/shared_memory_test.bzl`). No program that ships has any of it: a target that names
 it is `testonly`.
 
 ## The pin
@@ -28,5 +29,5 @@ Intel CPUs (2026-12-22).
 ## Licence
 
 Valgrind is GPL-3.0-or-later. Its programs are processes of their own, and
-nothing is linked with them. `callgrind.h` and `valgrind.h`, which the test
-includes, each have a BSD-style licence of their own.
+nothing is linked with them. `callgrind.h` and `valgrind.h`, which the tests
+include, each have a BSD-style licence of their own.

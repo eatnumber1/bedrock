@@ -1,0 +1,14 @@
+# What two requests that run at once share: the memory that one writes and
+# the other uses (bedrock/testonly/shared_memory.h), by who owns it. The
+# test fails when there is more, and when there is less.
+# shrink-only: lines
+# PAIR OWNER
+insert+insert bedrock::(anonymous namespace)::Growing.mutex_
+insert+insert bedrock::(anonymous namespace)::Growing.table_
+insert+insert control bytes of the table of absl::container_internal::map_slot_type<unsigned long, bedrock::(anonymous namespace)::Used>
+key+key bedrock::(anonymous namespace)::Uses.table.shards_[].mutex
+key+key table of absl::container_internal::map_slot_type<unsigned long, bedrock::(anonymous namespace)::Used>.times
+list+list bedrock::(anonymous namespace)::Used.times
+mapped+mapped memory of bedrock::(anonymous namespace)::Mapped+8
+plain+plain memory of bedrock::(anonymous namespace)::Plain+8
+variable+variable bedrock::(anonymous namespace)::g_uses+0

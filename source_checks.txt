@@ -56,6 +56,7 @@ bedrock/testonly/fake_curl.cc | third party: curl reads its environment, which t
 bedrock/testonly/fd_census.cc | third party: the sanitizers and LLVM name the files that they write in theirs | environment_variables | 1
 bedrock/testonly/fd_census_test.cc | third party: a gtest child gets the variables that Bazel sets, but some | environment_variables | 1
 bedrock/testonly/instruction_counts.cc | third party: Bazel, glibc and valgrind take their settings from it | environment_variables | 2
+bedrock/testonly/shared_memory.cc | third party: Bazel, glibc and valgrind take their settings from it | environment_variables | 1
 bedrock/tsan_fork.cc | older than the check | no_test_only_comments | 1
 bedrock/whole_file.h | older than the check | fixed_arrays | 1
 bedrock/whole_file.h | older than the check | no_test_only_comments | 1
