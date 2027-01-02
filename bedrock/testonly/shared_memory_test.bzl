@@ -22,7 +22,7 @@ _MODE = "//command_line_option:compilation_mode"
 _STRIP = "//command_line_option:strip"
 
 # As a release is, with the types of everything.
-_debug_release = transition(
+debug_release = transition(
     implementation = lambda settings, _attr: {
         _COPT: settings[_COPT] + ["-g", "-fstandalone-debug"],
         _FEATURES: settings[_FEATURES] + RELEASE_FEATURES,
@@ -33,7 +33,7 @@ _debug_release = transition(
     outputs = [_COPT, _FEATURES, _MODE, _STRIP],
 )
 
-_shared_memory_test = rebuilt_test_rule(_debug_release)
+_shared_memory_test = rebuilt_test_rule(debug_release)
 
 _VALGRIND = str(Label("@valgrind//:bin/valgrind.bin"))
 _LACKEY = str(Label("@valgrind//:libexec/valgrind/lackey-amd64-linux"))

@@ -21,6 +21,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/synchronization/notification.h"
 #include "bedrock/status.h"
@@ -46,6 +47,8 @@ namespace {
 // thread is the first. Not set in the test that valgrind did not start.
 constexpr std::string_view kPair = "shared_memory_pair";
 constexpr std::string_view kFirstThread = "shared_memory_first_thread";
+// The pair that PrintSharedMemory compares, which shared_memory_guest.bzl sets.
+constexpr std::string_view kPrintedPair = "shared_memory_printed_pair";
 // The files' paths, which the .bzl files set.
 constexpr std::string_view kValgrind = "valgrind";
 constexpr std::string_view kLackey = "lackey";
@@ -196,6 +199,13 @@ void ExpectSharedMemory(std::span<const std::string_view> pairs,
   ASSERT_OK_AND_ASSIGN(std::vector<NamedRecord> named,
                        NameRecords(records, program));
   ExpectSharedList(named);
+}
+
+void PrintSharedMemory(absl::FunctionRef<void(std::string_view)> run) {
+  if (IsTraced(run)) return;
+  ASSERT_OK_AND_ASSIGN(SharedRecord record, Record(TestArgument(kPrintedPair),
+                                                   ::testing::TempDir()));
+  absl::PrintF("%s", RenderSharedRecord(record));
 }
 
 }  // namespace bedrock

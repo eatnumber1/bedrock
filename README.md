@@ -328,6 +328,16 @@ function that got it and the word in it. The test fails if nobody knows whose
 memory is shared, as on a stack. Memory that each of the two got for a use of
 its own is the one row `malloc`.
 
+A program that has to run in a guest has a `shared_memory_guest_test`
+(`bedrock/testonly/shared_memory_guest.bzl`). Each pair boots a User-Mode Linux
+guest in a build action, which prints the bytes that are shared, by address,
+with how each request uses them, and how many accesses and blocks it saw. It
+has no names, as the debug information of a large program doesn't fit there. The
+test on the host names them and compares the list. What is printed ends with
+the number of its lines, so that a part of it fails. Another test can read the
+same records with `ReadNamedRecords` (`bedrock/testonly/shared_names.h`), such
+as one that holds a static check to what really happened.
+
 ### Two C++ types of one name
 
 If two types that are linked together have one name, the linker keeps the code
