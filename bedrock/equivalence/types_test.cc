@@ -35,7 +35,8 @@ TEST(TypesTest, AreWhatClangWrites) {
   EXPECT_THAT(targets.assumed,
               ElementsAre("address stores_atomic", "address stores_by_any_type",
                           "address stores_function", "address stores_in_union",
-                          "address stores_void", "pointer types", "types"));
+                          "address stores_void", "library objects",
+                          "pointer types", "types"));
 }
 
 // A call of a virtual function is known by what clang writes of it.
