@@ -293,6 +293,15 @@ TEST(ProgramTest, WhatAFunctionUsesIsWhatThoseItCallsUse) {
 %struct.a = type { i32, i32 }
 declare void @outside()
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare token @llvm.coro.id(i32, ptr, ptr, ptr)
+define void @waits() {
+entry:
+  %promise = alloca i32
+  %own = alloca i32
+  call void @llvm.memcpy.p0.p0.i64(ptr %own, ptr %promise, i64 4, i1 false)
+  %id = call token @llvm.coro.id(i32 16, ptr %promise, ptr null, ptr null)
+  ret void
+}
 define void @calls() {
 entry:
   call void @outside()
@@ -350,6 +359,10 @@ entry:
   };
   EXPECT_TRUE(program.FindAccess(kNow, "a_first")->goes_outside);
   EXPECT_FALSE(program.FindAccess(kNow, "copies")->goes_outside);
+  // Where a coroutine waits, others run, and have what it gave LLVM.
+  EXPECT_TRUE(program.FindAccess(kNow, "waits")->goes_outside);
+  EXPECT_THAT(program.Escaping(*Known(program.FindFunction(kNow, "waits"))),
+              ElementsAre("promise"));
   EXPECT_TRUE(program.FindAccess(kNow, "calls_a_variable")->goes_outside);
   EXPECT_TRUE(program.FindAccess(kNow, "calls_a_pointer")->goes_outside);
   EXPECT_EQ(uses("calls_a_pointer"), std::pair(false, false));
