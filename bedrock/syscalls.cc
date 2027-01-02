@@ -1653,6 +1653,13 @@ absl::Status quotactl(int cmd, std::optional<std::string_view> special, int id,
   return absl::OkStatus();
 }
 
+absl::Status quotactl_fd(const FileDescriptor &fd, int cmd, int id,
+                         std::span<std::byte> data) {
+  int64_t done =
+      ::syscall(SYS_quotactl_fd, FdAccess::Get(fd), cmd, id, data.data());
+  return done == -1 ? ErrnoToStatus(errno, "quotactl_fd") : absl::OkStatus();
+}
+
 std::string FuseDeviceOption(const FileDescriptor &device) {
   return absl::StrCat("fd=", FdAccess::Get(device));
 }
