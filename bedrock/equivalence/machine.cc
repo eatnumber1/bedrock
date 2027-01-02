@@ -121,6 +121,42 @@ Unset UnsetOf(TermRef any) {
                                                   : Unset::kNo;
 }
 
+// Goes back through the writes to a memory, past the calls that left one. What
+// such a call found it may have set, and is taken to have: of that the writes
+// before it are left out.
+class WritesBack {
+ public:
+  WritesBack(const Terms &terms ABSL_ATTRIBUTE_LIFETIME_BOUND, TermRef memory)
+      : terms_(terms), memory_(memory) {}
+
+  // The last one that is left, or null.
+  const Term *absl_nullable Next() {
+    for (;;) {
+      if (!memory_->arguments.empty()) {
+        TermRef write = memory_;
+        memory_ = write->arguments[0];
+        const Term *variable = VariableOf(write->arguments[1]);
+        if (variable == nullptr || !found_.contains(Known(variable))) {
+          return write;
+        }
+      } else if (const Terms::LeftByCall *left = terms_.FindLeft(memory_);
+                 left != nullptr && left->found.has_value()) {
+        found_.insert(left->found->begin(), left->found->end());
+        memory_ = left->before;
+      } else {
+        return nullptr;
+      }
+    }
+  }
+  // After the last: what was there first.
+  TermRef memory() const { return memory_; }
+
+ private:
+  const Terms &terms_;
+  TermRef memory_;
+  absl::flat_hash_set<TermRef> found_;
+};
+
 // Finds what of a term nothing has set.
 class UnsetFinder {
  public:
@@ -140,7 +176,8 @@ class UnsetFinder {
       Add(UnsetOf(term));
     }
     std::span<const TermRef> parts = term->arguments;
-    if (term->op == Op::kLoad && parts[0]->op != Op::kAnyMemory) {
+    if (term->op == Op::kLoad && (parts[0]->op != Op::kAnyMemory ||
+                                  terms_.FindLeft(parts[0]) != nullptr)) {
       LookIn(parts[0], parts[1]);
       parts = parts.subspan(1);
     }
@@ -158,17 +195,17 @@ class UnsetFinder {
     }
     const Term *variable = VariableOf(address);
     TermRef place = variable == nullptr ? address : variable;
-    while (looked_in_.emplace(memory, place).second &&
-           !memory->arguments.empty()) {
-      bool is_there = !terms_.IsElsewhere(address, memory->arguments[1]);
-      if (is_there && memory->op == Op::kCopy) {
-        LookIn(memory->arguments[kReadMemory], memory->arguments[kReadAddress]);
-      } else if (is_there) {
-        Look(memory->arguments.back());
+    if (!looked_in_.emplace(memory, place).second) return;
+    WritesBack writes(terms_, memory);
+    while (const Term *write = writes.Next()) {
+      if (terms_.IsElsewhere(address, write->arguments[1])) continue;
+      if (write->op == Op::kCopy) {
+        LookIn(write->arguments[kReadMemory], write->arguments[kReadAddress]);
+      } else {
+        Look(write->arguments.back());
       }
-      memory = memory->arguments[0];
     }
-    if (memory->op == Op::kAnyMemory) Add(UnsetOf(memory));
+    Add(UnsetOf(writes.memory()));
   }
 
   void Add(Unset unset) {
@@ -217,21 +254,22 @@ Unset UnsetOfWrite(Terms &terms, TermRef write) {
 
 // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as copies of copies.
 Unset UnsetOfMemory(Terms &terms, TermRef memory) {
-  if (memory->op == Op::kAnyMemory) return UnsetOf(memory);
-  for (; !memory->arguments.empty(); memory = memory->arguments[0]) {
-    if (UnsetOfWrite(terms, memory) != Unset::kNo) return Unset::kPerhaps;
+  WritesBack writes(terms, memory);
+  while (const Term *write = writes.Next()) {
+    if (UnsetOfWrite(terms, Known(write)) != Unset::kNo) return Unset::kPerhaps;
   }
-  return UnsetOf(memory);
+  return UnsetOf(writes.memory());
 }
 
 bool MayGiveUnset(Terms &terms, TermRef memory) {
-  for (; !memory->arguments.empty(); memory = memory->arguments[0]) {
-    if (VariableOf(memory->arguments[1]) == nullptr &&
-        UnsetOfWrite(terms, memory) != Unset::kNo) {
+  WritesBack writes(terms, memory);
+  while (const Term *write = writes.Next()) {
+    if (VariableOf(write->arguments[1]) == nullptr &&
+        UnsetOfWrite(terms, Known(write)) != Unset::kNo) {
       return true;
     }
   }
-  return UnsetOf(memory) != Unset::kNo;
+  return UnsetOf(writes.memory()) != Unset::kNo;
 }
 
 namespace {
@@ -256,13 +294,14 @@ std::optional<uint64_t> SizeOfWrite(TermRef write) {
 // Whether what is read of `memory` from `address` on may be unset.
 // NOLINTNEXTLINE(misc-no-recursion): it goes as deep as copies of copies.
 bool MayReadUnset(Terms &terms, TermRef memory, TermRef address) {
-  for (; !memory->arguments.empty(); memory = memory->arguments[0]) {
-    if (!terms.IsElsewhere(address, memory->arguments[1]) &&
-        UnsetOfWrite(terms, memory) != Unset::kNo) {
+  WritesBack writes(terms, memory);
+  while (const Term *write = writes.Next()) {
+    if (!terms.IsElsewhere(address, write->arguments[1]) &&
+        UnsetOfWrite(terms, Known(write)) != Unset::kNo) {
       return true;
     }
   }
-  return UnsetOf(memory) != Unset::kNo;
+  return UnsetOf(writes.memory()) != Unset::kNo;
 }
 
 // Of each byte that `write` writes, whether it may be unset. The last answer
@@ -355,10 +394,11 @@ std::vector<bool> UnsetBytes(Terms &terms, TermRef memory, TermRef variable) {
   is_unset.resize(size);
   // Whether a later write set it.
   absl::FixedArray<bool> is_done(size, false);
-  for (; !memory->arguments.empty(); memory = memory->arguments[0]) {
+  WritesBack writes(terms, memory);
+  while (const Term *write = writes.Next()) {
     // MayGiveUnset() tells what is written by another address.
-    if (VariableOf(memory->arguments[1]) != variable) continue;
-    Written written = WrittenBy(terms, memory, size);
+    if (VariableOf(write->arguments[1]) != variable) continue;
+    Written written = WrittenBy(terms, Known(write), size);
     size_t last = written.is_unset.size() - 1;
     for (uint64_t i = written.begin; i < written.end; ++i) {
       if (is_done[i]) continue;
@@ -381,8 +421,9 @@ bool MayBeUnsetAt(Terms &terms, TermRef memory, TermRef address) {
   }
   // What nothing has set yet is written there as such.
   absl::flat_hash_set<TermRef> seen;
-  for (TermRef at = memory; !at->arguments.empty(); at = at->arguments[0]) {
-    const Term *variable = VariableOf(at->arguments[1]);
+  WritesBack writes(terms, memory);
+  while (const Term *write = writes.Next()) {
+    const Term *variable = VariableOf(write->arguments[1]);
     if (variable == nullptr || !seen.insert(Known(variable)).second) continue;
     if (terms.IsElsewhere(address, Known(variable))) continue;
     if (has_unset(Known(variable))) return true;
@@ -400,13 +441,12 @@ TermRef Runner::BeforeCalls(TermRef memory, TermRef address) {
           ->is_constant;
   if (variable == nullptr && !is_constant) return memory;
   for (;;) {
-    if (auto found = left_.find(memory); found != left_.end()) {
-      const auto &[before, changed] = found->second;
-      if (!is_constant &&
-          (!changed.has_value() || changed->contains(Known(variable)))) {
+    if (const Terms::LeftByCall *left = terms_.FindLeft(memory)) {
+      if (!is_constant && (!left->found.has_value() ||
+                           left->found->contains(Known(variable)))) {
         return memory;
       }
-      memory = before;
+      memory = left->before;
     } else if (!memory->arguments.empty() &&
                terms_.IsElsewhere(address, memory->arguments[1])) {
       memory = memory->arguments[0];
