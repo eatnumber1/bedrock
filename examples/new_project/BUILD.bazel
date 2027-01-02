@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bedrock//groundrules:defs.bzl", "agents_page")
+load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
+
+# AGENTS.md, and the tests that keep it right (README.md, "The rules").
+agents_page(
+    name = "agents",
+    page = "AGENTS.md",
+    template = "docs/rules/_agents.md",
+)
+
+# What the checks of the shared rules let pass (.bazelrc).
+exports_files(["source_checks.txt"])
+
+style_checks_test(
+    name = "style_checks_test",
+    allowed = "lint/style_checks_allow.txt",
+    approved_macros = "lint/approved_macros.txt",
+    findings = ["//hello:style_findings"],
+    unordered_walk_sites = "lint/unordered_walk_sites.txt",
+)

@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# What the lint finds here and passes: path|function|check|count, and for
+# readability-function-cognitive-complexity the function's complexity. A finding
+# that is not here fails //:style_checks_test, and so does a line that finds
+# more than there is.
+# shrink-only: bar-count

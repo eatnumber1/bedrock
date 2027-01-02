@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+module(
+    name = "hello",
+    version = "0.1.0",
+)
+
+bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name = "absl")
+bazel_dep(name = "bedrock")
+bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
+bazel_dep(name = "rules_cc", version = "0.2.25")
+
+# A project of its own pins a commit instead. A project that depends on it has to
+# write this override too: Bazel reads only the root module's.
+#
+#   git_override(
+#       module_name = "bedrock",
+#       commit = "feb50a23a78c68846e5b0e485d79bd5fc659b5d4",
+#       remote = "https://github.com/eatnumber1/bedrock.git",
+#   )
+local_path_override(
+    module_name = "bedrock",
+    path = "../..",
+)
+
+# The compiler. Without these lines Bazel takes the machine's, without a word.
+llvm = use_extension("@bedrock//third_party/llvm:toolchain.bzl", "toolchain")
+use_repo(llvm, "llvm_toolchain")
+
+register_toolchains("@llvm_toolchain//:all")
