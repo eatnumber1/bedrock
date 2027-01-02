@@ -373,12 +373,15 @@ bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
     spec.stand_ins[name] = rest.empty() ? "" : rest[1];
     return true;
   }
-  if (kind == "assembly" && rest.empty()) {
-    spec.assembly.insert(name);
-    return true;
-  }
-  if (kind != "keeps_none" || !rest.empty()) return false;
-  spec.keeps_none.insert(name);
+  // Those that say no more than a name.
+  static constexpr std::array kOfAName = {
+      std::pair(std::string_view("assembly"), &Spec::assembly),
+      std::pair(std::string_view("keeps_none"), &Spec::keeps_none),
+      std::pair(std::string_view("sets"), &Spec::sets)};
+  const auto *found = absl::c_find_if(
+      kOfAName, [&](const auto &entry) { return entry.first == kind; });
+  if (found == kOfAName.end() || !rest.empty()) return false;
+  (spec.*found->second).insert(name);
   return true;
 }
 
@@ -548,6 +551,7 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
       {"trusted", !spec.trusted.empty()},
       {"keeps_none", !spec.keeps_none.empty()},
       {"changes_only", !spec.changes_only.empty()},
+      {"sets", !spec.sets.empty()},
       {"stand_in", !spec.stand_ins.empty()},
       {"assembly", !spec.assembly.empty()}};
   for (auto [kind, is_there] : kinds) {

@@ -2645,36 +2645,77 @@ TEST(PropertyTest, WhatNothingSetIsUnsetAfterACall) {
   }
 }
 
-// A function that is not followed may leave unset what it was given. That it
-// does not is a pair, where something of that was unset.
-TEST(PropertyTest, WhatACallMaySetIsTakenForSet) {
-  constexpr std::string_view kSets = "sets other";
-  for (const auto &[spec, call, is_taken] :
+// A function that is not followed may leave unset what it was given, as one
+// that fails does. Only a `sets` line says otherwise, and it is a pair.
+TEST(PropertyTest, WhatACallMaySetIsUnsetAfterItWithoutALine) {
+  // With an address of which it is not known whose it is, and %unset's known.
+  constexpr std::string_view kGivenAny =
+      "store ptr %unset, ptr %to, align 8\n"
+      "  %n = ptrtoint ptr %to to i64\n"
+      "  %d = sitofp i64 %n to double\n"
+      "  %m = bitcast double %d to i64\n"
+      "  %q = inttoptr i64 %m to ptr\n"
+      "  call void @other(ptr %q)";
+  for (const auto &[spec, call, fails] :
        std::vector<std::tuple<std::string_view, std::string_view, bool>>{
-           {"trusted other", "call void @other(ptr %unset, ptr %v)", true},
-           {"trusted other", "call void @other(ptr %v, ptr %v)", false},
-           {"", "call void @other(ptr %unset, ptr %v)", true},
-           {"trusted other\nchanges_only other 1",
-            "call void @other(ptr %unset, ptr %v)", false},
+           {"", "call void @other(ptr %unset)", true},
+           {"trusted other", "call void @other(ptr %unset)", true},
            {"trusted other\nchanges_only other 0",
-            "call void @other(ptr %unset, ptr %v)", true},
-           // An address that may be that of any.
-           {"trusted other\nchanges_only other 1",
-            "%to = inttoptr i64 %n to ptr\n"
-            "  call void @other(ptr %unset, ptr %to)",
-            true}}) {
+            "call void @other(ptr %unset)", true},
+           {"", "call void %to(ptr %unset)", true},
+           {"trusted other\nsets other", "call void @other(ptr %unset)", false},
+           {"trusted other\nchanges_only other 0\nsets other",
+            "call void @other(ptr %unset)", false},
+           // It may be given the address of any.
+           {"trusted other",
+            "store ptr %unset, ptr %to, align 8\n"
+            "  %l = load ptr, ptr %to, align 8\n"
+            "  call void @other(ptr %l)",
+            true},
+           {"trusted other", kGivenAny, true},
+           {"trusted other\nsets other", kGivenAny, false},
+           // It can't have set what it was not given.
+           {"trusted other\nsets other", "call void @other(ptr %v)", true},
+           {"trusted other\nchanges_only other\nsets other",
+            "call void @other(ptr %unset)", true}}) {
     ASSERT_OK_AND_ASSIGN(
         Report report,
-        ProveText(absl::StrCat("declare void @other(ptr, ptr)\n"
-                               "define i1 @f(i64 %n) {\nentry:\n"
+        ProveText(absl::StrCat("declare void @other(ptr)\n"
+                               "define i1 @f(ptr %to) {\nentry:\n"
                                "  %v = alloca i64, align 8\n"
                                "  %unset = alloca i64, align 8\n"
                                "  store i64 1, ptr %v, align 8\n  ",
-                               call, "\n  ret i1 true\n}\n"),
+                               call,
+                               "\n  %a = load i64, ptr %unset, align 8\n"
+                               "  %c = icmp eq i64 %a, 1\n"
+                               "  br i1 %c, label %one, label %end\none:\n"
+                               "  br label %end\nend:\n  ret i1 true\n}\n"),
                   absl::StrCat("true f\n", spec)));
-    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":"))) << spec << call;
-    EXPECT_EQ(report.pairs().contains(kSets), is_taken) << spec << call;
+    EXPECT_EQ(absl::StrContains(FailuresOf(report), "what nothing set"), fails)
+        << spec << call << FailuresOf(report);
+    EXPECT_EQ(report.pairs().contains("sets other"),
+              absl::StrContains(spec, "sets other"))
+        << spec << call;
   }
+}
+
+// Where it is not known what of a variable is read, that it is set is taken for
+// granted, as of one that no call was given.
+TEST(PropertyTest, AReadOfSomePartOfWhatACallMayLeaveUnsetIsAPair) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText("declare void @other(ptr)\n"
+                "define i1 @f(i64 %n) {\nentry:\n"
+                "  %v = alloca [2 x i64], align 8\n"
+                "  call void @other(ptr %v)\n"
+                "  %i = and i64 %n, 1\n"
+                "  %at = getelementptr [2 x i64], ptr %v, i64 0, i64 %i\n"
+                "  %a = load i64, ptr %at, align 8\n"
+                "  %c = icmp eq i64 %a, 1\n"
+                "  br i1 %c, label %one, label %end\none:\n"
+                "  br label %end\nend:\n  ret i1 true\n}\n",
+                "true f\ntrusted other"));
+  EXPECT_THAT(report.pairs(), Contains("unset_or_null f"));
 }
 
 // What `@f` gives `@change`, and what is said of that.
@@ -4025,7 +4066,7 @@ INSTANTIATE_TEST_SUITE_P(
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %v = alloca i32, align 4\n  call void @takes(ptr %v)\n"
                "  %a = load i32, ptr %p, align 1\n  ret i1 true\n}\n",
-               {"memory f", "outside takes", kThere, "sets takes"},
+               {"memory f", "outside takes", kThere},
                kThere},
         Paired{"InOneOfTwoObjects",
                "define i1 @f(ptr %p, i1 %b) {\nentry:\n"
@@ -4170,7 +4211,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  br i1 %is, label %yes, label %no\nyes:\n"
                "  %a = load i32, ptr %q, align 1\n  ret i1 true\nno:\n"
                "  ret i1 true\n}\n",
-               {"outside takes", "sets takes"}},
+               {"outside takes"}},
         Paired{"IsPastAVariableOnThisWay",
                "@kept = global ptr null\n"
                "define i1 @f() {\nentry:\n  %v = alloca i32, align 4\n"
@@ -4180,7 +4221,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  br i1 %is, label %yes, label %no\nyes:\n"
                "  %a = load i64, ptr %q, align 1\n  ret i1 true\nno:\n"
                "  ret i1 true\n}\n",
-               {"memory f", "outside takes", "sets takes"}},
+               {"memory f", "outside takes"}},
         Paired{"WasAVariableOnThisWay",
                "@kept = global ptr null\n@other = global i32 0, align 4\n"
                "define ptr @g() {\nentry:\n  %v = alloca i32, align 4\n"
@@ -4191,7 +4232,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  ret ptr %q\nno:\n  ret ptr @other\n}\n"
                "define i1 @f() {\nentry:\n  %q = call ptr @g()\n"
                "  %a = load i32, ptr %q, align 1\n  ret i1 true\n}\n",
-               {"memory f", "outside takes", "sets takes"}},
+               {"memory f", "outside takes"}},
         Paired{"PartsOfAVariable",
                "define i1 @f() {\nentry:\n  %v = alloca i128, align 16\n"
                "  store i128 1, ptr %v, align 16\n"
@@ -4341,7 +4382,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  call void @asks(ptr %p)\n"
                "  call void @asks(ptr %v)\n  call void @asks(ptr @one)\n"
                "  ret i1 true\n}\n",
-               {"requires f whole", "sets asks", "trusted asks"},
+               {"requires f whole", "trusted asks"},
                "requires f whole\ntrusted asks\nrequires asks whole"},
         Paired{"TwoGlobals",
                "@one = global i32 0, align 4\n@two = global i32 0, align 4\n"
@@ -4366,7 +4407,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  store i32 2, ptr %q, align 1\n"
                "  %a = load i32, ptr %v, align 4\n"
                "  %c = icmp eq i32 %a, 1\n  ret i1 %c\n}\n",
-               {"memory f", "outside takes", "sets takes"}},
+               {"memory f", "outside takes"}},
         // It may do what is undefined, or leave something unset.
         Paired{"CallOutside",
                "define i1 @f() {\nentry:\n"
@@ -4419,7 +4460,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  call void @takes(ptr %v)\n"
                "  call void @g(ptr sret(%struct.s) align 4 %v)\n"
                "  ret i1 true\n}\n",
-               {"outside takes", "sets takes", "unset_or_null f"}},
+               {"outside takes", "unset_or_null f"}},
         // `%other` is no way to `%v`.
         Paired{"ReturnedStructAndAnother",
                "%struct.s = type { i32, i32 }\n"
@@ -4501,7 +4542,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %q = load ptr, ptr @kept, align 1\n"
                "  call void @llvm.memcpy.p0.p0.i64(ptr %v, ptr %q, i64 4, "
                "i1 false)\n  ret i1 true\n}\n",
-               {"memory f", "outside takes", "sets takes"}},
+               {"memory f", "outside takes"}},
         // These are seen to on the way through the function.
         Paired{"DeclaredToUseNoMemory",
                "define i64 @g(i64 %a) #0 {\nentry:\n"

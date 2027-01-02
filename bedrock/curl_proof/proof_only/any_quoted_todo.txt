@@ -22,12 +22,8 @@ keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>
 keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 memory bedrock::GuaranteedOfType<std::optional<unsigned long> (std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>), &bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)>::StandIn(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)::'lambda'(auto const&...)::operator()<bedrock::Bytes>(auto const&...) const
 rests_on bedrock::QuoteForCurl(std::basic_string_view<char, std::char_traits<char>>, std::span<char, 18446744073709551615ul>)
-sets absl::FixedArray<char, 18446744073709551615ul, std::allocator<char>>::~FixedArray()
 sets absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)
 sets absl::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>>::StatusOr<std::basic_string<char, std::char_traits<char>, std::allocator<char>>, 0>(std::basic_string<char, std::char_traits<char>, std::allocator<char>>&&)
-sets bedrock::InvalidArgumentErrorBuilder(std::source_location)
-sets std::basic_string<char, std::char_traits<char>, std::allocator<char>>::basic_string(char const*, unsigned long, std::allocator<char> const&)
-sets std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 trusted absl::FixedArray<char, 18446744073709551615ul, std::allocator<char>>::~FixedArray()
 trusted absl::Status::Unref(unsigned long)
 trusted absl::StatusBuilder::operator<<<char [27]>(char const (&) [27]) &

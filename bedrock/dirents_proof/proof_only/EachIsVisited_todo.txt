@@ -14,8 +14,6 @@ keeps_none absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::Al
 keeps_none bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
 keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
 requires EachIsVisited IsThere
-sets absl::AlphaNum::AlphaNum(char const*)
-sets absl::AlphaNum::AlphaNum(unsigned long)
 sets absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
 sets bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
 trusted WhereFirst

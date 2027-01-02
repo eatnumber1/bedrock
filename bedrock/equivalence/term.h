@@ -191,6 +191,8 @@ class Terms {
     // It can't have changed another, nor a constant: a call that does is
     // undefined.
     std::optional<absl::btree_set<TermRef>> found;
+    // Whether it set all that was unset of those. If not, that is unset yet.
+    bool sets = false;
   };
   void Left(TermRef memory, const LeftByCall &left) {
     left_.try_emplace(memory, left);

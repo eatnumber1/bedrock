@@ -2,7 +2,7 @@
 # order, with what is in it, until the end or the first malformed one, and ends.
 # ForEachDirent and ForEachDirentName leave out "." and "..", and no other.
 # A new `trusted` or `keeps_none` needs a `Grows` line (@bedrock//grows).
-# shrink-only: lines prefix=trusted prefix=keeps_none prefix=changes_
+# shrink-only: lines prefix=trusted prefix=keeps_none prefix=changes_ prefix=sets
 true DotsAreAsRead
 true EachIsVisited
 true NoDotsAreVisited
@@ -33,12 +33,14 @@ changes_only absl::AlphaNum::AlphaNum(unsigned long) 0
 trusted absl::StrCat<>(...)
 changes_only absl::StrCat<>(...) 0
 keeps_none absl::StrCat<>(...)
+sets absl::StrCat<>(...)
 trusted "std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()"
 changes_only "std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()" 0
 keeps_none "std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()"
 trusted bedrock::ProducedErrnoToStatus(...) IsAnError
 changes_only bedrock::ProducedErrnoToStatus(...) 0
 keeps_none bedrock::ProducedErrnoToStatus(...)
+sets bedrock::ProducedErrnoToStatus(...)
 requires bedrock::ProducedErrnoToStatus(...) IsOfInputOrOutput
 # That is for what a system call failed with. An error of the walk is dcfs's own.
 never bedrock::ErrnoToStatus(...)
