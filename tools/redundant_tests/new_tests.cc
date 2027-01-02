@@ -1141,9 +1141,30 @@ class Range {
 
   // Takes out of `users` those that this machine does not run, and the manual
   // ones that fail, which nothing runs with the others. An error if another one
-  // fails or gave no result, as nobody can say what it would catch. The last
-  // status of each is in `statuses_`.
+  // fails or gave no result, as nobody can say what it would catch. One that an
+  // earlier call ran is not run again, as the code is what it was: no mistake
+  // is planted now.
   absl::Status KeepWhatPasses(Names &users) {
+    RETURN_IF_ERROR(RunAsTheyAre(users));
+    RETURN_IF_ERROR(ExpectNoFailure(users));
+    absl::erase_if(users, [&](const std::string &user) {
+      return !seconds_of_.contains(user);
+    });
+    double longest = 0;
+    for (const std::string &user : users) {
+      longest = std::max(longest, seconds_of_.at(user));
+    }
+    cpu_seconds_ = GuardOf(kCpuRoom * longest, kMoreCpuSeconds);
+    return absl::OkStatus();
+  }
+
+  // Has the status of each of `users` in `statuses_`, and how long it took in
+  // `seconds_of_` if it passed.
+  absl::Status RunAsTheyAre(Names users) {
+    absl::erase_if(users, [&](const std::string &user) {
+      return statuses_.contains(user);
+    });
+    if (users.empty()) return absl::OkStatus();
     std::vector<std::string> command =
         Bazel({"test", "--noshow_progress", "--keep_going", "--color=no",
                // With the log of one that fails, which says of a guest whether
@@ -1162,22 +1183,15 @@ class Range {
              << "cannot run the tests: " << result.output;
     }
     RETURN_IF_ERROR(ExpectResults(users, result.output));
-    statuses_ = StatusesIn(result.output);
-    RETURN_IF_ERROR(ExpectNoFailure(users));
+    statuses_.merge(StatusesIn(result.output));
     static const absl::NoDestructor<RE2> kPassed(
         R"((?m)^(//\S+) +(?:\(cached\) )?PASSED in ([\d.]+)s)");
     std::string_view output = result.output;
     std::string test;
     double seconds = 0;
-    seconds_of_.clear();
-    users.clear();
-    double longest = 0;
     while (RE2::FindAndConsume(&output, *kPassed, &test, &seconds)) {
-      users.insert(test);
       seconds_of_[test] = seconds;
-      longest = std::max(longest, seconds);
     }
-    cpu_seconds_ = GuardOf(kCpuRoom * longest, kMoreCpuSeconds);
     return absl::OkStatus();
   }
 
@@ -2741,7 +2755,7 @@ class Range {
   // ChangedOnlyElsewhere() of the test file that is judged.
   Names elsewhere_;
   Names tests_;  // all of the project
-  // How the tests of the last first run ended, by Bazel.
+  // How the tests ended that ran as they are, by Bazel.
   absl::btree_map<std::string, std::string> statuses_;
   bool is_part_said_ = false;
   std::vector<NamedMistake> named_;

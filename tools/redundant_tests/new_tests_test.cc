@@ -1598,11 +1598,25 @@ TEST_F(FindUnprovenTest, EachCaseIsJudgedByATestThatRunsIt) {
   EXPECT_THAT(tools_.commands,
               Not(Contains(AllOf(HasSubstr("--runs_per_test="),
                                  HasSubstr("//a:0_test")))));
+  // The test that each of them is compared with runs once without a mistake.
+  EXPECT_THAT(tools_.commands,
+              Contains(AllOf(HasSubstr(" //a:c_test"), HasSubstr(" test "),
+                             Not(HasSubstr("--runs_per_test="))))
+                  .Times(1));
   ExpectEachFailureIsTheResult();
   tools_.fails_at = 0;
   tools_.first_exit_code = kOtherError;
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInternal,
                                HasSubstr("cannot run the tests: ")));
+  // Where they are compared with each other, all have run with the first.
+  tools_.first_exit_code = 0;
+  tools_.commands.clear();
+  Answer("rdeps(//..., kind('cc_library', ", {.output = programs});
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(tools_.commands,
+              Contains(AllOf(HasSubstr(" test "), HasSubstr("=errors "),
+                             Not(HasSubstr("--runs_per_test="))))
+                  .Times(1));
 }
 
 // One that fails the case as it is does not run it. Of the others, the second
