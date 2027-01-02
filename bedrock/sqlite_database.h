@@ -86,7 +86,12 @@ class Transaction final : public Snapshot {
 // A database that the threads of this program read while one of them writes.
 // Any thread may call Read() and Write(). No other program can open it
 // meanwhile, and nothing else in this one may, nor close a descriptor of its
-// file (ConnectionFactory::only_user).
+// file (ConnectionFactory::only_user). A child of fork(2) may not use one
+// of its parent, nor destroy it.
+
+// It has one connection that writes. The most that read are as many as the
+// machine has CPUs or, if that is more, as reads were ever in progress at once.
+// They stay open until Close().
 
 // Its log is never longer than SQLite's threshold (PRAGMA wal_autocheckpoint,
 // 1000 frames) and what one transaction writes: the Write() that reaches the
@@ -145,10 +150,14 @@ class [[clang::annotate("bedrock::keeps_nothing_lent")]] Database {
   //
   //   ASSIGN_OR_RETURN(int64_t rows, db.Read(CountRows));
   //
-  // No read waits, for another or for a write. Not OK either if `body` passed
-  // over a failure after which it read another state.
-  // FailedPrecondition in the body of a Read() or Write() of any Database,
-  // which reads by what it was given.
+  // No read waits, for another or for a write, unless others are moving all
+  // four of the log's read marks as it begins. SQLite then tries up to 100
+  // times, after the 5th with a sleep before each, and at last it is Internal
+  // (SQLITE_PROTOCOL: walTryBeginRead in wal.c, SQLite 3.53.4).
+
+  // Not OK either if `body` passed over a failure after which it read another
+  // state. FailedPrecondition in the body of a Read() or Write() of any
+  // Database, which reads by what it was given.
 
   // `body` may not wait for another thread, which may itself wait for a
   // Write(): that one waits for `body`. Nor may it suspend, as a coroutine
