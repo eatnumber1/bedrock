@@ -48,6 +48,10 @@ constexpr auto kFalseClaims = std::to_array<std::string_view>({
     "false_via_table",
     // Writes by it what another has alone.
     "bad_noalias",
+    // A struct, to a part of itself.
+    "bad_memmove",
+    // Undefined: to a part of itself.
+    "bad_overlapping_memcpy",
 });
 
 class AttackTest : public testing::TestWithParam<std::string_view> {};

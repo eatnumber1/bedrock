@@ -8,6 +8,8 @@
 bool false_via_memset(int idx);
 bool false_via_table(int idx);
 bool bad_noalias(int idx);
+bool bad_memmove(void);
+bool bad_overlapping_memcpy(void);
 
 // A memory is made of the bytes that it was filled with.
 struct __attribute__((packed)) PackedPtr {
@@ -101,4 +103,23 @@ bool bad_noalias(int idx) {
   char *q = g_table_slot[idx & 1].p;
   if (q != &x) return true;
   return take_restrict(&x, q);
+}
+
+// A struct is copied by its members: the second is written over by the first.
+struct Pair {
+  int a;
+  int b;
+};
+
+bool bad_memmove(void) {
+  struct Pair arr[2] = {{1, 2}, {3, 4}};
+  memmove(&arr[0].b, &arr[0], sizeof(struct Pair));
+  return arr[1].a == 1;
+}
+
+bool bad_overlapping_memcpy(void) {
+  struct Pair arr[2] = {{1, 2}, {3, 4}};
+  char *dst = (char *)&arr[0].b;
+  memcpy(dst, &arr[0], sizeof(struct Pair));
+  return arr[0].a == 1;
 }

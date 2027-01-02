@@ -2060,10 +2060,34 @@ absl::Status Runner::Store(Machine &machine, Path &path, TermRef address,
   return absl::OkStatus();
 }
 
+absl::Status Runner::MembersAreApart(Machine &machine, Path &path,
+                                     std::string_view name, TermRef to,
+                                     TermRef size, TermRef from) {
+  std::optional<Local> written = FindLocal(to);
+  std::optional<Local> read = FindLocal(from);
+  // Nothing else has a byte of a variable that has a memory of its own.
+  if (written.has_value() != read.has_value()) return absl::OkStatus();
+  bool is_local = written.has_value();
+  if (is_local && std::pair(written->frame, written->name) !=
+                      std::pair(read->frame, read->name)) {
+    return absl::OkStatus();
+  }
+  if (HasProperties()) return IsApart(machine, path, name, to, size, from);
+  if (!is_local) return DefinedAt(machine, path, name, to, size, from);
+  if (absl::StrContains(name, "memmove")) return absl::OkStatus();
+  return Defined(machine, path, "a copy in a variable to, of, from",
+                 {to, size, from}, AreApart(to, size, from));
+}
+
 absl::Status Runner::CopyMembers(Machine &machine, Path &path, TypeRef type,
-                                 TermRef to, TermRef from) {
+                                 std::string_view name, TermRef to,
+                                 TermRef from) {
   bool to_local = FindLocal(to).has_value();
   bool from_local = FindLocal(from).has_value();
+  RETURN_IF_ERROR(MembersAreApart(
+      machine, path, name, to, terms_.Constant(kAddress, SizeOf(type)), from));
+  // A member may be written over one that is still to be read.
+  std::vector<std::pair<TermRef, TermRef>> writes;
   for (size_t member = 0; member < type->members.size(); ++member) {
     TypeRef part = type->members[member];
     std::optional<size_t> field =
@@ -2082,8 +2106,10 @@ absl::Status Runner::CopyMembers(Machine &machine, Path &path, TypeRef type,
     ASSIGN_OR_RETURN(TermRef value,
                      Load(machine, path, address(from, from_local), part,
                           /*alignment=*/1));
-    RETURN_IF_ERROR(Store(machine, path, address(to, to_local), value,
-                          /*alignment=*/1));
+    writes.emplace_back(address(to, to_local), value);
+  }
+  for (const auto &[address, value] : writes) {
+    RETURN_IF_ERROR(Store(machine, path, address, value, /*alignment=*/1));
   }
   return absl::OkStatus();
 }
@@ -2101,19 +2127,28 @@ absl::Status Runner::CopyAlone(const Machine &machine, Path &path,
   // which nothing is written here.
   if (FindLocal(from).has_value()) return absl::OkStatus();
   RETURN_IF_ERROR(StaysInVariable(machine, path, "a read", from, size));
-  if (absl::StrContains(name, "memmove") || terms_.IsElsewhere(to, from)) {
-    return absl::OkStatus();
-  }
-  std::optional<InVariable> written = FindVariable(to);
-  std::optional<InVariable> read = FindVariable(from);
+  return IsApart(machine, path, name, to, size, from);
+}
+
+TermRef Runner::AreApart(TermRef to, TermRef size, TermRef from) {
   auto is_past = [&](TermRef a, TermRef b) {
     return terms_.Not(
         terms_.Less(Op::kUnsignedLess, terms_.Subtract(a, b), size));
   };
-  const Term *is_apart =
-      terms_.Either(terms_.Equal(to, from),
-                    terms_.Both(is_past(to, from), is_past(from, to)));
-  if (!IsProved(machine)) return absl::OkStatus();
+  return terms_.Either(terms_.Equal(to, from),
+                       terms_.Both(is_past(to, from), is_past(from, to)));
+}
+
+absl::Status Runner::IsApart(const Machine &machine, Path &path,
+                             std::string_view name, TermRef to, TermRef size,
+                             TermRef from) {
+  if (!IsProved(machine) || absl::StrContains(name, "memmove") ||
+      terms_.IsElsewhere(to, from)) {
+    return absl::OkStatus();
+  }
+  std::optional<InVariable> written = FindVariable(to);
+  std::optional<InVariable> read = FindVariable(from);
+  const Term *is_apart = AreApart(to, size, from);
   if (!written.has_value() || !read.has_value()) {
     ASSIGN_OR_RETURN(bool is_proven, oracle_.Proves(path, Known(is_apart)));
     if (!is_proven) is_apart = nullptr;
@@ -2201,7 +2236,8 @@ absl::Status Runner::FillOrCopy(Machine &machine, Path &path,
       TypeRef type = pointee->second;
       if (IsOfNumbers(type) && SizeOf(type) == size->value &&
           (is_local || !is_of_another(type))) {
-        return CopyMembers(machine, path, type, to, from);
+        return CopyMembers(machine, path, type, instruction.callee.name, to,
+                           from);
       }
     }
   }
