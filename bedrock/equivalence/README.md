@@ -346,14 +346,29 @@ property_test(
   of `F`. It is proven that `F` keeps its guarantee, changes no byte that the
   guarantee does not name, and leaves none of these unset that was set. It need
   not write each of them, so one that was unset in the caller may still be.
+  `NeverAnswers` is disproved: the solver has to have a call that the guarantee
+  allows, and that comes back. Else the rest would be proven of nothing. Its
+  specification needs the line `from_entry NeverAnswers`. An invariant says what
+  is so at a loop for the rest, but it may be so where no call comes, and from
+  there a loop may end that no call ever leaves. So that call is followed from
+  its begin, and a few turns are enough for most: of a loop over a text, the
+  empty text needs none. What `F` calls is followed in the same way. But where
+  the proof has a stand-in for a callee, the case is one over that stand-in,
+  which may give an answer that the callee never gives. Of the callee it is only
+  known that some call of it comes back, by the `NeverAnswers` of its own proof.
 - The caller's program has `template struct bedrock::StandInFor<&F>;`. Its proof
-  is made only if all three claims are proven, of the same code of `F` and of
-  its guarantee as the caller has, and with no line that takes something for
+  is made only if all of that is so, of the same code of `F` and of its
+  guarantee as the caller has, and with no line that takes something for
   granted that the guarantee does not say: no `requires`, nothing `trusted`, and
   of the pairs [below](#what-is-left-to-prove) only `memory`, `unset_or_null`,
   `alignment`, `call`, `product` and `rests_on`.
 - Two functions can't rest on each other: Bazel refuses such a cycle of targets.
 - In `guarantees_here()` of the library of `F`, `proved_apart` names the proof.
+  `LIBRARY_guarantees_test` then asks the same of it, for the code that the
+  library has. Its report has a line `left:` for each pair of what the proof
+  leaves to prove: a proof by crux over the stand-in rests on that too, and its
+  `NAME_rests_on.txt` names this test. Each of these is in a `todo` file of the
+  proof, whoever uses the stand-in.
 
 What the proof of `F` takes for granted, no caller is asked for: that the memory
 which the arguments point to is there, and with a loop that what it sets is set
@@ -430,9 +445,9 @@ does the same in both when it is given the same.
 The `todo` file of a `property_test` or an `equivalence_test` has these lines,
 and the test fails unless the two are the same: it names a pair that the file
 lacks, and a line that no longer matches, which has to be deleted. No tool
-writes the file. Its first line is `# shrink-only: lines`, so a commit that adds
-a line needs a `Grows` line, which a reviewer judges ([lists that only
-shrink](/docs/rules/process/test-weakening.md)).
+writes the file. Without the line `# shrink-only: lines` in it the test fails,
+so a commit that adds a line needs a `Grows` line, which a reviewer judges
+([lists that only shrink](/docs/rules/process/test-weakening.md)).
 
 A pair says nothing of how often: a second such use in a function that has one
 is no new pair.

@@ -2,6 +2,7 @@
 # What //bedrock/proof:guarantees.bzl has to find, in functions made for it.
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//bedrock/proof:guarantees.bzl", "guarantees_here", "guarantees_run")
+load("//bedrock/proof:rests_on_check.bzl", "rests_on_check")
 load("//bedrock/proof:verdict_test.bzl", "verdict_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
@@ -32,6 +33,15 @@ guarantees_here(
     no_guarantee = {
         "nearer": {"_ZN7bedrock8UnprovedEi": "to show that one is found"},
     },
+)
+
+rests_on_check(
+    name = "rests_on_check",
+    expected = [
+        "halved is proved by //bedrock/proof/guarantee_example:" +
+        "halved_guarantees_test",
+    ],
+    list = ":nearer_guarantees_rests_on",
 )
 
 cc_library(

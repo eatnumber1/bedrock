@@ -11,6 +11,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -43,12 +44,12 @@ std::string WithoutQuotes(std::string_view symbol) {
 
 absl::StatusOr<Claims> ClaimsIn(std::string_view program) {
   static const absl::NoDestructor<RE2> kNames(
-      R"re((?m)^@"?_ZN7bedrock8ClaimsOfI.*E6kNamesE"? = .*\{ ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+) \})re");
+      R"re((?m)^@"?_ZN7bedrock8ClaimsOfI.*E6kNamesE"? = .*\{ ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+), ptr @("[^"]+"|[\w.$-]+) \})re");
   Claims claims;
-  auto &[first, second, third] = claims.claims;
+  auto &[first, second, third, fourth] = claims.claims;
   std::string_view left = program;
   if (!RE2::FindAndConsume(&left, *kNames, &claims.real, &claims.stand_in,
-                           &first, &second, &third)) {
+                           &first, &second, &third, &fourth)) {
     return InvalidArgumentErrorBuilder() << "no ClaimsOf in the program";
   }
   if (RE2::PartialMatch(left, *kNames)) {
@@ -87,18 +88,84 @@ absl::Status IsOfSame(std::string_view program, const OfGuarantee &guarantee,
   return absl::OkStatus();
 }
 
+// Whether `report` says that `claim` is proven.
+bool IsSame(std::string_view report, std::string_view claim) {
+  return report.starts_with("same\n") &&
+         absl::StrContains(report, absl::StrCat("\nsame ", claim, ":"));
+}
+
+// Whether `report` has a case of the solver in which `claim` returns false.
+// That it came to a limit is none, nor that something else fails.
+bool HasCaseAgainst(std::string_view report, std::string_view claim) {
+  std::string place = absl::StrCat("  ", claim, "/");
+  return report.starts_with("not proven\n") &&
+         absl::c_any_of(
+             absl::StrSplit(report, '\n'), [&](std::string_view line) {
+               return line.starts_with(place) &&
+                      absl::StrContains(line, ": the results differ: ") &&
+                      !line.ends_with("(the solver has no answer)");
+             });
+}
+
+// The pairs of `report`.
+std::vector<std::string_view> PairsOf(std::string_view report) {
+  std::vector<std::string_view> pairs;
+  for (std::string_view line : absl::StrSplit(report, '\n')) {
+    if (absl::ConsumePrefix(&line, "pair: ")) pairs.push_back(line);
+  }
+  return pairs;
+}
+
 // The first pair of `report` that says something of who calls the function, for
 // which the guarantee would have no word, or that is of a kind not known here.
 std::optional<std::string_view> PairOfCallers(std::string_view report) {
   // What is left to prove in the function itself, which its `todo` file has.
   constexpr std::array<std::string_view, 6> kOfItsOwn = {
       "memory", "unset_or_null", "alignment", "call", "product", "rests_on"};
-  for (std::string_view line : absl::StrSplit(report, '\n')) {
-    if (!absl::ConsumePrefix(&line, "pair: ")) continue;
-    std::string_view kind = line.substr(0, line.find(' '));
-    if (!absl::c_linear_search(kOfItsOwn, kind)) return line;
+  for (std::string_view pair : PairsOf(report)) {
+    std::string_view kind = pair.substr(0, pair.find(' '));
+    if (!absl::c_linear_search(kOfItsOwn, kind)) return pair;
   }
   return std::nullopt;
+}
+
+// That `report` has the verdict that `claim` of `function` needs.
+absl::Status IsAsNeeded(const std::string &function, std::string_view claim,
+                        std::string_view report) {
+  if (claim != kDisproved) {
+    if (IsSame(report, claim)) return absl::OkStatus();
+    return InvalidArgumentErrorBuilder()
+           << claim << " of " << function << " is not proven";
+  }
+  if (HasCaseAgainst(report, claim)) return absl::OkStatus();
+  return InvalidArgumentErrorBuilder()
+         << "nothing shows that " << function
+         << " ever answers a call that its guarantee allows, so what is proven "
+            "of it may be of nothing";
+}
+
+// The pairs of what `proof` leaves to prove of its function. Each is one of a
+// claim that is proven: the test of that claim has a list of them.
+absl::btree_set<std::string_view> LeftToProve(const ProofOfGuarantee &proof) {
+  absl::btree_set<std::string_view> left;
+  for (const auto &claim : std::span(proof.claims).first(kClaims.size() - 1)) {
+    for (std::string_view pair : PairsOf(claim.report)) left.insert(pair);
+  }
+  return left;
+}
+
+// That the claim which is disproved takes for granted no more than the others:
+// of it there is no list.
+absl::Status IsAllInLists(const std::string &function,
+                          const ProofOfGuarantee &proof) {
+  absl::btree_set<std::string_view> left = LeftToProve(proof);
+  for (std::string_view pair : PairsOf(proof.claims.back().report)) {
+    if (left.contains(pair)) continue;
+    return InvalidArgumentErrorBuilder()
+           << kDisproved << " of " << function
+           << " takes for granted what no list has: `" << pair << "`";
+  }
+  return absl::OkStatus();
 }
 
 // That each claim is proven, of nothing but what the guarantee says.
@@ -107,13 +174,16 @@ absl::Status IsProven(const std::string &function,
   for (size_t i = 0; i < kClaims.size(); ++i) {
     const auto &[spec_text, report] = proof.claims.at(i);
     std::string_view claim = kClaims.at(i);
-    if (!report.starts_with("same\n") ||
-        !absl::StrContains(report, absl::StrCat("\nsame ", claim, ":"))) {
-      return InvalidArgumentErrorBuilder()
-             << claim << " of " << function << " is not proven";
-    }
+    RETURN_IF_ERROR(IsAsNeeded(function, claim, report));
     ASSIGN_OR_RETURN(
         Spec spec, ParseSpec(spec_text, std::nullopt, SpecWriter::kGuarantees));
+    if (claim == kDisproved && !spec.from_entry.contains(std::string(claim))) {
+      return InvalidArgumentErrorBuilder()
+             << "a case against " << claim << " of " << function
+             << " may begin in a loop, where no call has to come; fix: a line "
+                "`from_entry "
+             << claim << "` in its specification";
+    }
     bool is_all_proven = spec.required.empty() && spec.trusted.empty() &&
                          spec.cases.empty() && spec.fields.empty() &&
                          spec.allocators.empty() && spec.releasers.empty() &&
@@ -133,10 +203,11 @@ absl::Status IsProven(const std::string &function,
              << "` is what no caller is asked for";
     }
   }
-  return absl::OkStatus();
+  return IsAllInLists(function, proof);
 }
 
-// Each function of a StandInFor in `program`, with its proof.
+// Each function of a StandInFor in `program`, with its proof, which is of both
+// as they are there.
 absl::StatusOr<std::vector<OfGuarantee>> GuaranteesIn(
     std::string_view program, std::span<const ProofOfGuarantee> proofs) {
   absl::btree_map<std::string, size_t> by_function;
@@ -155,6 +226,8 @@ absl::StatusOr<std::vector<OfGuarantee>> GuaranteesIn(
     RETURN_IF_ERROR(IsProven(function, proofs[found->second]));
     guarantees.push_back(
         {.function = function, .stand_in = stand_in, .proof = found->second});
+    RETURN_IF_ERROR(
+        IsOfSame(program, guarantees.back(), proofs[found->second]));
   }
   if (guarantees.size() != proofs.size()) {
     return InvalidArgumentErrorBuilder()
@@ -197,6 +270,9 @@ absl::StatusOr<std::string> ProvenIn(std::string_view program,
   std::string report = "same\n";
   for (const OfGuarantee &guarantee : guarantees) {
     absl::StrAppend(&report, "proven ", guarantee.function, "\n");
+    for (std::string_view pair : LeftToProve(proofs[guarantee.proof])) {
+      absl::StrAppend(&report, "left: ", pair, "\n");
+    }
   }
   return report;
 }
@@ -211,7 +287,6 @@ absl::StatusOr<Cut> UseGuarantees(std::string_view program,
   RETURN_IF_ERROR(ParseSpec(spec, program).status());
   Cut over = {.spec = absl::StrCat(spec, "\n")};
   for (const OfGuarantee &guarantee : guarantees) {
-    RETURN_IF_ERROR(IsOfSame(program, guarantee, proofs[guarantee.proof]));
     absl::StrAppend(&over.spec, "stand_in ", guarantee.stand_in, " of ",
                     guarantee.function, "\n");
   }

@@ -15,8 +15,10 @@
 namespace bedrock {
 
 // The claims of a ClaimsOf (bedrock/proof/guaranteed.h), in its order.
-inline constexpr std::array<std::string_view, 3> kClaims = {
-    "KeepsItsGuarantee", "ChangesNoMore", "SetsWhatItChanges"};
+inline constexpr std::array<std::string_view, 4> kClaims = {
+    "KeepsItsGuarantee", "ChangesNoMore", "SetsWhatItChanges", "NeverAnswers"};
+// The one that has to be disproved: else the others are proven of nothing.
+inline constexpr std::string_view kDisproved = kClaims.back();
 
 // `program`, of the one ClaimsOf that it has, with its claims named so.
 absl::StatusOr<std::string> NameClaims(std::string_view program);
@@ -31,22 +33,21 @@ struct ProofOfGuarantee {
   std::array<Claim, kClaims.size()> claims = {};  // in the order of kClaims
 };
 
-// A report of whether each function that has a StandInFor in `program` has one
-// of `proofs`, which proves each claim of it. It is an error if one has none,
-// or if one of `proofs` is of no function there.
+// A report that each StandInFor in `program`, a library and the stand-ins of
+// its guarantees, has one of `proofs`, with a line `left:` for each pair that
+// they leave to prove. It is an error if one of these is not so:
+// - Each of `proofs` is of a StandInFor, by the code of the function and of the
+//   guarantee and all that they come to.
+// - It proves each claim and disproves the one that it has to, by a case that
+//   begins where a call does, and takes nothing for granted that no caller
+//   would show: no `requires` of a claim, and nothing `trusted`, which might
+//   free memory.
 absl::StatusOr<std::string> ProvenIn(std::string_view program,
                                      std::span<const ProofOfGuarantee> proofs);
 
 // `program` with each stand-in of a StandInFor in place of its function, and
-// `spec` with their lines. It is an error if one of these is not so:
-// - Each function has one of `proofs`, and each of these is of one.
-// - That is a proof of the same function and of the same guarantee, by their
-//   code and all that it comes to. So a proof of another version is none.
-// - It proves each claim, and its specification takes nothing for granted that
-//   no caller would show: no `requires` of a claim, and nothing `trusted`,
-//   which might free memory. Nor has its report a pair of such a thing. One of
-//   what is left to prove in the function itself stays in its own file.
-// - `spec`, which an author wrote, doesn't say that a stand-in is proven.
+// `spec` with their lines. It is an error if what ProvenIn asks of `proofs` is
+// not so, or if `spec`, which an author wrote, says that a stand-in is proven.
 absl::StatusOr<Cut> UseGuarantees(std::string_view program,
                                   std::string_view spec,
                                   std::span<const ProofOfGuarantee> proofs);

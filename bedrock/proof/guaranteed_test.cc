@@ -167,6 +167,13 @@ TEST(GuaranteedTest, AClaimIsFalseWhereTheGuaranteeIsBroken) {
   EXPECT_TRUE(OfFirst::KeepsItsGuarantee(answers_more, kSize + 1));
 }
 
+// Of a guarantee that no call can meet, each of the claims is true.
+TEST(GuaranteedTest, NeverToAnswerIsFalseOfACallThatMayBe) {
+  Given given;
+  EXPECT_FALSE(OfFirst::NeverAnswers(given, 1));
+  EXPECT_TRUE(OfFirst::NeverAnswers(given, kSize + 1));
+}
+
 TEST(GuaranteedTest, AnAnswerIsSetAndOneOfTheStandIn) {
   EXPECT_TRUE(Guaranteed<&Says>::KeepsItsGuarantee(Said::kGiven));
   EXPECT_FALSE(Guaranteed<&Says>::KeepsItsGuarantee(Said::kNotGiven));

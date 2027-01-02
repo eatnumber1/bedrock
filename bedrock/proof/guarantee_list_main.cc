@@ -3,7 +3,8 @@
 // Writes the list of a library's functions (guarantee_list.h) to --output. The
 // arguments are the bitcode of its files as text (llvm-dis), --stand_ins is
 // that of the stand-ins of its guarantees, and --module that of the whole
-// proof, which begins at the function --entry.
+// proof, which begins at the function --entry. Without --module the list has no
+// variables.
 #include <cstddef>
 #include <span>
 #include <string>
@@ -34,10 +35,12 @@ absl::Status Run(std::span<const std::string> args) {
                    bedrock::ReadFileToString(arguments.Get("stand_ins")));
   ASSIGN_OR_RETURN(guarantees.guaranteed,
                    bedrock::FunctionsWithStandIn(stand_ins));
-  ASSIGN_OR_RETURN(std::string module,
-                   bedrock::ReadFileToString(arguments.Get("module")));
-  ASSIGN_OR_RETURN(guarantees.globals,
-                   bedrock::GlobalsReachedFrom(arguments.Get("entry"), module));
+  if (arguments.named.contains("module")) {
+    ASSIGN_OR_RETURN(std::string module,
+                     bedrock::ReadFileToString(arguments.Get("module")));
+    ASSIGN_OR_RETURN(guarantees.globals, bedrock::GlobalsReachedFrom(
+                                             arguments.Get("entry"), module));
+  }
   return bedrock::WriteStringToFile(arguments.Get("output"),
                                     bedrock::GuaranteeList(guarantees));
 }
