@@ -24,6 +24,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/program.h"
+#include "bedrock/equivalence/rights.h"
 #include "bedrock/equivalence/solver.h"
 #include "bedrock/equivalence/term.h"
 
@@ -41,6 +42,8 @@ inline constexpr std::string_view kPerhapsUndefined = "?perhaps undefined";
 inline constexpr std::string_view kHasObject = "bedrock_has_object";
 // The same, and whether the object has no other byte.
 inline constexpr std::string_view kIsObject = "bedrock_is_object";
+// Whether an address has the right that the specification calls so.
+inline constexpr std::string_view kHasRight = "bedrock_has_right";
 
 // Whether a function is one of LLVM's language that the comparison has to know.
 // The others both versions have to call alike, as a function outside: to stop,
@@ -125,6 +128,9 @@ struct Machine {
   // kHasObject gave before it is no answer after it, where it said that none
   // is there.
   uint64_t made_by = 0;
+  // By their names in the specification. Those of the new version are not kept:
+  // no predicate is asked of it.
+  absl::btree_map<std::string, Rights> rights = {};
   int blocks = 0;  // since both versions were at one place
 };
 
@@ -171,6 +177,13 @@ struct Event {
   const Allocator *absl_nullable allocator = nullptr;
   bool is_release = false;
   const Term *absl_nullable value = nullptr;  // of a return
+};
+
+// That a predicate asked whether `address` has a right.
+struct AskedRight {
+  std::string right = {};
+  TermRef address;
+  TermRef where;  // what holds on the way on which it asked
 };
 
 // What the machine asks of the proof.
@@ -303,6 +316,10 @@ class Runner {
   absl::Status AskNumber(const Machine &machine, Path path,
                          const Function &function,
                          std::vector<TermRef> arguments, Answered next);
+  // From here to EndAsking(), which returns them, notes each right that a
+  // predicate asks for, with what holds there and not yet on `path`.
+  void BeginToAsk(const Path &path);
+  std::vector<AskedRight> EndAsking();
   // That the fields keep to their ranges and extents, wherever `machine` wrote.
   // This is asked at an event only: by then the old version may have done what
   // is only defined with a value in its range.
@@ -678,7 +695,10 @@ class Runner {
                                   const std::vector<TermRef> &operands);
   absl::Status Intrinsic(Machine &machine, Path &path,
                          const Instruction &instruction);
-  // Does what an intrinsic does, or kHasObject or kIsObject.
+  // What kHasRight gives: of the name at an address, and what has the right.
+  absl::StatusOr<TermRef> HasRight(const Machine &machine, const Path &path,
+                                   TermRef name, TermRef address);
+  // Does what an intrinsic does, or what a predicate may ask for (object.h).
   absl::Status DoHere(Machine &machine, Path &path, const Instruction &call);
   // That the function `name` may be given these.
   absl::Status DefinedAt(Machine &machine, Path &path, std::string_view name,
@@ -757,6 +777,10 @@ class Runner {
   absl::flat_hash_map<TermRef, uint64_t> extents_;
   absl::flat_hash_set<TermRef> kept_;
   absl::flat_hash_map<TermRef, bool> tells_of_object_;
+  // What EndAsking() returns, and how many facts BeginToAsk() was given, until
+  // then.
+  std::vector<AskedRight> asked_rights_;
+  std::optional<size_t> asking_from_;
 };
 
 }  // namespace bedrock

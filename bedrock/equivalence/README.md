@@ -111,10 +111,11 @@ holds largest so_far for.cond
   no object. What was there still is then, and so is what LLVM's `allocsize`
   says that `F` gives, unless it is null (a pair of the kind `allocsize`). So is
   `changes_only F P ...`: that `F` changes no more than the variables whose
-  addresses it is given as its parameters `P`. And so is `changes_nothing F`:
-  that no byte of the memory is another one after it, whoever can see it. Where
-  such an address is not proven to be in one variable, all of the memory may
-  have changed.
+  addresses it is given as its parameters `P`. `P:N` says that it changes no
+  more than the `N` bytes from that address on, as of one member of a struct.
+  And so is `changes_nothing F`: that no byte of the memory is another one after
+  it, whoever can see it. Where such an address, with its `N` bytes, is not
+  proven to be in one variable, all of the memory may have changed.
 - What can be proven is not trusted. Of a function whose source is there, write
   `owed F PREDICATE ...` instead of `trusted`. It does the same, but what it and
   the other lines about `F` say is `owed` in the report and not `assumed`, and
@@ -143,6 +144,23 @@ holds largest so_far for.cond
   asserts nothing false, `F` has nothing undefined, changes no other byte, frees
   nothing, leaves unset nothing that `G` sets, and returns what `G` may. With
   `guarantees`, [below](#a-caller-over-a-guarantee), that is proven.
+- A right that exists once, such as to free a block, is a line `right R`. No
+  program stores it: a `trusted` function `makes` it, and another `uses` it, and
+  then it is gone. So a second free of a block is a failure, by whatever name
+  the block is called. One that `needs` it leaves it, so a use after the free is
+  a failure. One that `passes` it takes it unless it fails.
+  A right is of an address or of any other number of at most 64 bits, and a null
+  has none, or what the line names: `right close must none i32 -1`, where 0 may
+  have one. `bedrock_has_right("R", place)` in a predicate says that `place` has
+  it ([object.h](object.h)), which `holds` has to say for what is used after a
+  loop. A claim begins with none but what its `requires` lines say, which
+  whoever calls it owes.
+- Where a right may be had, a call that is not followed into and has no line for
+  `R` is a failure. Its line may be `takes_none`, which is `assumed`, as the
+  others are. With `right R must` each one has to be used before the claim
+  returns, so that a lost block is a failure too. What `holds` says at a loop
+  has to ask for each that is had there. [rights.cc](proof_only/rights.cc) has
+  an example.
 - What is undefined is a failure: an overflow, a division by zero, a use past
   the end of a variable or after it has ended, a way, an address or a result
   that depends on what nothing set, and so on.
@@ -424,7 +442,7 @@ C++ name:
 | `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it returns, and throws nothing. If it is declared `noreturn`, also that it does not return |
 | `stops` | a way of the proof ends in a call of the function, which is outside and declared `noreturn`, as `abort()` is. Nothing is proven of what comes after. The claim says "if the program does not stop there". Where it must not, write `never F` |
 | `other` | anything else, such as of a number of floating point |
-| `trusted`, `keeps_none`, `keeps_only`, `frees_none`, `changes_only`, `changes_nothing`, `sets`, `stand_in` | the line of the specification about it |
+| `trusted`, `keeps_none`, `keeps_only`, `frees_none`, `changes_only`, `changes_nothing`, `sets`, `stand_in`, `makes`, `uses`, `takes_none` | the line of the specification about it |
 | `assembly` | that the C which is in place of a text in assembly does the same, by the `NAME` of both |
 | `cpu` | that the model of this CPU is right, where it is proven over it that the C does the same |
 | `case` | of a claim or an entry: that it is only called as its `case` lines say |
@@ -560,9 +578,15 @@ Other names in a comparison are looked up in the old program first.
 | `keeps_none F` | Only of a `trusted F` or an `owed F`: it leaves no address that it is given in the memory |
 | `keeps_only F P ...` | As `keeps_none`, but what its parameters `P` are may be left there. A number may hold an address, too |
 | `frees_none F` | Only of a `trusted F` or an `owed F`: it ends no object, so what is known to be there still is after it. It is an error in a program that names std::set_new_handler: `new` calls such a handler when there is no memory left, and that may free any. That the whole program sets none is for a `banned_symbols_test` with the list `NO_NEW_HANDLER` |
-| `changes_only F P ...` | Only of a `trusted F` or an `owed F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0. What a variable only holds the address of is not in it |
+| `changes_only F P[:N] ...` | Only of a `trusted F` or an `owed F`: it changes only the variables that its parameters `P` are the addresses of, or the `N` bytes there. A struct that is returned through an address is parameter 0. What a variable only holds the address of is not in it |
 | `changes_nothing F` | Only of a `trusted F` or an `owed F`: no byte of the memory is another one after it. Not so of what lowers a count that others can see, or writes to what it holds by an address. What it frees is not there any more, so it may change that |
 | `sets F` | Only of a `trusted F` or an `owed F`: it leaves no byte unset of the variables that it may change, also where it fails. Without the line, each byte that was unset before the call is so after it, and to read it is refused. Write it only where a proof fails without it |
+| `right R [must] [none iBITS VALUE]` | Only for a `property_test`: there is a kind of right `R` that exists once. With `must`, none may be left when a claim returns. `VALUE` has none, as -1 is no descriptor, and what has one is as wide as that. Without it, null has none |
+| `makes R F [P]` | Only of a `trusted F` or an `owed F`: what it returns has a new `R`, or its parameter `P` has one, unless that is what has none |
+| `uses R F P ... [or_none]` | Only of a `trusted F` or an `owed F`: its parameters `P` have an `R` at each call, which is checked, and not after it. It takes no other. With `or_none` they may be what has none |
+| `needs R F P ... [or_none]` | Only of a `trusted F` or an `owed F`: the same, but they have it after the call too |
+| `passes R F P [or_none] unless PREDICATE` | Only of a `trusted F` or an `owed F`: as `uses`, but its parameter `P` has the `R` again where the predicate holds. That takes what `F` is given, and then what it returns |
+| `takes_none F R` | Only of a `trusted F` or an `owed F`: it leaves each `R` as it is |
 | `stand_in G [of F]` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert. With `of`, the guarantee of `F` is proven: only `guarantees_main` may write that, and it is an error in a file of an author |
 | `assembly NAME` | Only for a `property_test`: where the program has the text of `bedrock_assembly_NAME`, a proof goes on in `bedrock_stand_in_NAME` ([stand-ins](#stand-ins-for-assembly)) |
 | `apart F BLOCK ...` | The block is no place: each way through it is followed on its own |

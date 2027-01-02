@@ -2,7 +2,10 @@
 #include "bedrock/equivalence/property.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -204,9 +207,8 @@ absl::Status IsAssemblyThere(const Spec &spec, const Module &program) {
 
 // Whether `parameters` are some of `function`, and `are_addresses`.
 absl::Status AreParameters(const std::string &name, const Function &function,
-                           const absl::btree_set<size_t> &parameters,
-                           bool are_addresses) {
-  for (size_t parameter : parameters) {
+                           const Parameters &parameters, bool are_addresses) {
+  for (const auto &[parameter, bytes] : parameters) {
     if (parameter >= function.parameters.size()) {
       return InvalidArgumentErrorBuilder()
              << name << " has no parameter " << parameter;
@@ -234,6 +236,120 @@ absl::Status AreOfParameters(const Spec &spec, const Module &program) {
   return absl::OkStatus();
 }
 
+absl::Status HasParameter(const std::string &name, const Function &function,
+                          size_t parameter) {
+  if (parameter < function.parameters.size()) return absl::OkStatus();
+  return InvalidArgumentErrorBuilder()
+         << name << " has no parameter " << parameter;
+}
+
+// Whether a right may be of a value of `type`: of an address, or of a number
+// that is no wider than one.
+bool MayHaveRight(TypeRef type, std::span<const std::string> promises) {
+  // The address of a copy is not what the program gives.
+  if (absl::c_any_of(promises, [](std::string_view promise) {
+        return promise.starts_with("byval");
+      })) {
+    return false;
+  }
+  constexpr int kMostBits = 64;  // source: an address of x86-64
+  return type->kind == Type::Kind::kPointer ||
+         (type->kind == Type::Kind::kInteger && type->bits <= kMostBits);
+}
+
+// `none` is what has no right of this kind.
+absl::Status HasWhatHasTheRight(const Module &program, const std::string &name,
+                                const RightLine &line,
+                                const NoneOfRight &none) {
+  auto found = program.functions.find(name);
+  if (line.kind == RightLine::Kind::kTakesNone ||
+      found == program.functions.end()) {
+    return absl::OkStatus();
+  }
+  const Function &function = found->second;
+  std::string what = absl::StrCat("what ", name, " returns");
+  TypeRef type = Known(function.result);
+  std::span<const std::string> promises;
+  if (line.kind != RightLine::Kind::kMakesResult) {
+    RETURN_IF_ERROR(HasParameter(name, function, line.parameter));
+    const Value &parameter = function.parameters[line.parameter];
+    what = absl::StrCat("parameter ", line.parameter, " of ", name);
+    type = Known(parameter.type);
+    promises = parameter.promises;
+  }
+  if (MayHaveRight(type, promises)) {
+    if (none.bits == 0 || WidthOf(type) == none.bits) return absl::OkStatus();
+    return InvalidArgumentErrorBuilder()
+           << what << " is no i" << none.bits << ", as `none` of the right "
+           << line.right << " is";
+  }
+  return InvalidArgumentErrorBuilder()
+         << what << " is no address and no number of 64 bits or less, so it "
+         << "can't have a right";
+}
+
+bool MakesIt(const RightLine &line) {
+  return line.kind == RightLine::Kind::kMakes ||
+         line.kind == RightLine::Kind::kMakesResult;
+}
+
+// Whether both say what becomes of one right. A parameter may have one before
+// that is used, and another after that is made.
+bool AreOfOne(const RightLine &line, const RightLine &other) {
+  using Kind = RightLine::Kind;
+  if (line.parameter != other.parameter) return false;
+  if (line.kind == other.kind) return true;
+  if (line.kind == Kind::kMakesResult || other.kind == Kind::kMakesResult) {
+    return false;
+  }
+  return line.kind == Kind::kNeeds || line.kind == Kind::kPasses ||
+         other.kind == Kind::kNeeds || other.kind == Kind::kPasses;
+}
+
+// Whether `line` can't be beside `other`, of the same function.
+absl::Status AreBoth(const std::string &name, const RightLine &line,
+                     const RightLine &other) {
+  if (line.right != other.right) return absl::OkStatus();
+  bool takes_none = line.kind == RightLine::Kind::kTakesNone;
+  if (takes_none != (other.kind == RightLine::Kind::kTakesNone)) {
+    return InvalidArgumentErrorBuilder()
+           << name << " takes the right " << line.right
+           << ", and a line says that it takes none";
+  }
+  if (line.kind != other.kind && MakesIt(line) && MakesIt(other)) {
+    return InvalidArgumentErrorBuilder()
+           << name << " makes the right " << line.right
+           << " of what it returns and of a parameter, which may be one";
+  }
+  if (!AreOfOne(line, other)) return absl::OkStatus();
+  return InvalidArgumentErrorBuilder()
+         << "two lines say of the right " << line.right << " what " << name
+         << " does";
+}
+
+// That the lines about rights speak of rights that there are, and of what is
+// trusted, and that no two say another thing of one.
+absl::Status CheckRights(const Spec &spec, const Module &program) {
+  for (const auto &[name, lines] : spec.right_lines) {
+    if (!spec.trusted.contains(name)) {
+      return InvalidArgumentErrorBuilder() << name << " is not trusted";
+    }
+    for (size_t i = 0; i < lines.size(); ++i) {
+      auto right = spec.rights.find(lines[i].right);
+      if (right == spec.rights.end()) {
+        return InvalidArgumentErrorBuilder()
+               << "no line `right " << lines[i].right << "`";
+      }
+      RETURN_IF_ERROR(
+          HasWhatHasTheRight(program, name, lines[i], right->second));
+      for (const RightLine &other : std::span(lines).first(i)) {
+        RETURN_IF_ERROR(AreBoth(name, lines[i], other));
+      }
+    }
+  }
+  return absl::OkStatus();
+}
+
 // Whether what is trusted is what a proof comes to. Of a cut (cut.h), which
 // has checked that of all claims, this claim may come to some of it alone.
 absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
@@ -255,7 +371,8 @@ absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
     if (spec.trusted.contains(name)) continue;
     return InvalidArgumentErrorBuilder() << name << " is not trusted";
   }
-  return AreOfParameters(spec, program);
+  RETURN_IF_ERROR(AreOfParameters(spec, program));
+  return CheckRights(spec, program);
 }
 
 // Whether the type of a parameter says how large the object is that it is the
@@ -323,6 +440,13 @@ void AddAssembly(const absl::btree_set<std::string> &assembly,
   }
 }
 
+// A parameter of `changes_only` or `keeps_only`, as the line has it.
+void AppendNamed(std::string *absl_nonnull text,
+                 const std::pair<const size_t, std::optional<uint64_t>> &of) {
+  absl::StrAppend(text, of.first);
+  if (of.second.has_value()) absl::StrAppend(text, ":", *of.second);
+}
+
 // Whether the function is an `operator new` or `operator new[]`.
 bool IsNew(std::string_view name) {
   return name.starts_with("_Znw") || name.starts_with("_Zna");
@@ -331,11 +455,63 @@ bool IsNew(std::string_view name) {
 // What is said of a function, and not proven: that is `owed` if it has such a
 // line, and `assumed` if not.
 void AddSaid(const Spec &spec, std::string_view kind, const std::string &name,
-             std::string_view what, Report &report) {
+             std::string_view what, Report &report,
+             std::string_view right = "") {
   bool is_owed = spec.owed.contains(name);
   std::string owed = kind == "trusted" ? "owed" : absl::StrCat("owed ", kind);
-  report.Assume(absl::StrCat(is_owed ? owed : kind, " ", CxxName(name)),
+  report.Assume(absl::StrCat(is_owed ? owed : kind, " ", CxxName(name),
+                             right.empty() ? "" : " ", right),
                 absl::StrCat(name, what));
+}
+
+// The same of what `line` says of `name`, and which right it is of.
+void AddRight(const Spec &spec, const std::string &name, const RightLine &line,
+              Report &report) {
+  switch (line.kind) {
+    case RightLine::Kind::kTakesNone:
+      AddSaid(spec, "takes_none", name,
+              absl::StrCat(" takes no right ", line.right), report, line.right);
+      return;
+    case RightLine::Kind::kMakesResult:
+      AddSaid(spec, "makes", name,
+              absl::StrCat(" returns what has a right ", line.right,
+                           " that nothing else has"),
+              report, line.right);
+      return;
+    case RightLine::Kind::kMakes:
+      AddSaid(spec, "makes", name,
+              absl::StrCat(" gives its parameter ", line.parameter, " a right ",
+                           line.right),
+              report, line.right);
+      return;
+    case RightLine::Kind::kUses:
+      AddSaid(spec, "uses", name,
+              absl::StrCat(" takes the right ", line.right, " of parameter ",
+                           line.parameter, " and of no other without a line"),
+              report, line.right);
+      return;
+    case RightLine::Kind::kNeeds:
+      AddSaid(spec, "needs", name,
+              absl::StrCat(" leaves the right ", line.right, " of parameter ",
+                           line.parameter),
+              report, line.right);
+      return;
+    case RightLine::Kind::kPasses:
+      AddSaid(spec, "passes", name,
+              absl::StrCat(" takes the right ", line.right, " of parameter ",
+                           line.parameter, ", but where ", line.unless,
+                           " holds, and no other without a line"),
+              report, line.right);
+      return;
+  }
+}
+
+void AddRights(const Spec &spec, Report &report) {
+  for (const auto &[name, lines] : spec.right_lines) {
+    for (const RightLine &line : lines) {
+      AddRight(spec, name, line, report);
+    }
+  }
 }
 
 // That what gives memory gives as much as it says.
@@ -368,7 +544,7 @@ void AddOnly(const Spec &spec, Report &report) {
     AddSaid(spec, parameters.empty() ? "keeps_none" : "keeps_only", name,
             absl::StrCat(" leaves no address that it is given in the memory",
                          parameters.empty() ? "" : " but its parameters ",
-                         absl::StrJoin(parameters, ", ")),
+                         absl::StrJoin(parameters, ", ", AppendNamed)),
             report);
   }
   for (const auto &[name, parameters] : spec.changes_only) {
@@ -376,7 +552,7 @@ void AddOnly(const Spec &spec, Report &report) {
             parameters.empty()
                 ? " changes no memory"
                 : absl::StrCat(" changes only what is at its parameters ",
-                               absl::StrJoin(parameters, ", ")),
+                               absl::StrJoin(parameters, ", ", AppendNamed)),
             report);
   }
 }
@@ -397,6 +573,7 @@ void AddAssumptions(const Spec &spec, Report &report) {
             " leaves no byte unset that it may set, also where it fails",
             report);
   }
+  AddRights(spec, report);
   AddFreesNone(spec, report);
   AddSizes(spec, report);
   AddStandIns(spec, report);

@@ -257,6 +257,13 @@ TEST(CutTest, HasWhatTheLinesAboutItName) {
   ASSERT_OK_AND_ASSIGN(
       cut, CutOf(absl::StrCat(Program(), kProven), "true Claim\n", "Claim"));
   EXPECT_THAT(cut.program, HasSubstr(kProven));
+  ASSERT_OK_AND_ASSIGN(Cut passed,
+                       CutOf(Program(),
+                             "true Claim\nright free\nright end\ntrusted log\n"
+                             "uses end log 0\npasses free log 0 unless Fine\n",
+                             "Claim"));
+  EXPECT_THAT(passed.program, HasSubstr("@Fine("));
+  EXPECT_THAT(passed.spec, HasSubstr("passes free log 0 unless Fine\n"));
   ASSERT_OK_AND_ASSIGN(
       Cut named, CutOf(kNamed,
                        "true a::Claim\ntrue a::Other\n"
@@ -365,6 +372,20 @@ TEST(CutTest, IsProvenWithWhatTheWholeProgramAssumes) {
   EXPECT_THAT(prove(cut.program, cut.spec, false),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("no proof comes to unused_log")));
+}
+
+// What the lines say of its parameters is checked with the whole program.
+TEST(CutTest, IsProvenWithLinesAboutParametersThatItLacks) {
+  ASSERT_OK_AND_ASSIGN(Cut cut, CutOf(Program(), kSpec, "Claim"));
+  std::string spec = absl::StrCat(
+      With(cut.spec, "changes_nothing unused_log", "changes_only unused_log 0"),
+      "right free\nuses free unused_log 0\n");
+  Solver solver(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(Spec parsed, ParseSpec(spec));
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Prove(cut.program, parsed, solver, {.only = "Claim", .of_a_cut = true}));
+  EXPECT_THAT(report.pairs(), Contains("uses unused_log free"));
 }
 
 }  // namespace
