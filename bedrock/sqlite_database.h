@@ -196,6 +196,9 @@ class [[clang::annotate("bedrock::keeps_nothing_lent")]] Database {
   absl::Status StorageFailure() const;
 
   // Copies the log and closes the database. Nothing reads or writes meanwhile.
+  // Not OK if the copy fails: what was committed is then in the log, for the
+  // next Open(). A failure of the storage is StorageFailure()'s from then on.
+  // After one that was there before, it copies nothing and is OK.
   // After it, and after a move from this, no call but StorageFailure() and
   // Close() is OK. FailedPrecondition in the body of a Read() or Write().
   absl::Status Close();

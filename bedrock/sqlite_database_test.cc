@@ -450,6 +450,24 @@ TEST_F(DatabaseTest, NothingIsWrittenAfterAStorageFailure) {
   }
 }
 
+TEST_F(DatabaseTest, ACopyThatFailsAtTheCloseIsTold) {
+  ASSERT_THAT(syscalls::sigaction(SIGXFSZ, SIG_IGN), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct rlimit before, syscalls::getrlimit(RLIMIT_FSIZE));
+  ASSERT_OK_AND_ASSIGN(Database db, Make("db"));
+  ASSERT_THAT(Write(db, kAddOne), IsOk());
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_FSIZE,
+                                  {.rlim_cur = 1, .rlim_max = before.rlim_max}),
+              IsOk());
+  absl::Status closed = db.Close();
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_FSIZE, before), IsOk());
+
+  EXPECT_TRUE(IsStorageFailure(closed)) << closed;
+  EXPECT_EQ(db.StorageFailure(), closed);
+  ASSERT_OK_AND_ASSIGN(Database again,
+                       Database::Open({.path = tmp_.Child("db")}));
+  EXPECT_THAT(again.Read(Sum), IsOkAndHolds(1));
+}
+
 // What SQLite ignores in a transaction; and nothing is open once it fails.
 TEST_F(DatabaseTest, ItIsPreparedBeforeItIsUsed) {
   std::string path = tmp_.Child("db");
