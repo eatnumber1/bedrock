@@ -270,7 +270,7 @@ class [[clang::annotate("bedrock::lent")]] Statement {
 // use it, whichever opened it (hence SQLITE_OPEN_NOMUTEX): give each thread
 // that reads beside another a Connection of its own. Nothing in this file
 // assumes the default VFS.
-class Connection {
+class [[clang::annotate("bedrock::lent")]] Connection {
  public:
   Connection();
   ~Connection();
