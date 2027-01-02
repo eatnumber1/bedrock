@@ -138,6 +138,10 @@ absl::StatusOr<SharedBytes> SharedTrace::Shared() && {
            << "a request did nothing: the first had " << first_.instructions
            << " instructions and the second " << second_.instructions;
   }
+  // Each has at least a stack.
+  if (first_.bytes.empty() || second_.bytes.empty()) {
+    return InternalErrorBuilder() << "the log has no memory of a request";
+  }
   SharedBytes shared;
   for (auto &[address, first] : first_.bytes) {
     auto found = second_.bytes.find(address);

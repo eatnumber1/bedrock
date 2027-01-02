@@ -692,7 +692,11 @@ valgrind = use_repo_rule("//third_party/valgrind:valgrind.bzl", "valgrind")
 
 valgrind(
     name = "valgrind",
+    lackey_patch = "//third_party/valgrind:0001-lackey-switch-the-trace.patch",
     sha256 = "cf3a594ffd254a43934089bba36bdfc51026e0d7016a9bf1015d97cf91ce44c7",
+    source_sha256 = "5d589152eb8071c02feab8ce6ab719e431a1fbc3e2b1700f5432632a8b9264dc",
+    source_strip_prefix = "valgrind-3.27.1",
+    source_url = "https://snapshot.debian.org/archive/debian/20260722T203807Z/pool/main/v/valgrind/valgrind_3.27.1.orig.tar.bz2",
     url = "https://snapshot.debian.org/archive/debian/20260722T203807Z/pool/main/v/valgrind/valgrind_3.27.1-0.2_amd64.deb",
 )
 

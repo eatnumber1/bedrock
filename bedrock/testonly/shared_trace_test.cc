@@ -95,5 +95,12 @@ TEST(SharedTraceTest, RefusesARequestThatDidNothing) {
               StatusIs(absl::StatusCode::kInternal, HasSubstr("the second 0")));
 }
 
+TEST(SharedTraceTest, RefusesALogWithoutTheMemoryOfARequest) {
+  EXPECT_THAT(SharedIn(absl::StrCat(
+                  Request(kFirstRequest, "00000100", " S 00004000,1\n"),
+                  Request(kSecondRequest, "00000200", ""))),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("no memory")));
+}
+
 }  // namespace
 }  // namespace bedrock
