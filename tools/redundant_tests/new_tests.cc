@@ -167,8 +167,14 @@ Names NamesakesOf(const Names &files, std::string_view target) {
 // Whether a commit may name a mistake in `path`. In a test, it would show what
 // that test expects and nothing else.
 bool MayBeNamed(std::string_view path) {
-  return IsCodeFile(path) || absl::EndsWith(path, ".patch") ||
-         (absl::EndsWith(path, ".bzl") && !absl::EndsWith(path, "_test.bzl"));
+  if (IsCodeFile(path) || absl::EndsWith(path, ".patch")) return true;
+  // C and assembly may be for another machine, whose code a test runs in an
+  // emulator. None is planted there.
+  static constexpr std::string_view kKinds[] = {".bzl", ".c", ".S"};
+  return absl::c_any_of(kKinds, [&](std::string_view kind) {
+    return absl::EndsWith(path, kind) &&
+           !absl::EndsWith(path, absl::StrCat("_test", kind));
+  });
 }
 
 // dir/file.cc of //dir:file.cc.

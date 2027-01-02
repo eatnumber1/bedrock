@@ -776,19 +776,23 @@ TEST_F(FindUnprovenTest, AMistakeInARuleOfBazelDecidesToo) {
               ::absl_testing::IsOkAndHolds("def F(bool a)\n"));
 }
 
-// A test of a library that is patched here: none is planted there.
-TEST_F(FindUnprovenTest, AMistakeInAPatchDecidesToo) {
-  std::string patch = absl::StrCat(tree_, "/a/fix.patch");
-  Write("a/fix.patch", "+  F(bool a);\n");
-  Name("S.New", "a/fix.patch");
-  tools_.ends = [&](std::string_view target, int run, std::string_view) {
-    if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
-    absl::StatusOr<std::string> text = ReadFileToString(patch);
-    bool has_it = text.ok() && absl::StrContains(*text, "F(bool)");
-    return Cases{{"S.New", has_it || run == 1 ? "FAILED" : "OK"},
-                 {"S.Old", !has_it && run == 1 ? "FAILED" : "OK"}};
-  };
-  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+// A test of a library that is patched here, or of code for another machine, which
+// it runs in an emulator: none is planted there.
+TEST_F(FindUnprovenTest, AMistakeInAPatchOrInCDecidesToo) {
+  for (std::string_view name : {"a/fix.patch", "a/card.c", "a/card.S"}) {
+    SCOPED_TRACE(name);
+    std::string path = absl::StrCat(tree_, "/", name);
+    Write(name, "+  F(bool a);\n");
+    Name("S.New", name);
+    tools_.ends = [&](std::string_view target, int run, std::string_view) {
+      if (target == "//a:c_test") return Cases{{"C.Other", "OK"}};
+      absl::StatusOr<std::string> text = ReadFileToString(path);
+      bool has_it = text.ok() && absl::StrContains(*text, "F(bool)");
+      return Cases{{"S.New", has_it || run == 1 ? "FAILED" : "OK"},
+                   {"S.Old", !has_it && run == 1 ? "FAILED" : "OK"}};
+    };
+    EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  }
 }
 
 // Without the name it catches nothing, so that any other may repeat it.
@@ -857,12 +861,14 @@ TEST_F(FindUnprovenTest, AMistakeThatCannotBeTriedIsAnError) {
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument,
                                HasSubstr("does not have")));
   // S.New alone would fail, whatever it repeats.
-  Name("S.New", "a/b_test.cc");
-  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument,
-                               HasSubstr("a mistake in a/b_test.cc, which")));
-  Name("S.New", "a/b_test.bzl");
-  EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument,
-                               HasSubstr("a mistake in a/b_test.bzl, which")));
+  for (std::string_view test :
+       {"a/b_test.cc", "a/b_test.bzl", "a/b_test.c", "a/b_test.S"}) {
+    Name("S.New", test);
+    EXPECT_THAT(
+        Find(),
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 HasSubstr(absl::StrCat("a mistake in ", test, ", which"))));
+  }
 }
 
 // A line that no run tries is a claim that nothing checks.
