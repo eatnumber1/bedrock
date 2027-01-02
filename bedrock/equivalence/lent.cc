@@ -211,6 +211,7 @@ class Lending {
       loans_.lenders[name] = std::move(found_.lenders);
       loans_.assumed.merge(found_.assumed);
     }
+    loans_.assumed.merge(OnlyDefinitions(module_));
     return std::move(loans_);
   }
 

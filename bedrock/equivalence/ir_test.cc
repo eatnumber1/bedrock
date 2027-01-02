@@ -754,6 +754,27 @@ TEST(ParseModuleTest, ReadsWhatALargeProgramHas) {
   EXPECT_EQ(function.blocks[1].instructions[0].operands[1].number, 3);
 }
 
+TEST(ParseProgramTest, AlsoReadsWhatALinkerMayReplace) {
+  constexpr std::string_view kWeak =
+      "@hook = weak hidden global ptr null\n@own = global i32 0\n"
+      "define weak noundef zeroext i1 @f() {\nentry:\n  ret i1 true\n}\n"
+      "define void @g() {\nentry:\n  ret void\n}\n";
+  ASSERT_OK_AND_ASSIGN(Module module, ParseProgram(kWeak));
+  EXPECT_THAT(module.replaceable, ElementsAre("f", "hook"));
+  EXPECT_EQ(module.functions.at("f").blocks.size(), 1);
+  EXPECT_EQ(module.functions.at("f").extension, Extension::kUnsigned);
+  EXPECT_TRUE(module.globals.at("hook").is_defined);
+  // For a claim of some functions it is not known.
+  ASSERT_OK_AND_ASSIGN(
+      module, ParseWhatIsKnown(
+                  absl::StrCat(kWeak,
+                               "define void @h() {\nentry:\n  call i1 @f()\n"
+                               "  ret void\n}\n"),
+                  std::array{std::string("h")}));
+  EXPECT_THAT(module.unread, ElementsAre(Pair("f", HasSubstr("weak"))));
+  EXPECT_FALSE(ParseProgram("define void @f() {\nentry:\n  what\n}").ok());
+}
+
 TEST(ParseWhatIsKnownTest, WhatIsNotKnownIsListed) {
   constexpr std::string_view kText =
       "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] "

@@ -200,6 +200,7 @@ class Flow {
       for (Node to : nodes_[node].to) Add(to, fresh);
     }
     AssumeNobodyNames();
+    targets_.assumed.merge(OnlyDefinitions(module_));
     for (const Call &call : calls_) {
       targets_.calls[call.instruction] = TargetsOf(call);
     }

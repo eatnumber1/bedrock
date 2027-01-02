@@ -513,6 +513,14 @@ TEST(LentInPartTest, NothingIsKnown) {
   EXPECT_EQ(Said(LoansIn(module, /*is_whole=*/true)), kNone);
 }
 
+TEST(LentWeakTest, RestsOnNoOtherDefinition) {
+  ASSERT_OK_AND_ASSIGN(Module module,
+                       ParseProgram("define weak void @hook() {\nentry:\n"
+                                    "  ret void\n}\n"));
+  EXPECT_THAT(LoansIn(module, /*is_whole=*/true).assumed,
+              ElementsAre("weak hook"));
+}
+
 // What clang makes of Abseil's.
 TEST(LentLambdaTest, IsThatOfAFunctionRef) {
   ASSERT_OK_AND_ASSIGN(std::string text,

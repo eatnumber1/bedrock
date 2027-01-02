@@ -188,7 +188,7 @@ std::string PairOf(std::string_view assumed) {
 absl::StatusOr<WhoStores> FindWhoStores(std::string_view program,
                                         std::string_view spec) {
   ASSIGN_OR_RETURN(auto places, ParseLines(spec, program));
-  ASSIGN_OR_RETURN(Module module, ParseModule(program));
+  ASSIGN_OR_RETURN(Module module, ParseProgram(program));
   RETURN_IF_ERROR(UseStandIns(module));
   WhoStores report;
   // One reading of the program does for all bits of a member.

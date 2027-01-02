@@ -221,6 +221,11 @@ entry:
                   .pairs,
               ElementsAre("assembly_of_files", "names", "objects",
                           "outside n::outside(void*)"));
+  // And that no linker takes another function in the place of this.
+  constexpr std::string_view kWeak =
+      "define weak void @hook() {\nentry:\n  ret void\n}\n";
+  EXPECT_THAT(Of(absl::StrCat(kProgram, kWeak), "stores struct.s 0\n").pairs,
+              ElementsAre("names", "objects", "weak hook"));
 }
 
 TEST(WhoStoresTest, WhatIsWrongOrNotReadIsRefused) {

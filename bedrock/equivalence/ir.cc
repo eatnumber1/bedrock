@@ -228,15 +228,20 @@ bool GivesStackPointer(const Instruction &assembly) {
 
 class Parser {
  public:
+  enum class Mode : uint8_t {
+    kStrict,
+    kLenient,       // what is not known is listed
+    kWholeProgram,  // strict, but for what a linker may replace
+  };
   Parser(std::string_view text ABSL_ATTRIBUTE_LIFETIME_BOUND,
          std::span<const std::string> entries ABSL_ATTRIBUTE_LIFETIME_BOUND,
-         bool is_lenient,
+         Mode mode,
          std::span<const std::string> without_body
              ABSL_ATTRIBUTE_LIFETIME_BOUND = {})
       : tokens_(text),
         entries_(entries),
         without_body_(without_body),
-        is_lenient_(is_lenient) {}
+        mode_(mode) {}
 
   absl::StatusOr<Module> Parse() {
     void_ = NewType({.kind = Type::Kind::kVoid});
@@ -431,7 +436,7 @@ class Parser {
   absl::Status KeepNeeded() {
     for (const std::string &name : without_body_) DropBody(name);
     absl::btree_set<std::string> needed = NeededBy(module_, entries_);
-    if (is_lenient_) {
+    if (mode_ == Mode::kLenient) {
       module_.constructors.clear();
     } else {
       KeepConstructors(needed);
@@ -440,7 +445,7 @@ class Parser {
     for (const std::string &name : needed) {
       std::string why = WhyUnknown(name);
       if (why.empty()) continue;
-      if (is_lenient_ && !absl::c_linear_search(entries_, name)) {
+      if (mode_ == Mode::kLenient && !absl::c_linear_search(entries_, name)) {
         module_.unread.emplace(name, why);
       } else {
         unknown.push_back(absl::StrCat(name, ": ", why));
@@ -1037,7 +1042,7 @@ class Parser {
     RETURN_IF_ERROR(tokens_.Expect("="));
     bool is_external =
         tokens_.token() == "external" || tokens_.token() == "extern_weak";
-    if (tokens_.token() == "extern_weak") module_.weak.insert(global.name);
+    NoteLinkage(TakeLinkage(), global.name);
     global.is_internal = BeginsInternal();
     while (tokens_.token() != "constant" && tokens_.token() != "global") {
       if (tokens_.token() == "unnamed_addr") global.is_unnamed = true;
@@ -1096,6 +1101,21 @@ class Parser {
   // Whether what comes is for no other object.
   bool BeginsInternal() const {
     return tokens_.token() == "internal" || tokens_.token() == "private";
+  }
+
+  // What a linker may do with a name, which the text says before it.
+  struct Linkage {
+    bool is_weak = false;
+    bool is_replaceable = false;
+  };
+  Linkage TakeLinkage() {
+    return {.is_weak = tokens_.token() == "extern_weak",
+            .is_replaceable =
+                mode_ == Mode::kWholeProgram && tokens_.TakeIf("weak")};
+  }
+  void NoteLinkage(const Linkage &linkage, const std::string &name) {
+    if (linkage.is_weak) module_.weak.insert(name);
+    if (linkage.is_replaceable) module_.replaceable.insert(name);
   }
 
   // What has another name may be known to all by that.
@@ -1241,7 +1261,7 @@ class Parser {
 
   absl::Status ParseFunction() {
     bool is_defined = tokens_.Take() == "define";
-    bool is_weak = tokens_.token() == "extern_weak";
+    Linkage linkage = TakeLinkage();
     Function function = {.is_internal = BeginsInternal()};
     Attributes of_result = TakeAttributes();
     function.extension = of_result.extension;
@@ -1249,7 +1269,7 @@ class Parser {
     function.is_fast = of_result.is_fast;
     ASSIGN_OR_RETURN(function.result, ParseType());
     function.name = TakeName();
-    if (is_weak) module_.weak.insert(function.name);
+    NoteLinkage(linkage, function.name);
     RETURN_IF_ERROR(ParseParameters(function));
     TakeAttributes();
     while (tokens_.token().starts_with('#')) {
@@ -2072,7 +2092,7 @@ class Parser {
   Tokens tokens_;
   std::span<const std::string> entries_;
   std::span<const std::string> without_body_;
-  bool is_lenient_;
+  Mode mode_;
   Module module_;
   absl::flat_hash_map<std::string, std::string> aliases_;
   absl::btree_set<std::string> aliased_;  // what those are names of
@@ -2133,6 +2153,16 @@ std::vector<std::string> NamedBy(const Module &module,
     if (value->kind == Value::Kind::kGlobal) names.push_back(value->name);
   }
   return names;
+}
+
+// With what `text` says of the module beside its code.
+absl::StatusOr<Module> WithNotes(absl::StatusOr<Module> module,
+                                 std::string_view text) {
+  if (!module.ok()) return module;
+  module->twins = TwinsIn(text);
+  module->crux_proofs = CruxProofsIn(text);
+  module->names_may_be_lost = NamesMayBeLost(text);
+  return module;
 }
 
 }  // namespace
@@ -2253,12 +2283,19 @@ uint64_t SizeOf(TypeRef type) {
 
 absl::StatusOr<Module> ParseModule(std::string_view text,
                                    std::span<const std::string> entries) {
-  ASSIGN_OR_RETURN(Module module,
-                   Parser(text, entries, /*is_lenient=*/false).Parse());
-  module.twins = TwinsIn(text);
-  module.crux_proofs = CruxProofsIn(text);
-  module.names_may_be_lost = NamesMayBeLost(text);
-  return module;
+  return WithNotes(Parser(text, entries, Parser::Mode::kStrict).Parse(), text);
+}
+
+absl::StatusOr<Module> ParseProgram(std::string_view text) {
+  return WithNotes(Parser(text, {}, Parser::Mode::kWholeProgram).Parse(), text);
+}
+
+absl::btree_set<std::string> OnlyDefinitions(const Module &module) {
+  absl::btree_set<std::string> lines;
+  for (const std::string &name : module.replaceable) {
+    lines.insert(absl::StrCat("weak ", name));
+  }
+  return lines;
 }
 
 std::vector<std::string> FunctionSymbols(std::string_view text) {
@@ -2279,13 +2316,9 @@ std::vector<std::string> FunctionSymbols(std::string_view text) {
 absl::StatusOr<Module> ParseWhatIsKnown(
     std::string_view text, std::span<const std::string> entries,
     std::span<const std::string> without_body) {
-  ASSIGN_OR_RETURN(
-      Module module,
-      Parser(text, entries, /*is_lenient=*/true, without_body).Parse());
-  module.twins = TwinsIn(text);
-  module.crux_proofs = CruxProofsIn(text);
-  module.names_may_be_lost = NamesMayBeLost(text);
-  return module;
+  return WithNotes(
+      Parser(text, entries, Parser::Mode::kLenient, without_body).Parse(),
+      text);
 }
 
 absl::btree_set<std::string> NeededBy(const Module &module,
