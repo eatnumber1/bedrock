@@ -38,3 +38,37 @@ cc_feature(
     feature_name = "omit_frame_pointer",
     visibility = ["//visibility:public"],
 )
+
+# A pass of our own: fewer addresses are held in registers over a call
+# (//tools/sink_addresses). Off unless asked for, and for releases: 0 to 10 %
+# fewer instructions for a request. Where the linker makes the code, it needs
+# the pass and the compiler does not use it, so both load it.
+cc_args(
+    name = "sink_addresses_compile_args",
+    actions = [
+        "@rules_cc//cc/toolchains/actions:c_compile",
+        "@rules_cc//cc/toolchains/actions:cpp_compile_actions",
+        "@rules_cc//cc/toolchains/actions:lto_backend",
+    ],
+    args = ["-fpass-plugin={plugin}"],
+    data = ["@sink_addresses//:plugin"],
+    format = {"plugin": "@sink_addresses//:plugin"},
+)
+
+cc_args(
+    name = "sink_addresses_link_args",
+    actions = ["@rules_cc//cc/toolchains/actions:link_actions"],
+    args = ["-Wl,--load-pass-plugin={plugin}"],
+    data = ["@sink_addresses//:plugin"],
+    format = {"plugin": "@sink_addresses//:plugin"},
+)
+
+cc_feature(
+    name = "sink_addresses",
+    args = [
+        ":sink_addresses_compile_args",
+        ":sink_addresses_link_args",
+    ],
+    feature_name = "sink_addresses",
+    visibility = ["//visibility:public"],
+)
