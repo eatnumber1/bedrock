@@ -437,6 +437,25 @@ class Finder {
   std::vector<SwitchedMistake> found_;
 };
 
+// The `}` of the block that begins at `open` of `code`, if one does and it has
+// statements of its own.
+std::optional<size_t> BodyEnd(std::string_view code, size_t open) {
+  if (code[open] != '{') return std::nullopt;
+  std::optional<size_t> close = dcfs::ClosingOffset(code, open, '{', '}');
+  if (!close.has_value() ||
+      !absl::StrContains(code.substr(open, *close - open), ';')) {
+    return std::nullopt;
+  }
+  return close;
+}
+
+// Whether the expression that has the block that ends at `close` goes on.
+bool GoesOnAfter(std::string_view code, size_t close) {
+  size_t next = code.find_first_not_of(" \t\n", close + 1);
+  return next != std::string_view::npos &&
+         absl::StrContains("),;.]}?:", code[next]);
+}
+
 // What a program with a mistake may use. The limit of its memory does not count
 // what the kernel holds for it, such as the answers of an io_uring that a loop
 // asks for, 1 GB in a second. The kernel does not say whose that is. So after
@@ -734,6 +753,37 @@ std::string WithSwitches(std::string_view text,
                                                     {kMostKernel, kernel},
                                                     {kWork, work}}),
                       Rewrite(text, {.start = 0, .end = text.size()}, sorted));
+}
+
+std::vector<std::pair<size_t, size_t>> StatementAt(std::string_view text,
+                                                   int line) {
+  std::string code = dcfs::CodeText(text);
+  size_t at = 0;
+  for (; line > 1 && at < code.size(); ++at) {
+    if (code[at] == '\n') --line;
+  }
+  at = code.find_first_not_of(" \t\n", at);
+  std::vector<std::pair<size_t, size_t>> pieces;
+  if (at == std::string::npos) return pieces;
+  size_t from = at;
+  int depth = 0;
+  for (; at < code.size(); ++at) {
+    char sign = code[at];
+    if (std::optional<size_t> close = BodyEnd(code, at); close.has_value()) {
+      pieces.emplace_back(from, at + 1);
+      from = at = *close;
+      // The body of a function or of an `if` ends what began it.
+      if (!GoesOnAfter(code, at)) break;
+    } else if (absl::StrContains("([{", sign)) {
+      ++depth;
+    } else if (absl::StrContains(")]}", sign)) {
+      --depth;
+    } else if (sign == ';' && depth <= 0) {
+      break;
+    }
+  }
+  pieces.emplace_back(from, std::min(at + 1, code.size()));
+  return pieces;
 }
 
 std::string Describe(std::string_view text, const SwitchedMistake &mistake) {

@@ -36,6 +36,37 @@ std::vector<std::string> Described(std::string_view text) {
   return described;
 }
 
+// The texts of the pieces of the statement that begins on `line`.
+std::vector<std::string> Statement(std::string_view text, int line) {
+  std::vector<std::string> pieces;
+  for (auto [start, end] : StatementAt(text, line)) {
+    pieces.emplace_back(text.substr(start, end - start));
+  }
+  return pieces;
+}
+
+TEST(StatementAtTest, IsTheStatementWithoutTheStatementsInIt) {
+  constexpr std::string_view kText =
+      "void F() {\n"
+      "  return Call([] {\n"
+      "    a();\n"
+      "  }, {.x = \"y;\"},\n"
+      "  2);\n"
+      "}\n"
+      "int b = 3;\n";
+  EXPECT_THAT(Statement(kText, 2),
+              ElementsAre("return Call([] {", "}, {.x = \"y;\"},\n  2);"));
+  EXPECT_THAT(Statement(kText, 5), ElementsAre("2);"));
+  // The body of a function ends what begins it.
+  EXPECT_THAT(Statement(kText, 1), ElementsAre("void F() {", "}"));
+  EXPECT_THAT(Statement("int a", 1), ElementsAre("int a"));
+  // A `;` in brackets ends no statement, and a brace may have no end.
+  EXPECT_THAT(Statement("for (a; b; c) d;", 1),
+              ElementsAre("for (a; b; c) d;"));
+  EXPECT_THAT(Statement("void F() {", 1), ElementsAre("void F() {"));
+  EXPECT_THAT(Statement(kText, 9), IsEmpty());
+}
+
 TEST(FindMistakesTest, FindsAPlaceForEachKind) {
   EXPECT_THAT(
       Described("if (a > f(b,\n     c)) {\n  x = 7;\n  while (y) z.Do(y);\n"

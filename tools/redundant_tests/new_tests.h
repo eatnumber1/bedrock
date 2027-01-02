@@ -51,6 +51,8 @@ struct Unproven {
   // What is not so of what its Catches line says, as "does not fail with the
   // mistake ...". Empty: no line was found untrue.
   std::string untrue = {};
+  // `untrue` is the compiler's error at the mistake that the line names.
+  bool does_not_compile = false;
   // Why no run tried what its Catches line says, and what to do, as "no case
   // of that name is new; fix: ...". Empty: not refused for that.
   std::string untried = {};
