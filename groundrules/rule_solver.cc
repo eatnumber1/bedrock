@@ -46,12 +46,15 @@ absl::Status Use(std::string_view name,
   return absl::OkStatus();
 }
 
-// The atoms and the named assertions share one set of names. An unnamed
-// assertion has no name to check.
+// The atoms, the times and the named assertions share one set of names. An
+// unnamed assertion has no name to check.
 absl::Status CheckNames(const Question &question) {
   absl::btree_set<std::string_view> used;
   for (const std::string &atom : question.atoms) {
     RETURN_IF_ERROR(Use(atom, used));
+  }
+  for (const std::string &time : question.times) {
+    RETURN_IF_ERROR(Use(time, used));
   }
   for (const Assertion &assertion : question.assertions) {
     if (!assertion.name.empty()) {
@@ -71,6 +74,7 @@ std::string InputOf(const Question &question) {
   constexpr size_t kAround = 32;
   size_t size = 0;
   for (const std::string &atom : question.atoms) size += atom.size() + kAround;
+  for (const std::string &time : question.times) size += time.size() + kAround;
   for (const Assertion &assertion : question.assertions) {
     size += assertion.name.size() + assertion.formula.size() + kAround;
   }
@@ -83,6 +87,9 @@ std::string InputOf(const Question &question) {
       "(set-option :rlimit 50000000)\n";
   for (const std::string &atom : question.atoms) {
     absl::StrAppend(&input, "(declare-const ", atom, " Bool)\n");
+  }
+  for (const std::string &time : question.times) {
+    absl::StrAppend(&input, "(declare-const ", time, " Int)\n");
   }
   for (const Assertion &assertion : question.assertions) {
     if (assertion.name.empty()) {

@@ -909,6 +909,12 @@ absl::Status WordList::CheckReferences() const {
                << "'" << kind << "', a kind of which is '" << term
                << "', is no term of the list";
       }
+      // Terms have no synonyms: `say` names the one word to use.
+      if (IsKindOf(kind, term)) {
+        return bedrock::InvalidArgumentErrorBuilder()
+               << "'" << term << "' is a kind of itself, as it is one of '"
+               << kind << "'";
+      }
     }
   }
   RETURN_IF_ERROR(CheckVerbReferences());

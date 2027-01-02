@@ -14,6 +14,7 @@
 #include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/types/span.h"
 #include "groundrules/rule_kinds.h"
 #include "groundrules/rule_language.h"
@@ -69,6 +70,8 @@ class Scene {
   std::string Has(const std::string &entity, const RulePhrase &phrase);
   // A state of the word list, or one of BeforeOrAfter().
   std::string Which(const std::string &entity, std::string_view state);
+  // The formula that says the act `first` is done before the act `second`.
+  std::string Earlier(int first, int second);
   // The atom that says `clause`, which denies nothing, does not hold.
   std::string Denied(const RuleClause &clause);
   // The clause of each atom of Denied().
@@ -119,6 +122,7 @@ class Scene {
   std::vector<std::vector<RuleNoun>> things_;
   std::vector<SceneAct> acts_;
   std::vector<std::string> atoms_;
+  absl::btree_set<std::string> times_;
   absl::btree_map<std::string, std::string> states_;
   absl::btree_map<std::string, RuleClause> denied_;
   absl::btree_map<std::string, std::string> denied_atoms_;
