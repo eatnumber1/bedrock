@@ -397,8 +397,10 @@ def property_test(name, program, spec, todo, claim = None, promises = []):
     """
     _prove_property(name, program, spec, todo, claim, promises)
 
-def property_canary_test(name, program, spec, claim, check):
+def property_canary_test(name, program, spec, check, claim = None):
     """Passes if `claim` of `spec` is disproved of a program_text.
+
+    Without `claim`, each `true` line of `spec` must be, by a case of its own.
 
     `claim` is a wrong one, or `program` has a mistake. The solver must have a
     case in which the claim fails by `check`, a part of the line that the report
@@ -413,8 +415,8 @@ def property_canary_test(name, program, spec, claim, check):
         spec,
         only = claim,
         until = check,
-        judge = "disproved",
-        names = [claim, check],
+        judge = "disproved" if claim else "all_disproved",
+        names = [claim, check] if claim else [check],
     )
 
 def property_plants(

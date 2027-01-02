@@ -803,6 +803,13 @@ property_canary_test(
     spec = "samples/property_wrong.txt",
 )
 
+property_canary_test(
+    name = "wrong_canary_test",
+    check = "the results differ",
+    program = ":property_text.ll",
+    spec = "samples/property_wrong.txt",
+)
+
 cc_binary(
     name = "equivalence_main",
     srcs = ["equivalence_main.cc"],
@@ -874,6 +881,7 @@ cc_binary(
         "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
