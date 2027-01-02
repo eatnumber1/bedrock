@@ -595,6 +595,81 @@ TEST_F(FindUnprovenTest, ANoteTakesNoMistakeWhileAnErrorDoes) {
   EXPECT_THAT(tools_.built[1], HasSubstr("(2 + (IsPlanted_("));
 }
 
+// A function that the compiler runs for a constant, which cannot ask whether a
+// mistake is on. The error is at the constant, and a note names the mistake.
+TEST_F(FindUnprovenTest, AMistakeInWhatAConstantNeedsGoesAlone) {
+  Write("a/b.cc",
+        "constexpr int Mask(int a) {\n"
+        "  return a + 1;\n"
+        "}\n"
+        "void G() {\n"
+        "  constexpr int kMask =\n"
+        "      Mask(kBits);\n"
+        "  F(kMask, 2);\n"
+        "}\n");
+  tools_.build = [](size_t, std::string_view built) {
+    return groundrules::CommandResult{
+        .exit_code = absl::StrContains(built, "(1 + (IsPlanted_(") ? 1 : 0,
+        .output =
+            // Of a warning.
+            "a/b.cc:2:14: note: non-constexpr function 'IsPlanted_' "
+            "cannot be used in a constant expression\n"
+            "a/b.cc:7:3: error: must be a constant expression\n"
+            "a/b.cc:2:14: note: non-constexpr function 'IsPlanted_' "
+            "cannot be used in a constant expression\n"
+            "a/b.cc:7:3: note: in call to 'Mask(6)'\n"};
+  };
+  EXPECT_THAT(Find(), IsOk());
+  ASSERT_THAT(tools_.built, SizeIs(2));
+  EXPECT_THAT(tools_.built[1], AllOf(HasSubstr("if (!IsPlanted_("),
+                                     HasSubstr("(2 + (IsPlanted_(")));
+}
+
+// The compiler stops at the first mistake that it meets there.
+TEST_F(FindUnprovenTest, AMistakeOnEachLineOfSuchAFunctionGoesInTime) {
+  constexpr int kLines = 20;
+  Write("a/b.cc", absl::StrCat(Lines("a += f[3];\n", kLines), "G();\n"));
+  tools_.build = [](size_t, std::string_view built) {
+    // Of what was written, as the switch has lines of its own before it.
+    size_t at = built.find("a += f[(3 + ");
+    if (at == std::string_view::npos) return groundrules::CommandResult{};
+    std::string_view before = built.substr(0, at);
+    before.remove_prefix(before.rfind("#line 1"));
+    auto line = absl::c_count(before, '\n');
+    return groundrules::CommandResult{
+        .exit_code = 1,
+        .output = absl::StrCat("a/b.cc:21:1: error: must be a constant\n"
+                               "a/b.cc:",
+                               line,
+                               ":1: note: non-constexpr function 'IsPlanted_' "
+                               "cannot be used in a constant expression\n")};
+  };
+  EXPECT_THAT(Find(), IsOk());
+}
+
+// The constant is in one file, and the function in another.
+TEST_F(FindUnprovenTest, AMistakeInAnotherFileThatAConstantNeedsGoesAlone) {
+  Write("a/c.cc", "inline constexpr int Mask(int a) {\n  return a + 1;\n}\n");
+  Write("a/b.cc", "void G() {\n  F(2);\n}\n");
+  Answer("git diff --name-only --no-renames f00d HEAD",
+         {.output = "a/b.cc\na/c.cc\na/b_test.cc\n"});
+  Answer("same_pkg_direct_rdeps(set(//a:b.cc //a:c.cc)))",
+         {.output = "//a:b_test\n"});
+  Answer("set(//a:b.cc //a:c.cc), ", {});
+  tools_.build = [](size_t build, std::string_view) {
+    return groundrules::CommandResult{
+        .exit_code = build == 1 ? 1 : 0,
+        .output = "a/b.cc:2:3: error: must be a constant expression\n"
+                  "./a/c.cc:2:14: note: non-constexpr function 'IsPlanted_' "
+                  "cannot be used in a constant expression\n"
+                  "a/b.cc:2:3: note: in call to 'Mask(6)'\n"
+                  "a/b.cc:3:1: note: declared here\n"};
+  };
+  EXPECT_THAT(Find(), IsOk());
+  ASSERT_THAT(tools_.built, SizeIs(2));
+  EXPECT_THAT(tools_.built[1], HasSubstr("(2 + (IsPlanted_("));
+}
+
 TEST_F(FindUnprovenTest, ABuildThatNoMistakeBreaksIsAnError) {
   tools_.build = [](size_t, std::string_view) {
     return groundrules::CommandResult{.exit_code = 1,
