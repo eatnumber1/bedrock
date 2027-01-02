@@ -1760,6 +1760,58 @@ class ProofsOnlySolver : public Solver {
   }
 };
 
+// What is done with a variable that holds 5, whose address is passed on later,
+// and what fails then.
+struct Held {
+  std::string_view name;
+  std::string_view call;
+  std::string_view failure = {};
+};
+
+class HeldTest : public testing::TestWithParam<Held> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(HeldTest, AHoldsLineForgetsItOnlyIfACallMayKnowIt) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(
+          absl::StrCat("@kept = global ptr null\n"
+                       "declare void @elsewhere(ptr)\n"
+                       "define i64 @reads(ptr %p) {\nentry:\n"
+                       "  %a = load i64, ptr %p, align 8\n  ret i64 %a\n}\n"
+                       "define i1 @is_five(i64 %x) {\nentry:\n"
+                       "  %is = icmp eq i64 %x, 5\n  ret i1 %is\n}\n"
+                       "define i1 @f(i32 %n) {\nentry:\n"
+                       "  %x = alloca i64, align 8\n"
+                       "  store i64 5, ptr %x, align 8\n",
+                       GetParam().call,
+                       "  br label %loop\nloop:\n"
+                       "  %i = phi i32 [ 0, %entry ], [ %next, %turn ]\n"
+                       "  %more = icmp ult i32 %i, %n\n"
+                       "  br i1 %more, label %turn, label %end\nturn:\n"
+                       "  %a = call i64 @reads(ptr %x)\n"
+                       "  %next = add i32 %i, 1\n  br label %loop\nend:\n"
+                       "  ret i1 true\n}\n"),
+          "true f\ntrusted elsewhere\nholds f is_five loop"));
+  if (GetParam().failure.empty()) {
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+  } else {
+    EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure));
+  }
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, HeldTest,
+    testing::Values(Held{"NoneKnowsIt", "  call void @elsewhere(ptr null)\n"},
+                    Held{"ItIsGiven", "  call void @elsewhere(ptr %x)\n",
+                         "is_five does not hold"},
+                    Held{"ItIsInTheMemory",
+                         "  store ptr %x, ptr @kept, align 8\n"
+                         "  call void @elsewhere(ptr null)\n",
+                         "is_five does not hold"}),
+    [](const auto &each) { return std::string(each.param.name); });
+
 // A property of `@f` that is false, and what the report says of it.
 struct Judged {
   std::string_view spec;

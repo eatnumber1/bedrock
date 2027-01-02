@@ -3531,10 +3531,12 @@ TermRef Runner::HeldBy(const Machine &machine, const Named &named,
   }
   auto variable = frame->variables.find(name);
   bool is_in_memory = variable == frame->variables.end();
-  TermRef held =
-      terms_.Load(is_in_memory ? machine.memory : variable->second.content,
-                  is_in_memory ? value : terms_.Constant(kAddress, 0),
-                  static_cast<int>(SizeOf(pointee->second)) * kByte);
+  int width = static_cast<int>(SizeOf(pointee->second)) * kByte;
+  // As a load of the program reads it.
+  TermRef held = is_in_memory
+                     ? LoadBeforeCalls(machine.memory, value, width)
+                     : terms_.Load(variable->second.content,
+                                   terms_.Constant(kAddress, 0), width);
   if (held->width != kByte || WidthOf(type) != 1) return held;
   // A bool is a byte in memory. What C makes of any byte is right for it.
   return terms_.Not(terms_.Equal(held, terms_.Constant(kByte, 0)));
