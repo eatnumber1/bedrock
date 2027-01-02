@@ -3382,6 +3382,21 @@ entry:
   %is = icmp ult i64 %unique, 5
   ret i1 %is
 }
+define i1 @small_of_two(i64 %of_two_calls__unique) {
+entry:
+  %is = icmp ult i64 %of_two_calls__unique, 5
+  ret i1 %is
+}
+define i1 @small_of_has(i64 %has__unique) {
+entry:
+  %is = icmp ult i64 %has__unique, 5
+  ret i1 %is
+}
+define i1 @small_of_either(i64 %has_another__unique) {
+entry:
+  %is = icmp ult i64 %has_another__unique, 5
+  ret i1 %is
+}
 define i1 @returned(i64 %retval) {
 entry:
   %is = icmp ult i64 %retval, 5
@@ -3437,6 +3452,12 @@ entry:
   %n = call i64 @has(i64 %unique, ptr %p)
   ret i1 true
 }
+define i1 @of_two_calls(i64 %unique, ptr %p, i64 %other) {
+entry:
+  %n = call i64 @has(i64 %other, ptr %p)
+  %is = icmp ult i64 %unique, 5
+  ret i1 %is
+}
 define i1 @of_parameter(i64 %unique, ptr %p) {
 entry:
   %n = call i64 @h(ptr %p)
@@ -3458,11 +3479,13 @@ entry:
 )";
 
 TEST(PropertyTest, APredicateIsOfAVariableAndNotOfARegisterOfItsName) {
-  auto failures_of = [](std::string_view claim) -> absl::StatusOr<std::string> {
+  auto failures_of = [](std::string_view claim,
+                        std::string_view small =
+                            "small") -> absl::StatusOr<std::string> {
     ASSIGN_OR_RETURN(
         Report report,
-        ProveText(kNames, absl::StrCat("true ", claim, "\ntrusted g small\n",
-                                       "changes_nothing g")));
+        ProveText(kNames, absl::StrCat("true ", claim, "\ntrusted g ", small,
+                                       "\nchanges_nothing g")));
     return FailuresOf(report);
   };
   EXPECT_THAT(failures_of("of_parameter"), IsOkAndHolds(Not(HasSubstr(":"))));
@@ -3470,6 +3493,11 @@ TEST(PropertyTest, APredicateIsOfAVariableAndNotOfARegisterOfItsName) {
               IsOkAndHolds(HasSubstr("the results differ")));
   // What the function itself has is nearer than what its caller has.
   EXPECT_THAT(failures_of("of_variable"), IsOkAndHolds(Not(HasSubstr(":"))));
+  // Where two callers have one, it is that of the function that is named.
+  EXPECT_THAT(failures_of("of_two_calls", "small_of_two"),
+              IsOkAndHolds(Not(HasSubstr(":"))));
+  EXPECT_THAT(failures_of("of_two_calls", "small_of_has"),
+              IsOkAndHolds(HasSubstr("the results differ")));
 }
 
 // A text that reads eight bytes, and C in its place.
@@ -4184,6 +4212,10 @@ INSTANTIATE_TEST_SUITE_P(
               "unique for small at of_either/entry#1 > has_another/entry may "
               "be each of unique.addr and unique1 in has_another",
               kNames},
+        Wrong{"true of_either\ntrusted g small_of_either",
+              "may be each of unique.addr and unique1 in has_another", kNames},
+        Wrong{"true of_parameter\ntrusted g small_of_has",
+              "no has__unique for small_of_has at of_parameter/entry", kNames},
         Wrong{"true of_result\ntrusted g small",
               "no unique for small at of_result/entry#1 > h/entry", kNames},
         Wrong{"true f\ntrusted g returned",
