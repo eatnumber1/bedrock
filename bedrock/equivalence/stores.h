@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Which functions of a whole program change a member of a struct.
+// Which functions of a whole program change a member of a struct, and which
+// read it.
 //
 // A member is used by its name or with its whole struct, as places.h has it.
 // So its address is made where a function names it, and is followed from there
@@ -30,6 +31,15 @@ struct MemberStores {
   // What is left to prove for `by` to have all of them, such as "bytes F".
   // README.md says what each means.
   absl::btree_set<std::string> assumed = {};
+
+  // For each function that names the member or reads its whole struct, the
+  // functions in which it may be read. Assembly may if it is given the address.
+  absl::btree_map<std::string, absl::btree_set<std::string>> reads = {};
+  // Where the address goes on and is not followed, as `assumed` has it: who has
+  // it from there may also read the member, and at any time.
+  absl::btree_set<std::string> left = {};
+  // What is left to prove for `reads` and `left` to have all, beside `assumed`.
+  absl::btree_set<std::string> assumed_of_reads = {};
 };
 
 // Of member `member` of the struct `type`, such as "struct.ops". It is refused
