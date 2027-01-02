@@ -229,6 +229,7 @@ style_checks_test(
         "//checks:style_findings",
         "//commits:style_findings",
         "//examples/no_daemon:style_findings",
+        "//formal:style_findings",
         "//format:style_findings",
         "//groundrules:style_findings",
         "//grows:style_findings",
