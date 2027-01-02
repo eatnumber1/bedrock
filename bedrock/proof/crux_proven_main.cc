@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Writes what runs of crux-llvm have proven (crux_proven.bzl), a line for each:
-//   crux_proven_main OUT [PROVES OVER MODE CRUX_OUTPUT]...
-// is `PROVES over OVER`. A run that is no proof by verdict.h is an error, and
-// then nothing is written: a list that is only shorter would be read as if
-// nobody had tried.
+//   crux_proven_main OUT [PROVES OVER MODE CRUX_OUTPUT N CANARIES]...
+// is `PROVES over OVER`. CANARIES are N times `CHECK CRUX_OUTPUT`: runs that
+// have to find CHECK, as they show that the checks of the proof are reached and
+// can fail. A run that is no proof by verdict.h is an error, and so is one
+// without canaries or with one that finds nothing. Then nothing is written: a
+// list that is only shorter would be read as if nobody had tried.
 #include <cstddef>
 #include <span>
 #include <string>
@@ -13,6 +15,8 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/proof/verdict.h"
@@ -22,16 +26,30 @@
 
 namespace {
 
-absl::Status Run(std::span<const std::string> arguments) {
-  // source: the line above that says how to call it.
-  constexpr size_t kOfARun = 4;
-  if (arguments.size() % kOfARun != 1) {
+// source: the line above that says how to call it.
+constexpr size_t kOfARun = 5;
+constexpr size_t kOfACanary = 2;
+
+// The CANARIES of the run that `rest` begins with.
+absl::StatusOr<std::span<const std::string>> CanariesOf(
+    std::span<const std::string> rest) {
+  size_t canaries = 0;
+  if (rest.size() < kOfARun || !absl::SimpleAtoi(rest[kOfARun - 1], &canaries) ||
+      canaries > (rest.size() - kOfARun) / kOfACanary) {
     return bedrock::InvalidArgumentErrorBuilder()
-           << "OUT [PROVES OVER MODE CRUX_OUTPUT]...";
+           << "OUT [PROVES OVER MODE CRUX_OUTPUT N CANARIES]...";
+  }
+  return rest.subspan(kOfARun, canaries * kOfACanary);
+}
+
+absl::Status Run(std::span<const std::string> arguments) {
+  if (arguments.empty()) {
+    return bedrock::InvalidArgumentErrorBuilder() << "no OUT";
   }
   std::string lines;
-  for (std::span<const std::string> rest = arguments.subspan(1); !rest.empty();
-       rest = rest.subspan(kOfARun)) {
+  std::span<const std::string> rest = arguments.subspan(1);
+  while (!rest.empty()) {
+    ASSIGN_OR_RETURN(std::span<const std::string> canaries, CanariesOf(rest));
     const std::string &mode = rest[2];
     if (mode != "valid" && mode != "merged") {
       return bedrock::InvalidArgumentErrorBuilder()
@@ -43,7 +61,22 @@ absl::Status Run(std::span<const std::string> arguments) {
       return bedrock::FailedPreconditionErrorBuilder()
              << rest[0] << " is not proven: " << verdict.report;
     }
+    if (canaries.empty()) {
+      return bedrock::FailedPreconditionErrorBuilder()
+             << rest[0] << " is not proven: it has no canaries";
+    }
+    size_t of_this_run = kOfARun + canaries.size();
+    for (; !canaries.empty(); canaries = canaries.subspan(kOfACanary)) {
+      ASSIGN_OR_RETURN(text, bedrock::ReadFileToString(canaries[1]));
+      verdict = bedrock::Judge("found", text, canaries[0]);
+      if (!verdict.green) {
+        return bedrock::FailedPreconditionErrorBuilder()
+               << rest[0] << " is not proven: no run finds \"" << canaries[0]
+               << "\": " << verdict.report;
+      }
+    }
     absl::StrAppend(&lines, rest[0], " over ", rest[1], "\n");
+    rest = rest.subspan(of_this_run);
   }
   return bedrock::WriteStringToFile(arguments[0], lines);
 }

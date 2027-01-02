@@ -6,6 +6,8 @@ load(":crux.bzl", "CruxOutputInfo")
 CruxRunInfo = provider(
     doc = "A run of crux-llvm that proves something.",
     fields = {
+        "canaries": "list of (string, File): a check, and what a run of " +
+                    "crux wrote that has to find it",
         "mode": "string, how verdict.h judges it",
         "output": "File, what crux wrote",
         "over": "string, what the proof takes for granted",
@@ -21,6 +23,11 @@ CruxProvenInfo = provider(
 
 def _crux_proof_impl(ctx):
     return [CruxRunInfo(
+        canaries = [
+            (check, run[CruxOutputInfo].file)
+            for run, checks in ctx.attr.canaries.items()
+            for check in checks.split("\n")
+        ],
         mode = ctx.attr.mode,
         output = ctx.attr.run[CruxOutputInfo].file,
         over = ctx.attr.over,
@@ -31,6 +38,12 @@ def _crux_proof_impl(ctx):
 crux_proof = rule(
     implementation = _crux_proof_impl,
     attrs = {
+        "canaries": attr.label_keyed_string_dict(
+            doc = "The checks, one a line, that each run has to find.",
+            mandatory = True,
+            allow_empty = False,
+            providers = [CruxOutputInfo],
+        ),
         "mode": attr.string(mandatory = True, values = ["merged", "valid"]),
         "over": attr.string(mandatory = True),
         "proves": attr.string(mandatory = True),
@@ -45,10 +58,18 @@ def _crux_proven_impl(ctx):
     arguments.add(out)
     for run in runs:
         arguments.add_all([run.proves, run.over, run.mode, run.output])
+        arguments.add(len(run.canaries))
+        for check, output in run.canaries:
+            arguments.add(check)
+            arguments.add(output)
     ctx.actions.run(
         executable = ctx.executable._judge,
         arguments = [arguments],
-        inputs = [run.output for run in runs],
+        inputs = [run.output for run in runs] + [
+            output
+            for run in runs
+            for _, output in run.canaries
+        ],
         outputs = [out],
         mnemonic = "CruxProven",
     )
@@ -70,5 +91,6 @@ crux_proven = rule(
         ),
     },
     doc = "NAME.txt: what `runs` prove. It is not built if one of them is no " +
-          "proof, and then nothing is that rests on it.",
+          "proof, or a canary of one finds nothing, and then nothing is that " +
+          "rests on it.",
 )
