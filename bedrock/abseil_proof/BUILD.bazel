@@ -16,9 +16,11 @@ package(
     default_visibility = ["//bedrock:__subpackages__"],
 )
 
-# For the proofs of who calls it, which have the StandInFor.
+# For the proofs of who calls it, which have the StandInFor. By the definition a
+# check is one of the prover, and none of gtest (bedrock/proof/proved_test.h).
 cc_library(
     name = "fast_int_to_buffer_guarantee",
+    defines = ["BEDROCK_PROOF"],
     textual_hdrs = ["proof_only/fast_int_to_buffer.h"],
     deps = [
         "//bedrock:guarantee",
