@@ -117,7 +117,7 @@ true Other
 requires Other Fine
 trusted log Any
 trusted unused_log
-changes_only unused_log
+changes_nothing unused_log
 keeps_none unused_log
 )";
 
@@ -140,13 +140,13 @@ TEST(CutTest, HasWhatTheClaimComesToAlone) {
   EXPECT_THAT(cut.program, Not(HasSubstr("srcloc")));
   EXPECT_EQ(cut.spec,
             "true Claim\ntrusted log Any\ntrusted unused_log\n"
-            "changes_only unused_log\nkeeps_none unused_log\n");
+            "changes_nothing unused_log\nkeeps_none unused_log\n");
   // Without a claim, what all claims come to, and the specification as it is.
   ASSERT_OK_AND_ASSIGN(Cut all, CutOf(Program(), kSpec, std::nullopt));
   EXPECT_THAT(all.program, HasSubstr("@Other("));
   EXPECT_EQ(all.spec,
             "true Claim\ntrue Other\nrequires Other Fine\ntrusted log Any\n"
-            "trusted unused_log\nchanges_only unused_log\n"
+            "trusted unused_log\nchanges_nothing unused_log\n"
             "keeps_none unused_log\n");
   // A field may be cleared with a struct that nothing of the claim names.
   std::string program =

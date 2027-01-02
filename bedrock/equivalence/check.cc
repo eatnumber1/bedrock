@@ -2656,11 +2656,19 @@ void FunctionCheck::KnowsOnly(TermRef left, std::span<const TermRef> known) {
 absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
     const Path &path, const Event &event, Machine &before, Machine &now) {
   std::vector<TermRef> given = {before.memory};
-  size_t kept = 1;  // of what is given: what is in the memory
   given.insert(given.end(), event.arguments.begin(), event.arguments.end());
-  if (!program_.spec().keeps_none.contains(event.callee)) kept = given.size();
+  std::vector<TermRef> kept = given;
+  auto keeps = program_.spec().keeps_only.find(event.callee);
+  if (keeps != program_.spec().keeps_only.end()) {
+    kept = {before.memory};
+    for (size_t parameter : keeps->second) {
+      if (parameter < event.arguments.size()) {
+        kept.push_back(event.arguments[parameter]);
+      }
+    }
+  }
   TermRef any = terms_.FreshMemory("memory");
-  KnowsOnly(any, std::span(given).first(kept));
+  KnowsOnly(any, kept);
   terms_.Left(any, {.before = before.memory,
                     .found = terms_.VariablesIn(given),
                     .sets = !runner_.HasProperties() ||

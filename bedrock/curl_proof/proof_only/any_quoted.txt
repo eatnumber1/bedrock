@@ -3,28 +3,26 @@
 true ALongTextIsQuoted
 true AShortTextIsQuoted
 # What is said of the functions of Abseil, of libc++'s strings and of
-# bedrock/status.h is owed: a proof over their source discharges it.
+# bedrock/status.h is owed: a proof over their source discharges it. Without a
+# `changes_only` are those that change the rest of a builder, which it holds by
+# its address, or the count of an error that others may hold. The first has no
+# `keeps_none`: the builder keeps the address of what says where the caller is.
 owed bedrock::InvalidArgumentErrorBuilder(...)
 changes_only bedrock::InvalidArgumentErrorBuilder(...) 0
-keeps_none bedrock::InvalidArgumentErrorBuilder(...)
 owed _ZN4absl12lts_202608178StatusOrINSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEEC2INS0_13StatusBuilderETnNS2_9enable_ifIXsr17internal_statusor29IsConstructionFromStatusValidILb0ES8_T_EE5valueEiE4typeELi0EEEOSD_
-changes_only _ZN4absl12lts_202608178StatusOrINSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEEC2INS0_13StatusBuilderETnNS2_9enable_ifIXsr17internal_statusor29IsConstructionFromStatusValidILb0ES8_T_EE5valueEiE4typeELi0EEEOSD_ 0 1
 keeps_none _ZN4absl12lts_202608178StatusOrINSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEEC2INS0_13StatusBuilderETnNS2_9enable_ifIXsr17internal_statusor29IsConstructionFromStatusValidILb0ES8_T_EE5valueEiE4typeELi0EEEOSD_
 sets _ZN4absl12lts_202608178StatusOrINSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEEC2INS0_13StatusBuilderETnNS2_9enable_ifIXsr17internal_statusor29IsConstructionFromStatusValidILb0ES8_T_EE5valueEiE4typeELi0EEEOSD_
 owed absl::Status::Unref(unsigned long)
-changes_only absl::Status::Unref(unsigned long)
 keeps_none absl::Status::Unref(unsigned long)
 owed _ZN4absl12lts_2026081713StatusBuilderD2Ev
-changes_only _ZN4absl12lts_2026081713StatusBuilderD2Ev 0
 keeps_none _ZN4absl12lts_2026081713StatusBuilderD2Ev
 owed _ZNR4absl12lts_2026081713StatusBuilderlsIA27_cEERS1_RKT_ GivesItself
-changes_only _ZNR4absl12lts_2026081713StatusBuilderlsIA27_cEERS1_RKT_ 0
 keeps_none _ZNR4absl12lts_2026081713StatusBuilderlsIA27_cEERS1_RKT_
 # What these four say of `new` is owed, and so is the size that LLVM's
 # `allocsize` says. The proof that discharges them is one over the source of the
 # allocator that is linked: libc++abi's `operator new`, and malloc under it.
 owed _Znwm GivesABlock
-changes_only _Znwm
+changes_nothing _Znwm
 keeps_none _Znwm
 # It does if no program that links this sets a new handler. That is owed, too: a
 # proof over the text of the whole program discharges it. Until then
