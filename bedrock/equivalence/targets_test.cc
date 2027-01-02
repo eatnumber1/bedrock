@@ -657,6 +657,13 @@ declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1))"},
         Granted{.body = "  %p = select i1 %i, ptr @a, ptr @b",
                 .assumed = "",
                 .call = "call void %p(ptr null)"}));
+TEST(TargetsWeakTest, RestsOnNoOtherDefinition) {
+  ASSERT_OK_AND_ASSIGN(Module module,
+                       ParseProgram("define weak void @hook() {\nentry:\n"
+                                    "  ret void\n}\n"));
+  EXPECT_EQ(absl::StrJoin(TargetsIn(module, true).assumed, ", "), "weak hook");
+}
+
 // One function that is not read may store anything.
 TEST(TargetsUnreadTest, IsNotWhole) {
   std::array<std::string, 1> entries = {"f"};

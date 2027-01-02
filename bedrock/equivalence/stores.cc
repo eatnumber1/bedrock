@@ -106,6 +106,7 @@ class Reader {
     if (!module_.assembly.empty()) {
       stores_.assumed.emplace(kAssemblyOfFiles);
     }
+    stores_.assumed.merge(OnlyDefinitions(module_));
     for (const std::string &name : module_.stand_ins) {
       stores_.assumed.merge(
           RestsOn(module_.crux_proofs, absl::StrCat("assembly ", name)));
