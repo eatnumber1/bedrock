@@ -114,6 +114,7 @@ cc_library(
 
 # What libc_stubs.cc stands in for, and what process_stubs.cc does.
 LIBC_REWRITE = libc_rewrite([
+    "execveat",
     "fchmodat2",
     "fcntl",
     "fcntl_lock",
@@ -294,6 +295,12 @@ OUTCOMES = {
                     "g_libc.last.arguments[i] == expected.arguments[i]",
                     "::symlink(target_str.c_str(), linkpath_str.c_str())",
                     "::symlink(linkpath_str.c_str(), linkpath_str.c_str())",
+                ),
+                (
+                    "a_check_that_starts_the_program",
+                    "g_libc.last.arguments[i] == expected.arguments[i]",
+                    "constexpr int kExecveCheck = 0x10000;",
+                    "constexpr int kExecveCheck = 0;",
                 ),
             ],
         ),

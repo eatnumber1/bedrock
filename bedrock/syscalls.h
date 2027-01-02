@@ -544,6 +544,18 @@ absl::StatusOr<struct stat> fstatat(DirFd dirfd, std::string_view pathname,
 absl::Status faccessat(DirFd dirfd, std::string_view pathname, int mode,
                        int flags);
 
+// execveat(2) of `fd` with AT_EXECVE_CHECK: starts nothing, reads no format.
+// ETXTBSY: an open file here, or a mapping of a closed one, may write it. OK is
+// no proof of the opposite: not if fanotify watches it for FAN_ACCESS_PERM or
+// before its content (include/linux/fs.h:exe_file_deny_write_access, Linux
+// v6.18), nor of other machines. EACCES hides both. EINVAL before Linux 6.14.
+// It opens the file: that breaks a write lease, asks an NFS server, and is an
+// exec to fanotify, the security modules and IMA. Meanwhile an open for writing
+// and a truncate(2) get ETXTBSY, and a clone(2) that shares the fs_struct, as
+// of each new thread, EAGAIN: call it on a thread that did unshare(CLONE_FS)
+// and starts none.
+absl::Status execveat_check(const FileDescriptor &fd);
+
 absl::Status name_to_handle_at(DirFd dirfd, std::string_view pathname,
                                file_handle &handle, int &mount_id,
                                int flags = 0);

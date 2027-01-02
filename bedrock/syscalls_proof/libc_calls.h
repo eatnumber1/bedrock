@@ -30,6 +30,7 @@ enum class Libc : uint8_t {
   kEventfd,
   kEventfdRead,
   kEventfdWrite,
+  kExecveat,
   kFaccessat,
   kFallocate,
   kFanotifyInit,
