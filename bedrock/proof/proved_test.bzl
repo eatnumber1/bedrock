@@ -374,6 +374,14 @@ def proof(
         crux_proof(
             name = name + "_proves",
             testonly = True,
+            canaries = {
+                ":%s_sometimes_crux" % name: "\n".join(
+                    ["sometimes " + condition for condition in sometimes],
+                ),
+            } | {
+                ":%s_plant_%s_crux" % (name, plant.name): plant.check
+                for plant in plants
+            },
             mode = mode,
             over = over,
             proves = proves,
