@@ -1089,9 +1089,17 @@ TEST_F(FormsTest, WhatTheProgramDoesMaySayWhereAVariableIs) {
   }
   // An address that was given is in what was there.
   EXPECT_TRUE(terms_.IsElsewhere(at_, v));
+  // What a call is given, and what is there in the memory.
+  TermRef x = terms_.Variable("x", {.size = 1});
+  terms_.TellOfFound(terms_.Store(memory_, at_, x), std::array{at_});
+  EXPECT_THAT(terms_.told(), testing::ElementsAre("v", "x"));
+  terms_.Variable("y", {.size = 1});
   // Of a number that nothing is known of any may be in it.
   terms_.Tell(std::array{terms_.FreshSymbol(1, "any")});
-  EXPECT_THAT(terms_.told(), testing::ElementsAre("v", "w"));
+  EXPECT_THAT(terms_.told(), testing::ElementsAre("v", "w", "x", "y"));
+  terms_.Variable("z", {.size = 1});
+  terms_.TellOfFound(memory_, std::array{terms_.FreshSymbol(kAddress, "any")});
+  EXPECT_THAT(terms_.told(), testing::ElementsAre("v", "w", "x", "y", "z"));
   // It is so from the start of the next proof.
   Terms next;
   next.TellAgain(terms_.told());

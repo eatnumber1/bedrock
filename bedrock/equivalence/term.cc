@@ -1072,6 +1072,15 @@ std::optional<Terms::Reach> Terms::ReachOf(TermRef memory,
   }
 }
 
+void Terms::TellOfFound(TermRef memory, std::span<const TermRef> given) {
+  std::optional<Reach> reach = ReachOf(memory, given);
+  if (reach.has_value()) {
+    Tell(reach->found);
+  } else {
+    Tell(std::nullopt);
+  }
+}
+
 TermRef Terms::ApplyInside(int width, std::string_view name,
                            std::vector<TermRef> arguments, TermRef memory) {
   if (given_.empty()) return Apply(width, name, std::move(arguments));

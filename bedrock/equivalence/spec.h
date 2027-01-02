@@ -125,9 +125,9 @@ struct Spec {
   absl::btree_map<std::string, std::vector<std::string>> trusted = {};
   // Those of them that no way comes to: they are in `cases`, too, with none.
   absl::btree_set<std::string> never = {};
-  // Those of them that leave in the memory no address that they are given but
-  // what is given as these parameters, or none if there are none. They come
-  // back whatever the others are.
+  // Those of them that leave in the memory nothing that depends on where a
+  // variable is but by what is given as these parameters, if there are any: no
+  // address and no bit that tells of one. Nor does whether they come back.
   absl::btree_map<std::string, Parameters> keeps_only = {};
   // Those of them that end no object.
   absl::btree_set<std::string> frees_none = {};

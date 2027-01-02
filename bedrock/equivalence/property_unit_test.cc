@@ -2819,6 +2819,22 @@ INSTANTIATE_TEST_SUITE_P(
                  "  %a = load i64, ptr %v, align 8\n"
                  "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n",
                  "the results differ"},
+        // The function may come back only if it is, and do no more than that.
+        StandsIn{"ThatItComesBack", "  ret i64 0\n",
+                 "  %r = call i64 @g(ptr %v, i64 %n)\n"
+                 "  store i64 1, ptr %v, align 8\n"
+                 "  %to = inttoptr i64 %n to ptr\n"
+                 "  store i64 2, ptr %to, align 8\n"
+                 "  %a = load i64, ptr %v, align 8\n"
+                 "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n",
+                 "the results differ"},
+        // Of what it can't find that says nothing.
+        StandsIn{"ThatItComesBackWithoutIt", "  ret i64 0\n",
+                 "  %r = call i64 @g(ptr null, i64 %n)\n"
+                 "  %to = inttoptr i64 %n to ptr\n"
+                 "  store i64 2, ptr %to, align 8\n"
+                 "  %a = load i64, ptr %v, align 8\n"
+                 "  %c = icmp eq i64 %a, 1\n  ret i1 %c\n"},
         // That is no call of crux's, and its arguments are not there to read.
         StandsIn{"ACallWithoutArguments",
                  "  call void @crucible_assume()\n  ret i64 0\n",

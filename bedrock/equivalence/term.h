@@ -247,6 +247,8 @@ class Terms {
                         absl::btree_set<TermRef> others = {});
   // What a call can find that is given `given`, or nothing if that may be any.
   std::optional<Reach> ReachOf(TermRef memory, std::span<const TermRef> given);
+  // Tells of each variable that it can find.
+  void TellOfFound(TermRef memory, std::span<const TermRef> given);
   // `address` was calculated as a place in what is at `base`.
   void Derive(TermRef address, TermRef base);
   // The address `offset` bytes into what is at `base`.

@@ -4001,6 +4001,10 @@ absl::StatusOr<std::optional<Event>> Runner::CallOrReturn(
   RETURN_IF_ERROR(IsRead(machine, event.callee));
   if (const Function *callee = FollowedInto(machine, event.callee);
       callee != nullptr) {
+    if (program_.spec().stand_ins.contains(callee->name)) {
+      // That the function comes back at all, its guarantee does not say.
+      terms_.TellOfFound(machine.memory, event.arguments);
+    }
     RETURN_IF_ERROR(GoIn(machine, path, *callee, event, instruction));
     return std::nullopt;
   }
