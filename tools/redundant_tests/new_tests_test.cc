@@ -1461,9 +1461,6 @@ TEST_F(FindUnprovenTest, AnotherTestOfTheFileMayRunTheCase) {
                                  HasSubstr("//a:d_test")))));
 }
 
-// The first test does not see the new case and passes with the mistake that is
-// named; the second shows the case to be alone. The line is untrue all the
-// same.
 TEST_F(FindUnprovenTest, ACatchesLineWhoseMistakeDoesNotCompileIsRefused) {
   Name("S.New");
   tools_.build = [](size_t, std::string_view built) {
@@ -1493,6 +1490,9 @@ TEST_F(FindUnprovenTest, ABuildThatFailsWithNoErrorOfACompilerIsLeftToTheRun) {
   EXPECT_FALSE(unproven[0].does_not_compile);
 }
 
+// The first test does not see the new case and passes with the mistake that is
+// named; the second shows the case to be alone. The line is untrue all the
+// same.
 TEST_F(FindUnprovenTest, AnUntrueLineIsRefusedThoughAnotherTestShowsItAlone) {
   Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)",
          {.output = "//a:b_test\n//a:d_test\n"});
@@ -2431,6 +2431,80 @@ TEST_F(FindUnprovenTest, TriesTheMistakesOfTheAddedLinesFirst) {
       tools_.built[0].substr(tools_.built[0].find("#line 1\n")), '\n');
   EXPECT_THAT(std::vector({lines[500], lines[501], lines[502]}),
               Contains("f(1);"));
+}
+
+// What `git blame --porcelain` says of the lines `first` to `last` of a file
+// that the commit of forty `id`s has added.
+std::string Blame(char id, int first, int last) {
+  constexpr size_t kIdLength = 40;
+  std::string out;
+  for (int line = first; line <= last; ++line) {
+    absl::StrAppend(&out, std::string(kIdLength, id), " ", line, " ", line,
+                    "\n\tx\n");
+  }
+  return out;
+}
+
+// Two commits each add a case. The first adds more mistakes than can be
+// planted, and the second's are in the file that comes last. A third adds no
+// case.
+TEST_F(FindUnprovenTest, EachCommitWithACaseGetsItsTurnWhereNotAllCanBePlanted) {
+  // Of a/b.cc, the range adds the first kAdded lines, of which the commit with
+  // S.New wrote kOfNew. It adds all of a/c.cc, which S.Newer's commit wrote.
+  constexpr int kLines = 1000;
+  constexpr int kAdded = 900;
+  constexpr int kOfNew = 850;
+  constexpr int kOfNewer = 10;
+  Write("a/b.cc", Lines("f(1);\n", kLines));
+  Write("a/c.cc", Lines("g(1);\n", kOfNewer));
+  Write("a/b_test.cc",
+        "TEST(S, Old) { Old(); }\nTEST(S, Moved) { Moved(); }\n"
+        "TEST(S, New) { New(); }\nTEST(S, Newer) { Newer(); }\n");
+  Answer("git diff --name-only",
+         {.output = "a/b.cc\na/b_test.cc\na/c.cc\na/gone_test.cc\n"});
+  Answer("git diff --unified=0",
+         {.output = absl::StrCat("+++ b/a/b.cc\n@@ -0,0 +1,", kAdded, " @@\n",
+                                 Lines("+x\n", kAdded),
+                                 "+++ b/a/c.cc\n@@ -0,0 +1,", kOfNewer,
+                                 " @@\n", Lines("+x\n", kOfNewer))});
+  Answer("same_pkg_direct_rdeps(set(//a:b.cc //a:c.cc)))",
+         {.output = "//a:b_test\n//a:c_test\n"});
+  Answer("set(//a:b.cc //a:c.cc), ", {});
+  // The lines of the two cases.
+  constexpr int kNewAt = 3;
+  constexpr int kNewerAt = 4;
+  Answer("git blame --porcelain f00d..HEAD -- a/b_test.cc",
+         {.output = absl::StrCat(Blame('2', kNewAt, kNewAt),
+                                 Blame('3', kNewerAt, kNewerAt))});
+  Answer("git blame --porcelain f00d..HEAD -- a/b.cc",
+         {.output = absl::StrCat(Blame('2', 1, kOfNew),
+                                 Blame('1', kOfNew + 1, kAdded))});
+  Answer("git blame --porcelain f00d..HEAD -- a/c.cc",
+         {.output = Blame('3', 1, kOfNewer)});
+  // In the first build already.
+  tools_.build = [this](size_t build, std::string_view) {
+    if (build == 1) {
+      EXPECT_THAT(
+          ReadFileToString(absl::StrCat(tree_, "/a/c.cc")),
+          ::absl_testing::IsOkAndHolds(HasSubstr("if (!IsPlanted_(")));
+    }
+    return groundrules::CommandResult{};
+  };
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(
+      said_,
+      testing::IsSupersetOf(
+          {"commit 33333333: 19 of the 19 mistakes on its lines are to be "
+           "planted",
+           "commit 22222222: 1581 of the 1699 mistakes on its lines are to be "
+           "planted",
+           "commit 11111111: 0 of the 100 mistakes on its lines are to be "
+           "planted"}));
+  // Without knowing whose the lines are, there is no verdict.
+  Answer("git blame --porcelain f00d..HEAD -- a/c.cc", {.exit_code = 1});
+  EXPECT_THAT(Find(), Not(IsOk()));
+  Answer("git blame --porcelain f00d..HEAD -- a/b_test.cc", {.exit_code = 1});
+  EXPECT_THAT(Find(), Not(IsOk()));
 }
 
 // In a batch of the queue, the range has the commits of other pull requests.
