@@ -27,5 +27,7 @@ keeps_none "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBu
 sets "absl::StatusOr<int>::StatusOr<absl::StatusBuilder, 0>(absl::StatusBuilder&&)"
 keeps_none absl::Status::Unref(unsigned long)
 # Never called.
-owed absl::internal_statusor::Helper::Crash(...) IsNeverCalled
-owed std::default_delete<absl::StatusBuilder::Rep>::operator()(...) DeletesNone
+# The first ends the program where a value is asked of an error. The second
+# deletes what a builder owns, and the error has that by then.
+never absl::internal_statusor::Helper::Crash(...)
+never std::default_delete<absl::StatusBuilder::Rep>::operator()(...)
