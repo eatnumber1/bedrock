@@ -482,6 +482,9 @@ struct WalState {
   bool only_reads = false;
   // ConnectionFactory::only_writer: the methods of the database's file.
   KeptLocks kept_locks = {};
+  // LeaveLogToDatabase()'s, and LogIsDue()'s.
+  bool is_left = false;
+  bool is_due = false;
 };
 
 // Out of line: ConnectionState and WalState are complete only here.
@@ -558,16 +561,52 @@ absl::Status Connection::Checkpoint() {
                                 SQLITE_CHECKPOINT_TRUNCATE,
                                 /*pnLog=*/nullptr,
                                 /*pnCkpt=*/nullptr) != SQLITE_OK) {
-    absl::Status failed = LastErrorStatus();
-    // Its fsync of the WAL, or of the database file, failed: no later fsync
-    // can tell whether the pages reached the disk (MakeDurable).
-    if (IsStorageFailure(failed)) wal_->failure = failed;
-    return failed;
+    return CheckpointFailure();
   }
   // LeaveWalAsFound's end: what the WAL holds now is this connection's.
   sqlite3_db_config(db_, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 0,
                     static_cast<int *>(nullptr));
   return absl::OkStatus();
+}
+
+absl::Status Connection::CheckpointFailure() {
+  absl::Status failed = LastErrorStatus();
+  // Its fsync of the WAL, or of the database file, failed: no later fsync can
+  // tell whether the pages reached the disk (MakeDurable).
+  if (IsStorageFailure(failed)) wal_->failure = failed;
+  return failed;
+}
+
+void Connection::LeaveLogToDatabase() { wal_->is_left = true; }
+
+bool Connection::LogIsDue() const { return wal_->is_due; }
+
+absl::Status Connection::CopyLog() {
+  RETURN_IF_ERROR(EnsureReady());
+  RETURN_IF_ERROR(EnsureMaySync());
+  ResetStatements();
+  int in_log = 0;
+  int copied = 0;
+  // It waits for no lock.
+  if (sqlite3_wal_checkpoint_v2(db_, "main", SQLITE_CHECKPOINT_PASSIVE, &in_log,
+                                &copied) != SQLITE_OK) {
+    return CheckpointFailure();
+  }
+  if (copied < in_log) {
+    return FailedPreconditionErrorBuilder()
+           << "another connection reads the database's log: " << copied << " of "
+           << in_log << " frames are copied";
+  }
+  wal_->is_due = false;
+  return absl::OkStatus();
+}
+
+void Connection::ResetStatements() {
+  for (sqlite3_stmt *stmt = sqlite3_next_stmt(db_, nullptr); stmt != nullptr;
+       stmt = sqlite3_next_stmt(db_, stmt)) {
+    // It mirrors the failure of the last step, which the caller had.
+    sqlite3_reset(stmt);
+  }
 }
 
 absl::Status Connection::LeaveWalAsFound() {
@@ -850,11 +889,7 @@ absl::Status Connection::ReadTransaction(
   }
   // One in the middle of its rows would keep the state that it reads, and with
   // it the log that a checkpoint could empty.
-  for (sqlite3_stmt *stmt = sqlite3_next_stmt(db_, nullptr); stmt != nullptr;
-       stmt = sqlite3_next_stmt(db_, stmt)) {
-    // It mirrors the failure of the last step, which `body` had.
-    sqlite3_reset(stmt);
-  }
+  ResetStatements();
   undo_failed_ = RollBack(/*depth=*/0);
   status.Update(undo_failed_);
   return status;
@@ -970,6 +1005,10 @@ int CheckpointAfterCommit(void *absl_nonnull arg, ::sqlite3 *absl_nonnull db,
   // (MakeDurable), and it would copy them. Recovery then lays the older frames
   // before the gap over the newer database.
   if (!state.failure.ok()) return SQLITE_OK;
+  if (state.is_left) {
+    state.is_due = true;
+    return SQLITE_OK;
+  }
   // With SQLITE_OPEN_EXRESCODE the code is the extended one.
   int rc = sqlite3_wal_checkpoint_v2(db, db_name, SQLITE_CHECKPOINT_PASSIVE,
                                      /*pnLog=*/nullptr, /*pnCkpt=*/nullptr);
