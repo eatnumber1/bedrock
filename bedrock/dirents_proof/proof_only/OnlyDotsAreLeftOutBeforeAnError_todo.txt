@@ -1,0 +1,21 @@
+# What is left to prove (bedrock/equivalence/README.md).
+# shrink-only: lines
+given OnlyDotsAreLeftOutBeforeAnError
+owed WhereFirst
+owed absl::Status::Unref(unsigned long)
+owed absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
+owed bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
+owed changes_nothing WhereFirst
+owed changes_only absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
+owed changes_only bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
+owed changes_only std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
+owed keeps_none WhereFirst
+owed keeps_none absl::Status::Unref(unsigned long)
+owed keeps_none absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
+owed keeps_none bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
+owed keeps_none std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
+owed sets absl::StrCat<>(absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&, absl::AlphaNum const&)
+owed sets bedrock::ProducedErrnoToStatus(int, std::basic_string_view<char, std::char_traits<char>>)
+owed std::basic_string<char, std::char_traits<char>, std::allocator<char>>::~basic_string()
+requires OnlyDotsAreLeftOutBeforeAnError IsThere
+rests_on absl::numbers_internal::FastIntToBuffer(unsigned long, char*)

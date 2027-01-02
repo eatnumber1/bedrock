@@ -1,0 +1,11 @@
+# What is left to prove (bedrock/equivalence/README.md).
+# shrink-only: lines
+memory SetsWhatItChanges
+memory absl::(anonymous namespace)::EncodeFullU32(unsigned int, char*)
+memory absl::(anonymous namespace)::EncodeFullU64(unsigned long, char*)
+memory absl::(anonymous namespace)::EncodeHundred(unsigned int, char*)
+memory absl::(anonymous namespace)::EncodeTenThousand(unsigned int, char*)
+memory absl::base_internal::UnalignedStore16(void*, unsigned short)
+memory absl::base_internal::UnalignedStore32(void*, unsigned int)
+memory absl::base_internal::UnalignedStore64(void*, unsigned long)
+memory absl::numbers_internal::FastIntToBuffer(unsigned long, char*)

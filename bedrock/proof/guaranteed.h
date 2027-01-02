@@ -4,6 +4,7 @@
 #define BEDROCK_PROOF_GUARANTEED_H_
 
 #include <array>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -80,6 +81,16 @@ struct AnyOf<size_t> {
   static size_t Make(const void *absl_nonnull name) { return Any64(name); }
   static bool CanMake(size_t) { return true; }
   static bool IsSet(size_t value) { return IsSetNumber(value); }
+};
+
+// Any address, also one where nothing is.
+template <typename T>
+struct AnyOf<T *> {
+  static T *absl_nullable Make(const void *absl_nonnull name) {
+    return std::bit_cast<T *>(Any64(name));
+  }
+  static bool CanMake(const T *absl_nullable /*value*/) { return true; }
+  static bool IsSet(const T *absl_nullable value) { return IsSetNumber(value); }
 };
 
 template <typename T>

@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Proofs of functions of Abseil, each once and for all who call it: what their
+# proofs need of it is a Guarantee (bedrock/guarantee.h) in proof_only. The
+# proofs are of Abseil's code, never of a stub.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load(
+    "//bedrock/equivalence:equivalence.bzl",
+    "guarantee_proof",
+    "property_plants",
+)
+load("//bedrock/proof:proved_test.bzl", "planted")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//bedrock:__subpackages__"],
+)
+
+# For the proofs of who calls it, which have the StandInFor. By the definition a
+# check is one of the prover, and none of gtest (bedrock/proof/proved_test.h).
+cc_library(
+    name = "fast_int_to_buffer_guarantee",
+    defines = ["BEDROCK_PROOF"],
+    textual_hdrs = ["proof_only/fast_int_to_buffer.h"],
+    deps = [
+        "//bedrock:guarantee",
+        "@absl//absl/base:nullability",
+        "@absl//absl/strings",
+    ],
+)
+
+_DEPS = [
+    ":fast_int_to_buffer_guarantee",
+    "//bedrock/proof:guaranteed",
+    "//bedrock/proof:proved_test_stubs",
+    "@absl//absl/strings",
+]
+
+cc_library(
+    name = "fast_int_to_buffer_claims",
+    srcs = ["proof_only/fast_int_to_buffer.cc"],
+    deps = _DEPS,
+)
+
+guarantee_proof(
+    name = "fast_int_to_buffer",
+    dep = ":fast_int_to_buffer_claims",
+    specs = {
+        "ChangesNoMore": "proof_only/fast_int_to_buffer.txt",
+        "KeepsItsGuarantee": "proof_only/fast_int_to_buffer.txt",
+        "NeverAnswers": "proof_only/fast_int_to_buffer_answers.txt",
+        "SetsWhatItChanges": "proof_only/fast_int_to_buffer.txt",
+    },
+    todos = {
+        "ChangesNoMore": "proof_only/fast_int_to_buffer_frame_todo.txt",
+        "KeepsItsGuarantee": "proof_only/fast_int_to_buffer_keeps_todo.txt",
+        "SetsWhatItChanges": "proof_only/fast_int_to_buffer_sets_todo.txt",
+    },
+)
+
+# The guarantee has the mistakes, and not Abseil.
+[
+    property_plants(
+        name = "fast_int_to_buffer_" + claim,
+        claim = claim,
+        of_guarantee = True,
+        plants = [planted(
+            name = name,
+            src = "proof_only/fast_int_to_buffer.h",
+            check = "the results differ",
+            new = new,
+            old = old,
+        )],
+        source = "proof_only/fast_int_to_buffer.cc",
+        spec = "proof_only/fast_int_to_buffer.txt",
+        deps = _DEPS,
+    )
+    for claim, name, old, new in [
+        (
+            "ChangesNoMore",
+            "room_for_no_more_than_16_digits",
+            ".size = kSize",
+            ".size = 16",
+        ),
+        (
+            "KeepsItsGuarantee",
+            "a_digit_less",
+            "digits <= kMostDigits",
+            "digits < kMostDigits",
+        ),
+    ]
+]
+
+style_findings_here()

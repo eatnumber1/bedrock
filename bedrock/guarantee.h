@@ -36,11 +36,12 @@ namespace bedrock {
 // the stand-in alike.
 
 // F is one that the library with the header defines: of another's, such as
-// Abseil's, the proof may be of a stub. The guarantee is of the answer to the
-// arguments alone, so F does nothing else. LIBRARY_guarantees_list_test refuses
-// an F that uses a variable, and guaranteed.h one that is given a reference to
-// change (guarantees_here() in guarantees.bzl). Nothing checks the rest, and a
-// caller's proof relies on it:
+// Abseil's, a proof by crux may be of a stub. One by bedrock/equivalence is of
+// the code that the caller has: //bedrock/abseil_proof has those. The guarantee
+// is of the answer to the arguments alone, so F does nothing else.
+// LIBRARY_guarantees_list_test refuses an F that uses a variable, and
+// guaranteed.h one that is given a reference to change (guarantees_here() in
+// guarantees.bzl). Nothing checks the rest, and a caller's proof relies on it:
 // - Without `Changes`, F changes nothing through a pointer in an argument.
 // - The variables of Abseil and of the C and C++ libraries do no harm.
 // - The proof is of errors without a text, and a caller may give one with it.

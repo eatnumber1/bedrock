@@ -1,0 +1,5 @@
+# Of fast_int_to_buffer.cc: that FastIntToBuffer keeps its guarantee.
+# shrink-only: no
+true ChangesNoMore
+true KeepsItsGuarantee
+true SetsWhatItChanges

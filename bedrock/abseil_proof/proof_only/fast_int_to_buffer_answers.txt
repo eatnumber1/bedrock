@@ -1,0 +1,5 @@
+# Of fast_int_to_buffer.cc: a case against the claim is asked for. Without one,
+# what the others prove of FastIntToBuffer could be of nothing.
+# shrink-only: no
+true NeverAnswers
+from_entry NeverAnswers
