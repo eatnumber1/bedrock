@@ -1023,15 +1023,15 @@ INSTANTIATE_TEST_SUITE_P(
         Unknown{"call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr @take, i64 4, i1 "
                 "false)\n  ret i32 1",
                 "memory at @take"},
-        Unknown{"%c = load i24, ptr %p\n  ret i32 1",
-                "an integer of 24 bits in memory"},
+        Unknown{"%c = load i20, ptr %p\n  ret i32 1",
+                "an integer of 20 bits in memory"},
         Unknown{"call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 4, i1 "
                 "true)\n  ret i32 1",
                 "a volatile copy"},
-        Unknown{"%c = load { i32, i24 }, ptr %p\n  ret i32 1",
-                "an integer of 24 bits in memory"},
-        Unknown{"%c = atomicrmw add ptr %p, i24 1 seq_cst\n  ret i32 1",
-                "an integer of 24 bits in memory"},
+        Unknown{"%c = load { i32, i20 }, ptr %p\n  ret i32 1",
+                "an integer of 20 bits in memory"},
+        Unknown{"%c = atomicrmw add ptr %p, i20 1 seq_cst\n  ret i32 1",
+                "an integer of 20 bits in memory"},
         Unknown{"%c = load { i32, i128 }, ptr %p\n  ret i32 1",
                 "a load or a store of a struct"},
         Unknown{"%c = call ptr @llvm.returnaddress(i32 0)\n  ret i32 1",
@@ -1042,8 +1042,8 @@ INSTANTIATE_TEST_SUITE_P(
                 "llvm.unheard.too"},
         Unknown{"call void @llvm.unheard.nothing(i32 0)\n  ret i32 1",
                 "llvm.unheard.nothing"},
-        Unknown{"store i40 1, ptr %p\n  ret i32 1",
-                "an integer of 40 bits in memory"},
+        Unknown{"store i36 1, ptr %p\n  ret i32 1",
+                "an integer of 36 bits in memory"},
         // The address of a field that is kept apart is no address in the
         // memory, where any of these would look for it.
         Unknown{"%c = getelementptr %struct.a, ptr %p, i64 0, i32 1\n"
