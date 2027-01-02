@@ -352,6 +352,17 @@ entry:
   call void @llvm.write_register.i64(metadata !0, i64 %b)
   ret void
 }
+define void @puts_to_the_caller(ptr %place) {
+entry:
+  %a = call i64 @llvm.read_register.i64(metadata !0)
+  %b = call { ptr, i64 } asm "call g", "=*m,={cx},={rsp},1,{rsp}"(ptr elementtype(i32) %place, ptr %place, i64 %a)
+  %c = extractvalue { ptr, i64 } %b, 0
+  %d = extractvalue { ptr, i64 } %b, 1
+  %e = ptrtoint ptr %c to i64
+  store i64 %e, ptr %place
+  call void @llvm.write_register.i64(metadata !0, i64 %d)
+  ret void
+}
 define void @calls() {
 entry:
   call void @made()
@@ -374,7 +385,8 @@ entry:
 
 TEST(ParseModuleTest, ReadsWhatOnlyAKernelHas) {
   std::vector<std::string> entries = {"static_branch", "stack",
-                                      "calls_on_the_stack", "calls_mad"};
+                                      "calls_on_the_stack",
+                                      "puts_to_the_caller", "calls_mad"};
   ASSERT_OK_AND_ASSIGN(Module module, ParseModule(kKernel, entries));
   EXPECT_EQ(module.assembly,
             ".globl made ; made: ret ; .quad kept\n\t.set other, kept\n");
@@ -401,6 +413,11 @@ TEST(ParseModuleTest, ReadsWhatOnlyAKernelHas) {
   ASSERT_EQ(call.size(), 3);
   EXPECT_THAT(call[1].callee.name, HasSubstr("call f"));
   EXPECT_EQ(call[2].code, Code::kReturn);
+  EXPECT_EQ(module.functions.at("puts_to_the_caller")
+                .blocks[0]
+                .instructions.back()
+                .code,
+            Code::kReturn);
 }
 
 // A write to a register that may change what it has.
@@ -440,6 +457,33 @@ INSTANTIATE_TEST_SUITE_P(
         Write{"AfterMore",
               "  %a = call i64 asm \"\", \"={rsp}\"()\n"
               "  call void asm \"pop %rax\", \"\"()\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %a)\n"},
+        Write{"AfterAnAllocation",
+              "  %a = call i64 asm \"\", \"={rsp}\"()\n"
+              "  %b = alloca i64\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %a)\n"},
+        Write{"OfTheAssemblyBefore",
+              "  %a = call { i64, i64 } asm \"\", \"={ax},={rsp}\"()\n"
+              "  %b = call { i64, i64 } asm \"\", \"={ax},={rsp}\"()\n"
+              "  %c = extractvalue { i64, i64 } %a, 1\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %c)\n"},
+        Write{"OfMore",
+              "  %a = call { i64, i64 } asm \"\", \"={ax},={rsp}\"()\n"
+              "  %b = extractvalue { i64, i64 } %a, 1\n"
+              "  %c = add i64 %b, 8\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %c)\n"},
+        Write{"OfAnotherResult",
+              "  %a = call { i64, i64 } asm \"\", \"={ax},={rsp}\"()\n"
+              "  %b = extractvalue { i64, i64 } %a, 0\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %b)\n"},
+        Write{"OfWhatIsStored",
+              "  %a = call { i64, i64 } asm \"\", "
+              "\"=*m,={ax},={rsp}\"(ptr elementtype(i64) null)\n"
+              "  %b = extractvalue { i64, i64 } %a, 0\n"
+              "  call void @llvm.write_register.i64(metadata !0, i64 %b)\n"},
+        Write{"OfWhatItTakes",
+              "  %a = call i64 asm \"\", \"=*m,{rsp}\"(ptr elementtype(i64) "
+              "null, i64 %x)\n"
               "  call void @llvm.write_register.i64(metadata !0, i64 %a)\n"},
         Write{"OfAnyRegister",
               "  %a = call i64 asm \"\", \"=r\"()\n"
