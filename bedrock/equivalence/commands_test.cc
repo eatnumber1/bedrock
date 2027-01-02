@@ -336,6 +336,85 @@ TEST_F(CommandsTest, AClaimIsDisprovedOnAnotherWayThanWhatIsUndefined) {
               IsOkAndHolds(1));
 }
 
+TEST_F(CommandsTest, EachClaimGoesOnUntilACaseOfItsOwn) {
+  ASSERT_THAT(WriteStringToFile(In("claims"), kWrongLater), IsOk());
+  auto judge = [&](std::string_view spec,
+                   std::vector<std::string> options) -> absl::StatusOr<int> {
+    RETURN_IF_ERROR(WriteStringToFile(In("wrong"), spec));
+    for (std::string &path : Paths({"claims", "wrong", "out"})) {
+      options.push_back(std::move(path));
+    }
+    ASSIGN_OR_RETURN(Outcome done, Execute(COMPARE_PATH, options));
+    EXPECT_EQ(done.code, 0) << done.output;
+    ASSIGN_OR_RETURN(done, Execute(REPORT_PATH, {"all_disproved", In("out"),
+                                                 "the results differ"}));
+    return done.code;
+  };
+  std::string until = "--until=the results differ";
+  EXPECT_THAT(judge("true is_wrong\ntrue is_odd\n", {until}), IsOkAndHolds(0));
+  EXPECT_THAT(judge("true is_wrong\ntrue is_odd\n", {}), IsOkAndHolds(1));
+  // One that fails in another way alone is not made up for by the others.
+  EXPECT_THAT(judge("true is_wrong\ntrue is_never\ntrue is_odd\n", {until}),
+              IsOkAndHolds(1));
+}
+
+TEST_F(CommandsTest, EachClaimIsDisprovedByACaseOfItsOwn) {
+  auto judge = [](std::string_view check) -> absl::StatusOr<int> {
+    ASSIGN_OR_RETURN(
+        Outcome done,
+        Execute(REPORT_PATH, {"all_disproved", In("out"), std::string(check)}));
+    return done.code;
+  };
+  ASSERT_THAT(WriteStringToFile(In("claims"), kClaims), IsOk());
+  for (const auto &[spec, code] : {
+           std::pair(std::string_view("true is_small\n"), 0),
+           std::pair(std::string_view("true is_itself\n"), 1),
+           std::pair(std::string_view("true is_small\ntrue is_itself\n"), 1),
+       }) {
+    ASSERT_THAT(WriteStringToFile(In("wrong"), spec), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        Outcome done, Execute(COMPARE_PATH, Paths({"claims", "wrong", "out"})));
+    ASSERT_EQ(done.code, 0) << done.output;
+    EXPECT_THAT(judge("the results differ"), IsOkAndHolds(code)) << spec;
+  }
+
+  constexpr std::string_view kHead = "not proven\n";
+  constexpr std::string_view kOne =
+      "not proven f: 1 places, 1 paths\n  f/b: g does not hold\n";
+  constexpr std::string_view kTwo =
+      "not proven h: 1 places, 1 paths\n  h/a: g does not hold\n";
+  // The second has a case, but not by this check, or none.
+  constexpr std::string_view kByAnother =
+      "not proven h: 1 places, 1 paths\n  h/a: may be undefined\n";
+  constexpr std::string_view kNoAnswer =
+      "not proven h: 1 places, 1 paths\n"
+      "  h/a: g does not hold (the solver has no answer)\n";
+  constexpr std::string_view kNoLine = "not proven h: 1 places, 1 paths\n";
+  for (const auto &[report, code] : {
+           std::pair(absl::StrCat(kHead, kOne, kTwo), 0),
+           // Of a claim that is split into cases, one is enough.
+           std::pair(absl::StrCat(kHead, "same f: 1 places, 1 paths\n", kOne),
+                     0),
+           std::pair(absl::StrCat(kHead, kOne, kByAnother), 1),
+           std::pair(absl::StrCat(kHead, kByAnother, kOne), 1),
+           std::pair(absl::StrCat(kHead, kOne, kNoAnswer), 1),
+           std::pair(absl::StrCat(kHead, kOne, kNoLine), 1),
+           std::pair(absl::StrCat("same\n", kOne), 1),
+           std::pair(absl::StrCat(kHead, kOne, "same h: 1 places, 1 paths\n"),
+                     1),
+           std::pair(std::string(kHead), 1),
+           std::pair(std::string("same\n"), 1),
+           std::pair(std::string(), 1),
+       }) {
+    ASSERT_THAT(WriteStringToFile(In("out"), report), IsOk());
+    EXPECT_THAT(judge("g does not hold"), IsOkAndHolds(code)) << report;
+  }
+  // It names one failure, and no claim.
+  ASSERT_OK_AND_ASSIGN(Outcome done,
+                       Execute(REPORT_PATH, {"all_disproved", In("out")}));
+  EXPECT_THAT(done, Fails("usage: "));
+}
+
 TEST_F(CommandsTest, WhatIsMissingOrWrongIsAnError) {
   // Each file in turn, once missing and once with what is none.
   std::vector<std::string> good = {"before", "now", "spec"};
