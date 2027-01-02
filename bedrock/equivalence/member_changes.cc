@@ -14,6 +14,7 @@
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/equivalence/call_numbers.h"
@@ -188,8 +189,7 @@ class Describer {
     uint64_t all = MostOf(static_cast<int>(size) * kByte);
     bits.zeros |= all & ~MostOf(number->width);
     if (is_store) {
-      bits.kept = KeptBits(function, numbers.Of(instruction.operands[1]),
-                           number, numbers);
+      bits.kept = KeptBits(function, instruction, number, numbers);
     }
     bits = Written(instruction, bits, change.others);
     int by = static_cast<int>(begin) * kByte;
@@ -210,13 +210,15 @@ class Describer {
     others = word == "xor" ? ~bits.zeros : kAll;
     return {};
   }
-  // The bits of `number`, which is stored at `address`, that `function` loaded
-  // from there before.
-  static uint64_t KeptBits(const Function &function, TermRef address,
-                           TermRef number, CallNumbers &numbers) {
+  // The bits of `number`, which is what `store` stores, that `function` loaded
+  // from there before, and that nothing may have changed since.
+  uint64_t KeptBits(const Function &function, const Instruction &store,
+                    TermRef number, CallNumbers &numbers) {
+    TermRef address = numbers.Of(store.operands[1]);
     uint64_t kept = 0;
     for (const Block &block : function.blocks) {
-      for (const Instruction &each : block.instructions) {
+      for (size_t i = 0; i < block.instructions.size(); ++i) {
+        const Instruction &each = block.instructions[i];
         if (each.code != Code::kLoad ||
             numbers.Of(each.operands[0]) != address) {
           continue;
@@ -224,10 +226,72 @@ class Describer {
         Value old = {.kind = Value::Kind::kRegister,
                      .type = each.type,
                      .name = each.result};
-        kept |= KnownBitsOf(number, numbers.Of(old)).kept;
+        uint64_t bits = KnownBitsOf(number, numbers.Of(old)).kept;
+        if (bits == 0) continue;
+        if (IsAsLoaded(function, {.block = &block, .next = i + 1}, store,
+                       numbers)) {
+          kept |= bits;
+        }
       }
     }
     return kept;
+  }
+
+  // A way through a function: what comes next, and whether something before may
+  // have changed what is asked for.
+  struct Way {
+    const Block *absl_nonnull block;
+    size_t next = 0;
+    bool is_changed = false;
+  };
+  // Whether nothing may have changed what `store` stores to on any way to it
+  // from the load before `start`.
+  bool IsAsLoaded(const Function &function, const Way &start,
+                  const Instruction &store, CallNumbers &numbers) {
+    const Instruction &load = start.block->instructions[start.next - 1];
+    absl::flat_hash_set<std::pair<size_t, bool>> seen;
+    std::vector<Way> ways = {start};
+    while (!ways.empty()) {
+      Way way = ways.back();
+      ways.pop_back();
+      const Instruction *absl_nullable end = Follow(way, load, store, numbers);
+      if (end == &store) return false;
+      if (end == &load) continue;
+      for (const std::string &label : way.block->instructions.back().labels) {
+        size_t block = function.block_index.at(label);
+        if (!seen.emplace(block, way.is_changed).second) continue;
+        ways.push_back(
+            {.block = &function.blocks[block], .is_changed = way.is_changed});
+      }
+    }
+    return true;
+  }
+  // Goes to the end of the block, or to what it gives: `load`, which starts
+  // again, or `store` behind a change.
+  const Instruction *absl_nullable Follow(Way &way, const Instruction &load,
+                                          const Instruction &store,
+                                          CallNumbers &numbers) {
+    for (; way.next < way.block->instructions.size(); ++way.next) {
+      const Instruction &each = way.block->instructions[way.next];
+      if (&each == &load || (&each == &store && way.is_changed)) return &each;
+      way.is_changed = way.is_changed || MayChange(each, store, numbers);
+    }
+    return nullptr;
+  }
+  // Whether `each` may change what `store` stores to.
+  bool MayChange(const Instruction &each, const Instruction &store,
+                 CallNumbers &numbers) {
+    if (each.code == Code::kCall) return !ChangesNoMemory(each.callee.name);
+    if (each.code == Code::kAtomic || each.code == Code::kExchange) return true;
+    if (each.code != Code::kStore || numbers.IsOfAVariable(each.operands[1])) {
+      return false;
+    }
+    TermRef distance = terms_.Subtract(numbers.Of(each.operands[1]),
+                                       numbers.Of(store.operands[1]));
+    // Where it is before the other, the distance is a large number.
+    return !IsConstant(distance) ||
+           distance->value < SizeOf(Known(store.operands[0].type)) ||
+           -distance->value < SizeOf(Known(each.operands[0].type));
   }
 
   const absl::btree_map<std::string, FunctionStores> &stores_;
