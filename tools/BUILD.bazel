@@ -228,6 +228,7 @@ style_checks_test(
         "//bedrock/testonly:style_findings",
         "//checks:style_findings",
         "//commits:style_findings",
+        "//tools/deb:style_findings",
         "//examples/no_daemon:style_findings",
         "//formal:style_findings",
         "//format:style_findings",
