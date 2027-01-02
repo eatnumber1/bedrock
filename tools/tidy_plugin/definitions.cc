@@ -37,6 +37,7 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/raw_ostream.h"
+#include "tools/tidy_plugin/body_words.h"
 #include "tools/tidy_plugin/walk.h"
 
 namespace bedrock {
@@ -244,6 +245,7 @@ class Definitions : public OwnedCode {
     if (!IsDefinition(*function) || !Begin(*function, NameHere(*function))) {
       return true;
     }
+    WriteHash(*function);
     std::vector<std::string> symbols;
     if (function->isTemplated()) {
       out_ << "  template\n";
@@ -276,7 +278,9 @@ class Definitions : public OwnedCode {
     std::string name = "a lambda of ";
     llvm::raw_string_ostream text(name);
     owner()->printQualifiedName(text, policy_);
-    Begin(*owner(), WithFile(*owner(), name));
+    if (Begin(*owner(), WithFile(*owner(), name))) {
+      WriteHash(*owner());
+    }
     return true;
   }
 
@@ -327,6 +331,15 @@ class Definitions : public OwnedCode {
     }
     out_ << "function " << name << "\n  at " << PlaceOf(location) << "\n";
     return true;
+  }
+
+  void WriteHash(const clang::ValueDecl &definition) {
+    std::string hash = HashOfWords(definition);
+    if (hash.empty()) {
+      Refuse(definition.getLocation(), "a part of it is in another file");
+    } else {
+      out_ << "  body " << hash << "\n";
+    }
   }
 
   void WriteUses(const clang::FunctionDecl &function,

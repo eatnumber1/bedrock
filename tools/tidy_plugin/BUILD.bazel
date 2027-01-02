@@ -9,6 +9,8 @@ load(":plugin.bzl", "PLUGIN_COPTS")
 cc_library(
     name = "checks",
     srcs = [
+        "body_words.cc",
+        "body_words.h",
         "checks.cc",
         "definitions.cc",
         "walk.cc",
@@ -162,7 +164,6 @@ cc_test(
         "//bedrock/testonly:case_name",
         "//bedrock/testonly:test_argument",
         "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",

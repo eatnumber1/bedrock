@@ -212,6 +212,17 @@ TEST(LibraryProofsTest, AClaimIsSaidAndProvesNothing) {
                        HasSubstr("not a report of a proof")));
 }
 
+// By that its list knows one again that has another name.
+TEST(LibraryProofsTest, OneThatIsNotProvenHasTheHashOfWhatItSays) {
+  EXPECT_THAT(
+      LibraryProofs("function a()\n  body 1\n  symbol a\n"
+                    "function b()\n  body 2\n  symbol b\n"
+                    "function p()\n  body 3\n  private\n  symbol p\n",
+                    {{"same\nproven a\n"}}, {}),
+      IsOkAndHolds("proven a()\nowed b()\n  no proven guarantee\n  body 2\n"
+                   "owed p()\n  nothing calls it\n  body 3\n"));
+}
+
 TEST(LibraryProofsTest, EachReportIsReadOnce) {
   std::string functions = absl::StrCat(kA, kB, kP);
   std::string a = "same\nproven a\n  goes into p: values all, ends yes\n";
