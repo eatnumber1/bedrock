@@ -1,0 +1,12 @@
+# shrink-only: body approval=russ
+bedrock::(anonymous namespace)::Numbers(std::string_view) in bedrock/proc_status.cc body=a458a763d3e9b931
+bedrock::(anonymous namespace)::TaskFlags(std::string_view) in bedrock/proc_status.cc body=5cdbe20c5eeca89c
+bedrock::IdMapMaps(std::string_view, unsigned int) body=6740b901a4787f90
+bedrock::InInitUserNamespace() body=e04422ef3aaa0b0a
+bedrock::IsKernelThreadStat(std::string_view) body=d6f462c2386fb95f
+bedrock::ListsIdmappedOverlay(std::string_view) body=d7332d35314626d5
+bedrock::OverflowIds::MayBeOf(unsigned int, unsigned int) const body=a06579927138e998
+bedrock::ParseNsPids(std::string_view) body=9789199f7ce4a2f3
+bedrock::ParseProcStatus(std::string_view) body=b7ba947f6067835d
+bedrock::ParseProcSyscall(std::string_view) body=ab1aa5cd03763f8a
+bedrock::ShowsItsOwnSyscallStat(std::string_view) body=fa8751a18e275563

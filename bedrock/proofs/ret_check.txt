@@ -1,0 +1,7 @@
+# shrink-only: body approval=russ
+bedrock::RetCheckFail(std::string_view, std::source_location) body=135d4cd0b2386215
+bedrock::RetCheckFailOp(std::string_view, std::string_view, std::string_view, const Lhs &, const Rhs &, std::source_location) body=769fe488c2bd5c5a
+bedrock::RetCheckFailStatus(std::string_view, const absl::Status &, std::source_location) body=db0df23c2f9de402
+bedrock::RetCheckStreamable(const T &) of template <typename T, typename = std::enable_if_t<!std::is_same_v<std::decay_t<T>, std::nullptr_t> && !kIsScopedEnum<T>>> body=d8863db02d2a197b
+bedrock::RetCheckStreamable(const T &) of template <typename T, typename = std::enable_if_t<kIsScopedEnum<T>>> body=c55e374b83e2aa54
+bedrock::RetCheckStreamable(std::nullptr_t) body=dbf8c929478a492f

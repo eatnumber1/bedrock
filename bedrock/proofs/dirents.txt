@@ -1,0 +1,5 @@
+# shrink-only: body approval=russ
+bedrock::ForEachDirent(std::span<const char>, Visit) body=ada2c5e29ed20501
+bedrock::ForEachDirentName(std::span<const char>, Visit) body=26b731ee764d7bea
+bedrock::ForEveryDirent(std::span<const char>, Visit) body=bcfec35e29e014ff
+bedrock::ModeOfDirentType(unsigned char) body=d091ee2ce80ba8d9

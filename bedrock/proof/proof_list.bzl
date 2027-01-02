@@ -76,6 +76,7 @@ def proof_list_here():
 
     Put it last in a BUILD file, below guarantees_here() and
     style_findings_here(): it reads the targets so far.
+    Each of bedrock with a library has it (the check proof_lists_last).
     """
     rules = native.existing_rules()
     libraries = libraries_of(rules)

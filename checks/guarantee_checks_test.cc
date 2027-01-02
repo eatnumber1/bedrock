@@ -18,6 +18,7 @@ using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::StartsWith;
 
 constexpr std::string_view kLibrary =
     "cc_library(\n    name = \"f\",\n    hdrs = [\"f.h\"],\n"
@@ -74,6 +75,33 @@ TEST(GuaranteesProvedTest, RefusesAFileThatDoesNotParse) {
   EXPECT_THAT(Unproved("cc_library(deps = [\":guarantee\"]\n"),
               ElementsAre(HasSubstr("x/BUILD.bazel: does not parse, so its "
                                     "guarantees cannot be found")));
+}
+
+TEST(ProofListsLastTest, WantsTheCallBelowEachLibraryThatIsNotForTests) {
+  auto lists = [](std::string_view text,
+                  std::string_view path = "bedrock/x/BUILD.bazel") {
+    return TextsOfRealRules(ProofListsLast(path, text));
+  };
+  auto refused = ElementsAre(
+      AllOf(StartsWith("bedrock/x/BUILD.bazel: does not end with"),
+            HasSubstr("fix: end it with proof_list_here() of //bedrock/proof:"
+                      "proof_list.bzl, below style_findings_here()")));
+  constexpr std::string_view kCall = "proof_list_here()\n";
+  EXPECT_THAT(lists(absl::StrCat(kLibrary, kCall)), IsEmpty());
+  EXPECT_THAT(lists(kLibrary), refused);
+  EXPECT_THAT(lists(absl::StrCat(kCall, kLibrary)), refused);
+  EXPECT_THAT(lists("cc_library(name = \"a\", testonly = True)\n"), IsEmpty());
+  EXPECT_THAT(
+      lists(absl::StrCat("package(default_testonly = True)\n", kLibrary)),
+      IsEmpty());
+  EXPECT_THAT(lists(absl::StrCat("package(features = [])\n", kLibrary)),
+              refused);
+  EXPECT_THAT(lists(absl::StrCat(kLibrary, "x = 1\n")), refused);
+  EXPECT_THAT(lists(kLibrary, "x/BUILD.bazel"), IsEmpty());
+  EXPECT_THAT(lists(kLibrary, "bedrock/x/libraries.bzl"), IsEmpty());
+  EXPECT_THAT(lists("filegroup(name = \"f\")\n"), IsEmpty());
+  EXPECT_THAT(lists("cc_library(\n"),
+              ElementsAre(HasSubstr("bedrock/x/BUILD.bazel: does not parse")));
 }
 
 }  // namespace

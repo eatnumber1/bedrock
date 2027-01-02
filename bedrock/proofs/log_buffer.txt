@@ -1,0 +1,6 @@
+# shrink-only: body approval=russ
+bedrock::LogBuffer::Add(std::string_view) body=59df475703cc244a
+bedrock::LogBuffer::Clear() body=421ebcb7ff771bb1
+bedrock::LogBuffer::empty() const body=90059945b95d8dd8
+bedrock::LogBuffer::lost() const body=d8c969e6bd625e03
+bedrock::LogBuffer::text() const body=58ed5e5c24f24eee

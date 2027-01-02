@@ -1,0 +1,6 @@
+# shrink-only: body approval=russ
+bedrock::(anonymous namespace)::HexValue(char) in bedrock/escape.cc body=fc489a3e604ed56a
+bedrock::AppendEscapedBytes(std::string_view, std::string &) body=8b15ebfeadded089
+bedrock::AppendUnescapedBytes(std::string_view, std::string &) body=d154c54620bb804b
+bedrock::EscapeBytes(std::string_view) body=cec0c76e8a35b3f3
+bedrock::UnescapeBytes(std::string_view) body=0da746a006bdc803

@@ -369,6 +369,11 @@ a header.
   is below. `LIBRARY_guarantees_list_test` refuses a function of the library
   with no guarantee that the `no_guarantee` of `guarantees_here()` does not
   name, with a reason.
+- `proof_list_here()`, last in a BUILD file, makes `LIBRARY_proofs_test` of each
+  library above it. It refuses a function that nothing proves, unless
+  `proofs/LIBRARY.txt` has it: [what is
+  proven](bedrock/equivalence/README.md#what-is-proven-of-a-library). The check
+  `proof_lists_last` refuses a library of bedrock without it.
 - In a `proof`, a `StandInFor<&F>` puts any answer that the guarantee of `F`
   allows in its place (`stand_ins`). `NAME_rests_on.txt` lists which of them
   are proved. Of a call of the C library it has a line for each part of what

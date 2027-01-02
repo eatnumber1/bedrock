@@ -1,0 +1,2 @@
+# shrink-only: body approval=russ
+bedrock::operator!(const absl::Mutex &) body=7c4493f9ce5f1aab

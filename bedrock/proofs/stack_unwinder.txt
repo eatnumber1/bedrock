@@ -1,0 +1,9 @@
+# shrink-only: body approval=russ
+bedrock::(anonymous namespace)::AddFrame(bedrock::(anonymous namespace)::Trace &, unw_cursor_t &) in bedrock/stack_unwinder.cc body=dbb8bcb87b20c760
+bedrock::(anonymous namespace)::FunctionOf(unw_cursor_t &) in bedrock/stack_unwinder.cc body=78baedb74202973c
+bedrock::(anonymous namespace)::GoToCaller(unw_cursor_t &) in bedrock/stack_unwinder.cc body=2c495fe8771b07b9
+bedrock::(anonymous namespace)::InterruptedPc(const void *) in bedrock/stack_unwinder.cc body=5f491afc8a06cd70
+bedrock::(anonymous namespace)::Register(unw_cursor_t &, int) in bedrock/stack_unwinder.cc body=1f68e0841c8f80c9
+bedrock::(anonymous namespace)::TakeRowOfInterruptedInstruction(unw_cursor_t &, unsigned long) in bedrock/stack_unwinder.cc body=c92ac4cebc45b142
+bedrock::(anonymous namespace)::UnwindByTables(void **, int *, int, int, const void *, int *) in bedrock/stack_unwinder.cc body=de954444aee02e29
+bedrock::UnwindStacksByTables() body=0efadaf2e33c32ac

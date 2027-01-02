@@ -1,0 +1,10 @@
+# shrink-only: body approval=russ
+bedrock::ComputeLine::Add(bedrock::ComputeLine::Entry &) body=a10f7245dd5964cf
+bedrock::ComputeLine::ComputeLine(const std::array<bedrock::ComputeLimit, 3> &) body=2430e431bb2bd52c
+bedrock::ComputeLine::Finish(unsigned long) body=e3cacfd88898d1bf
+bedrock::ComputeLine::HasMemoryFor(unsigned long, unsigned long) const body=28b6a3d1167dc8b9
+bedrock::ComputeLine::HasRoomFor(const bedrock::ComputeLine::Entry &) const body=71104d206604ea3b
+bedrock::ComputeLine::Remove(bedrock::ComputeLine::Entry &) body=58ffed1b90df0db7
+bedrock::ComputeLine::Start() body=7c9e86dd9be609b9
+bedrock::ComputeLine::WaitingLike(const bedrock::ComputeLine::Entry &) body=f702398039c86ba9
+bedrock::ComputeLine::running() const body=f4c4f3832d9cf6a6

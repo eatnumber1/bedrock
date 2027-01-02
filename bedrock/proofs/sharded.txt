@@ -1,0 +1,6 @@
+# shrink-only: body approval=russ
+bedrock::Sharded::At(unsigned long) body=0fd2e4b64ebae622
+bedrock::Sharded::At(unsigned long) const body=91dd84cd2ca3009d
+bedrock::Sharded::IndexOf(unsigned long) body=81d2bf819322dfc5
+bedrock::Sharded::Of(unsigned long) body=abd6422ba59916a2
+bedrock::Sharded::Of(unsigned long) const body=fb25cd55353fdfec

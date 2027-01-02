@@ -66,9 +66,13 @@ std::vector<std::string> StyleOf(std::string_view build) {
 TEST(StyleFindingsLast, WantsTheCallBehindTheTargets) {
   EXPECT_THAT(StyleOf(CxxAndCall()), IsEmpty());
   EXPECT_THAT(StyleOf(absl::StrCat(CxxAndCall(), "# the end\n\n")), IsEmpty());
+  constexpr std::string_view kList = "proof_list_here()\n";
+  EXPECT_THAT(StyleOf(absl::StrCat(CxxAndCall(), kList)), IsEmpty());
   for (std::string_view after :
        {kCxx, kCall, std::string_view("filegroup(name = 'f')\n"),
-        std::string_view("x = 1\n")}) {
+        std::string_view("x = 1\n"),
+        std::string_view("proof_list_here()\nproof_list_here()\n"),
+        std::string_view("cc_test()\nproof_list_here()\n")}) {
     EXPECT_THAT(StyleOf(absl::StrCat(CxxAndCall(), after)),
                 ElementsAre(StartsWith("p/BUILD.bazel: style_findings_here() "
                                        "is not the last statement")))

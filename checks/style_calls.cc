@@ -80,6 +80,17 @@ bool IsStyleCall(const StarlarkNode &statement) {
          CalledName(statement) == kStyleCall;
 }
 
+// Whether nothing is below the style call of `file`, which has one, or only the
+// call that reads what that one made, and declares no C++ target.
+bool EndsWithStyleCall(const StarlarkNode &file) {
+  auto last = file.children.rbegin();
+  if (last->kind == StarlarkKind::kCall &&
+      CalledName(*last) == "proof_list_here") {
+    ++last;
+  }
+  return IsStyleCall(*last);
+}
+
 class StyleCalls {
  public:
   explicit StyleCalls(const SourceTree &tree ABSL_ATTRIBUTE_LIFETIME_BOUND)
@@ -130,7 +141,7 @@ class StyleCalls {
     std::string package(NearestPackage(tree_, path).value_or(""));
     auto calls = absl::c_count_if(file.children, IsStyleCall);
     if (calls > 0) with_call_.emplace(package, path);
-    if (calls > 1 || (calls == 1 && !IsStyleCall(file.children.back()))) {
+    if (calls > 1 || (calls == 1 && !EndsWithStyleCall(file))) {
       Refuse(path, Phrase("move the call to the end of the file"),
              "style_findings_here() is not the last statement, so the targets "
              "declared after it get no style checks");

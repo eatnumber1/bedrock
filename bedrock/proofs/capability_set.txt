@@ -1,0 +1,6 @@
+# shrink-only: body approval=russ
+bedrock::CapabilitySet::Add(int) body=ddb2ae8f79654dd8
+bedrock::CapabilitySet::FromKernel(unsigned long) body=7fba8b122ef41855
+bedrock::CapabilitySet::Has(int) const body=9c73738dc87f648d
+bedrock::CapabilitySet::Remove(int) body=e1b5a585e7c5aafa
+bedrock::CapabilitySet::ToKernel() const body=4d8b0fd4d3319b5e

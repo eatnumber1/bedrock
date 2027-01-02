@@ -36,6 +36,27 @@ bool IsProved(const StarlarkNode &file, const StarlarkNode &call) {
                         });
 }
 
+// Whether `file` has a library that is not `testonly`.
+bool HasProduct(const StarlarkNode &file) {
+  return absl::c_none_of(CallsOf(file, "package"),
+                         [](const StarlarkNode *absl_nonnull package) {
+                           return KeywordArgument(
+                                      *package, "default_testonly") != nullptr;
+                         }) &&
+         absl::c_any_of(CallsOf(file, "cc_library"),
+                        [](const StarlarkNode *absl_nonnull library) {
+                          return KeywordArgument(*library, "testonly") ==
+                                 nullptr;
+                        });
+}
+
+Refusal DoesNotParse(std::string_view path, const absl::Status &why) {
+  return {
+      Phrase::About(path, "does not parse, so its guarantees cannot be found: ",
+                    why.ToString(absl::StatusToStringMode::kWithNoExtraData)),
+      Phrase("make it valid Starlark"), kProofsRule};
+}
+
 }  // namespace
 
 std::vector<Refusal> GuaranteesProved(std::string_view path,
@@ -45,13 +66,7 @@ std::vector<Refusal> GuaranteesProved(std::string_view path,
   // Most files do not name it, and need not parse.
   if (!absl::StrContains(text, ":guarantee")) return {};
   absl::StatusOr<StarlarkNode> file = ParseStarlark(text);
-  if (!file.ok()) {
-    return {Refusal(
-        Phrase::About(
-            path, "does not parse, so its guarantees cannot be found: ",
-            file.status().ToString(absl::StatusToStringMode::kWithNoExtraData)),
-        Phrase("make it valid Starlark"), kProofsRule)};
-  }
+  if (!file.ok()) return {DoesNotParse(path, file.status())};
   absl::flat_hash_set<const StarlarkNode *> proved;
   for (const StarlarkNode *call : NodesOfKind(*file, StarlarkKind::kCall)) {
     const StarlarkNode *deps = KeywordArgument(*call, "deps");
@@ -73,6 +88,30 @@ std::vector<Refusal> GuaranteesProved(std::string_view path,
         kProofsRule);
   }
   return refusals;
+}
+
+std::vector<Refusal> ProofListsLast(std::string_view path,
+                                    std::string_view text) {
+  // Most files have no library, and need not parse.
+  if (!path.starts_with("bedrock/") || !path.ends_with("BUILD.bazel") ||
+      !absl::StrContains(text, "cc_library")) {
+    return {};
+  }
+  absl::StatusOr<StarlarkNode> file = ParseStarlark(text);
+  if (!file.ok()) return {DoesNotParse(path, file.status())};
+  if (!HasProduct(*file)) return {};
+  const StarlarkNode &last = file->children.back();
+  if (last.kind == StarlarkKind::kCall &&
+      CalledName(last) == "proof_list_here") {
+    return {};
+  }
+  return {Refusal(
+      Phrase::About(path,
+                    "does not end with proof_list_here(), so nothing "
+                    "asks for a proof of what its libraries do"),
+      Phrase("end it with proof_list_here() of //bedrock/proof:proof_list.bzl, "
+             "below style_findings_here()"),
+      kProofsRule)};
 }
 
 }  // namespace groundrules

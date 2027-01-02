@@ -1,0 +1,13 @@
+# shrink-only: body approval=russ
+bedrock::(anonymous namespace)::WriteAll(const bedrock::FileDescriptor &, std::string_view) in bedrock/background_log.cc body=368fc750defcc1ed
+bedrock::BackgroundLog::BackgroundLog(const bedrock::FileDescriptor &) body=5f6aca6ec91852e0
+bedrock::BackgroundLog::Flush() body=a8f5dd0656a97c05
+bedrock::BackgroundLog::HasWork() const body=d680671ba32fb368
+bedrock::BackgroundLog::Install() body=d4d771d9541c576c
+bedrock::BackgroundLog::Run() body=35d8c90f0730e98a
+bedrock::BackgroundLog::Send(const absl::LogEntry &) body=8348dcb3e43b8be8
+bedrock::BackgroundLog::Start(const bedrock::FileDescriptor &) body=255540af9ccf1097
+bedrock::BackgroundLog::Take(bedrock::LogBuffer<262144> *&) body=9583d6f227bf873c
+bedrock::BackgroundLog::Write(std::string_view, unsigned long) const body=cd1fe1a9416bf985
+bedrock::BackgroundLog::WriteNow(const absl::LogEntry &) const body=a2ff036decb0b5b7
+bedrock::BackgroundLog::~BackgroundLog() body=347752a46af42a74

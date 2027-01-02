@@ -1,0 +1,17 @@
+# shrink-only: body approval=russ
+bedrock::(anonymous namespace)::Access(const char *, int) in bedrock/sqlite_files_at.cc body=16aa6f1b0725f851
+bedrock::(anonymous namespace)::Fail(const absl::Status &) in bedrock/sqlite_files_at.cc body=3716f0e681a0fbfd
+bedrock::(anonymous namespace)::Generic(Call) in bedrock/sqlite_files_at.cc body=f2c566a5b2591b12
+bedrock::(anonymous namespace)::Lstat(const char *, stat *) in bedrock/sqlite_files_at.cc body=eed09842bed00817
+bedrock::(anonymous namespace)::NameInDir(std::string_view) in bedrock/sqlite_files_at.cc body=3080a5390c6aa7d4
+bedrock::(anonymous namespace)::Open(const char *, int, int) in bedrock/sqlite_files_at.cc body=4f8ff05e2168a5fa
+bedrock::(anonymous namespace)::OpenDirectory(const char *, int *) in bedrock/sqlite_files_at.cc body=aaf045ba421f732f
+bedrock::(anonymous namespace)::Own(void (*)()) in bedrock/sqlite_files_at.cc body=cf28e48da5339af4
+bedrock::(anonymous namespace)::Stat(const char *, stat *) in bedrock/sqlite_files_at.cc body=098feed6a6b61c44
+bedrock::(anonymous namespace)::StatAt(const char *, stat *, int, void (*)()) in bedrock/sqlite_files_at.cc body=8316fbab0dd78d23
+bedrock::(anonymous namespace)::Uninstall(sqlite3_vfs *) in bedrock/sqlite_files_at.cc body=dce5b72c447399fa
+bedrock::(anonymous namespace)::Unlink(const char *) in bedrock/sqlite_files_at.cc body=f271bd74a2656a01
+bedrock::SqliteFilesAt::Install(bedrock::FileDescriptor, std::string) body=4b92d36edd173471
+bedrock::SqliteFilesAt::PlaceOf(std::string_view) body=8c2077fea6896d40
+bedrock::SqliteFilesAt::Reaches(const bedrock::sqlite3::Connection &) body=de263d21ff946654
+bedrock::SqliteFilesAt::~SqliteFilesAt() body=b8fd3f1acd88382d
