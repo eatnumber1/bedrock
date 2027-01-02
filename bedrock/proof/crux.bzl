@@ -178,6 +178,7 @@ def crux_run(
         config = None,
         stop_at_first = False,
         entry = None,
+        hash_consing = True,
         tags = []):
     """The output of crux-llvm on `module`, then "exit N" and the clock.
 
@@ -201,6 +202,11 @@ def crux_run(
     seconds for each. `tags` are the action's.
 
     `entry` is the symbol of the function that crux runs, for main.
+
+    With `hash_consing` crux sends Z3 an equal term once. Without it, 98% of the
+    7.5 million terms of a proof of dcfs's were sent again, and Z3 keeps each:
+    its run took 27.6 GB and 558 seconds, and with it 2.1 GB and 139
+    (2027-01-02).
     """
     if config:
         _check_heap_canaries(name, config)
@@ -213,6 +219,8 @@ def crux_run(
         flags.append("--fail-fast")
     if entry:
         flags.append("--entry-point=" + entry)
+    if hash_consing:
+        flags.append("--hash-consing")
     crux = CRUX + "/bin/crux-llvm"
     link = _tool("@llvm_release//:bin/llvm-link")
 
