@@ -54,33 +54,53 @@ actions:
       # A scheduled run has no pull-request commit, so BuildBuddy leaves
       # GIT_COMMIT empty; HEAD is already main's commit.
       - run: git diff --exit-code --stat "${GIT_COMMIT:-HEAD}" HEAD
-      # What boots no guest, and then the virtual machines, their kernels and
-      # what they run (test/qemu).
-      - run: bazel test --keep_going //... //test/bedrock:other_kernels //test/qemu:other_kernels || echo "FAILED tests" | tee -a /tmp/failed
-      # A project that has bedrock as a dependency, and one that follows the shared
-      # rules (groundrules/README.md).
-      # Each has an output base of its own. BuildBuddy gives all Bazel runs of a
-      # machine the same one, and a server serves one module: with that one, each
-      # change of the module ended the server and what it had read of the tree.
-      - run: (cd test/other_module && bazel --output_base="$HOME/other_module" test --keep_going //...) || echo "FAILED test/other_module" | tee -a /tmp/failed
-      - run: (cd examples/rules && bazel --output_base="$HOME/examples_rules" test --keep_going //... && bazel --output_base="$HOME/examples_rules" run @bedrock//checks:tree_checks) || echo "FAILED examples/rules" | tee -a /tmp/failed
-      # The shared rules' checks, also of what no target has.
-      - run: bazel run @bedrock//checks:tree_checks || echo "FAILED tree_checks" | tee -a /tmp/failed
-      # The commits as the queue will submit them. On main there are none.
-      - run: bazel run //commits:commit_subjects -- origin/main..HEAD || echo "FAILED commit_subjects" | tee -a /tmp/failed
-      - run: bazel run //weakens:weakens_tool -- --base=origin/main --last=HEAD --config=weakens.conf || echo "FAILED weakens_tool" | tee -a /tmp/failed
-      - run: git merge-base --is-ancestor HEAD origin/main || bazel run //grows:grows_tool -- --first="$(git rev-list --reverse origin/main..HEAD | head -1)" --last="$(git rev-parse HEAD)" || echo "FAILED grows_tool" | tee -a /tmp/failed
-      # The harness and the library with each sanitizer.
-      - run: bazel test --keep_going --build_tests_only --config=asan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests asan" | tee -a /tmp/failed
-      - run: bazel test --keep_going --build_tests_only --config=ubsan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests ubsan" | tee -a /tmp/failed
-      - run: bazel test --keep_going --build_tests_only --config=msan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests msan" | tee -a /tmp/failed
-      - run: bazel test --keep_going --build_tests_only --config=tsan -- //test/qemu/... //tools/base/... || echo "FAILED tests tsan" | tee -a /tmp/failed
-      # Its tests run on this machine (.bazelrc), without root.
-      - run: bazel test --keep_going --config=tsan --test_tag_filters=-requires-root //bedrock/... || echo "FAILED tests tsan bedrock" | tee -a /tmp/failed
-      # How much of the code the tests run, which must not fall below
-      # tools/coverage/floor.txt, and whether they run each changed line.
-      - run: bazel coverage --keep_going --build_tests_only -- //bedrock/... //test/bedrock/... //tools/... -//tools/base/... //checks/... //commits/... //format/... //groundrules/... //grows/... //test/checks/... //weakens/... || echo "FAILED coverage" | tee -a /tmp/failed
-      - run: git show origin/main:tools/coverage/floor.txt >/tmp/old_floor && git ls-files >/tmp/sources
-      - run: bazel run //tools/coverage:coverage_floor -- "$(bazel info output_path)/_coverage/_coverage_report.dat" "$PWD/tools/coverage/floor.txt" /tmp/old_floor /tmp/sources || echo "FAILED coverage_floor" | tee -a /tmp/failed
-      - run: bazel run //tools/coverage:diff_coverage -- --base=origin/main --lcov="$(bazel info output_path)/_coverage/_coverage_report.dat" --prefix=bedrock/ --prefix=checks/ --prefix=commits/ --prefix=format/ --prefix=groundrules/ --prefix=grows/ --prefix=tools/ --prefix=weakens/ --namespace=bedrock --floor=tools/coverage/floor.txt --exemptions=tools/coverage/exempt_lines.md || echo "FAILED diff_coverage" | tee -a /tmp/failed
+      # Three lanes side by side, as most of a run is a server that reads and not
+      # an executor that tests. A server serves one command and one module, so
+      # each lane and each module has an output base of its own; BuildBuddy gives
+      # the same one to all that name none. Within a lane a command that fails is
+      # noted, and the next one runs. A lane that ends early is a failure too.
+      # What a lane says comes whole, after all have ended.
+      - run: |
+          plain() {
+            # What boots no guest, and then the virtual machines, their kernels
+            # and what they run (test/qemu).
+            bazel test --keep_going //... //test/bedrock:other_kernels //test/qemu:other_kernels || echo "FAILED tests" | tee -a /tmp/failed
+            # The shared rules' checks, also of what no target has.
+            bazel run @bedrock//checks:tree_checks || echo "FAILED tree_checks" | tee -a /tmp/failed
+            # The commits as the queue will submit them. On main there are none.
+            bazel run //commits:commit_subjects -- origin/main..HEAD || echo "FAILED commit_subjects" | tee -a /tmp/failed
+            bazel run //weakens:weakens_tool -- --base=origin/main --last=HEAD --config=weakens.conf || echo "FAILED weakens_tool" | tee -a /tmp/failed
+            git merge-base --is-ancestor HEAD origin/main || bazel run //grows:grows_tool -- --first="$(git rev-list --reverse origin/main..HEAD | head -1)" --last="$(git rev-parse HEAD)" || echo "FAILED grows_tool" | tee -a /tmp/failed
+          }
+          modules() {
+            # A project that has bedrock as a dependency, and one that follows the
+            # shared rules (groundrules/README.md).
+            (cd test/other_module && bazel --output_base="$HOME/other_module" test --keep_going //...) || echo "FAILED test/other_module" | tee -a /tmp/failed
+            (cd examples/rules && bazel --output_base="$HOME/examples_rules" test --keep_going //... && bazel --output_base="$HOME/examples_rules" run @bedrock//checks:tree_checks) || echo "FAILED examples/rules" | tee -a /tmp/failed
+          }
+          instrumented() {
+            local base="--output_base=$HOME/instrumented"
+            # The harness and the library with each sanitizer.
+            bazel "$base" test --keep_going --build_tests_only --config=asan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests asan" | tee -a /tmp/failed
+            bazel "$base" test --keep_going --build_tests_only --config=ubsan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests ubsan" | tee -a /tmp/failed
+            bazel "$base" test --keep_going --build_tests_only --config=msan -- //bedrock/... //test/bedrock/... //test/qemu/... //tools/base/... || echo "FAILED tests msan" | tee -a /tmp/failed
+            bazel "$base" test --keep_going --build_tests_only --config=tsan -- //test/qemu/... //tools/base/... || echo "FAILED tests tsan" | tee -a /tmp/failed
+            # Its tests run on this machine (.bazelrc), without root.
+            bazel "$base" test --keep_going --config=tsan --test_tag_filters=-requires-root //bedrock/... || echo "FAILED tests tsan bedrock" | tee -a /tmp/failed
+            # How much of the code the tests run, which must not fall below
+            # tools/coverage/floor.txt, and whether they run each changed line.
+            bazel "$base" coverage --keep_going --build_tests_only -- //bedrock/... //test/bedrock/... //tools/... -//tools/base/... //checks/... //commits/... //format/... //groundrules/... //grows/... //test/checks/... //weakens/... || echo "FAILED coverage" | tee -a /tmp/failed
+            git show origin/main:tools/coverage/floor.txt >/tmp/old_floor || echo "FAILED old floor" | tee -a /tmp/failed
+            git ls-files >/tmp/sources || echo "FAILED list of sources" | tee -a /tmp/failed
+            bazel "$base" run //tools/coverage:coverage_floor -- "$(bazel "$base" info output_path)/_coverage/_coverage_report.dat" "$PWD/tools/coverage/floor.txt" /tmp/old_floor /tmp/sources || echo "FAILED coverage_floor" | tee -a /tmp/failed
+            bazel "$base" run //tools/coverage:diff_coverage -- --base=origin/main --lcov="$(bazel "$base" info output_path)/_coverage/_coverage_report.dat" --prefix=bedrock/ --prefix=checks/ --prefix=commits/ --prefix=format/ --prefix=groundrules/ --prefix=grows/ --prefix=tools/ --prefix=weakens/ --namespace=bedrock --floor=tools/coverage/floor.txt --exemptions=tools/coverage/exempt_lines.md || echo "FAILED diff_coverage" | tee -a /tmp/failed
+          }
+          for lane in plain modules instrumented; do
+            "$lane" >"/tmp/$lane.log" 2>&1 &
+            lanes[$!]="$lane"
+          done
+          for lane in "${!lanes[@]}"; do
+            wait "$lane" || echo "FAILED lane ${lanes[$lane]}" >>/tmp/failed
+          done
+          cat /tmp/plain.log /tmp/modules.log /tmp/instrumented.log
       - run: if [[ -e /tmp/failed ]]; then cat /tmp/failed; exit 1; fi
