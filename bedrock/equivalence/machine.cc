@@ -3480,8 +3480,19 @@ absl::StatusOr<Runner::Named> Runner::NamedAt(const Machine &machine,
   std::vector<Named> found;
   std::vector<std::string_view> others;
   for (const Frame &frame : std::views::reverse(machine.frames)) {
-    if (auto called = SourceNameIn(frame, name); called.has_value()) {
-      found.push_back({.frame = &frame, .name = *std::move(called)});
+    std::string source = name;
+    std::optional<std::string> called = SourceNameIn(frame, source);
+    if (std::string_view its = name;
+        !called.has_value() &&
+        absl::ConsumePrefix(&its, frame.function->name) &&
+        absl::ConsumePrefix(&its, "__")) {
+      source = its;
+      called = SourceNameIn(frame, source);
+    }
+    if (called.has_value()) {
+      found.push_back({.frame = &frame,
+                       .name = *std::move(called),
+                       .source = std::move(source)});
       // The function that the line speaks of hides those it was come to from.
       if (&frame == &machine.frames.back()) return found[0];
     } else if (frame.registers.contains(name)) {
@@ -3508,7 +3519,8 @@ absl::StatusOr<Runner::Named> Runner::NamedAt(const Machine &machine,
 
 TermRef Runner::HeldBy(const Machine &machine, const Named &named,
                        TypeRef type) {
-  const auto &[frame, name] = named;
+  const Frame *absl_nonnull frame = named.frame;
+  const std::string &name = named.name;
   TermRef value = frame->registers.at(name);
   // A variable has one, and a parameter is what was given.
   auto pointee = frame->pointees.find(name);
@@ -3541,7 +3553,7 @@ absl::StatusOr<std::vector<TermRef>> Runner::ArgumentsOf(
              << Place(machine) << ": it has no value there that is read";
     }
     // Nothing proves what is trusted, so it has to be of the right one.
-    if (std::string_view other = PerhapsToo(function, parameter.name);
+    if (std::string_view other = PerhapsToo(function, named.source);
         given.has_value() && !other.empty()) {
       return InvalidArgumentErrorBuilder()
              << parameter.name << " for " << predicate.name << " at "
