@@ -17,10 +17,11 @@
 // with a timeout (poll_timeout_proof_test.cc); recvmsg(2) where more than one
 // descriptor is asked for; that a text of the C library's is freed; a message
 // with more than one header of control data; what statmount(2) says it filled
-// in, and statmount_id_maps as a whole; ioctl(2) with an argument; the clocks
-// (FileClockNow, FineClockNow); the wrappers that have no failure (getpid and
-// its like, umask, sync, page_size); and those of a thread's fsuid, fsgid,
-// groups and capabilities, which the proof of RunAsCaller in dircachefs has.
+// in, and statmount_id_maps as a whole; ioctl(2) with an argument
+// (ioctl_proof_test.cc); the clocks (FileClockNow, FineClockNow); the wrappers
+// that have no failure (getpid and its like, umask, sync, page_size); and those
+// of a thread's fsuid, fsgid, groups and capabilities, which the proof of
+// RunAsCaller in dircachefs has.
 //
 // include-cleaner attributes sigset_t to this one, and looks for SIG_IGN in
 // <signal.h>, not <csignal>.
@@ -38,6 +39,7 @@
 
 #include <array>
 #include <bit>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -499,10 +501,15 @@ PROOF(SyscallsProofTest, OpenedByOthers) {
   ExpectDescriptor(
       syscalls::open_by_handle_at(fd.get(), handle, flags),
       CallOf(Libc::kOpenByHandleAt, fd.number, &handle, flags | O_CLOEXEC));
-  ExpectDone(syscalls::name_to_handle_at(fd.get(), path.view(), handle,
-                                         mount_id, flags),
-             CallOf(Libc::kNameToHandleAt, fd.number, path.text(), &handle,
-                    &mount_id, flags));
+  absl::Status status = syscalls::name_to_handle_at(fd.get(), path.view(),
+                                                    handle, mount_id, flags);
+  if ((flags & syscalls::kHandleUniqueMountId) != 0) {
+    EXPECT_EQ(g_libc.calls, 0);
+    EXPECT_EQ(StatusToErrno(status), EINVAL);
+  } else {
+    ExpectDone(status, CallOf(Libc::kNameToHandleAt, fd.number, path.text(),
+                              &handle, &mount_id, flags));
+  }
   ExpectDescriptor(syscalls::ioctl_new_descriptor(fd.get(), number, "it"),
                    CallOf(Libc::kIoctl, fd.number, number));
   std::string pattern("p");

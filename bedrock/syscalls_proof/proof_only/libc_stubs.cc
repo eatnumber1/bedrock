@@ -127,15 +127,6 @@ int LibcMincore(void *absl_nullable address, size_t count,
                 void *absl_nullable pages) {
   return Done(CallOf(Libc::kMincore, address, count, pages));
 }
-int LibcNameToHandleAt(int fd, const void *absl_nonnull path,
-                       void *absl_nullable handle, void *absl_nullable mount,
-                       int flags) __asm__("name_to_handle_at");
-int LibcNameToHandleAt(int fd, const void *absl_nonnull path,
-                       void *absl_nullable handle, void *absl_nullable mount,
-                       int flags) {
-  return Done(
-      CallOf(Libc::kNameToHandleAt, fd, Text(path), handle, mount, flags));
-}
 int LibcQuotactl(int command, const void *absl_nullable special, int id,
                  void *absl_nullable data) __asm__("quotactl");
 int LibcQuotactl(int command, const void *absl_nullable special, int id,

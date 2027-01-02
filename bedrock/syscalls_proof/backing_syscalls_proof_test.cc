@@ -33,6 +33,7 @@
 #include "bedrock/backing_fd.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/proof/proved_test.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/syscalls_proof/expect.h"
 #include "bedrock/syscalls_proof/libc_calls.h"
 
@@ -155,10 +156,11 @@ PROOF(BackingSyscallsProofTest, TwinsThatChange) {
   ExpectDescriptor(
       BackingOpenByHandleAt(fd.get(), handle, flags),
       CallOf(Libc::kOpenByHandleAt, fd.number, &handle, flags | O_CLOEXEC));
+  int others = flags & ~syscalls::kHandleUniqueMountId;
   ExpectDone(
-      BackingNameToHandleAt(fd.get(), path.view(), handle, mount_id, flags),
+      BackingNameToHandleAt(fd.get(), path.view(), handle, mount_id, others),
       CallOf(Libc::kNameToHandleAt, fd.number, path.text(), &handle, &mount_id,
-             flags));
+             others));
   ExpectDone(BackingFsetxattr(fd.get(), name.view(), value, flags),
              CallOf(Libc::kFsetxattr, fd.number, name.text(), value.data(),
                     value.size(), flags));
@@ -319,10 +321,11 @@ PROOF(BackingSyscallsProofTest, OverloadsThatChange) {
   ExpectDescriptor(
       syscalls::open_by_handle_at(fd.get(), handle, flags),
       CallOf(Libc::kOpenByHandleAt, fd.number, &handle, flags | O_CLOEXEC));
+  int others = flags & ~syscalls::kHandleUniqueMountId;
   ExpectDone(syscalls::name_to_handle_at(BackingDirFd(fd.get()), path.view(),
-                                         handle, mount_id, flags),
+                                         handle, mount_id, others),
              CallOf(Libc::kNameToHandleAt, fd.number, path.text(), &handle,
-                    &mount_id, flags));
+                    &mount_id, others));
   ExpectDone(syscalls::fsetxattr(fd.get(), name.view(), value, flags),
              CallOf(Libc::kFsetxattr, fd.number, name.text(), value.data(),
                     value.size(), flags));

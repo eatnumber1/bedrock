@@ -18,9 +18,11 @@
 #include <sys/ioctl.h>
 #include <termios.h>
 
+#include <array>
 #include <cstdint>
 #include <string_view>
 
+#include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
@@ -32,6 +34,9 @@ template <>
 struct IoctlRequest<FS_IOC_GETFLAGS> {
   static constexpr std::string_view kName = "FS_IOC_GETFLAGS";
   using Argument = int *;
+  // Its number says a long.
+  static constexpr std::string_view kRoom =
+      "the VFS writes an int (fs/file_attr.c:ioctl_getflags, Linux v6.18)";
 };
 template <>
 struct IoctlRequest<FS_IOC_SETFLAGS> {
@@ -42,6 +47,13 @@ template <>
 struct IoctlRequest<FS_IOC_GETVERSION> {
   static constexpr std::string_view kName = "FS_IOC_GETVERSION";
   using Argument = uint32_t *;
+  // Its number says a long. ext4, xfs and btrfs write an int, but a FUSE server
+  // may answer with all of it (fs/fuse/ioctl.c:fuse_do_ioctl, Linux v6.18).
+  using Room = std::array<uint32_t, sizeof(int64_t) / sizeof(uint32_t)>;
+  static Room Prepare(const uint32_t *absl_nonnull /*version*/) { return {}; }
+  static void Finish(const Room &room, uint32_t *absl_nonnull version) {
+    *version = room.front();
+  }
 };
 template <>
 struct IoctlRequest<FS_IOC_FSGETXATTR> {
@@ -58,6 +70,8 @@ template <>
 struct IoctlRequest<FS_IOC_GETFSLABEL> {
   static constexpr std::string_view kName = "FS_IOC_GETFSLABEL";
   using Argument = char *;
+  static constexpr std::string_view kRoom =
+      "the caller's has FSLABEL_MAX bytes, which the type does not say";
 };
 template <>
 struct IoctlRequest<FS_IOC_SETFSLABEL> {

@@ -529,6 +529,11 @@ TEST_F(SyscallsTest, NameToHandleAtRoundTrip) {
   int mount_id = 0;
   ASSERT_THAT(BackingNameToHandleAt(tmpdir_, "test_file", *handle, mount_id, 0),
               IsOk());
+  // The kernel would write eight bytes of an id that is an int here.
+  EXPECT_EQ(StatusToErrno(
+                BackingNameToHandleAt(tmpdir_, "test_file", *handle, mount_id,
+                                      syscalls::kHandleUniqueMountId)),
+            EINVAL);
 
   // open_by_handle_at's mount_fd argument is resolved through the
   // kernel's non-raw fd class (fs/fhandle.c get_path_from_fd()), which

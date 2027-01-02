@@ -17,6 +17,7 @@ load("//tools/build_settings:host_only.bzl", "NOT_SANITIZER_COMPATIBLE")
 
 exports_files([
     "backing_syscalls.h",  # //tools:repo_shape_self_check_test
+    "ioctl_requests.h",  # //bedrock/syscalls_proof:ioctl
     "syscalls.h",  # //tools:repo_shape_self_check_test
 ])
 

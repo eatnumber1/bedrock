@@ -48,8 +48,10 @@ namespace bedrock {
 // returns when that is not an int (FileDescriptor: the descriptor it opens);
 // and, for a request whose argument is not what the kernel reads, a static
 // `Prepare` that makes what it reads from the argument (a reference to it, or
-// a struct of its own). Specialized in ioctl_requests.h for the requests dcfs
-// makes, which a caller includes.
+// a struct of its own). A static `Finish` puts what the kernel wrote there into
+// the argument, if the call did not fail. `kRoom` is why the kernel writes no
+// more than there is room for, where the request's number says more.
+// Specialized in ioctl_requests.h for the requests dcfs makes.
 template <uint64_t kRequest>
 struct IoctlRequest;
 
@@ -62,6 +64,13 @@ template <uint64_t kRequest>
 concept IoctlWithoutArgument = requires {
   typename IoctlRequest<kRequest>::Argument;
 } && std::is_void_v<typename IoctlRequest<kRequest>::Argument>;
+
+// Whether a `Room` has all the bytes that the kernel may write by the number of
+// `kRequest`.
+template <typename Room, uint64_t kRequest>
+concept HasRoomForAnswer = (_IOC_DIR(kRequest) & _IOC_READ) == 0 || requires {
+  IoctlRequest<kRequest>::kRoom;
+} || sizeof(Room) >= _IOC_SIZE(kRequest);
 
 // What a call of `kRequest` returns: its `Result`, else an int.
 template <uint64_t kRequest>
@@ -544,6 +553,12 @@ absl::StatusOr<struct stat> fstatat(DirFd dirfd, std::string_view pathname,
 absl::Status faccessat(DirFd dirfd, std::string_view pathname, int mode,
                        int flags);
 
+// AT_HANDLE_MNT_ID_UNIQUE, which <fcntl.h> has not and whose own header does
+// not go with it (include/uapi/linux/fcntl.h, Linux v6.18): the kernel writes a
+// mount id of eight bytes.
+inline constexpr int kHandleUniqueMountId = 0x001;
+// EINVAL for kHandleUniqueMountId, as of a kernel before 6.12: an int has no
+// room for that id.
 absl::Status name_to_handle_at(DirFd dirfd, std::string_view pathname,
                                file_handle &handle, int &mount_id,
                                int flags = 0);
@@ -598,8 +613,22 @@ absl::StatusOr<IoctlResult<kRequest>> ioctl(
     typename IoctlRequest<kRequest>::Argument argument) {
   if constexpr (requires { IoctlRequest<kRequest>::Prepare(argument); }) {
     auto &&prepared = IoctlRequest<kRequest>::Prepare(argument);
-    return ioctl_named(fd, IoctlRequest<kRequest>::kName, kRequest, &prepared);
+    static_assert(HasRoomForAnswer<decltype(prepared), kRequest>,
+                  "fix: give the kernel as much as the request's number says");
+    absl::StatusOr<IoctlResult<kRequest>> done =
+        ioctl_named(fd, IoctlRequest<kRequest>::kName, kRequest, &prepared);
+    if constexpr (requires {
+                    IoctlRequest<kRequest>::Finish(prepared, argument);
+                  }) {
+      if (done.ok()) IoctlRequest<kRequest>::Finish(prepared, argument);
+    }
+    return done;
   } else {
+    if constexpr (std::is_pointer_v<decltype(argument)>) {
+      static_assert(
+          HasRoomForAnswer<std::remove_pointer_t<decltype(argument)>, kRequest>,
+          "fix: give the kernel as much as the request's number says");
+    }
     return ioctl_named(fd, IoctlRequest<kRequest>::kName, kRequest, argument);
   }
 }
