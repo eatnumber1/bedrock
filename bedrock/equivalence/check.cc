@@ -2773,8 +2773,8 @@ absl::Status FunctionCheck::GoOnWithAny(const Frame &stand_in,
     TermRef size = event.arguments[1];
     // It need not have written each of them.
     bool may_be_unset = MayBeUnsetAt(terms_, before.memory, to);
-    TermRef any = terms_.FreshMemory(may_be_unset ? kPerhapsUndefined
-                                                  : std::string_view("memory"));
+    TermRef any =
+        terms_.FreshMemory(may_be_unset ? kPerhapsUndefined : kLeftSet);
     knows_what_was_given(any);
     before.memory = now.memory =
         may_be_unset ? terms_.Copy(before.memory, to, any, to, size)

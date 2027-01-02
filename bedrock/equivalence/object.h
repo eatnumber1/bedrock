@@ -16,6 +16,9 @@ bool bedrock_has_object(const void *absl_nullable place, size_t size);
 // byte in common, unless they are one. So this is not to be said of a member,
 // of an element or of a base class.
 bool bedrock_is_object(const void *absl_nullable place, size_t size);
+// As bedrock_has_object, and that each of the bytes was set: a proof that reads
+// one that was not may say nothing.
+bool bedrock_is_set(const void *absl_nullable place, size_t size);
 }
 
 namespace bedrock {
