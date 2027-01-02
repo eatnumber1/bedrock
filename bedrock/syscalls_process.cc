@@ -414,8 +414,6 @@ absl::StatusOr<cpu_set_t> sched_getaffinity(pid_t pid) {
   return mask;
 }
 
-int sched_getcpu() { return ::sched_getcpu(); }
-
 absl::Status sched_setscheduler(pid_t pid, int policy, int priority) {
   struct sched_param param = {.sched_priority = priority};
   if (::sched_setscheduler(pid, policy, &param) == -1) {
