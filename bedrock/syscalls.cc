@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "bedrock/syscalls.h"
 
+// include-cleaner attributes EUCLEAN to this header, not <cerrno>.
+#include <asm-generic/errno.h>
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <asm-generic/socket.h>
 #include <bits/time.h>
@@ -1180,13 +1182,25 @@ absl::StatusOr<size_t> readlinkat(DirFd dirfd, std::string_view path, char *buf,
   return static_cast<size_t>(nbytes);
 }
 
+namespace {
+
+// The errno of getxattr(2)'s negative `answer`. XFS gives the length of a
+// damaged attribute, 2^31 or more on disk, as a negative number that is no
+// errno, so the C library sets none. Since Linux 6.18.61 it is an EUCLEAN
+// (0643549ffeca, "xfs: reject out-of-range attribute value lengths in
+// xfs_attr_copy_value", and 15ccd92a782a, "xfs: reject remote xattr entries
+// with an out-of-range value length").
+int ErrnoOfGetxattr(ssize_t answer) { return answer == -1 ? errno : EUCLEAN; }
+
+}  // namespace
+
 absl::StatusOr<size_t> fgetxattr(const FileDescriptor &fd,
                                  std::string_view name, void *value,
                                  size_t size) {
   std::string name_str(name);
   ssize_t nbytes =
       ::fgetxattr(FdAccess::Get(fd), name_str.c_str(), value, size);
-  if (nbytes == -1) return ErrnoToStatus(errno, "fgetxattr");
+  if (nbytes < 0) return ErrnoToStatus(ErrnoOfGetxattr(nbytes), "fgetxattr");
   return static_cast<size_t>(nbytes);
 }
 
@@ -1220,9 +1234,10 @@ absl::StatusOr<size_t> getxattr(std::string_view path, std::string_view name,
   const std::string path_str(path);
   const std::string name_str(name);
   ssize_t nbytes = ::getxattr(path_str.c_str(), name_str.c_str(), value, size);
-  if (nbytes == -1) {
+  if (nbytes < 0) {
     return ErrnoToStatus(
-        errno, absl::StrCat("getxattr(", path, ", ", EscapeBytes(name), ")"));
+        ErrnoOfGetxattr(nbytes),
+        absl::StrCat("getxattr(", path, ", ", EscapeBytes(name), ")"));
   }
   return static_cast<size_t>(nbytes);
 }
