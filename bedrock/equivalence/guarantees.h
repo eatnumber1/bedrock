@@ -33,7 +33,10 @@ struct ProofOfGuarantee {
 
 // A report of whether each function that has a StandInFor in `program` has one
 // of `proofs`, which proves each claim of it. It is an error if one has none,
-// or if one of `proofs` is of no function there.
+// or if one of `proofs` is of no function there. Below `proven F` are
+//   assumes N            how many pairs the reports of its claims have, if any
+//   goes into G: LEVEL   for each `of G` line of the claim that F keeps its
+//                        guarantee, with how much of G that proves
 absl::StatusOr<std::string> ProvenIn(std::string_view program,
                                      std::span<const ProofOfGuarantee> proofs);
 
