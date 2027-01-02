@@ -2808,7 +2808,10 @@ absl::StatusOr<std::vector<TermRef>> FunctionCheck::LeaveAnyMemory(
     path.after_end.reset();
   } else if (!program_.spec().frees_none.contains(event.callee)) {
     path.may_hold_ended = true;
-    path.after_end.emplace(left, any);
+    // Not `any`, of which it is known what was there before.
+    TermRef read = terms_.FreshMemory("memory");
+    KnowsOnly(read, KeptBy(event, given));
+    path.after_end.emplace(left, read);
   }
   return given;
 }
