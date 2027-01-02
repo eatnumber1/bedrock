@@ -387,6 +387,7 @@ bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
   static constexpr std::array kOfAName = {
       std::pair(std::string_view("assembly"), &Spec::assembly),
       std::pair(std::string_view("frees_none"), &Spec::frees_none),
+      std::pair(std::string_view("from_entry"), &Spec::from_entry),
       std::pair(std::string_view("sets"), &Spec::sets)};
   const auto *found = absl::c_find_if(
       kOfAName, [&](const auto &entry) { return entry.first == kind; });
@@ -581,6 +582,7 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
   ASSIGN_OR_RETURN(Spec spec, ReadSpec(text, before, now, SpecWriter::kAuthor));
   std::vector<std::pair<std::string_view, bool>> kinds = {
       {"true", !spec.proved.empty()},
+      {"from_entry", !spec.from_entry.empty()},
       {"never", !spec.never.empty()},
       {"ends", !spec.ending.empty()},
       {"trusted", !spec.trusted.empty()},

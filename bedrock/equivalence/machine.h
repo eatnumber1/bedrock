@@ -93,6 +93,8 @@ struct Frame {
   const Function *absl_nonnull function;
   size_t block = 0;
   size_t next = 0;  // the instruction
+  // How often a way came to each block, if it is `from_entry` (spec.h).
+  absl::btree_map<size_t, int> arrivals = {};
   absl::btree_map<std::string, TermRef> registers = {};
   absl::btree_map<std::string, Variable> variables = {};
   // What registers with addresses point to, where the code says so.
