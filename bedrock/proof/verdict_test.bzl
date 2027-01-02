@@ -92,7 +92,7 @@ def _planted_argument(argument):
         return "--seeded_z3=$(rootpath %s)" % _SEEDED_Z3
     return argument.replace("$(execpath ", "$(rootpath ")
 
-def _planted(name, run, mode):
+def _planted(name, run, mode, ends):
     crux = native.existing_rule(run + "_crux")
     if not crux:
         # Of another package, or made in another way than crux_run's.
@@ -112,7 +112,7 @@ def _planted(name, run, mode):
             for argument in crux["arguments"]
             if not argument.startswith("--output=") and
                not argument.startswith("--measure=")
-        ],
+        ] + ["--end=" + end for end in ends],
         data = [_DIS, _AS, _SEEDED_Z3, ":%s_module.bc" % run] +
                [label.replace(":bin/", ":") for label in [_DIS, _AS]] +
                list(crux["srcs"]) + list(crux["tools"]),
@@ -123,6 +123,9 @@ def _planted(name, run, mode):
 
 def verdict_test(name, run, args, planted = True, visibility = None):
     """Judges the output of the crux_run of `run` (verdict_main's arguments).
+
+    A proof's mode may be followed by the names of its ends, if its source asks
+    for them (reached_end.h): each then has to be found in this run, once.
 
     Unless `planted` is false, a proof also gets the test NAME_planted, with
     which //tools/redundant_tests asks whether it finds a mistake.
@@ -140,4 +143,4 @@ def verdict_test(name, run, args, planted = True, visibility = None):
         visibility = visibility,
     )
     if planted and args[0] in ["valid", "merged"]:
-        _planted(name + "_planted", run, args[0])
+        _planted(name + "_planted", run, args[0], args[1:])

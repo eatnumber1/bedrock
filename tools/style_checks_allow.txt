@@ -885,7 +885,6 @@ bedrock/proof/proof_only/errno_stubs.cc|<file scope>|bedrock-constant-comment|1
 bedrock/proof/proof_only/own_argument.h|<file scope>|bedrock-constant-comment|1
 bedrock/proof/proof_only/stubs.cc|<file scope>|bedrock-constant-comment|1
 bedrock/proof/replaced_names_main.cc|<file scope>|bedrock-constant-comment|2
-bedrock/proof/verdict_main.cc|<file scope>|bedrock-constant-comment|1
 bedrock/subprocess.cc|Exchange|bedrock-constant-comment|1
 bedrock/syscalls.cc|<file scope>|bedrock-constant-comment|3
 bedrock/syscalls.cc|statmount_id_maps|bedrock-constant-comment|1

@@ -2,6 +2,7 @@
 #ifndef DCFS_BEDROCK_PROOF_VERDICT_H_
 #define DCFS_BEDROCK_PROOF_VERDICT_H_
 
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -32,6 +33,17 @@ struct Verdict {
 
 Verdict Judge(std::string_view mode, std::string_view text,
               std::string_view what);
+
+// Judges, in mode `valid` or `merged`, a proof that is also asked for its ends
+// (reached_end.h): green if each of `ends` was disproved, once, and every other
+// goal was proved. What crux disproves it has an input for, so that is an input
+// that comes to the end. Anything else is red: an end that is missing or that
+// two paths or two places come to, a goal that is disproved, unknown or
+// incomplete, and a line of crux that is none of those of such a run, for with
+// a disproved goal it says "Invalid" also of a run that it gave up. Without
+// `ends` it is Judge.
+Verdict JudgeEnds(std::string_view mode, std::string_view text,
+                  std::span<const std::string_view> ends);
 
 // The lines of `text` that Judge reads for `what`, and no other: the counts,
 // the overall status, the exit line, an internal error, a failed assertion
