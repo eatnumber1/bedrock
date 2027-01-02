@@ -161,7 +161,10 @@ Not covered:
   `ends` line
 - that something which nothing set is given to a function, or calculated with,
   before a way or a result depends on it
-- that a `trusted` function may leave something unset, or may not return
+- that a `trusted` function, or one outside of the program, may leave unset what
+  it was given, or set less of it if it fails, or may not return. What of a
+  variable was unset when such a call found its address is taken for set after
+  it. What the call was not given stays unset
 - that a member with a `field` line may be unset after a loop
 - that two variables which are never there at the same time may have the same
   address, and that one which is there again may have another. So a property

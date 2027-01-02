@@ -184,6 +184,22 @@ class Terms {
   // That `term`, a memory or a number that a call left, has no address of
   // another variable than these: the others were not there.
   void KnowsOnly(TermRef term, const absl::btree_set<TermRef> &variables);
+  // A memory that a call outside left where `before` was.
+  struct LeftByCall {
+    TermRef before;
+    // The variables whose addresses it has found, or nothing if it may be any.
+    // It can't have changed another, nor a constant: a call that does is
+    // undefined.
+    std::optional<absl::btree_set<TermRef>> found;
+  };
+  void Left(TermRef memory, const LeftByCall &left) {
+    left_.try_emplace(memory, left);
+  }
+  // What Left() says of `memory`, if a call left it.
+  const LeftByCall *absl_nullable FindLeft(TermRef memory) const {
+    auto found = left_.find(memory);
+    return found == left_.end() ? nullptr : &found->second;
+  }
   // What `name` makes of numbers and of what is in `memory`: where a property
   // is proven it has no address of a variable that is not there. Where others
   // are, it is another term, as what is known of a term holds wherever it is.
@@ -309,6 +325,7 @@ class Terms {
   size_t begun_ = 0;  // how many terms there were
   uint64_t depth_ = 0;
   absl::flat_hash_map<TermRef, absl::btree_set<TermRef>> known_to_;
+  absl::flat_hash_map<TermRef, LeftByCall> left_;
   // What an address was calculated from, null if that is not one thing.
   absl::flat_hash_map<TermRef, const Term *absl_nullable> bases_;
   absl::flat_hash_map<std::pair<TermRef, TermRef>, bool> is_older_;
