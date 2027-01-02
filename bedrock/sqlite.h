@@ -295,7 +295,9 @@ class Connection {
   // Runs `body` inside a transaction: BEGIN IMMEDIATE, then COMMIT if it
   // returns OK, else ROLLBACK, and its status is returned. A Transaction()
   // inside another's body is a SAVEPOINT of it. `body` must not suspend, as a
-  // coroutine does. No caller statement or Checkpoint() runs after a failure
+  // coroutine does, nor end the transaction by SQL: a COMMIT undoes it, and
+  // after that or a ROLLBACK it is not OK, and nothing of `body` is kept. No
+  // caller statement or Checkpoint() runs after a failure
   // that SQLite answered by undoing the whole transaction, or while a ROLLBACK
   // has failed: the next operation on the connection (Prepared(), Exec(),
   // ExecScript(), Statement::Prepare(), Statement::Step(), or Checkpoint())
@@ -325,8 +327,9 @@ class Connection {
   // next operation on the connection ends it.
 
   // Not OK, and what `body` changed is undone, if it wrote. Not OK either if it
-  // passed over a failure that ended the transaction: what it read after that
-  // may be of another state. FailedPrecondition inside another transaction. Not
+  // ended the transaction by SQL or passed over a failure that did: what it
+  // read after that may be of another state. (A script with a COMMIT and then a
+  // BEGIN is not noticed.) FailedPrecondition inside another transaction. Not
   // for the function of a ForEachRow of the same connection, which would start
   // again from its first row.
   absl::Status ReadTransaction(absl::FunctionRef<absl::Status()> body);
@@ -420,6 +423,11 @@ class Connection {
   // calls this before touching db_.
   absl::Status EnsureReady();
   absl::Status EnsureReadySlow();
+
+  // SQLite's hooks, whose argument is the ConnectionState. The body of a
+  // transaction may not commit it: what is not 0 makes that a rollback.
+  static int RefuseCommitOfBody(void *absl_nonnull arg);
+  static void NoteEndInBody(void *absl_nonnull arg);
 
   // Why this connection may not sync or checkpoint, or OK: it only reads
   // (ConnectionFactory::only_reads), or it holds a StorageFailure().
