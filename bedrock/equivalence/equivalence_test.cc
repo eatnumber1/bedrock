@@ -307,9 +307,7 @@ TEST_F(EquivalenceTest, WhichCountChangesMayBeAny) {
 TEST_F(EquivalenceTest, WhatAnEntryRequiresIsAssumed) {
   ASSERT_OK_AND_ASSIGN(Report report,
                        CompareOnly(samples_.now, "same_required"));
-  EXPECT_THAT(report.assumptions,
-              Contains(HasSubstr("same_required is only called where "
-                                 "not_empty holds")));
+  EXPECT_THAT(report.pairs(), Contains("requires same_required not_empty"));
 }
 
 TEST_F(EquivalenceTest, TheReportSaysWhatMayDiffer) {

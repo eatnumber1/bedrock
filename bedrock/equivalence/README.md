@@ -16,8 +16,11 @@ equivalence_test(
     before = ":old.ll",
     now = ":new.ll",
     spec = "zlib.txt",
+    todo = "zlib_todo.txt",
 )
 ```
+
+`todo` is [what is left to prove](#what-is-left-to-prove).
 
 `samples/` has a small example of most of what is below.
 
@@ -50,8 +53,6 @@ property_test(
     todo = "largest_todo.txt",
 )
 ```
-
-`todo` is [what is left to prove](#what-is-left-to-prove).
 
 `samples/property.c` has the program, and `samples/property.txt` says of it:
 
@@ -261,6 +262,7 @@ these, which nothing has proven yet:
 | `names F` | the same where `F` says so: it takes the address of the member, or one that it made from bytes, for that of a struct that the member does not hold |
 | `objects` | what is not in the program changes no such struct and gives nobody the address of such a member, unless another line names it |
 | `assembly` | assembly changes only what it is given the address of |
+| `assembly_of_files` | what stands outside of all functions (`module asm`), which is not read, changes no such member |
 | `assembly NAME` | the text in assembly does what the C does that is called in its place ([stand-ins](#stand-ins-for-assembly)) |
 | `cpu x86_64` | the same of each text of which it is proven: that a CPU does what the [model](/bedrock/machine_code) does, and with `lock` in one step |
 | `address F` | `F` leaves the address of the member in memory, or gives it to what it calls through a pointer, to who calls it through one, or to assembly as a number, and nobody stores there |
@@ -368,9 +370,10 @@ into one, a version that leaves it out, or does it twice, could be the same.
 
 ## What is left to prove
 
-A report has many `assumed` lines, mostly the same thing at many places. Its
-`pair` lines say the same once for each kind and function, with the function by
-its C++ name:
+A report has many `assumed` lines, mostly the same thing at many places. Each
+stands behind a `pair` line, which says it once for each kind and function: a
+report with one that does not is refused. A `pair` line has the function by its
+C++ name:
 
 | Kind | What is taken for granted in the function |
 | --- | --- |
@@ -388,17 +391,23 @@ its C++ name:
 | `trusted`, `keeps_none`, `changes_only`, `stand_in` | the line of the specification about it |
 | `assembly` | that the C which is in place of a text in assembly does the same, by the `NAME` of both |
 | `cpu` | that the model of this CPU is right, where it is proven over it that the C does the same |
-| `field` | the limits of a `field` line, of a member and not a function |
+| `case` | of a claim or an entry: that it is only called as its `case` lines say |
+| `field`, `new_member` | the line about the member, not a function: that only the functions of the program read or change it, by its name or with the whole struct, and that it is within the limits of the line where the proof begins |
+| `allocator`, `releaser` | the line about the member: that what it points to does what the line says |
+| `assembly_of_files` | that the assembly which stands outside of all functions (`module asm`) changes nothing of them or of what they use. It has no name |
 | `given` | of a claim: that who calls it gives what the types of its parameters say, such as a reference to a whole object |
 | `requires` | of a claim and a predicate: that who calls the function of the claim keeps what it `requires`. No caller is proven to do so yet |
 | `keeps` | of a bit of a member, in a [`who_stores_test`](#who-changes-a-member): that the function has a lock while it puts the bit back as it was |
 | `rests_on` | what the proof of the guarantee of the function takes for granted, which its own `todo` files have, and that it returns |
 
-The `todo` file of a `property_test` has these lines, and the test fails unless
-the two are the same: it names a pair that the file lacks, and a line that no
-longer matches, which has to be deleted. No tool writes the file. Its first
-line is `# shrink-only: lines`, so a commit that adds a line needs a `Grows`
-line, which a reviewer judges ([lists that only
+Of two versions, `outside` also says that a function which is not part of them
+does the same in both when it is given the same.
+
+The `todo` file of a `property_test` or an `equivalence_test` has these lines,
+and the test fails unless the two are the same: it names a pair that the file
+lacks, and a line that no longer matches, which has to be deleted. No tool
+writes the file. Its first line is `# shrink-only: lines`, so a commit that adds
+a line needs a `Grows` line, which a reviewer judges ([lists that only
 shrink](/docs/rules/process/test-weakening.md)).
 
 A pair says nothing of how often: a second such use in a function that has one
@@ -572,8 +581,8 @@ members.
   a function it is taken for a call: the same text has to be given the same. It
   may give anything, change all memory, and go on at any of its labels. Of what
   a file has of it outside of all functions (`module asm`), as the kernel's
-  have, the report says that it was not read. A function or a variable that it
-  may define is not known, so a proof that needs one fails.
+  have, the report has `assembly_of_files`. A function or a variable that it may
+  define is not known, so a proof that needs one fails.
 - **How numbers of floating point are rounded**, if a program changes that.
 - **How clang optimizes**, and the machine. Both versions go through the same
   compiler, and neither goes through a proven one.

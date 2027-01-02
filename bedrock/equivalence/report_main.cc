@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Judges a report of equivalence_main, or of mutants_main (equivalence.bzl):
-//   same REPORT                   it is proven
-//   property REPORT FILE          and its pairs are FILE's lines but `#` ones
+//   same REPORT                   it is proven, and takes nothing for granted
+//   property REPORT FILE          it is proven, and its pairs are FILE's lines
+//                                 but `#` ones
 //   mutants REPORT NAME...        the changes NAME, no others, are not found
 //   disproved REPORT CLAIM CHECK  CLAIM alone fails, in a case of the solver,
 //                                 by CHECK, a part of what is said of it
@@ -42,14 +43,34 @@ constexpr std::string_view kSame = "same ";
 // What check.cc writes behind a failure that it knows no case of.
 constexpr std::string_view kNoAnswer = "(the solver has no answer)";
 
+// The pairs of `report`, if each thing that it assumes stands behind one. Says
+// which does not.
+std::optional<std::vector<std::string_view>> PairsOf(std::string_view report) {
+  std::vector<std::string_view> pairs;
+  bool has_pair = false;
+  bool has_all = true;
+  for (std::string_view line : absl::StrSplit(report, '\n')) {
+    if (absl::ConsumePrefix(&line, "pair: ")) {
+      pairs.push_back(line);
+      has_pair = true;
+    } else if (!absl::ConsumePrefix(&line, "assumed: ")) {
+      has_pair = false;
+    } else if (!has_pair) {
+      absl::PrintF("assumed without a pair: %s\n", line);
+      has_all = false;
+    }
+  }
+  if (!has_all) return std::nullopt;
+  return pairs;
+}
+
 // Whether `report` says that it is proven, and `file` has a line for each of
 // its pairs and no other. Says which are not so.
 bool IsProperty(std::string_view report, std::string_view file) {
   if (!report.starts_with("same\n")) return false;
-  std::vector<std::string_view> pairs;
-  for (std::string_view line : absl::StrSplit(report, '\n')) {
-    if (absl::ConsumePrefix(&line, "pair: ")) pairs.push_back(line);
-  }
+  std::optional<std::vector<std::string_view>> found = PairsOf(report);
+  if (!found.has_value()) return false;
+  std::vector<std::string_view> pairs = *std::move(found);
   std::vector<std::string_view> listed;
   for (std::string_view line : absl::StrSplit(file, '\n')) {
     if (!line.empty() && !line.starts_with('#')) listed.push_back(line);
@@ -128,7 +149,8 @@ bool AreAllDisproved(std::string_view report, std::string_view check) {
 // Whether the report is as `kind` and `names` say, or none if they say nothing.
 std::optional<bool> IsRight(std::string_view kind, std::string_view report,
                             std::vector<std::string_view> names) {
-  if (kind == "same") return names.empty() && report.starts_with("same\n");
+  // No file is there for what it would assume.
+  if (kind == "same") return names.empty() && IsProperty(report, "");
   if (kind == "mutants") return IsExpected(report, std::move(names));
   if (kind == "disproved" && names.size() == 2) {
     return IsDisproved(report, names[0], names[1]);

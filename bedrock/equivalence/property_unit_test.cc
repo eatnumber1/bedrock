@@ -74,6 +74,15 @@ class NoSolver : public Solver {
   }
 };
 
+// What the pairs of it mean.
+std::vector<std::string> AssumedOf(const Report &report) {
+  std::vector<std::string> assumed;
+  for (const auto &[pair, means] : report.assumptions) {
+    assumed.insert(assumed.end(), means.begin(), means.end());
+  }
+  return assumed;
+}
+
 std::string FailuresOf(const Report &report) {
   std::string failures;
   for (const FunctionReport &function : report.functions) {
@@ -396,7 +405,7 @@ attributes #0 = { memory(read) }
        {"a read of 4 bytes is", "a read of 4 bytes at a multiple of 4 is",
         "a reference is", "something align 4 is",
         "a copy to a part of itself is", "a call of reads, memory(read) is"}) {
-    EXPECT_THAT(report.assumptions,
+    EXPECT_THAT(AssumedOf(report),
                 Contains(HasSubstr(absl::StrCat(granted, " defined"))));
   }
 }
@@ -448,7 +457,7 @@ TEST_P(SaidTest, IsNotPassedOver) {
                 absl::StrCat("true f\n", GetParam().more)));
   if (GetParam().failure.empty()) {
     EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-    EXPECT_THAT(report.assumptions, Contains(HasSubstr(GetParam().granted)));
+    EXPECT_THAT(AssumedOf(report), Contains(HasSubstr(GetParam().granted)));
   } else {
     EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure));
   }
@@ -700,7 +709,7 @@ INSTANTIATE_TEST_SUITE_P(
              "  %r = getelementptr inbounds %struct.s, ptr %p, i32 0, i32 1\n"
              "  %b = load i32, ptr %r, align 4\n  %c = icmp ult i32 %b, 6\n"
              "  ret i1 %c\n}\n",
-             "", "Member 1 of struct.s keeps to its limits",
+             "", "it keeps to its limits in the memory that is given",
              "field struct.s 1 range 0 5"},
         Said{"TooSmallAReturnedStruct",
              "%struct.s = type { i32, i32 }\n"
@@ -915,7 +924,7 @@ INSTANTIATE_TEST_SUITE_P(
              "define i1 @f(ptr %p) {\nentry:\n"
              "  %r = getelementptr inbounds %struct.s, ptr %p, i32 0, i32 0\n"
              "  %b = load ptr, ptr %r, align 8\n  ret i1 true\n}\n",
-             "", "Member 0 of struct.s keeps to its limits",
+             "", "it keeps to its limits in the memory that is given",
              "field struct.s 0 extent 8"},
         Said{"NotSetAfterALoop",
              "define i1 @f(i32 %n, ptr %given) {\nentry:\n"
@@ -1297,7 +1306,7 @@ TEST(PropertyTest, ACopyOfAStructIsWhereTheStructIs) {
                 "  ret i1 true\n}\n",
                 "true f"));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-  EXPECT_THAT(report.assumptions, Not(Contains(HasSubstr("may be unset"))));
+  EXPECT_THAT(AssumedOf(report), Not(Contains(HasSubstr("may be unset"))));
 }
 
 // The planted mistakes ask no more than whether there is a failure.
@@ -1443,7 +1452,7 @@ TEST(PropertyTest, AStructWithANameInQuotesIsCopied) {
                 "true f"));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
   // How large it is, is known by its name.
-  EXPECT_THAT(report.pairs, ElementsAreArray({"given f"}));
+  EXPECT_THAT(report.pairs(), ElementsAreArray({"given f"}));
 }
 
 // Of what has no name in the function each is read, too.
@@ -2112,7 +2121,7 @@ TEST(PropertyTest, TheAssemblyOfAFileIsAssumedToBeNoPartOfTheProof) {
       "define i1 @g() {\nentry:\n  call void @made()\n  ret i1 true\n}\n";
   ASSERT_OK_AND_ASSIGN(Report report, ProveText(kProgram, "true f"));
   EXPECT_TRUE(report.same());
-  EXPECT_THAT(report.assumptions, Contains(HasSubstr("The assembly")));
+  EXPECT_THAT(report.pairs(), ElementsAreArray({"assembly_of_files"}));
   ASSERT_OK_AND_ASSIGN(report, ProveText(kProgram, "true g"));
   EXPECT_FALSE(report.same());
   EXPECT_THAT(FailuresOf(report), HasSubstr("the assembly of the program"));
@@ -2121,7 +2130,7 @@ TEST(PropertyTest, TheAssemblyOfAFileIsAssumedToBeNoPartOfTheProof) {
   ASSERT_OK_AND_ASSIGN(
       report,
       ProveText("define i1 @f() {\nentry:\n  ret i1 true\n}\n", "true f"));
-  EXPECT_THAT(report.assumptions, Not(Contains(HasSubstr("The assembly"))));
+  EXPECT_THAT(report.assumptions, testing::IsEmpty());
 }
 
 // Whether anything goes to the call had no answer where the way to it begins.
@@ -2139,13 +2148,13 @@ TEST(PropertyTest, WhatIsTrustedIsListed) {
       ProveText(kTrusts,
                 "true f\ntrue keeps\ntrusted odd more\ntrusted odd more\n"
                 "trusted changes\nkeeps_none changes"));
-  EXPECT_THAT(report.assumptions,
+  EXPECT_THAT(AssumedOf(report),
               Contains("odd returns where more and more holds"));
-  EXPECT_THAT(report.assumptions,
+  EXPECT_THAT(AssumedOf(report),
               Contains("changes returns, and anything may be so then"));
-  EXPECT_THAT(
-      report.assumptions,
-      Contains("changes leaves no address that it is given in the memory"));
+  EXPECT_THAT(AssumedOf(report),
+              Contains("changes leaves no address that it is given in "
+                       "the memory"));
 }
 
 TEST(PropertyTest, OnlyWhereItCallsItselfIsNoProof) {
@@ -2473,14 +2482,14 @@ TEST(PropertyTest, WhatAStandInWritesMayBeUnsetWhereItWas) {
           TextOf({.name = {}, .stand_in = kAnyBytesThere, .claim = was_unset}),
           "true f\nstand_in g"));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-  EXPECT_THAT(report.pairs,
+  EXPECT_THAT(report.pairs(),
               testing::ElementsAre("stand_in g", "unset_or_null f"));
   ASSERT_OK_AND_ASSIGN(
       report,
       ProveText(
           TextOf({.name = {}, .stand_in = kAnyBytesThere, .claim = was_set}),
           "true f\nstand_in g"));
-  EXPECT_THAT(report.pairs, testing::ElementsAre("stand_in g"));
+  EXPECT_THAT(report.pairs(), testing::ElementsAre("stand_in g"));
 }
 
 // What `@f` gives `@change`, and what is said of that.
@@ -2565,7 +2574,7 @@ TEST(PropertyTest, WhatACallChangesIsListed) {
         Report report,
         ProveText(kTrusts,
                   absl::StrCat("true keeps\ntrusted changes\n", line)));
-    EXPECT_THAT(report.assumptions, Contains(assumed));
+    EXPECT_THAT(AssumedOf(report), Contains(assumed));
   }
 }
 
@@ -2903,7 +2912,7 @@ entry:
   ASSERT_OK_AND_ASSIGN(Report four,
                        ProveText(kProgram, "true four\nassembly get"));
   EXPECT_TRUE(four.same());
-  EXPECT_THAT(four.pairs, testing::ElementsAre("assembly get"));
+  EXPECT_THAT(four.pairs(), testing::ElementsAre("assembly get"));
   ASSERT_OK_AND_ASSIGN(Report five,
                        ProveText(kProgram, "true five\nassembly get"));
   EXPECT_FALSE(five.same());
@@ -2914,8 +2923,8 @@ entry:
                              "\n; by crux: assembly get over cpu y\n"),
                 "true four\nassembly get"));
   EXPECT_TRUE(proven.same());
-  EXPECT_THAT(proven.pairs, testing::ElementsAre("cpu x", "cpu y"));
-  EXPECT_THAT(proven.assumptions,
+  EXPECT_THAT(proven.pairs(), testing::ElementsAre("cpu x", "cpu y"));
+  EXPECT_THAT(AssumedOf(proven),
               Contains(HasSubstr("its text does, over cpu x, cpu y")));
   // Without the line nothing is known of what the text gives back.
   ASSERT_OK_AND_ASSIGN(Report unknown, ProveText(kProgram, "true four"));
@@ -2923,7 +2932,7 @@ entry:
   // What no claim comes to is not taken for granted.
   ASSERT_OK_AND_ASSIGN(Report none,
                        ProveText(kProgram, "true none\nassembly get"));
-  EXPECT_THAT(none.pairs, testing::IsEmpty());
+  EXPECT_THAT(none.pairs(), testing::IsEmpty());
 }
 
 // What a call outside can't change is as before: a constant, and a variable
@@ -3553,7 +3562,7 @@ TEST_P(PairedTest, IsOfItsKindAndFunction) {
                              kWholes, GetParam().program),
                 absl::StrCat("true f\n", GetParam().more), GetParam().writer));
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-  EXPECT_THAT(report.pairs, ElementsAreArray(GetParam().pairs));
+  EXPECT_THAT(report.pairs(), ElementsAreArray(GetParam().pairs));
 }
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
@@ -3692,6 +3701,38 @@ INSTANTIATE_TEST_SUITE_P(
                "define i1 @f(double %d) {\nentry:\n"
                "  %a = fptosi double %d to i32\n  ret i1 true\n}\n",
                {"other f"}},
+        // Of a claim nobody checks it, where a call is checked for it.
+        Paired{"CasesOfAClaim",
+               "define i1 @f(i32 %n) {\nentry:\n"
+               "  %is = icmp eq i32 %n, 1\n  ret i1 %is\n}\n",
+               {"case f"},
+               "case f 0 1"},
+        // What is at %p is taken to be no such member.
+        Paired{"AMemberKeptApart",
+               "%struct.a = type { i32 }\n"
+               "define i1 @f(ptr %s, ptr %p) {\nentry:\n"
+               "  %m = getelementptr %struct.a, ptr %s, i32 0, i32 0\n"
+               "  store i32 1, ptr %m, align 1\n"
+               "  store i32 2, ptr %p, align 1\n"
+               "  %n = load i32, ptr %m, align 1\n"
+               "  %is = icmp eq i32 %n, 1\n  ret i1 %is\n}\n",
+               {"alignment f", "field struct.a member 0", "memory f"},
+               "field struct.a 0"},
+        // It calls one of them, and they are said of the members alone.
+        Paired{"AnAllocatorAndAReleaser",
+               "%struct.a = type { ptr, ptr }\n"
+               "define i1 @f(ptr %s) {\nentry:\n"
+               "  %m = getelementptr %struct.a, ptr %s, i32 0, i32 0\n"
+               "  %g = load ptr, ptr %m, align 1\n"
+               "  %p = call ptr %g(i64 4)\n"
+               "  %none = icmp eq ptr %p, null\n"
+               "  br i1 %none, label %end, label %read\nread:\n"
+               "  %b = load i8, ptr %p, align 1\n"
+               "  %is = icmp eq i8 %b, 0\n  ret i1 %is\n"
+               "end:\n  ret i1 true\n}\n",
+               {"allocator struct.a member 0", "memory f", "pointer f",
+                "releaser struct.a member 1"},
+               "allocator struct.a 0 0\nreleaser struct.a 1"},
         // A C++ name, as a specification may write it.
         Paired{"NameOfCpp",
                "define i32 @_ZNSt3__13getB3tagEPi(ptr %p) {\nentry:\n"
