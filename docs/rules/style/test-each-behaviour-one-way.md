@@ -109,9 +109,11 @@ Catches: SUITE.CASE pins the kernel's `FILE:FUNCTION` (Linux vVERSION)
 ```
 
 The program lets such a case pass only if it caught none of the planted
-mistakes, and prints each such line. It cannot check what the line says, so the
-reviewer reads the case and the function, and judges whether the one pins what
-the other does. russ asks for a test of each kernel fact that we rest on, so the
+mistakes; in a test that `kernel_facts_test` made, mistakes in its helpers do
+not count, as it reaches the kernel through them. The program prints each such
+line, and which other cases pin the same function. It cannot check what the line
+says, so the reviewer reads the case and the function, and judges whether the
+one pins what the other does. russ asks for a test of each kernel fact that we rest on, so the
 program needs this way for them.
 
 It compares a new test with the proofs of the same code too. If one finds all
