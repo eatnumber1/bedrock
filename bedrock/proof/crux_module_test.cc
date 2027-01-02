@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "bedrock/proof/crux_module.h"
 
+#include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -67,6 +70,41 @@ TEST(RewriteForCruxTest, EachPoisonOfAVectorOrACallIsUndef) {
 TEST(RewriteForCruxTest, OtherPoisonStays) {
   EXPECT_EQ(RewriteForCrux("  %1 = phi i64 [ poison, %2 ]\n", {}),
             "  %1 = phi i64 [ poison, %2 ]\n");
+}
+
+// No proof: crux cannot run RE2, which makes the rewrites; not tried again for
+// this.
+TEST(RewriteForCruxTest, ACallGivenPoisonThatMayNotBeIsAFailedCheck) {
+  constexpr std::string_view kCheck =
+      "  call void @crucible_assert(i8 zeroext 0, ptr "
+      "@proof_undefined_argument, i32 0)\n";
+  constexpr std::string_view kDeclaration =
+      "declare void @crucible_assert(i8 zeroext, ptr, i32)\n";
+  constexpr std::string_view kText =
+      "\n@proof_undefined_argument = private constant [22 x i8] "
+      "c\"an undefined argument\\00\"\n";
+  for (std::string_view call :
+       {"  %1 = call i32 @f(i32 noundef POISON)\n",
+        "  call void @f(i32 1, ptr noundef nonnull align 8 POISON)\n",
+        "  tail call void @llvm.assume(i1 POISON)\n",
+        "  call void @f(<2 x i32> noundef <i32 1, i32 POISON>)\n",
+        "  call i8 @\"f(\"(ptr noundef initializes((0, 4)) POISON, i8 2)\n"}) {
+    std::string given = absl::StrReplaceAll(call, {{"POISON", "poison"}});
+    std::string made = absl::StrReplaceAll(call, {{"POISON", "undef"}});
+    EXPECT_EQ(RewriteForCrux(given, {}),
+              absl::StrCat(kCheck, made, "\n", kDeclaration, kText));
+    // It is declared once.
+    EXPECT_EQ(RewriteForCrux(absl::StrCat(kDeclaration, given), {}),
+              absl::StrCat(kDeclaration, kCheck, made, kText));
+  }
+  // Where it may be, and in a line that ends before the call does.
+  for (std::string_view call : {"  %1 = call noundef i32 @f(i32 POISON)\n",
+                                "  call void @f(i32 noundef 1, i32 POISON)\n",
+                                "  call void @f(i32 POISON\n"}) {
+    EXPECT_EQ(
+        RewriteForCrux(absl::StrReplaceAll(call, {{"POISON", "poison"}}), {}),
+        absl::StrReplaceAll(call, {{"POISON", "undef"}}));
+  }
 }
 
 TEST(RewriteForCruxTest, AnEmptyAsmIsItsOperand) {
