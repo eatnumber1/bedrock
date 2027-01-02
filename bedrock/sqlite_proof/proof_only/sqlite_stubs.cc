@@ -541,6 +541,25 @@ void *absl_nullable SqliteWalHook(::sqlite3 *absl_nullable,
   return nullptr;
 }
 
+// The proofs' bodies end no transaction by SQL.
+void *absl_nullable SqliteCommitHook(
+    ::sqlite3 *absl_nullable, const void *absl_nullable,
+    void *absl_nullable) __asm__("sqlite3_commit_hook");
+void *absl_nullable SqliteCommitHook(::sqlite3 *absl_nullable,
+                                     const void *absl_nullable,
+                                     void *absl_nullable) {
+  return nullptr;
+}
+
+void *absl_nullable SqliteRollbackHook(
+    ::sqlite3 *absl_nullable, const void *absl_nullable,
+    void *absl_nullable) __asm__("sqlite3_rollback_hook");
+void *absl_nullable SqliteRollbackHook(::sqlite3 *absl_nullable,
+                                       const void *absl_nullable,
+                                       void *absl_nullable) {
+  return nullptr;
+}
+
 int SqlitePrepareV3(::sqlite3 *absl_nullable, const void *absl_nonnull z_sql,
                     int n_byte, unsigned int,
                     sqlite3_stmt *absl_nullable *absl_nonnull pp_stmt,

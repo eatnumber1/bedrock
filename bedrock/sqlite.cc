@@ -62,6 +62,10 @@ constexpr bool StorageFailed(int extended_code) {
 // `message` (typically from sqlite3_errmsg) as the Status's message and the
 // extended code attached as a payload (see GetSqliteCodeFromStatus).
 absl::Status MakeSqliteStatus(int extended_code, std::string_view message) {
+  // SQLite has the text of any constraint.
+  if (extended_code == SQLITE_CONSTRAINT_COMMITHOOK) {
+    message = "the body of a transaction may not end its transaction";
+  }
   absl::Status status(Sqlite3ErrorCodeToCanonical(extended_code), message);
   status.SetPayload(kSqliteTypeUrl, absl::Cord(absl::StrCat(extended_code)));
   // A failure of the database's own storage is EIO to the kernel, not
@@ -202,6 +206,8 @@ OutOfMemoryWatch::~OutOfMemoryWatch() {
 struct ConnectionState {
   ConnectionObserver *absl_nullable observer = nullptr;
   Connection *absl_nullable connection = nullptr;
+  // Whether the last outermost transaction was rolled back while its body ran.
+  bool ended_in_body = false;
 };
 
 namespace {
@@ -672,6 +678,16 @@ ABSL_ATTRIBUTE_NOINLINE absl::Status Connection::EnsureReadySlow() {
   return absl::OkStatus();
 }
 
+int Connection::RefuseCommitOfBody(void *absl_nonnull arg) {
+  const auto &state = *static_cast<const ConnectionState *>(arg);
+  return state.connection->savepoint_depth_ > 0 ? 1 : 0;
+}
+
+void Connection::NoteEndInBody(void *absl_nonnull arg) {
+  auto &state = *static_cast<ConnectionState *>(arg);
+  if (state.connection->savepoint_depth_ > 0) state.ended_in_body = true;
+}
+
 absl::Status Connection::Run(std::string_view sql) {
   ASSIGN_OR_RETURN(Statement * stmt, Cached(sql));
   return stmt->RunUnchecked();
@@ -763,6 +779,7 @@ absl::Status Connection::RunTransaction(
       observer->SqliteTransaction(sync_transaction_);
     }
     RETURN_IF_ERROR(Exec("BEGIN IMMEDIATE"));
+    state_->ended_in_body = false;
   } else {
     RETURN_IF_ERROR(Exec(absl::StrCat("SAVEPOINT sp_", depth)));
   }
@@ -788,6 +805,12 @@ absl::Status Connection::RunTransaction(
 
   // The body may have passed over a failure whose changes are still there.
   body_status.Update(undo_failed_);
+  // Or it began another transaction after this one.
+  if (body_status.ok() && state_->ended_in_body) {
+    body_status = InternalErrorBuilder()
+                  << "Connection::Transaction: the body ended the transaction, "
+                     "or passed over a failure that did";
+  }
   if (!body_status.ok()) {
     return UnwindFailedTransaction(depth, std::move(body_status));
   }
@@ -813,13 +836,14 @@ absl::Status Connection::ReadTransaction(
            << "Connection::ReadTransaction: inside another transaction";
   }
   RETURN_IF_ERROR(Exec("BEGIN"));
+  state_->ended_in_body = false;
   ++savepoint_depth_;
   absl::Status status = body();
   --savepoint_depth_;
-  if (!InTransaction()) {
+  if (!InTransaction() || state_->ended_in_body) {
     status.Update(InternalErrorBuilder()
-                  << "Connection::ReadTransaction: the body passed over a "
-                     "failure that ended the transaction");
+                  << "Connection::ReadTransaction: the body ended the "
+                     "transaction, or passed over a failure that did");
   } else if (sqlite3_txn_state(db_, /*zSchema=*/nullptr) == SQLITE_TXN_WRITE) {
     status.Update(FailedPreconditionErrorBuilder()
                   << "Connection::ReadTransaction: the body wrote");
@@ -1036,6 +1060,8 @@ absl::StatusOr<Connection> ConnectionFactory::Open() const {
   // Replaces SQLite's own hook (sqlite3_wal_autocheckpoint installs it with
   // sqlite3_wal_hook; each replaces the other: main.c, SQLite 3.53.4).
   sqlite3_wal_hook(db, &CheckpointAfterCommit, conn.wal_.get());
+  sqlite3_commit_hook(db, &Connection::RefuseCommitOfBody, conn.state_.get());
+  sqlite3_rollback_hook(db, &Connection::NoteEndInBody, conn.state_.get());
   if (only_writer) {
     RETURN_IF_ERROR(KeepLocks(conn, conn.wal_->kept_locks));
   }

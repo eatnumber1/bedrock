@@ -1636,6 +1636,19 @@ TEST_F(ReadTransactionTest, ABodyThatPassesOverAFailedReadIsNotOk) {
                        HasSubstr("ended the transaction")));
 }
 
+// No proof, as for ABodyCannotEndItsTransaction.
+TEST_F(ReadTransactionTest, ABodyThatEndsItIsNotOk) {
+  for (std::string_view end : {"COMMIT", "ROLLBACK", "ROLLBACK; BEGIN"}) {
+    SCOPED_TRACE(end);
+    EXPECT_THAT(writer_.ReadTransaction([&]() -> absl::Status {
+      RETURN_IF_ERROR(CountRows(writer_).status());
+      return writer_.ExecScript(end);
+    }),
+                Not(IsOk()));
+    EXPECT_FALSE(writer_.InTransaction());
+  }
+}
+
 // The memory a test leaves SQLite, from none to enough, in steps.
 constexpr int64_t kLimitStep = 256;
 constexpr int64_t kEnough = 262144;
@@ -1885,6 +1898,45 @@ TEST(TransactionUnwindTest, OneThatSqliteUndidKeepsNoLaterStatement) {
     EXPECT_THAT(CountRows(conn), IsOkAndHolds(0));
   }
   EXPECT_THAT(conn.Exec("INSERT INTO t (id) VALUES (3)"), IsOk());
+}
+
+// No proof: which statement calls SQLite's hooks is SQLite's own code. Nothing
+// of such a body is kept, neither before the statement nor after it.
+TEST(TransactionUnwindTest, ABodyCannotEndItsTransaction) {
+  ASSERT_OK_AND_ASSIGN(Connection conn, OpenMemory());
+  ASSERT_THAT(conn.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"), IsOk());
+  auto insert = [&](int id) {
+    return conn.Exec(absl::StrCat("INSERT INTO t (id) VALUES (", id, ")"));
+  };
+  // It leaves its own COMMIT in the statement cache, which a body then gets.
+  ASSERT_THAT(conn.Transaction([&] { return insert(1); }), IsOk());
+  for (std::string_view end : {"COMMIT", "ROLLBACK"}) {
+    for (std::string_view then : {"", "; BEGIN; INSERT INTO t VALUES (3)"}) {
+      for (bool inside : {false, true}) {
+        SCOPED_TRACE(absl::StrCat(end, then, inside));
+        auto ends = [&]() -> absl::Status {
+          RETURN_IF_ERROR(insert(2));
+          absl::Status ended = then.empty()
+                                   ? conn.Exec(end)
+                                   : conn.ExecScript(absl::StrCat(end, then));
+          EXPECT_EQ(ended.ok(), end == "ROLLBACK") << ended;
+          return absl::OkStatus();
+        };
+        EXPECT_THAT(conn.Transaction([&]() -> absl::Status {
+          if (!inside) return ends();
+          EXPECT_THAT(conn.Transaction(ends), Not(IsOk()));
+          return absl::OkStatus();
+        }),
+                    Not(IsOk()));
+        EXPECT_FALSE(conn.InTransaction());
+        EXPECT_THAT(CountRows(conn), IsOkAndHolds(1));
+      }
+    }
+  }
+  EXPECT_THAT(conn.Transaction([&] { return conn.Exec("COMMIT"); }),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("may not end its transaction")));
+  EXPECT_THAT(conn.Transaction([&] { return insert(2); }), IsOk());
 }
 
 // After a kSync one that could not be undone at once, no later commit fsyncs
