@@ -7,12 +7,14 @@
 #ifndef BEDROCK_EQUIVALENCE_WHO_STORES_H_
 #define BEDROCK_EQUIVALENCE_WHO_STORES_H_
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
+#include "bedrock/equivalence/stores.h"
 
 namespace bedrock {
 
@@ -28,9 +30,13 @@ struct WhoStores {
 
 // Of the whole of `program`. `spec` has only lines `stores`, `keeps` and
 // `gives` (README.md). Assembly that has a stand-in is read as that
-// (stand_ins.h).
-absl::StatusOr<WhoStores> FindWhoStores(std::string_view program,
-                                        std::string_view spec);
+// (stand_ins.h). `no_objects` is as StoresOf() has it.
+absl::StatusOr<WhoStores> FindWhoStores(
+    std::string_view program, std::string_view spec,
+    std::span<const AddressRange> no_objects = {});
+
+// Of `LOW-HIGH`, each a hexadecimal number.
+absl::StatusOr<AddressRange> ParseRange(std::string_view text);
 
 }  // namespace bedrock
 

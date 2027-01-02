@@ -1052,6 +1052,14 @@ TEST_F(CommandsTest, WhoStoresIsWritten) {
       ReadFileToString(In("out")),
       IsOkAndHolds(StartsWith(
           "not proven\n  in no line: stores struct.a 0 sets\nchange: ")));
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(WHO_STORES_PATH,
+                    {In("stores"), In("who"), In("out"), "0x1-0xfff"}));
+  EXPECT_EQ(done.code, 0) << done.output;
+  ASSERT_OK_AND_ASSIGN(
+      done, Execute(WHO_STORES_PATH,
+                    {In("stores"), In("who"), In("out"), "0xfff-0x1"}));
+  EXPECT_THAT(done, Fails("not LOW-HIGH: 0xfff-0x1"));
   // That it cannot tell is no answer.
   ASSERT_OK_AND_ASSIGN(
       done, Execute(WHO_STORES_PATH, {In("stores"), In("wrong"), In("out")}));
