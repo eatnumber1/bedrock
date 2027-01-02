@@ -393,6 +393,37 @@ entry:
 }
 )",
                 kNone},
+        // What was there before is beside it if the two are not stored
+        // together.
+        Program{"NotWhereTheOtherIsNotStored", R"(
+define internal void @fills(ptr %ref, i1 %c) {
+entry:
+  %x = alloca i32
+  br i1 %c, label %first, label %second
+first:
+  %ptr = getelementptr %class.ref, ptr %ref, i32 0, i32 0
+  store ptr %x, ptr %ptr
+  ret void
+second:
+  %run = getelementptr %class.ref, ptr %ref, i32 0, i32 1
+  store ptr @run, ptr %run
+  ret void
+}
+)",
+                kNone},
+        Program{"NotIfAnotherRunsBetween", R"(
+define internal void @fills(ptr %ref) {
+entry:
+  %x = alloca i32
+  %run = getelementptr %class.ref, ptr %ref, i32 0, i32 1
+  store ptr @run, ptr %run
+  call void @outside(ptr %ref)
+  %ptr = getelementptr %class.ref, ptr %ref, i32 0, i32 0
+  store ptr %x, ptr %ptr
+  ret void
+}
+)",
+                kNone},
         Program{"NotBesideANumber", R"(
 define void @stores(ptr %ref) {
 entry:

@@ -263,7 +263,9 @@ class Lending {
   }
 
   // The one value that is stored in another member of the struct of `member`, a
-  // pointer. None if there is something else that a caller could take for it.
+  // pointer. None if there is something else that a caller could take for it:
+  // another store, or what was there before, if one is stored without the
+  // other.
   const Value *absl_nullable StoredBeside(const Place &place,
                                           const Member &member) {
     const Value *absl_nullable beside = nullptr;
@@ -277,13 +279,34 @@ class Lending {
           continue;
         }
         if (beside != nullptr || !IsPointer(each.operands[0]) ||
-            other->number == member.number) {
+            other->number == member.number ||
+            !AreTogether(place, member, block, each)) {
           return nullptr;
         }
         beside = &each.operands.front();
       }
     }
     return beside;
+  }
+
+  // Whether `block` stores at both places of `member`, `a` and that of `place`,
+  // and gives nobody the struct between them.
+  bool AreTogether(const Place &place, const Member &member, const Block &block,
+                   const Instruction &a) {
+    const Registers &registers = RegistersOf(*place.function);
+    bool is_between = false;
+    for (const Instruction &each : block.instructions) {
+      bool is_one = &each == &a || &each == place.instruction;
+      if (is_one && is_between) return true;
+      is_between = is_between || is_one;
+      if (!is_between || each.code != Code::kCall) continue;
+      if (absl::c_any_of(each.operands, [&](const Value &given) {
+            return registers.SourceOf(given, /*goes_on=*/true) == member.source;
+          })) {
+        return false;
+      }
+    }
+    return false;
   }
 
   // Adds who has the variable whose address is stored beside that of a function

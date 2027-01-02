@@ -13,6 +13,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
 #include "bedrock/equivalence/ir.h"
 #include "bedrock/equivalence/term.h"
 
@@ -31,9 +32,15 @@ class CallNumbers {
   // The address that a getelementptr gives, also one that the function does not
   // have, of its registers.
   TermRef OfStep(const Instruction &step);
+  // Whether `address` is that of a variable on the stack that is only loaded
+  // and stored, so that no other address is of it.
+  bool IsOfAVariable(const Value &address) const {
+    return address.kind == Value::Kind::kRegister &&
+           own_.contains(address.name);
+  }
 
  private:
-  // A variable on the stack that is only loaded and stored, by its name.
+  // A variable of `own_` that is stored no more than once.
   struct Variable {
     const Instruction *absl_nullable store = nullptr;  // the one that there is
     bool is_first = false;  // it is before all that is done twice
@@ -53,6 +60,7 @@ class CallNumbers {
   absl::flat_hash_map<std::string_view, TermRef> registers_;
   absl::flat_hash_map<std::string_view, const Instruction *absl_nonnull> made_;
   absl::flat_hash_map<std::string_view, Variable> variables_;
+  absl::flat_hash_set<std::string_view> own_;  // those of IsOfAVariable
 };
 
 }  // namespace bedrock
