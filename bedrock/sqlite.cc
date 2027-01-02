@@ -494,6 +494,8 @@ struct WalState {
   // Whether a commit has written frames to the main database's WAL since the
   // last outermost kSync Transaction() began.
   bool wrote_frames = false;
+  // Whether one has since the last MakeDurable() that was OK, or the open.
+  bool committed_since_durable = false;
   // ConnectionFactory::only_reads.
   bool only_reads = false;
   // ConnectionFactory::only_writer: the methods of the database's file.
@@ -697,10 +699,14 @@ absl::Status Connection::MakeDurable() {
     return wal_->failure;
   }
   ASSIGN_OR_RETURN(durable_version_, DataVersion());
+  wal_->committed_since_durable = false;
   return absl::OkStatus();
 }
 
 absl::StatusOr<bool> Connection::CommittedSinceDurable() const {
+  // The version comes around after 2^32 commits, so it is asked only about what
+  // the hook does not see: a database without a WAL, and other connections.
+  if (wal_->committed_since_durable) return true;
   ASSIGN_OR_RETURN(uint32_t version, DataVersion());
   return version != durable_version_;
 }
@@ -1036,7 +1042,10 @@ int CheckpointAfterCommit(void *absl_nonnull arg, ::sqlite3 *absl_nonnull db,
   WalState &state = *static_cast<WalState *>(arg);
   // SQLite calls this only for a commit that wrote frames (doWalCallbacks in
   // vdbeapi.c, SQLite 3.53.4), once for each database that has them.
-  if (std::string_view(db_name) == "main") state.wrote_frames = true;
+  if (std::string_view(db_name) == "main") {
+    state.wrote_frames = true;
+    state.committed_since_durable = true;
+  }
   if (frames < state.autocheckpoint_frames) return SQLITE_OK;
   // Its fsync of the WAL would return 0 whether or not the disk has the frames
   // (MakeDurable), and it would copy them. Recovery then lays the older frames

@@ -4,7 +4,8 @@
 // of fsync (-Wl,--wrap=fsync, in a target of its own): SQLite's unix VFS
 // syncs a file with fsync (it defines fdatasync to fsync unless built with
 // HAVE_FDATASYNC). The fake records every fsync's descriptor and forwards
-// to the real one unless a test armed a failure.
+// to the real one unless a test armed a failure. Another gives SQLite's data
+// version, which only 2^32 commits would bring back.
 //
 // There is no proof, and none was tried: which fsyncs SQLite makes, and on what
 // file, is in its VFS, and the claim is about the two together.
@@ -19,6 +20,7 @@
 #include <vector>
 
 #include "absl/base/no_destructor.h"
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -51,6 +53,12 @@ int &FsyncFailure() {
   return failure;
 }
 
+// The data version that SQLite gives for a database, or 0 for the real one.
+unsigned int &PinnedDataVersion() {
+  static unsigned int version = 0;
+  return version;
+}
+
 }  // namespace
 }  // namespace bedrock::sqlite3
 
@@ -73,6 +81,30 @@ int __wrap_fsync(int fd) {
     return -1;
   }
   return __real_fsync(fd);
+}
+
+// The name is a text, which is only handed on here.
+int __real_sqlite3_file_control(sqlite3 *absl_nonnull db,
+                                const void *absl_nullable name, int op,
+                                void *absl_nonnull argument);
+decltype(__real_sqlite3_file_control) __wrap_sqlite3_file_control;
+
+int __wrap_sqlite3_file_control(sqlite3 *absl_nonnull db,
+                                const void *absl_nullable name, int op,
+                                void *absl_nonnull argument) {
+  if (op == SQLITE_FCNTL_DATA_VERSION &&
+      bedrock::sqlite3::PinnedDataVersion() != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit bedrock::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "sqlite3_file_control"){bedrock::WrapperScope::kScenario, ""};
+    calls.Fired();
+    *static_cast<unsigned int *>(argument) =
+        bedrock::sqlite3::PinnedDataVersion();
+    return SQLITE_OK;
+  }
+  return __real_sqlite3_file_control(db, name, op, argument);
 }
 
 }  // extern "C"
@@ -103,7 +135,10 @@ class MakeDurableTest : public ::testing::Test {
     Fsyncs().clear();
   }
 
-  void TearDown() override { FsyncFailure() = 0; }
+  void TearDown() override {
+    FsyncFailure() = 0;
+    PinnedDataVersion() = 0;
+  }
 
   // The WAL's inode: what each recorded descriptor is compared against.
   ino_t WalInode() const {
@@ -137,6 +172,18 @@ TEST_F(MakeDurableTest, FsyncsTheWalOnce) {
 }
 
 // A NORMAL commit fsyncs nothing: the durable point is the only fsync.
+// SQLite's data version has 32 bits, so 2^32 commits bring it back to where the
+// last durable point found it, as the fake does here after one.
+TEST_F(MakeDurableTest, ACommitIsToldThoughTheVersionHasComeAround) {
+  PinnedDataVersion() = 1;
+  ASSERT_THAT(conn_->MakeDurable(), IsOk());
+  ASSERT_THAT(conn_->Exec("INSERT INTO t DEFAULT VALUES"), IsOk());
+
+  EXPECT_THAT(conn_->CommittedSinceDurable(), IsOkAndHolds(true));
+  ASSERT_THAT(conn_->MakeDurable(), IsOk());
+  EXPECT_THAT(conn_->CommittedSinceDurable(), IsOkAndHolds(false));
+}
+
 TEST_F(MakeDurableTest, NormalCommitDoesNotFsync) {
   ASSERT_THAT(conn_->Exec("INSERT INTO t VALUES (1)"), IsOk());
 
