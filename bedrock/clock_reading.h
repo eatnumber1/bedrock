@@ -6,6 +6,7 @@
 
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "bedrock/guarantee.h"
 
 namespace bedrock {
 
@@ -30,11 +31,26 @@ class [[nodiscard]] ClockReading {
   absl::StatusOr<absl::Time> ToStatusOr() const;
 
  private:
+  template <auto function>
+  friend struct Guarantee;
+
   absl::Time time_;  // InfinitePast of a failure
   int error_number_ = 0;
 };
 static_assert(sizeof(ClockReading) == 2 * sizeof(void *) &&
               std::is_trivially_copyable_v<ClockReading>);
+
+template <>
+inline constexpr bool kIsOfAnyBytes<ClockReading> = true;
+
+template <>
+struct Guarantee<&ClockReading::Failed> {
+  static bool Allows(int error_number, const ClockReading &answer) {
+    return answer.ok() == (error_number == 0) &&
+           answer.error_number_ == error_number &&
+           answer.TimeOrInfinitePast() == absl::InfinitePast();
+  }
+};
 
 }  // namespace bedrock
 

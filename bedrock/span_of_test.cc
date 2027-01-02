@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <string_view>
 #include <vector>
 
 #include "gmock/gmock.h"
@@ -42,13 +41,6 @@ TEST(SpanOfTest, IsTheElementsAtThePointer) {
 
 TEST(SpanOfTest, ANullPointerWithNothingIsEmpty) {
   EXPECT_TRUE(SpanOf<char>(nullptr, 0).empty());
-}
-
-TEST(BlobOfTest, IsTheTextsBytesWithoutASign) {
-  constexpr uint8_t kHigh = 0xff;
-  EXPECT_THAT(BlobOf(std::string_view("a\0\xff", 3)),
-              ElementsAre('a', 0, kHigh));
-  EXPECT_TRUE(BlobOf("").empty());
 }
 
 TEST(LoadStoreTest, StoreThenLoadGivesTheValueBack) {

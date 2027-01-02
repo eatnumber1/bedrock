@@ -32,11 +32,13 @@
 #include <bits/types/sigset_t.h>
 
 #include <atomic>
+#include <csignal>
 #include <cstddef>
 
 #include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/inlined_vector.h"
+#include "bedrock/guarantee.h"
 
 namespace bedrock {
 
@@ -110,6 +112,13 @@ class TerminationSignals {
 // for a descriptor whose notices dcfs does not want: fcntl(2)'s F_SETSIG, in
 // place of SIGIO, which ends the process.
 int SignalIgnoredByDefault();
+
+template <>
+struct Guarantee<&SignalIgnoredByDefault> {
+  static bool Allows(int answer) {
+    return answer == SIGCHLD || answer == SIGURG || answer == SIGWINCH;
+  }
+};
 
 }  // namespace bedrock
 

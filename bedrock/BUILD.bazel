@@ -185,6 +185,7 @@ cc_library(
     name = "capability_set",
     hdrs = ["capability_set.h"],
     visibility = ["//visibility:public"],
+    deps = [":guarantee"],
 )
 
 cc_library(
@@ -193,6 +194,7 @@ cc_library(
     hdrs = ["clock_reading.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":guarantee",
         ":status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
@@ -220,6 +222,7 @@ cc_library(
     hdrs = ["dirents.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":guarantee",
         ":span_of",
         ":status",
         ":syscalls",
@@ -499,7 +502,10 @@ cc_library(
     name = "span_of",
     hdrs = ["span_of.h"],
     visibility = ["//visibility:public"],
-    deps = ["@absl//absl/base:nullability"],
+    deps = [
+        ":guarantee",
+        "@absl//absl/base:nullability",
+    ],
 )
 
 cc_library(
@@ -867,6 +873,7 @@ cc_library(
     hdrs = ["termination_signals.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":guarantee",
         ":status",
         ":syscalls",
         "@absl//absl/base:core_headers",
@@ -1377,6 +1384,7 @@ cc_library(
     hdrs = ["sqlite.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":guarantee",
         ":ret_check",
         ":span_of",
         ":status",
@@ -1754,7 +1762,13 @@ instruction_counts_test(
 
 guarantees_here(
     proved_apart = {
+        "capability_set": ["//bedrock/value_proof:from_kernel"],
+        "clock_reading": ["//bedrock/value_proof:failed"],
         "curl_quote": ["//bedrock/curl_proof:quote"],
+        "dirents": ["//bedrock/value_proof:mode_of_dirent_type"],
+        "span_of": ["//bedrock/value_proof:blob_of"],
+        "sqlite": ["//bedrock/value_proof:canonical"],
+        "termination_signals": ["//bedrock/value_proof:ignored_by_default"],
     },
     replaced = {
         # For the text of an error.

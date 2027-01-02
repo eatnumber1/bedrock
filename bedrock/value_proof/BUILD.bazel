@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The proofs of the guarantees of functions that only make a value of what they
+# are given.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bedrock/equivalence:equivalence.bzl", "guarantee_proof", "property_mutants_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//bedrock:__subpackages__"],
+)
+
+_CLAIMS = [
+    "ChangesNoMore",
+    "KeepsItsGuarantee",
+    "SetsWhatItChanges",
+]
+
+# By the name of its source: the library of the function, its symbol, and the
+# mistakes in it that the guarantee does not find.
+_OF = {
+    "blob_of": (
+        "//bedrock:span_of",
+        "_ZN7bedrock6BlobOfENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE",
+        [],
+    ),
+    "canonical": (
+        "//bedrock:sqlite",
+        "_ZN7bedrock7sqlite327Sqlite3ErrorCodeToCanonicalEi",
+        # SQLITE_MISUSE, which has the answer of a code without a case.
+        ["entry 5: 21 is one more"],
+    ),
+    "failed": (
+        "//bedrock:clock_reading",
+        "_ZN7bedrock12ClockReading6FailedEi",
+        [],
+    ),
+    "from_kernel": (
+        "//bedrock:capability_set",
+        "_ZN7bedrock13CapabilitySet10FromKernelEm",
+        [],
+    ),
+    "ignored_by_default": (
+        "//bedrock:termination_signals",
+        "_ZN7bedrock22SignalIgnoredByDefaultEv",
+        [],
+    ),
+    "mode_of_dirent_type": (
+        "//bedrock:dirents",
+        "_ZN7bedrock16ModeOfDirentTypeEh",
+        [],
+    ),
+}
+
+[
+    cc_library(
+        name = name + "_claims",
+        srcs = ["proof_only/%s.cc" % name],
+        deps = [
+            library,
+            "//bedrock/proof:guaranteed",
+        ],
+    )
+    for name, (library, _, _) in _OF.items()
+]
+
+[
+    guarantee_proof(
+        name = name,
+        dep = ":%s_claims" % name,
+        specs = {claim: "proof_only/claims.txt" for claim in _CLAIMS},
+        todos = {
+            # Of the byte that the claim looks at.
+            "ChangesNoMore": "proof_only/place_left.txt",
+            "KeepsItsGuarantee": "proof_only/nothing_left.txt",
+            "SetsWhatItChanges": "proof_only/nothing_left.txt",
+        },
+    )
+    for name in _OF
+]
+
+[
+    property_mutants_test(
+        name = name + "_mutants_test",
+        function = function,
+        not_found = not_found,
+        program = ":%s.ll" % name,
+        spec = "proof_only/claims.txt",
+    )
+    for name, (_, function, not_found) in _OF.items()
+]
+
+style_findings_here()

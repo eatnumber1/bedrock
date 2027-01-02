@@ -156,6 +156,39 @@ verdict_test(
 )
 
 cc_library(
+    name = "bytes_of",
+    srcs = ["proof_only/bytes_of.cc"],
+    hdrs = ["proof_only/bytes_of.h"],
+    deps = [
+        "//bedrock:guarantee",
+        "//bedrock:span_of",
+    ],
+)
+
+cc_library(
+    name = "place_of",
+    srcs = ["proof_only/place_of.cc"],
+    hdrs = ["proof_only/place_of.h"],
+    deps = [
+        ":bytes_of",
+        "//bedrock:guarantee",
+    ],
+)
+
+# crux has no address that is any: where a stand-in gives one, the proof of a
+# caller fails, and is not green because no address is the one that it says.
+guarantees_run("place_of_proof", "place_of", "proof")
+
+verdict_test(
+    "place_of_canary_test",
+    "place_of_proof",
+    [
+        "found",
+        "address",
+    ],
+)
+
+cc_library(
     name = "fails_with_errno",
     srcs = ["proof_only/fails_with_errno.cc"],
     hdrs = ["proof_only/fails_with_errno.h"],

@@ -4,10 +4,13 @@
 #define BEDROCK_PROOF_GUARANTEED_H_
 
 #include <array>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <type_traits>
 
@@ -75,10 +78,56 @@ struct AnyOf<absl::Duration> {
 };
 
 template <>
-struct AnyOf<size_t> {
-  static size_t Make(const void *absl_nonnull name) { return Any64(name); }
-  static bool CanMake(size_t) { return true; }
-  static bool IsSet(size_t value) { return IsSetNumber(value); }
+inline constexpr bool kIsOfAnyBytes<absl::StatusCode> = true;
+
+// Also what the functions of T never make, such as an enum without a name.
+template <typename T>
+  requires kIsOfAnyBytes<T>
+struct AnyOf<T> {
+  static_assert(std::is_trivially_copyable_v<T> &&
+                std::has_unique_object_representations_v<T>);
+
+  static T Make(const void *absl_nonnull /*name*/) {
+    std::array<std::byte, sizeof(T)> bytes = {};
+    CrucibleHavocMemory(bytes.data(), bytes.size());
+    return std::bit_cast<T>(bytes);
+  }
+  static bool CanMake(const T &) { return true; }
+  static bool IsSet(const T &value) {
+    using Word = uint32_t;
+    return std::apply(
+        [](const auto &...word) { return (... && IsSetNumber(word)); },
+        std::bit_cast<std::array<Word, sizeof(T) / sizeof(Word)>>(value));
+  }
+};
+
+// A view of any place. Only for bedrock/equivalence: crux has no address that
+// is any, so each of its proofs that comes to one fails (guarantee_example).
+template <typename T>
+struct AnyOf<std::span<T>> {
+  static std::span<T> Make(const void *absl_nonnull /*name*/) {
+    std::array<std::byte, sizeof(std::span<T>)> bytes = {};
+    CrucibleHavocMemory(bytes.data(), bytes.size());
+    return std::bit_cast<std::span<T>>(bytes);
+  }
+  static bool CanMake(std::span<T>) { return true; }
+  static bool IsSet(std::span<T> value) {
+    return IsSetNumber(value.data()) && IsSetNumber(value.size());
+  }
+};
+
+// Also a bool.
+template <std::unsigned_integral T>
+struct AnyOf<T> {
+  static T Make(const void *absl_nonnull name) {
+    if constexpr (sizeof(T) > sizeof(uint32_t)) {
+      return Any64(name);
+    } else {
+      return static_cast<T>(Any32UpTo(name, std::numeric_limits<T>::max()));
+    }
+  }
+  static bool CanMake(T) { return true; }
+  static bool IsSet(T value) { return IsSetNumber(value); }
 };
 
 template <typename T>
@@ -215,14 +264,14 @@ struct GuaranteedOfType<Answer(Arguments...), function> {
     if (!MayBeCalled(arguments...)) return true;
     if (IsIn(Changes(arguments...), place)) return true;
     std::byte was = *place;
-    function(arguments...);
+    static_cast<void>(function(arguments...));
     return *place == was;
   }
   static bool SetsWhatItChanges(Arguments... arguments,
                                 const std::byte *absl_nonnull place) {
     if (!MayBeCalled(arguments...)) return true;
     if (!IsIn(Changes(arguments...), place)) return true;
-    function(arguments...);
+    static_cast<void>(function(arguments...));
     return IsSetNumber(*place);
   }
 

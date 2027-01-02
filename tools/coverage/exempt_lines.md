@@ -144,3 +144,6 @@ program links. Write a `|` in a cell as `\|`.
 | `groundrules/rule_logic_main.cc` | `ASSIGN_OR_RETURN(std::vector<absl::StatusOr<groundrules::ExampleResult>>` | logic.JudgeAll fails only if pthread_create(3) does, at the limit on threads |
 | `groundrules/rule_logic_main.cc` | `namespace {` | no code: the coverage record counts the lines after an ABSL_FLAG to a function that the macro makes, which never runs (the row above) |
 | `groundrules/rule_logic_main.cc` | `constexpr int kNoReport` | as the row above |
+
+| `bedrock/proof/guaranteed.h` | `return (... && IsSetNumber(word)); },` | IsSetNumber is always true: what it is for is the prover, which refuses a value that nothing set |
+| `bedrock/proof/guaranteed.h` | `return IsSetNumber(value.data()) && IsSetNumber(value.size());` | IsSetNumber is always true: what it is for is the prover, which refuses a value that nothing set |
