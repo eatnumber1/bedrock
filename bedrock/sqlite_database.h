@@ -22,7 +22,7 @@ class StateNumber;
 
 // One state of a database, to read: what Database::Read() gives its body. Who
 // only reads takes a `const Snapshot &`, and so can also read for who writes.
-class Snapshot {
+class [[clang::annotate("bedrock::lent")]] Snapshot {
  public:
   Snapshot(const Snapshot &) = delete;
   Snapshot &operator=(const Snapshot &) = delete;
@@ -87,7 +87,7 @@ class Transaction final : public Snapshot {
 // 1000 frames) and what one transaction writes: the Write() that reaches the
 // threshold waits, once it has committed, until the reads that had begun have
 // ended, and copies the log into the database.
-class Database {
+class [[clang::annotate("bedrock::keeps_nothing_lent")]] Database {
  public:
   // Opens the database of `factory`, which names no connection of a special
   // kind (only_user and the like) and no VFS, or InvalidArgument. It is a file
@@ -125,8 +125,8 @@ class Database {
   // Write(): that one waits for `body`. Nor may it suspend, as a coroutine
   // does. Each such body is given to a parameter with this annotation.
   template <typename Body>
-  auto Read(const Body &body
-            [[clang::annotate("bedrock::waits_for_no_thread")]]) {
+  auto Read(const Body &body [[clang::annotate("bedrock::waits_for_no_thread"),
+                               clang::annotate("bedrock::lends_to_body")]]) {
     return Give<const Snapshot &>(
         body, [this](absl::FunctionRef<absl::Status(const Snapshot &)> run) {
           return RunRead(run);
@@ -145,8 +145,8 @@ class Database {
   // while the log is at the threshold and cannot be copied (for want of space,
   // say).
   template <typename Body>
-  auto Write(const Body &body
-             [[clang::annotate("bedrock::waits_for_no_write")]],
+  auto Write(const Body &body [[clang::annotate("bedrock::waits_for_no_write"),
+                                clang::annotate("bedrock::lends_to_body")]],
              Durability durability = Durability::kNormal) {
     return Give<Transaction &>(
         body, [&](absl::FunctionRef<absl::Status(Transaction &)> run) {

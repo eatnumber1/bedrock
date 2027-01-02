@@ -101,7 +101,7 @@ struct IsOptional<std::optional<T>> : std::true_type {
 // for one instead.
 //
 // See https://www.sqlite.org/c3ref/stmt.html
-class Statement {
+class [[clang::annotate("bedrock::lent")]] Statement {
  public:
   Statement();
   ~Statement();

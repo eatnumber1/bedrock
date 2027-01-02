@@ -38,6 +38,43 @@ Not seen: a pause in a plain function, such as SQLite's on a stack of its own; a
 value whose type is erased (`std::any`, `shared_ptr<void>`) or that is kept as
 bytes; and what the token says, copied out of it.
 
+## bedrock-lent-to-body
+
+Some functions lend their body something that ends with it: in the body of a
+`Database::Read()`, a `Statement *` and the texts of its rows. This check
+refuses a body that could keep it. Three marks say what it is about:
+
+```cpp
+class [[clang::annotate("bedrock::lent")]] Statement { ... };
+
+template <typename Body>
+auto Read(const Body &body [[clang::annotate("bedrock::lends_to_body")]]);
+
+class [[clang::annotate("bedrock::keeps_nothing_lent")]] Database { ... };
+```
+
+The types decide, not where a value comes from. Refused are:
+
+- a captured variable that the body, or a lambda in it, may write, if it has
+  room for a pointer to a class with the mark, a `string_view` or another view,
+  or a pointer to characters. The room may be in a field, in an element, or
+  behind a pointer. So is a member of the object, if the body captures `this`;
+- a result that has such room, or that is a lambda;
+- what the check cannot look through: a class that is only declared, a `void *`,
+  `std::any`, `std::function`, and a class of `std::` or `absl::` that
+  `LibraryKind` ([shared_state_types.cc](shared_state_types.cc)) does not name;
+- a body that is neither a lambda, nor the name of a function, nor a parameter
+  with the mark, where the check has already seen what was given.
+
+A variable that is only read may be a view, but no `void *`. A class with
+`bedrock::keeps_nothing_lent` is not looked into: nobody checks that mark, so it
+is for a class none of whose methods keeps what it is given.
+
+Not seen: a pointer that is made a number; an element of a class of `std::` that
+`LibraryKind` does not name and that is only declared; a global variable, and
+what a function that the body calls does with what it gets, unless it gets the
+variable too; and what the body gives another thread.
+
 ## bedrock-unseen-lock-call
 
 Clang compares a mark (`ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_)`, also of
